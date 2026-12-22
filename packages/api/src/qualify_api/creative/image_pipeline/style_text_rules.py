@@ -69,6 +69,13 @@ def _unit(word: str) -> str | None:
     return word[:-1] if len(word) > 3 and word.endswith("e") else word
 
 
+def count_and_unit(word: str) -> str:
+    """«seis» as «6» and «gramos» as «g»; any other word as it is."""
+    if word in _WRITTEN:
+        return str(_WRITTEN[word])
+    return _UNIT_OF.get(word, word)
+
+
 #: a number, its unit and the noun before it
 Number = tuple[str, str | None, str | None]
 
@@ -184,8 +191,6 @@ _SERVING = frozenset(
     "abierto abiertos abierta abiertas abre abrimos atendemos atencion cerramos cierra "
     "servimos recibimos esperamos".split()
 )
-#: How an owner's brief says when to come («ven esta noche»).
-_INVITING = _SERVING | frozenset("ven vente vengan venga pasa pasen visitanos llega".split())
 #: Times of day: a fact only next to «abierto», «atendemos»… («café de tarde» is not).
 _TIMES = frozenset(
     "noche noches tarde tardes manana mananas madrugada mediodia medianoche temprano siempre "
@@ -314,7 +319,7 @@ def hours_facts(text: str) -> set[str]:
     return out
 
 
-def facts_in(words: Sequence[str], serving: frozenset[str] = _SERVING) -> list[tuple[int, Fact]]:
+def facts_in(words: Sequence[str]) -> list[tuple[int, Fact]]:
     """Every way to pay, channel, place and opening time said, with its position."""
     found: list[tuple[int, Fact]] = []
     for family, table in (("pago", _MONEY), ("canal", _CHANNELS), ("horario", _HOURS)):
@@ -324,13 +329,35 @@ def facts_in(words: Sequence[str], serving: frozenset[str] = _SERVING) -> list[t
             found += [(i, (family, fact, phrase)) for i in _find(words, phrase)]
     found += [(i, ("lugar", fact, said)) for i, fact, said in _place(words)]
     for i, word in enumerate(words):
-        if word not in serving:
+        if word == "24" and list(words[i + 1 : i + 3]) == ["/", "7"]:
+            found.append((i, ("horario", "todo el dia", "24/7")))
+        if word not in _SERVING:
             continue
+        for j in range(i + 1, min(i + 5, len(words))):  # «abierto las 24 horas»
+            if words[j] in ("24", "veinticuatro") and _unit("".join(words[j + 1 : j + 2])) == "h":
+                found.append((i, ("horario", "todo el dia", f"{word} 24 horas")))
         near = next((w for w in words[i + 1 : i + 5] if w in _TIMES or w in _CLAUSE_END), "")
         if near in _TIMES:
             fact = "hasta tarde" if "hasta" in words[i + 1 : i + 4] else near.rstrip("s")
             found.append((i, ("horario", fact, f"{word} {near}")))
     return sorted(found)
+
+
+def opens(words: Sequence[str]) -> bool:
+    """Whether a text says when the shop attends («abierto», «atendemos»)."""
+    return any(word in _SERVING for word in words)
+
+
+def said_facts(text: str, names: Iterable[str] = ()) -> list[str]:
+    """The words with which `text` states a fact these rules know, true or not."""
+    words = masked(text, names)
+    found = [
+        f"{n} {words[i + 1]}" if i + 1 < len(words) and _unit(words[i + 1]) else str(n)
+        for i, n in enumerate(words)
+        if n[0].isdigit() or n in _WRITTEN
+    ]
+    found += [said for _, (_, _, said) in facts_in(words)]
+    return found + [w for w in words if w.startswith(_ATTRIBUTES)]
 
 
 # -- the owner's side ----------------------------------------------------------------------
@@ -376,11 +403,15 @@ class OwnerData:
         brief = [text for text in brief if text]
         texts = [tokens(text) for text in brief]
         named = [tokens(name) for name in names]
-        facts = {("horario", t) for text in (*brief, hours) for t in hours_facts(text)}
+        # only the saved opening hours open the shop: «24 horas» of a battery or of a delivery, or
+        # «ven esta noche» in a brief, say nothing about when it is open
+        facts = {("horario", t) for t in hours_facts(hours)}
         if contact:
             facts.add(("canal", "whatsapp"))
         for words in texts:
-            for i, (family, fact, _) in facts_in(words, _INVITING):
+            for i, (family, fact, _) in facts_in(words):
+                if family == "horario":
+                    continue
                 # «funda para dólares» sells a case; only «aceptamos dólares» says how to pay
                 thing = family == "pago" and fact in _ALSO_THINGS and not _paying(words)
                 if not _denied(words, i) and not thing:

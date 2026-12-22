@@ -259,11 +259,13 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 | Campo | Valor |
 |---|---|
 | Código | `qualify_api.creative.image_pipeline.style_check.unsupported`, función de consumo `capa-de-texto`. **No está conectada**: la usa la capa del estilo, que conecta m-25192166 |
-| Versión de prompt | `revision-estilo-v1`, **sin medir** |
-| Configuración | esfuerzo `low`, `max_tokens` 2.000, herramienta estricta `revisar_textos` con un campo obligatorio por hueco |
-| Qué hace | por cada texto, la lista de sus afirmaciones de hecho con el dato que las prueba, copiado. **Decide el código**: si el dato no está palabra por palabra en los datos del dueño, la afirmación no vale |
-| Datos que recibe | nombre, rubro, tema, escena, productos, descripción, texto aprobado, horario, dirección y formas de pago. Ni precios ni el teléfono |
+| Versión de prompt | `revision-estilo-v2`, **sin medir** |
+| Configuración | esfuerzo `low`, `max_tokens` 2.000, herramienta estricta `marcar_afirmaciones` con un campo obligatorio por hueco |
+| Qué hace | por cada texto, la lista de lo que afirma. **Prueba el código, no Haiku:** cada afirmación necesita, dentro de una misma frase del dueño, todas sus palabras con contenido, las mismas cifras con su unidad y la misma negación. «Sin gluten» no pasa con «pan sin gluten: no». Lo que ven las reglas gratis se comprueba siempre, aunque Haiku devuelva la lista vacía |
+| Datos que recibe | **solo los textos de la pieza**. Los datos del dueño no se le envían: una orden escrita en una descripción no puede convencerlo, y una frase que le habla a quien revisa no prueba nada |
+| Qué cuenta como dato | lo guardado (nombre, rubro, productos, descripción, horario, dirección, formas de pago) y lo que el dueño escribió para esa pieza (`owner_words`). El tema, la escena, el gancho y la invitación de un ángulo los propone Claude y no prueban nada |
+| Lo que no ve | rechaza una paráfrasis correcta que use otras palabras; no nota si el texto calla una condición de la misma frase («Envío gratis» con «envío gratis en la ciudad») |
 | Si no responde | no se dibuja ningún texto sin revisar: la pieza sale con su receta, los datos y un título seguro, y `check_failed` dice por qué. El dueño no queda bloqueado |
-| Costo esperado [H] | ~1.500 tokens de entrada y ~500 de salida: **US$0,0004 por revisión**, dos como mucho por pieza |
+| Costo esperado [H] | ~1.000 tokens de entrada y ~400 de salida: **hasta US$0,0004 por revisión**, dos como mucho por pieza |
 | Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
-| Medición pendiente | `just eval-capa-estilo --revisor`: 60 textos ficticios, US$0,024 [H]. Regla escrita antes: en test, 1 invento no visto y 2 rechazos de más como mucho |
+| Medición pendiente | `just eval-capa-estilo --revisor`: 86 textos ficticios, US$0,034 [H]. Regla escrita antes: 1 invento no visto y 2 rechazos de más como mucho, y ninguno entre los negados, los que solo se parecen y las órdenes escondidas en los datos |

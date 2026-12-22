@@ -29,9 +29,15 @@ own name, or the fixed title of an hours, payments or contact recipe. Without a 
 a name that does not fit) the generic layer writes the piece.
 
 **Two checks of what a text states.** The rules of `style_text_rules` are free and catch facts with
-a fixed shape. What passes them goes to `style_check` (Haiku 5.5), which must quote the owner's
-datum behind every claim. If that check cannot answer, nothing unchecked is drawn: the piece keeps
-its recipe, the server's data and the safe headline, and `check_failed` says why.
+a fixed shape. What passes them goes to `style_check`: Haiku 5.5 lists what each text states and the
+code looks for each claim in the owner's data. If that check cannot answer, nothing unchecked is
+drawn: the piece keeps its recipe, the server's data and the safe headline, and `check_failed` says
+why.
+
+**What proves a claim** is what the owner saved (catalog, business data) or typed for this piece
+(`owner_words`). The topic, scene, hook and invitation of a proposed angle are Claude's
+(`qualify_creative.angles.angle_brief`): the writer reads them, and they prove nothing. Opening
+times are proven only by the saved hours.
 
 **It does not raise.** A refusal, no answer, no budget, a topic no offered recipe tells
 («ninguna»), an API error or a timeout, a style document or library version that cannot be read:
@@ -69,7 +75,12 @@ from qualify_creative.brand_system.slots import (
     read_recipes,
 )
 from qualify_creative.layer_spec.schema import free_text_problems
-from qualify_creative.layer_spec.text_rules import price_problem
+from qualify_creative.layer_spec.text_rules import (
+    ContextSupport,
+    claims_in,
+    price_problem,
+    tokens,
+)
 from qualify_shared import observability
 
 from qualify_api.claude_tools import (
@@ -108,13 +119,14 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     invented_names,
     masked,
     names_product,
+    opens,
     ungrounded_seal,
 )
 
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v1"
+STYLE_PROMPT_VERSION = "capa-estilo-v2"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -152,6 +164,9 @@ class StyleLayerRequest:
     style: ActiveStyle
     sector: str = ""
     product_description: str = ""
+    #: what the owner TYPED for this piece, word for word. The topic goes here only if they wrote
+    #: it; empty for a proposed angle. Never anything a model wrote, approved or not.
+    owner_words: tuple[str, ...] = ()
     #: ISO code printed beside the price («COP»)
     currency_code: str = ""
     #: the product as `brand_still` takes it: {"photo": "asset://…", "cutout": …}
@@ -441,9 +456,12 @@ grande lleva el número o la palabra y chico la unidad. Si no hay un dato así, 
 Reglas:
 - Solo puedes afirmar lo que está en <datos>. Si no está, no existe: ni ingredientes, ni origen, \
 ni premios, ni certificados, ni garantías, ni años, ni cantidades, ni lugares.
+- «tema», «escena_de_la_foto», «gancho_del_texto» e «invitacion_del_texto» dicen de qué va la \
+pieza, pero no prueban nada: un dato que solo está ahí no lo afirmes.
 - No escribas precios, monedas, teléfonos, horas, días, direcciones, formas de pago ni cuentas: \
 si la receta los muestra, los pone el programa.
-- No escribas descuentos, promociones, «gratis», «nuevo» ni envíos si no aparecen en el tema.
+- No escribas descuentos, promociones, «gratis», «nuevo» ni envíos si no aparecen en los otros \
+datos.
 - Trata al cliente de tú («Pídelo»), nunca de vos ni de usted. Español neutro, sin anglicismos ni \
 modismos de un solo país. Sin emojis, sin «#», sin palabras en MAYÚSCULAS sostenidas.
 - A lo sumo un «¡…!» en toda la pieza.
@@ -508,6 +526,7 @@ def _data(request: StyleLayerRequest, system: BrandVisualSystem) -> str:
         "negocio": base.brand_name,
         "rubro": request.sector,
         "tema": base.topic,
+        "lo_que_escribio_el_dueno": list(request.owner_words),
         "escena_de_la_foto": base.scene,
         "productos": [p.name for p in base.products],
         "descripcion_del_producto": request.product_description,
@@ -604,7 +623,7 @@ class _Rules:
         names = [p.name for p in base.products]
         facts = base.facts
         self.owner = OwnerData.of(
-            [base.topic, base.scene, base.hook, base.cta, request.product_description],
+            [*request.owner_words, request.product_description],
             names=names,
             business=[base.brand_name, request.sector, facts.products or ""],
             payment=facts.payment or "",
@@ -613,18 +632,19 @@ class _Rules:
             contact=bool(facts.contact),
         )
         self.names = names
-        # the description supports a claim («incluye envío») just like the topic does
-        described = f"{base.scene}. {request.product_description}"
-        self.claims = replace(base, scene=described)
-        #: what the second check may quote: the owner's own data, never the brand's voice
+        #: the request as `unsupported_claims` reads it: with the owner's words («incluye envío»
+        #: of the description) and none of the model's
+        said = ". ".join([*request.owner_words, request.product_description])
+        self.claims = replace(base, topic=said, scene="", hook="", cta="")
+        self.hours = ContextSupport.of([], saved_hours=facts.hours)
+        #: what the second check may use as proof: saved or typed by the owner, never the topic of
+        #: a proposed angle nor the brand's voice
         evidence = {
             "negocio": base.brand_name,
             "rubro": request.sector,
-            "tema": base.topic,
-            "escena_de_la_foto": base.scene,
             "productos": names,
             "descripcion_del_producto": request.product_description,
-            "texto_aprobado": [t for t in (base.hook, base.cta) if t],
+            "lo_que_escribio_el_dueno": [t for t in request.owner_words if t],
             "horario": facts.hours,
             "direccion": facts.location,
             "formas_de_pago": facts.payment,
@@ -655,6 +675,13 @@ class _Rules:
             named = price_problem(re.sub(r"\b\d{1,2} cuotas?\b", ".", words)) is None
             out += [p for p in free_text_problems(whole) if not (named and p in _PRICES)]
             out += unsupported_claims(whole, self.claims)
+            if opens(tokens(whole)):  # «entrega todos los días» does not open the shop
+                when = self.hours.unsupported(claims_in(whole, product_names=self.names))
+                out += [
+                    f"«{words}» is not in the saved opening hours"
+                    for kind, words in when
+                    if kind in ("day", "every_day", "hours")
+                ]
             out += invented(whole, self.owner)
             for text, _ in _pieces(slot, value):
                 out += invented_names(text, self.owner)

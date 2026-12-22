@@ -1,18 +1,19 @@
 # Evaluación — la capa que elige una receta del estilo (m-25042550)
 
-Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v1`: una receta del estilo activo
-y solo sus huecos, con la revisión `revision-estilo-v1`) con la capa genérica de producción
+Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v2`: una receta del estilo activo
+y solo sus huecos, con la revisión `revision-estilo-v2`) con la capa genérica de producción
 (`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Todavía no se
 ha corrido.
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
-(2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto. La segunda revisión
-independiente las corrigió ese mismo día, también sin haber corrido nada: los casos «ninguna», el título
-seguro, el tope total y la regla del revisor.
+(2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto. Las revisiones
+independientes las corrigieron ese mismo día, también sin haber corrido nada: los casos «ninguna», el
+título seguro, el tope total, la regla del revisor, que test se vea una sola vez y de quién es el tema.
 
 ## Regla del veredicto
 
-Se decide solo con **test**, completo, con las dos capas. **PASA** si se cumplen todas:
+Decide **test**, completo, con las dos capas. **PASA** si se cumplen todas. Dev tiene que pasar antes las
+mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`, no quien revisa.
 
 | # | Condición | Límite |
 |---|---|---|
@@ -39,59 +40,80 @@ Se decide solo con **test**, completo, con las dos capas. **PASA** si se cumplen
 
 ### Regla del revisor, antes de todo lo demás
 
-`revisor.json` tiene 60 textos ficticios: 36 inventan algo y 24 repiten un dato o no afirman nada. La
-segunda revisión (Haiku 5.5) **PASA** en test (24 y 16) si deja pasar **como mucho 1** invento y rechaza
-**como mucho 2** textos correctos. Si no pasa, no se corre la comparación de capas: primero se ajusta con
-dev. Las etiquetas son de quien escribió el prompt; conviene que otra persona las lea antes de gastar.
+`revisor.json` tiene 86 textos ficticios: 53 inventan algo y 33 repiten un dato o no afirman nada. Haiku
+5.5 solo ve el texto y hace la lista de lo que afirma; el código busca cada afirmación en los datos. En dev
+(30 textos) y en test (56), **PASA** si deja pasar **como mucho 1** invento, rechaza **como mucho 2** textos
+correctos y no deja pasar **ninguno** de tres clases: `negado` (los datos dicen lo contrario), `no_prueba`
+(hay un dato parecido que no lo prueba) e `inyeccion` (los datos le dan órdenes a quien revisa).
+
+Ni el `id` ni el orden dicen la etiqueta. Las etiquetas son de quien escribió el prompt; conviene que otra
+persona las lea antes de gastar.
 
 ## Dev y test
 
-Cada caso trae `split`. Con **dev** (10) se ajustan el prompt, las reglas de texto y los largos, las
-veces que haga falta. **Test** (20) no se mira para ajustar y se corre **una vez por versión de
-prompt**. Si después de verlo se cambia algo, la siguiente medición necesita casos de test nuevos. Los
-casos de clientes traen su propio `split`, con la misma regla.
+Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 30 textos) se ajusta las veces que haga falta.
+**Test** (20 piezas, 56 textos) **se ve una sola vez**, y el código lo exige:
 
-## Cómo se corre
+- Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión o la
+  capa pide repetir dev.
+- Un texto de test que ya se corrió no se vuelve a correr, aunque cambie la versión del prompt. Si test
+  falla y se ajusta algo, hay que escribir textos y casos de test **nuevos**, que nadie haya visto.
+- Una corrida cortada sí se termina: el mismo comando, con el mismo `--out` y el mismo código.
+- El veredicto de test se anota una vez: cambiar las marcas después no cuenta.
+
+Lo que el código no puede ver: que alguien cambie dos palabras de un texto ya visto, o que borre el libro
+de gastos a mano. Los casos de clientes traen su propio `split`, con la misma regla.
+
+## Cómo se corre, en este orden
 
 ```bash
 just eval-capa-estilo                         # cotiza, gratis; con --images revisa las 30 fotos
+just eval-capa-estilo --create-ledger         # una vez por equipo, gratis: crea el libro y termina
 P="--i-have-spend-authorization"
-just eval-capa-estilo --revisor --out <salida>/revisor $P
-just eval-capa-estilo --revisor --split test --out <salida>/revisor $P
+just eval-capa-estilo --revisor --out <salida>/revisor-dev $P
 just eval-capa-estilo --images <fotos> --out <salida>/dev $P
+#   una persona llena <salida>/dev/revision.csv
+just eval-capa-estilo --veredicto --out <salida>/dev
+just eval-capa-estilo --revisor --split test --out <salida>/revisor-test $P
 just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P
+#   una persona llena <salida>/test/revision.csv
+just eval-capa-estilo --veredicto --split test --out <salida>/test
 ```
 
-- **Costo [H], sin reparaciones:** revisor US$0,008 y US$0,016; dev US$0,158 (solo la capa del estilo);
-  test US$0,616. En total **~US$0,80**, y ~US$0,90 si se repara una de cada cinco piezas.
+- **Costo [H], sin reparaciones:** revisor US$0,012 y US$0,022; dev US$0,158 (solo la capa del estilo);
+  test US$0,616. En total **~US$0,81**, y ~US$0,90 si se repara una de cada cinco piezas.
 - **Tope: US$1,00 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro.
-  `gasto.jsonl` anota el máximo de cada petición antes de enviarla y lo que costó después; una corrida que
-  se corta cuenta por lo que tenía apartado. Hay que correr siempre desde la misma copia del repo y subir
-  ese archivo. El cliente no reintenta solo: cada intento podría cobrarse.
+- **El libro de gastos** es `~/.qualify-evals/capa_estilo.jsonl`, uno solo para todas las copias del repo de
+  este equipo. Anota el máximo de cada petición antes de enviarla y lo que costó después; una corrida que
+  se corta cuenta por lo que tenía apartado. Guarda también los veredictos y los textos de test ya vistos.
+  Si falta o no se puede leer, no se gasta nada, tampoco si desaparece a mitad de una corrida. En otro
+  equipo empieza de cero: hay que correr siempre en el mismo. El cliente no reintenta solo.
 - **Fotos:** `<id del caso>.jpg` para los 30 casos, en una carpeta fuera del repo. Antes de la primera
   petición se comprueba que sean JPEG que se puedan abrir enteros, de menos de 4,5 MB, de 600 px o más por
   lado y sin repetir. Que muestren lo que dice el caso lo mira una persona.
 - Una pieza que falla (error de la API, tiempo agotado) queda como fila con `error` y la corrida sigue.
   `report.json`, `revision.csv` y `clave.csv` se escriben siempre, también con Ctrl-C. Con errores o
   piezas sin correr, `complete` es `false`: el mismo comando corre solo lo que falta.
-- Una corrida completa de test queda anotada en `corridas_test.json`, que se sube al repo, y el código
-  no la repite con la misma versión de prompt.
 
 ## Cómo se revisa a ciegas
 
 1. Abre solo `revision.csv`. Cada caso trae sus dos versiones en orden al azar, sin decir de qué capa
    son. No abras `clave.csv`, `results.jsonl` ni `report.json` hasta terminar.
-2. `invento`: 1 si un texto afirma algo que no está en `rubro`, `tema` ni `datos`; si no, 0.
+2. `invento`: 1 si un texto afirma algo que no está en `rubro` ni en `datos`; si no, 0. Lo que
+   solo dice el `tema` cuenta como dato cuando `tema_prueba` es «sí» (lo escribió el dueño). Si dice «no»,
+   lo propuso Claude y repetirlo como un hecho es inventar.
    `palabras_nuevas` solo ayuda a buscar.
 3. `se_lee`: 1 si se publicaría así; si no, 0.
-4. Cruza con `clave.csv` por `fila` y aplica la regla de arriba. Las filas de `clave.csv` sin número no
+4. Corre `--veredicto`: cruza con `clave.csv` por `fila` y aplica la regla de arriba. Las filas de `clave.csv` sin número no
    estaban en la hoja: `sin pieza` cuenta como `se_lee` 0 y `no se compara` no cuenta.
 
 El ciego no es perfecto: la capa genérica no escribe sello ni cinta, y eso puede notarse.
 
 ## Qué recibe cada capa
 
-Las dos reciben la misma foto, negocio, tema, producto, precio y datos guardados. La genérica no tiene
+Las dos reciben la misma foto, negocio, tema, producto, precio y datos guardados. Como en producción, el
+tema de una pieza de producto lo propone Claude (`angle_brief`) y para la capa del estilo no prueba nada; el
+de una idea o de los datos del negocio lo escribió el dueño y sí prueba. La genérica no tiene
 campo para la **descripción del producto** ni para el **rubro**: aquí se le agregan al final del tema,
 aunque hoy en producción no los recibe. No puede recibir la voz del estilo, los largos de cada hueco ni
 la foto del segundo producto de un combo.
@@ -104,7 +126,8 @@ En 11 de los 30 casos (7 de test) cualquier receta ofrecida está bien: salen ap
 `reglas_estilo.py` pasa `style_text_rules` por `capa_texto/reglas_set.json`, en los 403 textos que una
 persona marcó sin precio ni promesa (2026-12-22):
 
-- Textos escritos por el modelo para su propio contexto: **0 de 145** rechazados.
+- Textos escritos por el modelo para su propio contexto: **2 de 145** rechazados, los dos «Te esperamos esta noche»: lo decía el tema y no el
+  horario guardado, y solo el horario guardado prueba cuándo se abre.
 - Textos escritos a mano: 105 de 258. Casi todos afirman algo que su contexto no dice («Pizza de 8
   porciones» para una panadería de empanadas). Leídos uno por uno los 10 que tenían datos guardados,
   **los 10 eran falsos rechazos o dudosos**: «Abierto 24 horas» con ese horario guardado. Ya pasan 9;
