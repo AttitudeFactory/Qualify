@@ -130,9 +130,11 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.heartbeat import beating
-from qualify_api.creative.image_pipeline.style_notices import kept_step, style_notice
+from qualify_api.creative.image_pipeline.style_notices import kept_step, style_notice, styled
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
+    BRAND_COLORS_DEFAULT,
+    BRAND_FONT_DEFAULT,
     KEPT_FROM_REVISION,
     RESUMED_VIDEO_FAILED_TEXT,
     BasePhoto,
@@ -205,6 +207,8 @@ _MTOK = Decimal(1_000_000)
 #: (ticket 24803289: a catalog price that could not be printed whole). Not `warnings`,
 #: which a template's assets already use for the render service's own.
 COMPOSITION_WARNINGS_PARAM = "composition_warnings"
+#: The kit has no letter or no colours: not true of an image drawn with the brand's style.
+_KIT_LOOK_WARNINGS = frozenset({BRAND_FONT_DEFAULT, BRAND_COLORS_DEFAULT})
 
 
 # ---------------------------------------------------------------------------
@@ -470,6 +474,7 @@ class DraftDetail:
         — kept in `image_assets.params`, so a regeneration that replaces the media
         replaces them too. Each one once, in order."""
         seen: dict[tuple[str, str], DraftWarning] = {}
+        has_style = styled(self.media)
         for item in self.media:
             raw = (item.params or {}).get(COMPOSITION_WARNINGS_PARAM) or ()
             for entry in raw if isinstance(raw, (list, tuple)) else ():
@@ -478,7 +483,7 @@ class DraftDetail:
                 warning = DraftWarning(
                     code=str(entry.get("code") or ""), detail=str(entry.get("detail") or "")
                 )
-                if warning.code:
+                if warning.code and not (has_style and warning.code in _KIT_LOOK_WARNINGS):
                     seen.setdefault((warning.code, warning.detail), warning)
         if notice := style_notice(self.media):  # m-25192166: made without the brand's style
             seen.setdefault(notice, DraftWarning(*notice))

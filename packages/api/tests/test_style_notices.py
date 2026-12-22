@@ -102,3 +102,18 @@ def test_the_planner_says_it_beside_its_approve_button() -> None:
     assert _style_note(SimpleNamespace(failure_detail=None), [image]) == notices.AGAIN_TEXT
     assert _style_note(SimpleNamespace(failure_detail=kept), [plain]) == kept
     assert _style_note(SimpleNamespace(failure_detail="otra cosa"), [plain]) == ""
+
+
+def test_the_kits_letter_and_colours_are_not_missed_on_a_styled_piece() -> None:
+    kit = {
+        "composition_warnings": [
+            {"code": "brand_font_default", "detail": "letra"},
+            {"code": "brand_colors_default", "detail": "colores"},
+            {"code": "price_not_printed", "detail": "precio"},
+        ]
+    }
+    style, today = {"composer": "brand_still"}, {"composer": "layer_still"}
+    assert [w.detail for w in _detail({**kit, **style}, style).warnings] == ["precio"]
+    # one image with today's look is enough for them to be true
+    for media in (({**kit, **style}, today), ({**kit, **today},), (kit,)):
+        assert [w.detail for w in _detail(*media).warnings] == ["letra", "colores", "precio"]

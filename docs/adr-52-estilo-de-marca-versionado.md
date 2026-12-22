@@ -344,8 +344,8 @@ Construido con el interruptor apagado: todavía nada dibuja con un estilo.
 - **Aprobar:** `brand_still` cuenta igual que `layer_still` (`COMPOSERS`): si la imagen cambió
   después de verla, no se aprueba. Lo que se publica es el archivo aprobado, sin volver a dibujarlo
   (test).
-- **Editar sus textos todavía no se ofrece:** hasta que se dibuje con la versión fijada, la edición
-  se rechaza en vez de rehacer la imagen con `layer_still`.
+- **Editar sus textos** se rechazaba en este paso, en vez de rehacer la imagen con `layer_still`; el
+  paso 3 lo construye.
 
 #### Adenda (2026-12-22, m-25192166, paso 2 de 3): una imagen nueva sale con el estilo
 
@@ -398,6 +398,35 @@ ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
   pagarla cuando no se ve es una decisión del fundador.
 - **Volver a dibujar** da los mismos píxeles solo con el mismo `engine_revision`; por eso lo que se
   publica es el archivo aprobado.
+
+#### Adenda (2026-12-22, m-25192166, paso 3 de 3): cambiar sus textos y qué lee el dueño
+
+Con `QUALIFY_BRAND_STYLE` todavía apagado; las dos condiciones del paso 2 para encender siguen. Todo
+lo que sigue es *(nuestro)*.
+
+- **«Cambiar textos» usa lo fijado en la pieza:** versión, biblioteca, receta, recorte, y la foto y el
+  logo por su huella (`files` de la capa). Nunca lo activo ni «el logo de hoy»: solo una imagen nueva
+  lleva el logo de hoy. Funciona con el interruptor apagado y después de cambiar de estilo.
+- **Campos:** los de la receta, cada uno con su límite. El precio, el horario, el teléfono, la
+  dirección y las formas de pago son datos del negocio y no se escriben ahí; se imprimen los que la
+  pieza ya llevaba.
+- **Antes de dibujar:** las reglas de texto de la receta, que quepa y el revisor de textos
+  (`style_check`). Un rechazo dice qué texto y por qué, y la publicación queda como estaba. Si el
+  revisor no responde, no se cambia nada: nunca se dibuja un texto sin revisar.
+- **Costo para el dueño:** 0 creaciones y ninguna imagen generada. El revisor sí
+  gasta: como máximo US$0,01 por cambio (unos US$0,001 por llamada [H]), registrado como el resto de
+  las llamadas a Claude.
+- **Más estricto que `layer_still`:** una afirmación cierta del dueño que no está en los datos de su
+  negocio se rechaza y se le dice dónde agregarla.
+- **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
+  y el panel del Planificador lo dicen con un solo paso siguiente. Tienen frase propia los motivos
+  que el dueño puede resolver (no hay diseño, el precio o los datos no caben, falta el logo, el
+  recorte o una foto del estilo); los demás comparten una. Si falla una versión nueva, se lee que la
+  anterior se mantiene. El código y el detalle siguen siendo del equipo (`style_notices.py`).
+- Una imagen con estilo no muestra los avisos «no tiene colores» o «no tiene tipografía» de la marca:
+  sus colores y su letra son los del estilo.
+- **Apagado no hay aviso:** no se lee nada del estilo, así que «otra versión» de una pieza con estilo
+  sale con el diseño de hoy sin decirlo.
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 

@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from qualify_creative.render.brand_still import TEMPLATE_ID
+
 #: `image_assets.params`: why the piece came out without the brand's style. `code` is one of
 #: `style_run`'s closed list; `detail` is for the team, never shown.
 STYLE_FALLBACK_PARAM = "brand_style_fallback"
@@ -27,8 +29,7 @@ AGAIN_TEXT = (
     "intentarlo de nuevo."
 )
 NO_DESIGN_TEXT = (
-    f"{_WITHOUT}: todavía no tiene un diseño para este tipo de publicación. Puedes usarla así, "
-    "con los colores de tu marca."
+    f"{_WITHOUT}: todavía no tiene un diseño para este tipo de publicación. Puedes usarla así."
 )
 DOES_NOT_FIT_TEXT = (
     f"{_WITHOUT}: el precio o los datos de tu negocio son muy largos para el diseño. Escríbelos "
@@ -77,6 +78,13 @@ def style_notice(media: Iterable[Any]) -> tuple[str, str] | None:
     return None
 
 
+def styled(media: Iterable[Any]) -> bool:
+    """Every image has the brand's style: its letter and colours are the style's, not the kit's,
+    so the kit's warnings about them say nothing true of this piece."""
+    composers = [(item.params or {}).get("composer") for item in media]
+    return bool(composers) and set(composers) == {TEMPLATE_ID}
+
+
 def kept_step(cause: str) -> str:
     """What the owner can do when their styled piece stayed, by the cause kept with the version
     that did not come out; "" for any other cause."""
@@ -86,4 +94,11 @@ def kept_step(cause: str) -> str:
     return KEPT_NO_DESIGN_STEP if no_design else KEPT_AGAIN_STEP
 
 
-__all__ = ["STYLE_CAUSE", "STYLE_FALLBACK_PARAM", "fallback_text", "kept_step", "style_notice"]
+__all__ = [
+    "STYLE_CAUSE",
+    "STYLE_FALLBACK_PARAM",
+    "fallback_text",
+    "kept_step",
+    "style_notice",
+    "styled",
+]

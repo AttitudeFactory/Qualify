@@ -31,7 +31,10 @@ from .conftest import FAKE_ENV, STUBS_DIR, expect
 from .test_piece_ad_destination import _business
 
 RENDER = os.environ.get("QUALIFY_RENDER_URL", "http://localhost:3200")
-CONTROL = Path(tempfile.mkdtemp(prefix="qualify-e2e-style-")) / "control.json"
+#: What steers the simulated models: this run's own file, or the one an app already running with
+#: `QUALIFY_E2E_FAKE_STYLE` reads (with `QUALIFY_E2E_BASE_URL` and `QUALIFY_E2E_OBJECTS_DIR`).
+_GIVEN = os.environ.get("QUALIFY_E2E_FAKE_STYLE")
+CONTROL = Path(_GIVEN or f"{tempfile.mkdtemp(prefix='qualify-e2e-style-')}/control.json")
 
 CHANGE = "Cambiar el texto de la imagen"
 WITHOUT = "Esta publicación salió sin el estilo de tu marca"
@@ -44,8 +47,8 @@ def _steer(**values: str) -> None:
 @pytest.fixture(scope="module", autouse=True)
 def simulated() -> Iterator[None]:
     """Before the app boots: it inherits this environment."""
-    if os.environ.get("QUALIFY_E2E_BASE_URL"):
-        pytest.skip("needs the harness's own app (the simulated models)")
+    if os.environ.get("QUALIFY_E2E_BASE_URL") and not _GIVEN:
+        pytest.skip("that app must run with QUALIFY_E2E_FAKE_STYLE (the simulated models)")
     try:
         urllib.request.urlopen(f"{RENDER}/health", timeout=3)  # noqa: S310 — localhost
     except OSError:
@@ -133,7 +136,7 @@ class Shop:
 
         self.product, medium, cutout = uuid4(), uuid4(), uuid4()
         photo = brand_style_fakes.PHOTO.read_bytes()
-        key = f"t/{self.tenant}/catalog/{self.brand}/product/{medium}.jpg"
+        key = f"t/{self.tenant}/uploads/catalog/{self.product}/{medium}.jpg"
         self.photo = self._put(key, photo)
         cut = f"seasonal/{self.tenant}/{self.brand}/recortes/{cutout}-1.webp"
         self._put(cut, _drawing((900, 1100), _chair, "WEBP"))
@@ -144,6 +147,7 @@ class Shop:
                     tenant_id=self.tenant,
                     brand_id=self.brand,
                     name="Silla Nogal",
+                    slug="silla-nogal",
                     description="Asiento de 45 cm, ancho, con respaldo curvo.",
                     price_amount=Decimal("22000"),
                     price_currency="COP",
@@ -158,7 +162,7 @@ class Shop:
                     product_id=self.product,
                     object_key=key,
                     media_type="image",
-                    position=0,
+                    content_type="image/jpeg",
                 )
             )
             session.flush()
@@ -169,10 +173,11 @@ class Shop:
                     " status, object_key, model_id, prompt_version, pipeline_version,"
                     " pricing_table_version, quoted_usd, request_key, approved_at)"
                     " VALUES (:id, :t, :b, :p, :m, :source, 1, 'seedream_key', 'green', 'owner',"
-                    " 'approved', :key, 'm', 'p', 'test', 'v', 0, :id, now())"
+                    " 'approved', :key, 'm', 'p', 'test', 'v', 0, :request, now())"
                 ),
                 {
-                    "id": str(cutout),
+                    "id": cutout,
+                    "request": str(cutout),
                     "t": self.tenant,
                     "b": self.brand,
                     "p": self.product,
@@ -354,7 +359,7 @@ class Screen:
         self.page.get_by_role("button", name="Guardar texto", exact=True).click()
 
     def another_version(self) -> None:
-        self.page.get_by_role("button", name=re.compile("otra versión", re.I)).first.click()
+        self.page.get_by_role("button", name="Regenerar", exact=True).click()
         self.page.get_by_role("button", name="Sí, pedir otra versión", exact=True).click()
 
 
@@ -381,6 +386,8 @@ def test_the_whole_journey(app_server: str, context: Any, width: int) -> None:
         assert shop.pins(draft)[0][0] == blue
         screen.open(draft)
         expect(page.get_by_text(WITHOUT)).to_have_count(0)
+        # the style's letter and colours, whatever the kit has
+        expect(page.get_by_text("por defecto")).to_have_count(0)
         screen.shot(name)
 
     # no design of the style for a square one: said before «Aprobar», with what to do
@@ -425,8 +432,7 @@ def test_the_whole_journey(app_server: str, context: Any, width: int) -> None:
     assert after[2] != before[2] and after[1]["layer_source"] == "owner_edit"
     first, second = shop.pins(product)
     assert first == second and second[0] == blue != green
-    page.evaluate("window.scrollTo(0, 0)")
-    screen.shot("textos-cambiados")
+    screen.shot("textos-cambiados", page.locator(".q-rv-stage img").first)
 
     # approving it: the stored file is the one approved
     page.get_by_role("button", name=re.compile("^Aprobar")).first.click()
@@ -459,7 +465,8 @@ def test_the_whole_journey(app_server: str, context: Any, width: int) -> None:
     screen.open(mine)
     screen.another_version()
     shop.wait(mine, revision=3)
-    screen.open(mine)
+    expect(page.get_by_text("No se pudo crear la nueva versión.")).to_be_visible(timeout=60_000)
+    expect(page.get_by_text("Tu nueva versión está lista")).to_have_count(0)
     note = page.get_by_text("Se mantiene la versión anterior")
     expect(note).to_be_visible()
     expect(note).to_contain_text("no pudimos usar el estilo de tu marca")
@@ -478,7 +485,7 @@ def test_the_whole_journey(app_server: str, context: Any, width: int) -> None:
     shown = shop.image(story)
     fields = page.locator("input[aria-label]:visible")
     screen.shot("historia-abierta-al-apagar", fields.first)
-    screen.write(Texto="Pasa a verla hoy mismo.")
+    screen.write(**{"Título, línea 1": "Tu Silla Nogal"})
     screen.save()
     expect(page.get_by_text("Listo, cambiamos el texto de tu imagen.")).to_be_visible(
         timeout=90_000
@@ -487,8 +494,7 @@ def test_the_whole_journey(app_server: str, context: Any, width: int) -> None:
     assert now[2] != shown[2] and now[1]["composer"] == "brand_still"
     assert shop.pins(story)[-1] == shop.pins(story)[0]
     screen.loaded()
-    page.evaluate("window.scrollTo(0, 0)")
-    screen.shot("historia-cambiada-apagado")
+    screen.shot("historia-cambiada-apagado", page.locator(".q-rv-stage img").first)
     # and what is made from now on has today's look
     assert shop.image(shop.make())[1]["composer"] == "layer_still"
     page.close()

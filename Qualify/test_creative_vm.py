@@ -1289,3 +1289,16 @@ def test_tag_rule_messages_say_etiquetas() -> None:
         text = failure_label("hashtag_policy", detail)
         assert "hashtag" not in text.lower().replace("#", "") and "etiqueta" in text
     assert "hashtag" not in HARD_RULES_HINT
+
+
+def test_a_version_that_stayed_is_not_a_new_one_that_is_ready() -> None:
+    from types import SimpleNamespace
+
+    from Qualify.creative_state import _new_version_outcome
+
+    def ended(detail: str, failed: bool = False) -> str:
+        return _new_version_outcome(SimpleNamespace(failure_detail=detail, is_failed=failed))
+
+    kept = "La nueva versión no se pudo generar: esta vez no. Se mantiene la versión anterior."
+    assert ended(kept) == "failed" == ended("", failed=True)
+    assert ended("") == ended("Faltó una de las imágenes.") == "ready"

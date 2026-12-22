@@ -90,10 +90,8 @@ def _listed(kwargs: dict[str, Any]) -> dict[str, Any]:
 
 def _layer(kwargs: dict[str, Any]) -> dict[str, Any]:
     """Today's look: a title and the product's price."""
-    import re
-
-    asked = json.dumps(kwargs["messages"], default=str) + json.dumps(kwargs["tools"])
-    priced = re.search(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", asked)
+    slides = kwargs["tools"][0]["input_schema"]["properties"]["slides"]
+    products = slides["items"]["properties"]["price_product_id"]["enum"]
     slide = {
         "position": 0,
         "foto": {
@@ -109,7 +107,7 @@ def _layer(kwargs: dict[str, Any]) -> dict[str, Any]:
         "subtitle": "",
         "call_phrase": "Pídela por WhatsApp",
         "info_blocks": [],
-        "price_product_id": priced.group(0) if priced else "none",
+        "price_product_id": products[-1],
         "highlight_kind": "none",
         "highlight_icon_id": "none",
         "highlight_word": "",
@@ -138,7 +136,7 @@ class FakeAnthropic:
 
 
 def _photo(self: Any, request: Any, *, api_key: str) -> Any:  # noqa: ARG001
-    from qualify_creative.schemas import GenerationResult, Usage
+    from qualify_creative.providers import GenerationResult, Usage
 
     return GenerationResult(
         payload={"images": [PHOTO.read_bytes()]},

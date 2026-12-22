@@ -67,6 +67,7 @@ from qualify_api.creative.plan_blocks import ClipBlocks
 from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT  # the server's own words
 from qualify_api.creative.queue_visibility import CANCEL_NOT_AVAILABLE, QueueCancellationUnavailable
 from qualify_api.creative.service import (
+    KEPT_PREVIOUS_PREFIX,
     ApprovalBlocked,
     BrandNotReady,
     DraftEditConflict,
@@ -940,6 +941,13 @@ def _notify_js(title: str, body: str) -> str:
         "if (document.hidden && window.Notification && Notification.permission === 'granted') "
         f"{{ new Notification({title!r}, {{body: {body!r}}}); }}"
     )
+
+
+def _new_version_outcome(vm: DraftVM) -> str:
+    """How asking for another version of a piece ended. The one before staying in its place is
+    not a new version that is ready: the page says why (m-25192166)."""
+    kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
+    return "failed" if vm.is_failed or kept else "ready"
 
 
 def _generation_done_events(outcome: str, source: str = "generator") -> list[rx.event.EventSpec]:
@@ -20590,7 +20598,7 @@ class CreativeState(rx.State):
                         if on_screen and not (self.draft and self.draft.viewing_previous_version):
                             self._apply_detail(vm)
                         if not vm.is_drafting:
-                            outcome = "failed" if vm.is_failed else "ready"
+                            outcome = _new_version_outcome(vm)
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
