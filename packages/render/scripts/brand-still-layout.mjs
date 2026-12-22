@@ -206,7 +206,7 @@ for (const variant of layouts.filter(isProduct)) {
   // the room of what is missing goes to the photo: a 3:4 one, and what is left empty at the bottom
   const {description} = content.product;
   const upright = await shape(900, 1200);
-  const least = {'4:5': {side: 0.45, center: 0.5, title_top: 0.48}, '1:1': {side: 0.3, center: 0.38, title_top: 0.38}}[variant.format];
+  const least = {'4:5': {side: 0.45, center: 0.5, title_top: 0.48}, '1:1': {side: 0.38, center: 0.38, title_top: 0.38}}[variant.format];
   const rooms = [];
   for (const missing of least ? [{description}, price('45.000'), {}] : []) {
     const report = await of({title, kicker, photo: upright, ...missing});

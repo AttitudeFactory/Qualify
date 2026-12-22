@@ -60,6 +60,8 @@ _LINE_AIR, _BAND, _LABEL_AIR = 12, 20, 16
 #: Faces whose capitals hang under their line, and what a line of theirs takes, em.
 _DEEP_FACES, _DEEP = frozenset({"Pacifico", "Peralta"}), 1.3
 _TAG_PADDING = 1.9
+#: What a seal of the longest words grows in the widest faces.
+_WIDE_SEAL = 1.2
 #: Letter spacing of a note whose longest word needs the room (``TIGHT_NOTE``).
 _TIGHT_NOTE = 0.02
 #: The one it has when there is room (``NOTE_SPACING``).
@@ -370,7 +372,7 @@ def _in_safe_zone(block: Mapping[str, Any]) -> bool:
     turn = math.radians(abs(block.get("rotate_deg") or 0))
     _, y, w, h = block["box"]
     tall = h * _HEIGHT["9:16"]
-    turned = tall * math.cos(turn) + w * _CANVAS * math.sin(turn)
+    turned = (tall * math.cos(turn) + w * _CANVAS * math.sin(turn)) * _WIDE_SEAL
     middle = y * _HEIGHT["9:16"] + tall / 2
     return top <= middle - turned / 2 and middle + turned / 2 <= bottom
 
