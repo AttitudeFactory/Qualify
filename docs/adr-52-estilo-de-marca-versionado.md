@@ -331,6 +331,50 @@ no la respondió aparte.
   Es costo nuestro registrado: **el recorte no consume creaciones del dueño** (F8; las figuritas sí)
   y su `creation_charge_id` queda nulo.
 
+#### Adenda (2026-12-22, m-25042551): cómo quedó construido
+
+Completa lo de arriba; donde no coincide, vale esto. Las diferencias de regla salen de RECORTE-004
+(`docs/decision-recorte-de-producto.md` §9).
+
+- **Dos cambios de estado nuevos,** pedidos por el diseño de la pantalla: `approved → retired` sin
+  reemplazo («Dejar de usarlo») y `rejected` · `retired → approved` (el dueño cambió de opinión, sin
+  llamada nueva). Sigue habiendo un solo aprobado por foto. Aprobar vuelve a leer el estado y que la
+  foto exista, con la fila de la foto bloqueada; si no, se niega.
+- **Un estado más del trabajador:** `failed → ready`. Si el contorno tampoco sirve, el dueño ve el
+  mejor de los recortes por clave rechazados, no el último, siempre que la clave no se vea a través
+  del producto.
+- **`object_key` es la imagen que el dueño mira, en los dos métodos.** Del contorno también se guarda
+  una vista previa; la pieza se dibuja con la foto real y `outline`, más `photo_width` y
+  `photo_height`.
+- **`key_left` reemplaza a `halo_metric`:** parte del producto visible que aún tiene el tono de la
+  clave. `pipeline_version` (`recorte-key-3`) cubre el recorte **y** la regla que lo juzga.
+- **`key_color` lo elige el trabajador** al empezar la llamada, porque sale de los píxeles de la foto.
+- **La fila sobrevive a la foto** (`ON DELETE SET NULL` en `source_media_id`): es la procedencia de
+  una llamada pagada. Una fila sin foto no se lista, no se aprueba y no se recorta. **Pendiente:** los
+  archivos del recorte de una foto quitada siguen en R2; falta el borrado diario que describe este
+  apartado, que además depende del bloqueo de 90 días del bucket.
+- **El candado de aprobación está en la base:** un disparador de `piece_layers` rechaza un `cutout_id`
+  que no esté aprobado, salvo que la misma pieza ya lo tuviera fijado.
+- **El recorte automático está apagado** *(nuestro, pendiente del fundador)*: RECORTE-005 no confirmó
+  la regla. Hoy un recorte solo empieza cuando el dueño lo pide (`request_cutout`). La constante
+  `CUT_NEW_PHOTOS_AUTOMATICALLY` (`creative/product_cutouts.py`) lo vuelve a encender.
+- **Producto eliminado** (`is_active = false`): no se lista, no se pone en cola, no se recorta ni se
+  paga, tampoco con un trabajo ya en cola.
+- **Qué lo dispara con el automático encendido:** cada foto **nueva** de un producto (`CatalogService.add_media`), con
+  `QUALIFY_BRAND_STYLE` encendido para el negocio. No se recortan solas las de negocios cuyo rubro
+  guardado es inmobiliaria o viajes. **Las fotos que ya estaban no se recortan al encender:** el dueño
+  lo pide foto por foto y, mientras tanto, se usa su foto completa como hoy.
+- **Tope diario: 25 fotos por negocio** (día del negocio), subidas o pedidas. El segundo intento y el
+  contorno de una misma foto no cuentan aparte. Lo que pase del tope no se recorta solo; el dueño
+  puede pedirlo al día siguiente.
+- **Costo por foto:** US$0,045; con segundo intento y contorno, ~US$0,11, y nunca más de US$0,17 (la
+  suma de sus cotizaciones). Con el tope, un negocio no pasa de ~US$4 al día. Ningún paso se paga dos
+  veces: el sello `vendor_request_started_at` se escribe antes de cada llamada.
+- **Un solo tipo de trabajo** (`product_cutout`) para los dos métodos, en la cola de Seedream. Si el
+  interruptor se apaga con trabajos en espera, terminan sin pagar.
+- **`QUALIFY_BRAND_STYLE`:** `on`, o una lista de UUID de **negocios** (`tenant_id`). Cualquier otro
+  valor, o una lista con una entrada que no sea UUID, es apagado. Se lee solo en `brand_style_enabled`.
+
 ### 2.9 Bianki se carga con un comando de administración
 
 Un comando (`just brand-style-load --tenant <uuid> --brand <uuid> --file <system.json>`) sube los
