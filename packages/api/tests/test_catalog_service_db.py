@@ -146,3 +146,43 @@ def test_catalog_roundtrip_and_isolation(seeded, tmp_path: Path) -> None:
         service.get_product(tenant_id=tenant_b, product_id=product_id)
     with pytest.raises(CatalogError):
         service.create_product(tenant_id=tenant_a, brand_id=brand_a, user_id=user_a, name="  ")
+
+
+def test_stock_is_optional_survives_other_edits_and_stays_with_its_tenant(
+    seeded, tmp_path: Path
+) -> None:
+    tenant_a, brand_a, user_a, tenant_b, brand_b = seeded
+    service = CatalogService(store=LocalMediaStore(tmp_path))
+    product_id = service.create_product(
+        tenant_id=tenant_a, brand_id=brand_a, user_id=user_a, name=f"Stock {uuid4().hex[:8]}"
+    )
+
+    def stock() -> int | None:
+        return service.get_product(tenant_id=tenant_a, product_id=product_id).stock_qty
+
+    assert stock() is None
+    service.update_product(tenant_id=tenant_a, product_id=product_id, stock_qty=4)
+    # every other update path leaves it alone
+    service.update_product(
+        tenant_id=tenant_a, product_id=product_id, name="Otro", price_amount=Decimal("2")
+    )
+    service.set_products_category(
+        tenant_id=tenant_a,
+        brand_id=brand_a,
+        product_ids=(product_id,),
+        category="combos",
+        user_id=user_a,
+    )
+    service.update_product(tenant_id=tenant_a, product_id=product_id, is_active=False)
+    assert stock() == 4
+
+    with pytest.raises(UnknownProduct):
+        service.get_product(tenant_id=tenant_b, product_id=product_id)
+    with pytest.raises(UnknownProduct):
+        service.update_product(tenant_id=tenant_b, product_id=product_id, stock_qty=99)
+    assert stock() == 4
+
+    with pytest.raises(CatalogError):
+        service.update_product(tenant_id=tenant_a, product_id=product_id, stock_qty=-1)
+    service.update_product(tenant_id=tenant_a, product_id=product_id, stock_qty=None)
+    assert stock() is None

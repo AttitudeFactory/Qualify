@@ -36,6 +36,9 @@ never carries a token, a response body or a user's text.
   Flow needs no method: `build_flow_body` builds the `interactive` body and the outbox
   posts it through `send_payload`. `create_flow` shares the `waba_id` guard of the
   templates.
+- `set_business_public_key`, `get_business_public_key` →
+  `POST/GET /{PHONE_NUMBER_ID}/whatsapp_business_encryption` (m-25379652, Flows with an
+  endpoint)
 
 ## Evidence status
 
@@ -404,6 +407,15 @@ class FlowInfo:
 
 
 @dataclass(frozen=True)
+class BusinessPublicKey:
+    """The key that encrypts a number's Flow data, as Meta holds it (m-25379652).
+    `signature_status` is Meta's string verbatim (`VALID`, `MISMATCH`)."""
+
+    public_key_pem: str | None
+    signature_status: str | None
+
+
+@dataclass(frozen=True)
 class TemplateInfo:
     """One template as `GET /{WABA_ID}/message_templates` lists it. `category` is
     lowercased; `quality` is the score string (`GREEN`/`YELLOW`/`RED`/`UNKNOWN`) or
@@ -568,7 +580,7 @@ class WhatsAppClient(Protocol):
 
     # -- WABA-level: message templates (WA-18) --
 
-    async def list_templates(self, waba_id: str) -> list[TemplateInfo]: ...
+    async def list_templates(self, waba_id: str, strict: bool = False) -> list[TemplateInfo]: ...
 
     async def create_template(
         self,
@@ -609,6 +621,12 @@ class WhatsAppClient(Protocol):
     async def deprecate_flow(self, flow_id: str) -> None:
         """PUBLISHED → DEPRECATED (Meta refuses another status with code 139003)."""
         ...
+
+    async def set_business_public_key(self, public_key_pem: str) -> None:
+        """Upload the number's RSA-2048 public key; Meta signs it. Replaces the previous."""
+        ...
+
+    async def get_business_public_key(self) -> BusinessPublicKey: ...
 
     # -- WABA analytics (WA-21) --
 
@@ -1821,7 +1839,7 @@ class HttpWhatsAppClient:
     def _templates_url(self, waba_id: str) -> str:
         return self._url(f"{self._check_waba(waba_id)}/message_templates")
 
-    async def list_templates(self, waba_id: str) -> list[TemplateInfo]:
+    async def list_templates(self, waba_id: str, strict: bool = False) -> list[TemplateInfo]:
         url = self._templates_url(waba_id)
         params: dict[str, str] = {
             "fields": ",".join(TEMPLATE_LIST_FIELDS),
@@ -1830,7 +1848,7 @@ class HttpWhatsAppClient:
         templates: list[TemplateInfo] = []
         for _ in range(MAX_TEMPLATE_LIST_PAGES):
             page, after = _parse_template_list(
-                await self._get_json(url, "list_templates", params=params)
+                await self._get_json(url, "list_templates", params=params), strict
             )
             templates.extend(page)
             if after is None:
@@ -1949,6 +1967,25 @@ class HttpWhatsAppClient:
             self._url(f"{_flow_path_id(flow_id)}/deprecate"), {}, "deprecate_flow"
         )
         _parse_success(payload, "deprecate_flow")
+
+    def _encryption_url(self) -> str:
+        return self._url(f"{self._phone_number_id}/whatsapp_business_encryption")
+
+    async def set_business_public_key(self, public_key_pem: str) -> None:
+        """[DOC] guides/whatsapp-business-encryption: form-encoded, not JSON."""
+        what = "set_business_public_key"
+        try:
+            response = await self._graph.post(
+                self._encryption_url(), data={"business_public_key": public_key_pem}
+            )
+        except httpx.TransportError as exc:
+            raise WhatsAppApiError(f"transport failure during {what}", is_transport=True) from exc
+        _raise_for_status(response, what)
+        _parse_success(_json_object(response, what), what)
+
+    async def get_business_public_key(self) -> BusinessPublicKey:
+        payload = await self._get_json(self._encryption_url(), "get_business_public_key")
+        return _parse_business_public_key(payload)
 
     # -- WABA analytics (WA-21) ----------------------------------------------------------
 
@@ -2110,27 +2147,37 @@ def _quality_of(value: object) -> str | None:
     return None
 
 
-def _parse_template_list(payload: dict[str, Any]) -> tuple[list[TemplateInfo], str | None]:
+def _parse_template_list(
+    payload: dict[str, Any], strict: bool = False
+) -> tuple[list[TemplateInfo], str | None]:
     """[DOC] template-management: `{data: [{id, name, language, status, category,
     components, …}], paging: {cursors: {before, after}, next?}}`. Returns the page and
     the `after` cursor — `None` when there is no `paging.next` (the last page). A row
     missing `id`/`name`/`language`/`status`/`category` is skipped, not fatal: one
-    malformed template must not hide the other 5,999."""
+    malformed template must not hide the other 5,999. `strict` raises instead of skipping
+    anything, so the caller knows the list is complete."""
     data = payload.get("data")
     if not isinstance(data, list):
         raise WhatsAppApiError("list_templates response carried no data[]")
     out: list[TemplateInfo] = []
     for item in data:
         if not isinstance(item, dict):
+            if strict:
+                raise WhatsAppApiError("list_templates response carried a malformed row")
             continue
         template_id = _opt_str(item.get("id"))
         name = _opt_str(item.get("name"))
         language = _opt_str(item.get("language"))
         status = _opt_str(item.get("status"))
         category = _opt_str(item.get("category"))
-        if None in (template_id, name, language, status, category):
-            continue
         components = item.get("components")
+        readable = components is None or (
+            isinstance(components, list) and all(isinstance(c, dict) for c in components)
+        )
+        if None in (template_id, name, language, status, category) or (strict and not readable):
+            if strict:
+                raise WhatsAppApiError("list_templates response carried a malformed row")
+            continue
         out.append(
             TemplateInfo(
                 id=template_id or "",
@@ -2151,6 +2198,8 @@ def _parse_template_list(payload: dict[str, Any]) -> tuple[list[TemplateInfo], s
         cursors = paging.get("cursors")
         if isinstance(cursors, dict):
             after = _opt_str(cursors.get("after"))
+        if strict and after is None:
+            raise WhatsAppApiError("list_templates has a next page but no cursor")
     return out, after
 
 
@@ -2214,6 +2263,20 @@ def _parse_flow_create(payload: dict[str, Any]) -> FlowCreateResult:
     if not flow_id:
         raise WhatsAppApiError("create_flow response carried no id")
     return FlowCreateResult(id=flow_id, validation_errors=_parse_validation_errors(payload))
+
+
+def _parse_business_public_key(payload: dict[str, Any]) -> BusinessPublicKey:
+    """[DOC] guides/whatsapp-business-encryption: `{business_public_key,
+    business_public_key_signature_status}`. Also read inside `data[0]`, the envelope the
+    sibling `whatsapp_business_profile` edge uses: the page's sample is not valid JSON, so
+    the exact shape waits for the live proof (m-25379650)."""
+    data = payload.get("data")
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        payload = data[0]
+    return BusinessPublicKey(
+        public_key_pem=_opt_str(payload.get("business_public_key")),
+        signature_status=_opt_str(payload.get("business_public_key_signature_status")),
+    )
 
 
 def _json_object(response: httpx.Response, what: str) -> dict[str, Any]:

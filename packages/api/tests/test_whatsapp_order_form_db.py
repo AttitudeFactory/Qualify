@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import json
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
@@ -36,9 +37,17 @@ from qualify_api.whatsapp.client import FlowCreateResult, FlowInfo, WhatsAppApiE
 from qualify_api.whatsapp.flow_builder import build_spec
 from qualify_api.whatsapp.flow_token import SECRET_ENV, verify_flow_token
 from qualify_api.whatsapp.flow_trial import TEST_RECEIVED
-from qualify_api.whatsapp.flows import list_order_flows, load_order_flow_for_phone
+from qualify_api.whatsapp.flows import (
+    FlowService,
+    PostgresFlowRepository,
+    RecentSend,
+    WabaRef,
+    list_order_flows,
+    load_order_flow_for_phone,
+)
 from qualify_api.whatsapp.menus import PostgresMenuRepository
 from qualify_api.whatsapp.models import (
+    WhatsAppFlow,
     WhatsAppFlowTest,
     WhatsAppOutboxItem,
     WhatsAppPhoneNumber,
@@ -75,6 +84,9 @@ class Meta:
     async def publish_flow(self, flow_id: str) -> None:
         await asyncio.sleep(0.2)  # long enough for a second click
         self.calls.append("publish")
+
+    async def deprecate_flow(self, flow_id: str) -> None:
+        self.calls.append(f"deprecate {flow_id}")
 
 
 class World:
@@ -385,6 +397,68 @@ def test_publish_replace_and_edit_again(world: World) -> None:
     new, old = list_order_flows(world.tenant, world.phone)
     assert (new.replaced_at, old.replaced_by_flow_id) == (None, new.id)
     assert load_order_flow_for_phone(world.phone).id == new.id
+
+
+def test_a_tried_draft_is_never_replaced_nor_deprecated_and_holds_no_other_form(
+    world: World,
+) -> None:
+    world.publish()
+    second = world.save(_titled(world.load().draft, "Segundo"), 0)
+    world.receive(_wa_id(), _message_of(world.start(second.revision).link))  # sent just now
+    third = world.save(_titled(second.draft, "Tercero"), second.revision)
+    assert world.publish(third.revision).status == "published"
+    old, tried, live = (f.id for f in world.meta.flows)
+    world.meta.flows = [
+        f if f.id == tried else dataclasses.replace(f, status="PUBLISHED") for f in world.meta.flows
+    ]
+    with tenant_session(world.tenant) as session:
+        session.execute(
+            update(WhatsAppFlow)
+            .where(WhatsAppFlow.meta_flow_id == old)
+            .values(replaced_at=datetime.now(UTC) - timedelta(days=8))
+        )
+        waba = session.get(WhatsAppPhoneNumber, world.phone).waba_id
+
+    class Repo(PostgresFlowRepository):
+        def recent_sends(self, **kwargs: Any) -> list[RecentSend]:
+            # The tenant is shared with other tests: leave their plain templates out.
+            sends = [s for s in super().recent_sends(**kwargs) if s.flow_id]
+            assert tried in {s.meta_flow_id for s in sends}
+            return sends
+
+    class NoRows:
+        def list(self, **_: Any) -> list[Any]:
+            return []
+
+        list_campaigns = list
+
+        async def sync_from_meta(self, **_: Any) -> None:
+            return None
+
+    async def clients(**_: Any) -> Meta:
+        return world.meta
+
+    service = FlowService(Repo(), clients, lambda **_: WabaRef(waba, world.phone), chats=None)
+    results = asyncio.run(
+        service.deprecate_replaced(
+            tenant_id=world.tenant,
+            connection_id=world.business["connection"],
+            templates=NoRows(),
+            template_sync=NoRows(),
+            campaigns=NoRows(),
+            now=datetime.now(UTC),
+        )
+    )
+    # Only the replaced published form is looked at, and the other form's test holds nothing.
+    assert [(r.flow.meta_flow_id, r.outcome) for r in results] == [(old, "deprecated")]
+    assert [c for c in world.meta.calls if c.startswith("deprecate")] == [f"deprecate {old}"]
+    with tenant_session(world.tenant) as session:
+        rows = session.execute(
+            select(WhatsAppFlow.meta_flow_id, WhatsAppFlow.status, WhatsAppFlow.replaced_at).where(
+                WhatsAppFlow.meta_flow_id.in_((tried, live))
+            )
+        ).all()
+    assert {tuple(r) for r in rows} == {(tried, "DRAFT", None), (live, "PUBLISHED", None)}
 
 
 def test_a_published_form_opens_as_the_draft(world: World) -> None:

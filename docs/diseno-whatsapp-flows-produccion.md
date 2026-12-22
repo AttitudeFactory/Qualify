@@ -199,6 +199,9 @@ para varios números; cómo se ve en el teléfono un `timeout_error`; si el ping
 clave de cada número cuando varios Flows comparten URL; con qué frecuencia Meta hace el ping. La
 documentación es la base, la captura viva decide.
 
+Pasos para la prueba (las cuatro siguen pendientes):
+[`guia-prueba-viva-flows-endpoint.md`](guia-prueba-viva-flows-endpoint.md).
+
 ### 3.2 Dónde vive el endpoint
 
 **Recomendación: una ruta nueva en el servicio `api` existente** (FastAPI/uvicorn, mismo
@@ -240,6 +243,14 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 **Firma adicional:** el JSON del Flow se genera en 7.3 con `data_api_version` 4.0 para recibir
 `flow_token_signature` y verificarlo también (defensa en profundidad; el nuestro ya es HMAC).
 
+**Construido en E-3 (m-25362560):** `whatsapp/flow_endpoint.py`, cuyo docstring es el contrato de
+pantallas contra el que E-4 compila el Flow en vivo: `PRODUCTO` (lista) → `CANTIDAD` (hasta el
+stock) → las pantallas del formulario del dueño. Con más de 200 productos (tope de Meta por lista)
+se muestran los primeros 200 en el orden de la Galería y se avisa. Si la base no responde al leer la
+clave no hay cómo cifrar un mensaje: se responde 421 y Meta reintenta. **Sin verificar en vivo**
+(E-0): las fixtures reales, el nombre del dato con el token dentro de `flow_token_signature` y el
+health check de Meta.
+
 ### 3.4 Claves
 
 - **Un par RSA 2048 por número** (lo que recomienda Meta), generado por Qualify al activar el
@@ -251,6 +262,18 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 - Rotación: generar par nuevo → subir → guardar; la vieja queda 24 h para peticiones en vuelo
   (Meta reintenta con la nueva tras un 421). Las alertas `public-key-*` del webhook `flows` hoy
   solo se loguean: pasan a disparar la re-subida automática (idempotente) y un aviso al operador.
+- **Construido en E-2 (m-25379652):** `whatsapp/flow_keys.py` + migración 0204. El orden real es
+  generar → **guardar** → subir → activar: si el proceso se cae entre medio, Meta nunca queda con una
+  clave que Qualify no tiene, y la siguiente llamada termina la subida pendiente. Las alertas las
+  procesa el worker del webhook, una subida por evento; como la alerta nombra el Flow y no el número,
+  se re-sube la clave de todos los números de esa WABA que tengan una, negocio por negocio cuando
+  varios la comparten. Una clave privada vencida se borra en el siguiente `ensure_key` o `rotate_key`
+  de ese número, así que puede vivir más de 24 h (ya sin usarse) hasta entonces: **a revisar en E-7**.
+  **Al re-registrar un número hay que rotar** (`rotate_key`): Meta exige subir la clave otra vez y
+  `ensure_key` no vuelve a subir una que ya consta como subida. El aviso al operador queda
+  para E-6. **Sin verificar en vivo** (E-0): la forma del `GET` (el ejemplo de Meta no es JSON válido)
+  y los nombres del error en el webhook, que la documentación escribe de tres maneras
+  (`PUBLIC_KEY_MISSING`, `public-key-missing`, `public-key-signiture-verification`); se aceptan todas.
 
 ### 3.5 Stock y precios
 

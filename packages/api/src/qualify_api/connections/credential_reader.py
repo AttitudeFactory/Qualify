@@ -18,7 +18,7 @@ by passing a different tenant id later.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID
 
 from qualify_shared.db.credential import credential_session
@@ -37,6 +37,11 @@ class CredentialNotFound(Exception):
     credential are indistinguishable here, because RLS filters the first to zero rows
     before this code sees it. Both mean "you get nothing".
     """
+
+
+class EncryptedFlowKey(NamedTuple):
+    ciphertext: bytes
+    key_id: str
 
 
 def read_pinterest_credential(tenant_id: UUID) -> Credential:
@@ -63,6 +68,32 @@ def erase_pinterest_credentials(tenant_id: UUID, cutoff_version: int) -> None:
             text("""DELETE FROM pinterest_credentials
             WHERE version <= :cutoff"""),
             {"cutoff": cutoff_version},
+        )
+
+
+def read_flow_key_ciphertexts(tenant_id: UUID, phone_row_id: UUID) -> list[EncryptedFlowKey]:
+    """A number's WhatsApp Flow private keys still in use (`whatsapp_flow_keys`, 0204), newest
+    first: the current one, and any replaced less than 24 h ago. The only reader of that
+    `ciphertext`. Bounded: the Flows endpoint answers a customer within 2 s."""
+    with credential_session(tenant_id) as session:
+        session.execute(text("SELECT set_config('statement_timeout', '1500', true)"))
+        rows = session.execute(
+            text("""SELECT ciphertext, key_id FROM whatsapp_flow_keys
+            WHERE phone_number_row_id = :phone
+              AND (rotated_at IS NULL OR rotated_at > now() - interval '24 hours')
+            ORDER BY created_at DESC"""),
+            {"phone": phone_row_id},
+        ).all()
+    return [EncryptedFlowKey(bytes(row.ciphertext), str(row.key_id)) for row in rows]
+
+
+def erase_expired_flow_keys(tenant_id: UUID, phone_row_id: UUID) -> None:
+    """Delete a number's private keys that `read_flow_key_ciphertexts` no longer returns."""
+    with credential_session(tenant_id) as session:
+        session.execute(
+            text("""DELETE FROM whatsapp_flow_keys
+            WHERE phone_number_row_id = :phone AND rotated_at <= now() - interval '24 hours'"""),
+            {"phone": phone_row_id},
         )
 
 

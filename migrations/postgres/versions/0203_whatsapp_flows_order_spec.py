@@ -1,7 +1,7 @@
 """whatsapp_flows: the order form's spec, replacement and endpoint mode (m-25379645)
 
 Revision ID: 0203
-Revises: 0201
+Revises: 0202
 Create Date: 2026-12-21
 
 WA-22b F-2, `docs/diseno-whatsapp-flows-produccion.md` §1.
@@ -32,7 +32,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 revision = "0203"
-down_revision = "0201"
+down_revision = "0202"
 branch_labels = None
 depends_on = None
 

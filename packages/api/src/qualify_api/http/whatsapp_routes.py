@@ -46,22 +46,33 @@ read from Meta, `qualify_api.whatsapp.analytics`). Both are Principal-scoped, ta
 `connection_id` the caller's tenant must own (404 `connection_not_found` otherwise) and
 a half-open `[since, until)` range defaulting to the last 7 days (422 `invalid_range`
 when inverted or longer than 366 days).
+
+**E-3 (m-25362560) adds `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`**, which
+Meta calls while a customer fills a live order Flow. What it answers and the contract with the
+Flow JSON: `qualify_api.whatsapp.flow_endpoint`. Status codes are Meta's own: 432 (signature),
+421 (cannot decrypt), 427 (`flow_token`).
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import re
+import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from qualify_api.http.body import read_body
 from qualify_api.http.deps import Principal, current_principal
 from qualify_api.mentions.signature import verify_signature
 from qualify_api.webhooks.envelope import MAX_BODY_BYTES
@@ -89,6 +100,23 @@ from qualify_api.whatsapp.chats import (
 )
 from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
+from qualify_api.whatsapp.flow_crypto import (
+    FlowDecryptError,
+    FlowRequest,
+    decrypt_request,
+    encrypt_response,
+)
+from qualify_api.whatsapp.flow_endpoint import (
+    FORM_CLOSED,
+    FlowTokenRejected,
+    UnknownFlowAction,
+    answer,
+    check_token,
+    failure_answer,
+    load_offer,
+    static_answer,
+)
+from qualify_api.whatsapp.flow_keys import private_keys_for_number
 from qualify_api.whatsapp.metrics import (
     ConnectionNotFound,
     ConversationMetrics,
@@ -139,9 +167,7 @@ async def receive_webhook(
     record: DeliveryRecorder = Depends(get_delivery_recorder),
 ) -> Response:
     """Size check, signature on the RAW body, durable record — and stop."""
-    body = await request.body()
-    if len(body) > MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="payload too large")
+    body = await read_body(request, MAX_BODY_BYTES)
     signature_header = request.headers.get("x-hub-signature-256")
     if not verify_signature(
         body=body,
@@ -172,6 +198,109 @@ async def receive_webhook(
         recorded.changes_new,
     )
     return Response(status_code=200)
+
+
+# ======================================================================================
+# E-3 — data endpoint of the live order Flows
+# ======================================================================================
+
+#: Own budget per request, all of its database work included. Meta gives up at 10 s and
+#: alerts from a p90 of 1 s (design §3.1).
+FLOW_BUDGET_SECONDS: Final = 2.0
+
+
+#: Its own few threads, so a database that hangs never takes the ones the media routes use
+#: (`asyncio.to_thread`). An abandoned call ends by its statement timeout; one still queued
+#: when its budget runs out never starts.
+_FLOW_THREADS: Final = ThreadPoolExecutor(max_workers=4, thread_name_prefix="flow-data")
+
+
+def _open_flow_request(body: bytes, tenant_id: UUID, phone_row_id: UUID) -> FlowRequest:
+    keys = private_keys_for_number(tenant_id=tenant_id, phone_row_id=phone_row_id)
+    try:
+        envelope = json.loads(body)
+    except ValueError as exc:
+        raise FlowDecryptError("envelope") from exc
+    return decrypt_request(envelope, keys)
+
+
+@router.post("/flows/data/{tenant_id}/{phone_row_id}")
+async def flow_data(
+    tenant_id: UUID,
+    phone_row_id: UUID,
+    request: Request,
+    settings: WhatsAppWebhookSettings = Depends(get_webhook_settings),
+) -> Response:
+    """The order of the checks is the design's §3.3. Logs carry ids, the outcome and the time:
+    never the payload, the token or a key."""
+    started = time.perf_counter()
+
+    def log(outcome: str, level: int = logging.INFO) -> None:
+        _LOGGER.log(
+            level,
+            "whatsapp flow data: tenant=%s phone_row_id=%s outcome=%s ms=%d",
+            tenant_id,
+            phone_row_id,
+            outcome,
+            (time.perf_counter() - started) * 1000,
+        )
+
+    body = await read_body(request, MAX_BODY_BYTES)
+    if not verify_signature(
+        body=body,
+        signature_header=request.headers.get("x-hub-signature-256"),
+        app_secret=settings.app_secret,
+    ):
+        log("bad_signature", logging.WARNING)
+        return Response(status_code=432)
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + FLOW_BUDGET_SECONDS
+    try:
+        async with asyncio.timeout_at(deadline):
+            opened = await loop.run_in_executor(
+                _FLOW_THREADS, _open_flow_request, body, tenant_id, phone_row_id
+            )
+    except FlowDecryptError as exc:
+        log(f"undecryptable_{exc.stage}", logging.WARNING)
+        return Response(status_code=421)
+    except Exception as exc:  # noqa: BLE001 — no key, no way to answer: Meta's 421 retries
+        log(f"key_unavailable_{type(exc).__name__}", logging.ERROR)
+        return Response(status_code=421)
+
+    payload = opened.payload
+
+    def reply(content: dict) -> Response:
+        return Response(
+            encrypt_response(content, opened.aes_key, opened.iv), media_type="text/plain"
+        )
+
+    if payload.get("action") == "ping":
+        log("ping")
+        return reply({"data": {"status": "active"}})
+    try:
+        claims = check_token(payload, tenant_id=tenant_id, app_secret=settings.app_secret)
+        content = static_answer(payload)
+        if content is not None:
+            # Meta's own error name (`payload-schema-error`…); its message is not logged.
+            error = str(payload["data"]["error"])
+            known = re.fullmatch(r"[A-Za-z_-]{1,60}", error)
+            log(f"client_error_{error if known else 'unreadable'}", logging.WARNING)
+            return reply(content)
+        async with asyncio.timeout_at(deadline):
+            offer = await loop.run_in_executor(_FLOW_THREADS, load_offer, claims, phone_row_id)
+        content = answer(payload, offer)
+    except FlowTokenRejected:
+        log("token_rejected", logging.WARNING)
+        return JSONResponse({"error_msg": FORM_CLOSED}, status_code=427)
+    except UnknownFlowAction:
+        log("unknown_action", logging.WARNING)
+        return Response(status_code=400)
+    except Exception as exc:  # noqa: BLE001 — a 500 would count against the Flow at Meta
+        log(f"failed_{type(exc).__name__}", logging.ERROR)
+        return reply(failure_answer(payload))
+    log("answered")
+    return reply(content)
 
 
 # ======================================================================================

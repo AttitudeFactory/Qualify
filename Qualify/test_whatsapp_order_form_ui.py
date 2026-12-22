@@ -21,6 +21,7 @@ from qualify_api.whatsapp.menus.engine import SendFlow
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.templates import (
     FlowButtonNotPublished,
+    FlowButtonReplaced,
     MemoryTemplateRepository,
     TemplateService,
 )
@@ -51,6 +52,7 @@ from .whatsapp_templates_vm import (
     FLOW_BUTTON_KIND_LABEL,
     FLOW_BUTTON_NEEDS_FORM,
     FLOW_BUTTON_NOT_PUBLISHED,
+    FLOW_BUTTON_REPLACED,
     FLOW_BUTTON_UNSUPPORTED,
     FLOW_TEXT_TOO_LONG,
     NEWEST_FORM_BLOCKED,
@@ -470,3 +472,29 @@ def test_a_blocked_new_form_says_the_previous_one_is_being_sent() -> None:
     old = dataclasses.replace(_vm("old", "PUBLISHED"), replaced=True)
     assert order_form_notice([blocked, old]) == NEWEST_FORM_BLOCKED
     assert order_form_notice([_vm("new", "PUBLISHED"), old]) == ""
+
+
+async def test_a_replaced_form_reloads_the_list_so_the_newer_one_can_be_picked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from . import whatsapp_templates_state as module
+
+    def form(flow_id: str) -> OrderFormVM:
+        return OrderFormVM(flow_id, "Pedido", "PUBLISHED", "PEDIDO", "", sendable=True)
+
+    async def scope(self: object) -> tuple[str, UUID]:
+        return str(CONNECTION), TENANT
+
+    async def refuse(*_: object) -> None:
+        raise FlowButtonReplaced("old")
+
+    monkeypatch.setattr(WhatsAppTemplatesState, "_scope", scope)
+    monkeypatch.setattr(module, "validate_template_form", lambda _: "")
+    monkeypatch.setattr(module, "create_template", refuse)
+    monkeypatch.setattr(module, "connection_order_forms", lambda *_: [form("new")])
+    state = WhatsAppTemplatesState()
+    state.order_forms, state.form_flow_id, state.step = [form("old")], "old", module.STEP_REVIEW
+    async for _ in WhatsAppTemplatesState.submit.fn(_SupportProxy(state)):
+        pass
+    assert [f.flow_id for f in state.order_forms] == ["new"] and state.form_flow_id == ""
+    assert state.form_error == FLOW_BUTTON_REPLACED and not state.submitting

@@ -224,8 +224,15 @@ whatsapp-smoke *args:
 # docs/diseno-whatsapp-flows-produccion.md §1). Calls Meta for real; --publish cannot be undone.
 # Locally always against the test WABA. --phone only when the business has several numbers.
 #   just wa-flow-create --tenant <uuid> [--phone <phone_number_row_id>] [--publish] [--dry-run]
+#   just wa-flow-create --tenant <uuid> --deprecate-replaced [--dry-run]   # forms replaced 7+ days ago
 wa-flow-create *args:
     uv run --no-sync python -m qualify_api.whatsapp.flows_cli {{args}}
+
+# E-0 (m-25379650): live probe of the Flows data endpoint, TEST WABA only. `upload-key` and
+# `key-status` call real Meta and need --confirm. Guide: docs/guia-prueba-viva-flows-endpoint.md
+#   just wa-flow-probe keygen | serve [--delay 12] | upload-key ... | key-status ...
+wa-flow-probe *args:
+    uv run --no-sync python -m qualify_api.whatsapp.flow_probe {{args}}
 
 # WA-05: connect a WhatsApp Business number to a tenant (administrative, no OAuth). The
 # system-user token comes from QUALIFY_WA_SYSTEM_USER_TOKEN in the environment of THIS ONE

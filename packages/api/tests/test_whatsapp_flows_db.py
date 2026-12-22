@@ -7,9 +7,11 @@ data between runs does not collide.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -23,16 +25,21 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
+from qualify_api.whatsapp.client import FlowInfo
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flows import (
     FlowBusy,
     FlowRecord,
+    FlowService,
     PostgresFlowRepository,
+    RecentSend,
     has_order_flow,
     list_order_flows,
+    load_flow_spec,
     load_order_flow_for_phone,
 )
-from qualify_api.whatsapp.models import WhatsAppPhoneNumber
+from qualify_api.whatsapp.models import WhatsAppOutboxItem, WhatsAppPhoneNumber
+from qualify_api.whatsapp.templates import WabaRef
 
 pytestmark = pytest.mark.db
 
@@ -616,6 +623,16 @@ def test_replaced_by_cannot_point_at_another_tenant(seeded) -> None:
             )
 
 
+def test_the_spec_of_a_flow_is_read_only_as_its_tenant(seeded) -> None:
+    spec = {"spec_version": 1, "screens": []}
+    record = PostgresFlowRepository().save(
+        _flow(TENANT, seeded["waba_a"], spec=spec, spec_hash="h" * 64, spec_version=1)
+    )
+
+    assert load_flow_spec(TENANT, record.id) == (spec, "h" * 64)
+    assert load_flow_spec(OTHER_TENANT, record.id) is None
+
+
 def test_take_over_marks_the_previous_form_and_lookup_prefers_the_new_one(seeded) -> None:
     waba, phone = seeded["waba_a"], seeded["phone_a"]
     old = repo.save(
@@ -672,3 +689,110 @@ def test_take_over_includes_a_flow_without_spec_and_skips_another_waba(seeded) -
     assert repo.get(tenant_id=TENANT, flow_id=legacy.id).replaced_by_flow_id == new.id
     assert repo.get(tenant_id=TENANT, flow_id=elsewhere.id).replaced_at is None
     repo.save(_with_form(TENANT, f"waba-{uuid4()}", phone, "h1"))  # same form, another WABA
+
+
+def test_deprecating_replaced_forms_never_reaches_another_tenant(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    old, new = (
+        repo.save(_with_form(TENANT, waba, phone, h, flow_json=_FLOW_JSON, json_version="7.3"))
+        for h in ("old", "new")
+    )
+    for flow in (old, new):
+        repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    repo.take_over(tenant_id=TENANT, flow_id=new.id, phone_number_row_id=phone)
+    called: list[str] = []
+
+    class Meta:
+        async def list_flows(self, waba_id: str) -> list[FlowInfo]:
+            return [FlowInfo(new.meta_flow_id, "n", "PUBLISHED")]
+
+        async def deprecate_flow(self, flow_id: str) -> None:
+            called.append(flow_id)
+
+    class NoRows:
+        def list(self, **_: object) -> list[object]:
+            return []
+
+        def list_campaigns(self, **_: object) -> list[object]:
+            return []
+
+        async def sync_from_meta(self, **_: object) -> None:
+            return None
+
+    async def clients(**_: object) -> Meta:
+        return Meta()
+
+    def run(tenant_id: UUID) -> list[str]:
+        # The same WABA and number for both: only RLS keeps tenant B out.
+        service = FlowService(repo, clients, lambda **_: WabaRef(waba, phone), chats=None)
+        results = asyncio.run(
+            service.deprecate_replaced(
+                tenant_id=tenant_id,
+                connection_id=uuid4(),
+                templates=NoRows(),
+                template_sync=NoRows(),
+                campaigns=NoRows(),
+                now=datetime.now(UTC) + timedelta(days=8),
+            )
+        )
+        return [r.outcome for r in results]
+
+    assert run(OTHER_TENANT) == [] and called == []
+    assert run(TENANT) == ["deprecated"] and called == [old.meta_flow_id]
+    assert repo.get(tenant_id=TENANT, flow_id=old.id).status == "DEPRECATED"
+    assert run(TENANT) == [] and len(called) == 1
+
+
+def test_recent_sends_reads_every_kind_of_send_of_the_tenant_only(seeded) -> None:
+    now = datetime.now(UTC)
+    with tenant_session(TENANT) as session:
+        connection_id = session.get(WhatsAppPhoneNumber, seeded["phone_a"]).connection_id
+        interactive = {"action": {"parameters": {"flow_id": "111"}}}
+        rows = [
+            ("automation", {"interactive": interactive}, None, "sent", now),
+            (
+                "campaign_send",
+                {"template": {"name": "promo", "language": {"code": "es"}}},
+                {"kind": "flow_token", "flow_id": "ours"},
+                "pending",
+                None,
+            ),
+            ("reply", {"interactive": interactive}, None, "sent", now - timedelta(days=8)),
+        ]
+        old = now - timedelta(days=9)
+        # Unsent rows count from the last time they were due, not only from creation.
+        for flow_id, due in (("timed-out", now), ("long-dead", old)):
+            session.add(
+                WhatsAppOutboxItem(
+                    tenant_id=TENANT,
+                    connection_id=connection_id,
+                    kind="automation",
+                    payload={"interactive": {"action": {"parameters": {"flow_id": flow_id}}}},
+                    status="dead",
+                    created_at=old,
+                    next_attempt_at=due,
+                )
+            )
+        for kind, payload, attachment, status, sent_at in rows:
+            session.add(
+                WhatsAppOutboxItem(
+                    tenant_id=TENANT,
+                    connection_id=connection_id,
+                    kind=kind,
+                    payload=payload,
+                    attachment=attachment,
+                    status=status,
+                    sent_at=sent_at,
+                )
+            )
+    since = now - timedelta(days=7)
+    found = repo.recent_sends(tenant_id=TENANT, since=since)
+    assert sorted(found, key=str) == sorted(
+        [
+            RecentSend(meta_flow_id="111"),
+            RecentSend(meta_flow_id="timed-out"),
+            RecentSend(flow_id="ours", template_name="promo", template_language="es"),
+        ],
+        key=str,
+    )
+    assert repo.recent_sends(tenant_id=OTHER_TENANT, since=since) == []

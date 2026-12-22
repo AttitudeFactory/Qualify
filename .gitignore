@@ -45,6 +45,9 @@ requirements.txt
 # Playwright suite (tests/e2e): the harness server log
 .e2e-reflex.log
 
+# Flows endpoint probe (m-25379650): throwaway keys and captures.
+.flow-probe/
+
 # graphify code graph (m-25129388): built by .github/workflows/code-graph.yml, synced by
 # dev/code-graph-sync.py. No trailing slash: in a worktree it may be a symlink.
 graphify-out
