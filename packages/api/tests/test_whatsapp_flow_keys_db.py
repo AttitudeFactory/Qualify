@@ -21,9 +21,11 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from qualify_api.connections.credential_reader import erase_expired_flow_keys
 from qualify_api.connections.crypto import DevEncryptor
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
+from qualify_api.webhooks.repository import STATUS_PROCESSED, ClaimedEvent
 from qualify_api.whatsapp.client import BusinessPublicKey, WhatsAppApiError
 from qualify_api.whatsapp.flow_keys import (
     FlowKeyBusy,
@@ -32,7 +34,9 @@ from qualify_api.whatsapp.flow_keys import (
     FlowKeyStatus,
     private_keys_for_number,
 )
+from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository, flow_status_handler
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
+from qualify_api.whatsapp.resolve import resolve_waba, tenants_of_waba
 
 pytestmark = pytest.mark.db
 
@@ -222,9 +226,11 @@ def test_the_application_writes_state_and_never_the_key(engines) -> None:
         assert _attempt(app, update.format(column)) == "denied", column
 
 
-def test_nobody_deletes_and_the_others_do_not_write(engines) -> None:
-    for role in ("app", "admin", "worker", "credential"):
-        assert _attempt(engines[role], "DELETE FROM whatsapp_flow_keys WHERE false") == "denied"
+def test_only_the_credential_role_deletes_and_the_others_do_not_write(engines) -> None:
+    delete = "DELETE FROM whatsapp_flow_keys WHERE false"
+    assert _attempt(engines["credential"], delete) == "ok"
+    for role in ("app", "admin", "worker"):
+        assert _attempt(engines[role], delete) == "denied", role
     for role in ("admin", "worker", "credential"):
         assert _attempt(engines[role], _INSERT) == "denied", role
 
@@ -355,9 +361,16 @@ async def test_rotation_keeps_the_previous_key_for_24_hours(engines, number, ser
             )
 
     age("23 hours 59 minutes")
+    await service.ensure_key(**_ids(number))
     assert len(_public_pems(number)) == 2
     age("24 hours 1 minute")
     assert _public_pems(number) == [new.public_key_pem]
+
+    erase_expired_flow_keys(_seed().tenant, number.phone)  # another tenant erases nothing
+    assert len(_rows(engines, number)) == 2
+    await service.ensure_key(**_ids(number))
+    assert [row.id for row in _rows(engines, number)] == [new.id]
+    assert len(meta.uploads) == 2
 
 
 async def test_an_interrupted_rotation_is_finished_not_repeated(
@@ -425,6 +438,44 @@ async def test_an_alert_covers_the_wabas_keyed_numbers_and_a_retry_only_the_miss
     meta.uploads.clear()
     assert await service.reupload_for_alert(**alert) == 1
     assert [connection for connection, _ in meta.uploads] == [number.connection]
+
+
+async def test_an_alert_on_a_shared_waba_covers_each_tenant_and_a_retry_only_the_failed(
+    engines, number, service, meta
+) -> None:
+    other = _seed(waba=number.waba)
+    ours, theirs = [await service.ensure_key(**_ids(n)) for n in (number, other)]
+    meta.uploads.clear()
+    # The first tenant in order fails: the other must still get its upload.
+    failing, healthy = sorted((number, other), key=lambda n: n.tenant)
+    meta.fail_before.add(failing.connection)
+    handler = flow_status_handler(
+        resolve=resolve_waba,
+        repo=PostgresFlowStatusRepository(),
+        waba_tenants=tenants_of_waba,
+        reupload_keys=service.reupload_for_alert,
+    )
+    event = ClaimedEvent(
+        id=uuid4(),
+        delivery_id=uuid4(),
+        object="whatsapp_business_account",
+        entry_id=number.waba,
+        field="flows",
+        value={"event": "CLIENT_ERROR_RATE", "errors": [{"error_type": "PUBLIC_KEY_MISSING"}]},
+        attempts=1,
+    )
+    with pytest.raises(WhatsAppApiError):
+        await handler(event)
+    assert [c for c, _ in meta.uploads] == [failing.connection, healthy.connection]
+
+    meta.fail_before.clear()
+    meta.uploads.clear()
+    assert (await handler(event)).status == STATUS_PROCESSED
+    assert [c for c, _ in meta.uploads] == [failing.connection]
+    assert meta.held == {  # each number still holds its own tenant's key
+        number.connection: ours.public_key_pem,
+        other.connection: theirs.public_key_pem,
+    }
 
 
 # --- logs -----------------------------------------------------------------------------------

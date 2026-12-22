@@ -87,7 +87,9 @@ def _resolved(waba_id: str) -> PhoneResolution:
 
 async def test_throttled_then_blocked_and_a_replay_changes_nothing() -> None:
     repo = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"})
-    handler = flow_status_handler(resolve=_resolved, repo=repo, reupload_keys=_Keys())
+    handler = flow_status_handler(
+        resolve=_resolved, repo=repo, waba_tenants=lambda _: [TENANT], reupload_keys=_Keys()
+    )
     throttled = _event("whatsapp_flows_status_throttled_doc.json")
 
     assert (await handler(throttled)).status == STATUS_PROCESSED
@@ -101,7 +103,9 @@ async def test_throttled_then_blocked_and_a_replay_changes_nothing() -> None:
 
 async def test_a_late_creation_event_never_rolls_back_to_draft() -> None:
     repo = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"})
-    handler = flow_status_handler(resolve=_resolved, repo=repo, reupload_keys=_Keys())
+    handler = flow_status_handler(
+        resolve=_resolved, repo=repo, waba_tenants=lambda _: [TENANT], reupload_keys=_Keys()
+    )
     created = {"event": "FLOW_STATUS_CHANGE", "flow_id": FLOW_ID, "new_status": "DRAFT"}
     event = _event("whatsapp_flows_status_throttled_doc.json", value=created)
     assert (await handler(event)).status == STATUS_PROCESSED
@@ -132,7 +136,9 @@ def _alert(*error_types: str, **overrides: Any) -> ClaimedEvent:
 )
 async def test_other_alerts_are_processed_and_change_nothing(event: ClaimedEvent) -> None:
     repo, keys = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"}), _Keys()
-    handler = flow_status_handler(resolve=_resolved, repo=repo, reupload_keys=keys)
+    handler = flow_status_handler(
+        resolve=_resolved, repo=repo, waba_tenants=lambda _: [TENANT], reupload_keys=keys
+    )
     assert (await handler(event)).status == STATUS_PROCESSED
     assert (repo.calls, keys.calls) == (0, [])
 
@@ -149,7 +155,9 @@ async def test_other_alerts_are_processed_and_change_nothing(event: ClaimedEvent
 )
 async def test_a_public_key_alert_uploads_the_key_again_once(event: ClaimedEvent) -> None:
     repo, keys = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"}), _Keys()
-    handler = flow_status_handler(resolve=_resolved, repo=repo, reupload_keys=keys)
+    handler = flow_status_handler(
+        resolve=_resolved, repo=repo, waba_tenants=lambda _: [TENANT], reupload_keys=keys
+    )
     assert (await handler(event)).status == STATUS_PROCESSED
     assert keys.calls == [(TENANT, WABA, event.id)]
     assert repo.calls == 0
@@ -159,7 +167,9 @@ async def test_a_failed_reupload_is_left_for_the_queue_to_retry() -> None:
     async def down(**_: Any) -> int:
         raise RuntimeError("meta down")
 
-    handler = flow_status_handler(resolve=_resolved, repo=_Repo({}), reupload_keys=down)
+    handler = flow_status_handler(
+        resolve=_resolved, repo=_Repo({}), waba_tenants=lambda _: [TENANT], reupload_keys=down
+    )
     with pytest.raises(RuntimeError, match="meta down"):
         await handler(_event(KEY_ALERT))
 
@@ -175,15 +185,20 @@ async def test_unresolved_waba_writes_nothing(outcome, expected) -> None:
     repo = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"})
     keys = _Keys()
     handler = flow_status_handler(
-        resolve=lambda _: PhoneResolution(outcome=outcome), repo=repo, reupload_keys=keys
+        resolve=lambda _: PhoneResolution(outcome=outcome),
+        repo=repo,
+        waba_tenants=lambda _: [],
+        reupload_keys=keys,
     )
     assert (await handler(_event("whatsapp_flows_status_blocked_doc.json"))).status == expected
-    assert (await handler(_event(KEY_ALERT))).status == expected
+    assert (await handler(_event(KEY_ALERT))).status == STATUS_ORPHAN
     assert (repo.calls, keys.calls) == (0, [])
 
 
 async def test_off_contract_is_dead_and_other_fields_unsupported() -> None:
-    handler = flow_status_handler(resolve=_resolved, repo=_Repo({}), reupload_keys=_Keys())
+    handler = flow_status_handler(
+        resolve=_resolved, repo=_Repo({}), waba_tenants=lambda _: [TENANT], reupload_keys=_Keys()
+    )
     dead = await handler(_event("whatsapp_flows_status_blocked_doc.json", value={"x": 1}))
     assert (dead.status, dead.error) == (STATUS_DEAD, "contract_violation")
     no_ids = await handler(

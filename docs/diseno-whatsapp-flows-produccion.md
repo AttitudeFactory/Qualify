@@ -237,7 +237,11 @@ health check de Meta.
   generar → **guardar** → subir → activar: si el proceso se cae entre medio, Meta nunca queda con una
   clave que Qualify no tiene, y la siguiente llamada termina la subida pendiente. Las alertas las
   procesa el worker del webhook, una subida por evento; como la alerta nombra el Flow y no el número,
-  se re-sube la clave de todos los números de esa WABA que tengan una. El aviso al operador queda
+  se re-sube la clave de todos los números de esa WABA que tengan una, negocio por negocio cuando
+  varios la comparten. Una clave privada vencida se borra en el siguiente `ensure_key` o `rotate_key`
+  de ese número, así que puede vivir más de 24 h (ya sin usarse) hasta entonces: **a revisar en E-7**.
+  **Al re-registrar un número hay que rotar** (`rotate_key`): Meta exige subir la clave otra vez y
+  `ensure_key` no vuelve a subir una que ya consta como subida. El aviso al operador queda
   para E-6. **Sin verificar en vivo** (E-0): la forma del `GET` (el ejemplo de Meta no es JSON válido)
   y los nombres del error en el webhook, que la documentación escribe de tres maneras
   (`PUBLIC_KEY_MISSING`, `public-key-missing`, `public-key-signiture-verification`); se aceptan todas.
