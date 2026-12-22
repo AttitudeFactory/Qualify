@@ -87,6 +87,12 @@ class Repo:
                     row, replaced_by_flow_id=flow_id, replaced_at=datetime.now(UTC)
                 )
 
+    def mark_replaced(self, *, tenant_id: UUID, flow_id: UUID, by_flow_id: UUID) -> None:
+        if self.rows[flow_id].replaced_at is None:
+            self.rows[flow_id] = replace(
+                self.rows[flow_id], replaced_by_flow_id=by_flow_id, replaced_at=datetime.now(UTC)
+            )
+
 
 class Meta:
     """The fake Graph client."""

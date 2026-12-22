@@ -181,3 +181,28 @@ def test_another_business_never_gets_or_touches_a_live_form(world: LiveWorld) ->
     repo.take_over(tenant_id=OTHER_TENANT, flow_id=live.id, phone_number_row_id=world.phone)
     kept = repo.get(tenant_id=world.tenant, flow_id=live.id)
     assert kept is not None and kept.replaced_at is None
+
+
+def test_turning_live_off_sends_the_fixed_form_and_publishing_turns_it_on_again(
+    world: LiveWorld,
+) -> None:
+    fixed, live = world.fixed(), world.go_live()
+    with tenant_session(world.tenant) as session:
+        row = session.get(WhatsAppPhoneNumber, world.phone)
+        assert row is not None
+        ref, connection = WabaRef(row.waba_id, row.id), row.connection_id
+    service = FlowService(repo, None, lambda **_: ref, chats=None)  # type: ignore[arg-type]
+    calls = list(world.meta.calls)
+    turned, stays = service.turn_off_live(tenant_id=world.tenant, connection_id=connection)
+    assert ([f.id for f in turned], stays.id) == ([live.id], fixed.id)
+    assert world.sent() == (fixed.id, False) and world.meta.calls == calls
+    off = repo.get(tenant_id=world.tenant, flow_id=live.id)
+    assert off is not None and off.replaced_by_flow_id == fixed.id and off.replaced_at
+    assert load_flow_spec(world.tenant, live.id) is not None  # open forms keep working
+    assert service.turn_off_live(tenant_id=world.tenant, connection_id=connection) == ([], None)
+
+    assert world.go_live().id == live.id
+    assert world.sent() == (live.id, True)
+    back = repo.get(tenant_id=world.tenant, flow_id=live.id)
+    assert back is not None and back.replaced_at is None and back.replaced_by_flow_id is None
+    assert len(world.keys) == 1

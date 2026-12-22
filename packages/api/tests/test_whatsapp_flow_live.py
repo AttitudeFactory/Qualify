@@ -4,9 +4,12 @@ through `flow_endpoint`'s own answers, so the form and its endpoint cannot drift
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -23,12 +26,21 @@ from qualify_api.whatsapp.flow_builder import (
     spec_hash,
 )
 from qualify_api.whatsapp.flow_endpoint import Offer, OfferedProduct, answer, static_answer
+from qualify_api.whatsapp.flow_keys import FlowKeyStatus
 from qualify_api.whatsapp.flow_token import SECRET_ENV, sign_flow_token
 from qualify_api.whatsapp.flows import FlowRecord, LiveEndpoint
 from qualify_api.whatsapp.handler import read_flow_reply
 from qualify_api.whatsapp.orders import flow_order_text
 
-from .test_whatsapp_order_flow import PHONE, SPEC, TENANT, World, _cli, _other_spec
+from .test_whatsapp_order_flow import (
+    CONNECTION,
+    PHONE,
+    SPEC,
+    TENANT,
+    World,
+    _cli,
+    _other_spec,
+)
 
 AREPA = OfferedProduct("p-arepa", "Arepa", Decimal("6000.00"), "COP", stock=3)
 JUGO = OfferedProduct("p-jugo", "Jugo", None, "", stock=None)
@@ -331,7 +343,9 @@ def _live_cli(
     fixed: list[FlowRecord],
     *args: str,
     on_sale: bool = True,
+    allowed: str = str(TENANT),
 ) -> int:
+    monkeypatch.setenv(flows_cli.LIVE_TENANTS_ENV, allowed)
     monkeypatch.setattr(flows_cli, "sells_anything", lambda *_: on_sale)
     monkeypatch.setattr(flows_cli, "list_order_flows", lambda *_: fixed)
     monkeypatch.setattr(flows_cli, "production_flow_key_service", lambda: _KeyService(world))
@@ -412,3 +426,144 @@ def test_the_fixed_form_did_not_change() -> None:
 
 
 HASH_BEFORE_LIVE = "9e08431071d2e14556006094e4802cfafcaa7fcf627347fa7c4f055bb157b2ec"
+
+
+# --- the off switch, the allowlist and the key rotation (m-25379656) --------------------------
+
+
+def _on(monkeypatch: pytest.MonkeyPatch) -> tuple[World, FlowRecord, FlowRecord]:
+    monkeypatch.setenv("QUALIFY_PUBLIC_URL", "https://q.test")
+    world = World()
+    fixed = world.run(publish=True).flow
+    assert _live_cli(world, monkeypatch, [fixed], "--publish") == 0
+    (live,) = [f for f in world.repo.rows.values() if f.endpoint_mode == "live"]
+    return world, fixed, live
+
+
+def test_cli_off_marks_live_replaced_by_the_fixed_form_without_calling_meta(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world, fixed, live = _on(monkeypatch)
+    monkeypatch.delenv("QUALIFY_PUBLIC_URL")  # not needed to turn it off
+    calls = list(world.meta.calls)
+    assert _live_cli(world, monkeypatch, [fixed], "--off", "--dry-run", allowed="") == 0
+    assert world.repo.rows[live.id].replaced_at is None
+    assert "se apagaría" in capsys.readouterr().out
+    assert _live_cli(world, monkeypatch, [fixed], "--off", allowed="") == 0
+    off = world.repo.rows[live.id]
+    assert off.replaced_by_flow_id == fixed.id and off.replaced_at is not None
+    assert world.repo.rows[fixed.id].replaced_at is None and world.meta.calls == calls
+    assert _live_cli(world, monkeypatch, [fixed], "--off", allowed="") == 0
+    assert "ya está apagado" in capsys.readouterr().out
+    assert world.repo.rows[live.id] == off
+
+
+def test_cli_off_refuses_without_a_fixed_form_that_can_be_sent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world, fixed, live = _on(monkeypatch)
+    world.repo.rows[fixed.id] = replace(fixed, status="BLOCKED")
+    assert _live_cli(world, monkeypatch, [], "--off") == flows_cli.EXIT_USAGE
+    assert world.repo.rows[live.id].replaced_at is None
+    assert "no hay un formulario fijo" in capsys.readouterr().err
+
+
+def test_a_live_form_turned_off_is_deprecated_only_after_7_days_and_then_made_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, fixed, live = _on(monkeypatch)
+    assert _live_cli(world, monkeypatch, [fixed], "--off") == 0
+
+    def deprecate(after: timedelta) -> list[str]:
+        class Synced:
+            async def sync_from_meta(self, **_: Any) -> None:
+                return None
+
+        class NoCampaigns:
+            def list_campaigns(self, **_: Any) -> list[Any]:
+                return []
+
+        world.repo.recent_sends = lambda **_: []  # type: ignore[method-assign]
+        results = asyncio.run(
+            world.service.deprecate_replaced(
+                tenant_id=TENANT,
+                connection_id=CONNECTION,
+                templates=world.templates,
+                template_sync=Synced(),
+                campaigns=NoCampaigns(),
+                now=datetime.now(UTC) + after,
+                dry_run=True,
+            )
+        )
+        return [r.outcome for r in results]
+
+    assert deprecate(timedelta(days=6)) == ["too_recent"]
+    assert deprecate(timedelta(days=8)) == ["would_deprecate"]
+    world.repo.set_status(tenant_id=TENANT, flow_id=live.id, status="DEPRECATED")
+    world.meta.flows = [
+        replace(f, status="DEPRECATED") if f.id == live.meta_flow_id else f
+        for f in world.meta.flows
+    ]
+    assert _live_cli(world, monkeypatch, [fixed], "--publish") == 0
+    (again,) = [
+        f for f in world.repo.rows.values() if f.endpoint_mode == "live" and f.id != live.id
+    ]
+    assert (again.status, again.replaced_at) == ("PUBLISHED", None)
+
+
+@pytest.mark.parametrize(
+    "allowed, message",
+    [
+        ("", "no está autorizado"),
+        (str(uuid4()), "no está autorizado"),
+        (f"{TENANT},bianki", "no es un UUID"),
+    ],
+)
+def test_cli_publishes_live_only_for_listed_businesses(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    allowed: str,
+    message: str,
+) -> None:
+    monkeypatch.setenv("QUALIFY_PUBLIC_URL", "https://q.test")
+    world = World()
+    fixed = [world.run(publish=True).flow]
+    calls = list(world.meta.calls)
+    code = _live_cli(world, monkeypatch, fixed, "--publish", allowed=allowed)
+    assert code == flows_cli.EXIT_USAGE and world.meta.calls == calls
+    assert message in capsys.readouterr().err
+    assert _live_cli(world, monkeypatch, fixed, "--publish", "--dry-run", allowed=allowed) == 0
+    assert _live_cli(world, monkeypatch, fixed, allowed=allowed) == 0  # a DRAFT reaches nobody
+
+
+class _Rotation:
+    def __init__(self, signature: str = "VALID") -> None:
+        self.signature, self.calls = signature, []
+
+    async def rotate_key(self, **ids: UUID) -> object:
+        self.calls.append(("rotate", ids))
+        return SimpleNamespace(public_key_pem="PUBLIC-KEY-PEM")
+
+    async def read_signature_status(self, **ids: UUID) -> FlowKeyStatus:
+        self.calls.append(("status", ids))
+        return FlowKeyStatus(self.signature, True)
+
+
+@pytest.mark.parametrize("signature, code", [("VALID", 0), ("MISMATCH", 1)])
+def test_cli_rotate_key_rotates_and_says_what_meta_answers(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    signature: str,
+    code: int,
+) -> None:
+    world, keys = World(), _Rotation(signature)
+    monkeypatch.setattr(flows_cli, "business_name", lambda _: "Bianki")
+    monkeypatch.setattr(flows_cli, "numbers_of", lambda _: [(PHONE, CONNECTION, "+57 1")])
+    args = ["--tenant", str(TENANT), "--rotate-key"]
+    assert flows_cli.main([*args, "--dry-run"], keys=keys) == 0 and keys.calls == []
+    assert flows_cli.main(args, keys=keys) == code
+    ids = {"tenant_id": TENANT, "phone_row_id": PHONE}
+    assert keys.calls == [("rotate", ids), ("status", ids)]
+    out = capsys.readouterr().out
+    assert signature in out and "PUBLIC-KEY-PEM" not in out
+    assert world.meta.calls == []
