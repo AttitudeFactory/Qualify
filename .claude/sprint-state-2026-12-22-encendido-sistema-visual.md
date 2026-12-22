@@ -39,7 +39,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | corrigiendo la segunda revisión; medición pagada (≤ US$1) solo después de revisar |
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
-| 3 | m-25042555 generador de propuestas | creative-engineer (opus) | en construcción (`feat/m-25042555-generador-propuestas`, encadenada a m-25042551 (a)); migración 0206 si hace falta |
+| 3 | m-25042555 generador de propuestas | creative-engineer (opus) | construido `09f05374` (0206; ~US$0,24 por ronda estimado; B1–B4 hechos); revisión de Opus en curso. Orden de fusión: 25042551 → 25042550 → 25382003 → este. Medición ~US$1,44 (tope US$2) solo después de revisar |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166 la pieza usa el estilo activo | creative-engineer (opus) | diseño listo (`eval-out/specs/m-25192166-diseno.md`): tres PR; espera en main m-25042551 (a), m-25042550 y m-25382003. Riesgo a cubrir en el PR 1: el control «apruebas lo que viste» solo reconoce `layer_still` |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
@@ -51,7 +51,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042551 (a). Siguen: 1. m-25381945 (3 ajustes cortos) · 2. m-25382003, al llegar su revisión de código · 3. m-25042551 (b), después de (a) · 4. m-25382506 (formatos que faltan)
+En curso: m-25042551 (a), m-25381945, m-25042550. Siguen: 1. m-25382003, al llegar su revisión de código · 2. m-25042551 (b), después de (a) · 3. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
