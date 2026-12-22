@@ -107,7 +107,7 @@ def test_a_generation_writes_each_still_s_root_layer_on_its_base(
         assert all(row.base_asset_id == bases[row.position] for row in layers)
         assert {row.source for row in layers} == {"model"}
         assert layers[0].model_id == "claude-sonnet-5-5" and layers[0].prompt_version == "capa-v1"
-        assert layers[0].pipeline_version == "image-pipeline-layer-v1"
+        assert layers[0].pipeline_version == "image-pipeline-layer-v2"
         assert layers[0].version_id == version
 
 
