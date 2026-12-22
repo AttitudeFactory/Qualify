@@ -4,6 +4,7 @@
     just wa-flow-probe serve [--key PEM ...] [--delay 12 --delay-on data_exchange]
     just wa-flow-probe upload-key --phone-number-id <id> --confirm
     just wa-flow-probe key-status --phone-number-id <id> --confirm
+    (a second test number also needs --second-test-phone-number-id <the same id>)
 
 DEV ONLY. `serve` answers the two-screen Flow of `flow_probe_flow.json` with invented
 products and writes each decrypted request, redacted, to the output folder. It needs
@@ -39,6 +40,12 @@ from qualify_api.whatsapp.flow_crypto import FlowDecryptError, decrypt_request, 
 
 #: Gitignored: throwaway keys and captures.
 DEFAULT_DIR: Final = Path(".flow-probe")
+#: Test number of the test WABA (`docs/plan-modulo-whatsapp-cloud-api.md` §10).
+TEST_PHONE_NUMBER_IDS: Final = frozenset({"1393787420477981"})
+#: Bianki's real number (same doc): refused even with the second-number flag.
+CLIENT_PHONE_NUMBER_IDS: Final = frozenset({"1355617947639492"})
+#: For the probe's Meta calls only; the app's own client keeps `QUALIFY_META_API_VERSION`.
+GRAPH_VERSION: Final = "v26.0"
 PRODUCTS: Final = [
     {"id": "arepa_prueba", "title": "Arepa de prueba"},
     {"id": "jugo_prueba", "title": "Jugo de prueba"},
@@ -47,19 +54,22 @@ MAX_BODY_BYTES: Final = 1_000_000
 _TOKEN_ENV: Final = "QUALIFY_WA_SYSTEM_USER_TOKEN"
 _SECRET_ENV: Final = "QUALIFY_META_APP_SECRET"
 #: Request values kept in captures; every other value is redacted (allowlist, not denylist).
-_SAFE_KEYS: Final = frozenset(
-    {"version", "action", "screen", "product", "status", "error", "error_message"}
-)
+_SAFE_KEYS: Final = frozenset({"version", "action", "screen", "status", "error", "error_message"})
 
 
 def redact_request(value: Any, key: str = "") -> Any:
-    """Keep the shape and the names; drop every value not in `_SAFE_KEYS`."""
+    """Keep the shape and the names; a value survives only as a short string under a
+    `_SAFE_KEYS` name, or as one of our own product ids."""
     if isinstance(value, dict):
         return {k: redact_request(v, k) for k, v in value.items()}
     if isinstance(value, list):
         return [redact_request(v, key) for v in value]
-    if key in _SAFE_KEYS:
-        return value
+    if isinstance(value, str):
+        limit = 200 if key == "error_message" else 64
+        if key in _SAFE_KEYS and len(value) <= limit:
+            return value
+        if key == "product" and any(p["id"] == value for p in PRODUCTS):
+            return value
     return f"<redacted:{type(value).__name__}>"
 
 
@@ -157,10 +167,19 @@ class _Handler(BaseHTTPRequestHandler):
             server.record("bad_signature", {"path": path, "status": 432})
             self._send(432)
             return
+        envelope: Any = None
         try:
-            request = decrypt_request(json.loads(raw), server.keys)
-        except (ValueError, FlowDecryptError):
-            server.record("undecryptable", {"path": path, "status": 421})
+            envelope = json.loads(raw)
+            request = decrypt_request(envelope, server.keys)
+        except (ValueError, FlowDecryptError) as exc:
+            failure = {
+                "path": path,
+                "status": 421,
+                "stage": getattr(exc, "stage", "body"),
+                "lengths": getattr(exc, "lengths", {}),
+                "envelope": envelope,
+            }
+            server.record("undecryptable", failure)
             self._send(421)
             return
         action = str(request.payload.get("action"))
@@ -168,6 +187,8 @@ class _Handler(BaseHTTPRequestHandler):
             "path": path,
             "key": server.key_names[request.key_index],
             "request": redact_request(request.payload),
+            # Unredacted but encrypted to the throwaway key: raw material for E-3 fixtures.
+            "envelope": envelope,
         }
         try:
             response = answer(request.payload)
@@ -215,42 +236,28 @@ def keygen(out: Path) -> Path:
     return public_path
 
 
-async def _encryption_call(
-    phone_number_id: str, token: str, public_key: str | None
-) -> httpx.Response:
-    """[DOC] `POST/GET /{PHONE_NUMBER_ID}/whatsapp_business_encryption`."""
+async def _graph_call(path: str, token: str, data: dict[str, str] | None = None) -> httpx.Response:
+    """GET `path`, or POST `data` to it, on `GRAPH_VERSION`."""
     graph = _InjectedAuthClient(token, scheme="Bearer")
-    url = f"{MetaOAuthSettings.from_env().graph_url}/{phone_number_id}/whatsapp_business_encryption"
+    base = MetaOAuthSettings.from_env().graph_base_url.rstrip("/")
+    url = f"{base}/{GRAPH_VERSION}/{path}"
     try:
-        if public_key is None:
+        if data is None:
             return await graph.get(url)
-        return await graph.post(url, data={"business_public_key": public_key})
+        return await graph.post(url, data=data)
     finally:
         await graph.aclose()
 
 
-def _meta_command(args: argparse.Namespace) -> int:
-    if not args.confirm:
-        print("this calls real Meta: repeat with --confirm", file=sys.stderr)
-        return 2
-    if not args.phone_number_id.isdigit():
-        print("--phone-number-id must be digits", file=sys.stderr)
-        return 2
-    token = os.environ.get(_TOKEN_ENV)
-    if not token:
-        print(f"set {_TOKEN_ENV} in the environment", file=sys.stderr)
-        return 2
-    public_key = None
-    if args.command == "upload-key":
-        public_key = args.public_key.read_text(encoding="ascii")
-        if "BEGIN PUBLIC KEY" not in public_key:
-            print(f"{args.public_key} is not a PEM public key", file=sys.stderr)
-            return 2
+def _meta_request(
+    path: str, token: str, data: dict[str, str] | None = None
+) -> dict[str, Any] | None:
+    """The JSON of a 200, else None after printing codes only (never the body or token)."""
     try:
-        response = asyncio.run(_encryption_call(args.phone_number_id, token, public_key))
+        response = asyncio.run(_graph_call(path, token, data))
     except httpx.TransportError:
         print("transport failure calling Meta", file=sys.stderr)
-        return 1
+        return None
     try:
         body = response.json()
     except ValueError:
@@ -262,10 +269,58 @@ def _meta_command(args: argparse.Namespace) -> int:
             f"subcode={error.get('error_subcode')}",
             file=sys.stderr,
         )
-        return 1
+        return None
+    return body
+
+
+def _is_test_number(phone_number_id: str, second: str | None) -> bool:
+    if phone_number_id in CLIENT_PHONE_NUMBER_IDS:
+        return False
+    if phone_number_id in TEST_PHONE_NUMBER_IDS:
+        return True
+    return phone_number_id.isdigit() and phone_number_id == second
+
+
+def _meta_command(args: argparse.Namespace) -> int:
+    if not args.confirm:
+        print("this calls real Meta: repeat with --confirm", file=sys.stderr)
+        return 2
+    if not _is_test_number(args.phone_number_id, args.second_test_phone_number_id):
+        print(
+            f"{args.phone_number_id} is not a test number: refused. A second TEST number needs "
+            "--second-test-phone-number-id with the same id",
+            file=sys.stderr,
+        )
+        return 2
+    token = os.environ.get(_TOKEN_ENV)
+    if not token:
+        print(f"set {_TOKEN_ENV} in the environment", file=sys.stderr)
+        return 2
+    public_key = None
+    if args.command == "upload-key":
+        public_key = args.public_key.read_text(encoding="ascii")
+        if "BEGIN PUBLIC KEY" not in public_key:
+            print(f"{args.public_key} is not a PEM public key", file=sys.stderr)
+            return 2
+    path = f"{args.phone_number_id}/whatsapp_business_encryption"
     if public_key is not None:
+        number = _meta_request(
+            f"{args.phone_number_id}?fields=display_phone_number,verified_name", token
+        )
+        if number is None:
+            return 1
+        print(
+            f"number: {number.get('display_phone_number')} "
+            f"verified_name={number.get('verified_name')!r}"
+        )
+        body = _meta_request(path, token, {"business_public_key": public_key})
+        if body is None:
+            return 1
         print(f"uploaded: success={body.get('success')}")
         return 0
+    body = _meta_request(path, token)
+    if body is None:
+        return 1
     # The docs show the fields at the top level; a `data` list is accepted too.
     row = (body.get("data") or [body])[0]
     print(f"business_public_key_signature_status={row.get('business_public_key_signature_status')}")
@@ -292,6 +347,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         meta = commands.add_parser(name, help="calls real Meta")
         meta.add_argument("--phone-number-id", required=True)
         meta.add_argument("--confirm", action="store_true")
+        meta.add_argument("--second-test-phone-number-id")
         if name == "upload-key":
             meta.add_argument("--public-key", type=Path, default=DEFAULT_DIR / "key/public.pem")
     return parser.parse_args(argv)

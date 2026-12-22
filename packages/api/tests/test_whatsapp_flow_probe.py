@@ -125,6 +125,19 @@ def test_probe_rejects_bad_signature_and_undecryptable(server: flow_probe.ProbeS
     assert _post(server, raw, secret="other").status_code == 432
     assert _post(server, raw).status_code == 421
     assert _post(server, b"not json").status_code == 421
+    captures = [
+        json.loads(p.read_text(encoding="utf-8")) for p in sorted(server.out.glob("*.json"))
+    ]
+    assert [c.get("stage") for c in captures] == [None, "rsa", "body"]
+    assert captures[1]["lengths"] == {"encrypted_aes_key": 256, "iv": 16}
+    assert captures[1]["envelope"] == json.loads(raw)
+
+
+def test_redaction_bounds_the_values_it_keeps() -> None:
+    kept = flow_probe.redact_request(
+        {"data": {"product": "Ana Perez", "status": "x" * 65, "error_message": "y" * 201}}
+    )
+    assert kept["data"] == dict.fromkeys(("product", "status", "error_message"), "<redacted:str>")
 
 
 def test_keygen_never_overwrites(tmp_path: Path) -> None:
@@ -133,23 +146,53 @@ def test_keygen_never_overwrites(tmp_path: Path) -> None:
     assert flow_probe.main(["keygen", "--out", str(tmp_path)]) == 2
 
 
-def test_meta_commands_need_confirm_and_never_print_the_token(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_meta_commands_only_touch_test_numbers_and_never_print_the_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    calls: list[tuple[str, str | None]] = []
+    calls: list[tuple[str, dict[str, str] | None]] = []
 
-    async def fake(phone: str, token: str, public_key: str | None) -> httpx.Response:
-        calls.append((phone, public_key))
-        return httpx.Response(200, json={"business_public_key_signature_status": "VALID"})
+    async def fake(path: str, token: str, data: dict[str, str] | None = None) -> httpx.Response:
+        calls.append((path, data))
+        return httpx.Response(
+            200,
+            json={
+                "business_public_key_signature_status": "VALID",
+                "display_phone_number": "+1 555 000",
+                "verified_name": "Prueba",
+                "success": True,
+            },
+        )
 
-    monkeypatch.setattr(flow_probe, "_encryption_call", fake)
+    monkeypatch.setattr(flow_probe, "_graph_call", fake)
     monkeypatch.setenv("QUALIFY_WA_SYSTEM_USER_TOKEN", "tok-123")
-    argv = ["key-status", "--phone-number-id", "42"]
-    assert flow_probe.main(argv) == 2
+    test_id = "1393787420477981"
+    public_key = tmp_path / "public.pem"
+    public_key.write_text("-----BEGIN PUBLIC KEY-----\n", encoding="ascii")
+    refused = (
+        ["key-status", "--phone-number-id", test_id],  # no --confirm
+        ["key-status", "--phone-number-id", "42", "--confirm"],
+        ["upload-key", "--phone-number-id", "42", "--confirm", "--public-key", str(public_key)],
+        ["key-status", "--phone-number-id", "42", "--confirm",
+         "--second-test-phone-number-id", "43"],
+        ["key-status", "--phone-number-id", "1355617947639492", "--confirm",
+         "--second-test-phone-number-id", "1355617947639492"],
+    )  # fmt: skip
+    for argv in refused:
+        assert flow_probe.main(argv) == 2
     assert calls == []
-    assert flow_probe.main([*argv, "--confirm"]) == 0
+
+    second = ["key-status", "--phone-number-id", "42", "--confirm"]
+    assert flow_probe.main([*second, "--second-test-phone-number-id", "42"]) == 0
+    calls.clear()
+    argv = ["upload-key", "--phone-number-id", test_id, "--confirm", "--public-key"]
+    assert flow_probe.main([*argv, str(public_key)]) == 0
+    assert [(path.split("?")[0], data is None) for path, data in calls] == [
+        (test_id, True),
+        (f"{test_id}/whatsapp_business_encryption", False),
+    ]
     printed = capsys.readouterr()
     assert "signature_status=VALID" in printed.out
+    assert "number: +1 555 000 verified_name='Prueba'" in printed.out
     assert "tok-123" not in printed.out + printed.err
 
 

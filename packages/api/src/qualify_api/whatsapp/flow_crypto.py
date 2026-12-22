@@ -25,7 +25,13 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
 class FlowDecryptError(Exception):
-    """The request cannot be decrypted: the endpoint answers 421. Carries no request data."""
+    """The request cannot be decrypted: the endpoint answers 421. Carries no request data,
+    only the failing stage (`envelope`, `rsa`, `aes_gcm`, `payload`) and byte lengths."""
+
+    def __init__(self, stage: str, **lengths: int) -> None:
+        super().__init__(f"cannot decrypt at {stage}")
+        self.stage = stage
+        self.lengths = lengths
 
 
 @dataclass(frozen=True)
@@ -52,17 +58,27 @@ def decrypt_request(body: Any, private_keys: Sequence[rsa.RSAPrivateKey]) -> Flo
             for name in ("encrypted_flow_data", "encrypted_aes_key", "initial_vector")
         )
     except (KeyError, TypeError, ValueError) as exc:
-        raise FlowDecryptError("malformed envelope") from exc
+        raise FlowDecryptError("envelope") from exc
+    stage = "rsa"
+    lengths = {"encrypted_aes_key": len(wrapped_key), "iv": len(iv)}
     for index, key in enumerate(private_keys):
         try:
             aes_key = key.decrypt(wrapped_key, _oaep())
-            payload = json.loads(AESGCM(aes_key).decrypt(iv, data, None))
+        except ValueError:
+            continue
+        stage, lengths["aes_key"] = "aes_gcm", len(aes_key)
+        try:
+            plain = AESGCM(aes_key).decrypt(iv, data, None)
         except (ValueError, InvalidTag):
             continue
+        try:
+            payload = json.loads(plain)
+        except ValueError as exc:
+            raise FlowDecryptError("payload", **lengths) from exc
         if not isinstance(payload, dict):
-            raise FlowDecryptError("payload is not an object")
+            raise FlowDecryptError("payload", **lengths)
         return FlowRequest(payload=payload, aes_key=aes_key, iv=iv, key_index=index)
-    raise FlowDecryptError("no candidate key opens the request")
+    raise FlowDecryptError(stage, **lengths)
 
 
 def encrypt_response(payload: Mapping[str, Any], aes_key: bytes, iv: bytes) -> str:
