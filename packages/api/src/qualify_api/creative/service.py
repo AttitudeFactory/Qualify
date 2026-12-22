@@ -4367,7 +4367,7 @@ class ContentService:
         # run that already paid one (a vendor task, a queue checkpoint): it goes on.
         check = getattr(self._media, "missing_key", None)
         missing = (
-            check(tenant_id, brief)
+            check(tenant_id, brief, kept.slides if kept is not None else ())
             if callable(check) and not tasks and not has_paid_steps()
             else None
         )

@@ -3,6 +3,7 @@ service and the real media producer, offline, over scripted vendors."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,16 +19,18 @@ from qualify_creative.enums import (
 from qualify_creative.pricing import JsonPricingTable
 from qualify_creative.providers import ResolvedKey
 from qualify_creative.router import CreativeRouter
-from qualify_creative.schemas import CarouselSlide, ContentBrief
+from qualify_creative.schemas import CarouselSlide, ContentBrief, MediaInputs
 
 from qualify_api.creative.fsm import DRAFTING, FAILED, GENERATED
-from qualify_api.creative.media import UNAVAILABLE_TEXT, MediaProducer
+from qualify_api.creative.media import UNAVAILABLE_TEXT, MediaOutcome, MediaProducer
 from qualify_api.creative.pipeline import PipelineStore, Preparation, preparing
+from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
 from qualify_api.creative.vendor_tasks import PENDING, VendorTaskRecord
 from qualify_api.creative.voice_access import BrandVoiceResolver
 
 from . import test_content_service as service_fakes
 from . import test_creative_media_byteplus as media_fakes
+from . import test_gallery_finish as gallery_fakes
 
 
 class Keys:
@@ -139,11 +142,25 @@ def test_a_resumed_task_is_not_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
     assert awaited == [[("omnihuman-1", "oh-1", "o")]]
 
 
-@pytest.mark.parametrize("paid", [True, False])
+def _step(**values: Any) -> dict[str, Any]:
+    return {"request": {}, "result": None, "error": None, "job_id": None, **values}
+
+
+@pytest.mark.parametrize(
+    ("row", "paid"),
+    [
+        (_step(result={}), True),
+        (_step(error="in_flight"), True),
+        (_step(job_id=uuid4()), True),
+        (_step(), False),  # saved, never sent: nothing was paid
+        (None, False),
+    ],
+    ids=["result", "error", "job", "saved-only", "no-row"],
+)
 def test_a_queue_repeat_with_a_paid_step_is_not_blocked(
-    paid: bool, monkeypatch: pytest.MonkeyPatch
+    row: dict[str, Any] | None, paid: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rows: dict[int, Any] = {0: {"request": {}}} if paid else {}
+    rows: dict[int, Any] = {0: row} if row is not None else {}
 
     def save(self: Any, run: Any, step: int, request: Any, job_id: Any) -> Any:
         return rows.setdefault(step, {"request": request})
@@ -208,3 +225,114 @@ def test_each_piece_asks_only_for_the_keys_it_pays(brief: ContentBrief, needed: 
 def test_a_flyer_composed_locally_needs_no_key() -> None:
     producer = _producer(Keys("seedream"), generated_ad_images=False)
     assert producer.missing_key(media_fakes.TENANT_ID, _flyer(AdImageMode.PRODUCT)) is None
+
+
+def test_a_regeneration_without_a_key_keeps_the_previous_version() -> None:
+    run = Run()
+    assert run.generate().status == GENERATED
+    before = (dict(run.repo.variants), list(run.repo.media[run.draft_id]), list(run.repo.usage))
+    run.producer._credentials.missing.add("seed_speech")
+    # «Pedir otra versión»: a new revision of the same draft, drafting again
+    run.repo.bump_revision(tenant_id=service_fakes.TENANT_ID, draft_id=run.draft_id)
+    run.repo.update_status(
+        tenant_id=service_fakes.TENANT_ID,
+        draft_id=run.draft_id,
+        new_status=DRAFTING,
+        failure_reason=None,
+    )
+    calls = list(run.calls)
+    draft = run.generate()
+    assert run.calls == calls
+    assert draft.status == GENERATED
+    assert draft.failure_detail is not None
+    assert draft.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
+    assert UNAVAILABLE_TEXT.rstrip(".") in draft.failure_detail
+    assert (run.repo.variants, run.repo.media[run.draft_id], run.repo.usage) == before
+
+
+# -- «Crear las que faltan» -------------------------------------------------------------
+
+KEPT = (gallery_fakes.SLIDE_1, gallery_fakes.SLIDE_2, gallery_fakes.SLIDE_3)
+
+
+def _resume(
+    missing: str, *, kept: int, price: str = ""
+) -> tuple[Any, media_fakes.FakeSeedream, Any]:
+    """A three-slide gallery that failed with `kept` slides made, finished while the key
+    of `missing` is not there."""
+    brief = gallery_fakes._gallery_brief()
+    brief = brief.model_copy(
+        update={"media": MediaInputs(slides=brief.media.slides, price_line=price)}
+    )
+    failed = MediaOutcome(
+        media=KEPT[:kept], failure=FailureReason.PROVIDER_ERROR.value, detail="Se cortó."
+    )
+    repo = gallery_fakes.VersionedRepository()
+    service, _, _ = service_fakes.make_service(
+        router=service_fakes.FakeRouter([service_fakes.ok_outcome(service_fakes.copy_dict())]),
+        kit=service_fakes.make_kit(),
+        voice=service_fakes.make_voice(),
+        repo=repo,
+        media=gallery_fakes.ScriptedMedia(failed),
+    )
+    draft_id = repo.seed_draft(brief)
+    ids = {"tenant_id": service_fakes.TENANT_ID, "draft_id": draft_id}
+    service.run_generation(**ids)
+    seedream = media_fakes.FakeSeedream()
+    service._media = _producer(Keys(missing), seedream)
+    service.finish_gallery(**ids, user_id=service_fakes.USER_ID)
+    service.run_generation(**ids)
+    return repo.drafts[draft_id], seedream, repo.versions[draft_id][-1]
+
+
+def test_finishing_a_gallery_without_the_image_key_keeps_its_slides() -> None:
+    draft, seedream, (revision, status, variants, made) = _resume("seedream", kept=2)
+    assert draft.status == FAILED and seedream.requests == []
+    assert draft.failure_detail is not None
+    assert draft.failure_detail.startswith(UNAVAILABLE_TEXT)
+    assert (revision, status, len(variants)) == (2, "failed", 1)
+    assert [m.object_key for m in made] == [m.object_key for m in KEPT[:2]]
+
+
+def test_finishing_a_gallery_with_every_slide_made_needs_no_image_key() -> None:
+    draft, seedream, _ = _resume("seedream", kept=3)
+    assert draft.status == GENERATED and seedream.requests == []
+
+
+def test_finishing_a_gallery_asks_no_claude_key_without_a_price() -> None:
+    draft, seedream, _ = _resume("anthropic", kept=2)
+    assert draft.status == GENERATED and len(seedream.requests) == 1
+
+
+def test_finishing_a_priced_gallery_needs_the_claude_key_before_any_scene(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QUALIFY_IMAGE_LAYER", "on")
+    draft, seedream, _ = _resume("anthropic", kept=2, price="$18.000")
+    assert draft.status == FAILED and seedream.requests == []
+
+
+@pytest.mark.parametrize(
+    ("layer", "price", "base_key", "needed"),
+    [
+        ("on", "$18.000", None, "seedream"),  # a priced still without its base: made again
+        ("on", "$18.000", "base.png", None),
+        ("off", "$18.000", None, None),
+        ("on", "", None, None),
+    ],
+    ids=["no-base", "base-kept", "layer-off", "no-price"],
+)
+def test_a_kept_still_is_paid_again_only_when_its_price_needs_a_lost_base(
+    layer: str,
+    price: str,
+    base_key: str | None,
+    needed: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QUALIFY_IMAGE_LAYER", layer)
+    brief = _carousel()
+    brief = brief.model_copy(update={"media": brief.media.model_copy(update={"price_line": price})})
+    extra = {"base_key": base_key} if base_key else {}
+    kept = [replace(s, params={**s.params, **extra}) for s in KEPT[:2]]
+    producer = _producer(Keys("seedream"))
+    assert producer.missing_key(media_fakes.TENANT_ID, brief, kept) == needed

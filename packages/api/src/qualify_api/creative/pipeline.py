@@ -734,10 +734,15 @@ def in_preparation() -> bool:
 
 
 def has_paid_steps() -> bool:
-    """m-25379642: whether this queue run repeats one that already saved a paid step (0
-    on; the negative ones are frozen inputs). False outside the queue."""
+    """m-25379642: whether this queue run repeats one whose first step (0; the negative
+    ones are frozen inputs) may have reached a vendor: it has a result, an error
+    (`in_flight` included) or a job. The row alone is saved before the call. False
+    outside the queue."""
     run = _preparation.get()
-    return run is not None and PipelineStore().load_step(run, 0) is not None
+    if run is None:
+        return False
+    row = PipelineStore().load_step(run, 0)
+    return row is not None and any(row[name] is not None for name in ("result", "error", "job_id"))
 
 
 def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:
