@@ -31,7 +31,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; fallo de CI corregido (`a4dcbe94`); espera CI y revisión corta |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | construido (`feat/m-25042547-regresion`), en revisión (sonnet); memoria máxima 514 MB de 1536; 8 pares iguales salvo el precio y el texto pequeño un poco más delgado |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); en construcción (`feat/m-25042545-volver-estilo`) |
-| 2 | Cargar Bianki | hilo principal | espera la respuesta del fundador sobre el texto más delgado, y #1000 y m-25042547 en producción |
+| 2 | Cargar Bianki | hilo principal | autorizado; espera #1000 y m-25042547 en producción y una simulación limpia allá |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | construido (`feat/m-25042551-recorte`, migración 0205); en revisión (opus) |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | en construcción (`feat/m-25042551-aprobar-recorte`, encadenada a (a)) |
 | 3 | RECORTE-005, confirmar la regla nueva (tope US$1,20) | data-scientist-fde (opus) | en curso |
@@ -58,5 +58,5 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 - m-25042546: las imágenes del estilo (patrones de fondo) quedan en la Galería del negocio y los selectores las ofrecen como fotos. Se construye así, con el título «Imagen del estilo de tu marca». ¿Las ocultamos de los selectores de fotos? Recomendación: sí, en una historia aparte.
 - **Decidido 2026-12-22** (m-25195545, m-25042555, m-25042557): sin una foto limpia de un producto, se le pide al dueño antes de proponer estilos; Cambia F3; enmienda en `docs/m-25195545-sisvis-003` (`ece8b619`). Lo demás es propuesta nuestra: ≥1000 px, solo fotos propias, las del catálogo cuentan, no bloquea crear. Abierto: cómo detecta el código que una foto es «limpia» (texto encima, caras).
 - m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
-- Cargar Bianki: el texto pequeño sale un poco más delgado que en lo publicado (así dibuja el texto el Chromium de Linux; el generador original, corrido ahí, sale igual). ¿Se carga así? Imágenes locales en `eval-out/bianki-ported/`. Recomendación: sí.
+- **Decidido 2026-12-22:** se carga el estilo de Bianki con el texto pequeño un poco más delgado («Sí, cárgalo así»).
 - Bianki: las piezas publicadas dicen 4 a 11 p. m.; las notas del spike dicen que su sitio pone hasta las 12 a. m. ¿Cuál es el horario correcto?
