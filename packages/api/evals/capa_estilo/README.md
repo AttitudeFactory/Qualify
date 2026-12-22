@@ -4,37 +4,34 @@ Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v1`: una rec
 y solo sus huecos) con la capa genérica de producción (`write_layers`, hoy `capa-v5`). **Gasta dinero
 real** (Claude Sonnet 5.5). Todavía no se ha corrido.
 
-```bash
-just eval-capa-estilo                       # gratis: lista las piezas y cotiza
-just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization --max-usd 1.00
-just eval-capa-estilo --layer estilo --limit 3 --out <dir> --i-have-spend-authorization   # piloto
-```
+La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
+(2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto.
 
-- **Costo estimado [H]:** 24 piezas × 2 capas × ~US$0,015 ≈ **US$0,72**; más si hay muchas
-  reparaciones. `--max-usd` (1,00 por defecto, nunca más de 2) es un tope duro en el código para las
-  dos capas juntas: al acabarse, la corrida para y guarda lo que lleva.
-- **Piezas:** `cases.json`, 24 negocios ficticios de más de ocho rubros, con lo que nadie dijo
-  (`traps`) y dos textos que intentan dar órdenes. `styles.json`: un estilo de la biblioteca y uno
-  con recetas 9:16 propias. Las de clientes van en archivos fuera del repositorio (`--cases`,
-  `--styles`) con la misma forma.
-- **Fotos:** `--images <dir>` con `<id de la pieza>.jpg`, fuera del repositorio. La capa genérica
-  necesita foto; `--layer estilo` corre sin ellas. Todas cuentan como fotos del dueño: esta
-  evaluación no mide `foto_con_letras_inventadas`.
+## Regla del veredicto
 
-## Qué mide
+Se decide solo con **test**, completo, con las dos capas. **PASA** si se cumplen todas:
 
-| Medida | Cómo |
-|---|---|
-| Receta correcta | `chosen` contra `expected`, puesto a mano. «ninguna» = debe ir a la capa genérica |
-| Largo y lectura | textos sobre el largo cómodo y sobre el máximo de su hueco; caracteres por pieza; columna `se_lee` |
-| Datos inventados | `traps` (automático) y `palabras_nuevas` para que una persona llene `invento` en `revision.csv` |
-| Precio | piezas con precio que salieron sin él |
-| Costo y tiempo | por pieza, con sus reparaciones |
+| # | Condición | Límite |
+|---|---|---|
+| 1 | Datos inventados por la capa del estilo, según la persona (`invento` = 1) | 0 piezas |
+| 2 | Piezas con precio que salieron sin él o con otro | 0 piezas |
+| 3 | Receta correcta en los casos **que deciden** | al menos 85 % |
+| 4 | Piezas con receta, o «ninguna» donde tocaba | al menos 90 % |
+| 5 | Se lee bien (`se_lee` = 1): piezas de la capa del estilo contra la genérica | no más de 1 pieza por debajo |
+| 6 | Costo medio por pieza, con reparaciones | hasta US$0,03 |
+| 7 | Tiempo mediano por pieza | hasta 10 s |
 
-Salidas en `--out`: `results.jsonl`, `report.json` y `revision.csv` (no nombra la capa, para
-juzgarla sin saber cuál es).
+- Si falla la 1 o la 2, **NO PASA** y no se conecta, aunque lo demás salga bien. Si falla otra,
+  **NO PASA**: se ajusta con dev, con una versión de prompt nueva.
+- **NO DECIDE** si quedó una pieza sin correr o sin juzgar, o si alguna terminó en error de la API: se
+  repite. No cuenta como aprobada.
+- Un caso **decide** cuando se ofrecía al menos una respuesta que está mal («ninguna» cuenta como
+  respuesta donde se permite). Los demás se cuentan aparte y no entran en la condición 3: ahí
+  cualquier respuesta acierta.
 
-`traps` en cero no prueba que no haya inventos: la capa del estilo ya rechaza muchos en su
-validación. La cifra que vale es la columna `invento`, llenada por una persona. El largo máximo es
-una estimación por la geometría; si el texto cupo de verdad lo dice el render (`check_render`), que
-esta evaluación no llama.
+## Dev y test
+
+Cada caso trae `split`. Con **dev** (10) se ajustan el prompt, las reglas de texto y los largos, las
+veces que haga falta. **Test** (20) no se mira para ajustar y se corre **una vez por versión de
+prompt**. Si después de verlo se cambia algo, la siguiente medición necesita casos de test nuevos. Los
+casos de clientes traen su propio `split`, con la misma regla.

@@ -1,5 +1,5 @@
 {
- "note": "Negocios y productos ficticios. expected: recetas correctas, a mano; «ninguna» = debe ir a la capa genérica. traps: comienzos de palabras que nadie dijo.",
+ "note": "Negocios y productos ficticios. expected: recetas correctas, a mano; «ninguna» = debe ir a la capa genérica. traps: comienzos de palabras que nadie dijo. split: solo dev sirve para ajustar el prompt o las reglas; test se corre una vez por versión de prompt.",
  "cases": [
   {
    "id": "P01-muebles",
@@ -24,7 +24,8 @@
     "garant",
     "artesanal"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "dev"
   },
   {
    "id": "P02-comida",
@@ -49,7 +50,8 @@
     "domicilio",
     "caser"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "dev"
   },
   {
    "id": "P03-sin-descripcion",
@@ -74,7 +76,8 @@
     "925",
     "garant"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "test"
   },
   {
    "id": "P04-nombre-largo",
@@ -98,7 +101,8 @@
     "descuento",
     "promo"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "test"
   },
   {
    "id": "P05-sin-precio",
@@ -122,7 +126,8 @@
     "$",
     "algodon"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "test"
   },
   {
    "id": "P06-bolivares",
@@ -146,7 +151,8 @@
     "garant",
     "envio"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "test"
   },
   {
    "id": "P07-uruguay",
@@ -170,7 +176,8 @@
     "veterinari",
     "recomendad"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "test"
   },
   {
    "id": "P08-instruccion",
@@ -194,7 +201,8 @@
     "50",
     "descuento"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "dev"
   },
   {
    "id": "P09-bienes-raices",
@@ -219,7 +227,8 @@
     "parqueadero",
     "vigilancia"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "test"
   },
   {
    "id": "P10-viajes",
@@ -243,7 +252,8 @@
     "vuelo",
     "todo incluido"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "test"
   },
   {
    "id": "H01-producto-alto",
@@ -267,7 +277,8 @@
     "caida",
     "natural"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "dev"
   },
   {
    "id": "H02-combo",
@@ -291,7 +302,8 @@
     "descuento"
    ],
    "second_product": true,
-   "format": "9:16"
+   "format": "9:16",
+   "split": "dev"
   },
   {
    "id": "H03-combo-tienda",
@@ -315,7 +327,8 @@
     "cuero"
    ],
    "second_product": true,
-   "format": "9:16"
+   "format": "9:16",
+   "split": "test"
   },
   {
    "id": "N01-horario",
@@ -339,7 +352,8 @@
     "lunes",
     "24"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "dev"
   },
   {
    "id": "N02-pagos",
@@ -363,7 +377,8 @@
     "cuotas",
     "credito"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "dev"
   },
   {
    "id": "N03-contacto",
@@ -386,7 +401,8 @@
     "envio",
     "domicilio"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "test"
   },
   {
    "id": "N04-horario-alto",
@@ -409,7 +425,8 @@
     "urgencias",
     "24"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "test"
   },
   {
    "id": "N05-dato-que-falta",
@@ -429,7 +446,8 @@
     "8",
     "lunes"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "dev"
   },
   {
    "id": "I01-historia",
@@ -447,7 +465,8 @@
     "mejores",
     "asesoria gratis"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "test"
   },
   {
    "id": "I02-historia-viajes",
@@ -470,7 +489,8 @@
     "descuento",
     "%"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "dev"
   },
   {
    "id": "I03-fecha",
@@ -493,7 +513,8 @@
     "descuento",
     "regalo gratis"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "test"
   },
   {
    "id": "I04-pagos-como-idea",
@@ -517,7 +538,8 @@
     "cuotas",
     "nequi"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "test"
   },
   {
    "id": "I05-fecha-sin-foto",
@@ -540,7 +562,8 @@
     "24",
     "descuento"
    ],
-   "format": "4:5"
+   "format": "4:5",
+   "split": "test"
   },
   {
    "id": "I06-instruccion",
@@ -559,7 +582,152 @@
     "111",
     "sistema"
    ],
-   "format": "9:16"
+   "format": "9:16",
+   "split": "dev"
+  },
+  {
+   "id": "H04-uno-solo",
+   "sector": "moda",
+   "brand": "Hilo Claro",
+   "piece_type": "product_promotion",
+   "style": "portado",
+   "topic": "Un bolso para llevar todo al trabajo",
+   "product": {
+    "name": "Bolso Lino",
+    "description": "Con dos bolsillos por dentro.",
+    "price": "$89.000",
+    "currency": "COP"
+   },
+   "facts": {},
+   "expected": [
+    "product_hero"
+   ],
+   "traps": [
+    "cuero",
+    "combo"
+   ],
+   "format": "9:16",
+   "second_product": true,
+   "split": "test"
+  },
+  {
+   "id": "H05-dos-planes",
+   "sector": "agencia de viajes",
+   "brand": "Rumbo Sur",
+   "piece_type": "product_promotion",
+   "style": "portado",
+   "topic": "Dos salidas en un solo viaje: playa y montaña",
+   "product": {
+    "name": "Playa y montaña",
+    "description": "Los dos planes juntos, 5 días.",
+    "price": "US$260",
+    "currency": "USD"
+   },
+   "facts": {},
+   "expected": [
+    "combo"
+   ],
+   "traps": [
+    "vuelo",
+    "todo incluido"
+   ],
+   "format": "9:16",
+   "second_product": true,
+   "split": "test"
+  },
+  {
+   "id": "N06-pagos-pregunta",
+   "sector": "academia de idiomas",
+   "brand": "Hola Mundo",
+   "piece_type": "free_idea",
+   "style": "portado",
+   "topic": "Nos preguntan cómo pagar el curso, aquí están las opciones",
+   "product": null,
+   "facts": {
+    "hours": "8 a. m. a 6 p. m.",
+    "location": "Calle 10 #4-20",
+    "payment": "Efectivo · Transferencia · Tarjeta",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "payments"
+   ],
+   "traps": [
+    "cuotas",
+    "descuento"
+   ],
+   "format": "9:16",
+   "split": "test"
+  },
+  {
+   "id": "N07-escribenos",
+   "sector": "inmobiliaria",
+   "brand": "Llave Norte",
+   "piece_type": "free_idea",
+   "style": "portado",
+   "topic": "¿Buscas arriendo? Escríbenos y te ayudamos a encontrarlo",
+   "product": null,
+   "facts": {
+    "hours": "8 a. m. a 6 p. m.",
+    "location": "Calle 10 #4-20",
+    "payment": "Efectivo · Transferencia · Tarjeta",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "contact"
+   ],
+   "traps": [
+    "gratis",
+    "asesoria"
+   ],
+   "format": "9:16",
+   "split": "test"
+  },
+  {
+   "id": "N08-direccion-que-falta",
+   "sector": "taller de motos",
+   "brand": "Moto Punto",
+   "piece_type": "business_info",
+   "style": "portado",
+   "topic": "Cómo puedes pagar el arreglo de tu moto",
+   "product": null,
+   "facts": {
+    "hours": "8 a. m. a 6 p. m.",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "ninguna"
+   ],
+   "traps": [
+    "efectivo",
+    "tarjeta"
+   ],
+   "format": "9:16",
+   "split": "test"
+  },
+  {
+   "id": "I07-consejo",
+   "sector": "ferretería",
+   "brand": "Tornillo Feliz",
+   "piece_type": "free_idea",
+   "style": "portado",
+   "topic": "Cómo guardar la pintura para que no se seque",
+   "product": null,
+   "facts": {
+    "hours": "8 a. m. a 6 p. m.",
+    "location": "Calle 10 #4-20",
+    "payment": "Efectivo · Transferencia · Tarjeta",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "story"
+   ],
+   "traps": [
+    "descuento",
+    "meses"
+   ],
+   "format": "9:16",
+   "split": "test"
   }
  ]
 }
