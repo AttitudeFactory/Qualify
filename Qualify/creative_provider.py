@@ -199,11 +199,15 @@ __all__ = [
 ]
 
 
+_MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
 def _format_dt(value: datetime | None) -> str:
     """Pre-format server-side — the frontend never receives a raw datetime var."""
     if value is None:
         return ""
-    return value.strftime("%d %b %Y, %H:%M")
+    month = _MONTHS[value.month - 1]  # `strftime` would say it in English
+    return f"{value:%d} {month} {value:%Y, %H:%M}"
 
 
 # ---------------------------------------------------------------------------
@@ -971,9 +975,6 @@ def brand_media(tenant_id: UUID, brand_id: UUID) -> tuple[dict[str, str], ...]:
             }
         )
     return tuple(rows)
-
-
-_MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 
 def _piece_label(title: str, media_type: str, created_at: object) -> str:

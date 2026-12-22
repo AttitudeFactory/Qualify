@@ -67,7 +67,7 @@ from qualify_api.creative.brand_style import StyleAssetGone, StyleVersion
 from qualify_api.creative.image_pipeline import layer_run, style_checked_texts, text_edit
 from qualify_api.creative.image_pipeline.base import _image_type
 from qualify_api.creative.image_pipeline.compose_run import RenderUnavailable, _kind
-from qualify_api.creative.image_pipeline.layer import FEATURE, LayerRequest, SlideInput
+from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
@@ -119,7 +119,16 @@ NOT_CHECKED_TEXT = (
     "No pudimos revisar tu texto ahora. Tu publicación sigue como estaba. "
     "Inténtalo de nuevo en unos minutos."
 )
-BEING_CHECKED_TEXT = "Ya estamos revisando ese texto. Espera un momento."
+BEING_CHECKED_TEXT = "Ya estamos revisando ese texto. Espera un momento y vuelve a guardar."
+#: `style_checked_texts.DailyLimit`. «Aprobar» is off while the form is open: hence «Cancelar».
+PUBLICATION_LIMIT_TEXT = (
+    "Por hoy ya no podemos revisar más textos de esta publicación. Sigue como estaba: toca "
+    "«Cancelar» para usarla así, o cambia el texto mañana."
+)
+BUSINESS_LIMIT_TEXT = (
+    "Por hoy ya no podemos revisar más textos de tu negocio. Esta publicación sigue como estaba: "
+    "toca «Cancelar» para usarla así, o cambia el texto mañana."
+)
 NOT_DRAWN_TEXT = (
     "No pudimos dibujar la imagen con ese texto. Tu publicación sigue como estaba. "
     "Prueba con otro texto."
@@ -410,18 +419,37 @@ def _read_by_checker(
     producer: Any, tenant_id: UUID, draft_id: UUID, slide: _Slide, texts: Mapping[str, str]
 ) -> tuple[dict[str, style_checked_texts.Listed], dict[str, str]]:
     """What the checker reads in each text, and what it cost now: nothing for the texts of this
-    image it already read. `TextEditRefused` when it did not answer."""
+    image it already read. `TextEditRefused` when it did not answer, or may not be asked today."""
     if not texts:
         return {}, {}
     try:
-        known = style_checked_texts.claim(tenant_id, slide.asset_id, texts, seconds=_ASKING_SECONDS)
+        claim = style_checked_texts.claim(
+            tenant_id,
+            slide.asset_id,
+            texts,
+            draft_id=draft_id,
+            brand_id=slide.brand_id,
+            seconds=_ASKING_SECONDS,
+        )
     except style_checked_texts.BeingChecked as exc:
         raise text_edit.TextEditRefused(BEING_CHECKED_TEXT) from exc
+    except style_checked_texts.DailyLimit as exc:
+        said = BUSINESS_LIMIT_TEXT if exc.whole_business else PUBLICATION_LIMIT_TEXT
+        raise text_edit.TextEditRefused(said) from exc
+    known = claim.known
     asked = {slot: text for slot, text in texts.items() if slot not in known}
     spent, listed = Decimal(0), None
     try:
         if asked:
-            listed, spent = _ask(producer, tenant_id, draft_id, slide, asked)
+            who = Attribution(
+                tenant_id=tenant_id,
+                brand_id=slide.brand_id,
+                feature=style_checked_texts.FEATURE,
+                prompt_version=CHECK_PROMPT_VERSION,
+                draft_id=draft_id,
+                reserved_key=claim.reserved_key,
+            )
+            listed, spent = _ask(producer, who, asked)
     finally:
         if asked:
             try:
@@ -436,7 +464,7 @@ def _read_by_checker(
 
 
 def _ask(
-    producer: Any, tenant_id: UUID, draft_id: UUID, slide: _Slide, texts: Mapping[str, str]
+    producer: Any, attribution: Attribution, texts: Mapping[str, str]
 ) -> tuple[dict[str, style_checked_texts.Listed], Decimal]:
     """The paid call. `TextEditRefused` without a complete answer."""
     budget, meter = DollarMeter(CHECK_BUDGET_USD), Meter(CHECK_MODEL)
@@ -445,13 +473,6 @@ def _ask(
     except Exception as exc:  # noqa: BLE001 - no key: nothing can be checked
         logger.warning("text check unavailable: %s", type(exc).__name__)
         raise text_edit.TextEditRefused(NOT_CHECKED_TEXT) from exc
-    attribution = Attribution(
-        tenant_id=tenant_id,
-        brand_id=slide.brand_id,
-        feature=FEATURE,
-        prompt_version=CHECK_PROMPT_VERSION,
-        draft_id=draft_id,
-    )
     try:
         listed = listed_phrases(texts, client, attribution, budget, meter)
     except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked

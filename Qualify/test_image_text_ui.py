@@ -4,6 +4,7 @@ sends only the texts the design carries, and keeps what was typed when it is ref
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -160,3 +161,8 @@ def test_the_price_line_says_where_the_printed_price_came_from(
     note = creative_provider._image_texts(_DRAFT_UUID, Detail())[0].facts_note
     assert "el horario" in note and "corrígela en «Ajustes de chats»" in note
     assert (says in vm.price_note) and bool(vm.price_note) == bool(price)
+
+
+def test_the_versions_are_dated_in_spanish() -> None:
+    made = datetime(2026, 12, 22, 11, 57, tzinfo=UTC)
+    assert creative_provider._format_dt(made) == "22 dic 2026, 11:57"

@@ -6,25 +6,31 @@ fakes, and no image model nor creation is ever asked."""
 from __future__ import annotations
 
 import copy
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_creative.render.brand_still import BrandStillRefused
+from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
-from qualify_api import claude_tools
+from qualify_api import claude_tools, consumption
 from qualify_api.catalog.models import BrandProduct
+from qualify_api.consumption.models import ConsumptionLedger
 from qualify_api.creative import models as orm
 from qualify_api.creative.brand_style import StyleAssetGone
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.image_pipeline import (
+    layer,
     style_check,
     style_checked_texts,
     style_notices,
@@ -472,16 +478,56 @@ def test_the_render_service_is_asked_for_a_new_job_after_a_failed_one(monkeypatc
 _CLAIM = "Envío gratis a todo el país."
 
 
-def test_a_check_is_booked_to_its_publication(piece: Piece, monkeypatch) -> None:
-    rows: list[Any] = []
-    monkeypatch.setattr(claude_tools, "_consumption_sink", rows.append)
-    piece.edit({LINE_2: "para ti"})
-    [row] = rows
-    assert row.attribution.draft_id == piece.draft and row.cost_usd > 0
-    booked: list[dict[str, Any]] = []
-    monkeypatch.setattr("qualify_api.consumption.record_now", lambda **k: booked.append(k))
-    claude_tools.ledger_sink(row)
-    assert booked[0]["metadata"]["draft_id"] == str(piece.draft)
+def _rows(w: Business) -> list[ConsumptionLedger]:
+    with tenant_session(w.tenant) as session:
+        rows = session.scalars(select(ConsumptionLedger).order_by(ConsumptionLedger.created_at))
+        found = [row for row in rows if row.operation == style_checked_texts.FEATURE]
+        session.expunge_all()
+    return found
+
+
+def _paid(w: Business, draft: UUID, times: int, *, at: datetime | None = None) -> None:
+    """`times` checks of a publication, already in the ledger."""
+    with tenant_session(w.tenant) as session:
+        for _ in range(times):
+            consumption.reserve(
+                session,
+                tenant_id=w.tenant,
+                brand_id=w.brand,
+                operation=style_checked_texts.FEATURE,
+                provider=consumption.ANTHROPIC,
+                model_id="m",
+                idempotency_key=(key := str(uuid4())),
+                metadata={"draft_id": str(draft)},
+            )
+            if at is not None:
+                session.execute(
+                    update(ConsumptionLedger)
+                    .where(ConsumptionLedger.idempotency_key == key)
+                    .values(created_at=at)
+                )
+
+
+def test_a_check_is_one_row_of_its_publication_from_before_the_call(
+    piece: Piece, monkeypatch
+) -> None:
+    monkeypatch.setattr(claude_tools, "_consumption_sink", None)  # the real ledger
+    asked: list[ConsumptionLedger] = []
+    real = piece.haiku.check
+
+    def answer(kwargs: Any) -> Any:
+        asked.extend(_rows(piece.w))
+        return real(kwargs)
+
+    piece.haiku.check = answer
+    assert piece.edit({LINE_2: "para ti"}).changed
+    [before], [after] = asked, _rows(piece.w)
+    assert before.id == after.id and before.cost_usd == 0 < after.cost_usd
+    assert before.extra_metadata[consumption.RESERVED] is True
+    assert consumption.RESERVED not in after.extra_metadata
+    assert after.input_tokens > 0 and after.brand_id == piece.w.brand
+    assert after.extra_metadata["draft_id"] == str(piece.draft)
+    assert after.extra_metadata["prompt_version"] == style_check.CHECK_PROMPT_VERSION
 
 
 def test_a_check_has_a_ceiling(piece: Piece, monkeypatch) -> None:
@@ -541,8 +587,7 @@ def test_taps_at_the_same_time_pay_one_check(piece: Piece) -> None:
 
 def test_a_check_that_died_blocks_its_words_only_for_a_while(piece: Piece, monkeypatch) -> None:
     asset, texts = _slide(piece).asset_id, {"product__title": "Silla Nogal para ti"}
-    claim = style_checked_texts.claim
-    assert claim(piece.w.tenant, asset, texts, seconds=60) == {}
+    assert _claim(piece.w, asset, texts, piece.draft).known == {}
     assert piece.refused({LINE_2: "para ti"}) == style_text_edit.BEING_CHECKED_TEXT
     later = datetime.now(UTC) + timedelta(seconds=61)
     monkeypatch.setattr(
@@ -550,6 +595,130 @@ def test_a_check_that_died_blocks_its_words_only_for_a_while(piece: Piece, monke
         "datetime",
         SimpleNamespace(now=lambda _zone: later, fromisoformat=datetime.fromisoformat),
     )
+    assert piece.edit({LINE_2: "para ti"}).changed
+
+
+def _claim(w: Business, asset: UUID, texts: dict[str, str], draft: UUID) -> Any:
+    return style_checked_texts.claim(
+        w.tenant, asset, texts, draft_id=draft, brand_id=w.brand, seconds=60
+    )
+
+
+@pytest.mark.parametrize(
+    ("paid", "elsewhere", "said"),
+    [
+        (20, 0, style_text_edit.PUBLICATION_LIMIT_TEXT),
+        (0, 60, style_text_edit.BUSINESS_LIMIT_TEXT),
+        (20, 40, style_text_edit.BUSINESS_LIMIT_TEXT),  # another publication would not help
+        (19, 40, ""),
+    ],
+)
+def test_the_paid_checks_of_a_day_are_limited(
+    piece: Piece, paid: int, elsewhere: int, said: str
+) -> None:
+    _paid(piece.w, piece.draft, paid)
+    _paid(piece.w, uuid4(), elsewhere)
+    if not said:
+        assert piece.edit({LINE_2: "para ti"}).changed and len(piece.haiku.checks) == 1
+        return
+    assert piece.refused({LINE_2: "para ti"}) == said
+    assert piece.haiku.checks == [] and piece.still.requests == []
+    assert len(_rows(piece.w)) == paid + elsewhere  # a refusal is not a check
+
+
+def test_at_the_limit_what_costs_nothing_still_works(piece: Piece) -> None:
+    piece.refused({BODY: _CLAIM})
+    _paid(piece.w, piece.draft, 19)
+    assert piece.refused({LINE_2: "para ti"}) == style_text_edit.PUBLICATION_LIMIT_TEXT
+    assert "no está en los datos" in piece.refused({BODY: _CLAIM})  # read before
+    with tenant_session(piece.w.tenant) as session:
+        session.scalar(select(BrandProduct)).description += f" {_CLAIM}"
+    assert piece.edit({BODY: _CLAIM}).changed
+    assert piece.edit({BIG: "", SMALL: ""}).changed  # and a text that goes away
+    assert len(piece.haiku.checks) == 1
+
+
+def test_a_check_nobody_answered_counts(piece: Piece) -> None:
+    """Or a loop over a service that is down would never end."""
+    piece.haiku.check = ConnectionError("down")
+    _paid(piece.w, piece.draft, 19)
+    assert piece.refused({LINE_2: "para ti"}) == style_text_edit.NOT_CHECKED_TEXT
+    assert piece.refused({LINE_2: "para ti"}) == style_text_edit.PUBLICATION_LIMIT_TEXT
+    assert len(piece.haiku.checks) == 1
+
+
+def test_a_check_in_flight_counts(piece: Piece) -> None:
+    """The last one of the day is being answered: other words wait for tomorrow."""
+    _paid(piece.w, piece.draft, 19)
+    said: list[str] = []
+    real = piece.haiku.check
+
+    def slow(kwargs: Any) -> Any:
+        with pytest.raises(text_edit.TextEditRefused) as refused:
+            piece.edit({LINE_2: "para leer hoy"})
+        said.append(str(refused.value))
+        return real(kwargs)
+
+    piece.haiku.check = slow
+    assert piece.edit({LINE_2: "para ti"}).changed
+    assert said == [style_text_edit.PUBLICATION_LIMIT_TEXT] and len(piece.haiku.checks) == 1
+
+
+def test_two_images_at_the_limit_get_one_check(piece: Piece, monkeypatch) -> None:
+    """Two rows, so only the business's lock can stop the second."""
+    _paid(piece.w, uuid4(), 59)
+    real = style_checked_texts._paid_today
+
+    def counted(*args: Any) -> Any:
+        found = real(*args)
+        time.sleep(0.5)  # both have counted before either writes, unless one waits
+        return found
+
+    monkeypatch.setattr(style_checked_texts, "_paid_today", counted)
+
+    def tap(asset: UUID) -> str:
+        try:
+            _claim(piece.w, asset, {"product__title": "Silla"}, uuid4())
+        except style_checked_texts.DailyLimit as limit:
+            return str(limit)
+        return "asked"
+
+    with ThreadPoolExecutor(2) as pool:
+        said = sorted(pool.map(tap, (_slide(piece).asset_id, uuid4())))
+    assert said == ["asked", "business"] and len(_rows(piece.w)) == 60
+
+
+@pytest.mark.parametrize("zone", ["Pacific/Kiritimati", "Pacific/Pago_Pago", "America/Bogota"])
+def test_the_day_is_the_business_s_own(piece: Piece, zone: str) -> None:
+    with admin_session() as session:
+        session.execute(
+            text("UPDATE tenants SET timezone = :z WHERE id = :t"), {"z": zone, "t": piece.w.tenant}
+        )
+    midnight = datetime.now(ZoneInfo(zone)).replace(hour=0, minute=0, second=0, microsecond=0)
+    _paid(piece.w, piece.draft, 20, at=midnight - timedelta(seconds=1))
+    assert piece.edit({LINE_2: "para ti"}).changed  # it is tomorrow already
+    _paid(piece.w, piece.draft, 19, at=midnight)
+    assert piece.refused({LINE_2: "para leer hoy"}) == style_text_edit.PUBLICATION_LIMIT_TEXT
+
+
+def test_the_checks_of_a_generation_do_not_count(piece: Piece, monkeypatch) -> None:
+    """They are the same checker, booked under the feature of the image's texts."""
+    monkeypatch.setattr(style_checked_texts, "FEATURE", layer.FEATURE)
+    _paid(piece.w, piece.draft, 60)
+    monkeypatch.undo()
+    assert layer.FEATURE != style_checked_texts.FEATURE
+    with tenant_session(piece.w.tenant) as session:
+        assert style_checked_texts._paid_today(session, piece.w.tenant, piece.draft) == (0, 0)
+
+
+def test_what_is_already_read_waits_for_nobody(piece: Piece, monkeypatch) -> None:
+    piece.refused({BODY: _CLAIM})
+    monkeypatch.setattr(style_checked_texts, "_LOCK", text("SELECT 1/0"))
+    assert "no está en los datos" in piece.refused({BODY: _CLAIM})
+
+
+def test_another_business_s_checks_do_not_count(piece: Piece, world) -> None:  # noqa: F811
+    _paid(world["b"], piece.draft, 60)
     assert piece.edit({LINE_2: "para ti"}).changed
 
 

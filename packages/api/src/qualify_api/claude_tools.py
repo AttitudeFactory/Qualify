@@ -194,6 +194,8 @@ class Attribution:
     prompt_version: str | None = None
     #: The publication the call is about, when there is one.
     draft_id: UUID | None = None
+    #: The ledger row this call already has (`consumption.reserve`): its answer completes it.
+    reserved_key: str | None = None
 
     def __post_init__(self) -> None:
         if not self.feature or not self.feature.strip():
@@ -213,6 +215,7 @@ class Attribution:
             ("brand_id", None),
             ("prompt_version", prompt_version),
             ("draft_id", None),
+            ("reserved_key", None),
         ):
             object.__setattr__(made, name, value)
         return made
@@ -297,7 +300,24 @@ def ledger_sink(record: ClaudeConsumption) -> None:
             record.pricing_table_version,
         )
         return
-    from qualify_api.consumption import ANTHROPIC, record_now  # noqa: PLC0415 — DB layer
+    from qualify_api.consumption import (  # noqa: PLC0415 — DB layer
+        ANTHROPIC,
+        complete_reserved,
+        record_now,
+    )
+
+    if attribution.reserved_key is not None and complete_reserved(
+        tenant_id=attribution.tenant_id,
+        idempotency_key=attribution.reserved_key,
+        metadata={**metadata, "response_id": record.response_id},
+        input_tokens=record.input_tokens,
+        output_tokens=record.output_tokens,
+        cache_read_tokens=record.cache_read_tokens,
+        cache_creation_tokens=record.cache_creation_tokens,
+        cost_usd=record.cost_usd,
+        pricing_table_version=record.pricing_table_version,
+    ):
+        return
 
     # Synchronous on purpose (m-24955649 review): one short INSERT in its own
     # `tenant_session` right after the answer, so the row exists the moment the call is

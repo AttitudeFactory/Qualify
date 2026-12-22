@@ -544,3 +544,78 @@ def test_the_whole_journey(app_server: str, context: Any, width: int) -> None:
     expect(page.get_by_text("Aprobada. Todavía no se publica.")).to_be_visible(timeout=60_000)
     assert shop.detail(mine).status == "approved" and shop.image(mine) == kept
     page.close()
+
+
+def test_the_limits_of_the_text_check_say_what_to_do(app_server: str, context: Any) -> None:
+    """The three sentences on a phone, and the way out that each one names."""
+    from qualify_api import consumption
+    from qualify_api.creative.image_pipeline import style_checked_texts, style_text_edit
+    from qualify_api.creative.models import ImageAsset
+    from sqlalchemy import select
+
+    page, tenant, user, _email = _business(app_server, context)
+    page.set_viewport_size({"width": 375, "height": 812})
+    shop, screen = Shop(tenant, user), Screen(page, app_server, 375)
+    shop.use_style("Azul taller", _BLUE)
+    _steer(switch="on", texts="ok")
+    draft = shop.make()
+    before = shop.image(draft)
+
+    def paid(times: int, of: UUID) -> None:
+        with shop.session(tenant) as session:
+            for _ in range(times):
+                consumption.reserve(
+                    session,
+                    tenant_id=tenant,
+                    brand_id=shop.brand,
+                    operation=style_checked_texts.FEATURE,
+                    provider=consumption.ANTHROPIC,
+                    model_id="m",
+                    idempotency_key=str(uuid4()),
+                    metadata={"draft_id": str(of)},
+                )
+
+    def refused(said: str, name: str) -> None:
+        screen.save()
+        notice = page.get_by_text(said, exact=True)
+        expect(notice).to_be_visible(timeout=60_000)
+        screen.shot(name, notice)
+        assert shop.image(draft) == before
+
+    screen.open(draft)
+    expect(
+        page.get_by_text(
+            re.compile(
+                r"\d\d (ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic) "
+                r"\d{4}, \d\d:\d\d"
+            )
+        ).first
+    ).to_be_visible()
+    # another tap is asking about the same words
+    with shop.session(tenant) as session:
+        asset = session.scalar(select(ImageAsset.id).where(ImageAsset.draft_id == draft))
+    style_checked_texts.claim(
+        tenant,
+        asset,
+        {"product__description": "Una silla ancha."},
+        draft_id=draft,
+        brand_id=shop.brand,
+        seconds=300,
+    )
+    screen.write(Texto="Una silla ancha.")
+    refused(style_text_edit.BEING_CHECKED_TEXT, "se-esta-revisando")
+    paid(19, draft)
+    screen.write(Texto="Con respaldo curvo.")
+    refused(style_text_edit.PUBLICATION_LIMIT_TEXT, "limite-de-la-publicacion")
+    paid(40, uuid4())
+    refused(style_text_edit.BUSINESS_LIMIT_TEXT, "limite-del-negocio")
+
+    # «Cancelar» leaves it ready to be approved, and a text that goes away is not a check
+    page.get_by_role("button", name="Cancelar", exact=True).click()
+    page.get_by_role("button", name=re.compile("^Aprobar")).first.click(trial=True)
+    screen.write(Texto="")
+    screen.save()
+    expect(page.get_by_text("Listo, cambiamos el texto de tu imagen.")).to_be_visible(
+        timeout=90_000
+    )
+    assert shop.image(draft) != before

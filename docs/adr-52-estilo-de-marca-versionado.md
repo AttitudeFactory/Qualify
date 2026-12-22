@@ -423,7 +423,12 @@ lo que sigue es *(nuestro)*.
 - **Lo ya revisado no se paga otra vez.** Lo que el revisor leyó en cada texto queda junto a la imagen
   (`image_assets.params.text_checks`, los 40 textos más nuevos) y el código lo juzga de nuevo, gratis,
   con los datos de hoy: así pasa la frase que el dueño acaba de agregar a su producto. Dos toques a la
-  vez pagan una revisión. **Falta un tope diario por publicación:** el número lo decide el fundador.
+  vez pagan una revisión.
+- **Tope diario, contra repeticiones sin fin** (coordinación, 2026-12-22): 20 revisiones pagadas por
+  publicación y 60 por negocio, en el día del negocio (`tenants.timezone`). Se cuentan en
+  `consumption_ledger`, función `revision-de-texto`: la fila se reserva antes de llamar, así que
+  también cuentan la revisión en curso y la que nadie respondió. Borrar un texto o repetir uno ya
+  revisado sigue funcionando en el tope (`style_checked_texts.py`).
 - **Más estricto que `layer_still`:** una afirmación cierta del dueño que no está en los datos de su
   negocio se rechaza y se le dice dónde agregarla.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
