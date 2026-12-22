@@ -808,6 +808,27 @@ def test_an_address_the_texts_do_not_mention_is_not_a_reason_to_write(monkeypatc
     assert _missed(scene.in_queue(rows)) is None and len(scene.claude.requests) == 1
 
 
+@pytest.mark.parametrize("stubborn", [False, True])
+def test_a_condition_the_new_price_brings_is_read_again(monkeypatch, stubborn: bool) -> None:
+    """«Envío gratis» was true of «Envío gratis por $22.000» while the chair cost that. Written
+    again; if that text insists, the piece goes without it, always inside the one cap."""
+    free = copy.deepcopy(HERO) | {"product__description": "Envío gratis."}
+    asks = [free, free, free] if stubborn else [free, HERO]
+    context = Context(_style())
+    context.description += " Envío gratis por $22.000"
+    scene, rows = _waiting(
+        monkeypatch, *[_response(copy.deepcopy(a)) for a in asks], context=context
+    )
+    assert rows.rows[-111]["result"]["written"]["product.description"] == "Envío gratis."
+    scene.products = (replace(CHAIR, price_text="$30.000"),)
+    outcome = scene.in_queue(rows)
+    drawn = scene.still.requests[-1].content["product"]
+    assert drawn["price"]["amount"] == "30.000"
+    assert drawn.get("description") == (None if stubborn else HERO["product__description"])
+    assert _missed(outcome) is None and len(scene.claude.requests) == 2
+    assert _claude_usd(outcome) <= style_run.STYLE_BUDGET_USD
+
+
 def test_texts_written_over_another_picture_are_not_used_again(monkeypatch) -> None:
     """The cutout Claude saw was withdrawn: the photo shown instead has not been looked at."""
     cut = SimpleNamespace(

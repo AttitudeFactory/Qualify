@@ -23,10 +23,12 @@ from qualify_api.creative.image_pipeline.style_context import (
     STYLE_FALLBACK_PARAM,
     DbStyleContext,
 )
+from qualify_api.creative.media import MediaOutcome, MediaUsage
 from qualify_api.creative.service import PostgresContentRepository, UsageWrite
 
+from . import test_content_service as content
 from .test_brand_style_db import _ai, _brand
-from .test_creative_media_byteplus import MemoryStore
+from .test_creative_media_byteplus import SEEDREAM_MODEL, MemoryStore
 from .test_image_style_run import (
     HERO,
     LOGO_BYTES,
@@ -349,6 +351,47 @@ def test_the_styled_piece_stays_when_its_new_version_misses_the_style(world, mon
     assert CONTEXT.style_of(w.tenant, w.brand, scene.draft).version_id == (
         _layers(w, scene.draft)[0].style_version_id
     )
+
+
+def test_a_new_version_whose_style_cannot_be_pinned_keeps_the_piece_and_its_spend(
+    world,  # noqa: F811
+) -> None:
+    """The whole write is refused, usage included; the version that failed carries the spend."""
+    w, other = world["a"], world["b"]
+    draft, _ = _styled(w)
+    before = _shown_file(w, draft)
+    _asked_again(w, draft)
+    foreign = _file(w, draft, composer="brand_still", pins=_pins(_version(other)))
+    photo = MediaUsage(
+        provider="seedream",
+        model_id=SEEDREAM_MODEL,
+        unit="piece",
+        quantity=1,
+        cost_usd=Decimal("0.04"),
+    )
+    service, _repo, _ = content.make_service(
+        router=content.FakeRouter([content.ok_outcome(content.copy_dict("Hola"))] * 3),
+        kit=content.make_kit(),
+        voice=content.make_voice(),
+        media=content.FakeMedia(MediaOutcome(media=(foreign,), usage=(photo,))),
+        repo=PostgresContentRepository(),
+    )
+    service.run_generation(tenant_id=w.tenant, draft_id=draft)
+    assert _shown_file(w, draft) == before
+    with tenant_session(w.tenant) as session:
+        row = session.get(orm.ContentDraft, draft)
+        assert row.status == GENERATED and "Se mantiene la versión anterior" in row.failure_detail
+        failed = session.scalar(
+            select(orm.PieceVersion).where(
+                orm.PieceVersion.draft_id == draft, orm.PieceVersion.revision == 2
+            )
+        )
+        assert failed.status == "failed" and failed.spent_usd >= Decimal("0.04")
+        event = orm.CreativeUsageEvent
+        booked = select(event.cost_usd).where(event.draft_id == draft)
+        assert session.scalars(booked.where(event.model_id == SEEDREAM_MODEL)).all() == [
+            Decimal("0.04")
+        ]
 
 
 def _shown_file(w: Business, draft: UUID) -> str:

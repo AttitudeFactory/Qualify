@@ -1528,10 +1528,14 @@ def test_the_heading_of_the_ways_to_pay_speaks_to_the_customer() -> None:
 
 
 # ------------------------------------------------------------- the same texts over newer data
-def _again(before: StyleLayerRequest, now: StyleLayerRequest) -> dict[str, Any] | None:
-    result, _ = _run(before, _response(_hero()))
-    behind = json.loads(json.dumps(style_layer.data_behind(before, result.written)))
-    return style_layer.refilled(now, "product_hero", result.written, behind)
+def _again(
+    before: StyleLayerRequest, now: StyleLayerRequest, piece: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    result, _ = _run(before, _response(piece or _hero()))
+    assert not result.dropped and not result.safe_title
+    phrases = json.loads(json.dumps(result.phrases))
+    behind = style_layer.data_behind(before)
+    return style_layer.refilled(now, "product_hero", result.written, phrases, behind)
 
 
 def test_the_same_data_gives_the_same_piece() -> None:
@@ -1550,53 +1554,84 @@ def test_a_new_price_or_none_is_the_one_drawn() -> None:
 
 
 @pytest.mark.parametrize(
-    ("before", "now", "kept"),
+    ("before", "now"),
     [
-        ({"location": "Calle 10"}, {"location": "Carrera 7"}, True),  # no text says it
-        ({"location": "Silla y calle 10"}, {"location": "Carrera 7"}, False),  # «Silla Nogal»
-        ({"products": "Mesas"}, {"products": "Repisas"}, True),
-        ({"products": "Sillas y mesas"}, {"products": "Mesas"}, False),  # «Silla Nogal»
-        ({"hours": "8 am a 6 pm"}, {"hours": None}, True),
+        ({"location": "Calle 10"}, {"location": "Carrera 7"}),
+        ({"products": "Sillas y mesas"}, {"products": "Mesas"}),  # its name still says it
+        ({"hours": "8 am a 6 pm"}, {"hours": None}),
     ],
 )
-def test_a_text_that_repeats_what_changed_is_not_used_again(
-    before: dict[str, Any], now: dict[str, Any], kept: bool
+def test_a_text_the_new_data_still_proves_is_kept(
+    before: dict[str, Any], now: dict[str, Any]
 ) -> None:
     requests = [_request({"facts": BusinessFacts(**facts)}) for facts in (before, now)]
-    assert (_again(*requests) is not None) is kept
+    assert _again(*requests) is not None
 
 
 @pytest.mark.parametrize(
-    "over",
+    ("description", "kept"),
     [
-        {"product_description": "Asiento de 45 cm, ancho, con respaldo curvo, solo por encargo."},
-        {"sector": "decoración"},
-        {"owner_words": ("para el día del padre",)},
+        ("Asiento de 45 cm, ancho, con respaldo curvo. Madera clara.", True),
+        ("Asiento de 45 cm, ancho, con respaldo curvo, solo por encargo.", False),  # a condition
+        ("Asiento de 45 cm, ancho, con respaldo recto.", False),
+        ("", False),
     ],
 )
-def test_what_proves_the_texts_changed_and_they_are_written_again(over: dict[str, Any]) -> None:
-    assert _again(_request(), _request(**over)) is None
+def test_a_text_the_new_description_does_not_prove_is_written_again(
+    description: str, kept: bool
+) -> None:
+    again = _again(_request(), _request(product_description=description))
+    assert (again is not None) is kept
+
+
+@pytest.mark.parametrize(("price", "kept"), [("$22.000", True), ("$30.000", False), ("", False)])
+def test_a_condition_that_was_the_price_of_the_product_is_read_again(
+    price: str, kept: bool
+) -> None:
+    """«Envío gratis por $22.000» proves «Envío gratis» only while that is what the product
+    costs: no word of the text repeats the price."""
+    told = {"product_description": "Asiento de 45 cm. Envío gratis por $22.000"}
+    chair = _base().products[0]
+    piece = _hero(product__description="Envío gratis.")
+    now = {
+        "price_line": price,
+        "products": (replace(chair, price_text=price, has_price=bool(price)),),
+        # another datum changes too, or the first case would compare nothing
+        "facts": BusinessFacts(location="Carrera 7"),
+    }
+    assert (_again(_request(**told), _request(now, **told), piece) is not None) is kept
 
 
 def test_a_text_about_the_hours_rests_on_them_without_repeating_a_word() -> None:
     """«Abrimos todos los días» is proven by «lun a dom», word by word different."""
-    label = _hero(product__description="Abrimos todos los días.")
+    piece = _hero(product__description="Abrimos todos los días.")
     before, now = (_request({"facts": BusinessFacts(hours=h)}) for h in ("lun a dom", "lun a vie"))
-    result, _ = _run(before, _response(label))
-    behind = style_layer.data_behind(before, result.written)
-    assert result.written["product.description"] == "Abrimos todos los días."
-    assert behind["horario"]["said"] and not behind["formas_de_pago"]["said"]
-    assert style_layer.refilled(before, "product_hero", result.written, behind) == result.content
-    assert style_layer.refilled(now, "product_hero", result.written, behind) is None
+    content = _again(before, before, piece)
+    assert content and content["product"]["description"] == "Abrimos todos los días."
+    assert _again(before, now, piece) is None
 
 
-def test_the_free_rules_read_a_kept_text_over_the_data_of_now() -> None:
-    result, _ = _run(_request(), _response(_hero()))
-    behind = style_layer.data_behind(_request(), result.written)
-    behind["price"]["sha256"] = "another"  # something changed that no text says
-    written = {**result.written, "product.description": "Con garantía de 5 años."}
-    assert style_layer.refilled(_request(), "product_hero", result.written, behind)
-    assert style_layer.refilled(_request(), "product_hero", written, behind) is None
+def test_the_free_rules_read_a_kept_text_too() -> None:
+    """The description still says every word of the title, but the product is another one now."""
+    told = {"product_description": "Silla Nogal para leer. Asiento ancho, 45 cm, respaldo curvo."}
+    piece = _hero(product__description="")
+    chair = _base().products[0]
+    now = {"products": (replace(chair, name="Mesa Roble"),)}
+    assert _again(_request(**told), _request(**told), piece)
+    assert _again(_request(**told), _request(now, **told), piece) is None
+
+
+def test_a_text_nobody_read_is_kept_only_if_it_is_the_safe_title() -> None:
+    now = _request({"facts": BusinessFacts(location="Carrera 7")})
+    refilled = style_layer.refilled
+    title = {"product.title": "Silla Nogal"}
+    assert refilled(now, "product_hero", title, {}, "another")
+    assert (
+        refilled(now, "product_hero", {"product.title": "Silla Nogal|para leer"}, {}, "x") is None
+    )
+    other = _base().products[0]
+    renamed = _request({"products": (replace(other, name="Silla Roble"),)})
+    assert refilled(renamed, "product_hero", title, {}, "another") is None
 
 
 def test_a_recipe_that_cannot_take_the_new_data_is_chosen_again() -> None:
