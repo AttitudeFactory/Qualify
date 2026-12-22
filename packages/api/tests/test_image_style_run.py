@@ -31,7 +31,7 @@ from qualify_api import claude_tools
 from qualify_api.creative import pipeline
 from qualify_api.creative.brand_references import BrandReferencesSet
 from qualify_api.creative.brand_style import ActiveStyle, StyleAssetGone, StyleVersion
-from qualify_api.creative.image_pipeline import style_run
+from qualify_api.creative.image_pipeline import style_layer, style_run
 from qualify_api.creative.image_pipeline.compose_run import RenderWait
 from qualify_api.creative.image_pipeline.layer import BusinessFacts, CatalogProduct
 from qualify_api.creative.image_pipeline.style_context import STYLE_FALLBACK_PARAM, StyleFacts
@@ -69,6 +69,7 @@ LOGO_BYTES = b"\x89PNG\r\n\x1a\n the brand's logo"
 CUT_BYTES = b"RIFF0000WEBP the product, cut out"
 CHAIR = CatalogProduct(UUID(int=4), "Silla Nogal", has_price=True, price_text="$22.000")
 FACTS = BusinessFacts(location="Calle 10 #4-20", hours="8 am a 6 pm", payment="Nequi")
+BUSY = (None, "in_flight")
 HERO: dict[str, Any] = {
     "receta": "product_hero",
     "product__title": {"linea_1": "Silla Nogal", "linea_2": "para leer"},
@@ -97,6 +98,8 @@ class Context:
         self.style = style
         self.cut = over.get("cut")
         self.gone = over.get("gone", False)
+        self.shows = over.get("shows", False)
+        self.description = "Asiento de 45 cm, ancho, con respaldo curvo."
         self.asked: list[str] = []
 
     def style_of(self, tenant: UUID, brand: UUID, draft: UUID) -> StyleVersion | None:
@@ -110,7 +113,11 @@ class Context:
 
     def facts(self, tenant: UUID, brand: UUID, product: UUID | None) -> StyleFacts:
         self.asked.append("facts")
-        return StyleFacts("muebles", "Asiento de 45 cm, ancho, con respaldo curvo.", "COP")
+        return StyleFacts("muebles", self.description, "COP")
+
+    def shows_style(self, tenant: UUID, draft: UUID) -> bool:
+        self.asked.append("shows_style")
+        return self.shows
 
     def files(self, tenant: UUID, brand: UUID, ids: list[str]) -> dict[str, str]:
         if self.gone:
@@ -227,7 +234,8 @@ class Scene:
         self.claims: list[dict[str, Any]] = []
         self.layer = Priced()
         self.composer: Composer = _wire(self.producer, self.layer, self.claims)
-        self.producer._layer_context = lambda *args: (FACTS, products)
+        self.facts, self.products = FACTS, products
+        self.producer._layer_context = lambda *args: (self.facts, self.products)
         self.producer._own_photo_refs = Gallery()
         self.context = context if context is not None else Context(_style())
         self.producer._style_context = self.context
@@ -239,7 +247,7 @@ class Scene:
         self.kit = kit or _kit().model_copy(update={"logo_asset_key": LOGO})
         self.draft, self.tenant = uuid4(), TENANT_ID
 
-    def make(self) -> Any:
+    def make(self, revision: int = 1) -> Any:
         refs = BrandReferencesSet(block_version=9)
         self.producer._preflight_brand_references(self.brief, self.kit, refs)
         return self.producer.produce(
@@ -250,17 +258,22 @@ class Scene:
             copy=COPY,
             budget=BUDGET,
             brand_references=refs,
+            revision=revision,
         )
 
-    def in_queue(self, rows: JsonCheckpoints) -> Any:
+    def in_queue(self, rows: JsonCheckpoints, revision: int = 1) -> Any:
         """One preparation pass, as after a restart: a new router over the same steps."""
         router = self.producer._router
         inner = router.router if isinstance(router, CheckpointRouter) else router
         self.producer._router = CheckpointRouter(inner, rows, self.files)
         self.patch.setattr(pipeline, "PipelineStore", lambda: rows)
-        run = pipeline.Preparation(TENANT_ID, self.draft, 1, "generation", uuid4(), 1)
+        # as Postgres: every step that ended moved the version of the run
+        ended = sum(1 for r in rows.rows.values() if r["result"] or r["error"] not in BUSY)
+        run = pipeline.Preparation(
+            TENANT_ID, self.draft, revision, "generation", uuid4(), 1 + ended
+        )
         with pipeline.preparing(run):
-            return self.make()
+            return self.make(revision)
 
 
 def flyer(fmt: ContentFormat = ContentFormat.FEED_4_5, **media: Any) -> Any:
@@ -275,6 +288,13 @@ def flyer(fmt: ContentFormat = ContentFormat.FEED_4_5, **media: Any) -> Any:
     return brief.model_copy(update={"product_ref": "Silla Nogal"})
 
 
+def _my_photo(fmt: ContentFormat = ContentFormat.FEED_4_5) -> Any:
+    """«Usar mi foto», with its price."""
+    brief = _own_brief()
+    media = brief.media.model_copy(update={"price_line": "$22.000"})
+    return brief.model_copy(update={"product_ref": "Silla Nogal", "format": fmt, "media": media})
+
+
 @pytest.fixture(autouse=True)
 def on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("QUALIFY_IMAGE_LAYER", "on")
@@ -285,6 +305,14 @@ def on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _missed(outcome: Any) -> str | None:
     return (outcome.media[0].params.get(STYLE_FALLBACK_PARAM) or {}).get("code")
+
+
+def _costs(outcome: Any) -> list[tuple[str, Decimal]]:
+    return sorted((u.model_id, u.cost_usd) for u in outcome.usage)
+
+
+def _claude_usd(outcome: Any) -> Decimal:
+    return round(sum(u.cost_usd for u in outcome.usage if "claude" in u.model_id), 9)
 
 
 def _generic(outcome: Any) -> bool:
@@ -491,6 +519,8 @@ def test_a_gallery_and_a_reel_have_no_style(monkeypatch, kind: str) -> None:
         copy=COPY,
         brand_name="Taller",
         logo_key=None,
+        revision=1,
+        spend=style_run.StyleSpend(),
     )
     assert plan is None
 
@@ -510,13 +540,13 @@ def test_a_price_too_long_is_found_before_any_paid_call(monkeypatch) -> None:
     long = "$1.122.000.000.000"
     chair = replace(CHAIR, price_text=long)
     scene = Scene(monkeypatch, products=(chair,), brief=flyer(price_line=long))
-    real = style_run.content_problems
+    real = style_layer.content_problems
 
     def measured(*args: Any) -> list[str]:
         asked.append(len(scene.vendor.requests) + len(scene.claude.requests))
         return real(*args)
 
-    monkeypatch.setattr(style_run, "content_problems", measured)
+    monkeypatch.setattr(style_layer, "content_problems", measured)
     outcome = scene.make()
     assert _generic(outcome) and _missed(outcome) == style_run.DOES_NOT_FIT
     assert asked and set(asked) == {0} and scene.claude.requests == []
@@ -598,7 +628,10 @@ def test_a_recipe_where_the_price_does_not_fit_is_not_offered(monkeypatch) -> No
     [write] = scene.make().media
     assert write.layer.recipe_variant_id == "product_hero.center"
     assert [r.recipe for r in scene.still.requests] == ["product_alt"]
+    # the recipe that cannot take the price was not among those Claude could choose
     assert len(scene.claude.requests) == 1
+    [sent] = scene.claude.client.requests
+    assert "product_alt" in str(sent["tools"]) and "product_hero" not in str(sent["tools"])
 
 
 def test_an_unknown_error_is_today_s_piece(monkeypatch) -> None:
@@ -638,7 +671,7 @@ def test_a_replay_pays_nothing_twice(monkeypatch) -> None:
     assert again.media[0].object_key == first.media[0].object_key
     assert again.media[0].layer == first.media[0].layer
     assert again.media[0].params == first.media[0].params
-    assert [u.cost_usd for u in again.usage] == [u.cost_usd for u in first.usage]
+    assert _costs(again) == _costs(first)
 
 
 def test_a_replay_of_a_fallback_pays_nothing_twice(monkeypatch) -> None:
@@ -692,6 +725,310 @@ def test_a_call_left_in_flight_is_never_paid_again(monkeypatch) -> None:
     assert scene.claude.requests == [] and _missed(outcome) == style_run.TEXTS_REFUSED
 
 
+# -- newer data in a retry ----------------------------------------------------------------
+
+
+def _waiting(monkeypatch: pytest.MonkeyPatch, *answers: Any, **over: Any) -> Any:
+    """A piece whose texts are paid and whose drawing waits for the service: `(scene, rows)`."""
+    rows = JsonCheckpoints()
+    scene = Scene(monkeypatch, *answers, still=Still(ConnectionError("down")), **over)
+    with pytest.raises(RenderWait):
+        scene.in_queue(rows)
+    return scene, rows
+
+
+def test_a_price_changed_while_the_piece_waits_is_the_one_drawn(monkeypatch) -> None:
+    scene, rows = _waiting(monkeypatch)
+    scene.products = (replace(CHAIR, price_text="$30.000"),)
+    [write] = scene.in_queue(rows).media
+    drawn = scene.still.requests[-1].content["product"]
+    assert drawn["price"]["amount"] == "30.000" and drawn["title"] == "Silla Nogal|para leer"
+    assert write.params["catalog_price_label"] == "$30.000"
+    assert write.layer.spec["content"]["product"] == drawn
+    assert len(scene.claude.requests) == 1  # the texts say nothing of the price
+
+
+def test_a_price_withdrawn_while_the_piece_waits_is_not_drawn(monkeypatch) -> None:
+    scene, rows = _waiting(monkeypatch)
+    scene.products = (replace(CHAIR, has_price=False, price_text=""),)
+    [write] = scene.in_queue(rows).media
+    assert write.params["composer"] == "brand_still"
+    assert "price" not in scene.still.requests[-1].content["product"]
+    assert write.params["catalog_price_label"] == "" and write.params["printed"]["price"] is False
+
+
+def test_a_drawing_of_another_price_is_not_taken_from_an_earlier_pass(monkeypatch) -> None:
+    """The first pass drew it at 22.000 and stopped before the piece was stored."""
+    rows = JsonCheckpoints()
+    scene = Scene(monkeypatch)
+    first = scene.in_queue(rows)
+    scene.products = (replace(CHAIR, price_text="$30.000"),)
+    second = scene.in_queue(rows)
+    assert second.media[0].object_key != first.media[0].object_key
+    assert second.media[0].layer.spec["content"]["product"]["price"]["amount"] == "30.000"
+    scene.products = (CHAIR,)  # and back: that drawing is there already
+    third = scene.in_queue(rows)
+    assert third.media[0].object_key == first.media[0].object_key
+    assert len(scene.still.requests) == 2 and len(scene.claude.requests) == 1
+
+
+def test_a_new_price_that_does_not_fit_its_recipe_is_written_again(monkeypatch) -> None:
+    other = {k: v for k, v in HERO.items() if k != "product__stamp"} | {"receta": "product_alt"}
+    scene, rows = _waiting(monkeypatch, _response(copy.deepcopy(HERO)), _response(other))
+    scene.products = (replace(CHAIR, price_text="$22.000.000.000"),)
+    [write] = scene.in_queue(rows).media
+    assert write.layer.layout_id == "product_alt" and len(scene.claude.requests) == 2
+
+
+@pytest.mark.parametrize("what", ["name", "description"])
+def test_texts_that_mention_what_changed_are_written_again(monkeypatch, what: str) -> None:
+    new = copy.deepcopy(HERO) | {"product__stamp": {"grande": "50", "chico": "cm"}}
+    if what == "name":
+        new = copy.deepcopy(HERO) | {"product__title": {"linea_1": "Silla Roble", "linea_2": ""}}
+    scene, rows = _waiting(monkeypatch, _response(copy.deepcopy(HERO)), _response(new))
+    if what == "name":
+        scene.products = (replace(CHAIR, name="Silla Roble"),)
+    else:
+        scene.context.description = "Asiento de 50 cm, ancho, con respaldo curvo."
+    outcome = scene.in_queue(rows)
+    drawn = scene.still.requests[-1].content["product"]
+    assert (drawn["title"], drawn["stamp"]["big"]) == (
+        ("Silla Roble|", "45") if what == "name" else ("Silla Nogal|para leer", "50")
+    )
+    # both calls are booked, and the second started from what the first had spent
+    first, second = (Decimal(rows.rows[s]["result"]["spent_usd"]) for s in (-111, -112))
+    assert _claude_usd(outcome) == second > first > 0
+    again = scene.in_queue(rows)
+    assert len(scene.claude.requests) == 2 and _costs(again) == _costs(outcome)
+
+
+def test_an_address_the_texts_do_not_mention_is_not_a_reason_to_write(monkeypatch) -> None:
+    scene, rows = _waiting(monkeypatch)
+    scene.facts = replace(FACTS, location="Carrera 7 #12-08", hours="9 am a 7 pm")
+    assert _missed(scene.in_queue(rows)) is None and len(scene.claude.requests) == 1
+
+
+def test_texts_written_over_another_picture_are_not_used_again(monkeypatch) -> None:
+    """The cutout Claude saw was withdrawn: the photo shown instead has not been looked at."""
+    cut = SimpleNamespace(
+        id=uuid4(), object_key=CUT, is_outline=False, source_object_key=KEY, outline=None
+    )
+    answers = [_response(copy.deepcopy(HERO)) for _ in range(2)]
+    scene, rows = _waiting(monkeypatch, *answers, context=Context(_style(), cut=cut))
+    scene.context.cut = None
+    [write] = scene.in_queue(rows).media
+    assert [r.base.slides[0].photo for r in scene.claude.requests] == [CUT_BYTES, PHOTO]
+    assert write.layer.cutout_id is None and len(scene.claude.requests) == 2
+
+
+def test_the_style_never_spends_more_than_its_cap_in_all_its_passes(monkeypatch) -> None:
+    scene, rows = _waiting(monkeypatch, *[_response(copy.deepcopy(HERO)) for _ in range(2)])
+    rows.rows[-111]["result"]["spent_usd"] = "0.119"
+    scene.context.description = "Otra silla."
+    outcome = scene.in_queue(rows)
+    assert _missed(outcome) == style_run.TEXTS_REFUSED
+    assert len(scene.claude.client.requests) == 1  # the second call was refused, not sent
+    assert scene.layer.budgets[0].spent_usd == Decimal("0.119")
+
+
+# -- what was paid is recorded once, whatever comes next -------------------------------------
+
+
+@pytest.mark.parametrize("own_photo", [False, True])
+@pytest.mark.parametrize("then", ["off", "logo gone", "style unreadable", "drawing refused"])
+def test_what_the_style_spent_is_recorded_whatever_comes_next(
+    monkeypatch: pytest.MonkeyPatch, then: str, own_photo: bool
+) -> None:
+    scene, rows = _waiting(monkeypatch, brief=_my_photo() if own_photo else flyer())
+    spent = Decimal(rows.rows[-111]["result"]["spent_usd"])
+    if then == "off":
+        monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    elif then == "logo gone":
+        del scene.files.files[LOGO]
+        scene.kit = scene.kit.model_copy(update={"logo_asset_key": LOGO})
+    elif then == "style unreadable":
+        monkeypatch.setattr(scene.context, "version", None)
+    else:
+        scene.still.script = [BrandStillRefused("invalid_parameters", 422, "no")]
+    outcome = scene.in_queue(rows)
+    assert outcome.failure is None and _generic(outcome)
+    code = {
+        "off": None,
+        "logo gone": style_run.FILE_MISSING,
+        "style unreadable": style_run.STYLE_UNREADABLE,
+        "drawing refused": style_run.RENDER_FAILED,
+    }[then]
+    assert _missed(outcome) == code
+    assert scene.layer.budgets[0].spent_usd == spent > 0  # today's layer goes on from there
+    assert _claude_usd(outcome) == spent
+    # and a later pass neither goes back to the style nor counts anything twice
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    scene.files.files[LOGO] = LOGO_BYTES
+    monkeypatch.setattr(scene.context, "version", Context.version.__get__(scene.context))
+    again = scene.in_queue(rows)
+    assert _generic(again) and _missed(again) == code and _costs(again) == _costs(outcome)
+    assert len(scene.claude.requests) == 1
+
+
+def test_what_was_spent_is_recorded_when_the_piece_fails_before_its_photo(monkeypatch) -> None:
+    scene, rows = _waiting(monkeypatch)
+    del scene.files.files[KEY]  # the product's photo is gone
+    outcome = scene.in_queue(rows)
+    assert outcome.failure is not None
+    assert _claude_usd(outcome) == Decimal(rows.rows[-111]["result"]["spent_usd"])
+
+
+def test_a_second_photo_asked_for_is_recorded_when_the_style_is_left(monkeypatch) -> None:
+    answer = _response(copy.deepcopy(HERO), foto_con_letras_inventadas=True)
+    scene, rows = _waiting(monkeypatch, answer)
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    outcome = scene.in_queue(rows)
+    assert _generic(outcome) and len(scene.vendor.requests) == 2
+    assert [u.model_id for u in outcome.usage].count(SEEDREAM_MODEL) == 2
+
+
+def test_an_answer_that_was_paid_is_kept_when_the_photo_cannot_be_made_again(monkeypatch) -> None:
+    rows = JsonCheckpoints()
+    answer = _response(copy.deepcopy(HERO), foto_con_letras_inventadas=True)
+    scene = Scene(monkeypatch, answer)
+
+    def broken(**kwargs: Any) -> bool:
+        raise RuntimeError("the database does not answer")
+
+    monkeypatch.setattr(scene.producer, "_layer_claim", broken)
+    outcome = scene.in_queue(rows)
+    assert _missed(outcome) == style_run.TEXTS_REFUSED
+    assert [u.model_id for u in outcome.usage].count("claude-sonnet-5-5") == 1
+
+
+def test_off_asks_nothing_new_in_the_first_pass_and_one_step_in_a_retry(monkeypatch) -> None:
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    rows = JsonCheckpoints()
+    asked: list[int] = []
+    load = rows.load_step
+    monkeypatch.setattr(rows, "load_step", lambda run, step: asked.append(step) or load(run, step))
+    scene = Scene(monkeypatch)
+    scene.in_queue(rows)
+    style_steps = {style_run.STYLE_DECISION_STEP, *style_run.STYLE_TEXT_STEPS}
+    assert style_steps.isdisjoint(asked)
+    scene.in_queue(rows)
+    assert [s for s in asked if s in style_steps] == [style_run.STYLE_TEXT_STEPS[0]]
+
+
+def test_a_switch_turned_on_late_does_not_take_over_today_s_piece(monkeypatch) -> None:
+    rows = JsonCheckpoints()
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    scene = Scene(monkeypatch)
+    first = scene.in_queue(rows)
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    again = scene.in_queue(rows)
+    assert _generic(again) and _missed(again) is None and scene.context.asked == []
+    assert _costs(again) == _costs(first) and scene.claude.requests == []
+
+
+# -- another version of a piece that has the style --------------------------------------------
+
+
+@pytest.mark.parametrize("own_photo", [False, True])
+@pytest.mark.parametrize("fails", ["no design", "drawing"])
+def test_the_styled_piece_stays_when_its_new_version_misses_the_style(
+    monkeypatch: pytest.MonkeyPatch, fails: str, own_photo: bool
+) -> None:
+    fmt = ContentFormat.FEED_1_1 if fails == "no design" else ContentFormat.FEED_4_5
+    brief = _my_photo(fmt) if own_photo else flyer(fmt)
+    still = Still(BrandStillRefused("invalid_parameters", 422, "no"))
+    context = Context(_style(), shows=True)
+    scene = Scene(monkeypatch, brief=brief, context=context, still=still)
+    outcome = scene.make(revision=2)
+    assert outcome.media == () and outcome.failure == "render_error"
+    assert scene.layer.requests == []  # today's look is not made
+    if fails == "no design":
+        assert outcome.cause == "brand_style:no_recipe" and "no tiene un diseño" in outcome.detail
+        assert outcome.usage == () and scene.vendor.requests == []  # and nothing was paid
+    else:
+        assert outcome.cause == "brand_style:render_failed"
+        assert "claude-sonnet-5-5" in [u.model_id for u in outcome.usage]
+
+
+@pytest.mark.parametrize("revision", [1, 2])
+def test_a_piece_that_never_had_the_style_goes_on_with_today_s(monkeypatch, revision: int) -> None:
+    scene = Scene(monkeypatch, brief=flyer(ContentFormat.FEED_1_1))
+    outcome = scene.make(revision=revision)
+    assert _generic(outcome) and _missed(outcome) == style_run.NO_RECIPE
+    assert ("shows_style" in scene.context.asked) is (revision == 2)  # a new piece asks nothing
+
+
+def test_a_photo_paid_before_the_style_failed_is_recorded_with_the_piece_kept(monkeypatch) -> None:
+    rows = JsonCheckpoints()
+    scene = Scene(
+        monkeypatch, context=Context(_style(), shows=True), still=Still(ConnectionError("down"))
+    )
+    with pytest.raises(RenderWait):
+        scene.in_queue(rows, revision=2)
+    del scene.files.files[LOGO]
+    outcome = scene.in_queue(rows, revision=2)
+    assert outcome.cause == "brand_style:file_missing" and outcome.media == ()
+    models = [u.model_id for u in outcome.usage]
+    assert models.count(SEEDREAM_MODEL) == models.count("claude-sonnet-5-5") == 1
+    assert len(scene.vendor.requests) == 1
+
+
+def test_no_photo_is_paid_for_a_piece_that_will_not_be_shown(monkeypatch) -> None:
+    """The pass that decided it stopped right after: the next one settles it without paying."""
+    rows = JsonCheckpoints()
+    scene = Scene(
+        monkeypatch, brief=flyer(ContentFormat.FEED_1_1), context=Context(_style(), shows=True)
+    )
+    for _pass in range(2):
+        outcome = scene.in_queue(rows, revision=2)
+        assert outcome.cause == "brand_style:no_recipe"
+    assert scene.vendor.requests == [] and outcome.usage == ()
+
+
+# -- each reason, one by one -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("own_photo", [False, True])
+@pytest.mark.parametrize(
+    "code",
+    [
+        "no_recipe",
+        "does_not_fit",
+        "file_missing",
+        "style_unreadable",
+        "texts_refused",
+        "drawing_refused",
+        "render_failed",
+        "failed",
+    ],
+)
+def test_each_reason_ends_in_today_s_piece_and_is_stored_with_it(
+    monkeypatch: pytest.MonkeyPatch, code: str, own_photo: bool
+) -> None:
+    brief = _my_photo() if own_photo else flyer()
+    if code == "no_recipe":
+        brief = brief.model_copy(update={"format": ContentFormat.FEED_1_1})
+    answers = [_response(None)] * 2 if code == "texts_refused" else []
+    scene = Scene(monkeypatch, *answers, brief=brief)
+    if code == "does_not_fit":
+        scene.products = (replace(CHAIR, price_text="$1.122.000.000.000"),)
+    elif code == "file_missing":
+        del scene.files.files[LOGO]
+    elif code == "style_unreadable":
+        monkeypatch.setattr(scene.context, "facts", None)
+    elif code == "drawing_refused":
+        scene.still.script = [{"price_drawn": False}]
+    elif code == "render_failed":
+        scene.still.script = [BrandStillRefused("invalid_parameters", 422, "no")]
+    elif code == "failed":
+        monkeypatch.setattr(style_run, "_fitted", None)
+    outcome = scene.make()
+    assert outcome.failure is None and _generic(outcome)
+    why = outcome.media[0].params[STYLE_FALLBACK_PARAM]
+    assert why["code"] == code == getattr(style_run, code.upper())
+    assert why["detail"] and why["style_version_id"] == str(scene.context.style.version_id)
+
+
 # -- the spend of a piece whose style cannot be pinned ----------------------------------------
 
 
@@ -733,3 +1070,53 @@ def test_a_refused_pin_keeps_the_spend_recorded(monkeypatch, styled: bool) -> No
     booked = [u.cost_usd for u in repo.usage if u.model_id == SEEDREAM_MODEL]
     assert booked == ([Decimal("0.04")] if styled else [])
     assert (repo.spend_added >= Decimal("0.04")) is styled
+
+
+def test_the_version_that_missed_the_style_keeps_its_reason_and_its_cost() -> None:
+    """«Pedir otra versión»: the piece the owner sees stays, with a sentence for them, and the
+    code and the spend go with the version that did not come out."""
+    from . import test_content_service as content
+
+    class Causes(content.InMemoryRepository):
+        causes: list[str | None] = []
+
+        def finish_generation(self, *, version_cause: str | None = None, **kw: Any) -> None:
+            self.causes.append(version_cause)
+            super().finish_generation(**kw)
+
+    paid = MediaUsage(
+        provider="anthropic",
+        model_id="claude-sonnet-5-5",
+        unit="token",
+        quantity=1,
+        cost_usd=Decimal("0.0114"),
+    )
+    missed = MediaOutcome(
+        usage=(paid,),
+        failure="render_error",
+        detail=style_run.STYLE_FAILED_TEXT,
+        cause="brand_style:drawing_refused",
+    )
+    media = content.FakeMedia(MediaOutcome(media=(content.FLYER_MEDIA,)))
+    copies = [content.ok_outcome(content.copy_dict(t)) for t in ("Hola", "Otra")]
+    service, repo, _ = content.make_service(
+        router=content.FakeRouter(copies),
+        kit=content.make_kit(),
+        voice=content.make_voice(),
+        media=media,
+        repo=Causes(),
+    )
+    draft = repo.seed_draft(content.make_brief(variants=1, kind=ContentKind.STATIC_FLYER))
+    service.run_generation(tenant_id=content.TENANT_ID, draft_id=draft)
+    shown = repo.media[draft]
+    media.outcome = missed
+    repo.drafts[draft] = replace(repo.drafts[draft], status="drafting", revision=2)
+    service.run_generation(tenant_id=content.TENANT_ID, draft_id=draft)
+    after = repo.drafts[draft]
+    assert after.status == "generated" and repo.media[draft] is shown
+    assert after.failure_detail == (
+        "La nueva versión no se pudo generar: Esta vez no pudimos usar el estilo de tu marca. "
+        "Se mantiene la versión anterior."
+    )
+    assert repo.causes == [None, "brand_style:drawing_refused"]
+    assert [u.cost_usd for u in repo.usage if u.model_id == paid.model_id].count(paid.cost_usd) == 1

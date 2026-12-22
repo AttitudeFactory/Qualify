@@ -2,31 +2,42 @@
 `QUALIFY_BRAND_STYLE` on for the business. Off, `plan_style` returns None at once: nothing is
 read, saved nor recorded, and the piece is today's.
 
-**Not for real clients yet.** The choice of recipe and its texts (`style_layer`, m-25042550) has
-no measured quality: the switch stays off in production until its paid eval
-(`just eval-capa-estilo`) passes.
+**Not for real clients yet.** The switch stays off in production until two paid tests pass
+(m-25042550): the choice of recipe and its texts drawn on real pieces (`style_layer`,
+`just eval-capa-estilo`), and the blind test of the checker that stops an invented promise
+(`style_check`, Haiku 5.5) with texts it has never read.
 
-Two calls around the piece's photo:
+Three calls around the piece's photo:
 
+0. `saved_spend`, before anything of a pass can fail or branch: what the style already cost this
+   piece in an earlier pass.
 1. `plan_style`, before anything of the image is paid: which style version, and whether the
    piece can be drawn with it — a recipe of its format that takes its price and data
    (`offers`, `content_problems`), the style's files, the logo. Decided ONCE per generation and
-   kept as a step of the queue: a retry never changes the style in the middle.
+   kept as a step of the queue: a retry never changes the style in the middle, and a piece that
+   already missed its style, or whose layer of today was already asked, does not come back to it.
 2. `draw_with_style`, over the photo: Claude picks the recipe and writes (`write_style_texts`),
    the texts are measured (`content_problems`), `brand_still` draws and the render gate judges
    (`check_render`, with the limits of the version's own library). Texts that do not fit, or a
    drawing the gate refuses for them, are written ONCE more.
 
+**One reading of the business's data per pass.** The image and its provenance come from the same
+one. A retry finds the texts written, not the piece: the price, hours and phone of now are drawn,
+and texts that rest on something that changed are written again (`style_layer.refilled`).
+
 **A failure of the style never costs the piece.** Whatever goes wrong becomes a `StyleFallback`
 and the caller makes today's piece over the SAME photo; the reason is stored with the file
-(`STYLE_FALLBACK_PARAM`). Two things are not the style's failures, since today's piece would meet
+(`STYLE_FALLBACK_PARAM`). When the owner asks for another version of a piece that HAS the style,
+the one they see stays instead (`_kept`), with the reason on the version that did not come out.
+Two things are not the style's failures, since today's piece would meet
 them too: the render service not answering (the piece waits as always, `compose_run`), and a
 finished still that cannot be stored.
 
 **Money.** The style's calls have their own cap (`STYLE_BUDGET_USD`) inside the piece's
 `LAYER_BUDGET_USD`: what they spent is charged to today's layer when it takes over, which always
-has enough left for its own call. Every answered call is booked in the piece's usage. Inside the
-queue each call is a step (`STYLE_TEXT_STEPS`): a replay reads it back and pays nothing.
+has enough left for its own call. Every answered call is booked in the piece's usage, once a pass
+and on every way out (`StyleSpend`). Inside the queue each call is a step (`STYLE_TEXT_STEPS`): a
+replay reads it back and pays nothing.
 
 **What is drawn.** The product's approved cutout when it has one, else the piece's photo. The
 photo is generated either way; whether to stop paying for it is the founder's to decide. A photo
@@ -40,7 +51,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
@@ -51,7 +62,7 @@ from qualify_creative.brand_system.content_fit import content_problems
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.render_gate import check_render
 from qualify_creative.brand_system.slots import SlotKind, read_recipe
-from qualify_creative.enums import ContentFormat
+from qualify_creative.enums import ContentFormat, ContentKind, FailureReason
 from qualify_creative.photo.normalize import to_meta_jpeg
 from qualify_creative.render.brand_still import (
     ASSET_PREFIX,
@@ -86,8 +97,11 @@ from qualify_api.creative.image_pipeline.style_layer import (
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
     StyleLayerResult,
+    data_behind,
     drawable_document,
+    fitting,
     offers,
+    refilled,
     write_style_texts,
 )
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
@@ -101,9 +115,14 @@ logger = logging.getLogger(__name__)
 #: The queue step of the decision, and those of the texts and their one rewrite. Fixed and
 #: negative like `LAYER_STEPS` (-100…-102), so they never move the router's numbering.
 STYLE_DECISION_STEP = -110
-STYLE_TEXT_STEPS = (-111, -112)
-#: Compose rounds of `attempt_step`: 0 and 1 are today's layer and its rewrite.
-_STYLE_ROUND = 2
+#: Each call takes the next one. A pass uses two at most; the others are for the texts of an
+#: earlier pass that rest on data the owner changed since.
+STYLE_TEXT_STEPS = (-111, -112, -113, -114)
+#: How many times one pass draws: as written, and once more with other texts.
+_DRAWINGS = 2
+#: Compose rounds of `attempt_step`, one per different drawing (the same piece with another price
+#: is another one): 0 and 1 are today's layer and its rewrite.
+_STYLE_ROUNDS = range(2, 10)
 #: What the style's calls of one piece may spend. The rest of `LAYER_BUDGET_USD` is what
 #: today's layer needs when it takes over [H].
 STYLE_BUDGET_USD = Decimal("0.12")
@@ -117,6 +136,10 @@ TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
 DRAWING_REFUSED = "drawing_refused"  # drawn, but not good enough to show
 RENDER_FAILED = "render_failed"  # the drawing itself failed
 FAILED = "failed"  # anything else
+
+#: What the owner reads when their styled piece stays (`service.KEPT_PREVIOUS_PREFIX` + this).
+NO_DESIGN_TEXT = "El estilo de tu marca todavía no tiene un diseño para esta publicación"
+STYLE_FAILED_TEXT = "Esta vez no pudimos usar el estilo de tu marca"
 
 #: The piece's media in a request, before their bytes are known.
 _PHOTO, _CUTOUT, _LOGO = "photo", "cutout", "logo"
@@ -137,6 +160,21 @@ class StyleFallback:
     def params(self) -> dict[str, Any]:
         """What the piece's first file carries."""
         return {STYLE_FALLBACK_PARAM: self.as_json()}
+
+
+@dataclass
+class StyleSpend:
+    """What the style of this piece has cost, in every pass; its calls are already in the piece's
+    usage. `usd` is where any later call starts from: the style's, or today's layer."""
+
+    usd: Decimal = Decimal(0)
+    #: the answers of earlier passes, by step
+    answers: dict[int, Mapping[str, Any]] = field(default_factory=dict)
+
+    @property
+    def photo_again(self) -> bool:
+        """The photo showed invented letters: a second one was asked for, and may be paid."""
+        return any(answer["regenerate"] for answer in self.answers.values())
 
 
 class _Fallback(Exception):
@@ -162,7 +200,8 @@ class _File:
 
 @dataclass(frozen=True)
 class StylePlan:
-    """The piece's style, decided: ready to draw, or the reason it will not be."""
+    """The piece's style, decided: ready to draw, or the reason it will not be. Without either,
+    the piece is today's and only owes what an earlier pass started."""
 
     fallback: StyleFallback | None = None
     version: StyleVersion | None = None
@@ -187,11 +226,56 @@ class StyleOutcome:
     scene: BaseScene
     slide: ComposedSlide | None = None
     fallback: StyleFallback | None = None
-    spent_usd: Decimal = Decimal(0)
 
 
 def _context(producer: MediaProducer) -> Any:
     return getattr(producer, "_style_context", None) or DbStyleContext()
+
+
+# -- 0. what was already paid ---------------------------------------------------------------
+
+
+def _takes_style(brief: ContentBrief) -> bool:
+    """A style draws one image: no recipe for a gallery nor for a video."""
+    return (
+        brief.kind is ContentKind.STATIC_FLYER
+        and not brief.media.carousel
+        and brief.format is not ContentFormat.REELS_9_16
+    )
+
+
+def saved_spend(
+    producer: MediaProducer, brief: ContentBrief, usage: list[MediaUsage]
+) -> StyleSpend:
+    """What the style's calls of earlier passes cost, booked in `usage` now: before this pass can
+    fail, find the switch off or go on with today's look. Reads nothing outside the queue nor in
+    the first pass of a piece."""
+    spend = StyleSpend()
+    run = pipeline.current_preparation()
+    # every step that ends moves the version of its run, which starts at 1
+    if run is None or run.version <= 1 or not _takes_style(brief):
+        return spend
+    store = pipeline.PipelineStore()
+    for step in STYLE_TEXT_STEPS:
+        row = store.load_step(run, step)
+        if row is None:
+            break
+        if row["result"] is not None:
+            _book(producer, spend, usage, step, row["result"])
+    return spend
+
+
+def _book(
+    producer: MediaProducer,
+    spend: StyleSpend,
+    usage: list[MediaUsage],
+    step: int,
+    answer: Mapping[str, Any],
+) -> None:
+    spend.answers[step] = answer
+    spend.usd = Decimal(answer["spent_usd"])  # cumulative
+    for stats in answer["usage"]:
+        layer_run._append(producer, usage, stats)
 
 
 # -- 1. the decision, before the photo -----------------------------------------------------
@@ -206,14 +290,37 @@ def plan_style(
     copy: CopyPayload,
     brand_name: str,
     logo_key: str | None,
+    revision: int,
+    spend: StyleSpend,
     owner_photo: bool = False,
 ) -> StylePlan | None:
     """The style this piece is drawn with; None: today's piece, with nothing to record.
-    `logo_key`: the brand's logo now, also for a piece that carries it inside its scene."""
-    if not brand_style_enabled(tenant_id) or not layer_enabled(tenant_id=tenant_id):
+    `logo_key`: the brand's logo now, also for a piece that carries it inside its scene. Raises
+    when it misses the style and the owner keeps the piece they see (`_kept`)."""
+    if not _takes_style(brief):
         return None
-    if brief.media.carousel or brief.format is ContentFormat.REELS_9_16:
-        return None  # a style draws one image: no recipe for a gallery nor for a video
+    plan = _plan(
+        producer, tenant_id, draft_id, brief, copy, brand_name, logo_key, owner_photo, spend
+    )
+    if plan is not None and plan.fallback is not None and not _photo_asked():
+        _kept(_context(producer), plan.fallback, tenant_id, draft_id, revision)
+    return plan
+
+
+def _plan(
+    producer: MediaProducer,
+    tenant_id: UUID,
+    draft_id: UUID,
+    brief: ContentBrief,
+    copy: CopyPayload,
+    brand_name: str,
+    logo_key: str | None,
+    owner_photo: bool,
+    spend: StyleSpend,
+) -> StylePlan | None:
+    today = StylePlan() if spend.answers else None
+    if not brand_style_enabled(tenant_id) or not layer_enabled(tenant_id=tenant_id):
+        return today
     run = pipeline.current_preparation()
     store = pipeline.PipelineStore() if run is not None else None
     context = _context(producer)
@@ -222,12 +329,13 @@ def plan_style(
         row = store.load_step(run, STYLE_DECISION_STEP)
         if row is not None:
             decided = dict(row["request"])
-        elif store.load_step(run, layer_run.LAYER_STEPS[0]) is not None:
-            return None  # the switch came on after today's layer was paid for
-    if decided is not None and decided.get("fallback"):
-        return StylePlan(_fallback_from(decided["fallback"]))
+            missed = (row["result"] or decided).get("fallback")
+            if missed:
+                return StylePlan(_fallback_from(missed))
+        if store.load_step(run, layer_run.LAYER_STEPS[0]) is not None:
+            return today  # today's layer was already asked, with the switch off: it finishes
     if decided is not None and not decided.get("style_version_id"):
-        return None
+        return today
     version: StyleVersion | None = None
     plan: StylePlan | None
     try:
@@ -252,7 +360,45 @@ def plan_style(
             },
             None,
         )
+    elif plan and plan.fallback:
+        _record_fallback(plan.fallback)
     return plan
+
+
+def _photo_asked() -> bool:
+    """The piece's photo was already asked for in an earlier pass: the caller reads it back, and
+    with it its cost, before `draw_with_style` settles the piece."""
+    run = pipeline.current_preparation()
+    return run is not None and pipeline.PipelineStore().load_step(run, run.step) is not None
+
+
+def _record_fallback(fallback: StyleFallback) -> None:
+    """Beside the decision: a later pass does not go back to the style after today's look."""
+    run = pipeline.current_preparation()
+    if run is not None:
+        pipeline.PipelineStore().complete_step(
+            run.tenant_id,
+            identity={**run.params(), "s": STYLE_DECISION_STEP},
+            result={"fallback": fallback.as_json()},
+            run=run,
+        )
+
+
+def _kept(
+    context: Any, fallback: StyleFallback, tenant_id: UUID, draft_id: UUID, revision: int
+) -> None:
+    """Raises when the owner asked for another version of a piece that HAS the brand's style: the
+    one they see stays (`service._keep_previous_version`), never replaced by today's look. A new
+    piece, or one that never had the style, goes on with today's."""
+    if revision <= 1 or not context.shows_style(tenant_id, draft_id):
+        return
+    no_design = fallback.code in (NO_RECIPE, DOES_NOT_FIT)
+    raise _MediaFailed(
+        FailureReason.RENDER_ERROR.value,
+        NO_DESIGN_TEXT if no_design else STYLE_FAILED_TEXT,
+        raw=f"brand style {fallback.code}: {fallback.detail}",
+        cause=f"brand_style:{fallback.code}",
+    )
 
 
 def _fallback_from(saved: Mapping[str, str]) -> StyleFallback:
@@ -357,9 +503,9 @@ def _prepare(
     if not offered:
         raise _Fallback(NO_RECIPE, "; ".join(f"{r}: {why}" for r, why in refused.items()))
     # what the server puts on the piece is known now: a price too long is found before paying
-    problems = {o.recipe: content_problems(document, o.recipe, _nested(o.server)) for o in offered}
-    if all(problems.values()):
-        raise _Fallback(DOES_NOT_FIT, "; ".join(p for found in problems.values() for p in found))
+    offered, too_long = fitting(document, offered)
+    if not offered:
+        raise _Fallback(DOES_NOT_FIT, "; ".join(too_long.values()))
     return StylePlan(
         version=version,
         document=document,
@@ -372,20 +518,6 @@ def _prepare(
         shows_photo=any(_PHOTO in asset_ids(dict(o.server)) for o in offered),
         owner_photo=owner_photo,
     )
-
-
-def _nested(values: Mapping[str, Any]) -> dict[str, Any]:
-    """Slot values by dotted path as the content `brand_still` takes; a product goes first, so
-    its own texts go into it."""
-    out: dict[str, Any] = {}
-    for path in sorted(values):
-        *parents, last = path.split(".")
-        node = out
-        for name in parents:
-            node = node.setdefault(name, {})
-        value = values[path]
-        node[last] = dict(value) if isinstance(value, Mapping) else value
-    return out
 
 
 # -- 2. the drawing, over the photo --------------------------------------------------------
@@ -402,7 +534,7 @@ class _Drawing:
     revision: int
     save: _Saver
     usage: list[MediaUsage]
-    budget: DollarMeter
+    spend: StyleSpend
     scene: BaseScene
     regenerate: Callable[[], BaseScene | None] | None
     photo_key: str | None
@@ -420,12 +552,17 @@ def draw_with_style(
     regenerate: Callable[[], BaseScene | None] | None,
     save: _Saver,
     usage: list[MediaUsage],
+    spend: StyleSpend,
     photo_key: str | None = None,
 ) -> StyleOutcome:
     """The piece drawn with its style, or the reason to make today's one over `scene` (which may
     have been made again once, for invented letters: `regenerate`, None for the owner's photo).
     `photo_key`: where the owner's own photo is stored."""
-    if plan.fallback is not None or plan.version is None:
+    if plan.version is None:
+        if spend.photo_again:  # with its cost: the pass that asked for it did not finish
+            scene = _again(regenerate, scene)
+        if plan.fallback is not None:
+            _kept(_context(producer), plan.fallback, tenant_id, draft_id, save.revision)
         return StyleOutcome(scene, fallback=plan.fallback)
     drawing = _Drawing(
         producer=producer,
@@ -435,7 +572,7 @@ def draw_with_style(
         revision=save.revision,
         save=save,
         usage=usage,
-        budget=DollarMeter(STYLE_BUDGET_USD),
+        spend=spend,
         scene=scene,
         regenerate=regenerate,
         photo_key=photo_key,
@@ -453,19 +590,33 @@ def draw_with_style(
         raise  # the service is down, or the file cannot be stored: today's piece meets it too
     except Exception as exc:  # noqa: BLE001 - the style never costs the piece
         fallback = _as_fallback(exc, FAILED, draft_id, plan.version)
-    return StyleOutcome(drawing.scene, slide, fallback, drawing.budget.spent_usd)
+        _record_fallback(fallback)
+        _kept(_context(producer), fallback, tenant_id, draft_id, save.revision)
+    return StyleOutcome(drawing.scene, slide, fallback)
+
+
+def _again(regenerate: Callable[[], BaseScene | None] | None, scene: BaseScene) -> BaseScene:
+    """The photo made again, or the one there is."""
+    try:
+        return (regenerate and regenerate()) or scene
+    except QUEUE_SIGNALS:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the piece goes on with the photo it has
+        logger.warning("the photo was not made again: %s", type(exc).__name__)
+        return scene
 
 
 def _draw(drawing: _Drawing) -> ComposedSlide:
     plan = drawing.plan
     note, why = "", _Fallback(FAILED)
-    for round_ in range(len(STYLE_TEXT_STEPS)):
-        texts = _texts(drawing, round_, note)
-        content, problems = _fitted(plan, texts)
+    steps = iter(STYLE_TEXT_STEPS)
+    for _drawing in range(_DRAWINGS):
+        texts, content = _texts(drawing, steps, note)
+        content, problems = _fitted(plan, texts["recipe"], content)
         if problems:
             why = _Fallback(TEXTS_REFUSED, "; ".join(problems))
         else:
-            result, layer = _render(drawing, round_, texts, content)
+            result, layer = _render(drawing, texts, content)
             if result["status"] == "composed":
                 return ComposedSlide(
                     position=0,
@@ -484,31 +635,62 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
     raise why
 
 
-def _texts(drawing: _Drawing, round_: int, note: str) -> dict[str, Any]:
-    """The recipe and its texts, once per queue preparation. When Claude sees invented letters
-    in a generated photo the piece shows, the photo is made again once, as today."""
-    plan, request, scene = drawing.plan, drawing.plan.request, drawing.scene
-    assert request is not None
-    shown = _File(scene.image, _image_type(scene.image)[0], None)
+def _texts(
+    drawing: _Drawing, steps: Iterator[int], note: str
+) -> tuple[Mapping[str, Any], dict[str, Any]]:
+    """The recipe with its texts, and the piece's content over the business's data of now. Those
+    of an earlier pass while they still hold; else written, one queue step per call. When Claude
+    sees invented letters in a generated photo the piece shows, the photo is made again once, as
+    today."""
+    plan = drawing.plan
+    assert plan.request is not None
+    for step in steps:
+        shown = _shown(drawing)
+        answer = drawing.spend.answers.get(step) or _write(drawing, step, note, shown)
+        if answer["regenerate"]:
+            drawing.scene = _again(drawing.regenerate, drawing.scene)
+        if not answer["recipe"]:
+            raise _Fallback(TEXTS_REFUSED, answer["fallback_reason"] or "")
+        content = None
+        if answer["shown_sha256"] == shown.sha256:
+            content = refilled(plan.request, answer["recipe"], answer["written"], answer["behind"])
+        if content is not None:
+            return answer, content
+        logger.info("draft %s: its data changed, its texts are written again", drawing.draft_id)
+    raise _Fallback(TEXTS_REFUSED, "the business's data changed too many times")
+
+
+def _shown(drawing: _Drawing) -> _File:
+    """What Claude sees: the piece's photo, or the cutout when every recipe shows that."""
+    plan, scene = drawing.plan, drawing.scene
     if not plan.shows_photo and plan.cutout_file is not None:
-        shown = plan.cutout_file
+        return plan.cutout_file
+    return _File(scene.image, _image_type(scene.image)[0], None)
+
+
+def _write(drawing: _Drawing, step: int, note: str, shown: _File) -> Mapping[str, Any]:
+    """One paid call, booked. Never made twice for the same step."""
+    plan = drawing.plan
+    assert plan.request is not None
     generated = plan.shows_photo and not plan.owner_photo
     slide = SlideInput(0, shown.data, shown.content_type, owner_photo=not generated)
-    request = replace(request, base=replace(request.base, slides=(slide,), rewrite_note=note))
+    base = replace(plan.request.base, slides=(slide,), rewrite_note=note)
+    request = replace(plan.request, base=base)
     writer = getattr(drawing.producer, "_style_writer", None) or _default_writer
     _writer, claim, _layer_context = layer_run._seams(drawing.producer)
+    # one cap for every call of the piece, whatever the pass
+    budget = DollarMeter(STYLE_BUDGET_USD, spent_usd=drawing.spend.usd)
 
-    def call() -> dict[str, Any]:
-        result: StyleLayerResult = writer(request, budget=drawing.budget)
-        again = (
-            round_ == 0
+    def photo_again(result: StyleLayerResult) -> bool:
+        return (
+            step == STYLE_TEXT_STEPS[0]
             and generated
             and result.invented_text
             and _PHOTO in asset_ids(dict(result.content))
             and drawing.regenerate is not None
             and claim(
                 tenant_id=drawing.tenant_id,
-                brand_id=request.base.brand_id,
+                brand_id=base.brand_id,
                 draft_id=drawing.draft_id,
                 revision=drawing.revision,
                 position=0,
@@ -517,38 +699,37 @@ def _texts(drawing: _Drawing, round_: int, note: str) -> dict[str, Any]:
                 prompt_version=result.prompt_version,
             )
         )
+
+    def call() -> dict[str, Any]:
+        result: StyleLayerResult = writer(request, budget=budget)
+        recipe, reason, again = result.recipe, result.fallback_reason, False
+        try:
+            again = photo_again(result)
+        except QUEUE_SIGNALS:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the call is paid: its answer is saved anyway
+            recipe, reason = None, f"the photo could not be made again: {type(exc).__name__}"
         return {
-            "recipe": result.recipe,
+            "recipe": recipe,
             "recipe_variant_id": result.recipe_variant_id,
-            "content": result.content,
+            "written": result.written,
+            "behind": data_behind(request, result.written),
+            "shown_sha256": shown.sha256,
             "safe_title": result.safe_title,
             "check_failed": result.check_failed,
-            "fallback_reason": result.fallback_reason,
+            "fallback_reason": reason,
             "model_id": result.model_id,
-            "prompt_version": result.prompt_version + (layer_run.REWRITE_SUFFIX if round_ else ""),
+            "prompt_version": result.prompt_version + (layer_run.REWRITE_SUFFIX if note else ""),
             "usage": [layer_run._stats_json(s) for s in (result.stats, result.check_stats) if s],
-            "spent_usd": str(drawing.budget.spent_usd),
+            "spent_usd": str(budget.spent_usd),
             "regenerate": bool(again),
         }
 
-    saved = layer_run._checkpointed(
-        STYLE_TEXT_STEPS[round_], request.base, call, prompt_version=STYLE_PROMPT_VERSION
-    )
-    if saved is None:
+    answer = layer_run._checkpointed(step, base, call, prompt_version=STYLE_PROMPT_VERSION)
+    if answer is None:
         raise _Fallback(TEXTS_REFUSED, "the call was left without an answer in an earlier pass")
-    layer_run._charge_back(drawing.budget, saved)
-    for stats in saved["usage"]:
-        layer_run._append(drawing.producer, drawing.usage, stats)
-    if not saved["recipe"]:
-        raise _Fallback(TEXTS_REFUSED, saved["fallback_reason"] or "")
-    if saved["regenerate"] and drawing.regenerate is not None:
-        try:
-            drawing.scene = drawing.regenerate() or scene
-        except QUEUE_SIGNALS:
-            raise
-        except Exception as exc:  # noqa: BLE001 - today's piece goes on with the photo it has
-            raise _Fallback(FAILED, f"the photo was not made again: {type(exc).__name__}") from exc
-    return saved
+    _book(drawing.producer, drawing.spend, drawing.usage, step, answer)
+    return answer
 
 
 def _default_writer(request: StyleLayerRequest, *, budget: DollarMeter) -> StyleLayerResult:
@@ -557,9 +738,10 @@ def _default_writer(request: StyleLayerRequest, *, budget: DollarMeter) -> Style
     return write_style_texts(request, api_key=api_key_from_env(), budget=budget)
 
 
-def _fitted(plan: StylePlan, texts: Mapping[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def _fitted(
+    plan: StylePlan, recipe: str, content: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
     """The content without the optional texts that do not fit, and what still does not."""
-    recipe, content = texts["recipe"], texts["content"]
     problems = content_problems(plan.document, recipe, content)
     slots = read_recipe(BrandVisualSystem.model_validate(plan.document), recipe).written
     for slot in slots if problems else ():
@@ -582,11 +764,22 @@ def _without(content: Mapping[str, Any], path: str) -> dict[str, Any]:
     return out
 
 
+def _round_for(run: Any, store: Any, spec_sha256: str) -> int:
+    """The steps of this very drawing: an earlier pass's, or the next free ones."""
+    if run is None or store is None:
+        return _STYLE_ROUNDS[0]
+    for round_ in _STYLE_ROUNDS:
+        row = store.load_step(run, compose_run.attempt_step(0, round_, 0))
+        if row is None or row["request"]["spec_sha256"] == spec_sha256:
+            return round_
+    raise _Fallback(RENDER_FAILED, f"{len(_STYLE_ROUNDS)} different drawings of one piece")
+
+
 def _render(
-    drawing: _Drawing, round_: int, texts: Mapping[str, Any], content: Mapping[str, Any]
+    drawing: _Drawing, texts: Mapping[str, Any], content: Mapping[str, Any]
 ) -> tuple[dict[str, Any], LayerWrite]:
     """The still — `composed` (stored) or `refused` — and the layer it draws. Read back when an
-    earlier pass has it. Attempts, waits and steps are `compose_run`'s."""
+    earlier pass has the same one. Attempts, waits and steps are `compose_run`'s."""
     plan, version = drawing.plan, drawing.plan.version
     assert version is not None
     scene, stored = drawing.scene, drawing.scene.stored
@@ -630,8 +823,9 @@ def _render(
 
     run = pipeline.current_preparation()
     store = pipeline.PipelineStore() if run is not None else None
+    round_ = _round_for(run, store, layer.spec_sha256)
     for attempt in range(compose_run.MAX_ATTEMPTS):
-        step = compose_run.attempt_step(0, _STYLE_ROUND + round_, attempt)
+        step = compose_run.attempt_step(0, round_, attempt)
         request = replace(request, attempt=attempt)
         if run is not None and store is not None:
             row = store.load_step(run, step)
@@ -752,6 +946,8 @@ __all__ = [
     "StyleFallback",
     "StyleOutcome",
     "StylePlan",
+    "StyleSpend",
     "draw_with_style",
     "plan_style",
+    "saved_spend",
 ]

@@ -1567,13 +1567,17 @@ class PostgresContentRepository:
         template_run: TemplateRunWrite | None = None,
         requires_ai_disclosure: bool | None = None,
         expected_revision: int | None = None,
+        version_cause: str | None = None,
     ) -> None:
         """One transaction for the whole outcome. Usage rows and spend are written even
         if the draft lost a race with the reaper — the money was spent either way, and
         cost provenance over facts is the point of ``creative_usage_events``.
 
         ``requires_ai_disclosure`` (PR #100 review): the label as recomputed from the media
-        this generation actually made; ``None`` leaves the draft's value as it is."""
+        this generation actually made; ``None`` leaves the draft's value as it is.
+
+        ``version_cause`` (m-25192166): why the version did not come out, when the draft itself
+        does not fail (its previous version stays)."""
         missing_bases: list[str] = []  # m-25017279: alerted only after the commit
         with tenant_session(tenant_id) as session:
             from qualify_api.creative.versions import snapshot_current
@@ -1638,7 +1642,7 @@ class PostgresContentRepository:
                     # recorded already (m-25112161) is not added to the budget again, but
                     # it is still part of what made this version
                     spent_usd=spent_usd,
-                    failure_reason=failure_reason,
+                    failure_reason=failure_reason or version_cause,
                     failure_detail=failure_detail,
                     # 0119 (VE-08): the brief this version was made from, so an earlier
                     # version of a part keeps showing its own description
@@ -4809,6 +4813,7 @@ class ContentService:
         on its own `failed` version — the next «Crear las que faltan» starts from there."""
         media_writes: tuple[MediaWrite, ...] = ()
         template_run: TemplateRunWrite | None = None
+        cause = ""
         if (
             any_passed
             and media_failure is None
@@ -4865,6 +4870,7 @@ class ContentService:
             usage_writes.extend(self._media_usage(outcome.usage))
             media_writes = with_composition_warnings(outcome.media, outcome.warnings)
             media_failure = outcome.failure
+            cause = outcome.cause
             template_run = outcome.template_run
             # A failed run says why; a run with a sibling output missing says which
             # (the draft is `generated` with what rendered — plan §2.2).
@@ -4905,6 +4911,7 @@ class ContentService:
                 spent=spent,
                 detail=media_detail,
                 template_run=template_run,
+                cause=cause,
             )
             return
         if failure_reason is not None and brief.kind is ContentKind.CAROUSEL:
@@ -5024,11 +5031,13 @@ class ContentService:
         spent: Decimal,
         detail: str = "",
         template_run: TemplateRunWrite | None = None,
+        cause: str = "",
     ) -> None:
         """Settle a failed regeneration on the version the draft already shows: no new
         copy or media is written (so neither replaces the old rows — this revision's text
         over the previous revision's files would lie), the spend is recorded, and the
-        draft is `generated` again with a note saying the new version did not come out."""
+        draft is `generated` again with a note saying the new version did not come out.
+        `cause`: a code kept with that version, for the team."""
         reason = detail.rstrip(". ") if detail else "algo falló al generarla"
         note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior."
         self._finish_generation(
@@ -5043,6 +5052,7 @@ class ContentService:
             spent_usd=spent,
             failure_detail=note[:500],
             template_run=template_run,
+            **({"version_cause": cause} if cause else {}),
         )
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
 

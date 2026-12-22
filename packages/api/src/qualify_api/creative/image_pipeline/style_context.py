@@ -12,6 +12,7 @@ from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from qualify_api.catalog.business_media_models import BusinessMedia
 from qualify_api.catalog.models import MEDIA_TYPE_IMAGE, BrandProduct, ProductMedia
@@ -52,7 +53,7 @@ class DbStyleContext:
             shown = session.scalar(
                 select(orm.ContentDraft.active_version_id).where(orm.ContentDraft.id == draft_id)
             )
-            params = pinned = None
+            params = None
             if shown is not None:
                 params = session.scalars(
                     select(orm.ImageAsset.params)
@@ -60,19 +61,27 @@ class DbStyleContext:
                     .order_by(orm.ImageAsset.position)
                     .limit(1)
                 ).first()
-                pinned = session.scalars(
-                    select(orm.PieceLayer.style_version_id)
-                    .where(
-                        orm.PieceLayer.version_id == shown,
-                        orm.PieceLayer.style_version_id.is_not(None),
-                    )
-                    .limit(1)
-                ).first()
+            pinned = self._pinned(session, draft_id) if shown is not None else None
         if pinned is not None:
             return self.version(tenant_id, brand_id, pinned)
         if params is not None and not params.get(STYLE_FALLBACK_PARAM):
             return None
         return active_style(tenant_id=tenant_id, brand_id=brand_id)
+
+    def shows_style(self, tenant_id: UUID, draft_id: UUID) -> bool:
+        """Whether the version of the piece the owner sees is drawn with the brand's style."""
+        with tenant_session(tenant_id) as session:
+            return self._pinned(session, draft_id) is not None
+
+    @staticmethod
+    def _pinned(session: Session, draft_id: UUID) -> UUID | None:
+        """The style version of the piece the owner sees, None when it has none."""
+        return session.scalars(
+            select(orm.PieceLayer.style_version_id)
+            .join(orm.ContentDraft, orm.ContentDraft.active_version_id == orm.PieceLayer.version_id)
+            .where(orm.ContentDraft.id == draft_id, orm.PieceLayer.style_version_id.is_not(None))
+            .limit(1)
+        ).first()
 
     def version(self, tenant_id: UUID, brand_id: UUID, version_id: UUID) -> StyleVersion:
         return style_version(tenant_id=tenant_id, brand_id=brand_id, version_id=version_id)

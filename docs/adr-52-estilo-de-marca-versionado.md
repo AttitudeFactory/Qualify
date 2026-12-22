@@ -351,8 +351,10 @@ Construido con el interruptor apagado: todavía nada dibuja con un estilo.
 
 Construido con `QUALIFY_BRAND_STYLE` apagado. **No se enciende con clientes reales hasta que la
 elección de receta y sus textos pasen su evaluación pagada** (`just eval-capa-estilo`,
-m-25042550): lo dice también el código donde se conecta. Apagado, no se consulta nada y la pieza es la
-de siempre, byte por byte (test). Todo lo que sigue es *(nuestro)*.
+m-25042550) **y el revisor de textos pase su prueba ciega** (`style_check`, con textos que Haiku no ha
+leído): lo dice también el código donde se conecta. Apagado, la pieza es la de siempre, byte por byte
+(test), y la primera pasada no consulta nada; una repetida lee un paso de la cola, por si el estilo
+ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
 
 - **Qué piezas:** la «Imagen» y «Usar mi foto», una sola imagen. Carruseles y Reels siguen sin
   estilo. La biblioteca no tiene receta de 1:1: esa imagen sale como hoy.
@@ -360,19 +362,32 @@ de siempre, byte por byte (test). Todo lo que sigue es *(nuestro)*.
   dueño cambia de estilo mientras la pieza se hace, la pieza no cambia a mitad de camino. «Pedir otra
   versión» conserva el estilo de la pieza que se ve; si esa salió sin estilo por un fallo, lo vuelve a
   intentar.
-- **Orden:** receta que toma el formato, el precio y los datos (`offers`, `content_problems`) →
+- **Orden:** receta que toma el formato, el precio y los datos (`offers`, `fitting`) →
   archivos del estilo, logo y recorte → foto → Claude → `content_problems` otra vez → `brand_still`
   → control de render con los límites de la biblioteca de esa versión. Un texto que no cabe, o un
-  dibujo rechazado por un texto, se escribe una vez más.
-- **Si algo falla, sale la pieza de hoy** sobre la misma foto, sin volver a cobrarla. El motivo queda
+  dibujo rechazado por un texto, se escribe una vez más. A Claude solo se le ofrecen las recetas donde
+  caben el precio y los datos.
+- **Un reintento usa los datos de ahora.** La cola guarda los textos, no la pieza. El precio, el
+  horario o el teléfono nuevos se dibujan y se vuelve a comprobar que quepan; un precio retirado no
+  sale. Si un texto dice algo de un dato que cambió, o cambiaron el nombre, la descripción, el rubro o
+  lo que escribió el dueño, se escribe otra vez con el mismo tope. La imagen y su procedencia salen
+  siempre de la misma lectura.
+- **Si algo falla en una pieza nueva, sale la pieza de hoy** sobre la misma foto, sin volver a cobrarla. El motivo queda
   en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
   pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
   `does_not_fit`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
   `render_failed` o `failed`. Dos casos no son del estilo: con el servicio de render caído la pieza
-  espera como hoy, y si el archivo no se puede guardar, falla como hoy.
+  espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
+  hoy no vuelve al estilo en otra pasada.
+- **Si el dueño pide otra versión de una pieza que tiene el estilo y el estilo falla, la que ve se
+  queda** y se le devuelve la creación: nunca la reemplaza la pieza de hoy. El dueño lee que esa vez no
+  se pudo usar el estilo, o que todavía no hay un diseño para esa publicación; el código queda en
+  `piece_versions.failure_reason` (`brand_style:…`) de la versión que no salió, con su gasto. Una pieza
+  que no tenía el estilo sigue con la de hoy.
 - **Dinero:** el estilo gasta como máximo US$0,12 dentro de los US$0,25 de la capa, y lo que gastó se
-  le descuenta a la capa de hoy si toma el relevo. Una pasada repetida de la cola no paga nada dos
-  veces (test).
+  le descuenta a la capa de hoy si toma el relevo. Lo gastado en una pasada anterior se lee antes de
+  que algo pueda fallar o el interruptor se apague, y se registra una vez en cualquier salida. Una
+  pasada repetida de la cola no paga nada dos veces (test).
 - **Al guardar,** `record_layers` comprueba que sigan ahí las fotos de la versión. Si el dueño quitó
   una mientras tanto, la pieza falla y su gasto se registra igual. Con una pieza anterior a la vista,
   esa se conserva.

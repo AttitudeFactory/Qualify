@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,16 +14,28 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import func, select, text
 
 from qualify_api.catalog.models import BrandProduct
-from qualify_api.creative import brand_style
+from qualify_api.creative import brand_style, pipeline
 from qualify_api.creative import models as orm
 from qualify_api.creative.brand_style_models import BrandStyleRound
+from qualify_api.creative.fsm import DRAFTING, GENERATED
+from qualify_api.creative.image_pipeline.compose_run import RenderWait
 from qualify_api.creative.image_pipeline.style_context import (
     STYLE_FALLBACK_PARAM,
     DbStyleContext,
 )
+from qualify_api.creative.service import PostgresContentRepository, UsageWrite
 
-from .test_brand_style_db import _ai
-from .test_image_style_run import HERO, LOGO_BYTES, Scene, flyer, on  # noqa: F401 - `on` is autouse
+from .test_brand_style_db import _ai, _brand
+from .test_creative_media_byteplus import MemoryStore
+from .test_image_style_run import (
+    HERO,
+    LOGO_BYTES,
+    Scene,
+    Still,
+    _claude_usd,
+    flyer,
+    on,  # noqa: F401 - autouse
+)
 from .test_piece_media_refs_db import _photo, _product_photo, _tombstone
 from .test_piece_style_db import (
     _cutout,
@@ -37,7 +50,8 @@ from .test_piece_style_db import (
     world,  # noqa: F401 - a fixture
 )
 from .test_style_layer import PROPOSAL, _response
-from .test_text_edit_db import Business
+from .test_text_edit import Composer
+from .test_text_edit_db import Business, _service
 from .test_v9_flyer_consumer import PHOTO, no_generation  # noqa: F401 - autouse
 
 pytestmark = pytest.mark.db
@@ -157,7 +171,9 @@ def test_the_files_of_the_style_are_the_brand_s_own_and_still_there(world) -> No
     _product, media, key = _product_photo(a.tenant, a.brand)
     found = CONTEXT.files(a.tenant, a.brand, [str(photo), str(media)])
     assert found[str(photo)].endswith("photo.jpg") and found[str(media)] == key
-    for missing in (gone, foreign, uuid4(), "logo"):
+    sister = _brand(a.tenant)  # another brand of the same business
+    of_sister = [_photo(a.tenant, sister), _product_photo(a.tenant, sister)[1]]
+    for missing in (gone, foreign, *of_sister, uuid4(), "logo"):
         with pytest.raises(brand_style.StyleAssetGone):
             CONTEXT.files(a.tenant, a.brand, [str(missing)])
 
@@ -192,3 +208,172 @@ def test_a_version_whose_photo_was_removed_is_not_pinned(world) -> None:  # noqa
     with tenant_session(w.tenant) as session:
         count = select(func.count()).select_from(orm.ImageAsset)
         assert session.scalar(count.where(orm.ImageAsset.draft_id == draft)) == 0
+
+
+# -- the queue, on its own tables ------------------------------------------------------------
+
+
+def _pass(scene: Scene, revision: int = 1) -> Any:
+    """One preparation of the worker: the lease, the steps and the versions are Postgres's."""
+    store = pipeline.PipelineStore()
+    run = store.acquire(scene.tenant, scene.draft, revision, "generation")
+    assert run is not None
+    router = scene.producer._router
+    inner = router.router if isinstance(router, pipeline.CheckpointRouter) else router
+    scene.producer._router = pipeline.CheckpointRouter(inner, store, scene.files)
+    try:
+        with pipeline.preparing(run):
+            return scene.make(revision)
+    finally:
+        store.release(run, completed=False)
+
+
+def _queued(w: Business, scene: Scene, revision: int = 1) -> None:
+    with tenant_session(w.tenant) as session:
+        session.execute(
+            text(
+                "INSERT INTO creative_pipeline_runs"
+                " (tenant_id, draft_id, revision, phase, pipeline_version)"
+                " VALUES (:t, :d, :r, 'generation', 'test')"
+            ),
+            {"t": w.tenant, "d": scene.draft, "r": revision},
+        )
+
+
+def test_a_retry_draws_the_price_the_catalog_has_now(world, monkeypatch) -> None:  # noqa: F811
+    w = world["a"]
+    _library_style(w)
+    product, key = _chair(w)
+    scene = _scene(monkeypatch, w, key)
+    scene.still.script = [ConnectionError("down")]
+    _queued(w, scene)
+    with pytest.raises(RenderWait):
+        _pass(scene)
+    with tenant_session(w.tenant) as session:
+        session.get(BrandProduct, product).price_amount = Decimal("30000")
+    outcome = _pass(scene)
+    [write] = outcome.media
+    assert write.layer.spec["content"]["product"]["price"]["amount"] == "30.000"
+    assert write.params["catalog_price_label"] == "$30.000"
+    assert len(scene.claude.requests) == len(scene.vendor.requests) == 1
+    _finish(w, scene.draft, write)
+    assert _layers(w, scene.draft)[0].spec["content"]["product"]["price"]["amount"] == "30.000"
+
+
+def test_a_retry_that_leaves_the_style_records_what_it_spent(world, monkeypatch) -> None:  # noqa: F811
+    w = world["a"]
+    _library_style(w)
+    _product, key = _chair(w)
+    scene = _scene(monkeypatch, w, key)
+    scene.still.script = [ConnectionError("down")]
+    _queued(w, scene)
+    with pytest.raises(RenderWait):
+        _pass(scene)
+    del scene.files.files[scene.kit.logo_asset_key]
+    first = _pass(scene)
+    scene.files.files[scene.kit.logo_asset_key] = LOGO_BYTES  # it is back: too late
+    again = _pass(scene)
+    for outcome in (first, again):
+        assert outcome.media[0].params[STYLE_FALLBACK_PARAM]["code"] == "file_missing"
+        assert _claude_usd(outcome) == scene.layer.budgets[0].spent_usd > 0
+    assert len(scene.claude.requests) == 1
+
+
+# -- another version of a styled piece --------------------------------------------------------
+
+
+def _asked_again(w: Business, draft: UUID) -> None:
+    PostgresContentRepository().bump_revision(tenant_id=w.tenant, draft_id=draft)
+    with tenant_session(w.tenant) as session:
+        session.get(orm.ContentDraft, draft).status = DRAFTING
+
+
+def test_the_styled_piece_stays_when_its_new_version_misses_the_style(world, monkeypatch) -> None:  # noqa: F811
+    w = world["a"]
+    _library_style(w)
+    _product, key = _chair(w)
+    scene = _scene(monkeypatch, w, key)
+    scene.claude.client.responses.append(_response(copy.deepcopy(HERO)))
+    _finish(w, scene.draft, *scene.make().media)
+    assert CONTEXT.shows_style(w.tenant, scene.draft)
+    before = _shown_file(w, scene.draft)
+    _asked_again(w, scene.draft)
+    scene.producer._style_composer = Still({"price_drawn": False})
+    outcome = scene.make(revision=2)
+    assert outcome.media == () and outcome.cause == "brand_style:drawing_refused"
+    service = _service(Composer(), MemoryStore({}))
+    paid = [
+        UsageWrite(
+            provider=u.provider,
+            model_id=u.model_id,
+            unit=u.unit,
+            input_tokens=u.input_tokens,
+            output_tokens=u.output_tokens,
+            cache_read_tokens=0,
+            cache_creation_tokens=0,
+            cost_usd=u.cost_usd,
+            paid_by="platform",
+            pricing_table_version="v",
+        )
+        for u in outcome.usage
+    ]
+    service._keep_previous_version(
+        tenant_id=w.tenant,
+        draft=service._repo.get_draft(tenant_id=w.tenant, draft_id=scene.draft),
+        usage=paid,
+        spent=outcome.spent_usd,
+        detail=outcome.detail,
+        cause=outcome.cause,
+    )
+    assert _shown_file(w, scene.draft) == before
+    with tenant_session(w.tenant) as session:
+        draft = session.get(orm.ContentDraft, scene.draft)
+        assert (draft.status, draft.failure_reason) == (GENERATED, None)
+        assert "no pudimos usar el estilo de tu marca" in draft.failure_detail
+        missed = session.scalar(
+            select(orm.PieceVersion).where(
+                orm.PieceVersion.draft_id == scene.draft, orm.PieceVersion.revision == 2
+            )
+        )
+        assert (missed.status, missed.failure_reason) == ("failed", outcome.cause)
+        assert missed.spent_usd == round(outcome.spent_usd, 6)
+        booked = session.scalar(
+            select(func.count())
+            .select_from(orm.CreativeUsageEvent)
+            .where(orm.CreativeUsageEvent.draft_id == scene.draft)
+        )
+        assert booked == len(paid) == 3  # the photo, the texts and their check
+    # and asked once more, it is drawn with the style it had
+    _asked_again(w, scene.draft)
+    assert CONTEXT.shows_style(w.tenant, scene.draft)
+    assert CONTEXT.style_of(w.tenant, w.brand, scene.draft).version_id == (
+        _layers(w, scene.draft)[0].style_version_id
+    )
+
+
+def _shown_file(w: Business, draft: UUID) -> str:
+    with tenant_session(w.tenant) as session:
+        return session.scalar(
+            select(orm.ImageAsset.object_key)
+            .join(orm.ContentDraft, orm.ContentDraft.active_version_id == orm.ImageAsset.version_id)
+            .where(orm.ContentDraft.id == draft)
+        )
+
+
+def test_a_piece_without_the_style_shows_none(world) -> None:  # noqa: F811
+    w = world["a"]
+    draft = _draft(w)
+    assert not CONTEXT.shows_style(w.tenant, draft)  # nothing made yet
+    _finish(w, draft, _file(w, draft, composer="layer_still", pins={}))
+    assert not CONTEXT.shows_style(w.tenant, draft)
+
+
+def test_what_counts_is_the_version_the_owner_sees(world) -> None:  # noqa: F811
+    """Made with the style, and again with the switch off: that one has today's look."""
+    w = world["a"]
+    draft, _ = _styled(w)
+    assert CONTEXT.shows_style(w.tenant, draft)
+    _asked_again(w, draft)
+    _finish(w, draft, _file(w, draft, composer="layer_still", pins={}))
+    assert not CONTEXT.shows_style(w.tenant, draft)
+    assert CONTEXT.style_of(w.tenant, w.brand, draft) is None

@@ -586,6 +586,9 @@ class MediaOutcome:
     #: m-24852154: a vendor task outlived this run's wait. Its id is recorded
     #: (`vendor_tasks`); the piece is still in progress — neither made nor failed.
     pending: bool = False
+    #: m-25192166: why, as a code, when the previous version stays
+    #: (`piece_versions.failure_reason` of the one that did not come out)
+    cause: str = ""
 
     @property
     def spent_usd(self) -> Decimal:
@@ -1948,8 +1951,10 @@ class _MediaFailed(Exception):
         *,
         template_run: TemplateRunWrite | None = None,
         raw: str | None = None,
+        cause: str = "",
     ) -> None:
         self.template_run = template_run
+        self.cause = cause  # a code for the team, kept with the version (`MediaOutcome.cause`)
         super().__init__(detail)
         self.failure = failure
         self.detail = detail
@@ -2927,6 +2932,8 @@ class MediaProducer:
         # is one shot of a video joined later, which carries them once: nothing of the
         # Brand Kit is resolved, selected or read for it
         is_part = brief.media.part is not None
+        # m-25192166: what the brand's style already cost this piece, before anything can fail
+        style_spend = saved_spend(self, brief, usage)
         try:
             brand_refs = (
                 BrandReferencesSet()
@@ -3054,6 +3061,7 @@ class MediaProducer:
                     usage,
                     save,
                     brand_logo_key,
+                    style_spend,
                 )
             elif brief.kind is ContentKind.STATIC_FLYER and self._generated_ad_images:
                 # ADR 49 §2.3: the image pipeline's own module
@@ -3070,6 +3078,7 @@ class MediaProducer:
                     style,
                     brand_refs,
                     brand_logo_key,
+                    style_spend,
                 )
             elif brief.kind is ContentKind.STATIC_FLYER:
                 media = self._flyer(save, brief, kit, copy, style)
@@ -3165,6 +3174,7 @@ class MediaProducer:
                 detail=_gallery_detail(exc, exc.detail) if made else exc.detail,
                 template_run=exc.template_run,
                 warnings=tuple(warnings),
+                cause=exc.cause,
             )
         except CheckpointError:
             raise
@@ -11607,3 +11617,4 @@ from qualify_api.creative.image_pipeline.base_prompt import (  # noqa: E402
 )
 from qualify_api.creative.image_pipeline.compose import ad_image, carousel  # noqa: E402
 from qualify_api.creative.image_pipeline.own_photo import own_photo_image  # noqa: E402
+from qualify_api.creative.image_pipeline.style_run import saved_spend  # noqa: E402

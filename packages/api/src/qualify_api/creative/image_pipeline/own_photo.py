@@ -38,7 +38,11 @@ from qualify_api.creative.image_pipeline.compose_run import (
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import run_layer_stage
-from qualify_api.creative.image_pipeline.style_run import draw_with_style, plan_style
+from qualify_api.creative.image_pipeline.style_run import (
+    StyleSpend,
+    draw_with_style,
+    plan_style,
+)
 from qualify_api.creative.media import (
     COMPOSE_MODEL,
     JPEG,
@@ -87,6 +91,7 @@ def own_photo_image(
     usage: list[MediaUsage],
     save: _Saver,
     brand_logo_key: str | None = None,
+    style_spend: StyleSpend | None = None,
 ) -> list[MediaWrite]:
     """The piece's one image: the owner's photo with its text layer, composed by Remotion —
     with the brand's style when the business has one (`style_run`)."""
@@ -98,8 +103,10 @@ def own_photo_image(
     if not photo:
         raise _MediaFailed(FailureReason.ROUTE_BLOCKED_BY_POLICY.value, OWN_PHOTO_GONE_TEXT)
     brand = producer._brand_name(tenant_id, brief.brand_id)
-    # m-25192166: NOT FOR REAL CLIENTS until the style's texts pass their paid eval
-    # (`just eval-capa-estilo`): QUALIFY_BRAND_STYLE is off
+    # m-25192166: NOT FOR REAL CLIENTS until two paid tests pass: the style's texts on real pieces
+    # (`just eval-capa-estilo`) and the blind test of their checker (`style_check`).
+    # QUALIFY_BRAND_STYLE is off
+    spend = style_spend or StyleSpend()
     plan = plan_style(
         producer,
         tenant_id=tenant_id,
@@ -108,6 +115,8 @@ def own_photo_image(
         copy=copy,
         brand_name=brand,
         logo_key=brand_logo_key,
+        revision=save.revision,
+        spend=spend,
         owner_photo=True,
     )
     styled = plan and draw_with_style(
@@ -120,6 +129,7 @@ def own_photo_image(
         photo_key=key,
         save=save,
         usage=usage,
+        spend=spend,
     )
     if styled and styled.slide:
         return [_image(brief, key, styled.slide)]
@@ -138,7 +148,7 @@ def own_photo_image(
         price_line=media.price_line,
         usage=usage,
         owner_photo=True,
-        **({"spent_usd": styled.spent_usd} if styled else {}),
+        spent_usd=spend.usd,
     )
     if 0 not in outcome.layers:
         raise _MediaFailed(FailureReason.PROVIDER_ERROR.value, NO_TEXT_ON_PHOTO_TEXT)

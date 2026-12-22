@@ -61,7 +61,11 @@ from qualify_api.creative.image_pipeline.compose_run import (
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import LayerOutcome, run_layer_stage
-from qualify_api.creative.image_pipeline.style_run import draw_with_style, plan_style
+from qualify_api.creative.image_pipeline.style_run import (
+    StyleSpend,
+    draw_with_style,
+    plan_style,
+)
 from qualify_api.creative.media import (
     _TASK_RUN,
     COMPOSE_MODEL,
@@ -103,6 +107,7 @@ def ad_image(
     style: TextStyle,
     brand_refs: BrandReferencesSet,
     brand_logo_key: str | None = None,
+    style_spend: StyleSpend | None = None,
 ) -> list[MediaWrite]:
     """The advertising image: Seedream generates the photograph with the operator's
     own product and/or background as references (one per carousel slide) — or from
@@ -158,7 +163,9 @@ def ad_image(
         "save": save,
     }
     # m-25192166: the brand's style, decided before the photo is paid. NOT FOR REAL CLIENTS
-    # until its texts pass their paid eval (`just eval-capa-estilo`): QUALIFY_BRAND_STYLE is off
+    # until two paid tests pass: its texts on real pieces (`just eval-capa-estilo`) and the blind
+    # test of their checker (`style_check`). QUALIFY_BRAND_STYLE is off
+    spend = style_spend or StyleSpend()
     plan = plan_style(
         producer,
         tenant_id=tenant_id,
@@ -167,6 +174,8 @@ def ad_image(
         copy=copy,
         brand_name=brand,
         logo_key=brand_logo_key,
+        revision=save.revision,
+        spend=spend,
     )
     based = flyer_scenes(producer, **scene_args)
     styled = plan and draw_with_style(
@@ -178,6 +187,7 @@ def ad_image(
         regenerate=lambda: flyer_scenes(producer, **scene_args, only=0)[0],
         save=save,
         usage=usage,
+        spend=spend,
     )
     if styled:
         based = [styled.scene, *based[1:]]
@@ -203,7 +213,7 @@ def ad_image(
         # m-25040499: the price Pillow prints on the cover — required there, else none at all
         price_line=media.price_line,
         usage=usage,  # m-25042157: the layer calls are part of the piece's cost
-        **({"spent_usd": styled.spent_usd} if styled else {}),
+        spent_usd=spend.usd,
     )
     based = [outcome.scenes[index] for index in range(len(based))]
     layers = outcome.layers
