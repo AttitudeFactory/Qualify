@@ -17,6 +17,18 @@ Detalle en `packages/api/evals/copy_ai/README.md` (`just eval-copy`, 27 briefs d
 - Con los largos asegurados por código, Sonnet 5.5 queda como candidato más barato.
 - 2026-11-04 (VE-06): sin regresión, puertas 1,000. US$0,047–0,049 por pieza.
 
+## Uso SISVIS-003: propuestas de estilo con fotos de las redes (m-25195545), 2026-12-22
+
+- Esfuerzo `high`, prompt `estilo-marca-redes-v1`, esquema `v1`, cuatro propuestas por llamada,
+  `max_tokens` 20.000, con logo y tres fotos.
+- **12 de 12 válidas** a la primera y ninguna descartada en el render. **US$0,225–0,260 y 94–106 s por
+  ronda.**
+- Solo **2 de 12 publicables** tal cual (un juez): fallan sobre todo la foto, el logo cuadrado y
+  algunas recetas de la biblioteca.
+- Cuidado: usó un lema que no iba en el texto enviado y que se lee en una foto, y afirmó de qué está
+  hecho un producto sin que el negocio lo dijera.
+- Detalle en [SISVIS-003](pruebas.md#sisvis-003).
+
 ## Uso NIVELES-001…006: niveles de consciencia y ventajas del negocio (m-25026482, m-25026509, m-25027151), 2026-11-13/14
 
 El copy de estas pasadas lo escribió siempre este modelo, con los ajustes de producción: 1 variante por caso, juez Haiku 5.5. Detalle en la bitácora.

@@ -15,6 +15,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from qualify_api.http.body import read_body
 from qualify_api.larkbot.bot import LarkTicketBot, Unauthorized
 
 router = APIRouter(prefix="/api/lark", tags=["lark"])
@@ -41,9 +42,7 @@ async def receive_event(
     background: BackgroundTasks,
     bot: LarkTicketBot = Depends(get_bot),
 ) -> JSONResponse:
-    body = await request.body()
-    if len(body) > MAX_EVENT_BYTES:
-        raise HTTPException(status_code=413, detail="payload too large")
+    body = await read_body(request, MAX_EVENT_BYTES)
     try:
         outcome = await run_in_threadpool(bot.handle, body, dict(request.headers))
     except Unauthorized as exc:
