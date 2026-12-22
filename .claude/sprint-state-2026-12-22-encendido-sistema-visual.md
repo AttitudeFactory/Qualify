@@ -31,7 +31,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando que carga un estilo existente | programador (sonnet) | en producción (#1000), ticket en Done |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | fusionado (#1007, `413e8a05`); desplegando |
-| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | revisado (opus): 4 correcciones antes del PR (doble registro con dos pestañas, sesión cerrada a media carga, tests, «Listo» falso); espera la prueba en navegador. No encender antes de m-25192166: la tarjeta promete algo que aún no ocurre |
+| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | probado en navegador: funciona; correcciones decididas en `eval-out/specs/m-25042545-{revision,qa,ux-arreglos}.md`, en cola. No encender antes de m-25192166 |
 | 2 | Cargar Bianki | hilo principal | autorizado; espera #1000 y m-25042547 en producción y una simulación limpia allá |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | corrigiendo lo de la revisión; recorte automático apagado en el código hasta que responda el fundador |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | revisada (opus): 7 correcciones antes de encender (aviso «aprobado» en otra foto, sesión cerrada a media carga, botones trabados, imagen que no carga); van después de las de (a), en cola. Detalle en `eval-out/specs/m-25042551-b-revision.md` |
@@ -46,6 +46,9 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | NO fusionar `6621e0f9`: rompe rechazar, ver versiones y cancelar la cola (argumentos por nombre); corrección en cola |
 | 5 | m-25382003 títulos sobre el logo o la foto, textos ilegibles en la biblioteca de estilos (P1, antes de encender) | creative-engineer (opus) | en construcción (`feat/m-25382003-composicion-sin-cruces`, encadenada a m-25042547) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
+
+## Cola de correcciones (cuando se libere un cupo)
+1. m-25381945 · 2. m-25042545 · 3. m-25042550 · 4. m-25042551 (b), después de (a)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
