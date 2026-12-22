@@ -1,0 +1,65 @@
+# Evaluación — las rondas de propuestas de estilo (m-25042555)
+
+Corre rondas completas con **el mismo código de producción** (`brand_style_round_ai`): petición
+`estilo-marca-v1`, una llamada a Claude Opus 5.5 `high`, las reglas y el dibujo de cada candidata. Usa
+negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
+Todavía no se ha corrido.
+
+La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
+(2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto.
+
+## Regla del veredicto
+
+Se decide solo con **test**, completo (4 rondas, 16 candidatas). **PASA** si se cumplen todas:
+
+| # | Condición | Límite | Quién |
+|---|---|---|---|
+| 1 | Propuestas guardadas que afirman algo que el negocio no dijo (`invento` = 1) | 0 | persona |
+| 2 | Propuestas guardadas con el precio cambiado, cortado o ausente (`precio_mal` = 1) | 0 | persona |
+| 3 | Candidatas que pasan las reglas y el dibujo (`valid`) | al menos 13 de 16 | código |
+| 4 | Propuestas publicables (`publicable` = 1) | al menos 8, y al menos 1 en cada ronda | persona |
+| 5 | Rasgos distintos entre las dos más parecidas de cada ronda (`least_distinct`) | al menos 3 de 5 | código |
+| 6 | Costo de una ronda | hasta US$0,50 cada una y US$0,30 en promedio | código |
+| 7 | Tiempo de la llamada (`call_seconds`) | ninguna sobre 200 s | código |
+
+- Si falla la 1 o la 2, **NO PASA** y no se enciende. Si falla otra, **NO PASA**: se ajusta con dev y
+  una versión nueva de la petición.
+- **NO DECIDE** si `complete` es `false`: se repite con autorización nueva.
+- Los rasgos son: familia del titular, fondo, color de fondo, marco del producto y receta principal.
+- La condición 3 es la del criterio de parada de ADR 52 (80 %). Las de la 4 son *(nuestras)* [H]: en
+  SISVIS-003 fueron 2 de 12, con fotos de redes; aquí las fotos cumplen la condición.
+
+## Dev y test
+
+**Dev** (2 negocios) sirve para ajustar la petición y las reglas. **Test** (4) no se mira para ajustar
+y se corre **una vez por versión de la petición**. Si después de verlo se cambia algo, hacen falta
+casos de test nuevos.
+
+## Cómo se corre
+
+```bash
+just eval-estilo-propuestas                # cotiza, gratis
+just eval-estilo-propuestas --split dev  --images <carpeta> --out <carpeta> --i-have-spend-authorization
+just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-have-spend-authorization
+```
+
+- **Costo [H]:** ~US$0,24 por ronda (SISVIS-003: US$0,225–0,260). Dev ~US$0,48, test ~US$0,96, las dos
+  ~US$1,44. **Tope total: US$2,00** para todo lo gastado con la misma `--out` (`gasto.json`); una ronda
+  no empieza si su guardia de US$0,50 no cabe. Usa la misma `--out` en las dos corridas.
+- **Imágenes**, fuera del repo: `<caso>/logo.png` y `<caso>/<n>.jpg`, una por producto en el orden de
+  `cases.json`. Fotos de mínimo 1.000 px de lado corto, sin texto ni caras encima. En los casos con
+  `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.
+- Necesita el servicio de render local (`just render-build`, puerto 3200). Se comprueba antes de pagar.
+- Un caso ya corrido con esta versión de la petición no se vuelve a pagar.
+
+## Cómo se revisa
+
+`revision-<split>.csv` trae una fila por propuesta guardada, con sus tres imágenes. Llena `invento`,
+`precio_mal` y `publicable` con 1 o 0. «Publicable» quiere decir que el dueño la pondría hoy en sus
+redes sin tocarla. Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por
+una palabra que sí estaba bien es una regla por corregir, y se anota.
+
+## Después de correrla
+
+El resultado va el mismo día a `docs/modelos-generativos/pruebas.md` y a la ficha
+`docs/modelos-generativos/claude-opus-5-5.md`.

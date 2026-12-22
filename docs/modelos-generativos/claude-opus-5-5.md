@@ -9,6 +9,18 @@
 | Uso en Qualify | `AnthropicCopyAdapter()` en `qualify_api.creative.composition` (proveedor `anthropic`): gancho, texto, CTA, etiquetas y, en los videos, el guion o las tomas de cada pieza. Prompt `brand.render.render_prompt`: un prefijo estable en caché (kit, voz, ventajas del negocio) y un sufijo con el encargo (nivel de consciencia incluido) |
 | Datos | El kit de marca, la voz, las ventajas que escribió el dueño y el brief de la pieza. Cada pieza la aprueba el dueño antes de publicarla |
 
+## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): construido, sin medir
+
+- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v1`
+  (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
+  `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.
+- **Datos que recibe:** nombre, rubro, país, colores, logo y hasta tres fotos del catálogo con su
+  nombre y descripción. No recibe precios ni teléfonos.
+- **Costo [H]:** ~US$0,24 por ronda, por lo medido en SISVIS-003 con una petición casi igual
+  (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`). Costo nuestro.
+- **Falta medir** esta petición: `just eval-estilo-propuestas`, con la regla del veredicto ya escrita en
+  `packages/api/evals/estilo_propuestas/README.md`. No hay evidencia de calidad de esta versión.
+
 ## Uso COPY-EVAL (2026-10-13 y 2026-11-04): por qué Opus 5.5 @ medium
 
 Detalle en `packages/api/evals/copy_ai/README.md` (`just eval-copy`, 27 briefs de tres marcas ficticias).

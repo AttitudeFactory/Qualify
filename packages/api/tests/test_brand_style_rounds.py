@@ -211,7 +211,7 @@ class Render:
 
 class World:
     def __init__(self) -> None:
-        self.on, self.now = True, NOW
+        self.on, self.now, self.render_up = True, NOW, True
         self.budget: Budget | None = None
         self.material = Material(
             business_name="Panadería El Trigal",
@@ -244,6 +244,7 @@ class World:
             budget=lambda _t, _b: self.budget,
             claude_client=lambda _key: self.claude,
             draw=self.render,
+            render_ready=lambda: self.render_up,
             save_version=self.save,
             claude_key=lambda: "test",
             enabled=lambda _t: self.on,
@@ -525,6 +526,22 @@ def test_a_busy_service_waits_and_then_gives_up_for_free(world: World, status: i
         world.work()
     assert world.repo.rounds[one.id].fail_reason == br.VENDOR_BUSY
     assert not world.ledger.booked
+
+
+def test_nothing_is_paid_while_the_render_is_down(world: World) -> None:
+    one = world.ask()
+    world.render_up = False
+    with pytest.raises(VendorBusy):
+        world.work()
+    world.now += ai.BUSY_WINDOW
+    with pytest.raises(ValueError, match=br.RENDER_DOWN):
+        world.work()
+    assert world.repo.rounds[one.id].fail_reason == br.RENDER_DOWN
+    assert not world.claude.calls and not world.ledger.booked
+
+
+def test_the_production_check_of_the_render_never_raises() -> None:
+    assert ai._render_ready("http://127.0.0.1:9")() is False
 
 
 def test_a_refused_request_is_free_and_a_lost_answer_is_booked(world: World) -> None:

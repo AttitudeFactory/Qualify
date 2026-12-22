@@ -378,6 +378,33 @@ equipo» si la Fase 3 se aparca.
   con el conteo de F6.
 - **Asistido:** la IA propone, el dueño elige (`kind = choose`); nada se activa ni se publica solo.
 
+#### Adenda (2026-12-22, m-25042555): cómo quedó construido *(nuestro)*
+
+- **Dónde está.** Reglas y lecturas: `creative/brand_style_rounds.py`. Trabajo pagado:
+  `creative/brand_style_round_ai.py` (`kind = brand_style_round`, en el mismo pool de Seedream que los
+  contornos). Datos y muestras: `brand_style_samples.py`. Palabras: `brand_style_texts.py`. Petición:
+  `qualify_creative/brand_system/proposals.py`. Migración 0206. La tabla de precios es la **v12**, con
+  `per_brand_style_round_max` = US$0,50 en `claude-opus-5-5`.
+- **Una llamada por ronda y nunca dos.** La marca de tiempo se escribe antes de llamar y la respuesta
+  va a R2 antes de leerla. Tras una caída se sigue con la respuesta guardada; si no quedó guardada, se
+  anota la cotización como costo nuestro y la ronda falla. Solo se reintenta lo que con seguridad no se
+  cobró: servicio ocupado o render caído, hasta 30 minutos.
+- **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
+  descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
+  `failed`. No se paga una segunda llamada para completar las cuatro.
+- **Palabras.** SISVIS-003 dejó pasar «Cien por ciento fruta». Una etiqueta o una cinta que diga de qué
+  está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
+  haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo.
+- **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
+  La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
+  `reviewed_photos` de quien la pide. El código no detecta textos ni caras sobre el producto.
+- **Logo.** El de perfil se recorta al círculo que muestra la red; un cuadrado subido, solo si fuera del
+  círculo no hay nada. Otro logo opaco exige la insignia (`on_badge`).
+- **Horario.** No se guarda todavía, así que no se dibuja la pieza `hours`.
+- **Rondas (F6).** Tres por marca, contando solo las que mostraron algo. **La cuarta se rechaza**: el
+  cobro de una creación queda por conectar. Con cinco rondas pagadas la marca se detiene.
+- **Sin medir:** esta versión de la petición y estas reglas (`just eval-estilo-propuestas`).
+
 ### 2.11 El precio (pregunta 8, respondida el 2026-12-01)
 
 - **`layer_still`:** sigue la regla del 2026-11-14 (línea de texto en la moneda del negocio, nunca

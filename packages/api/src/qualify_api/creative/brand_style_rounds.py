@@ -69,6 +69,7 @@ PHOTO_UNREADABLE: Final = "photo_unreadable"
 PHOTO_TOO_SMALL: Final = "photo_too_small"
 NOT_STARTED: Final = "not_started"
 VENDOR_BUSY: Final = "vendor_busy"
+RENDER_DOWN: Final = "render_down"
 VENDOR_FAILED: Final = "vendor_failed"
 #: the call may have been billed and its answer was not kept: never asked for again
 UNCERTAIN: Final = "uncertain"

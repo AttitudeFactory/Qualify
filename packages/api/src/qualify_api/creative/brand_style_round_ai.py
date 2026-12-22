@@ -6,7 +6,7 @@ One job, three steps of the runner:
 
 - `submit` — ONE Claude call for the whole round. Before it: the switch again, the logo and
   the photos read and measured, the quote against the round's hard guard (US$0.50) and the
-  brand's monthly budget. The answer goes to R2 before anything reads it;
+  brand's monthly budget, and the render being up. The answer goes to R2 before anything reads it;
 - `poll` — one candidate per poll, so the job's lease is renewed between them: the validator,
   the words (`brand_style_texts`), the drawing of its three samples and the render gate. The one
   that passes is stored as an `ai_proposal` version, never activated; the rest is written down
@@ -424,6 +424,7 @@ class BrandStyleRoundExecutor:
         budget: Callable[[UUID, UUID], Budget | None],
         claude_client: ClientFactory,
         draw: Drawer,
+        render_ready: Callable[[], bool] = lambda: True,
         save_version: SaveVersion = brand_style.save_version,
         claude_key: Callable[[], str] = api_key_from_env,
         enabled: Callable[[UUID], bool] = brand_style_enabled,
@@ -439,6 +440,7 @@ class BrandStyleRoundExecutor:
         self._budget = budget
         self._claude_client = claude_client
         self._draw = draw
+        self._render_ready = render_ready
         self._save_version = save_version
         self._claude_key = claude_key
         self._enabled = enabled
@@ -474,6 +476,11 @@ class BrandStyleRoundExecutor:
         if budget is not None and budget.hard_stop and call.quote_usd > budget.remaining_usd:
             self._fail(one, rounds.BUDGET_CAP)
             raise PriceGuardRefused(f"{call.quote_usd} over {budget.remaining_usd}")
+        if not self._render_ready():  # an answer nobody can draw is not worth paying for
+            if self._may_wait(one):
+                raise VendorBusy(503, None, "the render is down", BUSY_RETRY_SECONDS)
+            self._fail(one, rounds.RENDER_DOWN)
+            raise ValueError(rounds.RENDER_DOWN)
         client = self._claude_client(self._claude_key())
         if not self._repo.start_request(
             one.tenant_id, one.id, at=self._clock(), quoted_usd=call.quote_usd
@@ -516,9 +523,12 @@ class BrandStyleRoundExecutor:
             self._lost(one, quoted)
             return
         self._repo.clear_request(one.tenant_id, one.id)
-        if _is_busy(exc) and self._clock() - one.created_at < BUSY_WINDOW:
+        if _is_busy(exc) and self._may_wait(one):
             raise VendorBusy(429, None, "Claude is busy", BUSY_RETRY_SECONDS) from exc
         self._fail(one, rounds.VENDOR_BUSY if _is_busy(exc) else rounds.VENDOR_FAILED)
+
+    def _may_wait(self, one: StyleRound) -> bool:
+        return self._clock() - one.created_at < BUSY_WINDOW
 
     def _keep(self, one: StyleRound, answer: Mapping[str, Any]) -> None:
         key = self._raw_key(one)
@@ -898,6 +908,22 @@ def render_drawer(render_url: str) -> Drawer:
     )
 
 
+def _render_ready(render_url: str) -> Callable[[], bool]:
+    from qualify_creative.render.client import RemotionRenderClient  # noqa: PLC0415
+
+    client = RemotionRenderClient(render_url)
+
+    def ready() -> bool:
+        try:
+            client.health()
+        except Exception as exc:  # noqa: BLE001 — down, whatever the error
+            logger.warning("brand_style_round_ai.render_down error=%s", type(exc).__name__)
+            return False
+        return True
+
+    return ready
+
+
 def production_round_executor() -> BrandStyleRoundExecutor:
     import os  # noqa: PLC0415
 
@@ -911,11 +937,13 @@ def production_round_executor() -> BrandStyleRoundExecutor:
     )
     from qualify_api.creative.product_sticker_ai import PostgresCharacterReads  # noqa: PLC0415
 
+    render_url = os.environ.get(RENDER_URL_ENV) or DEFAULT_RENDER_URL
     return BrandStyleRoundExecutor(
         repo=rounds.PostgresRoundRepository(),
         objects=ObjectGate(R2ObjectStore(R2Settings.from_env())),
         ledger=PostgresRoundLedger(),
         budget=PostgresCharacterReads().budget,
         claude_client=_claude,
-        draw=render_drawer(os.environ.get(RENDER_URL_ENV) or DEFAULT_RENDER_URL),
+        draw=render_drawer(render_url),
+        render_ready=_render_ready(render_url),
     )

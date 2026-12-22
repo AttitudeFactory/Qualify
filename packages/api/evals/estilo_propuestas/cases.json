@@ -1,0 +1,25 @@
+[
+  {"id": "dev-panaderia", "split": "dev", "logo_from_profile": true, "business_name": "Panadería El Trigal", "sector": "panadería de barrio", "country": "Colombia", "city": "Pereira", "palette": [], "owner_words": ["Pan suave relleno de queso costeño."],
+   "products": [
+     {"name": "Pan de queso", "description": "Pan suave relleno de queso costeño.", "price": "$ 5.000 COP", "currency": "COP"},
+     {"name": "Torta de zanahoria", "description": "Porción con cubierta de queso crema.", "price": "$ 9.500 COP", "currency": "COP"}]},
+  {"id": "dev-ceramica", "split": "dev", "logo_from_profile": false, "business_name": "Taller Barro Claro", "sector": "cerámica utilitaria", "country": "Uruguay", "city": "Colonia", "palette": ["#7A4B2E", "#F2E6D8"], "owner_words": ["Tazas y platos hechos a mano en nuestro taller."],
+   "products": [
+     {"name": "Taza Laguna", "description": "Taza de 300 ml hecha a mano en nuestro taller.", "price": "$ 890 UYU", "currency": "UYU"}]},
+  {"id": "test-jugos", "split": "test", "logo_from_profile": true, "business_name": "Jugos La Ribera", "sector": "jugos y batidos", "country": "Colombia", "city": "Montería", "palette": [], "owner_words": ["Batido de mango en vaso de 400 ml."],
+   "products": [
+     {"name": "Batido de mango", "description": "Batido de mango en vaso de 400 ml.", "price": "$ 12.000 COP", "currency": "COP"},
+     {"name": "Jugo de lulo", "description": "", "price": "$ 8.000 COP", "currency": "COP"},
+     {"name": "Copa tropical", "description": "Copa para compartir.", "price": "", "currency": "COP"}]},
+  {"id": "test-ropa", "split": "test", "logo_from_profile": false, "business_name": "Nudo Norte", "sector": "ropa de mujer", "country": "Venezuela", "city": "Maracaibo", "palette": ["#1C1C1C", "#C9A27C"], "owner_words": ["Blusa de lino en tallas S a XL."],
+   "products": [
+     {"name": "Blusa Marea", "description": "Blusa de lino en tallas S a XL.", "price": "28,00 USD", "currency": "USD"},
+     {"name": "Falda Costa", "description": "Falda larga con bolsillos.", "price": "35,00 USD", "currency": "USD"}]},
+  {"id": "test-mascotas", "split": "test", "logo_from_profile": true, "business_name": "Pata y Cola", "sector": "accesorios para mascotas", "country": "Uruguay", "city": "Salto", "palette": [], "owner_words": [],
+   "products": [
+     {"name": "Collar trenzado", "description": "", "price": "", "currency": "UYU"}]},
+  {"id": "test-cafe", "split": "test", "logo_from_profile": false, "business_name": "Café Nueve Lomas", "sector": "café de especialidad", "country": "Colombia", "city": "Armenia", "palette": ["#2F1B12", "#E8B23A", "#F7EFE2"], "owner_words": ["Café en grano o molido, bolsa de 340 gramos."],
+   "products": [
+     {"name": "Bolsa de café Lomas Altas", "description": "Café en grano o molido, bolsa de 340 gramos.", "price": "$ 42.000 COP", "currency": "COP"},
+     {"name": "Caja de degustación con tres cafés de la casa", "description": "Tres bolsas pequeñas para probar en casa y escoger la favorita.", "price": "$ 68.000 COP", "currency": "COP"}]}
+]
