@@ -35,7 +35,7 @@ from qualify_api.creative.pipeline import (
     preparing,
     request_from,
 )
-from qualify_api.creative.queue_dispatch import SubmissionUncertain
+from qualify_api.creative.queue_dispatch import SubmissionUncertain, WorkerStopping
 from qualify_api.creative.worker.executor import JobContext, TaskPoll
 
 logger = logging.getLogger(__name__)
@@ -646,8 +646,12 @@ class PipelinePreparation:
         tenant_ids: Sequence[UUID] | None,
         *,
         background_joins: bool = False,
+        stop: threading.Event | None = None,
     ) -> None:
         self.service, self.store, self.tenant_ids = service, store, tenant_ids
+        #: m-25382874: set on SIGTERM; a pass then starts no further run (the one in
+        #: flight ends and saves)
+        self.stop = stop or threading.Event()
         #: VE-10a: the worker loop joins in the background (one at a time); tests and the
         #: memory harness join inline, the same code on the calling thread
         self.joins = BackgroundJoins(store) if background_joins else None
@@ -693,6 +697,8 @@ class PipelinePreparation:
                     .all()
                 )
             for item in runs:
+                if self.stop.is_set():
+                    return
                 if item["phase"] in _JOIN_PHASES and self.joins is not None and self.joins.busy():
                     continue  # one join at a time: this one waits for the next pass
                 queued_asset = _final_asset(item["phase"])
@@ -710,6 +716,7 @@ class PipelinePreparation:
                 )
                 if run is None:
                     continue
+                run.stop = self.stop  # no further paid step of this piece after SIGTERM
                 completed = handed = False
                 try:
                     draft = self.service._repo.get_draft(tenant_id=tenant_id, draft_id=run.draft_id)
@@ -780,6 +787,9 @@ class PipelinePreparation:
                         # again from the screen («Crear las que faltan», `request_parts`)
                         self._after_generation_safely(run)
                     completed = True
+                except WorkerStopping:
+                    # released not done: the next worker resumes it from its saved steps
+                    logger.info("creative.pipeline.stopped_midway draft_id=%s", run.draft_id)
                 except RenderWait:
                     # m-25040499: the piece waits for the render service (logged there at
                     # WARNING, once a minute): not a failed preparation, retried next pass

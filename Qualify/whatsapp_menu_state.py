@@ -62,6 +62,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import reflex as rx
 from pydantic import ValidationError
 from qualify_api.catalog.order import category_key
+from qualify_api.whatsapp.flow_alerts import live_form_notice
 from qualify_api.whatsapp.flows import has_order_flow
 from qualify_api.whatsapp.menus import (
     MenuIsAnswering,
@@ -1225,6 +1226,8 @@ class WhatsAppMenuState(rx.State):
             options = await asyncio.to_thread(_payment_options, tenant_id, scope.brand_id)
             form_ready = await asyncio.to_thread(has_order_flow, tenant_id, scope.phone_row_id)
             forms = await asyncio.to_thread(list_order_forms, tenant_id, scope.phone_row_id)
+            # What customers get: the live form's own notice wins over the fixed one's.
+            live_notice = await asyncio.to_thread(live_form_notice, tenant_id, scope.phone_row_id)
         except (SQLAlchemyError, UnknownWhatsAppNumber) as exc:
             logger.error("whatsapp menus load failed: %s", type(exc).__name__)
             async with self:
@@ -1251,7 +1254,9 @@ class WhatsAppMenuState(rx.State):
             self._payment_options = list(options) if options is not None else []
             self.payments_offered = len(options) if options is not None else -1
             self.order_form_ready = form_ready
-            self.order_form_notice = order_form_notice(forms)
+            self.order_form_notice = (
+                order_form_notice(forms) if live_notice is None else live_notice
+            )
             await self._count_uncategorized()
             if self.nodes:  # «Ver menú y pedir» says whether the catalog is empty
                 self._apply(self._form(), edited=False)

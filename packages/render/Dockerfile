@@ -35,7 +35,8 @@ COPY templates/brand_still/fonts.bundle.json ./templates/brand_still/
 RUN npm ci --omit=dev && rm -rf node_modules/@fontsource && npm cache clean --force
 
 # Chrome Headless Shell, downloaded at build time (never at runtime).
-# Its folders come owner-only; the service runs as `node`.
+# Its folders come owner-only; the service runs as `node`. The chmod stays in this same step:
+# on its own it would store Chrome a second time.
 RUN npx remotion browser ensure && chmod -R a+rX node_modules/.remotion
 
 COPY tsconfig.json remotion.config.ts ./
@@ -45,13 +46,16 @@ COPY templates ./templates
 
 # Pre-bundle the compositions: the server uses BUNDLE_DIR when it exists and only
 # falls back to bundling at startup if it does not (e.g. a bind-mounted src/).
-RUN npx remotion bundle src/index.ts --out-dir /app/build --log=error
+# No webpack cache: it left 676 MB in node_modules/.cache that nothing reads at runtime; the
+# bundle is byte-identical without it (compared 2026-12-22, m-25381468).
+RUN npx remotion bundle src/index.ts --out-dir /app/build --log=error --bundle-cache=false
 
 COPY server.mjs ./
 COPY server ./server
 
-# The service only writes under /data. A recursive chown of /app would store it all twice.
-RUN mkdir -p /data/renders /data/assets && chown -R node:node /data
+# The service only writes under /data; /app stays root's. Never `chown -R` /app: it stored a
+# second copy of node_modules, Chrome and the bundle (1.45 GB) in every release (m-25381468).
+RUN mkdir -p /data/renders /data/assets && chown node:node /data /data/renders /data/assets
 USER node
 
 ENV PORT=3200 \

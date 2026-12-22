@@ -19,6 +19,7 @@ Custody rules inherited from `creative_state.py`:
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -28,7 +29,7 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 import reflex as rx
-from qualify_api.catalog.service import MAX_PHOTO_BYTES, MAX_VIDEO_BYTES
+from qualify_api.catalog.service import MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, StockChanged
 from qualify_api.creative import media_refs
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -1345,7 +1346,7 @@ class CatalogState(rx.State):
                 currency = self.edit_currency
                 # untouched «Disponibles» is not written back over a newer count
                 changed = self.edit_stock.strip() != self._stock_shown
-                stock_change = {"stock_qty": stock} if changed else {}
+                stock_change = (parse_stock_input(self._stock_shown), stock) if changed else None
         if stay is not None:
             for event in stay:
                 yield event
@@ -1369,9 +1370,28 @@ class CatalogState(rx.State):
                     category=category,
                     price_amount=price,
                     price_currency=currency,
-                    **stock_change,
+                    stock_change=stock_change,
                 )
             )
+        except StockChanged as exc:
+            now = "" if exc.stock is None else str(exc.stock)
+            async with self:
+                self.edit_saving = False
+                self.products = [
+                    dataclasses.replace(p, stock_qty=now) if p.product_id == str(product_id) else p
+                    for p in self.products
+                ]
+                if self.selected_id == str(product_id):
+                    self.edit_stock_error = str(exc)
+                    # what they typed stays; the next save is compared with the count of now
+                    self._stock_shown = now
+                    stay = self._stay_after_refusal()
+                else:  # another product is open now: only say it
+                    self._wa_after_save = ""
+                    stay = [rx.toast.error(str(exc), duration=_TOAST_MS)]
+            for event in stay:
+                yield event
+            return
         except CatalogError as exc:
             async with self:
                 self.edit_saving = False

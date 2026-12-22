@@ -161,7 +161,7 @@ def test_stock_is_optional_survives_other_edits_and_stays_with_its_tenant(
         return service.get_product(tenant_id=tenant_a, product_id=product_id).stock_qty
 
     assert stock() is None
-    service.update_product(tenant_id=tenant_a, product_id=product_id, stock_qty=4)
+    service.update_product(tenant_id=tenant_a, product_id=product_id, stock_change=(None, 4))
     # every other update path leaves it alone
     service.update_product(
         tenant_id=tenant_a, product_id=product_id, name="Otro", price_amount=Decimal("2")
@@ -179,10 +179,10 @@ def test_stock_is_optional_survives_other_edits_and_stays_with_its_tenant(
     with pytest.raises(UnknownProduct):
         service.get_product(tenant_id=tenant_b, product_id=product_id)
     with pytest.raises(UnknownProduct):
-        service.update_product(tenant_id=tenant_b, product_id=product_id, stock_qty=99)
+        service.update_product(tenant_id=tenant_b, product_id=product_id, stock_change=(4, 99))
     assert stock() == 4
 
     with pytest.raises(CatalogError):
-        service.update_product(tenant_id=tenant_a, product_id=product_id, stock_qty=-1)
-    service.update_product(tenant_id=tenant_a, product_id=product_id, stock_qty=None)
+        service.update_product(tenant_id=tenant_a, product_id=product_id, stock_change=(4, -1))
+    service.update_product(tenant_id=tenant_a, product_id=product_id, stock_change=(4, None))
     assert stock() is None

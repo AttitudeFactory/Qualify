@@ -220,7 +220,7 @@ Después: abrir <https://qualify.attitudefactory.co/login>. Para crear el primer
 
 ```bash
 ssh -t deploy@<IP> 'cd /opt/qualify/current && docker compose --env-file /opt/qualify/.env.prod \
-  -f deploy/docker-compose.prod.yml run --rm -it api \
+  -f deploy/docker-compose.prod.yml run --rm --no-deps -it api \
   python -m qualify_api.auth.provision register --name "Attitude" --email <correo> \
   --country CO --timezone America/Bogota --currency USD'
 ```
@@ -253,6 +253,8 @@ dc exec postgres psql -U qualify_owner qualify
 **El estado guardado cruza releases.** Reflex sólo compara el esquema de los campos públicos de cada estado (`reflex/state.py`, `_to_schema`): si un campo público cambia, descarta ese estado guardado; una variable de backend (con guion bajo, p. ej. `_choice_ids` de `AuthState`) no entra en esa comparación y se carga tal como quedó guardada aunque el release haya cambiado su forma. Un release que cambie la forma de una variable de backend tiene que tolerar la forma vieja.
 
 Se conservan los últimos 5 releases en `/opt/qualify/releases`, pero las imágenes, solo del **vivo y el sano anterior** (la lista exacta está abajo). Después del health check, `server-deploy.sh` borra las etiquetas de los demás shas y las `qualify-*:latest` que deja `just deploy`. También borra las imágenes colgadas y el caché de build de más de 24 h. Nunca toca volúmenes ni imágenes que no sean `qualify-*` (Pedidos, edge). Revertir a un sha más viejo vuelve a bajar sus imágenes de GHCR (m-24852229).
+
+**Cuánto ocupa cada versión (m-25381468).** El servidor guarda cada capa dos veces: descomprimida y como blob comprimido. Hasta 2026-12-22, `qualify-app` llevaba dependencias, modelo y código en una sola capa, así que cualquier cambio sumaba 2,7 GB; y `qualify-render` sumaba 3,5 GB cuando cambiaba, porque un `chown -R` final copiaba todo otra vez. Ahora las dependencias y el modelo van en capas propias, antes del código, y las versiones con las mismas dependencias las comparten. Un cambio de `uv.lock`, del `pyproject.toml` o `README.md` de un paquete, de `package-lock.json` o de la imagen base sí baja de nuevo las capas pesadas. También pasa si GitHub borra el caché de build (límite de 10 GB por repositorio). `.github/scripts/check-release-layers.sh` revisa el tamaño en los workflows `images` y `render`.
 
 **El disco al desplegar (m-25379838).** El disco de 38 GB se comparte con otro producto; el 2026-12-21 se llenó durante un deploy y Postgres quedó reiniciándose. Desde entonces `server-deploy.sh`:
 
@@ -608,6 +610,49 @@ En `image_assets.params` queda cómo se encontró cada archivo:
 
 Todas estas piezas llevan la versión de pipeline `publish-backfill-v1`.
 
+### 7.4 `creative-worker`: qué pasa en un deploy (m-25382874)
+
+Un deploy le da **300 s** (`stop_grace_period`). Al recibir SIGTERM no toma trabajos nuevos ni empieza otra llamada pagada, espera las que ya salieron y guarda su respuesta. La más larga es una ronda de estilo de marca (hasta 240 s). La excepción es la capa de texto de una pieza que ya se está escribiendo: termina, con su corrección si la necesita, para no entregar la pieza sin texto. Toda la capa (llamada, reintentos y corrección) tiene un tope de 240 s; si se agota sin una capa válida, la pieza sigue igual que cuando la capa falla. Una pieza a medias (por ejemplo, un carrusel con varias imágenes) vuelve a la cola, y el worker nuevo usa lo ya guardado sin pagarlo otra vez ni cobrar otra creación. La única excepción es un trabajo de la cola que en ese instante ya estaba a punto de enviarse: sale y se espera igual. Las tareas que BytePlus ya tiene vuelven a la cola y el worker nuevo las consulta por su id. Sin trabajo, sale enseguida.
+
+Si a los 300 s una llamada sigue en curso, el proceso muere y **no se vuelve a pagar sola**:
+
+- Tarea de la cola con id de BytePlus: se consulta por ese id cuando vence el reclamo (5 min).
+- Vista previa o final de video sin id: queda apartada 48 h y después falla como envío incierto; se concilia con `just vendor-reconcile`.
+- Sticker, personaje o recorte: si la imagen alcanzó a guardarse se usa; si no, se anota el costo y el intento falla.
+- Llamada hecha durante la preparación de una pieza (texto, imagen, voz): el paso queda como incierto y no se repite. Si era la capa de texto, la pieza sale sin ella.
+
+El plazo con el que Docker para un contenedor es el que tenía **al crearse**: un cambio del plazo vale desde el deploy siguiente. Mientras espera, el worker sigue dando su latido, así que no avisa «sin latido».
+
+### 7.5 En qué orden se detienen los servicios en un deploy (m-25382874)
+
+`docker compose up -d` primero recrea todo (detiene el contenedor viejo y crea el nuevo, sin arrancarlo) y solo después arranca. Por eso los workers con más de 30 s de plazo van **antes** que la app: `creative-worker` (300 s), `reels-worker` (120 s), `media-worker` (4 min) y `connection-purge-worker` (5 min). `api`, `reflex`, `render`, `webhook-worker`, `whatsapp-worker`, `conversations-worker` y `calendar-worker` dependen de ellos en el compose (`x-after-slow-workers`), y `caddy` depende de la app. Mientras esos workers terminan, la app y los cuatro workers anteriores siguen atendiendo.
+
+| | Workers lentos sin trabajo | Con un trabajo en curso |
+|---|---|---|
+| El `up` completo | ~15-20 s | hasta ~5 min (se detienen a la vez: manda el más lento) |
+| La app y los cuatro workers detenidos | ~1 min | ~1 min |
+
+Ese minuto son unos 15 s de contenedores detenidos y unos 45 s de arranque de `reflex` (seis deploys del 2026-12-22: `/ping` volvió a dar 200 unos 60 s después de «Starting»).
+
+Mientras dura la espera:
+
+- La app **anterior** trabaja con el esquema ya migrado: segundos casi siempre, hasta ~5 min en el peor caso. Es la regla de siempre (expandir → contraer, §7).
+- Si el deploy **cambia una contraseña de base de datos**, `migrate` la aplica primero: la app anterior falla en cada conexión nueva durante ese mismo rato (hasta ~5 min; antes eran segundos). Conviene rotarla cuando los workers lentos estén sin trabajo.
+- Lo que un cliente pida para generar queda en la cola y sale cuando arranca el worker nuevo.
+- Los workers que atienden o publican (`webhook-worker`, `whatsapp-worker`, `conversations-worker`, `calendar-worker`) siguen trabajando en su versión anterior, también con el esquema ya migrado, y se cambian al final con la app.
+- El `calendar-worker` anterior vigila el latido del `creative-worker`: si este termina enseguida y otro worker lento tarda los 5 min enteros, puede salir un aviso «sin latido» que no es real.
+- Nunca corren a la vez la copia vieja y la nueva de un servicio: no hace falta más memoria.
+
+Un worker lento que arranca y se cae no detiene a nadie: la dependencia es `service_started`, que solo ordena. Si Docker no logra **crearlo o detener** el anterior, el `up` falla con la app y los cuatro workers anteriores todavía arriba, en la versión anterior. Si no logra **arrancarlo**, el `up` falla y la app y esos cuatro quedan detenidos. En los dos casos el deploy sale en rojo y avisa en Qualify-devs: no reintentar sin mirar `dc ps`. Para devolver el servicio mientras se arregla el worker lento: `dc up -d --no-build --no-deps reflex api webhook-worker whatsapp-worker conversations-worker calendar-worker`, o volver al release anterior.
+
+Aplica igual al workflow, a `just deploy`, a `just env-push` y al `rollback`: el orden sale del compose del release que se levanta, así que volver a un release anterior a este cambio usa el orden viejo. No hay que reinstalar nada en el servidor.
+
+**Límites de tiempo.** Los workers lentos se detienen a la vez, así que la espera no se suma: como mucho 300 s, igual que antes (`connection-purge-worker`). Ni `server-deploy.sh` ni Compose ponen un máximo al `up`; el ssh del workflow y el de `deploy/deploy.sh` envían señales de vida cada 15 s; y el trabajo `deploy` de GitHub Actions tiene 20 min para todo.
+
+**Cómo comprobarlo en el log de un deploy:** después de `==> Starting`, `reflex-1 Recreate` y `api-1 Recreate` salen **después** de los cuatro `… Recreated` de los workers lentos. El job `docker-deploy` lo prueba con Compose de verdad en cada PR que toca `deploy/` (`.github/scripts/deploy_stop_order.py`).
+
+**Al correr un comando suelto con `dc run …` sobre la app o esos cuatro workers, usar `--no-deps`.** Sin eso, Compose también revisa los workers lentos de los que dependen, y puede arrancarlos o recrearlos.
+
 ## 8. Respaldos de Postgres
 
 `bootstrap-server.sh` deja un cron diario (03:15 UTC) que corre `deploy/backup-db.sh` como `deploy`:
@@ -683,7 +728,7 @@ Los roles son globales del clúster y sobreviven al `DROP DATABASE`, así que no
 6. Comprobar: `/forgot` con un correo propio → llega desde `no-reply@send.qualify.la`; y una invitación real desde el servidor, que debe llegar al buzón (si Resend falla, el CLI imprime el enlace y el motivo —dominio sin verificar, clave inválida, cuota— queda en el log):
 
    ```bash
-   dc run --rm -T api python -m qualify_api.auth.provision invite --email <tu correo> --name Prueba
+   dc run --rm --no-deps -T api python -m qualify_api.auth.provision invite --email <tu correo> --name Prueba
    ```
 
    Cada envío aparece en <https://resend.com/emails> con su estado (delivered / bounced).
