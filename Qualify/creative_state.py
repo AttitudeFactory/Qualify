@@ -48,6 +48,7 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -188,6 +189,7 @@ from .creative_provider import (
     default_brand_id,
     draft_detail,
     draft_queue,
+    edit_image_text,
     edit_variant,
     enhance_generator_context,
     final_video_state,
@@ -244,6 +246,7 @@ from .creative_vm import (
     DraftSummaryVM,
     DraftVM,
     HashtagIdeaVM,
+    ImageTextSlideVM,
     KitFormVM,
     ReadinessVM,
     RouteOptionVM,
@@ -2783,6 +2786,8 @@ class CreativeState(rx.State):
             and not self.edit_blocking
             and not self.edit_mode
             and not self.version_loading
+            # m-25017288: never approved while the words on its image are being changed
+            and self.image_text_position < 0
             # founder 2026-10-24: approving counts the videos — not without enough left
             and not self.approve_videos_short
         )
@@ -20158,6 +20163,12 @@ class CreativeState(rx.State):
             self.edit_saving = False
             self.edit_conflict = False
             self._edit_revision = None
+            self.image_text_position = -1
+            self.image_text_saving = False
+        elif not self.image_text_saving and all(
+            s.position != self.image_text_position for s in vm.image_texts
+        ):
+            self.image_text_position = -1  # that image can no longer be changed
         self.draft = vm
         current = {v.variant_id for v in vm.variants}
         if self.selected_variant_id not in current:
@@ -20166,6 +20177,115 @@ class CreativeState(rx.State):
             self._fill_edit_fields()
 
     version_loading: bool = False
+
+    # -- the words on the image (m-25017288) ----------------------------------
+
+    #: the image being changed (its position), -1 = the form is closed
+    image_text_position: int = -1
+    image_text_title: str = ""
+    image_text_subtitle: str = ""
+    image_text_call: str = ""
+    image_text_saving: bool = False
+    image_text_error: str = ""
+    _image_text_layer: str = ""
+
+    @rx.var
+    def image_text_form(self) -> ImageTextSlideVM:
+        """The open image's fields (which ones its design carries, and their limits)."""
+        slides = self.draft.image_texts if self.draft is not None else ()
+        return next(
+            (s for s in slides if s.position == self.image_text_position),
+            ImageTextSlideVM(position=-1, button_label="", layer_id=""),
+        )
+
+    @rx.event
+    def start_image_text(self, position: int) -> None:
+        if self.draft is None or self.edit_mode or self.image_text_saving:
+            return
+        slide = next((s for s in self.draft.image_texts if s.position == position), None)
+        if slide is None:
+            return
+        self.image_text_position = slide.position
+        self._image_text_layer = slide.layer_id
+        self.image_text_title = slide.title
+        self.image_text_subtitle = slide.subtitle
+        self.image_text_call = slide.call_phrase
+        self.image_text_error = ""
+
+    @rx.event
+    def set_image_text_title(self, value: str) -> None:
+        self.image_text_title = value
+
+    @rx.event
+    def set_image_text_subtitle(self, value: str) -> None:
+        self.image_text_subtitle = value
+
+    @rx.event
+    def set_image_text_call(self, value: str) -> None:
+        self.image_text_call = value
+
+    @rx.event
+    def cancel_image_text(self) -> None:
+        if not self.image_text_saving:
+            self.image_text_position = -1
+            self.image_text_error = ""
+
+    @rx.event(background=True)
+    async def save_image_text(self) -> AsyncIterator[rx.event.EventSpec]:
+        """Compose the image again with the owner's words. A refusal keeps the form open
+        with what they typed; nothing changed on the publication."""
+        async with self:
+            form = self.image_text_form
+            if self.image_text_saving or self.draft is None or form.position < 0:
+                return
+            self.image_text_saving = True
+            self.image_text_error = ""
+            draft_id, layer_id = self._route_draft_id(), self._image_text_layer
+            typed = (
+                ("title", form.has_title, self.image_text_title),
+                ("subtitle", form.has_subtitle, self.image_text_subtitle),
+                ("call_phrase", form.has_call_phrase, self.image_text_call),
+            )
+            texts = {name: value for name, offered, value in typed if offered}
+        error, notice = "", ""
+        try:
+            ids = await self._session_ids()
+            if ids is None or draft_id is None:
+                error = _NO_SESSION
+            else:
+                tenant_id, _, user_id = ids
+                try:
+                    notice = await asyncio.to_thread(
+                        lambda: edit_image_text(
+                            tenant_id,
+                            draft_id,
+                            user_id,
+                            position=form.position,
+                            layer_id=UUID(layer_id),
+                            texts=texts,
+                        )
+                    )
+                except ValueError as exc:
+                    error = str(exc)
+                except SQLAlchemyError as exc:
+                    logger.error("image text edit failed: %s", type(exc).__name__)
+                    error = _DB_ERROR
+        finally:
+            async with self:
+                self.image_text_saving = False
+        async with self:
+            if self._route_draft_id() != draft_id:
+                return
+            self.image_text_error = error
+            if not error:
+                self.image_text_position = -1
+                self.just_approved = False
+        if error:
+            return
+        await self._reload_detail()
+        if notice:
+            yield rx.toast.success(notice)
+            yield PendingState.refresh_now  # the piece may be back in «Por aprobar»
 
     @rx.event(background=True)
     async def view_version(self, requested_version_id: str) -> None:
@@ -20630,6 +20750,8 @@ class CreativeState(rx.State):
                 self.action_error = _NO_SESSION
             return
         tenant_id, _, user_id = ids
+        # m-25017288: what is on screen goes with the approval
+        seen = (draft.images_seen,) if draft.images_seen else ()
         try:
             if draft.viewing_previous_version:
                 vm = await asyncio.to_thread(
@@ -20639,11 +20761,22 @@ class CreativeState(rx.State):
                     UUID(variant.variant_id),
                     user_id,
                     UUID(draft.viewed_version_id),
+                    *seen,
                 )
             else:
                 vm = await asyncio.to_thread(
-                    approve_draft, tenant_id, draft_uuid, UUID(variant.variant_id), user_id
+                    approve_draft,
+                    tenant_id,
+                    draft_uuid,
+                    UUID(variant.variant_id),
+                    user_id,
+                    *seen,
                 )
+        except ApprovalUnseen as exc:
+            await self._reload_detail()  # the images as they are now, then the reason
+            async with self:
+                self.action_error = exc.detail
+            return
         except ValueError as exc:
             async with self:
                 self.action_error = str(exc)

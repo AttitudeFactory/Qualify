@@ -19,6 +19,7 @@ from uuid import UUID
 
 import reflex as rx
 from qualify_api.creative.creations import NotEnoughCreations
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.service import ApprovalBlocked, DraftExpired
 from qualify_creative.creations import load_weights
 
@@ -630,6 +631,12 @@ class GalleryState(rx.State):
             async with self:
                 self.busy_post_id = ""
             yield rx.toast.error(exc.detail)
+            return
+        except ApprovalUnseen as exc:
+            # m-25017288: the card's picture is not one the owner can vouch for from here
+            async with self:
+                self.busy_post_id = ""
+            yield rx.toast.warning(exc.detail)
             return
         except NotEnoughCreations as exc:
             # founder 2026-10-24: approving counts the videos — none left, none approved
