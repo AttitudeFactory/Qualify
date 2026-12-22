@@ -171,6 +171,7 @@ FLOW_CATEGORIES: Final = (
     "OTHER",
 )
 FLOW_MESSAGE_VERSION: Final = "3"
+MAX_FLOW_LIST_PAGES: Final = 50
 # Meta advises at most 30 characters and no emoji for the button; we enforce both.
 MAX_FLOW_CTA_CHARS: Final = 30
 # `POST /{FLOW_ID}/assets`: the JSON file is application/json, 10 MB at most.
@@ -390,6 +391,15 @@ class FlowCreateResult:
 
 
 @dataclass(frozen=True)
+class FlowInfo:
+    """One Flow as `GET /{WABA_ID}/flows` lists it; `status` is verbatim."""
+
+    id: str
+    name: str
+    status: str
+
+
+@dataclass(frozen=True)
 class TemplateInfo:
     """One template as `GET /{WABA_ID}/message_templates` lists it. `category` is
     lowercased; `quality` is the score string (`GREEN`/`YELLOW`/`RED`/`UNKNOWN`) or
@@ -571,6 +581,10 @@ class WhatsAppClient(Protocol):
 
     async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
         """A new Flow, always DRAFT; `category` is one of `FLOW_CATEGORIES`."""
+        ...
+
+    async def list_flows(self, waba_id: str) -> list[FlowInfo]:
+        """Every Flow of the WABA."""
         ...
 
     async def upload_flow_json(
@@ -1834,6 +1848,32 @@ class HttpWhatsAppClient:
         )
         return _parse_flow_create(payload)
 
+    async def list_flows(self, waba_id: str) -> list[FlowInfo]:
+        """[DOC] guides/flowsapi: `{data: [{id, name, status, …}], paging}`."""
+        url = self._url(f"{self._check_waba(waba_id)}/flows")
+        params: dict[str, str] = {}
+        flows: list[FlowInfo] = []
+        for _ in range(MAX_FLOW_LIST_PAGES):
+            payload = await self._get_json(url, "list_flows", params=params)
+            data = payload.get("data")
+            if not isinstance(data, list):
+                raise WhatsAppApiError("list_flows response carried no data[]")
+            for item in data:
+                row = item if isinstance(item, dict) else {}
+                flow_id, name, status = (_opt_str(row.get(k)) for k in ("id", "name", "status"))
+                if flow_id and name and status:
+                    flows.append(FlowInfo(flow_id, name, status))
+            paging = payload.get("paging")
+            after = None
+            if isinstance(paging, dict) and paging.get("next"):
+                cursors = paging.get("cursors")
+                after = _opt_str(cursors.get("after")) if isinstance(cursors, dict) else None
+            if after is None:
+                return flows
+            params = {"after": after}
+        # A partial list could hide the Flow a retry must adopt: fail instead.
+        raise WhatsAppApiError(f"list_flows did not finish within {MAX_FLOW_LIST_PAGES} pages")
+
     async def upload_flow_json(
         self, flow_id: str, flow_json: dict[str, Any]
     ) -> list[dict[str, Any]]:
@@ -2086,6 +2126,18 @@ def build_flow_create_body(name: str, category: str) -> dict[str, Any]:
     if category not in FLOW_CATEGORIES:
         raise ValueError(f"flow category must be one of {FLOW_CATEGORIES}")
     return {"name": name, "categories": [category]}
+
+
+def template_flow_ids(components: list[Any]) -> set[str]:
+    """The Meta Flow ids a mirrored template's buttons open. Unlike `template_flow_buttons`
+    it never raises: a synced template may carry a FLOW button we would not build."""
+    return {
+        str(button["flow_id"])
+        for component in components
+        if isinstance(component, dict)
+        for button in component.get("buttons") or []
+        if isinstance(button, dict) and button.get("flow_id")
+    }
 
 
 def _flow_path_id(flow_id: str) -> str:

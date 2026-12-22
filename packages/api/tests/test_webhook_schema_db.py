@@ -290,6 +290,10 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         ("qualify_webhook_worker", "whatsapp_flows", "status", "UPDATE"),
         ("qualify_webhook_worker", "whatsapp_flows", "updated_at", "UPDATE"),
     } | {
+        # 0203 (m-25379645): the answered form's spec, and replaced forms sort last.
+        ("qualify_webhook_worker", "whatsapp_flows", c, "SELECT")
+        for c in ("spec", "spec_hash", "spec_version", "replaced_at")
+    } | {
         ("qualify_webhook_worker", "whatsapp_opt_ins", c, "SELECT")
         for c in ("id", "tenant_id", "phone_e164", "revoked_at")
     } | {

@@ -220,6 +220,13 @@ webhook-requeue-deleted *args:
 whatsapp-smoke *args:
     uv run --no-sync python -m qualify_api.whatsapp.smoke {{args}}
 
+# m-25379645: create the business's order form as a WhatsApp Flow (design
+# docs/diseno-whatsapp-flows-produccion.md §1). Calls Meta for real; --publish cannot be undone.
+# Locally always against the test WABA. --phone only when the business has several numbers.
+#   just wa-flow-create --tenant <uuid> [--phone <phone_number_row_id>] [--publish] [--dry-run]
+wa-flow-create *args:
+    uv run --no-sync python -m qualify_api.whatsapp.flows_cli {{args}}
+
 # WA-05: connect a WhatsApp Business number to a tenant (administrative, no OAuth). The
 # system-user token comes from QUALIFY_WA_SYSTEM_USER_TOKEN in the environment of THIS ONE
 # process only: it is verified (/debug_token + GET /{phone_number_id}), encrypted into

@@ -25,6 +25,7 @@ from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flows import (
+    FlowBusy,
     FlowRecord,
     PostgresFlowRepository,
     has_order_flow,
@@ -612,3 +613,32 @@ def test_replaced_by_cannot_point_at_another_tenant(seeded) -> None:
                 ),
                 {"other": theirs.id, "id": mine.id},
             )
+
+
+def test_take_over_marks_the_previous_form_and_lookup_prefers_the_new_one(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    old = repo.save(
+        _with_form(TENANT, waba, phone, "old", flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    new = repo.save(
+        _with_form(TENANT, waba, phone, "new", flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    for flow in (old, new):
+        repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    before = repo.get(tenant_id=TENANT, flow_id=old.id).updated_at
+    repo.take_over(tenant_id=TENANT, flow_id=new.id, phone_number_row_id=phone)
+    marked = repo.get(tenant_id=TENANT, flow_id=old.id)
+    assert (marked.replaced_by_flow_id, marked.updated_at) == (new.id, before)
+    assert marked.replaced_at is not None
+    repo.set_status(tenant_id=TENANT, flow_id=old.id, status="THROTTLED")  # newest updated_at
+    assert load_order_flow_for_phone(phone).id == new.id
+
+
+def test_order_flow_lock_refuses_a_second_holder(seeded) -> None:
+    kwargs = {"tenant_id": TENANT, "phone_number_row_id": seeded["phone_a"]}
+    with repo.order_flow_lock(**kwargs):
+        with pytest.raises(FlowBusy):
+            with repo.order_flow_lock(**kwargs):
+                pass
+    with repo.order_flow_lock(**kwargs):
+        pass
