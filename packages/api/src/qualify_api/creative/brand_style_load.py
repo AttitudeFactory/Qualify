@@ -74,6 +74,8 @@ PIPELINE_VERSION = "brand-style-load-1"
 #: Shared by production and every developer's `.env`; a lock keeps its files for 90 days.
 PRODUCTION_BUCKET = "qualify-artifacts"
 _LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}
+#: DSN query keys the driver obeys over the address: with one, what we show is not the target.
+_DSN_OVERRIDES = {"host", "hostaddr", "port", "dbname", "service"}
 _CONTENT_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -113,6 +115,12 @@ class Target:
 def read_target() -> Target:
     """From the environment; `bucket` is empty when the storage settings are incomplete."""
     url = make_url(app_dsn())
+    overrides = sorted(_DSN_OVERRIDES & set(url.query))
+    if overrides:
+        raise LoadRefused(
+            f"the database address sets {', '.join(overrides)} after «?», so the target "
+            "shown would not be the one written: put it in the address itself"
+        )
     try:
         bucket = R2Settings.from_env().bucket
     except R2ConfigurationError:
@@ -335,7 +343,9 @@ def load_style(
     announce(f"style.json sha256: {style.source_sha256}")
     if not target.bucket:
         raise LoadRefused("storage: the QUALIFY_R2_* settings are missing or incomplete")
-    if apply:
+    if not apply:
+        announce(f"to apply, add: --apply --confirm-target {target.confirmation}")
+    else:
         if confirm_target != target.confirmation:
             raise LoadRefused(f"--apply needs --confirm-target {target.confirmation}")
         if target.local_database and target.bucket == PRODUCTION_BUCKET:

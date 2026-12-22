@@ -282,3 +282,31 @@ def test_missing_storage_settings_fail_the_dry_run_in_one_sentence(
     monkeypatch.delenv("QUALIFY_R2_BUCKET")
     with pytest.raises(brand_style_load.LoadRefused, match="QUALIFY_R2_"):
         _dry_run(make_folder(tmp_path, sample_doc()), FakeRender())
+
+
+@pytest.mark.parametrize("key", ["host", "hostaddr", "port", "dbname", "service"])
+def test_a_dsn_that_overrides_the_target_is_refused(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    monkeypatch.setenv(
+        "QUALIFY_APP_DSN", f"postgresql+psycopg://u:p@localhost:5432/db_test?{key}=1"
+    )
+    with pytest.raises(brand_style_load.LoadRefused, match=key):
+        brand_style_load.read_target()
+
+
+def test_the_dry_run_prints_the_confirmation_to_copy(tmp_path: Path, offline: None) -> None:
+    lines: list[str] = []
+    brand_style_load.load_style(
+        tenant_id=uuid4(),
+        brand_id=uuid4(),
+        folder=make_folder(tmp_path, sample_doc()),
+        source="s",
+        loaded_by="p",
+        apply=False,
+        render_client=FakeRender(),
+        media_service=_no_media_service,
+        announce=lines.append,
+    )
+    expected = brand_style_load.read_target().confirmation
+    assert f"to apply, add: --apply --confirm-target {expected}" in lines
