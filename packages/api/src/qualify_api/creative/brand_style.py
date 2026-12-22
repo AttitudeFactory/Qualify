@@ -135,6 +135,8 @@ class StyleActivation:
     name: str
     kind: str
     activated_at: datetime
+    #: the document's `colors`, enough to draw the style without compiling it
+    colors: dict
 
 
 def doc_sha256(doc: dict) -> str:
@@ -241,8 +243,10 @@ def activate(
     kind: str,
     request_key: str,
     actor_user_id: UUID | None,
-) -> UUID:
-    """Makes the version the brand's active one and returns the id of the log row."""
+    skip_if_active: bool = False,
+) -> UUID | None:
+    """Makes the version the brand's active one and returns the id of the log row. With
+    `skip_if_active`, a version already in use records nothing and returns None."""
     with tenant_session(tenant_id) as session:
         return _activate(
             session,
@@ -252,6 +256,7 @@ def activate(
             kind=kind,
             request_key=request_key,
             actor_user_id=actor_user_id,
+            skip_if_active=skip_if_active,
         )
 
 
@@ -264,7 +269,8 @@ def _activate(
     kind: str,
     request_key: str,
     actor_user_id: UUID | None,
-) -> UUID:
+    skip_if_active: bool = False,
+) -> UUID | None:
     # one activation of a brand at a time, also the first one (no pointer row to lock yet)
     session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"brand-style:{brand_id}", 0)))
@@ -279,6 +285,15 @@ def _activate(
         if (prior.brand_id, prior.version_id, prior.kind) != (brand_id, version_id, kind):
             raise RequestKeyReused(request_key)
         return prior.id
+    if skip_if_active:
+        # under the lock: two confirmations of the same style record it once
+        in_use = session.scalar(
+            select(BrandStyleActive.version_id).where(
+                BrandStyleActive.tenant_id == tenant_id, BrandStyleActive.brand_id == brand_id
+            )
+        )
+        if in_use == version_id:
+            return None
     version = _version(session, brand_id=brand_id, version_id=version_id)
     _reference_assets(session, version)
     pointer = session.scalar(
@@ -371,7 +386,7 @@ def style_history(*, tenant_id: UUID, brand_id: UUID) -> tuple[StyleActivation, 
     """Every activation of the brand with its date, newest first."""
     with tenant_session(tenant_id) as session:
         rows = session.execute(
-            select(BrandStyleActivation, BrandStyleVersion.name)
+            select(BrandStyleActivation, BrandStyleVersion.name, BrandStyleVersion.doc["colors"])
             .join(BrandStyleVersion, BrandStyleVersion.id == BrandStyleActivation.version_id)
             .where(
                 BrandStyleActivation.tenant_id == tenant_id,
@@ -380,8 +395,8 @@ def style_history(*, tenant_id: UUID, brand_id: UUID) -> tuple[StyleActivation, 
             .order_by(BrandStyleActivation.created_at.desc())
         ).all()
         return tuple(
-            StyleActivation(log.id, log.version_id, name, log.kind, log.created_at)
-            for log, name in rows
+            StyleActivation(log.id, log.version_id, name, log.kind, log.created_at, colors)
+            for log, name, colors in rows
         )
 
 

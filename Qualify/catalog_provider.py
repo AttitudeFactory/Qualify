@@ -28,6 +28,7 @@ from qualify_api.catalog.service import (
 )
 from qualify_api.creative.composition import media_root
 from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
+from qualify_api.creative.product_cutouts import ProductCutoutService
 from qualify_api.tenancy.models import Tenant
 from qualify_creative.video import FfmpegVideoNormalizer
 from qualify_shared.db.session import tenant_session
@@ -68,7 +69,11 @@ def _service() -> CatalogService:
     photos and clips go to R2 (CM-9, m-24957283): `R2ReadingMediaStore.write` puts an R2
     key there, once."""
     return CatalogService(
-        store=R2ReadingMediaStore(LocalMediaStore(media_root())), video=FfmpegVideoNormalizer()
+        store=R2ReadingMediaStore(LocalMediaStore(media_root())),
+        video=FfmpegVideoNormalizer(),
+        # m-25042551: a new product photo gets its cutout made, to be approved by the owner
+        # (nothing happens while `QUALIFY_BRAND_STYLE` is off for the business)
+        on_new_photo=ProductCutoutService().cut_new_photo,
     )
 
 

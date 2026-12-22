@@ -15,7 +15,8 @@ credential.
 
 - `submit` sends the paid task and returns its id. BytePlus busy (429) → raise
   `qualify_creative.adapters.byteplus_ark.VendorBusy`: nothing was created, the worker
-  puts the job back for later and it does not count as a failure.
+  puts the job back for later and it does not count as a failure. A read of our own that
+  failed for now → raise `RetryLater`: it counts as an attempt.
 - `poll` asks BytePlus by id; it never submits.
 - `finish` is idempotent: it stores the result (`succeeded`: download, R2, cost once) or
   fails the piece and gives its creations back (`failed`/`cancelled`/`expired`/`unknown`).
@@ -36,6 +37,11 @@ SUCCEEDED = "succeeded"
 QUALIFY_TIMEOUT = "qualify_timeout"
 FAILED_STATES = frozenset({"failed", "cancelled", "expired", "unknown", QUALIFY_TIMEOUT})
 TERMINAL_STATES = FAILED_STATES | {SUCCEEDED}
+
+
+class RetryLater(Exception):
+    """A passing failure of ours (a storage read): the worker leaves the job claimed, and a
+    later claim calls `submit` again, up to the job's attempt limit."""
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,8 @@ class JobContext:
     sticker_character_id: UUID | None = None
     #: m-25129385: a `business_character` job's subject (read tenant-side with the job).
     business_character_id: UUID | None = None
+    #: m-25042551: a `product_cutout` job's subject (read tenant-side with the job).
+    product_cutout_id: UUID | None = None
 
 
 @dataclass(frozen=True)
