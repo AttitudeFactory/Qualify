@@ -53,5 +53,5 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 - m-25017300: una sola dirección por negocio, por ahora.
 - Resuelto 2026-12-22: Docker se llenó y se colgó; con tu permiso se reinició y se borró la caché de compilación (22,7 GB según Docker). Quedaron 8,8 GB libres dentro de Docker.
 - m-25042546: las imágenes del estilo (patrones de fondo) quedan en la Galería del negocio y los selectores las ofrecen como fotos. Se construye así, con el título «Imagen del estilo de tu marca». ¿Las ocultamos de los selectores de fotos? Recomendación: sí, en una historia aparte.
-- m-25195545 / m-25042555: ¿cuándo se proponen estilos con fotos de las redes? Medido: solo sale bien si el negocio tiene una foto propia y limpia de un producto (≥1000 px); si no, conviene pedírsela. Cambia tu decisión F3 del 2026-12-01, así que m-25042555 no usa fotos de redes hasta que respondas.
+- **Decidido 2026-12-22** (m-25195545, m-25042555, m-25042557): sin una foto limpia de un producto, se le pide al dueño antes de proponer estilos; las fotos de redes solo valen si son propias, claras y de ≥1000 px. Cambia F3; enmienda del ADR 52 en curso.
 - m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
