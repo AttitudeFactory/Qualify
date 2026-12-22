@@ -24,9 +24,14 @@ is nowhere to write them.
 (`qualify_creative.brand_system.slots`); JSON Schema cannot enforce lengths, so they are checked
 here with the rules of `style_text_rules`. A broken answer gets ONE repair turn naming the
 problems. Still broken: optional slots (label, body, seal, ribbon) are left out, since the
-template draws nothing for an empty slot; a broken headline means the generic layer. A refusal,
-no answer, no budget, or a topic no offered recipe tells («ninguna») end there too. Transport
-errors propagate, as in `write_layers`, so the queue retries them.
+template draws nothing for an empty slot; a broken headline means the generic layer.
+
+**It does not raise.** A refusal, no answer, no budget, a topic no offered recipe tells
+(«ninguna»), an API error or a timeout, a style document or library version that cannot be read:
+all end in `fallback_reason`. A failed repair keeps the first answer when its headline is good.
+Nothing here is repeated later: `layer_run` marks a layer step that raised as failed for good, so
+an exception would leave the piece without any layer. What was spent is always in the result:
+`stats` for the turns answered, `spent_usd` adding the reservation of a call that failed.
 
 **Data is never an instruction.** Everything the owner or the catalog wrote travels as JSON inside
 `<datos>`, with `<` escaped, and the system prompt says it is not to be obeyed.
@@ -34,11 +39,13 @@ errors propagate, as in `write_layers`, so the queue retries them.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -55,6 +62,7 @@ from qualify_creative.brand_system.slots import (
     read_recipes,
 )
 from qualify_creative.layer_spec.schema import free_text_problems
+from qualify_creative.layer_spec.text_rules import price_problem
 from qualify_shared import observability
 
 from qualify_api.claude_tools import (
@@ -89,6 +97,8 @@ from qualify_api.creative.image_pipeline.layer import (
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     invented,
+    invented_names,
+    masked,
     names_product,
     ungrounded_seal,
 )
@@ -172,8 +182,11 @@ class StyleLayerResult:
     #: the generated photo shows invented letters or a logo (see `LayerResult.invented_text`)
     invented_text: bool = False
     offered: tuple[str, ...] = ()
-    #: None: no call was made
+    #: the turns answered; None: nothing was sent
     stats: CallStats | None = None
+    #: what this piece took from the meter: the turns answered plus the whole reservation of a
+    #: call that failed, which may have been billed
+    spent_usd: Decimal = Decimal(0)
     model_id: str = LAYER_MODEL.model_id
     prompt_version: str = STYLE_PROMPT_VERSION
     repairs: int = 0
@@ -252,11 +265,24 @@ def _fact(request: StyleLayerRequest, slot: Slot) -> Any:
     return text if text and len(text) <= slot.maximum else None
 
 
+def _overlap(slots: RecipeSlots) -> tuple[str, str] | None:
+    """Two slots where one is inside the other («payments» and «payments.title»): the content
+    cannot hold both. A product is the exception, an object its own texts go into."""
+    for outer in slots.slots:
+        for inner in slots.slots:
+            if outer.kind is not SlotKind.PRODUCT and inner.path.startswith(f"{outer.path}."):
+                return outer.path, inner.path
+    return None
+
+
 def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | str:
     """The server's values for a recipe, or why the piece cannot take it."""
     base = request.base
     if slots.unknown:
         return f"nobody fills {', '.join(slots.unknown)}"
+    clash = _overlap(slots)
+    if clash:
+        return f"its slots {clash[0]} and {clash[1]} overlap"
     if slots.format != base.format:
         return f"it is {slots.format}"
     if not slots.of(SlotKind.HEADLINE):
@@ -546,17 +572,25 @@ def _joined(slot: Slot, value: Any) -> str:
     return separator.join(text for text, _ in _pieces(slot, value))
 
 
+#: What `free_text_problems` calls an amount of money.
+_PRICES = frozenset({"currency", "price figure"})
+
+
 class _Rules:
     """The checks of one piece's texts."""
 
     def __init__(self, request: StyleLayerRequest, system: BrandVisualSystem) -> None:
         base = request.base
         names = [p.name for p in base.products]
-        about = [base.topic, base.scene, base.hook, base.cta, request.product_description]
         facts = base.facts
-        saved = [facts.location, facts.payment, facts.products, "whatsapp" if facts.contact else ""]
         self.owner = OwnerData.of(
-            [*about, *names], [base.brand_name, request.sector, *(t or "" for t in saved)]
+            [base.topic, base.scene, base.hook, base.cta, request.product_description],
+            names=names,
+            business=[base.brand_name, request.sector, facts.products or ""],
+            payment=facts.payment or "",
+            location=facts.location or "",
+            hours=facts.hours or "",
+            contact=bool(facts.contact),
         )
         self.names = names
         # the description supports a claim («incluye envío») just like the topic does
@@ -576,10 +610,13 @@ class _Rules:
                 out.append(f"«{text}» has {len(text)} characters, at most {limit}")
         whole = _joined(slot, value)
         if whole:
-            out += free_text_problems(whole)
+            # «Combo 2 dólares» is that product's name, not a price
+            named = price_problem(" ".join(masked(whole, self.names))) is None
+            out += [p for p in free_text_problems(whole) if not (named and p in _PRICES)]
             out += unsupported_claims(whole, self.claims)
-            for text, _ in _pieces(slot, value):  # a second line may open with a capital
-                out += invented(text, self.owner)
+            out += invented(whole, self.owner)
+            for text, _ in _pieces(slot, value):
+                out += invented_names(text, self.owner)
         if slot.kind is SlotKind.SEAL and whole:
             out += ungrounded_seal(whole, self.owner)
         product_title = slot.path.split(".")[0] in ("product", "combo")
@@ -636,19 +673,20 @@ def _accept(
     slots = answer.offer.slots
     if any(s.path in answer.problems for s in slots.of(SlotKind.HEADLINE)):
         return False
-    result.dropped = tuple(answer.problems)
-    result.texts = {p: t for p, t in answer.texts.items() if t and p not in answer.problems}
-    result.recipe = answer.offer.recipe
-    result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
-    drawn: dict[str, Any] = {**answer.offer.server, **result.texts}
+    texts = {p: t for p, t in answer.texts.items() if t and p not in answer.problems}
+    drawn: dict[str, Any] = {**copy.deepcopy(dict(answer.offer.server)), **texts}
     for slot in slots.of(SlotKind.RIBBON):
         if slot.path not in drawn:  # the style's own phrases, if this business can say them
             tone = request.style.doc.get("tone") or {}
             phrases = [_clean(p) for p in tone.get("ticker") or []][:RIBBON_PHRASES]
             if phrases and not rules.slot(slot, phrases):
                 drawn[slot.path] = phrases
+    content: dict[str, Any] = {}
     for path, value in drawn.items():
-        _put(result.content, path, value)
+        _put(content, path, value)
+    result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
+    result.recipe, result.content, result.texts = answer.offer.recipe, content, texts
+    result.dropped = tuple(answer.problems)
     return True
 
 
@@ -664,24 +702,52 @@ def write_style_texts(
     client_factory: ClientFactory | None = None,
     budget: DollarMeter | None = None,
 ) -> StyleLayerResult:
-    """One recipe of the active style with its texts, or the reason to use the generic layer
-    (see the module docstring)."""
-    base = request.base
+    """One recipe of the active style with its texts, or the reason to use the generic layer.
+    It never raises (see the module docstring)."""
     result = StyleLayerResult(
         request.style.version_id, request.style.library_version, model_id=config.model_id
     )
-
-    def fallback(reason: str) -> StyleLayerResult:
+    budget = budget if budget is not None else DollarMeter(LAYER_BUDGET_USD)
+    meter, before = Meter(config), budget.spent_usd
+    try:
+        reason = _write(request, result, api_key, config, client_factory, budget, meter)
+    except Exception as exc:  # a style that cannot be read, or a bug: today's layer still works
+        logger.warning("style layer failed", exc_info=True)
+        reason = _failure(exc)
+    result.spent_usd = budget.spent_usd - before
+    stats = meter.stats()
+    result.stats = stats if stats.turns or result.spent_usd else None
+    if reason:
         logger.info("style layer: generic layer instead (%s)", reason[:200])
         result.fallback_reason = reason[:500]
-        return result
+    return result
 
+
+def _failure(exc: Exception) -> str:
+    """What failed, without the message: a validation error quotes the brand's document."""
+    if isinstance(exc, ClaudeToolError):
+        return str(exc)
+    status = getattr(exc, "status_code", None)
+    return f"failed: {type(exc).__name__}" + (f" {status}" if status else "")
+
+
+def _write(
+    request: StyleLayerRequest,
+    result: StyleLayerResult,
+    api_key: str,
+    config: ModelConfig,
+    client_factory: ClientFactory | None,
+    budget: DollarMeter,
+    meter: Meter,
+) -> str | None:
+    """Fills `result` with the piece, or returns why the generic layer must write it."""
+    base = request.base
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     offered, refused = offers(request, system)
     result.offered = tuple(o.recipe for o in offered)
     if not offered:
         why = "; ".join(f"{recipe}: {reason}" for recipe, reason in refused.items())
-        return fallback(f"no recipe for this piece ({why})")
+        return f"no recipe for this piece ({why})"
 
     slide = base.slides[0]
     sees_photo = slide.photo is not None and len(slide.photo) <= MAX_IMAGE_BYTES
@@ -699,8 +765,6 @@ def write_style_texts(
 
         bound += image_tokens(*(image_size(slide.photo) or (None, None)))
     client = (client_factory or default_client)(api_key)
-    meter = Meter(config)
-    budget = budget if budget is not None else DollarMeter(LAYER_BUDGET_USD)
     attribution = Attribution(
         tenant_id=base.tenant_id,
         brand_id=base.brand_id,
@@ -734,6 +798,7 @@ def write_style_texts(
 
     rules = _Rules(request, system)
     answers: list[_Answer] = []  # the last one first
+    failed = ""
     try:
         response, use = turn()
         if use is None:
@@ -741,12 +806,12 @@ def write_style_texts(
             reply(response, nudge, nudge)
             response, use = turn()
         if use is None:
-            return fallback(f"{config.model_id} did not call {STYLE_TOOL}")
+            return f"{config.model_id} did not call {STYLE_TOOL}"
         meter.tool_calls += 1
         payload = use.input if isinstance(use.input, Mapping) else {}
         result.invented_text = asks_letters and bool(payload.get("foto_con_letras_inventadas"))
         if _may_refuse(request) and _chosen(payload.get("pieza")) == NO_RECIPE:
-            return fallback("no offered recipe tells this topic")
+            return "no offered recipe tells this topic"
         judged = _judge(payload.get("pieza"), offered, rules)
         if isinstance(judged, _Answer):
             answers.append(judged)
@@ -777,18 +842,17 @@ def write_style_texts(
             judged = _judge(fixed.get("pieza"), offered, rules)
             if isinstance(judged, _Answer):
                 answers.insert(0, judged)
-    except ClaudeToolError as exc:  # a refusal, a cut answer or no budget for the turn
-        logger.warning("style layer: %s", exc)
-        if not answers:
-            return fallback(str(exc))
-    finally:
-        result.stats = meter.stats()
+    except Exception as exc:  # refused, cut, no budget, or the API failed (400, 429, 5xx, timeout)
+        logger.warning("style layer: %s", _failure(exc))
+        failed = _failure(exc)
     if any(_accept(result, request, answer, rules) for answer in answers):
-        return result
+        return None
+    if failed:
+        return failed
     if not answers:
-        return fallback(f"no valid recipe in the answer: {judged}")
+        return f"no valid recipe in the answer: {judged}"
     broken = "; ".join(f"{p}: {', '.join(why)}" for p, why in answers[0].problems.items())
-    return fallback(f"the title is not valid after one repair ({broken})")
+    return f"the title is not valid after one repair ({broken})"
 
 
 __all__ = [

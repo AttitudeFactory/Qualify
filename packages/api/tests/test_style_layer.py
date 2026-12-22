@@ -42,6 +42,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     price_value,
     write_style_texts,
 )
+from qualify_api.creative.image_pipeline.style_text_rules import OwnerData, invented
 
 TENANT, BRAND, VERSION = UUID(int=1), UUID(int=2), UUID(int=3)
 PRODUCT = CatalogProduct(UUID(int=4), "Silla Nogal", has_price=True, price_text="$22.000")
@@ -370,13 +371,14 @@ def test_an_idea_no_recipe_tells_goes_to_the_generic_layer_without_a_repair() ->
         ("product__description", "Te la llevamos gratis a tu casa.", "free"),
         ("product__description", "Abrimos el domingo para ti.", "day"),
         ("product__description", "Con garantía de 5 años.", "«5»"),
-        ("product__description", "Hecha con tres maderas.", "«tres»"),
+        ("product__description", "Hecha con tres maderas.", "«3»"),
         ("product__description", "Madera traída de Bogotá.", "«Bogotá»"),
         ("product__description", "Págala con Daviplata.", "daviplata"),
         ("product__description", "Una silla artesanal para leer.", "artesanal"),
         ("product__description", "Mira [[más]] en la web", "symbols"),
         ("product__description", "Ancha y cómoda. " * 12, "characters"),
         ("product__stamp", {"grande": "100%", "chico": "nogal"}, "«100»"),
+        ("product__stamp", {"grande": "45", "chico": "%"}, "«45»"),
         ("product__stamp", {"grande": "Top", "chico": "ventas"}, "seal"),
         ("ticker", ["Pasa", "Mira", "Prueba", "Lleva"], "phrases"),
         ("ticker", ["¡Pasa!", "¡Mira!"], "«¡…!»"),
@@ -437,7 +439,13 @@ def test_the_ribbon_left_empty_uses_the_phrases_of_the_style() -> None:
     assert "ticker" not in result.content
 
 
-def test_no_answer_refusal_and_budget_fall_back_but_a_transport_error_propagates() -> None:
+def _status(code: int) -> Exception:
+    exc = RuntimeError("the body of the answer")
+    exc.status_code = code  # type: ignore[attr-defined]
+    return exc
+
+
+def test_no_answer_refusal_and_budget_fall_back() -> None:
     result, client = _run(_request(), _response(None), _response(None))
     assert result.recipe is None and len(client.requests) == 2
     refusal = _response(_hero())
@@ -445,9 +453,72 @@ def test_no_answer_refusal_and_budget_fall_back_but_a_transport_error_propagates
     result, _ = _run(_request(), refusal)
     assert "refused" in (result.fallback_reason or "") and result.stats is not None
     result, client = _run(_request(), budget=DollarMeter(Decimal("0.0001")))
-    assert result.recipe is None and client.requests == []
-    with pytest.raises(ConnectionError):
-        _run(_request(), ConnectionError("down"))
+    assert result.recipe is None and client.requests == [] and result.stats is None
+
+
+@pytest.mark.parametrize(
+    ("error", "why"),
+    [
+        (_status(400), "RuntimeError 400"),
+        (_status(429), "RuntimeError 429"),
+        (_status(529), "RuntimeError 529"),
+        (TimeoutError("slow"), "TimeoutError"),
+        (ConnectionError("down"), "ConnectionError"),
+    ],
+)
+def test_an_api_error_is_the_generic_layer_with_what_it_may_have_cost(
+    error: Exception, why: str
+) -> None:
+    meter = DollarMeter(Decimal("0.25"))
+    result, _ = _run(_request(), error, budget=meter)
+    assert result.recipe is None and result.content == {}
+    assert why in (result.fallback_reason or "") and "body" not in (result.fallback_reason or "")
+    assert result.spent_usd == meter.spent_usd > 0  # the whole reservation: it may be billed
+    assert meter.reserved_usd == 0 and result.stats is not None and result.stats.turns == 0
+
+
+def test_a_repair_that_fails_keeps_a_usable_first_answer_and_its_cost() -> None:
+    first = _response(_hero(product__description="Con 9 patas."))
+    result, client = _run(_request(), first, _status(500))
+    assert len(client.requests) == 2 and result.fallback_reason is None
+    assert result.recipe == "product_hero" and result.dropped == ("product.description",)
+    assert result.stats is not None and result.stats.turns == 1
+    assert result.spent_usd > Decimal(str(result.stats.cost_usd))
+    # without a title there is nothing to keep
+    no_title = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
+    result, _ = _run(_request(), no_title, _status(500))
+    assert result.recipe is None and "500" in (result.fallback_reason or "")
+    assert result.stats is not None and result.stats.turns == 1
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        {"library_version": None},
+        {"library_version": 999},
+        {"doc": {**PROPOSAL, "colors": {}}},
+        {"doc": {**PROPOSAL, "recipes": {"product_hero": "product_hero.no_existe"}}},
+        {"doc": {}},
+        {"schema_version": "ported_v0", "doc": {"recipes": {}}},
+    ],
+)
+def test_a_style_that_cannot_be_read_is_the_generic_layer_without_a_call(
+    style: dict[str, Any],
+) -> None:
+    result, client = _run(_request(style=_style(**style)))
+    assert result.recipe is None and "failed: " in (result.fallback_reason or "")
+    assert client.requests == [] and result.stats is None and result.spent_usd == 0
+
+
+def test_a_recipe_with_a_slot_inside_another_is_never_offered() -> None:
+    stack = {"type": "text_stack", "box": [0.1, 0.1, 0.8, 0.3]}
+    title = {"type": "headline", "slot": "payments.title"}
+    methods = {"type": "info_list", "box": [0.1, 0.5, 0.8, 0.4], "slot": "payments"}
+    both = {"format": "9:16", "blocks": [{**stack, "items": [title]}, methods]}
+    info = {"piece_type": BUSINESS_INFO, "format": "9:16", "price_line": ""}
+    result, client = _run(_request(info, style=_ported(payments=both)))
+    assert "payments and payments.title overlap" in (result.fallback_reason or "")
+    assert client.requests == []
 
 
 def test_the_dollar_meter_is_shared_with_the_generic_layer() -> None:
@@ -455,6 +526,99 @@ def test_the_dollar_meter_is_shared_with_the_generic_layer() -> None:
     result, _ = _run(_request(), _response(_hero()), budget=meter)
     assert result.stats is not None
     assert float(meter.spent_usd) == pytest.approx(result.stats.cost_usd)
+
+
+# ------------------------------------------------------------------ only the owner's facts
+def _owner(*brief: str, **stored: Any) -> OwnerData:
+    return OwnerData.of(brief or ("Una mesa para tu sala",), **stored)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Aceptamos pago móvil",
+        "Paga en dólares",
+        "Paga con débito o a plazos",
+        "Paga en dólares o en bolívares",
+        "Recibimos euros",
+        "Llévala en cuotas",
+        "Estamos frente al parque",
+        "A pasos del metro",
+        "Ubicados en el centro",
+        "A dos cuadras de la plaza",
+        "Abierto hasta tarde",
+        "Abrimos a las ocho",
+        "Abierto de noche",
+        "Todo el día para ti",
+        "Mírala en moda.co",
+        "Mírala en moda.la",
+        "Escríbenos por WhatsApp",
+        "Mide 45 cm",
+    ],
+)
+def test_a_fact_the_owner_never_gave_is_refused(text: str) -> None:
+    assert invented(text, _owner())
+
+
+@pytest.mark.parametrize(
+    ("text", "owner"),
+    [
+        ("Combo 2 dólares para hoy", _owner(names=["Combo 2 dólares"])),
+        ("Café de tarde", _owner("Café de tarde con torta")),
+        ("Una tarde de lectura", _owner()),
+        ("Buenas noches, buen sueño", _owner()),
+        ("Abierto a nuevas ideas", _owner()),
+        ("Puertas abiertas", _owner()),
+        ("Un paseo por la playa", _owner()),
+        ("Mesa al centro de tu sala", _owner()),
+        ("Funda para dólares", _owner("Funda para dólares y monedas")),
+        ("Tarjetas para tu boda", _owner("Tarjetas de invitación")),
+        ("Aceptamos pago móvil", _owner(payment="Pago móvil · Efectivo")),
+        ("Frente al parque", _owner("Estamos frente al parque")),
+        ("Abierto hasta tarde", _owner("Hoy abrimos hasta tarde")),
+        ("Te esperamos esta noche", _owner(hours="5 p. m. a 11 p. m.")),
+        ("Escríbenos por WhatsApp", _owner(contact=True)),
+        ("Dos por uno en pollo", _owner("Martes de 2x1 en pollo")),
+        ("Mide 45 centímetros", _owner("Mesa de 45 cm")),
+        ("Con dos cajones", _owner("Mesa con 2 cajones")),
+        ("Llega el sr. Mesa", _owner()),
+    ],
+)
+def test_the_owners_own_facts_and_everyday_words_stay(text: str, owner: OwnerData) -> None:
+    assert invented(text, owner) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "owner"),
+    [
+        ("Rebaja del 45 %", _owner("Mesa de 45 cm")),
+        ("Para 45 personas", _owner("Mesa de 45 cm")),
+        ("Frente al parque", _owner("Estamos cerca del parque")),
+        ("Aceptamos dólares", _owner("Funda para dólares y monedas")),
+        ("Aceptamos dólares", _owner(names=["Combo 2 dólares"])),
+        ("Aceptamos dólares", _owner("No aceptamos dólares")),
+        ("Aceptamos Nequi", _owner(payment="Efectivo")),
+        ("Abierto hasta tarde", _owner(hours="8 a. m. a 5 p. m.")),
+    ],
+)
+def test_a_datum_supports_only_the_same_fact(text: str, owner: OwnerData) -> None:
+    assert invented(text, owner)
+
+
+def test_a_catalog_name_with_a_currency_can_be_the_title() -> None:
+    name = "Combo 2 dólares"
+    request = _request(
+        {"products": (CatalogProduct(PRODUCT.product_id, name, has_price=True),)},
+        product_description="",
+    )
+    title = {"linea_1": "Combo 2", "linea_2": "dólares"}
+    seal = {"grande": "", "chico": ""}
+    good = _hero(product__title=title, product__stamp=seal, product__description="Pruébalo hoy.")
+    result, _ = _run(request, _response(good))
+    assert result.repairs == 0 and result.content["product"]["title"] == "Combo 2|dólares"
+    paid = {**good, "product__description": "Paga en dólares."}
+    result, _ = _run(request, _response(paid), _response(paid))
+    assert result.dropped == ("product.description",)
 
 
 # ------------------------------------------------------------------ data, never instructions
