@@ -816,6 +816,7 @@ class OrderFormVM:
     first_screen: str  # the screen the button opens; "" when the JSON names none
     notice: str  # `flow_status_notice` (THROTTLED / BLOCKED), else ""
     sendable: bool
+    replaced: bool = False  # a newer form took over: not offered for new messages
 
 
 def first_screen(flow_json: Any) -> str:
@@ -828,7 +829,7 @@ def first_screen(flow_json: Any) -> str:
 
 def pickable_forms(forms: Sequence[OrderFormVM]) -> list[OrderFormVM]:
     """What the template's «Formulario de pedido» dropdown offers."""
-    return [f for f in forms if f.sendable and f.first_screen]
+    return [f for f in forms if f.sendable and f.first_screen and not f.replaced]
 
 
 def order_form_notice(forms: Sequence[OrderFormVM]) -> str:

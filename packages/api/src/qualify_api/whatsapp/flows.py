@@ -31,7 +31,7 @@ from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
-from sqlalchemy import Select, and_, select, text, update
+from sqlalchemy import Select, and_, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -195,7 +195,8 @@ class PostgresFlowRepository:
     def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None:
         """`flow_id` is now the number's order form: mark the other published ones replaced
         by it. Their `updated_at` stays, and the first `replaced_at` is kept (F-4 counts
-        from it). A form that comes back stops being replaced."""
+        from it). A form that comes back stops being replaced. Flows without a spec (made
+        before 0203) are included: the menu could send them too."""
         with tenant_session(tenant_id) as session:
             session.execute(
                 update(WhatsAppFlow)
@@ -207,7 +208,10 @@ class PostgresFlowRepository:
                 .where(
                     WhatsAppFlow.id != flow_id,
                     WhatsAppFlow.phone_number_row_id == phone_number_row_id,
-                    WhatsAppFlow.spec_hash.is_not(None),
+                    WhatsAppFlow.waba_id
+                    == select(WhatsAppFlow.waba_id)
+                    .where(WhatsAppFlow.id == flow_id)
+                    .scalar_subquery(),
                     WhatsAppFlow.status.not_in(("DRAFT", "DEPRECATED")),
                     WhatsAppFlow.replaced_at.is_(None),
                 )
@@ -436,7 +440,7 @@ class FlowService:
             return next(
                 (
                     f
-                    for f in self._repo.list(tenant_id=tenant_id)
+                    for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)
                     if f.phone_number_row_id == phone
                     and f.spec_hash == digest
                     and f.status != "DEPRECATED"
@@ -447,7 +451,7 @@ class FlowService:
         def outcome(flow: FlowRecord | None, action: str) -> OrderFlowResult:
             replaced = [
                 f
-                for f in self._repo.list(tenant_id=tenant_id)
+                for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)
                 if f.phone_number_row_id == phone and f.replaced_at and f.status != "DEPRECATED"
             ]
             old_ids = {f.meta_flow_id for f in replaced}
@@ -471,16 +475,22 @@ class FlowService:
                     client, tenant_id=tenant_id, ref=ref, spec=spec, flow_json=flow_json
                 )
             elif record.status == "DRAFT":
+                listed = await client.list_flows(ref.waba_id)
+                at_meta = next((f.status for f in listed if f.id == record.meta_flow_id), None)
+                if at_meta is None:
+                    # Deleted at Meta: retire the row (it frees the unique index) and make
+                    # the form again, adopting one of its name if an earlier run made it.
+                    self._repo.save(
+                        replace(record, flow_json=flow_json, json_version=flow_json["version"])
+                    )
+                    self._repo.set_status(
+                        tenant_id=tenant_id, flow_id=record.id, status="DEPRECATED"
+                    )
+                    record, action = await self._create_order_flow(
+                        client, tenant_id=tenant_id, ref=ref, spec=spec, flow_json=flow_json
+                    )
                 # A publish whose answer or save was lost: Meta is ahead of the row.
-                at_meta = next(
-                    (
-                        f.status
-                        for f in await client.list_flows(ref.waba_id)
-                        if f.id == record.meta_flow_id
-                    ),
-                    "DRAFT",
-                )
-                if at_meta != "DRAFT" and at_meta in FLOW_STATUSES:
+                elif at_meta != "DRAFT" and at_meta in FLOW_STATUSES:
                     record = self._repo.save(
                         replace(record, flow_json=flow_json, json_version=flow_json["version"])
                     )
@@ -632,8 +642,9 @@ class OrderFlowRef:
 def _order_flows(
     *columns: Any, phone_number_row_id: UUID, statuses: tuple[str, ...]
 ) -> Select[Any]:
-    """The number's business-and-WABA Flows in `statuses`, replaced ones last (a status
-    webhook bumps their `updated_at`), then newest first: THE join every
+    """The number's Flows in `statuses` (business and WABA too): its own before those with
+    no number, replaced ones last (a status webhook bumps their `updated_at`), then newest
+    first: THE join every
     order-form lookup uses (`find_order_flow`, `list_order_flows`)."""
     return (
         select(*columns)
@@ -646,9 +657,14 @@ def _order_flows(
         )
         .where(
             WhatsAppPhoneNumber.id == phone_number_row_id,
+            or_(
+                WhatsAppFlow.phone_number_row_id == phone_number_row_id,
+                WhatsAppFlow.phone_number_row_id.is_(None),
+            ),
             WhatsAppFlow.status.in_(statuses),
         )
         .order_by(
+            WhatsAppFlow.phone_number_row_id.is_(None),
             WhatsAppFlow.replaced_at.is_not(None),
             WhatsAppFlow.updated_at.desc(),
             WhatsAppFlow.id,

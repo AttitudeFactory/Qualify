@@ -174,6 +174,7 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
                 "spec_hash",
                 "spec_version",
                 "replaced_at",
+                "phone_number_row_id",
             )
         ),
         ("qualify_webhook_worker", "UPDATE", "status"),
@@ -642,3 +643,32 @@ def test_order_flow_lock_refuses_a_second_holder(seeded) -> None:
                 pass
     with repo.order_flow_lock(**kwargs):
         pass
+
+
+def test_two_numbers_on_one_waba_keep_their_own_form(seeded) -> None:
+    waba, phone_a = seeded["waba_a"], seeded["phone_a"]
+    with admin_session() as session:
+        app = PlatformApp(app_id=f"app-{uuid4()}", secret_ref="ref", api_version="v21.0")
+        session.add(app)
+        session.flush()
+        app_id = app.id
+    phone_b = _seed_number(TENANT, app_id, seeded["user_a"], waba)
+    unnumbered = _published(TENANT, waba, "PUBLISHED")
+    assert load_order_flow_for_phone(phone_b).id == unnumbered.id  # the fallback
+    mine = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone_a)
+    theirs = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone_b)
+    assert load_order_flow_for_phone(phone_a).id == mine.id
+    assert load_order_flow_for_phone(phone_b).id == theirs.id
+    assert [f.id for f in list_order_flows(TENANT, phone_a)] == [mine.id, unnumbered.id]
+
+
+def test_take_over_includes_a_flow_without_spec_and_skips_another_waba(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    legacy = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone)
+    elsewhere = _published(TENANT, f"waba-{uuid4()}", "PUBLISHED", phone_number_row_id=phone)
+    form = {"flow_json": _FLOW_JSON, "json_version": "7.3"}
+    new = repo.save(_with_form(TENANT, waba, phone, "h1", **form))
+    repo.take_over(tenant_id=TENANT, flow_id=new.id, phone_number_row_id=phone)
+    assert repo.get(tenant_id=TENANT, flow_id=legacy.id).replaced_by_flow_id == new.id
+    assert repo.get(tenant_id=TENANT, flow_id=elsewhere.id).replaced_at is None
+    repo.save(_with_form(TENANT, f"waba-{uuid4()}", phone, "h1"))  # same form, another WABA
