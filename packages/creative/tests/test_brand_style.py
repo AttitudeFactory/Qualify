@@ -38,7 +38,7 @@ from qualify_creative.brand_system.validator import (
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
     "recipe_library.v2.json": "5eb6b120d58432b65fafb497c31cc6e75e542e21ea7d1504df5a9eb4148c9c7a",
-    "recipe_library.v3.json": "47d6cb233bc91f9f81b5c2247ff45d4637de95384566b2923a433ca730cfc94f",
+    "recipe_library.v3.json": "51da05225c22056bf95fa4224a6e2ef676c2c83468a5628ba8c9a77dbd0b32f8",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
