@@ -42,7 +42,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25042555 generador de propuestas | creative-engineer (opus) | en construcción (`feat/m-25042555-generador-propuestas`, encadenada a m-25042551 (a)); migración 0206 si hace falta |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
-| 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación de UX en curso |
+| 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
 | 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | NO fusionar `6621e0f9`: rompe rechazar, ver versiones y cancelar la cola (argumentos por nombre); corrección en cola |
 | 5 | m-25382003 títulos sobre el logo o la foto, textos ilegibles en la biblioteca de estilos (P1, antes de encender) | creative-engineer (opus) | en construcción (`feat/m-25382003-composicion-sin-cruces`, encadenada a m-25042547) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
@@ -61,6 +61,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 - Resuelto 2026-12-22: Docker se llenó y se colgó; con tu permiso se reinició y se borró la caché de compilación (22,7 GB según Docker). Quedaron 8,8 GB libres dentro de Docker.
 - m-25042546: las imágenes del estilo (patrones de fondo) quedan en la Galería del negocio y los selectores las ofrecen como fotos. Se construye así, con el título «Imagen del estilo de tu marca». ¿Las ocultamos de los selectores de fotos? Recomendación: sí, en una historia aparte.
 - **Decidido 2026-12-22** (m-25195545, m-25042555, m-25042557): sin una foto limpia de un producto, se le pide al dueño antes de proponer estilos; Cambia F3; enmienda en `docs/m-25195545-sisvis-003` (`ece8b619`). Lo demás es propuesta nuestra: ≥1000 px, solo fotos propias, las del catálogo cuentan, no bloquea crear. Abierto: cómo detecta el código que una foto es «limpia» (texto encima, caras).
+- m-25042557 (por defecto se construye lo recomendado): (a) ¿encender con tres rondas y conectar después el cobro de la cuarta (F6)? Recomendado sí. (b) Sin rondas y sin favorita, ¿puede volver a ver las que no marcó? Recomendado sí; mientras tanto no se muestran (F5). (c) ¿Avisar también por correo? Recomendado no al inicio. (d) ¿Encender sin fotos de redes? Recomendado sí: catálogo o pedirla.
 - m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
 - **Decidido 2026-12-22:** se carga el estilo de Bianki con el texto pequeño un poco más delgado («Sí, cárgalo así»).
 - Bianki: las piezas publicadas dicen 4 a 11 p. m.; las notas del spike dicen que su sitio pone hasta las 12 a. m. ¿Cuál es el horario correcto?
