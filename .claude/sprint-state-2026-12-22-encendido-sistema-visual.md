@@ -30,9 +30,9 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando que carga un estilo existente | programador (sonnet) | en producción (#1000), ticket en Done |
-| 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | fusionado (#1007, `413e8a05`); desplegando |
+| 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en producción (#1007), ticket en Done |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | probado en navegador: funciona; correcciones decididas en `eval-out/specs/m-25042545-{revision,qa,ux-arreglos}.md`, en cola. No encender antes de m-25192166 |
-| 2 | Cargar Bianki | hilo principal | autorizado; espera #1000 y m-25042547 en producción y una simulación limpia allá |
+| 2 | Cargar Bianki | hilo principal | hecho 2026-12-22 01:45: simulación limpia, versión `0bac2511` portada y activa, sin imágenes nuevas; interruptor apagado |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | corrigiendo lo de la revisión; recorte automático apagado en el código hasta que responda el fundador |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | revisada (opus): 7 correcciones antes de encender (aviso «aprobado» en otra foto, sesión cerrada a media carga, botones trabados, imagen que no carga); van después de las de (a), en cola. Detalle en `eval-out/specs/m-25042551-b-revision.md` |
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, revisada, en corrección |
