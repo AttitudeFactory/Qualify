@@ -253,6 +253,33 @@ clave no hay cómo cifrar un mensaje: se responde 421 y Meta reintenta. **Sin ve
 (E-0): las fixtures reales, el nombre del dato con el token dentro de `flow_token_signature` y el
 health check de Meta.
 
+**Construido en E-4 (m-25379653):**
+
+- **Compilador.** `flow_builder.compile_live_spec` arma el Flow en vivo con ese contrato (JSON 7.3,
+  `data_api_version` 4.0, `routing_model`). Si el formulario del dueño solo pide producto y cantidad,
+  se añade una pantalla final «Confirma tu pedido». Una prueba maneja el JSON compilado con las
+  respuestas reales del endpoint, desde que se abre hasta que el pedido se lee.
+- **Cómo se activa.** Solo el operador, por número:
+  `just wa-flow-create --tenant <uuid> [--phone <id>] --live [--publish] [--dry-run]`. Apagado por
+  defecto; nada más lo enciende. Usa las preguntas del formulario fijo **publicado** (sin él, se
+  niega), sube antes la clave del número y toma la dirección del endpoint de `QUALIFY_PUBLIC_URL`
+  (tiene que ser https). Sin `--publish` queda en `DRAFT`. Volver a correrlo no crea nada nuevo; si
+  cambia la dirección, crea otro Flow, porque uno publicado no se puede modificar.
+  **No usar `--live --publish` con un cliente antes de E-7 (m-25379656)**: el comando no lo comprueba.
+- **Si el dueño publica otras preguntas** con el modo en vivo activo, sus clientes reciben de
+  inmediato el formulario fijo nuevo y el modo en vivo queda en pausa: `find_order_flow` solo manda
+  el en vivo cuando su spec es idéntica a la del fijo vigente. Queda `whatsapp.flows.live_paused` en
+  el log; el operador vuelve a correr el comando para reactivarlo. El aviso al operador es de E-6.
+- **Convivencia.** Cada modo reemplaza y depreca solo los suyos. El editor del dueño y las
+  plantillas ven solo los fijos: el botón de una plantilla abre con `navigate`, que en un Flow en
+  vivo no pediría los productos.
+- **No hay comando para apagarlo.** Para volver al fijo hay que deprecar el Flow en vivo en Meta (el
+  webhook actualiza el estado); quien ya tenga ese formulario en su chat no podrá abrirlo.
+- **Sin verificar en vivo** (E-0): que Meta acepte el JSON y `data_api_version` 4.0 (la referencia de
+  Flow JSON todavía dice que el valor actual es `3.0`; la guía del endpoint pide 4.0 para la firma del
+  token), que crear el Flow por API deje conectada la app, las referencias globales `data` y `form`
+  entre pantallas, y el recorrido completo en la WABA de prueba.
+
 ### 3.4 Claves
 
 - **Un par RSA 2048 por número** (lo que recomienda Meta), generado por Qualify al activar el
@@ -300,7 +327,7 @@ health check de Meta.
 
 - Cada negocio con modo en vivo **mantiene publicado también su formulario sin endpoint** (el
   de §1). `find_order_flow` prefiere el `live` y cae al `none` cuando el `live` está `BLOCKED`
-  (hoy ya salta los `BLOCKED`; se añade el orden por `endpoint_mode`). El cliente siempre puede
+  o sus preguntas ya no son las del fijo (E-4, §3.3). El cliente siempre puede
   pedir; sin stock, como hoy.
 - Las alertas `ENDPOINT_*` dejan de ser solo log: se guardan y, al cruzar el 10 %, avisan al
   operador por el canal de devops de Lark (`DEVOPS_WEBHOOK_URL`, ya existe) y al dueño con el aviso
