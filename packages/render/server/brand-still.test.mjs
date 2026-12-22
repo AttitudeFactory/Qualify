@@ -225,7 +225,8 @@ test('the warning of a character the face lacks names it, its code and the famil
 });
 
 // what a drawn piece looks like (m-25382003): the measured layout and its colour arithmetic
-const {parseHex, luminance, contrastOf, veilAt, worstContrast, backingFor, inPolygon, canvasTones, leastContrast, overWhiteAndBlack} = await import('../src/templates/brand_still/tone.ts');
+const {parseHex, luminance, contrastOf, veilAt, worstContrast, backingFor, canvasTones, leastContrast, overWhiteAndBlack} = await import('../src/templates/brand_still/tone.ts');
+const {inPolygon} = await import('../src/templates/brand_still/window.ts');
 
 test('report: the measured layout is handed over as is; a style without the rules has none', () => {
   const about = {piece: 'story', engineRevision: 3, fontSource: 'bundled', format: '9:16'};
@@ -307,7 +308,7 @@ test('cut-out: its silhouette leaves the empty margin of the image out', () => {
   const shape = silhouetteOf(picture(100, 50, (x, y) => x >= 20 && x < 60 && y >= 10 && y < 30));
   assert.deepEqual(shape.bounds, [0.2, 0.2, 0.4, 0.4]);
   assert.equal(shape.aspect, 2);
-  assert.ok(shape.edge.every(([u, v]) => u >= 0 && u <= 1 && v >= 0 && v <= 1));
+  assert.ok(shape.points.every(([u, v]) => u >= 0 && u <= 1 && v >= 0 && v <= 1));
   assert.equal(silhouetteOf(picture(10, 10, () => false)), null);
   const cut = silhouetteOfPolygons([[[0.25, 0.5], [0.75, 0.5], [0.5, 1]]], [200, 100]);
   assert.deepEqual([cut.bounds, cut.aspect], [[0.25, 0.5, 0.5, 0.5], 2]);
@@ -324,9 +325,14 @@ test('cut-out: as large as its window allows, whole, and away from what is not s
     const seen = ([x, y]) => inDisc([x, y]) && x < 300 && Math.hypot(x - 300, y - 340) > 60;
     const at = fitWhole(shape, area, seen);
     assert.ok(at.h < free.h && at.h > 60);
-    assert.ok(shape.edge.every(([u, v]) => seen([at.x + u * at.w, at.y + v * at.h])));
+    assert.ok(shape.points.every(([u, v]) => seen([at.x + u * at.w, at.y + v * at.h])));
   }
   assert.equal(fitWhole(silhouetteOf(picture(9, 9, () => true)), area, () => false), null);
+  // a seal smaller than the product does not fit inside it either
+  const big = silhouetteOf(picture(90, 90, () => true));
+  const round = silhouetteOfPolygons([[[0, 0], [1, 0], [1, 1], [0, 1]]], [90, 90]);
+  const clear = ([x, y]) => inRounded([x, y], area, []) && Math.hypot(x - 200, y - 200) > 40;
+  for (const shape of [big, round]) assert.ok(fitWhole(shape, area, clear).h < 200);
 });
 
 test('cut-out: a corner is an ellipse, not a square', () => {

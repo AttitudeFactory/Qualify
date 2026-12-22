@@ -3,40 +3,65 @@
 // product is placed by its own silhouette, so a chair or a bottle fills a disc better than its box.
 import type {Point} from './ink';
 
-/** What a cut-out draws: the box of its opaque part (shares of the image) and its outer edge
- * (shares of that box). `aspect` = width / height of that box, in px. */
-export type Silhouette = {bounds: [x: number, y: number, w: number, h: number]; aspect: number; edge: Point[]};
+/** What a cut-out draws: the box of its opaque part (shares of the image) and points of it (shares
+ * of that box): all of its outer edge and some inside, so that nothing fits unseen in its middle.
+ * `aspect` = width / height of that box, in px. */
+export type Silhouette = {bounds: [x: number, y: number, w: number, h: number]; aspect: number; points: Point[]};
 export type Rect = {x: number; y: number; w: number; h: number};
 
 /** Alpha from which something is there: the same the report uses. */
 export const SOLID_ALPHA = 64;
 
-export const silhouetteOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: number; h: number; aspect: number}): Silhouette | null => {
-  const solid = (x: number, y: number) => data[(y * w + x) * 4 + 3]! > SOLID_ALPHA;
-  const corners: Point[] = [];
-  const cell = (x: number, y: number) => corners.push([x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]);
-  const ends = (n: number, at: (i: number) => boolean): [number, number] | null => {
+/** Every how many cells a point inside is looked at. */
+const INNER = 6;
+/** The points of a grid of cells that say where its solid part is. */
+const pointsOf = (w: number, h: number, solid: (x: number, y: number) => boolean): Point[] => {
+  const seen = new Map<number, Point>();
+  const add = (x: number, y: number) => seen.set(y * (w + 1) + x, [x, y]);
+  const cell = (x: number, y: number) => {
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) add(x + dx, y + dy);
+  };
+  const ends = (n: number, at: (i: number) => boolean): number[] => {
     let [first, last] = [-1, -1];
     for (let i = 0; i < n; i++) if (at(i)) [first, last] = [first < 0 ? i : first, i];
-    return first < 0 ? null : [first, last];
+    return first < 0 ? [] : [first, last];
   };
-  for (let y = 0; y < h; y++) ends(w, (x) => solid(x, y))?.forEach((x) => cell(x, y));
-  for (let x = 0; x < w; x++) ends(h, (y) => solid(x, y))?.forEach((y) => cell(x, y));
-  if (!corners.length) return null;
-  const [x0, x1] = [Math.min(...corners.map((p) => p[0])), Math.max(...corners.map((p) => p[0]))];
-  const [y0, y1] = [Math.min(...corners.map((p) => p[1])), Math.max(...corners.map((p) => p[1]))];
-  const [bw, bh] = [x1 - x0, y1 - y0];
-  const unique = new Map(corners.map(([x, y]) => [`${x},${y}`, [(x - x0) / bw, (y - y0) / bh] as Point]));
-  return {bounds: [x0 / w, y0 / h, bw / w, bh / h], aspect: (aspect * bw * h) / (w * bh), edge: [...unique.values()]};
+  for (let y = 0; y < h; y++) for (const x of ends(w, (i) => solid(i, y))) cell(x, y);
+  for (let x = 0; x < w; x++) for (const y of ends(h, (i) => solid(x, i))) cell(x, y);
+  for (let y = 0; y < h; y += INNER) for (let x = 0; x < w; x += INNER) if (solid(x, y)) add(x, y);
+  return [...seen.values()];
+};
+const boundsOf = (points: Point[]): [x: number, y: number, w: number, h: number] => {
+  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
 };
 
+export const silhouetteOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: number; h: number; aspect: number}): Silhouette | null => {
+  const points = pointsOf(w, h, (x, y) => data[(y * w + x) * 4 + 3]! > SOLID_ALPHA);
+  if (!points.length) return null;
+  const [x0, y0, bw, bh] = boundsOf(points);
+  return {bounds: [x0 / w, y0 / h, bw / w, bh / h], aspect: (aspect * bw * h) / (w * bh), points: points.map(([x, y]) => [(x - x0) / bw, (y - y0) / bh])};
+};
+
+export const inPolygon = (x: number, y: number, poly: Array<[number, number]>): boolean => {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!;
+    const [xj, yj] = poly[j]!;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};
+
+const CELLS = 96;
 /** The silhouette of a photo cut by polygons, in shares of the photo. */
 export const silhouetteOfPolygons = (polys: Point[][], [pw, ph]: [number, number]): Silhouette => {
-  const all = polys.flat();
-  const [x0, y0] = [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1]))];
-  const bw = Math.max(Math.max(...all.map((p) => p[0])) - x0, 1e-3);
-  const bh = Math.max(Math.max(...all.map((p) => p[1])) - y0, 1e-3);
-  return {bounds: [x0, y0, bw, bh], aspect: (bw * pw) / (bh * ph), edge: all.map(([x, y]) => [(x - x0) / bw, (y - y0) / bh])};
+  const [x0, y0, w, h] = boundsOf(polys.flat());
+  const [bw, bh] = [Math.max(w, 1e-3), Math.max(h, 1e-3)];
+  const inside = (x: number, y: number) => polys.some((poly) => inPolygon(x0 + ((x + 0.5) / CELLS) * bw, y0 + ((y + 0.5) / CELLS) * bh, poly));
+  const corners = polys.flat().map(([x, y]): Point => [(x - x0) / bw, (y - y0) / bh]);
+  return {bounds: [x0, y0, bw, bh], aspect: (bw * pw) / (bh * ph), points: [...corners, ...pointsOf(CELLS, CELLS, inside).map(([x, y]): Point => [x / CELLS, y / CELLS])]};
 };
 
 /** Whether (x, y) is inside a box with rounded corners, [horizontal, vertical] px each, clockwise
@@ -62,7 +87,7 @@ export const fitWhole = (shape: Silhouette, area: Rect, inside: (p: Point) => bo
   centres.sort((a, b) => far(a) - far(b));
   const placeAt = (h: number): Rect | null => {
     const w = h * shape.aspect;
-    const centre = centres.find(([cx, cy]) => shape.edge.every(([u, v]) => inside([cx + (u - 0.5) * w, cy + (v - 0.5) * h])));
+    const centre = centres.find(([cx, cy]) => shape.points.every(([u, v]) => inside([cx + (u - 0.5) * w, cy + (v - 0.5) * h])));
     return centre ? {x: centre[0] - w / 2, y: centre[1] - h / 2, w, h} : null;
   };
   let [low, high] = [0, Math.min(area.h, area.w / shape.aspect)];

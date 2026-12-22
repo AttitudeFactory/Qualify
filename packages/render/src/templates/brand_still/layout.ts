@@ -7,8 +7,8 @@
 // tilted card or a clipped banner counts as drawn, not as its declared box.
 import {groundOf, inkedTexts, lettersOf, overlapOf, type Inked} from './ink';
 import {drawnText} from './media';
-import {SOLID_ALPHA, silhouetteOf, type Silhouette} from './window';
-import {backingFor, inPolygon, leastContrast, veilAt, worstContrast, type Rgb, type VeilRow} from './tone';
+import {SOLID_ALPHA, inPolygon, silhouetteOf, type Silhouette} from './window';
+import {backingFor, leastContrast, veilAt, worstContrast, type Rgb, type VeilRow} from './tone';
 
 export type Box = [x: number, y: number, w: number, h: number];
 export type TextMeasure = {

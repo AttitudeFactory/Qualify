@@ -57,12 +57,3 @@ export const canvasTones = (bases: Rgb[], layers: Array<{rgb: Rgb; alpha: number
 /** Least contrast of `ink` with any of `grounds`. */
 export const leastContrast = (ink: Rgb, grounds: Rgb[]): number => Math.min(...grounds.map((g) => contrastOf(luminance(ink), luminance(g))));
 
-export const inPolygon = (x: number, y: number, poly: Array<[number, number]>): boolean => {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i]!;
-    const [xj, yj] = poly[j]!;
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-};

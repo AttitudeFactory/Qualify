@@ -779,10 +779,15 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       const written = minText(ctx) ? (largest(size, minText(ctx), maxW, widest) ?? minText(ctx)) : size;
       // no smaller size is left: the piece must not pass with a word over what is beside it
       if (minText(ctx) && widest(written) > maxW) ctx.emit({kind: 'scale', value: MIN_STACK_SCALE * neededScale(maxW, widest(written))});
+      // a stack that shrinks leaves a text already at its least size there; the column, as it is
+      // drawn before the shrink, is that much wider
+      const kept = scale < 1 && written * scale < minText(ctx);
+      const at = kept ? (minText(ctx) * 1.001) / scale : written;
+      const aside = kept ? (1 / scale - 1) * (align === 'center' ? 50 : align === 'right' ? 100 : 0) : 0;
       // a dark shadow around dark letters only blurs them
       const flat = (ctx.sys.shapes?.shadow ?? 'hard') === 'none' || (ctx.sys.legibility?.flat_dark_text === true && luminance(ink) < luminance(parseHex(ctx.sys.colors.background)));
       node = (
-        <p style={{...fontOf(f, written, it.type === 'note' ? 900 : undefined), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
+        <p style={{...fontOf(f, at, it.type === 'note' ? 900 : undefined), ...(kept ? {width: `${100 / scale}%`} : {}), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: kept ? `0 0 0 -${aside}%` : 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
           <Rich ctx={ctx} text={str(raw)} />
         </p>
       );
@@ -972,7 +977,7 @@ const wholePlace = (ctx: Ctx, shape: Silhouette, block: Block, origin: [number, 
   // the part of the box on the canvas: its middle is where the product looks centred
   const [left, top] = [Math.max(0, EDGE_AIR - origin[0]), Math.max(0, EDGE_AIR - origin[1])];
   const area = {x: left, y: top, w: Math.min(boxPx.w, W - EDGE_AIR - origin[0]) - left, h: Math.min(boxPx.h, ctx.H - EDGE_AIR - origin[1]) - top};
-  const mirrored = block.mirror ? {...shape, edge: shape.edge.map(([u, v]): [number, number] => [1 - u, v])} : shape;
+  const mirrored = block.mirror ? {...shape, points: shape.points.map(([u, v]): [number, number] => [1 - u, v])} : shape;
   return area.w > 0 && area.h > 0 ? fitWhole(mirrored, area, inside) : null;
 };
 
