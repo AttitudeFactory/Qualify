@@ -191,7 +191,8 @@ def holders(
 
 
 def held_by_style(session: Session, *, tenant_id: UUID, kind: str, media_id: UUID) -> bool:
-    """Whether the brand's active or a favorite style draws the medium (ADR 52 §2.4)."""
+    """Whether a style that holds its media draws this one: the brand's active style, a
+    favorite, or one a publication was drawn with (ADR 52 §2.4, 0208)."""
     return bool(
         session.execute(
             text(
@@ -207,13 +208,15 @@ def in_use_text(found: Sequence[MediaHolder], *, video: bool = False, style: boo
     """«No puedes quitar esta foto todavía: la usa tu publicación «…».» (ADR 49 §2.6),
     naming at most two publications. Never says «referencia», «pieza» nor «borrador». A
     «Usar mi foto» piece cannot change its photo, so the way out is to delete it (or to
-    discard a draft, which the screen offers under the sentence). `style`: the brand's style
-    draws it too, so deleting the publications alone would not free it."""
+    discard a draft, which the screen offers under the sentence). `style`: a style
+    of the brand draws it too, so deleting the publications alone would not free it. It may be
+    one the brand no longer uses (a favorite, or the one a publication was drawn with)."""
     what = "este video" if video else "esta foto"
     it = "lo" if video else "la"
+    a_style = "un estilo de tu marca, actual o anterior"
     way_out = f"Escríbenos y te ayudamos a cambiar{it}."  # no screen changes a style yet
     if style and not found:
-        return f"No puedes quitar {what} todavía: {it} usa el estilo de tu marca. {way_out}"
+        return f"No puedes quitar {what} todavía: {it} usa {a_style}. {way_out}"
     names = [f"«{h.title.strip()}»" if h.title.strip() else UNTITLED for h in found]
     if len(names) <= 1:
         name = names[0] if names else ""
@@ -231,7 +234,7 @@ def in_use_text(found: Sequence[MediaHolder], *, video: bool = False, style: boo
         who = f"{it} usan {len(names)} de tus publicaciones: {listed}"
         undo = f"Cuando borres esas publicaciones, podrás quitar{it}."
     if style:
-        undo = f"También {it} usa el estilo de tu marca. {way_out}"
+        undo = f"También {it} usa {a_style}. {way_out}"
     return f"No puedes quitar {what} todavía: {who}. {undo}"
 
 

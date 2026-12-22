@@ -234,6 +234,13 @@ comprueba que cada `asset://` existe antes de validar.
 *(Enmienda m-25192165, firmada por el fundador el 2026-12-21)* Sin conciliador: el candado se lee
 al preguntar. En vez de `RESTRICT`, manda el disparador de borrado (FK a los medios en `CASCADE`).
 
+*(Adenda m-25192166, 2026-12-22, nuestra)* La migración 0208 suma el tercer caso a
+`brand_style_version_holds_media`: la versión que fijó una pieza. «Que existe» se lee como «que
+todavía necesita sus archivos» (`piece_holds_media`, la misma regla de la foto y del recorte de la
+pieza): un borrador, una aprobada o una programada siempre; una publicada, 30 días; una descartada,
+nunca. Una pieza no se borra nunca, así que leerlo al pie de la letra dejaría la foto bloqueada
+para siempre.
+
 ### 2.5 Fuentes: lista cerrada, empaquetadas en la imagen de render
 
 - La lista vive en `fonts.vN.json` (versionada, como la biblioteca). Solo entran familias con
@@ -291,6 +298,28 @@ el producto de una pieza no puede cambiar ni volver al disco sin que nadie lo pi
 Por eso las piezas aprobadas o programadas **no cambian** cuando el dueño cambia o vuelve de
 estilo. *(nuestro)* Es nuestra lectura de la arquitectura firmada para la pregunta 6; el fundador
 no la respondió aparte.
+
+#### Adenda (2026-12-22, m-25192166, paso 1 de 3): cómo queda guardado
+
+Construido con el interruptor apagado: todavía nada dibuja con un estilo.
+
+- **Columnas (migración 0208).** `style_version_id`, con FK por negocio **y marca**;
+  `recipe_variant_id`, la variante de la biblioteca (`product_hero.side`) o el nombre de la receta
+  en un estilo `ported_v0`; `recipe_library_version`, nula en `ported_v0`, que no tiene biblioteca.
+  `cutout_id` ya existía (0205). `layout_id` guarda el nombre de la receta (`product_hero`): su
+  regla no admite puntos.
+- **Reglas de la base:** hay receta si y solo si hay estilo; biblioteca y recorte, solo con estilo.
+- **Una pieza con estilo nunca se guarda sin él.** Si falta, no es de la marca o su biblioteca no es
+  la de la versión, `record_layers` falla y no se guarda nada de la pieza. En una de `layer_still`
+  sigue como antes: se guarda sin su capa.
+- **Una capa derivada copia** la versión, la biblioteca y el recorte de la que edita; si trae otros,
+  se rechaza. Solo la receta puede cambiar.
+- **Leer la versión fijada:** `brand_style.style_version`, esté o no en uso.
+- **Aprobar:** `brand_still` cuenta igual que `layer_still` (`COMPOSERS`): si la imagen cambió
+  después de verla, no se aprueba. Lo que se publica es el archivo aprobado, sin volver a dibujarlo
+  (test).
+- **Editar sus textos todavía no se ofrece:** hasta que se dibuje con la versión fijada, la edición
+  se rechaza en vez de rehacer la imagen con `layer_still`.
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 

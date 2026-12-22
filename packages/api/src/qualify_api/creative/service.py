@@ -1736,7 +1736,8 @@ class PostgresContentRepository:
                 media=media,
             )
             # m-25017283: the ROOT text layer of each still that carries one (none while
-            # QUALIFY_IMAGE_LAYER is off), pointing at the base row above; never fails it
+            # QUALIFY_IMAGE_LAYER is off), pointing at the base row above; never fails it,
+            # except a piece drawn with the brand's style (m-25192166): never kept without it
             from qualify_api.creative.layer_store import record_layers
 
             record_layers(
