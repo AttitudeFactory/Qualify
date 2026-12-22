@@ -305,7 +305,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v2" and layer.model_id == "claude-sonnet-5-5"
+    assert layer.prompt_version == "capa-estilo-v3" and layer.model_id == "claude-sonnet-5-5"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -581,18 +581,16 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v2+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v3+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 
 
-def test_a_recipe_where_the_price_does_not_fit_is_chosen_again(monkeypatch) -> None:
-    """Checked before the drawing: the first choice is never sent to the render service."""
+def test_a_recipe_where_the_price_does_not_fit_is_not_offered(monkeypatch) -> None:
     price = "$22.000.000.000"  # one recipe of the two takes 9 characters, the other 16
     other = {k: v for k, v in HERO.items() if k != "product__stamp"} | {"receta": "product_alt"}
     scene = Scene(
         monkeypatch,
-        _response(copy.deepcopy(HERO)),
         _response(other),
         products=(replace(CHAIR, price_text=price),),
         brief=flyer(price_line=price),
@@ -600,6 +598,7 @@ def test_a_recipe_where_the_price_does_not_fit_is_chosen_again(monkeypatch) -> N
     [write] = scene.make().media
     assert write.layer.recipe_variant_id == "product_hero.center"
     assert [r.recipe for r in scene.still.requests] == ["product_alt"]
+    assert len(scene.claude.requests) == 1
 
 
 def test_an_unknown_error_is_today_s_piece(monkeypatch) -> None:

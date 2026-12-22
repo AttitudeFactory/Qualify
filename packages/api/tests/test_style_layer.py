@@ -10,6 +10,7 @@ import copy
 import hashlib
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -296,10 +297,10 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     refs = {"silla": "asset://1", "logo": "asset://2"}
     assert build_props(still, refs)["content"]["product"]["photo"] == "asset://1"
     # provenance and cost, as the existing layer
-    assert result.model_id == "claude-sonnet-5-5" and result.prompt_version == "capa-estilo-v2"
+    assert result.model_id == "claude-sonnet-5-5" and result.prompt_version == "capa-estilo-v3"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
-        ("capa-de-texto", "capa-estilo-v2"),
+        ("capa-de-texto", "capa-estilo-v3"),
         ("capa-de-texto", "revision-estilo-v4"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
@@ -1483,3 +1484,123 @@ def test_no_example_of_the_prompt_is_a_text_that_measures_it() -> None:
     examples = [" ".join(tokens(e)) for e in re.findall("«([^»]+)»", style_check.SYSTEM)]
     assert len(examples) > 10
     assert not [e for e in examples for text in said if text in e or (" " in e and e in text)]
+
+
+# ------------------------------------------------------- what is offered, and the prompt's tone
+def test_a_recipe_that_cannot_take_the_price_is_not_among_the_choices() -> None:
+    """One recipe of this style takes 9 characters of price, the other 16."""
+    price = "$22.000.000.000"
+    base = {
+        "price_line": price,
+        "products": (replace(_base().products[0], price_text=price),),
+    }
+    other = {k: v for k, v in _hero(receta="product_alt").items() if k != "product__stamp"}
+    result, client = _run(_request(base, style=_style(library_version=2)), _response(other))
+    assert result.offered == ("product_alt",) and result.recipe == "product_alt"
+    assert "product_hero" not in json.dumps(client.requests[0], default=str)
+    # none left: nothing is asked nor paid
+    base["price_line"] = "$1.122.000.000.000"
+    result, client = _run(_request(base, style=_style(library_version=2)))
+    assert result.recipe is None and "characters" in (result.fallback_reason or "")
+    assert client.requests == [] and result.spent_usd == 0
+
+
+def test_the_prompt_does_not_rush_the_customer_nor_ask_for_generic_phrases() -> None:
+    for said in ("No apures al cliente", "«últimas unidades»", "servirían para cualquier negocio"):
+        assert said in style_layer.SYSTEM
+    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v3"
+
+
+def test_the_heading_of_the_ways_to_pay_speaks_to_the_customer() -> None:
+    stack = {
+        "type": "text_stack",
+        "box": [0.1, 0.1, 0.8, 0.3],
+        "items": [{"type": "headline", "slot": "payments_title"}],
+    }
+    methods = {"type": "info_list", "box": [0.1, 0.5, 0.8, 0.4], "slot": "payments"}
+    style = _ported(payments={"format": "9:16", "blocks": [stack, methods]})
+    info = {"piece_type": BUSINESS_INFO, "format": "9:16", "price_line": ""}
+    piece = {"receta": "payments"}  # no title at all
+    result, _ = _run(_request(info, style=style), _response(piece), _response(piece))
+    assert (
+        result.safe_title and result.content["payments_title"].split("|")[0] == "Así puedes pagar"
+    )
+
+
+# ------------------------------------------------------------- the same texts over newer data
+def _again(before: StyleLayerRequest, now: StyleLayerRequest) -> dict[str, Any] | None:
+    result, _ = _run(before, _response(_hero()))
+    behind = json.loads(json.dumps(style_layer.data_behind(before, result.written)))
+    return style_layer.refilled(now, "product_hero", result.written, behind)
+
+
+def test_the_same_data_gives_the_same_piece() -> None:
+    result, _ = _run(_request(), _response(_hero()))
+    assert _again(_request(), _request()) == result.content
+
+
+def test_a_new_price_or_none_is_the_one_drawn() -> None:
+    chair = _base().products[0]
+    dearer = {"price_line": "$30.000", "products": (replace(chair, price_text="$30.000"),)}
+    content = _again(_request(), _request(dearer))
+    assert content and content["product"]["price"]["amount"] == "30.000"
+    none = {"price_line": "", "products": (replace(chair, has_price=False, price_text=""),)}
+    content = _again(_request(), _request(none))
+    assert content and "price" not in content["product"]
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "kept"),
+    [
+        ({"location": "Calle 10"}, {"location": "Carrera 7"}, True),  # no text says it
+        ({"location": "Silla y calle 10"}, {"location": "Carrera 7"}, False),  # «Silla Nogal»
+        ({"products": "Mesas"}, {"products": "Repisas"}, True),
+        ({"products": "Sillas y mesas"}, {"products": "Mesas"}, False),  # «Silla Nogal»
+        ({"hours": "8 am a 6 pm"}, {"hours": None}, True),
+    ],
+)
+def test_a_text_that_repeats_what_changed_is_not_used_again(
+    before: dict[str, Any], now: dict[str, Any], kept: bool
+) -> None:
+    requests = [_request({"facts": BusinessFacts(**facts)}) for facts in (before, now)]
+    assert (_again(*requests) is not None) is kept
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"product_description": "Asiento de 45 cm, ancho, con respaldo curvo, solo por encargo."},
+        {"sector": "decoración"},
+        {"owner_words": ("para el día del padre",)},
+    ],
+)
+def test_what_proves_the_texts_changed_and_they_are_written_again(over: dict[str, Any]) -> None:
+    assert _again(_request(), _request(**over)) is None
+
+
+def test_a_text_about_the_hours_rests_on_them_without_repeating_a_word() -> None:
+    """«Abrimos todos los días» is proven by «lun a dom», word by word different."""
+    label = _hero(product__description="Abrimos todos los días.")
+    before, now = (_request({"facts": BusinessFacts(hours=h)}) for h in ("lun a dom", "lun a vie"))
+    result, _ = _run(before, _response(label))
+    behind = style_layer.data_behind(before, result.written)
+    assert result.written["product.description"] == "Abrimos todos los días."
+    assert behind["horario"]["said"] and not behind["formas_de_pago"]["said"]
+    assert style_layer.refilled(before, "product_hero", result.written, behind) == result.content
+    assert style_layer.refilled(now, "product_hero", result.written, behind) is None
+
+
+def test_the_free_rules_read_a_kept_text_over_the_data_of_now() -> None:
+    result, _ = _run(_request(), _response(_hero()))
+    behind = style_layer.data_behind(_request(), result.written)
+    behind["price"]["sha256"] = "another"  # something changed that no text says
+    written = {**result.written, "product.description": "Con garantía de 5 años."}
+    assert style_layer.refilled(_request(), "product_hero", result.written, behind)
+    assert style_layer.refilled(_request(), "product_hero", written, behind) is None
+
+
+def test_a_recipe_that_cannot_take_the_new_data_is_chosen_again() -> None:
+    price = "$22.000.000.000"
+    now = {"price_line": price, "products": (replace(_base().products[0], price_text=price),)}
+    style = _style(library_version=2)
+    assert _again(_request(style=style), _request(now, style=style)) is None

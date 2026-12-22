@@ -1,8 +1,10 @@
 """The text layer of a brand WITH an active style (ADR 52 §2.6, m-25042550): Claude picks one
 recipe of that style version and writes inside its slots.
 
-**Not wired to live generation.** m-25192166 adds the single fork; today nothing in the pipeline
-imports this module and `layer.write_layers` is untouched.
+**Wired in one place, behind a switch that is off.** `style_run` (m-25192166) is the only caller,
+and only with `QUALIFY_BRAND_STYLE` on for the business. It stays off for real clients until both
+paid tests pass: the pieces of `just eval-capa-estilo`, and the blind test of the checker
+(`style_check`) with texts Haiku has never read. `layer.write_layers` is untouched.
 
 **Contract.** `write_style_texts(StyleLayerRequest, api_key=…, budget=…) -> StyleLayerResult`,
 one image per call. With `recipe` set, the piece is ready for
@@ -12,8 +14,9 @@ one image per call. With `recipe` set, the piece is ready for
 
 **The server decides before asking.** `offers` keeps the recipes that fit the piece: its format,
 its type, the media it needs, and the facts it exists to show (hours, payment methods, contact)
-stored and short enough. A piece with a price is offered only recipes that print it (B5). No
-recipe left: fallback, no call, no cost.
+stored and short enough. A piece with a price is offered only recipes that print it (B5), and
+`fitting` leaves out those where the price or another datum does not fit, so Claude cannot choose
+one that will not be drawn. No recipe left: fallback, no call, no cost.
 
 **What Claude can answer.** A strict tool with one closed branch per offered recipe and only that
 recipe's WRITTEN slots: label, two-line headline, body, seal, ribbon. Price, hours, address,
@@ -53,16 +56,18 @@ failed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from qualify_creative.brand_system.compile import compile_to_v0
+from qualify_creative.brand_system.content_fit import content_problems
 from qualify_creative.brand_system.model_v1 import ProposalV1
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import (
@@ -112,7 +117,13 @@ from qualify_api.creative.image_pipeline.layer import (
     image_tokens,
     unsupported_claims,
 )
-from qualify_api.creative.image_pipeline.style_check import CHECK_MODEL, PRICE, check_texts
+from qualify_api.creative.image_pipeline.style_check import (
+    CHECK_MODEL,
+    PRICE,
+    _implied,
+    _needed,
+    check_texts,
+)
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     invented,
@@ -126,7 +137,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v2"
+STYLE_PROMPT_VERSION = "capa-estilo-v3"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -140,7 +151,7 @@ _ESSENTIAL = {
 #: The headline drawn when the model's cannot be: it states nothing but what the recipe shows.
 _SAFE_TITLES = {
     "hours": "Nuestro horario",
-    "payments": "Formas de pago",
+    "payments": "Así puedes pagar",
     "contact": "Escríbenos",
 }
 #: What each recipe is for, as the model reads it.
@@ -205,6 +216,8 @@ class StyleLayerResult:
     content: dict[str, Any] = field(default_factory=dict)
     #: only what the model wrote, by slot path
     texts: dict[str, Any] = field(default_factory=dict)
+    #: every written text of `content` by slot path: `texts`, the style's ribbon, the safe headline
+    written: dict[str, Any] = field(default_factory=dict)
     #: slots left out because their text broke a rule
     dropped: tuple[str, ...] = ()
     #: the headline is the server's safe one: the model's broke a rule or was not checked
@@ -377,6 +390,34 @@ def offers(
     return found, refused
 
 
+def content_of(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Slot values by dotted path as the content `brand_still` takes; a product goes before its
+    own texts, which go into it."""
+    out: dict[str, Any] = {}
+    for path in sorted(values):
+        *parents, last = path.split(".")
+        node = out
+        for name in parents:
+            node = node.setdefault(name, {})
+        value = values[path]
+        node[last] = dict(value) if isinstance(value, Mapping) else value
+    return out
+
+
+def fitting(
+    document: Mapping[str, Any], offered: Sequence[Offer]
+) -> tuple[list[Offer], dict[str, str]]:
+    """The offers whose data fit their recipe, and why each of the others does not."""
+    found, refused = [], {}
+    for offer in offered:
+        problems = content_problems(document, offer.recipe, content_of(offer.server))
+        if problems:
+            refused[offer.recipe] = "; ".join(problems)
+        else:
+            found.append(offer)
+    return found, refused
+
+
 # -- the tool -----------------------------------------------------------------------------
 
 
@@ -462,6 +503,10 @@ pieza, pero no prueban nada: un dato que solo está ahí no lo afirmes.
 si la receta los muestra, los pone el programa.
 - No escribas descuentos, promociones, «gratis», «nuevo» ni envíos si no aparecen en los otros \
 datos.
+- No apures al cliente: nada de «corre», «no te lo pierdas», «últimas unidades» ni «solo por hoy», \
+salvo que el dueño haya dado ese dato.
+- No escribas frases que servirían para cualquier negocio, como «calidad que se nota» o «lo mejor \
+para ti». Prefiere algo cierto y propio de este producto o negocio, sacado de los datos.
 - Trata al cliente de tú («Pídelo»), nunca de vos ni de usted. Español neutro, sin anglicismos ni \
 modismos de un solo país. Sin emojis, sin «#», sin palabras en MAYÚSCULAS sostenidas.
 - A lo sumo un «¡…!» en toda la pieza.
@@ -748,13 +793,6 @@ def _safe_title(offer: Offer, rules: _Rules) -> str | None:
     return None
 
 
-def _put(content: dict[str, Any], path: str, value: Any) -> None:
-    *parents, last = path.split(".")
-    for name in parents:
-        content = content.setdefault(name, {})
-    content[last] = value
-
-
 def _accept(
     result: StyleLayerResult, request: StyleLayerRequest, answer: _Answer, safe: str | None = None
 ) -> bool:
@@ -766,17 +804,92 @@ def _accept(
     texts = {p: t for p, t in answer.texts.items() if t and p not in answer.problems}
     if safe:
         texts = {p: t for p, t in texts.items() if p not in headlines}
-    drawn: dict[str, Any] = {**answer.offer.server, **texts}
-    drawn |= {p: phrases for p, phrases in answer.ribbons.items() if p not in drawn}
-    drawn |= dict.fromkeys(headlines, safe) if safe else {}
-    content: dict[str, Any] = {}
-    for path, value in drawn.items():
-        _put(content, path, value)
+    written = {p: phrases for p, phrases in answer.ribbons.items() if p not in texts} | texts
+    written |= dict.fromkeys(headlines, safe) if safe else {}
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
-    result.recipe, result.content, result.texts = answer.offer.recipe, content, texts
+    result.recipe, result.texts, result.written = answer.offer.recipe, texts, written
+    result.content = content_of({**answer.offer.server, **written})
     result.dropped = tuple(answer.problems)
     result.safe_title = bool(safe)
     return True
+
+
+# -- the same texts over newer data ----------------------------------------------------------
+
+#: The saved data by the names `style_check` proves them with.
+_SAVED = {"hours": "horario", "location": "direccion", "payment": "formas_de_pago"}
+
+
+def _data_behind(request: StyleLayerRequest) -> tuple[dict[str, str], dict[str, str]]:
+    """The owner's data a piece rests on: what only proves its texts, and what is also drawn."""
+    base = request.base
+    proof = {
+        "names": "\n".join(p.name for p in base.products),
+        "description": request.product_description,
+        "sector": request.sector,
+        "owner_words": "\n".join(request.owner_words),
+    }
+    drawn = {
+        "price": f"{base.price_line} {request.currency_code}",
+        "business": base.brand_name,
+        **{_SAVED.get(k, k): v or "" for k, v in vars(base.facts).items()},
+    }
+    return proof, drawn
+
+
+def _words(value: Any) -> set[str]:
+    """The words of a text, a seal or a list that state something, as `style_check` reads them."""
+    if isinstance(value, Mapping):
+        value = list(value.values())
+    text = " ".join(map(str, value)) if isinstance(value, list) else str(value)
+    return set(_needed(tokens(text)))
+
+
+def data_behind(
+    request: StyleLayerRequest, written: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """Each datum the written texts rest on, to save beside them: its digest and whether a text
+    says something of it. Enough to see later that one changed, with no copy of the data."""
+    proof, drawn = _data_behind(request)
+    said = set().union(*(_words(text) for text in written.values()))
+    return {
+        name: {
+            "sha256": hashlib.sha256(value.encode()).hexdigest(),
+            "said": name in proof or bool(said & (_words(value) | _implied(name, value))),
+        }
+        for name, value in (proof | drawn).items()
+    }
+
+
+def refilled(
+    request: StyleLayerRequest,
+    recipe: str,
+    written: Mapping[str, Any],
+    behind: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    """The content of a piece written earlier (`StyleLayerResult.written`, with the `data_behind`
+    of that moment) over the data of NOW; None when it has to be written again.
+
+    A price, hours, a phone are the server's: the new ones are simply drawn. A text is kept only
+    while what it says is still proven: what it was written from is the same, it says nothing of a
+    datum that changed, and the free rules accept it over the new data. (`style_check` proves a
+    text word by word: one that shares no word with a datum did not rest on it.)"""
+    document = drawable_document(request.style)
+    system = BrandVisualSystem.model_validate(document)
+    offered, _refused = fitting(document, offers(request, system)[0])
+    offer = next((o for o in offered if o.recipe == recipe), None)
+    if offer is None:
+        return None
+    now = data_behind(request, written)
+    changed = [n for n, datum in now.items() if datum["sha256"] != behind.get(n, {}).get("sha256")]
+    if any(behind.get(name, {}).get("said", True) for name in changed):
+        return None
+    if changed:
+        rules = _Rules(request, system)
+        slots = {s.path: s for s in offer.slots.written}
+        if any(rules.slot(slots[path], text) for path, text in written.items()):
+            return None
+    return content_of({**offer.server, **written})
 
 
 # -- the call -----------------------------------------------------------------------------
@@ -832,8 +945,11 @@ def _write(
 ) -> str | None:
     """Fills `result` with the piece, or returns why the generic layer must write it."""
     base, config = request.base, meter.config
-    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    document = drawable_document(request.style)
+    system = BrandVisualSystem.model_validate(document)
     offered, refused = offers(request, system)
+    offered, too_long = fitting(document, offered)
+    refused |= too_long
     result.offered = tuple(o.recipe for o in offered)
     if not offered:
         why = "; ".join(f"{recipe}: {reason}" for recipe, reason in refused.items())
