@@ -372,6 +372,15 @@ class WATemplateQualityUpdate(_Shape):
         return _id_as_str(value)
 
 
+_PUBLIC_KEY_ERRORS = frozenset(
+    {
+        "public-key-missing",
+        "public-key-signature-verification",
+        "public-key-signiture-verification",  # sic, Meta's error table
+    }
+)
+
+
 class WAFlowEvent(_Shape):
     """The `value` of a `flows` change (m-25362557). Provisional, doc-derived
     (whatsapp/flows/reference/flowswebhooks, 2026-12-21).
@@ -381,8 +390,9 @@ class WAFlowEvent(_Shape):
     `ENDPOINT_ERROR_RATE`, `ENDPOINT_LATENCY`, `ENDPOINT_AVAILABILITY` (with `alert_state`
     `ACTIVATED`/`DEACTIVATED` and a `threshold`), or `FLOW_VERSION_EXPIRY_WARNING`. Kept as
     free strings: Meta adds values. The Flow is keyed by `flow_id` + the envelope's WABA id;
-    the alert metrics (`error_rate`, `errors`, `p90_latency`, `availability` …) are not
-    modelled — nothing consumes them yet."""
+    of the alert details only `errors[].error_type` is read (`public_key_alert`); the
+    metrics (`error_rate`, `p90_latency`, `availability` …) are not modelled — nothing
+    consumes them yet."""
 
     event: str
     flow_id: str | None = None
@@ -391,11 +401,27 @@ class WAFlowEvent(_Shape):
     new_status: str | None = None
     alert_state: str | None = None
     threshold: float | None = None
+    # `Any`: an unexpected shape here must not make a whole alert off-contract.
+    errors: Any = None
 
     @field_validator("flow_id", mode="before")
     @classmethod
     def _flow_id(cls, value: Any) -> Any:
         return _id_as_str(value)
+
+    def public_key_alert(self) -> bool:
+        """Whether an alert just started because phones cannot get or verify the number's
+        public key: Meta's fix is to upload it again (m-25379652). [DOC], not seen live: the
+        webhook example spells the type `PUBLIC_KEY_MISSING`, the error table
+        `public-key-missing`, and the other one with and without a typo."""
+        if self.alert_state == "DEACTIVATED" or not isinstance(self.errors, list):
+            return False
+        types = {
+            str(item.get("error_type")).lower().replace("_", "-")
+            for item in self.errors
+            if isinstance(item, dict)
+        }
+        return not types.isdisjoint(_PUBLIC_KEY_ERRORS)
 
 
 class WAChange(_Shape):
