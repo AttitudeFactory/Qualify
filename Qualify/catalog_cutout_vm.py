@@ -32,21 +32,23 @@ END_WHOLE: Final = "whole"
 END_QUEUE_DONE: Final = "queue_done"
 END_QUEUE_WAITING: Final = "queue_waiting"
 
-TITLE: Final = "Revisa tu producto recortado"
+TITLE: Final = "Tu foto sin fondo"
 COMPARE: Final = (
-    "Quitamos el fondo para mostrar solo tu producto. Compara las dos: si cambió o quedó algo "
-    "del fondo, no lo uses y seguiremos con tu foto completa."
+    "Quitamos el fondo para mostrar solo tu producto. Compara las dos: si cambió o quedó "
+    "algo del fondo, no uses la foto sin fondo; seguiremos con tu foto completa."
 )
-SECOND_READY: Final = "Esta vez recortamos tu foto tal como es. El borde puede quedar menos fino."
+SECOND_READY: Final = (
+    "Esta vez le quitamos el fondo a tu foto tal como es. El borde puede quedar menos fino."
+)
 KEPT_PIECES: Final = "Las publicaciones que ya creaste no cambian."
 WORKING_ONE: Final = (
-    "Estamos recortando tu producto. Tarda menos de un minuto y no usa tus creaciones."
+    "Estamos quitando el fondo de tu foto. Tarda menos de un minuto y no usa tus creaciones."
 )
-WORKING_SEVERAL: Final = "Estamos recortando tus fotos. Puedes salir y volver después."
+WORKING_SEVERAL: Final = "Estamos quitando el fondo de tus fotos. Puedes salir y volver después."
 WORKING_SLOW: Final = "Está tardando más de lo normal. Puedes salir y volver después."
-WORKING_SECOND: Final = "Estamos recortando tu foto tal como es. Tarda unos segundos."
+WORKING_SECOND: Final = "Estamos quitando el fondo de otra forma. Tarda unos segundos."
 NOTHING_WORKED: Final = (
-    "No pudimos recortar esta foto. Usaremos tu foto completa, con el marco de tu marca."
+    "No pudimos quitar el fondo de esta foto. Usaremos tu foto completa, con el marco de tu marca."
 )
 #: The backend's own words for these two.
 GONE: Final = pc.PhotoGone.message
@@ -54,38 +56,45 @@ SAVE_FAILED: Final = pc.ProductCutoutError.message
 LOAD_FAILED: Final = "Algo falló de nuestro lado. Inténtalo otra vez en un minuto."
 IMAGE_FAILED: Final = "No pudimos cargar la imagen. Puedes seguir y revisarla después."
 _END_TEXT: Final = {
-    END_APPROVED: "Listo. Tus próximas publicaciones con este producto pueden usar el recorte.",
+    END_APPROVED: (
+        "Listo. Tus próximas publicaciones con este producto pueden usar la foto sin fondo."
+    ),
     END_WHOLE: "Listo. Usaremos tu foto completa, con el marco de tu marca.",
-    END_QUEUE_DONE: "Listo. Revisaste todos tus recortes.",
-    END_QUEUE_WAITING: "Por ahora no hay más. Seguimos recortando tus otras fotos.",
+    END_QUEUE_DONE: "Listo. Revisaste todas tus fotos sin fondo.",
+    END_QUEUE_WAITING: "Por ahora no hay más. Seguimos quitando el fondo de tus otras fotos.",
 }
 
-USE: Final = "Usar este recorte"
+USE: Final = "Usar foto sin fondo"
 USE_WHOLE: Final = "Usar mi foto completa"
 TRY_OTHER: Final = "Probar de otra forma"
-STOP_USING: Final = "Dejar de usarlo"
-KEEP_USING: Final = "Seguir usándolo"
+STOP_USING: Final = "Dejar de usarla"
+KEEP_USING: Final = "Seguir usándola"
 UNDERSTOOD: Final = "Entendido"
 NEXT: Final = "Seguir"
 CREATE: Final = "Crear publicación"
 BACK_TO_PRODUCT: Final = "Volver al producto"
 BACK_TO_GALLERY: Final = "Volver a Galería"
 
-REVIEW_ONE: Final = "Revisar recorte"
+REVIEW_ONE: Final = "Revisar foto sin fondo"
+#: The tile while there is nothing to review yet.
+WATCH: Final = "Ver cómo va"
+#: The tile's delete button, next to «Quitar el fondo».
+REMOVE_PHOTO: Final = "Quitar foto"
 REQUEST: Final = "Quitar el fondo"
 #: The same request after no attempt worked.
 RETRY: Final = "Intentar de nuevo"
-SEE: Final = "Ver recorte"
-SEE_AGAIN: Final = "Ver recorte otra vez"
-BADGE_WORKING: Final = "Recortando…"
-BADGE_REVIEW: Final = "Recorte por revisar"
-BADGE_APPROVED: Final = "Recorte aprobado"
+SEE: Final = "Ver foto sin fondo"
+#: The badge above it already says the whole photo is in use.
+SEE_AGAIN: Final = SEE
+BADGE_WORKING: Final = "Quitando el fondo…"
+BADGE_REVIEW: Final = "Foto por revisar"
+BADGE_APPROVED: Final = "Con foto sin fondo"
 BADGE_WHOLE: Final = "Con tu foto completa"
 
-CARD_LABEL: Final = "Recortes por revisar"
-CARD_BUTTON: Final = "Revisar recortes"
+CARD_LABEL: Final = "Fotos sin fondo por revisar"
+CARD_BUTTON: Final = "Revisar fotos"
 CREATE_WARNING: Final = (
-    "El recorte de este producto está por revisar. Si creas ahora, saldrá tu foto completa."
+    "La foto sin fondo de este producto está por revisar. Si creas ahora, saldrá tu foto completa."
 )
 
 CLOSER: Final = "Ver de cerca"
@@ -93,13 +102,13 @@ PAIR: Final = "Ver las dos"
 ZOOM_IN: Final = "Acercar"
 ZOOM_OUT: Final = "Alejar"
 ORIGINAL_LABEL: Final = "Tu foto"
-CUTOUT_LABEL: Final = "Recortado"
+CUTOUT_LABEL: Final = "Sin fondo"
 TAB_ORIGINAL: Final = "original"
 TAB_CUTOUT: Final = "cutout"
 TAB_NAME: Final = "Qué imagen ver"
 ZOOM_REGION: Final = "Imagen ampliada, desliza para moverla"
 CLOSER_ORIGINAL: Final = "Ver de cerca tu foto"
-CLOSER_CUTOUT: Final = "Ver de cerca el recorte"
+CLOSER_CUTOUT: Final = "Ver de cerca la foto sin fondo"
 
 #: What a photo's tile shows; a photo with no attempt has none and reads as `TILE_REQUEST`.
 TILE_WORKING: Final = "working"
@@ -228,18 +237,18 @@ def button_labels(photo: CutoutVM, *, broken: bool = False) -> tuple[str, str]:
 
 
 def subtitle(product_name: str, *, queue_total: int, remaining: int) -> str:
-    """«Shawarma mixto · Quedan 3», «… · Es el último», or only the name for one photo."""
+    """«Shawarma mixto · Quedan 3», «… · Es la última», or only the name for one photo."""
     if queue_total <= 1:
         return product_name
-    counter = f"Quedan {remaining}" if remaining > 1 else "Es el último"
+    counter = f"Quedan {remaining}" if remaining > 1 else "Es la última"
     return f"{product_name} · {counter}"
 
 
 def card_text(count: int) -> str:
-    """The «Recortes por revisar» card of «Qualify te sugiere»."""
+    """The «Fotos sin fondo por revisar» card of «Qualify te sugiere»."""
     if count == 1:
-        return "Tienes 1 foto recortada. Revísala antes de usarla."
-    return f"Tienes {count} fotos recortadas. Revísalas una por una; puedes parar cuando quieras."
+        return "Tienes 1 foto sin fondo. Revísala antes de usarla."
+    return f"Tienes {count} fotos sin fondo. Revísalas una por una; puedes parar cuando quieras."
 
 
 def original_alt(product_name: str) -> str:
@@ -248,7 +257,7 @@ def original_alt(product_name: str) -> str:
 
 def cutout_alt(product_name: str, photo_state: str) -> str:
     suffix = ", por revisar" if photo_state in pc.STATES_TO_REVIEW else ""
-    return f"{product_name} recortado{suffix}"
+    return f"Foto sin fondo de {product_name}{suffix}"
 
 
 def cutout_href(query: dict[str, Any], *, media_id: str = "", queue: bool = False) -> str:

@@ -314,7 +314,7 @@ def tile_cutout(media_id: rx.Var[str]) -> rx.Component:
                 vm.TILE_WORKING,
                 rx.fragment(
                     tone_badge(vm.BADGE_WORKING, "neutral"),
-                    _tile_button(vm.REVIEW_ONE, media_id),
+                    _tile_button(vm.WATCH, media_id),
                 ),
             ),
             (
@@ -344,6 +344,11 @@ def tile_cutout(media_id: rx.Var[str]) -> rx.Component:
             _tile_button(vm.REQUEST, media_id, request=True),
         ),
     )
+
+
+def remove_label(media_type: rx.Var[str], label: str) -> rx.Var[str]:
+    """The tile's delete button: a photo says what it removes, next to «Quitar el fondo»."""
+    return rx.cond((media_type == "image") & S.on, vm.REMOVE_PHOTO, label)
 
 
 def card_cutout_badge(product_id: rx.Var[str]) -> rx.Component:

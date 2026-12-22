@@ -21,18 +21,18 @@ def _photo(state: str, media_id: str = "m1", **kw: object) -> vm.CutoutVM:
 @pytest.mark.parametrize(
     ("state", "badge", "text", "buttons"),
     [
-        (pc.STATE_WORKING, ("Recortando…", "neutral"), vm.WORKING_ONE, ("", "")),
-        (pc.STATE_READY, ("Recorte por revisar", "warn"), vm.COMPARE, (vm.USE_WHOLE, vm.USE)),
-        (pc.STATE_SECOND_WORKING, ("Recortando…", "neutral"), vm.WORKING_SECOND, ("", "")),
+        (pc.STATE_WORKING, ("Quitando el fondo…", "neutral"), vm.WORKING_ONE, ("", "")),
+        (pc.STATE_READY, ("Foto por revisar", "warn"), vm.COMPARE, (vm.USE_WHOLE, vm.USE)),
+        (pc.STATE_SECOND_WORKING, ("Quitando el fondo…", "neutral"), vm.WORKING_SECOND, ("", "")),
         (
             pc.STATE_SECOND_READY,
-            ("Recorte por revisar", "warn"),
+            ("Foto por revisar", "warn"),
             vm.SECOND_READY,
             (vm.USE_WHOLE, vm.USE),
         ),
         (
             pc.STATE_APPROVED,
-            ("Recorte aprobado", "ok"),
+            ("Con foto sin fondo", "ok"),
             vm.KEPT_PIECES,
             (vm.STOP_USING, vm.KEEP_USING),
         ),
@@ -106,16 +106,40 @@ def test_the_queue_is_what_waits_with_the_deferred_last() -> None:
 def test_the_counter() -> None:
     assert vm.subtitle("S", queue_total=1, remaining=1) == "S"
     assert vm.subtitle("S", queue_total=4, remaining=3) == "S · Quedan 3"
-    assert vm.subtitle("S", queue_total=4, remaining=1) == "S · Es el último"
+    assert vm.subtitle("S", queue_total=4, remaining=1) == "S · Es la última"
 
 
 def test_tiles_cards_alts_and_addresses() -> None:
     retry = _photo(pc.STATE_NOTHING_WORKED, can_request=True)
     assert vm.tile_kind(retry) == vm.TILE_RETRY
     assert vm.tile_kind(_photo(pc.STATE_NONE)) == vm.TILE_REQUEST
-    assert "1 foto recortada" in vm.card_text(1) and "22 fotos" in vm.card_text(22)
-    assert vm.cutout_alt("S", pc.STATE_READY) == "S recortado, por revisar"
+    assert "1 foto sin fondo" in vm.card_text(1) and "22 fotos" in vm.card_text(22)
+    assert vm.cutout_alt("S", pc.STATE_READY) == "Foto sin fondo de S, por revisar"
     query = {"volver": "/create", "producto": "p", "flujo": "producto", "paso": "3"}
     assert vm.cutout_href(query, media_id="m") == "/catalog?volver=%2Fcreate&recorte=m"
     assert vm.cutout_href({}, queue=True) == "/catalog?recortes=1"
     assert vm.cutout_href({"recorte": "m"}) == "/catalog"
+
+
+def _owner_texts() -> dict[str, str]:
+    """Every sentence the owner can read: the constants, the built ones and the errors."""
+    internal = {"ONE_PARAM", "QUEUE_PARAM"}  # the address, not words
+    texts = {
+        name: value
+        for name, value in vars(vm).items()
+        if name.isupper() and name not in internal and isinstance(value, str)
+    }
+    texts |= {f"end {key}": value for key, value in vm._END_TEXT.items()}
+    texts |= {f"card {n}": vm.card_text(n) for n in (1, 7)}
+    texts["alt"] = vm.cutout_alt("Arepa", pc.STATE_READY)
+    errors = [pc.ProductCutoutError]
+    for error in errors:  # grows as it goes: subclasses of subclasses too
+        errors += error.__subclasses__()
+    texts |= {error.__name__: error.message for error in errors}
+    return texts
+
+
+def test_no_owner_text_says_recorte() -> None:
+    texts = _owner_texts()
+    assert {"TITLE", "DailyCapReached", "CutoutsOff", "end queue_done"} <= set(texts)
+    assert {name: text for name, text in texts.items() if "recort" in text.lower()} == {}

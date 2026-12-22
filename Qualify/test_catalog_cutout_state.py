@@ -164,7 +164,7 @@ async def test_nothing_is_decided_before_both_images_load(world: World) -> None:
     _call(CatalogCutoutState.cutout_loaded, state, shot=state.shot)
     await _run(CatalogCutoutState.solid_action, state, cutout_id=cutout)
     assert world.view(media).state == pc.STATE_APPROVED
-    assert state.ended == vm.END_APPROVED and state.badge_label == "Recorte aprobado"
+    assert state.ended == vm.END_APPROVED and state.badge_label == "Con foto sin fondo"
     assert state.create_href == f"/create?producto={state.shown.product_id}"
 
 
@@ -176,7 +176,7 @@ async def test_a_double_tap_never_approves_the_next_photo(world: World) -> None:
     _load(state)
     tapped = state.shown.cutout_id
     await _run(CatalogCutoutState.solid_action, state, cutout_id=tapped)
-    assert state.shown.media_id == second and state.subtitle == "Dos · Es el último"
+    assert state.shown.media_id == second and state.subtitle == "Dos · Es la última"
     await _run(CatalogCutoutState.solid_action, state, cutout_id=tapped)  # the second tap
     _load(state)
     await _run(CatalogCutoutState.solid_action, state, cutout_id=tapped)  # even once loaded
@@ -189,7 +189,9 @@ async def test_an_empty_queue_says_it_is_done_or_still_cutting(world: World) -> 
     state = CatalogCutoutState()
     await _run(CatalogCutoutState.open_queue, state)
     assert (
-        state.open and state.kind == "end" and state.body == "Listo. Revisaste todos tus recortes."
+        state.open
+        and state.kind == "end"
+        and state.body == "Listo. Revisaste todas tus fotos sin fondo."
     )
     world.working()
     state = CatalogCutoutState()
@@ -277,7 +279,7 @@ async def test_working_turns_into_ready_by_itself(
 
     monkeypatch.setattr(module.asyncio, "sleep", finish)
     await _call(CatalogCutoutState.watch, state)
-    assert state.kind == "pair" and state.badge_label == "Recorte por revisar"
+    assert state.kind == "pair" and state.badge_label == "Foto por revisar"
     assert not state._watching and state.review_count == 1
 
 
@@ -405,7 +407,7 @@ def test_the_screens_build_with_their_entry_points() -> None:
     from .catalog_page import catalog_index
 
     page = str(catalog_index())
-    assert vm.TITLE in page and "Recortes por revisar" in page and "Quitar el fondo" in page
+    assert vm.TITLE in page and "Fotos sin fondo por revisar" in page and "Quitar el fondo" in page
     assert "Ver de cerca" in str(cutout_drawer())
     assert "tu foto completa." in str(create_cutout_notice(CatalogCutoutState.create_product_id))
 
@@ -449,7 +451,7 @@ async def test_a_save_that_ends_on_another_photo_changes_nothing_of_it(
     assert world.view(first).state == pc.STATE_APPROVED
     assert world.view(second).state == pc.STATE_READY
     assert state.open and state.shown.media_id == second and state.kind == "pair"
-    assert not state.ended and state.badge_label == "Recorte por revisar" and not state.saving
+    assert not state.ended and state.badge_label == "Foto por revisar" and not state.saving
 
 
 async def test_after_a_reload_both_images_must_load_again(
@@ -798,3 +800,13 @@ def test_the_new_words_and_the_locked_close_button() -> None:
     at = page.index(json.dumps(vm.TAB_NAME))
     selector = page[at - 300 : at + 300]
     assert "var(--q-tap)" in selector
+
+
+def test_the_tile_says_what_each_button_does() -> None:
+    from .catalog_cutout_page import tile_cutout
+    from .catalog_page import _media_tile
+
+    tile = str(tile_cutout(CatalogCutoutState.create_product_id))
+    assert "Ver c\\u00f3mo va" in tile or "Ver cómo va" in tile
+    item = str(_media_tile(CatalogState.products[0].media[0]))
+    assert "Quitar foto" in item and "catalog_cutout_state.on" in item

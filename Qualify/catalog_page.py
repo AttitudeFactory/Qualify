@@ -35,6 +35,7 @@ from .catalog_cutout_page import (
     cutout_drawer,
     cutout_suggestion,
     done_step_cutout,
+    remove_label,
     tile_cutout,
 )
 from .catalog_cutout_state import CatalogCutoutState
@@ -745,7 +746,7 @@ def _media_tile(item: rx.Var[ProductMediaVM]) -> rx.Component:
             ),
             rx.button(
                 rx.icon("trash-2", size=T.ICON_SM),
-                REMOVE_MEDIA,
+                remove_label(item.media_type, REMOVE_MEDIA),
                 variant="soft",
                 size="2",
                 type="button",
@@ -753,7 +754,7 @@ def _media_tile(item: rx.Var[ProductMediaVM]) -> rx.Component:
                 width="100%",
                 on_click=CatalogState.ask_remove_media(item.media_id),
                 disabled=CatalogState.media_busy,
-                aria_label="Quitar " + item.filename,
+                aria_label=remove_label(item.media_type, REMOVE_MEDIA) + " " + item.filename,
                 **T.tone_scheme("error"),
             ),
             class_name="q-catalog-tile-foot",
