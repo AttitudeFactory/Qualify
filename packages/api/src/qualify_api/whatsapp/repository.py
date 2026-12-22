@@ -63,6 +63,7 @@ from qualify_shared.db.webhook import webhook_worker_session
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from qualify_api.whatsapp.flow_trial import FlowTestRef
 from qualify_api.whatsapp.models import DELIVERY_STATUSES, OUTBOX_KINDS
 
 CHANNEL_WHATSAPP = "whatsapp"
@@ -199,6 +200,20 @@ class WhatsAppInboxRepository(Protocol):
         """m-25192036: stamp the working cart's `order_touched_at` while a person has the
         chat (the engine does not step then), so the customer who keeps writing does not
         lose the cart on resume. Only that key; no cart, no change. True if stamped."""
+        ...
+
+    def claim_flow_test(
+        self,
+        *,
+        tenant_id: UUID,
+        phone_number_row_id: UUID,
+        code: str,
+        thread_id: UUID,
+        at: datetime,
+    ) -> FlowTestRef | None:
+        """m-25379649: spend the number's «Probar en mi teléfono» code and bind the test to
+        this chat. `None` (nothing changes) when the code is not this number's, was already
+        spent or expired, or its Flow can no longer be sent."""
         ...
 
 
@@ -370,6 +385,21 @@ _TOUCH_ORDER_ACTIVITY = text(
        AND (jsonb_typeof(context->'order') = 'array'
             AND jsonb_array_length(context->'order') > 0
             OR context->'order_confirmed' = 'true'::jsonb)
+    """
+)
+
+
+# m-25379649: one statement, so two deliveries cannot both spend the code.
+_CLAIM_FLOW_TEST = text(
+    """
+    UPDATE whatsapp_flow_tests AS t
+       SET used_at = :at, thread_id = :thread_id
+      FROM whatsapp_flows AS f
+     WHERE t.phone_number_row_id = :phone_number_row_id AND t.tenant_id = :tenant_id
+       AND t.code = :code AND t.used_at IS NULL AND t.expires_at > :at
+       AND f.id = t.flow_id AND f.tenant_id = t.tenant_id
+       AND f.status IN ('DRAFT', 'PUBLISHED', 'THROTTLED')
+    RETURNING f.id, f.meta_flow_id, f.status
     """
 )
 
@@ -585,6 +615,28 @@ class PostgresWhatsAppInboxRepository:
             )
         return bool(result.rowcount)
 
+    def claim_flow_test(
+        self,
+        *,
+        tenant_id: UUID,
+        phone_number_row_id: UUID,
+        code: str,
+        thread_id: UUID,
+        at: datetime,
+    ) -> FlowTestRef | None:
+        with self._session() as session:
+            row = session.execute(
+                _CLAIM_FLOW_TEST,
+                {
+                    "tenant_id": tenant_id,
+                    "phone_number_row_id": phone_number_row_id,
+                    "code": code,
+                    "thread_id": thread_id,
+                    "at": at,
+                },
+            ).one_or_none()
+        return FlowTestRef(row.id, row.meta_flow_id, row.status) if row else None
+
 
 # --- In memory -------------------------------------------------------------------------
 
@@ -609,6 +661,8 @@ class MemoryWhatsAppInboxRepository:
         self.outbox: list[dict[str, Any]] = []
         self.locked_threads: list[UUID] = []
         self.first_checks: list[UUID] = []  # m-25362558: threads `is_first_inbound` judged
+        #: m-25379649: unspent `(tenant_id, phone_number_row_id, code)` → its Flow.
+        self.flow_tests: dict[tuple[UUID, UUID, str], FlowTestRef] = {}
 
     @contextmanager
     def transaction(self) -> Iterator[MemoryWhatsAppInboxRepository]:
@@ -844,6 +898,17 @@ class MemoryWhatsAppInboxRepository:
             return False
         context["order_touched_at"] = at.isoformat()
         return True
+
+    def claim_flow_test(
+        self,
+        *,
+        tenant_id: UUID,
+        phone_number_row_id: UUID,
+        code: str,
+        thread_id: UUID,
+        at: datetime,
+    ) -> FlowTestRef | None:
+        return self.flow_tests.pop((tenant_id, phone_number_row_id, code), None)
 
 
 __all__ = [

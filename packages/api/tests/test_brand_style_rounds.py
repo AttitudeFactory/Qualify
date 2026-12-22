@@ -423,6 +423,14 @@ def world() -> World:
 # --- the photos the owner confirmed --------------------------------------------------------
 
 
+def replace_photo(world: World, cut: PhotoCut | None) -> SamplePhoto:
+    """The first photo of the business, with this approved cutout from now on."""
+    first, *others = world.material.photos
+    now = first.model_copy(update={"cut": cut})
+    world.material = replace(world.material, photos=[now, *others])
+    return now
+
+
 def _used(one: br.StyleRound) -> list[str]:
     return [p.media_id for p in one.inputs.photos.values()]
 
@@ -467,6 +475,26 @@ def test_a_photo_that_is_not_an_active_product_of_the_business_is_refused(world:
     assert not world.repo.rounds
 
 
+def test_a_photo_whose_cutout_is_not_the_one_the_owner_saw_is_refused(world: World) -> None:
+    one = world.material.photos[0]
+    now = one.cut.cutout_id if one.cut else ""
+
+    def tap(key: str, saw: str) -> br.StyleRound:
+        return world.service.request_more(
+            TENANT,
+            BRAND,
+            request_key=key,
+            user_id=USER,
+            photo_ids=[UUID(one.media_id)],
+            shown_cuts=[saw],
+        )
+
+    with pytest.raises(br.PhotoChanged):
+        tap("a", "another one")
+    assert world.repo.rounds == {} and world.repo.jobs == []
+    assert tap("b", now).inputs.confirmed == [one.media_id]
+
+
 def test_more_options_keep_the_photos_somebody_looked_at(world: World) -> None:
     cake = world.material.photos[1]
     world.ask("a", cake)
@@ -474,12 +502,46 @@ def test_more_options_keep_the_photos_somebody_looked_at(world: World) -> None:
     assert set(_used(world.more("b"))) == {cake.media_id}
     world.work()
     world.material = replace(world.material, photos=world.material.photos[:1])  # it was removed
-    with pytest.raises(br.MissingMinimum) as refused:  # the other one was never looked at
+    # nor is one with an approved cutout: the owner never saw it here
+    world.add_photo(cut=PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/c.png"))
+    opened = len(world.repo.rounds)
+    with pytest.raises(br.PhotoRefused) as refused:
         world.more("c")
+    assert refused.value.gone and len(world.repo.rounds) == opened and not world.repo.jobs
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+@pytest.mark.parametrize(("before", "after"), [(None, "new"), ("old", "new"), ("old", None)])
+def test_a_retry_never_uses_a_cutout_nobody_saw(
+    world: World, automatic: bool, before: str | None, after: str | None
+) -> None:
+    def cut(name: str | None) -> PhotoCut | None:
+        return PhotoCut(cutout_id=name, object_key=f"t/{TENANT}/{name}.png") if name else None
+
+    bread = replace_photo(world, cut(before))
+    if automatic:
+        world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(bread.media_id)])
+    else:
+        world.ask("a", bread)
+    first = world.repo.jobs.pop()
+    world.repo.settle(TENANT, first, status="failed", reason=br.UNCERTAIN, at=NOW)
+    replace_photo(world, cut(after))
+    with pytest.raises(br.PhotoChanged) as refused:
+        world.more("b")
+    assert refused.value.photo_id == bread.media_id
+    assert list(world.repo.rounds) == [first] and not world.repo.jobs and not world.claude.calls
+    replace_photo(world, cut(before))  # as it was looked at
+    again = world.more("b")
+    assert again.inputs.hero.cut == cut(before) and set(_used(again)) == {bread.media_id}
+
+
+def test_with_no_photo_anybody_looked_at_the_owner_chooses(world: World) -> None:
+    world.add_photo(cut=PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/c.png"))
+    with pytest.raises(br.MissingMinimum) as refused:
+        world.more("a")
     assert refused.value.missing == ("photo",) and refused.value.choose_photo
     assert "que elijas la foto de un producto" in refused.value.message
-    clean = world.add_photo(cut=PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/c.png"))
-    assert set(_used(world.more("c"))) == {clean.media_id}
+    assert not world.repo.rounds
 
 
 def test_more_options_after_the_automatic_round_keep_its_reviewed_photos(world: World) -> None:

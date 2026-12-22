@@ -9,7 +9,7 @@ import os
 import pytest
 
 from .conftest import OBJECTS_DIR, expect
-from .style_fixtures import ask_round, count_rounds, finish_round, give_material
+from .style_fixtures import ask_round, count_rounds, finish_round, give_material, show_photos
 
 pytestmark = pytest.mark.skipif(
     bool(os.environ.get("QUALIFY_E2E_BASE_URL"))
@@ -75,10 +75,11 @@ def test_a_tab_left_open_shows_the_options_there_are(app_server: str, signed_up_
     """Another tab asked for the round, and it finished: the tap here pays for nothing."""
     page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
     page.set_viewport_size({"width": 375, "height": 780})
-    give_material(tenant, reviewed=True)
+    give_material(tenant)
+    show_photos(tenant, OBJECTS_DIR)
     page.goto(app_server + ROUTE)
-    ask = page.get_by_role("button", name="Preparar mis opciones")
-    expect(ask).to_be_visible()
+    ask = page.get_by_role("button", name="Sí, preparar mis opciones")
+    expect(ask).to_be_enabled()
     finish_round(tenant, ask_round(tenant), OBJECTS_DIR, count=3)
     ask.click()
     expect(_options(page)).to_have_count(3)

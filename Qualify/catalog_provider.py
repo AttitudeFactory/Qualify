@@ -102,11 +102,14 @@ def create_product(
     category: str,
     price_amount: Decimal | None = None,
     price_currency: str = "",
+    is_active: bool = True,
 ) -> UUID:
     """Raises `CatalogError` (Spanish message in `args[0]`) when the service refuses.
     The price is OPTIONAL (m-24803289): `None` creates a product without one, and the
-    pieces of such a product print no price at all rather than an invented one."""
+    pieces of such a product print no price at all rather than an invented one.
+    `is_active=False`: out of the catalog until `show_product`."""
     return _service().create_product(
+        is_active=is_active,
         tenant_id=tenant_id,
         brand_id=brand_id,
         user_id=user_id,
@@ -161,15 +164,32 @@ def product_price_label(tenant_id: UUID, product_id: UUID) -> str:
     return _service().get_product(tenant_id=tenant_id, product_id=product_id).price_label
 
 
+def show_product(
+    tenant_id: UUID, product_id: UUID, *, name: str, price_amount: Decimal | None, currency: str
+) -> None:
+    """A product created hidden enters the catalog, with what the owner wrote last."""
+    _service().update_product(
+        tenant_id=tenant_id,
+        product_id=product_id,
+        name=name,
+        price_amount=price_amount,
+        price_currency=currency,
+        is_active=True,
+    )
+
+
 def deactivate_product(tenant_id: UUID, product_id: UUID) -> None:
     """«Eliminar producto» (request 2026-10-22): the row stays — pieces already made
     from it keep their provenance — but it leaves the catalog and every picker."""
     _service().update_product(tenant_id=tenant_id, product_id=product_id, is_active=False)
 
 
-def add_media(tenant_id: UUID, product_id: UUID, *, data: bytes, filename: str) -> None:
-    """Normalizes (photo or clip) and stores one file. Raises `CatalogError`."""
-    _service().add_media(tenant_id=tenant_id, product_id=product_id, data=data, filename=filename)
+def add_media(tenant_id: UUID, product_id: UUID, *, data: bytes, filename: str) -> UUID:
+    """Normalizes (photo or clip) and stores one file: its id. Raises `CatalogError`."""
+    added = _service().add_media(
+        tenant_id=tenant_id, product_id=product_id, data=data, filename=filename
+    )
+    return added.id
 
 
 def set_primary(tenant_id: UUID, product_id: UUID, media_id: UUID) -> None:

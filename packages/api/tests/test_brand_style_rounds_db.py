@@ -753,9 +753,10 @@ def test_only_an_approved_cutout_counts(brand: UUID, status: str) -> None:
     approved = status == "approved"
     assert (samples.read_material(TENANT, brand).photos[0].cut is not None) is approved
     if approved:
-        one = _service().request_more(TENANT, brand, request_key=str(uuid4()), user_id=None)
+        one = _service().request_automatic(TENANT, brand)
         assert {p.media_id for p in one.inputs.photos.values()} == {str(media)}
         return
+    # not even to the owner: without a photo of an earlier round, one has to be chosen
     with pytest.raises(br.MissingMinimum) as refused:
         _service().request_more(TENANT, brand, request_key=str(uuid4()), user_id=None)
     assert refused.value.choose_photo

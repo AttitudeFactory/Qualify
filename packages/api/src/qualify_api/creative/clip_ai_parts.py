@@ -359,6 +359,13 @@ class AiPartsStore(Protocol):
         asset's `params.part` (`trim_start_s` / `trim_end_s`, what `part_span` reads)."""
         ...
 
+    def restore_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float | None, end_s: float | None
+    ) -> None:
+        """m-25388633: the interval as it was before a trim that did not come out (None:
+        that end was not set)."""
+        ...
+
     def played(self, *, tenant_id: UUID, clip_id: UUID, keys: Sequence[str]) -> dict[str, UUID]:
         """m-25129407: of `keys`, the ones that are a video (of any version) of one of the
         Clip's AI parts → that part's id."""
@@ -473,6 +480,29 @@ class PostgresAiPartsStore:
                 WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
             """),
                 {"a": asset_id, "s": round(start_s, 3), "e": round(end_s, 3)},
+            )
+
+    def restore_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float | None, end_s: float | None
+    ) -> None:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        ends = {"trim_start_s": start_s, "trim_end_s": end_s}
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("""
+                UPDATE image_assets
+                SET params = jsonb_set(
+                    params, '{part}',
+                    ((params->'part') - 'trim_start_s' - 'trim_end_s') || CAST(:ends AS jsonb)
+                )
+                WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
+            """),
+                {
+                    "a": asset_id,
+                    "ends": json.dumps({k: v for k, v in ends.items() if v is not None}),
+                },
             )
 
 

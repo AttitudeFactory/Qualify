@@ -595,8 +595,11 @@ class WhatsAppClient(Protocol):
 
     # -- WhatsApp Flows (m-25362554) --
 
-    async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
-        """A new Flow, always DRAFT; `category` is one of `FLOW_CATEGORIES`."""
+    async def create_flow(
+        self, waba_id: str, name: str, category: str, *, endpoint_uri: str | None = None
+    ) -> FlowCreateResult:
+        """A new Flow, always DRAFT; `category` is one of `FLOW_CATEGORIES`. `endpoint_uri`:
+        where Meta asks for the data of a live form."""
         ...
 
     async def list_flows(self, waba_id: str) -> list[FlowInfo]:
@@ -956,12 +959,14 @@ def build_flow_body(
     mode: FlowMode,
     header: str | None = None,
     footer: str | None = None,
+    live: bool = False,
 ) -> dict[str, Any]:
     """[DOC] guides/sendingaflow (read 2026-12-19): `interactive{type:'flow', header?{type:
     'text', text}, body{text}, footer?{text}, action{name:'flow', parameters{
     flow_message_version:'3', flow_token, flow_id, flow_cta, flow_action:'navigate',
     mode}}}`. `flow_action_payload` is omitted: for `navigate` Meta opens the first entry
-    screen. `mode:'draft'` sends a DRAFT Flow (only to test it)."""
+    screen. A `live` form is sent with `data_exchange`: opening it asks our endpoint for the
+    first screen. `mode:'draft'` sends a DRAFT Flow (only to test it)."""
     _validate_flow_message(
         body,
         flow_id=flow_id,
@@ -981,7 +986,7 @@ def build_flow_body(
                 "flow_token": flow_token,
                 "flow_id": flow_id,
                 "flow_cta": flow_cta,
-                "flow_action": "navigate",
+                "flow_action": "data_exchange" if live else FLOW_ACTION_NAVIGATE,
                 "mode": mode,
             },
         },
@@ -1884,8 +1889,10 @@ class HttpWhatsAppClient:
 
     # -- WhatsApp Flows (m-25362554) -----------------------------------------------------
 
-    async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
-        body = build_flow_create_body(name, category)
+    async def create_flow(
+        self, waba_id: str, name: str, category: str, *, endpoint_uri: str | None = None
+    ) -> FlowCreateResult:
+        body = build_flow_create_body(name, category, endpoint_uri)
         payload = await self._post_json(
             self._url(f"{self._check_waba(waba_id)}/flows"), body, "create_flow"
         )
@@ -2208,14 +2215,17 @@ def _parse_template_list(
 # ======================================================================================
 
 
-def build_flow_create_body(name: str, category: str) -> dict[str, Any]:
-    """[DOC] guides/flowsapi: `POST /{WABA_ID}/flows` JSON `{name, categories[]}`. No name
-    length limit is documented, so only blank is refused."""
+def build_flow_create_body(
+    name: str, category: str, endpoint_uri: str | None = None
+) -> dict[str, Any]:
+    """[DOC] guides/flowsapi: `POST /{WABA_ID}/flows` JSON `{name, categories[],
+    endpoint_uri?}`. No name length limit is documented, so only blank is refused."""
     if not name.strip():
         raise ValueError("flow name must not be empty")
     if category not in FLOW_CATEGORIES:
         raise ValueError(f"flow category must be one of {FLOW_CATEGORIES}")
-    return {"name": name, "categories": [category]}
+    body: dict[str, Any] = {"name": name, "categories": [category]}
+    return body if endpoint_uri is None else body | {"endpoint_uri": endpoint_uri}
 
 
 def template_flow_ids(components: list[Any]) -> set[str]:

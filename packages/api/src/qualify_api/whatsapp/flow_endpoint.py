@@ -4,27 +4,29 @@ Served by `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`
 (`qualify_api.http.whatsapp_routes`). It only READS: the order still arrives through the
 `nfm_reply` webhook. Design: `docs/diseno-whatsapp-flows-produccion.md` §3.
 
-**The contract the live Flow JSON is compiled against (E-4).** Flow JSON 7.3,
-`data_api_version` 4.0, sent with `flow_action: data_exchange` (so that opening it asks for
-`INIT`). Every value below is a string.
+**The contract the live Flow JSON is compiled against** (`flow_builder.compile_live_spec`,
+E-4). Flow JSON 7.3, `data_api_version` 4.0, sent with `flow_action: data_exchange` (so that
+opening it asks for `INIT`). Every value below is a string.
 
 1. `PRODUCTO`, the entry screen.
    - data: `mensaje` (a text to show, never empty) and `productos`, 1 to 200 items
      `{"id", "title", "description"}` for a required **Dropdown** named `producto`;
-     `description` is the whole product name.
+     `description` is the price with its currency, after the whole name when `title` cut
+     it; a product without a price and with its whole name in `title` carries none.
    - footer: `data_exchange` with `{"producto": "${form.producto}"}`.
 2. `CANTIDAD`, `refresh_on_back: true`: the ONLY screen that sets it, so `BACK` always means
    «show `PRODUCTO` again».
-   - data: `resumen` («Arepa — $ 6.000 COP», the whole name), `precio` and `moneda` (what is
+   - data: `resumen` («Arepa — $ 6.000 COP c/u», the whole name), `precio` and `moneda` (what is
      shown, `"6000.00"` and `"COP"`; `precio` is `""` for a product without a price) and
      `cantidades`, 1 to 200 items `{"id": "1", "title": "1"}` for a required Dropdown named
      `cantidad`.
    - footer: `navigate`, not an exchange.
 3. The spec's own screens without the product and quantity fields (one left empty is
-   dropped), joined by `navigate`. **There is always at least one after `CANTIDAD`** (a
-   confirmation when the form has nothing else) and **none declares `data`**: they use global
-   references. The last one is terminal and its footer, **labelled «Enviar pedido»** (the
-   error message names that button), is a `data_exchange` with
+   dropped; one that lost a field is titled «Datos de tu pedido»), joined by `navigate`.
+   **There is always at least one after `CANTIDAD`** (a confirmation when the form has
+   nothing else) and **none declares `data`**: they use global references. The last one is
+   terminal and ends with the summary (`resumen` and the quantity) and its footer,
+   **labelled «Enviar pedido»** (the error message names that button): a `data_exchange` with
    `{"producto": "${screen.PRODUCTO.form.producto}", "cantidad":
    "${screen.CANTIDAD.form.cantidad}", "precio": "${screen.CANTIDAD.data.precio}",
    "moneda": "${screen.CANTIDAD.data.moneda}", "<key>": <every other field of the spec>}`.
@@ -65,6 +67,7 @@ from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import and_, or_, select, text
+from sqlalchemy.orm import Session
 
 from qualify_api.catalog.models import BrandProduct, BrandProductCategory
 from qualify_api.catalog.order import order_catalog
@@ -72,8 +75,13 @@ from qualify_api.catalog.read import price_label
 from qualify_api.connections.fsm import ConnectionStatus
 from qualify_api.connections.models import SocialConnection
 from qualify_api.whatsapp.flow_builder import (
+    CHOOSE_PRODUCT,
     MAX_OPTION_TITLE_CHARS,
     MAX_PRODUCT_CHARS,
+    SCREEN_PRODUCT,
+    SCREEN_QUANTITY,
+    TITLE_PRODUCT,
+    TITLE_QUANTITY,
     load_default_spec,
     parse_spec,
 )
@@ -82,8 +90,6 @@ from qualify_api.whatsapp.models import WhatsAppFlow, WhatsAppPhoneNumber
 
 logger = logging.getLogger(__name__)
 
-SCREEN_PRODUCT: Final = "PRODUCTO"
-SCREEN_QUANTITY: Final = "CANTIDAD"
 RELOAD_ID: Final = "recargar"
 #: https://developers.facebook.com/docs/whatsapp/flows/reference/components (Dropdown).
 MAX_DROPDOWN_OPTIONS: Final = 200
@@ -98,11 +104,12 @@ NOT_SENT: Final = (
     "Tu pedido todavía no se envió. Espera un momento y toca «Enviar pedido» otra vez."
 )
 FORM_CLOSED: Final = "Este formulario ya no está disponible. Escríbenos por el chat."
-_CHOOSE: Final = "Elige tu producto."
 _NO_PRODUCTS: Final = "Por ahora no hay productos disponibles. Escríbenos por el chat."
 _GONE: Final = "Ese producto ya no está disponible. Elige otro."
-_GONE_LAST: Final = "Ese producto ya no está disponible. Vuelve atrás y elige otro."
-_BAD_QUANTITY: Final = "Vuelve atrás y elige la cantidad."
+_GONE_LAST: Final = (
+    f"Ese producto ya no está disponible. Vuelve hasta «{TITLE_PRODUCT}» y elige otro."
+)
+_BAD_QUANTITY: Final = f"Vuelve hasta «{TITLE_QUANTITY}» y elige cuántos quieres."
 
 
 class FlowTokenRejected(Exception):
@@ -184,6 +191,52 @@ def check_token(payload: Mapping[str, Any], *, tenant_id: UUID, app_secret: str)
 # --- what is on sale --------------------------------------------------------------------
 
 
+def products_on_sale(session: Session, brand_id: UUID | None) -> list[OfferedProduct]:
+    """The brand's active products with stock or without stock control, in the catalog's order.
+    A number without a brand matches nothing."""
+    products = [
+        OfferedProduct(
+            id=str(p.id),
+            name=p.name.strip(),
+            price=p.price_amount,
+            currency=p.price_currency,
+            stock=p.stock_qty,
+            category=p.category,
+            position=p.position,
+        )
+        for p in session.execute(
+            select(
+                BrandProduct.id,
+                BrandProduct.name,
+                BrandProduct.price_amount,
+                BrandProduct.price_currency,
+                BrandProduct.stock_qty,
+                BrandProduct.category,
+                BrandProduct.position,
+            ).where(
+                BrandProduct.brand_id == brand_id,
+                BrandProduct.is_active.is_(True),
+                or_(BrandProduct.stock_qty.is_(None), BrandProduct.stock_qty > 0),
+            )
+        )
+    ]
+    categories = session.scalars(
+        select(BrandProductCategory.name_key)
+        .where(BrandProductCategory.brand_id == brand_id)
+        .order_by(BrandProductCategory.position, BrandProductCategory.name_key)
+    ).all()
+    return order_catalog(products, categories)
+
+
+def sells_anything(tenant_id: UUID, phone_row_id: UUID) -> bool:
+    """For the operator's command: would the live form of this number offer a product now?"""
+    with tenant_session(tenant_id) as session:
+        brand_id = session.scalar(
+            select(WhatsAppPhoneNumber.brand_id).where(WhatsAppPhoneNumber.id == phone_row_id)
+        )
+        return bool(products_on_sale(session, brand_id))
+
+
 def load_offer(claims: FlowTokenClaims, phone_row_id: UUID) -> Offer:
     """Read as the token's tenant (RLS). `FlowTokenRejected` when the Flow is not one of the
     number's WABA or the number was disconnected."""
@@ -210,41 +263,10 @@ def load_offer(claims: FlowTokenClaims, phone_row_id: UUID) -> Offer:
         ).first()
         if row is None:
             raise FlowTokenRejected
-        # A number without a brand matches nothing.
-        products = [
-            OfferedProduct(
-                id=str(p.id),
-                name=p.name.strip(),
-                price=p.price_amount,
-                currency=p.price_currency,
-                stock=p.stock_qty,
-                category=p.category,
-                position=p.position,
-            )
-            for p in session.execute(
-                select(
-                    BrandProduct.id,
-                    BrandProduct.name,
-                    BrandProduct.price_amount,
-                    BrandProduct.price_currency,
-                    BrandProduct.stock_qty,
-                    BrandProduct.category,
-                    BrandProduct.position,
-                ).where(
-                    BrandProduct.brand_id == row.brand_id,
-                    BrandProduct.is_active.is_(True),
-                    or_(BrandProduct.stock_qty.is_(None), BrandProduct.stock_qty > 0),
-                )
-            )
-        ]
-        categories = session.scalars(
-            select(BrandProductCategory.name_key)
-            .where(BrandProductCategory.brand_id == row.brand_id)
-            .order_by(BrandProductCategory.position, BrandProductCategory.name_key)
-        ).all()
+        products = products_on_sale(session, row.brand_id)
     spec = load_default_spec() if row.spec is None else parse_spec(row.spec)
     keys = frozenset(f.key for screen in spec.screens for f in screen.fields)
-    return Offer(order_catalog(products, categories), keys)
+    return Offer(products, keys)
 
 
 # --- the screens ------------------------------------------------------------------------
@@ -264,6 +286,20 @@ def _title(product: OfferedProduct) -> str:
     return (name if len(name) <= room else f"{name[: room - 1].rstrip()}…") + suffix
 
 
+def _price_with_currency(product: OfferedProduct) -> str:
+    price = _price_suffix(product)
+    return price if not price or price.endswith(product.currency) else f"{price} {product.currency}"
+
+
+def _description(product: OfferedProduct) -> dict[str, str]:
+    price = _price_with_currency(product)
+    if _title(product).startswith(product.name):
+        text = price.removeprefix(" — ")
+    else:  # the title cut the name
+        text = product.name[: MAX_DESCRIPTION_CHARS - len(price)] + price
+    return {"description": text} if text else {}
+
+
 def _screen(name: str, data: dict[str, Any], error: str | None = None) -> dict[str, Any]:
     return {"screen": name, "data": data | ({"error_message": error} if error else {})}
 
@@ -272,16 +308,13 @@ def _product_screen(products: Sequence[OfferedProduct], error: str | None = None
     offered = products[:MAX_DROPDOWN_OPTIONS]
     if not offered:
         return _reload_screen(_NO_PRODUCTS, error)
-    message = _CHOOSE
+    message = CHOOSE_PRODUCT
     if len(offered) < len(products):
         message = (
             f"Te mostramos {len(offered)} de {len(products)} productos. "
             "Si no ves el tuyo, escríbenos por el chat."
         )
-    options = [
-        {"id": p.id, "title": _title(p), "description": p.name[:MAX_DESCRIPTION_CHARS]}
-        for p in offered
-    ]
+    options = [{"id": p.id, "title": _title(p)} | _description(p) for p in offered]
     return _screen(SCREEN_PRODUCT, {"mensaje": message, "productos": options}, error)
 
 
@@ -297,13 +330,11 @@ def _reload_screen(message: str, error: str | None) -> dict[str, Any]:
 
 
 def _quantity_screen(product: OfferedProduct) -> dict[str, Any]:
-    price = _price_suffix(product)
-    if price and not price.endswith(product.currency):
-        price += f" {product.currency}"
+    price = _price_with_currency(product)
     return _screen(
         SCREEN_QUANTITY,
         {
-            "resumen": product.name + price,
+            "resumen": product.name + (f"{price} c/u" if price else ""),
             "precio": "" if product.price is None else str(product.price),
             "moneda": product.currency,
             "cantidades": [
@@ -337,7 +368,7 @@ def failure_answer(payload: Mapping[str, Any]) -> dict[str, Any]:
     """The products could not be read: the customer stays where they are and may retry."""
     if _is_last(payload):
         return _screen(payload["screen"], {}, NOT_SENT)
-    return _reload_screen("Elige «Volver a cargar» y continúa.", LOAD_FAILED)
+    return _reload_screen("Abre la lista, elige «Volver a cargar» y toca «Continuar».", LOAD_FAILED)
 
 
 def _is_last(payload: Mapping[str, Any]) -> bool:
@@ -374,9 +405,13 @@ def answer(payload: Mapping[str, Any], offer: Offer) -> dict[str, Any]:
     if quantity > product.max_quantity:
         if product.stock is None or product.stock > product.max_quantity:
             return _screen(screen, {}, _BAD_QUANTITY)
-        left = "solo queda 1" if product.stock == 1 else f"solo quedan {product.stock}"
+        left, pick = f"solo quedan {product.stock}", f"{product.stock} o menos"
+        if product.stock == 1:
+            left, pick = "solo queda 1", "1"
         return _screen(
-            screen, {}, f"De «{product.name}» {left}. Vuelve atrás y cambia la cantidad."
+            screen,
+            {},
+            f"De «{product.name}» {left}. Vuelve hasta «{TITLE_QUANTITY}» y elige {pick}.",
         )
     params = {k: v for k, v in data.items() if k in offer.keys} | {
         "flow_token": payload["flow_token"],
