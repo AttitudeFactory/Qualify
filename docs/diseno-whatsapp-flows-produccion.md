@@ -271,10 +271,12 @@ health check de Meta.
   niega), sube antes la clave del número y toma la dirección del endpoint de `QUALIFY_PUBLIC_URL`
   (tiene que ser https). Sin `--publish` queda en `DRAFT`. Volver a correrlo no crea nada nuevo; si
   cambia la dirección, crea otro Flow, porque uno publicado no se puede modificar.
-  Desde E-7 (m-25379656) el código lo exige: `--live --publish` se niega, sin llamar a Meta, si el
-  id del negocio no está en `QUALIFY_FLOWS_LIVE_TENANTS` (UUID separados por comas; vacío = nadie;
-  un valor mal escrito también se niega). `--live` sin `--publish`, `--dry-run` y `--off` no lo
-  piden. Quitar un id de la lista no apaga lo ya encendido.
+  Desde E-7 (m-25379656) el código lo exige: `--live`, con o sin `--publish`, se niega sin llamar a
+  Meta si el id del negocio no está en `QUALIFY_FLOWS_LIVE_TENANTS` (UUID separados por comas; vacío
+  = nadie; un valor mal escrito también se niega). Solo `--off` y `--dry-run` no lo piden
+  (`--dry-run` avisa). Quitar un id de la lista no apaga lo ya encendido. Sin `--publish` nada se
+  activa: un Flow que Meta ya tenga publicado sin que Qualify lo supiera queda apagado hasta
+  `--publish`.
   Con `--publish` se niega, sin llamar a Meta, si el número no tiene marca o no hay ningún producto a
   la venta. Si la Galería se vacía después, el formulario dice «Por ahora no hay productos
   disponibles».
@@ -292,9 +294,10 @@ health check de Meta.
   plantillas ven solo los fijos: el botón de una plantilla abre con `navigate`, que en un Flow en
   vivo no pediría los productos.
 - **Apagado (E-7).** `just wa-flow-create --tenant <uuid> [--phone <id>] --live --off [--dry-run]`
-  marca el Flow en vivo como reemplazado por el fijo vigente, sin llamar a Meta: desde ahí los
-  clientes reciben el fijo y los formularios en vivo ya abiertos siguen funcionando. Se niega si no
-  hay un formulario fijo que se pueda enviar; repetirlo dice que ya está apagado. `--live --publish`
+  marca el Flow en vivo (también uno en `DRAFT`) como reemplazado por el fijo vigente, sin llamar a
+  Meta: desde ahí los clientes reciben el fijo y los formularios en vivo ya abiertos siguen
+  funcionando. Con el fijo `BLOCKED` apaga igual y avisa que los clientes no reciben ninguno; solo
+  se niega si nunca hubo un fijo publicado. Repetirlo dice que ya está apagado. `--live --publish`
   lo vuelve a encender (el mismo Flow, mientras siga sin deprecar). El Flow apagado entra en la
   limpieza de siempre: 7 días después, `--deprecate-replaced` (manual) puede deprecarlo en Meta si
   nada lo usa; desde ahí ya no abre, y encender de nuevo crea otro Flow.

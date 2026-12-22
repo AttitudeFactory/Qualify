@@ -5,9 +5,9 @@
 
 `--live` (m-25379653) makes the LIVE form instead (products, prices and stock from our
 endpoint) with the questions of the number's published fixed form, which stays as the
-fallback. With `--publish` customers start getting it: refused unless the tenant id is listed
-in `QUALIFY_FLOWS_LIVE_TENANTS` (comma-separated; empty = nobody; m-25379656) and while the
-number has no brand or nothing on sale.
+fallback. Refused (`--off` and `--dry-run` aside) unless the tenant id is listed in
+`QUALIFY_FLOWS_LIVE_TENANTS` (comma-separated; empty = nobody; m-25379656). With `--publish`
+customers start getting it; refused while the number has no brand or nothing on sale.
 Nothing else turns it on. Run it again after the owner publishes other questions: until then
 customers get the fixed form (publishing the same questions again resumes it by itself). The
 endpoint's address is `QUALIFY_PUBLIC_URL`, https.
@@ -71,6 +71,10 @@ EXIT_OK = 0
 EXIT_REFUSED = 1
 EXIT_USAGE = 4
 LIVE_TENANTS_ENV = "QUALIFY_FLOWS_LIVE_TENANTS"
+KEY_UNCONFIRMED = (
+    "La clave ya se cambió, pero Meta todavía no la confirma. No repitas --rotate-key: crearía "
+    "otra clave. Revisa el estado del número en Meta."
+)
 
 
 def numbers_of(tenant_id: UUID) -> list[tuple[UUID, UUID, str]]:
@@ -132,8 +136,8 @@ def _turn_off(service: FlowService, tenant_id: UUID, connection_id: UUID, *, dry
         )
     except FlowNotReady:
         print(
-            "no hay un formulario fijo que se pueda enviar: sin el formulario en vivo los "
-            "clientes no tendrían ninguno; no se hizo nada",
+            "no hay ningún formulario fijo publicado: sin el formulario en vivo los clientes "
+            "no tendrían ninguno; no se hizo nada",
             file=sys.stderr,
         )
         return EXIT_USAGE
@@ -146,27 +150,75 @@ def _turn_off(service: FlowService, tenant_id: UUID, connection_id: UUID, *, dry
     for flow in live:
         verb = "se apagaría" if dry_run else "apagado"
         print(f"formulario en vivo {verb}: meta_flow_id={flow.meta_flow_id}")
-    print(
-        f"los clientes reciben el formulario fijo meta_flow_id={fixed.meta_flow_id}; los "
-        "formularios en vivo ya abiertos siguen funcionando y en Meta no cambia nada"
+    after = (
+        "los formularios en vivo ya abiertos seguirían funcionando y en Meta no cambiaría nada"
+        if dry_run
+        else "los formularios en vivo ya abiertos siguen funcionando y en Meta no cambia nada"
     )
+    if fixed.status in SENDABLE_FLOW_STATUSES:
+        receive = "recibirían" if dry_run else "reciben"
+        print(
+            f"los clientes {receive} el formulario fijo meta_flow_id={fixed.meta_flow_id}; {after}"
+        )
+        if fixed.status == "THROTTLED":
+            print(
+                "ojo: WhatsApp limitó ese formulario a 10 clientes por hora; a los demás no les "
+                "llega"
+            )
+        if fixed.replaced_at is not None:
+            print("es una versión anterior: puede tener otras preguntas")
+    else:
+        print(after)
+        state = "bloqueado" if fixed.status == "BLOCKED" else "retirado"
+        print(
+            f"ojo: Meta tiene {state} el formulario fijo; por ahora los clientes no reciben ninguno"
+        )
     print(
-        f"desde {DEPRECATE_AFTER.days} días después, --deprecate-replaced puede retirarlo en "
-        "Meta: ya no abrirá y al encender se creará uno nuevo"
+        f"pasados {DEPRECATE_AFTER.days} días, si alguien corre --deprecate-replaced, el "
+        "formulario en vivo puede quedar retirado en Meta: los que estén abiertos dejarán de "
+        "abrir y, para volver a encenderlo, se creará uno nuevo"
     )
-    print("para encenderlo otra vez: --live --publish")
+    if dry_run:
+        print("para apagarlo de verdad: el mismo comando sin --dry-run")
+    else:
+        print("para encenderlo otra vez: --live --publish")
     return EXIT_OK
 
 
+def _meta_refused(exc: WhatsAppApiError) -> None:
+    print(f"Meta rechazó la operación: {exc}", file=sys.stderr)
+    for line in (exc.meta_text, exc.error_data_details):
+        if line:
+            print(f"  {line}", file=sys.stderr)
+
+
 async def _rotate_key(keys: FlowKeyService, **ids: UUID) -> int:
-    await keys.rotate_key(**ids)
+    try:
+        await keys.rotate_key(**ids)
+    except WhatsAppApiError as exc:
+        _meta_refused(exc)
+        return EXIT_REFUSED
+    except FlowKeyBusy:
+        print("otra ejecución está trabajando en este número; intenta de nuevo", file=sys.stderr)
+        return EXIT_REFUSED
     print("clave del número rotada; la anterior sigue sirviendo 24 horas", flush=True)
-    status = await keys.read_signature_status(**ids)
+    try:
+        status = await keys.read_signature_status(**ids)
+    except Exception as exc:  # noqa: BLE001 - the key is changed: always say what not to do
+        if isinstance(exc, WhatsAppApiError):
+            _meta_refused(exc)
+        else:
+            print(f"no se pudo consultar a Meta ({type(exc).__name__})", file=sys.stderr)
+        print(KEY_UNCONFIRMED, file=sys.stderr)
+        return EXIT_REFUSED
     print(
         f"firma según Meta: {status.signature_status or 'sin dato'}; "
         f"Meta tiene la clave nueva: {'sí' if status.is_ours else 'no'}"
     )
-    return EXIT_OK if status.is_ours and status.signature_status == "VALID" else EXIT_REFUSED
+    if status.is_ours and status.signature_status == "VALID":
+        return EXIT_OK
+    print(KEY_UNCONFIRMED, file=sys.stderr)
+    return EXIT_REFUSED
 
 
 def _report(result: OrderFlowResult, *, publish: bool, dry_run: bool) -> int:
@@ -253,7 +305,7 @@ def main(
         "--rotate-key", action="store_true", help="replace the number's encryption key"
     )
     parser.add_argument(
-        "--live", action="store_true", help=f"the live form; publishing needs {LIVE_TENANTS_ENV}"
+        "--live", action="store_true", help=f"the live form; needs {LIVE_TENANTS_ENV}"
     )
     parser.add_argument("--dry-run", action="store_true", help="no Meta calls, no writes")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
@@ -265,21 +317,33 @@ def main(
     if args.rotate_key and args.live:
         parser.error("--rotate-key es por número: quita --live")
 
+    ours = args.off or args.rotate_key  # all their output is in Spanish
     numbers = numbers_of(args.tenant)
     chosen = [n for n in numbers if args.phone is None or n[0] == args.phone]
     if len(chosen) != 1:
         if not numbers:
-            print("this business has no WhatsApp number; nothing done", file=sys.stderr)
+            none = "este negocio no tiene número de WhatsApp; no se hizo nada"
+            print(
+                none if ours else "this business has no WhatsApp number; nothing done",
+                file=sys.stderr,
+            )
         else:
             why = "several numbers: pass --phone" if args.phone is None else "no such --phone"
-            print(f"{why}; nothing done", file=sys.stderr)
+            if ours:
+                why = (
+                    "hay varios números: indica --phone"
+                    if args.phone is None
+                    else "ese --phone no existe"
+                )
+            print(f"{why}; {'no se hizo nada' if ours else 'nothing done'}", file=sys.stderr)
             for row_id, _, name in numbers:
                 print(f"  {row_id}  {name}", file=sys.stderr)
         return EXIT_USAGE
 
     # A published Flow cannot be undone: say whose it is before anything else.
+    business, number = ("negocio", "número") if ours else ("business", "number")
     print(
-        f"business: {business_name(args.tenant)} | number: {chosen[0][2]} {chosen[0][0]}",
+        f"{business}: {business_name(args.tenant)} | {number}: {chosen[0][2]} {chosen[0][0]}",
         flush=True,
     )
     if args.off:
@@ -291,23 +355,25 @@ def main(
         return EXIT_OK
     spec, live = load_default_spec(), None
     if args.live:
-        if args.publish and not args.dry_run:
-            try:
-                allowed = args.tenant in _live_tenants()
-            except ValueError:
-                print(
-                    f"{LIVE_TENANTS_ENV} tiene un valor que no es un UUID (van separados por "
-                    "comas); corrígelo; no se hizo nada",
-                    file=sys.stderr,
-                )
-                return EXIT_USAGE
-            if not allowed:
-                print(
-                    "este negocio no está autorizado para el formulario en vivo: agrega su id "
-                    f"a {LIVE_TENANTS_ENV}; no se hizo nada",
-                    file=sys.stderr,
-                )
-                return EXIT_USAGE
+        try:
+            allowed, malformed = args.tenant in _live_tenants(), False
+        except ValueError:
+            allowed, malformed = False, True
+        not_uuid = f"{LIVE_TENANTS_ENV} tiene un valor que no es un UUID (van separados por comas)"
+        if not allowed and args.dry_run:
+            why = not_uuid if malformed else f"este negocio no está en {LIVE_TENANTS_ENV}"
+            print(f"aviso: {why}; sin --dry-run se negaría")
+        elif malformed:
+            print(f"{not_uuid}; corrígelo; no se hizo nada", file=sys.stderr)
+            return EXIT_USAGE
+        elif not allowed:
+            print(
+                "no se hizo nada: este negocio no está autorizado para el formulario en vivo. "
+                f"Para autorizarlo, agrega {args.tenant} a {LIVE_TENANTS_ENV} en el entorno "
+                "donde corre este comando.",
+                file=sys.stderr,
+            )
+            return EXIT_USAGE
         fixed = next(iter(list_order_flows(args.tenant, chosen[0][0])), None)
         if fixed is None or fixed.spec is None or fixed.status not in SENDABLE_FLOW_STATUSES:
             print("a live form needs the published fixed form as fallback", file=sys.stderr)

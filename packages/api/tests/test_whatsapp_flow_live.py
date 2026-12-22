@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from qualify_api.whatsapp import flows_cli
+from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.flow_builder import (
     FlowSpecError,
     FormSpec,
@@ -396,7 +397,7 @@ def test_cli_live_is_not_published_with_nothing_on_sale(
     code = _live_cli(world, monkeypatch, fixed, "--publish", on_sale=False)
     assert code == flows_cli.EXIT_USAGE and world.meta.calls == calls
     assert "no product on sale" in capsys.readouterr().err
-    assert _live_cli(world, monkeypatch, fixed, on_sale=False) == 0  # a DRAFT reaches nobody
+    assert _live_cli(world, monkeypatch, fixed, on_sale=False) == 0  # without --publish: not sent
 
 
 @pytest.mark.parametrize("args", [("--publish",), ("--dry-run",)])
@@ -458,14 +459,14 @@ def test_cli_off_marks_live_replaced_by_the_fixed_form_without_calling_meta(
     assert world.repo.rows[live.id] == off
 
 
-def test_cli_off_refuses_without_a_fixed_form_that_can_be_sent(
+def test_cli_off_refuses_when_no_fixed_form_was_ever_published(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world, fixed, live = _on(monkeypatch)
-    world.repo.rows[fixed.id] = replace(fixed, status="BLOCKED")
+    world.repo.rows[fixed.id] = replace(fixed, status="DRAFT")  # never published
     assert _live_cli(world, monkeypatch, [], "--off") == flows_cli.EXIT_USAGE
     assert world.repo.rows[live.id].replaced_at is None
-    assert "no hay un formulario fijo" in capsys.readouterr().err
+    assert "ningún formulario fijo publicado" in capsys.readouterr().err
 
 
 def test_a_live_form_turned_off_is_deprecated_only_after_7_days_and_then_made_again(
@@ -529,11 +530,12 @@ def test_cli_publishes_live_only_for_listed_businesses(
     world = World()
     fixed = [world.run(publish=True).flow]
     calls = list(world.meta.calls)
-    code = _live_cli(world, monkeypatch, fixed, "--publish", allowed=allowed)
-    assert code == flows_cli.EXIT_USAGE and world.meta.calls == calls
-    assert message in capsys.readouterr().err
+    for args in (("--publish",), ()):  # without --publish too
+        code = _live_cli(world, monkeypatch, fixed, *args, allowed=allowed)
+        assert code == flows_cli.EXIT_USAGE and world.meta.calls == calls
+        assert message in capsys.readouterr().err
     assert _live_cli(world, monkeypatch, fixed, "--publish", "--dry-run", allowed=allowed) == 0
-    assert _live_cli(world, monkeypatch, fixed, allowed=allowed) == 0  # a DRAFT reaches nobody
+    assert "sin --dry-run se negaría" in capsys.readouterr().out
 
 
 class _Rotation:
@@ -564,6 +566,54 @@ def test_cli_rotate_key_rotates_and_says_what_meta_answers(
     assert flows_cli.main(args, keys=keys) == code
     ids = {"tenant_id": TENANT, "phone_row_id": PHONE}
     assert keys.calls == [("rotate", ids), ("status", ids)]
-    out = capsys.readouterr().out
-    assert signature in out and "PUBLIC-KEY-PEM" not in out
+    out, err = capsys.readouterr()
+    assert signature in out and "PUBLIC-KEY-PEM" not in out + err
+    assert (flows_cli.KEY_UNCONFIRMED in err) == (signature != "VALID")
     assert world.meta.calls == []
+
+
+@pytest.mark.parametrize(
+    "status, replaced, warning",
+    [
+        ("BLOCKED", False, "no reciben ninguno"),
+        ("THROTTLED", False, "10 clientes por hora"),
+        ("PUBLISHED", True, "versión anterior"),
+    ],
+)
+def test_cli_off_warns_about_the_fixed_form_customers_are_left_with(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    status: str,
+    replaced: bool,
+    warning: str,
+) -> None:
+    world, fixed, live = _on(monkeypatch)
+    at = datetime.now(UTC) if replaced else None
+    world.repo.rows[fixed.id] = replace(fixed, status=status, replaced_at=at)
+    assert _live_cli(world, monkeypatch, [], "--off", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert warning in out and "sin --dry-run" in out and "negocio: Bianki" in out
+    assert _live_cli(world, monkeypatch, [], "--off") == 0
+    assert warning in capsys.readouterr().out
+    assert world.repo.rows[live.id].replaced_by_flow_id == fixed.id
+
+
+@pytest.mark.parametrize("fails", ["rotate", "status"])
+def test_cli_rotate_key_only_says_the_key_changed_once_it_did(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fails: str
+) -> None:
+    class Failing(_Rotation):
+        async def rotate_key(self, **ids: UUID) -> object:
+            if fails == "rotate":
+                raise WhatsAppApiError("no", status=400)
+            return await super().rotate_key(**ids)
+
+        async def read_signature_status(self, **ids: UUID) -> FlowKeyStatus:
+            raise WhatsAppApiError("no", status=500)
+
+    monkeypatch.setattr(flows_cli, "business_name", lambda _: "Bianki")
+    monkeypatch.setattr(flows_cli, "numbers_of", lambda _: [(PHONE, CONNECTION, "+57 1")])
+    args = ["--tenant", str(TENANT), "--rotate-key"]
+    assert flows_cli.main(args, keys=Failing()) == flows_cli.EXIT_REFUSED
+    err = capsys.readouterr().err
+    assert "Meta rechazó" in err and (flows_cli.KEY_UNCONFIRMED in err) == (fails == "status")

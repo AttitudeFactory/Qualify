@@ -10,6 +10,7 @@ import pytest
 from qualify_shared.db.session import tenant_session
 
 from qualify_api.connections.crypto import DevEncryptor
+from qualify_api.whatsapp.client import FlowInfo
 from qualify_api.whatsapp.flow_builder import parse_spec
 from qualify_api.whatsapp.flow_keys import FlowKeyService, private_keys_for_number
 from qualify_api.whatsapp.flows import (
@@ -36,7 +37,7 @@ class LiveWorld(World):
 
     keys: list[str]
 
-    def go_live(self) -> FlowRecord:
+    def go_live(self, *, publish: bool = True) -> FlowRecord:
         self.keys = getattr(self, "keys", [])
         with tenant_session(self.tenant) as session:
             row = session.get(WhatsAppPhoneNumber, self.phone)
@@ -61,7 +62,7 @@ class LiveWorld(World):
                 connection_id=connection,
                 spec=parse_spec(list_order_flows(self.tenant, self.phone)[0].spec),
                 templates=NoTemplates(),
-                publish=True,
+                publish=publish,
                 live=LiveEndpoint(
                     "https://q.test", FlowKeyService(clients, DevEncryptor()).ensure_key
                 ),
@@ -69,6 +70,14 @@ class LiveWorld(World):
         )
         assert result.flow is not None
         return result.flow
+
+    def turn_off(self) -> tuple[list[FlowRecord], FlowRecord | None]:
+        with tenant_session(self.tenant) as session:
+            row = session.get(WhatsAppPhoneNumber, self.phone)
+            assert row is not None
+            ref, connection = WabaRef(row.waba_id, row.id), row.connection_id
+        service = FlowService(repo, None, lambda **_: ref, chats=None)  # type: ignore[arg-type]
+        return service.turn_off_live(tenant_id=self.tenant, connection_id=connection)
 
     def sent(self) -> tuple[Any, bool] | None:
         """What the menu sends, as the webhook worker reads it."""
@@ -187,22 +196,48 @@ def test_turning_live_off_sends_the_fixed_form_and_publishing_turns_it_on_again(
     world: LiveWorld,
 ) -> None:
     fixed, live = world.fixed(), world.go_live()
-    with tenant_session(world.tenant) as session:
-        row = session.get(WhatsAppPhoneNumber, world.phone)
-        assert row is not None
-        ref, connection = WabaRef(row.waba_id, row.id), row.connection_id
-    service = FlowService(repo, None, lambda **_: ref, chats=None)  # type: ignore[arg-type]
     calls = list(world.meta.calls)
-    turned, stays = service.turn_off_live(tenant_id=world.tenant, connection_id=connection)
-    assert ([f.id for f in turned], stays.id) == ([live.id], fixed.id)
+    turned, stays = world.turn_off()
+    assert ([f.id for f in turned], stays and stays.id) == ([live.id], fixed.id)
     assert world.sent() == (fixed.id, False) and world.meta.calls == calls
     off = repo.get(tenant_id=world.tenant, flow_id=live.id)
     assert off is not None and off.replaced_by_flow_id == fixed.id and off.replaced_at
     assert load_flow_spec(world.tenant, live.id) is not None  # open forms keep working
-    assert service.turn_off_live(tenant_id=world.tenant, connection_id=connection) == ([], None)
+    assert world.turn_off() == ([], None)
+    # The owner publishing again never brings back a live form turned off.
+    form = world.load()
+    edited = world.save(_titled(form.draft, "Tu pedido"), form.revision)
+    assert world.publish(edited.revision).status == "published"
+    back_again = world.save(_titled(edited.draft, "Hacer pedido"), edited.revision)
+    assert world.publish(back_again.revision).status == "published"
+    assert world.sent() == (fixed.id, False)
 
     assert world.go_live().id == live.id
     assert world.sent() == (live.id, True)
     back = repo.get(tenant_id=world.tenant, flow_id=live.id)
     assert back is not None and back.replaced_at is None and back.replaced_by_flow_id is None
     assert len(world.keys) == 1
+
+
+def test_a_live_draft_turned_off_is_not_sent_once_meta_publishes_it(world: LiveWorld) -> None:
+    fixed, draft = world.fixed(), world.go_live(publish=False)
+    assert draft.status == "DRAFT"
+    turned, _ = world.turn_off()
+    assert [f.id for f in turned] == [draft.id]
+    world.status_of(draft, "PUBLISHED")  # by hand, at Meta
+    assert world.sent() == (fixed.id, False)
+
+
+def test_live_without_publish_never_activates_a_form_meta_already_publishes(
+    world: LiveWorld,
+) -> None:
+    fixed, draft = world.fixed(), world.go_live(publish=False)
+
+    async def published(waba_id: str) -> list[FlowInfo]:  # a publish whose answer was lost
+        return [FlowInfo(id=draft.meta_flow_id, name=draft.name, status="PUBLISHED")]
+
+    world.meta.list_flows = published  # type: ignore[method-assign]
+    again = world.go_live(publish=False)
+    assert (again.id, again.status) == (draft.id, "PUBLISHED")
+    assert world.sent() == (fixed.id, False)
+    assert world.go_live().id == draft.id and world.sent() == (draft.id, True)

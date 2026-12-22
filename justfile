@@ -224,7 +224,7 @@ whatsapp-smoke *args:
 # docs/diseno-whatsapp-flows-produccion.md §1). Calls Meta for real; --publish cannot be undone.
 # Locally always against the test WABA. --phone only when the business has several numbers.
 #   just wa-flow-create --tenant <uuid> [--phone <phone_number_row_id>] [--publish] [--dry-run]
-#   just wa-flow-create --tenant <uuid> --live [--publish] [--dry-run]   # live form; publishing needs QUALIFY_FLOWS_LIVE_TENANTS
+#   just wa-flow-create --tenant <uuid> --live [--publish] [--dry-run]   # live form; needs QUALIFY_FLOWS_LIVE_TENANTS
 #   just wa-flow-create --tenant <uuid> --live --off [--dry-run]         # off switch, no Meta call
 #   just wa-flow-create --tenant <uuid> --rotate-key [--dry-run]         # new encryption key (calls Meta)
 #   just wa-flow-create --tenant <uuid> --deprecate-replaced [--dry-run]   # forms replaced 7+ days ago

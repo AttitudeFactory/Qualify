@@ -24,6 +24,7 @@ from qualify_api.whatsapp.client import (
 )
 from qualify_api.whatsapp.flow_builder import compile_spec, load_default_spec, spec_hash
 from qualify_api.whatsapp.flows import (
+    LISTED_ORDER_FLOW_STATUSES,
     FlowBusy,
     FlowNotReady,
     FlowRecord,
@@ -86,6 +87,14 @@ class Repo:
                 self.rows[row.id] = replace(
                     row, replaced_by_flow_id=flow_id, replaced_at=datetime.now(UTC)
                 )
+
+    def order_forms(self, *, tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]:
+        rows = [
+            r
+            for r in self.rows.values()
+            if r.endpoint_mode == "none" and r.status in LISTED_ORDER_FLOW_STATUSES
+        ]
+        return sorted(rows, key=lambda r: r.replaced_at is not None)
 
     def mark_replaced(self, *, tenant_id: UUID, flow_id: UUID, by_flow_id: UUID) -> None:
         if self.rows[flow_id].replaced_at is None:
