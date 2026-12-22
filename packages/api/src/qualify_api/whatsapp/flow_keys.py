@@ -9,7 +9,8 @@ encrypted with the same `Encryptor` as `oauth_credentials`.
   The number's NEWEST row is always the one to have at Meta: `ensure_key`, `rotate_key` and an
   alert all finish an interrupted upload instead of generating another pair.
 - **`private_keys_for_number` returns every key a request may still use**: the newest first
-  (one whose upload is unconfirmed included), then keys replaced less than 24 h ago.
+  (one whose upload is unconfirmed included), then keys replaced less than 24 h ago. Older
+  ones are deleted by the number's next `ensure_key` or `rotate_key`.
 - **One operation per number at a time**, by a transaction advisory lock held during the call
   to Meta (as `ads.reads_cli`): a concurrent caller gets `FlowKeyBusy` and may retry. A crash
   releases it.
@@ -35,7 +36,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
-from qualify_api.connections.credential_reader import read_flow_key_ciphertexts
+from qualify_api.connections.credential_reader import (
+    erase_expired_flow_keys,
+    read_flow_key_ciphertexts,
+)
 from qualify_api.connections.crypto import DevEncryptor, Encryptor
 from qualify_api.whatsapp.outbox import ClientFactory
 
@@ -193,7 +197,8 @@ class FlowKeyService:
         self._encryptor = encryptor
 
     async def ensure_key(self, *, tenant_id: UUID, phone_row_id: UUID) -> FlowKey:
-        """The number's key, uploaded. Does nothing when it already is."""
+        """The number's key, uploaded. Uploads nothing when it already is — also after the
+        number is registered again, when Meta needs the key anew: use `rotate_key` then."""
         return await self._put(tenant_id, phone_row_id, rotate=False)
 
     async def rotate_key(self, *, tenant_id: UUID, phone_row_id: UUID) -> FlowKey:
@@ -204,6 +209,7 @@ class FlowKeyService:
     async def _put(self, tenant_id: UUID, phone_row_id: UUID, *, rotate: bool) -> FlowKey:
         connection_id = await asyncio.to_thread(_connection_of, tenant_id, phone_row_id)
         with _number_lock(tenant_id, phone_row_id):
+            await asyncio.to_thread(erase_expired_flow_keys, tenant_id, phone_row_id)
             key = await asyncio.to_thread(_newest, tenant_id, phone_row_id)
             if key is not None and key.uploaded and not rotate:
                 return key

@@ -15,7 +15,8 @@ One row per key pair, in three states:
   the upload so a crash never leaves Meta with a key Qualify lost. At most one per number
   (`uq_wa_flow_key_pending`).
 - `uploaded_at` set, `rotated_at` NULL: the key in use, at most one (`uq_wa_flow_key_current`).
-- `rotated_at` set: replaced then; still valid for 24 h for requests in flight.
+- `rotated_at` set: replaced then; still valid for 24 h for requests in flight, and deleted
+  by the number's next ensure or rotation after that.
 
 `meta_signature_status` is Meta's `business_public_key_signature_status` verbatim, not a
 closed CHECK. `last_alert_event_id` is the last `flows` webhook event that re-uploaded this
@@ -25,8 +26,8 @@ Tenancy: `tenant_id` NOT NULL, composite FK to `whatsapp_phone_numbers(id, tenan
 RLS ENABLE + FORCE and the house NULLIF policy (R7).
 
 Grants, as 0002: `qualify_app` INSERTs, reads every column EXCEPT `ciphertext`/`key_id` and
-updates only the state columns; `qualify_credential` alone reads `ciphertext`/`key_id`.
-Nobody else has any grant and nobody may DELETE.
+updates only the state columns; `qualify_credential` alone reads `ciphertext`/`key_id` and
+DELETEs (expired keys). Nobody else has any grant.
 
 Downgrade drops the table: the private keys are lost, and live Flows need a new key.
 """
@@ -120,6 +121,7 @@ def upgrade() -> None:
         f"GRANT SELECT ({', '.join(_CREDENTIAL_COLUMNS)}) ON whatsapp_flow_keys "
         "TO qualify_credential;"
     )
+    op.execute("GRANT DELETE ON whatsapp_flow_keys TO qualify_credential;")
     # NULLIF is load-bearing (R7) — see 0001's `_enable_rls`.
     op.execute("ALTER TABLE whatsapp_flow_keys ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE whatsapp_flow_keys FORCE ROW LEVEL SECURITY;")

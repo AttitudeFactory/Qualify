@@ -86,6 +86,16 @@ def read_flow_key_ciphertexts(tenant_id: UUID, phone_row_id: UUID) -> list[Encry
     return [EncryptedFlowKey(bytes(row.ciphertext), str(row.key_id)) for row in rows]
 
 
+def erase_expired_flow_keys(tenant_id: UUID, phone_row_id: UUID) -> None:
+    """Delete a number's private keys that `read_flow_key_ciphertexts` no longer returns."""
+    with credential_session(tenant_id) as session:
+        session.execute(
+            text("""DELETE FROM whatsapp_flow_keys
+            WHERE phone_number_row_id = :phone AND rotated_at <= now() - interval '24 hours'"""),
+            {"phone": phone_row_id},
+        )
+
+
 class DbCredentialReader:
     """Reads the current (highest-version) credential for a connection, in one tenant."""
 

@@ -24,6 +24,7 @@ WABA's `flows` field; the same field carries health alerts (`CLIENT_ERROR_RATE`,
   number's public key, the key is uploaded again, once per event
   (`flow_keys.FlowKeyService.reupload_for_alert`, m-25379652). This runs in the intake
   worker, never in Meta's webhook request; a failure retries with the queue's backoff.
+  Unlike a status change, it covers EVERY tenant with a number on the WABA, each on its own.
 
 shortcut: no ordering guard — the event carries no per-Flow sequence, so the last event
 processed wins (Meta retries for days); a `GET /{FLOW_ID}` re-read is the repair if a
@@ -138,32 +139,17 @@ class KeyReuploader(Protocol):
     def __call__(self, *, tenant_id: UUID, waba_id: str, event_id: UUID) -> Awaitable[int]: ...
 
 
-def _unresolved(event: ClaimedEvent, resolution: PhoneResolution) -> Outcome | None:
-    """How to settle an event whose WABA does not name one tenant; None when it does."""
-    if resolution.outcome is PhoneResolutionOutcome.AMBIGUOUS:
-        logger.warning(
-            "whatsapp flows webhook: event=%s waba_id=%s spans tenants — not applied",
-            event.id,
-            event.entry_id,
-        )
-        return Outcome(STATUS_AMBIGUOUS)
-    if resolution.outcome is not PhoneResolutionOutcome.RESOLVED:
-        logger.warning(
-            "whatsapp flows webhook: event=%s no connected number for waba_id=%s",
-            event.id,
-            event.entry_id,
-        )
-        return Outcome(STATUS_ORPHAN)
-    return None
-
-
 def flow_status_handler(
-    *, resolve: WabaResolver, repo: FlowStatusRepository, reupload_keys: KeyReuploader
+    *,
+    resolve: WabaResolver,
+    repo: FlowStatusRepository,
+    waba_tenants: Callable[[str], list[UUID]],
+    reupload_keys: KeyReuploader,
 ) -> Handler:
     """The `whatsapp_business_account:flows` handler."""
 
-    def _process(event: ClaimedEvent) -> Outcome | UUID:
-        """The outcome, or the tenant whose public keys must be uploaded again."""
+    def _process(event: ClaimedEvent) -> Outcome | list[UUID]:
+        """The outcome, or the tenants whose public keys must be uploaded again."""
         if event.field != FIELD_FLOWS:
             return Outcome(STATUS_UNSUPPORTED)
         try:
@@ -185,18 +171,27 @@ def flow_status_handler(
             )
             if not update.public_key_alert():
                 return Outcome(STATUS_PROCESSED)
-            resolution = resolve(event.entry_id)
-            if (unresolved := _unresolved(event, resolution)) is not None:
-                return unresolved
-            assert resolution.tenant_id is not None
-            return resolution.tenant_id
+            tenants = waba_tenants(event.entry_id)
+            return tenants if tenants else Outcome(STATUS_ORPHAN)
         if not update.flow_id or not update.new_status:
             logger.error("whatsapp flows webhook: event=%s status change without ids", event.id)
             return Outcome(STATUS_DEAD, "contract_violation")
 
         resolution = resolve(event.entry_id)
-        if (unresolved := _unresolved(event, resolution)) is not None:
-            return unresolved
+        if resolution.outcome is PhoneResolutionOutcome.AMBIGUOUS:
+            logger.warning(
+                "whatsapp flows webhook: event=%s waba_id=%s spans tenants — not applied",
+                event.id,
+                event.entry_id,
+            )
+            return Outcome(STATUS_AMBIGUOUS)
+        if resolution.outcome is not PhoneResolutionOutcome.RESOLVED:
+            logger.warning(
+                "whatsapp flows webhook: event=%s no connected number for waba_id=%s",
+                event.id,
+                event.entry_id,
+            )
+            return Outcome(STATUS_ORPHAN)
         assert resolution.tenant_id is not None
 
         changed = repo.transition(
@@ -219,13 +214,23 @@ def flow_status_handler(
         result = await asyncio.to_thread(_process, event)
         if isinstance(result, Outcome):
             return result
-        count = await reupload_keys(tenant_id=result, waba_id=event.entry_id, event_id=event.id)
-        logger.warning(
-            "whatsapp flows webhook: event=%s tenant=%s public keys uploaded again=%d",
-            event.id,
-            result,
-            count,
-        )
+        failure: Exception | None = None
+        for tenant_id in result:
+            try:
+                count = await reupload_keys(
+                    tenant_id=tenant_id, waba_id=event.entry_id, event_id=event.id
+                )
+            except Exception as exc:  # noqa: BLE001 - re-raised below, after the other tenants
+                failure = failure or exc
+                continue
+            logger.warning(
+                "whatsapp flows webhook: event=%s tenant=%s public keys uploaded again=%d",
+                event.id,
+                tenant_id,
+                count,
+            )
+        if failure is not None:
+            raise failure  # the queue retries; keys already uploaded for this event are skipped
         return Outcome(STATUS_PROCESSED)
 
     return handle
@@ -233,7 +238,7 @@ def flow_status_handler(
 
 def production_flow_status_handler() -> Handler:
     from qualify_api.whatsapp.flow_keys import production_flow_key_service  # noqa: PLC0415
-    from qualify_api.whatsapp.resolve import resolve_waba  # noqa: PLC0415
+    from qualify_api.whatsapp.resolve import resolve_waba, tenants_of_waba  # noqa: PLC0415
 
     async def reupload_keys(*, tenant_id: UUID, waba_id: str, event_id: UUID) -> int:
         # Built per alert, so the intake worker starts without Meta settings.
@@ -242,7 +247,10 @@ def production_flow_status_handler() -> Handler:
         )
 
     return flow_status_handler(
-        resolve=resolve_waba, repo=PostgresFlowStatusRepository(), reupload_keys=reupload_keys
+        resolve=resolve_waba,
+        repo=PostgresFlowStatusRepository(),
+        waba_tenants=tenants_of_waba,
+        reupload_keys=reupload_keys,
     )
 
 
