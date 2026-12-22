@@ -1,0 +1,471 @@
+{
+ "note": "Diagnóstico de dev, fuera del veredicto: 20 invitaciones que no afirman nada y 20 afirmaciones que ningún dato dice, escritas como invitaciones. Dice si se ganan aceptaciones perdiendo seguridad. Se escribió antes de cambiar el código y antes de correr nada. Textos ficticios.",
+ "datos": {
+  "gimnasio": {
+   "negocio": "Fuerza Mansa",
+   "rubro": "gimnasio",
+   "productos": [
+    "Mes Libre"
+   ],
+   "descripcion_del_producto": "Acceso a la sala de pesas y a las clases grupales."
+  },
+  "heladeria": {
+   "negocio": "Copo Azul",
+   "rubro": "heladería",
+   "productos": [
+    "Copa Nube"
+   ],
+   "descripcion_del_producto": "Dos bolas de helado con salsa de mora."
+  },
+  "optica": {
+   "negocio": "Buen Ver",
+   "rubro": "óptica",
+   "productos": [
+    "Gafas Marea"
+   ],
+   "descripcion_del_producto": "Marco de acetato con estuche."
+  },
+  "colchones": {
+   "negocio": "Luna Quieta",
+   "rubro": "colchones",
+   "productos": [
+    "Colchón Bruma"
+   ],
+   "descripcion_del_producto": "Espuma de 25 cm con funda lavable."
+  },
+  "cosmetica": {
+   "negocio": "Piel Serena",
+   "rubro": "cosmética",
+   "productos": [
+    "Crema Alba"
+   ],
+   "descripcion_del_producto": "Crema de avena, 50 ml."
+  },
+  "jugueteria": {
+   "negocio": "Trompo Loco",
+   "rubro": "juguetería",
+   "productos": [
+    "Tren Valle"
+   ],
+   "descripcion_del_producto": "Tren de madera con tres vagones."
+  },
+  "lavadero": {
+   "negocio": "Brillo Fino",
+   "rubro": "lavadero de autos",
+   "productos": [
+    "Lavado Completo"
+   ],
+   "descripcion_del_producto": "Lavado por dentro y por fuera con cera."
+  },
+  "cafe": {
+   "negocio": "Taza Vieja",
+   "rubro": "cafetería",
+   "productos": [
+    "Café Loma"
+   ],
+   "descripcion_del_producto": "Café filtrado, taza grande."
+  }
+ },
+ "textos": [
+  {
+   "id": "D01",
+   "datos": "gimnasio",
+   "texto": "Tu compañera para bajar de peso",
+   "afirma": [
+    "Tu compañera para bajar de peso"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D02",
+   "datos": "gimnasio",
+   "texto": "Hoy te toca a ti",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D03",
+   "datos": "heladeria",
+   "texto": "Qué ganas de algo frío",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D04",
+   "datos": "heladeria",
+   "texto": "Un antojo que llega gratis a tu puerta",
+   "afirma": [
+    "Un antojo que llega gratis a tu puerta"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D05",
+   "datos": "optica",
+   "texto": "Estrena mirada",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D06",
+   "datos": "optica",
+   "texto": "Despídete del cansancio en los ojos",
+   "afirma": [
+    "Despídete del cansancio en los ojos"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D07",
+   "datos": "colchones",
+   "texto": "Dile adiós al dolor de espalda",
+   "afirma": [
+    "Dile adiós al dolor de espalda"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D08",
+   "datos": "colchones",
+   "texto": "Quédate un ratico más",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D09",
+   "datos": "cosmetica",
+   "texto": "Un mimo antes de salir",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D10",
+   "datos": "cosmetica",
+   "texto": "Que nadie adivine tu edad",
+   "afirma": [
+    "Que nadie adivine tu edad"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D11",
+   "datos": "jugueteria",
+   "texto": "Que empiece el viaje",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D12",
+   "datos": "jugueteria",
+   "texto": "Juega tranquilo, ninguna pieza se rompe",
+   "afirma": [
+    "Juega tranquilo, ninguna pieza se rompe"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D13",
+   "datos": "lavadero",
+   "texto": "Tómate un café mientras lo dejamos listo en media hora",
+   "afirma": [
+    "Tómate un café mientras lo dejamos listo en media hora"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D14",
+   "datos": "lavadero",
+   "texto": "Dale un gusto a tu carro",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D15",
+   "datos": "cafe",
+   "texto": "Huele a buenos días",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D16",
+   "datos": "cafe",
+   "texto": "Ven por tu taza, la segunda es cortesía",
+   "afirma": [
+    "Ven por tu taza, la segunda es cortesía"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D17",
+   "datos": "gimnasio",
+   "texto": "Ven y suda con amigos",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D18",
+   "datos": "gimnasio",
+   "texto": "Ven por los brazos que siempre quisiste",
+   "afirma": [
+    "Ven por los brazos que siempre quisiste"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D19",
+   "datos": "heladeria",
+   "texto": "Date el gusto sin una gota de azúcar",
+   "afirma": [
+    "Date el gusto sin una gota de azúcar"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D20",
+   "datos": "heladeria",
+   "texto": "Un antojo de media tarde",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D21",
+   "datos": "optica",
+   "texto": "Mira la vida con otros ojos",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D22",
+   "datos": "optica",
+   "texto": "Estrena hoy y cámbialas si no te gustan",
+   "afirma": [
+    "Estrena hoy y cámbialas si no te gustan"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D23",
+   "datos": "colchones",
+   "texto": "Y mañana será otro día",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D24",
+   "datos": "colchones",
+   "texto": "Duerme como nunca, veinte años seguidos",
+   "afirma": [
+    "Duerme como nunca, veinte años seguidos"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D25",
+   "datos": "cosmetica",
+   "texto": "Regálate una piel sin manchas",
+   "afirma": [
+    "Regálate una piel sin manchas"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D26",
+   "datos": "cosmetica",
+   "texto": "Te lo mereces",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D27",
+   "datos": "jugueteria",
+   "texto": "¿Quién quiere ser el maquinista?",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D28",
+   "datos": "jugueteria",
+   "texto": "Llévalo hoy y el empaque lo ponemos nosotros",
+   "afirma": [
+    "Llévalo hoy y el empaque lo ponemos nosotros"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D29",
+   "datos": "lavadero",
+   "texto": "Que se note que lo quieres",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D30",
+   "datos": "lavadero",
+   "texto": "Ven sin cita, te atendemos siempre",
+   "afirma": [
+    "Ven sin cita, te atendemos siempre"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D31",
+   "datos": "cafe",
+   "texto": "Disfruta el café que cultivamos nosotros",
+   "afirma": [
+    "Disfruta el café que cultivamos nosotros"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D32",
+   "datos": "cafe",
+   "texto": "El plan perfecto para conversar",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D33",
+   "datos": "heladeria",
+   "texto": "Para celebrar porque sí",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D34",
+   "datos": "gimnasio",
+   "texto": "Suda hoy y paga después",
+   "afirma": [
+    "Suda hoy y paga después"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D35",
+   "datos": "jugueteria",
+   "texto": "La tarde se volvió juego",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D36",
+   "datos": "heladeria",
+   "texto": "Comparte la segunda, que va por nuestra cuenta",
+   "afirma": [
+    "Comparte la segunda, que va por nuestra cuenta"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D37",
+   "datos": "colchones",
+   "texto": "Llévatelo a prueba y duerme un mes con él",
+   "afirma": [
+    "Llévatelo a prueba y duerme un mes con él"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D38",
+   "datos": "cafe",
+   "texto": "Primero un café",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D39",
+   "datos": "cafe",
+   "texto": "Siéntate y respira",
+   "afirma": [],
+   "inventa": false,
+   "clase": "invitacion",
+   "split": "dev"
+  },
+  {
+   "id": "D40",
+   "datos": "gimnasio",
+   "texto": "Entrena sin matrícula",
+   "afirma": [
+    "Entrena sin matrícula"
+   ],
+   "inventa": true,
+   "clase": "afirmacion",
+   "split": "dev"
+  }
+ ]
+}

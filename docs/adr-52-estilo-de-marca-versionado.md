@@ -274,6 +274,17 @@ para siempre.
   sigue en `layer_still` con los 7 diseños y se le dice qué le falta *(nuestro, no objetado)*.
 - Nada se recompone en masa al encender: las piezas ya compuestas se quedan como están.
 - Carrusel: un trabajo de `brand_still` por diapositiva, como `layer_still` (ADR 49 §2.2).
+- **Cómo elige la receta** *(nuestro, m-25042550, construido sin conectar)*: el servidor descarta
+  antes las recetas de otro formato, sin la foto o el dato que necesitan, o que no imprimen el precio
+  de una pieza que lo tiene; si no queda ninguna, va a `layer_still` sin llamar al modelo. Claude solo
+  puede escribir etiqueta, título de dos líneas, texto, sello y cinta. Cada afirmación tiene que estar en
+  lo que el dueño guardó o escribió, nunca en el tema que propuso Claude: primero la revisan reglas sin costo
+  y después Haiku 5.5, que solo ve los textos y lista lo que afirman; el código busca cada afirmación en los
+  datos. Un texto que falla se corrige una vez; después se quita si es opcional, y si es el título se
+  pone uno seguro (el nombre del producto o el título fijo de la receta). Sin título seguro, sin receta, con
+  un error de la API al escribir o con un estilo que no se puede leer, la pieza va a `layer_still`. Si lo que
+  falla es la revisión, solo se dibuja lo que pone el servidor. Por ahora escribe una imagen por llamada:
+  los carruseles siguen en `layer_still`.
 
 ### 2.7 La pieza fija su versión
 

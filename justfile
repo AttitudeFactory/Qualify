@@ -715,6 +715,12 @@ eval-mejorar-texto *args:
 eval-niveles *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/niveles_consciencia/run_experiment.py {{args}}
 
+# m-25042550: the layer that picks a recipe of the brand's style vs today's generic layer.
+# Without `--i-have-spend-authorization` it only quotes; US$1.50 is the cap of every run together,
+# kept in `~/.qualify-evals/capa_estilo.jsonl` (created once with `--create-ledger`).
+eval-capa-estilo *args:
+    PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/capa_estilo/run.py {{args}}
+
 eval-voz *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/voice_ai/run_experiment.py {{args}}
 

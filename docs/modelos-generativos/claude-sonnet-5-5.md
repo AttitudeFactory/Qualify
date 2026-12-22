@@ -144,3 +144,17 @@ Detalle: [`pruebas.md` § MEJORAR-TEXTO-002](pruebas.md#mejorar-texto-002).
 **Primera pieza real en producción (CAPA-004, 2026-11-17):** Bianki, una «Imagen» 4:5 con `capa-v4`: la llamada tardó ~9 s y el render 3,0 s; la pieza salió bien, con dos caídas del compositor (foto achicada en `band`, palabra de acento sin contraste). Su costo no quedó en el registro de la pieza (error m-25042157, arreglado en su rama: cada llamada que consumió tokens queda como una línea de la pieza, también una que falló después de pagar, cuyos tokens se guardan con el error del paso y los anota la pasada que termina). Por lectura del código, el registro de consumo de Claude (`_book_consumption`) anota la llamada; la fila en producción no se revisó. Una sola imagen: no es una medición.
 
 Detalle: [`pruebas.md` § CAPA-004](pruebas.md#capa-004), [§ CAPA-003](pruebas.md#capa-003), [§ CAPA-002](pruebas.md#capa-002) y [§ CAPA-001](pruebas.md#capa-001).
+
+## Uso CAPA-ESTILO: la capa elige una receta del estilo de la marca (m-25042550) — sin medir
+
+| Campo | Valor |
+|---|---|
+| Código | `qualify_api.creative.image_pipeline.style_layer.write_style_texts`, función de consumo `capa-de-texto`. **No está conectada**: la conecta m-25192166 |
+| Versión de prompt | `capa-estilo-v2`, **sin medir** |
+| Configuración | la de la capa: `claude-sonnet-5-5`, esfuerzo `low`, `max_tokens` 4.000, tope de US$0,25 por pieza compartido con la capa genérica. Herramienta estricta `escribir_receta`, con una rama cerrada (`anyOf`) por receta posible |
+| Datos | precio, horario, dirección, pagos, contacto, fotos y logo los pone el servidor; la herramienta no tiene campo para ellos |
+| Reintentos | una reparación; después se quitan los huecos opcionales que siguen mal, y un título que sigue mal se cambia por uno seguro (el nombre del producto o el título fijo de la receta). Si no hay título seguro, la pieza va a la capa genérica |
+| Segunda revisión | Haiku 5.5 (`revision-estilo-v4`) dice de qué tipo es cada frase y el código busca las que afirman algo en lo que el dueño guardó o escribió, nunca en el tema que propuso Claude: ver `claude-haiku-5-5.md`, REVISION-ESTILO |
+| Fallos | nunca lanza una excepción: un error de la API, una respuesta rechazada o un estilo que no se puede leer terminan en la capa genérica, con lo gastado en el resultado (`stats` y `spent_usd`). Si falla la reparación, se conserva la primera respuesta que tenga título válido |
+| Costo esperado [H] | ~US$0,015 por pieza, como `capa-v3`, más US$0,0004 a US$0,0008 de la segunda revisión; US$0 cuando ninguna receta sirve (no se llama) |
+| Medición pendiente | `just eval-capa-estilo` contra `capa-v5`: ~US$0,82 [H] sin reparaciones, con un tope de **US$1,50 para todas las corridas juntas**; test solo se abre si alcanza al precio medido en dev, por 1,5. La regla del veredicto y la división dev/test están escritas antes de correr en `packages/api/evals/capa_estilo/README.md`. Falta también comprobar en vivo que la API acepta el esquema con `anyOf` |
