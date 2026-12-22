@@ -48,12 +48,10 @@ import base64
 import logging
 import math
 import os
-import random
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -77,6 +75,7 @@ from qualify_api.claude_tools import (
     CallStats,
     ClaudeToolError,
     ClientFactory,
+    Deadline,
     DollarMeter,
     Meter,
     ModelConfig,
@@ -117,8 +116,6 @@ LAYER_DEADLINE_SECONDS = 240.0
 LAYER_ATTEMPT_SECONDS = 80.0
 #: A nudge or a repair starts only with at least this much of the deadline left.
 LAYER_MIN_TURN_SECONDS = 30.0
-#: The SDK's own default, done here so that retries stay inside the deadline.
-LAYER_MAX_RETRIES = 2
 #: The API's per-image limit is 5 MB; a base above it is not sent (no re-encoding here).
 MAX_IMAGE_BYTES = 4_500_000
 #: Image tokens, from Anthropic's vision docs («Calculate image costs»,
@@ -916,63 +913,8 @@ def _answer_slides(response: Any) -> tuple[Any, list[dict[str, Any]]] | None:
 
 
 def _layer_client(api_key: str) -> Any:
-    """The SDK's retries know nothing of a deadline: `_within` does them instead."""
+    """The SDK's retries know nothing of a deadline: the interceptor does them instead."""
     return default_client(api_key).with_options(max_retries=0)
-
-
-def _retry_wait(exc: Exception, attempt: int) -> float | None:
-    """Seconds to wait before trying again, or None: the SDK's retry policy (connection
-    errors and timeouts, 408, 409, 429, 5xx, its `x-should-retry` and `retry-after`)."""
-    import anthropic  # noqa: PLC0415 — lazy: optional dependency
-
-    headers: Mapping[str, str] = {}
-    if isinstance(exc, anthropic.APIStatusError):
-        headers = exc.response.headers
-        verdict = headers.get("x-should-retry")
-        transient = exc.status_code in (408, 409, 429) or exc.status_code >= 500
-        if verdict == "false" or (verdict != "true" and not transient):
-            return None
-    elif not isinstance(exc, anthropic.APIConnectionError):
-        return None
-    for name, unit in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
-        try:
-            asked = float(headers.get(name, "")) / unit
-        except ValueError:
-            continue
-        if asked > 0:
-            return asked
-    return min(0.5 * 2**attempt, 8.0) * (1 - 0.25 * random.random())
-
-
-def _within(
-    client: Any,
-    deadline: float,
-    clock: Callable[[], float],
-    sleep: Callable[[float], None],
-) -> Any:
-    """`client` with `messages.create` bounded by `deadline`: each attempt gets the lesser
-    of `LAYER_ATTEMPT_SECONDS` and what is left, and a retry whose wait does not fit is not
-    made (the last error is raised). One `create` for `create_turn`, so one budget
-    reservation and one trace whatever the retries. The SDK applies the timeout to each
-    network phase, not to the whole request; a non-streamed answer is one wait."""
-
-    def create(**kwargs: Any) -> Any:
-        import anthropic  # noqa: PLC0415
-
-        attempt = 0
-        while True:
-            seconds = min(LAYER_ATTEMPT_SECONDS, deadline - clock())
-            timeout = anthropic.Timeout(seconds, connect=min(5.0, seconds))
-            try:
-                return client.messages.create(**kwargs, timeout=timeout)
-            except Exception as exc:
-                wait = _retry_wait(exc, attempt)
-                if wait is None or attempt >= LAYER_MAX_RETRIES or clock() + wait >= deadline:
-                    raise
-                sleep(wait)
-                attempt += 1
-
-    return SimpleNamespace(messages=SimpleNamespace(create=create))
 
 
 @observability.traced("capa de texto", tags=("creative", "image_pipeline"))
@@ -995,8 +937,8 @@ def write_layers(
     for slide in request.slides:
         if slide.photo is not None and len(slide.photo) > MAX_IMAGE_BYTES:
             raise LayerError(f"the photo of position {slide.position} is over 5 MB")
-    deadline = clock() + LAYER_DEADLINE_SECONDS
-    client = _within((client_factory or _layer_client)(api_key), deadline, clock, sleep)
+    deadline = Deadline(LAYER_DEADLINE_SECONDS, LAYER_ATTEMPT_SECONDS, clock=clock, sleep=sleep)
+    client = (client_factory or _layer_client)(api_key)
     meter = Meter(config)
     if budget is None:  # the stage passes ONE meter for the whole piece (layer_run)
         budget = DollarMeter(LAYER_BUDGET_USD)
@@ -1054,13 +996,14 @@ def write_layers(
                 attribution=attribution,
                 budget=budget,
                 input_ceiling=bound["tokens"],
+                deadline=deadline,
             )
         except ClaudeToolError as exc:
             raise LayerError(str(exc), stats=exc.stats or meter.stats()) from exc
 
     response = turn()
     answer = _answer_slides(response)
-    if answer is None and deadline - clock() >= LAYER_MIN_TURN_SECONDS:
+    if answer is None and deadline.left() >= LAYER_MIN_TURN_SECONDS:
         nudge = f"Entrega la capa con {LAYER_TOOL}."
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": nudge})
@@ -1095,7 +1038,7 @@ def write_layers(
             broken[position] = f"{broken[position]}; {why}" if position in broken else why
     if broken:
         repaired = None
-        if deadline - clock() >= LAYER_MIN_TURN_SECONDS:
+        if deadline.left() >= LAYER_MIN_TURN_SECONDS:
             result.repairs = 1
             repair = (
                 "Corrige SOLO estas imágenes y vuelve a entregar la capa completa con "

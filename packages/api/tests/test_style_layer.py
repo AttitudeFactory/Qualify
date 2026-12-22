@@ -1330,7 +1330,9 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
     client = FakeClient(SimpleNamespace(**vars(_response(None))), _response(None))
     with pytest.raises(layer.LayerError):
         write_layers(_base(), api_key="k", client_factory=lambda _key: client)
-    sent = json.dumps(client.requests[0], sort_keys=True, ensure_ascii=False).encode()
+    request = dict(client.requests[0])
+    assert request.pop("timeout").read == 80.0  # a client option, not part of the request
+    sent = json.dumps(request, sort_keys=True, ensure_ascii=False).encode()
     assert hashlib.sha256(sent).hexdigest() == GENERIC_REQUEST
     users = []
     for path in SRC.rglob("*.py"):

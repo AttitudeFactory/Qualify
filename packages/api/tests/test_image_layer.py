@@ -6,11 +6,13 @@ price. A broken slide gets one repair turn, then the catalog's fallbacks."""
 from __future__ import annotations
 
 import threading
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import anthropic
+import httpx2
 import pytest
 
 from qualify_api import claude_tools
@@ -631,7 +633,7 @@ def test_a_529_storm_retries_twice_and_gives_up() -> None:
     client = SlowClient(clock, *[(1, _overloaded())] * 4)
     with pytest.raises(anthropic.APIStatusError):
         _write(client, clock)
-    assert len(client.requests) == 1 + layer.LAYER_MAX_RETRIES and clock.now < 10
+    assert len(client.requests) == 1 + claude_tools.Deadline.MAX_RETRIES and clock.now < 10
 
 
 def test_a_529_is_retried_and_a_wait_past_the_deadline_is_not() -> None:
@@ -646,3 +648,68 @@ def test_a_529_is_retried_and_a_wait_past_the_deadline_is_not() -> None:
 
 def test_the_layers_own_client_leaves_the_retries_to_the_deadline() -> None:
     assert layer._layer_client("k").max_retries == 0
+
+
+def test_retried_calls_are_booked_reserved_and_sent_like_one(no_ledger) -> None:  # noqa: ANN001
+    """Through the real SDK: the retries the interceptor makes under a deadline leave one
+    ledger row with its cost and business, one settled reservation, and the same bytes."""
+    bodies: list[bytes] = []
+    answer = {
+        "id": "msg_9",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-sonnet-5-5",
+        "stop_reason": "tool_use",
+        "content": [
+            {
+                "type": "tool_use",
+                "id": "t",
+                "name": "escribir_capa",
+                "input": {"slides": [_slide()]},
+            }
+        ],
+        "usage": {"input_tokens": 2_000, "output_tokens": 300},
+    }
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(request.content)
+        if len(bodies) < 3:
+            return httpx2.Response(529, json={"type": "error"})
+        return httpx2.Response(200, json=answer)
+
+    client = anthropic.Anthropic(
+        api_key="k",
+        max_retries=0,
+        http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(handler)),
+    )
+    budget = claude_tools.DollarMeter(layer.LAYER_BUDGET_USD)
+    result = write_layers(
+        _request(),
+        api_key="k",
+        client_factory=lambda _k: client,
+        budget=budget,
+        sleep=lambda _s: None,
+    )
+    assert len(bodies) == 3 and len(set(bodies)) == 1 and b"timeout" not in bodies[0]
+    (row,) = no_ledger
+    assert row.attribution.tenant_id == TENANT and row.attribution.brand_id == BRAND
+    assert row.cost_usd > 0 and row.response_id == "msg_9"
+    assert result.stats.turns == 1 and budget.reserved_usd == 0
+    assert float(budget.spent_usd) == pytest.approx(result.stats.cost_usd)
+
+
+def test_a_call_that_never_answers_keeps_its_one_reservation(no_ledger) -> None:  # noqa: ANN001
+    clock = Clock()
+    budget = claude_tools.DollarMeter(layer.LAYER_BUDGET_USD)
+    client = SlowClient(clock, *[(1, _overloaded())] * 3)
+    with pytest.raises(anthropic.APIStatusError):
+        write_layers(
+            _request(),
+            api_key="k",
+            client_factory=lambda _k: client,
+            budget=budget,
+            clock=clock,
+            sleep=clock.sleep,
+        )
+    assert no_ledger == [] and budget.reserved_usd == 0
+    assert 0 < budget.spent_usd < Decimal("0.10")  # one turn's worst case, not three
