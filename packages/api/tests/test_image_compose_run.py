@@ -759,6 +759,14 @@ def test_review1_the_catalog_decides_the_price_never_the_stale_line(
     assert price.provenance()["catalog_price_label"] == label
 
 
+@pytest.mark.parametrize(("line", "status"), [("", "hidden"), ("$12.000", "no_price_today")])
+def test_a_piece_without_a_price_still_knows_its_product(line: str, status: str) -> None:
+    mine = CatalogProduct(uuid4(), "Silla", has_price=False, price_text="")
+    other = CatalogProduct(uuid4(), "Silla Roble", has_price=True, price_text="$90.000")
+    offered, price = resolve_piece_price((other, mine), price_line=line, product_ref="silla")
+    assert offered == (mine,) and (price.status, price.label) == (status, "")
+
+
 def test_review1_a_stale_price_line_is_never_a_dead_end() -> None:
     """The product lost its price since the brief: the piece shows none — nothing required,
     the layer drawn without a price, no rewrite."""

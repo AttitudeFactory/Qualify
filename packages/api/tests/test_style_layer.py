@@ -888,7 +888,7 @@ YOGURT = ["Helado de yogur 8 oz", "Helado de yogur 12 oz"]
         ("Torta de coco", [f"Torta de coco para {n} personas" for n in (10, 20)], "Postres"),
         ("Cadena de plata", ["Cadena de plata 925 45 cm", "Cadena de plata 925 60 cm"], "Joyas"),
         ("Cadena de oro", ["Cadena de oro 18k 45 cm", "Cadena de oro 18k 60 cm"], "Joyas"),
-        ("Jugo de mora", ["Jugo de mora 1 litro dulce", "Jugo de mora 1 litro ácido"], "Bebidas"),
+        ("Café de olla", ["Café de olla 1 kilo claro", "Café de olla 1 kilo oscuro"], "Café"),
         ("Cadena de plata", ["Cadena de plata", "Cadena de plata laminada"], "Joyas"),  # whole
     ],
 )
