@@ -41,7 +41,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
 | 3 | m-25042555 generador de propuestas | creative-engineer (opus) | en construcción (`feat/m-25042555-generador-propuestas`, encadenada a m-25042551 (a)); migración 0206 si hace falta |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
-| 4 | m-25192166, m-25042552 | ver plan | pendiente |
+| 4 | m-25192166 la pieza usa el estilo activo | creative-engineer (opus) | diseño (solo lectura) en curso |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
 | 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | `c40aeb0a` aprobado en código; faltan 3 ajustes antes del PR: devolver `role="alert"` (`creative_pages.py:3875`), `ClipAvatarRefused.owner_message` e `InvalidTransition` en `approve_selected` |
 | 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | construido `a85e8541`: 12 propuestas sin cruces, piezas portadas con 0 píxeles de diferencia; revisión de código y UX (opus) en curso; duda abierta: títulos solo de contorno ; UX pide 5 ajustes (`eval-out/specs/m-25382003-ux.md`), se aplican con los de código. Después: m-25382366 (logo con fondo blanco, ideal antes de encender) y m-25382368 (más historias) |
