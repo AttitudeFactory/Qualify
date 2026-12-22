@@ -2,7 +2,7 @@
 //
 //   node scripts/brand-still-layout.mjs [BASE_URL] [PART/PARTS]   (exit 1 when a rule does not hold)
 //
-// It is long: `1/8` … `8/8` draw a part each, about a minute, and together the same as no part.
+// It is long: `1/20` … `20/20` draw a part each, about a minute, and together the same as no part.
 //
 // It draws every layout of the current recipe library with invented data and asserts what the
 // report measured on the page, with the library's own limits: nothing on the logo or the product,

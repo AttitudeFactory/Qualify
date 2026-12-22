@@ -38,7 +38,7 @@ from qualify_creative.brand_system.validator import (
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
     "recipe_library.v2.json": "5eb6b120d58432b65fafb497c31cc6e75e542e21ea7d1504df5a9eb4148c9c7a",
-    "recipe_library.v3.json": "a85d9ba5ddb95a250704268346f3c3096efb650c2abbd1ee0e542fe52d5b895d",
+    "recipe_library.v3.json": "13e89426ece746b96e9acb4d3cb167e3f804f1dbaa1bc4e1fd885915d09ff7e2",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -624,6 +624,22 @@ def test_v3_draws_a_photo_whole_and_no_product_carries_the_same_label_as_every_o
     assert library.legibility is not None and library.legibility.whole_photo
     for layout in (*library.variants, *library.companions):
         assert "{{tag}}" not in json.dumps(layout.recipe), layout.id
+
+
+def test_a_v3_story_has_its_words_on_top_and_its_photo_down_to_the_end() -> None:
+    """No half circle left with nothing on it, no colour over the photo, no empty end."""
+    library = load_library(3)
+    stories = [x for x in (*library.variants, *library.companions) if x.format == "9:16"]
+    assert len(stories) == 6
+    for story in stories:
+        blocks = story.recipe["blocks"]
+        assert not [b for b in blocks if b["type"] == "sun"], story.id
+        (photo,) = (b for b in blocks if b["type"] in ("photo", "product"))
+        top, bottom = photo["box"][1], photo["box"][1] + photo["box"][3]
+        assert bottom >= 0.9, story.id
+        assert all(b["box"][1] + b["box"][3] <= top for b in blocks if b["type"] == "text_stack")
+        clear = [v["at"] / 100 for v in photo.get("veil") or [] if v["alpha"] == 0]
+        assert not clear or min(at for at in clear if at > top) - top <= 0.06, story.id
 
 
 def test_a_companion_takes_the_longest_price_since_there_is_no_other_layout_to_go_to() -> None:

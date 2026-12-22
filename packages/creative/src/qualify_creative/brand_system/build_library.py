@@ -874,7 +874,7 @@ def _idea(title: int, text: int, gap: int) -> list[dict]:
 
 _NOTE = _i("note", slot="idea.note", size=32, max_chars=30)
 
-_V3_PRODUCT: list[dict] = [
+_V3_CHOSEN: list[dict] = [
     _variant(
         "product_hero.side",
         "4:5",
@@ -919,7 +919,7 @@ _V3_PRODUCT: list[dict] = [
             ),
             _titled((0.225, 0.04, 0.73, 0.245), [0.06, 0.085, 0.88, 0.2], 112),
             _b("product", (0.2, 0.295, 0.6, 0.37), 2, slot="product"),
-            _seal((0.71, 0.53, 0.19, 0.152), 12),
+            _seal((0.76, 0.52, 0.19, 0.152), 12),
             _b("sparkle", (0.08, 0.4, 0.06, 0.048), 4),
             _b("sparkle", (0.86, 0.38, 0.07, 0.056), 4),
             _b(
@@ -936,8 +936,121 @@ _V3_PRODUCT: list[dict] = [
             _b("ticker", (0, 0.925, 1, 0.06), 8, slot="ticker"),
         ],
     ),
+    _variant(
+        "story.full_photo",
+        "9:16",
+        [
+            _b(
+                "photo",
+                (0, 0.485, 1, 0.515),
+                1,
+                slot="story.photo",
+                focus=[0.5, 0.42],
+                saturate=1.1,
+                text_over=True,
+                veil=_veil(
+                    ("background", 0, 0),
+                    ("background", 0, 38),
+                    ("background", 1, 48.5),
+                    ("background", 0.92, 49.5),
+                    ("background", 0, 54),
+                    ("background", 0, 100),
+                ),
+            ),
+            _logo((0.07, 0.146, 0.17, 0.096), [0.07, 0.15, 0.5, 0.055], [0.07, 0.146, 0.14, 0.105]),
+            _b(
+                "text_stack",
+                (0.07, 0.256, 0.86, 0.236),
+                6,
+                align="left",
+                valign="center",
+                items=[
+                    _i("tag", slot="story.kicker", size=36),
+                    _i("headline", slot="story.title", size=112, space_before=12),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=64,
+                        shape="double",
+                        space_before=22,
+                        small_em=0.55,
+                    ),
+                    _i("note", slot="story.place", size=38, space_before=18),
+                ],
+            ),
+            _b("ticker", (0, 0.505, 1, 0.036), 6, slot="story.ticker"),
+        ],
+    ),
+    _variant(
+        "story.half_photo",
+        "9:16",
+        [
+            _b("photo", (0, 0.515, 1, 0.485), 1, slot="story.photo", focus=[0.5, 0.42]),
+            _logo(
+                (0.415, 0.146, 0.17, 0.096), [0.25, 0.15, 0.5, 0.055], [0.43, 0.146, 0.14, 0.105]
+            ),
+            _b(
+                "text_stack",
+                (0.08, 0.256, 0.84, 0.244),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i("tag", slot="story.kicker", size=36),
+                    _i("headline", slot="story.title", size=116, space_before=12),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=70,
+                        shape="rect",
+                        space_before=22,
+                        small_em=0.55,
+                    ),
+                    _i("note", slot="story.place", size=38, space_before=18),
+                ],
+            ),
+        ],
+    ),
+    _variant(
+        "story.framed_photo",
+        "9:16",
+        [
+            _logo((0.435, 0.146, 0.13, 0.073), [0.25, 0.148, 0.5, 0.05], [0.43, 0.146, 0.14, 0.09]),
+            _b(
+                "text_stack",
+                (0.08, 0.24, 0.84, 0.25),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i("tag", slot="story.kicker", size=36),
+                    _i("headline", slot="story.title", size=112, space_before=12),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=62,
+                        shape="pennant",
+                        space_before=22,
+                        small_em=0.55,
+                    ),
+                    _i("note", slot="story.place", size=38, space_before=18),
+                ],
+            ),
+            _b(
+                "photo",
+                (0.1, 0.52, 0.8, 0.385),
+                2,
+                slot="story.photo",
+                focus=[0.5, 0.42],
+                framed=True,
+                rotate_deg=-3,
+            ),
+            _b("sparkle", (0.88, 0.485, 0.07, 0.04), 4),
+            _b("sparkle", (0.05, 0.9, 0.07, 0.04), 4),
+        ],
+    ),
 ]
-_V3: list[dict] = [{v["id"]: v for v in _V3_PRODUCT}.get(v["id"], v) for v in _V2]
+_V3: list[dict] = [{v["id"]: v for v in _V3_CHOSEN}.get(v["id"], v) for v in _V2]
 
 #: What comes with each choice (m-25382506): the formats and topics no proposal names.
 _V3_COMPANIONS: list[dict] = [
@@ -960,7 +1073,7 @@ _V3_COMPANIONS: list[dict] = [
             _seal((0.79, 0.7, 0.19, 0.19), 10),
             _b(
                 "text_stack",
-                (0.06, 0.745, 0.61, 0.16),
+                (0.06, 0.745, 0.575, 0.16),
                 6,
                 align="left",
                 valign="center",
@@ -1024,44 +1137,33 @@ _V3_COMPANIONS: list[dict] = [
         "product_story.side",
         "9:16",
         [
-            _b("glow", (0.3, 0.3, 1.0, 0.45), 1, colors=["accent"]),
-            _b("sun", (0.55, 0.85, 0.7, 0.394), 0, colors=["pop", "pop"]),
-            _b("product", (0.42, 0.315, 0.6, 0.365), 3, slot="product"),
-            _logo((0.78, 0.15, 0.15, 0.084), [0.07, 0.15, 0.5, 0.045], [0.79, 0.15, 0.14, 0.14]),
+            _b("glow", (0.1, 0.42, 1.1, 0.55), 1, colors=["accent"]),
+            _b("product", (0.17, 0.53, 0.88, 0.375), 3, slot="product"),
+            _logo((0.78, 0.15, 0.15, 0.084), [0.07, 0.15, 0.5, 0.045], [0.79, 0.15, 0.14, 0.105]),
             _titled((0.07, 0.156, 0.69, 0.159), [0.07, 0.2, 0.86, 0.117], 108),
             _b(
                 "text_stack",
-                (0.07, 0.33, 0.34, 0.235),
+                (0.07, 0.322, 0.86, 0.18),
                 6,
                 align="left",
                 valign="center",
-                items=[_i("body", slot="product.description", size=40)],
+                items=[
+                    _i("body", slot="product.description", size=38, max_chars=72),
+                    _price(80, 18, with_ref=54),
+                ],
             ),
-            _seal((0.09, 0.575, 0.19, 0.107), -10),
-            _b("sparkle", (0.84, 0.7, 0.08, 0.045), 4),
-            _b(
-                "text_stack",
-                (0.07, 0.695, 0.75, 0.098),
-                6,
-                align="left",
-                valign="center",
-                items=[_price(82, 0, with_ref=60)],
-            ),
+            _seal((0.04, 0.515, 0.19, 0.107), -10),
+            _b("sparkle", (0.07, 0.86, 0.08, 0.045), 4),
         ],
     ),
     _companion(
         "product_story.center",
         "9:16",
         [
-            _b("sun", (0.25, 0.875, 0.5, 0.28), 0, colors=["pop", "pop"]),
-            _logo((0.43, 0.146, 0.14, 0.079), [0.25, 0.16, 0.5, 0.05], [0.44, 0.143, 0.12, 0.088]),
-            _b("product", (0.12, 0.235, 0.76, 0.335), 2, slot="product"),
-            _seal((0.76, 0.45, 0.19, 0.107), -8),
-            _b("sparkle", (0.07, 0.25, 0.07, 0.04), 4),
-            _b("sparkle", (0.87, 0.24, 0.06, 0.034), 4),
+            _logo((0.43, 0.146, 0.14, 0.079), [0.25, 0.16, 0.5, 0.05], [0.43, 0.143, 0.14, 0.105]),
             _b(
                 "text_stack",
-                (0.08, 0.58, 0.84, 0.213),
+                (0.08, 0.255, 0.84, 0.235),
                 6,
                 align="center",
                 valign="center",
@@ -1071,27 +1173,26 @@ _V3_COMPANIONS: list[dict] = [
                     _price(76, 20),
                 ],
             ),
+            _b("product", (0.08, 0.515, 0.84, 0.39), 2, slot="product"),
+            _seal((0.78, 0.505, 0.19, 0.107), -8),
+            _b("sparkle", (0.05, 0.5, 0.07, 0.04), 4),
+            _b("sparkle", (0.87, 0.9, 0.07, 0.04), 4),
         ],
     ),
     _companion(
         "product_story.title_top",
         "9:16",
         [
-            _b("sun", (-0.2, 0.86, 0.6, 0.3375), 0, colors=["pop", "pop"]),
             _logo(
                 (0.07, 0.152, 0.15, 0.084),
                 [0.07, 0.15, 0.5, 0.045],
-                [0.07, 0.15, 0.14, 0.14],
+                [0.07, 0.15, 0.14, 0.105],
                 turn=-6,
             ),
             _titled((0.25, 0.156, 0.68, 0.154), [0.07, 0.2, 0.86, 0.112], 108),
-            _b("product", (0.14, 0.315, 0.72, 0.287), 2, slot="product"),
-            _seal((0.77, 0.5, 0.19, 0.107), 12),
-            _b("sparkle", (0.05, 0.42, 0.07, 0.04), 4),
-            _b("sparkle", (0.88, 0.36, 0.07, 0.04), 4),
             _b(
                 "text_stack",
-                (0.08, 0.613, 0.84, 0.18),
+                (0.08, 0.318, 0.84, 0.18),
                 6,
                 align="center",
                 valign="center",
@@ -1100,6 +1201,10 @@ _V3_COMPANIONS: list[dict] = [
                     _price(80, 18, with_ref=54),
                 ],
             ),
+            _b("product", (0.08, 0.525, 0.84, 0.38), 2, slot="product"),
+            _seal((0.78, 0.51, 0.19, 0.107), 12),
+            _b("sparkle", (0.05, 0.51, 0.07, 0.04), 4),
+            _b("sparkle", (0.87, 0.9, 0.07, 0.04), 4),
         ],
     ),
     _companion(

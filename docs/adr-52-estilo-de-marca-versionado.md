@@ -248,6 +248,10 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
      foto, dentro de la imagen. Antes un círculo cortaba un frasco alto o una silla.
    - **La etiqueta de producto se escribe para cada pieza** (`product.kicker`) o no está; antes era la
      misma del estilo en todas. `tone.tags` queda sin uso en las recetas de producto.
+   - **En una historia, las palabras van arriba y la foto baja hasta el final** (las tres de `story` y
+     las tres de `product_story`). Con el texto debajo de la foto, el color tapaba la mitad del
+     producto y quedaban unos 400 px vacíos, porque bajo 1536 no puede ir texto; el medio círculo
+     del pie parecía un hueco donde faltaba algo y ya no se dibuja en ninguna.
    - **Cada hueco de una idea pide algo distinto.** `slots.py` dice qué escribir en cada uno
      (`Slot.about`) y para qué es la receta (`RecipeSlots.about`): el título no anuncia una lista que
      el texto no trae, y el texto no repite el título.
