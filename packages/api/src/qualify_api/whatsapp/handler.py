@@ -908,6 +908,7 @@ def whatsapp_messages_handler(
             mode="published",
             header=action.header,
             footer=action.footer,
+            live=flow.live,
         )
 
     def _flow_test(
