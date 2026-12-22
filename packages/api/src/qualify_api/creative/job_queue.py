@@ -68,9 +68,8 @@ KIND_STICKER_CHARACTER = "sticker_character"
 #: `enqueue_business_character_job`, on the same Seedream pool as the sticker characters.
 KIND_BUSINESS_CHARACTER = "business_character"
 #: m-25042551 (0205): one paid attempt at cutting out a product photo — ONE synchronous
-#: call (Seedream 5.0 pro, or Claude for the outline) whose subject is `product_cutout_id`.
-#: Enqueued only by `enqueue_product_cutout_job`, on the same Seedream pool: an outline takes
-#: a slot for ~10 s instead of a pool of its own.
+#: call (Seedream 5.0 pro) whose subject is `product_cutout_id`. Enqueued only by
+#: `enqueue_product_cutout_job`, on the same Seedream pool.
 KIND_PRODUCT_CUTOUT = "product_cutout"
 
 LANE_IMMEDIATE = "immediate"

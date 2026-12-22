@@ -397,11 +397,15 @@ Completa lo de arriba; donde no coincide, vale esto. Las diferencias de regla sa
 - **Tope diario: 25 fotos por negocio** (día del negocio), subidas o pedidas. El segundo intento y el
   contorno de una misma foto no cuentan aparte. Lo que pase del tope no se recorta solo; el dueño
   puede pedirlo al día siguiente.
-- **Costo por foto:** US$0,045; con segundo intento y contorno, ~US$0,11, y nunca más de US$0,17 (la
-  suma de sus cotizaciones). Con el tope, un negocio no pasa de ~US$4 al día. Ningún paso se paga dos
-  veces: el sello `vendor_request_started_at` se escribe antes de cada llamada.
-- **Un solo tipo de trabajo** (`product_cutout`) para los dos métodos, en la cola de Seedream. Si el
-  interruptor se apaga con trabajos en espera, terminan sin pagar.
+- **Costo por foto:** US$0,045; con segundo intento, US$0,09. Con el tope, un negocio no pasa de
+  ~US$2,25 al día. Ningún paso se paga dos veces: el sello `vendor_request_started_at` se escribe
+  antes de cada llamada.
+- **Un solo tipo de trabajo** (`product_cutout`), en la cola de Seedream. Si el interruptor se apaga
+  con trabajos en espera, terminan sin pagar.
+- **El contorno queda retirado** *(decisión del fundador, 2026-12-22, m-25388106)*: falló en las 12
+  fotos de RECORTE-005. No se abre ni se paga ninguno; «Probar de otra forma» es la otra clave, solo
+  si no se ha probado y la regla aceptó el primer recorte. Las filas `claude_outline` ya guardadas
+  siguen sirviendo (se usan, se aprueban, se rechazan).
 - **`QUALIFY_BRAND_STYLE`:** `on`, o una lista de UUID de **negocios** (`tenant_id`). Cualquier otro
   valor, o una lista con una entrada que no sea UUID, es apagado. Se lee solo en `brand_style_enabled`.
 

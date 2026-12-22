@@ -221,6 +221,9 @@ los comandos pagados exigen `--i-have-spend-authorization`.
 
 **Qué cambiar (propuesto, sin medir)**
 
+**Decidido el 2026-12-22 (m-25388106): el fundador retiró el contorno.** El punto 1 queda como
+se propuso entonces.
+
 1. **Retirar el contorno: es una propuesta y la decide el fundador**, que lo firmó como segunda opción.
    Mientras no decida, sigue como está. Se propone que no salga solo ni como «Probar de otra forma», y
    que si el color falla se use la foto completa.

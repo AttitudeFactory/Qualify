@@ -399,7 +399,8 @@ CAPA-004 A.
 
 **m-25042551 — Producto recortado (desbloqueada).** Como dueño del local de comida, quiero que mi
 producto aparezca recortado y grande sobre el color de mi marca, sin que cambie lo que vendo.
-Requisitos de la decisión firmada (`docs/decision-recorte-de-producto.md`):
+Requisitos de la decisión firmada (`docs/decision-recorte-de-producto.md`); el respaldo por contorno
+quedó retirado el 2026-12-22 (m-25388106, ADR 52 §2.8):
 - **Regla de clave:** verde por defecto; magenta si más del 2 % del centro de la foto tiene verde
   dominante; nunca azul. Corrección de borde según la clave y recorte de sombras pintadas en un tono
   de la clave.

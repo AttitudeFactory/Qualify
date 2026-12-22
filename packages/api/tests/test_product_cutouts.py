@@ -1,5 +1,5 @@
 """The product cutouts end to end, offline (m-25042551): what starts one, the steps, the
-owner's decisions and the money. Seedream and Claude are stubs; the pixels are synthetic and
+owner's decisions and the money. Seedream is a stub; the pixels are synthetic and
 go through the real rule (`judge_cut`)."""
 
 from __future__ import annotations
@@ -74,38 +74,6 @@ class Seedream:
         )
 
 
-SQUARE = [{"x": 0.25, "y": 0.25}, {"x": 0.75, "y": 0.25}, {"x": 0.75, "y": 0.75}]
-OUTLINE = {"polygons": [{"label": "copa", "points": SQUARE}]}
-
-
-class Claude:
-    def __init__(self) -> None:
-        self.answer: Any = OUTLINE
-        self.calls: list[dict[str, Any]] = []
-
-    @property
-    def messages(self) -> Claude:
-        return self
-
-    def create(self, **kwargs: Any) -> Any:
-        self.calls.append(kwargs)
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        block = SimpleNamespace(type="tool_use", name=ai.TOOL_NAME, input=self.answer, id="t")
-        return SimpleNamespace(
-            id="msg",
-            model="claude-sonnet-5-5",
-            stop_reason="tool_use",
-            content=[block],
-            usage=SimpleNamespace(
-                input_tokens=3000,
-                output_tokens=800,
-                cache_read_input_tokens=0,
-                cache_creation_input_tokens=0,
-            ),
-        )
-
-
 class Objects:
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
@@ -152,7 +120,7 @@ class World:
         self.service = cutouts.ProductCutoutService(
             self.repo, enabled=lambda _t: self.on, clock=lambda: NOW
         )
-        self.seedream, self.claude = Seedream(), Claude()
+        self.seedream = Seedream()
         self.objects, self.ledger = Objects(), Ledger()
         self.executor = ai.ProductCutoutExecutor(
             service=self.service,
@@ -162,8 +130,6 @@ class World:
             ledger=self.ledger,
             budget=lambda _t, _b: self.budget,
             seedream_key=lambda _t, _b: "test",
-            claude_client=lambda _key: self.claude,
-            claude_key=lambda: "test",
             enabled=lambda _t: self.on,
             clock=lambda: NOW,
             sleep=lambda _s: None,
@@ -331,66 +297,48 @@ def test_a_refused_cut_is_tried_once_with_the_other_key(w: World) -> None:
     w.seedream.answers = [_dirty("green")]
     media, _ = _ready(w)
     first, second = w.rows()
-    assert w.seedream.keys == ["green", "magenta"] and not w.claude.calls
+    assert w.seedream.keys == ["green", "magenta"]
     assert (first.status, first.fail_reason) == (cutouts.FAILED, pc.KEY_LEFT)
     assert (second.attempt, second.trigger, second.key_color) == (2, "retry", "magenta")
     assert second.quoted_usd == Decimal("0.045")  # quoted apart
     assert w.state(media).cutout == second and w.ledger.total == Decimal("0.090")
 
 
-def test_two_refused_cuts_open_the_outline_by_themselves(w: World) -> None:
-    w.seedream.answers = [_dirty("green"), _dirty("magenta")]
-    media, _ = _ready(w)
-    outline = w.rows()[-1]
-    assert len(w.rows()) == 3 and len(w.seedream.keys) == 2
-    assert outline.method == cutouts.METHOD_OUTLINE and outline.trigger == "second_way"
-    assert w.state(media).state == cutouts.STATE_SECOND_READY
-    assert not w.state(media).can_try_other_way
-    assert outline.outline is not None and len(outline.outline[0]) == 3
-    assert (outline.photo_width, outline.photo_height) == (200, 200)
-    assert outline.object_key in w.objects.files  # an image to look at, for this way too
-    assert outline.prompt_version == ai.OUTLINE_PROMPT_VERSION
-    provider, unit, cost = w.ledger.booked[outline.id]
-    assert (provider, unit) == ("anthropic", "product_cutout_outline")
-    assert cost == outline.cost_usd == Decimal("0.014") and cost < outline.quoted_usd
+def test_two_refused_cuts_show_the_better_one_and_open_nothing_more(w: World) -> None:
+    w.seedream.answers = [_dirty("green", 20), _dirty("magenta", 26)]
+    media, shown = _ready(w)
+    assert shown == w.rows()[0].id  # the first: not simply the last
+    view = w.state(media)
+    assert view.state == cutouts.STATE_READY and not view.can_try_other_way
+    assert len(w.rows()) == 2 and w.ledger.total == Decimal("0.090")
+    w.service.reject(TENANT, BRAND, shown, USER, try_other_way=True)
+    assert not w.repo.jobs and w.state(media).state == cutouts.STATE_REJECTED
 
 
-def test_glass_and_two_toned_products_skip_the_second_key(w: World) -> None:
-    w.seedream.answers = [_dirty("green", 60)]
-    media, _ = _ready(w)
-    assert w.seedream.keys == ["green"] and w.state(media).state == cutouts.STATE_SECOND_READY
-
+def _two_toned(w: World) -> UUID:
+    """A photo no key colour fits."""
     both = _image((240, 240, 240), (120, 50, 200))
     both[60:100, 60:100] = (10, 140, 50)
     media = w.photo()
     w.objects.files[w.repo.photos[media].object_key] = _png(both)
-    w.service.cut_new_photo(TENANT, BRAND, media)
-    w.run()
-    assert w.seedream.keys == ["green"]  # no paid key call at all
-    assert w.state(media).state == cutouts.STATE_SECOND_READY
+    return media
 
 
-def test_when_the_outline_fails_too_the_better_refused_cut_is_shown(w: World) -> None:
-    w.seedream.answers = [_dirty("green", 20), _dirty("magenta", 26)]
-    w.claude.answer = {"polygons": []}
-    media, shown = _ready(w)
-    assert shown == w.rows()[0].id  # the first: not simply the last
-    assert w.state(media).state == cutouts.STATE_READY
-    assert w.rows()[-1].fail_reason == pc.BAD_OUTLINE
-    assert w.rows()[-1].cost_usd == Decimal("0.014")  # a useless answer is billed
-
-
-def test_when_nothing_works_the_whole_photo_stays(w: World) -> None:
-    w.seedream.answers = [_dirty("green", 60)]
-    w.claude.answer = {"polygons": []}
-    media = w.photo()
+@pytest.mark.parametrize("case", ["clear glass", "two tones"])
+def test_when_the_keys_give_nothing_the_whole_photo_stays(w: World, case: str) -> None:
+    if case == "two tones":
+        media = _two_toned(w)
+    else:
+        w.seedream.answers = [_dirty("green", 60)]
+        media = w.photo()
     w.service.cut_new_photo(TENANT, BRAND, media)
     w.run()
     shown = w.state(media)
     assert shown.state == cutouts.STATE_NOTHING_WORKED and shown.cutout is None
     assert not shown.can_request and not shown.can_try_other_way
     w.service.request_cutout(TENANT, BRAND, media, USER)
-    assert not w.repo.jobs  # every way was paid: never again
+    assert not w.repo.jobs and len(w.rows()) == 1  # nothing else is paid, ever
+    assert w.ledger.total == (0 if case == "two tones" else Decimal("0.045"))
 
 
 # --- the owner decides ---
@@ -425,19 +373,125 @@ def test_a_rejected_cut_can_be_approved_later(w: World) -> None:
     assert w.service.approved_cutout(TENANT, BRAND, media) is not None
 
 
-def test_try_another_way_opens_the_outline_once(w: World) -> None:
+def test_try_another_way_opens_the_other_key_once(w: World) -> None:
     media, cutout_id = _ready(w)
     view = w.service.reject(TENANT, BRAND, cutout_id, USER, try_other_way=True)
-    assert view.state == cutouts.STATE_SECOND_WORKING
+    assert view.state == cutouts.STATE_WORKING
     w.service.reject(TENANT, BRAND, cutout_id, USER, try_other_way=True)  # a double tap
     assert len(w.repo.jobs) == 1
     w.run()
-    second = w.state(media).cutout
-    assert second is not None and second.is_outline
+    shown = w.state(media)
+    second = shown.cutout
+    assert second is not None and shown.state == cutouts.STATE_READY
+    assert (second.method, second.attempt, second.key_color) == ("seedream_key", 2, "magenta")
+    assert second.trigger == cutouts.TRIGGER_SECOND_WAY and w.seedream.keys == ["green", "magenta"]
+    assert not shown.can_try_other_way  # no button that does nothing
     w.service.approve(TENANT, BRAND, second.id, USER)
     # approving the first one again retires the second: one approved per photo
     w.service.approve(TENANT, BRAND, cutout_id, USER)
     assert [r.status for r in w.rows()] == [cutouts.APPROVED, cutouts.RETIRED]
+
+
+@pytest.mark.parametrize(("side", "shown"), [(20, True), (60, False)])
+def test_a_refused_second_key_the_owner_asked_for_is_shown_when_usable(
+    w: World, side: int, shown: bool
+) -> None:
+    media, first = _ready(w)
+    w.seedream.answers = [_dirty("magenta", side)]
+    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
+    w.run()
+    view = w.state(media)
+    assert view.state == (cutouts.STATE_READY if shown else cutouts.STATE_REJECTED)
+    assert view.cutout is not None and (view.cutout.id != first) is shown
+    assert not view.can_try_other_way and not w.repo.jobs and len(w.rows()) == 2
+
+
+# --- rows and jobs of the retired outline way (m-25388106) ---
+
+OUTLINE_SHAPE: pc.Outline = (((0.25, 0.25), (0.75, 0.25), (0.75, 0.75)),)
+
+
+def _outline_row(w: World, media: UUID, status: str, **kw: Any) -> cutouts.Cutout:
+    """A `claude_outline` row as the retired way left it."""
+    photo = w.repo.photos[media]
+    version = len(w.rows()) + 1
+    fields: dict[str, Any] = {
+        "id": uuid4(),
+        "tenant_id": TENANT,
+        "brand_id": BRAND,
+        "product_id": photo.product_id,
+        "source_media_id": media,
+        "source_object_key": photo.object_key,
+        "version": version,
+        "method": cutouts.METHOD_OUTLINE,
+        "trigger": cutouts.TRIGGER_SECOND_WAY,
+        "model_id": "claude-sonnet-5-5",
+        "prompt_version": "recorte-contorno-v2",
+        "pipeline_version": "recorte-outline-1",
+        "pricing_table_version": "claude",
+        "quoted_usd": Decimal("0.07"),
+        "request_key": f"{media}:{version}",
+        "status": status,
+        "created_at": NOW,
+    }
+    row = cutouts.Cutout(**(fields | kw))
+    w.repo.cutouts[row.id] = row
+    return row
+
+
+def test_an_approved_outline_is_still_used_and_listed(w: World) -> None:
+    media = w.photo()
+    row = _outline_row(w, media, cutouts.APPROVED, object_key="k", outline=OUTLINE_SHAPE)
+    assert w.service.approved_cutout(TENANT, BRAND, media) == row
+    (view,) = w.service.queue(TENANT, BRAND)
+    assert view.state == cutouts.STATE_APPROVED and view.cutout == row
+    assert w.service.stop_using(TENANT, BRAND, row.id, USER).state == cutouts.STATE_REJECTED
+
+
+def test_a_ready_outline_can_still_be_approved_or_rejected(w: World) -> None:
+    media = w.photo()
+    row = _outline_row(w, media, cutouts.READY, object_key="k", outline=OUTLINE_SHAPE)
+    view = w.state(media)
+    assert view.state == cutouts.STATE_SECOND_READY and not view.can_try_other_way
+    rejected = w.service.reject(TENANT, BRAND, row.id, USER, try_other_way=True)
+    assert rejected.state == cutouts.STATE_REJECTED and not w.repo.jobs
+    assert not rejected.can_try_other_way
+    assert w.service.approve(TENANT, BRAND, row.id, USER).state == cutouts.STATE_APPROVED
+
+
+@pytest.mark.parametrize("stamped", [False, True])
+@pytest.mark.parametrize("claimed_as", ["submit", "finish"])
+def test_an_outline_job_left_at_the_deploy_ends_without_paying(
+    w: World, stamped: bool, claimed_as: str
+) -> None:
+    media = _two_toned(w)
+    row = _outline_row(w, media, cutouts.PENDING)
+    if stamped:
+        w.repo.start_request(TENANT, row.id, at=NOW, key_color=None)
+    if claimed_as == "submit":
+        w.repo.jobs.append(row.id)
+        w.run()
+    else:
+        w.executor.finish(w.job(row.id), "product-cutout:old", SUCCEEDED)
+    assert not w.seedream.keys and not w.repo.jobs
+    assert w.repo.cutouts[row.id].fail_reason == cutouts.WAY_RETIRED
+    # a call it had already started is booked, once
+    assert w.ledger.booked == (
+        {row.id: ("anthropic", "product_cutout_outline", Decimal("0.07"))} if stamped else {}
+    )
+    assert w.state(media).state == cutouts.STATE_NOTHING_WORKED
+
+
+def test_an_outline_job_left_behind_shows_the_refused_key_cut(w: World) -> None:
+    w.seedream.answers = [_dirty("green", 20), _dirty("magenta", 26)]
+    media, first = _ready(w)
+    w.repo.cutouts[first] = replace(w.repo.cutouts[first], status=cutouts.FAILED)
+    row = _outline_row(w, media, cutouts.PENDING)
+    w.repo.jobs.append(row.id)
+    w.run()
+    view = w.state(media)
+    assert view.state == cutouts.STATE_READY and view.cutout is not None
+    assert view.cutout.id == first
 
 
 def test_a_decision_on_a_photo_that_is_gone_is_refused(w: World) -> None:
@@ -499,17 +553,6 @@ def test_a_paid_image_that_was_kept_is_used(w: World) -> None:
     assert w.ledger.total == Decimal("0.045")
 
 
-def test_a_paid_outline_that_was_kept_is_used_and_booked(w: World) -> None:
-    media, first = _ready(w)
-    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
-    outline = w.rows()[-1]
-    w.executor.submit(w.job(outline.id))
-    del w.ledger.booked[outline.id]  # it died between keeping the answer and booking it
-    w.run()
-    assert len(w.claude.calls) == 1 and w.state(media).state == cutouts.STATE_SECOND_READY
-    assert w.ledger.booked[outline.id][2] == Decimal("0.014")
-
-
 def test_a_busy_vendor_costs_nothing_and_is_tried_again(w: World) -> None:
     media = w.photo()
     w.service.cut_new_photo(TENANT, BRAND, media)
@@ -521,13 +564,14 @@ def test_a_busy_vendor_costs_nothing_and_is_tried_again(w: World) -> None:
     assert w.state(media).state == cutouts.STATE_READY
 
 
-def test_a_refused_request_goes_to_the_outline(w: World) -> None:
+def test_a_refused_request_costs_nothing_and_opens_nothing(w: World) -> None:
     w.seedream.answers = [ArkAPIError(400, "InvalidParameter", "bad request")]
-    media, _ = _ready(w)
-    first, second = w.rows()
-    assert first.fail_reason == cutouts.VENDOR_FAILED and first.cost_usd == Decimal(0)
-    assert second.method == cutouts.METHOD_OUTLINE
-    assert w.ledger.total == Decimal("0.014")
+    media = w.photo()
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.run()
+    (row,) = w.rows()
+    assert row.fail_reason == cutouts.VENDOR_FAILED and row.cost_usd == Decimal(0)
+    assert not w.ledger.booked
 
 
 @pytest.mark.parametrize(
@@ -542,7 +586,7 @@ def test_a_key_call_that_may_be_billed_opens_nothing_and_can_be_asked_again(
     w.run()
     (row,) = w.rows()
     assert row.fail_reason == cutouts.UNCERTAIN and row.cost_usd == Decimal("0.045")
-    assert w.ledger.total == Decimal("0.045") and not w.claude.calls
+    assert w.ledger.total == Decimal("0.045")
     assert w.state(media).can_request
     w.service.request_cutout(TENANT, BRAND, media, USER)
     w.run()
@@ -570,7 +614,7 @@ def test_the_switch_going_off_stops_what_was_queued(w: World) -> None:
     w.service.cut_new_photo(TENANT, BRAND, media)
     w.on = False
     w.run()
-    assert not w.seedream.keys and not w.claude.calls and not w.ledger.booked
+    assert not w.seedream.keys and not w.ledger.booked
     assert w.rows()[0].fail_reason == cutouts.SWITCHED_OFF
 
 
@@ -596,7 +640,7 @@ def test_a_photo_that_cannot_be_read_now_does_not_burn_a_way(w: World) -> None:
         w.executor.submit(w.job(w.repo.jobs[0]))
     (row,) = w.rows()
     assert row.status == cutouts.PENDING and row.vendor_request_started_at is None
-    assert not w.seedream.keys and not w.claude.calls
+    assert not w.seedream.keys
     w.objects.open_object = real  # type: ignore[method-assign]
     w.run()
     assert w.seedream.keys == ["green"] and w.state(media).state == cutouts.STATE_READY
@@ -613,35 +657,6 @@ def test_out_of_retries_before_paying_it_can_be_asked_again(w: World) -> None:
 
 def _r2_down(*_a: Any) -> io.BytesIO:
     raise OSError("R2 is down")
-
-
-def test_an_overloaded_claude_is_not_booked(w: World) -> None:
-    media, first = _ready(w)
-    error = Exception("overloaded")
-    error.status_code = 529  # type: ignore[attr-defined]
-    w.claude.answer = error
-    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
-    w.run()
-    outline = w.rows()[-1]
-    assert outline.fail_reason == cutouts.VENDOR_FAILED and outline.id not in w.ledger.booked
-    assert w.state(media).can_try_other_way  # nothing was paid: it may be asked again
-
-
-def test_an_outline_call_that_may_be_billed_can_be_asked_again(w: World) -> None:
-    media, first = _ready(w)
-    good = w.claude.answer
-    w.claude.answer = TimeoutError("no answer")
-    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
-    w.run()
-    lost = w.rows()[-1]
-    assert lost.fail_reason == cutouts.UNCERTAIN and lost.id in w.ledger.booked
-    assert w.state(media).can_try_other_way
-    calls, w.claude.answer = len(w.claude.calls), good
-    w.run()
-    assert len(w.claude.calls) == calls  # nothing paid opens by itself
-    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
-    w.run()
-    assert w.state(media).state == cutouts.STATE_SECOND_READY
 
 
 def test_a_job_out_of_attempts_never_stays_working(w: World) -> None:
@@ -663,7 +678,7 @@ def test_another_kind_of_job_is_refused(w: World) -> None:
 # --- a paid call reaches the ledger ---
 
 
-def test_a_key_cut_whose_booking_failed_is_booked_and_opens_no_outline(w: World) -> None:
+def test_a_key_cut_whose_booking_failed_is_booked_and_opens_nothing(w: World) -> None:
     media = w.photo()
     cutout = w.service.cut_new_photo(TENANT, BRAND, media)
     assert cutout is not None
@@ -672,18 +687,7 @@ def test_a_key_cut_whose_booking_failed_is_booked_and_opens_no_outline(w: World)
     (row,) = w.rows()
     assert (row.status, row.fail_reason) == (cutouts.FAILED, cutouts.NOT_RECORDED)
     assert w.ledger.booked[cutout.id][2] == row.cost_usd == Decimal("0.045")
-    assert w.seedream.keys == ["green"] and not w.claude.calls
-
-
-def test_an_outline_whose_booking_failed_is_booked_at_what_it_cost(w: World) -> None:
-    _media, first = _ready(w)
-    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
-    w.ledger.failures = 1
-    w.run()
-    outline = w.rows()[-1]
-    assert len(w.rows()) == 2 and len(w.claude.calls) == 1
-    assert outline.fail_reason == cutouts.NOT_RECORDED and outline.outline is not None
-    assert w.ledger.booked[outline.id][2] == outline.cost_usd == Decimal("0.014")
+    assert w.seedream.keys == ["green"]
 
 
 def test_out_of_attempts_a_paid_call_is_booked_and_never_stays_working(w: World) -> None:
@@ -728,42 +732,6 @@ def test_a_lost_call_opens_nothing_paid_and_can_be_asked_again(w: World, reason:
     assert w.seedream.keys == ["green"] and w.state(media).state == cutouts.STATE_READY
 
 
-def _two_toned(w: World) -> UUID:
-    """A photo no key colour fits: its only way is the outline."""
-    both = _image((240, 240, 240), (120, 50, 200))
-    both[60:100, 60:100] = (10, 140, 50)
-    media = w.photo()
-    w.objects.files[w.repo.photos[media].object_key] = _png(both)
-    return media
-
-
-@pytest.mark.parametrize("reason", [cutouts.UNCERTAIN, cutouts.NOT_RECORDED])
-def test_a_lost_outline_can_be_asked_again(w: World, reason: str) -> None:
-    media = _two_toned(w)
-    w.service.cut_new_photo(TENANT, BRAND, media)
-    w.step()  # no key fits: the outline is queued
-    if reason == cutouts.UNCERTAIN:
-        w.repo.start_request(TENANT, w.rows()[-1].id, at=NOW, key_color=None)  # a worker died
-    else:
-        w.ledger.failures = 1
-    w.run()
-    assert w.rows()[-1].fail_reason == reason and w.state(media).can_request
-    w.service.request_cutout(TENANT, BRAND, media, USER)
-    w.run()
-    assert w.state(media).state == cutouts.STATE_SECOND_READY and not w.seedream.keys
-
-
-def test_no_key_colour_and_a_failed_outline_leaves_nothing_to_ask(w: World) -> None:
-    media = _two_toned(w)
-    w.claude.answer = {"polygons": []}
-    w.service.cut_new_photo(TENANT, BRAND, media)
-    w.run()
-    shown = w.state(media)
-    assert shown.state == cutouts.STATE_NOTHING_WORKED and not shown.can_request
-    w.service.request_cutout(TENANT, BRAND, media, USER)
-    assert not w.repo.jobs and len(w.rows()) == 2
-
-
 # --- a removed product ---
 
 
@@ -776,7 +744,7 @@ def test_a_job_queued_before_the_product_was_removed_pays_nothing(w: World) -> N
     w.service.cut_new_photo(TENANT, BRAND, media)
     _remove_product(w, media)
     w.run()
-    assert not w.seedream.keys and not w.claude.calls and not w.ledger.booked
+    assert not w.seedream.keys and not w.ledger.booked
     assert w.rows()[0].fail_reason == cutouts.NO_SOURCE and len(w.rows()) == 1
 
 
@@ -789,27 +757,6 @@ def test_a_removed_product_is_not_listed_queued_or_cut(w: World) -> None:
     with pytest.raises(cutouts.PhotoGone):
         w.service.photo(TENANT, BRAND, media)
     assert not w.repo.cutouts and not w.repo.jobs and w.service.queue(TENANT, BRAND) == ()
-
-
-# --- the outline request ---
-
-
-def test_the_outline_quote_covers_the_worst_answer() -> None:
-    quote = ai.outline_quote_usd()
-    biggest = pc.OUTLINE_MAX_SIDE**2 / 750
-    assert ai.outline_input_ceiling() > biggest + len(ai.OUTLINE_SYSTEM.encode())
-    assert Decimal("0.06") < quote < Decimal("0.08")
-    # the most a photo can cost, every step at its worst
-    assert 2 * pc.cutout_quote_usd() + quote < Decimal("0.17")
-
-
-def test_the_outline_goes_to_sonnet_at_low_effort_through_a_strict_tool(w: World) -> None:
-    w.seedream.answers = [_dirty("green", 60)]
-    _ready(w)
-    (call,) = w.claude.calls
-    assert call["model"] == "claude-sonnet-5-5" and call["max_tokens"] == ai.OUTLINE_MAX_TOKENS
-    assert call["tools"][0]["strict"] is True
-    assert call["messages"][0]["content"][0]["source"]["media_type"] == "image/jpeg"
 
 
 # --- the door of the catalog ---

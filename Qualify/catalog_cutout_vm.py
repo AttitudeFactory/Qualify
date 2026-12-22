@@ -21,7 +21,7 @@ _CATALOG_PATH: Final = "/catalog"
 _NOT_KEPT: Final = (ONE_PARAM, QUEUE_PARAM, "producto", "flujo", "paso")
 SLOW_AFTER_S: Final = 120
 
-WORKING_STATES: Final = frozenset({pc.STATE_WORKING, pc.STATE_SECOND_WORKING})
+WORKING_STATES: Final = frozenset({pc.STATE_WORKING})
 DECIDE_STATES: Final = frozenset(
     {pc.STATE_READY, pc.STATE_SECOND_READY, pc.STATE_APPROVED, pc.STATE_REJECTED}
 )
@@ -46,7 +46,6 @@ WORKING_ONE: Final = (
 )
 WORKING_SEVERAL: Final = "Estamos quitando el fondo de tus fotos. Puedes salir y volver después."
 WORKING_SLOW: Final = "Está tardando más de lo normal. Puedes salir y volver después."
-WORKING_SECOND: Final = "Estamos quitando el fondo de otra forma. Tarda unos segundos."
 NOTHING_WORKED: Final = (
     "No pudimos quitar el fondo de esta foto. Usaremos tu foto completa, con el marco de tu marca."
 )
@@ -180,11 +179,9 @@ def tile_kind(photo: CutoutVM) -> str:
     return TILE_REQUEST
 
 
-def working_text(photo_state: str, *, several: bool, slow: bool) -> str:
+def working_text(*, several: bool, slow: bool) -> str:
     if slow:
         return WORKING_SLOW
-    if photo_state == pc.STATE_SECOND_WORKING:
-        return WORKING_SECOND
     return WORKING_SEVERAL if several else WORKING_ONE
 
 
@@ -193,7 +190,7 @@ def body_text(photo: CutoutVM, *, ended: str, several: bool) -> str:
     if ended:
         return _END_TEXT.get(ended, "")
     if photo.state in WORKING_STATES:
-        return working_text(photo.state, several=several, slow=photo.slow)
+        return working_text(several=several, slow=photo.slow)
     if photo.state == pc.STATE_SECOND_READY:
         return SECOND_READY
     if photo.state == pc.STATE_APPROVED:

@@ -210,8 +210,8 @@ async def test_the_other_way_from_the_queue_moves_on_and_comes_back(world: World
     world.finish(first)  # the second way is ready before the queue ends
     _load(state)
     await _decide(CatalogCutoutState.solid_action, state)
-    assert state.shown.media_id == first and state.shown.state == pc.STATE_SECOND_READY
-    assert state.body == vm.SECOND_READY and state.soft_label == vm.USE_WHOLE
+    assert state.shown.media_id == first and state.shown.state == pc.STATE_READY
+    assert state.body == vm.COMPARE and state.soft_label == vm.USE_WHOLE
     _load(state)
     await _decide(CatalogCutoutState.soft_action, state)
     assert world.view(first).state == pc.STATE_REJECTED and state.ended == vm.END_QUEUE_DONE
@@ -222,7 +222,7 @@ async def test_the_other_way_on_one_photo_waits_on_it(world: World) -> None:
     state = await _opened(media)
     _load(state)
     await _decide(CatalogCutoutState.soft_action, state)
-    assert state.kind == "working" and state.body == vm.WORKING_SECOND
+    assert state.kind == "working" and state.body == vm.WORKING_ONE
 
 
 async def test_dejar_de_usarlo_and_changing_their_mind(world: World) -> None:
@@ -285,7 +285,6 @@ async def test_working_turns_into_ready_by_itself(
 
 async def test_nothing_worked_and_a_removed_photo(world: World) -> None:
     media = world.working()
-    world.service.mark_failed(TENANT, world.pending(media), "vendor_failed")
     world.service.mark_failed(TENANT, world.pending(media), "vendor_failed")
     state = await _opened(media)
     assert state.kind == "nothing" and state.body == vm.NOTHING_WORKED

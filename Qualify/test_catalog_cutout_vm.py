@@ -23,7 +23,6 @@ def _photo(state: str, media_id: str = "m1", **kw: object) -> vm.CutoutVM:
     [
         (pc.STATE_WORKING, ("Quitando el fondo…", "neutral"), vm.WORKING_ONE, ("", "")),
         (pc.STATE_READY, ("Foto por revisar", "warn"), vm.COMPARE, (vm.USE_WHOLE, vm.USE)),
-        (pc.STATE_SECOND_WORKING, ("Quitando el fondo…", "neutral"), vm.WORKING_SECOND, ("", "")),
         (
             pc.STATE_SECOND_READY,
             ("Foto por revisar", "warn"),
@@ -64,9 +63,8 @@ def test_ready_offers_the_other_way_only_while_it_is_free() -> None:
 
 
 def test_the_working_text_follows_how_many_and_how_long() -> None:
-    working = pc.STATE_WORKING
-    assert vm.working_text(working, several=True, slow=False) == vm.WORKING_SEVERAL
-    assert vm.working_text(working, several=True, slow=True) == vm.WORKING_SLOW
+    assert vm.working_text(several=True, slow=False) == vm.WORKING_SEVERAL
+    assert vm.working_text(several=True, slow=True) == vm.WORKING_SLOW
 
 
 def test_slow_is_over_two_minutes() -> None:
