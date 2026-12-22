@@ -32,6 +32,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import pytest
 from qualify_api.catalog.service import CatalogError
 
 from . import catalog_state as catalog_state_module
@@ -1276,3 +1277,28 @@ def test_the_panel_is_wired_and_the_work_no_longer_draws_the_notice() -> None:
     assert "CatalogState.missing_filter_on," in work  # only the way back stays in the work
     for words in ("Fotos que faltan", "Tu galería está al día"):
         assert words in panel
+
+
+@pytest.mark.parametrize(("typed", "saved"), [("7", 7), ("0", 0), ("", None)])
+async def test_saving_sends_the_stock_only_when_the_owner_changed_it(
+    monkeypatch, typed: str, saved: int | None
+) -> None:
+    updated: list[dict[str, Any]] = []
+    state = _editor(monkeypatch, updated, _product(stock_qty="3"))
+    assert state.edit_stock == "3"
+    state.set_edit_stock(typed)
+
+    await _drain(CatalogState.save_product.fn(state))
+
+    assert updated[0]["stock_qty"] == saved
+
+
+async def test_a_stock_that_is_not_a_whole_number_is_refused(monkeypatch) -> None:
+    updated: list[dict[str, Any]] = []
+    state = _editor(monkeypatch, updated, _product())
+    state.set_edit_stock("-2")
+
+    await _drain(CatalogState.save_product.fn(state))
+
+    assert updated == [] and state.selected_id == str(_PRODUCT_ID)
+    assert state.edit_error == "Escribe un número igual o mayor que cero."

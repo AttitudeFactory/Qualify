@@ -169,6 +169,7 @@ class ProductRecord:
     is_active: bool
     position: int
     media: tuple[MediaRecord, ...] = field(default=())
+    stock_qty: int | None = None
 
     @property
     def price_label(self) -> str:
@@ -374,6 +375,7 @@ class CatalogService:
         description: str = "",
         category: str = "",
         tags: tuple[str, ...] = (),
+        stock_qty: int | None = None,
     ) -> UUID:
         clean = name.strip()
         if not clean:
@@ -408,6 +410,7 @@ class CatalogService:
                 category=category.strip(),
                 tags=[t.strip() for t in tags if t.strip()],
                 position=int(position or -1) + 1,
+                stock_qty=stock_qty,
                 created_by=user_id,
             )
             session.add(row)
@@ -426,6 +429,7 @@ class CatalogService:
         category: str | None = None,
         tags: tuple[str, ...] | None = None,
         is_active: bool | None = None,
+        stock_qty: int | None | object = ...,
     ) -> None:
         with tenant_session(tenant_id) as session:
             row = session.get(BrandProduct, product_id)
@@ -447,6 +451,8 @@ class CatalogService:
                 row.tags = [t.strip() for t in tags if t.strip()]
             if is_active is not None:
                 row.is_active = is_active
+            if stock_qty is not ...:
+                row.stock_qty = stock_qty  # type: ignore[assignment]
             row.updated_at = datetime.now(UTC)
 
     def add_media(
@@ -1005,4 +1011,5 @@ def _record(p: BrandProduct, media: list[ProductMedia]) -> ProductRecord:
         is_active=p.is_active,
         position=p.position,
         media=tuple(_media_record(m) for m in media),
+        stock_qty=p.stock_qty,
     )

@@ -303,6 +303,7 @@ def _fields(**kw: str) -> dict[str, str]:
         "category": "shawarmas",
         "price": "12.5",
         "currency": "USD",
+        "stock": "",
     }
     base.update(kw)
     return base
@@ -328,6 +329,7 @@ def test_the_editor_is_clean_when_it_shows_what_is_stored() -> None:
         {"price": ""},
         {"price": "12,"},  # half-typed: still a change
         {"currency": "COP"},
+        {"stock": "0"},
     ],
 )
 def test_any_edited_field_is_a_change(change: dict[str, str]) -> None:
@@ -425,3 +427,15 @@ def test_a_drop_must_fit_in_one_upload_request() -> None:
 
     assert too_much_text([{"size": 600_000_000}]) == ONE_TOO_HEAVY
     assert too_much_text([{"size": 1}, {"size": 2}]) == TOO_MUCH_AT_ONCE
+
+
+def test_the_stock_field_is_a_whole_number_or_empty() -> None:
+    from .catalog_vm import STOCK_INVALID, parse_stock_input
+
+    assert parse_stock_input("  ") is None
+    assert (parse_stock_input("0"), parse_stock_input(" 12 ")) == (0, 12)
+    for bad in ("-1", "1.5", "1,5", "doce", "2147483648"):
+        with pytest.raises(ValueError, match=STOCK_INVALID):
+            parse_stock_input(bad)
+    assert build_product_vm(_product()).stock_qty == ""
+    assert build_product_vm(_product(stock_qty=0)).stock_qty == "0"
