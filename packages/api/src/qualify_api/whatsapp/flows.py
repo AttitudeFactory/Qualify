@@ -809,11 +809,10 @@ class FlowService:
                 and f.spec != fixed.spec
             ):
                 logger.warning(
-                    "whatsapp.flows.live_paused tenant_id=%s phone_row_id=%s flow_id=%s: the "
+                    "whatsapp.flows.live_paused tenant_id=%s flow_id=%s: the "
                     "owner published other questions; to resume, run wa-flow-create --live "
                     "--publish",
                     f.tenant_id,
-                    f.phone_number_row_id,
                     f.id,
                 )
 
