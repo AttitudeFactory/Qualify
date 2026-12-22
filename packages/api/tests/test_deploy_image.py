@@ -1,4 +1,4 @@
-"""Static guards on `deploy/Dockerfile`'s local sentiment model (robertuito on the VPS).
+"""Static guards on the production Dockerfiles: sentiment model, ffmpeg, layer layout.
 
 Text checks on purpose: importing `qualify_models.sentiment` would drag the `ml` tree into
 the default test run (R11(b)).
@@ -13,6 +13,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DOCKERFILE = (REPO_ROOT / "deploy" / "Dockerfile").read_text()
+RENDER_DOCKERFILE = (REPO_ROOT / "packages" / "render" / "Dockerfile").read_text()
 
 
 def test_baked_sentiment_model_is_the_one_the_code_loads() -> None:
@@ -29,9 +30,9 @@ def test_baked_sentiment_model_is_the_one_the_code_loads() -> None:
 
 def test_image_installs_the_sentiment_runtime_on_every_sync() -> None:
     # `SentimentService` refuses with SentimentModelUnavailable unless torch + transformers
-    # are importable; both `uv sync` layers must carry the group or the second one prunes it.
+    # are importable; every `uv sync` must carry the group or a later one prunes it.
     syncs = re.findall(r"uv sync --frozen[^\n]*", DOCKERFILE)
-    assert len(syncs) == 2
+    assert len(syncs) == 3
     assert all("--group sentiment" in sync for sync in syncs)
 
 
@@ -47,6 +48,35 @@ def test_app_image_has_ffmpeg_for_clip_normalization() -> None:
     # «No pudimos abrir este video». CI's image smoke also runs `ffmpeg -version`.
     installs = re.findall(r"apt-get install[^\n]*", _stage("app"))
     assert any(re.search(r"\bffmpeg\b", line) for line in installs)
+
+
+def _steps(dockerfile: str) -> list[str]:
+    joined = re.sub(r"\\\n", " ", re.sub(r"^\s*#.*\n", "", dockerfile, flags=re.M))
+    return [line for line in joined.splitlines() if re.match(r"(COPY|RUN)\b", line)]
+
+
+def test_app_image_ships_the_venv_and_weights_apart_from_our_code() -> None:
+    # m-25381468: a single `COPY /app /app` stored 2.7 GB per release on the server, even for
+    # a one-line change. The heavy layers come from the source-free stage, before any source.
+    steps = _steps(_stage("app"))
+    assert not any(re.search(r"^COPY --from=\S+ .*\s/app/?\s+/app/?$", step) for step in steps)
+    assert not any(re.search(r"chown (-R|--recursive)\b.*\s/app\b", step) for step in steps)
+    heavy = [
+        next(i for i, step in enumerate(steps) if "--from=venv" in step and f"/app/{path} " in step)
+        for path in (".venv", ".cache")
+    ]
+    code = [i for i, step in enumerate(steps) if step.startswith("COPY") and "--from" not in step]
+    assert max(heavy) < min(code)
+    # The stage they come from must not see our sources, only the members' manifests.
+    assert not any(re.search(r"\s(packages|Qualify)\s", step) for step in _steps(_stage("venv")))
+
+
+def test_render_image_does_not_store_its_files_twice() -> None:
+    # m-25381468: `chown -R /app` duplicated 1.45 GB and webpack's cache added 676 MB.
+    steps = _steps(RENDER_DOCKERFILE)
+    assert not any(re.search(r"chown (-R|--recursive)\b", step) for step in steps)
+    bundle = [step for step in steps if "remotion bundle" in step]
+    assert len(bundle) == 1 and "--bundle-cache=false" in bundle[0]
 
 
 def test_reflex_has_room_for_the_clip_ffmpeg() -> None:

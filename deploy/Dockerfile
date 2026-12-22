@@ -38,9 +38,10 @@ FROM ${BUN_IMAGE} AS bun
 FROM ${NODE_IMAGE} AS node
 
 # --------------------------------------------------------------------------------------
-# deps: the locked virtualenv (backend + crm groups), workspace members installed editable
+# venv: the locked third-party virtualenv + the sentiment weights. Nothing here depends on
+# our sources, so the `app` image ships it as layers that code releases share (m-25381468)
 # --------------------------------------------------------------------------------------
-FROM ${PYTHON_IMAGE} AS deps
+FROM ${PYTHON_IMAGE} AS venv
 COPY --from=uv /uv /uvx /usr/local/bin/
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -72,7 +73,10 @@ RUN /app/.venv/bin/python -c "import sys; from transformers import pipeline; \
 print(pipeline(task='text-classification', model=sys.argv[1])('me encanta')[0])" \
     "${SENTIMENT_MODEL_ID}"
 
-# Layer 2: the workspace sources, then install the members themselves.
+# --------------------------------------------------------------------------------------
+# deps: venv + the workspace sources, members installed editable (frontend-build, measure/)
+# --------------------------------------------------------------------------------------
+FROM venv AS deps
 COPY packages ./packages
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --group sentiment
@@ -166,13 +170,34 @@ WORKDIR /app
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=deps --chown=qualify:qualify /app /app
 # Writable by the runtime user: /app itself, `.web` (even a skip-compile prod backend writes
 # its stateful-pages marker there on boot) and `.states` (Reflex's disk state manager keeps
 # per-tab state there — the login lives in it, see Qualify/auth_state.py; created now so the
 # named volume mounted on it inherits this ownership).
 RUN chown qualify:qualify /app \
  && install -d -o qualify -g qualify /app/.web /app/.states
+# m-25381468: heavy and stable first, our code last, each in its own layer. One
+# `COPY /app /app` made every code change ship the whole 1.9 GB again (2.7 GB on the server,
+# which keeps the compressed blob too). These two change only with uv.lock, a member's
+# pyproject.toml/README.md or the base image. Never copy /app whole, nor `chown -R` it.
+COPY --from=venv --chown=qualify:qualify /app/.venv /app/.venv
+COPY --from=venv --chown=qualify:qualify /app/.cache /app/.cache
+COPY --chown=qualify:qualify pyproject.toml uv.lock ./
+COPY --chown=qualify:qualify packages ./packages
+# Installs the members (editable) into the venv above: the layer holds only the files that
+# adds. As `qualify`, so nothing needs a chown afterwards; uv is mounted, not shipped.
+USER qualify
+RUN --mount=type=bind,from=uv,source=/uv,target=/tmp/uv \
+    UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
+    UV_PYTHON=/usr/local/bin/python3.12 UV_PROJECT_ENVIRONMENT=/app/.venv \
+    /tmp/uv sync --frozen --no-dev --group sentiment --no-cache
+USER root
+COPY --chown=qualify:qualify rxconfig.py alembic.ini ./
+COPY --chown=qualify:qualify reflex.lock ./reflex.lock
+COPY --chown=qualify:qualify assets ./assets
+COPY --chown=qualify:qualify migrations ./migrations
+COPY --chown=qualify:qualify Qualify ./Qualify
+COPY --chown=qualify:qualify deploy/bootstrap_db_roles.py ./deploy/bootstrap_db_roles.py
 # `.web/backend` from the export: its stateful_pages.json makes the prod backend evaluate
 # only the stateful pages on boot instead of every page (reflex/compiler/compiler.py),
 # which shortens the restart window of every deploy. Without it the marker would be

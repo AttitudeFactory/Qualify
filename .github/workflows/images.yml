@@ -17,6 +17,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/images.yml'
+      - '.github/scripts/check-release-layers.sh'
       - 'deploy/**'
       - '.dockerignore'
       - 'pyproject.toml'
@@ -67,6 +68,8 @@ jobs:
           # One cache write per run, from the build that walks every stage `web` also uses
           # (deps, frontend-build); the Caddy stage itself is two COPYs.
           cache-to: type=gha,scope=deploy,mode=max
+      - name: Layers — a code change adds little to the server's disk (m-25381468)
+        run: .github/scripts/check-release-layers.sh qualify-app:ci '/app/.cache /app/.cache' 100
       - name: Smoke — the Reflex backend boots, answers /ping and keeps saved states
         run: |
           # m-25142806: the prod command (the launcher) must not wipe .states on start; a
