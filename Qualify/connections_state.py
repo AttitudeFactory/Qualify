@@ -98,7 +98,11 @@ SUPPORT_QUERY_PARAM = "ayuda"
 SUPPORT_SCREEN_CONNECTIONS = "connections"
 #: m-25362556: «Escríbenos…» about the WhatsApp order form (menu step, template button).
 SUPPORT_SCREEN_ORDER_FORM = "whatsapp_order_form"
-_SUPPORT_SCREENS = frozenset({SUPPORT_SCREEN_CONNECTIONS, SUPPORT_SCREEN_ORDER_FORM})
+#: m-25042557: «Pedir ayuda» in «¿Cómo se vería tu marca?».
+SUPPORT_SCREEN_BRAND_STYLE = "brand_style"
+_SUPPORT_SCREENS = frozenset(
+    {SUPPORT_SCREEN_CONNECTIONS, SUPPORT_SCREEN_ORDER_FORM, SUPPORT_SCREEN_BRAND_STYLE}
+)
 
 
 def wants_support(params: dict[str, object]) -> bool:
@@ -204,6 +208,16 @@ class ConnectionsState(rx.State):
     def order_form_support_notice(self) -> str:
         """The «we got it» line for an order-form request (m-25362556)."""
         return self.support_notice if self.support_screen == SUPPORT_SCREEN_ORDER_FORM else ""
+
+    @rx.var
+    def brand_style_support_notice(self) -> str:
+        """The «we got it» line for a request about the brand's styles (m-25042557)."""
+        return self.support_notice if self.support_screen == SUPPORT_SCREEN_BRAND_STYLE else ""
+
+    @rx.var
+    def support_about_style(self) -> bool:
+        """The drawer promises help with the style, not with a connection."""
+        return self.support_screen == SUPPORT_SCREEN_BRAND_STYLE
 
     @rx.var
     def show_guide_card(self) -> bool:

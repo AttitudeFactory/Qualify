@@ -285,6 +285,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .brand_logo_card import LogoCardState
     from .brand_minimal import BrandMinimalState
     from .brand_proposal import BrandProposalState
+    from .brand_style_choice_state import StyleChoiceState
     from .brand_style_state import BrandStyleState
     from .campaign_state import CampaignState
     from .canva_state import CanvaState
@@ -421,6 +422,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # m-24852199: the Alta's proposed Brand Kit under review (tenant data)
         BrandProposalState,
         BrandStyleState,
+        # m-25042557: the brand's proposed styles
+        StyleChoiceState,
         # The wizard's staged brief / brandboard and their pending proposals (request
         # 2026-09-25) — tenant files and tenant kit values.
         BrandDocumentState,

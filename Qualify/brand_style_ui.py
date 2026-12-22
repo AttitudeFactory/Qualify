@@ -6,7 +6,8 @@ import reflex as rx
 
 from . import brand_style_vm as vm
 from .brand_style_state import BACK_ID, HEADING_ID, WARNING_ID, BrandStyleState
-from .ui import callout, card, fold, retry_callout, skeleton_card, tone_badge
+from .catalog_vm import BRAND_STYLE_PATH
+from .ui import button_link, callout, card, fold, retry_callout, skeleton_card, tone_badge
 from .ui import tokens as T
 
 S = BrandStyleState
@@ -169,6 +170,18 @@ def _card(icon: rx.Component) -> rx.Component:
                 _name(S.current),
                 tone_badge(vm.IN_USE, "ok", icon="check"),
                 _date(S.current),
+            ),
+            # m-25042557: only a style the AI proposed has others to compare with
+            rx.cond(
+                S.current["proposed"] == "1",
+                button_link(
+                    vm.OTHERS_LABEL,
+                    href=BRAND_STYLE_PATH,
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
+                    align_self={"initial": "stretch", "sm": "start"},
+                ),
             ),
             rx.cond(
                 S.warning != "",

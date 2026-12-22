@@ -27,6 +27,8 @@ from .auth_state import BRAND_START_ROUTE, RESET_ROUTE, AuthState
 from .avatar_proxy import avatar_api
 from .brand_kit_editor import BrandEditState, brand_edit_index
 from .brand_minimal import BrandMinimalState, brand_minimal_index
+from .brand_style_choice_page import style_choice_index
+from .brand_style_choice_state import StyleChoiceState
 from .business_switch import SWITCH_ROUTE
 from .business_vm import CHOOSE_ROUTE, CHOOSE_TAB_TITLE
 from .campaign_state import CampaignState
@@ -609,6 +611,15 @@ app.add_page(
         BrandEditState.refresh_rubro,
     ],
     title="Qualify · Tu marca",
+)
+
+# m-25042557: the proposed styles of the brand, to compare and choose one. Behind
+# `QUALIFY_BRAND_STYLE`: off, the load goes back to Tu marca.
+app.add_page(
+    style_choice_index,
+    route="/brand/kit/estilo",
+    on_load=[AuthState.require_login, StyleChoiceState.load],
+    title="Qualify · ¿Cómo se vería tu marca?",
 )
 
 # The scraper flow — reached from BOTH /brand answers now. No `resume` here: its
