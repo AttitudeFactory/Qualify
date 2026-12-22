@@ -200,6 +200,7 @@ const seams = (outline, filled) => {
     }
   return inside;
 };
+const filled = [];
 for (const [family, {weights}] of faces) {
   const style = (change) => (s) => {
     for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight: Math.max(...weights)});
@@ -219,9 +220,12 @@ for (const [family, {weights}] of faces) {
     s.shapes.shadow = 'none';
   })), 'hours', {...content, hours: {...content.hours, title: 'Hoy|Tabaké'}});
   const drawn = await plainTitle('outline_second');
-  const lines = drawn.report.layout.texts.find((t) => t.item === 'headline').outline ? seams(await drawn.png(), await (await plainTitle('two_tone_stacked')).png()) : 0;
+  const contour = drawn.report.layout.texts.find((t) => t.item === 'headline').outline;
+  if (!contour) filled.push(family);
+  const lines = contour ? seams(await drawn.png(), await (await plainTitle('two_tone_stacked')).png()) : 0;
   expect(lines < 24, `${family}: no lines inside an outlined title`, lines);
 }
+console.log(`      ${filled.length} of ${faces.length} faces are filled instead of outlined: ${filled.join(', ')}`);
 
 const seamed = await outlined('hours', 'hours.icon_corner', 'Horario|nuevo', '#ffffff', ['Unbounded', 900]);
 expect(seamed.outline === null, 'a face with seams inside its letters is drawn filled', seamed);

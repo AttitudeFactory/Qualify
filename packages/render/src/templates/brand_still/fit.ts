@@ -150,28 +150,34 @@ export const inkOf = (face: LoadedFace, text: string, size: number): {up: number
 
 /** Letters a Spanish title may use: one built with overlapping pieces is enough. */
 const OUTLINE_PROBE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÁÉÍÓÚÜÑáéíóúüñ0123456789¡!¿?';
+/** Common letters in a row: in a handwritten face each one runs into the next. */
+const JOINED_PROBE = 'anemona';
 const PROBE_PX = 200;
 const PROBE_STROKE = 4;
-/** Deeper than this in the filled letter, a pixel of the contour is a line inside it. */
+/** Deeper than this in the filled letters, a pixel of the contour is a line inside them. */
 const PROBE_DEPTH = PROBE_STROKE / 2 + 2;
-/** Fewer px than this in one letter is antialiasing. */
+/** Fewer px than this is antialiasing. */
 const PROBE_LEAST = 24;
-const pieced = new Map<string, string>();
+const seamed = new Map<string, boolean>();
 
 /**
- * The letters of a face built with overlapping pieces, as variable fonts are: filled they look
- * whole, drawn with their contour the seams show as lines inside them. Asked of the drawn pixels,
- * so it also answers for a brand's own file.
+ * Whether `text`, whole when it is filled, shows lines inside when it is drawn with its contour:
+ * where the pieces of a letter overlap (variable fonts) or a letter runs into the next one
+ * (handwritten faces, tight spacing). Asked of the drawn pixels, so it also answers for a brand's
+ * own file.
  */
-const piecedLetters = (face: LoadedFace): string => {
+const showsSeams = (face: LoadedFace, text: string): boolean => {
   const font = `${face.weight} ${PROBE_PX}px ${face.css}`;
-  const known = pieced.get(font);
+  const spacing = `${(face.letter_spacing_em ?? 0) * PROBE_PX}px`;
+  const key = `${font}|${spacing}|${text}`;
+  const known = seamed.get(key);
   if (known !== undefined) return known;
   const canvas = document.createElement('canvas');
-  const [w, h] = [(canvas.width = PROBE_PX * 2), (canvas.height = PROBE_PX * 2)];
+  const [w, h] = [(canvas.width = Math.ceil(measure({...face, uppercase: false}, text, PROBE_PX)) + PROBE_PX), (canvas.height = PROBE_PX * 2)];
   const c = canvas.getContext('2d', {willReadFrequently: true});
   if (!c) throw new Error('canvas 2d unavailable');
   c.font = font;
+  (c as unknown as {letterSpacing: string}).letterSpacing = spacing;
   c.lineWidth = PROBE_STROKE;
   c.lineJoin = 'round';
   const alphaOf = (draw: () => void): Uint8ClampedArray => {
@@ -179,31 +185,26 @@ const piecedLetters = (face: LoadedFace): string => {
     draw();
     return c.getImageData(0, 0, w, h).data;
   };
-  const found = [...OUTLINE_PROBE].filter((char) => {
-    const at = [PROBE_PX * 0.3, PROBE_PX * 1.4] as const;
-    const fill = alphaOf(() => c.fillText(char, ...at));
-    const line = alphaOf(() => c.strokeText(char, ...at));
-    const solid = (x: number, y: number) => fill[(y * w + x) * 4 + 3]! > 200;
-    let inside = 0;
-    for (let y = PROBE_DEPTH; y < h - PROBE_DEPTH; y++)
-      for (let x = PROBE_DEPTH; x < w - PROBE_DEPTH; x++) {
-        if (line[(y * w + x) * 4 + 3]! < 128 || !solid(x, y)) continue;
-        let deep = true;
-        for (let dy = -PROBE_DEPTH; deep && dy <= PROBE_DEPTH; dy++) for (let dx = -PROBE_DEPTH; deep && dx <= PROBE_DEPTH; dx++) deep = solid(x + dx, y + dy);
-        if (deep) inside++;
-      }
-    return inside >= PROBE_LEAST;
-  });
-  pieced.set(font, found.join(''));
-  return found.join('');
+  const at = [PROBE_PX * 0.3, PROBE_PX * 1.4] as const;
+  const fill = alphaOf(() => c.fillText(text, ...at));
+  const line = alphaOf(() => c.strokeText(text, ...at));
+  const solid = (x: number, y: number) => fill[(y * w + x) * 4 + 3]! > 200;
+  let inside = 0;
+  for (let y = PROBE_DEPTH; y < h - PROBE_DEPTH && inside < PROBE_LEAST; y++)
+    for (let x = PROBE_DEPTH; x < w - PROBE_DEPTH; x++) {
+      if (line[(y * w + x) * 4 + 3]! < 128 || !solid(x, y)) continue;
+      let deep = true;
+      for (let dy = -PROBE_DEPTH; deep && dy <= PROBE_DEPTH; dy++) for (let dx = -PROBE_DEPTH; deep && dx <= PROBE_DEPTH; dx++) deep = solid(x + dx, y + dy);
+      if (deep) inside++;
+    }
+  seamed.set(key, inside >= PROBE_LEAST);
+  return inside >= PROBE_LEAST;
 };
 
-/** Whether a line drawn with its contour would show seams. A face with many such letters is never
- * outlined, so a business does not see one title filled and the next one not. */
-export const seamsIn = (face: LoadedFace, line: string): boolean => {
-  const letters = piecedLetters(face);
-  return letters.length > 2 || [...caseOf(face, line)].some((char) => letters.includes(char));
-};
+/** Whether a line drawn with its contour would show seams. A face with many such letters, or whose
+ * letters join, is never outlined, so a business does not see one title filled and the next not. */
+export const seamsIn = (face: LoadedFace, line: string): boolean =>
+  showsSeams(face, JOINED_PROBE) || [...OUTLINE_PROBE].filter((char) => showsSeams(face, char)).length > 2 || showsSeams(face, caseOf(face, line));
 
 const GLYPH_BOX = 40;
 let probe: CanvasRenderingContext2D | null = null;

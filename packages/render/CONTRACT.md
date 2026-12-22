@@ -275,9 +275,10 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
     `outline_second` title is an outline only from that size (the one drawn, after every shrink)
     and with that contrast against EVERY tone it can have behind (background tones, with and
     without the pattern; any photo under the veil); otherwise `second_color` fills the letters.
-    So it does in a face whose letters are built with overlapping pieces, as variable fonts are:
-    their seams would show as lines inside. The template asks the drawn pixels (`fit.ts`
-    `piecedLetters`), so it also answers for a brand's own file.
+    So it does in a face whose letters are built with overlapping pieces, as variable fonts are,
+    or run into each other, as handwritten ones do: the seams would show as lines inside. The
+    template asks the drawn pixels (`fit.ts` `showsSeams`), so it also answers for a brand's own
+    file.
     One threshold for the template and for the gate, set by drawing 70-150 px titles at 3:1, 4.5:1,
     7:1 and 11:1 in a narrow, a round and a wide face and reading them 375 and 165 px wide.
 - **`layout`** (only with `legibility`; null when it could not be measured) is read from the page
