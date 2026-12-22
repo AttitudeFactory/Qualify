@@ -26,30 +26,33 @@
 # commit that CI published. Publishing to GHCR takes write access to the repository, which
 # can already change what production runs.
 #
-# Steps: prune what neither the running release nor the requested sha needs -> check the free
-# space (QUALIFY_DEPLOY_MIN_FREE_GB, default 10; skipped when every image is already local) ->
-# pull the images (qualify-render only when COMPOSE_PROFILES enables `render`) ->
+# Steps: prune the images no release below needs -> check the free space
+# (QUALIFY_DEPLOY_MIN_FREE_GB, default 10, at most 2 for a rollback; skipped when every image
+# is already local) -> pull the images (qualify-render only when COMPOSE_PROFILES enables `render`) ->
 # release dir from qualify-deploy (staged, then moved into place) -> `run --rm -T migrate`
 # (skipped by `rollback`) -> `up -d` (only if migrate exited 0) -> /opt/qualify/current ->
-# render healthy (when on) -> health checks. A failure BEFORE `up` (pull, bundle, migrate) exits
+# render healthy (when on) -> health checks -> record the release as good. A failure BEFORE `up` (pull, bundle, migrate) exits
 # non-zero with the running stack and `current` untouched, and discards what it brought (the
 # images it pulled, its staging and release dirs). After `up` the new release is
 # live and `current` points at it — so `dc` commands match what runs — and a failed health
 # check exits non-zero: recover by deploying (or rolling back to) the previous sha.
+#
+# Images kept, by the links in $ROOT: always the requested sha, `current` (what is serving) and
+# `last-good` (the last release that passed the health checks); also `previous-good` (the one
+# before it), which is given up only when a pull does not fit otherwise. The last two are
+# written after the health checks, so a release that fails them never takes their place.
 set -euo pipefail
 
 ROOT=${QUALIFY_REMOTE_ROOT:-/opt/qualify}
 ENV_FILE=$ROOT/.env.prod
 IMAGE_PREFIX=${QUALIFY_IMAGE_PREFIX:-ghcr.io/attitudefactory/}
 KEEP_RELEASES=5
-# Image sets (app/web/deploy/render) kept on disk between deploys: the live release and the
-# one before it, so a rollback to the previous sha needs no pull. Older release dirs stay
-# (they are a few KB and `ls releases/` is how the runbook finds a sha); rolling back to one of
-# those pulls its images from GHCR again, which the script does first anyway.
-KEEP_IMAGES=2
 # Free space needed under $ROOT before a pull. A deploy that changes base images needs about
 # 7.5 GB; a full disk took Postgres into a crash loop on 2026-12-21 (m-25379838).
 MIN_FREE_GB=10
+# A rollback must not be blocked in an incident, and it downloads little: the older release
+# shares its base layers with the running one.
+ROLLBACK_MIN_FREE_GB=2
 
 die() { echo "server-deploy: $*" >&2; exit 1; }
 
@@ -96,6 +99,35 @@ prune_leftovers() {
 
 disk_usage() { df -h "$ROOT" | awk 'NR==2 {print $3 " used, " $4 " free (" $5 ")"}'; }
 
+read_free_kb() {
+  free_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}') || free_kb=""
+  [[ $free_kb =~ ^[0-9]+$ ]] || die "could not read the free space of $ROOT (df): nothing was pulled"
+}
+
+# The sha a link in $ROOT points at (`current`, `last-good`, `previous-good`), or nothing.
+link_sha() {
+  local target
+  target=$(readlink "$ROOT/$1" 2>/dev/null) || return 0
+  echo "${target##*/}"
+}
+
+# Best effort: a release that cannot be recorded is still live and healthy.
+mark() {
+  ln -sfn "$ROOT/releases/$2" "$ROOT/$1" || echo "server-deploy: WARN could not write $ROOT/$1" >&2
+}
+
+# The newest release other than $1 whose image is on disk (a release dir alone may be one that
+# `just deploy` made, or one long pruned).
+newest_other_release() {
+  local name
+  (cd "$ROOT/releases" && ls -1t) | while read -r name; do
+    [[ $name =~ ^[0-9a-f]{40}$ && $name != "$1" ]] || continue
+    docker image inspect "${IMAGE_PREFIX}qualify-app:$name" >/dev/null 2>&1 || continue
+    echo "$name"
+    break
+  done
+}
+
 # Under a forced command the requested command arrives in SSH_ORIGINAL_COMMAND; run by hand,
 # it arrives as arguments.
 read -r -a request <<<"${SSH_ORIGINAL_COMMAND:-$*}"
@@ -120,20 +152,42 @@ if [[ ,$profiles, == *,render,* ]]; then
   images+=(qualify-render)
 fi
 release=$ROOT/releases/$sha
-# The release serving now: what `current` points at. Empty on a first install.
-running=$(readlink "$ROOT/current" 2>/dev/null) && running=${running##*/} || running=""
+current=$(link_sha current) # empty on a first install
+last_good=$(link_sha last-good)
+previous_good=$(link_sha previous-good)
+# First run of this script on a server: no links yet. What served before this run counts as
+# good, and is recorded now so that a deploy that turns out unhealthy cannot take its place.
+if [[ -n $current && -z $last_good ]]; then
+  last_good=$current
+  mark last-good "$last_good"
+  if [[ -z $previous_good ]]; then
+    previous_good=$(newest_other_release "$current" || true)
+    [[ -z $previous_good ]] || mark previous-good "$previous_good"
+  fi
+fi
 
-# Make room BEFORE pulling. The running release and the requested sha stay; the previous
-# release is still on disk until here, and a rollback to it asks for it, so it stays too.
+# Make room BEFORE pulling.
 rm -rf "$ROOT"/releases/.incoming-* || true
 echo "==> Making room for $sha"
-if [[ -n $running ]]; then
-  untag_except "$running"$'\n'"$sha" || true
+needed=$sha$'\n'$current$'\n'$last_good
+if [[ -n $current ]]; then
+  untag_except "$needed"$'\n'"$previous_good" || true
 else
   echo "    no $ROOT/current: keeping every image"
 fi
 prune_leftovers
 echo "    disk: $(disk_usage)"
+
+min_free_gb=$MIN_FREE_GB
+configured=$(env_value QUALIFY_DEPLOY_MIN_FREE_GB)
+if [[ $configured =~ ^[0-9]+$ ]]; then
+  min_free_gb=$((10#$configured))
+elif [[ -n $configured ]]; then
+  echo "server-deploy: WARN QUALIFY_DEPLOY_MIN_FREE_GB must be a whole number, using $MIN_FREE_GB" >&2
+fi
+if [[ $action == rollback ]] && ((min_free_gb > ROLLBACK_MIN_FREE_GB)); then
+  min_free_gb=$ROLLBACK_MIN_FREE_GB
+fi
 
 # The images this run will download. None (a rollback to the previous release) needs no free
 # space; on a failure they, and only they, are discarded.
@@ -142,34 +196,43 @@ for image in "${images[@]}"; do
   docker image inspect "$IMAGE_PREFIX$image:$sha" >/dev/null 2>&1 || missing+=("$image")
 done
 if ((${#missing[@]})); then
-  min_free_gb=$(env_value QUALIFY_DEPLOY_MIN_FREE_GB)
-  [[ $min_free_gb =~ ^[0-9]+$ ]] || min_free_gb=$MIN_FREE_GB
-  free_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}') || free_kb=""
-  [[ $free_kb =~ ^[0-9]+$ ]] || die "could not read the free space of $ROOT (df): nothing was pulled"
-  ((free_kb >= 10#$min_free_gb * 1048576)) ||
+  read_free_kb
+  if ((free_kb < min_free_gb * 1048576)) && [[ -n $current && -n $previous_good ]] &&
+    ! grep -qxF "$previous_good" <<<"$needed"; then
+    echo "==> Low on space: giving up the previous release (${previous_good:0:12}) to make room"
+    untag_except "$needed" || true
+    read_free_kb
+  fi
+  ((free_kb >= min_free_gb * 1048576)) ||
     die "not enough free disk under $ROOT: $(awk -v kb="$free_kb" 'BEGIN {printf "%.1f", kb / 1048576}') GB" \
-      "free, $((10#$min_free_gb)) GB required. Nothing was pulled and the running release is untouched." \
+      "free, $min_free_gb GB required. Nothing was pulled; the running and last healthy releases are untouched." \
       "Check \`df -h\`, \`docker system df\` and what else fills the disk (other products, logs," \
       "backups); the minimum is QUALIFY_DEPLOY_MIN_FREE_GB in $ENV_FILE"
 fi
 
 # A failure before `up` leaves no weight behind: the images this run pulled (unless the sha is
 # the running one; `rm` without -f spares whatever a container uses; images already on disk may
-# be the rollback copy and stay), the staging dir, and a release dir made by this run — it never went live, and by mtime it would take the place of
-# the previous release among the KEEP_IMAGES of a later deploy.
+# be the rollback copy and stay), the staging dir, and a release dir made by this run, which
+# never went live.
 staging=""
 new_release=""
 discard_failed() {
   trap '' PIPE # a dropped ssh session must not cut the cleanup short
   set +e
-  [[ -z $staging ]] || rm -rf "$staging"
-  [[ $sha != "$running" ]] || return 0
-  [[ -z $new_release ]] || rm -rf "$new_release"
-  local image
-  # The `+` form: bash 3.2 calls an empty array unbound under `set -u`.
-  for image in ${missing[@]+"${missing[@]}"}; do
-    docker image rm "$IMAGE_PREFIX$image:$sha" >/dev/null 2>&1
-  done
+  local image dirs=() pulled=()
+  [[ -n $staging && -d $staging ]] && dirs+=("$staging")
+  if [[ $sha != "$current" ]]; then
+    [[ -n $new_release ]] && dirs+=("$new_release")
+    # The `+` form, here and below: bash 3.2 calls an empty array unbound under `set -u`.
+    for image in ${missing[@]+"${missing[@]}"}; do
+      docker image inspect "$IMAGE_PREFIX$image:$sha" >/dev/null 2>&1 &&
+        pulled+=("$IMAGE_PREFIX$image:$sha")
+    done
+  fi
+  ((${#dirs[@]} + ${#pulled[@]})) || return 0
+  echo "==> Deploy failed before start: discarding what this run pulled"
+  for image in ${dirs[@]+"${dirs[@]}"}; do rm -rf "$image"; done
+  for image in ${pulled[@]+"${pulled[@]}"}; do docker image rm "$image" >/dev/null 2>&1; done
 }
 trap discard_failed EXIT
 
@@ -246,6 +309,17 @@ fi
 # the housekeeping below, which must never turn a live, healthy release into a red run.
 "$release/deploy/healthcheck.sh" "$ENV_FILE"
 
+# Only now is this release known good. A redeploy of the last good one changes nothing, and a
+# `last-good` that is no CI sha (a `just deploy` release) never becomes `previous-good`.
+if [[ $last_good != "$sha" ]]; then
+  if [[ $last_good =~ ^[0-9a-f]{40}$ ]]; then
+    previous_good=$last_good
+    mark previous-good "$previous_good"
+  fi
+  last_good=$sha
+  mark last-good "$last_good"
+fi
+
 # Prune by mtime, keeping the newest KEEP_RELEASES — and never the live one: a rollback
 # reuses an old release dir, so its mtime is refreshed first and it is skipped explicitly.
 # Through `as_root`: the releases a Mac-side `just deploy` made are owned by root.
@@ -254,13 +328,11 @@ echo "==> Pruning old releases (keeping $KEEP_RELEASES)"
 touch "$release"
 (cd "$ROOT/releases" && ls -1t | { grep -vxF "$sha" || true; } | tail -n +"$KEEP_RELEASES") \
   | while read -r old; do
-    [[ -n $old && $old != .* ]] || continue
+    [[ -n $old && $old != .* && $old != "$previous_good" ]] || continue
     as_root "rm -rf /releases/$old" && echo "    pruned $old" \
       || echo "server-deploy: WARN could not prune release $old" >&2
   done
-echo "==> Pruning images (keeping the image sets of $KEEP_IMAGES releases)"
-# The live release was touched above, so it is among the newest.
-keep=$(cd "$ROOT/releases" && ls -1t | { grep -v '^\.' || true; } | head -n "$KEEP_IMAGES")
-untag_except "$sha"$'\n'"$keep" || true
+echo "==> Pruning images (keeping the live release and the previous healthy one)"
+untag_except "$sha"$'\n'"$last_good"$'\n'"$previous_good" || true
 prune_leftovers
 echo "==> Disk after pruning: $(disk_usage)"
