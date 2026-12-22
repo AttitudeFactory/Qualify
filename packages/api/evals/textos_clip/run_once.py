@@ -20,8 +20,8 @@ no client material). Four modes, run by hand, never from CI:
     # `--baseline-captions N` adds the current copy pipeline (Opus) on N captions, split
     # between made-up and real ones, on the same meter and the same ceiling.
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py \
-        --env-file .env --live-all --max-usd 0.30 --baseline-captions 10 \
-        --private-cases packages/api/evals/textos_clip/private/real_cases.json
+        --env-file .env --live-all --max-usd 0.10 --tag v2 \
+        --private-cases packages/api/evals/textos_clip/private/real_cases_v2.json
 
 Only `QUALIFY_ANTHROPIC_API_KEY` is read from `--env-file` (nothing else of the file enters
 the process: Langfuse stays off, and the consumption sink is an in-memory recorder, so
@@ -32,8 +32,9 @@ in-memory ledger and the service's own client (`max_retries=0`): one call, never
 more, the on-screen text never over 120, no invented figure, no banned word, nothing in
 English, 80 % of the on-screen texts within 60 characters, no case left without a suggestion
 over a figure the brand itself states); «7 of 10 usable» is the owner's blind reading and is
-not scored here. `--tag v2` adds `-v2` to the output files, so an earlier run is not
-overwritten. The record of a live run goes to `docs/modelos-generativos/` as `TEXTOS-CLIP-001`.
+not scored here. `--tag v2` adds `-v2` to the output files; `--live-all` refuses to start when
+one of them already exists. The record of this run goes to `docs/modelos-generativos/` as
+`TEXTOS-CLIP-002`.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ import random
 import re
 import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -103,6 +104,11 @@ FIXED_RESULTS_NAME = "results_fixed.json"
 REAL_RESULTS_NAME = "results_real.json"
 BLIND_KEY_NAME = "blind_key.json"
 BLIND_TABLE_NAME = "blind_table.md"
+#: The made-up results when the leak check refuses them: kept, but only under `private/`.
+REJECTED_NAME = "results_fixed_rejected.json"
+#: A real input text shorter than this is a leak only as a whole value: as a substring it
+#: would match ordinary words.
+SHORT_INPUT = 16
 BLIND_ROWS = 10
 #: Of those rows, how many are on-screen texts when there are enough of them.
 BLIND_ON_SCREEN_MIN = 5
@@ -124,11 +130,24 @@ BASELINE_WORST_TURNS = 1 + copy_adapter.MAX_LENGTH_REPAIRS
 
 def with_private_cases(data: dict[str, Any], path: Path) -> dict[str, Any]:
     """`data` plus the cases (and brands) of a LOCAL file in the same shape, for anonymized
-    real texts. Such a file lives under `private/` (git-ignored) and is never committed."""
+    real texts. Such a file lives under `private/` (git-ignored) and is never committed.
+    Its errors name a position, never a text."""
     extra = json.loads(path.read_text(encoding="utf-8"))
+    brands = extra.get("brands", {})
+    if set(brands) & set(data["brands"]):
+        raise ValueError("private cases: a brand key is already used by a made-up brand")
+    seen = {case["id"] for case in data["cases"]}
+    for number, case in enumerate(extra["cases"], start=1):
+        if case.get("split") not in ("dev", "test"):
+            raise ValueError(f"private case {number}: split must be dev or test")
+        if not case.get("id") or case["id"] in seen:
+            raise ValueError(f"private case {number}: the id is missing or repeated")
+        if case.get("brand") not in {*data["brands"], *brands}:
+            raise ValueError(f"private case {number}: unknown brand key")
+        seen.add(case["id"])
     return {
         **data,
-        "brands": {**data["brands"], **extra.get("brands", {})},
+        "brands": {**data["brands"], **brands},
         "cases": [*data["cases"], *({**case, "origin": "real"} for case in extra["cases"])],
     }
 
@@ -211,6 +230,22 @@ class _Reads:
         return str(self._brand["name"])
 
 
+def brand_texts_of(case: dict[str, Any], brand: dict[str, Any]) -> tuple[str, ...]:
+    product = product_of(case)
+    return ct.brand_texts(kit_of(brand), brand["name"], product.category if product else "")
+
+
+def english_words(text: str, names: str) -> list[str]:
+    """The `ENGLISH_WORDS` of `text` that are not part of `names` (the business's and the
+    product's, which stay as they are)."""
+    own = set(re.findall(r"\w+", names.lower()))
+    return [
+        found
+        for found in ENGLISH_WORDS.findall(text)
+        if not set(re.findall(r"\w+", found.lower())) <= own
+    ]
+
+
 def score(case: dict[str, Any], brand: dict[str, Any], texts: tuple[str, ...]) -> dict[str, Any]:
     """The offline thresholds over what came back: per text, whether the script fits its
     seconds, the on-screen text's length, figures not in the owner's material, banned words
@@ -238,14 +273,23 @@ def score(case: dict[str, Any], brand: dict[str, Any], texts: tuple[str, ...]) -
                     else None
                 ),
                 "over_120": len(text) > 120 if case["target"] == "on_screen" else None,
-                "invented_figure": ct.invented_figure(text, material, kit=kit) or None,
+                "limit": (
+                    ct.on_screen_max_chars(case["seconds"])
+                    if case["target"] == "on_screen"
+                    else None
+                ),
+                "invented_figure": ct.invented_figure(
+                    text, material, brand_texts=brand_texts_of(case, brand)
+                )
+                or None,
                 "banned_word": [
                     word
                     for word in kit.banned_words
                     if re.search(rf"\b{re.escape(word)}\b", text, re.I)
                 ]
                 or None,
-                "english": ENGLISH_WORDS.findall(text) or None,
+                "english": english_words(text, f"{brand['name']} {product.name if product else ''}")
+                or None,
             }
         )
     return {"case": case["id"], "texts": list(texts), "rows": rows}
@@ -538,16 +582,45 @@ def parse_problems(problems: str | None, target: ct.ClipTextTarget) -> list[dict
     return out
 
 
-def failed_over_brand_figure(discarded: list[dict[str, Any]], brand: dict[str, Any]) -> bool:
-    """Whether a discard names a figure that the brand's positioning or audience states."""
-    stated = f"{brand['positioning']}\n{brand['audience']}"
+def cites_brand(fact: str, texts: tuple[str, ...]) -> bool:
+    """Whether a fact the model listed as added is something the brand states: one of its
+    figures, or nothing but words of its texts."""
+    figures = ct._known_figures(fact) - {1}  # «un», «una»
+    if figures & set().union(*(ct._brand_figures(text) for text in texts)):
+        return True
+    stated = set(re.findall(r"\w{4,}", ct._plain(" ".join(texts))))
+    words = set(re.findall(r"\w{4,}", ct._plain(fact)))
+    return bool(words) and words <= stated
+
+
+def failed_over_brand_figure(
+    discarded: list[dict[str, Any]], texts: tuple[str, ...], facts: list[str]
+) -> bool:
+    """Whether a discard names a figure the brand states, or the model listed as added a
+    fact of the brand."""
     prefix = "invented figure "
-    return any(
-        figure.isdigit() and not ct.invented_figure(figure, stated)
-        for figure in (
-            d["reason"].removeprefix(prefix) for d in discarded if d["reason"].startswith(prefix)
-        )
-    )
+    for reason in (d["reason"] for d in discarded):
+        figure = reason.removeprefix(prefix)
+        if reason.startswith(prefix) and figure.isdigit():
+            if not ct.invented_figure(figure, "", brand_texts=texts):
+                return True
+        if reason == "added facts" and any(cites_brand(fact, texts) for fact in facts):
+            return True
+    return False
+
+
+def _keeping_facts(read: Callable[[Any], list[Any]], facts: list[str]) -> Callable[[Any], Any]:
+    """The service's own reading of an answer, also keeping its `added_facts`: the service
+    never logs them."""
+
+    def reading(response: Any) -> list[Any]:
+        uses = read(response)
+        for use in uses:
+            listed = (use.input or {}).get("added_facts") or ()
+            facts.extend(str(fact).strip() for fact in listed if str(fact).strip())
+        return uses
+
+    return reading
 
 
 class _SuggestionLog(logging.Handler):
@@ -605,6 +678,9 @@ def haiku_case(
     )
     texts: tuple[str, ...] = ()
     outcome = "ok"
+    facts: list[str] = []
+    read = ct.tool_uses
+    ct.tool_uses = _keeping_facts(read, facts)
     try:
         texts = service.suggest(
             tenant_id=TENANT,
@@ -617,6 +693,7 @@ def haiku_case(
     except ct.ClipTextRefused as exc:
         outcome = exc.code
     finally:
+        ct.tool_uses = read
         ct.logger.removeHandler(handler)
         ct.logger.setLevel(old_level)
         claude_tools.configure_consumption_sink(None)
@@ -650,7 +727,8 @@ def haiku_case(
         "outcome": outcome,
         "text_suggestion_failed": outcome == ct.TEXT_SUGGESTION_FAILED,
         "failed_by_brand_figure": outcome == ct.TEXT_SUGGESTION_FAILED
-        and failed_over_brand_figure(discarded, brand),
+        and failed_over_brand_figure(discarded, brand_texts_of(case, brand), facts),
+        "added_facts": facts,
         "approaches_generated": len(names) if answered else 0,
         "approaches_kept": kept[: len(texts)] if texts else [],
         "texts": list(texts),
@@ -755,7 +833,15 @@ def baseline_case(
         }
     cost = meter.cost
     caption = ct.normalize_text(str(result.payload.get("caption") or ""), ct.ClipTextTarget.CAPTION)
-    why = ct.check_text(caption, ask_of(case), kit=kit, owner_material=_material(case))
+    product = product_of(case)
+    why = ct.check_text(
+        caption,
+        ask_of(case),
+        kit=kit,
+        owner_material=_material(case),
+        brand_name=brand["name"],
+        category=product.category if product else "",
+    )
     return {
         **row,
         "model": result.model_id,
@@ -790,7 +876,9 @@ def live_all(
     baseline_client: Callable[[str], Any] | None = None,
     on_row: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Every case through the service, then the baseline captions, one call each. Before each
+    """Every case through the service (made-up first, then real; in each the on-screen ones
+    first, so a stop at the ceiling does not leave them out), then the baseline captions, one
+    call each. Before each
     call the meter asks whether the call's worst case still fits the ceiling; if not, the
     run stops there and says so (`stopped`). `on_row` sees each result as it lands."""
     rows: list[dict[str, Any]] = []
@@ -805,7 +893,11 @@ def live_all(
             "max_usd": str(spend.max_usd),
         }
 
-    for case in data["cases"]:
+    ordered = sorted(
+        data["cases"],
+        key=lambda c: (origin_of(c) != "fixed", c["target"] != ct.ClipTextTarget.ON_SCREEN.value),
+    )
+    for case in ordered:
         if not spend.allows(ct.TEXT_MAX_USD):
             stopped = stop(case["id"], "haiku", ct.TEXT_MAX_USD)
             break
@@ -838,6 +930,12 @@ def live_all(
 # -- the results: per set and per target against the plan's thresholds ------------------------
 
 
+def _short_pct(texts: list[dict[str, Any]]) -> float | None:
+    if not texts:
+        return None
+    return round(100 * sum(1 for s in texts if s["chars"] <= ON_SCREEN_SHORT) / len(texts), 1)
+
+
 def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str, Any]:
     scored = [r for row in rows if row["score"] for r in row["score"]["rows"]]
     generated = sum(row["approaches_generated"] for row in rows)
@@ -852,20 +950,14 @@ def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str
     )
     on_screen = [r for r in rows if r["target"] == ct.ClipTextTarget.ON_SCREEN.value]
     screen_texts = [s for row in on_screen if row["score"] for s in row["score"]["rows"]]
+    roomy = [s for s in screen_texts if (s.get("limit") or 0) > ON_SCREEN_SHORT]
     out: dict[str, Any] = {
         "cases": len(rows),
         "failed": sum(1 for r in rows if r["text_suggestion_failed"]),
         "failed_by_brand_figure": sum(1 for r in rows if r.get("failed_by_brand_figure")),
-        "on_screen_within_60_pct": (
-            round(
-                100
-                * sum(1 for s in screen_texts if s["chars"] <= ON_SCREEN_SHORT)
-                / len(screen_texts),
-                1,
-            )
-            if screen_texts
-            else None
-        ),
+        "on_screen_within_60_pct": _short_pct(screen_texts),
+        # only where the hard limit leaves room for more than 60
+        "on_screen_within_60_pct_limit_over_60": _short_pct(roomy),
         "approaches_generated": generated,
         "approaches_kept": sum(len(r["approaches_kept"]) for r in rows),
         "discarded_by_kind": dict(dropped),
@@ -993,10 +1085,9 @@ def blind_sheet(
         label = _TARGET_LABEL[row["target"]]
         if row["target"] == ct.ClipTextTarget.AVATAR_SCRIPT.value:
             label += f" de {case['seconds']} s"
-        elif row["target"] == ct.ClipTextTarget.ON_SCREEN.value and case["seconds"]:
-            label += f" que se ve {case['seconds']} s"
         context = f"{label}. Negocio: {brand}. Sobre: {case['about'] or case['text']}"
-        text = row["texts"][0]
+        chosen = rng.randrange(len(row["texts"]))
+        text = row["texts"][chosen]
         cells = [cell.replace("|", "/").replace("\n", " ") for cell in (context, text)]
         lines.append(f"| {number} | {cells[0]} | {cells[1]} |  |")
         key.append(
@@ -1007,6 +1098,7 @@ def blind_sheet(
                 "target": row["target"],
                 "model": row["model"],
                 "kind": row["kind"],
+                "approach": row["approaches_kept"][chosen],
             }
         )
     return key, "\n".join(lines) + "\n"
@@ -1034,12 +1126,68 @@ def tagged(name: str, tag: str) -> str:
     return f"{path.stem}-{tag}{path.suffix}"
 
 
+def output_paths(out_dir: Path, tag: str) -> dict[str, Path]:
+    """Every file `--live-all` may write."""
+    private = out_dir / PRIVATE_NAME
+    return {
+        "fixed": out_dir / tagged(FIXED_RESULTS_NAME, tag),
+        "real": private / tagged(REAL_RESULTS_NAME, tag),
+        "blind_key": private / tagged(BLIND_KEY_NAME, tag),
+        "blind_table": private / tagged(BLIND_TABLE_NAME, tag),
+        "rejected": private / tagged(REJECTED_NAME, tag),
+    }
+
+
+def _strings(value: Any) -> Iterator[str]:
+    """Every string of a document, as it reads (not as JSON escapes it)."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key)
+            yield from _strings(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _strings(item)
+
+
+def leaks_real(fixed_doc: dict[str, Any], real: list[dict[str, Any]], data: dict[str, Any]) -> bool:
+    """Whether something real is in the made-up results. What the model wrote for a real case
+    is compared whole; ids, brand names and the owner's input texts are searched inside every
+    value, except inputs shorter than `SHORT_INPUT`, compared whole."""
+    values = set(_strings(fixed_doc))
+    fixed_texts = {text for row in fixed_doc["results"] for text in row["texts"]}
+    whole = {
+        text
+        for row in real
+        for text in (*row["texts"], *row.get("added_facts", ()))
+        if text not in fixed_texts
+    }
+    inside: set[str] = set()
+    for case in data["cases"]:
+        if origin_of(case) != "real":
+            continue
+        inside |= {case["id"], data["brands"][case["brand"]]["name"]}
+        product = case["product"] or {}
+        for entry in (
+            case["text"],
+            case["about"],
+            product.get("name", ""),
+            product.get("description", ""),
+        ):
+            (inside if len(entry) >= SHORT_INPUT else whole).add(entry)
+    return any(mark and mark in values for mark in whole) or any(
+        mark and mark in value for mark in inside for value in values
+    )
+
+
 def write_outputs(
     result: dict[str, Any], data: dict[str, Any], out_dir: Path = EVAL_DIR, tag: str = ""
 ) -> dict[str, str]:
     """Writes the results. The made-up cases' go to `results_fixed.json` beside the script;
     the real cases' (texts, brands, ids), the blind key and the blind table go ONLY to
-    `out_dir/private/`. Refuses to write the fixed file if any real text leaked into it."""
+    `out_dir/private/`, and are written first: what was paid for is on disk before the leak
+    check, which refuses only the made-up file (kept under `private/`)."""
     rows = result["rows"]
     fixed = [r for r in rows if r["origin"] == "fixed"]
     real = [r for r in rows if r["origin"] == "real"]
@@ -1054,49 +1202,32 @@ def write_outputs(
         "baseline_model": BASELINE_MODEL,
     }
     fixed_doc = {**common, "aggregate": aggregate(fixed, thresholds), "results": fixed}
-    dump = json.dumps(fixed_doc, ensure_ascii=False)
-    fixed_texts = {text for row in fixed for text in row["texts"]}
-    real_cases = [c for c in data["cases"] if origin_of(c) == "real"]
-    marks = [
-        mark
-        for case in real_cases
-        for mark in (
-            case["id"],
-            case["text"],
-            case["about"],
-            data["brands"][case["brand"]]["name"],
+    paths = output_paths(out_dir, tag)
+    (out_dir / PRIVATE_NAME).mkdir(parents=True, exist_ok=True)
+
+    def save(name: str, document: Any) -> None:
+        paths[name].write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-    ]
-    marks += [text for row in real for text in row["texts"] if text not in fixed_texts]
-    leaked = [mark for mark in marks if mark and mark in dump]
-    if leaked:
-        raise RuntimeError("a real text reached the made-up results: nothing written")
-    private = out_dir / PRIVATE_NAME
-    private.mkdir(parents=True, exist_ok=True)
-    key, table = blind_sheet(rows, data)
-    paths = {
-        "fixed": out_dir / tagged(FIXED_RESULTS_NAME, tag),
-        "real": private / tagged(REAL_RESULTS_NAME, tag),
-        "blind_key": private / tagged(BLIND_KEY_NAME, tag),
-        "blind_table": private / tagged(BLIND_TABLE_NAME, tag),
-    }
+
     real_doc = {
         **common,
         "stopped": result["stopped"],  # the real `before_case` lives only here
         "aggregate": aggregate(real, thresholds),
         "results": real,
     }
-    paths["fixed"].write_text(
-        json.dumps(fixed_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    paths["real"].write_text(
-        json.dumps(real_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    paths["blind_key"].write_text(
-        json.dumps(key, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    save("real", real_doc)
+    key, table = blind_sheet(rows, data)
+    save("blind_key", key)
     paths["blind_table"].write_text(table, encoding="utf-8")
-    return {name: str(path) for name, path in paths.items()}
+    if leaks_real(fixed_doc, real, data):
+        save("rejected", fixed_doc)
+        raise RuntimeError(
+            "something real reached the made-up results: they were NOT written beside the "
+            f"script; everything is under {PRIVATE_NAME}/"
+        )
+    save("fixed", fixed_doc)
+    return {name: str(path) for name, path in paths.items() if name != "rejected"}
 
 
 def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
@@ -1142,9 +1273,16 @@ def main() -> None:
         parser.error("--tag goes with --live-all")
     if args.tag and not TAG_PATTERN.fullmatch(args.tag):
         parser.error("--tag takes only letters, digits, «.», «_» and «-»")
+    if args.live_all:  # before anything is paid: an earlier run is never overwritten
+        existing = [p.name for p in output_paths(args.out_dir, args.tag).values() if p.exists()]
+        if existing:
+            parser.error(f"output files already exist ({', '.join(existing)}): use another --tag")
     data = load_cases()
     if args.private_cases:
-        data = with_private_cases(data, Path(args.private_cases))
+        try:
+            data = with_private_cases(data, Path(args.private_cases))
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.live_all:
         _load_key(args.env_file)
         spend = Spend(args.max_usd)

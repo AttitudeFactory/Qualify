@@ -551,7 +551,7 @@ service.try_ai_part(..., expected_previews=quote.previews) -> AiPartTry(draft_id
 
 Sin migración y sin pantalla (la pantalla es el carril B, después de m-25112921 y m-25367033). El dueño recibe una sugerencia que puede aceptar, editar o descartar, nunca algo automático. Aplica a tres textos: el guion del avatar de cada parte, el texto en pantalla (de una parte o del Clip) y la descripción de la publicación (el *caption*) del Clip. Queda fuera la línea del personaje (m-25129386, que sigue como está), las respuestas automáticas y los subtítulos.
 
-**Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos hasta medir con textos reales, `TEXTOS-CLIP-001`). Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
+**Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos hasta medir con textos reales, `TEXTOS-CLIP-002`). Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
 
 **La llamada:**
 
@@ -567,7 +567,7 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
 - **Largo del avatar:** `script_seconds = ceil(caracteres / 15)`, como el resto del Clip, y a lo sumo 30 s. El prompt apunta a un 10 % menos y pide caracteres y palabras, con un ejemplo. Nunca se recorta en silencio: se muestran solo los enfoques que caben (P6).
 - **Largo del texto en pantalla:** unos 12 caracteres por segundo visible, entre 25 y 120. El prompt pide una sola frase y nunca apunta a más de 60.
 - **Caption:** pasa por `check_hard_rules` de la marca (palabras y afirmaciones prohibidas, largo y emojis). Los hashtags los elige el dueño aparte.
-- **Sin hechos nuevos:** una cifra que no estaba en lo que escribió el dueño ni en el posicionamiento o la audiencia de la marca (el símbolo de moneda solo vale si lo escribió el dueño), o un hecho que el modelo mismo lista como agregado, descarta el enfoque (o el toque entero).
+- **Sin hechos nuevos:** una cifra que no estaba en lo que escribió el dueño ni en la marca (nombre, posicionamiento, audiencia y categoría del producto: cifras en dígitos, o en letras junto a una señal de cantidad; una cifra que solo está en la marca no se acepta como precio ni promoción, un importe con moneda de la marca no cuenta y el símbolo de moneda solo vale si lo escribió el dueño), o un hecho que el modelo mismo lista como agregado, descarta el enfoque (o el toque entero).
 
 **Costo y topes** (P1): gratis para el dueño, que nunca ve dinero. Cada toque es **una** fila de `creative_usage_events` (`unit = 'clip_text_suggestion'`, `subject_key` = la clave estable del texto) que reserva US$0,02 antes de llamar y se liquida con los tokens reales; si no se cobró nada, se anula (`clip_text_suggestion_released`). También queda en el libro de consumo (`textos-video-ia`). Un toque cuenta una sola vez aunque devuelva tres versiones. Tope: 10 por texto y 30 por negocio al día, compartidos entre los tres tipos y aparte de los del personaje; el día es el del negocio (`tenants.timezone`), y además manda el tope mensual en dólares de la marca. Un doble toque (`uuid5(negocio:subject_key:request_key)`) devuelve `suggestion_repeated` sin llamar al modelo. El libro es `suggestion_ledger.PostgresSuggestionLedger`, el mismo del personaje con sus valores por parámetro.
 

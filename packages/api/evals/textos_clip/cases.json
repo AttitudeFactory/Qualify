@@ -1,6 +1,6 @@
 {
   "_note": "FICTIONAL businesses, products and words written for this measurement (m-25367364): no client data. Anonymized real texts, if ever used, go in a local file under private/ that is never committed (see README).",
-  "version": "textos-clip-casos-v1",
+  "version": "textos-clip-casos-v2",
   "thresholds": {
     "script_fits_pct_min": 95,
     "on_screen_over_120_max": 0,

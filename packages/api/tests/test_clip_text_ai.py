@@ -468,38 +468,95 @@ def _kit(positioning: str, audience: str = "Vecinos.") -> BrandKit:
     return kit.model_copy(update={"positioning": positioning, "audience": audience})
 
 
-@pytest.mark.parametrize("text", ["Pan fresco desde las seis.", "Pan fresco desde las 6."])
-def test_a_figure_of_the_brands_positioning_is_known(text: str) -> None:
-    kit = _kit("Pan fresco desde las seis de la mañana.")
-    assert ct.invented_figure(text, "pan de yuca", kit=kit) == ""
-    ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, about="pan de yuca")
-    assert ct.check_text(text, ask, kit=kit, owner_material="pan de yuca") is None
-    # without a kit it is judged against the owner's material alone, as before
-    assert ct.invented_figure(text, "pan de yuca") == "6"
-    assert ct.check_text(text, ask, kit=None, owner_material="pan de yuca") == "invented figure 6"
+def _figure(text: str, positioning: str, owner: str = "pan de yuca") -> str:
+    stated = ct.brand_texts(_kit(positioning), "")
+    return ct.invented_figure(text, owner, brand_texts=stated)
 
 
-def test_a_figure_of_the_audience_is_known_and_one_from_nowhere_is_not() -> None:
-    kit = _kit("Pan de barrio.", "Familias con niños de 5 años.")
-    assert ct.invented_figure("Para peques de 5 años", "pan", kit=kit) == ""
-    assert ct.invented_figure("Abrimos a las 7", "pan", kit=kit) == "7"
+@pytest.mark.parametrize(
+    ("text", "positioning"),
+    [
+        ("Pan fresco desde las seis.", "Pan fresco desde las seis de la mañana."),
+        ("Pan fresco desde las 6.", "Pan fresco desde las seis de la mañana."),
+        ("Abrimos a las seis.", "Abrimos a las seis."),
+        ("Te esperamos a las 6 de la mañana.", "Desde las 6 de la mañana."),
+        ("Ya son 20 años contigo.", "Más de 20 años."),
+        ("Ya son veinte años contigo.", "Más de veinte años."),
+    ],
+)
+def test_an_hour_or_a_quantity_of_the_brand_is_known(text: str, positioning: str) -> None:
+    assert _figure(text, positioning) == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "positioning"),
+    [
+        ("Hoy 2x1", "Atendido por dos hermanos en una casa."),
+        ("Hoy dos por uno", "Atendido por dos hermanos en una casa."),
+        ("20% de descuento", "Más de 20 años."),
+        ("Veinte por ciento menos", "Más de 20 años."),
+        ("Te regalamos 20", "Más de 20 años."),
+        ("Llévate 20 gratis", "Más de 20 años."),
+        ("En promo: 20", "Más de 20 años."),
+        ("Solo 20 pesos", "Más de 20 años."),
+        ("15.000 pesos", "Almuerzos desde $15.000."),
+        ("Quince mil pesos", "Almuerzos desde $15.000."),
+        ("Almuerza a 15 mil", "Almuerzos desde $15.000."),
+        ("Almuerza a 15 mil", "Ya van 15 mil clientes."),
+        ("Almuerzos a 8 dólares", "Somos 8 en la cocina."),
+    ],
+)
+def test_the_brands_figure_is_never_turned_into_a_price_or_a_promotion(
+    text: str, positioning: str
+) -> None:
+    assert _figure(text, positioning)
+
+
+@pytest.mark.parametrize(
+    "positioning", ["Almuerzos desde $15.000.", "Desde 15.000 pesos.", "A quince mil pesos."]
+)
+def test_an_amount_of_money_of_the_brand_is_not_a_known_figure(positioning: str) -> None:
+    assert _figure("Somos 15000", positioning) == "15000"
+
+
+def test_what_the_owner_gave_is_not_restricted() -> None:
+    assert _figure("Hoy 20% de descuento", "Más de 20 años.", "20% de descuento") == ""
+    assert _figure("Hoy 2x1", "Atendido por dos hermanos.", "dos por uno") == ""
+
+
+def test_the_name_the_category_and_the_audience_count_as_the_brands() -> None:
+    stated = ct.brand_texts(_kit("Pan.", "Niños de 5 años."), "Café 1900", "Línea 80")
+    for text in ("Café 1900 te espera", "Para peques de 5 años", "Conoce la línea 80"):
+        assert ct.invented_figure(text, "pan", brand_texts=stated) == ""
+    assert ct.invented_figure("1900 gratis", "pan", brand_texts=stated)
+    assert ct.invented_figure("Abrimos a las 7", "pan", brand_texts=stated) == "7"
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, about="pan")
+    check = {"kit": None, "owner_material": "pan"}
+    assert ct.check_text("Café 1900", ask, brand_name="Café 1900", **check) is None
+    assert ct.check_text("Línea 80", ask, category="Línea 80", **check) is None
+    assert ct.check_text("Café 1900", ask, **check) == "invented figure 1900"
 
 
 def test_a_currency_symbol_only_the_brand_has_is_still_invented() -> None:
-    kit = _kit("Todo el pan a $2.")
-    assert ct.invented_figure("Pan a $2", "pan de yuca", kit=kit) == "currency"
-    assert ct.invented_figure("Pan a $2", "vale $2", kit=kit) == ""
+    assert _figure("Pan a $2", "Todo el pan a $2.") == "currency"
+    assert _figure("Pan a $2", "Todo el pan a $2.", "vale $2") == ""
 
 
 def test_the_brands_figure_keeps_the_approach_through_the_service() -> None:
     reads = FakeReads()
-    base = reads.kit
-    reads.kit = lambda **kw: base(**kw).model_copy(  # type: ignore[method-assign]
-        update={"positioning": "Helados desde las seis de la mañana."}
-    )
-    text = "Pasa desde las 6 por tu copa."
+    reads.brand_name = lambda **_kw: "Café 1900"  # type: ignore[method-assign]
+    text = "Café 1900: tu copa te espera."
     service, _, _ = _service(FakeFactory(_avatar_response(text, "", "")), reads=reads)
     assert _suggest(service, _avatar(about="copa de mango")).texts == (text,)
+
+
+def test_the_prompts_keep_names_and_say_what_is_not_an_added_fact() -> None:
+    for target in ct.ClipTextTarget:
+        assert "Los nombres del negocio y de los productos se dejan" in ct.SYSTEM_PROMPTS[target]
+        facts = ct.text_tool(target)["input_schema"]["properties"]["added_facts"]
+        assert "datos de la marca no es un hecho agregado" in facts["description"]
+    hook = dict(ct.APPROACHES[ct.ClipTextTarget.AVATAR_SCRIPT])["con_gancho"]
+    assert "no empieces con «¿Sabes…?»" in hook
 
 
 # -- invented figures and facts ------------------------------------------------------------------

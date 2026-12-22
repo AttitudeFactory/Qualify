@@ -10,11 +10,12 @@ modelo `claude-haiku-5-5` con esfuerzo bajo.
 just eval-textos-clip --check-cases                   # gratis, sin red: valida los casos
 just eval-textos-clip --count-tokens                  # gratis: contador de Anthropic
 just eval-textos-clip --live-once --case guion-01     # PAGA (<= US$0,02): solo con OK escrito
-just eval-textos-clip-all --max-usd 0.30 --baseline-captions 0 --tag v2   # PAGA, con tope
+just eval-textos-clip-all --max-usd 0.10 --tag v2 \
+  --private-cases packages/api/evals/textos_clip/private/real_cases_v2.json   # PAGA, con tope
 ```
 
 `--live-all` (`just eval-textos-clip-all`) corre todos los casos de `cases.json` más los de
-`--private-cases` (la receta ya pasa `private/real_cases.json`), una llamada por caso a
+`--private-cases` (la receta no fija ningún archivo), una llamada por caso a
 `ClipTextService` con Haiku. `--max-usd` es obligatorio y no tiene valor por defecto: un medidor
 suma los tokens reales de cada llamada con la tabla de precios versionada (`claude_tools.PRICES`)
 y, ANTES de cada llamada, se detiene si el gasto acumulado más su peor caso pasaría el tope (Haiku:
@@ -26,12 +27,13 @@ caso contra el tope, anota el `usage` real de la respuesta y, si la llamada fall
 corre además la base (el caption de la pipeline de copy actual, `claude-opus-5-5`, con las mismas
 funciones del repositorio; solo cambia `max_tokens` a 2 500) en N captions, la mitad reales y la
 otra mitad inventados, con el mismo medidor y el mismo tope. Con `--baseline-captions 0` (o sin
-la opción) corre solo Haiku.
+la opción) corre solo Haiku. Los casos de pantalla van antes que el resto de su grupo (inventados,
+luego reales), para que un corte por el tope no los deje fuera.
 
 `--tag <texto>` (letras, números, `.`, `_` y `-`) agrega un sufijo a los archivos de salida
 (`results_fixed-v2.json`, `private/results_real-v2.json`, `private/blind_table-v2.md`,
 `private/blind_key-v2.json`), para no pisar los de una corrida anterior. Los de la v1 no llevan
-sufijo.
+sufijo. Si algún archivo de salida ya existe, `--live-all` no arranca.
 
 Por caso se guarda qué enfoques salieron, cuáles se descartaron y por qué (largo, cifra inventada,
 regla dura, datos añadidos), si hubo `text_suggestion_failed`, tokens y costo; al final se agrega
@@ -42,15 +44,23 @@ es una heurística simple: una lista corta de anglicismos y de palabras funciona
 ciegas. Salidas: `results_fixed.json` (solo inventados, en esta carpeta) y, solo en `private/`
 (ignorada por git), `results_real.json`, `blind_key.json` (la clave de la tabla) y
 `blind_table.md` (10 filas mezcladas, sin modelo ni origen, para la lectura del dueño: al menos 5
-textos en pantalla cuando hay suficientes, y el resto guiones y captions). Si algo real llegara al archivo de inventados, no se escribe nada.
+textos en pantalla cuando hay suficientes, y el resto guiones y captions). Primero se escribe lo de `private/`; si algo real
+llegara al archivo de inventados, solo ese se niega (queda en `private/results_fixed_rejected.json`).
 
 Umbrales (plan): el guion cabe en el 95 % o más; el texto en pantalla nunca pasa de 120; ninguna
-cifra inventada (las del posicionamiento y la audiencia de la marca no lo son); ninguna palabra
+cifra inventada (las que la marca dice en su nombre, posicionamiento, audiencia o categoría no
+lo son, salvo como precio o promoción); ninguna palabra
 prohibida; nada en inglés; el 80 % o más de los textos en pantalla con 60 caracteres o menos;
 ningún caso sin sugerencia por una cifra que sí está en la marca (se leen sin red); y que 7 de
 10 sean usables según el dueño, a ciegas (se lee a mano). Línea de base del caption: el actual,
-hecho con Opus. El resultado de la corrida en vivo se documenta como `TEXTOS-CLIP-001` en
+hecho con Opus. El resultado de la corrida en vivo se documenta como `TEXTOS-CLIP-002` en
 `docs/modelos-generativos/`; el interruptor `QUALIFY_CLIP_TEXT_AI` no se enciende sin esa medición.
+
+Además: el porcentaje de textos de 60 o menos se informa aparte para los casos cuyo límite duro
+pasa de 60; la heurística de inglés no cuenta las palabras del nombre del negocio ni del producto;
+cada fila guarda los `added_facts` del modelo (los reales, solo en `private/`); y en la tabla a
+ciegas el enfoque de cada fila se sortea con la semilla y queda en la clave. El archivo de casos
+privados se valida al cargarlo (`split`, ids únicos, claves de marca propias).
 
 Textos reales anonimizados: van en un archivo local con el mismo formato bajo `private/`
 (ignorado por git) y se pasan con `--private-cases`; nunca se suben al repositorio.

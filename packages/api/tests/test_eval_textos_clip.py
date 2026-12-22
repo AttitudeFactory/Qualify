@@ -220,7 +220,8 @@ def test_the_ceiling_stops_before_a_call_that_could_pass_it(runner: Any) -> None
     result = runner.live_all(data, spend, haiku_client=haiku_factory())
     assert len(result["rows"]) == 1
     stop = result["stopped"]
-    assert stop["before_case"] == data["cases"][1]["id"] and stop["kind"] == "haiku"
+    # the on-screen cases run first
+    assert stop["before_case"] == "texto-02" and stop["kind"] == "haiku"
     assert spend.spent + ct.TEXT_MAX_USD > spend.max_usd >= spend.spent
     assert spend.calls == 1
 
@@ -230,7 +231,7 @@ def test_a_ceiling_under_one_worst_case_makes_no_call(runner: Any) -> None:
     spend = runner.Spend(Decimal("0.01"))
     result = runner.live_all(runner.load_cases(), spend, haiku_client=haiku_factory(calls=calls))
     assert calls == [] and result["rows"] == [] and spend.spent == 0
-    assert result["stopped"]["before_case"] == "guion-01"
+    assert result["stopped"]["before_case"] == "texto-01"
 
 
 def test_the_ceiling_is_required_and_positive(runner: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -585,9 +586,11 @@ def test_a_real_case_in_the_made_up_results_refuses_to_write(runner: Any, tmp_pa
     rows = [_row("fixed", "caption", case="real-caption-01")]  # a real case labelled as made up
     result = {"rows": rows, "stopped": None, "baseline_cases": [], "spend": {}}
     out = tmp_path / "out"
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="NOT written"):
         runner.write_outputs(result, data, out)
-    assert not out.exists()
+    assert not (out / "results_fixed.json").exists()
+    assert (out / "private" / "results_real.json").exists()
+    assert (out / "private" / "results_fixed_rejected.json").exists()
 
 
 def test_the_blind_table_has_ten_mixed_rows_and_no_trace_of_the_model(
@@ -653,14 +656,17 @@ def test_the_aggregate_separates_the_splits_and_counts_short_screen_texts(runner
 
 def test_a_case_left_empty_over_a_figure_of_the_brand_is_counted(runner: Any) -> None:
     brand = runner.load_cases()["brands"]["pan"]  # «desde las seis de la mañana»
+    texts = (brand["positioning"], brand["audience"])
 
-    def dropped(reason: str) -> list[dict[str, Any]]:
-        return [{"approach": "*", "kind": "invented_figure", "reason": reason, "approaches": 3}]
+    def counted(reason: str) -> bool:
+        dropped = [{"approach": "*", "kind": "x", "reason": reason, "approaches": 3}]
+        return runner.failed_over_brand_figure(dropped, texts, [])
 
-    assert runner.failed_over_brand_figure(dropped("invented figure 6"), brand) is True
-    assert runner.failed_over_brand_figure(dropped("invented figure 7"), brand) is False
-    assert runner.failed_over_brand_figure(dropped("invented figure currency"), brand) is False
-    assert runner.failed_over_brand_figure(dropped("added facts"), brand) is False
+    assert counted("invented figure 6") is True
+    assert counted("invented figure 7") is False
+    assert counted("invented figure currency") is False
+    assert counted("invented figure 6 as a price or promotion") is False  # a right discard
+    assert counted("added facts") is False
     th = runner.load_cases()["thresholds"]
     rows = [_row("fixed", "on_screen", failed_by_brand_figure=True, score=None, texts=[])]
     met = runner.aggregate(rows, th)["haiku"]["fixed"]["all"]["thresholds_met"]
@@ -706,7 +712,141 @@ def test_a_tag_keeps_the_earlier_files_and_the_leak_check(runner: Any, tmp_path:
     leak = {**result, "rows": [_row("fixed", "caption", case="real-caption-01")]}
     with pytest.raises(RuntimeError):
         runner.write_outputs(leak, data, tmp_path / "leak", "v2")
-    assert not (tmp_path / "leak").exists()
+    assert not (tmp_path / "leak" / "results_fixed-v2.json").exists()
+
+
+def test_the_leak_check_reads_decoded_values_and_spares_short_inputs(
+    runner: Any, tmp_path: Path
+) -> None:
+    data = runner.with_private_cases(runner.load_cases(), _private_file(tmp_path))
+    real = [_row("real", "caption", texts=['Dice "hola"\nhoy'], added_facts=["Hecho privado"])]
+
+    def doc(*values: str) -> dict[str, Any]:
+        return {"results": [], "notes": list(values)}
+
+    assert runner.leaks_real(doc('Dice "hola"\nhoy'), real, data) is True
+    assert runner.leaks_real(doc("Hecho privado"), real, data) is True
+    # what the model wrote is compared whole
+    assert runner.leaks_real(doc("Hecho privado y más"), real, data) is False
+    # a long input text, a brand name and an id are found inside a value
+    assert runner.leaks_real(doc("x La copa de mango de la casa y"), [], data) is True
+    assert runner.leaks_real(doc("de Zorro Real."), [], data) is True
+    assert runner.leaks_real(doc("real-guion-01!"), [], data) is True
+    short = next(c for c in data["cases"] if c["id"] == "real-caption-01")
+    short["text"] = "Hoy"
+    assert runner.leaks_real(doc("Hoy te esperamos"), [], data) is False
+    assert runner.leaks_real(doc("Hoy"), [], data) is True
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"split": None}, "split"),
+        ({"id": "guion-01"}, "repeated"),
+        ({"id": "real-guion-01"}, "repeated"),
+        ({"brand": "nadie"}, "unknown brand"),
+    ],
+)
+def test_a_bad_private_file_is_refused_without_printing_texts(
+    runner: Any, tmp_path: Path, change: dict[str, Any], message: str
+) -> None:
+    path = _private_file(tmp_path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["cases"][0].update(change)
+    if change.get("id") == "real-guion-01":
+        raw["cases"].reverse()
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ValueError, match=message) as refused:
+        runner.with_private_cases(runner.load_cases(), path)
+    assert "mango" not in str(refused.value).lower()
+    raw["brands"]["nube"] = raw["brands"]["zorro"]
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ValueError, match="made-up brand"):
+        runner.with_private_cases(runner.load_cases(), path)
+
+
+def test_live_all_refuses_to_start_over_an_existing_file(
+    runner: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    monkeypatch.setattr(runner, "live_all", lambda *a, **k: pytest.fail("a call was made"))
+    (tmp_path / "private").mkdir()
+    (tmp_path / "private" / "blind_key-v2.json").write_text("[]", encoding="utf-8")
+    argv = ["x", "--live-all", "--max-usd", "0.10", "--tag", "v2", "--out-dir", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit):
+        runner.main()
+    assert "already exist" in capsys.readouterr().err
+
+
+def test_on_screen_cases_run_before_the_rest_of_their_set(runner: Any, tmp_path: Path) -> None:
+    data = runner.load_cases()
+    path = _private_file(tmp_path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["cases"].append({**raw["cases"][0], "id": "real-texto-01", "target": "on_screen"})
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    data = runner.with_private_cases(data, path)
+    result = runner.live_all(data, runner.Spend(Decimal("1")), haiku_client=haiku_factory())
+    order = [r["case"] for r in result["rows"]]
+    assert order[:8] == [f"texto-0{n}" for n in range(1, 9)]
+    assert order[24] == "real-texto-01"
+
+
+def test_the_added_facts_are_kept_and_a_brands_one_counts(runner: Any) -> None:
+    data = runner.load_cases()
+    case = next(c for c in data["cases"] if c["id"] == "guion-02")  # brand «pan»
+
+    def factory(facts: list[str]) -> Any:
+        def create(**kwargs: Any) -> Any:
+            keys = [key for key, _ in ct.APPROACHES[ct.ClipTextTarget.AVATAR_SCRIPT]]
+            answer = dict.fromkeys(keys, "Pasa por tu pan.") | {"added_facts": facts}
+            block = SimpleNamespace(type="tool_use", id="t", name="propose_script", input=answer)
+            return SimpleNamespace(
+                id="m",
+                model="claude-haiku-5-5-20261008",
+                stop_reason="tool_use",
+                usage=_usage(),
+                content=[block],
+            )
+
+        return lambda key: SimpleNamespace(messages=SimpleNamespace(create=create))
+
+    for facts, counted in (
+        (["Abre desde las seis de la mañana"], True),
+        (["Pan fresco de barrio"], True),
+        (["Tiene envío a domicilio"], False),
+    ):
+        row = runner.haiku_case(
+            case, data, runner.Spend(Decimal("1")), client_factory=factory(facts)
+        )
+        assert row["added_facts"] == facts and row["failed_by_brand_figure"] is counted
+
+
+def test_the_blind_key_keeps_the_random_approach_and_no_seconds_on_screen(runner: Any) -> None:
+    data = runner.load_cases()
+    case = next(c for c in data["cases"] if c["target"] == "on_screen" and c["seconds"])
+    texts = {"a": "uno", "b": "dos", "c": "tres"}
+    rows = [
+        _row("fixed", "on_screen", case=case["id"], texts=list(texts.values())) for _ in range(12)
+    ]
+    key, table = runner.blind_sheet(rows, data)
+    assert len({k["approach"] for k in key}) > 1
+    for row, line in zip(key, table.strip().splitlines()[-10:], strict=True):
+        assert line.split(" | ")[2] == texts[row["approach"]]
+    assert "Texto en pantalla. Negocio" in table and " s." not in table
+
+
+def test_names_are_not_english_and_roomy_screen_texts_are_measured_apart(runner: Any) -> None:
+    assert runner.english_words("The Coffee Shop: order now", "The Coffee Shop") == [
+        "order",
+        "now",
+    ]
+    th = runner.load_cases()["thresholds"]
+    base = _row("fixed", "on_screen")["score"]["rows"][0]
+    scored = [{**base, "chars": 30, "limit": 36}, {**base, "chars": 80, "limit": 120}]
+    out = runner.aggregate([_row("fixed", "on_screen", score={"rows": scored})], th)
+    got = out["haiku"]["fixed"]["all"]
+    assert got["on_screen_within_60_pct"] == 50.0
+    assert got["on_screen_within_60_pct_limit_over_60"] == 0.0
 
 
 def test_the_english_heuristic_flags_marketing_anglicisms_and_function_words(runner: Any) -> None:
