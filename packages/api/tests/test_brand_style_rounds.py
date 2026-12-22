@@ -684,6 +684,117 @@ def test_an_automatic_round_that_never_paid_opens_again_three_times(world: World
     assert not world.repo.jobs and not world.ledger.booked
 
 
+def test_an_automatic_round_never_takes_a_photo_that_failed(world: World) -> None:
+    """m-25042552: after A could not be used, approving B's cutout draws with B."""
+    bad, good = world.material.photos
+    first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(bad.media_id)])
+    world.repo.settle(TENANT, first.id, status=br.FAILED, reason=br.PHOTO_UNREADABLE, at=NOW)
+    with pytest.raises(br.MissingMinimum):
+        world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(bad.media_id)])
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    again = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+    assert {p.media_id for p in again.inputs.photos.values()} == {good.media_id}
+
+
+@pytest.mark.parametrize("broken", [0, 1], ids=["main", "other"])
+def test_a_pair_with_one_bad_photo_does_not_lose_the_good_one(world: World, broken: int) -> None:
+    """m-25389259: the record does not say which failed, so the automatic round tries them
+    apart, never the same pair, and the owner may pick either."""
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    bad, good = world.material.photos[broken], world.material.photos[1 - broken]
+    world.objects.files[bad.object_key] = b"not an image"
+    asked: list[set[str]] = []
+    for _ in range(br.AUTOMATIC_TRIES):
+        one = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+        asked.append({p.media_id for p in one.inputs.photos.values()})
+        try:
+            if world.work().status == br.READY:
+                break
+        except ValueError:
+            assert world.service.failed_photos(TENANT, BRAND) <= {bad.media_id}
+    assert asked[0] == {bad.media_id, good.media_id} and asked[-1] == {good.media_id}
+    assert len(asked) == len({frozenset(a) for a in asked})
+    assert len(world.claude.calls) == 1  # only the round without the bad photo was paid
+
+
+def test_after_a_pair_failed_the_owner_chooses_and_paid_rounds_stay_bounded(
+    world: World,
+) -> None:
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+    world.repo.settle(TENANT, first.id, status=br.FAILED, reason=br.PHOTO_UNREADABLE, at=NOW)
+    world.repo.jobs.clear()
+    assert world.service.failed_photos(TENANT, BRAND) == frozenset()
+    with pytest.raises(br.MissingMinimum) as again:
+        world.more("same pair")
+    assert again.value.choose_photo
+    world.claude.answer = ApiError(500)
+    paid = 0
+    for n in range(br.MAX_PAID_ROUNDS + 3):
+        try:
+            world.service.request_more(
+                TENANT, BRAND, request_key=f"tap-{n}", user_id=None, photo_ids=[seen[n % 2]]
+            )
+        except br.RoundsPaused:
+            continue
+        with pytest.raises(ApiError):
+            world.work()
+        paid = sum(1 for r in world.repo.rounds.values() if r.paid)
+    assert paid == br.MAX_PAID_ROUNDS == len(world.claude.calls)
+
+
+@pytest.mark.parametrize(("count", "broken"), [(n, i) for n in (2, 3, 4, 6) for i in range(n)])
+def test_one_bad_photo_never_keeps_the_automatic_round_from_the_good_ones(
+    world: World, count: int, broken: int
+) -> None:
+    """The last photo is the tallest, the one the story takes."""
+    world.material = replace(world.material, photos=[])
+    for n in range(count):
+        world.add_photo(height=1600 if n == count - 1 else 1200)
+    photos = world.material.photos
+    seen = [UUID(p.media_id) for p in photos]
+    bad = photos[broken]
+    world.objects.files[bad.object_key] = b"not an image"
+    asked: list[set[str]] = []
+    for _ in range(br.AUTOMATIC_TRIES):
+        one = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+        asked.append({p.media_id for p in one.inputs.photos.values()})
+        try:
+            if world.work().status == br.READY:
+                break
+        except ValueError:
+            pass
+    assert bad.media_id not in asked[-1]
+    assert world.repo.rounds[one.id].status == br.READY and len(world.claude.calls) == 1
+
+
+def test_after_a_pair_failed_an_unreviewed_third_photo_does_not_stop_the_automatic_round(
+    world: World,
+) -> None:
+    """The only untried photo has no approved cutout and nobody looked at it."""
+    pair = [UUID(p.media_id) for p in world.material.photos]
+    first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=pair)
+    world.repo.settle(TENANT, first.id, status=br.FAILED, reason=br.PHOTO_UNREADABLE, at=NOW)
+    world.add_photo()
+    again = world.service.request_automatic(TENANT, BRAND, reviewed_photos=pair)
+    taken = {p.media_id for p in again.inputs.photos.values()}
+    assert len(taken) == 1 and taken <= {str(i) for i in pair}
+
+
+def test_a_photo_known_to_fail_is_not_taken_again_from_an_earlier_round(world: World) -> None:
+    """Not the same photos as the round that failed, but one of them is known to be bad."""
+    bad, good = world.material.photos
+    for key, photos, reason in (
+        ("alone", (bad,), br.PHOTO_UNREADABLE),
+        ("both", (bad, good), br.NOT_STARTED),
+    ):
+        one = world.ask(key, *photos)
+        world.repo.settle(TENANT, one.id, status=br.FAILED, reason=reason, at=NOW)
+    with pytest.raises(br.MissingMinimum) as again:
+        world.more("same")
+    assert again.value.choose_photo
+
+
 def test_a_brand_with_a_style_never_gets_an_automatic_round(world: World) -> None:
     world.styled = True
     seen = [UUID(p.media_id) for p in world.material.photos]

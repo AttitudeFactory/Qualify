@@ -150,8 +150,9 @@ def _minutes_of(hour: int, minute: int, period: str) -> frozenset[int]:
     return frozenset({(hour * 60 + minute) % _DAY_MINUTES})
 
 
-def _atom(toks: Sequence[str], i: int) -> _Atom | None:
-    """The time written at position `i`, or None."""
+def _atom(toks: Sequence[str], i: int, *, saved: bool = False) -> _Atom | None:
+    """The time written at position `i`, or None. `saved`: in the business's saved hours a
+    bare «11:00» (two-digit hour) is on the 24-hour clock, never also 11 p. m."""
     at = lambda k: toks[k] if 0 <= k < len(toks) else ""  # noqa: E731
     tok = toks[i]
     if tok in ("mediodia", "medianoche"):
@@ -198,7 +199,8 @@ def _atom(toks: Sequence[str], i: int) -> _Atom | None:
         return None
     if not strong and (at(i - 1) in _NUMBERING or at(i - 1) in ("del", "el")):
         return None
-    if not period and (hour == 0 or hour >= 13 or tok.startswith("0")):
+    two_digit = saved and ":" in tok and len(tok) == 5
+    if not period and (hour == 0 or hour >= 13 or tok.startswith("0") or two_digit):
         period = "day"
     return _Atom(_minutes_of(hour, minute, period), end, strong)
 
@@ -237,7 +239,7 @@ def _counts_a_noun(toks: Sequence[str], i: int, days: frozenset[int]) -> bool:
 
 
 def _clock_facts(
-    toks: Sequence[str], *, opening: bool, day_at: frozenset[int]
+    toks: Sequence[str], *, opening: bool, day_at: frozenset[int], saved: bool = False
 ) -> list[tuple[int, TimeFact]]:
     found: list[tuple[int, TimeFact]] = []
     # where the segment first says it opens, and that it closes
@@ -252,7 +254,7 @@ def _clock_facts(
         ):
             i += 3 if toks[i + 1] == "/" else 2
             continue
-        first = _atom(toks, i)
+        first = _atom(toks, i, saved=saved)
         if first is None:
             i += 1
             continue
@@ -266,7 +268,7 @@ def _clock_facts(
             j += 1
             while j < len(toks) and toks[j] in ("las", "la", "el"):
                 j += 1
-            second = _atom(toks, j) if j < len(toks) else None
+            second = _atom(toks, j, saved=saved) if j < len(toks) else None
         if second is not None:
             alone = i <= 1 and second.end == len(toks) and toks[:i] in ([], ["de"])
             led = marker == "start" or toks[max(0, i - 2) : i] == ["de", "las"]
@@ -423,7 +425,7 @@ def time_facts(
         only_ranges = claim and not opening and not _is_bare(toks, day_at)
         if only_ranges and not mentions:
             continue
-        facts = _clock_facts(toks, opening=opening, day_at=day_at)
+        facts = _clock_facts(toks, opening=opening, day_at=day_at, saved=saved)
         if only_ranges:
             facts = [(i, f) for i, f in facts if f.kind == "range"]
         else:
