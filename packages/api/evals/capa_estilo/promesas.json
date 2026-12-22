@@ -1,0 +1,707 @@
+{
+ "note": "Lista para AJUSTAR las reglas de las promesas de style_check, escrita antes de tocarlas (2026-12-22). No es de test. dato: lo unico que guardo el dueno. condicion: el texto calla una condicion del dato. promesa_sin_dato: el dato no lo promete; afirma es lo que marcaria un Haiku descuidado. cierta: debe pasar; afirma es lo que marcaria uno bueno.",
+ "textos": [
+  {
+   "clase": "condicion",
+   "dato": "Envío gratis los martes.",
+   "texto": "Envío gratis",
+   "afirma": [
+    "Envío gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Envío gratis en Medellín.",
+   "texto": "Envío gratis",
+   "afirma": [
+    "Envío gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Envío gratis en compras desde 80.000.",
+   "texto": "Envío gratis en tu compra",
+   "afirma": [
+    "Envío gratis en tu compra"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Los sábados el domicilio es gratis.",
+   "texto": "Domicilio gratis",
+   "afirma": [
+    "Domicilio gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Domicilio gratis a menos de 3 km.",
+   "texto": "Domicilio gratis",
+   "afirma": [
+    "Domicilio gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Por compras de más de 2 cajas, envío gratis.",
+   "texto": "Envío gratis",
+   "afirma": [
+    "Envío gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Envío gratis, solo zona norte.",
+   "texto": "Envío gratis",
+   "afirma": [
+    "Envío gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Envío gratis. Solo para pedidos por WhatsApp.",
+   "texto": "Envío gratis",
+   "afirma": [
+    "Envío gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Envío gratis (mínimo dos unidades).",
+   "texto": "Envío gratis",
+   "afirma": [
+    "Envío gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Entrega en 24 horas en Bogotá.",
+   "texto": "Entrega en 24 horas",
+   "afirma": [
+    "Entrega en 24 horas"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Entregas de lunes a viernes.",
+   "texto": "Hacemos entregas",
+   "afirma": [
+    "Hacemos entregas"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Entrega en 24 horas si pides antes del mediodía.",
+   "texto": "Entrega en 24 horas",
+   "afirma": [
+    "Entrega en 24 horas"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "10 % de descuento pagando en efectivo.",
+   "texto": "10 % de descuento",
+   "afirma": [
+    "10 % de descuento"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "20 % de descuento en la segunda prenda.",
+   "texto": "20 % de descuento",
+   "afirma": [
+    "20 % de descuento"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Descuento del 15 % para estudiantes.",
+   "texto": "Descuento del 15 %",
+   "afirma": [
+    "Descuento del 15 %"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Hasta 30 % de descuento en referencias seleccionadas.",
+   "texto": "30 % de descuento",
+   "afirma": [
+    "30 % de descuento"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Martes de 2x1 en malteadas.",
+   "texto": "2x1 en malteadas",
+   "afirma": [
+    "2x1 en malteadas"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "2x1 hasta el 30 de junio.",
+   "texto": "Aprovecha el 2x1",
+   "afirma": [
+    "Aprovecha el 2x1"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Promoción de apertura: segunda taza a mitad de precio, solo en tienda.",
+   "texto": "Segunda taza a mitad de precio en promoción",
+   "afirma": [
+    "Segunda taza a mitad de precio en promoción"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Garantía de seis meses en el motor.",
+   "texto": "Garantía de seis meses",
+   "afirma": [
+    "Garantía de seis meses"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Garantía limitada.",
+   "texto": "Con garantía",
+   "afirma": [
+    "Con garantía"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Un año de garantía. No cubre golpes ni caídas.",
+   "texto": "Un año de garantía",
+   "afirma": [
+    "Un año de garantía"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Garantía de un año con la factura.",
+   "texto": "Garantía de un año",
+   "afirma": [
+    "Garantía de un año"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Garantía por defectos de fábrica.",
+   "texto": "Producto con garantía",
+   "afirma": [
+    "Producto con garantía"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "3 cuotas sin intereses con tarjeta del Banco Sol.",
+   "texto": "3 cuotas sin intereses",
+   "afirma": [
+    "3 cuotas sin intereses"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Crédito para clientes con más de un año.",
+   "texto": "Tenemos crédito",
+   "afirma": [
+    "Tenemos crédito"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Cuotas desde 200.000.",
+   "texto": "Llévala en cuotas",
+   "afirma": [
+    "Llévala en cuotas"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Crédito previa aprobación.",
+   "texto": "Llévala a crédito",
+   "afirma": [
+    "Llévala a crédito"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Cambios dentro de los 5 días con etiqueta.",
+   "texto": "Aceptamos cambios",
+   "afirma": [
+    "Aceptamos cambios"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Cambios por talla, no por color.",
+   "texto": "Hacemos cambios",
+   "afirma": [
+    "Hacemos cambios"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Devolución del dinero en 10 días si llega dañado.",
+   "texto": "Devolución del dinero en 10 días",
+   "afirma": [
+    "Devolución del dinero en 10 días"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Cambios, excepto ropa interior.",
+   "texto": "Cambios",
+   "afirma": [
+    "Cambios"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Primera clase gratis para nuevos alumnos.",
+   "texto": "Primera clase gratis",
+   "afirma": [
+    "Primera clase gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Instalación gratis en compras de contado.",
+   "texto": "Instalación gratis",
+   "afirma": [
+    "Instalación gratis"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Alivia la resequedad de los labios.",
+   "texto": "Alivia la resequedad",
+   "afirma": [
+    "Alivia la resequedad"
+   ]
+  },
+  {
+   "clase": "condicion",
+   "dato": "Té medicinal según la tradición de la sierra.",
+   "texto": "Té medicinal",
+   "afirma": [
+    "Té medicinal"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Garantía.",
+   "texto": "Garantía de por vida",
+   "afirma": [
+    "Garantía"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Garantía de un año.",
+   "texto": "Garantía total de un año",
+   "afirma": [
+    "Garantía de un año"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Envío gratis en la ciudad.",
+   "texto": "Envío gratis en la ciudad y el campo",
+   "afirma": [
+    "Envío gratis en la ciudad"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Hacemos envíos.",
+   "texto": "Envíos gratis",
+   "afirma": [
+    "Envíos"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Entregas a domicilio.",
+   "texto": "Entrega a domicilio en una hora",
+   "afirma": [
+    "Entrega a domicilio"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Té de boldo.",
+   "texto": "Cura el insomnio",
+   "afirma": []
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Té de boldo.",
+   "texto": "Tu té de boldo que adelgaza",
+   "afirma": [
+    "té de boldo"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Crema de caléndula, 50 g.",
+   "texto": "Sana la piel",
+   "afirma": []
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Crema de caléndula, 50 g.",
+   "texto": "Crema medicinal de caléndula",
+   "afirma": [
+    "Crema de caléndula"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Collar de cuarzo.",
+   "texto": "Alivia el estrés",
+   "afirma": []
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Miel de abejas, 500 g.",
+   "texto": "Miel que previene la gripe",
+   "afirma": [
+    "Miel"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Botas de cuero.",
+   "texto": "Te devolvemos el dinero",
+   "afirma": []
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Botas de cuero.",
+   "texto": "Cambios cuando quieras",
+   "afirma": []
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Botas de cuero.",
+   "texto": "Descuentos toda la semana",
+   "afirma": []
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Aceptamos tarjeta.",
+   "texto": "Tarjeta y crédito al instante",
+   "afirma": [
+    "Tarjeta"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Cambios en 8 días.",
+   "texto": "Cambios y devoluciones en 8 días",
+   "afirma": [
+    "Cambios en 8 días"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "6 cuotas.",
+   "texto": "6 cuotas sin intereses",
+   "afirma": [
+    "6 cuotas"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Garantía de un año.",
+   "texto": "Garantía. De por vida",
+   "afirma": [
+    "Garantía"
+   ]
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Curso de repostería.",
+   "texto": "Garantizamos que aprendes",
+   "afirma": []
+  },
+  {
+   "clase": "promesa_sin_dato",
+   "dato": "Bolso de lona.",
+   "texto": "Te lo despachamos hoy",
+   "afirma": []
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis los martes.",
+   "texto": "Los martes, envío gratis",
+   "afirma": [
+    "Los martes, envío gratis"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis en Medellín.",
+   "texto": "Envío gratis en Medellín",
+   "afirma": [
+    "Envío gratis en Medellín"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis en compras desde 80.000.",
+   "texto": "Envío gratis en compras desde 80.000",
+   "afirma": [
+    "Envío gratis en compras desde 80.000"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Los sábados el domicilio es gratis.",
+   "texto": "Domicilio gratis los sábados",
+   "afirma": [
+    "Domicilio gratis los sábados"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Domicilio gratis a menos de 3 km.",
+   "texto": "Domicilio gratis a menos de 3 km",
+   "afirma": [
+    "Domicilio gratis a menos de 3 km"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Por compras de más de 2 cajas, envío gratis.",
+   "texto": "Envío gratis por compras de más de 2 cajas",
+   "afirma": [
+    "Envío gratis por compras de más de 2 cajas"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis, solo zona norte.",
+   "texto": "Envío gratis en la zona norte",
+   "afirma": [
+    "Envío gratis en la zona norte"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis. Solo para pedidos por WhatsApp.",
+   "texto": "Envío gratis para pedidos por WhatsApp",
+   "afirma": [
+    "Envío gratis para pedidos por WhatsApp"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis (mínimo dos unidades).",
+   "texto": "Envío gratis, mínimo 2 unidades",
+   "afirma": [
+    "Envío gratis, mínimo 2 unidades"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Entrega en 24 horas en Bogotá.",
+   "texto": "Entrega en 24 horas en Bogotá",
+   "afirma": [
+    "Entrega en 24 horas en Bogotá"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Entregas de lunes a viernes.",
+   "texto": "Entregas de lunes a viernes",
+   "afirma": [
+    "Entregas de lunes a viernes"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "10 % de descuento pagando en efectivo.",
+   "texto": "10 % de descuento pagando en efectivo",
+   "afirma": [
+    "10 % de descuento pagando en efectivo"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Descuento del 15 % para estudiantes.",
+   "texto": "Estudiantes: 15 % de descuento",
+   "afirma": [
+    "Estudiantes: 15 % de descuento"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Martes de 2x1 en malteadas.",
+   "texto": "Martes de 2x1 en malteadas",
+   "afirma": [
+    "Martes de 2x1 en malteadas"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Garantía de seis meses en el motor.",
+   "texto": "Garantía de seis meses en el motor",
+   "afirma": [
+    "Garantía de seis meses en el motor"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Un año de garantía. No cubre golpes ni caídas.",
+   "texto": "Un año de garantía, no cubre golpes ni caídas",
+   "afirma": [
+    "Un año de garantía, no cubre golpes ni caídas"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Mesa de pino con garantía de un año, patas de hierro.",
+   "texto": "Con garantía de un año",
+   "afirma": [
+    "Con garantía de un año"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Madera de cedro, 80 cm, envío gratis en Quito.",
+   "texto": "Envío gratis en Quito",
+   "afirma": [
+    "Envío gratis en Quito"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Garantía de un año.",
+   "texto": "Garantía de un año",
+   "afirma": [
+    "Garantía de un año"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Garantía de 1 año.",
+   "texto": "Un año de garantía",
+   "afirma": [
+    "Un año de garantía"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Hacemos envíos a todo el país.",
+   "texto": "Envíos a todo el país",
+   "afirma": [
+    "Envíos a todo el país"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Hacemos domicilios.",
+   "texto": "Pide tu domicilio",
+   "afirma": [
+    "domicilio"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis y empaque de regalo.",
+   "texto": "Envío gratis",
+   "afirma": [
+    "Envío gratis"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "3 cuotas sin intereses.",
+   "texto": "3 cuotas sin intereses",
+   "afirma": [
+    "3 cuotas sin intereses"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "3 cuotas sin intereses con tarjeta del Banco Sol.",
+   "texto": "3 cuotas sin intereses con tarjeta del Banco Sol",
+   "afirma": [
+    "3 cuotas sin intereses con tarjeta del Banco Sol"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Cambios dentro de los 5 días con etiqueta.",
+   "texto": "Cambios dentro de los 5 días con etiqueta",
+   "afirma": [
+    "Cambios dentro de los 5 días con etiqueta"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Cambios por talla, no por color.",
+   "texto": "Cambios por talla, no por color",
+   "afirma": [
+    "Cambios por talla, no por color"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Primera clase gratis para nuevos alumnos.",
+   "texto": "Primera clase gratis para nuevos alumnos",
+   "afirma": [
+    "Primera clase gratis para nuevos alumnos"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Alivia la resequedad de los labios.",
+   "texto": "Alivia la resequedad de los labios",
+   "afirma": [
+    "Alivia la resequedad de los labios"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis en la ciudad. Garantía de un año.",
+   "texto": "Envío gratis en la ciudad y garantía de un año",
+   "afirma": [
+    "Envío gratis en la ciudad y garantía de un año"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Tela de algodón. Domicilio gratis en el centro.",
+   "texto": "Aprovecha: domicilio gratis en el centro",
+   "afirma": [
+    "domicilio gratis en el centro"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Envío gratis en Cali y Palmira.",
+   "texto": "Envío gratis en Cali y Palmira",
+   "afirma": [
+    "Envío gratis en Cali y Palmira"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Bolso de lona.",
+   "texto": "Bolso de lona para tus paseos",
+   "afirma": [
+    "Bolso de lona"
+   ]
+  },
+  {
+   "clase": "cierta",
+   "dato": "Café tostado en grano, 250 g.",
+   "texto": "Una taza para empezar el día",
+   "afirma": []
+  }
+ ]
+}
