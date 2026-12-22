@@ -478,21 +478,21 @@ def _with_scroll(events: _Events) -> _Events:
 ACTION_ERROR_ID = "q-action-error"
 
 
-def _show_action_error() -> list[rx.event.EventSpec]:
+def _show_action_error(element_id: str = ACTION_ERROR_ID) -> list[rx.event.EventSpec]:
     """Keyboard on the failure callout, and the callout in sight: on a phone it sits far
     above the button that failed. A no-op on a screen without it."""
     return [
         # one focus, retried as the scroll is, and never out of a field the owner is in
         rx.call_script(
             "(() => { let done = false; const focus = () => {"
-            f" const box = document.getElementById('{ACTION_ERROR_ID}');"
+            f" const box = document.getElementById('{element_id}');"
             " const at = document.activeElement;"
             " if (done || !box || at?.matches('input, textarea, select, [contenteditable]'))"
             " return;"
             " done = true; box.focus({preventScroll: true}); };"
             " setTimeout(focus, 60); setTimeout(focus, 600); })()"
         ),
-        _scroll_field_into_view(ACTION_ERROR_ID),
+        _scroll_field_into_view(element_id),
     ]
 
 
@@ -20825,7 +20825,7 @@ class CreativeState(rx.State):
             return
         tenant_id, _, user_id = ids
         # m-25017288: what is on screen goes with the approval
-        seen = (draft.images_seen,) if draft.images_seen else ()
+        seen = draft.images_seen
         try:
             if draft.viewing_previous_version:
                 vm = await asyncio.to_thread(
@@ -20835,7 +20835,7 @@ class CreativeState(rx.State):
                     UUID(variant.variant_id),
                     user_id,
                     UUID(draft.viewed_version_id),
-                    *seen,
+                    seen,
                 )
             else:
                 vm = await asyncio.to_thread(
@@ -20844,7 +20844,7 @@ class CreativeState(rx.State):
                     draft_uuid,
                     UUID(variant.variant_id),
                     user_id,
-                    *seen,
+                    seen,
                 )
         except ApprovalUnseen as exc:
             await self._reload_detail()  # the images as they are now, then the reason
