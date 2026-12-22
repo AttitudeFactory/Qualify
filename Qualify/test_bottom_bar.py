@@ -148,3 +148,15 @@ def test_labels_never_cut_a_word_in_half() -> None:
     rule = rule[: rule.index("}")]
     assert "word-break: keep-all" in rule
     assert "break-word" not in rule
+
+
+def test_the_closed_menu_casts_no_shadow() -> None:
+    """m-25385504: off screen, the drawer's 120 px shadow still tinted the left of every
+    screen. Only the open drawer has it, and it fades with the slide."""
+    phone = _block("max-width: 640px")
+    closed = re.search(r"\n  \.q-sidebar \{(.*?)\n  \}", phone, re.DOTALL)
+    opened = re.search(r"\n  \.q-sidebar\.q-mobile-open \{(.*?)\n  \}", phone, re.DOTALL)
+    assert closed is not None and opened is not None
+    assert "box-shadow:" not in closed.group(1)
+    assert "box-shadow var(--q-dur)" in closed.group(1)
+    assert "box-shadow: var(--q-elev-overlay);" in opened.group(1)
