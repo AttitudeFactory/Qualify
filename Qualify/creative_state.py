@@ -481,9 +481,15 @@ def _show_action_error() -> list[rx.event.EventSpec]:
     """Keyboard on the failure callout, and the callout in sight: on a phone it sits far
     above the button that failed. A no-op on a screen without it."""
     return [
+        # one focus, retried as the scroll is, and never out of a field the owner is in
         rx.call_script(
-            "setTimeout(() =>"
-            f" document.getElementById('{ACTION_ERROR_ID}')?.focus({{preventScroll: true}}), 60)"
+            "(() => { let done = false; const focus = () => {"
+            f" const box = document.getElementById('{ACTION_ERROR_ID}');"
+            " const at = document.activeElement;"
+            " if (done || !box || at?.matches('input, textarea, select, [contenteditable]'))"
+            " return;"
+            " done = true; box.focus({preventScroll: true}); };"
+            " setTimeout(focus, 60); setTimeout(focus, 600); })()"
         ),
         _scroll_field_into_view(ACTION_ERROR_ID),
     ]
@@ -500,9 +506,9 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
     if inspect.isasyncgenfunction(handler):
 
         @functools.wraps(handler)
-        async def stream(self: Any, *args: Any) -> AsyncIterator[Any]:
+        async def stream(self: Any, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
             before = await failures(self)
-            async for event in handler(self, *args):
+            async for event in handler(self, *args, **kwargs):
                 yield event
             if await failures(self) != before:
                 for event in _show_action_error():
@@ -511,9 +517,9 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
         return stream
 
     @functools.wraps(handler)
-    async def single(self: Any, *args: Any) -> Any:
+    async def single(self: Any, *args: Any, **kwargs: Any) -> Any:
         before = await failures(self)
-        result = await handler(self, *args)
+        result = await handler(self, *args, **kwargs)
         return _show_action_error() if await failures(self) != before else result
 
     return single

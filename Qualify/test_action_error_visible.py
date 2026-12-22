@@ -4,17 +4,105 @@ the keyboard there; success and page load move nothing."""
 from __future__ import annotations
 
 import ast
+import inspect
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import reflex as rx
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
+from reflex_base.event.processor import base_state_processor
 
 from . import creative_pages
 from . import creative_state as state_module
-from .creative_state import ACTION_ERROR_ID, CreativeState, _show_action_error
+from .creative_state import (
+    ACTION_ERROR_ID,
+    CreativeState,
+    _show_action_error,
+    _shows_action_error,
+)
 from .test_creative_state import _DRAFT_UUID, _approvable_state
-from .test_piece_ad_destination import _login
+from .test_piece_ad_destination import _login, _Proxy
+
+#: Found on the class, so a newly wrapped handler is exercised without editing this file.
+_WRAPPED = sorted(
+    name
+    for name, handler in CreativeState.event_handlers.items()
+    if hasattr(handler.fn, "__wrapped__")  # `_shows_action_error` uses `functools.wraps`
+)
+_SAMPLES = {str: "", bool: True, int: 0}
+
+
+async def _as_reflex_calls_it(monkeypatch, handler, state, payload: dict) -> list:
+    """Reflex's own `process_event` (`fn(state, **payload)`), collecting what it chains."""
+    chained: list = []
+
+    async def chain(events, **_kwargs) -> None:
+        if events is not None:
+            chained.extend(events if isinstance(events, list) else [events])
+
+    monkeypatch.setattr(base_state_processor, "chain_updates", chain)
+    await base_state_processor.process_event(handler, payload, state, None)
+    return chained
+
+
+@pytest.mark.parametrize("name", _WRAPPED)
+async def test_reflex_can_call_every_wrapped_handler_by_keyword(monkeypatch, name) -> None:
+    state = _approvable_state(monkeypatch)
+    state.gen_draft_id = str(_DRAFT_UUID)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: _DRAFT_UUID)
+
+    async def session(self):
+        return None  # signed out: every handler ends before touching a database
+
+    monkeypatch.setattr(CreativeState, "_session_ids", session)
+    _login(monkeypatch, (uuid4(), uuid4(), uuid4()))
+    handler = CreativeState.event_handlers[name]
+    params = list(inspect.signature(handler.fn).parameters.values())[1:]
+    assert all(p.annotation != inspect.Parameter.empty for p in params)
+    hints = handler._type_hints
+    payload = {p.name: _SAMPLES[hints[p.name]] for p in params}
+    events = await _as_reflex_calls_it(monkeypatch, handler, _Proxy(state), payload)
+    assert _shown(events) == bool(state.action_error)
+
+
+def test_every_wrapped_handler_is_found() -> None:
+    assert {"reject_current", "view_version", "cancel_queue", "save_edit"} <= set(_WRAPPED)
+
+
+@pytest.mark.parametrize("generator", [False, True])
+async def test_the_wrapper_keeps_arguments_and_defaults(generator: bool) -> None:
+    seen: list = []
+
+    class State:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args) -> None:
+            return None
+
+    async def single(self, first: str, second: int = 7) -> None:
+        seen.append((first, second))
+
+    async def stream(self, first: str, second: int = 7):
+        seen.append((first, second))
+        yield rx.toast.success("ok")
+
+    handler = stream if generator else single
+    wrapped = _shows_action_error(handler)
+    assert inspect.signature(wrapped) == inspect.signature(handler)
+    for kwargs in ({"first": "a"}, {"first": "b", "second": 2}):
+        if generator:
+            assert len([event async for event in wrapped(State(), **kwargs)]) == 1
+        else:
+            assert await wrapped(State(), **kwargs) is None
+    assert seen == [("a", 7), ("b", 2)]
+
+
+def test_the_focus_retries_and_leaves_a_field_alone() -> None:
+    script = _scripts(_show_action_error())[0]
+    assert "setTimeout(focus, 60); setTimeout(focus, 600)" in script
+    assert "done = true" in script and "input, textarea, select, [contenteditable]" in script
 
 
 def _approving(monkeypatch: pytest.MonkeyPatch, approve) -> CreativeState:
@@ -115,9 +203,15 @@ def test_every_handler_that_writes_the_reason_shows_it() -> None:
     assert {"finish_gallery_generated", "finish_gallery_current"} <= shown
 
 
-def test_the_callout_can_be_focused_and_is_announced() -> None:
+def test_the_callout_takes_focus_and_is_announced_once() -> None:
     rendered = str(creative_pages.draft_detail_index())
     assert ACTION_ERROR_ID in rendered
     start = rendered.index(f'id:"{ACTION_ERROR_ID}"')
     callout = rendered[start - 200 : start + 200]
-    assert 'role:"alert"' in callout and "tabIndex:-1" in callout
+    assert "tabIndex:-1" in callout
+    own = str(
+        creative_pages.callout(
+            CreativeState.action_error, "error", live=False, id=ACTION_ERROR_ID, tab_index=-1
+        )
+    )
+    assert own in rendered and 'role:"alert"' not in own
