@@ -5,6 +5,7 @@ that lowers precision or recall on any split fails here. No model call."""
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import time
 from pathlib import Path
@@ -41,6 +42,8 @@ PINNED = {
     # written after the review's fixes were pushed (1ab66f88), measured once, never tuned on
     ("heldout", "price"): (1.0, 1.0),
     ("heldout", "claim"): (0.8, 1.0),
+    # m-25017300: opening times and address fragments, tuned on (dev-like)
+    ("verified", "claim"): (1.0, 1.0),
 }
 
 
@@ -50,7 +53,7 @@ def scores() -> dict[str, dict]:
     rows = ev.rows()
     return {
         split: ev.score([r for r in rows if r["split"] == split])
-        for split in ("dev", "test", "fresh", "revision", "heldout")
+        for split in ("dev", "test", "fresh", "revision", "heldout", "verified")
     }
 
 
@@ -87,6 +90,24 @@ def test_a_20k_character_text_is_checked_in_linear_time() -> None:
         claims_in(text)
         unsupported_claims(text, request)
     assert time.perf_counter() - started < 3.0
+
+
+def test_good_texts_of_small_shops_are_left_alone() -> None:
+    """m-25017300: `textos_buenos.json`. The seven left: six that `main` refuses too (a
+    promise the context does not state) and «Abrimos a las 6 a. m.», false on Sundays."""
+    ev = _evaluator()
+    good = json.loads(ev.SET.with_name("textos_buenos.json").read_text("utf-8"))["rows"]
+    refused = [
+        r["text"] for r in good if unsupported_claims(r["text"], ev.request_of(r["context"]))
+    ]
+    assert len(good) >= 100 and len(refused) <= 7, refused
+
+
+@pytest.mark.parametrize("text", ["# " * 10_000, "calle # " * 2_500, "piso 1 " * 3_000])
+def test_marks_and_numbers_are_read_in_linear_time(text: str) -> None:
+    started = time.perf_counter()
+    claims_in(text)
+    assert time.perf_counter() - started < 1.0
 
 
 # -- the bugs of the 2026-11-15 review -------------------------------------------------------
