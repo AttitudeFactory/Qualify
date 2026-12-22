@@ -35,11 +35,14 @@ from qualify_creative.brand_system.validator import VALIDATOR_VERSION, BrandCont
 from qualify_creative.render.brand_still import BrandStillRequest, compose_brand_still
 from qualify_creative.render.client import RemotionRenderClient
 
-from qualify_api.claude_tools import PRICES
+from qualify_api import claude_tools
+from qualify_api.claude_tools import PRICES, Attribution, ModelConfig
 from qualify_api.creative.logo_palette import extract_palette
 
 MODEL = "claude-opus-5-5"
 EFFORT = "high"
+CONFIG = ModelConfig(MODEL, effort=EFFORT)
+FEATURE = "eval-estilo-fotos-redes"
 PROMPT_VERSION = "estilo-marca-redes-v1"
 MAX_TOKENS = 20_000
 PROPOSALS = 4
@@ -322,7 +325,7 @@ Responde SOLO con un objeto JSON {{"proposals": [p1, p2, p3, p4]}}, sin texto al
 
 
 # ------------------------------------------------------------------ paid round
-def _client() -> Any:
+def _client(http_client: Any = None) -> Any:
     import anthropic
 
     env_file = Path(os.environ.get("QUALIFY_ENV_FILE", ".env"))
@@ -336,7 +339,9 @@ def _client() -> Any:
         if key:
             print(f"using {name}")
             # no retries: a retried request could be billed twice behind the meter
-            return anthropic.Anthropic(api_key=key, max_retries=0, timeout=600)
+            return anthropic.Anthropic(
+                api_key=key, max_retries=0, timeout=600, http_client=http_client
+            )
     raise SystemExit(f"no Anthropic key in {env_file}")
 
 
@@ -344,9 +349,11 @@ def usd(tokens_in: int, tokens_out: int) -> Decimal:
     return (tokens_in * PRICE_IN + tokens_out * PRICE_OUT) / 1_000_000
 
 
-def rounds(*, spend: bool, only: str | None) -> None:
-    client = _client()
+def rounds(*, spend: bool, only: str | None, http_client: Any = None) -> None:
+    client = _client(http_client)
     ledger = meter()
+    booked: list[claude_tools.ClaudeConsumption] = []
+    claude_tools.configure_consumption_sink(booked.append)  # never the DB ledger
     for b in businesses():
         slug = b["slug"]
         if only and slug != only:
@@ -367,24 +374,32 @@ def rounds(*, spend: bool, only: str | None) -> None:
             continue
         entry = ledger.book("claude", worst, slug=slug, model=MODEL, prompt_version=PROMPT_VERSION)
         started = time.monotonic()
-        with client.messages.stream(
+        # the one metered door (m-24955649); the request is the one SISVIS-003 measured,
+        # except that the answer arrives whole instead of streamed
+        answer = claude_tools.messages_create(
+            client,
+            CONFIG,
+            attribution=Attribution.no_business(FEATURE, prompt_version=PROMPT_VERSION),
             model=MODEL,
             max_tokens=MAX_TOKENS,
             output_config={"effort": EFFORT},
             system=SYSTEM,
             messages=messages,
-        ) as stream:
-            answer = stream.get_final_message()
+        )
         seconds = round(time.monotonic() - started, 1)
-        used = answer.usage
+        if not booked:
+            raise SystemExit(f"{slug}: the answer was not booked; it stays at its worst case")
+        paid = booked.pop()
         ledger.settle(
             entry,
-            usd(used.input_tokens, used.output_tokens),
+            paid.cost_usd,
             model_served=answer.model,
-            input_tokens=used.input_tokens,
-            output_tokens=used.output_tokens,
+            input_tokens=paid.input_tokens,
+            output_tokens=paid.output_tokens,
             seconds=seconds,
             stop_reason=answer.stop_reason,
+            feature=paid.attribution.feature,
+            pricing_version=paid.pricing_table_version,
         )
         (folder / "raw.txt").write_text("".join(x.text for x in answer.content if x.type == "text"))
         print(json.dumps(entry, ensure_ascii=False))
