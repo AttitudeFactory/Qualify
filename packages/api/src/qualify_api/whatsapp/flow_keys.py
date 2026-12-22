@@ -182,7 +182,10 @@ def private_keys_for_number(
     keys: list[rsa.RSAPrivateKey] = []
     for row in read_flow_key_ciphertexts(tenant_id, phone_row_id):
         pem = encryptor.decrypt(row.ciphertext, key_id=row.key_id).encode("ascii")
-        key = serialization.load_pem_private_key(pem, password=None)
+        # Safe to skip the check (100+ ms per request): we made the key, Fernet authenticates it.
+        key = serialization.load_pem_private_key(
+            pem, password=None, unsafe_skip_rsa_key_validation=True
+        )
         assert isinstance(key, rsa.RSAPrivateKey)
         keys.append(key)
     return keys

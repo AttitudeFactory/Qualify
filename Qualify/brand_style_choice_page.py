@@ -12,6 +12,8 @@ from . import brand_style_choice_vm as vm
 from .brand_style_choice_state import CHOOSE_ID, FOCUS_NODE_ID, FOCUS_SCRIPT, MORE_ID, OPTION_ID
 from .brand_style_choice_state import StyleChoiceState as S
 from .brand_style_photo_state import UPLOAD_ID
+from .catalog_choose_page import choice_grid, product_choice_group
+from .catalog_choose_vm import GROUP_BUSINESS, GROUP_PRODUCTS
 from .clip_wait_ui import _SR_ONLY
 from .photo_upload_vm import CUT_CONNECTION_HINT, PHOTO_ACCEPT
 from .r2_media import BACKEND_BASE
@@ -508,6 +510,7 @@ def _content() -> rx.Component:
 # --- asking for what is missing (`StylePhotoSteps`) ------------------------------------------
 
 _PRODUCT_ID, _NAME_ID, _PRICE_ID = "estilo-producto", "estilo-nombre", "estilo-precio"
+_GALLERY_ID = "estilo-galeria"
 
 
 def _line(text: str | rx.Var, **props: Any) -> rx.Component:
@@ -609,18 +612,73 @@ def _step_note(text: rx.Var[str], tone: str = "warn", **props: Any) -> rx.Compon
     return rx.box(rx.cond(text != "", callout(text, tone)), role="alert", width="100%", **props)
 
 
+def _gallery_drawer() -> rx.Component:
+    """The photos the business already has: a tap chooses one, which is then looked at up close
+    like an uploaded one."""
+
+    def group(title: str, *children: rx.Component) -> rx.Component:
+        heading = rx.heading(title, size="3", as_="h3")
+        return rx.vstack(heading, *children, spacing="3", width="100%")
+
+    return drawer(
+        rx.vstack(
+            rx.box(
+                rx.cond(S.gallery_error != "", callout(S.gallery_error, "warn", live=False)),
+                role="alert",
+                width="100%",
+            ),
+            rx.cond(
+                S.gallery_busy,
+                rx.center(loading_spinner("md"), width="100%", padding_y="2rem"),
+                rx.fragment(
+                    rx.cond(
+                        S.gallery_products.length() > 0,
+                        group(
+                            GROUP_PRODUCTS,
+                            rx.foreach(
+                                S.gallery_products,
+                                lambda one: product_choice_group(one, S.pick_from_gallery),
+                            ),
+                        ),
+                    ),
+                    rx.cond(
+                        S.gallery_business.length() > 0,
+                        group(GROUP_BUSINESS, choice_grid(S.gallery_business, S.pick_from_gallery)),
+                    ),
+                    rx.cond(
+                        (S.gallery_products.length() + S.gallery_business.length() == 0)
+                        & (S.gallery_error == ""),
+                        _line(vm.GALLERY_EMPTY),
+                    ),
+                ),
+            ),
+            spacing="4",
+            width="100%",
+        ),
+        open=S.gallery_open,
+        on_open_change=S.set_gallery_open,
+        title=vm.GALLERY_TITLE,
+        description=vm.GALLERY_HELP,
+        close_disabled=S.busy,
+        # after a photo is chosen the button is gone, and the step takes the focus
+        on_close_auto_focus=rx.call_script(
+            f"document.getElementById('{_GALLERY_ID}')?.focus()"
+        ).prevent_default,
+    )
+
+
+#: With a notice, on a very low phone: below what has to be checked in the photo.
+_GIVES_WAY = rx.cond(S.photo_error != "", "q-low-screen-last", "")
+
+
 def _check_body(
     picture: rx.Component, under: rx.Component, again: str, *, said: str | rx.Var[str]
 ) -> rx.Component:
     opened = S.photo_error != vm.PHOTO_UNREADABLE
     return rx.vstack(
+        _line(said, class_name=_GIVES_WAY),
         # the notice's box is always there (it is read when it changes), without a gap of its own
-        rx.vstack(
-            _line(said),
-            _step_note(S.photo_error, padding_top=rx.cond(S.photo_error != "", "0.75rem", "0")),
-            spacing="0",
-            width="100%",
-        ),
+        _step_note(S.photo_error, margin_top=rx.cond(S.photo_error != "", "0", "-0.75rem")),
         # without a picture to look at, «usar otra» is what the owner has to find
         rx.cond(opened, rx.box(picture, width="100%", max_width="32rem")),
         under,
@@ -634,7 +692,7 @@ def _check_body(
             disabled=S.busy,
             type="button",
             variant="soft",
-            width=rx.breakpoints(initial="100%", sm="auto"),
+            class_name="q-step-wide",  # on a phone it is in the foot, always in view
             **_BIG,
         ),
         spacing="3",
@@ -685,6 +743,18 @@ def _pick_body() -> rx.Component:
             max_width="32rem",
             color=T.TEXT_STRONG,
         ),
+        rx.cond(
+            S.has_gallery,
+            _button(
+                vm.PICK_KEPT,
+                S.open_gallery,
+                soft=True,
+                disabled=S.uploading,
+                id=_GALLERY_ID,
+                width=rx.breakpoints(initial="100%", sm="auto"),
+            ),
+        ),
+        _gallery_drawer(),
         *_list(vm.PICK_TIPS_TITLE, vm.PICK_TIPS),
         spacing="4",
         width="100%",
@@ -789,7 +859,12 @@ def _steps() -> rx.Component:
                 vm.STEP_CHECK,
                 _check_body(
                     _catalog_picture(),
-                    _line(S.photo.name, weight="medium", overflow_wrap="anywhere"),
+                    _line(
+                        S.photo.name,
+                        weight="medium",
+                        overflow_wrap="anywhere",
+                        class_name=_GIVES_WAY,
+                    ),
                     vm.OTHER_PHOTO,
                     said=rx.cond(S.photo.cut_url != "", vm.CHECK_TEXT_BOTH, vm.CHECK_TEXT),
                 ),
@@ -831,9 +906,18 @@ def _steps() -> rx.Component:
                     S.confirm_photo(S.photo.media_id, S.photo.cut_id, S.seen),
                     primary_disabled=~S.photo_ready,
                     primary_loading=S.busy,
+                    phone_later=(vm.OTHER_PHOTO, S.other_photo),
                 ),
             ),
-            (vm.STEP_PICKED, foot(vm.USE_PHOTO, S.use_photo, primary_disabled=~S.photo_ready)),
+            (
+                vm.STEP_PICKED,
+                foot(
+                    vm.USE_PHOTO,
+                    S.use_photo,
+                    primary_disabled=~S.photo_ready,
+                    phone_later=(vm.PICK_AGAIN, S.other_photo),
+                ),
+            ),
             (
                 vm.STEP_PRODUCT,
                 foot(

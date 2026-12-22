@@ -535,6 +535,18 @@ def test_a_retry_never_uses_a_cutout_nobody_saw(
     assert again.inputs.hero.cut == cut(before) and set(_used(again)) == {bread.media_id}
 
 
+def test_a_photo_a_round_failed_for_never_starts_another_round(world: World) -> None:
+    """The owner confirmed it, but it did not serve: they choose another one."""
+    bad, good = world.add_photo(), world.add_photo()
+    failed = world.ask("a", bad)
+    world.repo.settle(TENANT, failed.id, status="failed", reason=br.PHOTO_TOO_SMALL, at=world.now)
+    with pytest.raises(br.MissingMinimum) as refused:
+        world.more("b")
+    assert refused.value.choose_photo and len(world.repo.rounds) == 1
+    again = world.ask("c", good)
+    assert again.inputs.confirmed == [good.media_id]
+
+
 def test_with_no_photo_anybody_looked_at_the_owner_chooses(world: World) -> None:
     world.add_photo(cut=PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/c.png"))
     with pytest.raises(br.MissingMinimum) as refused:

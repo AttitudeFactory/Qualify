@@ -171,6 +171,11 @@ queda en Meta como `DRAFT` (uno por versión distinta; probar la misma no crea o
 cliente puede recibirlo y hoy nada lo borra. Que un `DRAFT` se pueda mandar a cualquier teléfono
 con `mode: draft` sale de la documentación: **sin verificar en vivo**.
 
+**La pantalla (`Qualify/whatsapp_form_*.py`).** Un panel sobre el paso «Formulario de pedido» del
+menú: armar → «Siguiente: probarlo» → «Siguiente: publicarlo» → «Publicar mi formulario». Probar no
+es obligatorio. Si otra pestaña guardó primero, los cambios del dueño quedan en pantalla y él elige.
+«Tus clientes ya lo ven en el menú» solo se dice si el menú publicado y activo usa el formulario.
+
 ## 3. Flows con endpoint: precios y stock en vivo
 
 ### 3.1 Lo que exige Meta (verificado en la documentación el 2026-12-21)
@@ -245,6 +250,9 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 **Firma adicional:** el JSON del Flow se genera en 7.3 con `data_api_version` 4.0 para recibir
 `flow_token_signature` y verificarlo también (defensa en profundidad; el nuestro ya es HMAC).
 
+**Límite del cuerpo (E-7, m-25379656):** Caddy corta en 2 MB toda petición a la API (413), porque
+FastAPI lee el cuerpo entero antes de autenticar; la ruta del endpoint además corta en 1 MiB.
+
 **Construido en E-3 (m-25362560):** `whatsapp/flow_endpoint.py`, cuyo docstring es el contrato de
 pantallas contra el que E-4 compila el Flow en vivo: `PRODUCTO` (lista) → `CANTIDAD` (hasta el
 stock) → las pantallas del formulario del dueño. Con más de 200 productos (tope de Meta por lista)
@@ -268,7 +276,12 @@ health check de Meta.
   niega), sube antes la clave del número y toma la dirección del endpoint de `QUALIFY_PUBLIC_URL`
   (tiene que ser https). Sin `--publish` queda en `DRAFT`. Volver a correrlo no crea nada nuevo; si
   cambia la dirección, crea otro Flow, porque uno publicado no se puede modificar.
-  **No usar `--live --publish` con un cliente antes de E-7 (m-25379656)**: el comando no lo comprueba.
+  Desde E-7 (m-25379656) el código lo exige: `--live`, con o sin `--publish`, se niega sin llamar a
+  Meta si el id del negocio no está en `QUALIFY_FLOWS_LIVE_TENANTS` (UUID separados por comas; vacío
+  = nadie; un valor mal escrito también se niega). Solo `--off` y `--dry-run` no lo piden
+  (`--dry-run` avisa). Quitar un id de la lista no apaga lo ya encendido. Sin `--publish` nada se
+  activa: un Flow que Meta ya tenga publicado sin que Qualify lo supiera queda apagado hasta
+  `--publish`.
   Con `--publish` se niega, sin llamar a Meta, si el número no tiene marca o no hay ningún producto a
   la venta. Si la Galería se vacía después, el formulario dice «Por ahora no hay productos
   disponibles».
@@ -285,8 +298,14 @@ health check de Meta.
 - **Convivencia.** Cada modo reemplaza y depreca solo los suyos. El editor del dueño y las
   plantillas ven solo los fijos: el botón de una plantilla abre con `navigate`, que en un Flow en
   vivo no pediría los productos.
-- **No hay comando para apagarlo.** Para volver al fijo hay que deprecar el Flow en vivo en Meta (el
-  webhook actualiza el estado); quien ya tenga ese formulario en su chat no podrá abrirlo.
+- **Apagado (E-7).** `just wa-flow-create --tenant <uuid> [--phone <id>] --live --off [--dry-run]`
+  marca el Flow en vivo (también uno en `DRAFT`) como reemplazado por el fijo vigente, sin llamar a
+  Meta: desde ahí los clientes reciben el fijo y los formularios en vivo ya abiertos siguen
+  funcionando. Con el fijo `BLOCKED` apaga igual y avisa que los clientes no reciben ninguno; solo
+  se niega si nunca hubo un fijo publicado. Repetirlo dice que ya está apagado. `--live --publish`
+  lo vuelve a encender (el mismo Flow, mientras siga sin deprecar). El Flow apagado entra en la
+  limpieza de siempre: 7 días después, `--deprecate-replaced` (manual) puede deprecarlo en Meta si
+  nada lo usa; desde ahí ya no abre, y encender de nuevo crea otro Flow.
 - **Sin verificar en vivo** (E-0): que Meta acepte el JSON y `data_api_version` 4.0 (la referencia de
   Flow JSON todavía dice que el valor actual es `3.0`; la guía del endpoint pide 4.0 para la firma del
   token), que crear el Flow por API deje conectada la app, las referencias globales `data` y `form`
@@ -303,13 +322,18 @@ health check de Meta.
 - Rotación: generar par nuevo → subir → guardar; la vieja queda 24 h para peticiones en vuelo
   (Meta reintenta con la nueva tras un 421). Las alertas `public-key-*` del webhook `flows` hoy
   solo se loguean: pasan a disparar la re-subida automática (idempotente) y un aviso al operador.
+- **Rotar a mano (E-7):** `just wa-flow-create --tenant <uuid> [--phone <id>] --rotate-key
+  [--dry-run]` genera y sube otra clave (la anterior sirve 24 h) y muestra el estado de la firma
+  según Meta; nunca imprime claves.
+- **Claves privadas vencidas (E-7): aceptado para el lanzamiento.** La fila queda cifrada, sin
+  usarse, hasta el siguiente `ensure_key` o `rotate_key` del número.
 - **Construido en E-2 (m-25379652):** `whatsapp/flow_keys.py` + migración 0204. El orden real es
   generar → **guardar** → subir → activar: si el proceso se cae entre medio, Meta nunca queda con una
   clave que Qualify no tiene, y la siguiente llamada termina la subida pendiente. Las alertas las
   procesa el worker del webhook, una subida por evento; como la alerta nombra el Flow y no el número,
   se re-sube la clave de todos los números de esa WABA que tengan una, negocio por negocio cuando
   varios la comparten. Una clave privada vencida se borra en el siguiente `ensure_key` o `rotate_key`
-  de ese número, así que puede vivir más de 24 h (ya sin usarse) hasta entonces: **a revisar en E-7**.
+  de ese número, así que puede vivir más de 24 h (ya sin usarse) hasta entonces (aceptado en E-7).
   **Al re-registrar un número hay que rotar** (`rotate_key`): Meta exige subir la clave otra vez y
   `ensure_key` no vuelve a subir una que ya consta como subida. El aviso al operador es de
   E-6 (§3.6). **Sin verificar en vivo** (E-0): la forma del `GET` (el ejemplo de Meta no es JSON válido)

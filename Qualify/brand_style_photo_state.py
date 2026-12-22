@@ -12,8 +12,9 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator
+from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from uuid import UUID
 
 import reflex as rx
@@ -23,6 +24,7 @@ from . import brand_style_choice_provider as provider
 from . import brand_style_choice_vm as vm
 from .brand_style_choice_vm import CatalogPhoto, ProductChoice
 from .brand_style_state import _session
+from .catalog_choose_vm import ChoiceVM, ProductChoicesVM
 from .catalog_vm import parse_price_input
 from .heavy_media import heavy_media_slot, run_heavy_in_thread
 from .photo_upload_vm import BUSY_TEXT, progress_text
@@ -62,6 +64,15 @@ class StylePhotoSteps(rx.State, mixin=True):
     products: list[ProductChoice] = []
     whatsapp: bool = False
     currency: str = ""
+    #: whether there is any photo in the business's Galería to choose from
+    has_gallery: bool = False
+
+    gallery_open: bool = False
+    #: its photos are being read, or the chosen one is
+    gallery_busy: bool = False
+    gallery_error: str = ""
+    gallery_products: list[ProductChoicesVM] = []
+    gallery_business: list[ChoiceVM] = []
 
     #: the owner wants another photo than the one of the catalogue, or than the round had
     asking: bool = False
@@ -177,7 +188,13 @@ class StylePhotoSteps(rx.State, mixin=True):
         self.asking = self.naming = self.checking = self.uploading = False
         self._step_in = ""
         self.product_choice = self.new_name = self.new_price = ""
+        self._close_gallery()
         self._say_nothing()
+
+    def _close_gallery(self) -> None:
+        self.gallery_open = self.gallery_busy = False
+        self.gallery_error = ""
+        self.gallery_products, self.gallery_business = [], []
 
     def _say_nothing(self) -> None:
         self.photo_error = self.name_error = self.price_error = self.form_error = ""
@@ -190,6 +207,7 @@ class StylePhotoSteps(rx.State, mixin=True):
             self._photo_tries = 0
         self.photo, self.products = needs.photo, needs.products
         self.whatsapp, self.currency = needs.whatsapp, needs.currency
+        self.has_gallery = needs.gallery
         if not self.is_new_product and self.product_choice not in {p.id for p in needs.products}:
             self.product_choice = ""
 
@@ -239,6 +257,8 @@ class StylePhotoSteps(rx.State, mixin=True):
         self.asking = at >= self._photo_no()
         self.naming = at > self._photo_no()
         self._step_in = document if at > 0 else ""
+        if self.photo_step != before:
+            self._close_gallery()  # «atrás» with the panel open leaves both
         events = [settle_step()] if self.photo_step not in ("", before) else []
         if at > self._address_no():  # «adelante» to the product of a photo nobody said yes to
             events.append(self._to_address(vm.step_set_script(self._address_no())))
@@ -391,11 +411,17 @@ class StylePhotoSteps(rx.State, mixin=True):
         name = Path(file.name or "foto").name
         if vm.is_video(name, file.content_type or ""):
             return "", vm.PHOTO_IS_VIDEO
-        if (file.size or 0) > PHOTO_MAX_BYTES:
+        return await self._kept(tenant_id, file.file, name, file.size or 0)
+
+    async def _kept(
+        self, tenant_id: UUID, file: IO[bytes], name: str, size: int
+    ) -> tuple[str, str]:
+        """An uploaded photo or one of the Galería, with the same checks."""
+        if size > PHOTO_MAX_BYTES:
             return "", vm.PHOTO_HEAVY
         try:
-            file.file.seek(0)
-            kept = await normalize_photo_when_free(file.file, name, jpeg_max_bytes=DRAFT_MAX_BYTES)
+            file.seek(0)
+            kept = await normalize_photo_when_free(file, name, jpeg_max_bytes=DRAFT_MAX_BYTES)
         except PhotoUnreadable:
             return "", vm.PHOTO_UNREADABLE
         except PhotoTooBig:
@@ -405,6 +431,86 @@ class StylePhotoSteps(rx.State, mixin=True):
         if not vm.large_enough(kept.width, kept.height):
             return "", vm.PHOTO_SMALL
         return await asyncio.to_thread(provider.keep_draft, tenant_id, kept.data), ""
+
+    # --- a photo of the Galería --------------------------------------------------------------
+
+    @rx.event(background=True)
+    async def open_gallery(self) -> None:
+        """«Elegir una que ya subiste»."""
+        async with self:
+            tenant_id, _login = await _session(self)
+            if tenant_id is None or self.busy or self.uploading:
+                return
+            if self.photo_step != vm.STEP_PICK or self.gallery_busy:
+                return
+            self._close_gallery()
+            self.gallery_open = self.gallery_busy = True
+        found = None
+        try:
+            found = await asyncio.to_thread(provider.gallery, tenant_id)
+        except Exception as exc:  # noqa: BLE001 — the panel says so
+            logger.warning("style gallery not read: %s", type(exc).__name__)
+        async with self:
+            if self._tenant != str(tenant_id) or not self.gallery_open:
+                return
+            self.gallery_busy = False
+            if found is None:
+                self.gallery_error = vm.GALLERY_FAILED
+            else:
+                self.gallery_products, self.gallery_business = found.products, found.business
+
+    @rx.event
+    def set_gallery_open(self, value: bool) -> None:
+        if not value and not self.busy:
+            self._close_gallery()
+
+    @rx.event(background=True)
+    async def pick_from_gallery(self, token: str) -> AsyncIterator[rx.event.EventSpec | None]:
+        """One of a product goes back to «¿Se ve bien tu producto?», as a round would use it.
+        One of the business is a picked photo: it still needs its product. Nothing is confirmed
+        here."""
+        async with self:
+            tenant_id, _login = await _session(self)
+            shown = vm.GalleryPhotos(self.gallery_products, self.gallery_business).tokens
+            if tenant_id is None or self.busy or self.gallery_busy or token not in shown:
+                return
+            if self.photo_step != vm.STEP_PICK:
+                return
+            self.busy = self.gallery_busy = True
+            self.gallery_error = ""
+            self._say_nothing()
+        origin, _, media_id = token.partition(":")
+        key = problem = ""
+        try:
+            if origin == "p":
+                if not await self._read_needs(tenant_id, first=media_id):
+                    problem = vm.GALLERY_PHOTO_FAILED
+            else:
+                data = await asyncio.to_thread(provider.gallery_photo, tenant_id, media_id)
+                key, problem = await self._kept(tenant_id, BytesIO(data), "foto.jpg", len(data))
+        except LookupError:
+            problem = vm.GALLERY_PHOTO_GONE
+        except Exception as exc:  # noqa: BLE001 — the owner can try again
+            logger.warning("style gallery photo not read: %s", type(exc).__name__)
+            problem = vm.GALLERY_PHOTO_FAILED
+        async with self:
+            if self._tenant != str(tenant_id):
+                if key:
+                    provider.draft_path(key).unlink(missing_ok=True)
+                return
+            self.busy = self.gallery_busy = False
+            if origin == "p" and not problem and self.photo.media_id != media_id:
+                problem = vm.GALLERY_PHOTO_GONE
+            if problem:
+                self.gallery_error = problem
+                return
+            self._close_gallery()
+            if key:
+                self._discard_files()
+                self.draft, self.naming = key, False
+            else:
+                self.checking = True
+        yield settle_step()
 
     # --- the product ------------------------------------------------------------------------
 

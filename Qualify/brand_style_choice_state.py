@@ -60,6 +60,8 @@ _FOCUS_OPTION = (
 #: last one it is left out. Failures this far apart are not the same trouble (links last an
 #: hour): they start the count again.
 PICTURE_WAITS_S = (0, 2, 5)
+#: how often a round is read again while the owner is on another page
+WATCH_EVERY_S = 10
 PICTURE_WINDOW_S = 10 * 60
 
 
@@ -107,6 +109,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     #: one per reading: only the newest one is shown
     _reading: int = 0
     _since: float = 0.0
+    #: one per `watch_round`: only the newest one goes on
+    _watch: int = 0
     #: one per visit: what is saved after leaving does not change the next one
     _visit: int = 0
     #: The open option has its own step in the browser's history. Until the browser says so, an
@@ -191,6 +195,30 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     def card_href(self) -> str:
         return vm.logo_href() if self.kind == vm.NO_LOGO else vm.ROUTE
 
+    @rx.var
+    def create_text(self) -> str:
+        """The notice in «Crear»; "" when there is none (a style in use, or nothing to say)."""
+        return "" if self.active_id else vm.CREATE_NOTICES.get(self.kind, ("", ""))[0]
+
+    @rx.var
+    def create_place(self) -> int:
+        return vm.create_place(self.kind) if self.create_text else 0
+
+    @rx.var
+    def create_read(self) -> bool:
+        """Whether it is known if there is a notice; a failed reading leaves none."""
+        return self.kind != "" or self.load_error != ""
+
+    @rx.var
+    def create_button(self) -> str:
+        return vm.CREATE_NOTICES.get(self.kind, ("", ""))[1]
+
+    @rx.var
+    def create_href(self) -> str:
+        """With the way back to the publication."""
+        back = vm.CREATE_RETURN_PATH
+        return vm.logo_href(back) if self.kind == vm.NO_LOGO else vm.screen_href(back)
+
     # --- reading ----------------------------------------------------------------------------
 
     def _clear(self) -> None:
@@ -252,8 +280,12 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         async with self:
             self._reading += 1
             mine = self._reading
+            # the photo being asked about stays the one asked about
+            first = self.photo.media_id if self.checking else ""
         try:
-            screen = await asyncio.to_thread(provider.load_screen, tenant_id, card=card)
+            screen = await asyncio.to_thread(
+                provider.load_screen, tenant_id, card=card, first=first
+            )
         except Exception as exc:  # noqa: BLE001 — the page says so and offers to retry
             logger.warning("style options not read: %s", type(exc).__name__)
             screen = None
@@ -299,20 +331,71 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         async with self:
             signed_in = bool((await self.get_state(AuthState)).session_tenant_id)
             self.return_to = vm.return_path(self._query())
+            self._close_gallery()  # left open by a page that was closed
         if not await self._load() and signed_in:
             yield rx.redirect(vm.BRAND_ROUTE, replace=True)
             return
         async with self:
             step = self._resume() if self.kind and not self.loading else None
+            preparing = self.preparing
         if step is not None:
             yield step
+        if preparing:
+            yield StyleChoiceState.watch_round
 
     @rx.event(background=True)
-    async def load_card(self) -> None:
-        """The card of Tu marca. A failed reading leaves no card: the page still works."""
+    async def load_card(self) -> AsyncIterator[rx.event.EventSpec | None]:
+        """The card of Tu marca and the notice in «Crear». A failed reading leaves none: the page
+        still works."""
         async with self:
             self.return_to = ""
         await self._load(card=True)
+        async with self:
+            preparing = self.preparing
+        if preparing:
+            yield StyleChoiceState.watch_round
+
+    def _on_page(self) -> bool:
+        try:
+            return self.router.url.path.rstrip("/") == vm.ROUTE
+        except Exception:  # noqa: BLE001 — no router outside a page (tests)
+            return False
+
+    @rx.event(background=True)
+    async def watch_round(self) -> AsyncIterator[rx.event.EventSpec | None]:
+        """While a round is being prepared and the owner is on another page: the notice there
+        follows it, and «Tus opciones de estilo están listas.» comes up wherever they are. On
+        its own page, `tick` reads it."""
+        async with self:
+            tenant_id, _login = await _session(self)
+            if tenant_id is None or not self.preparing:
+                return
+            self._watch += 1
+            mine = self._watch
+
+        def over() -> bool:
+            late = time.time() - self._since >= vm.STOP_AFTER_S
+            other = self._watch != mine or self._tenant != str(tenant_id)
+            return other or late or not self.preparing
+
+        while True:
+            await asyncio.sleep(WATCH_EVERY_S)
+            async with self:
+                if over():
+                    return
+                wait = self._on_page() or self.loading or self.busy
+            if wait:
+                continue
+            await self._reload(tenant_id, card=True)
+            async with self:
+                if self.preparing:
+                    continue
+                ready = self.announced == vm.READY_ANNOUNCED and not self._on_page()
+                if ready:
+                    self.announced = ""  # said here
+            if ready:
+                yield rx.toast.success(vm.READY_ANNOUNCED, duration=8000)
+            return
 
     @rx.event(background=True)
     async def tick(self, _date: str = "") -> None:
@@ -410,6 +493,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self._visit += 1
         self.done, self.chosen, self.notice, self.announced = False, OptionRow(), "", ""
         self.loaded, self._step_in = [], ""
+        self._close_gallery()
         self._close_all()
 
     # --- one option, up close ---------------------------------------------------------------
@@ -590,13 +674,17 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     # --- asking for a round -----------------------------------------------------------------
 
     @rx.event
-    def open_ask(self) -> None:
-        """«Ver otras opciones»: the rounds are few, so it is asked first."""
+    def open_ask(self) -> rx.event.EventSpec | None:
+        """«Preparar otras opciones»: the rounds are few, so it is asked first; after a round
+        that failed for its photo, what is asked is another photo."""
         if self.busy or self.preparing or self.footer != vm.MORE:
-            return
+            return None
+        if self.extra == vm.FAILED_PHOTO:
+            return StyleChoiceState.ask_photo
         self.notice = ""
         self.focus_id = MORE_ID
         self.ask_open = True
+        return None
 
     @rx.event
     def set_ask_open(self, value: bool) -> None:
@@ -683,7 +771,9 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 elif self.kind not in vm.ASKS_PHOTO:
                     self.kind = vm.NO_PHOTO
             elif missing and self.kind == vm.OPTIONS:
-                self.asking = self.naming = False
+                self.naming = self.checking = False
+                # another photo is asked for at once; the logo is on another page
+                self.asking = missing == vm.NO_PHOTO and known
                 self.extra = vm.FAILED_LOGO if missing == vm.NO_LOGO else vm.FAILED_PHOTO
                 self.photo_note = vm.PHOTO_MISSING if missing == vm.NO_PHOTO else ""
             elif missing:
@@ -695,7 +785,9 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 # with the page unread nobody knows whether it was asked for
                 self.notice = vm.LOAD_FAILED if read is False else problem
             left = stepped and self.photo_step == ""
-            asks_again = photo_problem != "" and self.photo_step not in ("", step)
+            asks_again = (photo_problem != "" or (missing != "" and self.asking)) and (
+                self.photo_step not in ("", step)
+            )
             number = self._address_no()
         events = [rx.call_script(vm.STEPS_DONE_SCRIPT)] if left else []
         if asks_again:
@@ -706,4 +798,6 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             events.append(settle_step())
         if moved and not was_open:  # no dialog closes to move the focus
             events.append(rx.call_script(FOCUS_SCRIPT))
+        if returned:
+            events.append(StyleChoiceState.watch_round)
         return events

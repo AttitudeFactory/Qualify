@@ -421,8 +421,8 @@ class BrandStyleRounds:
         """A round the owner asked for. `photo_ids`: the photos the owner confirmed, the main
         one first; no other photo is used. Without them, exactly the ones looked at for an
         earlier round, each with the cutout it had then: one that is gone or changed is refused,
-        never replaced; with no earlier one the owner has to choose
-        (`MissingMinimum.choose_photo`). The same `request_key`, or a tap while
+        never replaced; with no earlier one, or if a round failed for one of them, the owner has
+        to choose (`MissingMinimum.choose_photo`). The same `request_key`, or a tap while
         a round is being prepared, returns the round there is, with the photos it was asked with;
         if that one is automatic and still queued, it stops waiting behind the other automatic ones.
         `shown_cuts`: for each of `photo_ids`, the approved cutout the owner saw (its id, "" for
@@ -439,6 +439,8 @@ class BrandStyleRounds:
                 _require_seen(tx.rounds, seen)
                 _require_rounds_left(tx.rounds)
             earlier = _confirmed_before(tx.rounds)
+            if {p.media_id for p in earlier} & _failed_photos(tx.rounds):
+                earlier = []
         if current is not None:
             return current
         material = self._read(tenant_id, brand_id)
@@ -487,8 +489,7 @@ class BrandStyleRounds:
         """The photos (`media_id`) of every round that failed for its photo: never proposed to
         the owner again."""
         with self._repo.on_brand(tenant_id, brand_id) as tx:
-            failed = [r for r in tx.rounds if r.problem == PROBLEM_PHOTO]
-        return frozenset(p.media_id for r in failed for p in samples.request_photos(r.inputs))
+            return _failed_photos(tx.rounds)
 
     def _require_on(self, tenant_id: UUID) -> None:
         if not self._enabled(tenant_id):
@@ -580,6 +581,11 @@ def _confirmed_before(rounds: Sequence[StyleRound]) -> list[samples.SamplePhoto]
         if one.inputs.confirmed or one.trigger == TRIGGER_AUTOMATIC:
             return samples.request_photos(one.inputs)
     return []
+
+
+def _failed_photos(rounds: Sequence[StyleRound]) -> frozenset[str]:
+    failed = [r for r in rounds if r.problem == PROBLEM_PHOTO]
+    return frozenset(p.media_id for r in failed for p in samples.request_photos(r.inputs))
 
 
 def automatic_request_key(brand_id: UUID, attempt: int = 1) -> str:
