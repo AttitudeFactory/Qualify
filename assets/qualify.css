@@ -1326,7 +1326,17 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     box-shadow: inset 0 0 0 1px var(--q-card-edge-hover), inset 0 1px 0 var(--q-card-hi), var(--q-elev-lift);
     transform: translateY(-2px);
   }
+  /* m-25384404: the card rises away from a pointer on its bottom edge, and the click was
+     lost. This strip under it keeps the pointer on the card (also while pressed, when it
+     settles a little smaller). */
+  .q-choice-card:hover:not(.q-choice-card--off, [aria-disabled="true"])::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 3px;
+  }
 }
+:where(.q-choice-card) { position: relative; }
 .q-choice-card:active:not(.q-choice-card--off, [aria-disabled="true"]) { transform: translateY(0) scale(0.99); }
 .q-choice-card.q-choice-card--on,
 .q-choice-card.q-choice-card--on:hover {
