@@ -64,8 +64,8 @@ ADD_LABEL_SOON = f"Avatar · {SOON}"
 
 #: The ticket's exact words (m-25112921, acceptance criteria).
 SCRIPT_LABEL = "Escribe lo que dirá tu avatar"
-#: Before «Crear», instead of the server's `TOO_LONG_TEXT` (which «Crear» still shows when
-#: the server refuses with `too_long`).
+#: What step 2 says of a text past 30 s, instead of the server's `TOO_LONG_TEXT`. «Crear»'s
+#: own reason for it is `long_line_of`.
 TOO_LONG_LINE = (
     "El guion es muy largo: tu avatar puede hablar hasta "
     f"{server.AVATAR_BLOCK_MAX_SECONDS} segundos."
@@ -367,13 +367,11 @@ def entry_problem(
     entry: Mapping[str, str], *, enabled: Mapping[str, bool], brand_ready: bool
 ) -> str:
     """What one written avatar still needs ("" = nothing): its kind off (the server's
-    `switched_off` words), too long (`too_long`), its presenter undescribed, its
-    character missing or its rights unconfirmed, the brand's avatar not ready."""
+    `switched_off` words), its presenter undescribed, its character missing or its rights
+    unconfirmed, the brand's avatar not ready. A text past 30 s is `text_problem`'s."""
     kind = str(entry.get("kind") or PRESENTER)
     if not enabled.get(kind):
         return server.FIRST_CREATE_SWITCHED_OFF_TEXT
-    if too_long(str(entry.get("script") or "")):
-        return TOO_LONG_LINE
     if kind == PRESENTER:
         return "" if str(entry.get("prompt") or "").strip() else PROMPT_MISSING
     # PR A: an animated avatar is always the brand's (no upload of its own yet), so the
@@ -734,6 +732,11 @@ SECONDS_LABEL = "Tiempo para que hable"
 SECONDS_HELP = "De 1 a 30 s. También puedes arrastrar sus barras en la línea de tiempo."
 #: Beside the fit line: how much of that time the text takes (its estimate).
 USED_LINE = "Llevas unos {e} s de {s} s."
+#: Under the text while the time follows it, without and with a text.
+FOLLOWS_EMPTY_LINE = "El tiempo se ajusta solo a lo que escribas."
+FOLLOWS_LINE = "Tu texto dura unos {e} s. El tiempo se ajusta solo."
+#: In place of `SECONDS_HELP` once the owner sized the block.
+BY_HAND_HELP = "Tú elegiste este tiempo: ya no cambia con el texto."
 #: The button of the long-text warning: the time becomes what the text lasts.
 GIVE_LABEL = "Darle {e} s"
 #: The brand's avatar speaks (no checkbox: with an animated avatar it is the only way here).
@@ -803,15 +806,13 @@ def follows_text(entry: Mapping[str, Any]) -> bool:
     return not mark
 
 
-def follow_seconds(script: str, others_s: float) -> int:
-    """The time of a block that follows its text: `start_seconds`, inside 30 s and what the
-    video's 60 s leave after `others_s` (everything but this block)."""
-    room = max_seconds(SECONDS_MIN, others_s, block_s=0)
-    return min(start_seconds(script), room)
-
-
 def seconds_of(entry: Mapping[str, Any]) -> int:
-    """The block's seconds on the track (the screen's; the server never sees them)."""
+    """The block's seconds on the track (the screen's; the server never sees them). While
+    the block is marked as following its text they are read from the text (`start_seconds`:
+    up to 30 s, whatever room the video has — its own length says the 60 s), never from the
+    stored ones."""
+    if entry.get(BY_HAND) == "":
+        return start_seconds(str(entry.get("script") or ""))
     return clamp_seconds(entry.get("seconds"), default=start_seconds(str(entry.get("script"))))
 
 
@@ -826,7 +827,9 @@ def fit_line(seconds: int) -> str:
 
 def long_line(seconds: int) -> str:
     """When the text lasts more than the block: «Tu texto dura unos 11 s. Acórtalo o estira
-    el bloque.»"""
+    el bloque.»; past the 30 s no block can give, there is no more time to offer."""
+    if seconds > SECONDS_MAX:
+        return f"Tu texto dura unos {int(seconds)} s y no cabe más tiempo. Acórtalo."
     return f"Tu texto dura unos {int(seconds)} s. Acórtalo o estira el bloque."
 
 
@@ -841,10 +844,30 @@ def block_seconds(entry: Mapping[str, Any]) -> int:
 
 def long_line_of(number: int, seconds: int) -> str:
     """The long-text reason of «Crear», naming the avatar."""
-    return (
-        f"El texto del avatar {int(number)} dura unos {int(seconds)} s. "
-        "Acórtalo o estira el bloque."
-    )
+    words = f"El texto del avatar {int(number)} dura unos {int(seconds)} s"
+    if seconds > SECONDS_MAX:
+        return f"{words} y no cabe más tiempo. Acórtalo."
+    return f"{words}. Acórtalo o estira el bloque."
+
+
+def panel_lines(entry: Mapping[str, Any]) -> dict[str, str]:
+    """The panel's words about the text and its time: `fit` and `used` under the field, and
+    `help` under the time. Past 30 s the field has only its warning (`long_line`)."""
+    script = str(entry.get("script") or "")
+    need = estimate(script)
+    seconds = seconds_of(entry)
+    follows = follows_text(entry)
+    fit = used = ""
+    if script.strip() and need > SECONDS_MAX:
+        pass
+    elif not follows:
+        fit = fit_line(seconds)
+        used = USED_LINE.format(e=need, s=seconds) if script.strip() else ""
+    elif script.strip():
+        fit = FOLLOWS_LINE.format(e=need)
+    else:
+        fit = FOLLOWS_EMPTY_LINE
+    return {"fit": fit, "used": used, "help": SECONDS_HELP if follows else BY_HAND_HELP}
 
 
 def text_problem(entry: Mapping[str, Any], number: int = 0) -> str:

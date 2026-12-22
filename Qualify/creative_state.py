@@ -7864,7 +7864,7 @@ class CreativeState(rx.State):
     @rx.event
     def set_clip_avatar_script(self, block: str, text: str) -> None:
         """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling. Until
-        the owner sizes the block by hand, its seconds follow the text (`follow_seconds`).
+        the owner sizes the block by hand, its seconds follow the text (`seconds_of`).
         Said to nobody and no `_clip_edit_changed`: this runs at every pause of the typing."""
         entry = self._clip_avatar_entry(block)
         if not entry:
@@ -7875,10 +7875,7 @@ class CreativeState(rx.State):
         self._clip_notice_done()
         grown = {**entry, "script": words}
         if clip_avatar_vm.follows_text(entry):
-            total = ai_block_vm.laid_seconds(self._clip_ai_segments())
-            others = total - clip_avatar_vm.block_seconds(entry)
-            grown["seconds"] = str(clip_avatar_vm.follow_seconds(words, others))
-            grown[clip_avatar_vm.BY_HAND] = ""
+            grown[clip_avatar_vm.BY_HAND] = ""  # an older entry without text now follows
         self._clip_avatar_put(block, grown)
 
     @rx.event
@@ -8366,8 +8363,7 @@ class CreativeState(rx.State):
             "key": f"{block}-{kind}",
             "seconds": str(seconds),
             "seconds_text": f"{seconds} s",
-            "fit": clip_avatar_vm.fit_line(seconds),
-            "used": clip_avatar_vm.USED_LINE.format(e=need, s=seconds) if script.strip() else "",
+            **clip_avatar_vm.panel_lines(entry),  # «fit», «used», «help»
             # an estimate: the same count the server checks the quota with at «Crear»
             "quota": (
                 clip_avatar_vm.block_use_line(clip_avatar_vm.block_seconds(entry))

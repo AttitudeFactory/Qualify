@@ -2077,6 +2077,7 @@ def _ai_part() -> rx.Component:
 
 
 _AVATAR_FIT_ID = "q-avatar-script-fit"
+_AVATAR_LONG_ID = "q-avatar-script-long"
 _AVATAR_PROMPT_ID = "q-avatar-prompt"
 _AVATAR_STEP_WHY_ID = "q-avatar-step-why"
 
@@ -2218,14 +2219,18 @@ def _avatar_panel() -> rx.Component:
                     id=avatar_vm.SCRIPT_FIELD_ID,
                     width="100%",
                     min_height="5rem",
-                    aria_describedby=_AVATAR_FIT_ID,
+                    # past 30 s there is no fit line: the warning describes the field
+                    aria_describedby=rx.cond(row["fit"] != "", _AVATAR_FIT_ID, _AVATAR_LONG_ID),
                 ),
-                rx.text(row["fit"], size="1", color=T.TEXT_MUTED, id=_AVATAR_FIT_ID),
+                rx.cond(
+                    row["fit"] != "",
+                    rx.text(row["fit"], size="1", color=T.TEXT_MUTED, id=_AVATAR_FIT_ID),
+                ),
                 rx.cond(row["used"] != "", rx.text(row["used"], size="1", color=T.TEXT_MUTED)),
                 rx.cond(
                     row["long"] != "",
                     rx.vstack(
-                        callout(row["long"], "warn"),
+                        callout(row["long"], "warn", id=_AVATAR_LONG_ID),
                         rx.cond(
                             row["give"] != "",
                             rx.button(
@@ -2266,7 +2271,7 @@ def _avatar_panel() -> rx.Component:
                     row["step_why"] != "",
                     rx.text(row["step_why"], size="1", id=_AVATAR_STEP_WHY_ID),
                 ),
-                rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
+                rx.text(row["help"], size="1", color=T.TEXT_MUTED),
                 rx.text(avatar_vm.BLOCK_NOTE, size="1", color=T.TEXT_MUTED),
                 rx.cond(row["quota"] != "", rx.text(row["quota"], size="1", color=T.TEXT_MUTED)),
                 spacing="1",
