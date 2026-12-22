@@ -459,7 +459,10 @@ def production_processor(*, worker_id: str) -> Processor:
         FLOW_STATUS_HANDLER_KEY,
         production_flow_status_handler,
     )
-    from qualify_api.whatsapp.flows import load_order_flow_for_phone  # noqa: PLC0415
+    from qualify_api.whatsapp.flows import (  # noqa: PLC0415
+        load_flow_spec,
+        load_order_flow_for_phone,
+    )
     from qualify_api.whatsapp.handler import (  # noqa: PLC0415
         WHATSAPP_MESSAGES_HANDLER_KEY,
         whatsapp_messages_handler,
@@ -506,6 +509,8 @@ def production_processor(*, worker_id: str) -> Processor:
                 payment_loader=load_payment_options_for_phone,
                 # m-25362556: the menu's order form sends the number's published Flow.
                 flow_loader=load_order_flow_for_phone,
+                # m-25379646: a Flow reply is read with the spec of the Flow it answers.
+                flow_spec_loader=load_flow_spec,
                 # m-25018684: a catalog cart's lines link to the brand's Galería products.
                 cart_product_loader=load_cart_products_for_phone,
                 # WA-19: an inbound STOP/BAJA/CANCELAR revokes the sender's opt-in.

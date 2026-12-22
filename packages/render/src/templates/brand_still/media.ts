@@ -28,3 +28,24 @@ export const brandFamily = (family: string, url: string): string => {
  */
 export const neededScale = (available: number, measured: number): number =>
   measured <= 0 ? 1 : Math.max(0.001, Math.min(1, available / measured));
+
+/** The first family of a CSS list, without quotes: the browser gives a computed one back unquoted. */
+export const firstFamily = (css: string): string => (css.split(',')[0] ?? css).trim().replace(/^["']|["']$/g, '');
+
+/** The report's warning for a character the chosen face does not have. */
+export const missingGlyph = (char: string, family: string): string =>
+  `character '${char}' (${[...char].map((c) => `U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`).join(' ')}) is not in ${family}: drawn with a font of the render image`;
+
+/** Every text on the page with the font and the case it is drawn in. */
+export const drawnText = (root: Element): Array<{text: string; family: string; weight: string}> => {
+  const out: Array<{text: string; family: string; weight: string}> = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    const text = node.textContent ?? '';
+    if (!parent || text.trim() === '') continue;
+    const css = getComputedStyle(parent);
+    out.push({text: css.textTransform === 'uppercase' ? text.toLocaleUpperCase('es') : text, family: css.fontFamily, weight: css.fontWeight});
+  }
+  return out;
+};
