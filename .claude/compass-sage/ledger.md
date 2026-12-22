@@ -231,3 +231,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-22 | general-purpose | review-agent | Review of the avatar block fix | success | model=sonnet; design=none; escalated=no; 1 should-fix reproduced with a script |
 | 2026-12-22 | ux-designer | qualify-ux, qualify-copy-es | Local UX review of the avatar block fix | success | model=opus; design=none; escalated=no; code-only; copy changes approved by the founder |
 | 2026-12-22 | lector | - | List the public voices and how voice_id reaches the server | success | model=haiku; design=none; escalated=no; every avatar speaks with one female voice today |
+| 2026-12-22 | programador | qualify-copy-es, qualify-ux | Choose the voice of each avatar in the Clip editor (m-25112921) | success | model=sonnet; design=none; escalated=no; screen only, no vendor call |
+| 2026-12-22 | general-purpose | review-agent | Review of the avatar voice picker | success | model=sonnet; design=none; escalated=no; no blockers, 2 nits, test added |
+| 2026-12-22 | ux-designer | qualify-ux, qualify-copy-es | Local UX review of the avatar voice picker | success | model=opus; design=none; escalated=no; code-only; copy changes approved by the founder |
