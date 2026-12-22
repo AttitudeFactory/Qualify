@@ -641,7 +641,7 @@ Mientras dura la espera:
 - El `calendar-worker` anterior vigila el latido del `creative-worker`: si este termina enseguida y otro worker lento tarda los 5 min enteros, puede salir un aviso «sin latido» que no es real.
 - Nunca corren a la vez la copia vieja y la nueva de un servicio: no hace falta más memoria.
 
-Un worker lento que arranca y se cae no detiene a nadie: la dependencia es `service_started`, que solo ordena. Si Docker no logra **crearlo o detener** el anterior, el `up` falla con la app y los cuatro workers anteriores todavía arriba, en la versión anterior. Si no logra **arrancarlo**, el `up` falla y la app y esos cuatro quedan detenidos. En los dos casos el deploy sale en rojo y avisa en Qualify-devs: no reintentar sin mirar `dc ps`.
+Un worker lento que arranca y se cae no detiene a nadie: la dependencia es `service_started`, que solo ordena. Si Docker no logra **crearlo o detener** el anterior, el `up` falla con la app y los cuatro workers anteriores todavía arriba, en la versión anterior. Si no logra **arrancarlo**, el `up` falla y la app y esos cuatro quedan detenidos. En los dos casos el deploy sale en rojo y avisa en Qualify-devs: no reintentar sin mirar `dc ps`. Para devolver el servicio mientras se arregla el worker lento: `dc up -d --no-build --no-deps reflex api webhook-worker whatsapp-worker conversations-worker calendar-worker`, o volver al release anterior.
 
 Aplica igual al workflow, a `just deploy`, a `just env-push` y al `rollback`: el orden sale del compose del release que se levanta, así que volver a un release anterior a este cambio usa el orden viejo. No hay que reinstalar nada en el servidor.
 
