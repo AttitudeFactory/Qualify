@@ -176,7 +176,9 @@ Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 51 textos) se ajust
 **Test** (20 piezas, 86 textos) **se ve una sola vez**, y el código lo exige:
 
 - Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión, la
-  capa o las etiquetas de `revisor.json` pide repetir dev, o volver a juzgar lo ya pagado.
+  capa o las etiquetas de `revisor.json` pide repetir dev, o volver a juzgar lo ya pagado. Las piezas
+  piden dev también si cambia la versión de la biblioteca de recetas, que es siempre la del producto
+  (`LIBRARY_VERSION`): cada versión tiene sus propios largos.
 - Un texto de test que ya se corrió no se vuelve a correr, aunque cambie la versión del prompt. Si test
   falla y se ajusta algo, hay que escribir textos y casos de test **nuevos**, que nadie haya visto.
 - **Test no se abre si el dinero no alcanza para todo.** El código toma lo que costó de verdad en dev, en

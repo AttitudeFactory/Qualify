@@ -44,6 +44,7 @@ from typing import Any
 from uuid import UUID
 
 from PIL import Image
+from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import SEAL_LIMITS, SlotKind, read_recipe
 from qualify_creative.layer_spec import catalog, text_rules, title_limit
@@ -129,14 +130,15 @@ class Text:
 
 
 def load_styles(path: Path) -> dict[str, ActiveStyle]:
-    """`biblioteca`: a `v1` proposal over the library; `portado`: its own 9:16 recipes."""
+    """`biblioteca`: a `v1` proposal over the library that the product proposes with today;
+    `portado`: its own 9:16 recipes."""
     raw = json.loads(path.read_text("utf-8"))
 
     def style(number: int, schema: str, library: int | None, doc: dict) -> ActiveStyle:
         since = datetime(2026, 1, 1, tzinfo=UTC)
         return ActiveStyle(UUID(int=number), "muestra", "muestra", schema, library, doc, since)
 
-    library = style(11, "v1", 1, raw["biblioteca"])
+    library = style(11, "v1", LIBRARY_VERSION, raw["biblioteca"])
     ported = {**drawable_document(library), "recipes": raw["portado"]}
     return {"biblioteca": library, "portado": style(12, "ported_v0", None, ported)}
 
@@ -640,12 +642,14 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 
 
 def code_of(measures: str) -> str:
-    """The code and the checker's labels a verdict is about: any change to them needs its own dev,
+    """The code and the checker's labels a verdict is about, and for the pieces the library their
+    recipes come from, whose slots have their own lengths: any change to them needs its own dev,
     and test texts nobody has seen, or a `rescore` of the answers already paid for."""
     modules = [style_check, style_text_rules, text_rules]
     modules += [style_layer] if measures == PIECES else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
     sources += GOLDEN.read_bytes()
+    sources += f"library {LIBRARY_VERSION}".encode() if measures == PIECES else b""
     return hashlib.sha256(sources).hexdigest()[:16]
 
 
@@ -746,6 +750,7 @@ def _versions(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> di
     versions |= {"etiquetas": hashlib.sha256(GOLDEN.read_bytes()).hexdigest()[:16]}
     if measures == PIECES:
         versions |= {"estilo": STYLE_PROMPT_VERSION, "generica": LAYER_PROMPT_VERSION}
+        versions |= {"biblioteca": str(LIBRARY_VERSION)}
     return versions
 
 

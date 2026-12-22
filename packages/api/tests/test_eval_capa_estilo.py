@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 from PIL import Image
+from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 
 from qualify_api import claude_tools
@@ -565,6 +566,18 @@ def test_a_verdict_is_of_the_code_that_ran(bench: ModuleType, tmp_path: Path) ->
     purse.note("veredicto", {"mide": "revisor", "split": "dev", "codigo": "x", "veredicto": "PASA"})
     assert not bench.passed(purse, "revisor", "dev")
     assert bench.code_of("capas") != bench.code_of("revisor")
+
+
+def test_the_pieces_are_of_the_library_the_product_uses(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert bench.load_styles(EVAL / "styles.json")["biblioteca"].library_version == LIBRARY_VERSION
+    assert bench._versions("capas", "dev")["biblioteca"] == str(LIBRARY_VERSION)
+    purse = _purse(bench, tmp_path)
+    _pass(bench, ("revisor", "dev"), ("capas", "dev"))
+    monkeypatch.setattr(bench, "LIBRARY_VERSION", LIBRARY_VERSION + 1)
+    assert not bench.passed(purse, "capas", "dev")  # another library asks for its own dev
+    assert bench.passed(purse, "revisor", "dev")  # the checker reads no recipe
 
 
 def test_without_its_ledger_a_run_sends_nothing(
