@@ -44,6 +44,11 @@ def editing_open() -> rx.Var:
     return _shown() & S.editing
 
 
+def saving_here() -> rx.Var:
+    """A trim of the piece on screen is being saved (also after coming back to it)."""
+    return S.saving & (S.draft_id == CreativeState.draft.draft_id)
+
+
 def _part(row: rx.Var) -> rx.Component:
     opened = S.open_part == row["id"]
     return rx.vstack(

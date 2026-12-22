@@ -398,7 +398,25 @@ def test_the_text_cannot_be_edited_while_the_trim_is_open() -> None:
     from . import creative_pages
 
     rendered = str(creative_pages._edit_actions().render())
-    assert f"disabled:{view.editing_open()!s}" in rendered
+    assert f"disabled:{view.editing_open() | view.saving_here()!s}" in rendered
+
+
+def test_coming_back_to_a_piece_being_saved_still_counts_as_saving(world: _World) -> None:
+    """«Editar texto» stays off there (what he typed would be lost), and only there."""
+    state = _editing()
+    _nudge(state, _A, "end_less")
+    seen: list[tuple[str, bool]] = []
+
+    def around() -> None:
+        for piece in (str(_OTHER), str(_CLIP)):
+            ClipMadeEditState.leave.fn(state)
+            asyncio.run(ClipMadeEditState.load_for.fn(state, piece))
+            seen.append((state.draft_id, state.saving))
+
+    world.on_trim = around
+    _save(state)
+    assert seen == [(str(_OTHER), False), (str(_CLIP), True)]
+    assert not state.saving
 
 
 def test_the_decision_bar_waits_while_the_trim_is_open() -> None:
