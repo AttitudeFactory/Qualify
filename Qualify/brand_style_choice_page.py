@@ -25,6 +25,7 @@ from .ui import (
     drawer,
     dropzone,
     empty_state,
+    fold,
     form_field,
     loading_spinner,
     media_thumb,
@@ -228,7 +229,11 @@ def _footer() -> rx.Component:
         (
             vm.NONE_LEFT,
             rx.vstack(
-                rx.text(vm.NONE_LEFT_TEXT, size="2", color=T.TEXT_STRONG),
+                rx.text(
+                    rx.cond(S.has_earlier, vm.NONE_LEFT_EARLIER, vm.NONE_LEFT_TEXT),
+                    size="2",
+                    color=T.TEXT_STRONG,
+                ),
                 _help(vm.HELP_NONE_LEFT),
                 spacing="3",
                 align_items="start",
@@ -276,6 +281,7 @@ def _options() -> rx.Component:
                 width="100%",
             ),
         ),
+        rx.cond(S.has_earlier, fold(S.earlier_title, _grid(S.earlier, vm.EARLIER_TITLE))),
         _footer(),
         spacing="5",
         width="100%",

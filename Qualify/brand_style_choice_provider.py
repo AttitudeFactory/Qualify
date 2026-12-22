@@ -4,7 +4,7 @@ them off-thread. The rounds, favourites and activations are the ones of
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -57,9 +57,15 @@ def options_ready(tenant_id: UUID) -> int:
     return len(shown.options) + len(shown.liked)
 
 
-def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.Screen:
+def load_screen(
+    tenant_id: UUID,
+    *,
+    card: bool = False,
+    first: str = "",
+    places: Mapping[str, bool] | None = None,
+) -> vm.Screen:
     """`card`: for a card or a notice, which do not show what is asked for. `first`: as in
-    `read_needs`."""
+    `read_needs`; `places`: as in `vm.screen`."""
     brand_id = _brand(tenant_id)
     active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
     active_id = str(active.version_id) if active is not None else ""
@@ -75,6 +81,7 @@ def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.S
         options,
         active_id=active_id,
         missing=missing,
+        places=places,
         link=lambda key: issue_view_path(tenant_id, key, "image"),
     )
     if not card and not active_id and options.logo_key:

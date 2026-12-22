@@ -162,6 +162,84 @@ def test_what_follows_the_options(more: dict[str, Any], footer: str, extra: str)
     assert bool(shown.left_note) == (footer == vm.MORE)
 
 
+def _over(*rounds_: tuple[Any, ...], **more: Any) -> rounds.StyleOptions:
+    """No more can be asked for. The newest round goes first."""
+    return _options(tuple(p for one in rounds_ for p in one), **{"rounds_left": 0, **more})
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_without_rounds_the_earlier_ones_come_back(paused: bool) -> None:
+    new, second, first = _proposals(), _proposals(favorite=(2,)), _proposals()
+    shown = _screen(_over(new, second, first, paused=paused), active_id=str(first[0].version_id))
+    assert [r.id for r in shown.liked] == [str(second[1].version_id)]
+    kept = [*second[:1], *second[2:], *first]  # newest first, none of the lists above
+    assert [r.id for r in shown.earlier] == [str(p.version_id) for p in kept]
+    assert shown.earlier[1].position == "Opción 2 de 7" and shown.liked[0].position.endswith("de 5")
+    assert [r.in_use for r in shown.earlier].index(True) == 3
+    state = StyleChoiceState()
+    state._show(shown)
+    assert state.has_earlier and state.earlier_title == "Ver las anteriores (7)"
+
+
+@pytest.mark.parametrize(
+    "more", [{"rounds_left": 1}, {"preparing": _round("running")}], ids=["left", "preparing"]
+)
+def test_the_earlier_ones_wait_while_more_can_come(more: dict[str, Any]) -> None:
+    assert _screen(_over(_proposals(), _proposals(), **more)).earlier == []
+    assert _screen(_over(_proposals(), _proposals(favorite=(1, 2, 3, 4)))).earlier == []
+
+
+async def test_an_earlier_one_marked_stays_where_it_is(world: _World) -> None:
+    new, second, first = _proposals(), _proposals(favorite=(2,)), _proposals()
+    world.options = _over(new, second, first)
+    await world.run("load")
+    state = world.state
+    before, liked = [r.id for r in state.earlier], [r.id for r in state.liked]
+    marked = before[1]
+    await world.run("toggle_favorite", marked)
+    await world.run("toggle_favorite", liked[0])  # and one that is unmarked stays too
+    stored = {marked: True, liked[0]: False}
+    world.options = replace(
+        world.options,
+        proposals=tuple(
+            replace(p, favorite=stored.get(str(p.version_id), p.favorite))
+            for p in world.options.proposals
+        ),
+    )
+    # a choice that is not saved reads the page again
+    world.do("open_option", marked)
+    world.failure = RuntimeError("database")
+    await world.run("save_choice")
+    assert state.option_error == vm.CHOOSE_FAILED
+    assert [r.id for r in state.earlier] == before and state.earlier[1].favorite
+    assert [r.id for r in state.liked] == liked and not state.liked[0].favorite
+    world.do("leave")
+    await world.run("load")
+    assert [r.id for r in state.liked] == [marked] and marked not in {r.id for r in state.earlier}
+    assert liked[0] in {r.id for r in state.earlier} and len(state.earlier) == 7
+
+
+async def test_an_earlier_one_is_seen_in_its_own_list_and_chosen(world: _World) -> None:
+    world.options = _over(_proposals(), _proposals())
+    await world.run("load")
+    state = world.state
+    ids = [r.id for r in state.earlier]
+    world.do("open_option", ids[0])
+    assert state.is_first and not state.is_last and state.opened.position == "Opción 1 de 4"
+    assert world.do("move", -1) is None
+    for _ in ids:
+        world.do("move", 1)
+    assert state.open_id == ids[-1] and state.is_last
+    shown = state.opened.hero
+    await world.run("image_failed", shown)
+    assert state.opened.hero != shown
+    await world.run("save_choice")
+    assert state.done and state.chosen.id == ids[-1] == world.active
+    world.do("leave")
+    await world.run("load")
+    assert [r.in_use for r in state.earlier] == [False, False, False, True]
+
+
 def test_the_words_of_the_rounds_left() -> None:
     assert vm.left_note(2) == "Puedes pedir más 2 veces. No usa tus creaciones."
     assert vm.left_note(1) == "Puedes pedir más 1 vez. No usa tus creaciones."
@@ -242,7 +320,9 @@ class _World:
         self.asked_about.append(first)
         return self.needs
 
-    def load_screen(self, tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.Screen:
+    def load_screen(
+        self, tenant_id: UUID, *, card: bool = False, first: str = "", places: Any = None
+    ) -> vm.Screen:
         assert tenant_id == _TENANT
         self.kept_photo = first
         self.reads += 1
@@ -254,6 +334,7 @@ class _World:
             self.options,
             active_id=self.active,
             missing=self.missing,
+            places=places,
             link=lambda key: f"/v0/{key}",  # the same one while it has life left
         )
         if self.on_read is not None:
@@ -1112,6 +1193,13 @@ def test_without_options_the_help_never_says_more() -> None:
     for said in (vm.NONE_HELP_TEXT, vm.HELP_NONE_READY, vm.HELP_TEXT, vm.HELP_PAUSED):
         assert json.dumps(said) in page
     assert "más" not in vm.NONE_HELP_TEXT + vm.HELP_NONE_READY
+
+
+def test_what_is_said_of_the_earlier_ones() -> None:
+    page = str(style_choice_index())
+    assert json.dumps(vm.NONE_LEFT_EARLIER) in page and json.dumps(vm.NONE_LEFT_TEXT) in page
+    assert page.index("earlier_title") < page.index(json.dumps(vm.NONE_LEFT_EARLIER))
+    assert "dejan de verse" not in vm.ASK_BODY
 
 
 def test_the_pictures_come_from_the_backend() -> None:

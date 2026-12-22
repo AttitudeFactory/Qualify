@@ -44,7 +44,8 @@ FOCUS_SCRIPT = (
     " const drawer = document.querySelector('.q-drawer[data-state=\"open\"]');"
     f" const t = drawer ? drawer.querySelector('#{CHOOSE_ID}')"
     f" : to === '{PAGE_TITLE}' ? document.querySelector('main.q-panel h1')"
-    " : to && document.getElementById(to);"
+    # an option of a list that is folded is not there: the page's title instead
+    " : to && (document.getElementById(to) || document.querySelector('main.q-panel h1'));"
     " if (!t) return; if (t.tagName === 'H1') t.tabIndex = -1; t.focus(); }, 50)"
 )
 
@@ -72,6 +73,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     load_error: str = ""
     options: list[OptionRow] = []
     liked: list[OptionRow] = []
+    #: the other earlier ones, in their own list (`vm.EARLIER_TITLE`)
+    earlier: list[OptionRow] = []
     active_id: str = ""
     count_note: str = ""
     extra: str = ""
@@ -127,6 +130,12 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     # --- what the page reads ----------------------------------------------------------------
 
     def _rows(self) -> list[OptionRow]:
+        return [*self.options, *self.liked, *self.earlier]
+
+    def _list_of(self, version_id: str) -> list[OptionRow]:
+        """What «Anterior» and «Siguiente» go through from this option."""
+        if any(r.id == version_id for r in self.earlier):
+            return self.earlier
         return [*self.options, *self.liked]
 
     @rx.var
@@ -139,12 +148,12 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
 
     @rx.var
     def is_first(self) -> bool:
-        rows = self._rows()
+        rows = self._list_of(self.open_id)
         return not rows or rows[0].id == self.open_id
 
     @rx.var
     def is_last(self) -> bool:
-        rows = self._rows()
+        rows = self._list_of(self.open_id)
         return not rows or rows[-1].id == self.open_id
 
     @rx.var
@@ -153,11 +162,19 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
 
     @rx.var
     def only_one(self) -> bool:
-        return len(self._rows()) == 1
+        return len(self.options) + len(self.liked) == 1
 
     @rx.var
     def has_liked(self) -> bool:
         return bool(self.liked)
+
+    @rx.var
+    def has_earlier(self) -> bool:
+        return bool(self.earlier)
+
+    @rx.var
+    def earlier_title(self) -> str:
+        return f"{vm.EARLIER_TITLE} ({len(self.earlier)})"
 
     @rx.var
     def nothing_marked(self) -> bool:
@@ -227,7 +244,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self.kind = self.load_error = self.active_id = self.count_note = self.extra = ""
         self.photo_note = self.footer = self.left_note = self.wait = self.announced = ""
         self.notice = self.seen = self._tenant = ""
-        self.options, self.liked, self.chosen = [], [], OptionRow()
+        self.options, self.liked, self.earlier, self.chosen = [], [], [], OptionRow()
         self.logo_changed = False
         self.loading = self.preparing = self.busy = self.done = False
         self._since, self._wanted, self._links, self._failures = 0.0, {}, {}, {}
@@ -256,6 +273,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
 
         self.kind, self.active_id = screen.kind, screen.active_id
         self.options, self.liked = drawn(screen.options), drawn(screen.liked)
+        self.earlier = drawn(screen.earlier)
         self.count_note, self.extra = screen.count_note, screen.extra
         self.photo_note, self.seen = screen.photo_note, screen.seen
         self.logo_changed = screen.logo_changed
@@ -276,18 +294,23 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             self.notice = self.option_error or self.notice
             self._close_all()
 
-    async def _reload(self, tenant_id: UUID, *, card: bool = False) -> bool | None:
-        """Read everything again and show it. False (what was shown stays) when it cannot be
-        read; None (nothing written) when the session is no longer that business's, or a newer
-        reading started."""
+    async def _reload(
+        self, tenant_id: UUID, *, card: bool = False, arriving: bool = False
+    ) -> bool | None:
+        """Read everything again and show it; unless the owner is `arriving`, each earlier
+        option stays in the list it is in, marked or not. False (what was shown stays) when it
+        cannot be read; None (nothing written) when the session is no longer that business's, or
+        a newer reading started."""
         async with self:
             self._reading += 1
             mine = self._reading
             # the photo being asked about stays the one asked about
             first = self.photo.media_id if self.checking else ""
+            seen = [(r.id, True) for r in self.liked] + [(r.id, False) for r in self.earlier]
+            places = {} if card or arriving else dict(seen)
         try:
             screen = await asyncio.to_thread(
-                provider.load_screen, tenant_id, card=card, first=first
+                provider.load_screen, tenant_id, card=card, first=first, places=places
             )
         except Exception as exc:  # noqa: BLE001 — the page says so and offers to retry
             logger.warning("style options not read: %s", type(exc).__name__)
@@ -318,7 +341,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             self.loading = self.loading or unread or (asks and not self.needs_known)
             self.load_error = self.notice = ""
             self._links, self._failures = {}, {}
-        read = await self._reload(tenant_id, card=card)
+        read = await self._reload(tenant_id, card=card, arriving=not unread)
         async with self:
             if read is not None:
                 self.loading = False
@@ -453,6 +476,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             self._links = {**self._links, address: after}
             self.options = [vm.relinked(r, self._links) for r in self.options]
             self.liked = [vm.relinked(r, self._links) for r in self.liked]
+            self.earlier = [vm.relinked(r, self._links) for r in self.earlier]
             self.chosen = vm.relinked(self.chosen, self._links)
 
     # --- the address ------------------------------------------------------------------------
@@ -518,7 +542,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     @rx.event
     def move(self, by: int) -> list[rx.event.EventSpec] | None:
         """«Anterior» (-1) and «Siguiente» (1)."""
-        ids = [r.id for r in self._rows()]
+        ids = [r.id for r in self._list_of(self.open_id)]
         if self.busy or self.open_id not in ids:
             return None
         to = ids.index(self.open_id) + by
@@ -543,6 +567,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             return [replace(r, favorite=favorite) if r.id == version_id else r for r in rows]
 
         self.options, self.liked = marked(self.options), marked(self.liked)
+        self.earlier = marked(self.earlier)
 
     @rx.event(background=True)
     async def toggle_favorite(self, version_id: str) -> AsyncIterator[rx.event.EventSpec | None]:

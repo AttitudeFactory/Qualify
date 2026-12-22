@@ -126,6 +126,12 @@ MORE_LABEL: Final = "Preparar otras opciones"
 NONE_LEFT_TEXT: Final = (
     "Ya viste todas las opciones. Elige la que más se acerque: puedes cambiarla cuando quieras."
 )
+#: m-25389264: the same with the earlier ones in `EARLIER_TITLE`.
+NONE_LEFT_EARLIER: Final = (
+    "Ya no quedan opciones por preparar. Puedes elegir cualquiera, también de las anteriores, y "
+    "cambiarla cuando quieras."
+)
+EARLIER_TITLE: Final = "Ver las anteriores"
 HELP_TEXT: Final = "No pudimos preparar más opciones por ahora. Escríbenos y lo revisamos contigo."
 HELP: Final = "Pedir ayuda"
 #: What the help drawer opens with, in the owner's words.
@@ -235,7 +241,7 @@ ASK_TITLE: Final = "¿Preparamos otras opciones?"
 ASK_NO_FAVORITE: Final = "Todavía no marcaste ninguna. Si alguna te gusta, márcala antes."
 ASK_BODY: Final = (
     "Tardan unos dos minutos y no usan tus creaciones. Las que marcaste con «Me gusta» se "
-    "quedan aquí; las demás dejan de verse."
+    "quedan aquí; las demás las guardamos aparte."
 )
 ASK: Final = "Preparar otras"
 
@@ -390,6 +396,8 @@ class Screen:
     #: the newest round, then the ones the owner marked in earlier rounds
     options: list[OptionRow] = field(default_factory=list)
     liked: list[OptionRow] = field(default_factory=list)
+    #: the rest of the earlier rounds, once no more can be asked for (m-25389264)
+    earlier: list[OptionRow] = field(default_factory=list)
     active_id: str = ""
     #: when the round being prepared was asked for (epoch seconds; 0: none)
     preparing_since: float = 0.0
@@ -460,10 +468,13 @@ def screen(
     *,
     active_id: str = "",
     missing: tuple[str, ...] = (),
+    places: Mapping[str, bool] | None = None,
     link: Callable[[str], str],
 ) -> Screen:
     """What the page shows of a brand without a style of its own. `missing` counts only while
-    there is nothing else to show; `link` gives a drawing its address."""
+    there is nothing else to show; `link` gives a drawing its address.
+    `places`: the options already on view -> whether they are among the marked ones; with the
+    earlier ones on view too, each stays where the owner saw it."""
     since = options.preparing.created_at.timestamp() if options.preparing else 0.0
     seen = str(options.newest or "")
     failure = _failure(options.failed.problem) if options.failed else ""
@@ -487,17 +498,28 @@ def screen(
 
     newest = options.proposals[0].round_id
     last = [p for p in options.proposals if p.round_id == newest]
-    liked = [p for p in options.proposals if p.round_id != newest and p.favorite]
-    total = len(last) + len(liked)
-    rows = [
-        _row(p, number, total, active_id=active_id, link=link)
-        for number, p in enumerate([*last, *liked], 1)
-    ]
     footer = "" if since else PAUSED if stopped else MORE if options.rounds_left else NONE_LEFT
+    over = footer in (PAUSED, NONE_LEFT)
+    where = (places or {}) if over else {}
+    liked: list[StyleProposal] = []
+    earlier: list[StyleProposal] = []
+    for one in options.proposals:
+        if one.round_id != newest:
+            marked = where.get(str(one.version_id), one.favorite)
+            (liked if marked else earlier).append(one)
+
+    def rows(shown: list[StyleProposal]) -> list[OptionRow]:
+        return [
+            _row(p, number, len(shown), active_id=active_id, link=link)
+            for number, p in enumerate(shown, 1)
+        ]
+
+    first = rows([*last, *liked])
     return Screen(
         OPTIONS,
-        options=rows[: len(last)],
-        liked=rows[len(last) :],
+        options=first[: len(last)],
+        liked=first[len(last) :],
+        earlier=rows(earlier) if over else [],
         active_id=active_id,
         preparing_since=since,
         count_note=count_note(len(last)),
