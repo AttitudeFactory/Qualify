@@ -222,7 +222,8 @@ def test_resolve_copies_a_business_medium_once_and_keeps_the_product_one(
     tokens = [f"n:{_BIZ}", f"p:{_PROD}", "x:bad"]
     picks = resolve_picks(_TENANT, _BRAND, tokens)
     new_key = f"t/{_TENANT}/uploads/gallery/new_foto.jpg"
-    assert copied == [("gallery/foto.jpg", b"jpeg")]
+    # m-25017286: the copy's folder names the medium, so «Usar mi foto» can lock it
+    assert copied == [(f"gallery/{_BIZ}/foto.jpg", b"jpeg")]
     assert picks == [
         GalleryPick(new_key, "image", "Foto de tu negocio", "place", f"n:{_BIZ}"),
         GalleryPick(product.object_key, "image", "Foto de Smash", "product", f"p:{_PROD}"),

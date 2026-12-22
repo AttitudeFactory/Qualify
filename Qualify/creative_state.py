@@ -47,6 +47,7 @@ from qualify_api.creative.context_ai import (
 )
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -76,6 +77,7 @@ from qualify_api.creative.voice_service import NotProposed, UnknownBrandKit, Unk
 from qualify_api.stock.keys import is_stock_key
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
 from qualify_creative.creations import (
+    REQUEST_OWN_PHOTO,
     CreationNotOffered,
     CreationPrice,
     is_presenter_request,
@@ -380,6 +382,15 @@ _ALIGN_VIEW_JS = (
     " scroller.scrollBy({top: delta, behavior: smooth ? 'smooth' : 'auto'}); }"
     " };"
 )
+
+
+def _image_layer_offered(tenant_id: str) -> bool:
+    """Whether «Usar mi foto» may be shown: the image layer is on for THIS business (the
+    same rule the server refuses with, `ContentService._resolve_own_photo`)."""
+    try:
+        return layer_enabled(tenant_id=UUID(tenant_id)) if tenant_id else layer_enabled()
+    except ValueError:
+        return False
 
 
 def _scroll_to_view() -> rx.event.EventSpec:
@@ -1807,6 +1818,9 @@ class CreativeState(rx.State):
     #: (product, background) are optional since 2026-10-12 — the mode (`AdImageMode`)
     #: is derived from what was uploaded (`_ad_mode`), not picked.
     ad_scene_prompt: str = ""
+    #: «Usar mi foto» (m-25017286): the advertising image is the owner's one photo with
+    #: the text on it — no image model (`AdImageMode.OWN_PHOTO`). Off by default.
+    ad_own_photo: bool = False
     voice_id: str = ""
     avatar_source: str = "ai"
     avatar_prompt: str = ""
@@ -17748,11 +17762,55 @@ class CreativeState(rx.State):
             self.voice_gender = value
         self._sync_voice()
 
+    @rx.var
+    def own_photo_offered(self) -> bool:
+        """«Usar mi foto» is offered for an advertising image with exactly one photo, while
+        the image layer is on (the text goes on the photo only through it). The server
+        checks again for this business (`ContentService._resolve_own_photo`)."""
+        return (
+            self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) == 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
+    @rx.var
+    def own_photo_needs_one(self) -> bool:
+        """An advertising image with two or more photos: «Usar mi foto» takes only one."""
+        return (
+            self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) > 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
+    @rx.var
+    def own_photo_on(self) -> bool:
+        return self.ad_own_photo and self.own_photo_offered
+
+    @rx.event
+    def set_ad_own_photo(self, value: bool) -> None:
+        self.ad_own_photo = bool(value)
+
+    def _loaded_tenant(self) -> str:
+        """The business the creation screen was loaded for ("" before it loaded)."""
+        identity = self._create_loaded_identity
+        return str(identity[0]) if identity else ""
+
+    def _own_photo_in(self) -> bool:
+        return (
+            self.ad_own_photo
+            and self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) == 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
     def _ad_mode(self) -> str:
         """`AdImageMode` for the advertising image, from the photos it has: both, one
         of them, or the scene alone (§ 2026-10-12: no photo is required). The catalog
         product chosen first counts as its product photo (2026-10-14) — before, with no
-        upload the mode was the scene alone and the catalog's photos were dropped."""
+        upload the mode was the scene alone and the catalog's photos were dropped.
+        «Usar mi foto» on, with its one photo: `own_photo`."""
+        if self._own_photo_in():
+            return "own_photo"
         has_product = bool(self.media_product_keys or self._catalog_photos_in())
         if has_product and self.media_background_key:
             return "both"
@@ -18993,6 +19051,10 @@ class CreativeState(rx.State):
         clip is priced at ITS length (`clip_duration`, m-24851828), with its reference
         videos and sound as the brief will carry them."""
         kind = self.brief_kind
+        if self._own_photo_in():
+            # m-25017286 (ADR 49 #12): «Usar mi foto» uses no creation — the same rule
+            # `weight_for` charges with
+            return CreationPrice(REQUEST_OWN_PHOTO, 0, videos=0)
         clip = kind == "clip"
         slides = self.carousel_slides if kind == "carousel" else []
         animated = [s for s in slides if s.get("source") == "animated"]
@@ -19540,6 +19602,9 @@ class CreativeState(rx.State):
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()
+            if media["ad_mode"] == "own_photo":
+                # the owner's photo as it is: no background, no other image (m-25017286)
+                media["background_key"] = None
         if kind == "carousel":
             # round 12: «Tus fotos» shared out among the slides (`_carousel_brief_slides`)
             photos, roles, slides = self._carousel_brief_slides(bool(media["background_key"]))
@@ -19624,6 +19689,7 @@ class CreativeState(rx.State):
         self.avatar_prompt = ""
         self.human_avatar_prompt = ""
         self.ad_scene_prompt = ""
+        self.ad_own_photo = False
         self._forget_context_versions()  # the scene's cards go with the scene
         self.avatar_image_key = ""
         self.avatar_image_name = ""

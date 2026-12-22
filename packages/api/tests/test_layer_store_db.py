@@ -138,3 +138,27 @@ def test_a_derived_layer_comes_from_the_model_or_the_owner(seeded_ab: tuple[UUID
         mismatch = replace(_layer(), layout_id="band")
         with pytest.raises(LayerWriteRefused):
             append_layer(session, parent=root, layer=mismatch, source="model")
+
+
+def test_own_photo_s_layer_records_the_photo_as_its_base(seeded_ab: tuple[UUID, UUID]) -> None:
+    """m-25017286 «Usar mi foto»: the root layer names the owner's photo (`base_media_ref`),
+    never a stored Seedream base."""
+    tenant_a, _ = seeded_ab
+    brand, draft, _ = _piece(tenant_a, version=False)
+    ref = "p:00000000-0000-4000-8000-0000000000aa"
+    still = replace(_still(tenant_a, draft, 0), layer=_layer(), base=None, base_media_ref=ref)
+    PostgresContentRepository().finish_generation(
+        tenant_id=tenant_a,
+        draft_id=draft,
+        brand_id=brand,
+        new_status=GENERATED,
+        failure_reason=None,
+        variants=(),
+        usage=(),
+        spent_usd=Decimal(0),
+        media=(still,),
+    )
+    with tenant_session(tenant_a) as session:
+        layer = session.scalars(select(PieceLayer).where(PieceLayer.draft_id == draft)).one()
+        assert layer.base_media_ref == ref and layer.base_asset_id is None
+        assert layer.source == "model"

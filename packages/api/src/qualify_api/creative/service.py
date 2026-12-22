@@ -51,6 +51,7 @@ from qualify_creative.creations import (
 )
 from qualify_creative.effects import RecipeProblem
 from qualify_creative.enums import (
+    AdImageMode,
     ContentKind,
     FailureReason,
     GenerationTask,
@@ -2645,8 +2646,12 @@ class ContentService:
         clip_ai_parts_store: Any = None,
         character_scene_store: Any = None,
         clip_final_store: Any = None,
+        own_photo_refs: Any = None,
     ) -> None:
         self._media = media
+        #: m-25017286 «Usar mi foto»: resolves and locks the owner's photo
+        #: (`media_refs.DbOwnPhotoRefs` on Postgres when None; nothing elsewhere).
+        self._own_photo_refs = own_photo_refs
         #: m-25129408: where an approved Clip's final with its AI children's 1080p goes
         #: (`clip_final.ClipFinalStore`; `PostgresClipFinalStore` on Postgres when None).
         self._clip_final_store = clip_final_store
@@ -2890,6 +2895,7 @@ class ContentService:
                 RECREATE_FROM_EDITOR_TEXT,
                 raw="a Clip's avatar blocks are planned by their own service",
             )
+        brief = self._resolve_own_photo(tenant_id=tenant_id, brand_id=brand_id, brief=brief)
         inputs = self.new_draft_inputs(tenant_id=tenant_id, brand_id=brand_id, brief=brief)
         brief, price = inputs.brief, inputs.price
         voice_version, execution_version = inputs.voice_version, inputs.pipeline_version
@@ -2909,6 +2915,10 @@ class ContentService:
             # a concurrent call with the same key won the unique index: its draft is
             # ours, and its generation is already dispatched — never a second one
             return duplicate.draft_id
+        if brief.media.own_photo_ref:
+            self._lock_own_photo(
+                tenant_id=tenant_id, brand_id=brand_id, draft_id=draft_id, brief=brief
+            )
         if brief.kind is ContentKind.CLIP:
             # m-24820842 (draft 9808559f): a clip whose middle photo went missing — what
             # the form handed over and what the stored brief keeps, side by side
@@ -2943,6 +2953,68 @@ class ContentService:
         if self.dispatcher is not None:
             self.dispatcher.dispatch_generation(tenant_id=tenant_id, draft_id=draft_id)
         return draft_id
+
+    def _own_photo_store(self) -> Any:
+        store = self._own_photo_refs
+        if store is None and isinstance(self._repo, PostgresContentRepository):
+            from qualify_api.creative.media_refs import DbOwnPhotoRefs  # noqa: PLC0415
+
+            store = DbOwnPhotoRefs()
+        return store
+
+    def _resolve_own_photo(
+        self, *, tenant_id: UUID, brand_id: UUID, brief: ContentBrief
+    ) -> ContentBrief:
+        """m-25017286 «Usar mi foto»: the brief with the reference of its photo, resolved here
+        from the file key (`media_refs.resolve_own_photo`) — never the caller's. Refused
+        (`BrandReferenceError`) while the image layer is off for the business. Any other
+        brief is returned as it is."""
+        media = brief.media
+        if brief.kind is not ContentKind.STATIC_FLYER or media.ad_mode is not AdImageMode.OWN_PHOTO:
+            return brief
+        from qualify_api.creative.brand_references import BrandReferenceError  # noqa: PLC0415
+        from qualify_api.creative.image_pipeline.layer import layer_enabled  # noqa: PLC0415
+        from qualify_api.creative.media_refs import OWN_PHOTO_OFF_TEXT, OwnPhotoGone  # noqa: PLC0415
+
+        if not layer_enabled(tenant_id=tenant_id):
+            # the text goes on the photo only through the layer and Remotion: refused here,
+            # before a row or a creation, never a piece that fails after it was charged
+            raise BrandReferenceError(OWN_PHOTO_OFF_TEXT)
+        if not media.product_keys:
+            raise OwnPhotoGone()
+        store = self._own_photo_store()
+        ref = (
+            store.resolve(tenant_id=tenant_id, brand_id=brand_id, object_key=media.product_keys[0])
+            if store is not None and media.product_keys
+            else None
+        )
+        return brief.model_copy(update={"media": media.model_copy(update={"own_photo_ref": ref})})
+
+    def _lock_own_photo(
+        self, *, tenant_id: UUID, brand_id: UUID, draft_id: UUID, brief: ContentBrief
+    ) -> None:
+        """The draft's `piece_media_refs` row (ADR 49 §2.6): from now on the photo cannot be
+        removed. A photo removed between the screen and here fails the draft before anything
+        is charged or generated, and `OwnPhotoGone` tells the owner."""
+        from qualify_api.creative.media_refs import OwnPhotoGone  # noqa: PLC0415
+
+        store = self._own_photo_store()
+        if store is None:
+            return
+        try:
+            store.reference(
+                tenant_id=tenant_id,
+                brand_id=brand_id,
+                draft_id=draft_id,
+                ref=str(brief.media.own_photo_ref),
+            )
+        except OwnPhotoGone:
+            self._fail(
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                reason=FailureReason.ROUTE_BLOCKED_BY_POLICY.value,
+            )
+            raise
 
     def creations_balance(self, *, tenant_id: UUID, brand_id: UUID) -> CreationsBalance | None:
         """The month's «creaciones» (CREAR-5), or None when no quota is wired — or the

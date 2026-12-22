@@ -48,6 +48,8 @@ _MEDIA_DEFAULTS = {
     "references_version": 0,
     # m-25042541: no stored brief carries a price the owner typed
     "price_edited": False,
+    # m-25017286: «Usar mi foto» — no stored brief references an owner's photo
+    "own_photo_ref": None,
 }
 _PLAN_DEFAULTS = {**_RECIPE_DEFAULTS, "transition_in": None}
 #: Brief fields main added after the fixtures were taken (`awareness_level`, 94fa4556).

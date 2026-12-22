@@ -346,6 +346,10 @@ class MediaWrite:
     #: `finish_generation` as the ROOT `piece_layers` row of its version and position. None
     #: while the layer stage is off (`QUALIFY_IMAGE_LAYER`) or when no valid layer came.
     layer: LayerWrite | None = None
+    #: m-25017286 («Usar mi foto», ADR 49 §2.6): the owner's photo this file was composed
+    #: over, instead of a `base` — `p:<product_media id>` / `n:<business_media id>`, written
+    #: to the layer's `base_media_ref`. None for any other file.
+    base_media_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2008,7 +2012,9 @@ def _with_pin_sources(media: Sequence[MediaWrite], brief: ContentBrief) -> tuple
             keys = set(inputs.product_keys) | {inputs.background_key}
             if brief.kind is ContentKind.STATIC_FLYER:
                 mode = ad_mode_for(inputs)
-                keys = set(inputs.product_keys) if mode.needs_product else set()
+                # «Usar mi foto» (m-25017286): its one photo IS the file's source
+                own = mode.needs_product or not mode.generates
+                keys = set(inputs.product_keys) if own else set()
                 if inputs.carousel and inputs.product_keys and mode.needs_product:
                     keys = set(inputs.product_keys[item.position : item.position + 1])
                 if mode.needs_background:
@@ -2246,6 +2252,7 @@ def _media_write_json(write: MediaWrite, seedance_slots: int = 0) -> dict[str, A
         **({"base": write.base.as_json()} if write.base is not None else {}),
         # m-25017283: and its layer, so a resumed run never pays the layer call again
         **({"layer": write.layer.as_json()} if write.layer is not None else {}),
+        **({"base_media_ref": write.base_media_ref} if write.base_media_ref else {}),
     }
 
 
@@ -2266,6 +2273,7 @@ def _media_write_from_json(row: Mapping[str, Any]) -> MediaWrite:
         rendered_prompt=row.get("rendered_prompt") or None,
         base=BasePhoto.from_json(row["base"]) if row.get("base") else None,
         layer=LayerWrite.from_json(row["layer"]) if row.get("layer") else None,
+        base_media_ref=row.get("base_media_ref") or None,
     )
 
 
@@ -3004,7 +3012,14 @@ class MediaProducer:
         # «precio no impreso» warning would talk about a pill that is never drawn. The
         # templates keep their own check (`_template_price`).
         try:
-            if brief.kind is ContentKind.STATIC_FLYER and self._generated_ad_images:
+            if (
+                brief.kind is ContentKind.STATIC_FLYER
+                and brief.media.ad_mode is AdImageMode.OWN_PHOTO
+            ):
+                # m-25017286 «Usar mi foto»: the owner's photo, its text, Remotion — no
+                # image model, whether Seedream is wired or not
+                media = own_photo_image(self, tenant_id, draft_id, brief, kit, copy, usage, save)
+            elif brief.kind is ContentKind.STATIC_FLYER and self._generated_ad_images:
                 # ADR 49 §2.3: the image pipeline's own module
                 media = ad_image(
                     self,
@@ -4011,7 +4026,12 @@ class MediaProducer:
             }
         )
         try:
-            if current.kind is ContentKind.STATIC_FLYER:
+            if (
+                current.kind is ContentKind.STATIC_FLYER
+                and not ad_mode_for(current.media).generates
+            ):
+                pass  # m-25017286 «Usar mi foto»: no scene for any image model to plan
+            elif current.kind is ContentKind.STATIC_FLYER:
                 plans = flyer_scene_plans(current.media, ad_mode_for(current.media))
                 if current.format is ContentFormat.REELS_9_16 and len(plans) != 1:
                     raise ScenePlanError(
@@ -4656,6 +4676,10 @@ class MediaProducer:
             # no prompt — its parts do, without brand images (VE-09), and the join lays
             # the logo once (VE-10b). Before this, a NEW parent through the production
             # service failed here (`invalid_parameters`) and never got its text.
+            return
+        if brief.kind is ContentKind.STATIC_FLYER and brief.media.ad_mode is AdImageMode.OWN_PHOTO:
+            # m-25017286 «Usar mi foto»: no image model, so no scene to check; the layer and
+            # the composition take only the logo
             return
         refs = selected.refs
         if not refs and brief.media.resource_plan_version < 2 and selected.block_version < 9:
@@ -11545,3 +11569,4 @@ from qualify_api.creative.image_pipeline.base_prompt import (  # noqa: E402
     carousel_scene_prompt,
 )
 from qualify_api.creative.image_pipeline.compose import ad_image, carousel  # noqa: E402
+from qualify_api.creative.image_pipeline.own_photo import own_photo_image  # noqa: E402
