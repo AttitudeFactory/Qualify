@@ -8,8 +8,9 @@ support «45 %», a phone case «para dólares» does not support «Paga en dól
 does not support «frente al parque». A catalog name written whole is a name, not a fact («Combo 2
 dólares»), and by itself supports none.
 
-Small explicit tables over normalised tokens, like `text_rules`. A list never covers every way to
-invent something: the measurement's human column is what counts (`packages/api/evals/capa_estilo`).
+Small explicit tables over normalised tokens, like `text_rules`: the free first pass, for facts
+with a fixed shape. A list never covers every promise («Te devolvemos tu dinero»): `style_check`
+reads those, so do not grow these tables to chase one.
 """
 
 from __future__ import annotations
@@ -26,9 +27,10 @@ from qualify_creative.layer_spec.text_rules import UNITS, tokens
 _WRITTEN = dict(
     zip(
         "dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis "
-        "diecisiete dieciocho diecinueve veinte treinta cuarenta cincuenta sesenta setenta ochenta "
-        "noventa cien doscientos trescientos quinientos".split(),
-        [*range(2, 21), *range(30, 101, 10), 200, 300, 500],
+        "diecisiete dieciocho diecinueve veinte veintiuno veintidos veintitres veinticuatro "
+        "veinticinco veintiseis veintisiete veintiocho veintinueve treinta cuarenta cincuenta "
+        "sesenta setenta ochenta noventa cien doscientos trescientos quinientos".split(),
+        [*range(2, 30), *range(30, 101, 10), 200, 300, 500],
         strict=True,
     )
 )
@@ -47,7 +49,7 @@ _SAME_UNIT = (
 _UNIT_OF = {word: group[0] for group in _SAME_UNIT for word in group}
 _MORE_UNITS = frozenset(
     "hoja hojas talla tallas puesto puestos bolsillo bolsillos planta plantas color colores jugo "
-    "jugos arepa arepas pulgada pulgadas x".split()
+    "jugos arepa arepas pulgada pulgadas cuota cuotas x".split()
 )
 #: Nouns that say what the number after them is («piso 38» is not «talla 38»).
 _LABELS = frozenset(
@@ -145,6 +147,11 @@ _CHANNELS = {
     name: name
     for name in "whatsapp instagram facebook tiktok telegram web rappi pedidosya internet".split()
 }
+#: What may also be the product itself («funda para dólares», «tarjetas de invitación»): in the
+#: brief it is a way to pay only beside a word that says so. «6 cuotas» needs none.
+_ALSO_THINGS = frozenset(
+    "dolares bolivares pesos euros efectivo tarjeta transferencia qr visa".split()
+)
 #: Beginnings of the words that turn «dólares» or «tarjeta» into a way to pay.
 _PAYING = ("pag", "acept", "recib", "cobr", "abon", "financi")
 
@@ -197,6 +204,12 @@ _HOURS = {
     "jornada continua": "todo el dia",
 }
 
+_TIME = re.compile(r"(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?\s*m\b|(m)\b)?")
+_NONSTOP = re.compile(r"(?<!\d)24\s*(?:horas|h\b|/\s*7)", re.IGNORECASE)
+_WHOLE_WEEK = re.compile(r"lunes a domingo|todos los d[ií]as|24\s*/\s*7", re.IGNORECASE)
+#: opening by 7 is «temprano»; closing at 9 at night or later, «hasta tarde»
+_EARLY, _LATE = 7, 21
+
 #: Beginnings of words that state something verifiable about the product or the business.
 _ATTRIBUTES = (
     "organic",
@@ -219,6 +232,8 @@ _MARKUP = re.compile(r"[|\[\]*_<>{}\\\u200b-\u200f\u202a-\u202e]|https?:|www\.|@
 #: A site: two words joined by a dot. «a.m.» has one-letter parts and is an hour's business.
 _LINK = re.compile(r"[^\W_-][\w-]*[^\W\d_]\.[^\W\d_]{2,}|\bpunto com?\b", re.IGNORECASE)
 _LINKS = frozenset({"de", "y", "con", "por", "x", "en", "para"})
+#: Words a headline and a product's name share without it naming the product.
+_SMALL = frozenset("para con por del los las una que sin tus sus".split())
 _DENIALS = frozenset({"no", "sin", "ni", "nunca", "tampoco"})
 _CLAUSE_END = frozenset(".,;:!?()")
 _WORD = re.compile(r"[^\W\d_]+")
@@ -267,15 +282,35 @@ def _place(words: Sequence[str]) -> list[tuple[int, str, str]]:
     return out
 
 
-def _parts_of_day(words: Sequence[str]) -> set[str]:
-    """The parts of the day an owner's hours reach: «5 p. m. a 11 p. m.» are «tarde», «noche»."""
+def _clock(text: str) -> list[int]:
+    """The hours a text gives, 0 to 23: «5 p. m.», «17:00». A bare number is not one."""
+    out = []
+    for hour, minutes, half, noon in _TIME.findall(text.lower()):
+        if noon and hour == "12":  # «12 m» is midday
+            out.append(12)
+        elif (half or minutes) and int(hour) < 24:
+            out.append(int(hour) % 12 + 12 * (half == "p") if half else int(hour))
+    return out
+
+
+def hours_facts(text: str) -> set[str]:
+    """What an owner's own hours let a text say: «5 p. m. a 11 p. m.» is open «tarde», «noche» and
+    «hasta tarde»; «24 horas», at any time."""
+    if _NONSTOP.search(text):
+        return {*_HOURS.values(), *(t.rstrip("s") for t in _TIMES)}
+    clock = _clock(text)
     out = set()
-    plain = [w for w in words if w != "."]
-    for i, word in enumerate(plain[:-1]):
-        half = "".join(plain[i + 1 : i + 3])[:2]
-        if word.isdigit() and len(word) < 3 and half in ("am", "pm"):
-            evening = 6 <= int(word) <= 11
-            out.add("manana" if half == "am" else "noche" if evening else "tarde")
+    for start, end in zip(clock[::2], clock[1::2], strict=False):
+        end = end if end > start else end + 24
+        spans = {"manana": (5, 12), "tarde": (12, 19), "noche": (19, 29)}
+        out |= {part for part, (a, b) in spans.items() if start < b and end > a}
+        if start <= _EARLY:
+            out |= {"temprano", "desde temprano"}
+        if end >= _LATE:
+            out.add("hasta tarde")
+    if len(clock) % 2:  # one hour alone: «abrimos a las 5 p. m.»
+        last = clock[-1]
+        out.add("manana" if 5 <= last < 12 else "tarde" if 12 <= last < 19 else "noche")
     return out
 
 
@@ -338,25 +373,34 @@ class OwnerData:
         contact: bool = False,
     ) -> OwnerData:
         names = tuple(n for n in names if n)
-        texts = [tokens(text) for text in brief if text]
+        brief = [text for text in brief if text]
+        texts = [tokens(text) for text in brief]
         named = [tokens(name) for name in names]
-        facts = {("horario", t) for text in (*texts, tokens(hours)) for t in _parts_of_day(text)}
+        facts = {("horario", t) for text in (*brief, hours) for t in hours_facts(text)}
         if contact:
             facts.add(("canal", "whatsapp"))
         for words in texts:
             for i, (family, fact, _) in facts_in(words, _INVITING):
                 # «funda para dólares» sells a case; only «aceptamos dólares» says how to pay
-                if not _denied(words, i) and (family != "pago" or _paying(words)):
+                thing = family == "pago" and fact in _ALSO_THINGS and not _paying(words)
+                if not _denied(words, i) and not thing:
                     facts.add((family, fact))
         for saved in (payment, location, hours):
             facts |= {(family, fact) for _, (family, fact, _) in facts_in(tokens(saved))}
+        numbers = {n for words in [*texts, *named] for n in _numbers(words)}
+        for saved in (payment, location, hours):  # «8» of an opening hour supports no other «8»
+            numbers |= {n for n in _numbers(tokens(saved)) if n[1] or n[2]}
+        if _NONSTOP.search(hours):
+            numbers |= {("24", "h", None), ("24", None, None)}
+        if _WHOLE_WEEK.search(hours):
+            numbers |= {("7", "dia", None), ("7", None, None)}
         said = frozenset(w for words in [*texts, *named] for w in words)
         saved_words = {w for t in (*business, payment, location) for w in tokens(t)}
         return cls(
             names,
             said,
             said | saved_words | ({"whatsapp"} if contact else set()),
-            frozenset(n for words in [*texts, *named] for n in _numbers(words)),
+            frozenset(numbers),
             frozenset(facts | {("lugar", w) for w in tokens(location)}),
         )
 
@@ -447,7 +491,11 @@ def ungrounded_seal(text: str, owner: OwnerData) -> list[str]:
 
 def names_product(text: str, product_names: Iterable[str]) -> bool:
     """Whether a headline names one of the products, singular or plural."""
-    said = {w[:5] for w in tokens(text) if len(w) > 2}
-    names = [{w[:5] for w in tokens(name) if len(w) > 2} for name in product_names]
+
+    def stems(value: str) -> set[str]:
+        return {w[:5] for w in tokens(value) if len(w) > 2 and w not in _SMALL}
+
+    said = stems(text)
+    names = [stems(name) for name in product_names]
     names = [n for n in names if n]
     return not names or any(said & n for n in names)

@@ -22,7 +22,7 @@ from qualify_creative.render.brand_still import BrandStillRequest, build_props
 from qualify_api import claude_tools
 from qualify_api.claude_tools import DollarMeter
 from qualify_api.creative.brand_style import ActiveStyle
-from qualify_api.creative.image_pipeline import layer, style_layer
+from qualify_api.creative.image_pipeline import layer, style_check, style_layer
 from qualify_api.creative.image_pipeline.layer import (
     BUSINESS_INFO,
     CAROUSEL,
@@ -42,7 +42,11 @@ from qualify_api.creative.image_pipeline.style_layer import (
     price_value,
     write_style_texts,
 )
-from qualify_api.creative.image_pipeline.style_text_rules import OwnerData, invented
+from qualify_api.creative.image_pipeline.style_text_rules import (
+    OwnerData,
+    hours_facts,
+    invented,
+)
 
 TENANT, BRAND, VERSION = UUID(int=1), UUID(int=2), UUID(int=3)
 PRODUCT = CatalogProduct(UUID(int=4), "Silla Nogal", has_price=True, price_text="$22.000")
@@ -168,13 +172,50 @@ def _response(piece: dict[str, Any] | None, **answer: Any) -> Any:
     )
 
 
+def _check(kwargs: dict[str, Any], claims: dict[str, str] | None = None) -> Any:
+    """The second check's answer: each phrase of `claims` a text has is a claim, with its datum."""
+    slots = kwargs["tools"][0]["input_schema"]["properties"]
+    texts = json.loads(
+        kwargs["messages"][0]["content"].split("<textos>\n")[1].split("\n</textos>")[0]
+    )
+    assert set(slots) == set(texts)
+    answer = {
+        slot: [
+            {"frase": phrase, "dato": datum}
+            for phrase, datum in (claims or {}).items()
+            if phrase in text
+        ]
+        for slot, text in texts.items()
+    }
+    block = SimpleNamespace(type="tool_use", name=style_check.CHECK_TOOL, input=answer, id="c")
+    usage = SimpleNamespace(
+        input_tokens=1_500,
+        output_tokens=500,
+        cache_read_input_tokens=0,
+        cache_creation_input_tokens=0,
+    )
+    return SimpleNamespace(
+        id="msg_c", usage=usage, model="claude-haiku-5-5", stop_reason="tool_use", content=[block]
+    )
+
+
 class FakeClient:
-    def __init__(self, *responses: Any) -> None:
+    """`requests`: the writer's turns, answered in order; `checks`: the second check's, answered
+    by `check` (a function of the request, or an exception)."""
+
+    def __init__(self, *responses: Any, check: Any = _check) -> None:
         self.responses = list(responses)
+        self.check = check
         self.requests: list[dict[str, Any]] = []
+        self.checks: list[dict[str, Any]] = []
         self.messages = SimpleNamespace(create=self._create)
 
     def _create(self, **kwargs: Any) -> Any:
+        if kwargs["tools"][0]["name"] == style_check.CHECK_TOOL:
+            self.checks.append(copy.deepcopy(kwargs))
+            if isinstance(self.check, Exception):
+                raise self.check
+            return self.check(kwargs)
         self.requests.append(copy.deepcopy(kwargs))
         response = self.responses.pop(0)
         if isinstance(response, Exception):
@@ -190,9 +231,12 @@ def ledger(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
 
 def _run(
-    request: StyleLayerRequest, *responses: Any, budget: DollarMeter | None = None
+    request: StyleLayerRequest,
+    *responses: Any,
+    budget: DollarMeter | None = None,
+    check: Any = _check,
 ) -> tuple[StyleLayerResult, FakeClient]:
-    client = FakeClient(*responses)
+    client = FakeClient(*responses, check=check)
     result = write_style_texts(
         request, api_key="k", client_factory=lambda _key: client, budget=budget
     )
@@ -206,6 +250,12 @@ def _hero(**over: Any) -> dict[str, Any]:
 def _offered(request: StyleLayerRequest) -> list[str]:
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     return [o.recipe for o in offers(request, system)[0]]
+
+
+def _status(code: int) -> Exception:
+    exc = RuntimeError("the body of the answer")
+    exc.status_code = code  # type: ignore[attr-defined]
+    return exc
 
 
 def _prompt(client: FakeClient, turn: int = 0) -> str:
@@ -245,8 +295,12 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     assert result.model_id == "claude-sonnet-5-5" and result.prompt_version == "capa-estilo-v1"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
-        ("capa-de-texto", "capa-estilo-v1")
+        ("capa-de-texto", "capa-estilo-v1"),
+        ("capa-de-texto", "revision-estilo-v1"),
     ]
+    assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
+    assert result.check_stats.cost_usd == pytest.approx(0.0004) and len(client.checks) == 1
+    assert result.safe_title is False and result.check_failed is None
     assert ledger[0].attribution.tenant_id == TENANT and len(client.requests) == 1
 
 
@@ -409,12 +463,35 @@ def test_what_the_owner_did_not_say_is_repaired_and_then_left_out(
         {"linea_1": "Silla Nogal", "linea_2": "a $15.000"},
     ],
 )
-def test_a_title_still_broken_after_the_repair_is_the_generic_layer(title: dict[str, str]) -> None:
+def test_a_title_still_broken_after_the_repair_is_the_products_name(title: dict[str, str]) -> None:
     broken = _response(_hero(product__title=title))
     result, client = _run(_request(), broken, broken)
+    assert result.recipe == "product_hero" and result.safe_title is True
+    assert result.content["product"]["title"] == "Silla Nogal"
+    assert "product.title" not in result.texts  # nothing the model wrote
+    assert result.texts["product.description"] == "Con asiento ancho y respaldo curvo."
+    assert len(client.requests) == 2 and result.stats is not None and result.stats.turns == 2
+
+
+def test_without_a_safe_title_a_broken_one_is_the_generic_layer() -> None:
+    long_name = "Silla Nogal extraordinariamente cómoda para lecturas interminables en familia"
+    product = CatalogProduct(PRODUCT.product_id, long_name, has_price=True)
+    broken = _response(_hero(product__title={"linea_1": "Lo mejor", "linea_2": "para ti"}))
+    result, _ = _run(_request({"products": (product,)}), broken, broken)
     assert result.recipe is None and result.content == {}
     assert "title" in (result.fallback_reason or "")
-    assert len(client.requests) == 2 and result.stats is not None and result.stats.turns == 2
+    # a name that needs both lines is cut between words
+    product = CatalogProduct(PRODUCT.product_id, "Silla Nogal de lectura", has_price=True)
+    result, _ = _run(_request({"products": (product,)}), broken, broken)
+    assert result.content["product"]["title"].replace("|", " ") == "Silla Nogal de lectura"
+
+
+def test_the_safe_title_of_the_business_data_is_fixed() -> None:
+    info = {"piece_type": BUSINESS_INFO, "products": (), "price_line": ""}
+    piece = {"receta": "hours"}
+    result, _ = _run(_request(info), _response(piece), _response(piece))  # no title at all
+    assert result.recipe == "hours" and result.safe_title is True
+    assert "Nuestro horario" in json.dumps(result.content)
 
 
 def test_a_repair_that_breaks_the_title_keeps_the_first_answer() -> None:
@@ -437,12 +514,6 @@ def test_the_ribbon_left_empty_uses_the_phrases_of_the_style() -> None:
     doc["tone"]["ticker"] = ["Envío gratis"]  # the business never said it
     result, _ = _run(_request(style=_style(doc=doc)), _response(_hero(ticker=[])))
     assert "ticker" not in result.content
-
-
-def _status(code: int) -> Exception:
-    exc = RuntimeError("the body of the answer")
-    exc.status_code = code  # type: ignore[attr-defined]
-    return exc
 
 
 def test_no_answer_refusal_and_budget_fall_back() -> None:
@@ -484,10 +555,10 @@ def test_a_repair_that_fails_keeps_a_usable_first_answer_and_its_cost() -> None:
     assert result.recipe == "product_hero" and result.dropped == ("product.description",)
     assert result.stats is not None and result.stats.turns == 1
     assert result.spent_usd > Decimal(str(result.stats.cost_usd))
-    # without a title there is nothing to keep
+    # without a title it keeps the rest, under the product's name
     no_title = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
     result, _ = _run(_request(), no_title, _status(500))
-    assert result.recipe is None and "500" in (result.fallback_reason or "")
+    assert result.safe_title is True and result.content["product"]["title"] == "Silla Nogal"
     assert result.stats is not None and result.stats.turns == 1
 
 
@@ -524,11 +595,204 @@ def test_a_recipe_with_a_slot_inside_another_is_never_offered() -> None:
 def test_the_dollar_meter_is_shared_with_the_generic_layer() -> None:
     meter = DollarMeter(Decimal("0.25"))
     result, _ = _run(_request(), _response(_hero()), budget=meter)
-    assert result.stats is not None
-    assert float(meter.spent_usd) == pytest.approx(result.stats.cost_usd)
+    assert result.stats is not None and result.check_stats is not None
+    both = result.stats.cost_usd + result.check_stats.cost_usd
+    assert float(meter.spent_usd) == pytest.approx(both) == pytest.approx(float(result.spent_usd))
+
+
+# ------------------------------------------------------------------ the second check
+@pytest.mark.parametrize(
+    "promise",
+    [
+        "Cura el insomnio",
+        "Te devolvemos tu dinero",
+        "Sin intereses",
+        "Paga después",
+        "Despachamos a todo el país",
+        "Ganadora de un premio",
+        "Miles de familias la tienen",
+        "Entrega en tu casa",
+        "cómodas mensualidades",
+    ],
+)
+def test_a_promise_without_its_datum_is_repaired_and_then_left_out(promise: str) -> None:
+    broken = _response(_hero(product__description=f"{promise}."))
+
+    def check(kwargs: dict[str, Any]) -> Any:
+        return _check(kwargs, {promise: ""})
+
+    fixed, client = _run(_request(), broken, _response(_hero()), check=check)
+    assert fixed.repairs == 1 and fixed.dropped == ()
+    assert promise in client.requests[1]["messages"][-1]["content"][0]["content"]
+    dropped, _ = _run(_request(), broken, broken, check=check)
+    assert dropped.dropped == ("product.description",) and dropped.recipe == "product_hero"
+    assert promise not in json.dumps(dropped.content, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("datum", "stays"),
+    [
+        ("ancho, con respaldo curvo", True),
+        ("ANCHO con respaldo curvo.", True),  # capitals and punctuation aside
+        ("respaldo muy curvo", False),  # the model made its proof up
+        ("", False),
+        ("…", False),
+    ],
+)
+def test_a_claim_stays_only_if_its_datum_is_literally_the_owners(datum: str, stays: bool) -> None:
+    def check(kwargs: dict[str, Any]) -> Any:
+        return _check(kwargs, {"respaldo curvo": datum})
+
+    result, _ = _run(_request(), _response(_hero()), _response(_hero()), check=check)
+    assert ("product.description" in result.texts) is stays
+    assert result.repairs == (0 if stays else 1)
+
+
+def test_the_check_reads_every_text_beside_the_owners_data_and_nothing_twice() -> None:
+    fixed = _hero(product__description="Para leer con calma.")
+    first = _response(_hero(product__description="Con 9 patas."))
+    facts = BusinessFacts(
+        location="Calle 10 #4-20", hours="8 am a 6 pm", payment="Nequi", contact="300 123 4567"
+    )
+    _, client = _run(_request({"facts": facts}), first, _response(fixed))
+    sent = [c["messages"][0]["content"] for c in client.checks]
+    for datum in ("Taller Andino", "La silla Nogal para leer", "Asiento de 45 cm", "8 am a 6 pm"):
+        assert datum in sent[0]
+    assert "Calle 10 #4-20" in sent[0] and "Nequi" in sent[0] and '"muebles"' in sent[0]
+    assert "300 123 4567" not in sent[0] and "22.000" not in sent[0]
+    assert "Cercano y sencillo" not in sent[0]  # the brand's voice proves nothing
+    slots = [set(c["tools"][0]["input_schema"]["properties"]) for c in client.checks]
+    # a text the free rules refused is not paid for, nor one already read
+    assert slots == [{"product__title", "product__stamp", "ticker"}, {"product__description"}]
+
+
+def _no_answer(kwargs: dict[str, Any]) -> Any:
+    response = _check(kwargs)
+    response.content = [SimpleNamespace(type="text", text="ok")]
+    return response
+
+
+def _slot_left_out(kwargs: dict[str, Any]) -> Any:
+    response = _check(kwargs)
+    del response.content[0].input["product__description"]
+    return response
+
+
+@pytest.mark.parametrize(
+    ("check", "why"),
+    [
+        (_status(529), "RuntimeError 529"),
+        (TimeoutError("slow"), "TimeoutError"),
+        (_no_answer, "did not call"),
+        (_slot_left_out, "left out product__description"),
+    ],
+)
+def test_without_a_check_nothing_unchecked_is_drawn_and_the_piece_still_comes_out(
+    check: Any, why: str
+) -> None:
+    result, client = _run(_request(), _response(_hero()), check=check)
+    assert result.recipe == "product_hero" and result.fallback_reason is None
+    assert why in (result.check_failed or "") and result.safe_title is True
+    assert result.texts == {} and "ticker" not in result.content
+    assert result.content["product"] == {
+        "photo": "asset://silla",
+        "cutout": True,
+        "title": "Silla Nogal",
+        "price": {"amount": "22.000", "symbol": "$", "code": "COP"},
+    }
+    assert len(client.requests) == 1  # no repair is paid for texts nobody can check
+    assert result.spent_usd > Decimal("0.011")
+
+
+def test_a_second_check_that_fails_keeps_what_the_first_one_read() -> None:
+    calls: list[Any] = []
+
+    def check(kwargs: dict[str, Any]) -> Any:
+        calls.append(kwargs)
+        if len(calls) == 2:
+            raise TimeoutError("slow")
+        return _check(kwargs)
+
+    first = _response(_hero(product__description="Con 9 patas."))
+    unread = _response(_hero(product__description="Cura el insomnio."))
+    result, _ = _run(_request(), first, unread, check=check)
+    assert result.texts["product.title"] == "Silla Nogal|para leer"
+    assert result.dropped == ("product.description",) and result.check_failed is None
+
+
+def test_the_styles_own_ribbon_is_checked_too() -> None:
+    def check(kwargs: dict[str, Any]) -> Any:
+        return _check(kwargs, {"Hecho con cariño": ""})
+
+    result, client = _run(_request(), _response(_hero(ticker=[])), check=check)
+    assert "ticker" not in result.content and result.repairs == 0 and result.dropped == ()
+    assert len(client.requests) == 1  # the model did not write it: nothing to repair
 
 
 # ------------------------------------------------------------------ only the owner's facts
+@pytest.mark.parametrize(
+    ("text", "facts", "sold"),
+    [
+        ("Abierto 24 horas", {"hours": "Abierto 24 horas"}, ""),
+        ("Abierto las veinticuatro horas", {"hours": "24 horas, todos los días"}, ""),
+        ("Atendemos hasta tarde", {"hours": "Martes a domingo, 5 p. m. a 11 p. m."}, ""),
+        ("Abrimos temprano", {"hours": "Lunes a domingo de 6 a. m. a 2 p. m."}, ""),
+        ("Aceptamos Nequi", {"payment": "Nequi · Efectivo"}, ""),
+        ("Llévala hasta en 6 cuotas", {"payment": "Hasta 6 cuotas"}, ""),
+        ("Llévala hasta en 6 cuotas", {}, "Hasta 6 cuotas."),
+        ("Estamos en la plaza", {"location": "Plaza Bolívar, local 12"}, ""),
+        ("Ven a Chapinero por ella", {"location": "Chapinero, calle 60"}, ""),
+        ("Escríbenos por WhatsApp", {"contact": "300 123 4567"}, ""),
+    ],
+)
+def test_a_saved_fact_can_be_said_and_only_when_it_is_saved(
+    text: str, facts: dict[str, str], sold: str
+) -> None:
+    """Through the whole layer: each saved datum reaches the rules."""
+    saved = _request({"facts": BusinessFacts(**facts)}, product_description=sold)
+    answer = _response(_hero(product__description=text, product__stamp={"grande": "", "chico": ""}))
+    result, _ = _run(saved, answer, answer)
+    assert result.texts.get("product.description") == text, result.dropped
+    other = _request({"facts": BusinessFacts()}, product_description="Una silla.")
+    result, _ = _run(other, answer, answer)
+    assert result.dropped == ("product.description",)
+
+
+@pytest.mark.parametrize(
+    "word",
+    "orgánica vegana vegetariana gluten artesanal casera certificada garantizada importada "
+    "premiada exclusiva auténtica medicinal saludable".split(),
+)
+def test_an_attribute_needs_the_owners_word(word: str) -> None:
+    assert invented(f"Una silla {word}", _owner())
+    assert invented(f"Una silla {word}", _owner(f"Es {word}")) == []
+
+
+@pytest.mark.parametrize(
+    ("hours", "open_at", "closed_at"),
+    [
+        ("5 p. m. a 11 p. m.", {"tarde", "noche", "hasta tarde"}, {"manana", "temprano"}),
+        ("8:00 a 17:00", {"manana", "tarde"}, {"noche", "hasta tarde", "temprano"}),
+        ("6 a. m. a 2 p. m.", {"manana", "tarde", "temprano", "desde temprano"}, {"noche"}),
+        ("8 am a 12 m y de 6 pm a 2 am", {"manana", "noche", "hasta tarde"}, {"temprano"}),
+        ("24 horas", {"noche", "todo el dia", "siempre"}, set()),
+        ("Abrimos a las 7 p. m.", {"noche"}, {"tarde", "manana"}),
+        ("De 8 a 6", set(), {"manana", "tarde", "noche"}),
+    ],
+)
+def test_the_saved_hours_say_when_it_is_open(
+    hours: str, open_at: set[str], closed_at: set[str]
+) -> None:
+    said = hours_facts(hours)
+    assert open_at <= said and not closed_at & said
+
+
+def test_an_hour_supports_no_other_number() -> None:
+    owner = _owner(hours="8 a. m. a 6 p. m.", payment="Hasta 6 cuotas", location="Local 12")
+    assert invented("Mesa para 8", owner) and invented("Para 6 personas", owner)
+    assert invented("En 6 cuotas", owner) == [] == invented("En el local 12", owner)
+
+
 def _owner(*brief: str, **stored: Any) -> OwnerData:
     return OwnerData.of(brief or ("Una mesa para tu sala",), **stored)
 
