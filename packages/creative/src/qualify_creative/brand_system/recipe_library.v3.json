@@ -413,19 +413,19 @@
        {
         "type": "body",
         "slot": "product.description",
-        "size": 36,
+        "size": 35,
         "max_chars": 80
        },
        {
         "type": "price",
         "slot": "product.price",
         "size": 72,
-        "space_before": 16,
+        "space_before": 14,
         "max_chars": 16,
         "max_ref_chars": 14,
         "size_with": {
          "slot": "product.price_ref",
-         "size": 60
+         "size": 56
         }
        }
       ]
@@ -1175,9 +1175,9 @@
       "type": "product",
       "box": [
        0.46,
-       0.34,
+       0.335,
        0.56,
-       0.395
+       0.38
       ],
       "z": 3,
       "slot": "product"
@@ -1240,9 +1240,9 @@
       "type": "text_stack",
       "box": [
        0.06,
-       0.35,
+       0.34,
        0.38,
-       0.37
+       0.178
       ],
       "z": 6,
       "align": "left",
@@ -1258,14 +1258,14 @@
      {
       "type": "stamp",
       "box": [
-       0.79,
-       0.7,
+       0.1,
+       0.54,
        0.19,
        0.19
       ],
       "z": 7,
       "slot": "product.stamp",
-      "rotate_deg": 10,
+      "rotate_deg": -8,
       "max_chars": [
        6,
        10
@@ -1275,9 +1275,9 @@
       "type": "text_stack",
       "box": [
        0.06,
-       0.745,
-       0.575,
-       0.16
+       0.735,
+       0.88,
+       0.17
       ],
       "z": 6,
       "align": "left",
@@ -1502,10 +1502,10 @@
      {
       "type": "product",
       "box": [
-       0.2,
+       0.19,
        0.325,
-       0.6,
-       0.36
+       0.54,
+       0.355
       ],
       "z": 2,
       "slot": "product"
@@ -1513,7 +1513,7 @@
      {
       "type": "stamp",
       "box": [
-       0.75,
+       0.79,
        0.5,
        0.19,
        0.19
@@ -1925,9 +1925,9 @@
       "type": "text_stack",
       "box": [
        0.08,
-       0.318,
+       0.314,
        0.84,
-       0.18
+       0.197
       ],
       "z": 6,
       "align": "center",
@@ -1936,13 +1936,13 @@
        {
         "type": "body",
         "slot": "product.description",
-        "size": 37,
+        "size": 36,
         "max_chars": 72
        },
        {
         "type": "price",
         "slot": "product.price",
-        "size": 80,
+        "size": 78,
         "space_before": 18,
         "max_chars": 16,
         "max_ref_chars": 14,
@@ -1957,9 +1957,9 @@
       "type": "product",
       "box": [
        0.08,
-       0.525,
+       0.53,
        0.84,
-       0.38
+       0.375
       ],
       "z": 2,
       "slot": "product"
