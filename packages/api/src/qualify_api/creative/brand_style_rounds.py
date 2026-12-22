@@ -391,16 +391,21 @@ class BrandStyleRounds:
     ) -> StyleRound:
         """The brand's first round, or the round it already has. `reviewed_photos`: product
         photos somebody looked at and found clean; a photo with an approved cutout already
-        counts. Raises `StylesOff`, `AlreadyStyled`, `MissingMinimum`."""
+        counts; one a round failed for is never used. Raises `StylesOff`, `AlreadyStyled`,
+        `MissingMinimum`."""
         self._require_on(tenant_id)
         if self._has_style(tenant_id, brand_id):
             raise AlreadyStyled()
         self._release_dead(tenant_id, brand_id)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _automatic_done(tx.rounds)
+            failed = _failed_photos(tx.rounds)
         if current is not None:
             return current
-        inputs = _inputs(self._read(tenant_id, brand_id), automatic=True, reviewed=reviewed_photos)
+        material = self._read(tenant_id, brand_id)
+        usable = [p for p in material.photos if p.media_id not in failed]
+        material = replace(material, photos=usable)
+        inputs = _inputs(material, automatic=True, reviewed=reviewed_photos)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _automatic_done(tx.rounds)
             if current is not None:

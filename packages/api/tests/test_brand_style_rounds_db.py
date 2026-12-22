@@ -590,7 +590,13 @@ def twenty_ahead(brand: UUID) -> Iterator[tuple[UUID, ...]]:
                     model, id=uuid4(), tenant_id=tenant, brand_id=theirs, request_key=str(uuid4())
                 )
             )
-        _as_owner(tenant, "UPDATE creative_jobs SET queued_at = now() - interval '5 minutes'")
+        # by tenant: the owner role is a superuser here, so RLS does not narrow it
+        _as_owner(
+            tenant,
+            "UPDATE creative_jobs SET queued_at = now() - interval '5 minutes' "
+            "WHERE tenant_id = :t",
+            t=tenant,
+        )
     yield tenants
     for tenant in tenants:
         with tenant_session(tenant) as session:

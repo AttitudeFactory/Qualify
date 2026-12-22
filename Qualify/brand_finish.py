@@ -25,6 +25,7 @@ import io
 import logging
 import mimetypes
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -725,12 +726,19 @@ async def save_progress(state: Any, flow: str) -> None:
             wizard._progress_saving = False
 
 
-async def save_brand_kit(state: Any, flow: str | None = None, *, with_perks: bool = False) -> bool:
+async def save_brand_kit(
+    state: Any,
+    flow: str | None = None,
+    *,
+    with_perks: bool = False,
+    on_styles: Callable[[], None] | None = None,
+) -> bool:
     """Save everything from a background handler's `state`; True on success. The outcome
     lands in `CreativeState.kit_notice` / `kit_error`, and `kit_saving` drives the
     buttons' spinner. A wizard passes its `flow`: the kit is then marked finished
     (`progress.completed`, § 2026-10-02). `with_perks`: «Lo que ofrece tu negocio» is
-    written too (its own section in `/brand/kit`); every other save leaves it alone."""
+    written too (its own section in `/brand/kit`); every other save leaves it alone.
+    `on_styles`: called when this save started the first round of styles (m-25042552)."""
     from .creative_state import CreativeState
 
     async with state:
@@ -741,7 +749,7 @@ async def save_brand_kit(state: Any, flow: str | None = None, *, with_perks: boo
         creative.kit_error = ""
         creative.kit_notice = ""
     try:
-        saved, ids = await _write_kit(state, flow, with_perks)
+        saved, ids = await _write_kit(state, flow, with_perks, on_styles=on_styles)
     except BaseException:
         # an unexpected error or a cancellation must not leave «Guardar» spinning
         async with state:
@@ -764,7 +772,13 @@ async def save_brand_kit(state: Any, flow: str | None = None, *, with_perks: boo
     return True
 
 
-async def _write_kit(state: Any, flow: str | None, with_perks: bool) -> tuple[bool, Any]:
+async def _write_kit(
+    state: Any,
+    flow: str | None,
+    with_perks: bool,
+    *,
+    on_styles: Callable[[], None] | None = None,
+) -> tuple[bool, Any]:
     """The write of `save_brand_kit` once it holds the flag (`kit_saving`, cleared at the
     end of the write, before the logo reload): (saved, the session's ids)."""
     from .creative_state import CreativeState
@@ -788,7 +802,9 @@ async def _write_kit(state: Any, flow: str | None, with_perks: bool) -> tuple[bo
             async with state:
                 await _adopt_uploaded(state, ids[0], uploaded)
             # m-25042552: a new logo may be what the first round of styles was waiting for
-            await asyncio.to_thread(brand_style_auto.after_logo_save, *ids[:2], logo_before)
+            if await asyncio.to_thread(brand_style_auto.after_logo_save, *ids[:2], logo_before):
+                if on_styles is not None:
+                    on_styles()
         except FilesNotSaved:
             error = _FILES_FAILED
         except Exception as exc:  # the kit itself (validation, database)

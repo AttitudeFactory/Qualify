@@ -87,14 +87,25 @@ SUBTITLE: Final = (
 SUBTITLE_ONE: Final = (
     "Preparamos esta opción con tu logo, tus colores y tus fotos. Tócala para verla en grande."
 )
+#: m-25042552: the subtitle beside `LOGO_CHANGED`, which already says what they were made with.
+SUBTITLE_OPEN: Final = "Toca una para verla en grande."
+SUBTITLE_OPEN_ONE: Final = "Tócala para verla en grande."
 LOAD_FAILED: Final = "No pudimos cargar tus opciones. Inténtalo de nuevo."
 #: m-25042552: the logo changed while there are options nobody chose from.
 LOGO_CHANGED: Final = (
     "Preparamos estas opciones con tu logo anterior. Tus imágenes saldrán con el nuevo."
 )
+#: m-25042552: the same while they are still being prepared.
+LOGO_CHANGED_PREPARING: Final = (
+    "Las opciones que estamos preparando llevan tu logo anterior. Tus imágenes saldrán con el "
+    "nuevo."
+)
+#: m-25042552: said instead of «Sección guardada.» when saving the logo started the first round.
+STARTED_BY_LOGO: Final = "Logo guardado. Estamos preparando opciones para tu marca."
 #: m-25042552: said when approving a cutout started the first round.
 STARTED_BY_PHOTO: Final = (
-    "Con esta foto estamos preparando opciones para tu marca. Las encuentras en Inicio."
+    "Con esta foto estamos preparando opciones para tu marca. En unos dos minutos las ves en "
+    "Inicio."
 )
 
 WAIT_TITLE: Final = "Estamos preparando tus opciones"

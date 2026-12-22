@@ -41,6 +41,7 @@ from .brand_avatar_panel import brand_avatar_card
 from .brand_logo_card import LogoCardState, editor_logo_card
 from .brand_style_choice_state import StyleChoiceState
 from .brand_style_choice_ui import style_choice_card
+from .brand_style_choice_vm import STARTED_BY_LOGO
 from .brand_style_ui import brand_style_section
 from .catalog_vm import (
     IDEAS_RETURN_LABEL,
@@ -212,6 +213,8 @@ class BrandEditState(rx.State):
     #: The section to open once that save succeeds: «Guardar y seguir», or a tap on another
     #: section while it ran (the last tap wins). A failed or stopped save drops it.
     _after_save: str = ""
+    #: m-25042552: the save in course started the first round of the brand's styles
+    _styles_started: bool = False
     #: A token per visit (`restart`): a save that outlives its visit leaves the new one alone.
     _visit: str = ""
     #: m-24820842: `?seccion=` — the section another screen sent the owner to ("" none),
@@ -755,7 +758,9 @@ class BrandEditState(rx.State):
         finally:
             async with self:
                 stay = self._release(visit)
-        for spec in [brand_documents.notify("Sección guardada.", "ok"), *specs] if saved else stay:
+                said = STARTED_BY_LOGO if self._styles_started else "Sección guardada."
+                self._styles_started = False
+        for spec in [brand_documents.notify(said, "ok"), *specs] if saved else stay:
             yield spec
         if saved:  # m-25042552: the card of the styles may have something else to say
             yield StyleChoiceState.load_card
@@ -786,7 +791,11 @@ class BrandEditState(rx.State):
                 connect.voice_configured = True
             # what is being saved: edits typed from here on are not in the store
             sent = await self._snapshot(self.open_section)
-        if not await save_brand_kit(self, with_perks=with_perks):
+        started: list[bool] = []
+        saved = await save_brand_kit(
+            self, with_perks=with_perks, on_styles=lambda: started.append(True)
+        )
+        if not saved:
             async with self:
                 # nothing was stored: Voz y tono is as configured as it was before
                 (await self.get_state(BrandConnectState)).voice_configured = was
@@ -795,6 +804,7 @@ class BrandEditState(rx.State):
             creative = await self.get_state(CreativeState)
             creative.kit_notice = ""
             creative.tone_saved_custom = creative.tone_is_custom()
+            self._styles_started = bool(started)
             return True, await self._close_saved(visit, sent)
 
     def _release(self, visit: str) -> list[rx.event.EventSpec]:

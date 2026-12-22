@@ -88,9 +88,10 @@ def test_two_at_once_end_in_one_round(
     with tenant_session(TENANT) as session:
         jobs = session.execute(
             text(
-                "SELECT count(*) FROM creative_jobs WHERE kind = 'brand_style_round' "
-                "AND status <> 'cancelled'"
-            )
+                "SELECT count(*) FROM creative_jobs j JOIN brand_style_rounds r "
+                "ON r.id = j.brand_style_round_id WHERE r.brand_id = :b"
+            ),
+            {"b": brand},
         ).scalar_one()
     assert jobs == 1
 

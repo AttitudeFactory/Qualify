@@ -779,7 +779,8 @@ class CatalogCutoutState(rx.State):
                 else:
                     self.ended = vm.END_APPROVED if label == vm.USE else vm.END_WHOLE
         if started:
-            yield rx.toast.success(STARTED_BY_PHOTO, duration=_STARTED_MS)
+            # on top: below, it would cover the buttons of the next photo
+            yield rx.toast.success(STARTED_BY_PHOTO, duration=_STARTED_MS, position="top-center")
         if stale:
             if error:  # the owner left believing it was saved
                 yield rx.toast.error(vm.SAVE_FAILED, duration=_TOAST_MS)

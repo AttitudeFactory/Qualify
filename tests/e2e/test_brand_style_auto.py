@@ -6,7 +6,6 @@ it also leaves a picture of each new message."""
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 from uuid import UUID
 
@@ -31,9 +30,17 @@ pytestmark = pytest.mark.skipif(
     reason="the app given has no QUALIFY_BRAND_STYLE=on",
 )
 
-STARTED = "Con esta foto estamos preparando opciones para tu marca. Las encuentras en Inicio."
+STARTED = (
+    "Con esta foto estamos preparando opciones para tu marca. En unos dos minutos las ves en "
+    "Inicio."
+)
 CHANGED = "Preparamos estas opciones con tu logo anterior. Tus imágenes saldrán con el nuevo."
 PREPARING = "Estamos preparando tus opciones. Tarda unos dos minutos."
+CHANGED_PREPARING = (
+    "Las opciones que estamos preparando llevan tu logo anterior. "
+    "Tus imágenes saldrán con el nuevo."
+)
+SAVED = "Logo guardado. Estamos preparando opciones para tu marca."
 
 
 def _shot(page, name: str) -> None:  # noqa: ANN001
@@ -89,15 +96,16 @@ def test_approving_a_cutout_starts_the_first_round(
     _shot(page, "tu-marca-preparando")
     assert page.evaluate(_SIDEWAYS) <= 0
 
-    finish_round(tenant, _open_round(tenant), OBJECTS_DIR, count=4)
-    visit(page, app_server + "/brand/kit/estilo")
-    expect(page.get_by_role("button", name=re.compile("Ver en grande")).first).to_be_visible(
-        timeout=30_000
-    )
-    expect(page.get_by_text(CHANGED)).to_have_count(0)
     _other_logo(tenant)
     visit(page, app_server + "/brand/kit/estilo")
+    expect(page.get_by_text(CHANGED_PREPARING)).to_be_visible(timeout=30_000)
+    _shot(page, "preparando-logo-cambiado")
+    assert page.evaluate(_SIDEWAYS) <= 0
+
+    finish_round(tenant, _open_round(tenant), OBJECTS_DIR, count=4)
+    visit(page, app_server + "/brand/kit/estilo")
     expect(page.get_by_text(CHANGED)).to_be_visible(timeout=30_000)
+    expect(page.get_by_text("Toca una para verla en grande.", exact=True)).to_be_visible()
     _shot(page, "opciones-logo-cambiado")
     assert page.evaluate(_SIDEWAYS) <= 0
     assert count_rounds(tenant) == 1
@@ -120,6 +128,9 @@ def test_uploading_the_logo_starts_the_first_round(
     expect(page.locator("#seccion-brandboard img").first).to_be_visible(timeout=30_000)
     assert count_rounds(tenant) == 0
     page.locator("#seccion-brandboard").get_by_role("button", name="Guardar").click()
+    expect(page.get_by_text(SAVED)).to_be_visible(timeout=30_000)
+    page.wait_for_timeout(800)  # the toast slides in
+    _shot(page, "tu-marca-logo-guardado")
     expect(page.get_by_text(PREPARING)).to_be_visible(timeout=30_000)
     page.get_by_text(PREPARING).scroll_into_view_if_needed()
     _shot(page, "tu-marca-logo-subido")

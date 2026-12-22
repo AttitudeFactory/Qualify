@@ -42,17 +42,18 @@ def logo_before_save(tenant_id: UUID, brand_id: UUID) -> str | None:
         return None
 
 
-def after_logo_save(tenant_id: UUID, brand_id: UUID, before: str | None) -> None:
+def after_logo_save(tenant_id: UUID, brand_id: UUID, before: str | None) -> bool:
     """After the save, with what `logo_before_save` read. A new logo starts the first round, and
-    only while the brand never had any: changing the logo later never starts another one."""
+    only while the brand never had any: changing the logo later never starts another one.
+    True when this save started it."""
     if before is None:
-        return
+        return False
     try:
         logo = samples.read_material(tenant_id, brand_id).logo_key
-        if logo and logo != before:
-            _start(tenant_id, brand_id, again=False)
+        return bool(logo and logo != before) and _start(tenant_id, brand_id, again=False)
     except Exception as exc:  # noqa: BLE001 — the logo is saved already
         logger.warning("automatic style round not started: %s", type(exc).__name__)
+        return False
 
 
 def after_cutout_approved(tenant_id: UUID, brand_id: UUID) -> bool:

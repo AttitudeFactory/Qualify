@@ -247,13 +247,21 @@ def _footer() -> rx.Component:
     )
 
 
-def _logo_changed() -> rx.Component:
-    return rx.cond(S.logo_changed, callout(vm.LOGO_CHANGED, "info"))
+def _logo_changed(text: str = vm.LOGO_CHANGED) -> rx.Component:
+    return rx.cond(S.logo_changed, callout(text, "info"))
+
+
+def _subtitle() -> rx.Var[str]:
+    return rx.cond(
+        S.logo_changed,
+        rx.cond(S.only_one, vm.SUBTITLE_OPEN_ONE, vm.SUBTITLE_OPEN),
+        rx.cond(S.only_one, vm.SUBTITLE_ONE, vm.SUBTITLE),
+    )
 
 
 def _options() -> rx.Component:
     return rx.vstack(
-        rx.text(rx.cond(S.only_one, vm.SUBTITLE_ONE, vm.SUBTITLE), size="2", color=T.TEXT_STRONG),
+        rx.text(_subtitle(), size="2", color=T.TEXT_STRONG),
         rx.cond(S.preparing, _wait_line()),
         rx.cond(S.extra != "", _extra_failed()),
         rx.cond(S.count_note != "", rx.text(S.count_note, size="2", color=T.TEXT_STRONG)),
@@ -423,7 +431,7 @@ def _waiting() -> rx.Component:
     return rx.vstack(
         progress_panel(vm.WAIT_TITLE, vm.WAIT_DETAIL, creep_seconds=120),
         rx.cond(S.wait != "", callout(vm.WAIT_SLOW_TEXT, "info", icon="clock")),
-        _logo_changed(),
+        _logo_changed(vm.LOGO_CHANGED_PREPARING),
         rx.flex(
             rx.cond(S.wait == vm.WAIT_STOPPED, _button(vm.REFRESH, S.load)),
             _link(vm.ELSEWHERE, vm.HOME_ROUTE, soft=True),
