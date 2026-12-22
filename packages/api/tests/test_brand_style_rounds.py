@@ -18,7 +18,8 @@ import numpy as np
 import pytest
 from PIL import Image
 from qualify_creative.adapters.byteplus_ark import VendorBusy
-from qualify_creative.brand_system.render_gate import PieceReport
+from qualify_creative.brand_system.library import LIBRARY_VERSION
+from qualify_creative.brand_system.render_gate import PieceLayout, PieceReport, TextLayout
 from qualify_creative.pricing import JsonPricingTable
 from qualify_creative.render.brand_still import BrandStillJobFailed, BrandStillRefused
 from qualify_creative.render.client import RenderServiceError, RenderTimeout
@@ -189,6 +190,24 @@ class Ledger:
         return True
 
 
+def measured(piece: str, *, scale: float = 1, price: bool = True, **title: Any) -> PieceReport:
+    """What the render says of a piece it drew well; `title` changes its headline."""
+    base = {"on_logo": 0, "on_product": 0, "crossed": 0, "px": 90, "box": (80, 600, 500, 200)}
+    return PieceReport(
+        piece=piece,
+        price_drawn=price,
+        smallest_text_scale=scale,
+        format="9:16" if piece == "story" else "4:5",
+        layout=PieceLayout(
+            logo=(80, 300, 200, 200),
+            product=None,
+            photo=None,
+            smallest_text_px=32,
+            texts=[TextLayout.model_validate({"item": "headline", **base, **title})],
+        ),
+    )
+
+
 class Render:
     """Draws everything well; `fail` may raise or change a report."""
 
@@ -203,9 +222,7 @@ class Render:
             data, kind = read_asset(asset)
             assert data and kind.startswith("image/")
         self.requests.append(request)
-        report = self.fail(request) or PieceReport(
-            piece=request.recipe, price_drawn=True, smallest_text_scale=1
-        )
+        report = self.fail(request) or measured(request.recipe)
         return SimpleNamespace(piece_report=report, png=STILL)
 
 
@@ -235,6 +252,7 @@ class World:
         self.claude, self.objects = Claude(), Objects()
         self.ledger, self.render = Ledger(), Render()
         self.docs: dict[str, UUID] = {}
+        self.saved: list[brand_style.NewStyleVersion] = []
         self.objects.files[LOGO_KEY] = picture(500, clear=True)
         for one in self.material.photos:
             self.objects.files[one.object_key] = PHOTO
@@ -250,7 +268,6 @@ class World:
             claude_key=lambda: "test",
             enabled=lambda _t: self.on,
             has_style=lambda _t, _b: self.styled,
-            library_version=lambda: 1,
             clock=lambda: self.now,
             sleep=lambda _s: None,
         )
@@ -259,6 +276,7 @@ class World:
         """`brand_style.save_version` with its real checks and an in-memory table."""
         assert (tenant_id, brand_id, version.origin) == (TENANT, BRAND, "ai_proposal")
         sha = brand_style.check_version(version)
+        self.saved.append(version)
         if sha not in self.docs:
             self.docs[sha] = uuid4()
             names = (version.doc["name"], version.doc["style_family"])
@@ -814,12 +832,38 @@ def test_a_lost_price_or_a_shrunk_text_drops_the_candidate(world: World) -> None
     def lost(request: Any) -> PieceReport | None:
         if request.recipe != "product_hero" or not request.style_version_id.endswith(":2"):
             return None
-        return PieceReport(piece="product_hero", price_drawn=False, smallest_text_scale=0.2)
+        return measured("product_hero", price=False, scale=0.2)
 
     world.render.fail = lost
     world.ask()
     done = world.work()
     assert [d.n for d in done.discarded] == [2] and len(done.discarded[0].reasons) == 2
+
+
+@pytest.mark.parametrize(
+    "crossing",
+    [{"on_logo": 0.2}, {"on_product": 0.1}, {"crossed": 0.3}, {"box": (80, 1500, 9, 99)}],
+)
+def test_a_title_over_the_logo_the_product_or_the_story_s_edge_drops_the_candidate(
+    world: World, crossing: dict[str, Any]
+) -> None:
+    def crossed(request: Any) -> PieceReport | None:
+        if request.style_version_id.endswith(":3") and request.recipe == "story":
+            return measured("story", **crossing)
+        return None
+
+    world.render.fail = crossed
+    world.ask()
+    done = world.work()
+    assert [a.n for a in done.accepted] == [1, 2, 4] and done.status == "ready"
+    assert done.discarded[0].n == 3 and done.discarded[0].reasons[0].startswith("render: story")
+
+
+def test_a_proposal_is_drawn_and_kept_with_the_library_of_new_proposals(world: World) -> None:
+    world.ask()
+    world.work()
+    assert {v.library_version for v in world.saved} == {LIBRARY_VERSION}
+    assert all(r.document["legibility"] for r in world.render.requests)
 
 
 def test_the_render_refusing_or_failing_a_piece_drops_only_that_candidate(world: World) -> None:

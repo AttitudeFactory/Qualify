@@ -44,12 +44,12 @@ from uuid import UUID, uuid5
 
 from qualify_creative.adapters.byteplus_ark import VendorBusy
 from qualify_creative.brand_system.compile import compile_to_v0
+from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.proposals import (
     CUTOUT_FRAMES,
     LOGO_OPAQUE,
     SAMPLE_PIECES,
     SYSTEM,
-    newest_library_version,
     proposals_text,
     split_proposals,
 )
@@ -433,7 +433,7 @@ class BrandStyleRoundExecutor:
         claude_key: Callable[[], str] = api_key_from_env,
         enabled: Callable[[UUID], bool] = brand_style_enabled,
         has_style: Callable[[UUID, UUID], bool] = rounds.has_active_style,
-        library_version: Callable[[], int] = newest_library_version,
+        library_version: int = LIBRARY_VERSION,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], None] | None = None,
     ) -> None:
@@ -466,7 +466,7 @@ class BrandStyleRoundExecutor:
             self._fail(one, rounds.SWITCHED_OFF)
             raise SwitchedOff(str(one.id))
         assets = self._assets(one)
-        library = self._library_version()
+        library = self._library_version
         try:
             messages, pixels = round_messages(
                 one.inputs, assets, wanted=one.requested_n, library_version=library

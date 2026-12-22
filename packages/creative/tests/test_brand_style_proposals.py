@@ -12,7 +12,6 @@ from PIL import Image
 
 from qualify_creative import logo_shape as ls
 from qualify_creative.brand_system import proposals as bp
-from qualify_creative.brand_system.library import load_library
 from qualify_creative.pricing import JsonPricingTable
 
 WINE, CREAM = (122, 20, 40), (250, 240, 220)
@@ -130,13 +129,6 @@ def test_the_request_offers_only_what_can_be_drawn() -> None:
 def test_the_request_says_what_was_already_shown() -> None:
     assert "ya vio" not in _text()
     assert "Clásico marino" in _text(seen=[{"nombre": "Clásico marino"}])
-
-
-def test_the_newest_library_is_one_that_loads() -> None:
-    version = bp.newest_library_version()
-    names = [p.name for p in bp.HERE.glob("recipe_library.v*.json")]
-    assert f"recipe_library.v{version + 1}.json" not in names
-    assert load_library(version).variants
 
 
 # --- the price ----------------------------------------------------------------------------

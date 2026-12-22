@@ -443,11 +443,17 @@ producción.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
   `reviewed_photos` de quien la pide. El código no detecta textos ni caras sobre el producto.
+  Si el dueño confirma fotos (`photo_ids`), la primera es la principal y no se usa ninguna otra; las
+  rondas siguientes repiten las ya miradas mientras sigan en productos activos.
+- **Biblioteca.** Cada propuesta se compila con `LIBRARY_VERSION` y guarda esa versión. El control
+  sobre la pieza dibujada (§2.3) descarta la candidata antes de que el dueño la vea.
+- **Con estilo activo no hay ronda automática**: se niega al pedirla y otra vez antes de pagar.
 - **Logo.** El de perfil se recorta al círculo que muestra la red; un cuadrado subido, solo si fuera del
   círculo no hay nada. Otro logo opaco exige la insignia (`on_badge`).
 - **Horario.** No se guarda todavía, así que no se dibuja la pieza `hours`.
 - **Rondas (F6).** Tres por marca, contando solo las que mostraron algo. **La cuarta se rechaza**: el
-  cobro de una creación queda por conectar. Con cinco rondas pagadas la marca se detiene.
+  cobro de una creación queda por conectar. Con cinco rondas pagadas y menos de tres con propuestas,
+  la marca se detiene (`StyleOptions.paused`).
 - **Sin medir:** esta versión de la petición y estas reglas (`just eval-estilo-propuestas`).
 
 ### 2.11 El precio (pregunta 8, respondida el 2026-12-01)

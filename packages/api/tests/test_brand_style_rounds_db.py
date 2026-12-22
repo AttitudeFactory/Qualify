@@ -143,9 +143,11 @@ def test_only_the_photos_of_the_brands_active_products_can_be_confirmed(brand: U
     for photo_id in (hidden, elsewhere, uuid4()):
         with pytest.raises(br.PhotoRefused):
             _service().request_more(
-                TENANT, brand, request_key="k", user_id=None, photo_ids=[mine, photo_id]
+                TENANT, brand, request_key=str(uuid4()), user_id=None, photo_ids=[mine, photo_id]
             )
-    one = _service().request_more(TENANT, brand, request_key="k", user_id=None, photo_ids=[mine])
+    one = _service().request_more(
+        TENANT, brand, request_key=str(uuid4()), user_id=None, photo_ids=[mine]
+    )
     kept = REPO.get(TENANT, one.id)
     assert kept is not None and kept.inputs.confirmed == [str(mine)]
     assert {p.media_id for p in kept.inputs.photos.values()} == {str(mine)}
@@ -167,7 +169,6 @@ class Stand:
             draw=self.render,
             claude_key=lambda: "test",
             enabled=lambda _t: True,
-            library_version=lambda: 1,
             sleep=lambda _s: None,
         )
 

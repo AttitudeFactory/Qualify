@@ -17,10 +17,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from functools import lru_cache
 from typing import Any
 
-from qualify_creative.brand_system.library import HERE, load_fonts, load_library
+from qualify_creative.brand_system.library import load_fonts, load_library
 from qualify_creative.brand_system.model_v1 import BackgroundVariant
 
 PROPOSALS_PROMPT_VERSION = "estilo-marca-v1"
@@ -29,17 +28,6 @@ SAMPLE_PIECES = ("product_hero", "product_alt", "story")
 
 FRAMES = ("disc", "arch", "rounded", "blob")
 CUTOUT_FRAMES = ("cutout_glow", "cutout_sun")
-
-_LIBRARY_FILE = re.compile(r"recipe_library\.v(\d+)\.json$")
-
-
-@lru_cache
-def newest_library_version() -> int:
-    """The newest recipe library in the repository: a published version is never edited, so a new
-    round always takes the last one and each style keeps the one it was drawn with."""
-    found = [_LIBRARY_FILE.search(path.name) for path in HERE.glob("recipe_library.v*.json")]
-    return max(int(match[1]) for match in found if match)
-
 
 SYSTEM = """Eres director de arte para pequeños negocios de Colombia, Venezuela y Uruguay. Propones la IDENTIDAD VISUAL de un negocio como DATOS para un motor de composición (Remotion) que ya tiene la geometría resuelta por el equipo de diseño.
 
