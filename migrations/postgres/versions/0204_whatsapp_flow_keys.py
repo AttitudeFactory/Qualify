@@ -1,7 +1,7 @@
 """whatsapp_flow_keys: the RSA key pairs of a number's live Flows (m-25379652)
 
 Revision ID: 0204
-Revises: 0201
+Revises: 0203
 Create Date: 2026-12-21
 
 A Flow with an endpoint is encrypted with an RSA-2048 public key uploaded to Meta per phone
@@ -38,7 +38,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 revision = "0204"
-down_revision = "0201"
+down_revision = "0203"
 branch_labels = None
 depends_on = None
 
