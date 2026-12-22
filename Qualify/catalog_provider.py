@@ -21,6 +21,7 @@ from uuid import UUID
 from qualify_api.catalog.service import (
     CatalogError,
     CatalogService,
+    MediaInUse,
     OrderRefused,
     UnknownCategory,
     UnknownProduct,
@@ -37,6 +38,7 @@ from .catalog_vm import ProductVM, build_product_vm
 
 __all__ = [
     "CatalogError",
+    "MediaInUse",
     "OrderRefused",
     "UnknownCategory",
     "UnknownProduct",

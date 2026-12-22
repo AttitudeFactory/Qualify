@@ -169,7 +169,9 @@ def _root_rows(
             "layout_version": item.layer.layout_version,
             "spec": item.layer.spec,
             "spec_sha256": item.layer.spec_sha256,
-            "base_asset_id": bases.get(item.position),
+            # «Usar mi foto» (m-25017286): the owner's photo, never both (ck_piece_layers_one_base)
+            "base_asset_id": None if item.base_media_ref else bases.get(item.position),
+            "base_media_ref": item.base_media_ref,
             "source": MODEL_SOURCE,
             "model_id": item.layer.model_id,
             "prompt_version": item.layer.prompt_version,
@@ -190,7 +192,8 @@ def record_layers(
     media: Sequence[MediaWrite],
 ) -> int:
     """The ROOT layer of each file that carries one, at its version and position, its base
-    the `piece_base_photos` row of the same position. Never raises: a refusal rolls back
+    the `piece_base_photos` row of the same position — or the owner's photo it was composed
+    over (`MediaWrite.base_media_ref`, «Usar mi foto»). Never raises: a refusal rolls back
     its savepoint only, and the piece is committed without its layers."""
     if not any(item.layer is not None for item in media):
         return 0
@@ -238,12 +241,14 @@ def append_layer(
     layer: LayerWrite,
     source: str,
     created_by: UUID | None = None,
+    layer_id: UUID | None = None,
 ) -> orm.PieceLayer:
     """A derived layer (an owner's edit, the visual check's correction, «Deshacer»): a
     child of `parent` in the SAME version and position (ADR 49 §2.3). Refused unless the
     parent is the current leaf of its version and position — the rules the schema cannot
     state (`LayerWriteRefused`). The approval and the schedule are the caller's to void in
-    the same transaction (m-25017288)."""
+    the same transaction (m-25017288). `layer_id`: the row's id when the caller composed
+    the still under it before writing the row (`text_edit`)."""
     if source not in (MODEL_SOURCE, OWNER_EDIT):
         raise LayerWriteRefused(f"a derived layer comes from the model or the owner, not {source}")
     leaf = leaf_of(session, version_id=parent.version_id, position=parent.position)
@@ -253,6 +258,7 @@ def append_layer(
         raise LayerWriteRefused("the layer's layout_id and its spec disagree")
     # built from the row just read and checked, never from the caller's object
     row = orm.PieceLayer(
+        **({"id": layer_id} if layer_id is not None else {}),
         tenant_id=leaf.tenant_id,
         brand_id=leaf.brand_id,
         draft_id=leaf.draft_id,  # same draft, by construction

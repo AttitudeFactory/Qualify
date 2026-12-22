@@ -1,0 +1,151 @@
+"""m-25017288: changing the words on a piece's image — the form opens with what is printed,
+sends only the texts the design carries, and keeps what was typed when it is refused."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from uuid import UUID
+
+import pytest
+from qualify_api.creative.image_pipeline.text_edit import (
+    SEEN_CHANGED_TEXT,
+    ApprovalUnseen,
+    TextSlide,
+    TextSlot,
+)
+
+from . import creative_provider
+from . import creative_state as creative_state_module
+from .creative_state import CreativeState
+from .creative_vm import DraftVM, ImageTextSlideVM
+from .planner_provider import approve_error_message
+from .test_creative_state import _DRAFT_UUID, _approvable_state, _state
+from .variations_vm import variation_error_message
+
+LAYER = "c0000000-0000-4000-8000-000025017288"
+
+
+def _open(monkeypatch: pytest.MonkeyPatch) -> CreativeState:
+    state = _state(monkeypatch)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: _DRAFT_UUID)
+    state.draft = DraftVM(
+        draft_id=str(_DRAFT_UUID),
+        status="generated",
+        status_label="Por aprobar",
+        status_tone="amber",
+        image_texts=(
+            ImageTextSlideVM(
+                position=0,
+                button_label="Cambiar el texto de la imagen",
+                layer_id=LAYER,
+                title="Hoy hay shawarma",
+                has_title=True,
+                title_max=60,
+            ),
+        ),
+    )
+    state.start_image_text(0)
+    return state
+
+
+async def _save(monkeypatch: pytest.MonkeyPatch, state: CreativeState, edit) -> list:
+    reloads: list[bool] = []
+
+    async def reload(self) -> None:
+        reloads.append(True)
+
+    monkeypatch.setattr(creative_state_module, "edit_image_text", edit)
+    monkeypatch.setattr(CreativeState, "_reload_detail", reload)
+    events = [event async for event in CreativeState.save_image_text.fn(state)]
+    assert len(reloads) == (0 if state.image_text_error else 1)
+    return events
+
+
+async def test_it_sends_only_what_the_design_carries_and_closes(monkeypatch) -> None:
+    state = _open(monkeypatch)
+    assert state.image_text_title == "Hoy hay shawarma"
+    state.set_image_text_title("Hoy sí hay")
+    seen: dict = {}
+
+    def edit(tenant_id, draft_id, user_id, **kwargs):
+        seen.update(kwargs)
+        return "Listo, cambiamos el texto de tu imagen."
+
+    events = await _save(monkeypatch, state, edit)
+    assert seen == {"position": 0, "layer_id": UUID(LAYER), "texts": {"title": "Hoy sí hay"}}
+    assert state.image_text_position == -1 and not state.image_text_saving and events
+
+
+async def test_a_refusal_keeps_the_form_with_what_was_typed(monkeypatch) -> None:
+    state = _open(monkeypatch)
+    state.set_image_text_title("Shawarma a $18.000")
+
+    def edit(*args, **kwargs):
+        raise ValueError("En el texto de la imagen no escribas precios.")
+
+    assert await _save(monkeypatch, state, edit) == []
+    assert state.image_text_position == 0 and not state.image_text_saving
+    assert state.image_text_title == "Shawarma a $18.000"
+    assert state.image_text_error == "En el texto de la imagen no escribas precios."
+
+
+async def test_an_unexpected_failure_never_leaves_the_form_saving(monkeypatch) -> None:
+    state = _open(monkeypatch)
+
+    def edit(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        await _save(monkeypatch, state, edit)
+    assert not state.image_text_saving
+
+
+async def test_approving_sends_what_is_on_screen_and_a_mismatch_reloads(monkeypatch) -> None:
+    state = _approvable_state(monkeypatch)
+    state.draft = replace(state.draft, images_seen="what-this-tab-shows")
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: _DRAFT_UUID)
+    sent: list = []
+    reloads: list[bool] = []
+
+    def approve(tenant_id, draft_id, variant_id, user_id, seen=None):
+        sent.append(seen)
+        raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+
+    async def reload(self) -> None:
+        reloads.append(True)
+
+    monkeypatch.setattr(creative_state_module, "approve_draft", approve)
+    monkeypatch.setattr(CreativeState, "_reload_detail", reload)
+    assert [event async for event in CreativeState.approve_selected.fn(state)] == []
+    assert sent == ["what-this-tab-shows"] and reloads == [True]
+    assert state.action_error == SEEN_CHANGED_TEXT and not state.just_approved
+
+
+def test_every_screen_that_approves_says_why_it_was_refused() -> None:
+    refused = ApprovalUnseen(SEEN_CHANGED_TEXT)
+    assert approve_error_message(refused) == SEEN_CHANGED_TEXT
+    assert variation_error_message(refused) == SEEN_CHANGED_TEXT
+
+
+@pytest.mark.parametrize(
+    ("price", "says"),
+    [("product", "tu producto"), ("typed", "el que escribiste"), ("", "")],
+)
+def test_the_price_line_says_where_the_printed_price_came_from(
+    monkeypatch: pytest.MonkeyPatch, price: str, says: str
+) -> None:
+    slot = TextSlot(name="call_phrase", label="", value="Pide ya", max_chars=24, required=False)
+    slide = TextSlide(position=0, layer_id=UUID(LAYER), slots=(slot,), price=price, one_of=True)
+
+    class Service:
+        def image_text_slides(self, **kwargs):
+            return (slide,)
+
+    class Detail:
+        id = _DRAFT_UUID
+        media = (type("Media", (), {"params": {"composer": "layer_still"}})(),)
+
+    monkeypatch.setattr(creative_provider, "production_content_service", Service)
+    [vm] = creative_provider._image_texts(_DRAFT_UUID, Detail())
+    assert vm.one_of and vm.has_call_phrase and not vm.has_title
+    assert (says in vm.price_note) and bool(vm.price_note) == bool(price)

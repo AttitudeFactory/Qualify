@@ -1,0 +1,25 @@
+{
+  "id": "brand_still",
+  "version": 1,
+  "name": "Pieza con el estilo de la marca",
+  "niche": [],
+  "serves_angles": ["brand_style"],
+  "inputs": {
+    "system": {"type": "brand_visual_system"},
+    "recipe": {"type": "recipe_id"},
+    "content": {"type": "slot_data"}
+  },
+  "outputs": {
+    "feed": {"kind": "still", "width": 1080, "height": 1350, "composition": "brand-still-v1--feed", "format": "4:5"},
+    "square": {"kind": "still", "width": 1080, "height": 1080, "composition": "brand-still-v1--square", "format": "1:1"},
+    "story": {"kind": "still", "width": 1080, "height": 1920, "composition": "brand-still-v1--story", "format": "9:16"}
+  },
+  "cost_model": {"seconds_per_still": 3.0},
+  "brand_still": {
+    "engine_revision": 1,
+    "schema": "style_ported_v0.schema.json",
+    "fonts": "fonts.v1.json",
+    "fonts_bundle": "fonts.bundle.json",
+    "min_text_scale": 0.85
+  }
+}
