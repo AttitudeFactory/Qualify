@@ -395,7 +395,7 @@ _V2: list[dict] = [
                 (0.81, 0.035, 0.13, 0.104),
                 6,
                 slot="brand.logo",
-                wide_logo_box=[0.06, 0.03, 0.5, 0.045],
+                wide_logo_box=[0.06, 0.022, 0.5, 0.045],
                 tall_logo_box=[0.81, 0.035, 0.13, 0.2],
             ),
             _b(
@@ -494,7 +494,7 @@ _V2: list[dict] = [
                 6,
                 slot="brand.logo",
                 rotate_deg=-6,
-                wide_logo_box=[0.06, 0.028, 0.5, 0.045],
+                wide_logo_box=[0.06, 0.02, 0.5, 0.045],
                 tall_logo_box=[0.06, 0.045, 0.12, 0.2],
             ),
             _b(

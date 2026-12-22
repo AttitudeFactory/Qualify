@@ -441,7 +441,7 @@ const FLAG_PAD: Record<FlagShape, [number, number, number, number]> = {
 };
 
 /** The banner shared by price and flag: pieces = [text, isSmall][] */
-const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<[string, 'big' | 'small' | 'code']>; smallEm: number; fill: string; ink: string; tiltDeg: number; footer?: string}> = ({
+const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<[string, 'big' | 'small' | 'code']>; smallEm: number; fill: string; ink: string; tiltDeg: number; footer?: string; sides?: number}> = ({
   ctx,
   shape,
   size,
@@ -451,6 +451,7 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
   ink,
   tiltDeg,
   footer,
+  sides = 1,
 }) => {
   const [pt, pr, pb, pl] = FLAG_PAD[shape];
   const d = ctx.faces.display;
@@ -476,7 +477,7 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
         ...(footer ? {flexDirection: 'column', alignItems: 'center'} : {alignItems: 'baseline', gap: '.1em'}),
         background: fill,
         color: ink,
-        padding: `${pt}em ${pr}em ${pb}em ${pl}em`,
+        padding: `${pt}em ${pr * sides}em ${pb}em ${pl * sides}em`,
         clipPath: FLAG_CLIP[shape],
         borderRadius: shape === 'rect' ? (ctx.sys.shapes?.radius_px ?? 0) * 0.6 : 0,
         fontFamily: d.css,
@@ -496,9 +497,9 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
 };
 
 /** width of a banner at size s (approximation of the drawn box, measured with the real faces) */
-const bannerWidth = (ctx: Ctx, shape: FlagShape, pieces: Array<[string, 'big' | 'small' | 'code']>, s: number, smallEm: number): number => {
+const bannerWidth = (ctx: Ctx, shape: FlagShape, pieces: Array<[string, 'big' | 'small' | 'code']>, s: number, smallEm: number, sides = 1): number => {
   const [, pr, , pl] = FLAG_PAD[shape];
-  let w = (pr + pl) * s;
+  let w = (pr + pl) * sides * s;
   pieces.forEach(([t, k], i) => {
     if (k === 'big') w += measure({...ctx.faces.display, letter_spacing_em: -0.04}, caseOf(ctx.faces.display, t), s);
     else if (k === 'code') w += measure({...ctx.faces.body, letter_spacing_em: 0.08}, t, s * partEm(ctx, 0.26, s), 900) + 0.35 * s;
@@ -532,7 +533,11 @@ const WIDEST_CIRCLE = 3.2;
 /** A circle keeps its price only while the amount has at least this share of its size. */
 const CIRCLE_SHARE = 0.75;
 /** Below this share of its size a price gives its code a line of its own. */
-const CODE_BELOW = 0.6;
+const CODE_BELOW = 0.75;
+/** Below this one, in its colour alone it reads as one more line of text: it takes a banner. */
+const PLAIN_BELOW = 0.6;
+/** What a banner in a narrow column keeps of its side padding. */
+const SLIM = 0.6;
 
 const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; shape?: FlagShape | null; align: string; refBelow?: boolean}> = ({ctx, price, size, maxW, shape, align, refBelow: below}) => {
   if (!price.amount) return null; // no catalog price in the data: nothing to draw, nothing lost
@@ -570,14 +575,20 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     const small = (t: string, em: number) => measure(face, t, s * partEm(ctx, em, s));
     return pieces.reduce((w, [t, k]) => w + (k === 'big' ? measure(face, t, s) : k === 'small' ? small(t, 0.5) : measure(code, t, s * partEm(ctx, 0.26, s)) + 0.3 * s * partEm(ctx, 0.26, s)), 4);
   };
-  const at = (s: number) => (least && variant === 'plain' ? plainWidth(s) : bannerWidth(ctx, sh, pieces, s, 0.45)) + refW;
+  const at = (s: number) => (least && variant === 'plain' ? plainWidth(s) : bannerWidth(ctx, sh, pieces, s, 0.45, slim ? SLIM : 1)) + refW;
   let s = size;
   let footer: string | undefined;
+  let slim = false;
   if (least) {
     s = largest(size, stackText(ctx), maxW, at) ?? 0;
     if (s < size * CODE_BELOW && price.code && p.show_code !== false && variant !== 'circle') {
       footer = price.code;
       pieces = amountOnly;
+      s = largest(size, stackText(ctx), maxW, at) ?? 0;
+    }
+    if (variant === 'plain' && s < size * PLAIN_BELOW) variant = 'badge';
+    if (footer && sh === 'rect' && variant !== 'plain') {
+      slim = true;
       s = largest(size, stackText(ctx), maxW, at) ?? 0;
     }
     if (!s && price.symbol && variant !== 'circle') {
@@ -651,7 +662,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
   return (
     <div style={row}>
       <div style={ticket ? {outline: `4px dashed ${ink}`, outlineOffset: -14, display: 'inline-flex', borderRadius: (ctx.sys.shapes?.radius_px ?? 0) * 0.6} : {display: 'inline-flex'}}>
-        <Banner ctx={ctx} shape={bannerShape} size={s} pieces={pieces} smallEm={0.45} fill={fill} ink={ink} tiltDeg={variant === 'badge' ? 0 : tiltOf(ctx, at(s) - refW)} footer={footer} />
+        <Banner ctx={ctx} shape={bannerShape} size={s} pieces={pieces} smallEm={0.45} fill={fill} ink={ink} tiltDeg={variant === 'badge' ? 0 : tiltOf(ctx, at(s) - refW)} footer={footer} sides={slim ? SLIM : 1} />
       </div>
       {ref}
     </div>
@@ -677,7 +688,8 @@ const DEFAULT_GAP: Record<StackItem['type'], number> = {tag: 0, headline: 24, bo
 /** Letter spacing of a note, em, and of one whose longest word would not fit with it. */
 const NOTE_SPACING = 0.16;
 const TIGHT_NOTE = 0.02;
-/** A stack over its box by more than this gives up title before its small texts shrink with it. */
+/** A stack over its box by more than this gives up title and hours, its two large lines, before
+ * its small texts shrink with them. */
 const TITLE_FIRST = 0.95;
 const TITLE_STEP = 0.92;
 const LEAST_TITLE = 0.6;
@@ -735,11 +747,12 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
     const raw = it.slot ? get(ctx.content, it.slot) : it.text;
     if (raw === undefined || raw === null || raw === '') return null;
     const other = it.size_with ? get(ctx.content, it.size_with.slot) : undefined;
-    const size = it.size_with && other ? it.size_with.size : it.size && it.size > 0 ? it.size : DEFAULT_SIZE[it.type];
+    const asked = it.size_with && other ? it.size_with.size : it.size && it.size > 0 ? it.size : DEFAULT_SIZE[it.type];
+    const size = it.type === 'headline' || it.type === 'flag' ? asked * titleShare : asked;
     const gap = i === 0 ? 0 : it.space_before !== undefined && it.space_before >= 0 ? it.space_before : DEFAULT_GAP[it.type];
     let node: React.ReactNode = null;
     if (it.type === 'tag') node = <Tag ctx={ctx} text={str(raw)} size={size} maxW={maxW} />;
-    else if (it.type === 'headline') node = <Headline ctx={ctx} text={str(raw)} size={size * titleShare} maxW={maxW} scale={scale} />;
+    else if (it.type === 'headline') node = <Headline ctx={ctx} text={str(raw)} size={size} maxW={maxW} scale={scale} />;
     else if (it.type === 'body' || it.type === 'note') {
       const f = it.type === 'note' ? ctx.faces.label : ctx.faces.body;
       const ink = parseHex(color(ctx, 'ink'));

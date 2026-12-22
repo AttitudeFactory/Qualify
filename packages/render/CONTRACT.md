@@ -257,7 +257,7 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
     With it, also: a tag too long for its line takes two; a wide element tilts less, so its ends
     do not cover its neighbours; a price too wide puts the currency code (then the symbol too) on a
     row of its own, its second price below, and a circle that would draw its amount under 75 % of its size becomes
-    a plain banner; a plain price uses the whole width; a stamp widens for a long word, up to 1.75 times; a word wider than its column shrinks.
+    a plain banner; a plain price uses the whole width and, under 60 %, takes the banner too; a stamp widens for a long word, up to 1.75 times; a word wider than its column shrinks.
   - `contain_logo`: the logo fits whole inside its box, whatever its proportions. Without it the
     box gives only the width. A logo 2.5 times wider than tall, or the reverse of 1:2.2, takes the
     box its recipe keeps for that shape (`wide_logo_box`, `tall_logo_box`, also on the texts that
