@@ -497,7 +497,33 @@ class WhatsAppFlow(Base):
         CheckConstraint(
             "jsonb_typeof(validation_errors) = 'array'", name="ck_wa_flow_errors_array"
         ),
+        # 0203 (m-25379645): the order form behind the Flow.
+        UniqueConstraint("id", "tenant_id", name="uq_wa_flow_id_tenant"),
+        ForeignKeyConstraint(
+            ["replaced_by_flow_id", "tenant_id"],
+            ["whatsapp_flows.id", "whatsapp_flows.tenant_id"],
+            name="fk_wa_flow_replaced_by_tenant",
+        ),
+        CheckConstraint(
+            "(spec IS NULL) = (spec_hash IS NULL) AND (spec IS NULL) = (spec_version IS NULL)",
+            name="ck_wa_flow_spec_triple",
+        ),
+        CheckConstraint(
+            "spec IS NULL OR jsonb_typeof(spec) = 'object'", name="ck_wa_flow_spec_object"
+        ),
+        CheckConstraint(
+            "(replaced_by_flow_id IS NULL) = (replaced_at IS NULL)",
+            name="ck_wa_flow_replaced_pair",
+        ),
+        CheckConstraint("endpoint_mode IN ('none', 'live')", name="ck_wa_flow_endpoint_mode"),
         Index("ix_wa_flow_tenant", "tenant_id"),
+        Index(
+            "uq_wa_flow_phone_spec",
+            "phone_number_row_id",
+            "spec_hash",
+            unique=True,
+            postgresql_where=sql_now("status <> 'DEPRECATED'"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -526,6 +552,14 @@ class WhatsAppFlow(Base):
     pipeline_version: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(server_default=sql_now("now()"), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(server_default=sql_now("now()"), nullable=False)
+    spec: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    spec_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    spec_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    replaced_by_flow_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    endpoint_mode: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=sql_now("'none'")
+    )
 
 
 class WhatsAppOptIn(Base):
