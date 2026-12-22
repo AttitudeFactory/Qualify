@@ -22,6 +22,102 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="recorte-005"></a>
+
+## RECORTE-005 — ¿Sirve la regla nueva del recorte (`recorte-key-3`) con fotos que nadie ha visto? (m-25042551, m-25192168) — 2026-12-22 · TOPE US$1,20
+
+> **Reglas escritas y commiteadas antes de la primera llamada pagada.** Los resultados van debajo, en
+> «Resultado», sin tocar las reglas.
+
+- **Por qué:** RECORTE-004 (rama `docs/m-25192168-recorte-004`) no confirmó la regla anterior. La
+  nueva se ajustó mirando esas mismas fotos, así que no está probada
+  (`docs/decision-recorte-de-producto.md` §9).
+- **Código:** `packages/api/evals/sistema_visual/recorte005.py`. No copia la regla: corre
+  `ProductCutoutService` y `ProductCutoutExecutor`, el mismo código del worker (clave, llamada,
+  `judge_cut`, segundo intento, contorno, el mejor intento). Solo cambia dónde se guarda: disco local
+  en lugar de R2 y de la base de datos.
+- **Ajustes del producto:** `dola-seedream-5-0-pro-260628`, 1K, `recorte-foto-v2`, `recorte-key-3`,
+  precios `v11`; contorno con `claude-sonnet-5-5`, esfuerzo `low`, `recorte-contorno-v2`,
+  `recorte-outline-1`.
+- **Tope en el código:** antes de cada POST, también de los reintentos, se anota en disco el peor
+  precio (US$0,045 la imagen, US$0,073 el contorno) y se niega el que pase de US$1,20. El contorno se
+  ajusta después a lo que cobró. Probado sin red con proveedores simulados, incluida una conexión
+  cortada.
+
+### Paso 1, sin costo: los pares guardados (datos de ajuste, no prueban nada)
+
+55 pares de RECORTE-002, 003 y 004 en verde o magenta, pasados por `judge_cut` (los 12 en azul no
+aplican). «Malo» es una falla notoria.
+
+| | El aviso saltó | No saltó |
+|---|---|---|
+| Malo según la etiqueta humana de entonces (23) | 6 | **17** |
+| Bueno según esa etiqueta (32) | 1 | 31 |
+
+- **Acuerdo: 37 de 55.** De los 17 sin aviso, el borde nuevo arregla 6 a la vista; **11 siguen mal**.
+- Con los recortes nuevos y solo la clave que elige la regla (36 pares): el aviso salta en 2, los dos
+  malos, y **calla en 3 malos**: una máquina que quedó de fondo, una escena, y una copa con el pie de
+  vidrio verde: **el recorte se come el pie y deja tiras negras**. Esa última no la vio nadie antes,
+  porque RECORTE-003 la miró sin el recorte de sombras.
+- El aviso mide la clave que **sobra**. No puede ver producto que **falta**, sombras de otro tono ni
+  objetos de más.
+
+### Reglas del paso 2
+
+**Fotos:** 12, de 3 negocios, ninguna usada en RECORTE-001 a 004. Se comparó el SHA-256 y una huella
+visual (dHash de 256 bits) contra todas las anteriores: ningún archivo igual y la más parecida a 103
+bits de distancia. Además se miraron: se descartaron 2 recortes de una foto ya usada, 5 tomas GoPro
+de escenas ya usadas y las fotos con caras.
+
+| Foto | Negocio | Qué es | Origen | Verde en el centro |
+|---|---|---|---|---|
+| R01 | 1 · bebidas y cerámica | 2 vasos plásticos con hielo, limón y pitillo, al sol | teléfono | 0 % |
+| R02 | 1 | 2 vasos, uno en la mano, contraluz | teléfono | 0 % |
+| R03 | 1 | vaso rojo en mesa oscura | teléfono | 0 % |
+| R04 | 1 | vaso azul con sombra dura y utensilio al lado | teléfono | 0 % |
+| R05 | 1 | vaso morado con gomitas verdes y pitillo azul | teléfono | 1,0 % |
+| R06 | 1 | vaso morado sostenido con la mano, en la calle | cuadro de video, 480 px | 0,1 % |
+| R07 | 1 | figura de cerámica pintada, fondo oscuro | teléfono | 0 % |
+| R08 | 1 | varias figuras blancas sobre mesa clara | cuadro de video, 480 px | 0 % |
+| R09 | 2 · jugos | botellas en hielo dentro de una cesta, con un subtítulo encima | cuadro de video, 480 px | 0 % |
+| R10 | 3 · comida rápida | bolsa de papel con etiqueta, local de fondo | GoPro | 0 % |
+| R11 | 3 | shawarma con lechuga sobre madera | banco, de su carta | 0 % |
+| R12 | 3 | tazón con lechuga y aguacate | banco, de su carta | 0,6 % |
+
+La regla elige **verde en las 12**: el magenta solo se verá si salta un segundo intento.
+
+**Cómo corre:** cada foto como recién subida. La imagen que se juzga es **la que vería el dueño**. Si no
+queda ninguna, se cuenta como «sin recorte» (se usa la foto completa), ni buena ni mala. Si sobra tope, se
+pide además el contorno de las fotos resueltas por color (el botón «Probar de otra forma»): es
+informativo y no cuenta para el veredicto.
+
+**Cómo se juzga:** cada imagen recibe un código al azar, junto con las de contorno. Se mira al lado de la
+original, sobre un fondo de marca claro y uno oscuro, a tamaño de teléfono (pieza de 1080 px vista a
+540) y completa (1080). La corrida no imprime qué camino la hizo, y la llave de los códigos se abre
+después de escribir las etiquetas. El contorno se puede adivinar por el aspecto; se acepta y se dice.
+
+| Falla | Qué es |
+|---|---|
+| **Fondo o borde** | Sombra, mesa, mano, utensilio, subtítulo u otro objeto que no es producto; color de la clave en el borde o a través del vaso; borde serruchado, orla o huecos. Se anota aparte si se ve a tamaño de teléfono o solo completa |
+| **Cambiado** | Seedream cambió cantidad, forma, color, envase o texto legible, o inventó algo |
+| **Comido** | Falta una parte del producto por el recorte por color o por el contorno |
+
+Pueden quedar el plato, el papel, el hielo y la cesta en que se sirve o se muestra. Completar lo que la
+foto cortaba o la mano tapaba no es falla.
+
+**Vara.** La regla queda **confirmada** solo si se cumplen las tres sobre las imágenes finales de las 12
+(más estricta que «de cada 10»):
+
+1. fondo o borde mal a tamaño de teléfono, en cualquiera de los dos fondos: **≤ 1**;
+2. producto cambiado: **≤ 1**;
+3. producto comido: **0**.
+
+**Aparte, sin vara:** cuántos recortes malos llegan al dueño **sin que salte ningún aviso**.
+
+**Un solo juez,** el mismo agente que escribió las reglas.
+
+---
+
 <a id="referentes-pais-001"></a>
 
 ## REFERENTES-PAIS-001 — País de una cuenta por IA, solo con evidencia escrita (RF-12, m-25119986) — 2026-11-30 · PASA: precisión del país en test 1,00 (set nuevo) y 0,97 (set viejo) frente a 0,95; rubro 0,88; `encaja` y trampas sin regresión; US$0,33
