@@ -67,6 +67,7 @@ from qualify_api.creative.plan_blocks import ClipBlocks
 from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT  # the server's own words
 from qualify_api.creative.queue_visibility import CANCEL_NOT_AVAILABLE, QueueCancellationUnavailable
 from qualify_api.creative.service import (
+    KEPT_PREVIOUS_PREFIX,
     ApprovalBlocked,
     BrandNotReady,
     DraftEditConflict,
@@ -20599,17 +20600,31 @@ class CreativeState(rx.State):
                     # still the draft on screen? then its detail is refreshed; otherwise
                     # the poll only waits for the end to say so
                     on_screen = self._poll_on_screen(polling_id)
+                    current = on_screen and not (
+                        self.draft and self.draft.viewing_previous_version
+                    )
                     if on_screen:
                         self.poll_elapsed_label = f"{int(time.monotonic() - started)} s"
                     if vm is not None:
-                        if on_screen and not (self.draft and self.draft.viewing_previous_version):
+                        if current:
                             self._apply_detail(vm)
                         if not vm.is_drafting:
-                            outcome = "failed" if vm.is_failed else "ready"
+                            # a new version that did not come out leaves the previous one
+                            # `generated`, told only by its note
+                            kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
+                            outcome = "failed" if vm.is_failed or kept else "ready"
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
-                    if on_screen and vm is not None and vm.can_finish_gallery:
+                    if current and vm is not None:
+                        # read while `drafting`: what approving and another version use
+                        # are only true now (m-25367033)
+                        await self._load_regen_creations(tenant_id, ids[1], draft_id)
+                        await self._load_approval_videos(tenant_id, draft_id)
+                        await self._load_recreate_note(
+                            tenant_id, ids[1], draft_id, vm.video_draft.expired
+                        )
+                    elif on_screen and vm is not None and vm.can_finish_gallery:
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
                     for event in _generation_done_events(outcome, source="draft"):
                         yield event

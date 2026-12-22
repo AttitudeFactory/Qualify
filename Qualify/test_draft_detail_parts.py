@@ -160,6 +160,9 @@ def _creative(
     # the dynamic route arg `/drafts/[draft_id]` installs (no app in these tests)
     route_text = raw if raw is not None else ("" if route is None else str(route))
     monkeypatch.setattr(CreativeState, "draft_id", route_text, raising=False)
+    # what a poll that lands reads again (no database here)
+    monkeypatch.setattr(creative_state_module, "approval_videos", lambda *args: None)
+    monkeypatch.setattr(creative_state_module, "regeneration_creations", lambda *args: None)
     state = CreativeState()
     state.draft = _parent()
     return state
