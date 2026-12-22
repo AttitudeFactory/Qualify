@@ -26,6 +26,7 @@ from httpx import Response
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 
 from qualify_api.catalog.models import BrandProduct, BrandProductCategory
 from qualify_api.connections.crypto import DevEncryptor
@@ -35,7 +36,7 @@ from qualify_api.http.app import create_app
 from qualify_api.tenancy.models import Brand, Tenant, User
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
 from qualify_api.whatsapp.flow_endpoint import LOAD_FAILED
-from qualify_api.whatsapp.flow_keys import FlowKeyService
+from qualify_api.whatsapp.flow_keys import FlowKeyService, private_keys_for_number
 from qualify_api.whatsapp.flow_token import sign_flow_token
 from qualify_api.whatsapp.models import WhatsAppFlow, WhatsAppPhoneNumber
 
@@ -284,6 +285,21 @@ def test_a_flow_of_another_waba_is_refused(phone: Phone, shop: Shop) -> None:
     assert phone.post({"action": "INIT", "flow_token": phone.token}).status_code == 427
 
 
+def test_a_disconnected_number_is_refused(phone: Phone, shop: Shop) -> None:
+    _product(shop, "Arepa")
+    init = {"action": "INIT", "flow_token": phone.token}
+    for status, answered in (("active", 200), ("degraded", 200), ("revoked", 427)):
+        with tenant_session(shop.tenant) as session:
+            session.execute(
+                text(
+                    "UPDATE social_connections SET status = :status WHERE id = (SELECT "
+                    "connection_id FROM whatsapp_phone_numbers WHERE id = :phone)"
+                ),
+                {"status": status, "phone": shop.phone},
+            )
+        assert phone.post(init).status_code == answered
+
+
 async def test_a_phone_with_the_previous_key_still_works_after_a_rotation(
     phone: Phone, shop: Shop, http: TestClient
 ) -> None:
@@ -314,6 +330,17 @@ def test_a_database_that_does_not_answer_is_a_message_within_the_budget(
     assert failed["data"]["error_message"] == LOAD_FAILED
     assert elapsed < whatsapp_routes.FLOW_BUDGET_SECONDS + 0.5
     assert phone.titles() == ["Arepa — $ 6.000"]
+
+
+def test_a_key_read_that_hangs_is_stopped_by_the_database(phone: Phone, shop: Shop) -> None:
+    with create_engine(os.environ["QUALIFY_MIGRATION_DSN"]).begin() as conn:
+        conn.execute(text("LOCK TABLE whatsapp_flow_keys IN ACCESS EXCLUSIVE MODE"))
+        started = time.perf_counter()
+        with pytest.raises(OperationalError, match="statement timeout"):
+            private_keys_for_number(tenant_id=shop.tenant, phone_row_id=shop.phone)
+        assert time.perf_counter() - started < whatsapp_routes.FLOW_BUDGET_SECONDS + 0.5
+        assert phone.post({"action": "ping"}).status_code == 421
+    assert phone.post({"action": "ping"}).status_code == 200
 
 
 def test_local_latency_p90(phone: Phone, shop: Shop, capsys: pytest.CaptureFixture[str]) -> None:

@@ -61,6 +61,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from decimal import Decimal
 from typing import Final, Literal
@@ -208,14 +209,10 @@ async def receive_webhook(
 FLOW_BUDGET_SECONDS: Final = 2.0
 
 
-async def _read_capped(request: Request) -> bytes | None:
-    """The raw body, or `None` as soon as it passes the cap."""
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_BODY_BYTES:
-            return None
-    return bytes(body)
+#: Its own few threads, so a database that hangs never takes the ones the media routes use
+#: (`asyncio.to_thread`). An abandoned call ends by its statement timeout; one still queued
+#: when its budget runs out never starts.
+_FLOW_THREADS: Final = ThreadPoolExecutor(max_workers=4, thread_name_prefix="flow-data")
 
 
 def _open_flow_request(body: bytes, tenant_id: UUID, phone_row_id: UUID) -> FlowRequest:
@@ -248,9 +245,7 @@ async def flow_data(
             (time.perf_counter() - started) * 1000,
         )
 
-    body = await _read_capped(request)
-    if body is None:
-        return Response(status_code=413)
+    body = await read_body(request, MAX_BODY_BYTES)
     if not verify_signature(
         body=body,
         signature_header=request.headers.get("x-hub-signature-256"),
@@ -259,12 +254,13 @@ async def flow_data(
         log("bad_signature", logging.WARNING)
         return Response(status_code=432)
 
-    # `asyncio.to_thread`, not `run_in_threadpool`: that one waits for the thread when it is
-    # cancelled, so the budget would not hold.
-    deadline = asyncio.get_running_loop().time() + FLOW_BUDGET_SECONDS
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + FLOW_BUDGET_SECONDS
     try:
         async with asyncio.timeout_at(deadline):
-            opened = await asyncio.to_thread(_open_flow_request, body, tenant_id, phone_row_id)
+            opened = await loop.run_in_executor(
+                _FLOW_THREADS, _open_flow_request, body, tenant_id, phone_row_id
+            )
     except FlowDecryptError as exc:
         log(f"undecryptable_{exc.stage}", logging.WARNING)
         return Response(status_code=421)
@@ -292,7 +288,7 @@ async def flow_data(
             log(f"client_error_{error if known else 'unreadable'}", logging.WARNING)
             return reply(content)
         async with asyncio.timeout_at(deadline):
-            offer = await asyncio.to_thread(load_offer, claims, phone_row_id)
+            offer = await loop.run_in_executor(_FLOW_THREADS, load_offer, claims, phone_row_id)
         content = answer(payload, offer)
     except FlowTokenRejected:
         log("token_rejected", logging.WARNING)

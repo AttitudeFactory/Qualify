@@ -10,13 +10,15 @@ Served by `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`
 
 1. `PRODUCTO`, the entry screen.
    - data: `mensaje` (a text to show, never empty) and `productos`, 1 to 200 items
-     `{"id", "title"}` for a required **Dropdown** named `producto`.
+     `{"id", "title", "description"}` for a required **Dropdown** named `producto`;
+     `description` is the whole product name.
    - footer: `data_exchange` with `{"producto": "${form.producto}"}`.
 2. `CANTIDAD`, `refresh_on_back: true`: the ONLY screen that sets it, so `BACK` always means
    «show `PRODUCTO` again».
-   - data: `resumen` («Arepa — $ 6.000», the whole name), `precio` (the amount shown,
-     `"6000.00"`, or `""` for a product without a price) and `cantidades`, 1 to 200 items
-     `{"id": "1", "title": "1"}` for a required Dropdown named `cantidad`.
+   - data: `resumen` («Arepa — $ 6.000», the whole name), `precio` and `moneda` (what is
+     shown, `"6000.00"` and `"COP"`; `precio` is `""` for a product without a price) and
+     `cantidades`, 1 to 200 items `{"id": "1", "title": "1"}` for a required Dropdown named
+     `cantidad`.
    - footer: `navigate`, not an exchange.
 3. The spec's own screens without the product and quantity fields (one left empty is
    dropped), joined by `navigate`. **There is always at least one after `CANTIDAD`** (a
@@ -24,12 +26,13 @@ Served by `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`
    references. The last one is terminal and its footer is a `data_exchange` with
    `{"producto": "${screen.PRODUCTO.form.producto}", "cantidad":
    "${screen.CANTIDAD.form.cantidad}", "precio": "${screen.CANTIDAD.data.precio}",
-   "<key>": <every other field of the spec>}`.
+   "moneda": "${screen.CANTIDAD.data.moneda}", "<key>": <every other field of the spec>}`.
 
 `SUCCESS` closes it. The `nfm_reply` then carries `flow_token`, `producto` (the NAME, what the
 order parser reads), `product_id`, `cantidad`, `unit_price` + `currency` (absent without a
-price) and the spec's other keys. `unit_price` is the price the customer SAW, echoed by the
-phone: the webhook compares it with the Galería (E-5), never trusts it.
+price) and the spec's other keys. `unit_price` and `currency` are what the customer SAW, echoed
+by the phone. **E-5 must check `product_id` (of the number's brand), `unit_price` and `currency`
+against the Galería again**: nothing in an `nfm_reply` is trusted.
 
 **When something is wrong** the same screen comes back with `error_message`. Without a list to
 show (no products, or the database failed) `productos` is the single item `RELOAD_ID`: choosing
@@ -37,11 +40,13 @@ it asks for the list again, because a Dropdown cannot be empty.
 
 **Limits.** Meta allows 200 options per Dropdown and 30 characters per title: with more
 products the first 200 in the catalog's order are offered and `mensaje` says so; a long name is
-cut and its price kept. The quantity goes up to the stock, or to 200 without stock control.
+cut and its price kept (a price too long to fit is only in `resumen`). The quantity goes up to
+the stock, or to 200 without stock control.
 
 From Meta's docs, not checked live (E-0): the claim of `flow_token_signature` that holds the
-token (read as `flow_token`), which requests carry it (verified when present; the whole body
-is signed anyway), and that a screen may be answered with `error_message` alone.
+token (read as `flow_token`; a valid signature without it is accepted and logged, since the
+whole body is signed anyway), which requests carry it (verified when present), and that a
+screen may be answered with `error_message` alone.
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -62,6 +68,8 @@ from sqlalchemy import and_, or_, select, text
 from qualify_api.catalog.models import BrandProduct, BrandProductCategory
 from qualify_api.catalog.order import order_catalog
 from qualify_api.catalog.read import price_label
+from qualify_api.connections.fsm import ConnectionStatus
+from qualify_api.connections.models import SocialConnection
 from qualify_api.whatsapp.flow_builder import (
     MAX_OPTION_TITLE_CHARS,
     MAX_PRODUCT_CHARS,
@@ -71,11 +79,16 @@ from qualify_api.whatsapp.flow_builder import (
 from qualify_api.whatsapp.flow_token import FlowTokenClaims, verify_flow_token
 from qualify_api.whatsapp.models import WhatsAppFlow, WhatsAppPhoneNumber
 
+logger = logging.getLogger(__name__)
+
 SCREEN_PRODUCT: Final = "PRODUCTO"
 SCREEN_QUANTITY: Final = "CANTIDAD"
 RELOAD_ID: Final = "recargar"
 #: https://developers.facebook.com/docs/whatsapp/flows/reference/components (Dropdown).
 MAX_DROPDOWN_OPTIONS: Final = 200
+MAX_DESCRIPTION_CHARS: Final = 300
+#: Least room for a product's name next to its price: any price of the catalog leaves 9.
+_MIN_NAME_CHARS: Final = 8
 #: Under the route's own budget, so an abandoned read does not hold its connection.
 _STATEMENT_TIMEOUT_MS: Final = "1500"
 
@@ -125,8 +138,8 @@ class Offer:
 # --- who is asking ----------------------------------------------------------------------
 
 
-def _signed_token(jwt: Any, app_secret: str) -> Any:
-    """The `flow_token` inside Meta's HS256 JWT, `None` when the JWT is not valid."""
+def _signed_claims(jwt: Any, app_secret: str) -> dict[str, Any] | None:
+    """The claims of Meta's HS256 JWT, `None` when the JWT is not valid."""
 
     def part(value: str) -> bytes:
         return base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
@@ -139,7 +152,8 @@ def _signed_token(jwt: Any, app_secret: str) -> Any:
             return None
         if json.loads(part(header))["alg"] != "HS256":
             return None
-        return json.loads(part(claims))["flow_token"]
+        decoded = json.loads(part(claims))
+        return decoded if isinstance(decoded, dict) else None
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
 
@@ -151,8 +165,15 @@ def check_token(payload: Mapping[str, Any], *, tenant_id: UUID, app_secret: str)
     if claims is None or claims.tenant_id != tenant_id:
         raise FlowTokenRejected
     jwt = payload.get("flow_token_signature")
-    if jwt is not None and _signed_token(jwt, app_secret) != token:
-        raise FlowTokenRejected
+    if jwt is not None:
+        signed = _signed_claims(jwt, app_secret)
+        if signed is None or signed.get("flow_token", token) != token:
+            raise FlowTokenRejected
+        if "flow_token" not in signed:
+            logger.warning(
+                "whatsapp flow data: flow_token_signature without flow_token; claims=%s",
+                sorted(signed),
+            )
     return claims
 
 
@@ -161,7 +182,7 @@ def check_token(payload: Mapping[str, Any], *, tenant_id: UUID, app_secret: str)
 
 def load_offer(claims: FlowTokenClaims, phone_row_id: UUID) -> Offer:
     """Read as the token's tenant (RLS). `FlowTokenRejected` when the Flow is not one of the
-    number's WABA."""
+    number's WABA or the number was disconnected."""
     with tenant_session(claims.tenant_id) as session:
         session.execute(
             text("SELECT set_config('statement_timeout', :ms, true)"),
@@ -176,7 +197,12 @@ def load_offer(claims: FlowTokenClaims, phone_row_id: UUID) -> Offer:
                     WhatsAppPhoneNumber.waba_id == WhatsAppFlow.waba_id,
                 ),
             )
-            .where(WhatsAppFlow.id == claims.flow_id, WhatsAppPhoneNumber.id == phone_row_id)
+            .join(SocialConnection, SocialConnection.id == WhatsAppPhoneNumber.connection_id)
+            .where(
+                WhatsAppFlow.id == claims.flow_id,
+                WhatsAppPhoneNumber.id == phone_row_id,
+                SocialConnection.status != ConnectionStatus.REVOKED,
+            )
         ).first()
         if row is None:
             raise FlowTokenRejected
@@ -228,6 +254,8 @@ def _price_suffix(product: OfferedProduct) -> str:
 def _title(product: OfferedProduct) -> str:
     suffix = _price_suffix(product)
     room = MAX_OPTION_TITLE_CHARS - len(suffix)
+    if room < _MIN_NAME_CHARS:  # a long currency code: never show a cut price
+        suffix, room = "", MAX_OPTION_TITLE_CHARS
     name = product.name
     return (name if len(name) <= room else f"{name[: room - 1].rstrip()}…") + suffix
 
@@ -246,12 +274,21 @@ def _product_screen(products: Sequence[OfferedProduct], error: str | None = None
             f"Te mostramos {len(offered)} de {len(products)} productos. "
             "Si no ves el tuyo, escríbenos por el chat."
         )
-    options = [{"id": p.id, "title": _title(p)} for p in offered]
+    options = [
+        {"id": p.id, "title": _title(p), "description": p.name[:MAX_DESCRIPTION_CHARS]}
+        for p in offered
+    ]
     return _screen(SCREEN_PRODUCT, {"mensaje": message, "productos": options}, error)
 
 
 def _reload_screen(message: str, error: str | None) -> dict[str, Any]:
-    options = [{"id": RELOAD_ID, "title": "Volver a cargar"}]
+    options = [
+        {
+            "id": RELOAD_ID,
+            "title": "Volver a cargar",
+            "description": "Pide la lista de productos otra vez",
+        }
+    ]
     return _screen(SCREEN_PRODUCT, {"mensaje": message, "productos": options}, error)
 
 
@@ -261,6 +298,7 @@ def _quantity_screen(product: OfferedProduct) -> dict[str, Any]:
         {
             "resumen": product.name + _price_suffix(product),
             "precio": "" if product.price is None else str(product.price),
+            "moneda": product.currency,
             "cantidades": [
                 {"id": str(n), "title": str(n)} for n in range(1, product.max_quantity + 1)
             ],
@@ -339,5 +377,7 @@ def answer(payload: Mapping[str, Any], offer: Offer) -> dict[str, Any]:
     }
     seen = _seen_price(data.get("precio"))
     if seen is not None:
-        params |= {"unit_price": seen, "currency": product.currency}
+        currency = data.get("moneda")
+        known = isinstance(currency, str) and len(currency) <= 10
+        params |= {"unit_price": seen, "currency": currency if known else ""}
     return _screen("SUCCESS", {"extension_message_response": {"params": params}})

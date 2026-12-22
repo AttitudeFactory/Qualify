@@ -10,6 +10,7 @@ import hmac
 import json
 import logging
 import os
+import threading
 import time
 from decimal import Decimal
 from typing import Any
@@ -200,7 +201,7 @@ def test_metas_token_signature_is_checked_when_present(endpoint: Endpoint, token
         _jwt({"flow_token": token}, secret="other"),
         _jwt({"flow_token": "another"}),
         _jwt({"flow_token": token}, alg="none"),
-        _jwt({}),
+        _jwt({"flow_token": None}),
         good.rpartition(".")[0] + ".",
         "",
         "a.b.c",
@@ -210,6 +211,16 @@ def test_metas_token_signature_is_checked_when_present(endpoint: Endpoint, token
     for signature in bad:
         body = endpoint.envelope(init | {"flow_token_signature": signature})
         assert endpoint.post(body).status_code == 427, signature
+
+
+def test_a_signature_without_the_token_is_accepted_and_logged_without_values(
+    endpoint: Endpoint, token: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    signature = _jwt({"token_of_meta": "a-value"})
+    request = {"action": "INIT", "flow_token": token, "flow_token_signature": signature}
+    assert endpoint.ask(request)["screen"] == "PRODUCTO"
+    assert "claims=['token_of_meta']" in caplog.text
+    assert "a-value" not in caplog.text
 
 
 def test_a_client_error_notice_is_acknowledged(
@@ -257,8 +268,8 @@ def test_opening_or_going_back_shows_the_products_with_prices(
         "data": {
             "mensaje": "Elige tu producto.",
             "productos": [
-                {"id": "p-arepa", "title": "Arepa — $ 6.000"},
-                {"id": "p-jugo", "title": "Jugo"},
+                {"id": "p-arepa", "title": "Arepa — $ 6.000", "description": "Arepa"},
+                {"id": "p-jugo", "title": "Jugo", "description": "Jugo"},
             ],
         },
     }
@@ -278,7 +289,8 @@ def _send(token: str, **data: Any) -> dict[str, Any]:
         "action": "data_exchange",
         "screen": "PASO_A",
         "flow_token": token,
-        "data": {"producto": "p-arepa", "cantidad": "2", "precio": "6000.00"} | data,
+        "data": {"producto": "p-arepa", "cantidad": "2", "precio": "6000.00", "moneda": "COP"}
+        | data,
     }
 
 
@@ -288,6 +300,7 @@ def test_the_quantity_stops_at_the_stock(endpoint: Endpoint, token: str) -> None
         "data": {
             "resumen": "Arepa — $ 6.000",
             "precio": "6000.00",
+            "moneda": "COP",
             "cantidades": [{"id": str(n), "title": str(n)} for n in (1, 2, 3)],
         },
     }
@@ -331,7 +344,9 @@ def test_the_order_carries_the_price_the_customer_saw(endpoint: Endpoint, token:
         sent = endpoint.ask(_send(token, **data))
         return sent["data"]["extension_message_response"]["params"]
 
-    assert params(precio="5500.00")["unit_price"] == "5500.00"
+    seen = params(precio="5500.00", moneda="USD")
+    assert (seen["unit_price"], seen["currency"]) == ("5500.00", "USD")
+    assert params(moneda=7)["currency"] == ""
     for unreadable in ("", "NaN", "gratis", 7, None):
         assert "unit_price" not in params(precio=unreadable)
 
@@ -377,8 +392,26 @@ def test_more_products_than_a_dropdown_holds(
     assert data["mensaje"].startswith("Te mostramos 200 de 230 productos.")
     assert data["productos"][0]["title"] == "Combo famili… — $ 1.234.567,50"
     assert len(data["productos"][0]["title"]) == 30
+    assert data["productos"][0]["description"] == name
     quantity = endpoint.ask(_choose(token, "p0"))["data"]
     assert quantity["resumen"] == f"{name} — $ 1.234.567,50"
+
+
+def test_an_unknown_long_currency_never_breaks_the_title_limit(
+    endpoint: Endpoint, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    price, name = Decimal("9999999999.99"), "Combo familiar con papas y gaseosa"
+    _sell(
+        monkeypatch,
+        OfferedProduct("p0", name, price, "PESOS COLOMBIANOS", None),
+        OfferedProduct("p1", name, price, "COP", None),
+    )
+    titles = [
+        p["title"]
+        for p in endpoint.ask({"action": "INIT", "flow_token": token})["data"]["productos"]
+    ]
+    assert titles == ["Combo familiar con papas y ga…", "Combo fa… — $ 9.999.999.999,99"]
+    assert [len(t) for t in titles] == [30, 30]
 
 
 def test_without_products_the_list_offers_to_load_again(
@@ -423,6 +456,20 @@ def test_a_slow_read_is_answered_inside_the_budget(
         assert failed["data"]["error_message"] == LOAD_FAILED
         monkeypatch.setattr(whatsapp_routes, "private_keys_for_number", lambda **_: time.sleep(1.5))
         assert endpoint.post(endpoint.envelope({"action": "ping"})).status_code == 421
+
+
+def test_a_hung_database_does_not_take_the_shared_threads(
+    endpoint: Endpoint, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names: list[str] = []
+
+    def load(*_: Any) -> Offer:
+        names.append(threading.current_thread().name)
+        return Offer((AREPA,), KEYS)
+
+    monkeypatch.setattr(whatsapp_routes, "load_offer", load)
+    endpoint.ask({"action": "INIT", "flow_token": token})
+    assert names[0].startswith("flow-data")
 
 
 def test_the_logs_never_carry_the_payload_the_token_or_a_key(
