@@ -810,3 +810,32 @@ def test_the_tile_says_what_each_button_does() -> None:
     assert "Ver c\\u00f3mo va" in tile or "Ver cómo va" in tile
     item = str(_media_tile(CatalogState.products[0].media[0]))
     assert "Quitar foto" in item and "catalog_cutout_state.on" in item
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("read", ["default_brand_id", "acting_user_id"])
+async def test_create_loads_when_the_session_cannot_be_read(
+    world: World, monkeypatch: pytest.MonkeyPatch, on: bool, read: str
+) -> None:
+    def boom(_t: UUID) -> UUID:
+        raise RuntimeError("db")
+
+    world.ready()
+    world.on = on
+    monkeypatch.setattr(module, read, boom)
+    state = CatalogCutoutState()
+    assert await _call(CatalogCutoutState.arrive_create, state) is None
+    assert state.create_warn_ids == [] and not state.open
+
+
+@pytest.mark.parametrize("handler", ["soft_action", "solid_action"])
+async def test_a_decision_on_a_cutout_no_longer_on_screen_does_nothing(
+    world: World, handler: str
+) -> None:
+    first, second = world.ready("Uno"), world.ready("Dos")
+    stale = str(world.view(first).cutout.id)
+    state = await _opened(second)
+    _load(state)
+    await _run(getattr(CatalogCutoutState, handler), state, cutout_id=stale)
+    assert world.view(first).state == world.view(second).state == pc.STATE_READY
+    assert not state.saving and not state.ended and state.shown.media_id == second

@@ -19,7 +19,8 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Literal
+from enum import Enum
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import reflex as rx
@@ -47,6 +48,15 @@ _POLL_LIMIT = 200
 _PROCESS = PROCESS
 #: The answers that may be given about a cutout the owner could not see.
 _UNSEEN_OK = frozenset({vm.USE_WHOLE, vm.STOP_USING})
+
+
+class _NoIds(Enum):
+    """Why `_ids` has none to give."""
+
+    #: No session or the switch off: nothing to do and nothing to say.
+    OFF = "off"
+    #: They could not be read: a tap must say so (`_unreadable`).
+    UNREADABLE = "unreadable"
 
 
 def _try_other_way(
@@ -212,9 +222,8 @@ class CatalogCutoutState(rx.State):
             return False
         return visit is None or visit == self._visit
 
-    async def _ids(self) -> tuple[UUID, UUID, UUID | None] | Literal[False] | None:
-        """(tenant, brand, acting user). None: no session or the switch off, nothing to say.
-        False: they could not be read, and a tap must say so (`_unreadable`). Never raises."""
+    async def _ids(self) -> tuple[UUID, UUID, UUID | None] | _NoIds:
+        """(tenant, brand, acting user), or why there are none. Never raises."""
         async with self:
             auth = await self.get_state(AuthState)
             session_tenant_id = auth.session_tenant_id
@@ -227,18 +236,18 @@ class CatalogCutoutState(rx.State):
                 catalog = await self.get_state(CatalogState)
                 catalog.cutout_review_count = 0
                 catalog.cutouts_on = False
-            return None
+            return _NoIds.OFF
         try:
             brand_id = await asyncio.to_thread(default_brand_id, tenant_id)
             if brand_id is None:
-                return False
+                return _NoIds.UNREADABLE
             user_id = await asyncio.to_thread(acting_user_id, tenant_id)
         except Exception as exc:  # noqa: BLE001 — the caller says so to the owner
             logger.warning("cutout session read failed: %s", type(exc).__name__)
-            return False
+            return _NoIds.UNREADABLE
         async with self:
             if not await self._current(tenant_id):
-                return None
+                return _NoIds.OFF
             self.on = True
         return tenant_id, brand_id, user_id
 
@@ -305,7 +314,7 @@ class CatalogCutoutState(rx.State):
     async def arrive_create(self) -> None:
         """/create: which products still have their main photo's cutout to review."""
         ids = await self._ids()
-        if ids is not None:
+        if not isinstance(ids, _NoIds):  # a notice only: /create never fails for it
             await self._reload(ids[0], ids[1])
 
     # -- open and close -------------------------------------------------------------------
@@ -465,8 +474,8 @@ class CatalogCutoutState(rx.State):
     async def open_one(self, media_id: str, origin: str = "") -> AsyncIterator[Any]:
         visit = await self._ticket()
         ids = await self._ids()
-        if not ids:
-            if ids is False:
+        if isinstance(ids, _NoIds):
+            if ids is _NoIds.UNREADABLE:
                 for event in await self._unreadable(visit, origin=str(origin)):
                     yield event
             return
@@ -489,8 +498,8 @@ class CatalogCutoutState(rx.State):
         """«Quitar el fondo»: ask for it, then show it being cut."""
         visit = await self._ticket()
         ids = await self._ids()
-        if not ids:
-            if ids is False:
+        if isinstance(ids, _NoIds):
+            if ids is _NoIds.UNREADABLE:
                 for event in await self._unreadable(visit, origin=str(origin)):
                     yield event
             return
@@ -520,8 +529,8 @@ class CatalogCutoutState(rx.State):
     async def open_queue(self) -> AsyncIterator[Any]:
         visit = await self._ticket()
         ids = await self._ids()
-        if not ids:
-            if ids is False:
+        if isinstance(ids, _NoIds):
+            if ids is _NoIds.UNREADABLE:
                 for event in await self._unreadable(visit):
                     yield event
             return
@@ -564,11 +573,11 @@ class CatalogCutoutState(rx.State):
             visit = self._visit if same else self._visit + 1
             self._visit = visit
         ids = await self._ids()
-        if ids is False:
+        if ids is _NoIds.UNREADABLE:
             for event in await self._unreadable(visit):
                 yield event
             return
-        if ids is None or not await self._reload(ids[0], ids[1]):
+        if isinstance(ids, _NoIds) or not await self._reload(ids[0], ids[1]):
             return
         if same:
             events = await self._reread(ids[0], ids[1], shown_media, visit)
@@ -719,7 +728,7 @@ class CatalogCutoutState(rx.State):
             self._process = _PROCESS
             media_id, visit = self.shown.media_id, self._visit
         ids = await self._ids()
-        if not ids:
+        if isinstance(ids, _NoIds):
             async with self:
                 if self.open and self._visit == visit:
                     self.saving, self.error = False, vm.SAVE_FAILED
@@ -792,8 +801,8 @@ class CatalogCutoutState(rx.State):
                 yield event
             return
         ids = await self._ids()
-        if not ids:
-            if ids is False:
+        if isinstance(ids, _NoIds):
+            if ids is _NoIds.UNREADABLE:
                 for event in await self._unreadable(visit, close=False):
                     yield event
             return
@@ -831,7 +840,7 @@ class CatalogCutoutState(rx.State):
             self._left = False
         try:
             ids = await self._ids()
-            if not ids:
+            if isinstance(ids, _NoIds):
                 return
             tenant_id, brand_id, _ = ids
             from .catalog_state import CatalogState  # noqa: PLC0415 — cycle
