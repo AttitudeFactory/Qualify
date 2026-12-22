@@ -322,6 +322,10 @@ const widestWord = (ctx: Ctx, f: LoadedFace, text: string, size: number, weight:
 };
 
 // ------------------------------------------------------------------ text items
+/** `fitSize`, and `least` itself when that is what fits: its search steps over it. */
+const fitDownTo = (ctx: Ctx, f: LoadedFace, text: string, width: number, max: number, least: number, weight?: number): number | null =>
+  fitSize(f, text, width, max, least, weight) ?? (minText(ctx) && measure(f, text, least, weight) <= width ? least : null);
+
 const Tag: React.FC<{ctx: Ctx; text: string; size: number; maxW: number}> = ({ctx, text, size, maxW}) => {
   const t = ctx.comp.tag ?? {};
   const f = ctx.faces.label;
@@ -329,10 +333,10 @@ const Tag: React.FC<{ctx: Ctx; text: string; size: number; maxW: number}> = ({ct
   // padding .8em each side → the text gets maxW - 1.6em (+ shadow)
   const avail = maxW / 1.0 - 1.9 * size;
   const least = Math.max(size * 0.5, Math.min(size, stackText(ctx)));
-  const oneLine = fitSize(f, text, avail, size, least, 900);
+  const oneLine = fitDownTo(ctx, f, text, avail, size, least, 900);
   // with a least size, a tag that does not fit on one line takes two instead of shrinking
   const lines = oneLine === null && minText(ctx) ? evenLines(f, text, 900) : [text];
-  const fitted = lines.length > 1 ? fitSize(f, lines.reduce((a, b) => (measure(f, a, size, 900) > measure(f, b, size, 900) ? a : b)), avail, size, least, 900) : oneLine;
+  const fitted = lines.length > 1 ? fitDownTo(ctx, f, lines.reduce((a, b) => (measure(f, a, size, 900) > measure(f, b, size, 900) ? a : b)), avail, size, least, 900) : oneLine;
   if (fitted === null) ctx.emit({kind: 'scale', value: neededScale(avail, Math.max(...lines.map((l) => measure(f, l, size, 900))))});
   const s = fitted ?? least;
   const shown = lines.length > 1 ? lines.map((l, i) => <React.Fragment key={i}>{i ? <br /> : null}{caseOf(f, l)}</React.Fragment>) : caseOf(f, text);
@@ -384,7 +388,7 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
   // the widest faces need less than that share for a line of 16 letters, still well read
   const titleLeast = minText(ctx) ? Math.min(size, stackText(ctx)) : size * 0.4;
   const sizes = lines.map((l) => {
-    const fitted = fitSize(f, l, maxW, size, titleLeast);
+    const fitted = fitDownTo(ctx, f, l, maxW, size, titleLeast);
     if (fitted === null) ctx.emit({kind: 'scale', value: neededScale(maxW, measure(f, l, size))});
     return fitted ?? titleLeast;
   });

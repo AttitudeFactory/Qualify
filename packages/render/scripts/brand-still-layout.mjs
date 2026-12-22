@@ -168,11 +168,12 @@ for (const variant of library.variants.filter((v) => v.piece === 'product_hero')
 }
 
 // an outlined line is drawn only when it can be read, and measured as what it is
-const outlined = async (piece, id, title, second) =>
+const outlined = async (piece, id, title, second, [family, weight] = ['Archivo Black', 400]) =>
   (await draw(withRecipe(piece, recipeOf(id), (s) => {
     s.components.headline.variant = 'outline_second';
     s.components.headline.second_color = 'accent';
     s.colors.accent = second;
+    Object.assign(s.typography.display, {family, weight});
   }), piece, {...content, hours: {...content.hours, title}, story: {...content.story, title}})).report.layout.texts.find((t) => t.item === 'headline');
 const {outline_min_px: minPx, outline_min_contrast: minContrast} = library.legibility;
 const strong = await outlined('hours', 'hours.icon_corner', 'Horario|nuevo', '#ffffff');
@@ -190,7 +191,7 @@ const seams = (outline, filled) => {
   const [a, b] = [decodePng(outline), decodePng(filled)];
   const white = (png, x, y) => png.pixels[(y * png.width + x) * png.bpp] > 200;
   let inside = 0;
-  for (let y = 300; y < 900; y++)
+  for (let y = 300; y < 950; y++)
     for (let x = 60; x < 1020; x++) {
       if (!white(a, x, y)) continue;
       let deep = true;
@@ -209,8 +210,10 @@ for (const [family, {weights}] of faces) {
   const band = withRecipe('hours', recipeOf('hours.icon_corner'), style((s) => (s.components.headline.variant = 'highlight_second')));
   const {report} = await draw(band, 'hours', {...content, hours: {...content.hours, title}});
   expect(apart(report.layout) && report.smallest_text_scale >= library.min_text_scale, `${family}: accents and tails clear of the tag and the band`, report.layout.overlaps);
-  const plainTitle = (variant) => draw(withRecipe('hours', recipeOf('hours.icon_corner'), style((s) => {
-    s.components.headline.variant = variant;
+  // a title alone, its first line in the colour of the ground: only the second one is seen
+  const alone = {format: '4:5', blocks: [{type: 'text_stack', box: [0.07, 0.25, 0.86, 0.4], items: [{type: 'headline', slot: 'hours.title', size: 170}]}]};
+  const plainTitle = (variant) => draw(withRecipe('hours', alone, style((s) => {
+    Object.assign(s.components.headline, {variant, first_color: 'background'});
     Object.assign(s.colors, {accent: '#ffffff', background: '#101010', background_alt: '#101010', background_edge: '#101010', shadow: '#101010'});
     Object.assign(s.background, {base: 'solid', layers: []});
     s.shapes.shadow = 'none';
@@ -219,6 +222,9 @@ for (const [family, {weights}] of faces) {
   const lines = drawn.report.layout.texts.find((t) => t.item === 'headline').outline ? seams(await drawn.png(), await (await plainTitle('two_tone_stacked')).png()) : 0;
   expect(lines < 24, `${family}: no lines inside an outlined title`, lines);
 }
+
+const seamed = await outlined('hours', 'hours.icon_corner', 'Horario|nuevo', '#ffffff', ['Unbounded', 900]);
+expect(seamed.outline === null, 'a face with seams inside its letters is drawn filled', seamed);
 
 // the same layouts broken on purpose: the measure has to notice
 const headline = (layout) => layout.texts.find((t) => t.item === 'headline');
