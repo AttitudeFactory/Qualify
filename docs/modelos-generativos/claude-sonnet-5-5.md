@@ -8,6 +8,12 @@
 | Uso en Qualify | `qualify_api.whatsapp.menus.suggest_ai` (m-24936838): propone el saludo o una «respuesta de siempre» con la voz de la marca y solo con los datos que escribió el dueño. Versión de prompt `wa-suggest-1` (`PROMPT_VERSION`, va en el log de cada llamada). También lo usa «Mejorar mi texto» del generador (`creative/context_ai.py`, tres versiones desde `context-v4-three-versions`, escena sin texto desde `context-v5-scene-no-text`; ver «Uso MEJORAR-TEXTO-001» y «-002» abajo) |
 | Datos | Lo que el dueño escribió en la pantalla (datos del negocio, otras respuestas, el texto del campo) y la identidad de marca. Nada se guarda: la propuesta reemplaza el campo y el dueño la revisa |
 
+## Prueba RECORTE-005, contorno de producto — 2026-12-22 (m-25042551)
+
+`claude-sonnet-5-5`, esfuerzo `low`, `recorte-contorno-v2`, 12 fotos: **falló en las 12**. Deja fondo a
+la vista en todas y corta producto en 11. US$0,0099 y 5 a 14 s por foto; US$0,119384 en total. No
+sirve como alternativa al recorte por color. Detalle: [RECORTE-005](pruebas.md#recorte-005).
+
 ## Uso WA-SUG-001: costo por sugerencia (m-24936838), 2026-11-04
 
 **Costos medidos solo offline** (el uso real del 2026-11-05 está al final de esta sección, sin

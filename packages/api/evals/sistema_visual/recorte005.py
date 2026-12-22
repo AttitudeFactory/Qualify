@@ -224,7 +224,7 @@ class Product:
                 f"{self.label}.contorno",
                 ai.outline_quote_usd(),
             ),
-            claude_key=lambda: env["ANTHROPIC_API_KEY"],
+            claude_key=lambda: env[claude_tools.API_KEY_ENV],
             enabled=lambda _t: True,
         )
 

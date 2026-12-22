@@ -116,6 +116,79 @@ foto cortaba o la mano tapaba no es falla.
 
 **Un solo juez,** el mismo agente que escribió las reglas.
 
+### Resultado
+
+**`recorte-key-3` NO queda confirmada.** Falla dos de las tres varas.
+
+| Vara (12 imágenes finales) | Límite | Resultado | |
+|---|---|---|---|
+| Fondo o borde mal a tamaño de teléfono | ≤ 1 | **5** (R01, R02, R04, R08, R12) | No pasa |
+| Producto cambiado | ≤ 1 | **0** | Pasa |
+| Producto comido | 0 | **1** (R06, mordida pequeña) | No pasa |
+
+**Aparte:** 6 de 12 salen bien y **los 6 malos llegan al dueño sin ningún aviso**. Mirando la imagen
+completa, 8 de 12 tienen algún defecto de fondo o borde.
+
+| Foto | Camino | Teléfono | Completa | Cambiado | Comido | Qué se ve |
+|---|---|---|---|---|---|---|
+| R01 | verde | mal | mal | no | no | verde por dentro del borde de los dos vasos |
+| R02 | verde | mal | mal | no | no | franja verde por dentro del vaso rojo |
+| R03 | verde | bien | bien | no | no | limpio |
+| R04 | verde | mal | mal | no | no | verde por dentro del borde del vaso |
+| R05 | verde, aviso, magenta | bien | mal | no | no | muesca mínima en el borde |
+| R06 | verde | bien | mal | no | **sí** | falta un pedazo pequeño del borde azucarado verde |
+| R07 | verde | bien | bien | no | no | limpio; el blanco, apenas verdoso |
+| R08 | verde | mal | mal | no | no | mancha verde pequeña en un hueco (caso límite) |
+| R09 | verde | bien | mal | no | no | punto verde junto a la manija; quitó el subtítulo y completó la cesta |
+| R10 | verde | bien | bien | no | no | limpio |
+| R11 | verde, aviso, magenta | bien | bien | no | no | limpio; el papel, apenas rosado |
+| R12 | verde, aviso, magenta | mal | mal | no | no | borde serruchado, orla morada y restos magenta |
+
+El veredicto no depende del caso límite: sin R08 serían 4, todavía sobre la vara.
+
+**Por qué falla**
+
+1. **Vasos transparentes (3 de los 6 malos).** La clave se ve a través del plástico, pálida. `key_left`
+   dio 0,00–0,05 % en los tres, contra un umbral de 1 %: solo cuenta verde saturado.
+2. **El aviso saltó 3 veces y acertó 1.** En R05 el verde se había comido una gomita y el magenta lo
+   arregló. En R11 el primer recorte estaba bien: US$0,045 de más. **En R12 cambió un recorte mejor
+   por uno peor.** Confunde la lechuga y el aguacate con clave que sobra. Los tres descartados se
+   miraron después de abrir la llave, no a ciegas.
+3. **Producto comido:** nada lo mide (R06, 0,84 % de clave, bajo el umbral).
+
+**Contorno (`recorte-contorno-v2`, informativo): falló en las 12.** Deja fondo a la vista en las 12 y
+corta producto en 11 (pitillos, limones, tazón, botellas). Usó 21 a 71 puntos por foto. No es un
+corrimiento parejo: en una misma imagen unos lados calzan y otros no, así que apunta al trazo del modelo
+y no a nuestras coordenadas. Hoy es el último recurso y además **sale sin aviso**.
+
+**Costo: US$0,794384** de un tope de US$1,20. Quince imágenes de Seedream, US$0,675 (US$0,056 por foto
+con reintentos, 28 a 47 s por llamada); 12 contornos, US$0,119384 (US$0,0099 cada uno, 5 a 14 s). Precio
+de lista por el uso devuelto, no la factura. Un primer intento de contorno se detuvo antes de llamar
+porque el eval leía mal el nombre de la clave: costo cero, y es lo único que cambió en el código después
+de commitear las reglas.
+
+**Qué cambiar (propuesto, sin medir)**
+
+1. **No ofrecer el contorno** como salida automática ni como «Probar de otra forma». Si el color falla,
+   usar la foto completa.
+2. **Medir el tinte pálido comparado con la foto original.** En R01, R02 y R04 ocupa 2,3 a 5,3 % del
+   recorte y 0,3 a 0,5 % de la foto; en R06, con verde propio, 4,1 % y 3,6 %. Se vio en estas mismas
+   fotos: es una pista, no una regla probada. No ve R08.
+3. **Descontar el verde del propio producto** antes de avisar, y al reintentar comparar los dos recortes
+   en vez de preferir el segundo.
+4. **Medir lo comido** contra la silueta que devolvió Seedream antes de quitar el color.
+5. **Mientras tanto, el dueño aprueba cada recorte** viéndolo sobre claro y oscuro: Seedream no cambió
+   ningún producto, pero la mitad de los recortes necesita un ojo.
+
+Cambiar la regla con estas fotos las vuelve datos de ajuste: la próxima versión necesita otras nuevas.
+
+**Límites:** 12 fotos y 3 negocios; 8 son del mismo y 6 son vasos plásticos, así que el peso de los
+vasos transparentes puede ser mayor que en un catálogo típico. Tres son cuadros de video de 480 px y dos,
+fotos de banco. Un solo juez, que también escribió las reglas; el contorno se reconoce a simple vista,
+así que ahí no hubo ceguera real. Una corrida por foto: no mide cuánto varía.
+
+Números sin fotos ni nombres: `packages/api/evals/sistema_visual/recorte005_metrics.json`.
+
 ---
 
 <a id="referentes-pais-001"></a>

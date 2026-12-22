@@ -1,5 +1,14 @@
 # Seedream 5.0 pro — transferir colores y aplicar textura (m-24849234) · BORRADOR
 
+## Prueba RECORTE-005 — 2026-12-22 (m-25042551)
+
+Regla de recorte `recorte-key-3`, con el código del producto, en 12 fotos nuevas de 3 negocios
+(`dola-seedream-5-0-pro-260628`, 1K, `recorte-foto-v2`): **no confirmada**. Producto cambiado 0 de 12
+(límite 1); fondo o borde mal a tamaño de teléfono 5 de 12 (límite 1); comido 1 de 12 (límite 0). Los 6
+malos salieron sin aviso. Falla típica: el verde se ve, pálido, a través de los vasos transparentes.
+15 llamadas, US$0,675 (US$0,056 por foto), 28 a 47 s cada una. Detalle:
+[RECORTE-005](pruebas.md#recorte-005).
+
 ## Prueba AVFOTO-001 — personaje desde la foto de una persona real — 2026-11-26 (m-25129385)
 
 Seedream 5.0 pro aceptó las 3 fotos de personas reales (con permiso escrito) y dibujó los 6
