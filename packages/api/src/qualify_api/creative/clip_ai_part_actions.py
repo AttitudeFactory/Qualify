@@ -233,7 +233,7 @@ TRIM_UNKNOWN_LENGTH_TEXT = (
     "Si la rehaces con «Rehacer esta parte» (usa 1 vista previa), luego podrás recortarla."
 )
 TRIM_REPEATED_TEXT = (
-    "No pudimos guardar el recorte porque una parte aparece dos veces. "
+    "No pudimos guardar el recorte. Tu video quedó como estaba. "
     "Actualiza la página y vuelve a intentarlo."
 )
 TRIM_SPLIT_TEXT = (

@@ -766,12 +766,12 @@ class ContentRepository(Protocol):
     ) -> int: ...
 
     def restore_brief(
-        self, *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID, note: str
     ) -> bool:
         """m-25388633: after `revision` kept the previous version, give the draft back
-        `brief_id`, the brief it had just before. False (nothing written) when the draft
-        moved past `revision`, that revision did come out or the brief is not this
-        business's. Optional: read through `getattr`."""
+        `brief_id`, the brief it had just before, with `note` for its owner. False (nothing
+        written) when the draft moved past `revision`, that revision did come out or the
+        brief is not this business's. Optional: read through `getattr`."""
         ...
 
     def update_post(
@@ -1554,8 +1554,10 @@ class PostgresContentRepository:
                     orm.ContentDraft.brand_id == brand_id,
                     # VE-08: a part carries a copy of its parent's text — not another one
                     orm_top_level_piece(orm.ContentDraft),
-                    # m-25388633: a text copied from another variant is not another one
-                    orm.CopyVariant.fidelity["inherited_from"].astext.is_(None),
+                    # m-25388633: a text copied from another variant is not another one,
+                    # until its owner edits it
+                    orm.CopyVariant.fidelity["inherited_from"].astext.is_(None)
+                    | orm.CopyVariant.edited_copy.is_not(None),
                 )
                 .order_by(orm.CopyVariant.created_at.desc())
                 .limit(limit)
@@ -1877,7 +1879,7 @@ class PostgresContentRepository:
             return draft.revision
 
     def restore_brief(
-        self, *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID, note: str
     ) -> bool:
         with tenant_session(tenant_id) as session:
             draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
@@ -1895,6 +1897,7 @@ class PostgresContentRepository:
             if previous is None or previous.brand_id != draft.brand_id:
                 return False
             draft.brief_id = brief_id
+            draft.failure_detail = note
             return True
 
     def update_post(
@@ -5111,7 +5114,12 @@ class ContentService:
                 template_run=template_run,
             )
             if mark is not None:
-                self._undo_owner_rebuild(tenant_id, draft, mark)
+                # only a change really undone is told as such
+                undone = (
+                    f"{KEPT_PREVIOUS_PREFIX} {reason[:300]}. Tu video y tu texto siguen como "
+                    "antes del cambio. Para intentarlo otra vez, vuelve a hacer el cambio."
+                )
+                self._undo_owner_rebuild(tenant_id, draft, mark, undone[:500])
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
 
     def _rebuild_to_undo(self, tenant_id: UUID, draft: DraftRecord) -> OwnerRebuild | None:
@@ -5132,8 +5140,11 @@ class ContentService:
             return None
         return mark
 
-    def _undo_owner_rebuild(self, tenant_id: UUID, draft: DraftRecord, mark: OwnerRebuild) -> None:
-        """The brief and the parts' kept intervals back to those just before the change."""
+    def _undo_owner_rebuild(
+        self, tenant_id: UUID, draft: DraftRecord, mark: OwnerRebuild, note: str
+    ) -> None:
+        """The brief and the parts' kept intervals back to those just before the change,
+        `note` telling its owner so."""
         restore = getattr(self._repo, "restore_brief", None)
         if (
             restore is None
@@ -5143,6 +5154,7 @@ class ContentService:
                 draft_id=draft.id,
                 revision=draft.revision,
                 brief_id=mark.previous_brief_id,
+                note=note,
             )
         ):
             return
@@ -5256,7 +5268,6 @@ class ContentService:
                 draft=draft,
                 usage=[],
                 spent=Decimal(0),
-                detail="No se pudo generar la nueva versi\u00f3n",
             )
             return
         new_status = apply_transition(
