@@ -229,6 +229,16 @@ async def test_a_photo_that_does_not_serve_says_why_and_creates_nothing(
     assert world.step == vm.STEP_PICKED and world.state.photo_error == ""
 
 
+async def test_an_iphone_photo_serves(world: _Photos) -> None:
+    heif = pytest.importorskip("pillow_heif")
+    buffer = io.BytesIO()
+    heif.from_pillow(Image.new("RGB", (900, 1200), (200, 80, 40))).save(buffer)
+    await world.run("load")
+    await world.pick(_file(data=buffer.getvalue(), name="IMG_1.HEIC", content_type="image/heic"))
+    assert world.step == vm.STEP_PICKED and world.state.photo_error == ""
+    assert Image.open(world.folder / world.state.draft).format == "JPEG"
+
+
 async def test_an_upload_that_is_not_kept_or_stops_says_so(
     world: _Photos, monkeypatch: pytest.MonkeyPatch
 ) -> None:

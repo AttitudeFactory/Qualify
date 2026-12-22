@@ -538,13 +538,15 @@ def _list(items: tuple[str, ...], icon: str | None) -> rx.Component:
     )
 
 
-def _whole(src: rx.Var, key: rx.Var[str], alt: str | rx.Var[str]) -> rx.Component:
+def _whole(
+    src: rx.Var, key: rx.Var[str], alt: str | rx.Var[str], *, height: str = "min(45vh, 24rem)"
+) -> rx.Component:
     """A photo, never cropped: what is outside the frame is what the owner has to see."""
     return media_thumb(
         src,
-        has=key != "",
+        has=(key != "") & (S.photo_error != vm.PHOTO_UNREADABLE),
         width="100%",
-        height="min(45vh, 24rem)",
+        height=height,
         fit="contain",
         alt=alt,
         on_load=S.photo_loaded(key),
@@ -556,7 +558,7 @@ def _catalog_picture() -> rx.Component:
     """The photo as a round would use it: with an approved cutout, a round draws with that one
     and with the whole photo, so both are looked at."""
     photo = S.photo
-    whole = _whole(BACKEND_BASE + photo.url, photo.url, photo.name)
+    side = "min(30vh, 16rem)"  # two in a row on a phone: narrower, so lower
 
     def labelled(label: str, picture: rx.Component) -> rx.Component:
         return rx.vstack(
@@ -573,15 +575,21 @@ def _catalog_picture() -> rx.Component:
             labelled(
                 vm.CUT_LABEL,
                 _whole(
-                    BACKEND_BASE + photo.cut_url, photo.cut_url, f"{vm.CUT_LABEL}: {photo.name}"
+                    BACKEND_BASE + photo.cut_url,
+                    photo.cut_url,
+                    f"{vm.CUT_LABEL}: {photo.name}",
+                    height=side,
                 ),
             ),
-            labelled(vm.WHOLE_LABEL, whole),
+            labelled(
+                vm.WHOLE_LABEL,
+                _whole(BACKEND_BASE + photo.url, photo.url, photo.name, height=side),
+            ),
             columns="2",
             gap="0.75rem",
             width="100%",
         ),
-        whole,
+        _whole(BACKEND_BASE + photo.url, photo.url, photo.name),
     )
 
 
@@ -647,6 +655,8 @@ def _pick_body() -> rx.Component:
                 ),
             ],
             on_drop_rejected=S.photo_refused,
+            flex_direction="column",
+            gap="0.75rem",
             width="100%",
             max_width="32rem",
             color=T.TEXT_STRONG,
