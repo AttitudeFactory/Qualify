@@ -612,9 +612,7 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
     steps = iter(STYLE_TEXT_STEPS)
     for _drawing in range(_DRAWINGS):
         texts, content = _texts(drawing, steps, note)
-        content, problems, no_room = _fitted(
-            plan, texts["recipe"], content, keep=texts.get("name_slot")
-        )
+        content, problems, no_room = _fitted(plan, texts["recipe"], content)
         if problems:
             why = _Fallback(TEXTS_REFUSED, "; ".join(problems))
         else:
@@ -724,7 +722,6 @@ def _write(drawing: _Drawing, step: int, note: str, shown: _File) -> Mapping[str
             "phrases": result.phrases,
             "behind": data_behind(request),
             "shown_sha256": shown.sha256,
-            "name_slot": result.name_slot,
             "dropped": result.why_dropped,
             "safe_title": result.safe_title,
             "check_failed": result.check_failed,
@@ -750,15 +747,15 @@ def _default_writer(request: StyleLayerRequest, *, budget: DollarMeter) -> Style
 
 
 def _fitted(
-    plan: StylePlan, recipe: str, content: dict[str, Any], *, keep: str | None = None
+    plan: StylePlan, recipe: str, content: dict[str, Any]
 ) -> tuple[dict[str, Any], list[str], dict[str, str]]:
     """The content without the optional texts that do not fit, what still does not, and why each
-    text left out was. `keep` has the product's name: it is not optional."""
+    text left out was."""
     no_room: dict[str, str] = {}
     problems = content_problems(plan.document, recipe, content)
     slots = read_recipe(BrandVisualSystem.model_validate(plan.document), recipe).written
     for slot in slots if problems else ():
-        if slot.kind is SlotKind.HEADLINE or slot.path == keep:
+        if slot.kind is SlotKind.HEADLINE:
             continue
         shorter = _without(content, slot.path)
         left = content_problems(plan.document, recipe, shorter)

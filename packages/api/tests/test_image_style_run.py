@@ -335,7 +335,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v5" and layer.model_id == "claude-sonnet-5-5"
+    assert layer.prompt_version == "capa-estilo-v6" and layer.model_id == "claude-sonnet-5-5"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -364,7 +364,7 @@ def test_the_piece_keeps_why_each_text_was_left_out(monkeypatch) -> None:
     assert "description" not in write.layer.spec["content"]["product"]
 
 
-def test_a_text_with_no_room_goes_unless_it_has_the_name_of_the_product(monkeypatch) -> None:
+def test_a_text_with_no_room_goes_and_the_piece_says_why(monkeypatch) -> None:
     def narrow(document: Any, recipe: str, content: dict[str, Any]) -> list[str]:
         long = "description" in content["product"]
         return ["product.description has 40 characters > 20"] if long else []
@@ -375,16 +375,6 @@ def test_a_text_with_no_room_goes_unless_it_has_the_name_of_the_product(monkeypa
     assert write.params["layer_dropped"] == {
         "product.description": "product.description has 40 characters > 20"
     }
-    # this name only fits in the text, so without it the piece is not drawn
-    name = "Silla Nogal tapizada a mano en lino para la sala de lectura"
-    named = {**HERO, "product__title": {"linea_1": "Silla", "linea_2": ""}}
-    products = (replace(CHAIR, name=name),)
-    answers = [_response(copy.deepcopy(named)) for _ in range(3)]
-    outcome = Scene(monkeypatch, *answers, products=products).make()
-    assert _generic(outcome) and _missed(outcome) == style_run.TEXTS_REFUSED
-    monkeypatch.setattr(style_run, "content_problems", lambda *a: [])
-    [write] = Scene(monkeypatch, *answers, products=products).make().media
-    assert write.layer.spec["content"]["product"]["description"] == name
 
 
 def test_two_photos_are_two_render_jobs(monkeypatch) -> None:
@@ -649,7 +639,7 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v5+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v6+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 

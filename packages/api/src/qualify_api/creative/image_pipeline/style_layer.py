@@ -32,9 +32,9 @@ becomes a safe one: the product's own name, or the fixed title of an hours, paym
 recipe. Without a safe one (a story) the generic layer writes the piece.
 
 **A product goes by its whole name.** The headline of a product's recipe has it word for word, and
-that of a combo of several products has all of theirs; if it does not fit there, the body has it
-(`Offer.name_slot`). A recipe where it fits in neither is not offered. Only markup or an order
-hidden in the saved name is dropped (`style_check.clean_name`).
+that of a combo of several products has all of theirs. A recipe whose title cannot take it, by its
+length or by what it says, is not offered (`Offer.titles`), so nothing is paid for it. Only markup
+or an order hidden in the saved name is dropped (`style_check.clean_name`).
 
 **Each datum once.** An optional slot whose words are all in the title or in another slot is left
 out, and so is one that says nothing («Para ti»). A combo has to say what it brings: without a
@@ -142,7 +142,6 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     invented_names,
     masked,
     names_in_full,
-    names_product,
     number_and_unit,
     opens,
     ungrounded_seal,
@@ -151,7 +150,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v5"
+STYLE_PROMPT_VERSION = "capa-estilo-v6"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -212,8 +211,8 @@ class Offer:
 
     slots: RecipeSlots
     server: Mapping[str, Any]
-    #: the slot that says the product's whole name when its title has no room for it
-    name_slot: str | None = None
+    #: each way its title can say the product's whole name, the best first; () when it is of none
+    titles: tuple[str, ...] = ()
 
     @property
     def recipe(self) -> str:
@@ -245,8 +244,6 @@ class StyleLayerResult:
     phrases: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     #: slots whose text was left out, and why: it broke a rule or repeated what the piece says
     why_dropped: dict[str, str] = field(default_factory=dict)
-    #: the slot with the product's whole name when the title has no room for it: never optional
-    name_slot: str | None = None
     #: the headline is the server's safe one: the model's broke a rule or was not checked
     safe_title: bool = False
     #: why the texts could not be checked, so none of the model's is drawn (None: they were)
@@ -361,32 +358,24 @@ def _names_products(slot: Slot) -> bool:
     return slot.kind is SlotKind.HEADLINE and slot.path.split(".")[0] in ("product", "combo")
 
 
-def _said_names(path: str, names: Sequence[str]) -> list[str]:
-    """What a product's recipe must say, any of them, whole: its name. A combo of several products
-    says all of theirs."""
-    both = path.startswith("combo.") and len(names) > 1
-    return [" y ".join(names)] if both else list(names)
-
-
-def _takes_the_name(headline: Slot, names: Sequence[str]) -> bool:
-    said = _said_names(headline.path, names)
-    return any(True for text in said for _ in _two_lines(text, headline.maximum))
-
-
-def _name_slot(request: StyleLayerRequest, slots: RecipeSlots) -> tuple[str | None, str]:
-    """The slot other than the title that has to say the whole name, if one has to, and why the
-    piece cannot take the recipe: a name is never cut."""
-    names = _clean_names(request)
-    for headline in filter(_names_products, slots.slots if request.base.products else ()):
-        combo = headline.path.startswith("combo.")
-        if not names or (combo and len(names) < len(request.base.products)):
-            return None, "a product has no name that can be printed"
-        if _takes_the_name(headline, names):
-            continue
-        text = _said_names(headline.path, names)[0]
-        body = next((s for s in slots.of(SlotKind.BODY) if len(text) <= s.maximum), None)
-        return (body.path, "") if body else (None, "the product's whole name does not fit")
-    return None, ""
+def _titled(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Offer | str:
+    """The offer with the titles that say the product's whole name, or why it has none: a name is
+    never cut, and one that the rules would always refuse is not worth a paid call."""
+    headline = next(filter(_names_products, offer.slots.slots), None)
+    products = request.base.products
+    if headline is None or not products:
+        return offer
+    combo = headline.path.startswith("combo.")
+    if not rules.names or (combo and len(rules.names) < len(products)):
+        return "a product has no name that can be printed"
+    written = list(_two_lines(rules.whole_name(headline), headline.maximum))
+    if not written:
+        return "the product's whole name does not fit in the title"
+    titles = tuple(title for title in written if not rules.slot(headline, title))
+    if not titles:
+        why = "; ".join(rules.slot(headline, written[0]))
+        return f"the product's name cannot be printed: {why}"
+    return replace(offer, titles=titles)
 
 
 def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | str:
@@ -446,14 +435,14 @@ def offers(
     base = request.base
     if base.is_carousel or len(base.slides) != 1:
         return [], {"*": "the recipes draw one image, not a carousel"}
-    found, refused = [], {}
+    found, refused, rules = [], {}, _Rules(request, system)
     for recipe, slots in read_recipes(system).items():
         values = _filled(request, slots)
-        name_slot, unnamed = _name_slot(request, slots)
-        if isinstance(values, str) or unnamed:
-            refused[recipe] = values if isinstance(values, str) else unnamed
+        offer = values if isinstance(values, str) else _titled(request, Offer(slots, values), rules)
+        if isinstance(offer, str):
+            refused[recipe] = offer
         else:
-            found.append(Offer(slots, values, name_slot))
+            found.append(offer)
     return found, refused
 
 
@@ -474,14 +463,22 @@ def content_of(values: Mapping[str, Any]) -> dict[str, Any]:
 def fitting(
     document: Mapping[str, Any], offered: Sequence[Offer]
 ) -> tuple[list[Offer], dict[str, str]]:
-    """The offers whose data fit their recipe, and why each of the others does not."""
+    """The offers whose data fit their recipe, each with the titles that do in the letters of the
+    style, and why each of the others does not."""
     found, refused = [], {}
     for offer in offered:
-        problems = content_problems(document, offer.recipe, content_of(offer.server))
-        if problems:
-            refused[offer.recipe] = "; ".join(problems)
+
+        def problems(title: str | None = None, offer: Offer = offer) -> list[str]:
+            headline = next(filter(_names_products, offer.slots.slots), None)
+            values = {**offer.server, **({headline.path: title} if headline and title else {})}
+            return content_problems(document, offer.recipe, content_of(values))
+
+        fit = tuple(title for title in offer.titles if not problems(title))
+        why = problems() or (problems(offer.titles[0]) if offer.titles and not fit else [])
+        if why:
+            refused[offer.recipe] = "; ".join(why)
         else:
-            found.append(offer)
+            found.append(replace(offer, titles=fit))
     return found, refused
 
 
@@ -625,14 +622,8 @@ def _slot_line(slot: Slot) -> str:
 
 def _recipe_text(offer: Offer) -> str:
     slots = offer.slots
-    named = next((s for s in slots.written if s.path == offer.name_slot), None)
     lines = [f"- {offer.recipe}: {_PURPOSE.get(offer.recipe, 'una pieza de la marca')}"]
     lines += [_slot_line(s) for s in slots.written]
-    if named:
-        lines.append(
-            f"  - El nombre completo no cabe en el título: va entero en {_key(named)}, y el "
-            "título dice solo qué es, con una palabra"
-        )
     shown = [_FACT_NAMES[s.kind] for s in slots.slots if s.kind in _FACT_NAMES]
     present = [
         _FACT_NAMES[s.kind] for s in slots.slots if s.kind in _FACT_NAMES and s.path in offer.server
@@ -793,6 +784,11 @@ class _Rules:
         self.ticker = [_clean(p) for p in tone.get("ticker") or []][:RIBBON_PHRASES]
         self.exclamations = 1 if system.tone.exclamations else 0
 
+    def whole_name(self, headline: Slot) -> str:
+        """What the title of the product's recipe says: its name, or all of theirs in a combo."""
+        every = headline.path.startswith("combo.")
+        return " y ".join(self.names if every else self.names[:1])
+
     def slot(self, slot: Slot, value: Any) -> list[str]:
         """Why a slot's text cannot be drawn (empty: it can)."""
         out = []
@@ -825,15 +821,17 @@ class _Rules:
             out += ungrounded_seal(whole, self.owner)
             if not number_and_unit(whole):
                 out.append("a seal is a number and its unit, and nothing else")
-        if self.names and _names_products(slot):
-            every = slot.path.startswith("combo.")
-            wanted = self.names if every else self.names[:1]
-            if not _takes_the_name(slot, self.names):  # another slot has it (`_name_slot`)
-                if not names_product(whole, self.names):
-                    out.append("the title must say what the product is")
-            elif not _names_all(whole, self, slot.path):
-                said = " y ".join(f"«{name}»" for name in wanted)
-                out.append(f"the title must have the whole name: {said}")
+        if self.names and slot.kind is SlotKind.HEADLINE:
+            combo = slot.path.startswith("combo.")
+            if _names_products(slot):
+                whole_name = len(names_in_full(whole, self.names)) >= (
+                    len(self.names) if combo else 1
+                )
+            else:  # another title may not speak of the product, but never cuts its name
+                left = stated_words(" ".join(masked(whole, self.names)))
+                whole_name = not left & stated_words(" ".join(self.names))
+            if not whole_name:
+                out.append(f"the title must have the whole name: «{self.whole_name(slot)}»")
         return list(dict.fromkeys(out))
 
 
@@ -877,21 +875,15 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
 
 
 def _safe_title(offer: Offer, rules: _Rules) -> str | None:
-    """A headline with nothing to check, in the two lines of the slot; None when none fits."""
+    """A headline with nothing to check, in the two lines of the slot; None when there is none."""
     fixed = _SAFE_TITLES.get(offer.recipe)
+    if not fixed:
+        return next(iter(offer.titles), None)
     for slot in offer.slots.of(SlotKind.HEADLINE):
-        named = _said_names(slot.path, rules.names)[:1]
-        for text in [fixed] if fixed else named:
-            for title in _two_lines(text, slot.maximum):
-                if not rules.slot(slot, title):
-                    return title
+        for title in _two_lines(fixed, slot.maximum):
+            if not rules.slot(slot, title):
+                return title
     return None
-
-
-def _names_all(text: str, rules: _Rules, path: str) -> bool:
-    """Whether `text` says the whole name the recipe must say."""
-    wanted = len(rules.names) if path.startswith("combo.") else 1
-    return len(names_in_full(text, rules.names)) >= wanted
 
 
 def _saved_description(
@@ -963,22 +955,7 @@ def _accept(
         texts = {p: t for p, t in texts.items() if p not in headlines}
     written = {p: phrases for p, phrases in answer.ribbons.items() if p not in texts} | texts
     written |= dict.fromkeys(headlines, safe) if safe else {}
-    name_slot, replaced = answer.offer.name_slot, {}
-    if name_slot and not _names_all(written.get(name_slot) or "", rules, name_slot):
-        text = _said_names(name_slot, rules.names)[0]
-        if texts.pop(name_slot, None):
-            replaced[name_slot] = "it does not have the product's whole name, which is drawn here"
-        written[name_slot] = text
-        result.phrases[text] = [{"frase": name, "tipo": "producto"} for name in rules.names]
-        refused = rules.slot(next(s for s in slots.written if s.path == name_slot), text)
-        if refused:  # a name with an emoji, a «#»…: nowhere to say it whole
-            answer.problems[name_slot] = refused
-            return False
     drawn = _said_once(slots, written, rules, result.phrases)
-    if name_slot and name_slot not in drawn:
-        answer.problems[name_slot] = ["the product's whole name repeats the title"]
-        return False
-    result.name_slot = name_slot
     if answer.offer.recipe == "combo":  # it has to say what it brings
         for slot in slots.of(SlotKind.BODY):
             saved = _saved_description(request, slot, rules, result.phrases)
@@ -993,7 +970,7 @@ def _accept(
         p: "it repeats what the piece says, or says nothing" for p in texts if p not in drawn
     }
     broken = {p: "; ".join(why)[:300] for p, why in answer.problems.items()}
-    result.why_dropped = broken | repeated | replaced
+    result.why_dropped = broken | repeated
     result.safe_title = bool(safe)
     return True
 
@@ -1024,9 +1001,6 @@ def _still_true(
     rules, and `style_check` over the phrases already read in it (the model is never shown the
     data, so asking it again would answer the same)."""
     slots = {s.path: s for s in offer.slots.written}
-    named = offer.name_slot
-    if named and not _names_all(str(written.get(named) or ""), rules, named):
-        return False
     for path, text in written.items():
         slot = slots[path]
         if rules.slot(slot, text):

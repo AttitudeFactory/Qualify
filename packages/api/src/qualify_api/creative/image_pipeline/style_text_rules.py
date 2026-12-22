@@ -541,15 +541,3 @@ def names_in_full(text: str, names: Iterable[str]) -> list[str]:
             words[at : at + len(said)] = ["."]
             found.append(name)
     return found
-
-
-def names_product(text: str, product_names: Iterable[str]) -> bool:
-    """Whether a headline names one of the products, singular or plural."""
-
-    def stems(value: str) -> set[str]:
-        return {w[:5] for w in tokens(value) if len(w) > 2 and w not in _SMALL}
-
-    said = stems(text)
-    names = [stems(name) for name in product_names]
-    names = [n for n in names if n]
-    return not names or any(said & n for n in names)
