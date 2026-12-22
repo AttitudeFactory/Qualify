@@ -314,7 +314,8 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   With three lines or more only the last one is the «second» of `components.headline`.
   `clean_title_shadow` makes the shadow of a title follow its size and leaves letters as dark as
   their shadow without one. A price item's `grow_to` is the size of a short amount: the stack gives
-  it back, down to `size`, until amount and texts fit with air. `no_price_box`, `no_text_box` and
+  it back, down to `size`, until amount and texts fit with air; in a box under 170 px high its
+  `circle` is drawn as a `badge`, since a circle would leave the amount too small. `no_price_box`, `no_text_box` and
   `alone_box` replace the box of a block when the piece has no price, no `body` text or neither, so
   that the photo takes the room.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
