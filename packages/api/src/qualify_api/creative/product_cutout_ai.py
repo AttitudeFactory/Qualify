@@ -64,7 +64,6 @@ from qualify_api.creative.product_sticker_ai import (
     SeedreamAdapter,
     SubmissionAborted,
     _is_busy,
-    _maybe_billed,
     _request,
 )
 from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, TaskPoll
@@ -189,7 +188,8 @@ def usage_event_id(cutout_id: UUID) -> UUID:
 
 
 def _nothing_created(exc: Exception) -> bool:
-    """The vendor ANSWERED with a client error: nothing was made nor billed."""
+    """The vendor ANSWERED that it made nothing (a client error, or Claude overloaded). Any
+    other error may have been billed: an overcount beats paying twice."""
     status = getattr(exc, "status_code", None)
     return isinstance(status, int) and (400 <= status < 500 or status == 529)
 
@@ -304,7 +304,7 @@ class ProductCutoutExecutor:
             if _is_busy(exc):  # nothing created, nothing billed: the runner defers it
                 self._repo.clear_request(cutout.tenant_id, cutout.id)
                 raise
-            self._vendor_failed(cutout, exc, billed=_maybe_billed(exc))
+            self._vendor_failed(cutout, exc)
             raise
         images = (result.payload or {}).get("images") or []
         pieces = int(getattr(result.usage, "pieces", 0) or 0) or (1 if images else 0)
@@ -376,7 +376,7 @@ class ProductCutoutExecutor:
                 self._outline_paid(cutout, meter)
                 self._fail(cutout, cutouts.VENDOR_FAILED)
             else:
-                self._vendor_failed(cutout, exc, billed=not _nothing_created(exc))
+                self._vendor_failed(cutout, exc)
             raise
         call = next((b for b in tool_uses(response) if b.name == TOOL_NAME), None)
         try:
@@ -432,17 +432,16 @@ class ProductCutoutExecutor:
 
     def _resume(self, cutout: Cutout) -> str:
         """An earlier claim started the paid call and died. Its result is used if it was
-        kept; otherwise it may have been billed: the quote is booked and it never repeats."""
+        kept; otherwise it may have been billed. Either way it is booked, and never repeats."""
         found = self._repo.get(cutout.tenant_id, cutout.id) or cutout
-        if found.cost_usd:  # it died before booking it: once per attempt, so never twice
-            self._book(found, found.cost_usd)
+        self._book(found, found.cost_usd or found.quoted_usd)  # once per attempt: else a no-op
         if found.outline is not None or self._has_raw(found):
             return self._task_id(found)
-        self._book(found, found.quoted_usd)
         self._fail(found, cutouts.UNCERTAIN)
         raise SubmissionAborted(str(found.id))
 
-    def _vendor_failed(self, cutout: Cutout, exc: Exception, *, billed: bool) -> None:
+    def _vendor_failed(self, cutout: Cutout, exc: Exception) -> None:
+        billed = not _nothing_created(exc)
         if billed:
             self._book(cutout, cutout.quoted_usd)
             self._paid(cutout, cutout.quoted_usd)
