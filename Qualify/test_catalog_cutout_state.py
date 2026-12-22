@@ -17,6 +17,7 @@ from qualify_creative.product_cutout import ProductCut
 from . import catalog_cutout_provider as provider
 from . import catalog_cutout_state as module
 from . import catalog_cutout_vm as vm
+from .brand_style_choice_vm import STARTED_BY_PHOTO
 from .catalog_cutout_state import CatalogCutoutState
 from .catalog_state import CatalogState
 from .catalog_vm import ProductMediaVM, ProductVM
@@ -166,6 +167,24 @@ async def test_nothing_is_decided_before_both_images_load(world: World) -> None:
     assert world.view(media).state == pc.STATE_APPROVED
     assert state.ended == vm.END_APPROVED and state.badge_label == "Con foto sin fondo"
     assert state.create_href == f"/create?producto={state.shown.product_id}"
+
+
+async def test_an_approval_that_starts_the_styles_says_so(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25042552."""
+    asked: list[tuple[UUID, UUID]] = []
+    answer = [True, False]
+    monkeypatch.setattr(
+        provider, "start_style_round", lambda t, b: asked.append((t, b)) or answer.pop(0)
+    )
+    for name, said in (("Uno", True), ("Dos", False)):
+        state = await _opened(world.ready(name))
+        _load(state)
+        events = await _decide(CatalogCutoutState.solid_action, state)
+        assert state.ended == vm.END_APPROVED
+        assert (STARTED_BY_PHOTO in str(events)) is said
+    assert asked == [(TENANT, BRAND)] * 2
 
 
 async def test_a_double_tap_never_approves_the_next_photo(world: World) -> None:

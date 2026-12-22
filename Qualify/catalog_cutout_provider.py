@@ -21,6 +21,7 @@ from qualify_api.creative.product_cutouts import (
     ProductCutoutService,
 )
 
+from . import brand_style_auto
 from .catalog_cutout_vm import CutoutVM, build_cutout_vm
 from .seasonal_media import issue_seasonal_view_path
 
@@ -103,6 +104,12 @@ def approve(tenant_id: UUID, brand_id: UUID, user_id: UUID | None, cutout_id: st
     _require_on(tenant_id)
     view = _service().approve(tenant_id, brand_id, _id(cutout_id, CutoutNotFound), user_id)
     return _vm(tenant_id, brand_id, view)
+
+
+def start_style_round(tenant_id: UUID, brand_id: UUID) -> bool:
+    """m-25042552: True when the approval just made started the brand's first round of styles.
+    Never raises."""
+    return brand_style_auto.after_cutout_approved(tenant_id, brand_id)
 
 
 def reject(

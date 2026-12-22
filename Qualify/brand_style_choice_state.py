@@ -80,6 +80,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     left_note: str = ""
     #: the newest round this screen knows (`vm.Screen.seen`): asking for one carries it
     seen: str = ""
+    logo_changed: bool = False
     preparing: bool = False
     #: `vm.waiting`
     wait: str = ""
@@ -227,6 +228,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self.photo_note = self.footer = self.left_note = self.wait = self.announced = ""
         self.notice = self.seen = self._tenant = ""
         self.options, self.liked, self.chosen = [], [], OptionRow()
+        self.logo_changed = False
         self.loading = self.preparing = self.busy = self.done = False
         self._since, self._wanted, self._links, self._failures = 0.0, {}, {}, {}
         self._close_all()
@@ -256,6 +258,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self.options, self.liked = drawn(screen.options), drawn(screen.liked)
         self.count_note, self.extra = screen.count_note, screen.extra
         self.photo_note, self.seen = screen.photo_note, screen.seen
+        self.logo_changed = screen.logo_changed
         self.footer, self.left_note = screen.footer, screen.left_note
         self._since, self.preparing = screen.preparing_since, screen.preparing_since > 0
         self.wait = vm.waiting(self._since, time.time()) if self.preparing else ""
