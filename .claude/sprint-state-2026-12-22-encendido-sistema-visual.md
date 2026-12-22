@@ -103,7 +103,7 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 
 **20:33 · m-25382506 (biblioteca v3) terminada** (`460897cb`, `…/m-25382506-informe-final.md`); repaso final de código (`a85517667c72fb9d1`) en curso; **UX aprueba** (tres mejoras para después: m-25389272, P2). **m-25017300 pantalla:** ajustes de código y UX enviados a `aba8520b1047a3624`. Constructores 3 de 3: a5a0, a5c3, aba85.
 
-**20:31 · m-25384399: [PR #1047](https://github.com/AttitudeFactory/Qualify/pull/1047) abierto** (`aca73f62`), seguridad (`…/m-25384399-revision-2.md`) y UX aprueban; esperando CI. m-25389191 es recomendable, no requisito.
+**20:31 · m-25384399: [PR #1047](https://github.com/AttitudeFactory/Qualify/pull/1047) FUSIONADO 20:41** (`c3ec2bc3`), desplegando; seguridad (`…/m-25384399-revision-2.md`) y UX aprobaron. m-25389191 es recomendable, no requisito.
 
 **20:21 · m-25384399 corregida** (`aca73f62`), segunda revisión de seguridad en curso (`a104e8bcf72788ad7`). Decisión: máximo 5 conexiones en espera por código; la sexta recibe la respuesta de siempre de Reflex, igual que hoy en main. **m-25389264 + m-25389267 en construcción** (`feat/m-25389264-opciones-anteriores`, `a5c3764d202b0a586`). Constructores 3 de 3: a3bed, a5a0, a5c3. Siguiente cupo: ajustes de «Datos de tu negocio» (`aba8520b1047a3624`).
 
