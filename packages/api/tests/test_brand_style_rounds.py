@@ -1165,14 +1165,77 @@ def test_a_design_that_cannot_hold_the_products_name_or_price_goes_before_the_ch
     assert len(world.checker.calls) == 1 and len(world.render.requests) == 3  # the other one's
 
 
-def test_a_name_no_recipe_holds_is_cut_at_a_word_and_drops_nobody(world: World) -> None:
-    name = "Arepa de maíz pelado con queso costeño, " * 6
-    world.material = replace(world.material, photos=[photo(name), photo("Torta", price="")])
+NO_RECIPE_HOLDS = "Arepa de maíz pelado con queso costeño, " * 6
+
+
+def test_a_product_whose_name_no_recipe_holds_is_left_out_of_the_samples(world: World) -> None:
+    long = photo(NO_RECIPE_HOLDS, height=2000)  # the main one, and the story's
+    world.material = replace(world.material, photos=[long, photo("Torta", price="")])
     world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
     world.ask()
     assert len(world.work().accepted) == 4
-    title = world.render.requests[0].content["product"]["title"].replace("|", " ")
-    assert name.startswith(title) and len(title) < 60
+    hero, alt, story = (r.content for r in world.render.requests[:3])
+    assert [hero["product"]["title"], alt["product"]["title"]] == ["Torta", "Torta"]
+    assert story["story"]["title"] == "Torta" and long.media_id not in str([hero, alt, story])
+    assert "price" not in hero["product"]  # the other product has none, and none is missed
+
+
+def test_a_business_with_only_that_product_gets_samples_without_its_name(world: World) -> None:
+    world.material = replace(world.material, photos=[photo(NO_RECIPE_HOLDS)])
+    world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
+    world.ask()
+    assert len(world.work().accepted) == 4
+    hero, _, story = (r.content for r in world.render.requests[:3])
+    assert hero["product"]["title"] == story["story"]["title"] == ""
+    assert hero["product"]["price"]["amount"] == "5.000"
+
+
+def test_a_name_that_fits_is_drawn_whole_whatever_the_estimate_of_its_line(world: World) -> None:
+    name = "Leche de inicio para bebés prematuros solo con receta"
+    world.material = replace(world.material, photos=[photo(name), photo("Torta", price="")])
+    world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
+    world.claude.answer = [proposal(1, recipes__product_hero="product_hero.center")]
+    world.ask()
+    assert len(world.work().accepted) == 1
+    drawn = world.render.requests[0].content["product"]["title"]
+    assert drawn.replace("|", " ") == name
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Envío gratis a toda la ciudad de Pereira. Aplica para compras de más de $ 80.000 en la "
+        "semana, de lunes a jueves y sin otras promociones.",
+        "Apto para celíacos, siempre que lo pidas aparte y nos avises el día anterior para "
+        "hornearlo solo, porque en el local usamos harina de trigo.",
+    ],
+)
+def test_a_description_that_does_not_fit_is_left_out_with_its_condition(
+    world: World, description: str
+) -> None:
+    long = photo("Pan de queso", description=description)
+    world.material = replace(world.material, photos=[long, photo("Torta", price="")])
+    world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
+    world.ask()
+    assert len(world.work().accepted) == 4
+    drawn = [r.content["product"] for r in world.render.requests if r.recipe == "product_hero"]
+    assert [p["description"] for p in drawn] == [""] * 4
+
+
+@pytest.mark.parametrize(("price", "refused"), [("$ 5.000 COP", False), ("$ 10.000.000", True)])
+def test_the_request_says_which_recipes_hold_the_business_s_longest_price(
+    world: World, price: str, refused: bool
+) -> None:
+    photos = [photo(price="$ 900"), photo("Torta", price=price)]
+    world.material = replace(world.material, photos=photos)
+    world.objects.files |= {p.object_key: PHOTO for p in photos}
+    world.ask()
+    world.work()
+    text = str(world.claude.calls[0]["messages"][0]["content"][-1]["text"])
+    amount = price.split()[1]
+    assert f"El precio más largo de este negocio tiene {len(amount)}." in text
+    assert ("No uses product_hero.side en" in text) is refused
+    assert amount not in text  # only its length: the model is told no price
 
 
 @pytest.mark.parametrize(
@@ -1491,27 +1554,18 @@ def test_giving_up_never_leaves_a_round_open(world: World) -> None:
     [
         ("Pan de queso", 12, "Pan de|queso"),
         ("Café", 12, "Café"),
-        ("Torta de zanahoria con crema de la casa", 14, "Torta de|zanahoria"),
+        ("Torta de zanahoria sin azúcar", 14, "Torta de zanahoria sin azúcar"),
         ("Combo <b>2</b> [x]", 20, "Combo b|2 /b x"),
     ],
 )
-def test_a_title_is_cut_at_a_word(name: str, line: int, drawn: str) -> None:
+def test_a_title_is_always_whole(name: str, line: int, drawn: str) -> None:
     assert samples.fit_title(name, line) == drawn
 
 
-def test_a_description_is_whole_or_a_whole_part_of_it() -> None:
+def test_a_description_is_whole_or_nothing() -> None:
     text = "Pan suave. Relleno de queso costeño y mantequilla."
-    assert samples.fit_text(text, 200) == text
-    assert samples.fit_text(text, 20) == "Pan suave."
-    assert samples.fit_text("Relleno de queso costeño y mantequilla", 26) == (
-        "Relleno de queso costeño"
-    )
-
-
-def test_a_description_is_not_cut_in_the_middle_of_a_clause() -> None:
-    text = "Tres bolsas para probar y escoger la favorita, con guía de preparación y tarjeta"
-    assert samples.fit_text(text, 60) == "Tres bolsas para probar y escoger la favorita"
-    assert samples.fit_text(text, 34) == "Tres bolsas para probar"
+    assert samples.fit_text(text, 50) == text
+    assert samples.fit_text(text, 49) == ""
 
 
 def test_the_product_with_a_cutout_and_then_the_one_with_a_price_go_first() -> None:

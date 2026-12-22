@@ -109,9 +109,12 @@ from qualify_api.creative.brand_style_samples import (
     StyleInputs,
     described,
     has_price,
+    longest_price,
     request_cuts,
     request_photos,
     sample_content,
+    stand_ins,
+    untitled,
 )
 from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.brand_style_texts import claims_something, name_problems, tone_problems
@@ -269,6 +272,7 @@ def round_messages(
         library_version=library_version,
         logo=assets.logo.shape,
         cutout=inputs.hero.cut is not None,
+        price=longest_price(inputs),
         seen=inputs.seen,
     )
     content = [*(_image(j) for j in jpegs), {"type": "text", "text": text}]
@@ -508,12 +512,12 @@ def fit_candidate(
 ) -> ReadyStyle:
     """The candidate, once its recipes hold what the business has: the price whole, the tags, and
     the name of each product. A name so long that no recipe of the library takes it in this style's
-    letters is not the candidate's fault: its samples draw it cut at a word. Free. Raises
-    `CandidateRefused`.
+    letters is not the candidate's fault: its samples draw another product of the round, or none
+    of the names. Free. Raises `CandidateRefused`.
 
-    Not measured here: a description is cut to the recipe's room and the render gate looks at it
-    drawn. No sample has hours. A proposal only uses the closed list of fonts (validator), and
-    `content_fit` says nothing of a brand's own."""
+    Not measured here: a description that is too long is left out, and no recipe needs one (the
+    template draws the rest without it). No sample has hours. A proposal only uses the closed list
+    of fonts (validator), and `content_fit` says nothing of a brand's own."""
     document = compile_to_v0(
         proposal,
         library_version=library_version,
@@ -525,12 +529,20 @@ def fit_candidate(
     contents: dict[str, Mapping[str, Any]] = {}
     problems: list[str] = []
     for piece in SAMPLE_PIECES:
-        contents[piece] = sample_content(inputs, piece, doc=raw, document=document)
-        problems += content_problems(document, piece, contents[piece])
-        whole = sample_content(inputs, piece, doc=raw, document=document, whole_name=True)
-        cut = content_problems(document, piece, whole)
-        if cut and _another_takes(document, piece, whole, raw, library_version):
-            problems += cut
+        own = sample_content(inputs, piece, doc=raw, document=document)
+        rest = content_problems(document, piece, untitled(own))
+        name = [p for p in content_problems(document, piece, own) if p not in rest]
+        problems += rest
+        if name and _another_takes(document, piece, own, raw, library_version):
+            problems += name
+        contents[piece] = own
+        if name:
+            others = [
+                sample_content(inputs, piece, doc=raw, document=document, photo=photo)
+                for photo in stand_ins(inputs, piece)
+            ]
+            fits = [c for c in others if not content_problems(document, piece, c)]
+            contents[piece] = next(iter(fits), untitled(own))
     if problems:
         raise CandidateRefused([f"fit: {problem}" for problem in dict.fromkeys(problems)])
     return ReadyStyle(document, contents)
@@ -581,7 +593,7 @@ def draw_candidate(
         )
         reports.append(still.piece_report)
         stills[piece] = still.png
-    priced = {piece: has_price(inputs, piece) for piece in SAMPLE_PIECES}
+    priced = {piece: has_price(ready.contents[piece]) for piece in SAMPLE_PIECES}
     problems = check_render(reports, priced, library_version=library_version)
     if problems:
         raise CandidateRefused(problems)

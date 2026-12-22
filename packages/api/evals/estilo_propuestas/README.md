@@ -1,7 +1,7 @@
 # Evaluación — las rondas de propuestas de estilo (m-25042555)
 
 Corre rondas completas con **el mismo código de producción** (`brand_style_round_ai`): petición
-`estilo-marca-v1`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
+`estilo-marca-v2`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
 (`style_check`) y el dibujo de cada candidata. Usa
 negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
 Todavía no se ha corrido.

@@ -174,7 +174,7 @@ def test_a_reused_folder_never_answers_for_another_round(
 
     monkeypatch.setattr(offline.Checker, "create", counted)
     assert _paid(run, tmp_path, offline.Claude())["valid"] == "8/8" and len(checks) == 8
-    monkeypatch.setattr(run, "PROPOSALS_PROMPT_VERSION", "estilo-marca-v2")
+    monkeypatch.setattr(run, "PROPOSALS_PROMPT_VERSION", "estilo-marca-v3")
     monkeypatch.setattr(offline.Checker, "create", lambda *_a, **_k: 1 / 0)
     claude = offline.Claude()
     assert _paid(run, tmp_path, claude)["valid"] == "0/8" and len(claude.calls) == 2

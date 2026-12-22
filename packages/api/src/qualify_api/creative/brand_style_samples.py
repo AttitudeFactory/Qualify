@@ -7,8 +7,9 @@ round (`brand_style_rounds.inputs`), and the content each sample piece draws wit
   `MISSING_PHOTO`). Only photos of the catalog get here: a photo read from a social network
   never does.
 - `sample_content` — the slots of one piece for one candidate. Every word that states a fact is
-  the owner's: name, description, price and place. A name or a description too long for the
-  candidate's own box is cut at a word; a price is drawn whole or the candidate is discarded.
+  the owner's: name, description, price and place, each one whole. A description too long for the
+  candidate's own box is left out, and so is a product whose name no recipe holds; a price is
+  drawn whole or the candidate is discarded.
 
 **Which photos count** (ADR 52 F3 with its 2026-12-22 amendment). Only a photo somebody looked
 at, in every round: the owner confirmed it, its cutout was approved, or the caller passes it as
@@ -52,6 +53,8 @@ ASSET: Final = "asset://"
 _NAMES_MAX: Final = 200
 _WORDS_MAX: Final = 60
 _NAME_MAX: Final = 80
+#: Longer than any recipe holds: a product's name cut here is never drawn.
+_PRODUCT_NAME_MAX: Final = 240
 _DESCRIPTION_MAX: Final = 240
 _PLACE_MAX: Final = 48
 
@@ -315,7 +318,6 @@ def request_cuts(inputs: StyleInputs) -> list[PhotoCut]:
 # --- what a piece draws -------------------------------------------------------------------
 
 _MARKUP = re.compile(r"[<>\[\]|]|\*\*|__")
-_SMALL_WORDS = frozenset("a al con de del e el en la las los o para por sin su un una y".split())
 
 
 def _clean(text: str) -> str:
@@ -323,41 +325,24 @@ def _clean(text: str) -> str:
     return " ".join(_MARKUP.sub(" ", text).split())
 
 
-def _shortened(words: list[str]) -> list[str]:
-    while len(words) > 1 and words[-1].casefold().strip(",.;:") in _SMALL_WORDS:
-        words = words[:-1]
-    return words
-
-
 def fit_title(name: str, line: int) -> str:
-    """A product's name in one or two lines of at most `line` characters, cut at a word when it
-    does not fit whole. The template splits a title by itself; `|` says where."""
+    """A product's name, always whole: a name cut short says something else («Leche para bebés
+    prematuros solo»). In two lines of at most `line` characters when it fits so (`|` says where);
+    otherwise the template splits it, measuring its letters."""
     words = _clean(name).split()
-    while words:
-        whole = " ".join(words)
-        if len(words) == 1 or not line:
-            return whole
-        cuts = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+    cuts = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+    if cuts:
         first, second = min(cuts, key=lambda c: max(len(c[0]), len(c[1])))
         if max(len(first), len(second)) <= line:
             return f"{first}|{second}"
-        words = _shortened(words[:-1])
-    return ""
+    return " ".join(words)
 
 
 def fit_text(text: str, most: int) -> str:
-    """A description that fits: whole, or its first sentence, or up to a pause, or as many
-    words as there is room for."""
+    """A description, whole or not at all: a part of it may leave out the condition of an offer
+    or of a promise."""
     clean = _clean(text)
-    if len(clean) <= most:
-        return clean
-    sentence = re.split(r"(?<=[.!?])\s", clean)[0]
-    if len(sentence) <= most:
-        return sentence
-    kept = " ".join(_shortened(clean[: most + 1].split(" ")[:-1]))
-    # a clause cut in half says something else
-    pause = max(kept.rfind(mark) for mark in (",", ";", ":", " y "))
-    return (kept[:pause] if pause >= most / 2 else kept).rstrip(",.;:")
+    return clean if len(clean) <= most else ""
 
 
 def _limits(document: Mapping[str, Any], piece: str) -> dict[str, int]:
@@ -379,20 +364,25 @@ def _product_slot(photo: SamplePhoto, *, frame: str) -> dict[str, Any]:
     }
 
 
+def stand_ins(inputs: StyleInputs, piece: str) -> list[SamplePhoto]:
+    """The products of the round that may take the place of the piece's own, when no recipe holds
+    its name. Only photos whose files the round already read."""
+    own = inputs.photos[piece]
+    return [p for p in (inputs.hero, inputs.alt) if _clean(p.name) != _clean(own.name)]
+
+
 def sample_content(
     inputs: StyleInputs,
     piece: str,
     *,
     doc: Mapping[str, Any],
     document: Mapping[str, Any],
-    whole_name: bool = False,
+    photo: SamplePhoto | None = None,
 ) -> dict[str, Any]:
     """The slots of one sample piece: `doc` is the proposal, `document` what it compiles to.
-    `whole_name`: with the product's name uncut, whatever its length."""
-    photo, tone = inputs.photos[piece], doc["tone"]
+    `photo`: the product it draws; None: the one the round chose for the piece."""
+    photo, tone = photo or inputs.photos[piece], doc["tone"]
     limits = _limits(document, piece)
-    if whole_name:
-        limits |= {"story.title": 0, "product.title": 0}
     brand = {"name": inputs.business_name, "logo": f"{ASSET}{LOGO_ASSET}"}
     ticker = list(tone.get("ticker") or [])
     if piece == "story":
@@ -415,8 +405,22 @@ def sample_content(
     return {"brand": brand, "ticker": ticker, "product": product}
 
 
-def has_price(inputs: StyleInputs, piece: str) -> bool:
-    return piece != "story" and bool(inputs.photos[piece].price)
+def untitled(content: Mapping[str, Any]) -> dict[str, Any]:
+    """The same piece without its product's name."""
+    return {
+        slot: {**value, "title": ""} if slot in ("product", "story") else value
+        for slot, value in content.items()
+    }
+
+
+def has_price(content: Mapping[str, Any]) -> bool:
+    return bool((content.get("product") or {}).get("price"))
+
+
+def longest_price(inputs: StyleInputs) -> str:
+    """The longest price a sample may draw, as its recipe measures it; "" without prices."""
+    prices = [price_value(p.price, p.currency)["amount"] for p in (inputs.hero, inputs.alt)]
+    return max(prices, key=len)
 
 
 # --- reading the business -----------------------------------------------------------------
@@ -504,7 +508,7 @@ def read_material(tenant_id: UUID, brand_id: UUID) -> Material:
                 product_id=str(product.id),
                 media_id=str(row.id),
                 object_key=row.object_key,
-                name=clean(product.name, _NAME_MAX),
+                name=clean(product.name, _PRODUCT_NAME_MAX),
                 description=clean(product.description, _DESCRIPTION_MAX),
                 price=price_label(product.price_amount, product.price_currency or ""),
                 currency=(product.price_currency or "").upper(),

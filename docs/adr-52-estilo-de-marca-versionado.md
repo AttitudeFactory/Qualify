@@ -477,7 +477,7 @@ producción.
 
 - **Modelo (Opus 5.5 decidido por el fundador el 2026-12-01, F7; *(nuestro)* esfuerzo `high` y que
   sea un ajuste que puede cambiar):** `claude-opus-5-5`, esfuerzo `high`,
-  esquema `v1`, prompt `estilo-marca-v1`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
+  esquema `v1`, prompt `estilo-marca-v2`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.
@@ -533,11 +533,14 @@ producción.
   **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
   hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.
 - **Lo que no cabe se descarta gratis** (`fit_candidate`), antes de Haiku y del dibujo: un precio que
-  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. Un nombre
-  que ninguna receta toma en esa letra se dibuja cortado en una palabra. A Opus ya se le pagó: antes no
-  hay diseño que medir. No mide descripciones (se cortan al espacio de la receta y las mira el control
-  del dibujo), horarios (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista
-  cerrada).
+  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. **Los
+  textos del dueño van enteros o no van**: cortados pierden su condición («Envío gratis…» sin la compra
+  mínima, «…prematuros solo»). Una descripción que no cabe se omite, porque ninguna receta la necesita.
+  Un producto cuyo nombre no toma ninguna receta en esa letra se omite: la muestra usa otro producto de
+  la ronda o, si no hay, va sin nombre. A Opus ya se le pagó: antes no hay diseño que medir. Por eso la
+  petición (`estilo-marca-v2`) le dice cuántos caracteres de precio admite cada receta, preguntados al
+  mismo control que descarta, y cuántos tiene el precio más largo de la ronda. No mide horarios
+  (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista cerrada).
 - **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
   descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.

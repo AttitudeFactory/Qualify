@@ -12,6 +12,7 @@ from PIL import Image
 
 from qualify_creative import logo_shape as ls
 from qualify_creative.brand_system import proposals as bp
+from qualify_creative.brand_system.library import LIBRARY_VERSION, load_library
 from qualify_creative.pricing import JsonPricingTable
 
 WINE, CREAM = (122, 20, 40), (250, 240, 220)
@@ -124,6 +125,19 @@ def test_the_request_offers_only_what_can_be_drawn() -> None:
     assert "pattern" not in plain.split("variantes de fondo")[1].split(")")[0]
     assert '"plain|on_badge"' in plain and '"plain|on_badge"' not in _text(logo=bp.LOGO_OPAQUE)
     assert "[p1, p2, p3, p4]" in plain and "[p1, p2]" in _text(wanted=2)
+
+
+def test_the_request_takes_the_room_for_a_price_from_the_check_that_discards() -> None:
+    asked = _text(library_version=LIBRARY_VERSION, price="10.000.000")
+    for variant in load_library(LIBRARY_VERSION).variants:
+        if variant.piece != "product_hero":
+            continue
+        prices = [i for b in variant.recipe["blocks"] for i in b.get("items") or []]
+        most = next(i["max_chars"] for i in prices if i["type"] == "price")
+        assert f"{variant.id}, hasta {most}" in asked
+    assert "tiene 10. No uses product_hero.side en" in asked
+    assert "Cabe en todas." in _text(library_version=LIBRARY_VERSION, price="5.000")
+    assert "Caracteres de precio" not in _text(library_version=LIBRARY_VERSION)
 
 
 def test_the_request_says_what_was_already_shown() -> None:
