@@ -133,6 +133,25 @@ traduce a «No pudimos preparar tu formulario: el título del paso 2 es muy larg
 («Pedir ayuda 1:1») cuando no. **Los límites numéricos de componentes no están verificados en
 vivo**: se fijan en la historia F-7 (m-25379648) contra la WABA de prueba (ADR 25: Meta se verifica en vivo).
 
+Límites que aplica `flow_builder.py` (documentación leída el 2026-12-21; la medición en vivo
+sigue pendiente):
+
+| Límite | Valor | Fuente | Estado |
+|---|---|---|---|
+| Componentes por pantalla (incluye el botón) | 50 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `TextInput` / `TextArea` | 20 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `RadioButtonsGroup` | 30 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Título de una opción | 30 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Opciones por lista | 20 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `DatePicker` | 40 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Texto de `OptIn` | 120 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| `OptIn` por pantalla | 5 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Título de pantalla | 30 | Tope propio: la documentación no fija uno | sin verificar en vivo |
+
+La traducción vive en `whatsapp/flow_errors.py`. Meta no documenta un código `error` para un
+texto demasiado largo: se reconoce por el mensaje y la ruta (`pointers[].path`), supuesto que la
+prueba en vivo debe confirmar.
+
 ### 2.4 Versionado
 
 Guardar en Qualify = un borrador local (no toca Meta). «Publicar mi formulario» = compilar → crear
