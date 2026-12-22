@@ -35,7 +35,7 @@ from qualify_api.http import whatsapp_routes
 from qualify_api.http.app import create_app
 from qualify_api.tenancy.models import Brand, Tenant, User
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
-from qualify_api.whatsapp.flow_endpoint import LOAD_FAILED
+from qualify_api.whatsapp.flow_endpoint import LOAD_FAILED, sells_anything
 from qualify_api.whatsapp.flow_keys import FlowKeyService, private_keys_for_number
 from qualify_api.whatsapp.flow_token import sign_flow_token
 from qualify_api.whatsapp.models import WhatsAppFlow, WhatsAppPhoneNumber
@@ -230,6 +230,22 @@ def test_only_active_products_with_stock_are_offered_in_the_owners_order(
     _product(shop, "Oculto", is_active=False)
     _product(shop, "Flan", category="Postres")
     assert phone.titles() == ["Flan — $ 6.000", "Arepa — $ 6.000", "Jugo — $ 4.500,50"]
+
+
+def test_the_operator_learns_whether_the_number_sells_anything(shop: Shop) -> None:
+    assert not sells_anything(shop.tenant, shop.phone)
+    _product(shop, "Agotado", stock_qty=0)
+    _product(shop, "Oculto", is_active=False)
+    assert not sells_anything(shop.tenant, shop.phone)
+    _product(shop, "Arepa")
+    assert sells_anything(shop.tenant, shop.phone)
+    assert not sells_anything(_shop().tenant, shop.phone)
+    with tenant_session(shop.tenant) as session:
+        session.execute(
+            text("UPDATE whatsapp_phone_numbers SET brand_id = NULL WHERE id = :id"),
+            {"id": shop.phone},
+        )
+    assert not sells_anything(shop.tenant, shop.phone)
 
 
 def test_a_choice_is_checked_against_the_database_of_that_moment(phone: Phone, shop: Shop) -> None:
