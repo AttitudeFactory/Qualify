@@ -19,11 +19,12 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
 import {caseOf, fitSize, inkOf, loadFace, measure, outsideFace, seamsIn, type LoadedFace} from './fit';
-import {logoBacking, measureLayout, type LayoutReport} from './layout';
+import {cutoutShape, logoBacking, measureLayout, type LayoutReport} from './layout';
 import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale} from './media';
 import {dropNeeded, inkedTexts, type Polygon} from './ink';
 import {ORNAMENTS, splitOrnaments, type Ornament} from './ornaments';
 import {canvasTones, leastContrast, luminance, overWhiteAndBlack, parseHex, veilAt, type Rgb, type VeilRow} from './tone';
+import {fitWhole, inRounded, silhouetteOfPolygons, type Rect, type Silhouette} from './window';
 import type {Background, Block, BrandStillProps, BrandVisualSystem, ColorRef, Components, Content, FlagShape, StackItem} from './types';
 
 export const EVENT_PREFIX = 'BRANDSTILL_EVENT ';
@@ -40,7 +41,7 @@ export const FORMATS = {'4:5': {width: 1080, height: 1350}, '1:1': {width: 1080,
 
 // ------------------------------------------------------------------ helpers
 type Faces = {display: LoadedFace; body: LoadedFace; label: LoadedFace};
-type Ctx = {sys: BrandVisualSystem; comp: Components; faces: Faces; H: number; content: Content; emit: (ev: Event) => void; backings: Record<string, string | null>; aspects: Record<string, number>; tones: Rgb[]; logoShape: 'wide' | 'tall' | null};
+type Ctx = {sys: BrandVisualSystem; comp: Components; faces: Faces; H: number; content: Content; emit: (ev: Event) => void; backings: Record<string, string | null>; aspects: Record<string, number>; tones: Rgb[]; logoShape: 'wide' | 'tall' | null; silhouettes: Record<string, Silhouette | null>; blocks: Block[]};
 
 /** Media is `asset://<id>`, which the server resolved to its own URL before Chromium opened. */
 export const asset = (src: string): string => {
@@ -437,6 +438,15 @@ const FLAG_CLIP: Record<FlagShape, string> = {
   arrow: 'polygon(0 0,96% 0,100% 50%,96% 100%,0 100%)',
   rect: 'none',
 };
+/** Under `legibility` a tip is never deeper than the padding beside the text, which on a long line
+ * is less than its share of the banner: the notch of a pennant does not reach a letter. `sides` is
+ * what a slim banner keeps of that padding. */
+const clearClip = (shape: FlagShape, sides: number): string => {
+  const [notch, tip] = [`min(7%,${0.6 * sides}em)`, `min(4%,${0.7 * sides}em)`];
+  if (shape === 'pennant') return `polygon(0 0,100% 0,calc(100% - ${notch}) 50%,100% 100%,0 100%)`;
+  if (shape === 'double') return `polygon(${tip} 0,calc(100% - ${tip}) 0,100% 50%,calc(100% - ${tip}) 100%,${tip} 100%,0 50%)`;
+  return shape === 'arrow' ? `polygon(0 0,calc(100% - ${tip}) 0,100% 50%,calc(100% - ${tip}) 100%,0 100%)` : 'none';
+};
 const FLAG_PAD: Record<FlagShape, [number, number, number, number]> = {
   pennant: [0.16, 0.8, 0.2, 0.35],
   double: [0.18, 0.9, 0.22, 0.9],
@@ -482,7 +492,7 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
         background: fill,
         color: ink,
         padding: `${pt}em ${pr * sides}em ${pb}em ${pl * sides}em`,
-        clipPath: FLAG_CLIP[shape],
+        clipPath: minText(ctx) ? clearClip(shape, sides) : FLAG_CLIP[shape],
         borderRadius: shape === 'rect' ? (ctx.sys.shapes?.radius_px ?? 0) * 0.6 : 0,
         fontFamily: d.css,
         fontWeight: d.weight,
@@ -766,8 +776,9 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       // a long handle does not break: it gives up its open spacing before anything else
       const spacing = minText(ctx) && widestAt(stackText(ctx), NOTE_SPACING) > maxW ? TIGHT_NOTE : NOTE_SPACING;
       const widest = (at: number) => widestAt(at, spacing);
-      const written = minText(ctx) ? (largest(size, stackText(ctx), maxW, widest) ?? stackText(ctx)) : size;
-      if (minText(ctx) && widest(written) > maxW) ctx.emit({kind: 'scale', value: neededScale(maxW, widest(size))});
+      const written = minText(ctx) ? (largest(size, minText(ctx), maxW, widest) ?? minText(ctx)) : size;
+      // no smaller size is left: the piece must not pass with a word over what is beside it
+      if (minText(ctx) && widest(written) > maxW) ctx.emit({kind: 'scale', value: MIN_STACK_SCALE * neededScale(maxW, widest(written))});
       // a dark shadow around dark letters only blurs them
       const flat = (ctx.sys.shapes?.shadow ?? 'hard') === 'none' || (ctx.sys.legibility?.flat_dark_text === true && luminance(ink) < luminance(parseHex(ctx.sys.colors.background)));
       node = (
@@ -870,7 +881,7 @@ const SimpleIcon: React.FC<{ctx: Ctx; name: string}> = ({ctx, name}) => {
 // cropped to their bounding box, so it behaves like a cut-out. `photo_size` = [w, h] in px.
 type Photo = {photo?: string; cutout?: boolean; outline?: Array<Array<[number, number]>>; photo_size?: [number, number]; feather?: number};
 
-const OutlinedPhoto: React.FC<{src: string; prod: Photo; shadow: string; mirror?: string; contain?: {w: number; h: number}}> = ({src, prod, shadow, mirror, contain}) => {
+const OutlinedPhoto: React.FC<{src: string; prod: Photo; shadow?: string; mirror?: string; contain?: {w: number; h: number}; part?: string}> = ({src, prod, shadow, mirror, contain, part = 'product'}) => {
   const polys = prod.outline ?? [];
   const xs = polys.flat().map((p) => p[0]);
   const ys = polys.flat().map((p) => p[1]);
@@ -886,7 +897,7 @@ const OutlinedPhoto: React.FC<{src: string; prod: Photo; shadow: string; mirror?
     `<g filter="url(#f)" fill="white">${polys.map((poly) => `<polygon points="${poly.map(([x, y]) => `${x},${y}`).join(' ')}"/>`).join('')}</g></svg>`;
   const mask = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
   return (
-    <div data-part="product" data-outline={JSON.stringify({polys, bounds: [x0, y0, bw, bh], mirror: Boolean(mirror)})} style={{position: 'absolute', ...place, aspectRatio: `${bw * pw} / ${bh * ph}`, transform: mirror, filter: shadow}}>
+    <div data-part={part} data-outline={JSON.stringify({polys, bounds: [x0, y0, bw, bh], mirror: Boolean(mirror)})} style={{position: 'absolute', ...place, aspectRatio: `${bw * pw} / ${bh * ph}`, transform: mirror, filter: shadow}}>
       <div style={{position: 'absolute', inset: 0, overflow: 'hidden'}}>
         <Img
           src={src}
@@ -897,7 +908,75 @@ const OutlinedPhoto: React.FC<{src: string; prod: Photo; shadow: string; mirror?
   );
 };
 
-const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}}> = ({ctx, block, boxPx}) => {
+/** Air a cut-out keeps from the edge of the canvas and from a seal, px. */
+const EDGE_AIR = 24;
+const SEAL_AIR = 12;
+/** What the ring of a frame leaves free inside it, in shares of the frame. */
+const FRAME_AIR = 0.035;
+type Frame = {box: Rect; radii: Array<[number, number]>; turn: number};
+/** The corners of the blob of `shapeCss`, and as they are left when the block is mirrored. */
+const BLOB: Array<[number, number]> = [[0.42, 0.41], [0.58, 0.44], [0.63, 0.56], [0.37, 0.59]];
+const BLOB_MIRRORED = [BLOB[1]!, BLOB[0]!, BLOB[3]!, BLOB[2]!];
+/** The inside of a product frame, less its ring and some air, as `shapeCss` draws it. */
+const frameOf = (ctx: Ctx, variant: string, boxPx: {w: number; h: number}, d: number, border: number, mirror: boolean): Frame => {
+  const card = variant === 'arch' || variant === 'rounded';
+  const [w, h] = card ? [boxPx.w, boxPx.h] : [d, d];
+  const corner = ctx.sys.shapes?.radius_px ?? 24;
+  const outer: Array<[number, number]> =
+    variant === 'arch'
+      ? [[w / 2, w / 2], [w / 2, w / 2], [corner, corner], [corner, corner]]
+      : variant === 'rounded'
+        ? Array.from({length: 4}, () => [corner * 1.4, corner * 1.4])
+        : variant === 'blob'
+          ? (mirror ? BLOB_MIRRORED : BLOB).map(([x, y]): [number, number] => [x * w, y * h])
+          : Array.from({length: 4}, () => [w / 2, h / 2]);
+  // as CSS does when the corners do not fit in the sides
+  const fit = Math.min(1, w / (outer[0]![0] + outer[1]![0]), h / (outer[1]![1] + outer[2]![1]), w / (outer[2]![0] + outer[3]![0]), h / (outer[3]![1] + outer[0]![1]));
+  const air = border + d * FRAME_AIR;
+  return {
+    box: {x: (boxPx.w - w) / 2 + air, y: (boxPx.h - h) / 2 + air, w: w - 2 * air, h: h - 2 * air},
+    radii: outer.map(([rx, ry]) => [Math.max(0, rx * fit - air), Math.max(0, ry * fit - air)]),
+    turn: variant === 'rounded' ? tilt(ctx) : 0,
+  };
+};
+
+/** Where a cut-out goes so that all of it is seen: inside its frame (or its box), on the canvas and
+ * clear of the seals of the recipe. In px of the block's box, whose top left is `origin`. */
+const wholePlace = (ctx: Ctx, shape: Silhouette, block: Block, origin: [number, number], boxPx: {w: number; h: number}, frame: Frame | null): Rect | null => {
+  const [cx, cy] = [boxPx.w / 2, boxPx.h / 2];
+  const turned = (x: number, y: number, deg: number): [number, number] => {
+    const a = (deg * Math.PI) / 180;
+    return [cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a), cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a)];
+  };
+  const seals = ctx.blocks.flatMap((b) => {
+    const seal = b.type === 'stamp' ? sealOf(ctx, b) : null;
+    if (!seal) return [];
+    const d = Math.min(b.box[2] * W, b.box[3] * ctx.H);
+    const wide = sealWidth(ctx, seal, d);
+    const left = b.box[0] * W + (wide > d ? sealLeft(b, wide, d) : 0);
+    const out = d * 0.052 + SEAL_AIR; // its ring
+    return [{x: left + wide / 2, y: b.box[1] * ctx.H + d / 2, rx: wide / 2 + out, ry: d / 2 + out, turn: ((b.rotate_deg ?? -8) * Math.PI) / 180}];
+  });
+  const inside = ([x, y]: [number, number]): boolean => {
+    if (frame && !inRounded(turned(x, y, -frame.turn), frame.box, frame.radii)) return false;
+    if (!frame && (x < 0 || y < 0 || x > boxPx.w || y > boxPx.h)) return false;
+    const [lx, ly] = block.rotate_deg ? turned(x, y, block.rotate_deg) : [x, y];
+    const [px, py] = [lx + origin[0], ly + origin[1]];
+    if (px < EDGE_AIR || py < EDGE_AIR || px > W - EDGE_AIR || py > ctx.H - EDGE_AIR) return false;
+    return seals.every((s) => {
+      const [dx, dy] = [px - s.x, py - s.y];
+      const [u, v] = [dx * Math.cos(s.turn) + dy * Math.sin(s.turn), dy * Math.cos(s.turn) - dx * Math.sin(s.turn)];
+      return (u / s.rx) ** 2 + (v / s.ry) ** 2 >= 1;
+    });
+  };
+  // the part of the box on the canvas: its middle is where the product looks centred
+  const [left, top] = [Math.max(0, EDGE_AIR - origin[0]), Math.max(0, EDGE_AIR - origin[1])];
+  const area = {x: left, y: top, w: Math.min(boxPx.w, W - EDGE_AIR - origin[0]) - left, h: Math.min(boxPx.h, ctx.H - EDGE_AIR - origin[1]) - top};
+  const mirrored = block.mirror ? {...shape, edge: shape.edge.map(([u, v]): [number, number] => [1 - u, v])} : shape;
+  return area.w > 0 && area.h > 0 ? fitWhole(mirrored, area, inside) : null;
+};
+
+const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}; origin: [number, number]}> = ({ctx, block, boxPx, origin}) => {
   const raw = get(ctx.content, block.slot ?? 'product');
   const prod: Photo = typeof raw === 'string' ? {photo: raw} : ((raw as Photo) ?? {});
   if (!prod.photo) return null;
@@ -907,6 +986,25 @@ const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: numb
   const src = asset(prod.photo);
   const mirror = block.mirror ? 'scaleX(-1)' : undefined;
   const contain = ctx.sys.legibility?.contain_cutout === true;
+  const cut = v === 'cutout_glow' || v === 'cutout_sun';
+  const castShadow = `drop-shadow(0 40px 40px ${alpha(deep(ctx), 0.63)})`;
+  // under `contain_cutout`, all of the product is seen, with a frame around it or without one
+  const shape = !contain || !prod.cutout ? null : prod.outline?.length ? silhouetteOfPolygons(prod.outline, prod.photo_size ?? [1, 1]) : (ctx.silhouettes[src] ?? null);
+  const whole = (frame: Frame | null, shadow?: string): React.ReactNode => {
+    const at = shape && wholePlace(ctx, shape, block, origin, boxPx, frame);
+    if (!shape || !at) return null;
+    const part = frame ? 'cutout' : 'product';
+    if (prod.outline?.length)
+      return (
+        <div style={{position: 'absolute', left: at.x, top: at.y, width: at.w, height: at.h}}>
+          <OutlinedPhoto src={src} prod={prod} mirror={mirror} contain={{w: at.w, h: at.h}} shadow={shadow} part={part} />
+        </div>
+      );
+    const [bx, by, bw, bh] = shape.bounds;
+    const [w, h] = [at.w / bw, at.h / bh];
+    return <Img data-part={part} data-cutout={mirror ? 'mirror' : ''} src={src} style={{position: 'absolute', maxWidth: 'none', left: at.x - (mirror ? 1 - bx - bw : bx) * w, top: at.y - by * h, width: w, height: h, transform: mirror, filter: shadow}} />;
+  };
+  if (shape && cut) return whole(null, castShadow);
   if (prod.cutout && prod.outline?.length && (v === 'cutout_glow' || v === 'cutout_sun')) {
     return <OutlinedPhoto src={src} prod={prod} mirror={mirror} contain={contain ? boxPx : undefined} shadow={`drop-shadow(0 40px 40px ${alpha(deep(ctx), 0.63)})`} />;
   }
@@ -916,6 +1014,7 @@ const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: numb
   }
   const d = Math.min(boxPx.w, boxPx.h);
   const ring = color(ctx, pf.ring, 'surface');
+  const border = Math.round(d * 0.028);
   const shapeCss: React.CSSProperties =
     v === 'arch'
       ? {width: boxPx.w, height: boxPx.h, borderRadius: `${boxPx.w / 2}px ${boxPx.w / 2}px ${(ctx.sys.shapes?.radius_px ?? 24)}px ${(ctx.sys.shapes?.radius_px ?? 24)}px`}
@@ -930,14 +1029,13 @@ const ProductBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: numb
         data-part="product"
         style={{
           ...shapeCss,
-          border: `${Math.round(d * 0.028)}px solid ${ring}`,
+          border: `${border}px solid ${ring}`,
           boxShadow: hardShadow(ctx, 0, Math.round(d * 0.034)),
-          backgroundImage: `url("${src}")`,
-          backgroundSize: 'cover',
-          backgroundPosition: `${(block.focus?.[0] ?? 0.5) * 100}% ${(block.focus?.[1] ?? 0.5) * 100}%`,
+          ...(shape ? {} : {backgroundImage: `url("${src}")`, backgroundSize: 'cover', backgroundPosition: `${(block.focus?.[0] ?? 0.5) * 100}% ${(block.focus?.[1] ?? 0.5) * 100}%`}),
           transform: [shapeCss.transform, mirror].filter(Boolean).join(' ') || undefined,
         }}
       />
+      {shape ? whole(frameOf(ctx, v, boxPx, d, border, block.mirror === true)) : null}
     </div>
   );
 };
@@ -950,12 +1048,29 @@ const sealLeft = (block: Block, wide: number, d: number): number => {
   return Math.max(24, Math.min(W - 24 - wide, at - (wide - d) / 2)) - at;
 };
 
+type Seal = {big?: string; small?: string};
+/** The share of its width a line can take in a seal; under `legibility`, clear of the points of a
+ * star and of the waves of a scallop. */
+const sealRoom = (ctx: Ctx): number => {
+  const v = ctx.comp.stamp?.variant;
+  return minText(ctx) && v === 'starburst' ? 0.74 : minText(ctx) && v === 'scallop' ? 0.8 : 0.86;
+};
+const sealOf = (ctx: Ctx, block: Block): Seal | null => {
+  const raw = get(ctx.content, block.slot ?? 'product.stamp');
+  return (ctx.comp.stamp?.variant ?? 'circle_ring') === 'none' || !raw || typeof raw !== 'object' ? null : (raw as Seal);
+};
+const sealWidth = (ctx: Ctx, {big, small}: Seal, d: number): number => {
+  const [f, least] = [ctx.faces.display, minText(ctx)];
+  const needed = least ? Math.max(measure({...f, uppercase: false, letter_spacing_em: 0}, str(small), least + 1), measure({...f, letter_spacing_em: -0.06}, str(big), least + 6, 900)) / sealRoom(ctx) : 0;
+  return Math.max(d, Math.min(needed, d * WIDEST_SEAL));
+};
+
 const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}}> = ({ctx, block, boxPx}) => {
   const st = ctx.comp.stamp ?? {};
   const v = st.variant ?? 'circle_ring';
-  const raw = get(ctx.content, block.slot ?? 'product.stamp');
-  if (v === 'none' || !raw || typeof raw !== 'object') return null;
-  const {big, small} = raw as {big?: string; small?: string};
+  const seal = sealOf(ctx, block);
+  if (!seal) return null;
+  const {big, small} = seal;
   const d = Math.min(boxPx.w, boxPx.h);
   const f = ctx.faces.display;
   const fill = color(ctx, st.fill, 'surface');
@@ -965,11 +1080,9 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
   // the small line is drawn as written and without the display spacing: measure it the same way
   const smallFace = {...f, uppercase: false, letter_spacing_em: 0};
   // with a least text size, a long word widens the seal instead of shrinking under it
-  const least = minText(ctx);
-  const needed = least ? Math.max(measure(smallFace, str(small), least + 1), measure(bigFace, str(big), least + 6, 900)) / 0.86 : 0;
-  const wide = Math.max(d, Math.min(needed, d * WIDEST_SEAL));
-  // what a line can take inside the circle at the height of the two lines
-  const room = wide * 0.86;
+  const wide = sealWidth(ctx, {big, small}, d);
+  // what a line can take inside the seal at the height of the two lines
+  const room = wide * sealRoom(ctx);
   const bigFit = fitSize(bigFace, str(big), room, Math.round(d * 0.31), 10, 900);
   const smallMax = Math.max(Math.round(d * 0.16), minText(ctx));
   const smallFit = fitSize(smallFace, str(small), room, smallMax, Math.max(8, minText(ctx)));
@@ -1004,6 +1117,10 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
   );
 };
 
+const TICKER_SIZE = 30;
+/** The ribbon starts this much before the canvas, px. */
+const TICKER_START = 120;
+const TICKER_MOST = 60;
 const Ticker: React.FC<{ctx: Ctx; block: Block}> = ({ctx, block}) => {
   const tk = ctx.comp.ticker ?? {};
   const raw = get(ctx.content, block.slot ?? 'ticker');
@@ -1011,10 +1128,13 @@ const Ticker: React.FC<{ctx: Ctx; block: Block}> = ({ctx, block}) => {
   const sep = tk.separator ?? '✦';
   const t = (raw as unknown[]).map(str).join(`   ${sep}   `);
   const f = ctx.faces.label;
+  // edge to edge whatever it says: one short phrase is repeated until it leaves the canvas
+  const phrase = minText(ctx) ? measure({...f, uppercase: true, letter_spacing_em: 0.02}, t, TICKER_SIZE, 900) : 0;
+  const times = phrase > 0 ? Math.min(TICKER_MOST, Math.max(2, Math.ceil((W + TICKER_START) / phrase))) : 2;
   return (
-    <div data-part="text" data-item="ticker" style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', whiteSpace: 'nowrap', overflow: 'hidden', color: color(ctx, tk.ink, 'background'), background: color(ctx, tk.fill, 'accent'), fontFamily: f.css, fontSize: 30, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.02em'}}>
-      <div style={{marginLeft: -120}}>
-        <Ornamented text={`✳   ${t}   ✳   ${t}`} spacingEm={0.02} />
+    <div data-part="text" data-item="ticker" style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', whiteSpace: 'nowrap', overflow: 'hidden', color: color(ctx, tk.ink, 'background'), background: color(ctx, tk.fill, 'accent'), fontFamily: f.css, fontSize: TICKER_SIZE, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.02em'}}>
+      <div style={{marginLeft: -TICKER_START}}>
+        <Ornamented text={Array.from({length: times}, () => `✳   ${t}`).join('   ')} spacingEm={0.02} />
       </div>
     </div>
   );
@@ -1149,7 +1269,7 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
       const st = pb ? {...style, left: pb[0] * W, top: pb[1] * ctx.H, width: pb[2] * W, height: pb[3] * ctx.H} : style;
       return (
         <div style={{...st, ...rot}}>
-          <ProductBlock ctx={ctx} block={block} boxPx={pb ? {w: pb[2] * W, h: pb[3] * ctx.H} : boxPx} />
+          <ProductBlock ctx={ctx} block={block} boxPx={pb ? {w: pb[2] * W, h: pb[3] * ctx.H} : boxPx} origin={pb ? [pb[0] * W, pb[1] * ctx.H] : [x * W, y * ctx.H]} />
         </div>
       );
     }
@@ -1231,6 +1351,12 @@ const tileBackings = async (system: BrandVisualSystem, blocks: Block[], content:
   return Object.fromEntries(await Promise.all(mediaUrls(...lists).map(async (src) => [src, await logoBacking(src, candidates)] as const)));
 };
 
+/** The edge of every cut-out a recipe draws; one cut by polygons brings its own. */
+const silhouettesOf = async (blocks: Block[], content: Content): Promise<Record<string, Silhouette | null>> => {
+  const cutouts = blocks.filter((b) => b.type === 'product').map((b) => get(content, b.slot ?? MEDIA_SLOT.product) as Photo | undefined).filter((p): p is Photo & {photo: string} => typeof p === 'object' && !!p?.photo && p.cutout === true && !p.outline?.length);
+  return Object.fromEntries(await Promise.all(cutouts.map(async ({photo}) => [asset(photo), await cutoutShape(asset(photo))] as const)));
+};
+
 /** What a text drawn straight on the canvas of a recipe can have behind it: the canvas and, where
  * a photo carries the texts, whatever that photo may hold under its veil at the top of each stack. */
 const tonesOf = (system: BrandVisualSystem, recipe: string): Rgb[] => {
@@ -1264,6 +1390,7 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
   const [imagesReady, setImagesReady] = useState(false);
   const [backings, setBackings] = useState<Record<string, string | null>>({});
   const [aspects, setAspects] = useState<Record<string, number>>({});
+  const [silhouettes, setSilhouettes] = useState<Record<string, Silhouette | null>>({});
   const [imagesHandle] = useState(() => delayRender(`brand_still images ${system.id}`, {timeoutInMilliseconds: 40_000}));
   useLayoutEffect(() => {
     // only what THIS recipe draws: a missing photo of another piece's slot is not this piece's
@@ -1284,6 +1411,7 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     )
       .then(async (sizes) => {
         setAspects(Object.fromEntries(sizes));
+        if (system.legibility?.contain_cutout) setSilhouettes(await silhouettesOf(rec0?.blocks ?? [], content));
         if (system.legibility?.logo_backing) setBackings(await tileBackings(system, rec0?.blocks ?? [], content));
         setImagesReady(true);
       })
@@ -1332,7 +1460,7 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     return () => clearTimeout(timer);
   }, [faces, imagesReady, handle, imagesHandle, system, recipe]);
   if (!faces || !imagesReady) return <AbsoluteFill style={{background: system.colors.background}} />;
-  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null};
+  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null, silhouettes, blocks: rec.blocks};
   const logo = str(get(content, 'brand.logo'));
   if (logo && system.legibility?.contain_logo) ctx.logoShape = logoShape(aspects[asset(logo)]);
   const bg = rec.background ?? system.background;

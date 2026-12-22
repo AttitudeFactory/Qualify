@@ -5,9 +5,14 @@ would refuse the piece, already paid. ``content_problems`` answers for one recip
 ``fitting_recipes`` for every recipe of the piece, so the caller picks one that does fit.
 
 Prices and seals have a limit in the recipe itself (``max_chars``, ``max_ref_chars``), proven by
-drawing the longest ones with every family. Titles, tags, notes and handles are measured with the
-letters of the style's own faces (``font_widths.vN.json``), at the smallest size the template
-draws them (``BrandStill.tsx``: ``Headline``, ``Tag``, ``widestWord``).
+drawing the longest ones with every family. Titles, tags, opening hours, notes and handles are
+measured with the letters of the style's own faces (``font_widths.vN.json``), at the smallest size
+the template draws them (``BrandStill.tsx``: ``Headline``, ``Tag``, ``bannerWidth``,
+``widestWord``).
+
+NOT covered, only the render gate knows: the texts of a ``body`` item (a product's description,
+which a model writes to a length of its own, and the address of the hours recipes), a font file of
+the brand, and a stack that is too tall although each of its lines fits.
 """
 
 from __future__ import annotations
@@ -34,6 +39,9 @@ _SIZE = {"tag": 30, "note": 30, "body": 38}
 _TAG_PADDING = 1.9
 #: Letter spacing of a note whose longest word needs the room (``TIGHT_NOTE``).
 _TIGHT_NOTE = 0.02
+#: A banner (``FLAG_PAD``, both sides, and the share of its tips past the box), its letter spacing.
+_BANNER = {"pennant": (1.15, 0.04), "double": (1.8, 0.08), "arrow": (1.3, 0.04), "rect": (1.0, 0)}
+_BANNER_SPACING = -0.04
 
 
 @lru_cache
@@ -105,12 +113,44 @@ def _words_fit(width: Callable[[str, float], float], room: float, size: float) -
     return fits
 
 
+def _hours_fit(
+    big: Callable[[str, float], float],
+    small: Callable[[str, float], float],
+    room: float,
+    size: float,
+    item: Mapping[str, Any],
+) -> Any:
+    """One line in a banner, «8 AM <<a>> 5 PM»: its padding, where its tips are, holds no text.
+
+    At the least size of a banner the small word is as large as the rest.
+    """
+    padding, tips = _BANNER[item.get("shape") or "double"]
+
+    def fits(text: str) -> bool:
+        wide = padding * size
+        parts = [p for p in re.split(r"(<<.+?>>)", text) if p.strip()]
+        for i, part in enumerate(parts):
+            if part.startswith("<<"):
+                wide += small(part[2:-2], size) + (0.5 * size if i else 0)
+            else:
+                wide += big(part.strip(), size)
+            wide += 0.1 * size if i else 0
+        return (wide + 12) * (1 - tips) <= room
+
+    return fits
+
+
+def _shown(text: str) -> str:
+    """Without the marks of the small words, which are not drawn."""
+    return re.sub(r"<<|>>", "", text)
+
+
 def _longest(text: str, fits: Callable[[str], bool]) -> int:
     """How many characters of ``text`` would fit, by whole words; by letters for a single one."""
     words = text.split()
     for n in range(len(words) - 1, 0, -1):
         if fits(" ".join(words[:n])):
-            return len(" ".join(words[:n]))
+            return len(_shown(" ".join(words[:n])))
     return next((n for n in range(len(words[0]) - 1, 0, -1) if fits(words[0][:n])), 0)
 
 
@@ -136,10 +176,15 @@ def _fit_of(
         return width and _tag_fits(
             width, room - _TAG_PADDING * size, max(size * 0.5, min(size, least))
         )
+    if kind == "flag":
+        face, side = faces["display"], faces["body"]
+        big = _measure(face, face["weight"], _BANNER_SPACING, upper=bool(face.get("uppercase")))
+        small = _measure(side, 900, 0, upper=False)
+        return big and small and _hours_fit(big, small, room, least, item)
     if kind == "note":
         face = faces["label"]
         width = _measure(face, 900, _TIGHT_NOTE, upper=bool(face.get("uppercase")))
-        return width and _words_fit(width, room, min(size, least))
+        return width and _words_fit(width, room, document["legibility"]["min_text_px"])
     return None
 
 
@@ -154,7 +199,7 @@ def content_problems(
     problems = []
 
     def refuse(slot: str, value: str, most: int) -> None:
-        problems.append(f"{recipe}: {slot} has {len(value)} characters > {most}")
+        problems.append(f"{recipe}: {slot} has {len(_shown(value))} characters > {most}")
 
     def check(slot: str, value: Any, most: int | None) -> None:
         if most is not None and len(_text(value)) > most:
