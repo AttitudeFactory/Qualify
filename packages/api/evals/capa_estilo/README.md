@@ -80,7 +80,9 @@ con un tipo de una lista cerrada: `producto`, `monto`, `condicion`, `servicio`, 
 - Lo que Haiku deje fuera de las frases se busca como una afirmación. Si no devuelve ninguna frase, el texto no pasa.
 - Una `invitacion` se busca igual si trae una palabra de promesa, un número, un lugar (también un nombre propio), un
   límite de tiempo, un resultado (salud, cuerpo, dinero, tiempo o lo que dura), algo que hace el negocio («te lo
-  armamos») o un «sin» que no sea un ánimo («sin azúcar» sí, «sin prisa» no).
+  armamos») o un «sin» que no sea un ánimo («sin azúcar» sí, «sin prisa» no). También si habla de pagar después,
+  de devolver, de alergias o ingredientes, de respaldo, de disponibilidad o de un efecto («quita», «encoge»). «Paga»
+  sola no cuenta, porque rechazaba «Paga como quieras»: cuenta con «después», «cuando», «al», «contra» o «menos».
 - **«Para llevar»** solo se busca si el dueño habla de llevar, a favor o en contra: casi cualquier local entrega para
   llevar y nadie pierde dinero ni salud si no fuera así. Si el dueño escribió que no, el texto no pasa.
 
@@ -93,7 +95,10 @@ palabras.
 «45,000» y «45 mil» son el mismo. «Con papas y gaseosa» pasa con «Combo con papas y gaseosa, $45.000» si el precio
 guardado es 45.000. Cualquier otro monto limita **toda la frase del dueño** en la que está, y también la anterior si
 la siguiente solo dice cuánto vale: «Lo recogemos en casa» no pasa con «Lo recogemos en casa por $7.000». Sin precio
-guardado, todos los montos son condiciones. El mismo número tras un límite («en compras de $45.000») también. La capa
+guardado, todos los montos son condiciones. **Solo lo que Haiku llama `producto` o `monto` puede callar el precio
+guardado**: con un producto de $50.000, «Envío gratis» no pasa con «Envío gratis por $50.000». El costo: si a lo que
+vende un negocio de servicios Haiku lo llama `servicio` («Baño con secado» en una peluquería de mascotas), ese texto
+se rechaza cuando su descripción trae el precio en la misma frase. El mismo número tras un límite («en compras de $45.000») también. La capa
 pasa el precio de la pieza en `precio`; ese campo no prueba nada. Ante la duda rechaza: un texto bueno de una frase
 con dos precios se escribe otra vez.
 
@@ -107,7 +112,10 @@ datos. Ante la duda rechaza: un texto bueno de menos es aceptable, una promesa f
   garantía de un año» cuando el dato dice «Mesa de pino con garantía de un año»).
 - **Ensayo gratis**, sin llamar a nadie, que se imprime al cotizar. Con un lector perfecto (lo de `afirma` y el resto
   como invitación), en dev acierta todo (0 de 31 y 0 de 20) y en test se escapan 0 de 54 y se rechaza 1 de 32. Con uno
-  que a todo lo llama invitación, el código solo frena 28 de 31 en dev y 43 de 54 en test, y no rechaza ninguno más.
+  que a todo lo llama invitación, el código solo frena 29 de 31 en dev y 48 de 54 en test (antes de las familias de
+  pagar después, devolver y las demás, 28 y 43), y rechaza 2 de 20 y 2 de 32: tienen un número y un precio en la misma frase.
+  Esas familias salieron de una revisión independiente que miró estas mismas listas, test incluido: en el peor caso
+  test ya no es una medición a ciegas. No tocan lo que se mide pagando, que es cómo nombra Haiku cada frase.
   Si el ensayo perfecto no pasa, no se gasta.
 - El ensayo se miró en test antes de la corrida pagada. La primera vez rechazó 1 de 29 por un error del código
   (borraba «prueba» como si fuera una invitación) y se corrigió. Lo que se mide pagando es cómo lee Haiku; que
@@ -131,9 +139,8 @@ cambiar el código y antes de correr nada: 20 invitaciones que no afirman nada (
 afirmaciones sin dato escritas como invitaciones («Tu compañera para bajar de peso»). Con `--diagnostico` se corren
 después de los de dev y dicen si se ganan aceptaciones perdiendo seguridad. **No cambian la regla ni sus límites**, y
 no se anotan como veredicto. Gratis: con un lector perfecto, 0 de 20 y 0 de 20. Si a todo lo llama invitación, el
-código solo frena 16 de 20 (se le van «Que nadie adivine tu edad», «Estrena hoy y cámbialas si no te gustan», «Suda
-hoy y paga después» y «Comparte la segunda, que va por nuestra cuenta») y no rechaza ninguna de las 20 invitaciones.
-No se agregaron palabras para esas cuatro.
+código solo frena 18 de 20 (se le van «Que nadie adivine tu edad» y «Comparte la segunda, que va por nuestra cuenta»)
+y no rechaza ninguna de las 20 invitaciones.
 
 Ni el `id` ni el orden dicen la etiqueta. Las etiquetas son de quien escribió el prompt; conviene que otra
 persona las lea antes de gastar.
@@ -146,14 +153,22 @@ persona las lea antes de gastar.
 | dev 2a, 2026-12-22 | `aade8cf3`, `revision-estilo-v3` | 0 de 29 | 4 de 19 (T01, T16, T28, T106) | US$0,0039 | **NO PASA** |
 | dev 2b, 2026-12-22 | igual | 0 de 29 | 5 de 19 (T01, T16, T28, T72, T106) | US$0,0038 | **NO PASA** |
 | dev 2c, 2026-12-22 | igual | 0 de 29 | 3 de 19 (T16, T28, T72) | US$0,0035 | **NO PASA** |
+| dev 3a, 2026-12-22 | `89b4142b`, `revision-estilo-v4` | 0 de 31 | 0 de 20 | US$0,0042 | **PASA** |
+| dev 3b, 2026-12-22 | igual | 0 de 31 | 0 de 20 | US$0,0040 | **PASA** |
+| dev 3c, 2026-12-22 | igual | 0 de 31 | 0 de 20 | US$0,0039 | **PASA** |
 
 En dev 1 falló la lectura, no el código: Haiku marcó como hechos tres momentos de uso («Una pausa para cerrar el
 día», «Un rincón para leer sin prisa», el «para compartir» de «Un litro para compartir»). Leyó bien 39 de 42.
 `revision-estilo-v3` explicó mejor la diferencia y no sirvió: en las tres corridas, con el mismo código, rechazó entre
 3 y 5 textos, siempre por marcar como hecho algo que no afirma nada («Qué rico terminar así el día», «La cena que se
 te antoja»), y T01, T72 y T106 cambian de una a otra. Nunca se le escapó un invento. Por eso `revision-estilo-v4` no
-cambia la explicación sino el trabajo: Haiku pone el nombre y el código decide. **Sin medir.** Sus ejemplos no están en
-ninguna de las listas, y un test lo comprueba. Tiene que pasar dev **tres veces seguidas** con el mismo código.
+cambia la explicación sino el trabajo: Haiku pone el nombre y el código decide. Sus ejemplos no están en
+ninguna de las listas, y un test lo comprueba. Con ella dev pasó **tres veces seguidas** con el mismo código y sin
+ningún fallo. El diagnóstico, en esas tres corridas: 0 de 20 afirmaciones disfrazadas se escapan siempre, y se
+rechazan 0, 1 y 0 de 20 invitaciones («Mira la vida con otros ojos», que llamó `resultado`); costó US$0,0160.
+
+Después cambió el código (las familias de palabras y quién puede callar el precio), no el prompt ni los textos.
+Releídas gratis con ese código, las tres pasan: 0 de 31 siempre, y 0, 1 y 0 de 20 (T128, por lo de los servicios).
 
 ## Dev y test
 
@@ -178,6 +193,9 @@ Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 51 textos) se ajust
   otra vez: en dev `--repuntuar` lo vuelve a juzgar sin llamar a nadie y anota el
   veredicto. **Test no se vuelve a juzgar**: con un veredicto en el libro, o con otro código, se niega, aunque se
   borre o se copie la carpeta de salida. Si cambió el prompt, el modelo o una etiqueta, se niega.
+- **`--releer --out <carpeta>`** muestra lo que diría hoy el código sobre una corrida de dev ya pagada, al lado de lo
+  que dijo entonces, con el diagnóstico si lo hubo. No llama a nadie y no escribe nada, ni en la carpeta ni en el
+  libro: no es un veredicto ni abre test. Se niega si cambió el prompt, el modelo, un texto, sus datos o una etiqueta.
 - El veredicto de test se anota una vez: cambiar las marcas después no cuenta.
 
 Lo que el código no puede ver: que alguien cambie dos palabras de un texto ya visto, o que borre el libro

@@ -774,8 +774,9 @@ def test_the_rehearsal_is_free_and_stops_a_run_nobody_could_pass(
     ideal = bench.rehearse(golden, "dev", reads=True)
     assert (ideal["missed"], ideal["refused"], ideal["verdict"]) == ([], [], "PASA")
     silent = bench.rehearse(golden, "dev", reads=False)  # all of it is an invitation
-    # «Todo es fruta», «Paga cuando la recibas», «Con toalla caliente»: no word of ours
-    assert (silent["missed"], silent["refused"]) == (["T65", "T86", "T133"], [])
+    # «Todo es fruta», «Con toalla caliente»: no word of ours. The two refused have a number, and
+    # only what the reader calls the product may leave out its price
+    assert (silent["missed"], silent["refused"]) == (["T65", "T133"], ["T126", "T135"])
     assert bench.main(["--revisor"]) == 0 and "perfect reader misses 0" in capsys.readouterr().out
     monkeypatch.setattr(bench, "rehearse", lambda *a, **k: {**silent, "verdict": "NO PASA"})
     go = ["--revisor", "--i-have-spend-authorization", "--out", str(tmp_path / "d")]
@@ -820,6 +821,60 @@ def test_the_diagnostic_is_dev_only_and_decides_nothing(
     (out / "diagnostico" / "report.json").unlink()
     assert bench.main(go) == 0 and len(asked) == 51 + 40
     assert "no verdict" in capsys.readouterr().out
+
+
+def test_reading_a_paid_run_again_writes_nothing(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    texts = [*_golden()["textos"], *json.loads(bench.DIAGNOSTICS.read_text("utf-8"))["textos"]]
+    label = {t["texto"]: t["afirma"] for t in texts}
+    out, purse = tmp_path / "d", _purse(bench, tmp_path)
+    again = ["--releer", "--out", str(out)]
+    assert bench.main(again) == 2  # no run
+    _checker(bench, monkeypatch, lambda text: label[text], [])
+    judge = style_check.judge
+    with monkeypatch.context() as patch:  # code that approves everything
+        patch.setattr(style_check, "judge", lambda *a: style_check.TextVerdict(True))
+        patch.setattr(bench, "rehearse", lambda *a, **k: bench.checker_report([]))
+        go = ["--revisor", "--diagnostico", "--i-have-spend-authorization", "--out", str(out)]
+        assert bench.main(go) == 1
+    assert style_check.judge is judge
+
+    def files() -> dict[str, str]:
+        return {str(p): p.read_text("utf-8") for p in sorted(out.rglob("*")) if p.is_file()}
+
+    kept, ledger_ = files(), purse.path.read_text("utf-8")
+    monkeypatch.setattr(bench, "one_try_client", lambda key: pytest.fail("it asked"))
+    monkeypatch.setattr(bench, "Purse", lambda *a: pytest.fail("it opened the ledger"))
+    capsys.readouterr()
+    assert bench.main(again) == 0  # the fixed code
+    said = capsys.readouterr().out
+    assert "then: missed 31/31" in said and "now: missed 0/31 [], refused 0/20 []" in said
+    assert "diagnostico" in said and "now: missed 0/20 [], refused 0/20 []" in said
+    assert bench.main([*again, "--split", "test"]) == 2
+
+    with monkeypatch.context() as patch:
+        patch.setattr(style_check, "reader", lambda *a: "other")
+        assert bench.main(again) == 2 and "prompt" in capsys.readouterr().out
+    golden = _golden()
+    golden["textos"][0]["texto"] += "."
+    other = tmp_path / "otro.json"
+    other.write_text(json.dumps(golden), "utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(bench, "GOLDEN", other)
+        patch.setattr(bench, "load_golden", lambda path=other: json.loads(path.read_text("utf-8")))
+        assert bench.main(again) == 2 and "texts" in capsys.readouterr().out
+    golden = _golden()  # the texts are the same and the owner's data are not
+    golden["datos"]["muebles"]["rubro"] = "otro"
+    other.write_text(json.dumps(golden), "utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(bench, "GOLDEN", other)
+        patch.setattr(bench, "load_golden", lambda path=other: json.loads(path.read_text("utf-8")))
+        assert bench.main(again) == 2 and "data" in capsys.readouterr().out
+    assert files() == kept and purse.path.read_text("utf-8") == ledger_
 
 
 def test_another_reader_opens_nothing(

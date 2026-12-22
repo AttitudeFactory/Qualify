@@ -17,6 +17,7 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
+    just eval-capa-estilo --releer --out <dir>              # the same, and nothing is written
 
 Only on dev and with `--revisor`: `--diagnostico` also asks for `diagnostico.json`, outside the
 verdict, and `--modelo sonnet` measures another reader. Only production's (`CHECK_MODEL`) opens
@@ -763,7 +764,7 @@ def session(
     """One paid run in `out`, or the rest of one, over the same `cases`: `work` gets the good rows
     already paid for, the seed and how to save a row; `finish` turns them into the report. A run
     cut short is written down as such and says nothing about what it measures."""
-    same = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()[:16]
+    same = _same_cases(cases)
     versions, start = _versions(measures, split, model), out / "corrida.json"
     out.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
@@ -846,6 +847,59 @@ def rescore(
     return None
 
 
+def _same_cases(cases: list[dict[str, Any]]) -> str:
+    return hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def reread(out: Path, sets: dict[str, dict[str, Any]]) -> int:
+    """What today's code says of the answers a dev run in `out` already paid for, beside what was
+    said then. It reads only: nothing is sent, the folder and the ledger stay as they are, so it is
+    never a verdict. Refuses if the prompt, the model, a text or a label is not the run's."""
+    found = [m for m in (CHECKER, DIAGNOSTIC) if (out / m / "corrida.json").is_file()]
+    if not found:
+        print(f"{out} has no checker run")
+        return 2
+    failed = False
+    for measures in found:
+        golden, folder = sets[measures], out / measures
+        run_ = json.loads((folder / "corrida.json").read_text("utf-8"))
+        ran = run_["versions"]
+        cases = [c for c in golden["textos"] if c["split"] == "dev"]
+        why = ""
+        if ran["split"] != "dev":
+            why = "test is never judged again"
+        elif ran["lector"] not in [style_check.reader(model) for model in READERS.values()]:
+            why = "the prompt or the model is not the run's"
+        elif run_["casos"] != _same_cases(cases) or (
+            measures == CHECKER and ran["etiquetas"] != _versions(CHECKER, "dev")["etiquetas"]
+        ):
+            why = "the texts, their data or their labels are not the run's"
+        if why:
+            print(f"{folder}: {why}. Nothing was judged")
+            return 2
+        by_id = {c["id"]: c for c in cases}
+        lines = (folder / "results.jsonl").read_text("utf-8").splitlines()
+        before = [json.loads(line) for line in lines]
+        now = [
+            row
+            if row["error"]
+            else {**row, "found": _judged(golden, by_id[row["id"]], row["listado"])}
+            for row in before
+        ]
+        whole = {row["id"] for row in now if not row["error"]} == set(by_id)
+        print(f"{measures}, {ran.get('modelo', '')}, {'complete' if whole else 'INCOMPLETE'}")
+        for when, rows in (("then", before), ("now", now)):
+            said = checker_report(rows)
+            print(
+                f"  {when}: missed {len(said['missed'])}/{said['invented']} {said['missed']}, "
+                f"refused {len(said['refused'])}/{said['said']} {said['refused']}"
+                + (f", {said['verdict']}" if measures == CHECKER else "")
+            )
+        failed |= measures == CHECKER and (not whole or said["verdict"] != PASS)
+    print("read only: no verdict was written and nothing was sent")
+    return int(failed)
+
+
 def _test_is_judged(purse: Purse, out: Path) -> str | None:
     """Why a test's answers cannot be judged again: its texts are seen, and code changed after them
     proves nothing. The verdict is in the ledger, so no folder brings a failed test back. All that
@@ -907,6 +961,9 @@ def main(argv: list[str] | None = None) -> int:
         "--repuntuar", action="store_true", help="free, dev: judge again what the checker answered"
     )
     parser.add_argument(
+        "--releer", action="store_true", help="free, dev: like --repuntuar, and writes nothing"
+    )
+    parser.add_argument(
         "--continuar", action="store_true", help="only what is missing of a test cut short"
     )
     parser.add_argument("--create-ledger", action="store_true", help="once per machine; free")
@@ -916,6 +973,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--i-have-spend-authorization", action="store_true")
     args = parser.parse_args(argv)
+    if args.releer:
+        if args.split != "dev" or args.out is None:
+            print("--releer needs the --out of a dev run")
+            return 2
+        return reread(args.out, {CHECKER: load_golden(), DIAGNOSTIC: load_golden(DIAGNOSTICS)})
     model = READERS[args.modelo]
     if args.diagnostico or model != CHECK_MODEL:
         if args.split != "dev" or not (args.revisor or args.repuntuar):

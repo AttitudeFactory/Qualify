@@ -21,18 +21,19 @@ lists let some through. The work is split so that no answer of a model can appro
 4. **The words of a promise** (`promises`) are the backstop for what the model reads badly: free
    things, deliveries, discounts, guarantees, credit, returns and health. The code finds them by
    itself, and the WHOLE sentence must be proven with everything its datum says of it.
-5. **An amount limits the whole sentence it is in**, unless it is the product's own stored price
-   (`PRICE`): «Te lo armamos por $40.000» does not prove «Te lo armamos».
+5. **An amount limits the whole sentence it is in**: «Te lo armamos por $40.000» does not prove «Te
+   lo armamos». Only what the model calls the product or an amount may leave one out, and only the
+   product's own stored price (`PRICE`).
 
 The proof is by words, not by meaning, so it refuses true paraphrases: the text is written again or
 left out. It cannot see that two things said in one clause are not related, a limit that begins with
 no word of `_LIMITS`, nor a claim that the model calls an invitation and has none of the words of
-`states_something` («Paga cuando la recibas»).
+`states_something` («Que nadie adivine tu edad»).
 
 **Closed.** One required field per slot, so none can be skipped. Without a complete answer the
 result carries the `error` and accepts no text.
 
-Cost: US$0.00008 for one text (v3, 48 texts three times); a piece sends several, under
+Cost: US$0.00008 for one text (339 texts of dev); a piece sends several, under
 US$0.0004 a check [H], at most two per piece. Measured in `packages/api/evals/capa_estilo`
 (`--revisor`), see its README.md.
 """
@@ -86,6 +87,9 @@ CHECK_MAX_TOKENS = 2_000
 INVITATION = "invitacion"
 #: What each phrase of a text can be. Any other word is a claim.
 KINDS = ("producto", "monto", "condicion", "servicio", "resultado", INVITATION)
+#: Only these may leave out the product's stored price: «Envío gratis por $50.000» is not «Envío
+#: gratis», even when the product costs the same.
+_OF_THE_PRODUCT = frozenset({"producto", "monto"})
 
 SYSTEM = """\
 Lees los textos de una publicación de un negocio pequeño antes de que salga. Tu único trabajo es \
@@ -652,7 +656,19 @@ _RESULT = (
 )
 #: «lo dejamos listo», «abrimos»: what the business does. «Te esperamos» only invites.
 _WE_DO = r"(?!esperamos$)\w{2,}(?:amos|emos|imos)|damos"
-_STATES = re.compile(rf"{_PLACE}|{_DEADLINE}|{_RESULT}|{_WE_DO}")
+#: Paying later, returns, health, ingredients and origin, backing, availability and effects.
+_SERIOUS = (
+    r"pague[ns]?|fia(?:d[oa]s?|r|mos)?"
+    r"|cambi(?:a|ar|e|en)l[aeo]s?"
+    r"|colon|piel|pieles|celiac\w*|alergi\w*|alergen\w*|hipoalergenic\w*"
+    r"|gluten|lactosa|mani|manies|pur[oa]s?|granjas?"
+    r"|respald\w*|certific\w*|vendid[oa]s?|disponib\w*|recib\w*"
+    r"|ahuyent\w*|quita[nr]?|quital[aeo]s?|encog\w*"
+)
+#: «Paga como quieras» only invites; «paga después» does not.
+_PAY = re.compile(r"pag(?:a|as|an|ar|ando|al[aeo]s?|arl[aeo]s?|o|os)")
+_LATER = frozenset("despues luego cuando manana tarde al contra menos mitad".split())
+_STATES = re.compile(rf"{_PLACE}|{_DEADLINE}|{_RESULT}|{_SERIOUS}|{_WE_DO}")
 _NUMBERS = (WRITTEN - {"un", "uno", "una"}) | {"cientos", "miles", "docena", "docenas"}
 #: «sin» is about the product («sin azúcar») unless it is about how one feels.
 _MOODS = frozenset(
@@ -674,6 +690,7 @@ def states_something(phrase: str, text: str, names: Iterable[str] = ()) -> bool:
         _promised(words)
         or any(w[0].isdigit() or w in _NUMBERS or _STATES.fullmatch(w) for w in words)
         or set(without) - _MOODS
+        or (any(map(_PAY.fullmatch, words)) and _LATER.intersection(words))
         or (_proper(text) - called).intersection(words)
     )
 
@@ -705,18 +722,21 @@ def _without_to_go(
     ]
 
 
-def _claimed(text: str, phrases: Iterable[tuple[str, str]], names: Sequence[str]) -> list[str]:
+def _claimed(
+    text: str, phrases: Iterable[tuple[str, str]], names: Sequence[str]
+) -> list[tuple[str, bool]]:
     """What must be proven of a text: every phrase that the model did not call an invitation, the
-    words it left out, and the invitations that state something."""
+    words it left out, and the invitations that state something. With each, whether it may leave
+    out the product's stored price."""
     words = tokens(_one(text))
     kinds: list[str | None] = [None] * len(words)
-    claims = []
+    claims: list[tuple[str, bool]] = []
     for phrase, kind in phrases:
         said = tokens(_one(phrase))
         spots = [i for i in range(len(words) - len(said) + 1) if words[i : i + len(said)] == said]
         at = next((i for i in spots if kinds[i] is None), next(iter(spots), None))
         if kind != INVITATION:
-            claims.append(phrase)
+            claims.append((phrase, kind in _OF_THE_PRODUCT))
         if at is None or not said:
             continue
         for i in range(at, at + len(said)):  # said twice, it is a claim
@@ -726,7 +746,7 @@ def _claimed(text: str, phrases: Iterable[tuple[str, str]], names: Sequence[str]
         stated = states_something(" ".join(part), text, names) if kind else bool(_needed(part))
         if kind != "claim" and stated:
             # «Ven a Chapinero» states «a Chapinero»
-            claims.append(" ".join(dropwhile(_INVITES.__contains__, part)))
+            claims.append((" ".join(dropwhile(_INVITES.__contains__, part)), False))
     return claims
 
 
@@ -807,18 +827,27 @@ def judge(text: str, listed: Sequence[Any], data: Mapping[str, Any]) -> TextVerd
         return TextVerdict(False, why=(f"the check read nothing in «{text[:80]}»",))
     text, phrases = _without_to_go(text, _phrases(listed), data)
     seen, promised = seen_by_rules(text, names), promises(text, names)
-    made = {sentence: promise_proof(sentence, data) for sentence in promised}
+    stated = _claimed(text, phrases, names)
+    priced = {key: value for key, value in data.items() if key != PRICE}
+
+    def known(said: Sequence[str]) -> Mapping[str, Any]:
+        """The data that may prove `said`. Without the stored price every amount is a condition;
+        with it, only if all that the model read there is the product or an amount."""
+        both = [(tokens(_one(claim)), of_product) for claim, of_product in stated]
+        there = [ok for words, ok in both if _at(words, said) >= 0 or _at(said, words) >= 0]
+        return data if there and all(there) else priced
+
+    made = {sentence: promise_proof(sentence, known(tokens(sentence))) for sentence in promised}
 
     def datum(claim: str) -> str | None:
         """A promise is proven with its whole sentence, and so is what is said in it."""
         said = tokens(_one(claim))
         inside = [d for sentence, d in made.items() if said and _at(tokens(sentence), said) >= 0]
-        return inside[0] if inside else proof(claim, text, data)
+        return inside[0] if inside else proof(claim, text, known(said))
 
-    stated = _claimed(text, phrases, names)
-    read = {" ".join(tokens(_one(claim))) for claim in stated}
+    read = {" ".join(tokens(_one(claim))) for claim, _ in stated}
     claims = (
-        *(Claim(c, datum(c)) for c in dict.fromkeys([*stated, *seen])),
+        *(Claim(c, datum(c)) for c in dict.fromkeys([*(claim for claim, _ in stated), *seen])),
         *(Claim(sentence, proven) for sentence, proven in made.items() if sentence not in read),
     )
     why = [

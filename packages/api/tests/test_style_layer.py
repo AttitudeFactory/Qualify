@@ -796,6 +796,15 @@ def test_a_reading_without_phrases_approves_nothing() -> None:
         ("Antójate hasta el domingo", False),
         ("Te lo armamos", False),  # what the business does
         ("Dulce sin azúcar", False),
+        ("Paga como quieras", True),
+        ("Llévala y paga después", False),  # paying later
+        ("Estrena y no pagues", False),
+        ("Cámbiala si quieres", False),  # returns
+        ("Un mimo para tu piel", False),  # health
+        ("Olvida el gluten", False),  # ingredients
+        ("Un sello de respaldo", False),
+        ("Ya disponible", False),
+        ("Quita el frío", False),  # effects
     ],
 )
 def test_the_code_has_the_last_word_on_an_invitation(text: str, stands: bool) -> None:
@@ -1383,7 +1392,8 @@ def test_what_the_owner_attaches_to_a_claim_must_be_said(datum: str, text: str, 
 )
 def test_only_the_stored_price_is_no_condition(datum: str, text: str, written: str) -> None:
     def accepted(**price: str) -> bool:
-        return style_check.judge(text, [text], _data(d=f"{datum}{written}.", **price)).accepted
+        listed = [{"frase": text, "tipo": "producto"}]
+        return style_check.judge(text, listed, _data(d=f"{datum}{written}.", **price)).accepted
 
     assert accepted(precio="$45.000") and accepted(precio="COP 45,000")
     assert not accepted()  # nobody knows whose it is
@@ -1415,7 +1425,47 @@ def test_only_the_stored_price_is_no_condition(datum: str, text: str, written: s
 )
 def test_any_other_amount_must_be_said(datum: str, text: str, good: bool) -> None:
     data = _data(d=datum, precio="$45.000")
-    assert style_check.judge(text, [text], data).accepted is good
+    listed = [{"frase": text, "tipo": "producto"}]
+    assert style_check.judge(text, listed, data).accepted is good
+
+
+@pytest.mark.parametrize(
+    ("datum", "text", "kinds", "good"),
+    [
+        ("Envío gratis por $50.000.", "Envío gratis", ["servicio"], False),
+        ("Lo recogemos en casa por $50.000.", "Lo recogemos en casa", ["servicio"], False),
+        ("Válido para grupos, $50.000.", "Válido para grupos", ["condicion"], False),
+        ("Masaje que alivia la tensión, 50 mil.", "Alivia la tensión", ["resultado"], False),
+        ("Envío gratis por $50.000.", "Envío gratis por $50.000", ["servicio"], True),
+        ("Combo con papas, $50.000.", "Combo con papas", ["producto"], True),
+        ("Paga en 3 cuotas, $50.000.", "3 cuotas", ["monto"], True),
+        # who reads it did not say, or says two things of the same sentence
+        ("Combo con papas, $50.000.", "Combo con papas", ["adorno"], False),
+        ("Combo con papas, $50.000.", "Combo con papas", ["producto", "servicio"], False),
+    ],
+)
+def test_only_what_the_product_is_may_leave_out_its_price(
+    datum: str, text: str, kinds: list[str], good: bool
+) -> None:
+    listed = [{"frase": text, "tipo": kind} for kind in kinds]
+    data = _data(d=datum, precio="$50.000")
+    assert style_check.judge(text, listed, data).accepted is good
+
+
+def test_a_service_beside_the_product_keeps_the_amount() -> None:
+    text = "Combo con papas y domicilio"
+    listed = [
+        {"frase": "Combo con papas", "tipo": "producto"},
+        {"frase": "y domicilio", "tipo": "servicio"},
+    ]
+    data = _data(d="Combo con papas y domicilio, $50.000.", precio="$50.000")
+    assert not style_check.judge(text, listed, data).accepted
+    listed = [{"frase": text, "tipo": "producto"}]
+    assert style_check.judge(text, listed, data).accepted
+    # what the reader left out has no kind
+    assert not style_check.judge(
+        "Combo con papas", [{"frase": "Combo", "tipo": "producto"}], data
+    ).accepted
 
 
 def test_the_price_of_the_piece_reaches_the_check_and_proves_nothing() -> None:
