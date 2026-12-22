@@ -37,7 +37,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | RECORTE-005, confirmar la regla nueva (tope US$1,20) | data-scientist-fde (opus) | en curso |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); revisado (opus): corregir datos inventados, caída a la capa genérica y la medición antes de gastar; corrigiendo |
-| 3 | m-25195545 medición SISVIS-003 | data-scientist-fde (opus) | **1 de 3 negocios pasa**, 2 de 12 propuestas publicables; falta el juicio del fundador y el PR de documentación (`docs/m-25195545-sisvis-003`) |
+| 3 | m-25195545 SISVIS-003, propuestas con fotos de redes | data-scientist-fde (opus) | PR #1003 abierto, revisado; espera CI y su turno para fusionar |
 | 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
