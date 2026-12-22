@@ -227,3 +227,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-22 | general-purpose | review-agent | Review of the avatar quota PR | success | model=sonnet; design=none; escalated=no; no blockers; 3 findings applied, one a false line for plans without a quota |
 | 2026-12-22 | ux-designer | qualify-ux, qualify-copy-es | Local UX review of the avatar quota line and the switched-off kind | success | model=opus; design=none; escalated=no; code-only, no browser; 2 fixes applied before PR |
 | 2026-12-21 | lector | - | Read the avatar panel, the video quota and the tests of criterion 9 | success | model=haiku; design=none; escalated=no; flagged that the charge had to be checked against output_seconds |
+| 2026-12-22 | programador | qualify-copy-es, qualify-ux | Avatar block follows its text until resized by hand, panel copy for both states (m-25112921) | success | model=sonnet; design=none; escalated=no; review found the 60 s clamp froze a following block, fixed before PR |
+| 2026-12-22 | general-purpose | review-agent | Review of the avatar block fix | success | model=sonnet; design=none; escalated=no; 1 should-fix reproduced with a script |
+| 2026-12-22 | ux-designer | qualify-ux, qualify-copy-es | Local UX review of the avatar block fix | success | model=opus; design=none; escalated=no; code-only; copy changes approved by the founder |
+| 2026-12-22 | lector | - | List the public voices and how voice_id reaches the server | success | model=haiku; design=none; escalated=no; every avatar speaks with one female voice today |
