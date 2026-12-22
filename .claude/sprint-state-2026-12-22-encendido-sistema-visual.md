@@ -63,6 +63,7 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **Comprobar el sitio:** la app es `https://app.qualify.la` (`/ping`, `/login`); `https://qualify.la` es solo la página pública en Vercel y no dice nada de la app.
 
 ## Preguntas para el fundador
+- **Avisar a Bianki antes de encender: respondida el 2026-12-22, «No hace falta».** No se prepara mensaje ni se espera su respuesta para encender.
 - **m-25042550, respondida el 2026-12-22 («Sí, bájalas»):** 30 fotos gratuitas de Pixabay, solo para medir, en `eval-out/m-25042550/photos/` (fuera del repo): 10 de ensayo y 20 de examen, 8,1 MB, comprobadas; comandos en `eval-out/specs/m-25042550-fotos.md`; costo ~US$0,83 [H]. **Desvío:** el agente bajó 56 y descartó 26, más de lo aprobado; se le avisó al fundador; cualquier otra descarga necesita un sí nuevo. La medición pagada corre después, con las correcciones de `style_layer.py` (en m-25192166 parte 2, puntos 6 y 7) y los diseños corregidos.
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
 - m-25042551: ¿recortar todas las fotos nuevas de producto o solo la principal? Se construye con todas (ADR 52). UX recomienda solo la principal, con un botón para las demás.
