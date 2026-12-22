@@ -1,8 +1,10 @@
 """What becomes of a proposal before it is drawn (m-25042555). Pure and free: no network, no
 money, and the same answer always gives the same candidates, so a retry never changes one.
 
-A proposal falls only for its drawing, its contrast or its name. Everything else is settled here:
+A proposal falls only for its drawing or its contrast. Everything else is settled here:
 
+- **A name that fails is changed** (`own_words`) for a neutral one that says how the style looks
+  (`brand_style_names`), different from every other name of the round.
 - **A phrase that fails is removed** (`own_words`, `without`): a tag that breaks a rule, or that
   its recipe does not hold, is not drawn, and a ribbon left with fewer than `MIN_RIBBON` phrases
   is not either. No tag is a valid result.
@@ -18,7 +20,7 @@ from __future__ import annotations
 import copy
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import product
 from typing import Any, Final
@@ -35,7 +37,9 @@ from qualify_creative.brand_system.proposals import (
     story_photos,
 )
 from qualify_creative.brand_system.validator import phrase_facts, validate_v1
+from qualify_creative.layer_spec.text_rules import normalise
 
+from qualify_api.creative.brand_style_names import LONGEST, SHORTEST, neutral_names
 from qualify_api.creative.brand_style_rounds import ROUND_MODEL_ID
 from qualify_api.creative.brand_style_samples import (
     StyleInputs,
@@ -63,19 +67,22 @@ class CandidateRefused(Exception):
 
 # --- the words ----------------------------------------------------------------------------
 
+#: The slot of a style's name among the texts of a candidate. No piece draws it.
+NAME: Final = "nombre"
 
-def candidate_words(doc: Mapping[str, Any]) -> dict[str, str]:
-    """The phrases of a candidate that a piece draws and the model wrote. Its name is not one."""
+
+def drawn_words(doc: Mapping[str, Any]) -> dict[str, str]:
+    """The phrases of a candidate that a piece draws and the model wrote."""
     tone = doc["tone"]
     words = {f"etiqueta_{piece}": text for piece, text in (tone.get("tags") or {}).items()}
     return words | {f"cinta_{i}": text for i, text in enumerate(tone.get("ticker") or [], 1)}
 
 
 def without(doc: Mapping[str, Any], slots: Collection[str]) -> dict[str, Any]:
-    """The candidate without those phrases (`candidate_words`), and without any for its ribbon when
+    """The candidate without those phrases (`drawn_words`), and without any for its ribbon when
     too few are left: the template draws no empty ribbon. How the style paints one stays, for the
     pieces that bring their own phrases."""
-    kept = {slot: text for slot, text in candidate_words(doc).items() if slot not in slots}
+    kept = {slot: text for slot, text in drawn_words(doc).items() if slot not in slots}
     ribbon = [text for slot, text in kept.items() if slot.startswith("cinta_")]
     new = copy.deepcopy(dict(doc))
     new["tone"]["tags"] = {
@@ -87,8 +94,11 @@ def without(doc: Mapping[str, Any], slots: Collection[str]) -> dict[str, Any]:
     return new
 
 
-def own_words(raw: Mapping[str, Any], inputs: StyleInputs) -> tuple[dict[str, Any], list[str]]:
-    """The proposal without the phrases that break a rule of ours, and why each one went."""
+def own_words(
+    raw: Mapping[str, Any], inputs: StyleInputs, neutral: str | None
+) -> tuple[dict[str, Any], list[str]]:
+    """The proposal without the phrases that break a rule of ours, called `neutral` if its name
+    breaks one, and why each one went."""
     doc = copy.deepcopy(dict(raw))
     tone = doc["tone"]
     tags, ribbon = tone.get("tags"), tone.get("ticker")
@@ -96,7 +106,14 @@ def own_words(raw: Mapping[str, Any], inputs: StyleInputs) -> tuple[dict[str, An
     tone["ticker"] = list(ribbon) if isinstance(ribbon, list) else []
     owner, support, brand = inputs.owner_data(), inputs.support(), inputs.brand_context()
     why: dict[str, list[str]] = {}
-    for slot, text in candidate_words(doc).items():
+    name = doc.get("name")
+    if not isinstance(name, str) or not SHORTEST <= len(name.strip()) <= LONGEST:
+        why[NAME] = ["it is missing, too short or too long"]
+    else:
+        why[NAME] = phrase_facts(NAME, name, brand) + name_problems(name, owner, support)
+    if why[NAME] and neutral:
+        doc["name"] = neutral
+    for slot, text in drawn_words(doc).items():
         kind, _, where = slot.partition("_")
         if not isinstance(text, str) or not 2 <= len(text.strip()) <= _LONGEST[kind]:
             why[slot] = ["it is empty, too short or too long"]
@@ -120,7 +137,7 @@ def check_candidate(raw: Any, inputs: StyleInputs, *, logo: str, library_version
     proposal, problems = validate_v1(raw, inputs.brand_context(), library_version=library_version)
     if proposal is None:
         raise CandidateRefused(problems)
-    problems = name_problems(raw["name"])
+    problems = []
     if logo == LOGO_OPAQUE and raw["components"]["logo"]["variant"] == "plain":
         problems.append("logo: an opaque logo drawn without its badge")
     if inputs.hero.cut is None and raw["components"]["product_frame"]["variant"] in CUTOUT_FRAMES:
@@ -269,23 +286,45 @@ class Candidate:
 
     doc: dict[str, Any]
     ready: ReadyStyle
-    #: the phrases that went, with why
+    #: the texts that went, with why
     removed: tuple[str, ...] = ()
+    #: what it is called if its name does not pass the check
+    neutral: str | None = None
+
+    @property
+    def words(self) -> dict[str, str]:
+        """What the model wrote and somebody reads: its phrases, and its name while it keeps it."""
+        name = self.doc["name"]
+        return drawn_words(self.doc) | ({NAME: name} if name != self.neutral else {})
+
+    def without(self, slots: Collection[str], maker: Maker) -> Candidate:
+        """The candidate without those texts of `words`. Raises `CandidateRefused`."""
+        doc = without(self.doc, slots)
+        if NAME in slots and self.neutral:
+            doc["name"] = self.neutral
+        return replace(maker.ready(doc), removed=self.removed, neutral=self.neutral)
 
 
 # --- the round ----------------------------------------------------------------------------
 
 
-def prepare(raws: Sequence[Any], maker: Maker) -> list[Candidate | CandidateRefused]:
-    """The proposals of an answer, each one ready or refused, all of different composition as far
-    as the library allows. The first ones never depend on the ones after them."""
+def prepare(raws: Sequence[Any], maker: Maker, n: int) -> list[Candidate | CandidateRefused]:
+    """The first `n` proposals of an answer, each one ready or refused, all of different composition
+    as far as the library allows. They depend on the ones after them only in their neutral name,
+    which is none of theirs."""
+    seen = [style.get("nombre", "") for style in maker.inputs.seen]
+    neutral, own = neutral_names(raws, seen), set[str]()
     out: list[Candidate | CandidateRefused] = []
     taken: list[Mapping[str, str]] = []
-    for at, raw in enumerate(raws):
+    for at, raw in enumerate(raws[:n]):
         try:
             if raw is not None and raw in raws[:at]:
                 raise CandidateRefused(["repeated: the same proposal twice"])
-            made = _composed(raw, taken, maker)
+            name = normalise(str(raw.get("name"))) if isinstance(raw, dict) else ""
+            if name in own:  # two styles of a round are never called the same
+                raw = {**raw, "name": ""}
+            own.add(name)
+            made = _composed(raw, taken, maker, neutral[at])
         except CandidateRefused as exc:
             out.append(exc)
             continue
@@ -294,16 +333,18 @@ def prepare(raws: Sequence[Any], maker: Maker) -> list[Candidate | CandidateRefu
     return out
 
 
-def _composed(raw: Any, taken: Sequence[Mapping[str, str]], maker: Maker) -> Candidate:
+def _composed(
+    raw: Any, taken: Sequence[Mapping[str, str]], maker: Maker, neutral: str | None
+) -> Candidate:
     if not isinstance(raw, dict) or not _has_shape(raw):
         check_candidate(raw, maker.inputs, logo=maker.logo, library_version=maker.library_version)
         raise CandidateRefused(["schema: the proposal is not complete"])
-    doc, removed = own_words(raw, maker.inputs)
+    doc, removed = own_words(raw, maker.inputs, neutral)
     first: CandidateRefused | None = None
     for recipes in _compositions(doc["recipes"], taken, maker):
         try:
             made = maker.ready({**doc, "recipes": {**doc["recipes"], **recipes}})
-            return Candidate(made.doc, made.ready, (*removed, *made.removed))
+            return Candidate(made.doc, made.ready, (*removed, *made.removed), neutral)
         except CandidateRefused as exc:
             first = first or exc
     try:  # nothing of the library holds it: refused for what its own choice has wrong

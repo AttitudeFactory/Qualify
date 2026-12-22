@@ -9,11 +9,12 @@ One job, three steps of the runner:
   guard (US$0.50) and the brand's monthly budget, and the render being up. The answer goes to R2
   before anything reads it or books it;
 - `poll` — one step of one candidate per poll, so the job's lease is renewed between them. First
-  the validator and our own rules (`brand_style_candidates`) and one Haiku check of what its phrases
-  claim (`style_check`, m-25042550); then the drawing of its samples and the render gate. The one
-  that passes is stored as an `ai_proposal` version, never activated; the rest is written down
-  with its reasons. A phrase that claims something the owner did not say, or that
-  nobody could check, is removed: the candidate goes on without it and nothing is paid again;
+  the validator and our own rules (`brand_style_candidates`) and one Haiku check of what its name
+  and its phrases claim (`style_check`, m-25042550); then the drawing of its samples and the render
+  gate. The one that passes is stored as an `ai_proposal` version, never activated; the rest is
+  written down with its reasons. A phrase that claims something the owner did not say, or
+  that nobody could check, is removed, and a name like that is changed for a neutral one: the
+  candidate goes on and nothing is paid again;
 - `finish` — at least one candidate stored: `ready`, with as many as there are. None: `failed`.
   A second call is never made to complete a round.
 
@@ -97,12 +98,11 @@ from qualify_api.claude_tools import (
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_rounds as rounds
 from qualify_api.creative.brand_style_candidates import (
+    NAME,
     CandidateRefused,
     Maker,
     ReadyStyle,
-    candidate_words,
     prepare,
-    without,
 )
 from qualify_api.creative.brand_style_rounds import (
     AcceptedStyle,
@@ -122,7 +122,7 @@ from qualify_api.creative.brand_style_samples import (
     request_photos,
 )
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.brand_style_texts import unproven
+from qualify_api.creative.brand_style_texts import name_unproven, unproven
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
@@ -392,15 +392,15 @@ def known_facts(inputs: StyleInputs) -> dict[str, Any]:
 
 
 def check_words(
-    doc: Mapping[str, Any],
+    words: Mapping[str, str],
     one: StyleRound,
     *,
     client: Any,
     sleep: Callable[[float], None],
 ) -> dict[str, Any]:
-    """The verdict on the phrases a candidate draws, as it is stored: `claims` by phrase, or None
-    with the `error` when there was no complete answer. Never raises."""
-    words, facts = candidate_words(doc), known_facts(one.inputs)
+    """The verdict on a candidate's texts (`Candidate.words`), as it is stored: `claims` by slot,
+    or None with the `error` when there was no complete answer. Never raises."""
+    facts = known_facts(one.inputs)
     attribution = Attribution(tenant_id=one.tenant_id, feature=CHECK_FEATURE, brand_id=one.brand_id)
     for wait in (*CHECK_WAITS, None):
         meter = Meter(CHECK_MODEL)
@@ -417,7 +417,10 @@ def check_words(
         sleep(wait)
     error, claims = result.error, None
     if error is None:
-        found = {slot: unproven(words[slot], v, facts) for slot, v in result.texts.items()}
+        found = {
+            slot: (name_unproven if slot == NAME else unproven)(words[slot], v, facts)
+            for slot, v in result.texts.items()
+        }
         claims = {slot: why for slot, why in found.items() if why}
     free = error is not None and _nothing_created(error)
     return {
@@ -432,14 +435,14 @@ def check_words(
     }
 
 
-def unverified(verdict: Mapping[str, Any], doc: Mapping[str, Any]) -> list[str]:
-    """The phrases that are not drawn: the ones that claim something the owner did not say, or all
-    of them when nobody could read them."""
+def unverified(verdict: Mapping[str, Any], words: Mapping[str, str]) -> list[str]:
+    """The slots of the texts that do not stay: the ones that claim something the owner did not
+    say, or all of them when nobody could read them."""
     claims = verdict["claims"]
-    return list(candidate_words(doc) if claims is None else claims)
+    return list(words if claims is None else claims)
 
 
-#: What stands for the check of a candidate with no phrase left: nothing was asked.
+#: What stands for the check of a candidate with no text of the model left: nothing was asked.
 NOTHING_TO_CHECK: Final[Mapping[str, Any]] = {"claims": {}, "cost_usd": "0"}
 
 #: The verdict of a check that was started and left nothing behind.
@@ -696,29 +699,30 @@ class BrandStyleRoundExecutor:
         n = next((i for i in range(1, len(candidates) + 1) if i not in one.done), None)
         if n is None:
             return done
-        self._candidate(one, n, candidates[:n], library_version=answer["library_version"])
+        self._candidate(one, n, candidates, library_version=answer["library_version"])
         return TaskPoll(status="running", next_poll_seconds=0.0)
 
     def _candidate(
         self, one: StyleRound, n: int, raws: Sequence[Any], *, library_version: int
     ) -> None:
-        """One step of the last of `raws`; the ones before it say which recipes are taken."""
+        """One step of the proposal `n` of `raws`; the others say which recipes and names are
+        taken."""
         checked = Decimal(0)
         try:
             assets = self._assets(one)
             maker = Maker(
                 one.inputs, assets.logo.shape, library_version, one.prompt_version, one.created_at
             )
-            made = prepare(raws, maker)[-1]
+            made = prepare(raws, maker, n)[-1]
             if isinstance(made, CandidateRefused):
                 raise made
-            verdict = self._verdict(one, n, made.doc)
+            verdict = self._verdict(one, n, made.words)
             if verdict is None:
                 return  # asked in this poll, or left for the next worker
             checked = Decimal(verdict["cost_usd"])
-            bad = unverified(verdict, made.doc)
+            bad = unverified(verdict, made.words)
             if bad:
-                made = replace(maker.ready(without(made.doc, bad)), removed=made.removed)
+                made = made.without(bad, maker)
             logger.info(
                 "brand_style_round_ai.words round=%s n=%d removed=%d unread=%s",
                 one.id,
@@ -760,11 +764,13 @@ class BrandStyleRoundExecutor:
         }
         self._repo.note_accepted(one.tenant_id, one.id, AcceptedStyle(n, version_id, kept, checked))
 
-    def _verdict(self, one: StyleRound, n: int, doc: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """What the check said of this candidate's phrases; None when it was asked for just now, or
+    def _verdict(
+        self, one: StyleRound, n: int, words: Mapping[str, str]
+    ) -> Mapping[str, Any] | None:
+        """What the check said of this candidate's texts; None when it was asked for just now, or
         when the worker is stopping and it was not. A check that was started and left no verdict
         is not asked for again."""
-        if not candidate_words(doc):
+        if not words:
             return NOTHING_TO_CHECK
         key = f"{_folder(one)}/{n}-check.json"
         kept = self._json(one.tenant_id, key)
@@ -773,7 +779,7 @@ class BrandStyleRoundExecutor:
                 return None  # nothing is held: the runner hands the job back
             if self._ledger.hold_check(one, n, occurred_at=self._clock()):
                 client = self._check_client(self._claude_key())
-                verdict = check_words(doc, one, client=client, sleep=self._sleep)
+                verdict = check_words(words, one, client=client, sleep=self._sleep)
                 self._put_json(one, key, verdict)
                 return None
             kept = dict(LOST_CHECK)

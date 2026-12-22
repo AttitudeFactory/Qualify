@@ -14,15 +14,17 @@ the business never said. Here every phrase goes through:
 
 A phrase that fails is removed and the proposal goes on without it: no tag is a valid result.
 
-A style's name is never drawn on a piece, so it may say how the style looks: `name_problems` only
-refuses an offer, a promise, a price or another brand.
+A style's name is never drawn on a piece, but the owner reads it: it goes through the same rules
+(`name_problems`) and the same check, and one that fails is changed for a neutral one
+(`brand_style_names`).
 
 Tables never cover every way to invent something («Apto para celíacos»): what passes here goes to
-`style_check` (Haiku), and `unproven` reads its answer for these short phrases. Haiku calls
-«producto» almost anything that describes, so `harmless` is a closed list of what only invites or
-only speaks of colour, and `described` finds what a customer could hold the business to even if
-Haiku calls it an invitation. The pieces of the owner use `style_check` alone: nothing here
-changes them. The measurement's human column is what counts.
+`style_check` (Haiku), and `unproven` reads its answer for these short phrases. The lists that
+let something through are the closed ones. Haiku calls «producto» almost anything that describes,
+so `harmless` lists what only invites or only speaks of colour. And it may call «Con miel» an
+invitation, so an invitation is one only if every word of it is in `_INVITING`: with any other
+(`stated`), the phrase needs the owner's data. The pieces of the owner use `style_check` alone:
+nothing here changes them. The measurement's human column is what counts.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from typing import Any
 from qualify_creative.layer_spec.schema import free_text_problems
 from qualify_creative.layer_spec.text_rules import ContextSupport, claims_in, normalise, tokens
 
+from qualify_api.creative.brand_style_names import only_looks
 from qualify_api.creative.image_pipeline.style_check import TextVerdict, promises, proof
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
@@ -163,8 +166,8 @@ _AMOUNT = re.compile(
 )
 #: What the body gets, which the promises of `style_check` do not name.
 _DIET = re.compile(r"\b(?:calorias?|gluten|lactosa|dieta|light|vitaminas?)\b")
-#: Brands everybody knows and that are no ordinary word («puma» and «polar» are). A list never
-#: covers them all: the request also asks for names without any brand.
+#: Brands everybody knows and that are no ordinary word. It is not the barrier and does not need to
+#: grow: a name with a word that does not say how it looks needs the owner's data (`unproven`).
 _BRANDS = re.compile(
     r"\b(?:coca[ -]?cola|pepsi|sprite|fanta|postobon|red ?bull|nestle|nutella|oreo|milo|ferrero"
     r"|hershey\w*|m ?& ?m|starbucks|mc ?donald\w*|kfc|burger king|domino'?s|juan valdez"
@@ -174,15 +177,17 @@ _BRANDS = re.compile(
 )
 
 
-def name_problems(name: str) -> list[str]:
+def name_problems(name: str, owner: OwnerData, support: ContextSupport) -> list[str]:
     """Why a style cannot be called `name`. How it looks is never a reason."""
+    if only_looks(name):
+        return []
     plain = normalise(name)
     claims = claims_in(name, product_names=())
     found = [f"{claims.words_for(kind)}» ({kind}" for kind in sorted(_OFFERS & claims.types)]
     found += [f"{sentence}» (promise" for sentence in promises(name)]
     for kind, table in (("price", _AMOUNT), ("promise", _DIET), ("another brand", _BRANDS)):
         found += [f"{match.group()}» ({kind}" for match in table.finditer(plain)]
-    return [f"copy: name: «{what})" for what in found]
+    return [f"«{what})" for what in found] + phrase_problems(name, owner, support)
 
 
 _NOTHING = OwnerData.of([])
@@ -213,19 +218,22 @@ _LOOKS = re.compile(
     r"(?: (?:hasta el borde|a la vista|por todas partes|por todos lados|de principio a fin"
     r"|de lado a lado))?"
 )
-#: Words a customer can hold the business to in a phrase of six words, whatever the check calls
-#: it: what the product has, how it is, what it does, how much. Each one needs the owner's data.
-_DESCRIBED = re.compile(
-    r"color\w*|tonos?|crujien\w*|crocant\w*|suaves?|ligeros?|ligeras?|livian[ao]s?|grandes?|enormes?"
-    r"|jugos[ao]s?|tiern[ao]s?|cremos[ao]s?|esponjos[ao]s?|dorad[ao]s?|horno|lena|brasas?"
-    r"|maduras?|maduros?|vitaminas?|energia|dobles?|triples?|extra|regalos?|llen[ao]s?|traen?"
-    r"|pedid[ao]s?|vendid[ao]s?|elegid[ao]s?|ves|ve|igual|mesa|casa|cuida\w*"
-    r"|aliment\w*|refresc\w*|hidrat\w*|brill\w*|limpi\w*|premium|calidad|garant\w*|casero\w*"
+#: The only words of a phrase that states nothing: who it is for, a verb that invites, the mood.
+#: What the product has, how it is made, when, where or for how much is never here, nor a word
+#: that could be («momento» of «preparado al momento», «noche» of «abierto de noche»).
+_INVITING = frozenset(
+    "a al asi con contigo cuando de del el ella en es esta la las le lo los mi mis muy nos o para "
+    "por que quien se si su sus te ti tu tus tuya tuyas tuyo tuyos un una y ya "
+    "acercate anda animate antojate anima asomate comparte compartir compartela compartelo conoce "
+    "conocela conocelo dale darte date descubre descubrela descubrelo disfruta disfrutala "
+    "disfrutalo disfrutar elige escoge llevar llevarte llevate llevatela llevatelo mira mirala "
+    "miralo pasa pasate pide pidela pidelo prueba probar pruebala pruebalo quieras quieres saborea "
+    "saboreala saborealo toca va ven "
+    "alegria amigas amigos amor antojo antojos aprieta calma capricho carino familia favorita "
+    "favorito ganas gusto gustos hambre merece mereces plan provoca rica rico sonrisa".split()
 )
-#: «Color que no se va», «una torta que alimenta»: what it does, said of something.
-_THAT = re.compile(r"\b(?!(?:para|mira|ya|lo|la|es|de|por|asi|y) )(\w+) que (?!quieras|te gusta)")
-#: «Pide una y llévate una», «lleva uno y prueba otro»: one more for the price of one.
-_ONE_MORE = re.compile(r"\bun[ao]\b.*\b(?:llev\w*|otr[ao])\b|\by llev\w* un[ao]?\b")
+#: «Pide una y llévate una», «lleva uno y el otro para ti»: one more for the price of one.
+_ONE_MORE = re.compile(r"\bun[ao]?\b.*\bun[ao]?\b|\bun[ao]\b.*\bllev\w*|\by llev\w* un[ao]?\b")
 
 
 def _plain(text: str) -> str:
@@ -240,11 +248,10 @@ def harmless(text: str) -> bool:
     return bool(known) and not promises(text) and not claims_something(text)
 
 
-def described(text: str) -> list[str]:
-    """The words of `text` that say something of the product, in a phrase that is not `harmless`."""
+def stated(text: str) -> list[str]:
+    """The words of `text` that are more than an invitation, whatever the check called it."""
     plain = _plain(text)
-    found = [w for w in tokens(plain) if _DESCRIBED.fullmatch(w)]
-    found += [match.group(1) for match in _THAT.finditer(plain)]
+    found = [w for w in tokens(plain) if w[0].isalnum() and w not in _INVITING]
     if _ONE_MORE.search(plain):
         found.append("una")
     return list(dict.fromkeys(found))
@@ -255,8 +262,13 @@ def _without_invitation(claim: str) -> str:
     return re.sub(rf"^(?:{_VERB})\b[ ,]*", "", normalise(claim))
 
 
+def name_unproven(name: str, verdict: TextVerdict, facts: Mapping[str, Any]) -> list[str]:
+    """Why the style is not called `name`; empty: it says how it looks, or the owner said it."""
+    return [] if only_looks(name) else unproven(name, verdict, facts)
+
+
 def unproven(text: str, verdict: TextVerdict, facts: Mapping[str, Any]) -> list[str]:
-    """Why a tag or a ribbon phrase is not drawn; empty: it states nothing, or the owner said it.
+    """Why a phrase is not used; empty: it states nothing, or the owner said it.
 
     A promise is judged by `style_check` alone. A reading that listed nothing where our own rules
     see a fact verifies nothing."""
@@ -275,6 +287,6 @@ def unproven(text: str, verdict: TextVerdict, facts: Mapping[str, Any]) -> list[
         words = set(tokens(text))
     else:
         words = {w for claim in proven for w in tokens(claim)}
-    if not why and (set(described(text)) - words or (not proven and claims_something(text))):
+    if not why and (set(stated(text)) - words or (not proven and claims_something(text))):
         why.append(f"«{text}» was not verified")
     return why

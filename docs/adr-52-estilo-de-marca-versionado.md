@@ -557,7 +557,7 @@ producción.
   mismo control que descarta, y cuántos tiene el precio más largo de la ronda. No mide horarios
   (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista cerrada).
 - **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. **Solo cae por su
-  dibujo, su contraste o su nombre** (decidido el 2026-12-22, tras la primera ronda pagada: 0 de 8
+  dibujo o su contraste** (decidido el 2026-12-22, tras la primera ronda pagada: 0 de 8
   válidas, 6 de ellas por una etiqueta o por un nombre que nadie dibuja). Los colores, las letras y los componentes
   no se tocan nunca. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.
@@ -565,19 +565,23 @@ producción.
   qué está hecho el producto, cómo se hace, cómo sale, qué no lleva o que es nuevo **se quita**, salvo que el dueño lo
   haya escrito; la propuesta sigue sin ella. **No llevar etiqueta es un resultado válido**, y una cinta con menos de dos
   frases no se dibuja. Primero van nuestras reglas (con las de m-25042550) y después la revisión de m-25042550
-  (`style_check.check_texts`), una llamada por candidata y solo si quedó alguna frase: Haiku parte cada
+  (`style_check.check_texts`), una llamada por candidata con su nombre y las frases que quedaron: Haiku parte cada
   texto en frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un
   texto de Claude. Lo que no tiene prueba se quita; si Haiku no contesta, se quitan todas. Cuesta
   ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota antes de pedirla, así
   que nunca se pide dos veces.
 - **Cómo se lee esa revisión en las rondas** (`brand_style_texts.unproven`; las piezas no lo usan y su revisión
   no cambia). Haiku llama `producto` a casi todo lo que describe. Una lista cerrada deja pasar lo que solo invita
-  («Mírala de cerca») o solo habla de color sin decir cuál («Color hasta el borde»). Al revés, lo que un
-  cliente podría reclamar («Bien crujientes», «Color que no se va») necesita el dato del dueño aunque Haiku lo
-  llame invitación. Examen gratis en `test_brand_style_phrases.py`, con cada tipo que Haiku podría dar; no mide a
+  («Mírala de cerca») o solo habla de color sin decir cuál («Color hasta el borde»). Al revés, aunque Haiku la llame invitación, una
+  frase solo lo es si todas sus palabras están en otra lista cerrada, la de invitar. Con cualquier otra palabra
+  («Bien crujientes», «Preparado al momento», «Con miel») necesita el dato del dueño. Examen gratis en `test_brand_style_phrases.py`, con cada tipo que Haiku podría dar; no mide a
   Haiku.
-- **El nombre** no se dibuja en ninguna pieza y puede decir cómo se ve el estilo («Mantel claro»). Lo revisa solo el código:
-  ofertas, promesas, precios y marcas ajenas de una lista corta, que no las cubre todas.
+- **El nombre** no se dibuja en ninguna pieza, pero el dueño lo lee: pasa por el mismo control que las frases, código y
+  Haiku. Se queda si solo dice cómo se ve, con palabras de una lista cerrada («Sol amarillo», «Noche morada»), o si lo prueba
+  un dato del dueño. Si falla, o si Haiku no contesta, el código le pone uno neutro sacado de sus colores, su fondo o su marco
+  («Rojo y amarillo», «Azul con rayos»), distinto de los demás de la ronda y de los ya vistos (`brand_style_names`). Una
+  propuesta nunca se pierde por su nombre. Así «Sin azúcar», «Dos x uno» o el nombre de otra marca no llegan al dueño, sin
+  depender de una lista de marcas; el costo es que un nombre bonito y cierto como «Mantel claro» también se cambia.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
   `reviewed_photos` de quien la pide. El código no detecta textos ni caras sobre el producto.

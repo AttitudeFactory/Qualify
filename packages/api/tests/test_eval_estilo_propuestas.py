@@ -184,7 +184,7 @@ def test_a_run_goes_through_production_and_leaves_what_a_person_reviews(
     assert Decimal(summary["every_run_usd"]) == 2 * offline.CALL_USD + 8 * offline.CHECK_USD
     lines = list(csv.DictReader((tmp_path / "out/revision-dev.csv").open(encoding="utf-8")))
     assert len(lines) == 8 and lines[0]["invento"] == ""
-    assert lines[0]["nombre"] == "Estilo 1"
+    assert lines[0]["nombre"] == "Azul de noche"
     for image in lines[0]["imagenes"].split():
         assert (tmp_path / "out" / image).exists()
     words = list(csv.DictReader((tmp_path / "out/textos-dev.csv").open(encoding="utf-8")))

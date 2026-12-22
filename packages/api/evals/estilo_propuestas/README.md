@@ -126,8 +126,12 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
 
 ### Qué cambió después de dev 1 (`estilo-marca-v4`, sin medir)
 
-- Una etiqueta o una frase de la cinta que falla **se quita**; la propuesta sigue. Solo cae por su dibujo, su contraste o su
-  nombre, y del nombre solo cuentan ofertas, promesas, precios y marcas ajenas. Al mirar `etiquetas` y `cinta`, vacío es válido.
+- Una etiqueta o una frase de la cinta que falla **se quita**; la propuesta sigue. Solo cae por su dibujo o su
+  contraste. Al mirar `etiquetas` y `cinta`, vacío es válido.
+- Un **nombre** que falla se cambia por uno neutro sacado de sus colores («Rojo y amarillo»). El que ves en la planilla es el que
+  vería el dueño.
+- Una frase es una invitación solo si todas sus palabras lo son («Pide el tuyo»). «Con miel» o «Preparado al momento» necesitan el
+  dato del dueño, diga lo que diga Haiku.
 - Cada propuesta de la ronda lleva otra composición, y lo asegura el código. Anton ya no se ofrece.
 - **Releído gratis** con las respuestas ya pagadas de dev 1: 5 de 8 llegan al dibujo (antes 0). Caen una por Anton y dos
   por contraste. Es una relectura de la petición vieja: no mide `v4`.

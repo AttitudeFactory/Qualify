@@ -81,9 +81,13 @@ PROPOSAL: dict[str, Any] = {
 }
 
 
+#: Names that only say how a style looks.
+LOOKS = ["Azul de noche", "Azul y blanco", "Azul con rayos", "Luna azul", "Cielo oscuro"]
+
+
 def proposal(n: int, **changes: Any) -> dict[str, Any]:
     made = copy.deepcopy(PROPOSAL)
-    made.update(id=f"estilo-{n}", name=f"Estilo {n}")
+    made.update(id=f"estilo-{n}", name=LOOKS[(n - 1) % len(LOOKS)])
     for path, value in changes.items():
         node = made
         *parents, last = path.split("__")
@@ -1112,8 +1116,8 @@ def test_a_ribbon_left_with_one_phrase_is_not_drawn(world: World) -> None:
     assert "Pide el tuyo" not in drawn_words(world, 1)
 
 
-def test_a_candidate_with_no_phrase_left_is_drawn_and_pays_no_check(world: World) -> None:
-    world.claude.answer = [proposal(1, tone__tags={}, tone__ticker=[])]
+def test_a_candidate_with_no_text_left_is_drawn_and_pays_no_check(world: World) -> None:
+    world.claude.answer = [proposal(1, name="Quince mil", tone__tags={}, tone__ticker=[])]
     world.ask()
     done = world.work()
     assert done.status == "ready" and not world.checker.calls and not world.ledger.checks
@@ -1139,13 +1143,72 @@ def test_a_tag_its_recipe_does_not_hold_is_removed(world: World) -> None:
     assert done.status == "ready" and "product_hero" not in world.saved[0].doc["tone"]["tags"]
 
 
-def test_a_name_that_offers_something_is_dropped_without_paying_a_check(world: World) -> None:
-    world.claude.answer = [proposal(1, name="Envío gratis 2x1"), proposal(2, name="Domingo azul")]
+BAD_NAMES = ["Lleva dos paga uno", "Quince mil", "Rojo Corona", "Apto para celíacos"]
+
+
+def names_of(world: World) -> list[str]:
+    return [version.doc["name"] for version in world.saved]
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_a_name_that_fails_is_changed_and_the_style_stays(world: World, found: bool) -> None:
+    world.claude.answer = [proposal(n, name=name) for n, name in enumerate(BAD_NAMES, 1)]
+    world.checker.finds = set(BAD_NAMES) if found else set()  # whatever the check calls it
     world.ask()
     done = world.work()
-    assert [a.n for a in done.accepted] == [2] and len(world.checker.calls) == 1
-    assert done.discarded[0].reasons[0].startswith("copy: name")
-    assert not done.discarded[0].check_usd
+    assert [a.n for a in done.accepted] == [1, 2, 3, 4] and not done.discarded
+    # taken from the proposal, and four alike are still called four different things
+    assert names_of(world) == [
+        "Azul oscuro y amarillo",
+        "Azul oscuro con rayos",
+        "Azul oscuro con círculo",
+        "Azul oscuro y amarillo con rayos",
+    ]
+    assert done.cost_usd == CALL_USD + 4 * CHECK_USD and len(world.claude.calls) == 1
+
+
+def test_a_name_nobody_could_check_is_changed(world: World) -> None:
+    world.claude.answer = [proposal(1, name="Azul y blanco")]
+    world.checker.errors = [ApiError(500)]
+    world.ask()
+    assert world.work().status == "ready"
+    assert names_of(world) == ["Azul oscuro y amarillo"]
+
+
+NOT_NAMES = [None, "", "Un nombre mucho más largo de lo que cabe aquí", "Pan de queso", "El Trigal"]
+
+
+@pytest.mark.parametrize("name", NOT_NAMES)  # the owner's own words are not a style's name either
+def test_a_name_that_is_not_one_is_changed(world: World, name: str | None) -> None:
+    world.claude.answer = [proposal(1, name=name)]
+    world.ask()
+    assert world.work().status == "ready" and names_of(world) == ["Azul oscuro y amarillo"]
+
+
+def test_two_styles_of_a_round_are_never_called_the_same(world: World) -> None:
+    world.material = replace(world.material, seen=[{"nombre": "Azul oscuro con rayos"}])
+    names = ["Noche azul", "noche azul", "Azul oscuro y amarillo", "Quince mil"]
+    world.claude.answer = [proposal(n, name=name) for n, name in enumerate(names, 1)]
+    world.ask()
+    world.work()
+    assert names_of(world) == [
+        "Noche azul",
+        "Azul oscuro y amarillo con rayos",  # not the name of the third one, nor one already shown
+        "Azul oscuro y amarillo",
+        "Azul oscuro y azul con círculo",
+    ]
+
+
+def test_a_retry_gives_the_same_name(world: World) -> None:
+    world.claude.answer = [proposal(n, name="Quince mil") for n in (1, 2)]
+    one = world.ask()
+    job = world.job(one.id)
+    task = world.executor.submit(job)
+    world.settle_one(job, task)
+    first = names_of(world)
+    world.repo.rounds[one.id] = replace(world.repo.rounds[one.id], accepted=())
+    world.draw(job, task)  # again from the first one
+    assert names_of(world)[1:] == [*first, "Azul oscuro con rayos"]
 
 
 def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World) -> None:
@@ -1179,7 +1242,7 @@ def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
     }
 
 
-def test_the_check_reads_every_drawn_phrase_and_neither_the_name_nor_the_data(world: World) -> None:
+def test_the_check_reads_the_name_and_every_drawn_phrase_but_not_the_data(world: World) -> None:
     world.ask()
     world.work()
     assert world.checker.calls[0] == {
@@ -1187,16 +1250,17 @@ def test_the_check_reads_every_drawn_phrase_and_neither_the_name_nor_the_data(wo
         "etiqueta_story": "Ven a probar",
         "cinta_1": "Pide el tuyo",
         "cinta_2": "Mira de cerca",
+        "nombre": "Azul de noche",
     }
     assert not any(words in world.checker.requests[0] for words in ("costeño", "Trigal"))
 
 
 def test_a_name_that_says_how_it_looks_is_never_a_reason(world: World) -> None:
-    names = ["Rojo de la flor", "Sol amarillo", "Domingo de feria", "Siempre contigo"]
+    names = ["Rojo y blanco", "Sol amarillo", "Noche morada", "Blanco con lunares"]
     world.claude.answer = [proposal(n, name=name) for n, name in enumerate(names, 1)]
     world.checker.finds = set(names)
     world.ask()
-    assert [a.n for a in world.work().accepted] == [1, 2, 3, 4]
+    assert [a.n for a in world.work().accepted] == [1, 2, 3, 4] and names_of(world) == names
 
 
 def test_what_only_seems_a_promise_is_not_drawn(world: World) -> None:
@@ -1369,7 +1433,6 @@ def test_the_checks_fit_under_the_guard_whatever_the_owner_wrote(world: World) -
         ({"recipes__story": "story.inventada"}, "recipe"),
         ({"components__product_frame": {"variant": "cutout_glow"}}, "cutout"),
         ({"typography__display": {"family": "Anton", "weight": 400}}, "digits"),
-        ({"name": "Rosa Barbie"}, "another brand"),
     ],
 )
 def test_a_bad_candidate_is_dropped_with_its_reason(
