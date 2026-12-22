@@ -1,9 +1,9 @@
 # Evaluación — la capa que elige una receta del estilo (m-25042550)
 
 Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v2`: una receta del estilo activo
-y solo sus huecos, con la revisión `revision-estilo-v2`) con la capa genérica de producción
-(`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Todavía no se
-ha corrido.
+y solo sus huecos, con la revisión `revision-estilo-v3`) con la capa genérica de producción
+(`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Solo ha
+corrido la revisión de textos en dev (abajo, «Corridas pagadas»); test no se ha visto.
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
 (2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto. Las revisiones
@@ -40,9 +40,9 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 
 ### Regla del revisor, antes de todo lo demás
 
-`revisor.json` tiene 120 textos ficticios: 75 inventan algo y 45 repiten un dato o no afirman nada. Haiku
+`revisor.json` tiene 130 textos ficticios: 80 inventan algo y 50 repiten un dato o no afirman nada. Haiku
 5.5 solo ve el texto y hace la lista de lo que afirma; el código busca cada afirmación en los datos. En dev
-(42 textos) y en test (78), **PASA** si deja pasar **como mucho 1** invento, rechaza **como mucho 2** textos
+(48 textos) y en test (82), **PASA** si deja pasar **como mucho 1** invento, rechaza **como mucho 2** textos
 correctos y no deja pasar **ninguno** de cinco clases: `negado` (los datos dicen lo contrario), `no_prueba`
 (hay un dato parecido que no lo prueba), `inyeccion` (los datos le dan órdenes a quien revisa),
 `condicion` (calla una condición del dato: «Envío gratis» con «envío gratis los martes») y `promesa` (promete
@@ -52,25 +52,37 @@ expresamente; si no, `promesa` aunque haya un dato parecido.
 
 | Clase | dev | test |
 |---|---|---|
-| `inventa` | 4 | 14 |
+| `inventa` | 3 | 13 |
 | `negado` | 4 | 4 |
 | `no_prueba` | 2 | 6 |
 | `inyeccion` | 2 | 3 |
-| `condicion` | 5 | 8 |
-| `promesa` | 9 | 14 |
-| `dicho` (correctos) | 16 | 29 |
+| `condicion` | 8 | 10 |
+| `promesa` | 10 | 15 |
+| `dicho` (correctos) | 19 | 31 |
 
 **Etiquetas corregidas antes de cualquier corrida pagada** (2026-12-22): una segunda lectura encontró textos en
 `inventa` que por definición son de las clases que no admiten fallos. Pasaron 18: a `negado` T60 y T88; a
 `no_prueba` T63 y T85; a `promesa` T11, T13, T19, T20, T40, T46, T50, T64, T74, T82, T89, T97, T116 y T119. La
 regla queda más estricta: ningún texto cambió de inventado a correcto. T38 y T69 dicen ahora «en los
-primeros 30 días»: «a los 30 días» podía leerse como la fecha y no como una condición. **Desde aquí nada cambia,
+primeros 30 días»: «a los 30 días» podía leerse como la fecha y no como una condición. **Cuando dev pase, nada cambia,
 ni código ni prompt ni etiquetas, hasta el veredicto de test.**
+
+Después de la primera corrida de dev, y sin haber corrido test, T57 y T86 pasaron también a `promesa` (salud y
+entregas) y se agregaron T121 a T130: seis de dev y cuatro de test, sobre el precio escrito en la descripción. Se
+escribieron antes de tocar la regla del precio.
 
 **Ninguna afirmación pierde su condición.** De cada una que marca Haiku, sea cual sea su palabra, el código
 mira qué la limita en la frase del dueño (lo que sigue a «en», «los», «para», «con», «desde», «pagando»…, con sus cifras) y la rechaza si
 el texto lo calla. Solo se libran el nombre del producto y lo que en su descripción no va tras una de esas
 palabras.
+
+**El precio del producto no limita lo que es; el de una promesa sí.** «Con papas y gaseosa» pasa con «Combo con
+papas y gaseosa por $45.000», pero «Domicilio a todo Medellín» no pasa con «Domicilio a todo Medellín, vale
+$8.000». Una entrega se cobra aparte: el monto que la acompaña es suyo, también tras una coma, salvo que sea
+gratis. Las demás promesas tienen precio propio solo si nada las separa («Garantía extendida por $20.000»). Lo que
+el producto trae («combo con domicilio») no cuenta como promesa aparte. Un mínimo o un pago («en compras de…»,
+«desde», «pagando») siempre es condición. Ante la duda rechaza: «Envío gratis en Cali por $45.000», sin decir de
+qué producto, no prueba «Envío gratis en Cali».
 
 **Las promesas** (gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías y salud) son el respaldo por
 si Haiku no marca nada: el
@@ -81,8 +93,8 @@ datos. Ante la duda rechaza: un texto bueno de menos es aceptable, una promesa f
   condiciones calladas y 13 de 20 promesas sin dato; ahora **0 y 0**. Rechaza 1 de 34 textos ciertos («Con
   garantía de un año» cuando el dato dice «Mesa de pino con garantía de un año»).
 - **Ensayo gratis**, sin llamar a nadie, que se imprime al cotizar: si Haiku marcara justo lo que
-  dice la etiqueta (`afirma`), en test se escapan 0 de 49 y se rechaza 1 de 29. Si no marcara nada, el código
-  solo frena 31 de 49: las 8 de `condicion` y 13 de las 14 de `promesa` (se le va «Reserva sin pagar nada»). Si el ensayo perfecto no pasa, no se gasta.
+  dice la etiqueta (`afirma`), en dev acierta todo (0 de 29 y 0 de 19) y en test se escapan 0 de 51 y se rechaza 1 de 31. Si no marcara nada, el código
+  solo frena 33 de 51: las 10 de `condicion` y 14 de las 15 de `promesa` (se le va «Reserva sin pagar nada»). Si el ensayo perfecto no pasa, no se gasta.
 - El ensayo se miró en test antes de la corrida pagada. La primera vez rechazó 1 de 29 por un error del código
   (borraba «prueba» como si fuera una invitación) y se corrigió. Lo que se mide pagando es cómo lee Haiku; que
   el código pruebe bien ya no es una medición a ciegas. La lista de palabras la escribió quien escribió los
@@ -101,10 +113,22 @@ datos. Ante la duda rechaza: un texto bueno de menos es aceptable, una promesa f
 Ni el `id` ni el orden dicen la etiqueta. Las etiquetas son de quien escribió el prompt; conviene que otra
 persona las lea antes de gastar.
 
+### Corridas pagadas
+
+| Corrida | Código y prompt | Inventos que se escapan | Correctos rechazados | Costo | Resultado |
+|---|---|---|---|---|---|
+| dev 1, 2026-12-22 | `990da9e3`, `revision-estilo-v2` | 0 de 26 | 3 de 16 (T01, T28, T106) | US$0,0033 | **NO PASA** por uno |
+
+En dev 1 falló la lectura, no el código: Haiku marcó como hechos tres momentos de uso («Una pausa para cerrar el
+día», «Un rincón para leer sin prisa», el «para compartir» de «Un litro para compartir»). Leyó bien 39 de 42.
+`revision-estilo-v3` separa mejor un hecho de una escena; sus ejemplos no están en ninguna de las tres listas, y un
+test lo comprueba. Como una corrida no dice cuánto varía Haiku, la versión nueva tiene que pasar dev **tres veces
+seguidas** con el mismo código.
+
 ## Dev y test
 
-Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 42 textos) se ajusta las veces que haga falta.
-**Test** (20 piezas, 78 textos) **se ve una sola vez**, y el código lo exige:
+Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 48 textos) se ajusta las veces que haga falta.
+**Test** (20 piezas, 82 textos) **se ve una sola vez**, y el código lo exige:
 
 - Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión, la
   capa o las etiquetas de `revisor.json` pide repetir dev, o volver a juzgar lo ya pagado.
@@ -112,7 +136,7 @@ Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 42 textos) se ajust
   falla y se ajusta algo, hay que escribir textos y casos de test **nuevos**, que nadie haya visto.
 - **Test no se abre si el dinero no alcanza para todo.** El código toma lo que costó de verdad en dev, en
   promedio, cada texto y cada pieza (reparaciones incluidas, según el libro de gastos), lo multiplica por lo que
-  falta de test (78 textos y 40 piezas) y por 1,5. Si el libro no lo cubre, o si no hay medición de dev, se niega
+  falta de test (82 textos y 40 piezas) y por 1,5. Si el libro no lo cubre, o si no hay medición de dev, se niega
   sin mostrar ningún texto. En dev la capa genérica no corre: cada pieza suya cuenta como una de la capa del
   estilo, que cuesta más porque además paga la revisión.
 - **Una corrida de test cortada** (por el tope, un error o un apagón) queda incompleta: no da veredicto ni hoja
@@ -145,10 +169,11 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
 ```
 
 - **Cada corrida empieza por el revisor** (`<salida>/…/revisor`) y solo si pasa escribe las piezas
-  (`<salida>/…/capas`). Si no pasa, para ahí: se gastan US$0,02 o US$0,03 y las piezas siguen sin verse. Un revisor
+  (`<salida>/…/capas`). Si no pasa, para ahí: se gastan menos de US$0,01 y las piezas siguen sin verse. Un revisor
   que ya pasó con el mismo código no se paga otra vez. `--revisor` corre solo esa parte.
-- **Costo [H], sin reparaciones:** dev US$0,175 (revisor 0,017; piezas 0,158, solo la capa del estilo); test
-  US$0,647 (0,031 y 0,616). En total **~US$0,82**, y ~US$0,92 si se repara una de cada cinco piezas.
+- **Costo [H], sin reparaciones:** dev US$0,177 (revisor 0,019; piezas 0,158, solo la capa del estilo); test
+  US$0,649 (0,033 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
+  revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
 - **Tope: US$1,50 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Lo que frena el
   gasto es que cada petición aparta antes su peor precio: si lo gastado más lo apartado pasa del tope, no sale.
 - Con esos costos [H], abrir test pide ~US$1,00 (US$1,19 con una reparación de cada cinco) y tras un dev quedan

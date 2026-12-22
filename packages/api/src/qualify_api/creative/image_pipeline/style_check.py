@@ -28,8 +28,8 @@ no word of `_LIMITS`, nor a promise that the model did not list and has none of 
 **Closed.** One required field per slot, so none can be skipped. Without a complete answer the
 result carries the `error` and accepts no text.
 
-Cost [H]: ~1,000 tokens in and ~400 out, under US$0.0004 a check, at most two per piece. Not
-measured yet: `packages/api/evals/capa_estilo` (`--revisor`).
+Cost: US$0.00008 for one text (v2, 42 texts); a piece sends several, under US$0.0004 a check [H], at
+most two per piece. Measured in `packages/api/evals/capa_estilo` (`--revisor`), see its README.md.
 """
 
 from __future__ import annotations
@@ -43,7 +43,14 @@ from decimal import Decimal
 from itertools import takewhile, zip_longest
 from typing import Any
 
-from qualify_creative.layer_spec.text_rules import claims_in, normalise, tokens
+from qualify_creative.layer_spec.text_rules import (
+    AMOUNT_AFTER,
+    AMOUNT_BEFORE,
+    CURRENCY_SYMBOLS,
+    claims_in,
+    normalise,
+    tokens,
+)
 
 from qualify_api.claude_tools import (
     Attribution,
@@ -63,7 +70,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     said_facts,
 )
 
-CHECK_PROMPT_VERSION = "revision-estilo-v2"
+CHECK_PROMPT_VERSION = "revision-estilo-v3"
 CHECK_MODEL = ModelConfig("claude-haiku-5-5", effort="low")
 CHECK_TOOL = "marcar_afirmaciones"
 #: thinking included; the answer itself is a few short lines
@@ -88,14 +95,23 @@ Una afirmación de hecho es algo que un cliente podría reclamar si no fuera cie
 - cantidades, medidas, materiales, ingredientes, origen, forma de hacerlo, qué no lleva;
 - lo que el negocio hace o incluye.
 
-No son afirmaciones de hecho: invitar («Ven a verla»), desear, preguntar, describir un momento de \
-uso («para una tarde tranquila») ni una opinión de gusto («qué rico», «te va a encantar»).
+No son afirmaciones de hecho, y no van en la lista:
+- invitar («Acércate a mirarla»), desear o preguntar;
+- una opinión de gusto («qué belleza», «te va a encantar»);
+- el momento, la ocasión, la compañía o el ánimo con que alguien usaría el producto. Pintan una \
+escena y nadie podría reclamarla: «Un respiro entre reuniones», «Una mesa donde conversar sin \
+reloj» o «Tu compañera de los viernes» son textos enteros con la lista vacía.
+
+Si un texto junta un hecho y una escena, marca solo el hecho: de «Seis vasos para la sobremesa», \
+«Seis vasos». En cambio, «para» seguido de quién lo puede usar, de qué problema resuelve o de qué \
+hay que cumplir sí es parte del hecho: «para pieles sensibles», «para manchas de grasa», «para \
+socios».
 
 Para cada texto, la lista de TODAS sus afirmaciones de hecho, o la lista vacía si no tiene. Cada \
 una son las palabras del texto, copiadas letra por letra, con todo lo que la niega, la limita o la \
 exagera («sin tornillos», «toda de cuero», «desde el lunes») y sin lo que solo acompaña: de «Mesa \
 de cedro para tus domingos», la afirmación es «Mesa de cedro». Dos hechos son dos elementos. Si \
-dudas entre afirmación y opinión, márcala."""
+dudas sobre una promesa, un efecto, una cantidad, un precio o una condición, márcala."""
 
 
 def _escaped(value: Any) -> str:
@@ -182,6 +198,15 @@ _INVITES = frozenset(
     "pide pidelo pidela pidenos aprovecha aprovechala aprovechalo disfruta disfrutala disfrutalo "
     "ven visitanos conoce conocelo conocela prueba pruebalo pruebala escribenos ahora".split()
 )
+#: What puts a price after it («a $20.000», «vale 15 mil»). Not «desde» nor «pagando»: they limit.
+_PRICED = frozenset("a por en precio cuesta cuestan vale valen sale salen solo apenas".split())
+_THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
+_DELIVERY = re.compile(r"envi(?:o|os|amos)|domicilios?|entreg\w*|despach\w*|llevamos")
+_FREE = re.compile(r"gratis|gratuit\w*|obsequi\w*|regal\w*|cortesias?|costo")
+#: What goes before what a product has or brings: «combo con domicilio».
+_BRINGS = frozenset("con incluye incluyen trae traen lleva mas".split())
+#: What goes before what a business does: «hacemos domicilios».
+_DOES = frozenset("hacemos tenemos ofrecemos damos contamos hay servicio tambien ademas".split())
 _CLAUSE = re.compile(r"[.;!?·|•]+")
 _AFTER_CLAUSE = re.compile(r"(?<=[;!?·|•])|(?<=\.)(?!\d)")
 _HALF_DAY = re.compile(r"\b([ap])\.\s?m\.?(?=\W|$)", re.IGNORECASE)
@@ -274,12 +299,15 @@ def _implied(key: str, value: str) -> set[str]:
 @dataclass(frozen=True)
 class _Said:
     """A clause of the owner's: its words, what its field implies, the clauses after it that limit
-    it, and the whole datum."""
+    it, and the whole datum. `about` is the clause without the product's own price, and `charge`
+    the amounts that are the price of something it promises."""
 
     words: list[str]
     implied: set[str]
     limits: list[str]
     datum: str
+    about: list[str]
+    charge: list[str]
 
 
 def _evidence(data: Mapping[str, Any]) -> list[_Said]:
@@ -294,8 +322,72 @@ def _evidence(data: Mapping[str, Any]) -> list[_Said]:
                 clauses, implied = _clauses(said), _implied(key, said)
                 for i, words in enumerate(clauses):
                     after = takewhile(_limits_before, clauses[i + 1 :])
-                    out.append(_Said(words, implied, [w for c in after for w in c], str(text)))
+                    limits = [w for c in after for w in c]
+                    out.append(_Said(words, implied, limits, str(text), *_own_price(words)))
     return out
+
+
+def _own_price(words: Sequence[str]) -> tuple[list[str], list[str]]:
+    """The clause without the price of the product it describes, and the amounts it charges for a
+    promise. «Combo con papas, $20.000» is a combo with or without its price; «domicilio en el
+    centro, vale $20.000» is not free, and the text has to say it."""
+    about: list[str] = []
+    charge: list[str] = []
+    i = 0
+    while i < len(words):
+        end = _amount(words, i)
+        if not end:
+            about.append(words[i])
+            i += 1
+            continue
+        amount, i = list(words[i:end]), end
+        lead = len(about)
+        while lead and about[lead - 1] in _PRICED:
+            lead -= 1
+        said = [w for w in about[:lead] if w.isalnum() or w == "%"]
+        if said and (said[-1] in _LIMITS | _DOUBTS or said[-1].startswith(("mayor", "super"))):
+            about += amount  # «en compras de $20.000»: a condition, not a price
+        elif _charges(about[:lead]):
+            about += amount
+            charge += amount
+        else:
+            del about[lead:]
+    return about, charge
+
+
+def _amount(words: Sequence[str], i: int) -> int:
+    """Where the amount of money that begins at `i` ends, or 0."""
+    at = i + (words[i] in CURRENCY_SYMBOLS or words[i] in AMOUNT_BEFORE)
+    if at >= len(words) or not words[at][0].isdigit():
+        return 0
+    end = at + 1
+    while end < len(words) and words[end] in AMOUNT_AFTER:
+        end += 1
+    counts = end < len(words) and words[end].isalpha() and words[end] not in _LIMITS
+    money = at > i or end > at + 1 or (_THOUSANDS.fullmatch(words[at]) and not counts)
+    return end if money else 0
+
+
+def _charges(before: Sequence[str]) -> bool:
+    """Whether an amount after `before` is the price of a promise. A delivery is paid apart, so the
+    amount beside it is its own, after a comma too, unless it is free. Any other promise has a
+    price only when nothing separates them («garantía extendida por $20.000»)."""
+    beside = next((p for p in reversed(_parts(before))), [])
+    first = next((w for w in beside if _promised([w]) or w not in _EMPTY | _DOES), "")
+    together = bool(before) and before[-1] not in _PARTS
+    free = any(_FREE.fullmatch(w) for w in before)
+    if _DELIVERY.fullmatch(first) or _offers(_DELIVERY, before):
+        return together or not free
+    return together and (bool(_promised([first]) - {"inclu"}) or _offers(_FREE, beside))
+
+
+def _offers(kind: re.Pattern[str], words: Sequence[str]) -> bool:
+    """Whether `words` promise it by itself, not as what a product brings («combo con envío»)."""
+    at = next((i for i, w in enumerate(words) if kind.fullmatch(w)), None)
+    if at is None:
+        return False
+    brought = [i for i, w in enumerate(words[:at]) if w in _BRINGS]
+    return not brought or not _needed(words[: brought[0]])
 
 
 def _limits_before(clause: Sequence[str]) -> bool:
@@ -375,7 +467,7 @@ def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
 def _dropped(said: _Said, claimed: Iterable[str]) -> set[str]:
     """The stems of what limits, in the owner's clause, the part that says `claimed`: what goes
     from «en», «los», «para»… on, there or in the part beside it, and the clauses after it."""
-    claimed, near, parts = set(claimed), [*said.limits], _parts(said.words)
+    claimed, near, parts = set(claimed), [*said.limits], _parts(said.about)
     for i, part in enumerate(parts):
         if not claimed & {_stem(w) for w in part}:
             continue
@@ -492,10 +584,10 @@ def _kept(
 def _limits(said: _Said, promised: set[str]) -> set[str]:
     """The stems of what the owner's clause says around a promise: all of it when the promise is
     not found by its words («15 %» of «15 % de descuento los lunes»)."""
-    parts = _parts(said.words)
+    parts = _parts(said.about)
     if not promised & {stem for part in parts for stem in _promised(part)}:
-        return _limiting_stems(said.words)
-    near: list[str] = [*said.limits]
+        return _limiting_stems(said.about)
+    near: list[str] = [*said.limits, *said.charge]
     for i, part in enumerate(parts):
         if not promised & _promised(part):
             continue

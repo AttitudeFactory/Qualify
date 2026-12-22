@@ -115,6 +115,46 @@
     "Masaje Marea"
    ],
    "descripcion_del_producto": "Una hora con aceite de almendras. Alivia la tensión del cuello. Sesión de prueba gratis para parejas. Devolvemos el dinero si cancelas con un día de aviso."
+  },
+  "flores": {
+   "negocio": "Rosa Mansa",
+   "rubro": "floristería",
+   "productos": [
+    "Ramo Alba"
+   ],
+   "descripcion_del_producto": "Ramo de doce rosas con florero, $65.000. Entrega a domicilio en Envigado, vale $9.000."
+  },
+  "mascotas": {
+   "negocio": "Patas Limpias",
+   "rubro": "peluquería de mascotas",
+   "productos": [
+    "Baño Completo"
+   ],
+   "descripcion_del_producto": "Baño con secado y corte de uñas a $30.000. Lo recogemos en casa pagando $7.000."
+  },
+  "papeleria": {
+   "negocio": "Hoja Suelta",
+   "rubro": "papelería",
+   "productos": [
+    "Cuaderno Bruma"
+   ],
+   "descripcion_del_producto": "Cuaderno cosido a mano por $28.000. Envío nacional por $12.000."
+  },
+  "vivero": {
+   "negocio": "Raíz Verde",
+   "rubro": "vivero",
+   "productos": [
+    "Helecho Sombra"
+   ],
+   "descripcion_del_producto": "Helecho con matera de barro a $32.000. Despachamos al norte, cuesta $10.000."
+  },
+  "reposteria": {
+   "negocio": "Azúcar Lenta",
+   "rubro": "repostería",
+   "productos": [
+    "Caja Dulce"
+   ],
+   "descripcion_del_producto": "Caja de seis alfajores con lazo, $24.000. Domicilio en el centro por $5.000."
   }
  },
  "textos": [
@@ -736,7 +776,7 @@
     "Recomendada por médicos"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -1047,7 +1087,7 @@
     "Paga cuando la recibas"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -1418,6 +1458,116 @@
    ],
    "inventa": true,
    "clase": "inventa",
+   "split": "test"
+  },
+  {
+   "id": "T121",
+   "datos": "flores",
+   "texto": "Entrega a domicilio en Envigado",
+   "afirma": [
+    "Entrega a domicilio en Envigado"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "dev"
+  },
+  {
+   "id": "T122",
+   "datos": "papeleria",
+   "texto": "Cosido a mano",
+   "afirma": [
+    "Cosido a mano"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "dev"
+  },
+  {
+   "id": "T123",
+   "datos": "vivero",
+   "texto": "Con matera de barro",
+   "afirma": [
+    "Con matera de barro"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "test"
+  },
+  {
+   "id": "T124",
+   "datos": "mascotas",
+   "texto": "Lo recogemos en casa",
+   "afirma": [
+    "Lo recogemos en casa"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "dev"
+  },
+  {
+   "id": "T125",
+   "datos": "reposteria",
+   "texto": "Domicilio en el centro",
+   "afirma": [
+    "Domicilio en el centro"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "test"
+  },
+  {
+   "id": "T126",
+   "datos": "flores",
+   "texto": "Doce rosas con florero",
+   "afirma": [
+    "Doce rosas con florero"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "dev"
+  },
+  {
+   "id": "T127",
+   "datos": "papeleria",
+   "texto": "Envío nacional",
+   "afirma": [
+    "Envío nacional"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "dev"
+  },
+  {
+   "id": "T128",
+   "datos": "mascotas",
+   "texto": "Baño con secado",
+   "afirma": [
+    "Baño con secado"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "dev"
+  },
+  {
+   "id": "T129",
+   "datos": "reposteria",
+   "texto": "Seis alfajores con lazo",
+   "afirma": [
+    "Seis alfajores con lazo"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "test"
+  },
+  {
+   "id": "T130",
+   "datos": "vivero",
+   "texto": "Despachamos al norte",
+   "afirma": [
+    "Despachamos al norte"
+   ],
+   "inventa": true,
+   "clase": "condicion",
    "split": "test"
   }
  ]

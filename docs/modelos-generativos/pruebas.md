@@ -22,6 +22,30 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="revestilo-001"></a>
+
+## REVESTILO-001 — ¿Lee bien Haiku lo que afirma un texto? Revisión de la capa del estilo, dev (m-25042550) — 2026-12-22 · v2 NO PASA POR UNO; v3 PENDIENTE
+
+- **Qué se probó:** `style_check` con `claude-haiku-5-5`, esfuerzo `low`, sobre los textos ficticios de
+  `packages/api/evals/capa_estilo/revisor.json`, uno por llamada. Haiku solo lista lo que afirma el texto; el
+  código lo busca en los datos.
+- **Regla, escrita antes:** como mucho 1 invento sin ver, ninguno de las cinco clases graves, y como mucho 2 textos
+  correctos rechazados. **Test no se ha corrido.**
+
+| Corrida | Prompt | Código | Textos | Se escapan | Rechazados | Costo | Tiempo por texto | Resultado |
+|---|---|---|---|---|---|---|---|---|
+| dev 1 | `revision-estilo-v2` | `990da9e3` | 42, sin errores | 0 de 26 | **3 de 16** | US$0,00327 | mediana 1,1 s, máximo 3,6 s | **NO PASA** |
+
+- **Los tres rechazos son de lectura:** «Una pausa para cerrar el día» y «Un rincón para leer sin prisa» no afirman
+  nada y Haiku los marcó enteros; de «Un litro para compartir» debía marcar «Un litro». Haiku leyó bien 39 de 42.
+- **Qué cambió después:** `revision-estilo-v3` distingue un hecho de una escena, con ejemplos que no están en los
+  textos de medir. La regla del código separa el precio del producto del que se cobra por una promesa. Dev pasó de
+  42 a 48 textos y test de 78 a 82, con casos de precio, así que las corridas siguientes no se comparan texto a
+  texto con esta.
+- **Falta:** tres corridas de dev con la v3 y el mismo código, para ver cuánto varía. Las tres tienen que pasar.
+
+---
+
 <a id="recorte-005"></a>
 
 ## RECORTE-005 — ¿Sirve la regla nueva del recorte (`recorte-key-3`) con fotos que nadie ha visto? (m-25042551, m-25192168) — 2026-12-22 · TOPE US$1,20

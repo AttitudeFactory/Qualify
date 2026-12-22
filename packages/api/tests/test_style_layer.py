@@ -9,6 +9,7 @@ import base64
 import copy
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -18,6 +19,7 @@ from uuid import UUID
 
 import pytest
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
+from qualify_creative.layer_spec.text_rules import tokens
 from qualify_creative.render.brand_still import BrandStillRequest, build_props
 
 from qualify_api import claude_tools
@@ -294,7 +296,7 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
         ("capa-de-texto", "capa-estilo-v2"),
-        ("capa-de-texto", "revision-estilo-v2"),
+        ("capa-de-texto", "revision-estilo-v3"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
     assert result.check_stats.cost_usd == pytest.approx(0.0004) and len(client.checks) == 1
@@ -1290,9 +1292,62 @@ GENERIC_REQUEST = "e62f3d32da82d69101c5a27ba782cc38e9d64f625879c36b1dc0170fe5510
         ("Domicilio a todo Medellín pagando $8.000.", "Domicilio a todo Medellín", False),
         ("Domicilio a todo Medellín, $8.000.", "Domicilio a todo Medellín", False),
         ("Domicilio a todo Medellín pagando $8.000.", "Domicilio a todo Medellín por $8.000", True),
-        ("Grabado por $8.000.", "Grabado", False),
         ("Masaje relajante, $80.000.", "Masaje relajante", True),  # its price, drawn apart
     ],
 )
 def test_what_the_owner_attaches_to_a_claim_must_be_said(datum: str, text: str, good: bool) -> None:
     assert style_check.judge(text, [text], _data(d=datum)).accepted is good
+
+
+@pytest.mark.parametrize(
+    "price", [", $45.000", " por $45.000", " a $45.000", " a solo 45 mil pesos"]
+)
+@pytest.mark.parametrize(
+    ("datum", "text"),
+    [
+        ("Combo con papas y gaseosa", "Con papas y gaseosa"),
+        ("Combo con domicilio", "Combo con domicilio"),
+        ("Lámpara de mesa con garantía de un año", "Lámpara de mesa con garantía de un año"),
+        ("Grabado de placas", "Grabado de placas"),
+    ],
+)
+def test_the_price_of_the_product_is_no_limit_of_what_it_is(
+    datum: str, text: str, price: str
+) -> None:
+    assert style_check.judge(text, [text], _data(d=f"{datum}{price}.")).accepted
+
+
+@pytest.mark.parametrize(
+    ("datum", "text", "good"),
+    [
+        ("Domicilio a todo Medellín, vale $8.000.", "Domicilio a todo Medellín", False),
+        ("Domicilio a todo Medellín, vale $8.000.", "Domicilio a todo Medellín, $8.000", True),
+        ("Domicilio y empaque, $8.000.", "Domicilio", False),
+        ("Pizza familiar, domicilio por $8.000.", "Domicilio", False),
+        ("Silla con cojín, entrega por $8.000.", "Silla con cojín", True),
+        ("El combo te lo llevamos por $8.000.", "Te lo llevamos", False),
+        ("Garantía extendida por $20.000.", "Garantía extendida", False),
+        ("Silla de pino, garantía de un año, $450.000.", "Garantía de un año", True),
+        ("Camiseta, envío gratis en Cali, $45.000.", "Envío gratis en Cali", True),
+        ("Postre gratis por $50.000.", "Postre gratis", False),
+        ("Postre gratis en compras de $50.000.", "Postre gratis", False),
+        ("Combo con postre gratis en compras mayores a $50.000.", "Combo con postre gratis", False),
+        ("Envío gratis, mínimo $50.000.", "Envío gratis", False),
+        ("Moto con garantía de 20.000 kilómetros.", "Moto con garantía", False),
+    ],
+)
+def test_what_is_charged_for_a_promise_must_be_said(datum: str, text: str, good: bool) -> None:
+    assert style_check.judge(text, [text], _data(d=datum)).accepted is good
+
+
+def test_no_example_of_the_prompt_is_a_text_that_measures_it() -> None:
+    """An example that the eval asks about would measure memory, not reading."""
+    folder = Path(__file__).parents[1] / "evals" / "capa_estilo"
+    said = [
+        " ".join(tokens(row["texto"]))
+        for name in ("revisor", "promesas", "frases_finales")
+        for row in json.loads((folder / f"{name}.json").read_text("utf-8"))["textos"]
+    ]
+    examples = [" ".join(tokens(e)) for e in re.findall("«([^»]+)»", style_check.SYSTEM)]
+    assert len(examples) > 10
+    assert not [e for e in examples for text in said if text in e or (" " in e and e in text)]
