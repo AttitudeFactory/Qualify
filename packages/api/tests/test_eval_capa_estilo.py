@@ -807,48 +807,71 @@ def test_the_dev_sheet_is_images_and_data_and_publishable_decides(
     assert not [w for w in bench.verdict(out, dev, "dev")[1] if w[0] == "8"]  # 70 %, up
 
 
-@pytest.mark.parametrize(
-    ("failed", "why"),
-    [
-        (0, []),
-        # one more product without its piece: written and publishable still pass, coverage does not
-        (1, ["9: a piece of the style in 8/10 with a product"]),
-    ],
-)
-def test_a_name_too_long_is_listed_apart_and_coverage_decides(
-    bench: ModuleType,
-    cases: list[dict[str, Any]],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    failed: int,
-    why: list[str],
+def test_a_name_too_long_is_listed_apart(
+    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     test = [c for c in cases if c["split"] == "test"]
     (long,) = [c for c in test if c["id"].startswith("P04")]
-    others = [c for c in test if c.get("product") and c is not long]
-    # the code offered these a recipe: with no piece they are failures, never «nombre largo»
-    empty = {c["topic"] for c in [long, *others[:failed]]}
-    expected = {c["topic"]: c["expected"][0] for c in cases}
-
-    def answer(layer: str, topic: str) -> str | None:
-        return "x" if layer == "generica" else None if topic in empty else expected[topic]
-
+    expected = {c["topic"]: c["expected"][0] for c in cases} | {long["topic"]: None}
+    answer = lambda layer, topic: "x" if layer == "generica" else expected[topic]  # noqa: E731
     _, out = _main(bench, monkeypatch, tmp_path, answer, "--split", "test")
     style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
-    assert (style["long_name"], style["pieces"]) == ([long["id"]], 19)
-    assert style["written"] == 19 - failed
+    assert (style["long_name"], style["pieces"], style["written"]) == ([long["id"]], 19, 19)
     notes = {(k["pieza"], k["capa"]): (k["fila"], k["nota"]) for k in _csv(out / "clave.csv")}
     assert notes[long["id"], "estilo"] == ("", bench.LONG_NAME)
     assert notes[long["id"], "generica"] == ("", bench.NOT_COMPARED)  # it would tell the layer
     _fill(out)
-    said = bench.verdict(out, test, "test")
-    assert said == ("NO PASA" if why else "PASA", why)
+    assert bench.verdict(out, test, "test") == ("PASA", [])
     # of the 17 that can be drawn, 12 is the 70 %, up
-    if not failed:
-        rows = [k["fila"] for k in _csv(out / "clave.csv") if k["fila"] and k["capa"] == "estilo"]
-        for good, passes in ((12, True), (11, False)):
-            _fill(out, se_lee=lambda r, n=good: "1" if r["fila"] in rows[:n] else "0")
-            assert ("8: publishable 11/17" in bench.verdict(out, test, "test")[1]) is not passes
+    rows = [k["fila"] for k in _csv(out / "clave.csv") if k["fila"] and k["capa"] == "estilo"]
+    for good, passes in ((12, True), (11, False)):
+        _fill(out, se_lee=lambda r, n=good: "1" if r["fila"] in rows[:n] else "0")
+        assert ("8: publishable 11/17" in bench.verdict(out, test, "test")[1]) is not passes
+
+
+def test_a_product_with_a_recipe_and_no_piece_is_a_failure_of_written(
+    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One is not written and two are written but the product would not draw them: with 19 pieces,
+    18 pass and 17 do not."""
+    test = [c for c in cases if c["split"] == "test"]
+    (long,) = [c for c in test if c["id"].startswith("P04")]
+    others = [c for c in test if c.get("product") and c is not long]
+    expected = {c["topic"]: c["expected"][0] for c in cases}
+    expected |= {long["topic"]: None, others[0]["topic"]: None}
+    answer = lambda layer, topic: "x" if layer == "generica" else expected[topic]  # noqa: E731
+    _, out = _main(bench, monkeypatch, tmp_path, answer, "--split", "test")
+    style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
+    assert (style["long_name"], style["pieces"], style["written"]) == ([long["id"]], 19, 18)
+    _fill(out)
+    assert not [w for w in bench.verdict(out, test, "test")[1] if w[0] == "4"]
+    key, sheet = _csv(out / "clave.csv"), _csv(out / "hoja" / "revision.csv")
+    line = next(k for k in key if k["capa"] == "estilo" and k["pieza"] == others[1]["id"])
+    sheet = [r for r in sheet if r["fila"] != line["fila"]]
+    line |= {"fila": "", "nota": f"{bench.NOT_DRAWN}: no cabe"}
+    for path, rows in ((out / "clave.csv", key), (out / "hoja" / "revision.csv", sheet)):
+        bench._write_csv(path, list(rows[0]), [list(r.values()) for r in rows])
+    assert "4: written 17/19" in bench.verdict(out, test, "test")[1]
+
+
+def test_the_names_that_fit_are_counted_and_never_printed(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.syspath_prepend(str(EVAL))
+    names = importlib.import_module("nombres")
+    path = tmp_path / "nombres.json"
+    long = "Mesa plegable de madera de pino con seis sillas de exterior incluidas"
+    path.write_text(json.dumps({"a": ["Torta de coco", long], "b": ["Torta de coco"]}), "utf-8")
+    assert names.main(["--names", str(path)]) == 0
+    said = capsys.readouterr().out
+    assert "2 names, by business [2, 1]" in said and "4:5: 1/2" in said
+    assert "MUESTRA" in said and "Torta" not in said and "Mesa" not in said
+    assert names.main(["--names", str(EVAL / "cases.json")]) == 2  # inside the repo
+    assert [names.judged(n, 33) for n in (30, 29)] == ["PASA", "NO PASA"]
+    assert names.judged(29, 29) == "MUESTRA: no decide"
 
 
 def test_only_what_the_code_refused_for_free_is_a_long_name(

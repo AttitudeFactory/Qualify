@@ -110,8 +110,6 @@ NOT_COMPARED = "no se compara"
 LONG_NAME = "sin diseño por nombre largo"
 #: how `offers` says it
 NAME_DOES_NOT_FIT = "whole name does not fit in the title"
-#: of the pieces with a product, those that get a drawn piece of the style (README, 2026-12-22)
-COVERAGE = Decimal("0.90")
 LEDGER = "capa_estilo"
 #: what the blind grader gets, and nothing else: the sheet and the drawn pieces
 SHEET = "hoja"
@@ -459,6 +457,12 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
         mine = [r for r in every if not r.get("long_name")]
         valid = [r for r in mine if r["valid"]]
         deciding = [r for r in mine if r["decides"]]
+        # a safe title saves the piece, not the measurement
+        written = [
+            r["id"]
+            for r in valid
+            if not r.get("safe_title") and (r["chosen"] != NO_RECIPE or r["right"])
+        ]
         texts = sum(len(r["texts"]) for r in valid)
         seconds = [r["seconds"] for r in mine] or [0.0]
         costs = [r["cost_usd"] for r in mine] or [0.0]
@@ -467,11 +471,8 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "pieces": len(mine),
             "long_name": [r["id"] for r in every if r.get("long_name")],  # in no count here
             "valid": len(valid),
-            # a safe title saves the piece, not the measurement
-            "written": sum(
-                not r.get("safe_title") and (r["chosen"] != NO_RECIPE or bool(r["right"]))
-                for r in valid
-            ),
+            "written": len(written),
+            "written_ids": written,
             "unchecked": sum(bool(r.get("check_failed")) for r in mine),
             "errors": sum(bool(r["error"]) for r in mine),
             "repaired": sum(bool(r["repairs"]) for r in mine),
@@ -807,8 +808,14 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
         why.append(f"2: {style['price_missing']} pieces without their price")
     if style["right_where_it_decides"] < Decimal("0.85") * style["deciding"]:
         why.append(f"3: right recipe in {style['right_where_it_decides']}/{style['deciding']}")
-    if style["written"] < Decimal("0.90") * style["pieces"]:
-        why.append(f"4: written {style['written']}/{style['pieces']}")
+    # a product's piece that the product would not draw is not a piece of the style
+    products = {c["id"] for c in cases if c.get("product")} & set(style["written_ids"])
+    lost = sum(
+        k["capa"] == "estilo" and k["nota"].startswith(NOT_DRAWN) and k["pieza"] in products
+        for k in key
+    )
+    if style["written"] - lost < Decimal("0.90") * style["pieces"]:
+        why.append(f"4: written {style['written'] - lost}/{style['pieces']}")
     if split == "test":
         reads = {
             layer: sum(line["se_lee"] == "1" for one, line in marks if one == layer)
@@ -830,10 +837,6 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     drawable = style["pieces"] - nothing
     if good < PUBLISHABLE * drawable:
         why.append(f"8: publishable {good}/{drawable}")
-    products = {c["id"] for c in cases if c.get("product")}
-    styled = sum(k["capa"] == "estilo" and bool(k["fila"]) and k["pieza"] in products for k in key)
-    if styled < COVERAGE * len(products):
-        why.append(f"9: a piece of the style in {styled}/{len(products)} with a product")
     return (FAIL if why else PASS), why
 
 

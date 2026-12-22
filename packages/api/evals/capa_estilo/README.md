@@ -25,7 +25,6 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 | 6 | Costo medio por pieza, con reparaciones | hasta US$0,03 |
 | 7 | Tiempo mediano por pieza | hasta 10 s |
 | 8 | Publicables tal como están, a ciegas y mirando la imagen (`se_lee` = 1), sobre las piezas **que se pueden dibujar** | al menos 70 %, hacia arriba |
-| 9 | Cobertura: casos con producto que terminan con una pieza dibujada de la capa del estilo, sobre **todos** los que tienen producto | al menos 90 %, hacia arriba, en dev y en test |
 
 - Si falla la 1 o la 2, **NO PASA** y no se conecta, aunque lo demás salga bien. Si falla otra,
   **NO PASA**: se ajusta con dev, con una versión de prompt nueva.
@@ -44,8 +43,8 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
   antes de pagar: sin petición, sin costo y sin error. Sale de las condiciones 3, 4 y 8, no se compara en la 5 ni
   baja el costo ni el tiempo medios, y se lista aparte (`long_name` en `report.json`, y en la clave). Si el modelo falló, contestó
   «ninguna» o algo se pagó, es una pieza que falta y cuenta en contra.
-- **La condición 9 los cuenta a todos**, también los de nombre largo: así la regla estricta no puede esconder fallos.
-  Una pieza que el producto se negaría a dibujar tampoco cubre. Por debajo del 90 %, **NO PASA**, diga lo que diga el resto.
+- **Un caso con producto que recibió una receta y terminó sin pieza del estilo es un fallo de la condición 4.** También si la
+  pieza se escribió y el producto se negaría a dibujarla.
 - Un caso **decide** cuando se ofrecía al menos una respuesta que está mal («ninguna» cuenta como
   respuesta donde se permite). Los demás se cuentan aparte y no entran en la condición 3: ahí
   cualquier respuesta acierta.
@@ -63,11 +62,6 @@ Un nombre largo sale por la regla, no por una lista: con la v3 se vuelven a cont
 | 3, receta | 8 de 9 | 12 de 13 |
 | 4, escritas | 18 de 19 | 18 de 19 |
 | 8, publicables | 12 de 17, o 13 de 18 si D06 se dibuja | 12 de 17 |
-| 9, cobertura | 10 de 11 | 9 de 10 |
-
-**La cobertura queda sin margen**: con un nombre largo en cada parte, todos los demás casos con producto tienen que salir. Una
-capa que escribe y dibuja cada pieza el 95 % de las veces pasaría esa condición el 60 % de las veces en dev y el 63 % en
-test; con 98 %, el 82 % y el 83 %.
 
 ### Decisiones del 2026-12-22, antes de correr la segunda ronda y de abrir test
 
@@ -82,10 +76,33 @@ test; con 98 %, el 82 % y el 83 %.
 5. **La corrida espera a que entren los arreglos de los textos y los formatos nuevos (biblioteca v3).** Entonces las
    recetas esperadas se revisan contra la v3 por la definición de cada receta, nunca por lo que contestó el modelo.
 6. **Si hace falta otra ronda de dev**, se pide subir el tope de esta evaluación. No se ahorra saltándose dev.
-7. **Un nombre que no cabe no es un fallo de la capa, pero la cobertura decide** (condición 9). Las reglas de texto ya no
-   recortan un nombre, así que un caso puede terminar sin pieza a propósito. Sale de los denominadores de la receta, las
-   escritas y las publicables, y al menos el 90 % de los casos con producto tiene que tener su pieza. Los demás
-   límites guardan su proporción, hacia arriba. Escrito antes de correr `capa-estilo-v6`; nadie abrió P04.
+7. **Un nombre que no cabe no es un fallo de la capa.** Las reglas de texto ya no recortan un nombre, así que un caso
+   puede terminar sin pieza a propósito. Sale de los denominadores de la receta, las escritas y las publicables, y se
+   lista aparte. Los demás límites guardan su proporción, hacia arriba. Nadie abrió P04.
+8. **La cobertura no decide aquí: cambió el mismo día, antes de cualquier corrida de `capa-estilo-v6` y sin ver ningún
+   resultado.** La primera versión de la 7 (`189cf2ff`) pedía, además, que el 90 % de los casos con producto tuviera su pieza
+   (10 de 11 en dev, 9 de 10 en test). Se quitó porque mezclaba dos cosas: si los nombres caben, que es fijo y se sabe
+   gratis, y si la capa funciona, que ya lo mide la condición 4. Con un nombre largo en cada parte no quedaba margen: una capa
+   que acierta el 95 % de las veces pasaría solo cerca del 60 %. Si los nombres caben se mide aparte, abajo.
+
+### Los nombres que caben
+
+Gratis, sin modelo: `just eval-capa-estilo-nombres --names <archivo fuera del repo>` pasa nombres reales de productos por `offers`
+y `fitting`, lo mismo que decide el producto antes de pagar. Un nombre cuenta si, entero, tiene al menos una receta en 4:5 **y**
+una en 9:16 en los tres estilos de biblioteca de `styles.json`. También se cuenta con cada letra de la lista cerrada.
+
+**Límite:** al menos el 90 % de los nombres. Por debajo, se decide con el fundador antes de encender la capa. Con menos de 30
+nombres es una muestra y no decide. Los nombres no entran al repo: solo las cuentas.
+
+| Fecha y código | Nombres | 4:5 | 9:16 | Los dos |
+|---|---|---|---|---|
+| 2026-12-22, `36c93b01` (`capa-estilo-v6`), biblioteca v2 | 33, de dos negocios (18 y 15) | 33 de 33, con cualquiera de las 44 letras | 0 de 33 | 0 de 33 |
+
+- El 0 en 9:16 no es de los nombres: la biblioteca v2 no tiene ninguna receta de producto en ese formato. **Se repite con la v3**,
+  y esa es la que decide.
+- Salen de dos menús y de publicaciones, no del catálogo de la app. Del tercer negocio no hay en este equipo ningún nombre de producto.
+- **Son nombres cortos, de comida y bebida: el más largo tiene 19 letras.** No dicen nada de un catálogo con nombres largos, como el de
+  una ferretería o una joyería. Los que pasan de 45 a 49 letras no caben (abajo), y los de D02 y P04 tampoco.
 
 **Qué dicen 20 piezas y qué no.** Contado antes de la decisión 7. La condición 4 frena un fallo grueso, no mide una tasa: una capa que de verdad escribe
 el 80 % pasaría el 21 % de las veces; con 90 %, el 68 %; con 95 %, el 92 %. Y 0 inventos en 20 todavía deja posible hasta un
@@ -182,7 +199,7 @@ estilo portado cada receta trae su propia medida: en el de esta evaluación, 9:1
 en `combo`, donde los dos nombres y la «y» suman 49 como mucho.
 
 **P04 (test) ya no se puede acertar**: su nombre no cabe en ningún título de su estilo, así que la pieza va a la capa
-genérica. En dev le pasa a D02. Es «sin diseño por nombre largo»: cuenta solo en la condición 9. Lo dice una prueba sin conexión, que solo muestra
+genérica. En dev le pasa a D02. Es «sin diseño por nombre largo» y se lista aparte. Lo dice una prueba sin conexión, que solo muestra
 el `id`; nadie abrió P04. Lo que espera cada caso no se cambió.
 
 **Las promesas** (gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías y salud) son el respaldo por

@@ -727,6 +727,11 @@ eval-niveles *args:
 eval-capa-estilo *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/capa_estilo/run.py {{args}}
 
+# m-25042550: do real product names fit whole in the style's recipes? Free, and only counts are
+# printed: `--names <file>` stays outside the repo.
+eval-capa-estilo-nombres *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/capa_estilo/nombres.py {{args}}
+
 # m-25042555: whole rounds of brand style proposals (Opus 5.5) through the production executor.
 # Without `--i-have-spend-authorization` it only quotes; US$2.00 is the cap of every run together,
 # kept in `~/.qualify-evals/estilo_propuestas.jsonl` (created once with `--create-ledger`).
