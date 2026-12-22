@@ -18,7 +18,7 @@ from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative.fsm import DRAFTING, GENERATED
 from qualify_api.creative.media import MediaOutcome, MediaWrite
-from qualify_api.creative.service import FailureReason
+from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, FailureReason
 
 from .test_clip_ai_part_actions import (
     _actions,
@@ -53,6 +53,10 @@ __all__ = [  # fixtures used by name, or autouse
 ]
 
 EDITED = "El texto que escribió el dueño"
+UNDONE = (
+    "Tu video y tu texto siguen como antes del cambio. "
+    "Para intentarlo otra vez, vuelve a hacer el cambio."
+)
 
 
 class _Producer:
@@ -96,11 +100,13 @@ def _keep_shown_briefs(world: World) -> None:
         if kwargs.get("variants") and kwargs["new_status"] == GENERATED:
             shown[draft.id] = draft.revision
 
-    def restore(*, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID) -> bool:
+    def restore(
+        *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID, note: str
+    ) -> bool:
         draft = repo.drafts[draft_id]
         if draft.revision != revision or shown.get(draft_id, revision) == revision:
             return False
-        repo.drafts[draft_id] = replace(draft, brief_id=brief_id)
+        repo.drafts[draft_id] = replace(draft, brief_id=brief_id, failure_detail=note)
         return True
 
     repo.finish_generation = finish  # type: ignore[method-assign]
@@ -317,6 +323,7 @@ def test_a_version_that_does_not_come_out_can_be_asked_again(change: Any) -> Non
     change(world, made)
     _run(world, made.clip_id)
     assert world.repo.drafts[made.clip_id].status == GENERATED
+    assert (world.repo.drafts[made.clip_id].failure_detail or "").endswith(UNDONE)
     # the brief there was just before the change
     assert world.repo.drafts[made.clip_id].brief_id == brief_id
     assert _brief_of(world, made.clip_id) == shown
@@ -490,3 +497,25 @@ def test_an_unreadable_brief_still_closes_the_failure(monkeypatch: pytest.Monkey
         spent=Decimal(0),
     )
     assert world.repo.drafts[made.clip_id].status == GENERATED
+
+
+@pytest.mark.parametrize(
+    ("change", "undone"),
+    [
+        (lambda world, made: _trim(world, made, (0, 0.0, 2.0)), True),
+        (_redo, False),
+        (_add_one, False),
+    ],
+    ids=["trim", "redo", "add"],
+)
+def test_the_note_says_as_before_only_when_the_change_was_undone(change: Any, undone: bool) -> None:
+    world, producer, made = _made_edited()
+    change(world, made)
+    revision = world.repo.drafts[made.clip_id].revision
+    _fail_assembly(world, producer, made.clip_id)
+    note = world.repo.drafts[made.clip_id].failure_detail or ""
+    assert note.startswith(KEPT_PREVIOUS_PREFIX)
+    assert note.endswith(UNDONE if undone else "Se mantiene la versión anterior.")
+    # given back either way
+    assert world.ledger is not None
+    assert world.ledger.rows[(made.clip_id, revision)].status == "refunded"

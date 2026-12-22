@@ -6,6 +6,7 @@ files and never another business's (RLS). No vendor is called."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -21,7 +22,7 @@ from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative import models as orm
 from qualify_api.creative import parts
 from qualify_api.creative.part_extend import EXTEND_SWITCH
-from qualify_api.creative.service import _openings
+from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, RECENT_OPENINGS, _openings
 from qualify_api.creative.video_pipeline.ai_parts import CLIP_AI_PARTS_SWITCH
 
 from .test_clip_ai_parts import (
@@ -361,6 +362,10 @@ def test_a_trim_keeps_the_text_and_one_that_does_not_come_out_is_undone(
     assert _asset_of(tenant, part)[1]["part"]["trim_end_s"] == 2.0
     failed = run()
     assert (failed.status, failed.brief_id) == ("generated", shown)
+    assert failed.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
+    assert failed.failure_detail.endswith("Para intentarlo otra vez, vuelve a hacer el cambio.")
+    given_back = "SELECT count(*) FROM creation_charges WHERE draft_id = :d AND status = 'refunded'"
+    assert _count(tenant, given_back, d=made.clip_id) == 1
     assert _asset_of(tenant, part)[1] == before
 
     producer.fails = False
@@ -369,14 +374,22 @@ def test_a_trim_keeps_the_text_and_one_that_does_not_come_out_is_undone(
     other = _world(monkeypatch)["tenant"]
     now = repo.get_draft(tenant_id=tenant, draft_id=made.clip_id)
     assert not repo.restore_brief(
-        tenant_id=other, draft_id=made.clip_id, revision=now.revision, brief_id=shown
+        tenant_id=other,
+        draft_id=made.clip_id,
+        revision=now.revision,
+        brief_id=shown,
+        note="x",
     )
     cap.PostgresAiPartsStore().restore_part_trim(
         tenant_id=other, asset_id=asset, start_s=None, end_s=None
     )
     assert _asset_of(tenant, part)[1]["part"]["trim_end_s"] == 2.0
     assert not repo.restore_brief(
-        tenant_id=tenant, draft_id=made.clip_id, revision=now.revision, brief_id=uuid4()
+        tenant_id=tenant,
+        draft_id=made.clip_id,
+        revision=now.revision,
+        brief_id=uuid4(),
+        note="x",
     )
     done = run()
     assert (done.status, done.brief_id) == ("generated", asked)
@@ -558,6 +571,7 @@ def test_a_paid_part_stays_when_a_later_change_does_not_come_out(
     )
     _part_made(made.tenant, added)
     made.fail()
+    assert made.draft().failure_detail.endswith("Se mantiene la versión anterior.")
     after_add = made.brief()
     assert len(after_add.media.segments) == 3
     if second == "trim":
@@ -579,6 +593,9 @@ def test_a_trim_after_a_redo_that_did_not_come_out_can_be_asked_again(
     made.world["actions"].redo_part(**made.args(part))
     _came_back(made.tenant, part)
     made.fail()
+    assert made.draft().failure_detail.endswith("Se mantiene la versión anterior.")
+    given_back = "SELECT count(*) FROM creation_charges WHERE draft_id = :d AND status = 'refunded'"
+    assert _count(made.tenant, given_back, d=made.clip) == 1
     before = made.brief()
     made.trim(part)
     made.fail()
@@ -680,3 +697,59 @@ def test_an_unreadable_brief_still_closes_the_failure(
 
     monkeypatch.setattr(made.repo, "get_brief", unreadable)
     assert made.run().status == "generated"
+
+
+def test_copied_texts_leave_the_recent_openings_to_the_ones_written_or_edited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Eight or more copies newer than a piece never push its opening out of the window;
+    a copy its owner edited is an opening of its own."""
+    world = _world(monkeypatch)
+    tenant, user, repo = world["tenant"], world["user"], world["content"].repository
+    brief = _clip(world["brand"], tenant)
+    older, copies = (
+        repo.insert_brief_and_draft(
+            tenant_id=tenant,
+            user_id=user,
+            brief=brief,
+            voice_profile_version=1,
+            pipeline_version="creative-v1",
+        )
+        for _ in range(2)
+    )
+    start = datetime.now(UTC)
+
+    def variant(draft: UUID, n: int, hook: str, **over: Any) -> orm.CopyVariant:
+        return orm.CopyVariant(
+            tenant_id=tenant,
+            draft_id=draft,
+            ordinal=over.pop("ordinal", 0),
+            copy={"hook": hook, "cta": ""},
+            fidelity=over.pop("fidelity", {"passed": True}),
+            model_id="claude",
+            created_at=start + timedelta(seconds=n),
+            **over,
+        )
+
+    copied = {"passed": True, "inherited_from": str(uuid4())}
+    with tenant_session(tenant) as session:
+        session.add(variant(older, 0, "Apertura antigua"))
+        for n in range(RECENT_OPENINGS + 1):
+            session.add(variant(copies, n + 1, f"Copia {n}", ordinal=n, fidelity=copied))
+    assert repo.recent_openings(tenant_id=tenant, brand_id=world["brand"]) == ("Apertura antigua",)
+
+    with tenant_session(tenant) as session:
+        session.add(
+            variant(
+                copies,
+                50,
+                "Copia editada",
+                ordinal=RECENT_OPENINGS + 1,
+                fidelity=copied,
+                edited_copy={"hook": "Gancho del dueño", "cta": ""},
+            )
+        )
+    assert repo.recent_openings(tenant_id=tenant, brand_id=world["brand"]) == (
+        "Gancho del dueño",
+        "Apertura antigua",
+    )

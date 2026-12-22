@@ -234,3 +234,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-22 | programador | qualify-copy-es, qualify-ux | Choose the voice of each avatar in the Clip editor (m-25112921) | success | model=sonnet; design=none; escalated=no; screen only, no vendor call |
 | 2026-12-22 | general-purpose | review-agent | Review of the avatar voice picker | success | model=sonnet; design=none; escalated=no; no blockers, 2 nits, test added |
 | 2026-12-22 | ux-designer | qualify-ux, qualify-copy-es | Local UX review of the avatar voice picker | success | model=opus; design=none; escalated=no; code-only; copy changes approved by the founder |
+| 2026-12-22 | programador | qualify-context, qualify-dev-env, qualify-copy-es | Keep the post text when a made Clip is changed, and undo a failed change (m-25388633) | success | model=claude-sonnet-5-6; design=none; escalated=no; build plus review and UX fixes |
+| 2026-12-22 | general-purpose | review-agent | Review of the trim text bug x2 (m-25388633) | success | model=claude-opus-5-6; design=none; escalated=no; two blockers in the first round, approved in the second |
+| 2026-12-22 | ux-designer | qualify-ux, qualify-copy-es | UX review of the new texts before the PR (m-25388633) | success | model=claude-opus-5-6; design=none; escalated=no; suggestions reviewed before the PR |
