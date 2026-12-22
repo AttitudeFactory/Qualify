@@ -27,7 +27,7 @@ va marcado *(parte de la opción que eligió)*; lo que agregamos nosotros, *(nue
 | F0 | D · Firma | **Firmado** («sí, lo firmo»): la arquitectura de §2. |
 | F1 | 8 · Componente de precio | El estilo de una marca **puede traer su propio componente de precio** (banderín, etiqueta, sello), como el de Bianki. La regla del 2026-11-14 (el precio como línea de texto, nunca pastilla ni botón) **sigue para los 7 diseños genéricos de `layer_still`**. El precio **siempre sale del catálogo**, nunca lo escribe el modelo; una pieza con precio nunca sale sin él. |
 | F2 | 8 · Segunda moneda | La imagen puede mostrar el precio en una segunda moneda (la «REF 6,50» de Bianki) **solo si el negocio la tiene cargada**, mostrada como el dueño la escribió; **nunca convertida con una tasa** ni escrita por el modelo. Hecho del código [V, 2026-12-01]: el catálogo guarda **un solo precio** por producto (`price_amount` + `price_currency`, `packages/api/src/qualify_api/catalog/models.py`), así que los flyers de Bianki salen **sin la línea «REF»** hasta que exista un segundo precio de referencia. *(nuestro)* Cómo guardarlo es una propuesta nuestra para cumplir F2, pendiente de diseño en m-25195544. |
-| F3 | 1 · Datos mínimos | «solo logo, pues el brand kit debe extraer automático los colores y datos de la marca de sus redes sociales». Lo mínimo que el dueño debe tener es **el logo**; colores y datos de la marca los saca la identidad de marca de sus redes. Si el negocio no tiene productos cargados, las propuestas se muestran con **fotos de sus redes** («puede ser instagram o tiktok»). *(nuestro)* La pieza con precio aparece cuando exista un producto con precio. **Sin probar:** nunca se generaron propuestas con fotos de las redes en vez de fotos del catálogo (medición previa m-25195545). Ticket relacionado del mismo día: m-25195038 (el logo propuesto desde la foto de perfil): de una foto de perfil que no es un logo no se proponen colores ni logo, se le pide al dueño que suba su logo. *(nuestro)* Que corra también para los negocios que ya existen es consecuencia nuestra de F9; Facebook queda fuera por ahora por nuestra lectura de «Instagram o TikTok», no por una respuesta directa. |
+| F3 | 1 · Datos mínimos | **Enmendada el 2026-12-22 (ver «Enmienda a F3», abajo): el logo sigue siendo obligatorio y, si no hay una foto limpia de un producto, se le pide al dueño antes de proponer estilos.** Texto del 2026-12-01, reemplazado en lo que contradiga la enmienda: «solo logo, pues el brand kit debe extraer automático los colores y datos de la marca de sus redes sociales». Lo mínimo que el dueño debe tener es **el logo**; colores y datos de la marca los saca la identidad de marca de sus redes. Si el negocio no tiene productos cargados, las propuestas se muestran con **fotos de sus redes** («puede ser instagram o tiktok»). *(nuestro)* La pieza con precio aparece cuando exista un producto con precio. **Sin probar:** nunca se generaron propuestas con fotos de las redes en vez de fotos del catálogo (medición previa m-25195545). Ticket relacionado del mismo día: m-25195038 (el logo propuesto desde la foto de perfil): de una foto de perfil que no es un logo no se proponen colores ni logo, se le pide al dueño que suba su logo. *(nuestro)* Que corra también para los negocios que ya existen es consecuencia nuestra de F9; Facebook queda fuera por ahora por nuestra lectura de «Instagram o TikTok», no por una respuesta directa. |
 | F4 | 2 · Bloquear o provisional | **Crear queda bloqueado hasta que el dueño elige su estilo**: antes de su primera imagen, carrusel, historia o plantilla elige en «¿Cómo se vería tu marca?»; **sin estilo provisional**. *(Nuestro, no objetado:)* el bloqueo no aplica a guiones, videos ni a subir a la Galería; tampoco a un negocio que todavía no tiene propuestas (por ejemplo, sin logo), que sigue con los 7 diseños y se le dice qué le falta. |
 | F5 | 3 y A · Cuántas y favoritas | **Cuatro** propuestas por ronda. Con «Ver otras opciones», las propuestas que el dueño marcó como favoritas **se quedan a la vista** y llegan cuatro nuevas. *(parte de la opción que eligió)* Las no marcadas salen de la pantalla pero quedan guardadas. |
 | F6 | 3 y 9 · Rondas y tope | La primera ronda es **automática y gratis**; el dueño puede pedir **dos rondas más sin costo** (hasta 12 propuestas, sin creaciones); **después, cada ronda extra consume una creación**. |
@@ -37,6 +37,30 @@ va marcado *(parte de la opción que eligió)*; lo que agregamos nosotros, *(nue
 | F10 | C · Encendido | El estilo de la marca se enciende **para todos los negocios a la vez** cuando esté construido (en contra de nuestra recomendación: Bianki → piloto → todos). Polette no tiene negocio en producción según la nota de operación del equipo del 2026-10-24 (alta solo por Lark; el negocio de Polette se eliminó de producción ese día), sin verificar en este cambio, así que no habría piloto de Polette dentro de la aplicación. *(nuestro)* Consecuencia: sin encendido gradual, el peso lo lleva la verificación antes de encender (corridas de punta a punta con negocios reales, la pantalla «¿Cómo se vería tu marca?» revisada por UX y en un teléfono, memoria del render medida). |
 | F11 | 10 · «Foto reducida» | **No se arregla** («No arreglarla», en contra de nuestra recomendación). *(razón de la opción que eligió, en contra de la recomendación)* Ese camino se reemplaza. m-25042572 no se construye. |
 | — | 6 · Aprobadas y programadas | **No la respondió el fundador.** *(nuestro)* Nuestra lectura de la arquitectura firmada (§2.7): cada pieza fija su versión y su recorte, y nada se recompone solo; por eso las aprobadas o programadas no cambian. |
+
+### Enmienda a F3 (2026-12-22)
+
+**Lo que decidió el fundador.** A la pregunta «Si no hay una foto limpia de un producto, ¿se la
+pedimos antes de proponer estilos?» respondió: «Sí, pedírsela». Es lo único que respondió ese día
+sobre F3; el logo obligatorio viene de su respuesta del 2026-12-01.
+
+**Cómo lo aplicamos.** Todo lo que sigue es *(nuestro)*, para cumplir esa respuesta:
+
+- *(nuestro)* Las fotos de las redes **se usan solo si** el negocio tiene ahí una foto limpia y
+  **propia** de un producto: publicada por su cuenta, sin texto encima, que no sea la portada de un
+  video y de **1000 px o más por el lado corto**.
+- *(nuestro)* Una foto **que el dueño sube** porque se la pedimos solo tiene que mostrar el producto con
+  claridad; no se le exige haber estado publicada.
+- *(nuestro)* Una foto **del catálogo** pasa la misma revisión que cualquier otra antes de que la
+  ronda automática la use, para que una mala no gaste esa ronda.
+- *(nuestro)* **Ninguna ronda pagada corre sin** una foto que pase la revisión.
+- *(nuestro)* Mientras falta la foto, el negocio está en el caso de F4 «todavía no tiene propuestas»:
+  no queda bloqueado, sigue con los 7 diseños y se le dice qué le falta.
+
+**Por qué:** SISVIS-003 (`docs/modelos-generativos/pruebas.md#sisvis-003`) midió lo que F3 daba por
+«sin probar». Con fotos de las redes, solo 2 de 12 propuestas fueron publicables según un juez, las dos
+del único negocio con fotos así. El umbral de 1000 px sale de tres negocios: es un punto de partida.
+**Falta:** reconocer por código el texto encima, y las caras de clientes o menores, no está medido.
 
 Etiquetas: **[V]** medido o leído (código, producción, prueba con id) · **[F]** decisión del
 fundador · **[H]** estimación nuestra. Una cifra calculada hereda la etiqueta más débil.
@@ -325,7 +349,8 @@ equipo» si la Fase 3 se aparca.
   guardia dura** (F7). La tabla de precios **v11** agrega la entrada `brand_style_round` con ese tope
   y su fuente.
 - **Disparo automático, una sola vez por marca:** la **primera** vez que «Tu marca» cumple el
-  mínimo (F3: **el logo**), se encola una ronda con
+  mínimo (F3, enmendada el 2026-12-22: **el logo y una foto limpia de un producto** *(nuestro: que la
+  ronda espere a la foto)*; antes, solo el logo), se encola una ronda con
   `request_key = hash(brand_id, 'auto_first')`; nunca en el Alta. Cambiar después el logo o el
   producto **no** vuelve a disparar una ronda pagada: toda ronda posterior es una acción del dueño
   («Ver otras opciones», `trigger = owner_more_options`, con su propia `request_key` por toque),
@@ -409,8 +434,8 @@ equipo» si la Fase 3 se aparca.
 **Respondidas por el fundador el 2026-12-01** (ver «Decisiones del fundador (2026-12-01)»): 1, 2, 3,
 5, 7, 8, 9 de la épica y A, B, C, D, E de este ADR. La 6 no la respondió él: *(nuestro)* se cierra con
 nuestra lectura de §2.7 (cada pieza fija su versión y su recorte). Lo que sigue abierto vive en la épica
-(`docs/epica-sistema-visual-marca.md`): el tope de gasto para medir propuestas con fotos de las
-redes, y si Facebook entra como red de origen.
+(`docs/epica-sistema-visual-marca.md`): si Facebook entra como red de origen. (La medición con
+fotos de las redes se hizo el 2026-12-22 y cerró en la enmienda a F3.)
 
 ## 8. Qué lo reabriría
 
@@ -421,6 +446,7 @@ redes, y si Facebook entra como red de origen.
 - Una segunda marca portada necesita geometría que la biblioteca no expresa y no es Bianki: la
   biblioteca crece (`vN+1`) en vez de abrir más estilos con geometría propia.
 - Las propuestas con fotos de las redes (sin catálogo) no salen publicables en la medición previa
-  (F3): se revisa el mínimo con el fundador.
+  (F3): se revisa el mínimo con el fundador. **Ocurrió el 2026-12-22** (SISVIS-003: 1 de 3 negocios
+  aprobó) y se cerró con la enmienda a F3.
 - El encendido para todos a la vez (F10) muestra en su primera semana fallas que la verificación
   previa no vio: se revisa §2.6 con el fundador.
