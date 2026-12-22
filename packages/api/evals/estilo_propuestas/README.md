@@ -58,7 +58,11 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 - **Imágenes**, fuera del repo: `<caso>/logo.png` y `<caso>/<n>.jpg`, una por producto en el orden de
   `cases.json`. Fotos de mínimo 1.000 px de lado corto, sin texto ni caras encima. En los casos con
   `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.
-- Necesita el servicio de render local (`just render-build`, puerto 3200). Se comprueba antes de pagar.
+- Necesita el servicio de render en el puerto 3200, **construido desde este mismo commit**: con uno
+  anterior, el control descarta todo lo dibujado, ya pagado. Antes de pagar se comprueba que responda y
+  que ya pueda dibujar (`bundleReady`), no su versión. Con Docker: `just render-build` y
+  `docker compose up -d --wait render`. Sin Docker, en `packages/render`: `npm ci`,
+  `npx remotion browser ensure`, `npm run bundle` y `npm run serve`. Memoria: ~1 GB por dibujo más Node; producción lo limita a 1,5 GB.
 - Un caso ya corrido con esta versión de la petición no se vuelve a pagar.
 
 ## Cómo se revisa

@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from packages.api.tests import test_brand_style_rounds as offline
+from qualify_creative.render.client import RemotionRenderClient
 
 from qualify_api import claude_tools
 from qualify_api.creative import brand_style_round_ai as ai
@@ -83,6 +84,26 @@ def test_the_split_is_fixed_and_every_case_can_be_judged(run: ModuleType) -> Non
 def test_bad_arguments_stop_before_paying(run: ModuleType, args: list[str]) -> None:
     with pytest.raises(SystemExit):
         run.main(args)
+
+
+@pytest.mark.parametrize("answer", [None, {"ok": True, "bundleReady": False}])
+def test_it_pays_nothing_while_the_render_cannot_draw(
+    run: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | None
+) -> None:
+    def health(_self: Any) -> dict[str, Any]:
+        if answer is None:
+            raise ConnectionError
+        return answer
+
+    monkeypatch.setattr(RemotionRenderClient, "health", health)
+    claude = offline.Claude()
+    args = ["--images", str(_images(run, tmp_path / "images")), "--out", str(tmp_path / "out")]
+    clients = {"client": lambda _key: claude, "checker": lambda _key: offline.Checker()}
+    with pytest.raises(SystemExit):
+        run.main([*args, "--i-have-spend-authorization"], **clients)
+    assert not claude.calls and _purse(run).spent == 0
+    monkeypatch.setattr(RemotionRenderClient, "health", lambda _self: {"bundleReady": True})
+    assert ai._render_ready("http://render")()
 
 
 def test_it_never_writes_inside_the_repo_nor_pays_without_the_images(

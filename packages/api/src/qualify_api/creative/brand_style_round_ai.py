@@ -1319,15 +1319,15 @@ def _render_ready(render_url: str) -> Callable[[], bool]:
 
     client = RemotionRenderClient(render_url)
 
-    def ready() -> bool:
+    def check() -> bool:
         try:
-            client.health()
+            ready = bool(client.health().get("bundleReady"))  # it answers before it can draw
         except Exception as exc:  # noqa: BLE001 — down, whatever the error
             logger.warning("brand_style_round_ai.render_down error=%s", type(exc).__name__)
             return False
-        return True
+        return ready
 
-    return ready
+    return check
 
 
 def production_round_executor() -> BrandStyleRoundExecutor:

@@ -348,9 +348,8 @@ def main(
     if gone:
         parser.error(f"missing images: {', '.join(gone)}")
     if draw is None:
-        import httpx  # noqa: PLC0415
-
-        httpx.get(f"{args.render_url}/health", timeout=10).raise_for_status()  # before paying
+        if not ai._render_ready(args.render_url)():  # before paying
+            parser.error(f"the render service at {args.render_url} cannot draw yet")
         draw = ai.render_drawer(args.render_url)
     args.out.mkdir(parents=True, exist_ok=True)
     with purse.alone():  # stops here without a ledger that can be read
