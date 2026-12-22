@@ -378,6 +378,7 @@ def _times(
                 spacing="2",
                 min_height=T.TAP,
             ),
+            display="block",
             width="100%",
             cursor="pointer",
         ),
@@ -495,6 +496,7 @@ def _day_sheet() -> rx.Component:
                     spacing="3",
                     min_height=T.TAP,
                 ),
+                display="block",
                 cursor="pointer",
             ),
             rx.cond(
