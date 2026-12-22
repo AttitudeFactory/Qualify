@@ -168,7 +168,9 @@ def _shot(page: Any, name: str) -> None:
         pytest.param(
             360,
             id="telefono",
-            # a phone is a finger: with a mouse, «Guardar cambios» moves under the press
+            # A phone is a finger. With a mouse at ≤640 px, a narrow desktop window too, the
+            # click on «Guardar cambios» is lost: a real defect (m-25383981). This test taps,
+            # so it does not cover it.
             marks=pytest.mark.browser_context_args(has_touch=True, is_mobile=True),
         ),
         pytest.param(1280, id="computador"),

@@ -177,6 +177,8 @@ def test_the_phone_bar_marks_its_cell_or_more(
             expect(bar).to_be_visible()
     page.goto(f"{app_server}/brand/kit")
     _expect_bottom_lit(page, "Más")
+    # Back right after a page load can land on /login with a live session: a real defect
+    # (m-25384399), about 1 run in 10. The failure is left visible on purpose, no retry.
     page.go_back()
     _expect_bottom_lit(page, "Tu semana")
 
