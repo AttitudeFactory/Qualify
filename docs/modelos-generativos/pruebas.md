@@ -34,8 +34,8 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   `spike/m-25042530-sistema-visual-marca`.
 - **Código:** `packages/api/evals/sistema_visual/recorte004.py`. Usa `key_cut(shadow=True)` de
   `recorte003.py` **sin cambios** (`recorte002.py` y `recorte003.py` se copian tal cual de la rama).
-  Después de medir se cerraron sus comandos pagados, porque su medidor cuenta de menos; el recorte
-  no cambió.
+  Después de medir se cerraron sus comandos pagados y se quitó su código, porque su medidor cuenta de
+  menos. El código que corrió está en el commit `1ac522e8`. El recorte no cambió.
 - **Ajustes:** `dola-seedream-5-0-pro-260628`, 1K, una foto de referencia, prompt
   `recorte-foto-v2`, recorte `recorte-key-1+sombra`, tabla de precios `v10` (US$0,045 por imagen).
 - **Tope en el código:** antes de cada POST, también de los reintentos internos del adaptador, se
