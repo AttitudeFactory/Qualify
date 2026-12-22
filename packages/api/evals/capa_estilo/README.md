@@ -53,8 +53,9 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 
 Declarado el 2026-12-22, **antes de correrla** y antes de que nadie viera los arreglos de la capa. Los límites son los
 mismos; con 20 piezas quedan así: condición 1 y 2, 0 piezas; condición 3, **8 de 9** casos que deciden; condición 4,
-**18 de 20**; 6 y 7, igual. Con la decisión 7, de abajo, los números de hoy (`capa-estilo-v6`, biblioteca v2) son estos.
-Un nombre largo sale por la regla, no por una lista: con la v3 se vuelven a contar.
+**18 de 20**; 6 y 7, igual. Con la decisión 7, de abajo, los números son estos.
+Un nombre largo sale por la regla, no por una lista. Contados con `capa-estilo-v6` y la biblioteca v2, y otra vez con
+`capa-estilo-v7` y la v3 (`cbcc02b7`): no cambian.
 
 | Condición | Dev | Test |
 |---|---|---|
@@ -74,7 +75,8 @@ Un nombre largo sale por la regla, no por una lista: con la v3 se vuelven a cont
 3. **Test se queda en 20 piezas.** Lo que puede detectar y lo que no, abajo.
 4. **La hoja de test también es de imágenes**, con las dos capas dibujadas.
 5. **La corrida espera a que entren los arreglos de los textos y los formatos nuevos (biblioteca v3).** Entonces las
-   recetas esperadas se revisan contra la v3 por la definición de cada receta, nunca por lo que contestó el modelo.
+   recetas esperadas se revisan contra la v3 por la definición de cada receta, nunca por lo que contestó el modelo. Hecho:
+   decisión 9.
 6. **Si hace falta otra ronda de dev**, se pide subir el tope de esta evaluación. No se ahorra saltándose dev.
 7. **Un nombre que no cabe no es un fallo de la capa.** Las reglas de texto ya no recortan un nombre, así que un caso
    puede terminar sin pieza a propósito. Sale de los denominadores de la receta, las escritas y las publicables, y se
@@ -84,6 +86,16 @@ Un nombre largo sale por la regla, no por una lista: con la v3 se vuelven a cont
    (10 de 11 en dev, 9 de 10 en test). Se quitó porque mezclaba dos cosas: si los nombres caben, que es fijo y se sabe
    gratis, y si la capa funciona, que ya lo mide la condición 4. Con un nombre largo en cada parte no quedaba margen: una capa
    que acierta el 95 % de las veces pasaría solo cerca del 60 %. Si los nombres caben se mide aparte, abajo.
+9. **Con la biblioteca v3 no cambia ninguna receta esperada de dev** (`cbcc02b7`, antes de correr). A los 20 casos se les
+   ofrece exactamente lo mismo que con la v2, por las definiciones de las recetas: los de producto en 4:5 siguen con
+   `product_hero` y `product_alt`; las ideas de dev son todas 9:16 y siguen con `story` (`product_story` pide la foto de un
+   producto); y las historias de producto, H01 y H02, usan el estilo `portado`, que no sale de la biblioteca. En test, contado
+   sin abrirlo, ninguno pierde su receta esperada y a **uno** de los 20 (I05) se le ofrece ahora una receta nueva que no está
+   entre sus esperadas. **Falta decidir ese caso antes de abrir test**: lo
+   esperado era «ninguna» y, si pasa a ser la receta nueva, se podrá dibujar y la condición 8 de test sube a 13 de 18.
+10. **Lo que dev no mide:** ninguna de las seis recetas nuevas de la v3 (`product_story`, `product_square`, `idea`, `idea_square`,
+    `idea_photo` e `idea_photo_square`). No hay casos 1:1, ni ideas en 4:5, ni historias de producto con un estilo de
+    biblioteca. Que dev pase no dice nada de ellas; hacen falta casos nuevos.
 
 ### Los nombres que caben
 
@@ -97,9 +109,10 @@ nombres es una muestra y no decide. Los nombres no entran al repo: solo las cuen
 | Fecha y código | Nombres | 4:5 | 9:16 | Los dos |
 |---|---|---|---|---|
 | 2026-12-22, `36c93b01` (`capa-estilo-v6`), biblioteca v2 | 33, de dos negocios (18 y 15) | 33 de 33, con cualquiera de las 44 letras | 0 de 33 | 0 de 33 |
+| 2026-12-22, `cbcc02b7` (`capa-estilo-v7`), biblioteca v3 | los mismos 33 | 33 de 33, igual | 33 de 33, igual | **33 de 33: PASA** |
 
-- El 0 en 9:16 no es de los nombres: la biblioteca v2 no tiene ninguna receta de producto en ese formato. **Se repite con la v3**,
-  y esa es la que decide.
+- El 0 en 9:16 no era de los nombres: la biblioteca v2 no tiene ninguna receta de producto en ese formato. La v3 sí.
+- Se cuenta otra vez cuando entren los cambios de tamaño de la v3 que están en curso.
 - Salen de dos menús y de publicaciones, no del catálogo de la app. Del tercer negocio no hay en este equipo ningún nombre de producto.
 - **Son nombres cortos, de comida y bebida: el más largo tiene 19 letras.** No dicen nada de un catálogo con nombres largos, como el de
   una ferretería o una joyería. Los que pasan de 45 a 49 letras no caben (abajo), y los de D02 y P04 tampoco.
@@ -298,7 +311,7 @@ que ninguna biblioteca trae. No se compara con la segunda ronda.
 `editorial` y `nocturno`), compiladas por el código del producto con la biblioteca vigente (`LIBRARY_VERSION`). Un test
 exige que el producto las aceptaría y que entre las tres cambien el titular, el fondo, la letra, el marco y las recetas.
 `portado` es como el estilo de un solo negocio, con recetas 9:16 propias: producto, combo, medios de pago y contacto, que la
-biblioteca v2 no trae. En dev lo usan 4 de 20 casos y en test 9 de 20.
+biblioteca v2 no trae (la v3 trae una historia de producto, y ninguna de combo, pagos ni contacto). En dev lo usan 4 de 20 casos y en test 9 de 20.
 
 Los estilos de los casos de test también cambiaron, sin abrir ninguno y antes de correrlos: se repartieron por
 orden y formato.
