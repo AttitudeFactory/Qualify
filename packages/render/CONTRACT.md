@@ -248,7 +248,9 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
   version, the recipe, digests of the document and the data, the port and the attempt.
   `docker-render` (CI) draws an invented business in the built image and compares it with
-  `regression/brand_still/*.png` (`scripts/brand-still-regression.mjs`); after a change that is
+  `regression/brand_still/*.png` (`scripts/brand-still-regression.mjs`: visible pixels, and the
+  mean signed difference over the image and per 16×16 tile, limits in `scripts/png-compare.mjs`;
+  it also checks that the report names a character the face lacks); after a change that is
   meant, run it with `--update` against the image (never a Mac: its text edges differ) and commit the images with the bump. The comparison with a real
   brand's published pieces is local only (`packages/creative/scripts/brand_still_compare.py`).
 
