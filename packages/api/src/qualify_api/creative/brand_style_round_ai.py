@@ -50,6 +50,7 @@ from uuid import UUID, uuid5
 
 from qualify_creative.adapters.byteplus_ark import VendorBusy
 from qualify_creative.brand_system.compile import compile_to_v0
+from qualify_creative.brand_system.content_fit import content_problems, fitting_recipes
 from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.proposals import (
     CUTOUT_FRAMES,
@@ -456,6 +457,7 @@ def check_words(
             attribution=attribution,
             budget=DollarMeter(CHECK_CAP_USD),
             meter=meter,
+            undrawn=(NAME_SLOT,),
         )
         if wait is None or result.error is None or not _is_busy(result.error):
             break
@@ -487,22 +489,31 @@ LOST_CHECK: Final[Mapping[str, Any]] = {
 }
 
 
-def draw_candidate(
+@dataclass(frozen=True)
+class ReadyStyle:
+    """A candidate compiled, with what each of its samples draws."""
+
+    document: dict[str, Any]
+    contents: Mapping[str, Mapping[str, Any]]
+
+
+def fit_candidate(
     raw: dict[str, Any],
     proposal: Any,
     inputs: StyleInputs,
     *,
-    tenant_id: UUID,
-    draft_id: UUID,
-    style_id: str,
     created_at: datetime,
     library_version: int,
     prompt_version: str,
-    draw: Drawer,
-    read_asset: Callable[[str], tuple[bytes, str]],
-) -> DrawnStyle:
-    """The three samples of a candidate, passed by the render gate. Raises `CandidateRefused`;
-    any other error is the render service's."""
+) -> ReadyStyle:
+    """The candidate, once its recipes hold what the business has: the price whole, the tags, and
+    the name of each product. A name so long that no recipe of the library takes it in this style's
+    letters is not the candidate's fault: its samples draw it cut at a word. Free. Raises
+    `CandidateRefused`.
+
+    Not measured here: a description is cut to the recipe's room and the render gate looks at it
+    drawn. No sample has hours. A proposal only uses the closed list of fonts (validator), and
+    `content_fit` says nothing of a brand's own."""
     document = compile_to_v0(
         proposal,
         library_version=library_version,
@@ -511,6 +522,49 @@ def draw_candidate(
         prompt_version=prompt_version,
         created_at=created_at.isoformat(),
     )
+    contents: dict[str, Mapping[str, Any]] = {}
+    problems: list[str] = []
+    for piece in SAMPLE_PIECES:
+        contents[piece] = sample_content(inputs, piece, doc=raw, document=document)
+        problems += content_problems(document, piece, contents[piece])
+        whole = sample_content(inputs, piece, doc=raw, document=document, whole_name=True)
+        cut = content_problems(document, piece, whole)
+        if cut and _another_takes(document, piece, whole, raw, library_version):
+            problems += cut
+    if problems:
+        raise CandidateRefused([f"fit: {problem}" for problem in dict.fromkeys(problems)])
+    return ReadyStyle(document, contents)
+
+
+def _another_takes(
+    document: Mapping[str, Any],
+    piece: str,
+    content: Mapping[str, Any],
+    raw: Mapping[str, Any],
+    library_version: int,
+) -> bool:
+    """Whether another recipe of the library holds `content` in this style. The second product
+    piece picks from the recipes of the first: `product_hero.center`."""
+    kind = raw["recipes"][piece].split(".")[0]
+    own = {**document, "recipes": {kind: document["recipes"][piece]}}
+    found = fitting_recipes(own, kind, content, library_version=library_version)
+    return any(not problems for problems in found.values())
+
+
+def draw_candidate(
+    raw: dict[str, Any],
+    ready: ReadyStyle,
+    inputs: StyleInputs,
+    *,
+    tenant_id: UUID,
+    draft_id: UUID,
+    style_id: str,
+    library_version: int,
+    draw: Drawer,
+    read_asset: Callable[[str], tuple[bytes, str]],
+) -> DrawnStyle:
+    """The three samples of a candidate, passed by the render gate. Raises `CandidateRefused`;
+    any other error is the render service's."""
     reports: list[PieceReport] = []
     stills: dict[str, bytes] = {}
     for piece in SAMPLE_PIECES:
@@ -522,8 +576,8 @@ def draw_candidate(
             draft_id=str(draft_id),
             style_version_id=style_id,
             recipe=piece,
-            document=document,
-            content=sample_content(inputs, piece, doc=raw, document=document),
+            document=ready.document,
+            content=ready.contents[piece],
         )
         reports.append(still.piece_report)
         stills[piece] = still.png
@@ -755,6 +809,14 @@ class BrandStyleRoundExecutor:
             proposal = check_candidate(
                 raw, one.inputs, logo=assets.logo.shape, library_version=library_version
             )
+            ready = fit_candidate(
+                raw,
+                proposal,
+                one.inputs,
+                created_at=one.created_at,
+                library_version=library_version,
+                prompt_version=one.prompt_version,
+            )
             verdict = self._verdict(one, n, raw)
             if verdict is None:
                 return  # asked in this poll: the next one draws it
@@ -762,14 +824,12 @@ class BrandStyleRoundExecutor:
             _require_no_claims(verdict)
             drawn = draw_candidate(
                 raw,
-                proposal,
+                ready,
                 one.inputs,
                 tenant_id=one.tenant_id,
                 draft_id=one.id,
                 style_id=f"{one.id}:{n}",
-                created_at=one.created_at,
                 library_version=library_version,
-                prompt_version=one.prompt_version,
                 draw=self._draw,
                 read_asset=self._asset_reader(assets),
             )

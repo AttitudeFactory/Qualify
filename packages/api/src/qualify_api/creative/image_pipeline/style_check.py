@@ -43,7 +43,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from itertools import dropwhile, groupby, takewhile, zip_longest
@@ -723,11 +723,11 @@ def _without_to_go(
 
 
 def _claimed(
-    text: str, phrases: Iterable[tuple[str, str]], names: Sequence[str]
+    text: str, phrases: Iterable[tuple[str, str]], names: Sequence[str], *, drawn: bool = True
 ) -> list[tuple[str, bool]]:
     """What must be proven of a text: every phrase that the model did not call an invitation, the
-    words it left out, and the invitations that state something. With each, whether it may leave
-    out the product's stored price."""
+    words it left out, and the invitations that state something (only of a text that is `drawn`).
+    With each, whether it may leave out the product's stored price."""
     words = tokens(_one(text))
     kinds: list[str | None] = [None] * len(words)
     claims: list[tuple[str, bool]] = []
@@ -743,7 +743,10 @@ def _claimed(
             kinds[i] = "claim" if kind != INVITATION else kinds[i] or INVITATION
     for kind, run in groupby(zip(kinds, words, strict=True), key=lambda pair: pair[0]):
         part = [word for _, word in run]
-        stated = states_something(" ".join(part), text, names) if kind else bool(_needed(part))
+        if kind:
+            stated = drawn and states_something(" ".join(part), text, names)
+        else:
+            stated = bool(_needed(part))
         if kind != "claim" and stated:
             # «Ven a Chapinero» states «a Chapinero»
             claims.append((" ".join(dropwhile(_INVITES.__contains__, part)), False))
@@ -802,10 +805,13 @@ def check_texts(
     attribution: Attribution,
     budget: DollarMeter,
     meter: Meter,
+    undrawn: Collection[str] = (),
 ) -> CheckResult:
     """What each text states and the datum of the owner that says it, in one call; an empty text is
     not asked about. `data` holds only what the owner saved or typed, by the names of `_IMPLIED` and
-    `_NAMES`: never what a model wrote. A call that fails does not raise: it is the `error`."""
+    `_NAMES`: never what a model wrote. A call that fails does not raise: it is the `error`.
+    `undrawn`: the slots no customer reads (the name of a style), whose invitations are not read
+    again by `states_something`: «Domingo en el centro» promises nothing there."""
     texts = {slot: text for slot, text in texts.items() if text}
     if not texts:
         return CheckResult()
@@ -815,11 +821,16 @@ def check_texts(
     except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked
         refused = {slot: TextVerdict(False, why=("it was not checked",)) for slot in texts}
         return CheckResult(refused, exc, budget.spent_usd - before)
-    verdicts = {slot: judge(text, listed[slot], data) for slot, text in texts.items()}
+    verdicts = {
+        slot: judge(text, listed[slot], data, drawn=slot not in undrawn)
+        for slot, text in texts.items()
+    }
     return CheckResult(verdicts, None, budget.spent_usd - before)
 
 
-def judge(text: str, listed: Sequence[Any], data: Mapping[str, Any]) -> TextVerdict:
+def judge(
+    text: str, listed: Sequence[Any], data: Mapping[str, Any], *, drawn: bool = True
+) -> TextVerdict:
     """The verdict on a text from the phrases the model `listed`, each `{"frase", "tipo"}`; one
     without its kind is a claim. Free: it asks nothing."""
     names = [n for key in _NAMES for n in _listed(data.get(key))]
@@ -827,7 +838,7 @@ def judge(text: str, listed: Sequence[Any], data: Mapping[str, Any]) -> TextVerd
         return TextVerdict(False, why=(f"the check read nothing in «{text[:80]}»",))
     text, phrases = _without_to_go(text, _phrases(listed), data)
     seen, promised = seen_by_rules(text, names), promises(text, names)
-    stated = _claimed(text, phrases, names)
+    stated = _claimed(text, phrases, names, drawn=drawn)
     priced = {key: value for key, value in data.items() if key != PRICE}
 
     def known(said: Sequence[str]) -> Mapping[str, Any]:

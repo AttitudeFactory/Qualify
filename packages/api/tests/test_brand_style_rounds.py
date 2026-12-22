@@ -30,7 +30,7 @@ from qualify_api.creative import brand_style_round_ai as ai
 from qualify_api.creative import brand_style_rounds as br
 from qualify_api.creative import brand_style_samples as samples
 from qualify_api.creative.brand_style_samples import Material, PhotoCut, SamplePhoto
-from qualify_api.creative.image_pipeline.style_check import CHECK_TOOL
+from qualify_api.creative.image_pipeline.style_check import CHECK_TOOL, INVITATION
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND, SEEDREAM_PRO_POOL
 from qualify_api.creative.product_sticker_ai import Budget, PriceGuardRefused, SubmissionAborted
 from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, RetryLater
@@ -152,7 +152,7 @@ class Claude:
 
 
 class Checker:
-    """The Haiku reading: a text states nothing, except the ones in `finds`."""
+    """The Haiku reading: every text is one invitation, except the ones in `finds`."""
 
     def __init__(self) -> None:
         self.finds: set[str] = set()
@@ -173,8 +173,11 @@ class Checker:
         self.requests.append(content)
         if self.errors:
             raise self.errors.pop(0)
-        claims = {slot: [text] if text in self.finds else [] for slot, text in texts.items()}
-        tool = SimpleNamespace(type="tool_use", name=CHECK_TOOL, input=claims, id="t")
+        phrases = {
+            slot: [{"frase": text, "tipo": "producto" if text in self.finds else INVITATION}]
+            for slot, text in texts.items()
+        }
+        tool = SimpleNamespace(type="tool_use", name=CHECK_TOOL, input=phrases, id="t")
         return SimpleNamespace(
             id=f"chk-{len(self.calls)}",
             model="claude-haiku-5-5",
@@ -264,6 +267,8 @@ def measured(piece: str, *, scale: float = 1, price: bool = True, **title: Any) 
             photo=None,
             smallest_text_px=32,
             texts=[TextLayout.model_validate({"item": "headline", **base, **title})],
+            overlaps=[],
+            ornaments=[],
         ),
     )
 
@@ -1112,6 +1117,62 @@ def test_of_a_name_only_an_offer_or_what_the_check_saw_counts(world: World) -> N
     done = world.work()
     assert [a.n for a in done.accepted] == [1]
     assert done.discarded[0].reasons == ("claims: nombre: «Domingo de feria» is not in the data",)
+
+
+def test_what_only_seems_a_promise_counts_in_a_text_and_not_in_a_name(world: World) -> None:
+    words = "Siempre contigo"  # an invitation for the check, in both
+    world.claude.answer = [proposal(1, name=words), proposal(2, tone__ticker=[words])]
+    world.ask()
+    done = world.work()
+    assert [a.n for a in done.accepted] == [1]
+    assert done.discarded[0].reasons == ("claims: cinta_1: «siempre contigo» is not in the data",)
+
+
+@pytest.mark.parametrize(
+    ("changes", "recipe", "reason"),
+    [
+        (
+            {"price": "$ 125.000.000 COP"},
+            "product_hero.side",
+            "fit: product_hero: product.price has 11 characters > 9",
+        ),
+        (
+            {
+                "name": " ".join(
+                    [
+                        "Arepa de maíz pelado con queso costeño, chicharrón, aguacate,",
+                        "hogao de la casa, y huevo",
+                    ]
+                )
+            },
+            "product_hero.side",
+            "fit: product_hero: product.title has",
+        ),
+    ],
+)
+def test_a_design_that_cannot_hold_the_products_name_or_price_goes_before_the_check(
+    world: World, changes: dict[str, Any], recipe: str, reason: str
+) -> None:
+    world.material = replace(world.material, photos=[photo(**changes), photo("Torta", price="")])
+    world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
+    holds = {"recipes__product_hero": "product_hero.center"}
+    world.claude.answer = [proposal(1, recipes__product_hero=recipe), proposal(2, **holds)]
+    world.ask()
+    done = world.work()
+    assert [a.n for a in done.accepted] == [2]
+    refused = done.discarded[0]
+    assert refused.reasons[0].startswith(reason) and refused.check_usd == 0
+    assert len(world.checker.calls) == 1 and len(world.render.requests) == 3  # the other one's
+
+
+def test_a_name_no_recipe_holds_is_cut_at_a_word_and_drops_nobody(world: World) -> None:
+    name = "Arepa de maíz pelado con queso costeño, " * 6
+    world.material = replace(world.material, photos=[photo(name), photo("Torta", price="")])
+    world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
+    world.ask()
+    assert len(world.work().accepted) == 4
+    title = world.render.requests[0].content["product"]["title"].replace("|", " ")
+    assert name.startswith(title) and len(title) < 60
 
 
 @pytest.mark.parametrize(

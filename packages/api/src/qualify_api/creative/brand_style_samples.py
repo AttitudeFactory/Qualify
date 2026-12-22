@@ -380,11 +380,19 @@ def _product_slot(photo: SamplePhoto, *, frame: str) -> dict[str, Any]:
 
 
 def sample_content(
-    inputs: StyleInputs, piece: str, *, doc: Mapping[str, Any], document: Mapping[str, Any]
+    inputs: StyleInputs,
+    piece: str,
+    *,
+    doc: Mapping[str, Any],
+    document: Mapping[str, Any],
+    whole_name: bool = False,
 ) -> dict[str, Any]:
-    """The slots of one sample piece: `doc` is the proposal, `document` what it compiles to."""
+    """The slots of one sample piece: `doc` is the proposal, `document` what it compiles to.
+    `whole_name`: with the product's name uncut, whatever its length."""
     photo, tone = inputs.photos[piece], doc["tone"]
     limits = _limits(document, piece)
+    if whole_name:
+        limits |= {"story.title": 0, "product.title": 0}
     brand = {"name": inputs.business_name, "logo": f"{ASSET}{LOGO_ASSET}"}
     ticker = list(tone.get("ticker") or [])
     if piece == "story":

@@ -229,7 +229,8 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
    responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
    cuántos caracteres caben. **Tienen que consultarlo antes de cualquier llamada pagada:
-   m-25042550, m-25042555 y m-25192166**; hoy ninguna lo llama todavía.
+   m-25042550, m-25042555 y m-25192166**. Las rondas de propuestas (m-25042555) ya lo hacen antes
+   de pagar la revisión con Haiku y de dibujar; las otras dos, todavía no.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 
@@ -531,6 +532,12 @@ producción.
 - **Tope en dólares de una marca.** Cinco rondas pagadas en toda su vida, de US$0,50 como máximo:
   **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
   hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.
+- **Lo que no cabe se descarta gratis** (`fit_candidate`), antes de Haiku y del dibujo: un precio que
+  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. Un nombre
+  que ninguna receta toma en esa letra se dibuja cortado en una palabra. A Opus ya se le pagó: antes no
+  hay diseño que medir. No mide descripciones (se cortan al espacio de la receta y las mira el control
+  del dibujo), horarios (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista
+  cerrada).
 - **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
   descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.
@@ -538,11 +545,11 @@ producción.
   está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
   haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo («Apto para
   celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión de
-  m-25042550 (`style_check.check_texts`), una llamada por candidata: Haiku solo marca qué afirma cada
-  texto y el código busca la prueba en lo que el dueño guardó, nunca en un texto de Claude. Si algo no
+  m-25042550 (`style_check.check_texts`), una llamada por candidata: Haiku solo parte cada texto en
+  frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un texto de Claude. Si algo no
   tiene prueba, o Haiku no contesta, la candidata no se muestra; tampoco si nuestras reglas ven una
   afirmación y la revisión no marca ninguna. Del nombre, que no se dibuja, nuestras reglas solo cuentan
-  las ofertas. Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota
+  las ofertas, y lo que Haiku llama invitación no se vuelve a leer (`undrawn`). Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota
   antes de pedirla, así que nunca se pide dos veces.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
