@@ -1116,8 +1116,8 @@ _V3_COMPANIONS: list[dict] = [
                 turn=-6,
             ),
             _titled((0.225, 0.045, 0.73, 0.265), [0.06, 0.095, 0.88, 0.225], 96),
-            _b("product", (0.215, 0.325, 0.54, 0.355), 2, slot="product"),
-            _seal((0.79, 0.5, 0.19, 0.19), 12),
+            _b("product", (0.205, 0.325, 0.53, 0.35), 2, slot="product"),
+            _seal((0.8, 0.505, 0.19, 0.19), 12),
             _b("sparkle", (0.09, 0.42, 0.07, 0.07), 4),
             _b("sparkle", (0.85, 0.38, 0.07, 0.07), 4),
             _b(
@@ -1189,7 +1189,7 @@ _V3_COMPANIONS: list[dict] = [
                 [0.07, 0.15, 0.14, 0.105],
                 turn=-6,
             ),
-            _titled((0.25, 0.156, 0.68, 0.154), [0.07, 0.2, 0.86, 0.112], 108),
+            _titled((0.25, 0.156, 0.68, 0.154), [0.07, 0.196, 0.86, 0.118], 102),
             _b(
                 "text_stack",
                 (0.08, 0.314, 0.84, 0.197),
@@ -1197,8 +1197,8 @@ _V3_COMPANIONS: list[dict] = [
                 align="center",
                 valign="center",
                 items=[
-                    _i("body", slot="product.description", size=36, max_chars=72),
-                    _price(78, 18, with_ref=54),
+                    _i("body", slot="product.description", size=35, max_chars=72),
+                    _price(76, 16, with_ref=50),
                 ],
             ),
             _b("product", (0.08, 0.53, 0.84, 0.375), 2, slot="product"),

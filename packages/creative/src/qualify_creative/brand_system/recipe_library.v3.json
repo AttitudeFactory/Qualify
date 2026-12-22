@@ -1502,10 +1502,10 @@
      {
       "type": "product",
       "box": [
-       0.215,
+       0.205,
        0.325,
-       0.54,
-       0.355
+       0.53,
+       0.35
       ],
       "z": 2,
       "slot": "product"
@@ -1513,8 +1513,8 @@
      {
       "type": "stamp",
       "box": [
-       0.79,
-       0.5,
+       0.8,
+       0.505,
        0.19,
        0.19
       ],
@@ -1910,15 +1910,15 @@
        {
         "type": "headline",
         "slot": "product.title",
-        "size": 108,
+        "size": 102,
         "space_before": 14
        }
       ],
       "wide_logo_box": [
        0.07,
-       0.2,
+       0.196,
        0.86,
-       0.112
+       0.118
       ]
      },
      {
@@ -1936,19 +1936,19 @@
        {
         "type": "body",
         "slot": "product.description",
-        "size": 36,
+        "size": 35,
         "max_chars": 72
        },
        {
         "type": "price",
         "slot": "product.price",
-        "size": 78,
-        "space_before": 18,
+        "size": 76,
+        "space_before": 16,
         "max_chars": 16,
         "max_ref_chars": 14,
         "size_with": {
          "slot": "product.price_ref",
-         "size": 54
+         "size": 50
         }
        }
       ]
