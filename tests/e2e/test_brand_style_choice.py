@@ -9,7 +9,7 @@ import os
 import pytest
 
 from .conftest import OBJECTS_DIR, expect
-from .style_fixtures import ask_round, finish_round, give_material
+from .style_fixtures import ask_round, count_rounds, finish_round, give_material
 
 pytestmark = pytest.mark.skipif(
     bool(os.environ.get("QUALIFY_E2E_BASE_URL"))
@@ -69,6 +69,46 @@ def test_the_owner_waits_compares_and_chooses(app_server: str, signed_up_page, w
     _options(page).nth(0).click()
     page.get_by_role("button", name="Elegir este estilo").click()
     expect(page.get_by_role("alertdialog", name="¿Cambiar a este estilo?")).to_be_visible()
+
+
+def test_a_tab_left_open_shows_the_options_there_are(app_server: str, signed_up_page) -> None:  # noqa: ANN001
+    """Another tab asked for the round, and it finished: the tap here pays for nothing."""
+    page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
+    page.set_viewport_size({"width": 375, "height": 780})
+    give_material(tenant, reviewed=True)
+    page.goto(app_server + ROUTE)
+    ask = page.get_by_role("button", name="Preparar mis opciones")
+    expect(ask).to_be_visible()
+    finish_round(tenant, ask_round(tenant), OBJECTS_DIR, count=3)
+    ask.click()
+    expect(_options(page)).to_have_count(3)
+    expect(page.get_by_text("Esta vez te mostramos 3: la otra no quedó bien.")).to_be_visible()
+    expect(page.get_by_role("heading", name="¿Cómo se vería tu marca?")).to_be_focused()
+    assert count_rounds(tenant) == 1
+
+
+def test_pictures_come_back_after_the_network_fails(app_server: str, signed_up_page) -> None:  # noqa: ANN001
+    page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
+    page.set_viewport_size({"width": 375, "height": 780})
+    give_material(tenant)
+    finish_round(tenant, ask_round(tenant), OBJECTS_DIR)
+    failed: set[str] = set()
+
+    def drop(route) -> None:  # noqa: ANN001
+        # each of the four, and the new address of two of them
+        if len(failed) < 6 or route.request.url in failed:
+            failed.add(route.request.url)
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route("**/r2media/**", drop)
+    page.goto(app_server + ROUTE)
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('main.q-panel img.q-thumb')]"
+        ".filter(i => i.naturalWidth === 1080).length === 4"
+    )
+    assert len(failed) == 6
 
 
 def test_the_card_of_tu_marca_stops_below_the_header(app_server: str, signed_up_page) -> None:  # noqa: ANN001

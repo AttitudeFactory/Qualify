@@ -49,8 +49,9 @@ def brand_of(tenant: UUID) -> UUID:
     return found
 
 
-def give_material(tenant: UUID, *, product: bool = True) -> None:
-    """The logo (and one product with its photo) a round needs."""
+def give_material(tenant: UUID, *, product: bool = True, reviewed: bool = False) -> None:
+    """The logo (and one product with its photo) a round needs. `reviewed`: the photo has its
+    approved cutout, so a round can be asked for without choosing it."""
     from qualify_shared.db.session import tenant_session
     from sqlalchemy import text
 
@@ -61,7 +62,8 @@ def give_material(tenant: UUID, *, product: bool = True) -> None:
             {"logo": f"t/{tenant}/uploads/logo-{brand}.png", "b": brand},
         )
     if product:
-        _doors(tenant)._product(
+        rounds_db = _doors(tenant)
+        photo = rounds_db._product(
             brand,
             "Arepa de queso",
             0,
@@ -69,11 +71,21 @@ def give_material(tenant: UUID, *, product: bool = True) -> None:
             price_amount=Decimal("9000"),
             price_currency="COP",
         )
+        if reviewed:
+            rounds_db._cutout(brand, photo, "approved")
 
 
 def ask_round(tenant: UUID) -> Any:
     """A round asked for and waiting for its worker."""
     return _doors(tenant)._ask(brand_of(tenant))
+
+
+def count_rounds(tenant: UUID) -> int:
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    with tenant_session(tenant) as session:
+        return session.execute(text("SELECT count(*) FROM brand_style_rounds")).scalar_one()
 
 
 def finish_round(tenant: UUID, asked: Any, objects_dir: Path, *, count: int = 4) -> list[UUID]:
@@ -107,6 +119,11 @@ def finish_round(tenant: UUID, asked: Any, objects_dir: Path, *, count: int = 4)
         path.write_bytes(stand.objects.files[key])
 
     stand.objects.put_media = put
+    # an approved cutout lives outside `t/`, which is all the stub opens
+    opened = stand.objects.open_object
+    stand.objects.open_object = lambda owner, key: (
+        io.BytesIO(offline.picture(500)) if "/recortes/" in key else opened(owner, key)
+    )
     stand.executor._draw = draw
     done = stand.work(asked)
     return [a.version_id for a in done.accepted]
