@@ -26,11 +26,14 @@
 # commit that CI published. Publishing to GHCR takes write access to the repository, which
 # can already change what production runs.
 #
-# Steps: pull the images (qualify-render only when COMPOSE_PROFILES enables `render`) ->
+# Steps: prune what neither the running release nor the requested sha needs -> check the free
+# space (QUALIFY_DEPLOY_MIN_FREE_GB, default 10; skipped when every image is already local) ->
+# pull the images (qualify-render only when COMPOSE_PROFILES enables `render`) ->
 # release dir from qualify-deploy (staged, then moved into place) -> `run --rm -T migrate`
 # (skipped by `rollback`) -> `up -d` (only if migrate exited 0) -> /opt/qualify/current ->
 # render healthy (when on) -> health checks. A failure BEFORE `up` (pull, bundle, migrate) exits
-# non-zero with the running stack and `current` untouched. After `up` the new release is
+# non-zero with the running stack and `current` untouched, and discards what it brought (the
+# requested sha's images, its staging and release dirs). After `up` the new release is
 # live and `current` points at it — so `dc` commands match what runs — and a failed health
 # check exits non-zero: recover by deploying (or rolling back to) the previous sha.
 set -euo pipefail
@@ -39,11 +42,14 @@ ROOT=${QUALIFY_REMOTE_ROOT:-/opt/qualify}
 ENV_FILE=$ROOT/.env.prod
 IMAGE_PREFIX=${QUALIFY_IMAGE_PREFIX:-ghcr.io/attitudefactory/}
 KEEP_RELEASES=5
-# Image sets (app/web/deploy/render) kept on disk: the live release and the one before it,
-# so a rollback to the previous sha needs no pull. Older release dirs stay (they are a few
-# KB and `ls releases/` is how the runbook finds a sha); rolling back to one of those pulls
-# its images from GHCR again, which the script does first anyway.
+# Image sets (app/web/deploy/render) kept on disk between deploys: the live release and the
+# one before it, so a rollback to the previous sha needs no pull. Older release dirs stay
+# (they are a few KB and `ls releases/` is how the runbook finds a sha); rolling back to one of
+# those pulls its images from GHCR again, which the script does first anyway.
 KEEP_IMAGES=2
+# Free space needed under $ROOT before a pull. A deploy that changes base images needs about
+# 7.5 GB; a full disk took Postgres into a crash loop on 2026-12-21 (m-25379838).
+MIN_FREE_GB=10
 
 die() { echo "server-deploy: $*" >&2; exit 1; }
 
@@ -57,6 +63,38 @@ as_root() {
   docker run --rm --entrypoint /bin/sh -v "$ROOT/releases:/releases" \
     "${IMAGE_PREFIX}qualify-web:$sha" -c "$1"
 }
+
+env_value() { (grep -E "^$1=" "$ENV_FILE" || true) | tail -n 1 | cut -d= -f2-; }
+
+# Drops the tags of every qualify-* sha not listed in $1 (one per line), plus the `:latest`
+# tags a Mac-side `just deploy` builds on the server. Tagged images are not "dangling", so
+# `image prune` alone would keep every sha ever deployed (qualify-app is ~2.9 GB, its /app
+# layer ~0.5 GB unique per commit) — 10 GB of images measured 2026-10-24 (m-24852229).
+# `docker image rm` without -f refuses an image a container still uses, which is the guard
+# for anything running; nothing outside the qualify-* repositories is named here, so
+# other products' and the edge proxy's images are never candidates. Volumes are never pruned.
+# Best effort: call it with `|| true`.
+untag_except() {
+  local keep=$1 image tag
+  for image in qualify-app qualify-web qualify-deploy qualify-render; do
+    docker image ls --format '{{.Tag}}' "$IMAGE_PREFIX$image" | while read -r tag; do
+      [[ $tag =~ ^[0-9a-f]{40}$ ]] || continue
+      grep -qxF "$tag" <<<"$keep" && continue
+      docker image rm "$IMAGE_PREFIX$image:$tag" >/dev/null 2>&1 && echo "    untagged $image:${tag:0:12}" || true
+    done
+    docker image rm "$image:latest" >/dev/null 2>&1 && echo "    untagged $image:latest" || true
+  done
+}
+
+# Dangling images and BuildKit cache. CI builds in GitHub, so this cache comes from builds ON
+# the server: `just deploy` (5.9 GB measured 2026-10-24) and other products' local images.
+# Entries unused for 24 h go; a build from the last day keeps its cache. Best effort.
+prune_leftovers() {
+  docker image prune -f >/dev/null || true
+  docker builder prune -f --filter until=24h >/dev/null 2>&1 || true
+}
+
+disk_usage() { df -h "$ROOT" | awk 'NR==2 {print $3 " used, " $4 " free (" $5 ")"}'; }
 
 # Under a forced command the requested command arrives in SSH_ORIGINAL_COMMAND; run by hand,
 # it arrives as arguments.
@@ -74,13 +112,64 @@ flock -n 9 || die "another deploy is running on this server"
 # Profiles come from .env.prod alone (compose reads COMPOSE_PROFILES from the env file).
 # CI publishes qualify-render for every sha since m-24803289; it is pulled — and waited
 # for after `up` — only when the profile is on, so a server without it pays nothing.
-profiles=$( (grep -E '^COMPOSE_PROFILES=' "$ENV_FILE" || true) | tail -n 1 | cut -d= -f2-)
+profiles=$(env_value COMPOSE_PROFILES)
 images=(qualify-app qualify-web qualify-deploy)
 render=false
 if [[ ,$profiles, == *,render,* ]]; then
   render=true
   images+=(qualify-render)
 fi
+release=$ROOT/releases/$sha
+# The release serving now: what `current` points at. Empty on a first install.
+running=$(readlink "$ROOT/current" 2>/dev/null) && running=${running##*/} || running=""
+
+# Make room BEFORE pulling. The running release and the requested sha stay; the previous
+# release is still on disk until here, and a rollback to it asks for it, so it stays too.
+rm -rf "$ROOT"/releases/.incoming-* || true
+echo "==> Making room for $sha"
+if [[ -n $running ]]; then
+  untag_except "$running"$'\n'"$sha" || true
+else
+  echo "    no $ROOT/current: keeping every image"
+fi
+prune_leftovers
+echo "    disk: $(disk_usage)"
+
+# Nothing to download (a rollback to the previous release) needs no free space.
+local_images=true
+for image in "${images[@]}"; do
+  docker image inspect "$IMAGE_PREFIX$image:$sha" >/dev/null 2>&1 || local_images=false
+done
+if ! $local_images; then
+  min_free_gb=$(env_value QUALIFY_DEPLOY_MIN_FREE_GB)
+  [[ $min_free_gb =~ ^[0-9]+$ ]] || min_free_gb=$MIN_FREE_GB
+  free_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}') || free_kb=""
+  [[ $free_kb =~ ^[0-9]+$ ]] || die "could not read the free space of $ROOT (df): nothing was pulled"
+  ((free_kb >= 10#$min_free_gb * 1048576)) ||
+    die "not enough free disk under $ROOT: $(awk -v kb="$free_kb" 'BEGIN {printf "%.1f", kb / 1048576}') GB" \
+      "free, $((10#$min_free_gb)) GB required. Nothing was pulled and the running release is untouched." \
+      "Check \`df -h\`, \`docker system df\` and what else fills the disk (other products, logs," \
+      "backups); the minimum is QUALIFY_DEPLOY_MIN_FREE_GB in $ENV_FILE"
+fi
+
+# A failure before `up` leaves no weight behind: the requested sha's images (unless it is the
+# running one; `rm` without -f spares whatever a container uses), the staging dir, and a
+# release dir made by this run — it never went live, and by mtime it would take the place of
+# the previous release among the KEEP_IMAGES of a later deploy.
+staging=""
+new_release=""
+discard_failed() {
+  trap '' PIPE # a dropped ssh session must not cut the cleanup short
+  set +e
+  [[ -z $staging ]] || rm -rf "$staging"
+  [[ $sha != "$running" ]] || return 0
+  [[ -z $new_release ]] || rm -rf "$new_release"
+  local image
+  for image in "${images[@]}"; do
+    docker image rm "$IMAGE_PREFIX$image:$sha" >/dev/null 2>&1
+  done
+}
+trap discard_failed EXIT
 
 echo "==> Pulling ${IMAGE_PREFIX}{$(IFS=,; echo "${images[*]}")}:$sha"
 for image in "${images[@]}"; do
@@ -92,7 +181,6 @@ for image in "${images[@]}"; do
   }
 done
 
-release=$ROOT/releases/$sha
 if [[ -d $release ]]; then
   # Same sha, same bundle: reuse it. Never delete it first — `current` may point at it.
   echo "==> Release $sha already on disk, reusing it"
@@ -113,6 +201,7 @@ else
   printf 'QUALIFY_IMAGE_PREFIX=%s\nQUALIFY_IMAGE_TAG=%s\n' "$IMAGE_PREFIX" "$sha" \
     >"$staging/deploy/release.env"
   mv "$staging" "$release"
+  new_release=$release
 fi
 
 dc() {
@@ -127,6 +216,7 @@ else
   dc run --rm -T migrate
 fi
 echo "==> Starting"
+trap - EXIT # from here on containers may run the new images: never discard them
 dc up -d --no-build --remove-orphans
 
 ln -sfn "$release" "$ROOT/current"
@@ -166,27 +256,9 @@ touch "$release"
     as_root "rm -rf /releases/$old" && echo "    pruned $old" \
       || echo "server-deploy: WARN could not prune release $old" >&2
   done
-# Images. Tagged images are not "dangling", so `image prune` alone would keep every sha ever
-# deployed (qualify-app is ~2.9 GB, its /app layer ~0.5 GB unique per commit) — 10 GB of
-# images measured 2026-10-24 (m-24852229). Keep only the image sets of the newest
-# KEEP_IMAGES releases (the live one was touched above, so it is first); drop the tags of
-# every other sha, plus the `:latest` tags a Mac-side `just deploy` builds on the server.
-# `docker image rm` without -f refuses an image a container still uses, which is the guard
-# for anything running; nothing outside the qualify-* repositories is named here, so
-# other products' and the edge proxy's images are never candidates. Volumes are never pruned.
 echo "==> Pruning images (keeping the image sets of $KEEP_IMAGES releases)"
+# The live release was touched above, so it is among the newest.
 keep=$(cd "$ROOT/releases" && ls -1t | { grep -v '^\.' || true; } | head -n "$KEEP_IMAGES")
-for image in qualify-app qualify-web qualify-deploy qualify-render; do
-  docker image ls --format '{{.Tag}}' "$IMAGE_PREFIX$image" | while read -r tag; do
-    [[ $tag =~ ^[0-9a-f]{40}$ && $tag != "$sha" ]] || continue
-    grep -qxF "$tag" <<<"$keep" && continue
-    docker image rm "$IMAGE_PREFIX$image:$tag" >/dev/null 2>&1 && echo "    untagged $image:${tag:0:12}" || true
-  done
-  docker image rm "$image:latest" >/dev/null 2>&1 && echo "    untagged $image:latest" || true
-done
-docker image prune -f >/dev/null || true
-# BuildKit cache. CI builds in GitHub, so this cache comes from builds ON the server:
-# `just deploy` (5.9 GB measured 2026-10-24) and other products' local images. Entries unused for
-# 24 h go; a build from the last day keeps its cache. Best effort, like everything here.
-docker builder prune -f --filter until=24h >/dev/null 2>&1 || true
-echo "==> Disk after pruning: $(df -h "$ROOT" | awk 'NR==2 {print $3 " used, " $4 " free (" $5 ")"}')"
+untag_except "$sha"$'\n'"$keep" || true
+prune_leftovers
+echo "==> Disk after pruning: $(disk_usage)"
