@@ -381,10 +381,10 @@ _V2: list[dict] = [
         [
             _b("glow", (0.38, 0.27, 0.76, 0.6), 1, colors=["accent"]),
             _b("product", (0.47, 0.35, 0.6, 0.48), 3, slot="product"),
-            _b("logo", (0.79, 0.035, 0.14, 0.112), 6, slot="brand.logo"),
+            _b("logo", (0.81, 0.035, 0.13, 0.104), 6, slot="brand.logo"),
             _b(
                 "text_stack",
-                (0.07, 0.05, 0.68, 0.26),
+                (0.07, 0.05, 0.72, 0.26),
                 6,
                 align="left",
                 valign="top",
@@ -441,10 +441,10 @@ _V2: list[dict] = [
         "product_hero.title_top",
         "4:5",
         [
-            _b("logo", (0.06, 0.045, 0.14, 0.112), 6, slot="brand.logo", rotate_deg=-6),
+            _b("logo", (0.055, 0.045, 0.13, 0.104), 6, slot="brand.logo", rotate_deg=-6),
             _b(
                 "text_stack",
-                (0.25, 0.045, 0.69, 0.24),
+                (0.225, 0.04, 0.73, 0.255),
                 6,
                 align="left",
                 valign="top",
@@ -459,12 +459,12 @@ _V2: list[dict] = [
             _b("sparkle", (0.84, 0.4, 0.07, 0.056), 4),
             _b(
                 "text_stack",
-                (0.08, 0.72, 0.84, 0.2),
+                (0.08, 0.716, 0.84, 0.206),
                 6,
                 align="center",
                 valign="top",
                 items=[
-                    _i("body", slot="product.description", size=38),
+                    _i("body", slot="product.description", size=36),
                     _i("price", slot="product.price", size=72, space_before=16),
                 ],
             ),
@@ -497,7 +497,7 @@ _V2: list[dict] = [
                     _i("body", slot="hours.address", size=42, space_before=44, line_height=1.3),
                 ],
             ),
-            _b("sparkle", (0.82, 0.6, 0.08, 0.064), 5),
+            _b("sparkle", (0.82, 0.74, 0.08, 0.064), 5),
             _b("ticker", (0, 0.905, 1, 0.062), 8, slot="hours.ticker"),
         ],
     ),
@@ -685,11 +685,11 @@ _V2: list[dict] = [
                 align="center",
                 valign="center",
                 items=[
-                    _i("headline", slot="story.title", size=106),
+                    _i("headline", slot="story.title", size=98),
                     _i(
                         "flag",
                         slot="story.hours",
-                        size=66,
+                        size=62,
                         shape="pennant",
                         space_before=18,
                         small_em=0.55,

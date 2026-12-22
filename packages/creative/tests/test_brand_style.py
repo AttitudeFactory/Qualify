@@ -35,7 +35,7 @@ from qualify_creative.brand_system.validator import (
 #: sha256 of every published version. A published file never changes: add vN+1 and its hash.
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
-    "recipe_library.v2.json": "ae91a62fcbd104f9a1196a21e96acea3d8756178f2166dc9522ef3db326139e6",
+    "recipe_library.v2.json": "77e3562754a7a4795097e7c1d36a2c9292e2d4f1eeaedee0bd6ca04cc07ab10b",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 

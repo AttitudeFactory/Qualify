@@ -67,8 +67,10 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'n
 const minText = (ctx: Ctx): number => ctx.sys.legibility?.min_text_px ?? 0;
 /** The least gate-approved shrink of a text stack (manifest `min_text_scale`). */
 const MIN_STACK_SCALE = 0.85;
-/** The same inside a stack, which may still shrink as a whole: a part of `em` of a line at `s` px. */
-const partEm = (ctx: Ctx, em: number, s: number): number => Math.max(em, Math.ceil(minText(ctx) / MIN_STACK_SCALE) / s);
+/** The least size inside a stack, which may still shrink as a whole. */
+const stackText = (ctx: Ctx): number => Math.ceil(minText(ctx) / MIN_STACK_SCALE);
+/** The em of a small part of a line drawn at `s` px, never under that size. */
+const partEm = (ctx: Ctx, em: number, s: number): number => Math.max(em, stackText(ctx) / s);
 
 const tilt = (ctx: Ctx): number => ctx.sys.shapes?.tilt_deg ?? -3;
 const hardShadow = (ctx: Ctx, dx: number, dy: number): string => {
@@ -303,9 +305,12 @@ const Tag: React.FC<{ctx: Ctx; text: string; size: number; maxW: number}> = ({ct
   const v = t.variant ?? 'tilted_block';
   // padding .8em each side → the text gets maxW - 1.6em (+ shadow)
   const avail = maxW / 1.0 - 1.9 * size;
-  const fitted = fitSize(f, text, avail, size, Math.max(size * 0.5, Math.min(size, minText(ctx))), 900);
+  const least = Math.max(size * 0.5, Math.min(size, minText(ctx)));
+  let fitted = fitSize(f, text, avail, size, least, 900);
+  // with a least size, the padding is counted at the size drawn before giving up on the tag
+  if (fitted === null && minText(ctx) && measure(f, text, least, 900) + 1.9 * least <= maxW) fitted = least;
   if (fitted === null) ctx.emit({kind: 'scale', value: neededScale(avail, measure(f, text, size, 900))});
-  const s = fitted ?? Math.max(size * 0.5, Math.min(size, minText(ctx)));
+  const s = fitted ?? least;
   const fill = color(ctx, t.fill, 'accent');
   const ink = color(ctx, t.ink, 'on_accent');
   const base: React.CSSProperties = {...fontOf(f, s, 900), display: 'inline-block', whiteSpace: 'nowrap', lineHeight: 'normal'};
@@ -503,12 +508,19 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     // the second price sits beside the circle, so the circle gets what it leaves; with a least
     // text size the symbol is fitted with the amount and the circle keeps closer to the banners
     const least = minText(ctx) > 0;
-    const d = Math.min(maxW - (ref && !refBelow ? refW + 30 : 0), s * (least ? 2.6 : 3.2));
     const symbolEm = (a: number) => partEm(ctx, 0.45, a);
-    const inner = d * (least ? 0.84 : 0.78);
-    let amountSize = d > 0 ? fitSize(ctx.faces.display, price.amount, inner, s, 10) : null;
-    if (least && price.symbol)
-      while (amountSize !== null && measure(ctx.faces.display, price.amount, amountSize) + measure(ctx.faces.display, price.symbol, amountSize * symbolEm(amountSize)) > inner) amountSize = amountSize > 10 ? amountSize - 1 : null;
+    const room = maxW - (ref && !refBelow ? refW + 30 : 0);
+    /** The amount's size in a circle `across` px wide. */
+    const amountIn = (across: number): number | null => {
+      if (!least) return across > 0 ? fitSize(ctx.faces.display, price.amount, across * 0.78, s, 10) : null;
+      const face = {...ctx.faces.display, letter_spacing_em: -0.04};
+      for (let a = s; a >= 10; a--) if (measure(face, price.amount, a) + (price.symbol ? measure(face, price.symbol, a * symbolEm(a)) : 0) <= across * 0.9) return a;
+      return null;
+    };
+    let d = Math.min(room, s * (least ? 2.4 : 3.2));
+    // a wide face needs a bigger circle before its amount is big enough
+    while (least && d < Math.min(room, s * 3.2) && (amountIn(d) ?? 0) < stackText(ctx)) d = Math.min(room, s * 3.2, d + 6);
+    const amountSize = amountIn(d);
     if (amountSize === null) {
       ctx.emit({kind: 'price', drawn: false, amount: price.amount, width: Math.round(d * 0.78)});
       return null;
@@ -517,7 +529,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     return (
       <div style={row}>
         <div style={{flex: 'none', width: d, height: d, borderRadius: '50%', background: fill, color: ink, display: 'grid', placeContent: 'center', textAlign: 'center', transform: `rotate(${tilt(ctx) * 2}deg)`, boxShadow: hardShadow(ctx, 10, 12), fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, lineHeight: 1}}>
-          <span style={{fontSize: amountSize}}>
+          <span style={{fontSize: amountSize, letterSpacing: least ? '-.04em' : undefined}}>
             {price.symbol ? <small style={{fontSize: `${symbolEm(amountSize)}em`}}>{price.symbol}</small> : null}
             {price.amount}
           </span>
