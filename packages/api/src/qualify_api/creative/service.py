@@ -6363,6 +6363,7 @@ class ContentService:
             child_final_key,
             child_final_state,
             final_brief,
+            final_seconds,
             final_write,
             preview_key_of,
         )
@@ -6396,8 +6397,6 @@ class ContentService:
                 if state != "kept" or key is None or preview is None:
                     logger.info("clip %s: child %s final is %s; waits", clip_id, child.id, state)
                     return False
-                raw = (draft_state(asset.params) or {}).get("raw_final")
-                seconds = raw.get("duration_seconds") if isinstance(raw, Mapping) else None
                 finals.append(
                     ChildFinal(
                         kind=child.kind,
@@ -6407,14 +6406,7 @@ class ContentService:
                         asset_id=asset.id,
                         preview_key=preview,
                         final_key=key,
-                        seconds=(
-                            float(seconds)
-                            if child.kind == "ai_part"
-                            and isinstance(seconds, int | float)
-                            and not isinstance(seconds, bool)
-                            and seconds > 0
-                            else None
-                        ),
+                        seconds=final_seconds(asset.params) if child.kind == "ai_part" else None,
                         params=asset.params or {},
                     )
                 )
