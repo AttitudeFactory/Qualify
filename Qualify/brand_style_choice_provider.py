@@ -4,6 +4,7 @@ them off-thread. The rounds, favourites and activations are the ones of
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -14,14 +15,18 @@ from qualify_api.auth.business import open_business
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_samples as samples
 from qualify_api.creative.brand_style_rounds import BrandStyleRounds
+from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_shared.db.session import tenant_session
 
 from . import brand_style_choice_vm as vm
 from . import catalog_provider
 from .brand_style_provider import is_own_style
+from .catalog_choose_vm import ChoiceVM
 from .catalog_cutout_provider import _view_path as cut_view_path
 from .creative_provider import default_brand_id
+from .gen_gallery_pick_provider import gallery_choices
 from .r2_media import issue_view_path
+from .upload_store import upload_path
 
 
 class StyleChanged(Exception):
@@ -40,8 +45,21 @@ def _user(tenant_id: UUID, auth_user_id: str) -> UUID | None:
     return open_business(UUID(auth_user_id), tenant_id).user_id if auth_user_id else None
 
 
-def load_screen(tenant_id: UUID, *, card: bool = False) -> vm.Screen:
-    """`card`: for the card of Tu marca, which does not show what is asked for."""
+def options_ready(tenant_id: UUID) -> int:
+    """How many options wait for the owner to choose one (Inicio's card): 0 once the brand has a
+    style, and with the switch off, without a query."""
+    if not brand_style_enabled(tenant_id):
+        return 0
+    brand_id = default_brand_id(tenant_id)
+    if brand_id is None or brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id):
+        return 0
+    shown = vm.screen(BrandStyleRounds().options(tenant_id, brand_id), link=lambda _key: "")
+    return len(shown.options) + len(shown.liked)
+
+
+def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.Screen:
+    """`card`: for a card or a notice, which do not show what is asked for. `first`: as in
+    `read_needs`."""
     brand_id = _brand(tenant_id)
     active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
     active_id = str(active.version_id) if active is not None else ""
@@ -59,9 +77,12 @@ def load_screen(tenant_id: UUID, *, card: bool = False) -> vm.Screen:
         missing=missing,
         link=lambda key: issue_view_path(tenant_id, key, "image"),
     )
+    if not card and not active_id and options.logo_key:
+        logo = samples.read_material(tenant_id, brand_id).logo_key
+        screen = replace(screen, logo_changed=bool(logo) and logo != options.logo_key)
     if card or not (screen.kind in vm.ASKS_PHOTO or screen.kind == vm.NO_LOGO):
         return screen
-    return replace(screen, needs=read_needs(tenant_id))
+    return replace(screen, needs=read_needs(tenant_id, first=first))
 
 
 def read_needs(tenant_id: UUID, *, renew: bool = False, first: str = "") -> vm.Needs:
@@ -90,7 +111,16 @@ def read_needs(tenant_id: UUID, *, renew: bool = False, first: str = "") -> vm.N
         products=[vm.ProductChoice(str(row.id), row.name) for row in products],
         whatsapp=number is not None,
         currency=catalog_provider.business_currency(tenant_id),
+        gallery=bool(
+            _usable(tenant_id, brand_id, material) or _business_photos(tenant_id, brand_id)
+        ),
     )
+
+
+def _usable(tenant_id: UUID, brand_id: UUID, material: samples.Material) -> set[str]:
+    """The photos of the active products a round takes, without the ones a round failed for."""
+    usable = {str(i) for i in samples.still_usable(material, (p.media_id for p in material.photos))}
+    return usable - BrandStyleRounds().failed_photos(tenant_id, brand_id)
 
 
 def _catalog_photo(
@@ -98,8 +128,7 @@ def _catalog_photo(
 ) -> vm.CatalogPhoto:
     """The photo a round would put first, if the owner says yes: one already cut out, then one
     with a price, in the catalogue's order. One saved without its size goes last."""
-    usable = {str(i) for i in samples.still_usable(material, (p.media_id for p in material.photos))}
-    usable -= BrandStyleRounds().failed_photos(tenant_id, brand_id)
+    usable = _usable(tenant_id, brand_id, material)
     ranked = sorted(
         (p for p in material.photos if p.media_id in usable),
         key=lambda p: (p.media_id != first, p.width is None, p.cut is None, not p.price),
@@ -120,6 +149,61 @@ def _catalog_photo(
 
 
 # --- the photo the owner picks ---------------------------------------------------------------
+
+
+def _business_photos(tenant_id: UUID, brand_id: UUID) -> dict[str, str]:
+    """The business's own photos in its Galería that are large enough: id -> file. What Qualify
+    makes is never there (a piece is an `image_assets` row), except the images of a style that
+    was loaded for the brand, which are not photos of a product: left out by their title."""
+    from qualify_api.catalog.business_media import MEDIA_TYPE_IMAGE  # noqa: PLC0415
+    from qualify_api.catalog.business_media_models import BusinessMedia  # noqa: PLC0415
+    from qualify_api.creative.brand_style_load import MEDIA_TITLE  # noqa: PLC0415
+    from sqlalchemy import select  # noqa: PLC0415
+
+    with tenant_session(tenant_id) as session:
+        rows = session.execute(
+            select(
+                BusinessMedia.id,
+                BusinessMedia.object_key,
+                BusinessMedia.width,
+                BusinessMedia.height,
+            ).where(
+                BusinessMedia.brand_id == brand_id,
+                BusinessMedia.media_type == MEDIA_TYPE_IMAGE,
+                BusinessMedia.deleted_at.is_(None),
+                BusinessMedia.title != MEDIA_TITLE,
+            )
+        ).all()
+    return {
+        str(row.id): row.object_key
+        for row in rows
+        # one saved without its size is measured when it is chosen
+        if not (row.width and row.height) or vm.large_enough(row.width, row.height)
+    }
+
+
+def gallery(tenant_id: UUID) -> vm.GalleryPhotos:
+    """The photos to choose from: the ones of the active products and the business's own."""
+    brand_id = _brand(tenant_id)
+    usable = _usable(tenant_id, brand_id, samples.read_material(tenant_id, brand_id))
+    usable |= _business_photos(tenant_id, brand_id).keys()
+
+    def photos(choices: Iterable[ChoiceVM]) -> list[ChoiceVM]:
+        kept = (c for c in choices if c.token.partition(":")[2] in usable)
+        return [replace(c, spoken=c.label) for c in kept]
+
+    business, products = gallery_choices(tenant_id, brand_id)
+    groups = [replace(p, choices=tuple(photos(p.choices))) for p in products]
+    return vm.GalleryPhotos([p for p in groups if p.choices], photos(business))
+
+
+def gallery_photo(tenant_id: UUID, media_id: str) -> bytes:
+    """The file of one of the business's own photos. `LookupError` when it is not there."""
+    key = _business_photos(tenant_id, _brand(tenant_id)).get(media_id)
+    if key is None:
+        raise LookupError(media_id)
+    with upload_path(tenant_id, key) as path:
+        return path.read_bytes()
 
 
 def keep_draft(tenant_id: UUID, data: bytes) -> str:

@@ -535,6 +535,18 @@ def test_a_retry_never_uses_a_cutout_nobody_saw(
     assert again.inputs.hero.cut == cut(before) and set(_used(again)) == {bread.media_id}
 
 
+def test_a_photo_a_round_failed_for_never_starts_another_round(world: World) -> None:
+    """The owner confirmed it, but it did not serve: they choose another one."""
+    bad, good = world.add_photo(), world.add_photo()
+    failed = world.ask("a", bad)
+    world.repo.settle(TENANT, failed.id, status="failed", reason=br.PHOTO_TOO_SMALL, at=world.now)
+    with pytest.raises(br.MissingMinimum) as refused:
+        world.more("b")
+    assert refused.value.choose_photo and len(world.repo.rounds) == 1
+    again = world.ask("c", good)
+    assert again.inputs.confirmed == [good.media_id]
+
+
 def test_with_no_photo_anybody_looked_at_the_owner_chooses(world: World) -> None:
     world.add_photo(cut=PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/c.png"))
     with pytest.raises(br.MissingMinimum) as refused:
@@ -670,6 +682,18 @@ def test_an_automatic_round_that_never_paid_opens_again_three_times(world: World
     assert len(ids) == 3
     assert world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen).id in ids
     assert not world.repo.jobs and not world.ledger.booked
+
+
+def test_an_automatic_round_never_takes_a_photo_that_failed(world: World) -> None:
+    """m-25042552: after A could not be used, approving B's cutout draws with B."""
+    bad, good = world.material.photos
+    first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(bad.media_id)])
+    world.repo.settle(TENANT, first.id, status=br.FAILED, reason=br.PHOTO_UNREADABLE, at=NOW)
+    with pytest.raises(br.MissingMinimum):
+        world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(bad.media_id)])
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    again = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+    assert {p.media_id for p in again.inputs.photos.values()} == {good.media_id}
 
 
 def test_a_brand_with_a_style_never_gets_an_automatic_round(world: World) -> None:

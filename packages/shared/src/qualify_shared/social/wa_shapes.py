@@ -390,9 +390,8 @@ class WAFlowEvent(_Shape):
     `ENDPOINT_ERROR_RATE`, `ENDPOINT_LATENCY`, `ENDPOINT_AVAILABILITY` (with `alert_state`
     `ACTIVATED`/`DEACTIVATED` and a `threshold`), or `FLOW_VERSION_EXPIRY_WARNING`. Kept as
     free strings: Meta adds values. The Flow is keyed by `flow_id` + the envelope's WABA id;
-    of the alert details only `errors[].error_type` is read (`public_key_alert`); the
-    metrics (`error_rate`, `p90_latency`, `availability` …) are not modelled — nothing
-    consumes them yet."""
+    of the alert details only `errors[].error_type` is read (`public_key_alert`) and the
+    alert's own number (`metric`): percent, or milliseconds for `p90_latency`."""
 
     event: str
     flow_id: str | None = None
@@ -403,18 +402,31 @@ class WAFlowEvent(_Shape):
     threshold: float | None = None
     # `Any`: an unexpected shape here must not make a whole alert off-contract.
     errors: Any = None
+    error_rate: Any = None
+    p90_latency: Any = None
+    availability: Any = None
 
     @field_validator("flow_id", mode="before")
     @classmethod
     def _flow_id(cls, value: Any) -> Any:
         return _id_as_str(value)
 
+    def metric(self) -> float | None:
+        """The alert's own number, None when it is missing or not a number."""
+        for value in (self.error_rate, self.p90_latency, self.availability):
+            if isinstance(value, int | float) and not isinstance(value, bool):
+                return float(value)
+        return None
+
+    def recovered(self) -> bool:
+        return self.alert_state == "DEACTIVATED"
+
     def public_key_alert(self) -> bool:
         """Whether an alert just started because phones cannot get or verify the number's
         public key: Meta's fix is to upload it again (m-25379652). [DOC], not seen live: the
         webhook example spells the type `PUBLIC_KEY_MISSING`, the error table
         `public-key-missing`, and the other one with and without a typo."""
-        if self.alert_state == "DEACTIVATED" or not isinstance(self.errors, list):
+        if self.recovered() or not isinstance(self.errors, list):
             return False
         types = {
             str(item.get("error_type")).lower().replace("_", "-")

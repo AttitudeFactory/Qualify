@@ -59,10 +59,6 @@ def _spec_codes() -> set[str]:
 #: Codes the owner cannot cause or act on in the editor.
 INTERNAL = {
     "must_be_required",
-    "no_fields",
-    "no_screens",
-    "product_missing",
-    "quantity_missing",
     "not_an_object",
     "unknown_attribute",
     "unsupported_spec_version",
@@ -81,6 +77,23 @@ def test_title_too_long_is_the_exact_sentence() -> None:
     assert from_spec_error(FlowSpecError("title_too_long", 1)) == FlowProblem(
         "No pudimos preparar tu formulario: el título del paso 2 es muy largo", 1
     )
+
+
+@pytest.mark.parametrize(
+    ("error", "rest"),
+    [
+        (FlowSpecError("product_missing"), "falta el dato «Producto». Agrégalo a un paso"),
+        (FlowSpecError("quantity_missing"), "falta el dato «Cantidad». Agrégalo a un paso"),
+        (
+            FlowSpecError("no_fields", 1),
+            "el paso 2 está vacío. Agrega un dato o quita el paso",
+        ),
+        (FlowSpecError("no_screens"), "todavía no tiene pasos. Agrega el primero"),
+    ],
+)
+def test_what_is_missing_says_what_to_add(error: FlowSpecError, rest: str) -> None:
+    problem = from_spec_error(error)
+    assert problem == FlowProblem(f"No pudimos preparar tu formulario: {rest}", error.screen)
 
 
 @pytest.mark.parametrize("code", sorted(_spec_codes() | {"never_heard_of_it"}))
