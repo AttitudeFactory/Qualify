@@ -18,19 +18,26 @@ completo probado en local a ancho de teléfono.
 | Fecha | Qué | US$ | Acumulado |
 |---|---|---|---|
 
+Presupuesto previsto: RECORTE-004 US$1 · SISVIS-003 US$1,50 · m-25042550 US$1 · m-25042555 US$2 ·
+primera ronda del encendido ~US$2 (producción, 2026-12-22: 13 negocios, 5 con logo; 20 fotos de
+producto, que no se recortan solas). Total previsto ~US$7,50.
+
 ## Historias
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | en curso |
-| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | en curso |
+| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | construido (`feat/m-25042546-cargar-estilo`); en revisión (opus) |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en curso |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); espera cupo de constructor y el interruptor de m-25042551 |
 | 2 | Cargar Bianki | hilo principal | espera la comparación |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | en curso |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | UX lista (`eval-out/specs/`, local); espera (a) |
 | 3 | m-25192168 medición RECORTE-004 (tope US$1) | data-scientist-fde (opus) | en curso |
-| 3 | m-25042550, m-25042555, m-25195545 | ver plan | pendiente |
-| 4 | m-25192166, m-25042552, m-25017300 | ver plan | pendiente |
+| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | en curso; después, medición |
+| 3 | m-25195545 medición SISVIS-003 (tope US$1,50) | data-scientist-fde (opus) | en curso |
+| 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
+| 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | en diseño |
+| 4 | m-25192166, m-25042552 | ver plan | pendiente |
 | 5 | m-25042557, m-25042561, m-25195547, m-25042560 | ver plan | pendiente |
 | 6 | Encender | hilo principal | pendiente |
 
