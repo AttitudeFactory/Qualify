@@ -222,6 +222,15 @@ for (const variant of library.variants.filter((v) => v.recipe.blocks.some((b) =>
       const {cutout, texts: drawn} = report.layout;
       expect(cutout?.hidden === 0 && cutout.box[2] * cutout.box[3] > 60_000 && drawn.every((t) => t.cut === 0), `${variant.id}: a ${name} cut-out is whole in a ${frame}`, {cutout, ...seen(report)});
     }
+// a script face goes past its own width: its last stroke stays inside the points of the seal
+for (const seal of ['starburst', 'scallop']) {
+  const system = withRecipe('product_hero', recipeOf('product_hero.center'), (s) => {
+    Object.assign(s.typography.display, {family: 'Lobster', weight: 400, uppercase: true});
+    s.components.stamp.variant = seal;
+  });
+  const {report} = await draw(system, 'product_hero', {...content, product: {...content.product, stamp: {big: '300 ml', small: 'mermeladas'}}});
+  expect(uncut(report), `the last stroke of a script face stays inside a ${seal}`, seen(report));
+}
 const ribbon = async (system, piece) => {
   const {width, bpp: channels, pixels: data} = decodePng(await (await draw(system, piece, {...content, ...onePhrase, hours: {...content.hours, ...onePhrase}, story: {...content.story, ...onePhrase}})).png());
   const [, y, , h] = system.recipes[piece].blocks.find((b) => b.type === 'ticker').box;

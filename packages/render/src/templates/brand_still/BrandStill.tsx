@@ -18,7 +18,7 @@
 // never cut; the render gate in Python discards such a piece.
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
-import {caseOf, fitSize, inkOf, loadFace, measure, outsideFace, seamsIn, type LoadedFace} from './fit';
+import {caseOf, fitSize, inkOf, loadFace, measure, outsideFace, overhang, seamsIn, type LoadedFace} from './fit';
 import {cutoutShape, logoBacking, measureLayout, type LayoutReport} from './layout';
 import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale} from './media';
 import {dropNeeded, inkedTexts, type Polygon} from './ink';
@@ -781,7 +781,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       if (minText(ctx) && widest(written) > maxW) ctx.emit({kind: 'scale', value: MIN_STACK_SCALE * neededScale(maxW, widest(written))});
       // a stack that shrinks leaves a text already at its least size there; the column, as it is
       // drawn before the shrink, is that much wider
-      const kept = scale < 1 && written * scale < minText(ctx);
+      const kept = scale < 1 && scale >= MIN_STACK_SCALE && written * scale < minText(ctx);
       const at = kept ? (minText(ctx) * 1.001) / scale : written;
       const aside = kept ? (1 / scale - 1) * (align === 'center' ? 50 : align === 'right' ? 100 : 0) : 0;
       // a dark shadow around dark letters only blurs them
@@ -1066,8 +1066,10 @@ const sealOf = (ctx: Ctx, block: Block): Seal | null => {
 };
 const sealWidth = (ctx: Ctx, {big, small}: Seal, d: number): number => {
   const [f, least] = [ctx.faces.display, minText(ctx)];
-  const needed = least ? Math.max(measure({...f, uppercase: false, letter_spacing_em: 0}, str(small), least + 1), measure({...f, letter_spacing_em: -0.06}, str(big), least + 6, 900)) / sealRoom(ctx) : 0;
-  return Math.max(d, Math.min(needed, d * WIDEST_SEAL));
+  const inked = (face: LoadedFace, text: string, size: number, weight?: number) => measure(face, text, size, weight) + 2 * overhang(face, text, size, weight);
+  const needed = least ? Math.max(inked({...f, uppercase: false, letter_spacing_em: 0}, str(small), least + 1), inked({...f, letter_spacing_em: -0.06}, str(big), least + 6, 900)) / sealRoom(ctx) : 0;
+  // a star may be wider than a circle: its lines have as much room as in one
+  return Math.max(d, Math.min(needed, (d * WIDEST_SEAL * 0.86) / sealRoom(ctx)));
 };
 
 const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}}> = ({ctx, block, boxPx}) => {
@@ -1088,10 +1090,12 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
   const wide = sealWidth(ctx, {big, small}, d);
   // what a line can take inside the seal at the height of the two lines
   const room = wide * sealRoom(ctx);
-  const bigFit = fitSize(bigFace, str(big), room, Math.round(d * 0.31), 10, 900);
+  const free = (face: LoadedFace, text: string, size: number, weight?: number) => room - (minText(ctx) ? 2 * overhang(face, text, size, weight) : 0);
+  const bigMax = Math.round(d * 0.31);
+  const bigFit = fitSize(bigFace, str(big), free(bigFace, str(big), bigMax, 900), bigMax, 10, 900);
   const smallMax = Math.max(Math.round(d * 0.16), minText(ctx));
-  const smallFit = fitSize(smallFace, str(small), room, smallMax, Math.max(8, minText(ctx)));
-  if (bigFit === null) ctx.emit({kind: 'scale', value: neededScale(room, measure(bigFace, str(big), Math.round(d * 0.31), 900))});
+  const smallFit = fitSize(smallFace, str(small), free(smallFace, str(small), smallMax), smallMax, Math.max(8, minText(ctx)));
+  if (bigFit === null) ctx.emit({kind: 'scale', value: neededScale(room, measure(bigFace, str(big), bigMax, 900))});
   if (smallFit === null) ctx.emit({kind: 'scale', value: neededScale(room, measure(smallFace, str(small), smallMax))});
   const bigSize = bigFit ?? d * 0.2;
   const smallSize = smallFit ?? Math.max(d * 0.1, minText(ctx));

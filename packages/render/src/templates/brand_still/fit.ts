@@ -137,6 +137,13 @@ export const fitSize = (face: LoadedFace, text: string, width: number, max: numb
   return size >= min ? size : null;
 };
 
+/** Px of ink a line has past its own width, on its worse side: the last stroke of a script face. */
+export const overhang = (face: LoadedFace, text: string, size: number, weight?: number): number => {
+  const width = measure(face, text, size, weight); // leaves the font set
+  const m = context().measureText(caseOf(face, text));
+  return Math.max(0, m.actualBoundingBoxLeft, m.actualBoundingBoxRight - width);
+};
+
 /**
  * How a line is inked, in px at `size`: from its baseline up and down (accents, descenders), and
  * the font's own box, which is what CSS centres in the line height.
