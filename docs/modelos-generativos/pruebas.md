@@ -3747,3 +3747,11 @@ Las partes suman las versiones de prompt 3 (`PART_PROMPT_VERSION_V5`) y 4 (`PART
   - `personaje-linea-v1` sigue en `KNOWN_LINE_PROMPT_VERSIONS` como procedencia válida.
   - **v2 medida en vivo el 2026-11-30:** 3 de 3 frases dentro del largo. Ver «LINEA-002».
 - Detalle y uso: [claude-haiku-5-5.md](claude-haiku-5-5.md), «Uso LINEA-001».
+
+## Propuestas de estilo de la marca, dev 1 (m-25042555) — 2026-12-22
+
+- **Modelo y prompt:** `claude-opus-5-5` `high`, `estilo-marca-v3`; textos revisados con `claude-haiku-5-5`, `revision-estilo-v4`.
+- **Material:** dos negocios reales autorizados por el fundador, con logo y dos fotos cada uno; ni sus nombres ni sus fotos están en el repo. Las fotos de uno miden 670 y 820 px de lado corto: pasan el mínimo del producto (600), no los 1.000 px que pide la evaluación.
+- **Resultado:** **NO PASA**, 0 de 8 candidatas válidas. 6 descartadas por la revisión de los textos y 2 por contraste.
+- **Costo real:** US$0,509716 (US$0,2533 y US$0,2565 por ronda). Llamadas de 113,2 y 109,1 s.
+- **Detalle y causas:** `packages/api/evals/estilo_propuestas/README.md`, «Corridas pagadas». Test no se ha abierto.

@@ -271,10 +271,11 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 | Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
 | Medición pendiente | `just eval-capa-estilo`, que empieza por el revisor: 137 textos ficticios. Falta test, y las piezas. Regla escrita antes: 1 invento no visto y 2 rechazos de más como mucho, y ninguno entre los negados, los que solo se parecen, las órdenes escondidas en los datos, las condiciones calladas y las promesas sin dato |
 
-## Uso en las propuestas de estilo de la marca (m-25042555) — sin medir
+## Uso en las propuestas de estilo de la marca (m-25042555) — dev 1: rechaza de más
 
 La misma revisión (`style_check`, `revision-estilo-v4`) lee el nombre, las etiquetas y la cinta de cada estilo que propone
 Claude Opus 5.5; el código busca la prueba en lo que el dueño guardó. Función de consumo `brand-style-check`, una llamada por candidata, sin
 reintentos salvo servicio ocupado, tope US$0,01 cada una dentro de los US$0,50 de la ronda. Una candidata con una
 afirmación sin prueba, o que no se pudo revisar, no se muestra. Costo [H]: ~US$0,002 por ronda. Se mide con
-`just eval-estilo-propuestas`.
+`just eval-estilo-propuestas`. **Dev 1 (2026-12-22):** leyó 6 candidatas por US$0,002 y rechazó las 6, por 21 de 42 textos: llama
+`producto` a lo que solo describe cómo se ve («Sol amarillo»). Aquí no está calibrada.

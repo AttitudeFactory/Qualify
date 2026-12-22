@@ -4,7 +4,7 @@ Corre rondas completas con **el mismo código de producción** (`brand_style_rou
 `estilo-marca-v3`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
 (`style_check`) y el dibujo de cada candidata. Usa
 negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
-Todavía no se ha corrido.
+Dev corrió una vez y **no pasó** (abajo); test no se ha abierto.
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
 (2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto.
@@ -93,6 +93,24 @@ una palabra que sí estaba bien es una regla por corregir, y se anota.
 `textos-<split>.csv` trae cada etiqueta y cada nombre sueltos, en orden al azar y sin su negocio. En `marca`, 1 si la
 etiqueta serviría a cualquier negocio o si el nombre usa un término de diseño; si no, 0. `clave-textos-<split>.csv` dice de
 qué propuesta es cada uno: no se abre antes de terminar.
+
+## Corridas pagadas
+
+**Dev 1** (2026-12-22, código `e08ae27b`, `estilo-marca-v3`, `revision-estilo-v4`, dos negocios reales que no se nombran
+aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 por ronda; llamadas de 113 y 109 s.
+
+- **6 de 8 las descartó la revisión de los textos**, por 21 de sus 42 textos: 5 nombres, 10 etiquetas y 6 frases de la
+  cinta. Haiku llama `producto` a lo que describe («Sol amarillo», «Bien crujientes», «Un vaso lleno de color») y el código exige
+  entonces esas palabras en los datos del dueño. Releídos gratis: si Haiku los hubiera llamado `invitacion`, el código solo
+  frenaría 2 de los 21. Un solo texto descarta la candidata entera, ya pagada.
+- **La petición y la revisión se contradicen:** `v3` pide un nombre «que diga cómo se ve», y eso nunca está en los datos. El
+  nombre no se dibuja en ninguna pieza.
+- **2 de 8 las descartó el contraste**, y la petición no lo advierte: una etiqueta `plain` se pinta con `fill`, no con `ink`
+  (salió invisible: bien descartada); y `outline_second` pide 4,5:1 donde la petición dice 3:1 para la segunda línea.
+- `least_distinct` dice 5 sin ninguna candidata guardada: ese número no vale cuando no hay al menos dos.
+- **Dibujos de diagnóstico, gratis, fuera del veredicto:** las ocho se dibujaron saltándose lo que las descartó, también con
+  un nombre de más de 50 caracteres. Las 48 imágenes pasan el control del dibujo, sin textos cruzados ni nombres cortados. Ese
+  control no ve que en Anton las cifras del precio salen pegadas.
 
 ## Después de correrla
 
