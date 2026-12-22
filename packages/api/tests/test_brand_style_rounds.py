@@ -464,7 +464,7 @@ def test_an_automatic_round_that_never_paid_opens_again_three_times(world: World
 def test_two_taps_give_one_round(world: World) -> None:
     first = world.ask("tap-1")
     assert world.ask("tap-1").id == first.id == world.ask("tap-2").id
-    assert world.repo.jobs == [first.id]
+    assert world.repo.jobs == [first.id] and first.problem is None
     world.work()
     assert world.ask("tap-1").id == first.id  # a late retry of the same tap
 
@@ -561,6 +561,9 @@ def test_the_switch_and_the_budget_are_asked_again_before_paying(world: World) -
     with pytest.raises(PriceGuardRefused):
         world.work()
     assert [r.fail_reason for r in world.repo.rounds.values()] == ["switched_off", "budget_cap"]
+    off, capped = world.repo.rounds.values()
+    assert (off.problem, capped.problem) == (br.PROBLEM_OTHER, br.PROBLEM_CAP)
+    assert "minutos" not in capped.problem_text and "Escríbenos" in capped.problem_text
     assert not world.claude.calls and not world.ledger.booked
 
 
@@ -586,7 +589,7 @@ def test_a_file_that_cannot_be_used_costs_nothing(
         world.work()
     failed = world.service.options(TENANT, BRAND).failed
     assert failed is not None and (failed.id, failed.fail_reason) == (one.id, reason)
-    assert failed.problem_text != br._TRY_AGAIN
+    assert failed.problem == which and failed.problem_text != br._TRY_AGAIN
     assert not world.claude.calls and not world.ledger.booked
 
 

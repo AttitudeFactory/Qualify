@@ -76,8 +76,25 @@ UNCERTAIN: Final = "uncertain"
 #: paid and read, but no candidate passed the checks
 NONE_VALID: Final = "none_valid"
 
+# --- what the owner can do about it (`StyleRound.problem`) ---------------------------------
+PROBLEM_LOGO: Final = "logo"
+PROBLEM_PHOTO: Final = "photo"
+#: money: trying again does not help
+PROBLEM_CAP: Final = "spending_cap"
+PROBLEM_OTHER: Final = "other"
+_PROBLEMS: Final = {
+    LOGO_UNREADABLE: PROBLEM_LOGO,
+    PHOTO_UNREADABLE: PROBLEM_PHOTO,
+    PHOTO_TOO_SMALL: PROBLEM_PHOTO,
+    BUDGET_CAP: PROBLEM_CAP,
+    OVER_ROUND_CAP: PROBLEM_CAP,
+}
+
 _TRY_AGAIN = "No pudimos preparar las propuestas. Intenta de nuevo en unos minutos."
+_WRITE_TO_US = "No pudimos preparar más opciones por ahora. Escríbenos y lo revisamos contigo."
 _MESSAGES: Final = {
+    BUDGET_CAP: _WRITE_TO_US,
+    OVER_ROUND_CAP: _WRITE_TO_US,
     LOGO_UNREADABLE: "No pudimos abrir tu logo. Súbelo de nuevo en PNG o JPG.",
     PHOTO_UNREADABLE: "No pudimos abrir una de las fotos de tus productos. Súbela de nuevo.",
     PHOTO_TOO_SMALL: "La foto de tu producto es muy pequeña. Sube una más grande.",
@@ -135,7 +152,7 @@ class NoRoundsLeft(StyleRoundError):
 class RoundsPaused(StyleRoundError):
     """`MAX_PAID_ROUNDS`: something is wrong with this brand's rounds, somebody has to look."""
 
-    message = "No pudimos preparar más propuestas. Escríbenos y lo revisamos contigo."
+    message = _WRITE_TO_US
 
 
 # --- the round ----------------------------------------------------------------------------
@@ -195,6 +212,13 @@ class StyleRound:
     def done(self) -> frozenset[int]:
         """The candidates already settled."""
         return frozenset(c.n for c in (*self.accepted, *self.discarded))
+
+    @property
+    def problem(self) -> str | None:
+        """Why the round failed, as the screen tells it apart; None when it did not fail."""
+        if self.status != FAILED:
+            return None
+        return _PROBLEMS.get(self.fail_reason or "", PROBLEM_OTHER)
 
     @property
     def problem_text(self) -> str:
