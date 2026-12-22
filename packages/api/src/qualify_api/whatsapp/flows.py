@@ -871,8 +871,13 @@ class FlowService:
                 record = self._fresh(tenant_id, record.id)
                 if not live:
                     self._warn_live_paused(record)
-            elif sendable and not known_live:
-                # Published at Meta without us knowing: keep it off until `publish`.
+            elif (
+                live is not None
+                and not publish
+                and not known_live
+                and record.status not in ("DRAFT", "DEPRECATED")
+            ):
+                # Published at Meta without us knowing (even if blocked now): off until `publish`.
                 if fixed := self._fixed_form(tenant_id, ref.waba_id, phone):
                     self._repo.mark_replaced(
                         tenant_id=tenant_id, flow_id=record.id, by_flow_id=fixed.id

@@ -228,16 +228,18 @@ def test_a_live_draft_turned_off_is_not_sent_once_meta_publishes_it(world: LiveW
     assert world.sent() == (fixed.id, False)
 
 
+@pytest.mark.parametrize("status", ["PUBLISHED", "BLOCKED"])
 def test_live_without_publish_never_activates_a_form_meta_already_publishes(
-    world: LiveWorld,
+    world: LiveWorld, status: str
 ) -> None:
     fixed, draft = world.fixed(), world.go_live(publish=False)
 
     async def published(waba_id: str) -> list[FlowInfo]:  # a publish whose answer was lost
-        return [FlowInfo(id=draft.meta_flow_id, name=draft.name, status="PUBLISHED")]
+        return [FlowInfo(id=draft.meta_flow_id, name=draft.name, status=status)]
 
     world.meta.list_flows = published  # type: ignore[method-assign]
     again = world.go_live(publish=False)
-    assert (again.id, again.status) == (draft.id, "PUBLISHED")
+    assert (again.id, again.status) == (draft.id, status)
+    world.status_of(draft, "PUBLISHED")  # unblocked later, when it was blocked
     assert world.sent() == (fixed.id, False)
     assert world.go_live().id == draft.id and world.sent() == (draft.id, True)
