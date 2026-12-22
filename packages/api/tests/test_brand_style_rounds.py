@@ -684,6 +684,18 @@ def test_an_automatic_round_that_never_paid_opens_again_three_times(world: World
     assert not world.repo.jobs and not world.ledger.booked
 
 
+def test_an_automatic_round_never_takes_a_photo_that_failed(world: World) -> None:
+    """m-25042552: after A could not be used, approving B's cutout draws with B."""
+    bad, good = world.material.photos
+    first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(bad.media_id)])
+    world.repo.settle(TENANT, first.id, status=br.FAILED, reason=br.PHOTO_UNREADABLE, at=NOW)
+    with pytest.raises(br.MissingMinimum):
+        world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(bad.media_id)])
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    again = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+    assert {p.media_id for p in again.inputs.photos.values()} == {good.media_id}
+
+
 def test_a_brand_with_a_style_never_gets_an_automatic_round(world: World) -> None:
     world.styled = True
     seen = [UUID(p.media_id) for p in world.material.photos]

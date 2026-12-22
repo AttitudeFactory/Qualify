@@ -299,6 +299,8 @@ class StyleOptions:
     paused: bool
     #: the brand's newest round, whatever came of it: what `request_more(seen=…)` compares
     newest: UUID | None = None
+    #: the logo of the round of the newest proposals, or of the one being prepared without any
+    logo_key: str = ""
 
 
 # --- storage ------------------------------------------------------------------------------
@@ -389,16 +391,21 @@ class BrandStyleRounds:
     ) -> StyleRound:
         """The brand's first round, or the round it already has. `reviewed_photos`: product
         photos somebody looked at and found clean; a photo with an approved cutout already
-        counts. Raises `StylesOff`, `AlreadyStyled`, `MissingMinimum`."""
+        counts; one a round failed for is never used. Raises `StylesOff`, `AlreadyStyled`,
+        `MissingMinimum`."""
         self._require_on(tenant_id)
         if self._has_style(tenant_id, brand_id):
             raise AlreadyStyled()
         self._release_dead(tenant_id, brand_id)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _automatic_done(tx.rounds)
+            failed = _failed_photos(tx.rounds)
         if current is not None:
             return current
-        inputs = _inputs(self._read(tenant_id, brand_id), automatic=True, reviewed=reviewed_photos)
+        material = self._read(tenant_id, brand_id)
+        usable = [p for p in material.photos if p.media_id not in failed]
+        material = replace(material, photos=usable)
+        inputs = _inputs(material, automatic=True, reviewed=reviewed_photos)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _automatic_done(tx.rounds)
             if current is not None:
@@ -476,13 +483,16 @@ class BrandStyleRounds:
             rounds = list(tx.rounds)
         last = rounds[-1] if rounds else None
         preparing = next((r for r in rounds if r.is_open), None)
+        proposals = tuple(self._repo.proposals(tenant_id, brand_id))
+        shown = proposals[0].round_id if proposals else preparing.id if preparing else None
         return StyleOptions(
-            proposals=tuple(self._repo.proposals(tenant_id, brand_id)),
+            proposals=proposals,
             preparing=preparing,
             failed=last if last is not None and last.problem else None,
             rounds_left=rounds_left(rounds),
             paused=preparing is None and is_paused(rounds),
             newest=last.id if last is not None else None,
+            logo_key=next((r.inputs.logo_key for r in rounds if r.id == shown), ""),
         )
 
     def failed_photos(self, tenant_id: UUID, brand_id: UUID) -> frozenset[str]:
