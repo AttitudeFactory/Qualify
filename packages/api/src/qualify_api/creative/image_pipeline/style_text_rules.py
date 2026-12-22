@@ -530,6 +530,19 @@ def number_and_unit(text: str) -> bool:
     return bool(number) and counts and named
 
 
+def names_in_full(text: str, names: Iterable[str]) -> list[str]:
+    """The names that `text` has whole, word for word. Of «Arepa mixta» and «Arepa mixta doble»,
+    only the one it says."""
+    words, found = tokens(text), []
+    for name in sorted(dict.fromkeys(names), key=lambda n: -len(tokens(n))):
+        said = tokens(name)
+        at = next((i for i in range(len(words)) if words[i : i + len(said)] == said), None)
+        if said and at is not None:
+            words[at : at + len(said)] = ["."]
+            found.append(name)
+    return found
+
+
 def names_product(text: str, product_names: Iterable[str]) -> bool:
     """Whether a headline names one of the products, singular or plural."""
 

@@ -335,7 +335,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v4" and layer.model_id == "claude-sonnet-5-5"
+    assert layer.prompt_version == "capa-estilo-v5" and layer.model_id == "claude-sonnet-5-5"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -349,6 +349,19 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     # the choice and its check are booked with the piece
     models = [u.model_id for u in outcome.usage]
     assert models.count("claude-sonnet-5-5") == models.count("claude-haiku-5-5") == 1
+
+
+def test_the_piece_keeps_why_each_text_was_left_out(monkeypatch) -> None:
+    told = {
+        **HERO,
+        "product__description": "Dura 9 años.",
+        "product__stamp": {"grande": "7", "chico": "cm"},
+    }
+    scene = Scene(monkeypatch, _response(told))
+    [write] = scene.make().media
+    dropped = write.params["layer_dropped"]
+    assert set(dropped) >= {"product.description", "product.stamp"} and all(dropped.values())
+    assert "description" not in write.layer.spec["content"]["product"]
 
 
 def test_two_photos_are_two_render_jobs(monkeypatch) -> None:
@@ -613,7 +626,7 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v4+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v5+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 
