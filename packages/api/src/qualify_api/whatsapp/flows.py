@@ -691,7 +691,8 @@ class FlowService:
         changes; it raises to stop a run that waited too long. A Flow with `validation_errors` or a
         status that cannot be sent is returned unpublished for the caller to report.
         `live` makes the live form instead, after the number's key; `spec` must be the
-        current fixed form's or `find_order_flow` will not send it.
+        current fixed form's or `find_order_flow` will not send it. `FlowSpecError`, before
+        anything else, when it has no room for the summary.
         `dry_run` reads the database only."""
         require_acting_member(tenant_id)
         ref = self._waba(tenant_id, connection_id)
@@ -725,6 +726,7 @@ class FlowService:
             ]
             return OrderFlowResult(flow=flow, action=action, replaced=replaced, templates=using)
 
+        flow_json = compile_live_spec(spec) if live else compile_spec(spec)
         if dry_run:
             record = current()
             return outcome(record, "existing" if record else "would_create")
@@ -732,7 +734,6 @@ class FlowService:
         with self._repo.order_flow_lock(tenant_id=tenant_id, phone_number_row_id=phone):
             if recheck is not None:
                 recheck()
-            flow_json = compile_live_spec(spec) if live else compile_spec(spec)
             if live:
                 await live.ensure_key(tenant_id=tenant_id, phone_row_id=phone)
             client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)

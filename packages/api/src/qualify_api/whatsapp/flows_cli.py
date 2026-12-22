@@ -34,8 +34,9 @@ from qualify_api.auth.invites import signup_base_url
 from qualify_api.tenancy.models import Tenant
 from qualify_api.whatsapp.campaigns import PostgresCampaignRepository
 from qualify_api.whatsapp.client import WhatsAppApiError, WhatsAppClient
-from qualify_api.whatsapp.flow_builder import load_default_spec, parse_spec
+from qualify_api.whatsapp.flow_builder import FlowSpecError, load_default_spec, parse_spec
 from qualify_api.whatsapp.flow_endpoint import sells_anything
+from qualify_api.whatsapp.flow_errors import from_spec_error
 from qualify_api.whatsapp.flow_keys import FlowKeyBusy, production_flow_key_service
 from qualify_api.whatsapp.flows import (
     SENDABLE_FLOW_STATUSES,
@@ -251,6 +252,9 @@ def main(
                 live=live,
             )
         )
+    except FlowSpecError as exc:
+        print(f"{exc.code}: {from_spec_error(exc).message}; nothing done", file=sys.stderr)
+        return EXIT_REFUSED
     except WhatsAppApiError as exc:
         print(f"Meta refused: {exc}", file=sys.stderr)
         for line in (exc.meta_text, exc.error_data_details):

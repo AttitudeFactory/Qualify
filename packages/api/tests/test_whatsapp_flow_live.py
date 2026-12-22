@@ -89,7 +89,9 @@ class Phone:
                 assert isinstance(data[name], str)
                 continue
             for item in data[name]:
-                assert set(item) == set(model["items"]["properties"])
+                known = set(model["items"]["properties"])
+                assert {"id", "title"} <= set(item) <= known  # Meta: `description` is optional
+                assert set(item) == known or item["title"] == "Jugo"  # the one without a price
                 assert all(isinstance(v, str) for v in item.values())
         self._show(reply["screen"], data)
 
@@ -159,12 +161,13 @@ def test_the_default_form_from_opening_to_a_readable_order() -> None:
     phone = Phone(SPEC, AREPA, JUGO)
     assert [o["title"] for o in phone.options("producto")] == ["Arepa — $ 6.000", "Jugo"]
     phone.next(producto="p-arepa")
-    assert phone.texts() == ["Arepa — $ 6.000 COP"]
+    assert phone.texts() == ["Arepa — $ 6.000 COP c/u"]
     assert [o["id"] for o in phone.options("cantidad")] == ["1", "2", "3"]  # its stock
     phone.back()  # asks for the products again
     assert phone.current == "PRODUCTO"
     phone.next(producto="p-arepa")
     phone.next(cantidad="2")
+    assert phone.texts() == ["Arepa — $ 6.000 COP c/u", "Cantidad", "2"]
     phone.next(entrega="envio", notas="sin queso")
     assert phone.params is not None
     assert (phone.params["product_id"], phone.params["unit_price"]) == ("p-arepa", "6000.00")
@@ -175,7 +178,7 @@ def test_a_form_with_only_product_and_quantity_ends_in_a_confirmation() -> None:
     phone = Phone(ONLY_BASICS, JUGO)
     phone.next(producto="p-jugo")
     phone.next(cantidad="4")
-    assert phone.texts() == ["Jugo", "¿Cuántos?", "4"]
+    assert phone.texts() == ["Jugo", "Cantidad", "4"]
     phone.next()
     assert _order(phone, ONLY_BASICS) == "Pedido: 4 × Jugo"
 
@@ -185,7 +188,7 @@ def test_several_steps_keep_their_answers_and_drop_the_emptied_one() -> None:
     assert [s["title"] for s in phone.json["screens"]] == [
         "Tu producto",
         "Cantidad",
-        "Cuánto",
+        "Datos de tu pedido",  # it asked the quantity: «Cuánto» no longer fits
         "Entrega",
         "Final",
     ]
@@ -193,6 +196,7 @@ def test_several_steps_keep_their_answers_and_drop_the_emptied_one() -> None:
     phone.next(cantidad="1")
     phone.next(extra_1="Ajo")
     phone.next(entrega="retiro")
+    assert phone.texts() == ["Arepa — $ 6.000 COP c/u", "Cantidad", "1"]
     phone.next(extra_2=True)
     text = _order(phone, SEVERAL_STEPS)
     assert text.startswith("Pedido: 1 × Arepa") and "Salsa: Ajo" in text and "Acepto: Sí" in text
@@ -204,7 +208,8 @@ def test_stock_that_ran_out_meanwhile_is_said_on_the_last_screen() -> None:
     phone.next(cantidad="3")
     phone.offer = replace(phone.offer, products=(replace(AREPA, stock=1),))
     phone.next(entrega="retiro")
-    assert phone.params is None and "solo queda 1" in (phone.error or "")
+    assert phone.params is None
+    assert phone.error == "De «Arepa» solo queda 1. Vuelve hasta «Cantidad» y elige 1."
 
 
 @pytest.mark.parametrize("spec", [SPEC, ONLY_BASICS, SEVERAL_STEPS])
@@ -216,7 +221,14 @@ def test_the_rest_of_the_contract(spec: FormSpec) -> None:
     assert [s["id"] for s in screens if s.get("refresh_on_back")] == ["CANTIDAD"]
     assert [s["id"] for s in screens if s.get("terminal")] == [screens[-1]["id"]]
     assert all("data" not in s for s in screens[2:])
-    assert screens[-1]["layout"]["children"][-1]["label"] == "Enviar pedido"
+    assert [s["title"] for s in screens][:2] == ["Tu producto", "Cantidad"]  # as the errors say
+    *_, product, caption, number, footer = screens[-1]["layout"]["children"]
+    assert [c["type"] for c in (product, caption, number)] == [
+        "TextBody",
+        "TextCaption",
+        "TextBody",
+    ]
+    assert footer["label"] == "Enviar pedido"
     assert set(form["routing_model"]) == {s["id"] for s in screens}
     assert form["routing_model"][screens[-1]["id"]] == []
 
@@ -225,6 +237,20 @@ def test_a_screen_named_like_ours_is_refused() -> None:
     clash = replace(SPEC, screens=(replace(SPEC.screens[0], id="CANTIDAD"),))
     with pytest.raises(FlowSpecError):
         compile_live_spec(clash)
+
+
+def _with_extras(count: int) -> FormSpec:
+    extras = [_f("text", f"Dato {n}") for n in range(count)]
+    return _spec(("Pedido", [PRODUCT, QUANTITY]), ("Datos", extras))
+
+
+def test_a_last_screen_without_room_for_the_summary_is_refused() -> None:
+    """Meta's 50 components: the summary takes 3 and the button 1."""
+    last = compile_live_spec(_with_extras(46))["screens"][-1]
+    assert len(last["layout"]["children"]) == 50
+    with pytest.raises(FlowSpecError) as refused:
+        compile_live_spec(_with_extras(47))
+    assert (refused.value.code, refused.value.screen) == ("too_many_fields", 1)
 
 
 # --- at Meta ----------------------------------------------------------------------------------
@@ -357,6 +383,19 @@ def test_cli_live_is_not_published_with_nothing_on_sale(
     assert code == flows_cli.EXIT_USAGE and world.meta.calls == calls
     assert "no product on sale" in capsys.readouterr().err
     assert _live_cli(world, monkeypatch, fixed, on_sale=False) == 0  # a DRAFT reaches nobody
+
+
+@pytest.mark.parametrize("args", [("--publish",), ("--dry-run",)])
+def test_cli_says_when_the_form_is_too_long_for_live(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+) -> None:
+    monkeypatch.setenv("QUALIFY_PUBLIC_URL", "https://q.test")
+    world = World()
+    fixed = [world.run(_with_extras(47), publish=True).flow]
+    calls = list(world.meta.calls)
+    assert _live_cli(world, monkeypatch, fixed, *args) == flows_cli.EXIT_REFUSED
+    assert "el paso 2 tiene demasiados datos" in capsys.readouterr().err
+    assert world.meta.calls == calls
 
 
 def test_without_the_flag_nothing_live_is_made(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -256,8 +256,11 @@ health check de Meta.
 **Construido en E-4 (m-25379653):**
 
 - **Compilador.** `flow_builder.compile_live_spec` arma el Flow en vivo con ese contrato (JSON 7.3,
-  `data_api_version` 4.0, `routing_model`). Si el formulario del dueño solo pide producto y cantidad,
-  se añade una pantalla final «Confirma tu pedido». Una prueba maneja el JSON compilado con las
+  `data_api_version` 4.0, `routing_model`). La última pantalla muestra el resumen (producto con
+  precio y cantidad) justo antes de «Enviar pedido»: ocupa 3 de los 50 componentes de Meta, y si no
+  cabe el comando se niega antes de llamar a Meta. Si el formulario solo pide producto y cantidad, se
+  añade la pantalla «Confirma tu pedido». Una pantalla del dueño que perdió el producto o la cantidad
+  se titula «Datos de tu pedido». Una prueba maneja el JSON compilado con las
   respuestas reales del endpoint, desde que se abre hasta que el pedido se lee.
 - **Cómo se activa.** Solo el operador, por número:
   `just wa-flow-create --tenant <uuid> [--phone <id>] --live [--publish] [--dry-run]`. Apagado por

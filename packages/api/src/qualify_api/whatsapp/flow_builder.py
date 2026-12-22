@@ -31,6 +31,12 @@ DATA_API_VERSION: Final = "4.0"
 #: The two screens `flow_endpoint` fills.
 SCREEN_PRODUCT: Final = "PRODUCTO"
 SCREEN_QUANTITY: Final = "CANTIDAD"
+#: Their titles, which the endpoint's messages name.
+TITLE_PRODUCT: Final = "Tu producto"
+TITLE_QUANTITY: Final = "Cantidad"
+#: An owner's screen that lost its product or quantity: its own title may name them.
+TITLE_REST: Final = "Datos de tu pedido"
+CHOOSE_PRODUCT: Final = "Elige un producto. Si quieres más de uno, escríbenos por el chat."
 
 # --- Meta's limits (from the docs; none verified live yet, F-7 fixes them on the test WABA)
 _COMPONENTS_DOC: Final = "https://developers.facebook.com/docs/whatsapp/flows/reference/components"
@@ -413,35 +419,41 @@ def _options(**example: str) -> dict[str, Any]:
 
 def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
     """The Flow JSON of the live form: the contract in `flow_endpoint`'s docstring. The
-    owner's screens follow `PRODUCTO` and `CANTIDAD`, without those two fields."""
+    owner's screens follow `PRODUCTO` and `CANTIDAD`, without those two fields; the last one
+    ends with the order's summary. `FlowSpecError` when that summary does not fit."""
     labels = {f.kind: f.label for s in spec.screens for f in s.fields}
-    own = [
-        FormScreen(s.id, s.title, tuple(f for f in s.fields if f.kind not in _REQUIRED_KINDS))
-        for s in spec.screens
-    ]
-    own = [s for s in own if s.fields]
+    own: list[FormScreen] = []
+    last_index = 0
     for index, screen in enumerate(spec.screens):
         if screen.id in (SCREEN_PRODUCT, SCREEN_QUANTITY):
             raise FlowSpecError("invalid_screen_id", index)
+        rest = tuple(f for f in screen.fields if f.kind not in _REQUIRED_KINDS)
+        if rest:
+            title = screen.title if len(rest) == len(screen.fields) else TITLE_REST
+            own.append(FormScreen(screen.id, title, rest))
+            last_index = index
     if own:
         screens = compile_spec(FormSpec(spec.spec_version, tuple(own)))["screens"]
     else:  # nothing else to ask: the customer confirms
         footer = {"type": "Footer", "label": "Enviar pedido", "on-click-action": {}}
-        summary = [
-            {"type": "TextSubheading", "text": f"${{screen.{SCREEN_QUANTITY}.data.resumen}}"},
-            {"type": "TextCaption", "text": labels["quantity"]},
-            {"type": "TextBody", "text": f"${{screen.{SCREEN_QUANTITY}.form.cantidad}}"},
-        ]
         screens = [
             {
                 "id": "CONFIRMAR",
                 "title": "Confirma tu pedido",
                 "terminal": True,
-                "layout": {"type": "SingleColumnLayout", "children": [*summary, footer]},
+                "layout": {"type": "SingleColumnLayout", "children": [footer]},
             }
         ]
+    children = screens[-1]["layout"]["children"]
+    children[-1:-1] = [
+        {"type": "TextBody", "text": f"${{screen.{SCREEN_QUANTITY}.data.resumen}}"},
+        {"type": "TextCaption", "text": TITLE_QUANTITY},
+        {"type": "TextBody", "text": f"${{screen.{SCREEN_QUANTITY}.form.cantidad}}"},
+    ]
+    if len(children) > MAX_COMPONENTS_PER_SCREEN:
+        raise FlowSpecError("too_many_fields", last_index)
     # The last button asks the endpoint, which checks the order again and closes the form.
-    last = screens[-1]["layout"]["children"][-1]
+    last = children[-1]
     last["on-click-action"] = {
         "name": "data_exchange",
         "payload": last["on-click-action"].get("payload", {})
@@ -454,10 +466,10 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
     }
     product = _live_screen(
         SCREEN_PRODUCT,
-        "Tu producto",
+        TITLE_PRODUCT,
         {
-            "mensaje": _example("Elige tu producto."),
-            "productos": _options(id="1", title="Arepa — $ 6.000", description="Arepa"),
+            "mensaje": _example(CHOOSE_PRODUCT),
+            "productos": _options(id="1", title="Arepa — $ 6.000", description="$ 6.000 COP"),
         },
         [
             {"type": "TextBody", "text": "${data.mensaje}"},
@@ -473,15 +485,15 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
     )
     quantity = _live_screen(
         SCREEN_QUANTITY,
-        "Cantidad",
+        TITLE_QUANTITY,
         {
-            "resumen": _example("Arepa — $ 6.000 COP"),
+            "resumen": _example("Arepa — $ 6.000 COP c/u"),
             "precio": _example("6000.00"),
             "moneda": _example("COP"),
             "cantidades": _options(id="1", title="1"),
         },
         [
-            {"type": "TextSubheading", "text": "${data.resumen}"},
+            {"type": "TextBody", "text": "${data.resumen}"},
             {
                 "type": "Dropdown",
                 "name": "cantidad",
