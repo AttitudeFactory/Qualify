@@ -91,6 +91,7 @@ from qualify_api.claude_tools import (
     ledger_sink,
     messages_create,
     request_bytes,
+    tool_uses,
     worst_turn_usd,
 )
 from qualify_api.creative import brand_style
@@ -113,10 +114,11 @@ from qualify_api.creative.brand_style_samples import (
     sample_content,
 )
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.brand_style_texts import name_problems, tone_problems
+from qualify_api.creative.brand_style_texts import claims_something, name_problems, tone_problems
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
+    CHECK_TOOL,
     unsupported,
 )
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND
@@ -394,17 +396,45 @@ def check_candidate(raw: Any, inputs: StyleInputs, *, logo: str, library_version
     return proposal
 
 
+NAME_SLOT: Final = "nombre"
+
+
+class _Heard:
+    """A client that remembers the last answer: `unsupported` does not say whether a text it
+    accepts had its claims proven or had none listed."""
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+        self._answer: Any = None
+
+    @property
+    def messages(self) -> _Heard:
+        return self
+
+    def create(self, **kwargs: Any) -> Any:
+        self._answer = self._client.messages.create(**kwargs)
+        return self._answer
+
+    def claims(self, slot: str) -> bool:
+        """Whether the check listed any claim of this text."""
+        for use in tool_uses(self._answer):
+            if use.name == CHECK_TOOL and isinstance(use.input, Mapping):
+                return bool(use.input.get(slot))
+        return False
+
+
 def candidate_words(raw: Mapping[str, Any]) -> dict[str, str]:
     """What the owner or a customer reads of a candidate that the model wrote."""
     tone = raw["tone"]
-    words = {"nombre": raw["name"]}
+    words = {NAME_SLOT: raw["name"]}
     words |= {f"etiqueta_{piece}": text for piece, text in (tone.get("tags") or {}).items()}
     words |= {f"cinta_{i}": text for i, text in enumerate(tone.get("ticker") or [], 1)}
     return words
 
 
 def known_facts(inputs: StyleInputs) -> dict[str, Any]:
-    """What the business said about itself: the only proof of a claim."""
+    """What the owner saved about the business: the only proof of a claim. Nothing Claude wrote
+    in this round, or shown in an earlier one, may ever be here."""
     return {
         "negocio": inputs.business_name,
         "a_que_se_dedica": inputs.sector,
@@ -420,25 +450,34 @@ def check_words(
     *,
     client: Any,
     sleep: Callable[[float], None],
-    budget: Callable[[Decimal], DollarMeter] = DollarMeter,
 ) -> dict[str, Any]:
     """The verdict on a candidate's words, as it is stored: `claims` by text, or None with the
-    `error` when there was no complete answer. Never raises."""
+    `error` when there was no complete answer. Never raises.
+
+    A text where our own rules see a claim needs the check to have seen one too: an empty list
+    for it verifies nothing, so it counts as unproven."""
+    words = candidate_words(raw)
+    seen = [slot for slot, text in words.items() if claims_something(text, name=slot == NAME_SLOT)]
     attribution = Attribution(tenant_id=one.tenant_id, feature=CHECK_FEATURE, brand_id=one.brand_id)
     for wait in (*CHECK_WAITS, None):
-        meter, spending = Meter(CHECK_MODEL), budget(CHECK_CAP_USD)
+        heard = _Heard(client)
+        meter, spending = Meter(CHECK_MODEL), DollarMeter(CHECK_CAP_USD)
         claims: dict[str, list[str]] | None = None
         error, free = None, False
         try:
             claims = unsupported(
-                candidate_words(raw),
+                words,
                 known_facts(one.inputs),
-                client=client,
+                client=heard,
                 attribution=attribution,
                 budget=spending,
                 meter=meter,
             )
+            for slot in seen:
+                if not heard.claims(slot):
+                    claims.setdefault(slot, []).append(f"«{words[slot]}» was not verified")
         except Exception as exc:  # noqa: BLE001 — whatever it was, the words were not checked
+            claims = None
             error, free = (
                 f"{type(exc).__name__} {_status_of(exc) or ''}".strip(),
                 _nothing_created(exc),

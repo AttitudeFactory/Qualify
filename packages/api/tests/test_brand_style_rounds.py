@@ -966,6 +966,36 @@ def test_a_name_that_offers_something_is_dropped_without_paying_a_check(world: W
     assert done.discarded[0].reasons[0].startswith("copy: name")
 
 
+def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World) -> None:
+    said = "Hecho a mano cada mañana."
+    world.material = replace(world.material, owner_words=[said])
+    claim = {"tone__ticker": ["Hecho a mano"]}  # the owner did say it
+    world.claude.answer = [proposal(1, **claim), proposal(2)]
+    world.ask("a")
+    done = world.work()
+    assert [a.n for a in done.accepted] == [2]
+    assert done.discarded[0].reasons == ("claims: cinta_1: «Hecho a mano» was not verified",)
+    world.checker.finds = {"Hecho a mano": "Hecho a mano"}  # now the check quotes it
+    world.claude.answer = [proposal(3, **claim)]
+    world.ask("b")
+    assert [a.n for a in world.work().accepted] == [1]
+
+
+def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
+    world.material = replace(world.material, seen=[{"nombre": "Todo es fruta"}])
+    world.ask()
+    world.work()
+    text = json.dumps(world.checker.facts, ensure_ascii=False)
+    assert set(world.checker.facts) == {
+        "negocio",
+        "a_que_se_dedica",
+        "lugar",
+        "productos",
+        "lo_que_escribio_el_dueno",
+    }
+    assert not any(words in text for words in ("fruta", "Estilo 1", "Pide el tuyo", "Cercano"))
+
+
 def test_the_check_reads_every_text_beside_what_the_owner_said(world: World) -> None:
     world.ask()
     world.work()

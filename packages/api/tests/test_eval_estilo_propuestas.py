@@ -52,7 +52,10 @@ def _paid(
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch, run: ModuleType, tmp_path: Path) -> None:
     monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "test")
-    monkeypatch.setattr(run, "SPENT", tmp_path / "gasto.jsonl")
+    spent = tmp_path / "ledger" / "gasto.jsonl"
+    monkeypatch.setattr(run, "SPENT", spent)
+    spent.parent.mkdir()
+    spent.touch()
 
 
 def test_without_authorization_it_only_quotes(
@@ -143,8 +146,24 @@ def test_two_runs_at_once_are_refused(run: ModuleType, tmp_path: Path) -> None:
         _paid(run, tmp_path, offline.Claude())
 
 
-def test_the_real_purse_is_one_file_of_the_repo() -> None:
-    assert (RUN.parent / "gasto.jsonl").exists()
+def test_the_ledger_is_outside_every_checkout_and_only_a_flag_creates_it(
+    run: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fresh = importlib.util.spec_from_file_location("estilo_propuestas_fresh", RUN)
+    assert fresh is not None and fresh.loader is not None
+    module = importlib.util.module_from_spec(fresh)
+    fresh.loader.exec_module(module)
+    assert module.SPENT == Path.home() / ".qualify-evals" / "estilo_propuestas.jsonl"
+    claude, missing = offline.Claude(), tmp_path / "new" / "gasto.jsonl"
+    monkeypatch.setattr(run, "SPENT", missing)
+    assert run.main([]) == 0  # quoting needs no ledger, and creates none
+    with pytest.raises(SystemExit):
+        _paid(run, tmp_path, claude)
+    assert not claude.calls and not missing.exists()
+    _paid(run, tmp_path, claude, "--create-ledger")
+    spent = run.Purse(missing, run.TOTAL_CAP_USD).spent
+    run.main(["--create-ledger"])
+    assert run.Purse(missing, run.TOTAL_CAP_USD).spent == spent > 0
 
 
 def test_an_error_is_a_row_and_the_run_goes_on(run: ModuleType, tmp_path: Path) -> None:

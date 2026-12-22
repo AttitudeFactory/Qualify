@@ -159,6 +159,17 @@ def name_problems(name: str, support: ContextSupport) -> list[str]:
     ]
 
 
+_NOTHING = OwnerData.of([])
+
+
+def claims_something(text: str, *, name: bool = False) -> bool:
+    """Whether our rules see a fact in `text`, true or not. Of a style's `name`, only offers."""
+    kinds = claims_in(text, product_names=()).types
+    if name:
+        return bool(_OFFERS & kinds)
+    return bool(kinds or invented(text, _NOTHING) or product_claims(text, ()))
+
+
 def tone_problems(
     tone: Mapping[str, object], owner: OwnerData, support: ContextSupport
 ) -> list[str]:

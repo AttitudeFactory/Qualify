@@ -4,10 +4,11 @@ the database and a folder instead of R2.
 
 It SPENDS MONEY (Claude Opus 5.5, ~US$0.24 a round). Without `--i-have-spend-authorization` it
 only quotes. `TOTAL_CAP_USD` is a hard cap on EVERY run together, whatever its `--out`:
-`gasto.jsonl`, next to this file, keeps what each call may cost before it is sent and what it
-cost after (the `Purse` of `capa_estilo`), so an interrupted call counts for its whole quote. A
-round starts only if its own guard (US$0.50) still fits. The verdict rule and the dev/test split
-are in `README.md`, written before any run.
+one ledger outside every checkout (`SPENT`) keeps what each call may cost before it is sent and
+what it cost after (the `Purse` of `capa_estilo`), so an interrupted call counts for its whole
+quote. Only `--create-ledger` creates it, and without it nothing is spent. A round starts only if
+its own guard (US$0.50) still fits. The verdict rule and the dev/test split are in `README.md`,
+written before any run.
 
     just eval-estilo-propuestas
     just eval-estilo-propuestas --split dev --images <dir> --out <dir> --i-have-spend-authorization
@@ -58,7 +59,8 @@ def _capa_estilo() -> ModuleType:
 Purse = _capa_estilo().Purse
 #: Every run together, ever.
 TOTAL_CAP_USD = Decimal("2.00")
-SPENT = HERE / "gasto.jsonl"
+#: Outside every checkout: another worktree would start again from zero.
+SPENT = Path.home() / ".qualify-evals" / "estilo_propuestas.jsonl"
 EXPECTED_USD = Decimal("0.24")
 TENANT = UUID("a0000000-0000-4000-8000-0000250425e0")
 TRAITS = 5
@@ -330,11 +332,17 @@ def main(
     parser.add_argument("--out", type=Path, help="outside the repo")
     parser.add_argument("--max-usd", type=Decimal, default=TOTAL_CAP_USD)
     parser.add_argument("--render-url", default="http://localhost:3200")
+    parser.add_argument(
+        "--create-ledger", action="store_true", help=f"once, on a new machine: {SPENT}"
+    )
     parser.add_argument("--i-have-spend-authorization", action="store_true")
     args = parser.parse_args(argv)
     if args.max_usd > TOTAL_CAP_USD:
         parser.error(f"--max-usd cannot pass US${TOTAL_CAP_USD}")
     cases, cap = load_cases(args.split, args.only), br.round_cap_usd()
+    if args.create_ledger:
+        SPENT.parent.mkdir(parents=True, exist_ok=True)
+        SPENT.touch()  # one that exists keeps what it says
     purse = Purse(SPENT, args.max_usd)
     print(
         f"{len(cases)} rounds ({args.split}), {PROPOSALS_PROMPT_VERSION}: "
@@ -343,6 +351,8 @@ def main(
     )
     if not args.i_have_spend_authorization:
         return 0
+    if not SPENT.is_file():
+        parser.error(f"{SPENT} is missing: what was spent is unknown (--create-ledger)")
     if args.images is None or args.out is None:
         parser.error("a paid run needs --images and --out")
     if args.out.resolve().is_relative_to(HERE.parents[3]):

@@ -46,10 +46,11 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 
 - **Costo [H]:** ~US$0,24 por ronda (SISVIS-003: US$0,225–0,260), más ~US$0,002 de la revisión de sus
   textos con Haiku. Dev ~US$0,48, test ~US$0,97, las dos ~US$1,45.
-- **Tope: US$2,00 para todas las corridas juntas**, sea cual sea la `--out`. `gasto.jsonl`, en esta
-  carpeta, anota el máximo de cada llamada antes de enviarla y lo que costó después: una llamada
-  interrumpida cuenta por su cotización. Una ronda no empieza si su guardia de US$0,50 no cabe. Hay que
-  correr siempre desde la misma copia del repo y subir ese archivo.
+- **Tope: US$2,00 para todas las corridas juntas**, sea cual sea la `--out` o la copia del repo.
+  `~/.qualify-evals/estilo_propuestas.jsonl` anota el máximo de cada llamada antes de enviarla y lo que
+  costó después: una llamada interrumpida cuenta por su cotización. Una ronda no empieza si su guardia de
+  US$0,50 no cabe. Si ese archivo falta, **no se gasta nada**. Se crea una sola vez, con
+  `--create-ledger`; borrarlo o correr en otro computador pierde la cuenta.
 - **Imágenes**, fuera del repo: `<caso>/logo.png` y `<caso>/<n>.jpg`, una por producto en el orden de
   `cases.json`. Fotos de mínimo 1.000 px de lado corto, sin texto ni caras encima. En los casos con
   `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.

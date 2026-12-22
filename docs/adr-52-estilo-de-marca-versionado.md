@@ -480,8 +480,9 @@ producción.
   está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
   haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo («Apto para
   celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión con Haiku
-  de m-25042550 (`style_check`), una llamada por candidata. Si encuentra algo que el dueño no dijo, o no
-  contesta, la candidata no se muestra. Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de
+  de m-25042550 (`style_check`), una llamada por candidata. Solo prueba una afirmación lo que el dueño
+  guardó, nunca un texto de Claude. Si encuentra algo que el dueño no dijo, o no contesta, la candidata
+  no se muestra; tampoco si nuestras reglas ven una afirmación y la revisión no la menciona. Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de
   los US$0,50 y se anota antes de pedirla, así que nunca se pide dos veces.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
