@@ -18,6 +18,7 @@ completo probado en local a ancho de teléfono.
 | Fecha | Qué | US$ | Acumulado |
 |---|---|---|---|
 | 2026-12-22 | RECORTE-004: 18 llamadas a Seedream 5.0 pro (m-25192168) | 0,81 | 0,81 |
+| 2026-12-22 | SISVIS-003: 3 rondas de Claude Opus 5.5 y lecturas de ScrapeCreators (m-25195545) | 0,74 | 1,55 |
 
 Presupuesto previsto: RECORTE-004 US$1 · SISVIS-003 US$1,50 · m-25042550 US$1 · m-25042555 US$2 ·
 primera ronda del encendido ~US$2 (producción, 2026-12-22: 13 negocios, 5 con logo; 20 fotos de
@@ -27,15 +28,15 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | en curso |
-| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto, revisiones aprobadas; espera CI |
+| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; CI en rojo por un import de almacenamiento fuera del módulo permitido, corrección pendiente |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en curso |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); en construcción (`feat/m-25042545-volver-estilo`) |
 | 2 | Cargar Bianki | hilo principal | espera la comparación |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | en curso |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | UX lista (`eval-out/specs/`, local); espera (a) |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
-| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); en revisión (opus); después, medición (US$1) |
-| 3 | m-25195545 medición SISVIS-003 (tope US$1,50) | data-scientist-fde (opus) | en curso |
+| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); revisado (opus): corregir datos inventados, caída a la capa genérica y la medición antes de gastar; espera cupo |
+| 3 | m-25195545 medición SISVIS-003 | data-scientist-fde (opus) | **1 de 3 negocios pasa**, 2 de 12 propuestas publicables; falta el juicio del fundador y el PR de documentación (`docs/m-25195545-sisvis-003`) |
 | 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
@@ -52,3 +53,5 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 - m-25017300: una sola dirección por negocio, por ahora.
 - Resuelto 2026-12-22: Docker se llenó y se colgó; con tu permiso se reinició y se borró la caché de compilación (22,7 GB según Docker). Quedaron 8,8 GB libres dentro de Docker.
 - m-25042546: las imágenes del estilo (patrones de fondo) quedan en la Galería del negocio y los selectores las ofrecen como fotos. Se construye así, con el título «Imagen del estilo de tu marca». ¿Las ocultamos de los selectores de fotos? Recomendación: sí, en una historia aparte.
+- m-25195545 / m-25042555: ¿cuándo se proponen estilos con fotos de las redes? Medido: solo sale bien si el negocio tiene una foto propia y limpia de un producto (≥1000 px); si no, conviene pedírsela. Cambia tu decisión F3 del 2026-12-01, así que m-25042555 no usa fotos de redes hasta que respondas.
+- m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
