@@ -224,6 +224,7 @@ whatsapp-smoke *args:
 # docs/diseno-whatsapp-flows-produccion.md §1). Calls Meta for real; --publish cannot be undone.
 # Locally always against the test WABA. --phone only when the business has several numbers.
 #   just wa-flow-create --tenant <uuid> [--phone <phone_number_row_id>] [--publish] [--dry-run]
+#   just wa-flow-create --tenant <uuid> --deprecate-replaced [--dry-run]   # forms replaced 7+ days ago
 wa-flow-create *args:
     uv run --no-sync python -m qualify_api.whatsapp.flows_cli {{args}}
 
