@@ -47,6 +47,8 @@ from qualify_api.creative.context_ai import (
 )
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.image_pipeline.layer import layer_enabled
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -76,6 +78,7 @@ from qualify_api.creative.voice_service import NotProposed, UnknownBrandKit, Unk
 from qualify_api.stock.keys import is_stock_key
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
 from qualify_creative.creations import (
+    REQUEST_OWN_PHOTO,
     CreationNotOffered,
     CreationPrice,
     is_presenter_request,
@@ -186,6 +189,7 @@ from .creative_provider import (
     default_brand_id,
     draft_detail,
     draft_queue,
+    edit_image_text,
     edit_variant,
     enhance_generator_context,
     final_video_state,
@@ -242,6 +246,7 @@ from .creative_vm import (
     DraftSummaryVM,
     DraftVM,
     HashtagIdeaVM,
+    ImageTextSlideVM,
     KitFormVM,
     ReadinessVM,
     RouteOptionVM,
@@ -380,6 +385,15 @@ _ALIGN_VIEW_JS = (
     " scroller.scrollBy({top: delta, behavior: smooth ? 'smooth' : 'auto'}); }"
     " };"
 )
+
+
+def _image_layer_offered(tenant_id: str) -> bool:
+    """Whether «Usar mi foto» may be shown: the image layer is on for THIS business (the
+    same rule the server refuses with, `ContentService._resolve_own_photo`)."""
+    try:
+        return layer_enabled(tenant_id=UUID(tenant_id)) if tenant_id else layer_enabled()
+    except ValueError:
+        return False
 
 
 def _scroll_to_view() -> rx.event.EventSpec:
@@ -1807,6 +1821,9 @@ class CreativeState(rx.State):
     #: (product, background) are optional since 2026-10-12 — the mode (`AdImageMode`)
     #: is derived from what was uploaded (`_ad_mode`), not picked.
     ad_scene_prompt: str = ""
+    #: «Usar mi foto» (m-25017286): the advertising image is the owner's one photo with
+    #: the text on it — no image model (`AdImageMode.OWN_PHOTO`). Off by default.
+    ad_own_photo: bool = False
     voice_id: str = ""
     avatar_source: str = "ai"
     avatar_prompt: str = ""
@@ -2769,6 +2786,8 @@ class CreativeState(rx.State):
             and not self.edit_blocking
             and not self.edit_mode
             and not self.version_loading
+            # m-25017288: never approved while the words on its image are being changed
+            and self.image_text_position < 0
             # founder 2026-10-24: approving counts the videos — not without enough left
             and not self.approve_videos_short
         )
@@ -17748,11 +17767,55 @@ class CreativeState(rx.State):
             self.voice_gender = value
         self._sync_voice()
 
+    @rx.var
+    def own_photo_offered(self) -> bool:
+        """«Usar mi foto» is offered for an advertising image with exactly one photo, while
+        the image layer is on (the text goes on the photo only through it). The server
+        checks again for this business (`ContentService._resolve_own_photo`)."""
+        return (
+            self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) == 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
+    @rx.var
+    def own_photo_needs_one(self) -> bool:
+        """An advertising image with two or more photos: «Usar mi foto» takes only one."""
+        return (
+            self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) > 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
+    @rx.var
+    def own_photo_on(self) -> bool:
+        return self.ad_own_photo and self.own_photo_offered
+
+    @rx.event
+    def set_ad_own_photo(self, value: bool) -> None:
+        self.ad_own_photo = bool(value)
+
+    def _loaded_tenant(self) -> str:
+        """The business the creation screen was loaded for ("" before it loaded)."""
+        identity = self._create_loaded_identity
+        return str(identity[0]) if identity else ""
+
+    def _own_photo_in(self) -> bool:
+        return (
+            self.ad_own_photo
+            and self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) == 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
     def _ad_mode(self) -> str:
         """`AdImageMode` for the advertising image, from the photos it has: both, one
         of them, or the scene alone (§ 2026-10-12: no photo is required). The catalog
         product chosen first counts as its product photo (2026-10-14) — before, with no
-        upload the mode was the scene alone and the catalog's photos were dropped."""
+        upload the mode was the scene alone and the catalog's photos were dropped.
+        «Usar mi foto» on, with its one photo: `own_photo`."""
+        if self._own_photo_in():
+            return "own_photo"
         has_product = bool(self.media_product_keys or self._catalog_photos_in())
         if has_product and self.media_background_key:
             return "both"
@@ -18993,6 +19056,10 @@ class CreativeState(rx.State):
         clip is priced at ITS length (`clip_duration`, m-24851828), with its reference
         videos and sound as the brief will carry them."""
         kind = self.brief_kind
+        if self._own_photo_in():
+            # m-25017286 (ADR 49 #12): «Usar mi foto» uses no creation — the same rule
+            # `weight_for` charges with
+            return CreationPrice(REQUEST_OWN_PHOTO, 0, videos=0)
         clip = kind == "clip"
         slides = self.carousel_slides if kind == "carousel" else []
         animated = [s for s in slides if s.get("source") == "animated"]
@@ -19540,6 +19607,9 @@ class CreativeState(rx.State):
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()
+            if media["ad_mode"] == "own_photo":
+                # the owner's photo as it is: no background, no other image (m-25017286)
+                media["background_key"] = None
         if kind == "carousel":
             # round 12: «Tus fotos» shared out among the slides (`_carousel_brief_slides`)
             photos, roles, slides = self._carousel_brief_slides(bool(media["background_key"]))
@@ -19624,6 +19694,7 @@ class CreativeState(rx.State):
         self.avatar_prompt = ""
         self.human_avatar_prompt = ""
         self.ad_scene_prompt = ""
+        self.ad_own_photo = False
         self._forget_context_versions()  # the scene's cards go with the scene
         self.avatar_image_key = ""
         self.avatar_image_name = ""
@@ -20092,6 +20163,12 @@ class CreativeState(rx.State):
             self.edit_saving = False
             self.edit_conflict = False
             self._edit_revision = None
+            self.image_text_position = -1
+            self.image_text_saving = False
+        elif not self.image_text_saving and all(
+            s.position != self.image_text_position for s in vm.image_texts
+        ):
+            self.image_text_position = -1  # that image can no longer be changed
         self.draft = vm
         current = {v.variant_id for v in vm.variants}
         if self.selected_variant_id not in current:
@@ -20100,6 +20177,115 @@ class CreativeState(rx.State):
             self._fill_edit_fields()
 
     version_loading: bool = False
+
+    # -- the words on the image (m-25017288) ----------------------------------
+
+    #: the image being changed (its position), -1 = the form is closed
+    image_text_position: int = -1
+    image_text_title: str = ""
+    image_text_subtitle: str = ""
+    image_text_call: str = ""
+    image_text_saving: bool = False
+    image_text_error: str = ""
+    _image_text_layer: str = ""
+
+    @rx.var
+    def image_text_form(self) -> ImageTextSlideVM:
+        """The open image's fields (which ones its design carries, and their limits)."""
+        slides = self.draft.image_texts if self.draft is not None else ()
+        return next(
+            (s for s in slides if s.position == self.image_text_position),
+            ImageTextSlideVM(position=-1, button_label="", layer_id=""),
+        )
+
+    @rx.event
+    def start_image_text(self, position: int) -> None:
+        if self.draft is None or self.edit_mode or self.image_text_saving:
+            return
+        slide = next((s for s in self.draft.image_texts if s.position == position), None)
+        if slide is None:
+            return
+        self.image_text_position = slide.position
+        self._image_text_layer = slide.layer_id
+        self.image_text_title = slide.title
+        self.image_text_subtitle = slide.subtitle
+        self.image_text_call = slide.call_phrase
+        self.image_text_error = ""
+
+    @rx.event
+    def set_image_text_title(self, value: str) -> None:
+        self.image_text_title = value
+
+    @rx.event
+    def set_image_text_subtitle(self, value: str) -> None:
+        self.image_text_subtitle = value
+
+    @rx.event
+    def set_image_text_call(self, value: str) -> None:
+        self.image_text_call = value
+
+    @rx.event
+    def cancel_image_text(self) -> None:
+        if not self.image_text_saving:
+            self.image_text_position = -1
+            self.image_text_error = ""
+
+    @rx.event(background=True)
+    async def save_image_text(self) -> AsyncIterator[rx.event.EventSpec]:
+        """Compose the image again with the owner's words. A refusal keeps the form open
+        with what they typed; nothing changed on the publication."""
+        async with self:
+            form = self.image_text_form
+            if self.image_text_saving or self.draft is None or form.position < 0:
+                return
+            self.image_text_saving = True
+            self.image_text_error = ""
+            draft_id, layer_id = self._route_draft_id(), self._image_text_layer
+            typed = (
+                ("title", form.has_title, self.image_text_title),
+                ("subtitle", form.has_subtitle, self.image_text_subtitle),
+                ("call_phrase", form.has_call_phrase, self.image_text_call),
+            )
+            texts = {name: value for name, offered, value in typed if offered}
+        error, notice = "", ""
+        try:
+            ids = await self._session_ids()
+            if ids is None or draft_id is None:
+                error = _NO_SESSION
+            else:
+                tenant_id, _, user_id = ids
+                try:
+                    notice = await asyncio.to_thread(
+                        lambda: edit_image_text(
+                            tenant_id,
+                            draft_id,
+                            user_id,
+                            position=form.position,
+                            layer_id=UUID(layer_id),
+                            texts=texts,
+                        )
+                    )
+                except ValueError as exc:
+                    error = str(exc)
+                except SQLAlchemyError as exc:
+                    logger.error("image text edit failed: %s", type(exc).__name__)
+                    error = _DB_ERROR
+        finally:
+            async with self:
+                self.image_text_saving = False
+        async with self:
+            if self._route_draft_id() != draft_id:
+                return
+            self.image_text_error = error
+            if not error:
+                self.image_text_position = -1
+                self.just_approved = False
+        if error:
+            return
+        await self._reload_detail()
+        if notice:
+            yield rx.toast.success(notice)
+            yield PendingState.refresh_now  # the piece may be back in «Por aprobar»
 
     @rx.event(background=True)
     async def view_version(self, requested_version_id: str) -> None:
@@ -20564,6 +20750,8 @@ class CreativeState(rx.State):
                 self.action_error = _NO_SESSION
             return
         tenant_id, _, user_id = ids
+        # m-25017288: what is on screen goes with the approval
+        seen = (draft.images_seen,) if draft.images_seen else ()
         try:
             if draft.viewing_previous_version:
                 vm = await asyncio.to_thread(
@@ -20573,11 +20761,22 @@ class CreativeState(rx.State):
                     UUID(variant.variant_id),
                     user_id,
                     UUID(draft.viewed_version_id),
+                    *seen,
                 )
             else:
                 vm = await asyncio.to_thread(
-                    approve_draft, tenant_id, draft_uuid, UUID(variant.variant_id), user_id
+                    approve_draft,
+                    tenant_id,
+                    draft_uuid,
+                    UUID(variant.variant_id),
+                    user_id,
+                    *seen,
                 )
+        except ApprovalUnseen as exc:
+            await self._reload_detail()  # the images as they are now, then the reason
+            async with self:
+                self.action_error = exc.detail
+            return
         except ValueError as exc:
             async with self:
                 self.action_error = str(exc)

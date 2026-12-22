@@ -31,6 +31,9 @@ import {
   type VideoTextProps,
 } from './templates/video_text/VideoText';
 import seasonalVideoManifest from '../templates/seasonal_video/manifest.json';
+import brandStillManifest from '../templates/brand_still/manifest.json';
+import {BrandStill} from './templates/brand_still/BrandStill';
+import type {BrandStillProps, Format as BrandStillFormat} from './templates/brand_still/types';
 import {
   FPS as SEASONAL_VIDEO_FPS,
   SeasonalVideo,
@@ -141,6 +144,33 @@ const videoTextDefaults: VideoTextProps = {
   texts: {text: 'Pan recién horneado todos los días', place: 'bottom', layout_id: 'scrim', layout_version: 3},
 };
 
+// m-25042547: `brand_still` v1 — one recipe of a brand style (data, ADR 52) + the owner's slot
+// data. Studio defaults are a synthetic style (no client data); the service always sends its own.
+const brandStillDefaults = (format: BrandStillFormat): BrandStillProps => ({
+  system: {
+    schema_version: 0, id: 'demo-style', version: 1, brand: 'Demo', name: 'Demo', style_family: 'demo', rationale: '',
+    provenance: {source: 'transcribed', created_at: '2026-12-21'},
+    colors: {background: '#1F3A5F', background_alt: '#2E5A8A', surface: '#FFF8E7', on_surface: '#1F3A5F', ink: '#FFF8E7', accent: '#F2B134', on_accent: '#1F3A5F', shadow: '#0F1E33', pop: '#3E7CB1'},
+    typography: {display: {family: 'Poppins', weight: 800, uppercase: true}, body: {family: 'Inter', weight: 700}, label: {family: 'Inter', weight: 900, uppercase: true}},
+    background: {base: 'radial', layers: [{kind: 'rays', color: 'pop', opacity: 0.35}]},
+    tone: {voice: ''},
+    recipes: {hours: {format, blocks: [{type: 'text_stack', box: [0.06, 0.2, 0.88, 0.5], align: 'center', items: [{type: 'headline', text: 'Nuestro horario'}, {type: 'flag', text: '8:00 AM <<a>> 6:00 PM'}]}]}},
+  },
+  recipe: 'hours',
+  content: {},
+});
+const brandStillCompositions = (): React.ReactNode[] =>
+  Object.entries(brandStillManifest.outputs).map(([port, spec]) => (
+    <Still
+      key={spec.composition}
+      id={spec.composition}
+      component={BrandStill}
+      width={spec.width}
+      height={spec.height}
+      defaultProps={{...brandStillDefaults(spec.format as BrandStillFormat), meta: {templateId: 'brand_still', version: brandStillManifest.version, port}}}
+    />
+  ));
+
 // ED-13 (m-25029108): `video_text` v2 — the same text block on four backgrounds, the brand's
 // own font file, and the `backdrop`/`letters` ports «Letra por letra» lays apart. v1 stays.
 const videoTextV2Compositions = (): React.ReactNode[] =>
@@ -233,6 +263,7 @@ export const RemotionRoot: React.FC = () => {
         calculateMetadata={seasonalVideoMetadata}
       />
       {layerStillCompositions()}
+      {brandStillCompositions()}
       <Still
         id={VIDEO_TEXT_OVERLAY.composition}
         component={VideoText}
