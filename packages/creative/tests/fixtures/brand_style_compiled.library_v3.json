@@ -372,7 +372,7 @@
        0.47,
        0.335,
        0.6,
-       0.48
+       0.46
       ],
       "z": 3,
       "slot": "product"
@@ -730,10 +730,10 @@
      {
       "type": "stamp",
       "box": [
-       0.8,
-       0.725,
-       0.17,
-       0.17
+       0.79,
+       0.7,
+       0.19,
+       0.19
       ],
       "z": 7,
       "slot": "product.stamp",
@@ -764,7 +764,7 @@
         "max_ref_chars": 14,
         "size_with": {
          "slot": "product.price_ref",
-         "size": 54
+         "size": 50
         }
        }
       ]
@@ -884,7 +884,7 @@
        0.07,
        0.33,
        0.34,
-       0.3
+       0.235
       ],
       "z": 6,
       "align": "left",
@@ -900,14 +900,14 @@
      {
       "type": "stamp",
       "box": [
-       0.76,
-       0.635,
+       0.09,
+       0.575,
        0.19,
        0.107
       ],
       "z": 7,
       "slot": "product.stamp",
-      "rotate_deg": 10,
+      "rotate_deg": -10,
       "max_chars": [
        6,
        10
@@ -916,10 +916,10 @@
      {
       "type": "sparkle",
       "box": [
-       0.12,
-       0.64,
-       0.07,
-       0.04
+       0.84,
+       0.7,
+       0.08,
+       0.045
       ],
       "z": 4
      },
@@ -927,9 +927,9 @@
       "type": "text_stack",
       "box": [
        0.07,
-       0.692,
-       0.6,
-       0.101
+       0.695,
+       0.75,
+       0.098
       ],
       "z": 6,
       "align": "left",
@@ -1037,9 +1037,9 @@
       "type": "text_stack",
       "box": [
        0.08,
-       0.78,
-       0.53,
-       0.12
+       0.765,
+       0.55,
+       0.14
       ],
       "z": 6,
       "align": "left",
@@ -1048,8 +1048,8 @@
        {
         "type": "note",
         "slot": "idea.note",
-        "size": 34,
-        "max_chars": 36
+        "size": 32,
+        "max_chars": 30
        }
       ]
      },
@@ -1121,9 +1121,9 @@
       "type": "text_stack",
       "box": [
        0.07,
-       0.215,
+       0.21,
        0.86,
-       0.54
+       0.535
       ],
       "z": 6,
       "align": "left",
@@ -1137,7 +1137,7 @@
        {
         "type": "headline",
         "slot": "idea.title",
-        "size": 132,
+        "size": 130,
         "space_before": 16
        },
        {
@@ -1152,9 +1152,9 @@
       "type": "text_stack",
       "box": [
        0.07,
-       0.78,
-       0.56,
-       0.115
+       0.755,
+       0.57,
+       0.15
       ],
       "z": 6,
       "align": "left",
@@ -1163,8 +1163,8 @@
        {
         "type": "note",
         "slot": "idea.note",
-        "size": 34,
-        "max_chars": 36
+        "size": 32,
+        "max_chars": 30
        }
       ]
      },
@@ -1299,7 +1299,7 @@
        0,
        0,
        1,
-       0.72
+       0.67
       ],
       "z": 1,
       "slot": "idea.photo",
@@ -1322,17 +1322,17 @@
        {
         "color": "background",
         "alpha": 0,
-        "at": 32
+        "at": 36
        },
        {
         "color": "background",
         "alpha": 0.92,
-        "at": 50
+        "at": 52
        },
        {
         "color": "background",
         "alpha": 1,
-        "at": 62
+        "at": 60
        },
        {
         "color": "background",
@@ -1368,9 +1368,9 @@
       "type": "text_stack",
       "box": [
        0.055,
-       0.515,
+       0.53,
        0.89,
-       0.445
+       0.43
       ],
       "z": 6,
       "align": "left",
@@ -1384,14 +1384,14 @@
        {
         "type": "headline",
         "slot": "idea.title",
-        "size": 94,
+        "size": 92,
         "space_before": 16
        },
        {
         "type": "body",
         "slot": "idea.text",
         "size": 38,
-        "space_before": 20
+        "space_before": 18
        }
       ]
      }

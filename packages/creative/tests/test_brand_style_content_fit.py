@@ -184,7 +184,7 @@ def test_the_letters_of_every_family_and_weight_are_measured() -> None:
 
 def test_a_closing_line_longer_than_its_box_is_known_before_drawing() -> None:
     document = _in("Archivo", 600) | {"recipes": {}}
-    short, wordy = "Cuéntanos cómo lo guardas tú", "Cuéntanos en los comentarios cómo lo guardas tú"
+    short, wordy = "Cuéntanos cómo lo guardas tú", "Cuéntanos en los comentarios cómo lo guardas"
     for piece in ("idea", "idea_square"):
         fits = fitting_recipes(document, piece, {"idea": {"title": "Pan", "note": short}})
         assert len(fits) == 3 and not any(fits.values())

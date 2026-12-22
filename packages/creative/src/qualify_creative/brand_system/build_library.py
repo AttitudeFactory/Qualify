@@ -872,7 +872,7 @@ def _idea(title: int, text: int, gap: int) -> list[dict]:
     ]
 
 
-_NOTE = _i("note", slot="idea.note", size=34, max_chars=36)
+_NOTE = _i("note", slot="idea.note", size=32, max_chars=30)
 
 _V3_PRODUCT: list[dict] = [
     _variant(
@@ -880,7 +880,7 @@ _V3_PRODUCT: list[dict] = [
         "4:5",
         [
             _b("glow", (0.38, 0.27, 0.76, 0.6), 1, colors=["accent"]),
-            _b("product", (0.47, 0.335, 0.6, 0.48), 3, slot="product"),
+            _b("product", (0.47, 0.335, 0.6, 0.46), 3, slot="product"),
             _logo((0.81, 0.035, 0.13, 0.104), [0.06, 0.022, 0.5, 0.045], [0.81, 0.035, 0.13, 0.2]),
             _titled((0.06, 0.05, 0.73, 0.26), [0.06, 0.09, 0.73, 0.235], 128),
             _seal((0.79, 0.742, 0.19, 0.152), 10),
@@ -930,7 +930,7 @@ _V3_PRODUCT: list[dict] = [
                 valign="center",
                 items=[
                     _i("body", slot="product.description", size=36, max_chars=80),
-                    _price(72, 16),
+                    _price(72, 16, with_ref=60),
                 ],
             ),
             _b("ticker", (0, 0.925, 1, 0.06), 8, slot="ticker"),
@@ -957,14 +957,14 @@ _V3_COMPANIONS: list[dict] = [
                 valign="center",
                 items=[_i("body", slot="product.description", size=38)],
             ),
-            _seal((0.8, 0.725, 0.17, 0.17), 10),
+            _seal((0.79, 0.7, 0.19, 0.19), 10),
             _b(
                 "text_stack",
                 (0.06, 0.745, 0.61, 0.16),
                 6,
                 align="left",
                 valign="center",
-                items=[_price(74, 0, with_ref=54)],
+                items=[_price(74, 0, with_ref=50)],
             ),
             _b("ticker", (0, 0.915, 1, 0.065), 8, slot="ticker"),
         ],
@@ -975,7 +975,7 @@ _V3_COMPANIONS: list[dict] = [
         [
             _logo((0.43, 0.025, 0.14, 0.14), [0.25, 0.05, 0.5, 0.062], [0.43, 0.012, 0.14, 0.16]),
             _b("product", (0.2, 0.18, 0.6, 0.395), 2, slot="product"),
-            _seal((0.72, 0.4, 0.17, 0.17), -8),
+            _seal((0.74, 0.39, 0.19, 0.19), -8),
             _b("sparkle", (0.1, 0.26, 0.07, 0.07), 4),
             _b("sparkle", (0.86, 0.2, 0.06, 0.06), 4),
             _b(
@@ -1003,19 +1003,19 @@ _V3_COMPANIONS: list[dict] = [
                 turn=-6,
             ),
             _titled((0.225, 0.045, 0.73, 0.265), [0.06, 0.095, 0.88, 0.225], 96),
-            _b("product", (0.2, 0.325, 0.6, 0.385), 2, slot="product"),
-            _seal((0.72, 0.54, 0.17, 0.17), 12),
+            _b("product", (0.2, 0.325, 0.6, 0.36), 2, slot="product"),
+            _seal((0.75, 0.5, 0.19, 0.19), 12),
             _b("sparkle", (0.09, 0.42, 0.07, 0.07), 4),
             _b("sparkle", (0.85, 0.38, 0.07, 0.07), 4),
             _b(
                 "text_stack",
-                (0.08, 0.725, 0.84, 0.25),
+                (0.08, 0.698, 0.84, 0.285),
                 6,
                 align="center",
                 valign="center",
                 items=[
-                    _i("body", slot="product.description", size=36, max_chars=80),
-                    _price(68, 14),
+                    _i("body", slot="product.description", size=35, max_chars=72),
+                    _price(68, 14, with_ref=52),
                 ],
             ),
         ],
@@ -1031,17 +1031,17 @@ _V3_COMPANIONS: list[dict] = [
             _titled((0.07, 0.156, 0.69, 0.159), [0.07, 0.2, 0.86, 0.117], 108),
             _b(
                 "text_stack",
-                (0.07, 0.33, 0.34, 0.3),
+                (0.07, 0.33, 0.34, 0.235),
                 6,
                 align="left",
                 valign="center",
                 items=[_i("body", slot="product.description", size=40)],
             ),
-            _seal((0.76, 0.635, 0.19, 0.107), 10),
-            _b("sparkle", (0.12, 0.64, 0.07, 0.04), 4),
+            _seal((0.09, 0.575, 0.19, 0.107), -10),
+            _b("sparkle", (0.84, 0.7, 0.08, 0.045), 4),
             _b(
                 "text_stack",
-                (0.07, 0.692, 0.6, 0.101),
+                (0.07, 0.695, 0.75, 0.098),
                 6,
                 align="left",
                 valign="center",
@@ -1085,19 +1085,19 @@ _V3_COMPANIONS: list[dict] = [
                 turn=-6,
             ),
             _titled((0.25, 0.156, 0.68, 0.154), [0.07, 0.2, 0.86, 0.112], 108),
-            _b("product", (0.14, 0.315, 0.72, 0.31), 2, slot="product"),
-            _seal((0.76, 0.53, 0.19, 0.107), 12),
+            _b("product", (0.14, 0.315, 0.72, 0.287), 2, slot="product"),
+            _seal((0.77, 0.5, 0.19, 0.107), 12),
             _b("sparkle", (0.05, 0.42, 0.07, 0.04), 4),
             _b("sparkle", (0.88, 0.36, 0.07, 0.04), 4),
             _b(
                 "text_stack",
-                (0.08, 0.636, 0.84, 0.157),
+                (0.08, 0.613, 0.84, 0.18),
                 6,
                 align="center",
                 valign="center",
                 items=[
-                    _i("body", slot="product.description", size=38, max_chars=80),
-                    _price(80, 18, with_ref=64),
+                    _i("body", slot="product.description", size=37, max_chars=72),
+                    _price(80, 18, with_ref=54),
                 ],
             ),
         ],
@@ -1119,7 +1119,7 @@ _V3_COMPANIONS: list[dict] = [
             ),
             _b(
                 "text_stack",
-                (0.08, 0.78, 0.53, 0.12),
+                (0.08, 0.765, 0.55, 0.14),
                 6,
                 align="left",
                 valign="center",
@@ -1186,15 +1186,15 @@ _V3_COMPANIONS: list[dict] = [
             _b("sparkle", (0.85, 0.06, 0.08, 0.08), 4),
             _b(
                 "text_stack",
-                (0.07, 0.215, 0.86, 0.54),
+                (0.07, 0.21, 0.86, 0.535),
                 6,
                 align="left",
                 valign="center",
-                items=_idea(132, 42, 26),
+                items=_idea(130, 42, 26),
             ),
             _b(
                 "text_stack",
-                (0.07, 0.78, 0.56, 0.115),
+                (0.07, 0.755, 0.57, 0.15),
                 6,
                 align="left",
                 valign="center",
@@ -1222,7 +1222,7 @@ _V3_COMPANIONS: list[dict] = [
             ),
             _b(
                 "text_stack",
-                (0.25, 0.815, 0.54, 0.14),
+                (0.235, 0.805, 0.55, 0.16),
                 6,
                 align="center",
                 valign="center",
@@ -1345,7 +1345,7 @@ _V3_COMPANIONS: list[dict] = [
         [
             _b(
                 "photo",
-                (0, 0, 1, 0.72),
+                (0, 0, 1, 0.67),
                 1,
                 slot="idea.photo",
                 focus=[0.5, 0.42],
@@ -1353,20 +1353,20 @@ _V3_COMPANIONS: list[dict] = [
                 veil=_veil(
                     ("shadow", 0.45, 0),
                     ("shadow", 0, 14),
-                    ("background", 0, 32),
-                    ("background", 0.92, 50),
-                    ("background", 1, 62),
+                    ("background", 0, 36),
+                    ("background", 0.92, 52),
+                    ("background", 1, 60),
                     ("background", 1, 100),
                 ),
             ),
             _logo((0.055, 0.05, 0.14, 0.14), [0.055, 0.05, 0.48, 0.075], [0.055, 0.045, 0.12, 0.2]),
             _b(
                 "text_stack",
-                (0.055, 0.515, 0.89, 0.445),
+                (0.055, 0.53, 0.89, 0.43),
                 6,
                 align="left",
                 valign="center",
-                items=_idea(94, 38, 20),
+                items=_idea(92, 38, 18),
             ),
         ],
     ),
