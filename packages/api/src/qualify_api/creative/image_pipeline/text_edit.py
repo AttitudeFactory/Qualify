@@ -23,8 +23,10 @@ creation, and Pillow only converts the PNG.
   when it painted one slide of several (m-25384385).
 - **Not here:** a published piece (D3 makes a new version; whether publishing it again
   consumes a creation is open), a Reel (a video), a piece without a stored base (ADR 49 §8.5),
-  a change of layout, a slide drawn with the brand's style (`_Slide.styled`: `layer_still`
-  must never redraw it; m-25192166 draws it with its pinned version).
+  a change of layout.
+- **A slide drawn with the brand's style** (`_Slide.styled`) is held, written and approved as
+  any other; its fields, its checks and its drawing are `style_text_edit`'s, with the version it
+  pins (ADR 52 §2.7). `layer_still` never redraws it.
 """
 
 from __future__ import annotations
@@ -212,6 +214,8 @@ class TextSlide:
     price: str = ""
     #: the design takes the subtitle or the call phrase, not both
     one_of: bool = False
+    #: it prints the business's saved data (hours, address, payment methods, phone)
+    facts: bool = False
 
 
 @dataclass(frozen=True)
@@ -237,10 +241,19 @@ class _Slide:
     spec: dict[str, Any]
     model_id: str
     prompt_version: str
+    #: "" for a styled slide: its files are in its layer (`spec["files"]`)
     base_key: str
     base_sha256: str
-    #: drawn with the brand's style: its words cannot be changed here yet
-    styled: bool = False
+    layout_version: int = LAYOUT_VERSION
+    #: what a slide drawn with the brand's style pins (ADR 52 §2.7); None: `layer_still`'s
+    style_version_id: UUID | None = None
+    recipe_variant_id: str | None = None
+    recipe_library_version: int | None = None
+    cutout_id: UUID | None = None
+
+    @property
+    def styled(self) -> bool:
+        return self.style_version_id is not None
 
 
 @dataclass(frozen=True)
@@ -312,7 +325,7 @@ def _refusal(draft: orm.ContentDraft | None, events: list[CalendarEvent]) -> str
 
 
 def _slides(session: Session, draft: orm.ContentDraft) -> dict[int, _Slide]:
-    """The active version's composed stills whose layer and base photo are both at hand."""
+    """The active version's composed stills whose layer and files are both at hand."""
     version = session.get(orm.PieceVersion, draft.active_version_id)
     if version is None:
         return {}
@@ -338,7 +351,11 @@ def _slides(session: Session, draft: orm.ContentDraft) -> dict[int, _Slide]:
             key = base.object_key if base is not None and base.state == "stored" else None
         else:  # «Usar mi foto»: the owner's own photo
             key = str(params.get("own_photo_key") or "") or None
-        if not key or not sha:
+        if styled:  # it draws the files of its layer, which may not include the photo
+            files = leaf.spec.get("files")
+            if files is None or not all(file.get("key") for file in files.values()):
+                continue
+        elif not key or not sha:
             continue
         out[asset.position] = _Slide(
             brand_id=draft.brand_id,
@@ -353,9 +370,13 @@ def _slides(session: Session, draft: orm.ContentDraft) -> dict[int, _Slide]:
             spec=dict(leaf.spec),
             model_id=leaf.model_id or str(params.get("layer_model_id") or ""),
             prompt_version=leaf.prompt_version or str(params.get("layer_prompt_version") or ""),
-            base_key=key,
+            base_key=key or "",
             base_sha256=sha,
-            styled=styled,
+            layout_version=leaf.layout_version,
+            style_version_id=leaf.style_version_id,
+            recipe_variant_id=leaf.recipe_variant_id,
+            recipe_library_version=leaf.recipe_library_version,
+            cutout_id=leaf.cutout_id,
         )
     return out
 
@@ -372,7 +393,8 @@ def _one_of(spec: Mapping[str, Any]) -> bool:
 
 
 def _price_on(slide: _Slide) -> str:
-    if not slide.spec.get("price_ref"):
+    printed = slide.params.get("catalog_price_label") if slide.styled else None
+    if not (printed or slide.spec.get("price_ref")):
         return ""
     return "typed" if slide.params.get("price_status") == "edited" else "product"
 
@@ -403,7 +425,24 @@ def _slots(spec: Mapping[str, Any], title_family: str) -> tuple[TextSlot, ...]:
     return tuple(out)
 
 
-def text_slides(brands: BrandService, *, tenant_id: UUID, draft_id: UUID) -> tuple[TextSlide, ...]:
+def _styled_slide(producer: MediaProducer, tenant_id: UUID, slide: _Slide) -> TextSlide | None:
+    from qualify_api.creative.image_pipeline import style_text_edit  # noqa: PLC0415 - it imports us
+
+    try:
+        design = style_text_edit.read_design(producer, tenant_id, slide)
+        slots = style_text_edit.fields(design, slide.spec)
+        facts = style_text_edit.prints_facts(design, slide.spec)
+    except Exception:  # noqa: BLE001 - one button less, never the piece's screen
+        logger.warning("the texts of a styled image are unreadable", exc_info=True)
+        return None
+    if not slots:
+        return None
+    return TextSlide(slide.position, slide.leaf_id, slots, price=_price_on(slide), facts=facts)
+
+
+def text_slides(
+    producer: MediaProducer, brands: BrandService, *, tenant_id: UUID, draft_id: UUID
+) -> tuple[TextSlide, ...]:
     """The images whose words can be changed now, () when none can (the screen offers
     nothing then)."""
     if not layer_enabled(tenant_id=tenant_id):
@@ -412,23 +451,21 @@ def text_slides(brands: BrandService, *, tenant_id: UUID, draft_id: UUID) -> tup
         draft = session.get(orm.ContentDraft, draft_id)
         if _refusal(draft, _events(session, draft_id)) is not None:
             return ()
-        found = {p: slide for p, slide in _slides(session, draft).items() if not slide.styled}
+        found = _slides(session, draft)
     if not found:
         return ()
     kit = brands.kit(tenant_id=tenant_id, brand_id=next(iter(found.values())).brand_id)
     if kit is None:
         return ()
-    return tuple(
-        TextSlide(
-            position=position,
-            layer_id=slide.leaf_id,
-            slots=slots,
-            price=_price_on(slide),
-            one_of=_one_of(slide.spec),
-        )
-        for position, slide in sorted(found.items())
-        if (slots := _slots(slide.spec, kit.typeface))
-    )
+    out: list[TextSlide] = []
+    for position, slide in sorted(found.items()):
+        if slide.styled:
+            if (styled := _styled_slide(producer, tenant_id, slide)) is not None:
+                out.append(styled)
+        elif slots := _slots(slide.spec, kit.typeface):
+            price, one_of = _price_on(slide), _one_of(slide.spec)
+            out.append(TextSlide(position, slide.leaf_id, slots, price=price, one_of=one_of))
+    return tuple(out)
 
 
 # -- the new layer -------------------------------------------------------------------------
@@ -482,12 +519,13 @@ def _text_problems(new: Mapping[str, Any], old: Mapping[str, Any], kit: BrandKit
         problems.append("Usa «¡…!» una sola vez en la imagen.")
     if _one_of(new) and new.get("subtitle") and new.get("call_phrase"):
         problems.append("En este diseño cabe el subtítulo o la invitación a comprar, no los dos.")
-    written = CopyPayload(
-        hook="",
-        caption="\n".join(str(new.get(n) or "") for n in ("title", "subtitle")),
-        cta=str(new.get("call_phrase") or ""),
-    )
-    for failure in check_hard_rules(written, kit):
+    return problems + forbidden_words((str(new.get(name) or "") for name in SLOTS), kit)
+
+
+def forbidden_words(texts: Iterable[str], kit: BrandKit) -> list[str]:
+    """What the image's texts say that the brand does not allow, in the owner's words."""
+    problems: list[str] = []
+    for failure in check_hard_rules(CopyPayload(hook="", caption="\n".join(texts), cta=""), kit):
         if failure.rule in (RULE_BANNED_WORD, RULE_FORBIDDEN_CLAIM):
             quoted = failure.detail.split("'")[1] if "'" in failure.detail else ""
             problems.append(f"Tu marca no permite decir «{quoted}».")
@@ -840,6 +878,82 @@ def _write(
     )
 
 
+@dataclass
+class _LayerChange:
+    """One image with other words: its checked layer, then its still."""
+
+    producer: MediaProducer
+    tenant_id: UUID
+    draft_id: UUID
+    slide: _Slide
+    kit: BrandKit
+    brief: ContentBrief
+    layer: LayerWrite | None = None
+
+    def already_says(self, texts: Mapping[str, str]) -> bool:
+        wanted = _with_texts(self.slide.spec, texts)
+        return all(wanted.get(name) == self.slide.spec.get(name) for name in SLOTS)
+
+    def layer_for(self, texts: Mapping[str, str]) -> LayerWrite | None:
+        self.layer = _new_layer(self.slide, texts, self.kit)
+        return self.layer
+
+    def draw(self, layer_id: UUID) -> tuple[str, dict[str, Any]]:
+        assert self.layer is not None
+        return _compose(
+            self.producer,
+            tenant_id=self.tenant_id,
+            draft_id=self.draft_id,
+            slide=self.slide,
+            layer=self.layer,
+            layer_id=layer_id,
+            kit=self.kit,
+            brief=self.brief,
+        )
+
+
+@dataclass
+class _StyledChange(_LayerChange):
+    """The same of an image drawn with the brand's style, with the version it pins."""
+
+    def __post_init__(self) -> None:
+        from qualify_api.creative.image_pipeline import style_text_edit  # noqa: PLC0415
+
+        self.styled = style_text_edit
+        self.edit: style_text_edit.Edit | None = None
+        try:
+            self.design = style_text_edit.read_design(self.producer, self.tenant_id, self.slide)
+        except Exception as exc:  # noqa: BLE001 - its style cannot be read now
+            logger.warning("the style of an image is unreadable", exc_info=True)
+            raise TextEditRefused(UNAVAILABLE_TEXT) from exc
+
+    def already_says(self, texts: Mapping[str, str]) -> bool:
+        return not self.styled.with_texts(self.design, self.slide.spec, texts)[1]
+
+    def layer_for(self, texts: Mapping[str, str]) -> LayerWrite | None:
+        self.edit = self.styled.new_edit(
+            self.producer,
+            tenant_id=self.tenant_id,
+            slide=self.slide,
+            design=self.design,
+            texts=texts,
+            kit=self.kit,
+            brief=self.brief,
+        )
+        return self.edit.layer if self.edit is not None else None
+
+    def draw(self, layer_id: UUID) -> tuple[str, dict[str, Any]]:
+        assert self.edit is not None
+        return self.styled.compose_edit(
+            self.producer,
+            tenant_id=self.tenant_id,
+            draft_id=self.draft_id,
+            slide=self.slide,
+            edit=self.edit,
+            layer_id=layer_id,
+        )
+
+
 def edit_text(
     producer: MediaProducer,
     brands: BrandService,
@@ -861,18 +975,20 @@ def edit_text(
         if why := _refusal(draft, _events(session, draft_id)):
             raise TextEditRefused(why)
         slide = _slides(session, draft).get(position)
-    if slide is None or slide.styled:
+    if slide is None:
         raise TextEditRefused(NOT_NOW_TEXT)
     kit = brands.kit(tenant_id=tenant_id, brand_id=slide.brand_id)
     brief = brief_of(slide.brief_id)
     if kit is None or brief is None:
         raise TextEditRefused(NOT_NOW_TEXT)
+    change = (_StyledChange if slide.styled else _LayerChange)(
+        producer, tenant_id=tenant_id, draft_id=draft_id, slide=slide, kit=kit, brief=brief
+    )
     if slide.leaf_id != layer_id:
-        wanted = _with_texts(slide.spec, texts)
-        if slide.parent_id == layer_id and all(wanted.get(n) == slide.spec.get(n) for n in SLOTS):
+        if slide.parent_id == layer_id and change.already_says(texts):
             return TextEditResult(changed=True)  # a repeated tap: it is already there
         raise TextEditRefused(CHANGED_TEXT)
-    layer = _new_layer(slide, texts, kit)
+    layer = change.layer_for(texts)
     if layer is None:
         return TextEditResult(changed=False)
     new_id = uuid.uuid5(_EDIT_NAMESPACE, f"{slide.leaf_id}|{layer.spec_sha256}")
@@ -883,16 +999,7 @@ def edit_text(
         if hold is None:
             return TextEditResult(changed=True)
         try:
-            key, params = _compose(
-                producer,
-                tenant_id=tenant_id,
-                draft_id=draft_id,
-                slide=slide,
-                layer=layer,
-                layer_id=new_id,
-                kit=kit,
-                brief=brief,
-            )
+            key, params = change.draw(new_id)
             return _write(
                 tenant_id=tenant_id,
                 draft_id=draft_id,

@@ -5551,7 +5551,7 @@ class ContentService:
             return ()
         from qualify_api.creative.image_pipeline.text_edit import text_slides
 
-        return text_slides(self._brand, tenant_id=tenant_id, draft_id=draft_id)
+        return text_slides(self._media, self._brand, tenant_id=tenant_id, draft_id=draft_id)
 
     def edit_image_text(
         self,

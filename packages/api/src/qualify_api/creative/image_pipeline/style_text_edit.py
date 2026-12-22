@@ -1,0 +1,662 @@
+"""«Cambiar textos» on an image drawn with the brand's style (ADR 52 §2.7, m-25192166 part 3).
+`text_edit` holds the piece, writes the layer and moves the slide as for any other image; this
+module only knows what a STYLED one is made of.
+
+- **The piece's own design, never today's.** The style version, its library, the recipe, the
+  cutout, the photo and the logo are the ones its layer pins, read by the keys it stored and
+  checked byte by byte. Another style in use now, another logo, or `QUALIFY_BRAND_STYLE` off
+  change nothing here.
+- **The fields are the recipe's written slots** (`read_recipe`), one per line the image draws.
+  Price, hours, address, payment methods and phone are the owner's data: they have no field and
+  stay as printed.
+- **Checked before anything is held or drawn**, cheapest first: lengths and the rules of a free
+  text, the fit in the design (`content_problems`), and last the text checker (`style_check`,
+  Haiku, one call for the texts that changed). What it cannot prove with the owner's saved data
+  goes back to the owner with the phrase quoted; without its answer nothing changes.
+- **No image model and no creation.** The owner's words are never rewritten (founder D1).
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import logging
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
+
+from qualify_creative.brand_system.content_fit import content_problems
+from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
+from qualify_creative.brand_system.render_gate import check_render
+from qualify_creative.brand_system.slots import (
+    RIBBON_PHRASES,
+    SEAL_LIMITS,
+    RecipeSlots,
+    Slot,
+    SlotKind,
+    read_recipe,
+)
+from qualify_creative.layer_spec.schema import _forbidden_title, free_text_problems
+from qualify_creative.layer_spec.text_rules import price_problem
+from qualify_creative.photo.normalize import to_meta_jpeg
+from qualify_creative.render.brand_still import (
+    AssetReader,
+    BrandStillRequest,
+    ComposedBrandStill,
+    asset_ids,
+    canonical_json,
+    compose_brand_still,
+    engine_revision,
+    owner_notes,
+)
+from qualify_creative.schemas import BrandKit, ContentBrief
+from qualify_shared.objects.gate import ObjectNotFound
+
+from qualify_api.claude_tools import (
+    Attribution,
+    DollarMeter,
+    Meter,
+    api_key_from_env,
+    default_client,
+)
+from qualify_api.creative.brand_style import StyleAssetGone, StyleVersion
+from qualify_api.creative.image_pipeline import layer_run, text_edit
+from qualify_api.creative.image_pipeline.base import _image_type
+from qualify_api.creative.image_pipeline.compose_run import RenderUnavailable, _kind
+from qualify_api.creative.image_pipeline.layer import FEATURE, LayerRequest, SlideInput
+from qualify_api.creative.image_pipeline.style_check import (
+    CHECK_MODEL,
+    CHECK_PROMPT_VERSION,
+    CheckResult,
+    check_texts,
+)
+from qualify_api.creative.image_pipeline.style_context import DbStyleContext
+from qualify_api.creative.image_pipeline.style_layer import (
+    _PRICES,
+    StyleLayerRequest,
+    _joined,
+    _key,
+    _Rules,
+    drawable_document,
+)
+from qualify_api.creative.image_pipeline.style_text_rules import _LINK, _MARKUP, masked
+from qualify_api.creative.layer_store import OWNER_EDIT
+from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
+
+if TYPE_CHECKING:
+    from qualify_api.creative.image_pipeline.text_edit import TextSlot, _Slide
+    from qualify_api.creative.media import MediaProducer
+
+logger = logging.getLogger(__name__)
+
+#: What one change may spend on its check [H]: a call costs about US$0.001.
+CHECK_BUDGET_USD = Decimal("0.01")
+#: The owner waits for the check: one short try and one more.
+CHECK_SECONDS = 15.0
+
+#: What the owner reads (qualify-copy-es).
+_NAMES = {
+    SlotKind.LABEL: ("Frase corta",),
+    SlotKind.HEADLINE: ("Título, línea 1", "Título, línea 2"),
+    SlotKind.BODY: ("Texto",),
+    SlotKind.SEAL: ("Sello, texto grande", "Sello, texto pequeño"),
+    SlotKind.RIBBON: tuple(f"Cinta, frase {n + 1}" for n in range(RIBBON_PHRASES)),
+}
+_WHOLE_NAMES = {
+    SlotKind.LABEL: "Frase corta",
+    SlotKind.HEADLINE: "Título",
+    SlotKind.BODY: "Texto",
+    SlotKind.SEAL: "Sello",
+    SlotKind.RIBBON: "Cinta",
+}
+NOT_CHECKED_TEXT = (
+    "No pudimos revisar tu texto ahora. Tu publicación sigue como estaba. "
+    "Inténtalo de nuevo en unos minutos."
+)
+NOT_DRAWN_TEXT = (
+    "No pudimos dibujar la imagen con ese texto. Tu publicación sigue como estaba. "
+    "Prueba con otro texto."
+)
+MARKUP_TEXT = "no uses símbolos como * o |, enlaces ni cuentas con @."
+NEEDS_TITLE_TEXT = "Título: este diseño lo necesita, no puede quedar vacío."
+SEAL_ALONE_TEXT = "Sello: escribe también el texto grande, o deja los dos vacíos."
+NO_EXCLAMATIONS_TEXT = "El estilo de tu marca no usa «¡…!». Quita esos signos."
+ONE_EXCLAMATION_TEXT = "Usa «¡…!» una sola vez en la imagen."
+_TOO_LONG = "no cabe en la imagen. Escríbelo más corto."
+_FILE_NAMES = {
+    "photo": "la foto",
+    "cutout": "la foto de tu producto",
+    "logo": "el logo",
+    "style": "una de las fotos del diseño",
+}
+
+
+def _gone_text(role: str) -> str:
+    what = _FILE_NAMES.get(role, "la foto")
+    return (
+        f"Ya no tenemos {what} con que hicimos esta imagen, así que no podemos cambiar su "
+        "texto. Crea una publicación nueva."
+    )
+
+
+# -- the piece's design --------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Design:
+    """The style version the piece pins, ready to draw, and the slots of its recipe."""
+
+    version: StyleVersion
+    document: Mapping[str, Any]
+    system: BrandVisualSystem
+    slots: RecipeSlots
+
+    @property
+    def recipe(self) -> str:
+        return self.slots.recipe
+
+
+def _context(producer: Any) -> Any:
+    return getattr(producer, "_style_context", None) or DbStyleContext()
+
+
+def read_design(producer: Any, tenant_id: UUID, slide: _Slide) -> Design:
+    assert slide.style_version_id is not None
+    version = _context(producer).version(tenant_id, slide.brand_id, slide.style_version_id)
+    document = drawable_document(version)
+    system = BrandVisualSystem.model_validate(document)
+    return Design(version, document, system, read_recipe(system, str(slide.spec["layout_id"])))
+
+
+def _at(content: Mapping[str, Any], path: str) -> Any:
+    node: Any = content
+    for name in path.split("."):
+        node = node.get(name) if isinstance(node, Mapping) else None
+    return node
+
+
+def _parts(slot: Slot, value: Any) -> tuple[str, ...]:
+    """A slot's value as the lines the owner reads, one per field."""
+    if slot.kind is SlotKind.HEADLINE:
+        first, _, second = str(value or "").partition("|")
+        found = [first, second]
+    elif slot.kind is SlotKind.SEAL:
+        seal = value if isinstance(value, Mapping) else {"big": value}
+        found = [seal.get("big"), seal.get("small")]
+    elif slot.kind is SlotKind.RIBBON:
+        phrases = list(value) if isinstance(value, list | tuple) else []
+        found = phrases + [""] * (RIBBON_PHRASES - len(phrases))
+    else:
+        found = [value]
+    return tuple(_clean(text) for text in found)
+
+
+def _clean(text: Any) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _value(slot: Slot, parts: Sequence[str]) -> Any:
+    """The lines back in the shape the image draws; None when the slot was left empty."""
+    if slot.kind is SlotKind.HEADLINE:
+        return "|".join(line for line in parts if line) or None
+    if slot.kind is SlotKind.SEAL:
+        return {"big": parts[0], "small": parts[1]} if any(parts) else None
+    if slot.kind is SlotKind.RIBBON:
+        return [phrase for phrase in parts if phrase] or None
+    return parts[0] or None
+
+
+def _limits(slot: Slot, count: int) -> tuple[int, ...]:
+    return SEAL_LIMITS if slot.kind is SlotKind.SEAL else (slot.maximum,) * count
+
+
+def _numbered(slots: Sequence[Slot]) -> dict[str, str]:
+    """« 2» after the name of the second title, seal… of one design."""
+    seen: dict[SlotKind, int] = {}
+    out = {}
+    for slot in slots:
+        seen[slot.kind] = seen.get(slot.kind, 0) + 1
+        out[slot.path] = f" ({seen[slot.kind]})" if seen[slot.kind] > 1 else ""
+    return out
+
+
+def _field(slot: Slot, part: int) -> str:
+    return f"{slot.path}#{part}"
+
+
+def fields(design: Design, spec: Mapping[str, Any]) -> tuple[TextSlot, ...]:
+    """What the owner may write on this image, with the design's limits. What the image already
+    says can always be kept."""
+    written = design.slots.written
+    content, numbers = spec["content"], _numbered(written)
+    out = []
+    for slot in written:
+        parts = _parts(slot, _at(content, slot.path))
+        for i, (text, limit) in enumerate(zip(parts, _limits(slot, len(parts)), strict=False)):
+            if not (limit or text):
+                continue
+            names = _NAMES[slot.kind]
+            name = names[i] if i < len(names) else f"{_WHOLE_NAMES[slot.kind]}, frase {i + 1}"
+            out.append(
+                text_edit.TextSlot(
+                    name=_field(slot, i),
+                    label=name + numbers[slot.path],
+                    value=text,
+                    max_chars=max(limit, len(text)),
+                    required=slot.kind is SlotKind.HEADLINE and i == 0,
+                )
+            )
+    return tuple(out)
+
+
+def prints_facts(design: Design, spec: Mapping[str, Any]) -> bool:
+    """Whether the image shows hours, an address, payment methods or a phone."""
+    return any(
+        _at(spec["content"], slot.path)
+        for slot in design.slots.of(
+            SlotKind.HOURS,
+            SlotKind.DAYS,
+            SlotKind.LOCATION,
+            SlotKind.PAYMENT,
+            SlotKind.CONTACT,
+            SlotKind.SIGNATURE,
+        )
+    )
+
+
+def with_texts(
+    design: Design, spec: Mapping[str, Any], texts: Mapping[str, str]
+) -> tuple[dict[str, Any], tuple[Slot, ...]]:
+    """The content with the owner's words, and the slots that changed."""
+    content, changed = copy.deepcopy(dict(spec["content"])), []
+    for slot in design.slots.written:
+        before = _parts(slot, _at(content, slot.path))
+        after = tuple(_clean(texts.get(_field(slot, i), old)) for i, old in enumerate(before))
+        if after == before:
+            continue
+        changed.append(slot)
+        _put(content, slot.path, _value(slot, after))
+    return content, tuple(changed)
+
+
+def _put(content: dict[str, Any], path: str, value: Any) -> None:
+    *parents, last = path.split(".")
+    node = content
+    for name in parents:
+        node = node.setdefault(name, {})
+    if value is None:
+        node.pop(last, None)
+    else:
+        node[last] = value
+
+
+# -- may the owner's words go on the image? -------------------------------------------------
+
+
+def _own_problems(slot: Slot, name: str, value: Any, products: Sequence[str]) -> list[str]:
+    """What is wrong with one changed text by itself, for free."""
+    parts = _parts(slot, value)
+    if slot.kind is SlotKind.HEADLINE and not any(parts):
+        return [NEEDS_TITLE_TEXT]
+    if slot.kind is SlotKind.SEAL and parts[1] and not parts[0]:
+        return [SEAL_ALONE_TEXT]
+    out = []
+    limits = _limits(slot, len(parts))
+    for i, (text, limit) in enumerate(zip(parts, limits, strict=False)):
+        if len(text) > limit:
+            part = _NAMES[slot.kind][i] if i < len(_NAMES[slot.kind]) else name
+            out.append(f"{part}: admite como máximo {limit} caracteres.")
+    whole = _joined(slot, value) if value else ""
+    if _MARKUP.search(whole) or _LINK.search(whole):
+        out.append(f"{name}: {MARKUP_TEXT}")
+    # «Combo 2 dólares» is that product's name and «6 cuotas» a count: neither is a price
+    words = re.sub(r"\b\d{1,2} cuotas?\b", ".", " ".join(masked(whole, products)))
+    named = price_problem(words) is None
+    for problem in free_text_problems(whole) if whole else ():
+        if problem in text_edit._FREE_TEXT_PROBLEMS and not (named and problem in _PRICES):
+            out.append(f"{name}: {text_edit._FREE_TEXT_PROBLEMS[problem]}")
+    if slot.kind is SlotKind.HEADLINE and _forbidden_title(whole):
+        out.append(f"{name}: «{whole}» no dice nada; escribe un título propio.")
+    return list(dict.fromkeys(out))
+
+
+def _exclamations(design: Design, content: Mapping[str, Any]) -> int:
+    return sum(
+        _joined(slot, value).count("!")
+        for slot in design.slots.written
+        if (value := _at(content, slot.path))
+    )
+
+
+def _fit(
+    design: Design, old: Mapping[str, Any], new: Mapping[str, Any], changed: Sequence[Slot]
+) -> list[Slot]:
+    """The changed texts the design cannot draw; what it already could not is not their doing."""
+    before = set(content_problems(design.document, design.recipe, old))
+    if not set(content_problems(design.document, design.recipe, new)) - before:
+        return []
+    found = []
+    for slot in changed:
+        alone = copy.deepcopy(dict(old))
+        _put(alone, slot.path, _at(new, slot.path))
+        if set(content_problems(design.document, design.recipe, alone)) - before:
+            found.append(slot)
+    return found or list(changed)
+
+
+def _evidence(
+    producer: Any,
+    tenant_id: UUID,
+    slide: _Slide,
+    design: Design,
+    brief: ContentBrief,
+) -> tuple[dict[str, Any], tuple[str, ...]]:
+    """What the owner saved, as the text checker reads it, and the products' names."""
+    _writer, _claim, layer_context = layer_run._seams(producer)
+    facts, found = layer_context(tenant_id, slide.brand_id, brief.product_ref)
+    products, price = layer_run.resolve_piece_price(
+        found,
+        price_line=brief.media.price_line,
+        product_ref=brief.product_ref,
+        edited=brief.media.price_edited,
+    )
+    product_id = UUID(price.product_id) if price.product_id else None
+    if product_id is None and len(products) == 1:
+        product_id = products[0].product_id
+    saved = _context(producer).facts(tenant_id, slide.brand_id, product_id)
+    request = StyleLayerRequest(
+        base=LayerRequest(
+            tenant_id=tenant_id,
+            brand_id=slide.brand_id,
+            format=design.slots.format,
+            piece_type=layer_run.piece_type(brief, gallery=False),
+            slides=(SlideInput(0, None),),
+            brand_name=producer._brand_name(tenant_id, slide.brand_id),
+            topic=brief.topic,
+            scene="",
+            hook="",
+            cta="",
+            facts=facts,
+            products=products,
+            price_line=str(slide.params.get("catalog_price_label") or ""),
+        ),
+        style=design.version,
+        sector=saved.sector,
+        product_description=saved.product_description,
+        # as `style_run._prepare`: the topic of a product's piece was written by Claude
+        owner_words=() if brief.product_ref else (brief.topic,),
+        currency_code=saved.currency_code,
+    )
+    rules = _Rules(request, design.system)
+    return rules.evidence, tuple(rules.names)
+
+
+def _client() -> Any:
+    client = default_client(api_key_from_env())
+    return client.with_options(timeout=CHECK_SECONDS, max_retries=1)
+
+
+def _checked(
+    producer: Any,
+    tenant_id: UUID,
+    slide: _Slide,
+    texts: Mapping[str, str],
+    evidence: Mapping[str, Any],
+) -> tuple[CheckResult, dict[str, str]]:
+    """The checker's answer and what it cost. `TextEditRefused` when it did not answer."""
+    if not texts:
+        return CheckResult(), {}
+    budget, meter = DollarMeter(CHECK_BUDGET_USD), Meter(CHECK_MODEL)
+    try:
+        client = (getattr(producer, "_text_check_client", None) or _client)()
+    except Exception as exc:  # noqa: BLE001 - no key: nothing can be checked
+        logger.warning("text check unavailable: %s", type(exc).__name__)
+        raise text_edit.TextEditRefused(NOT_CHECKED_TEXT) from exc
+    found = check_texts(
+        texts,
+        evidence,
+        client=client,
+        attribution=Attribution(
+            tenant_id=tenant_id,
+            brand_id=slide.brand_id,
+            feature=FEATURE,
+            prompt_version=CHECK_PROMPT_VERSION,
+        ),
+        budget=budget,
+        meter=meter,
+    )
+    if found.error is not None:
+        logger.warning("text check failed: %s", type(found.error).__name__)
+        raise text_edit.TextEditRefused(NOT_CHECKED_TEXT) from found.error
+    return found, {
+        "model_id": CHECK_MODEL.model_id,
+        "prompt_version": CHECK_PROMPT_VERSION,
+        "cost_usd": str(found.cost_usd),
+    }
+
+
+def _unproven(name: str, claims: Sequence[str], *, has_product: bool) -> str:
+    said = " y ".join(f"«{_clean(claim)}»" for claim in claims[:2])
+    verb = "no están" if len(claims) > 1 else "no está"
+    why = f"{name}: {said} {verb} en los datos de tu negocio. Escríbelo de otra forma"
+    if has_product:
+        return f"{why} o agrégalo primero a la descripción de tu producto en Galería."
+    return f"{why}."
+
+
+@dataclass(frozen=True)
+class Edit:
+    """The owner's new layer, checked, and the slots it changes."""
+
+    layer: LayerWrite
+    changed: tuple[Slot, ...]
+    design: Design
+    #: which check read the texts and its cost; empty when they were only removed
+    check: Mapping[str, str]
+
+
+def new_edit(
+    producer: MediaProducer,
+    *,
+    tenant_id: UUID,
+    slide: _Slide,
+    design: Design,
+    texts: Mapping[str, str],
+    kit: BrandKit,
+    brief: ContentBrief,
+) -> Edit | None:
+    """The change checked and ready to draw; None when no text is different."""
+    content, changed = with_texts(design, slide.spec, texts)
+    if not changed:
+        return None
+    numbers = _numbered(design.slots.written)
+    names = {s.path: _WHOLE_NAMES[s.kind] + numbers[s.path] for s in changed}
+    evidence, products = _evidence(producer, tenant_id, slide, design, brief)
+    problems = [
+        problem
+        for slot in changed
+        for problem in _own_problems(slot, names[slot.path], _at(content, slot.path), products)
+    ]
+    most = 1 if design.system.tone.exclamations else 0
+    said = _exclamations(design, content)
+    if said > max(most, _exclamations(design, slide.spec["content"])):
+        problems.append(ONE_EXCLAMATION_TEXT if most else NO_EXCLAMATIONS_TEXT)
+    joined = {
+        s: _joined(s, value) for s in design.slots.written if (value := _at(content, s.path))
+    }
+    problems += text_edit.forbidden_words(joined.values(), kit)
+    if not problems:
+        unfit = _fit(design, slide.spec["content"], content, changed)
+        problems += [f"{names[slot.path]}: {_TOO_LONG}" for slot in unfit]
+    if problems:
+        raise text_edit.TextEditRefused(" ".join(problems))
+    asked = {_key(s): (s, joined[s]) for s in changed if s in joined}
+    verdicts, check = _checked(
+        producer, tenant_id, slide, {k: text for k, (_, text) in asked.items()}, evidence
+    )
+    for key, (slot, text) in asked.items():
+        verdict = verdicts.texts[key]
+        if verdict.accepted:
+            continue
+        unproven = list(dict.fromkeys(c.text for c in verdict.claims if c.datum is None))
+        problems.append(
+            _unproven(names[slot.path], unproven or [text], has_product=bool(products))
+        )
+    if problems:
+        raise text_edit.TextEditRefused(" ".join(problems))
+    spec = {**slide.spec, "content": content}
+    layer = LayerWrite(
+        spec=spec,
+        spec_sha256=hashlib.sha256(canonical_json(spec).encode()).hexdigest(),
+        layout_id=design.recipe,
+        layout_version=slide.layout_version,
+        model_id=slide.model_id,
+        prompt_version=slide.prompt_version,
+        style_version_id=slide.style_version_id,
+        recipe_variant_id=slide.recipe_variant_id,
+        recipe_library_version=slide.recipe_library_version,
+        cutout_id=slide.cutout_id,
+    )
+    return Edit(layer, changed, design, check)
+
+
+# -- drawing it ------------------------------------------------------------------------------
+
+
+def _read(producer: Any, key: str, role: str, sha256: str | None = None) -> bytes:
+    try:
+        data = producer._store.read(key)
+    except (FileNotFoundError, ObjectNotFound) as exc:
+        raise text_edit.TextEditRefused(_gone_text(role)) from exc
+    except Exception as exc:  # noqa: BLE001 - it may well be there: the owner tries again
+        logger.warning("a file of the image is unreadable: %s", type(exc).__name__)
+        raise text_edit.TextEditRefused(text_edit.UNAVAILABLE_TEXT) from exc
+    if sha256 is not None and hashlib.sha256(data).hexdigest() != sha256:
+        raise text_edit.TextEditRefused(_gone_text(role))
+    return data
+
+
+def _files(
+    producer: Any, tenant_id: UUID, slide: _Slide, design: Design
+) -> dict[str, tuple[bytes, str]]:
+    """Every file the image draws, by the reference its content or its design names it with."""
+    found = {
+        sha: _read(producer, str(file["key"]), str(file["role"]), sha)
+        for sha, file in slide.spec["files"].items()
+    }
+    if ids := asset_ids(design.document):
+        try:
+            keys = _context(producer).files(tenant_id, slide.brand_id, ids)
+        except StyleAssetGone as exc:
+            raise text_edit.TextEditRefused(_gone_text("style")) from exc
+        found |= {i: _read(producer, keys[i], "style") for i in ids}
+    return {ref: (data, _image_type(data)[0]) for ref, data in found.items()}
+
+
+def _composer(producer: Any) -> Callable[[BrandStillRequest, AssetReader], ComposedBrandStill]:
+    """The render service with short waits: an owner is waiting on this one."""
+    remotion = getattr(producer, "_remotion", None)
+
+    def compose(request: BrandStillRequest, read_asset: AssetReader) -> ComposedBrandStill:
+        if remotion is None:
+            raise RenderUnavailable("no render service configured")
+        return compose_brand_still(
+            remotion.client.bounded(text_edit.RENDER_REQUEST_SECONDS),
+            request,
+            read_asset=read_asset,
+            timeout_seconds=text_edit.RENDER_WAIT_SECONDS,
+            renew_failed=True,  # «Inténtalo de nuevo» must be a new job
+        )
+
+    return getattr(producer, "_style_composer", None) or compose
+
+
+def _require_drawn(slide: _Slide, edit: Edit, still: ComposedBrandStill) -> list[str]:
+    """The image with the new words is good enough to replace the owner's, or `TextEditRefused`.
+    Returns the characters the design's letters do not have, all of them there before."""
+    notes = owner_notes(still.report)
+    if new := [n for n in notes if n not in (slide.params.get("compose_owner_notes") or ())]:
+        raise text_edit.TextEditRefused(" ".join(new))
+    priced = bool(slide.params.get("catalog_price_label"))
+    reasons = check_render(
+        [still.piece_report],
+        {edit.design.recipe: priced},
+        library_version=slide.recipe_library_version,
+    )
+    if not reasons:
+        return notes
+    logger.info("changed text refused by the render gate: %s", "; ".join(reasons)[:500])
+    if priced and not still.piece_report.price_drawn:
+        raise text_edit.TextEditRefused(text_edit.PRICE_DOES_NOT_FIT_TEXT)
+    if len(edit.changed) == 1:
+        raise text_edit.TextEditRefused(f"{_WHOLE_NAMES[edit.changed[0].kind]}: {_TOO_LONG}")
+    raise text_edit.TextEditRefused(text_edit.DOES_NOT_FIT_TEXT)
+
+
+def compose_edit(
+    producer: MediaProducer,
+    *,
+    tenant_id: UUID,
+    draft_id: UUID,
+    slide: _Slide,
+    edit: Edit,
+    layer_id: UUID,
+) -> tuple[str, dict[str, Any]]:
+    """The image drawn with the new words, stored: its key and the slide's new params."""
+    design, layer = edit.design, edit.layer
+    files = _files(producer, tenant_id, slide, design)
+    request = BrandStillRequest(
+        tenant_id=str(tenant_id),
+        draft_id=str(draft_id),
+        style_version_id=str(slide.style_version_id),
+        recipe=design.recipe,
+        document=design.document,
+        content=layer.spec["content"],
+    )
+    try:
+        still = _composer(producer)(request, lambda ref: files[ref])
+    except Exception as exc:  # noqa: BLE001 - classified right here
+        kind = _kind(exc)
+        logger.warning("the image could not be drawn again (%s): %s", kind, type(exc).__name__)
+        refused = NOT_DRAWN_TEXT if kind == "refused" else text_edit.UNAVAILABLE_TEXT
+        raise text_edit.TextEditRefused(refused) from exc
+    notes = _require_drawn(slide, edit, still)
+    jpeg = to_meta_jpeg(still.png)
+    name = f"brand_still/{slide.style_version_id}/{layer_id}/{still.job_id}/{design.recipe}.jpg"
+    try:
+        key = _Saver(producer._store, tenant_id, draft_id, slide.revision)(name, jpeg, JPEG)
+    except _MediaFailed as exc:
+        raise text_edit.TextEditRefused(text_edit.UNAVAILABLE_TEXT) from exc
+    params = {
+        **slide.params,
+        "compose_job_id": still.job_id,
+        "compose_attempt": int(still.provenance.get("attempt") or 0),
+        "compose_engine_revision": int(
+            still.provenance.get("engine_revision") or engine_revision()
+        ),
+        "compose_sha256": hashlib.sha256(jpeg).hexdigest(),
+        "compose_report": still.piece_report.model_dump(mode="json"),
+        "compose_owner_notes": notes,
+        "layer_spec_sha256": layer.spec_sha256,
+        "layer_source": OWNER_EDIT,
+        "text_check": dict(edit.check),
+    }
+    # said of the texts the model wrote, not of these
+    params.pop("layer_safe_title", None)
+    params.pop("layer_check_failed", None)
+    return key, params
+
+
+__all__ = [
+    "Design",
+    "Edit",
+    "compose_edit",
+    "fields",
+    "new_edit",
+    "prints_facts",
+    "read_design",
+    "with_texts",
+]
