@@ -343,7 +343,8 @@ def fit_text(text: str, most: int) -> str:
     if len(sentence) <= most:
         return sentence
     kept = " ".join(_shortened(clean[: most + 1].split(" ")[:-1]))
-    pause = max(kept.rfind(mark) for mark in (",", ";", ":", " y "))  # a clause cut in half says something else
+    # a clause cut in half says something else
+    pause = max(kept.rfind(mark) for mark in (",", ";", ":", " y "))
     return (kept[:pause] if pause >= most / 2 else kept).rstrip(",.;:")
 
 
