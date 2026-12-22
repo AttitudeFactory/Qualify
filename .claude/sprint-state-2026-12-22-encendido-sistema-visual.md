@@ -29,8 +29,8 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
-| 2 | m-25042546 comando que carga un estilo existente | programador (sonnet) | fusionado (#1000, `d15cd80b`); desplegando |
-| 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | PR #1007 abierto, revisado; espera CI (imágenes de arm64 contra x64) |
+| 2 | m-25042546 comando que carga un estilo existente | programador (sonnet) | en producción (#1000), ticket en Done |
+| 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | fusionado (#1007, `413e8a05`); desplegando |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | revisado (opus): 4 correcciones antes del PR (doble registro con dos pestañas, sesión cerrada a media carga, tests, «Listo» falso); espera la prueba en navegador. No encender antes de m-25192166: la tarjeta promete algo que aún no ocurre |
 | 2 | Cargar Bianki | hilo principal | autorizado; espera #1000 y m-25042547 en producción y una simulación limpia allá |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | corrigiendo lo de la revisión; recorte automático apagado en el código hasta que responda el fundador |
@@ -43,7 +43,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
 | 5 | m-25042557, m-25042561, m-25195547, m-25042560 | ver plan | pendiente |
-| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | construido (`fix/m-25381945-error-aprobar-visible`); en revisión, falta el navegador |
+| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | NO fusionar `6621e0f9`: rompe rechazar, ver versiones y cancelar la cola (argumentos por nombre); corrección en cola |
 | 5 | m-25382003 títulos sobre el logo o la foto, textos ilegibles en la biblioteca de estilos (P1, antes de encender) | creative-engineer (opus) | en construcción (`feat/m-25382003-composicion-sin-cruces`, encadenada a m-25042547) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
