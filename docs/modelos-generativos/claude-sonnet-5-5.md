@@ -1,5 +1,8 @@
 # Claude Sonnet 5.5: «Sugerir con IA» del menú de WhatsApp
 
+> Desde el 2026-12-21 estos usos corren en [Claude Sonnet 5.6](claude-sonnet-5-6.md). Lo de abajo
+> describe lo que se midió con Sonnet 5.5.
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |

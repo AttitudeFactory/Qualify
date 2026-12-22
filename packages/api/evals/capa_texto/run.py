@@ -45,6 +45,7 @@ from qualify_api import claude_tools
 from qualify_api.claude_tools import BudgetExhausted, DollarMeter
 from qualify_api.creative.image_pipeline.layer import (
     FREE_IDEA,
+    LAYER_MODEL,
     PRODUCT_PROMOTION,
     BusinessFacts,
     CatalogProduct,
@@ -223,7 +224,7 @@ def main() -> int:
         "invented_text_agreement": f"{agree}/{len(labelled)}",
         "spent_usd": str(meter.spent_usd),
         "calls": len(booked),
-        "model": "claude-sonnet-5-5",
+        "model": LAYER_MODEL.model_id,
     }
     (out / "results.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), "utf-8")
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), "utf-8")
