@@ -743,6 +743,45 @@ def test_after_a_pair_failed_the_owner_chooses_and_paid_rounds_stay_bounded(
     assert paid == br.MAX_PAID_ROUNDS == len(world.claude.calls)
 
 
+@pytest.mark.parametrize(("count", "broken"), [(n, i) for n in (2, 3, 4, 6) for i in range(n)])
+def test_one_bad_photo_never_keeps_the_automatic_round_from_the_good_ones(
+    world: World, count: int, broken: int
+) -> None:
+    """The last photo is the tallest, the one the story takes."""
+    world.material = replace(world.material, photos=[])
+    for n in range(count):
+        world.add_photo(height=1600 if n == count - 1 else 1200)
+    photos = world.material.photos
+    seen = [UUID(p.media_id) for p in photos]
+    bad = photos[broken]
+    world.objects.files[bad.object_key] = b"not an image"
+    asked: list[set[str]] = []
+    for _ in range(br.AUTOMATIC_TRIES):
+        one = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
+        asked.append({p.media_id for p in one.inputs.photos.values()})
+        try:
+            if world.work().status == br.READY:
+                break
+        except ValueError:
+            pass
+    assert bad.media_id not in asked[-1]
+    assert world.repo.rounds[one.id].status == br.READY and len(world.claude.calls) == 1
+
+
+def test_a_photo_known_to_fail_is_not_taken_again_from_an_earlier_round(world: World) -> None:
+    """Not the same photos as the round that failed, but one of them is known to be bad."""
+    bad, good = world.material.photos
+    for key, photos, reason in (
+        ("alone", (bad,), br.PHOTO_UNREADABLE),
+        ("both", (bad, good), br.NOT_STARTED),
+    ):
+        one = world.ask(key, *photos)
+        world.repo.settle(TENANT, one.id, status=br.FAILED, reason=reason, at=NOW)
+    with pytest.raises(br.MissingMinimum) as again:
+        world.more("same")
+    assert again.value.choose_photo
+
+
 def test_a_brand_with_a_style_never_gets_an_automatic_round(world: World) -> None:
     world.styled = True
     seen = [UUID(p.media_id) for p in world.material.photos]

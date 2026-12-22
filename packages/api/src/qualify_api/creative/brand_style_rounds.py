@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -391,8 +392,8 @@ class BrandStyleRounds:
     ) -> StyleRound:
         """The brand's first round, or the round it already has. `reviewed_photos`: product
         photos somebody looked at and found clean; a photo with an approved cutout already
-        counts; one known to fail is never used, and the photos of a failed round are never
-        asked together again. Raises `StylesOff`, `AlreadyStyled`,
+        counts; the photos of no failed round go first, and after them one of a failed round,
+        alone, never one known to fail. Raises `StylesOff`, `AlreadyStyled`,
         `MissingMinimum`."""
         self._require_on(tenant_id)
         if self._has_style(tenant_id, brand_id):
@@ -400,12 +401,11 @@ class BrandStyleRounds:
         self._release_dead(tenant_id, brand_id)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _automatic_done(tx.rounds)
-            left_out = _not_for_automatic(tx.rounds)
+            failures = _photo_failures(tx.rounds)
         if current is not None:
             return current
         material = self._read(tenant_id, brand_id)
-        usable = [p for p in material.photos if p.media_id not in left_out]
-        material = replace(material, photos=usable)
+        material = replace(material, photos=_for_automatic(material, failures, reviewed_photos))
         inputs = _inputs(material, automatic=True, reviewed=reviewed_photos)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
             current = _automatic_done(tx.rounds)
@@ -608,11 +608,27 @@ def _failed_photos(rounds: Sequence[StyleRound]) -> frozenset[str]:
     return frozenset(ids[0] for ids in _photo_failures(rounds) if len(ids) == 1)
 
 
-def _not_for_automatic(rounds: Sequence[StyleRound]) -> frozenset[str]:
-    """The photos known to fail and, of each failed round none of them explains, its main one:
-    the automatic round never asks twice with the same photos, and tries the others apart."""
-    known = _failed_photos(rounds)
-    return known | {ids[0] for ids in _photo_failures(rounds) if not known & set(ids)}
+def _for_automatic(
+    material: Material, failures: Sequence[Sequence[str]], reviewed: Collection[UUID]
+) -> list[samples.SamplePhoto]:
+    """The photos the automatic round chooses from: those of no failed round, for every
+    piece. With none of them left, ONE photo of the failed rounds, alone, never one known to
+    fail: the one in the fewest of them."""
+    if not failures:
+        return list(material.photos)
+    times = Counter(media_id for ids in failures for media_id in ids)
+    untried = [p for p in material.photos if p.media_id not in times]
+
+    def eligible(photos: list[samples.SamplePhoto]) -> list[samples.SamplePhoto]:
+        of_these = replace(material, photos=photos)
+        return samples.eligible_photos(of_these, automatic=True, reviewed=reviewed)
+
+    if eligible(untried):
+        return untried
+    known = {ids[0] for ids in failures if len(ids) == 1}
+    suspects = [p for p in eligible(list(material.photos)) if p.media_id not in known]
+    suspects.sort(key=lambda p: (times[p.media_id], p.cut is None, not p.price))
+    return suspects[:1] or untried
 
 
 def automatic_request_key(brand_id: UUID, attempt: int = 1) -> str:
