@@ -527,6 +527,13 @@ def test_no_answer_refusal_and_budget_fall_back() -> None:
     assert result.recipe is None and client.requests == [] and result.stats is None
 
 
+def test_a_piece_has_its_own_cap_when_nobody_gives_one() -> None:
+    first = _response(_hero(product__description="Con 9 patas."))
+    first.usage.output_tokens = 24_000  # US$0.248 of the US$0.25 of a piece
+    result, client = _run(_request(), first, _response(_hero()))
+    assert len(client.requests) == 1 and result.spent_usd < Decimal("0.25")
+
+
 @pytest.mark.parametrize(
     ("error", "why"),
     [
@@ -785,6 +792,23 @@ def test_the_saved_hours_say_when_it_is_open(
 ) -> None:
     said = hours_facts(hours)
     assert open_at <= said and not closed_at & said
+
+
+def test_an_address_supports_only_where_it_is() -> None:
+    owner = _owner(location="Calle 10, frente al parque")
+    assert invented("Estamos en el parque", owner) == [] == invented("Frente al parque", owner)
+    assert invented("A la vuelta, cerca del parque", owner)
+    assert invented("A dos cuadras del parque", owner)
+
+
+def test_the_business_can_be_named_and_no_other() -> None:
+    def written(text: str) -> StyleLayerResult:
+        piece = _response(_hero(product__description=text))
+        return _run(_request(), piece, piece)[0]
+
+    said = "Pasa a verla en Taller Andino."
+    assert written(said).texts.get("product.description") == said
+    assert written("Pasa a verla en Casa Mérida.").dropped == ("product.description",)
 
 
 def test_an_hour_supports_no_other_number() -> None:

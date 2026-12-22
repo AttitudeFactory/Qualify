@@ -716,7 +716,7 @@ eval-niveles *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/niveles_consciencia/run_experiment.py {{args}}
 
 # m-25042550: the layer that picks a recipe of the brand's style vs today's generic layer.
-# Without `--i-have-spend-authorization` it only quotes; `--max-usd` (1.00) is a hard cap.
+# Without `--i-have-spend-authorization` it only quotes; US$1.00 is the cap of every run together.
 eval-capa-estilo *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/capa_estilo/run.py {{args}}
 
