@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any, Final
@@ -40,6 +41,11 @@ MAX_OPTIN_LABEL_CHARS: Final = 120
 MAX_OPTINS_PER_SCREEN: Final = 5
 #: Our own cap: the docs state no limit for a screen title. Unverified live.
 MAX_SCREEN_TITLE_CHARS: Final = 30
+#: Our own cap on steps.
+MAX_SCREENS: Final = 8
+#: What the order parser keeps (`orders.MAX_FLOW_PRODUCT_CHARS`; importing it would cycle).
+#: _COMPONENTS_DOC#textinput: `max-chars` defaults to 80, no upper bound. Unverified live.
+MAX_PRODUCT_CHARS: Final = 200
 
 #: The closed list of §2.2: kind → (component, label limit).
 _KINDS: Final = {
@@ -47,6 +53,7 @@ _KINDS: Final = {
     "quantity": ("TextInput", MAX_TEXT_LABEL_CHARS),
     "delivery": ("RadioButtonsGroup", MAX_RADIO_LABEL_CHARS),
     "address": ("TextArea", MAX_TEXT_LABEL_CHARS),
+    # Date only by decision: Meta has no time picker.
     "datetime": ("DatePicker", MAX_DATE_LABEL_CHARS),
     "name": ("TextInput", MAX_TEXT_LABEL_CHARS),
     "phone": ("TextInput", MAX_TEXT_LABEL_CHARS),
@@ -145,12 +152,25 @@ def _list(value: Any, code: str, s: int | None = None, f: int | None = None) -> 
     return value
 
 
+def _is_hidden(text: str, i: int) -> bool:
+    """A category C* character (control, format, surrogate, unassigned), except a ZWJ
+    that joins two emoji."""
+    if not unicodedata.category(text[i]).startswith("C"):
+        return False
+    return not (
+        text[i] == "\u200d"
+        and 0 < i < len(text) - 1
+        and (unicodedata.category(text[i - 1]) in ("So", "Sk") or text[i - 1] == "\ufe0f")
+        and unicodedata.category(text[i + 1]) == "So"
+    )
+
+
 def _text(value: Any, what: str, limit: int, s: int, f: int | None = None) -> str:
-    text = value.strip() if isinstance(value, str) else ""
-    if not text:
+    text = unicodedata.normalize("NFC", value).strip() if isinstance(value, str) else ""
+    if all(c.isspace() or unicodedata.category(c).startswith("C") for c in text):
         raise FlowSpecError(f"{what}_missing", s, f)
     # Flow JSON reads `${...}` and backticks as dynamic expressions.
-    if "${" in text or text.startswith("`"):
+    if "${" in text or text.startswith("`") or any(_is_hidden(text, i) for i in range(len(text))):
         raise FlowSpecError(f"{what}_reserved_chars", s, f)
     if len(text) > limit:
         raise FlowSpecError(f"{what}_too_long", s, f)
@@ -176,7 +196,7 @@ def _field(raw: dict[str, Any], key: str, s: int, f: int) -> FormField:
     if len(items) > MAX_OPTIONS:
         raise FlowSpecError("too_many_options", s, f)
     titles = tuple(_text(item, "option", MAX_OPTION_TITLE_CHARS, s, f) for item in items)
-    if len(set(titles)) != len(titles):
+    if len({unicodedata.normalize("NFC", t.casefold()) for t in titles}) != len(titles):
         raise FlowSpecError("duplicate_option", s, f)
     return FormField(key, kind, label, required, titles)
 
@@ -187,6 +207,13 @@ def _screen(screen_id: str, title: Any, fields: list[FormField], s: int) -> Form
     if sum(f.kind == "checkbox" for f in fields) > MAX_OPTINS_PER_SCREEN:
         raise FlowSpecError("too_many_checkboxes", s)
     return FormScreen(screen_id, _text(title, "title", MAX_SCREEN_TITLE_CHARS, s), tuple(fields))
+
+
+def _screen_list(value: Any) -> list[Any]:
+    screens = _list(value, "no_screens")
+    if len(screens) > MAX_SCREENS:
+        raise FlowSpecError("too_many_screens")
+    return screens
 
 
 def _check_form(screens: list[FormScreen]) -> None:
@@ -225,7 +252,7 @@ def parse_spec(data: Any) -> FormSpec:
     if type(version) is not int or version != SPEC_VERSION:
         raise FlowSpecError("unsupported_spec_version")
     screens: list[FormScreen] = []
-    for s, raw_screen in enumerate(_list(data.get("screens"), "no_screens")):
+    for s, raw_screen in enumerate(_screen_list(data.get("screens"))):
         raw_screen = _object(raw_screen, {"id", "title", "fields"}, s, None)
         screen_id = raw_screen.get("id")
         # Letters and underscores only; SUCCESS is reserved by Meta.
@@ -255,7 +282,7 @@ def build_spec(draft: Any) -> FormSpec:
     screens: list[FormScreen] = []
     extras = 0
     notes_taken = False
-    for s, raw_screen in enumerate(_list(draft.get("screens"), "no_screens")):
+    for s, raw_screen in enumerate(_screen_list(draft.get("screens"))):
         raw_screen = _object(raw_screen, {"title", "fields"}, s, None)
         fields: list[FormField] = []
         for f, raw in enumerate(_list(raw_screen.get("fields"), "no_fields", s)):
@@ -296,6 +323,8 @@ def _component(item: FormField) -> dict[str, Any]:
     }
     if item.kind in _INPUT_TYPES:
         component["input-type"] = _INPUT_TYPES[item.kind]
+    if item.kind == "product":
+        component["max-chars"] = MAX_PRODUCT_CHARS
     if item.kind == "delivery":
         component["data-source"] = [{"id": i, "title": t} for i, t in _DELIVERY_OPTIONS]
     elif item.options is not None:
