@@ -138,9 +138,10 @@ def _layer_client(piece: dict[str, Any], calls: list[Any], output: int = 300) ->
 
 
 @pytest.fixture(autouse=True)
-def _ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def _ledger(bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Never the real one of this machine."""
     monkeypatch.setattr(ledger, "LEDGERS", tmp_path / "libros")
+    monkeypatch.setattr(bench, "TOTAL_USD", Decimal(10))  # a test of the pieces needs 4.80 left
     ledger.Purse("capa_estilo", Decimal(1)).create()
 
 
@@ -812,6 +813,97 @@ def test_the_checker_runs_dev_then_test_once(
     assert report["complete"] and (report["invented"], report["said"]) == (49, 29)
     said = [n["veredicto"] for n in _purse(bench, tmp_path).notes("veredicto")]
     assert said == ["PASA", report["verdict"]]
+
+
+def test_a_code_fix_judges_the_paid_answers_again_for_free(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    label = {t["texto"]: t["afirma"] for t in _golden()["textos"]}
+    asked: list[str] = []
+    out, purse = tmp_path / "d", _purse(bench, tmp_path)
+
+    def pay() -> int:
+        _checker(bench, monkeypatch, lambda text: label[text], asked)
+        go = ["--revisor", "--i-have-spend-authorization", "--out", str(out)]
+        return bench.main(go)
+
+    again = ["--repuntuar", "--out", str(out)]
+    assert bench.main(again) == 2  # nothing to judge
+    judge = style_check.judge
+    monkeypatch.setattr(style_check, "judge", lambda *a: style_check.TextVerdict(True))
+    monkeypatch.setattr(bench, "rehearse", lambda *a, **k: bench.checker_report([]) | {"why": []})
+    assert pay() == 1 and len(asked) == 42  # the code approves everything: NO PASA
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
+    assert all(row["listado"] == label[row["texto"]] for row in rows)
+
+    spent = purse.spent
+    monkeypatch.setattr(style_check, "judge", judge)  # the fix
+    code = bench.code_of
+    monkeypatch.setattr(bench, "code_of", lambda measures: f"new-{measures}")
+    assert not bench.passed(purse, "revisor", "dev")
+    assert bench.main(again) == 0 and bench.passed(purse, "revisor", "dev")
+    assert len(asked) == 42 and purse.spent == spent and "judged again" in capsys.readouterr().out
+    assert (out / f"results.{code('revisor')}.jsonl").is_file()
+    assert bench.main([*again, "--split", "test"]) == 2  # it is a dev run
+    # another prompt or other labels: those answers say nothing about them
+    monkeypatch.setattr(style_check, "reader", lambda: "other")
+    assert bench.main(again) == 2 and "more than the code changed" in capsys.readouterr().out
+
+
+def test_a_test_run_opens_only_if_the_whole_of_it_is_paid_for(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    asked: list[str] = []
+    purse = _purse(bench, tmp_path)
+    _pass(bench, ("revisor", "dev"), ("revisor", "test"), ("capas", "dev"))
+    purse.write("a", Decimal(10) - Decimal("0.155"), "x")  # 78 texts need 0.156
+    _checker(bench, monkeypatch, lambda text: [], asked)
+    go = ["--split", "test", "--i-have-spend-authorization", "--out", str(tmp_path / "t")]
+    assert bench.main(["--revisor", *go]) == 2 and asked == []
+    printed = capsys.readouterr().out
+    assert "US$0.156" in printed and not any(t["texto"] in printed for t in _golden()["textos"])
+    assert purse.notes("test") == [] and not (tmp_path / "t").exists()  # still unseen
+    purse.write("a", Decimal(10) - Decimal("0.156"), "x")
+    bench.main(["--revisor", *go])
+    assert len(asked) == 78 and len(purse.notes("test")) == 1
+
+    purse.write("a", Decimal("5.21"), "x")
+    code, _ = _main(bench, monkeypatch, tmp_path, lambda la, t: "x", "--split", "test")
+    assert code == 2 and "US$4.80" in capsys.readouterr().out
+
+
+def test_no_check_costs_more_than_its_worst(bench: ModuleType, tmp_path: Path) -> None:
+    def create(**kwargs: Any) -> Any:
+        raise TimeoutError
+
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    rows: list[dict[str, Any]] = []
+    golden = _golden()
+    bench.run_checker(golden, golden["textos"], _purse(bench, tmp_path), client, rows.append)
+    assert max(Decimal(str(r["cost_usd"])) for r in rows) <= bench.WORST_USD["revisor"]
+
+
+@pytest.mark.parametrize(
+    "bad", [{"afirma": ["not in it"]}, {"afirma": [""]}, {"afirma": [], "inventa": True}]
+)
+def test_labels_are_part_of_the_code_and_must_be_in_the_text(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad: dict[str, Any]
+) -> None:
+    before = {m: bench.code_of(m) for m in ("revisor", "capas")}
+    golden = _golden()
+    golden["textos"][0] |= bad
+    path = tmp_path / "revisor.json"
+    path.write_text(json.dumps(golden), "utf-8")
+    with pytest.raises(SystemExit, match="T01"):
+        bench.load_golden(path)
+    monkeypatch.setattr(bench, "GOLDEN", path)
+    assert all(bench.code_of(m) != code for m, code in before.items())
 
 
 def test_the_checkers_rule(bench: ModuleType) -> None:

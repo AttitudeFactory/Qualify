@@ -13,14 +13,17 @@ lists let some through. The work is split so that no answer of a model can appro
    word of it, with the same negation. «pan sin gluten: no» proves neither «sin gluten» nor «apto
    para celíacos»; «12 % de fruta» does not prove «todo es fruta».
 
-3. **A promise is held to more** (`promises`): free things, deliveries, discounts, guarantees,
-   credit, returns and health. The code finds its words by itself, listed or not, and the WHOLE
-   sentence must be proven. If the owner's datum limits it («envío gratis en la ciudad»), the
-   sentence must keep every limit.
+3. **No claim may lose its condition**, whatever its words: what the owner's clause says from «en»,
+   «los», «para», «con»… on has to be in the text's sentence too. «La bebida va por la casa» is not
+   proven by «la bebida va por la casa los martes».
+4. **The words of a promise** (`promises`) are the backstop for what the model does not list: free
+   things, deliveries, discounts, guarantees, credit, returns and health. The code finds them by
+   itself, and the WHOLE sentence must be proven with everything its datum says of it.
 
 The proof is by words, not by meaning, so it refuses true paraphrases: the text is written again or
-left out. It cannot see that two things said in one clause are not related, a promise made without
-any of the words of `_PROMISE`, nor the limits left out of anything that is not a promise.
+left out. It cannot see that two things said in one clause are not related, a limit that begins with
+no word of `_LIMITS`, nor a promise that the model did not list and has none of the words of
+`_PROMISE`.
 
 **Closed.** One required field per slot, so none can be skipped. Without a complete answer the
 result carries the `error` and accepts no text.
@@ -31,12 +34,13 @@ measured yet: `packages/api/evals/capa_estilo` (`--revisor`).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from itertools import takewhile
+from itertools import dropwhile, takewhile
 from typing import Any
 
 from qualify_creative.layer_spec.text_rules import claims_in, normalise, tokens
@@ -138,15 +142,17 @@ _DOUBTS = frozenset(
 )
 #: The words of a promise that a customer can hold the business to, normalised.
 _PROMISE = re.compile(
-    r"gratis|gratuit\w*|obsequi\w*|regalamos|costo|cargo|recargo"
+    r"gratis|gratuit\w*|obsequi\w*|regalamos|costo|cargo|recargo|cortesias?|inclu\w*|mayoristas?"
     r"|envi(?:o|os|amos)|domicilios?|entreg\w*|despach\w*|llevamos"
     r"|descuent\w*|rebaj\w*|promo\w*|ofertas?|ahorr\w*|dc?to|off"
     r"|garanti\w*|cuotas?|credito\w*|plazos|intereses|financia\w*"
-    r"|cambios|cambiamos|devol\w*|devuel\w*|reembols\w*|reintegr\w*"
+    r"|cambios|cambiamos|devol\w*|devuel\w*|regresamos|reembols\w*|reintegr\w*"
     r"|cura|curan|curar|curativ\w*|sana|sanan|sanar|sanador\w*|alivi\w*|adelgaz\w*|medic\w*"
     r"|terapeutic\w*|remedios?|salud|saludables?|prev(?:iene|enir)\w*|combat\w*|desinflama\w*"
     r"|dolor\w*|ansiedad|insomnio|estres|gripe|migranas?|digesti\w*|colesterol|diabet\w*"
 )
+#: The same, said with several everyday words.
+_PROMISE_SAID = ("por la casa", "dos por uno", "2 por 1", "2 por uno")
 #: After these, a «%» is a discount and not what something is made of («12 % de pulpa»).
 _OFF = frozenset("en por para con a los las el hoy menos si pagando , . ; ! ( )".split())
 #: What begins a part of a sentence that limits the part beside it.
@@ -167,7 +173,7 @@ _LIMITS_BEFORE = re.compile(
 _PARTS = frozenset(", y e o u : ( ) - – — / +".split())
 #: Of a datum and missing in the text, these do not make the promise bigger.
 _NO_LIMIT = frozenset(
-    "todo toda todos todas cada siempre solo solamente unicamente valido valida validos validas "
+    "va van todo toda todos todas cada siempre solo solamente unicamente valido valida validos validas "
     "aplica aplican tenemos hacemos ofrecemos damos contamos hay servicio incluye incluido "
     "incluida incluidos incluidas envio envios domicilio domicilios entrega entregas gratis".split()
 )
@@ -361,7 +367,24 @@ def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
         return None
     called = [names[0]] if nouns.keys() >= one.needed.keys() and not one.denied else []
     one.needed = {stem: w for stem, w in one.needed.items() if stem not in nouns}
-    return next(iter(called or (said.datum for said in _support(one, data))), None)
+    kept = {_stem(w) for w in one.words} | {_stem(w) for name in names for w in tokens(name)}
+    whole = (s.datum for s in _support(one, data) if not _dropped(s, one.needed.keys()) - kept)
+    return next(iter(called or whole), None)
+
+
+def _dropped(said: _Said, claimed: Iterable[str]) -> set[str]:
+    """The stems of what limits, in the owner's clause, the part that says `claimed`: what goes
+    from «en», «los», «para»… on, there or in the part beside it, and the clauses after it."""
+    claimed, near, parts = set(claimed), [*said.limits], _parts(said.words)
+    for i, part in enumerate(parts):
+        if not claimed & {_stem(w) for w in part}:
+            continue
+        # «mesa de pino» and «la bebida» limit nothing by themselves
+        near += dropwhile(lambda w: w in ("de", "el", "la") or w not in _LIMITS, part)
+        if i and parts[i - 1][0] in _LIMITS:
+            near += parts[i - 1]
+        near += [w for p in takewhile(lambda p: p[0] in _LIMITS, parts[i + 1 :]) for w in p]
+    return {_stem(w) for w in _needed(near).values() if w not in _NO_LIMIT}
 
 
 def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> Iterator[_Said]:
@@ -386,6 +409,9 @@ def _nouns(names: Iterable[str]) -> dict[str, str]:
 def _promised(words: Sequence[str]) -> set[str]:
     """The stems of the words of `words` that promise something."""
     found = {_stem(w) for w in words if _PROMISE.fullmatch(w)}
+    for phrase in map(str.split, _PROMISE_SAID):
+        if _at(words, phrase) >= 0:
+            found.add(_stem(phrase[-1]))
     for i, word in enumerate(words):
         after = words[i + 1] if i + 1 < len(words) else "."
         if word == "%" and after in _OFF:
@@ -439,8 +465,12 @@ def _kept(
     if not support:  # «para pedidos por WhatsApp», said in the sentence after it
         support = list(_support(claim, data, after=True))
     kept = {_stem(w) for w in sentence} | {_stem(w) for name in names for w in tokens(name)}
-    if any(_limits(said, _promised(part)) - kept for said in support):
-        return None
+    promised = _promised(part)
+    for said in support:
+        # «desayuno incluido» of «2 noches con desayuno»: nothing there says it with that word
+        plain = promised <= {"inclu"}
+        if (_dropped(said, claim.needed) if plain else _limits(said, promised)) - kept:
+            return None
     return support[0].datum if support else None
 
 
@@ -526,7 +556,7 @@ def check_texts(
         return CheckResult()
     before = budget.spent_usd
     try:
-        listed = _listed_claims(texts, client, attribution, budget, meter)
+        listed = listed_claims(texts, client, attribution, budget, meter)
     except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked
         refused = {slot: TextVerdict(False, why=("it was not checked",)) for slot in texts}
         return CheckResult(refused, exc, budget.spent_usd - before)
@@ -566,7 +596,14 @@ def judge(text: str, listed: Sequence[str], data: Mapping[str, Any]) -> TextVerd
     return TextVerdict(not why, claims, tuple(why))
 
 
-def _listed_claims(
+def reader() -> str:
+    """What decides what the model lists. While it does not change, an answer already paid for can
+    be judged again by new code."""
+    asked = [CHECK_PROMPT_VERSION, SYSTEM, repr(CHECK_MODEL), CHECK_MAX_TOKENS, _tool(["texto"])]
+    return hashlib.sha256(json.dumps(asked, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def listed_claims(
     texts: Mapping[str, str],
     client: Any,
     attribution: Attribution,
@@ -613,6 +650,8 @@ __all__ = [
     "TextVerdict",
     "check_texts",
     "judge",
+    "listed_claims",
+    "reader",
     "promise_proof",
     "promises",
     "proof",

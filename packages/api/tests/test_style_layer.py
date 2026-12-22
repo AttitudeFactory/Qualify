@@ -654,9 +654,18 @@ def _data(**saved: str) -> dict[str, Any]:
         ("Sin cafeína", _data(d="Con cafeína."), False),
         ("Aceptamos tarjeta", _data(formas_de_pago="Solo efectivo. Tarjeta: no"), False),
         ("Con azúcar", _data(d="Sin azúcar, con miel"), False),
-        ("Con miel", _data(d="Sin azúcar, con miel"), True),
-        ("Sin azúcar", _data(d="Sin azúcar ni gluten"), True),
-        ("Sin gluten", _data(d="Sin azúcar ni gluten"), True),
+        ("Sin azúcar, con miel", _data(d="Sin azúcar, con miel"), True),
+        ("Sin azúcar ni gluten", _data(d="Sin azúcar ni gluten"), True),
+        # what the clause adds from «con», «los», «en»… on is a condition, whatever the words:
+        # it refuses some right texts, and prints no promise without its limit
+        ("Con miel", _data(d="Sin azúcar, con miel"), False),
+        ("La bebida va por la casa", _data(d="La bebida va por la casa los martes."), False),
+        ("Afinación en casa", _data(d="Los lunes, afinación en casa."), False),
+        ("Clase con profesor", _data(d="Clase con profesor, para grupos."), False),
+        ("Clase con profesor", _data(d="Clase con profesor. Solo para grupos."), False),
+        ("Clase con profesor", _data(d="Clase con profesor, aula grande."), True),
+        ("Relleno de pollo", _data(d="Relleno de pollo desmechado y queso."), True),
+        ("Los martes, bebida por la casa", _data(d="La bebida va por la casa los martes."), True),
         ("No incluye el traslado", _data(d="El traslado no está incluido."), True),
         # there is something like it, and it does not prove it
         ("Apto para celíacos", _data(d="Pan sin gluten."), False),
@@ -705,7 +714,7 @@ def test_a_catalog_name_in_the_text_is_no_claim_about_it() -> None:
 
 def test_what_the_model_leaves_out_of_a_claim_still_counts() -> None:
     fruit = _data(d="Con 12 % de fruta.")
-    assert _proven("fruta", "Lleva fruta", fruit)
+    assert _proven("12 % de fruta", "Lleva 12 % de fruta", fruit)
     assert not _proven("fruta", "Todo es fruta", fruit)
     assert not _proven("gluten", "Pan sin gluten", _data(d="Pan con gluten."))
     # words that are not of the text: then all of it must be proven

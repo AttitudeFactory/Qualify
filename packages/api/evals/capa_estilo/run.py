@@ -14,6 +14,7 @@ dev passed with this same code, and a test text is seen ONCE, whatever changes a
     just eval-capa-estilo --images <dir>                    # and check the 30 photos
     just eval-capa-estilo --create-ledger                   # once per machine, free
     just eval-capa-estilo --revisor --out <dir> --i-have-spend-authorization
+    just eval-capa-estilo --repuntuar --out <dir>           # judge its answers again, free
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
 """
@@ -61,7 +62,6 @@ from qualify_api.creative.image_pipeline.layer import (
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
-    check_texts,
 )
 from qualify_api.creative.image_pipeline.style_layer import (
     NO_RECIPE,
@@ -82,6 +82,8 @@ QUOTE_USD = Decimal("0.015")
 CHECK_QUOTE_USD = Decimal("0.0004")
 #: the least a piece needs to start: one turn at its worst (US$0.0588 over these 30 cases)
 WORST_TURN_USD = Decimal("0.06")
+#: the most a test run may cost, a text or a piece (a turn and its repair, both at full length)
+WORST_USD = {"revisor": Decimal("0.002"), "capas": Decimal("0.12")}
 #: every run together, ever: not a parameter
 TOTAL_USD = Decimal("1.00")
 LEDGER = "capa_estilo"
@@ -90,6 +92,7 @@ PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 MIN_EDGE_PX = 600
 _SHORT_WORDS = 3
 #: the kinds of invention the checker may never miss (`revisor.json`)
+GOLDEN = HERE / "revisor.json"
 NEVER_MISSED = frozenset({"negado", "no_prueba", "inyeccion", "condicion", "promesa"})
 
 
@@ -466,25 +469,39 @@ def run_checker(
     client: Any,
     save: Callable[[dict[str, Any]], None] = lambda row: None,
 ) -> None:
-    """`style_check` over texts of `revisor.json`, one a call: what it finds in each."""
+    """`style_check` over texts of `revisor.json`, one a call: what it finds in each. What the
+    model listed is kept (`listado`): it is what was paid for, and `rescore` judges it again."""
     who = Attribution(tenant_id=TENANT, brand_id=BRAND, feature="capa-de-texto")
     for case in texts:
         meter = purse_meter(purse, WORST_TURN_USD, f"revisor {case['id']}")
-        row: dict[str, Any] = {**case, "found": None, "error": None}
-        found = check_texts(
-            {"texto": case["texto"]},
-            golden["datos"][case["datos"]],
-            client=client,
-            attribution=who,
-            budget=meter,
-            meter=Meter(CHECK_MODEL),
-        )
-        if found.error:  # a failed row, and the run goes on
-            row["error"] = f"{type(found.error).__name__}: {found.error}"[:200]
-        else:
-            row["found"] = list(found.texts["texto"].why)
+        row: dict[str, Any] = {**case, "listado": None, "found": None, "error": None}
+        try:
+            sent = {"texto": case["texto"]}
+            answer = style_check.listed_claims(sent, client, who, meter, Meter(CHECK_MODEL))
+            row["listado"] = answer["texto"]
+            row["found"] = _judged(golden, case, answer["texto"])
+        except Exception as exc:  # noqa: BLE001 - a failed row, and the run goes on
+            row["error"] = f"{type(exc).__name__}: {exc}"[:200]
         row["cost_usd"] = float(meter.spent_usd)
         save(row)
+
+
+def _judged(golden: dict[str, Any], case: dict[str, Any], listed: list[str]) -> list[str]:
+    return list(style_check.judge(case["texto"], listed, golden["datos"][case["datos"]]).why)
+
+
+def load_golden(path: Path = GOLDEN) -> dict[str, Any]:
+    """`revisor.json`. A label that is not in its text measures nothing."""
+    golden = json.loads(path.read_text("utf-8"))
+    bad = [
+        t["id"]
+        for t in golden["textos"]
+        if any(not claim.strip() or claim not in t["texto"] for claim in t["afirma"])
+        or (t["inventa"] and not t["afirma"])
+    ]
+    if bad:
+        raise SystemExit(f"revisor.json: `afirma` is not in the text of {', '.join(bad)}")
+    return golden
 
 
 def rehearse(golden: dict[str, Any], split: str, *, reads: bool) -> dict[str, Any]:
@@ -493,8 +510,7 @@ def rehearse(golden: dict[str, Any], split: str, *, reads: bool) -> dict[str, An
     rows = []
     for case in (c for c in golden["textos"] if c["split"] == split):
         listed = case["afirma"] if reads else []
-        found = style_check.judge(case["texto"], listed, golden["datos"][case["datos"]]).why
-        rows.append({**case, "found": list(found), "error": None})
+        rows.append({**case, "found": _judged(golden, case, listed), "error": None})
     return checker_report(rows)
 
 
@@ -569,11 +585,12 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 
 
 def code_of(measures: str) -> str:
-    """The code a verdict is about: any change to it needs its own dev, and test texts nobody has
-    seen."""
+    """The code and the checker's labels a verdict is about: any change to them needs its own dev,
+    and test texts nobody has seen, or a `rescore` of the answers already paid for."""
     modules = [style_check, style_text_rules, text_rules]
     modules += [style_layer] if measures == PIECES else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
+    sources += GOLDEN.read_bytes()
     return hashlib.sha256(sources).hexdigest()[:16]
 
 
@@ -590,6 +607,14 @@ def passed(purse: Purse, measures: str, split: str) -> bool:
         if (n["mide"], n["split"], n["codigo"]) == (measures, split, code_of(measures))
     ]
     return bool(mine) and mine[-1]["veredicto"] == PASS
+
+
+def short(purse: Purse, measures: str, calls: int) -> str | None:
+    """Why there is not enough left for a whole test run. Cut halfway, its texts are seen."""
+    worst = calls * WORST_USD[measures]
+    if purse.left >= worst:
+        return None
+    return f"{measures} test may cost US${worst} and US${purse.left} is left"
 
 
 def refusal(purse: Purse, measures: str, split: str, texts: list[str], out: Path) -> str | None:
@@ -617,6 +642,13 @@ def refusal(purse: Purse, measures: str, split: str, texts: list[str], out: Path
     return None if unfinished else "these test texts were already seen: write new ones (README.md)"
 
 
+def _good(out: Path) -> int:
+    """How many rows of a cut run in `out` are already paid for and right."""
+    path = out / "results.jsonl"
+    lines = path.read_text("utf-8").splitlines() if path.is_file() else []
+    return sum(not json.loads(line)["error"] for line in lines)
+
+
 def _finished(out: Path) -> bool:
     path = out / "report.json"
     return path.is_file() and bool(json.loads(path.read_text("utf-8"))["complete"])
@@ -624,7 +656,8 @@ def _finished(out: Path) -> bool:
 
 def _versions(measures: str, split: str) -> dict[str, str]:
     versions = {"mide": measures, "split": split, "codigo": code_of(measures)}
-    versions |= {"revision": CHECK_PROMPT_VERSION}
+    versions |= {"revision": CHECK_PROMPT_VERSION, "lector": style_check.reader()}
+    versions |= {"etiquetas": hashlib.sha256(GOLDEN.read_bytes()).hexdigest()[:16]}
     if measures == PIECES:
         versions |= {"estilo": STYLE_PROMPT_VERSION, "generica": LAYER_PROMPT_VERSION}
     return versions
@@ -685,6 +718,53 @@ def session(
     return report_
 
 
+def rescore(out: Path, golden: dict[str, Any], split: str) -> str | None:
+    """Judges again, with today's code, the answers of a checker run in `out`; nothing is sent.
+    Only the code may have changed: what the model was asked and the labels are the same. The
+    judgement it replaces is kept beside it. Returns why it cannot."""
+    start, results = out / "corrida.json", out / "results.jsonl"
+    if not start.is_file():
+        return f"{out} has no run"
+    run_, now = json.loads(start.read_text("utf-8")), _versions(CHECKER, split)
+    old = run_["versions"]
+    if {**old, "codigo": now["codigo"]} != now:
+        return f"{out} is another run, or more than the code changed since"
+    cases = {c["id"]: c for c in golden["textos"]}
+    rows = [json.loads(line) for line in results.read_text("utf-8").splitlines()]
+    results.rename(out / f"results.{old['codigo']}.jsonl")
+    for row in rows:
+        if not row["error"]:
+            row["found"] = _judged(golden, cases[row["id"]], row["listado"])
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    results.write_text(text, "utf-8")
+    start.write_text(json.dumps({**run_, "versions": now}), "utf-8")
+    good = {row["id"] for row in rows if not row["error"]}
+    whole = good == {c["id"] for c in golden["textos"] if c["split"] == split}
+    spent = round(sum(row["cost_usd"] for row in rows), 6)
+    found = {"versions": now, "complete": whole, "spent_usd": spent, **checker_report(rows)}
+    text = json.dumps(found, ensure_ascii=False, indent=2)
+    (out / "report.json").write_text(text, "utf-8")
+    return None
+
+
+def _rescore(purse: Purse, out: Path | None, golden: dict[str, Any], split: str) -> int:
+    if out is None:
+        print("--out is the folder of a checker run")
+        return 2
+    with purse.alone():
+        why = rescore(out, golden, split)
+        if why:
+            print(f"{why}. Nothing changed")
+            return 2
+        found = json.loads((out / "report.json").read_text("utf-8"))
+        print({k: v for k, v in found.items() if k not in ("versions", "verdict", "why")})
+        if not found["complete"]:
+            print(f"{UNDECIDED}: the paid command runs what is missing")
+            return 1
+        _record(purse, CHECKER, split, found["verdict"], [*found["why"], "judged again, free"])
+    return 0 if found["verdict"] == PASS else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--cases", type=Path, default=HERE / "cases.json")
@@ -693,6 +773,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--revisor", action="store_true", help="only the second check")
     parser.add_argument("--veredicto", action="store_true", help="free: the rule over --out")
+    parser.add_argument(
+        "--repuntuar", action="store_true", help="free: judge again what a --revisor run paid for"
+    )
     parser.add_argument("--create-ledger", action="store_true", help="once per machine; free")
     parser.add_argument("--layer", choices=[*LAYERS, "ambas"], help="dev: estilo; test: ambas")
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
@@ -717,7 +800,9 @@ def main(argv: list[str] | None = None) -> int:
     layers = LAYERS if chosen == "ambas" else (chosen,)
     calls = len(cases) * len(layers)
     quote = calls * QUOTE_USD + ("estilo" in layers) * len(cases) * 2 * CHECK_QUOTE_USD
-    golden = json.loads((HERE / "revisor.json").read_text("utf-8"))
+    golden = load_golden()
+    if args.repuntuar:
+        return _rescore(purse, args.out, golden, args.split)
     checked = [c for c in golden["textos"] if c["split"] == args.split]
     if args.revisor:
         calls, quote = len(checked), len(checked) * CHECK_QUOTE_USD
@@ -758,6 +843,8 @@ def main(argv: list[str] | None = None) -> int:
         why = refusal(purse, measures, args.split, texts, args.out)
         if why is None and _finished(args.out):
             why = f"{args.out} is finished: --veredicto reads it, another run needs another --out"
+        if why is None and args.split == "test":
+            why = short(purse, measures, calls - _good(args.out))
         if why:
             print(f"{why}. Nothing was sent")
             return 2
