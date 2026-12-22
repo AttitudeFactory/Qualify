@@ -18,8 +18,9 @@
 // never cut; the render gate in Python discards such a piece.
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
-import {caseOf, fitSize, loadFace, measure, type LoadedFace} from './fit';
-import {mediaUrls, neededScale} from './media';
+import {caseOf, fitSize, loadFace, measure, outsideFace, type LoadedFace} from './fit';
+import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale} from './media';
+import {ORNAMENTS, splitOrnaments, type Ornament} from './ornaments';
 import type {Background, Block, BrandStillProps, BrandVisualSystem, ColorRef, Components, Content, FlagShape, StackItem} from './types';
 
 export const EVENT_PREFIX = 'BRANDSTILL_EVENT ';
@@ -78,6 +79,21 @@ const fontOf = (f: LoadedFace, size: number, weight?: number): React.CSSProperti
   fontSize: size,
   letterSpacing: `${f.letter_spacing_em ?? 0}em`,
 });
+
+/** An ornament inside a line of text: it sits on the baseline and takes its own advance. */
+const InlineOrnament: React.FC<{ornament: Ornament; spacingEm?: number}> = ({ornament, spacingEm = 0}) => (
+  <svg viewBox={`0 -0.7 ${ornament.advance} 0.7`} style={{width: `${ornament.advance}em`, height: '.7em', overflow: 'visible', marginRight: `${spacingEm}em`}}>
+    <path d={ornament.path} fill="currentColor" />
+  </svg>
+);
+
+const Ornamented: React.FC<{text: string; spacingEm: number}> = ({text, spacingEm}) => (
+  <>
+    {splitOrnaments(text).map((part, i) =>
+      'text' in part ? <React.Fragment key={i}>{part.text}</React.Fragment> : <InlineOrnament key={i} ornament={part.ornament} spacingEm={spacingEm} />,
+    )}
+  </>
+);
 
 // Seeded PRNG (mulberry32) so decorations are deterministic.
 const prng = (seedText: string) => {
@@ -724,11 +740,15 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
   const fill = color(ctx, st.fill, 'surface');
   const ink = color(ctx, st.ink, 'background');
   const ring = color(ctx, st.ring, 'accent');
+  // what a line can take inside the circle at the height of the two lines
+  const room = d * 0.86;
   const bigFace = {...f, letter_spacing_em: -0.06};
-  const bigFit = fitSize(bigFace, str(big), d * 0.82, Math.round(d * 0.31), 10);
-  const smallFit = fitSize(f, str(small), d * 0.78, Math.round(d * 0.16), 8);
-  if (bigFit === null) ctx.emit({kind: 'scale', value: neededScale(d * 0.82, measure(bigFace, str(big), Math.round(d * 0.31)))});
-  if (smallFit === null) ctx.emit({kind: 'scale', value: neededScale(d * 0.78, measure(f, str(small), Math.round(d * 0.16)))});
+  const bigFit = fitSize(bigFace, str(big), room, Math.round(d * 0.31), 10, 900);
+  // the small line is drawn as written and without the display spacing: measure it the same way
+  const smallFace = {...f, uppercase: false, letter_spacing_em: 0};
+  const smallFit = fitSize(smallFace, str(small), room, Math.round(d * 0.16), 8);
+  if (bigFit === null) ctx.emit({kind: 'scale', value: neededScale(room, measure(bigFace, str(big), Math.round(d * 0.31), 900))});
+  if (smallFit === null) ctx.emit({kind: 'scale', value: neededScale(room, measure(smallFace, str(small), Math.round(d * 0.16)))});
   const bigSize = bigFit ?? d * 0.2;
   const smallSize = smallFit ?? d * 0.1;
   const clip =
@@ -747,7 +767,7 @@ const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number
         : undefined;
   const inner = (
     <div style={{width: d, aspectRatio: '1', display: 'grid', placeContent: 'center', textAlign: 'center', borderRadius: '50%', background: fill, color: ink, fontFamily: f.css, fontWeight: f.weight, lineHeight: 0.9, clipPath: clip, boxShadow: clip ? undefined : `0 0 0 ${d * 0.052}px ${ring}, ${d * 0.043}px ${d * 0.061}px 0 ${d * 0.052}px ${ctx.sys.colors.shadow}`}}>
-      <b style={{display: 'block', letterSpacing: '-.06em', fontSize: bigSize, textTransform: f.uppercase ? 'uppercase' : 'none'}}>{big}</b>
+      <b style={{display: 'block', fontWeight: 900, letterSpacing: '-.06em', fontSize: bigSize, textTransform: f.uppercase ? 'uppercase' : 'none'}}>{big}</b>
       <span style={{fontSize: smallSize}}>{small}</span>
     </div>
   );
@@ -767,7 +787,9 @@ const Ticker: React.FC<{ctx: Ctx; block: Block}> = ({ctx, block}) => {
   const f = ctx.faces.label;
   return (
     <div style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', whiteSpace: 'nowrap', overflow: 'hidden', color: color(ctx, tk.ink, 'background'), background: color(ctx, tk.fill, 'accent'), fontFamily: f.css, fontSize: 30, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.02em'}}>
-      <div style={{marginLeft: -120}}>{`✳   ${t}   ✳   ${t}`}</div>
+      <div style={{marginLeft: -120}}>
+        <Ornamented text={`✳   ${t}   ✳   ${t}`} spacingEm={0.02} />
+      </div>
     </div>
   );
 };
@@ -882,10 +904,21 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
     case 'sparkle': {
       const sp = ctx.comp.sparkle ?? {};
       if (sp.enabled === false) return null;
+      const glyph = sp.glyph ?? '✦';
+      const fill = color(ctx, block.colors?.[0] ?? sp.color, 'surface');
+      const glow = block.colors?.[1] ? color(ctx, block.colors[1]) : alpha(color(ctx, 'accent'), 0.5);
+      const place: React.CSSProperties = {position: 'absolute', left: x * W, top: y * ctx.H, zIndex: block.z ?? index, fontSize: h * ctx.H, lineHeight: 1, color: fill};
+      const ornament = Object.hasOwn(ORNAMENTS, glyph) ? ORNAMENTS[glyph] : undefined;
+      if (!ornament) return <span style={{...place, textShadow: `0 0 14px #fff, 0 0 36px ${glow}`}}>{glyph}</span>;
+      // one copy per halo, widest first: chained drop-shadows would blur each other
       return (
-        <span style={{position: 'absolute', left: x * W, top: y * ctx.H, zIndex: block.z ?? index, fontSize: h * ctx.H, lineHeight: 1, color: color(ctx, block.colors?.[0] ?? sp.color, 'surface'), textShadow: `0 0 14px #fff, 0 0 36px ${block.colors?.[1] ? color(ctx, block.colors[1]) : alpha(color(ctx, 'accent'), 0.5)}`}}>
-          {sp.glyph ?? '✦'}
-        </span>
+        <div style={{...place, width: `${ornament.advance}em`, height: '1em'}}>
+          {[`drop-shadow(0 0 36px ${glow})`, 'drop-shadow(0 0 14px #fff)'].map((halo) => (
+            <svg key={halo} viewBox={`0 -0.833 ${ornament.advance} 1`} style={{position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', filter: halo}}>
+              <path d={ornament.path} fill="currentColor" />
+            </svg>
+          ))}
+        </div>
       );
     }
     case 'stamp':
@@ -957,16 +990,15 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     )
       .then(() => {
         setImagesReady(true);
-        continueRender(imagesHandle);
       })
       .catch((e: unknown) => cancelRender(e instanceof Error ? e : new Error(`Could not load image: ${String(e)}`)));
-  }, [system, recipe, content, imagesHandle]);
+  }, [system, recipe, content]);
   const source = meta?.fontSource ?? (meta?.fonts ? 'bundled' : 'google');
   const plans = meta?.fonts;
   useLayoutEffect(() => {
     const t = system.typography;
     Promise.all([
-      loadFace(t.display, [], source, plans?.display),
+      loadFace(t.display, [900], source, plans?.display),
       loadFace(t.body, [700, 800, 900], source, plans?.body),
       loadFace(t.label, [900], source, plans?.label),
     ])
@@ -975,15 +1007,26 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
         if (missing.length) emit({kind: 'warn', message: `font(s) not in Google Fonts, drawn in sans-serif: ${missing.join(', ')}`});
         emit({kind: 'fonts', faces: Object.fromEntries(Object.entries({display, body, label}).map(([role, f]) => [role, {family: f.family, weight: f.weight, css: f.css}]))});
         setFaces({display, body, label});
-        continueRender(handle);
       })
       .catch((e: unknown) => cancelRender(e instanceof Error ? e : new Error(`font load failed: ${String(e)}`)));
-  }, [system.typography, handle, source, plans]);
+  }, [system.typography, source, plans]);
+  // The frame is taken only once the piece itself is on the page, not when its files arrived.
+  const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!faces || !imagesReady || !stage.current) return;
+    const families = new Map(Object.values(faces).map((f) => [firstFamily(f.css), f.family]));
+    for (const {text, family, weight} of drawnText(stage.current)) {
+      const name = families.get(firstFamily(family));
+      if (name) outsideFace(family, weight, text).forEach((ch) => emit({kind: 'warn', message: missingGlyph(ch, name)}));
+    }
+    continueRender(handle);
+    continueRender(imagesHandle);
+  }, [faces, imagesReady, handle, imagesHandle]);
   if (!faces || !imagesReady) return <AbsoluteFill style={{background: system.colors.background}} />;
   const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit};
   const bg = rec.background ?? system.background;
   return (
-    <AbsoluteFill style={{overflow: 'hidden', background: system.colors.background, color: system.colors.ink, fontFamily: faces.body.css, fontWeight: faces.body.weight}}>
+    <AbsoluteFill ref={stage} style={{overflow: 'hidden', background: system.colors.background, color: system.colors.ink, fontFamily: faces.body.css, fontWeight: faces.body.weight}}>
       <BackgroundLayers ctx={ctx} bg={bg} />
       {rec.blocks.map((b, i) => (
         <BlockView key={i} ctx={ctx} block={b} index={i + 1} />

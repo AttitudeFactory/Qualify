@@ -130,6 +130,7 @@ test('font plan: a bundled weight is used as is, extras take the nearest bundled
     {file: 'fonts/brand_still/archivo-ext-600.woff2', unicodeRange: 'U+0100-02BA'},
   ]);
   assert.equal(plan.faces.body.weights['900'].weight, 800);
+  assert.equal(plan.faces.display.weights['900'].weight, 800);
   assert.equal(plan.faces.label.weights['900'].weight, 800);
   const own = clone(sample);
   own.typography.display.src = ASSET;
@@ -197,4 +198,28 @@ test('a text that cannot fit reports the scale it would need, below the gate min
   assert.equal(neededScale(300, 200), 1);
   const r = reportFromEvents([{kind: 'scale', value: neededScale(300, 1000)}], {piece: 'hours', engineRevision: 1, fontSource: 'bundled', format: '4:5'});
   assert.equal(r.smallest_text_scale, 0.3);
+});
+
+// regression of the look against published pieces (m-25042547): engine_revision 2
+const {firstFamily, missingGlyph} = await import('../src/templates/brand_still/media.ts');
+const {ORNAMENTS, splitOrnaments} = await import('../src/templates/brand_still/ornaments.ts');
+
+test('ornaments are cut out of a line of text and drawn as shapes, never as a fallback glyph', () => {
+  const parts = splitOrnaments('✳ Pan ✦ Café → hoy');
+  assert.deepEqual(parts.map((p) => ('text' in p ? p.text : 'shape')), ['shape', ' Pan ', 'shape', ' Café → hoy']);
+  assert.deepEqual(splitOrnaments(''), []);
+  for (const [glyph, {advance, path: d}] of Object.entries(ORNAMENTS)) {
+    assert.match(d, /^M[-\d. MLQZ]+Z$/, glyph);
+    const xs = [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
+    assert.ok(Math.min(...xs) >= -0.02 && Math.max(...xs) <= advance + 0.02, `${glyph} stays inside its advance`);
+  }
+});
+
+test('a computed font family matches the one asked for, quoted or not', () => {
+  assert.equal(firstFamily('"bs-archivo", sans-serif'), 'bs-archivo');
+  assert.equal(firstFamily('bs-archivo, sans-serif'), 'bs-archivo');
+});
+
+test('the warning of a character the face lacks names it, its code and the family', () => {
+  assert.equal(missingGlyph('→', 'Archivo'), "character '→' (U+2192) is not in Archivo: drawn with a font of the render image");
 });
