@@ -33,7 +33,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en producción (#1007), ticket en Done |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | probado en navegador: funciona; correcciones decididas en `eval-out/specs/m-25042545-{revision,qa,ux-arreglos}.md`, en cola. No encender antes de m-25192166 |
 | 2 | Cargar Bianki | hilo principal | hecho 2026-12-22 01:45: simulación limpia, versión `0bac2511` portada y activa, sin imágenes nuevas; interruptor apagado |
-| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | corrigiendo lo de la revisión; recorte automático apagado en el código hasta que responda el fundador |
+| 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | corregido `402b68d5` (0205 sobre 0203); segunda revisión (opus) en curso. Decidido: si el proceso se cae tras pagar, se anota y queda fallido, sin otra llamada pagada |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | revisada (opus): 7 correcciones antes de encender (aviso «aprobado» en otra foto, sesión cerrada a media carga, botones trabados, imagen que no carga); van después de las de (a), en cola. Detalle en `eval-out/specs/m-25042551-b-revision.md` |
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, revisada, en corrección |
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | fusionado (#1008, `a62eb326`); desplegando |
@@ -43,12 +43,12 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
-| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | NO fusionar `6621e0f9`: rompe rechazar, ver versiones y cancelar la cola (argumentos por nombre); corrección en cola |
+| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | corrigiendo el bloqueo de la revisión y probando en navegador |
 | 5 | m-25382003 títulos sobre el logo o la foto, textos ilegibles en la biblioteca de estilos (P1, antes de encender) | creative-engineer (opus) | en construcción (`feat/m-25382003-composicion-sin-cruces`, encadenada a m-25042547) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
 ## Cola de correcciones (cuando se libere un cupo)
-1. m-25381945 · 2. m-25042545 · 3. m-25042550 · 4. m-25042551 (b), después de (a)
+1. m-25042545 · 2. m-25042550 · 3. m-25042551 (b), después de (a)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
