@@ -221,6 +221,8 @@ def content_problems(
                 if amount:  # the second price is only drawn next to the first
                     check(f"{slot}_ref", _at(content, f"{slot}_ref"), item.get("max_ref_chars"))
             elif document.get("legibility"):
+                if item["type"] == "note" and slot:
+                    check(slot, _at(content, slot), item.get("max_chars"))
                 text = _text(_at(content, slot) if slot else item.get("text"))
                 fits = _fit_of(item, block, document) if text else None
                 if fits and not fits(text):
@@ -243,10 +245,11 @@ def fitting_recipes(
     own = document["recipes"].get(piece, {"blocks": []})
     items = [i for b in own["blocks"] for i in b.get("items") or [] if i["type"] == "tag"]
     tag = next((i["text"] for i in items if i.get("text")), "")
+    library = load_library(library_version)
     return {
         v.id: content_problems(
             {**document, "recipes": {piece: fill_tags(v.recipe, tag)}}, piece, content
         )
-        for v in load_library(library_version).variants
+        for v in (*library.variants, *library.companions)
         if v.piece == piece
     }

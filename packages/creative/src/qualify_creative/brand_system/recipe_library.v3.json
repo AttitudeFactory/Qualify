@@ -1,0 +1,3397 @@
+{
+ "library_version": 3,
+ "fonts_version": 1,
+ "min_text_scale": 0.85,
+ "legibility": {
+  "min_text_px": 30,
+  "logo_backing": true,
+  "contain_cutout": true,
+  "contain_logo": true,
+  "balance_title": true,
+  "flat_dark_text": true,
+  "outline_min_px": 120,
+  "outline_min_contrast": 7.0,
+  "whole_photo": true
+ },
+ "layout": {
+  "text_on_logo": 0.005,
+  "text_on_product": 0.003,
+  "crossed_text": 0.005,
+  "stamp_on_product": 0.08,
+  "hidden_cutout": 0.01,
+  "clear_photo": 0.45,
+  "title_contrast": 3.0,
+  "text_contrast": 4.5,
+  "story_safe_y": [
+   270,
+   1536
+  ]
+ },
+ "variants": [
+  {
+   "id": "product_hero.side",
+   "piece": "product_hero",
+   "format": "4:5",
+   "summary": "glow, product, logo, text_stack, stamp, sparkle, ticker",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "glow",
+      "box": [
+       0.38,
+       0.27,
+       0.76,
+       0.6
+      ],
+      "z": 1,
+      "colors": [
+       "accent"
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.47,
+       0.335,
+       0.6,
+       0.46
+      ],
+      "z": 3,
+      "slot": "product"
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.81,
+       0.035,
+       0.13,
+       0.104
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.06,
+       0.022,
+       0.5,
+       0.045
+      ],
+      "tall_logo_box": [
+       0.81,
+       0.035,
+       0.13,
+       0.2
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.05,
+       0.73,
+       0.26
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "product.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 128,
+        "space_before": 14
+       }
+      ],
+      "wide_logo_box": [
+       0.06,
+       0.09,
+       0.73,
+       0.235
+      ]
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.79,
+       0.742,
+       0.19,
+       0.152
+      ],
+      "z": 7,
+      "slot": "product.stamp",
+      "rotate_deg": 10,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.335,
+       0.38,
+       0.48
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 40
+       },
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 92,
+        "space_before": 30,
+        "ref_below": true,
+        "max_chars": 9,
+        "max_ref_chars": 10
+       }
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.33,
+       0.835,
+       0.05,
+       0.04
+      ],
+      "z": 4
+     },
+     {
+      "type": "ticker",
+      "box": [
+       0,
+       0.905,
+       1,
+       0.062
+      ],
+      "z": 8,
+      "slot": "ticker"
+     }
+    ]
+   }
+  },
+  {
+   "id": "product_hero.center",
+   "piece": "product_hero",
+   "format": "4:5",
+   "summary": "logo, product, stamp, text_stack",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.43,
+       0.03,
+       0.14,
+       0.112
+      ],
+      "z": 5,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.04,
+       0.5,
+       0.055
+      ],
+      "tall_logo_box": [
+       0.43,
+       0.018,
+       0.14,
+       0.142
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.21,
+       0.17,
+       0.58,
+       0.43
+      ],
+      "z": 2,
+      "slot": "product"
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.7,
+       0.45,
+       0.19,
+       0.152
+      ],
+      "z": 4,
+      "slot": "product.stamp",
+      "rotate_deg": -8,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.1,
+       0.632,
+       0.8,
+       0.353
+      ],
+      "z": 5,
+      "align": "center",
+      "valign": "top",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 96
+       },
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 38,
+        "space_before": 18
+       },
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 72,
+        "space_before": 22,
+        "max_chars": 16,
+        "max_ref_chars": 14
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "product_hero.title_top",
+   "piece": "product_hero",
+   "format": "4:5",
+   "summary": "logo, text_stack, product, stamp, sparkle, ticker",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.055,
+       0.045,
+       0.13,
+       0.104
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "rotate_deg": -6,
+      "wide_logo_box": [
+       0.06,
+       0.02,
+       0.5,
+       0.045
+      ],
+      "tall_logo_box": [
+       0.06,
+       0.045,
+       0.12,
+       0.2
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.225,
+       0.04,
+       0.73,
+       0.245
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "product.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 112,
+        "space_before": 14
+       }
+      ],
+      "wide_logo_box": [
+       0.06,
+       0.085,
+       0.88,
+       0.2
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.19,
+       0.292,
+       0.58,
+       0.362
+      ],
+      "z": 2,
+      "slot": "product"
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.765,
+       0.525,
+       0.19,
+       0.152
+      ],
+      "z": 7,
+      "slot": "product.stamp",
+      "rotate_deg": 12,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.08,
+       0.4,
+       0.06,
+       0.048
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.86,
+       0.38,
+       0.07,
+       0.056
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.685,
+       0.84,
+       0.232
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 35,
+        "max_chars": 80
+       },
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 72,
+        "space_before": 14,
+        "max_chars": 16,
+        "max_ref_chars": 14,
+        "size_with": {
+         "slot": "product.price_ref",
+         "size": 56
+        }
+       }
+      ]
+     },
+     {
+      "type": "ticker",
+      "box": [
+       0,
+       0.925,
+       1,
+       0.06
+      ],
+      "z": 8,
+      "slot": "ticker"
+     }
+    ]
+   }
+  },
+  {
+   "id": "hours.icon_corner",
+   "piece": "hours",
+   "format": "4:5",
+   "summary": "logo, icon_feature, text_stack, sparkle, ticker",
+   "requires": [],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.07,
+       0.04,
+       0.17,
+       0.136
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.07,
+       0.07,
+       0.5,
+       0.075
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.025,
+       0.17,
+       0.185
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.7,
+       0.07,
+       0.22,
+       0.176
+      ],
+      "z": 4,
+      "icon": "clock",
+      "rotate_deg": 8
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.23,
+       0.86,
+       0.62
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "hours.days",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 170,
+        "space_before": 16
+       },
+       {
+        "type": "flag",
+        "slot": "hours.range",
+        "size": 96,
+        "shape": "double",
+        "space_before": 40,
+        "small_em": 0.5
+       },
+       {
+        "type": "body",
+        "slot": "hours.address",
+        "size": 42,
+        "space_before": 44,
+        "line_height": 1.3
+       }
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.82,
+       0.74,
+       0.08,
+       0.064
+      ],
+      "z": 5
+     },
+     {
+      "type": "ticker",
+      "box": [
+       0,
+       0.905,
+       1,
+       0.062
+      ],
+      "z": 8,
+      "slot": "hours.ticker"
+     }
+    ]
+   }
+  },
+  {
+   "id": "hours.sun_corner",
+   "piece": "hours",
+   "format": "4:5",
+   "summary": "sun, logo, icon_feature, text_stack, ticker",
+   "requires": [],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "sun",
+      "box": [
+       0.66,
+       0.66,
+       0.46,
+       0.368
+      ],
+      "z": 0,
+      "colors": [
+       "pop",
+       "pop"
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.08,
+       0.05,
+       0.16,
+       0.128
+      ],
+      "z": 5,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.08,
+       0.07,
+       0.5,
+       0.075
+      ],
+      "tall_logo_box": [
+       0.08,
+       0.025,
+       0.16,
+       0.175
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.72,
+       0.06,
+       0.2,
+       0.16
+      ],
+      "z": 4,
+      "icon": "pin"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.22,
+       0.84,
+       0.62
+      ],
+      "z": 5,
+      "align": "left",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "hours.days",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 150,
+        "space_before": 18
+       },
+       {
+        "type": "flag",
+        "slot": "hours.range",
+        "size": 84,
+        "shape": "rect",
+        "space_before": 36,
+        "small_em": 0.5
+       },
+       {
+        "type": "body",
+        "slot": "hours.address",
+        "size": 42,
+        "space_before": 40,
+        "line_height": 1.35
+       }
+      ]
+     },
+     {
+      "type": "ticker",
+      "box": [
+       0,
+       0.91,
+       1,
+       0.06
+      ],
+      "z": 8,
+      "slot": "hours.ticker"
+     }
+    ]
+   }
+  },
+  {
+   "id": "hours.twin_icons",
+   "piece": "hours",
+   "format": "4:5",
+   "summary": "logo, icon_feature, text_stack, sparkle, ticker",
+   "requires": [],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.41,
+       0.035,
+       0.18,
+       0.144
+      ],
+      "z": 5,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.285,
+       0.075,
+       0.43,
+       0.07
+      ],
+      "tall_logo_box": [
+       0.41,
+       0.02,
+       0.18,
+       0.185
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.07,
+       0.08,
+       0.17,
+       0.136
+      ],
+      "z": 4,
+      "icon": "clock",
+      "rotate_deg": -10
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.76,
+       0.08,
+       0.17,
+       0.136
+      ],
+      "z": 4,
+      "icon": "pin",
+      "rotate_deg": 10
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.225,
+       0.84,
+       0.275
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "hours.days",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 136,
+        "space_before": 14
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.52,
+       0.84,
+       0.33
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "top",
+      "items": [
+       {
+        "type": "flag",
+        "slot": "hours.range",
+        "size": 90,
+        "shape": "pennant",
+        "small_em": 0.5
+       },
+       {
+        "type": "body",
+        "slot": "hours.address",
+        "size": 42,
+        "space_before": 40,
+        "line_height": 1.35
+       }
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.1,
+       0.56,
+       0.06,
+       0.048
+      ],
+      "z": 4
+     },
+     {
+      "type": "ticker",
+      "box": [
+       -0.05,
+       0.885,
+       1.1,
+       0.062
+      ],
+      "z": 8,
+      "slot": "hours.ticker",
+      "rotate_deg": -3
+     }
+    ]
+   }
+  },
+  {
+   "id": "story.full_photo",
+   "piece": "story",
+   "format": "9:16",
+   "summary": "photo, logo, text_stack, ticker",
+   "requires": [
+    "story.photo"
+   ],
+   "recipe": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "photo",
+      "box": [
+       0,
+       0.485,
+       1,
+       0.515
+      ],
+      "z": 1,
+      "slot": "story.photo",
+      "focus": [
+       0.5,
+       0.42
+      ],
+      "saturate": 1.1,
+      "text_over": true,
+      "veil": [
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 0
+       },
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 38
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 48.5
+       },
+       {
+        "color": "background",
+        "alpha": 0.92,
+        "at": 49.5
+       },
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 54
+       },
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 100
+       }
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.07,
+       0.146,
+       0.17,
+       0.096
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.07,
+       0.15,
+       0.5,
+       0.055
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.146,
+       0.14,
+       0.105
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.25,
+       0.86,
+       0.235
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "story.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "story.title",
+        "size": 112,
+        "space_before": 12
+       },
+       {
+        "type": "flag",
+        "slot": "story.hours",
+        "size": 64,
+        "shape": "double",
+        "space_before": 22,
+        "small_em": 0.55
+       },
+       {
+        "type": "note",
+        "slot": "story.place",
+        "size": 38,
+        "space_before": 18
+       }
+      ]
+     },
+     {
+      "type": "ticker",
+      "box": [
+       0,
+       0.505,
+       1,
+       0.036
+      ],
+      "z": 6,
+      "slot": "story.ticker"
+     }
+    ]
+   }
+  },
+  {
+   "id": "story.half_photo",
+   "piece": "story",
+   "format": "9:16",
+   "summary": "photo, logo, text_stack",
+   "requires": [
+    "story.photo"
+   ],
+   "recipe": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "photo",
+      "box": [
+       0,
+       0.515,
+       1,
+       0.485
+      ],
+      "z": 1,
+      "slot": "story.photo",
+      "focus": [
+       0.5,
+       0.42
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.415,
+       0.146,
+       0.17,
+       0.096
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.15,
+       0.5,
+       0.055
+      ],
+      "tall_logo_box": [
+       0.43,
+       0.146,
+       0.14,
+       0.105
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.256,
+       0.84,
+       0.244
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "story.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "story.title",
+        "size": 116,
+        "space_before": 12
+       },
+       {
+        "type": "flag",
+        "slot": "story.hours",
+        "size": 70,
+        "shape": "rect",
+        "space_before": 22,
+        "small_em": 0.55
+       },
+       {
+        "type": "note",
+        "slot": "story.place",
+        "size": 38,
+        "space_before": 18
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "story.framed_photo",
+   "piece": "story",
+   "format": "9:16",
+   "summary": "logo, text_stack, photo, sparkle",
+   "requires": [
+    "story.photo"
+   ],
+   "recipe": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.435,
+       0.146,
+       0.13,
+       0.073
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.148,
+       0.5,
+       0.05
+      ],
+      "tall_logo_box": [
+       0.43,
+       0.146,
+       0.14,
+       0.09
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.24,
+       0.84,
+       0.25
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "story.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "story.title",
+        "size": 112,
+        "space_before": 12
+       },
+       {
+        "type": "flag",
+        "slot": "story.hours",
+        "size": 62,
+        "shape": "pennant",
+        "space_before": 22,
+        "small_em": 0.55
+       },
+       {
+        "type": "note",
+        "slot": "story.place",
+        "size": 38,
+        "space_before": 18
+       }
+      ]
+     },
+     {
+      "type": "photo",
+      "box": [
+       0.1,
+       0.52,
+       0.8,
+       0.385
+      ],
+      "z": 2,
+      "slot": "story.photo",
+      "focus": [
+       0.5,
+       0.42
+      ],
+      "framed": true,
+      "rotate_deg": -3
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.88,
+       0.485,
+       0.07,
+       0.04
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.05,
+       0.9,
+       0.07,
+       0.04
+      ],
+      "z": 4
+     }
+    ]
+   }
+  }
+ ],
+ "companions": [
+  {
+   "id": "product_square.side",
+   "piece": "product_square",
+   "follows": "product_hero",
+   "format": "1:1",
+   "summary": "glow, product, logo, text_stack, stamp, ticker",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "glow",
+      "box": [
+       0.4,
+       0.26,
+       0.76,
+       0.6
+      ],
+      "z": 1,
+      "colors": [
+       "accent"
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.46,
+       0.335,
+       0.56,
+       0.38
+      ],
+      "z": 3,
+      "slot": "product"
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.81,
+       0.04,
+       0.13,
+       0.13
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.06,
+       0.028,
+       0.5,
+       0.056
+      ],
+      "tall_logo_box": [
+       0.81,
+       0.04,
+       0.13,
+       0.25
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.045,
+       0.73,
+       0.29
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "product.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 94,
+        "space_before": 14
+       }
+      ],
+      "wide_logo_box": [
+       0.06,
+       0.098,
+       0.73,
+       0.237
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.34,
+       0.38,
+       0.178
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 38
+       }
+      ]
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.1,
+       0.54,
+       0.19,
+       0.19
+      ],
+      "z": 7,
+      "slot": "product.stamp",
+      "rotate_deg": -8,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.735,
+       0.88,
+       0.17
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 74,
+        "space_before": 0,
+        "max_chars": 16,
+        "max_ref_chars": 14,
+        "size_with": {
+         "slot": "product.price_ref",
+         "size": 50
+        }
+       }
+      ]
+     },
+     {
+      "type": "ticker",
+      "box": [
+       0,
+       0.915,
+       1,
+       0.065
+      ],
+      "z": 8,
+      "slot": "ticker"
+     }
+    ]
+   }
+  },
+  {
+   "id": "product_square.center",
+   "piece": "product_square",
+   "follows": "product_hero",
+   "format": "1:1",
+   "summary": "logo, product, stamp, sparkle, text_stack",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.43,
+       0.025,
+       0.14,
+       0.14
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.05,
+       0.5,
+       0.062
+      ],
+      "tall_logo_box": [
+       0.43,
+       0.012,
+       0.14,
+       0.16
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.2,
+       0.18,
+       0.6,
+       0.395
+      ],
+      "z": 2,
+      "slot": "product"
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.74,
+       0.39,
+       0.19,
+       0.19
+      ],
+      "z": 7,
+      "slot": "product.stamp",
+      "rotate_deg": -8,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.1,
+       0.26,
+       0.07,
+       0.07
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.86,
+       0.2,
+       0.06,
+       0.06
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.59,
+       0.84,
+       0.39
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 80
+       },
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 36,
+        "max_chars": 80,
+        "space_before": 20
+       },
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 68,
+        "space_before": 16,
+        "max_chars": 16,
+        "max_ref_chars": 14
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "product_square.title_top",
+   "piece": "product_square",
+   "follows": "product_hero",
+   "format": "1:1",
+   "summary": "logo, text_stack, product, stamp, sparkle",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.055,
+       0.05,
+       0.13,
+       0.13
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "rotate_deg": -6,
+      "wide_logo_box": [
+       0.06,
+       0.024,
+       0.5,
+       0.054
+      ],
+      "tall_logo_box": [
+       0.06,
+       0.05,
+       0.12,
+       0.24
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.225,
+       0.045,
+       0.73,
+       0.265
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "product.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 96,
+        "space_before": 14
+       }
+      ],
+      "wide_logo_box": [
+       0.06,
+       0.095,
+       0.88,
+       0.225
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.205,
+       0.325,
+       0.53,
+       0.35
+      ],
+      "z": 2,
+      "slot": "product"
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.8,
+       0.505,
+       0.19,
+       0.19
+      ],
+      "z": 7,
+      "slot": "product.stamp",
+      "rotate_deg": 12,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.09,
+       0.42,
+       0.07,
+       0.07
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.85,
+       0.38,
+       0.07,
+       0.07
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.698,
+       0.84,
+       0.285
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 35,
+        "max_chars": 72
+       },
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 68,
+        "space_before": 14,
+        "max_chars": 16,
+        "max_ref_chars": 14,
+        "size_with": {
+         "slot": "product.price_ref",
+         "size": 52
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "product_story.side",
+   "piece": "product_story",
+   "follows": "product_hero",
+   "format": "9:16",
+   "summary": "glow, product, logo, text_stack, stamp, sparkle",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "glow",
+      "box": [
+       0.1,
+       0.42,
+       1.1,
+       0.55
+      ],
+      "z": 1,
+      "colors": [
+       "accent"
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.17,
+       0.53,
+       0.88,
+       0.375
+      ],
+      "z": 3,
+      "slot": "product"
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.78,
+       0.15,
+       0.15,
+       0.084
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.07,
+       0.15,
+       0.5,
+       0.045
+      ],
+      "tall_logo_box": [
+       0.79,
+       0.15,
+       0.14,
+       0.105
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.156,
+       0.69,
+       0.159
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "product.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 108,
+        "space_before": 14
+       }
+      ],
+      "wide_logo_box": [
+       0.07,
+       0.2,
+       0.86,
+       0.117
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.322,
+       0.86,
+       0.18
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 38,
+        "max_chars": 72
+       },
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 80,
+        "space_before": 18,
+        "max_chars": 16,
+        "max_ref_chars": 14,
+        "size_with": {
+         "slot": "product.price_ref",
+         "size": 54
+        }
+       }
+      ]
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.04,
+       0.515,
+       0.19,
+       0.107
+      ],
+      "z": 7,
+      "slot": "product.stamp",
+      "rotate_deg": -10,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.07,
+       0.86,
+       0.08,
+       0.045
+      ],
+      "z": 4
+     }
+    ]
+   }
+  },
+  {
+   "id": "product_story.center",
+   "piece": "product_story",
+   "follows": "product_hero",
+   "format": "9:16",
+   "summary": "logo, text_stack, product, stamp, sparkle",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.43,
+       0.146,
+       0.14,
+       0.079
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.16,
+       0.5,
+       0.05
+      ],
+      "tall_logo_box": [
+       0.43,
+       0.143,
+       0.14,
+       0.105
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.255,
+       0.84,
+       0.235
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 92
+       },
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 38,
+        "max_chars": 80,
+        "space_before": 22
+       },
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 76,
+        "space_before": 20,
+        "max_chars": 16,
+        "max_ref_chars": 14
+       }
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.08,
+       0.515,
+       0.84,
+       0.39
+      ],
+      "z": 2,
+      "slot": "product"
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.78,
+       0.505,
+       0.19,
+       0.107
+      ],
+      "z": 7,
+      "slot": "product.stamp",
+      "rotate_deg": -8,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.05,
+       0.5,
+       0.07,
+       0.04
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.87,
+       0.9,
+       0.07,
+       0.04
+      ],
+      "z": 4
+     }
+    ]
+   }
+  },
+  {
+   "id": "product_story.title_top",
+   "piece": "product_story",
+   "follows": "product_hero",
+   "format": "9:16",
+   "summary": "logo, text_stack, product, stamp, sparkle",
+   "requires": [
+    "product"
+   ],
+   "recipe": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.07,
+       0.152,
+       0.15,
+       0.084
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "rotate_deg": -6,
+      "wide_logo_box": [
+       0.07,
+       0.15,
+       0.5,
+       0.045
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.15,
+       0.14,
+       0.105
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.25,
+       0.156,
+       0.68,
+       0.154
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "top",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "product.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "product.title",
+        "size": 102,
+        "space_before": 14
+       }
+      ],
+      "wide_logo_box": [
+       0.07,
+       0.196,
+       0.86,
+       0.118
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.314,
+       0.84,
+       0.197
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "product.description",
+        "size": 35,
+        "max_chars": 72
+       },
+       {
+        "type": "price",
+        "slot": "product.price",
+        "size": 76,
+        "space_before": 16,
+        "max_chars": 16,
+        "max_ref_chars": 14,
+        "size_with": {
+         "slot": "product.price_ref",
+         "size": 50
+        }
+       }
+      ]
+     },
+     {
+      "type": "product",
+      "box": [
+       0.08,
+       0.53,
+       0.84,
+       0.375
+      ],
+      "z": 2,
+      "slot": "product"
+     },
+     {
+      "type": "stamp",
+      "box": [
+       0.78,
+       0.51,
+       0.19,
+       0.107
+      ],
+      "z": 7,
+      "slot": "product.stamp",
+      "rotate_deg": 12,
+      "max_chars": [
+       6,
+       10
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.05,
+       0.51,
+       0.07,
+       0.04
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.87,
+       0.9,
+       0.07,
+       0.04
+      ],
+      "z": 4
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea.side",
+   "piece": "idea",
+   "follows": "product_hero",
+   "format": "4:5",
+   "summary": "sun, logo, sparkle, text_stack, ticker",
+   "requires": [],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "sun",
+      "box": [
+       0.64,
+       0.775,
+       0.62,
+       0.496
+      ],
+      "z": 0,
+      "colors": [
+       "pop",
+       "pop"
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.08,
+       0.05,
+       0.17,
+       0.136
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.08,
+       0.07,
+       0.5,
+       0.075
+      ],
+      "tall_logo_box": [
+       0.08,
+       0.025,
+       0.16,
+       0.175
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.83,
+       0.07,
+       0.09,
+       0.072
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.225,
+       0.84,
+       0.53
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 160,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 46,
+        "space_before": 34
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.765,
+       0.55,
+       0.14
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "idea.note",
+        "size": 32,
+        "max_chars": 30
+       }
+      ]
+     },
+     {
+      "type": "ticker",
+      "box": [
+       0,
+       0.913,
+       1,
+       0.06
+      ],
+      "z": 8,
+      "slot": "ticker"
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea.center",
+   "piece": "idea",
+   "follows": "product_hero",
+   "format": "4:5",
+   "summary": "sun, logo, sparkle, text_stack",
+   "requires": [],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "sun",
+      "box": [
+       0.74,
+       -0.13,
+       0.44,
+       0.352
+      ],
+      "z": 0,
+      "colors": [
+       "pop",
+       "pop"
+      ]
+     },
+     {
+      "type": "sun",
+      "box": [
+       -0.18,
+       0.79,
+       0.44,
+       0.352
+      ],
+      "z": 0,
+      "colors": [
+       "pop",
+       "pop"
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.41,
+       0.045,
+       0.18,
+       0.144
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.23,
+       0.08,
+       0.48,
+       0.07
+      ],
+      "tall_logo_box": [
+       0.42,
+       0.02,
+       0.16,
+       0.18
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.1,
+       0.12,
+       0.08,
+       0.064
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.82,
+       0.84,
+       0.08,
+       0.064
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.225,
+       0.84,
+       0.55
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 150,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 46,
+        "space_before": 34
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.27,
+       0.81,
+       0.52,
+       0.14
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "idea.note",
+        "size": 32,
+        "max_chars": 30
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea.title_top",
+   "piece": "idea",
+   "follows": "product_hero",
+   "format": "4:5",
+   "summary": "logo, sparkle, text_stack, ticker",
+   "requires": [],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.07,
+       0.045,
+       0.15,
+       0.12
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "rotate_deg": -6,
+      "wide_logo_box": [
+       0.07,
+       0.06,
+       0.5,
+       0.07
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.025,
+       0.15,
+       0.165
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.84,
+       0.06,
+       0.09,
+       0.072
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.205,
+       0.86,
+       0.59
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 164,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 46,
+        "space_before": 30
+       },
+       {
+        "type": "note",
+        "slot": "idea.note",
+        "size": 32,
+        "max_chars": 30,
+        "space_before": 30
+       }
+      ]
+     },
+     {
+      "type": "ticker",
+      "box": [
+       -0.05,
+       0.865,
+       1.1,
+       0.064
+      ],
+      "z": 8,
+      "slot": "ticker",
+      "rotate_deg": -3
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_square.side",
+   "piece": "idea_square",
+   "follows": "product_hero",
+   "format": "1:1",
+   "summary": "sun, logo, sparkle, text_stack, ticker",
+   "requires": [],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "sun",
+      "box": [
+       0.66,
+       0.775,
+       0.56,
+       0.56
+      ],
+      "z": 0,
+      "colors": [
+       "pop",
+       "pop"
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.07,
+       0.045,
+       0.14,
+       0.14
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.07,
+       0.07,
+       0.5,
+       0.08
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.025,
+       0.13,
+       0.18
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.85,
+       0.06,
+       0.08,
+       0.08
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.21,
+       0.86,
+       0.535
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 130,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 42,
+        "space_before": 26
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.755,
+       0.57,
+       0.15
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "idea.note",
+        "size": 32,
+        "max_chars": 30
+       }
+      ]
+     },
+     {
+      "type": "ticker",
+      "box": [
+       0,
+       0.915,
+       1,
+       0.065
+      ],
+      "z": 8,
+      "slot": "ticker"
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_square.center",
+   "piece": "idea_square",
+   "follows": "product_hero",
+   "format": "1:1",
+   "summary": "sun, logo, sparkle, text_stack",
+   "requires": [],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "sun",
+      "box": [
+       0.78,
+       -0.16,
+       0.4,
+       0.4
+      ],
+      "z": 0,
+      "colors": [
+       "pop",
+       "pop"
+      ]
+     },
+     {
+      "type": "sun",
+      "box": [
+       -0.18,
+       0.79,
+       0.4,
+       0.4
+      ],
+      "z": 0,
+      "colors": [
+       "pop",
+       "pop"
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.425,
+       0.04,
+       0.15,
+       0.15
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.08,
+       0.5,
+       0.08
+      ],
+      "tall_logo_box": [
+       0.43,
+       0.02,
+       0.14,
+       0.18
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.1,
+       0.1,
+       0.08,
+       0.08
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.84,
+       0.84,
+       0.07,
+       0.07
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.215,
+       0.84,
+       0.56
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 126,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 42,
+        "space_before": 28
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.235,
+       0.805,
+       0.55,
+       0.16
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "idea.note",
+        "size": 32,
+        "max_chars": 30
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_square.title_top",
+   "piece": "idea_square",
+   "follows": "product_hero",
+   "format": "1:1",
+   "summary": "logo, sparkle, text_stack, ticker",
+   "requires": [],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.07,
+       0.045,
+       0.13,
+       0.13
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "rotate_deg": -6,
+      "wide_logo_box": [
+       0.07,
+       0.06,
+       0.5,
+       0.08
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.025,
+       0.13,
+       0.165
+      ]
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.85,
+       0.06,
+       0.08,
+       0.08
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.2,
+       0.86,
+       0.6
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 124,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 40,
+        "space_before": 22
+       },
+       {
+        "type": "note",
+        "slot": "idea.note",
+        "size": 32,
+        "max_chars": 30,
+        "space_before": 22
+       }
+      ]
+     },
+     {
+      "type": "ticker",
+      "box": [
+       -0.05,
+       0.865,
+       1.1,
+       0.068
+      ],
+      "z": 8,
+      "slot": "ticker",
+      "rotate_deg": -3
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_photo.full_photo",
+   "piece": "idea_photo",
+   "follows": "story",
+   "format": "4:5",
+   "summary": "photo, logo, text_stack",
+   "requires": [
+    "idea.photo"
+   ],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "photo",
+      "box": [
+       0,
+       0,
+       1,
+       0.72
+      ],
+      "z": 1,
+      "slot": "idea.photo",
+      "focus": [
+       0.5,
+       0.42
+      ],
+      "text_over": true,
+      "veil": [
+       {
+        "color": "shadow",
+        "alpha": 0.45,
+        "at": 0
+       },
+       {
+        "color": "shadow",
+        "alpha": 0,
+        "at": 14
+       },
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 38
+       },
+       {
+        "color": "background",
+        "alpha": 0.92,
+        "at": 54
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 64
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 100
+       }
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.06,
+       0.045,
+       0.16,
+       0.128
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.06,
+       0.05,
+       0.5,
+       0.065
+      ],
+      "tall_logo_box": [
+       0.06,
+       0.04,
+       0.14,
+       0.19
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.555,
+       0.88,
+       0.395
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 108,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 42,
+        "space_before": 24
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_photo.half_photo",
+   "piece": "idea_photo",
+   "follows": "story",
+   "format": "4:5",
+   "summary": "photo, logo, text_stack",
+   "requires": [
+    "idea.photo"
+   ],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "photo",
+      "box": [
+       0,
+       0,
+       1,
+       0.58
+      ],
+      "z": 1,
+      "slot": "idea.photo",
+      "focus": [
+       0.5,
+       0.4
+      ],
+      "text_over": true,
+      "veil": [
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 0
+       },
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 40
+       },
+       {
+        "color": "background",
+        "alpha": 0.92,
+        "at": 54
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 58
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 100
+       }
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.06,
+       0.045,
+       0.16,
+       0.128
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.06,
+       0.05,
+       0.5,
+       0.065
+      ],
+      "tall_logo_box": [
+       0.06,
+       0.04,
+       0.14,
+       0.19
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.55,
+       0.84,
+       0.405
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 110,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 42,
+        "space_before": 26
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_photo.framed_photo",
+   "piece": "idea_photo",
+   "follows": "story",
+   "format": "4:5",
+   "summary": "logo, photo, sparkle, text_stack",
+   "requires": [
+    "idea.photo"
+   ],
+   "recipe": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.43,
+       0.025,
+       0.14,
+       0.112
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.045,
+       0.5,
+       0.065
+      ],
+      "tall_logo_box": [
+       0.44,
+       0.015,
+       0.12,
+       0.13
+      ]
+     },
+     {
+      "type": "photo",
+      "box": [
+       0.13,
+       0.18,
+       0.74,
+       0.34
+      ],
+      "z": 2,
+      "slot": "idea.photo",
+      "focus": [
+       0.5,
+       0.4
+      ],
+      "framed": true,
+      "rotate_deg": -3
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.88,
+       0.13,
+       0.07,
+       0.056
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.05,
+       0.52,
+       0.07,
+       0.056
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.57,
+       0.84,
+       0.39
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 108,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 42,
+        "space_before": 24
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_photo_square.full_photo",
+   "piece": "idea_photo_square",
+   "follows": "story",
+   "format": "1:1",
+   "summary": "photo, logo, text_stack",
+   "requires": [
+    "idea.photo"
+   ],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "photo",
+      "box": [
+       0,
+       0,
+       1,
+       0.67
+      ],
+      "z": 1,
+      "slot": "idea.photo",
+      "focus": [
+       0.5,
+       0.42
+      ],
+      "text_over": true,
+      "veil": [
+       {
+        "color": "shadow",
+        "alpha": 0.45,
+        "at": 0
+       },
+       {
+        "color": "shadow",
+        "alpha": 0,
+        "at": 14
+       },
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 36
+       },
+       {
+        "color": "background",
+        "alpha": 0.92,
+        "at": 52
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 60
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 100
+       }
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.055,
+       0.05,
+       0.14,
+       0.14
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.055,
+       0.05,
+       0.48,
+       0.075
+      ],
+      "tall_logo_box": [
+       0.055,
+       0.045,
+       0.12,
+       0.2
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.055,
+       0.53,
+       0.89,
+       0.43
+      ],
+      "z": 6,
+      "align": "left",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 92,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 38,
+        "space_before": 18
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_photo_square.half_photo",
+   "piece": "idea_photo_square",
+   "follows": "story",
+   "format": "1:1",
+   "summary": "photo, logo, text_stack",
+   "requires": [
+    "idea.photo"
+   ],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "photo",
+      "box": [
+       0,
+       0,
+       1,
+       0.54
+      ],
+      "z": 1,
+      "slot": "idea.photo",
+      "focus": [
+       0.5,
+       0.4
+      ],
+      "text_over": true,
+      "veil": [
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 0
+       },
+       {
+        "color": "background",
+        "alpha": 0,
+        "at": 34
+       },
+       {
+        "color": "background",
+        "alpha": 0.92,
+        "at": 50
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 54
+       },
+       {
+        "color": "background",
+        "alpha": 1,
+        "at": 100
+       }
+      ]
+     },
+     {
+      "type": "logo",
+      "box": [
+       0.055,
+       0.05,
+       0.14,
+       0.14
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.055,
+       0.05,
+       0.48,
+       0.075
+      ],
+      "tall_logo_box": [
+       0.055,
+       0.045,
+       0.12,
+       0.2
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.51,
+       0.86,
+       0.45
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 94,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 38,
+        "space_before": 20
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "idea_photo_square.framed_photo",
+   "piece": "idea_photo_square",
+   "follows": "story",
+   "format": "1:1",
+   "summary": "logo, photo, sparkle, text_stack",
+   "requires": [
+    "idea.photo"
+   ],
+   "recipe": {
+    "format": "1:1",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.44,
+       0.02,
+       0.12,
+       0.12
+      ],
+      "z": 6,
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.045,
+       0.5,
+       0.075
+      ],
+      "tall_logo_box": [
+       0.035,
+       0.05,
+       0.11,
+       0.22
+      ]
+     },
+     {
+      "type": "photo",
+      "box": [
+       0.18,
+       0.175,
+       0.64,
+       0.315
+      ],
+      "z": 2,
+      "slot": "idea.photo",
+      "focus": [
+       0.5,
+       0.4
+      ],
+      "framed": true,
+      "rotate_deg": -3
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.87,
+       0.17,
+       0.07,
+       0.07
+      ],
+      "z": 4
+     },
+     {
+      "type": "sparkle",
+      "box": [
+       0.06,
+       0.44,
+       0.07,
+       0.07
+      ],
+      "z": 4
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.07,
+       0.53,
+       0.86,
+       0.435
+      ],
+      "z": 6,
+      "align": "center",
+      "valign": "center",
+      "items": [
+       {
+        "type": "tag",
+        "slot": "idea.kicker",
+        "size": 36
+       },
+       {
+        "type": "headline",
+        "slot": "idea.title",
+        "size": 90,
+        "space_before": 16
+       },
+       {
+        "type": "body",
+        "slot": "idea.text",
+        "size": 38,
+        "space_before": 20
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

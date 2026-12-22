@@ -55,6 +55,13 @@ def _face(face: Face, line_height: float) -> dict:
     return {**face.model_dump(), "line_height": line_height}
 
 
+def recipe_variants(proposal: ProposalV1, library_version: int) -> dict[str, str]:
+    """The layout behind each recipe of the compiled style: what the proposal chose and what came
+    with it."""
+    companions = load_library(library_version).companions_of(proposal.recipes)
+    return {**proposal.recipes, **{c.piece: c.id for c in companions}}
+
+
 def compile_to_v0(
     proposal: ProposalV1,
     *,
@@ -72,6 +79,8 @@ def compile_to_v0(
         if variant is None:
             raise ValueError(f"unknown variant {variant_id!r} in library v{library_version}")
         recipes[piece] = fill_tags(variant.recipe, proposal.tone.tags.get(piece, ""))
+    for companion in library.companions_of(proposal.recipes):
+        recipes[companion.piece] = fill_tags(companion.recipe, "")
     components = proposal.components.model_dump()
     components["ticker"]["separator"] = "✦"
     components["sparkle"]["glyph"] = "✦"
@@ -85,8 +94,10 @@ def compile_to_v0(
     }
     chosen = ", ".join(f"{p}={v}" for p, v in sorted(proposal.recipes.items()))
     typography = proposal.typography
-    # Absent for a version without the rules: its compiled documents never change.
-    rules = {"legibility": library.legibility.model_dump()} if library.legibility else {}
+    # Absent for a version without the rules, and without the ones that came after it: its
+    # compiled documents never change.
+    legibility = library.legibility
+    rules = {"legibility": legibility.model_dump(exclude_unset=True)} if legibility else {}
     return {
         "schema_version": 0,
         "id": proposal.id,
