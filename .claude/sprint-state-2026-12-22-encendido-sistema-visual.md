@@ -29,13 +29,13 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; CI en rojo por un import de almacenamiento fuera del módulo permitido, corrección pendiente |
-| 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en curso |
+| 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | construido (`feat/m-25042547-regresion`), en revisión (sonnet); memoria máxima 514 MB de 1536; 8 pares iguales salvo el precio y el texto pequeño un poco más delgado |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); en construcción (`feat/m-25042545-volver-estilo`) |
-| 2 | Cargar Bianki | hilo principal | espera la comparación |
+| 2 | Cargar Bianki | hilo principal | espera la respuesta del fundador sobre el texto más delgado, y #1000 y m-25042547 en producción |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | en curso |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | UX lista (`eval-out/specs/`, local); espera (a) |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
-| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); revisado (opus): corregir datos inventados, caída a la capa genérica y la medición antes de gastar; espera cupo |
+| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); revisado (opus): corregir datos inventados, caída a la capa genérica y la medición antes de gastar; corrigiendo |
 | 3 | m-25195545 medición SISVIS-003 | data-scientist-fde (opus) | **1 de 3 negocios pasa**, 2 de 12 propuestas publicables; falta el juicio del fundador y el PR de documentación (`docs/m-25195545-sisvis-003`) |
 | 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
@@ -55,3 +55,5 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 - m-25042546: las imágenes del estilo (patrones de fondo) quedan en la Galería del negocio y los selectores las ofrecen como fotos. Se construye así, con el título «Imagen del estilo de tu marca». ¿Las ocultamos de los selectores de fotos? Recomendación: sí, en una historia aparte.
 - **Decidido 2026-12-22** (m-25195545, m-25042555, m-25042557): sin una foto limpia de un producto, se le pide al dueño antes de proponer estilos; Cambia F3; enmienda en `docs/m-25195545-sisvis-003` (`ece8b619`). Lo demás es propuesta nuestra: ≥1000 px, solo fotos propias, las del catálogo cuentan, no bloquea crear. Abierto: cómo detecta el código que una foto es «limpia» (texto encima, caras).
 - m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
+- Cargar Bianki: el texto pequeño sale un poco más delgado que en lo publicado (así dibuja el texto el Chromium de Linux; el generador original, corrido ahí, sale igual). ¿Se carga así? Imágenes locales en `eval-out/bianki-ported/`. Recomendación: sí.
+- Bianki: las piezas publicadas dicen 4 a 11 p. m.; las notas del spike dicen que su sitio pone hasta las 12 a. m. ¿Cuál es el horario correcto?
