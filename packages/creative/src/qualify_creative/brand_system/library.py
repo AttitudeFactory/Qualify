@@ -1,0 +1,74 @@
+"""The versioned data a style is validated and compiled against: ``recipe_library.vN.json``
+(the team's geometry) and ``fonts.vN.json`` (the closed font list).
+
+A published version is never edited in place: a change is ``vN+1`` (a test pins each file's
+hash). A style version stores the ``library_version`` it was validated with, and the library
+pins the font list it goes with.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from qualify_creative.brand_system.ported_v0 import Format, Recipe
+
+HERE = Path(__file__).parent
+LIBRARY_VERSION = 1
+FONTS_VERSION = 1
+#: Spanish glyphs every family must cover (uppercase too: a face may be set in caps).
+REQUIRED_GLYPHS = "ñÑ¿¡áéíóúüÁÉÍÓÚÜ"
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class FontFamily(_Frozen):
+    license: Literal["OFL-1.1", "Apache-2.0"]
+    weights: list[int] = Field(min_length=1)
+    glyphs: str
+
+
+class FontList(_Frozen):
+    version: int
+    source: str
+    families: dict[str, FontFamily]
+
+
+class Variant(_Frozen):
+    id: str
+    piece: Literal["product_hero", "hours", "story"]
+    format: Format
+    summary: str
+    requires: list[str]
+    recipe: dict
+
+
+class Library(_Frozen):
+    library_version: int
+    fonts_version: int
+    min_text_scale: float = Field(
+        gt=0, le=1, description="Render gate: a text block shrunk below this discards."
+    )
+    variants: list[Variant]
+
+    def variant(self, variant_id: str) -> Variant | None:
+        return next((v for v in self.variants if v.id == variant_id), None)
+
+
+@lru_cache
+def load_library(version: int = LIBRARY_VERSION) -> Library:
+    path = HERE / f"recipe_library.v{version}.json"
+    library = Library.model_validate_json(path.read_text(encoding="utf-8"))
+    for variant in library.variants:
+        Recipe.model_validate(variant.recipe)  # a broken recipe never loads
+    return library
+
+
+@lru_cache
+def load_fonts(version: int = FONTS_VERSION) -> FontList:
+    return FontList.model_validate_json((HERE / f"fonts.v{version}.json").read_text("utf-8"))

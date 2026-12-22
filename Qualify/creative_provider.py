@@ -62,6 +62,8 @@ from qualify_api.creative.draft_mode import (
     draft_summary,
 )
 from qualify_api.creative.final_video import PreviewUse
+from qualify_api.creative.image_pipeline.compose_run import COMPOSE_PIPELINE
+from qualify_api.creative.image_pipeline.text_edit import images_seen
 from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
 from qualify_api.creative.part_extend import extend_available
 from qualify_api.creative.part_request import parts_preview_use
@@ -121,6 +123,7 @@ from .creative_vm import (
     CopyVariantVM,
     DraftSummaryVM,
     DraftVM,
+    ImageTextSlideVM,
     KitFormVM,
     MediaVM,
     PieceVersionVM,
@@ -178,6 +181,7 @@ __all__ = [
     "submit_clip_blocks_brief",
     "default_brand_id",
     "draft_detail",
+    "edit_image_text",
     "edit_variant",
     "piece_archive",
     "list_drafts",
@@ -1425,6 +1429,8 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         viewed_version_id=viewed_id,
         viewing_previous_version=preview,
         can_restore_version=bool(getattr(detail, "can_restore_version", False)) and not purged,
+        image_texts=() if purged or preview else _image_texts(tenant_id, detail),
+        images_seen=images_seen(detail.media),
     )
     if preview:
         vm = dataclasses.replace(
@@ -1630,6 +1636,87 @@ def cancel_draft_queue(tenant_id: UUID, draft_id: UUID) -> None:
 # HITL #2
 
 
+#: The fixed line above the fields, by where the printed price came from.
+_PRICE_NOTES = {
+    "product": (
+        "El precio no se cambia aquí: es el de tu producto cuando creaste esta publicación. "
+        "Si cambió, actualízalo en Galería y crea una publicación nueva."
+    ),
+    "typed": (
+        "El precio no se cambia aquí: es el que escribiste para esta publicación. "
+        "Si cambió, crea una publicación nueva."
+    ),
+}
+
+
+def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM, ...]:
+    """The images whose words can be changed (m-25017288). The service is asked only for a
+    piece the compositor drew; a failed read offers nothing, never breaks the screen."""
+    if not any((item.params or {}).get("composer") == COMPOSE_PIPELINE for item in detail.media):
+        return ()
+    try:
+        slides = production_content_service().image_text_slides(
+            tenant_id=tenant_id, draft_id=detail.id
+        )
+    except Exception as exc:  # noqa: BLE001 - an extra button, never the piece's screen
+        logger.warning("image texts of %s unreadable: %s", detail.id, type(exc).__name__)
+        return ()
+    out: list[ImageTextSlideVM] = []
+    for slide in slides:
+        fields: dict[str, Any] = {}
+        for slot in slide.slots:
+            fields[slot.name] = slot.value
+            fields[f"has_{slot.name}"] = True
+            fields[f"{slot.name}_max"] = slot.max_chars
+        label = (
+            "Cambiar el texto de la imagen"
+            if len(detail.media) == 1
+            else f"Cambiar el texto de la imagen {slide.position + 1}"
+        )
+        out.append(
+            ImageTextSlideVM(
+                position=slide.position,
+                button_label=label,
+                layer_id=str(slide.layer_id),
+                price_note=_PRICE_NOTES.get(slide.price, ""),
+                one_of=slide.one_of,
+                **fields,
+            )
+        )
+    return tuple(out)
+
+
+def edit_image_text(
+    tenant_id: UUID,
+    draft_id: UUID,
+    user_id: UUID,
+    *,
+    position: int,
+    layer_id: UUID,
+    texts: Mapping[str, str],
+) -> str:
+    """Save the owner's words on one image and compose it again (m-25017288): the sentence
+    to tell the owner, "" when nothing changed. A `ValueError` is what they read instead."""
+    result = production_content_service().edit_image_text(
+        tenant_id=tenant_id,
+        draft_id=draft_id,
+        position=position,
+        layer_id=layer_id,
+        texts=texts,
+        user_id=user_id,
+    )
+    if not result.changed:
+        return ""
+    if result.unscheduled:
+        return (
+            "Listo. La publicación salió del calendario: al aprobarla vuelve a su fecha, "
+            "si todavía no ha pasado."
+        )
+    if result.approval_voided:
+        return "Listo. Mira la imagen y apruébala de nuevo."
+    return "Listo, cambiamos el texto de tu imagen."
+
+
 def edit_variant(
     tenant_id: UUID,
     variant_id: UUID,
@@ -1715,16 +1802,24 @@ def _field_error(err: Mapping[str, object]) -> str:
     return f"{label} no es válido: {err.get('msg', '')}"
 
 
-def approve_draft(tenant_id: UUID, draft_id: UUID, variant_id: UUID, user_id: UUID) -> DraftVM:
-    """HITL #2 approval through the FSM's guarded edge (a variant must be picked)."""
+def approve_draft(
+    tenant_id: UUID, draft_id: UUID, variant_id: UUID, user_id: UUID, seen: str | None = None
+) -> DraftVM:
+    """HITL #2 approval through the FSM's guarded edge (a variant must be picked). `seen`:
+    the `DraftVM.images_seen` on screen; a screen that has none sends nothing."""
     detail = production_content_service().approve(
-        tenant_id=tenant_id, draft_id=draft_id, variant_id=variant_id, user_id=user_id
+        tenant_id=tenant_id, draft_id=draft_id, variant_id=variant_id, user_id=user_id, seen=seen
     )
     return _detail_to_vm(tenant_id, detail)
 
 
 def approve_draft_version(
-    tenant_id: UUID, draft_id: UUID, variant_id: UUID, user_id: UUID, version_id: UUID
+    tenant_id: UUID,
+    draft_id: UUID,
+    variant_id: UUID,
+    user_id: UUID,
+    version_id: UUID,
+    seen: str | None = None,
 ) -> DraftVM:
     """Activate and approve exactly the selected historical variant, atomically."""
     detail = production_content_service().approve_version(
@@ -1733,6 +1828,7 @@ def approve_draft_version(
         version_id=version_id,
         variant_id=variant_id,
         user_id=user_id,
+        seen=seen,
     )
     return _detail_to_vm(tenant_id, detail)
 

@@ -88,8 +88,10 @@ from qualify_api.catalog.service import (
     PHOTO_PROCESSING_LOCK,
     PHOTO_UNREADABLE_TEXT,
     CatalogError,
+    MediaInUse,
     UnknownBrand,
 )
+from qualify_api.creative import media_refs
 from qualify_api.tenancy.models import Brand
 
 logger = logging.getLogger(__name__)
@@ -746,6 +748,23 @@ class BusinessMediaService:
                 )
                 if cutting:
                     raise CatalogError(CUTTING_TEXT)
+                # m-25017286 (ADR 49 §2.6): a publication that uses it keeps it — the 0200
+                # trigger refuses the tombstone too; asked first, under the row lock, so the
+                # owner reads which publications instead of a database error
+                found = media_refs.holders(
+                    session, tenant_id=tenant_id, kind=media_refs.BUSINESS, media_id=media_id
+                )
+                style = media_refs.held_by_style(
+                    session, tenant_id=tenant_id, kind=media_refs.BUSINESS, media_id=media_id
+                )
+                if found or style:
+                    raise MediaInUse(
+                        media_refs.in_use_text(
+                            found, video=row.media_type == MEDIA_TYPE_VIDEO, style=style
+                        ),
+                        found,
+                        video=row.media_type == MEDIA_TYPE_VIDEO,
+                    )
                 row.deleted_at = self._clock()
         try:
             self._gate.delete_gallery_media(tenant_id, media_id)

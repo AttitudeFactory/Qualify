@@ -27,14 +27,28 @@ from typing import Any
 from uuid import UUID
 
 import reflex as rx
-from qualify_api.creative.brand_prefill_review import PrefillReview, owner_started, review_of
+from qualify_api.creative.brand_prefill_review import (
+    Notice,
+    PrefillReview,
+    owner_started,
+    review_of,
+)
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import brand_answers_vm as answers_vm
 from . import brand_documents, brand_upload_vm
+from . import brand_logo_vm as logo_vm
 from . import brand_minimal_vm as vm
 from .auth_state import AuthState, brand_tenant_id
 from .brand_answers import BrandAnswersState, answers_body, answers_header
+from .brand_logo_card import (
+    LogoCardState,
+    account_of,
+    logo_card_body,
+    look,
+    network_text,
+    upload_instead,
+)
 from .brand_proposal import BrandProposalState, approved_notice, proposal_review, read_notice
 from .creative_state import CreativeState
 from .creative_wizard_pages import (  # the wizards' own controls, shared on purpose
@@ -46,7 +60,6 @@ from .creative_wizard_pages import (  # the wizards' own controls, shared on pur
     _PALETTE_VERSION_ORDER,
     COUNTRY_OPTIONS,
     HAS_LOGO_PROFILE,
-    LOGO_SOURCE_PROFILE,
     BrandConnectState,
     BrandWizardState,
     _asset_src,
@@ -63,7 +76,6 @@ from .creative_wizard_pages import (  # the wizards' own controls, shared on pur
     _labeled_input,
     _logo_step_complete,
     _logo_versions,
-    _profile_avatar,
     _progress_trigger,
     _remove_button,
     _select_field,
@@ -110,7 +122,7 @@ _LOGO_ANSWERS: tuple[tuple[str, str, str], ...] = (
 _LOGO_FROM_PROFILE = (
     HAS_LOGO_PROFILE,
     "Usar mi foto de perfil",
-    "Tomamos tu logo y tus colores de la foto de tu cuenta.",
+    "Usa la imagen de tu perfil como logo.",
 )
 
 #: Cómo hablas' one example (the ticket's exact question): it fills `do_examples`, so
@@ -342,9 +354,6 @@ class BrandMinimalState(rx.State):
                     connect.profile_pic_is_real = True
                 if progress.get("logo_from_profile"):
                     connect.logo_from_profile = True
-                    wizard = await self.get_state(BrandWizardState)
-                    if not wizard.has_logo:
-                        wizard.has_logo = HAS_LOGO_PROFILE
                 self._entry_hydrated = True
             if entry is None:
                 self.step = vm.FIRST_STEP
@@ -448,8 +457,7 @@ class BrandMinimalState(rx.State):
         wizard = await self.get_state(BrandWizardState)
         if wizard.has_logo == HAS_LOGO_PROFILE:
             wizard.has_logo = ""
-        if wizard.logo_source == LOGO_SOURCE_PROFILE:
-            await wizard.retire_logo_colours()
+        await wizard.drop_photo_logo()
         connect.profile_username = ""
         connect.profile_fullname = ""
         connect.profile_bio = ""
@@ -472,22 +480,26 @@ class BrandMinimalState(rx.State):
     async def answer_logo(self, value: str) -> None:
         """Tu logo's question. Unlike the old flows it does not move on: the upload or
         the three questions open right below it, on the same step. «Usar mi foto de
-        perfil» puts the picture's colours in Tus colores."""
+        perfil» only opens the card that asks «¿Es tu logo?» (m-25195038)."""
         connect = await self.get_state(BrandConnectState)
         wizard = await self.get_state(BrandWizardState)
         if value == HAS_LOGO_PROFILE:
-            if not connect.profile_pic_is_real:
+            card_state = await self.get_state(LogoCardState)
+            turned_down = logo_vm.photo_id(connect.network, connect.profile_username)
+            if (
+                not connect.profile_pic_is_real
+                or card_state.declined == turned_down
+                or wizard.has_uploaded_logo
+            ):
                 return
             wizard.has_logo = value
-            connect.logo_from_profile = True
-            await connect._apply_profile_picture_colours(wizard)
+            _data, card_state.problem = await look(await account_of(self))
             return
         if value not in {key for key, _t, _b in _LOGO_ANSWERS}:
             return
         wizard.has_logo = value
         connect.logo_from_profile = False
-        if wizard.logo_source == LOGO_SOURCE_PROFILE:
-            await wizard.retire_logo_colours()
+        await wizard.drop_photo_logo()
 
     @rx.event
     def show_more_logo_versions(self) -> None:
@@ -711,7 +723,7 @@ def _read_entry(tenant_id: UUID, *, with_preparing: bool = True) -> _Entry | Non
     answers_path = answers_vm.applies(
         state=answers_vm.prefill_state(connect),
         rubro=facts.rubro,
-        has_logo=facts.has_logo_answer,
+        has_logo=facts.logo_confirmed,
         palette=facts.palette,
     )
     return _Entry(
@@ -893,13 +905,45 @@ def _place() -> rx.Component:
 
 
 def _logo_question() -> rx.Component:
+    """The answers. Without a picture to propose, «Sí» is «Subir logo» under the reason
+    (m-25195038): the account could not be seen, or there is no network or picture."""
+    photo = (
+        BrandConnectState.network + "/" + BrandConnectState.profile_username
+    )  # `brand_logo_vm.photo_id`, as Vars
+    declined = LogoCardState.declined == photo
+    offered = BrandConnectState.profile_pic_is_real & ~declined
+    uploaded = BrandWizardState.has_uploaded_logo  # their own file is never replaced
+    unread = (
+        (BrandConnectState.username != "")
+        & (BrandConnectState.profile_username == "")
+        & ~BrandConnectState.started_without_socials
+    )
+    failed = (BrandProposalState.notice == Notice.PRIVATE.value) | (
+        BrandProposalState.notice == Notice.UNREADABLE.value
+    )
+    network = rx.cond(failed, BrandProposalState.network, BrandConnectState.network)
+    upload = BrandMinimalState.answer_logo("si")
+    text: dict[str, Any] = {"size": "3", "text_align": "center"}
+    answers = [
+        _choice_card(title, blurb, False, BrandMinimalState.answer_logo(value))
+        for value, title, blurb in _LOGO_ANSWERS
+    ]
     return _step_body(
-        *(
-            _choice_card(title, blurb, False, BrandMinimalState.answer_logo(value))
-            for value, title, blurb in _LOGO_ANSWERS
-        ),
         rx.cond(
-            BrandConnectState.profile_pic_is_real,
+            offered | declined | uploaded,
+            answers[0],
+            upload_instead(
+                rx.cond(
+                    (unread | failed) & (network != ""),
+                    network_text(logo_vm.UNSEEN_TEXT, network, **text),
+                    rx.text(logo_vm.NO_PICTURE_TEXT, **text),
+                ),
+                upload,
+            ),
+        ),
+        *answers[1:],
+        rx.cond(
+            offered & ~uploaded,
             _choice_card(
                 _LOGO_FROM_PROFILE[1],
                 _LOGO_FROM_PROFILE[2],
@@ -908,13 +952,6 @@ def _logo_question() -> rx.Component:
             ),
         ),
         icon="image",
-    )
-
-
-def _logo_from_profile() -> rx.Component:
-    return _step_body(
-        _profile_avatar("5.5rem", 28),
-        rx.text("Usamos tu foto de perfil como logo.", size="3", text_align="center"),
     )
 
 
@@ -1008,7 +1045,7 @@ def _step_logo_answered() -> rx.Component:
     return rx.vstack(
         rx.cond(
             BrandWizardState.has_logo == HAS_LOGO_PROFILE,
-            _logo_from_profile(),
+            _step_body(logo_card_body(in_editor=False)),
             rx.cond(
                 BrandWizardState.has_logo == "si",
                 _logo_upload_minimal(),
@@ -1087,7 +1124,7 @@ def _can_continue() -> rx.Var[bool]:
             vm.STEP_LOGO,
             rx.cond(
                 BrandWizardState.has_logo == HAS_LOGO_PROFILE,
-                True,
+                BrandWizardState.photo_logo_key != "",
                 (BrandWizardState.has_logo != "") & _logo_step_complete(),
             ),
         ),

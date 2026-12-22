@@ -1,7 +1,7 @@
 """brand_products.stock_qty: optional stock per product (m-25379651)
 
-Revision ID: 0200
-Revises: 0199
+Revision ID: 0202
+Revises: 0201
 Create Date: 2026-12-21
 
 Epic m-25362551, `docs/diseno-whatsapp-flows-produccion.md` §3.5. NULL means «the business
@@ -17,8 +17,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0200"
-down_revision = "0199"
+revision = "0202"
+down_revision = "0201"
 branch_labels = None
 depends_on = None
 

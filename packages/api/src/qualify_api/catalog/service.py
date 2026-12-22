@@ -116,6 +116,18 @@ class CatalogError(ValueError):
     carries a library's exception text (NAV-11, m-24849129)."""
 
 
+class MediaInUse(CatalogError):
+    """«Quitar» refused: a publication still uses the photo or video (m-25017286, ADR 49
+    §2.6). `args[0]` is the owner's sentence; `holders` are those publications
+    (`creative.media_refs.MediaHolder`), so the screen can link them or offer to discard an
+    unapproved one (6a)."""
+
+    def __init__(self, text: str, holders: Sequence[Any] = (), *, video: bool = False) -> None:
+        super().__init__(text)
+        self.holders = tuple(holders)
+        self.video = video
+
+
 #: What the owner reads for each refusal (qualify-copy-es; NAV-11, m-24849129).
 NAME_REQUIRED_TEXT = "El producto necesita un nombre."
 MEDIA_FULL_TEXT = (
@@ -589,11 +601,30 @@ class CatalogService:
                 by_id[mid].is_primary = mid == first_photo
 
     def remove_media(self, *, tenant_id: UUID, product_id: UUID, media_id: UUID) -> None:
-        """Removes the ROW; the object stays (provenance of pieces already rendered)."""
+        """Removes the ROW; the object stays (provenance of pieces already rendered).
+        Refused with `MediaInUse` while a «Usar mi foto» piece or the brand's style holds the
+        photo (m-25017286, m-25192165: the 0200 trigger is the rule; the row is locked first, so
+        the check and the delete see the same references)."""
+        from qualify_api.creative import media_refs  # noqa: PLC0415
+
         with tenant_session(tenant_id) as session:
-            row = session.get(ProductMedia, media_id)
+            row = session.get(ProductMedia, media_id, with_for_update=True)
             if row is None or row.product_id != product_id:
                 raise UnknownProduct(f"media {media_id} of product {product_id}")
+            found = media_refs.holders(
+                session, tenant_id=tenant_id, kind=media_refs.PRODUCT, media_id=media_id
+            )
+            style = media_refs.held_by_style(
+                session, tenant_id=tenant_id, kind=media_refs.PRODUCT, media_id=media_id
+            )
+            if found or style:
+                raise MediaInUse(
+                    media_refs.in_use_text(
+                        found, video=row.media_type == MEDIA_TYPE_VIDEO, style=style
+                    ),
+                    found,
+                    video=row.media_type == MEDIA_TYPE_VIDEO,
+                )
             was_primary = row.is_primary
             session.delete(row)
             session.flush()
