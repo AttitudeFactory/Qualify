@@ -120,9 +120,8 @@ from qualify_api.creative.image_pipeline.layer import (
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     PRICE,
-    _implied,
-    _needed,
-    check_texts,
+    judge,
+    listed_phrases,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
@@ -218,6 +217,8 @@ class StyleLayerResult:
     texts: dict[str, Any] = field(default_factory=dict)
     #: every written text of `content` by slot path: `texts`, the style's ribbon, the safe headline
     written: dict[str, Any] = field(default_factory=dict)
+    #: the phrases `style_check` read in each text it was asked about, by the text itself
+    phrases: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     #: slots left out because their text broke a rule
     dropped: tuple[str, ...] = ()
     #: the headline is the server's safe one: the model's broke a rule or was not checked
@@ -816,78 +817,64 @@ def _accept(
 
 # -- the same texts over newer data ----------------------------------------------------------
 
-#: The saved data by the names `style_check` proves them with.
-_SAVED = {"hours": "horario", "location": "direccion", "payment": "formas_de_pago"}
 
-
-def _data_behind(request: StyleLayerRequest) -> tuple[dict[str, str], dict[str, str]]:
-    """The owner's data a piece rests on: what only proves its texts, and what is also drawn."""
+def data_behind(request: StyleLayerRequest) -> str:
+    """The digest of every datum of the owner the texts were written from or checked against, to
+    save beside them: enough to see later that one changed, with no copy of the data."""
     base = request.base
-    proof = {
-        "names": "\n".join(p.name for p in base.products),
+    data = {
+        "names": [p.name for p in base.products],
         "description": request.product_description,
         "sector": request.sector,
-        "owner_words": "\n".join(request.owner_words),
-    }
-    drawn = {
-        "price": f"{base.price_line} {request.currency_code}",
+        "owner_words": list(request.owner_words),
+        "price": [base.price_line, request.currency_code],
         "business": base.brand_name,
-        **{_SAVED.get(k, k): v or "" for k, v in vars(base.facts).items()},
+        "facts": vars(base.facts),
     }
-    return proof, drawn
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def _words(value: Any) -> set[str]:
-    """The words of a text, a seal or a list that state something, as `style_check` reads them."""
-    if isinstance(value, Mapping):
-        value = list(value.values())
-    text = " ".join(map(str, value)) if isinstance(value, list) else str(value)
-    return set(_needed(tokens(text)))
-
-
-def data_behind(
-    request: StyleLayerRequest, written: Mapping[str, Any]
-) -> dict[str, dict[str, Any]]:
-    """Each datum the written texts rest on, to save beside them: its digest and whether a text
-    says something of it. Enough to see later that one changed, with no copy of the data."""
-    proof, drawn = _data_behind(request)
-    said = set().union(*(_words(text) for text in written.values()))
-    return {
-        name: {
-            "sha256": hashlib.sha256(value.encode()).hexdigest(),
-            "said": name in proof or bool(said & (_words(value) | _implied(name, value))),
-        }
-        for name, value in (proof | drawn).items()
-    }
+def _still_true(
+    offer: Offer, written: Mapping[str, Any], phrases: Mapping[str, Any], rules: _Rules
+) -> bool:
+    """Whether every text passes over the data of `rules` what it would if just written: the free
+    rules, and `style_check` over the phrases already read in it (the model is never shown the
+    data, so asking it again would answer the same)."""
+    slots = {s.path: s for s in offer.slots.written}
+    for path, text in written.items():
+        slot = slots[path]
+        if rules.slot(slot, text):
+            return False
+        listed = phrases.get(_joined(slot, text))
+        if listed is not None:
+            if not judge(_joined(slot, text), listed, rules.evidence).accepted:
+                return False
+        elif text != _safe_title(offer, rules):  # the one text that is drawn without being read
+            return False
+    return True
 
 
 def refilled(
     request: StyleLayerRequest,
     recipe: str,
     written: Mapping[str, Any],
-    behind: Mapping[str, Mapping[str, Any]],
+    phrases: Mapping[str, Any],
+    behind: str,
 ) -> dict[str, Any] | None:
-    """The content of a piece written earlier (`StyleLayerResult.written`, with the `data_behind`
-    of that moment) over the data of NOW; None when it has to be written again.
+    """The content of a piece written earlier (`StyleLayerResult.written` and `.phrases`, with the
+    `data_behind` of that moment) over the data of NOW; None when it has to be written again.
 
-    A price, hours, a phone are the server's: the new ones are simply drawn. A text is kept only
-    while what it says is still proven: what it was written from is the same, it says nothing of a
-    datum that changed, and the free rules accept it over the new data. (`style_check` proves a
-    text word by word: one that shares no word with a datum did not rest on it.)"""
+    A price, hours, a phone are the server's: the new ones are simply drawn. When any datum of the
+    owner changed, every text is checked again over the new ones: «Envío gratis» was true of
+    «Envío gratis por $22.000» only while that was the product's price."""
     document = drawable_document(request.style)
     system = BrandVisualSystem.model_validate(document)
     offered, _refused = fitting(document, offers(request, system)[0])
     offer = next((o for o in offered if o.recipe == recipe), None)
     if offer is None:
         return None
-    now = data_behind(request, written)
-    changed = [n for n, datum in now.items() if datum["sha256"] != behind.get(n, {}).get("sha256")]
-    if any(behind.get(name, {}).get("said", True) for name in changed):
-        return None
-    if changed:
-        rules = _Rules(request, system)
-        slots = {s.path: s for s in offer.slots.written}
-        if any(rules.slot(slots[path], text) for path, text in written.items()):
+    if data_behind(request) != behind:
+        if not _still_true(offer, written, phrases, _Rules(request, system)):
             return None
     return content_of({**offer.server, **written})
 
@@ -1013,17 +1000,11 @@ def _write(
         texts = {k: _joined(s, drawn[s.path]) for k, s in slots.items()}
         texts = {k: t for k, t in texts.items() if t and slots[k].path not in answer.problems}
         new = {k: t for k, t in texts.items() if (k, t) not in verdicts}
-        found = check_texts(
-            new,
-            rules.evidence,
-            client=client,
-            attribution=attribution,
-            budget=budget,
-            meter=checks,
-        )
-        if found.error:
-            raise found.error
-        verdicts.update({(k, new[k]): list(v.why) for k, v in found.texts.items()})
+        # `style_check.check_texts` in its two steps: the phrases are kept to judge them later
+        listed = listed_phrases(new, client, attribution, budget, checks) if new else {}
+        for key, text in new.items():
+            verdicts[key, text] = list(judge(text, listed[key], rules.evidence).why)
+            result.phrases[text] = listed[key]
         for key, text in texts.items():
             why, path = verdicts[key, text], slots[key].path
             if why and answer.ribbons.pop(path, None) is None:

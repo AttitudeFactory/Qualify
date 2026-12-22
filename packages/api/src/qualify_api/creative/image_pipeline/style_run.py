@@ -23,7 +23,7 @@ Three calls around the piece's photo:
 
 **One reading of the business's data per pass.** The image and its provenance come from the same
 one. A retry finds the texts written, not the piece: the price, hours and phone of now are drawn,
-and texts that rest on something that changed are written again (`style_layer.refilled`).
+and texts that the new data does not prove are written again (`style_layer.refilled`).
 
 **A failure of the style never costs the piece.** Whatever goes wrong becomes a `StyleFallback`
 and the caller makes today's piece over the SAME photo; the reason is stored with the file
@@ -653,7 +653,13 @@ def _texts(
             raise _Fallback(TEXTS_REFUSED, answer["fallback_reason"] or "")
         content = None
         if answer["shown_sha256"] == shown.sha256:
-            content = refilled(plan.request, answer["recipe"], answer["written"], answer["behind"])
+            content = refilled(
+                plan.request,
+                answer["recipe"],
+                answer["written"],
+                answer["phrases"],
+                answer["behind"],
+            )
         if content is not None:
             return answer, content
         logger.info("draft %s: its data changed, its texts are written again", drawing.draft_id)
@@ -713,7 +719,8 @@ def _write(drawing: _Drawing, step: int, note: str, shown: _File) -> Mapping[str
             "recipe": recipe,
             "recipe_variant_id": result.recipe_variant_id,
             "written": result.written,
-            "behind": data_behind(request, result.written),
+            "phrases": result.phrases,
+            "behind": data_behind(request),
             "shown_sha256": shown.sha256,
             "safe_title": result.safe_title,
             "check_failed": result.check_failed,
