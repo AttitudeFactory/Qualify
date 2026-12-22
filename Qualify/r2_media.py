@@ -73,10 +73,17 @@ def _gate():
 
 
 def issue_view_path(
-    tenant_id: UUID, key: str, media_type: str, content_type: str | None = None, *, store=None
+    tenant_id: UUID,
+    key: str,
+    media_type: str,
+    content_type: str | None = None,
+    *,
+    store=None,
+    renew: bool = False,
 ) -> str:
     """`/r2media/<token>` for one R2 object of `tenant_id`, or "" when `key` is not an
-    R2 key of THAT tenant (then the caller keeps the local upload-store path)."""
+    R2 key of THAT tenant (then the caller keeps the local upload-store path). `renew`: a new
+    path even while the last one has life left, for a picture the browser could not load."""
     from qualify_shared.objects.keys import (  # noqa: PLC0415
         TenantPrefixViolation,
         require_tenant_object,
@@ -97,7 +104,8 @@ def issue_view_path(
     now = time.monotonic()
     with _issued_lock:
         hit = _issued.get(cache_key)
-        if hit is not None and hit[2] is tokens and hit[1] - now > _REUSE_MARGIN_SECONDS:
+        fits = hit is not None and hit[2] is tokens and hit[1] - now > _REUSE_MARGIN_SECONDS
+        if fits and not renew:
             return hit[0]
     token = tokens.issue(
         tenant_id=tenant_id,
