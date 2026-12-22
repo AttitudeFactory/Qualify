@@ -78,7 +78,7 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 - m-25042551: **CERRADA por «Sí, solo si lo pide» (2026-12-22): no hay recorte automático.** ¿recortar las fotos que ya están en Galería al encender? Se construye que no, solo a pedido. UX recomienda sí, solo las principales (~US$0,90 por 20 fotos, hasta US$1,80 con segundo intento).
 - m-25042551: inmobiliarias y viajes no se recortan solos (una casa o una playa no es un producto). Se construye así.
 - m-25042551: sin botón «Usar todos»: cada recorte se aprueba junto a su original, como firmaste.
-- m-25017300: ¿guardar la dirección en Qualify también cambia la del perfil de WhatsApp? Se construye que no: se muestra la diferencia (el perfil es público en Meta).
+- m-25017300: **RESPONDIDA 2026-12-22, 20:42: «No, por separado»**, como está construido. ¿guardar la dirección en Qualify también cambia la del perfil de WhatsApp? Se construye que no: se muestra la diferencia (el perfil es público en Meta).
 - m-25017300: una sola dirección por negocio, por ahora.
 - ~~m-25017300, domicilios~~ **Respondida 2026-12-22, 19:36: «Sí, después».** Ticket m-25389262 (P2, con migración), después de la pantalla; no es condición para encender.
 - ~~m-25017300, mostrar la pantalla~~ **Respondida 2026-12-22: «Sí, muéstrala».** La pantalla dice «tus imágenes».
