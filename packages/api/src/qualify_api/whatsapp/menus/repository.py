@@ -80,8 +80,8 @@ class MenuNeedsOrderFlow(Exception):
     WhatsApp Flow yet; `message` is the text the editor shows."""
 
     message = (
-        "Para publicar este menú necesitas tu formulario de pedido. Ármalo en el paso "
-        "«Formulario de pedido» o quita ese paso."
+        "Para publicar este menú necesitas tu formulario de pedido. Escríbenos y te lo "
+        "dejamos listo, o quita el paso «Formulario de pedido»."
     )
 
     def __init__(self, version_id: str) -> None:

@@ -35,6 +35,7 @@ from qualify_api.inbox.models import Message, Thread
 from qualify_api.tenancy.acting import acting_login
 from qualify_api.whatsapp.client import FlowCreateResult, FlowInfo, WhatsAppApiError
 from qualify_api.whatsapp.flow_builder import build_spec
+from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flow_token import SECRET_ENV, verify_flow_token
 from qualify_api.whatsapp.flow_trial import TEST_RECEIVED
 from qualify_api.whatsapp.flows import (
@@ -66,6 +67,7 @@ class Meta:
         self.calls: list[str] = []
         self.upload_errors: list[dict[str, Any]] = []
         self.fail: WhatsAppApiError | None = None
+        self.publish_fail: WhatsAppApiError | None = None
 
     async def list_flows(self, waba_id: str) -> list[FlowInfo]:
         return list(self.flows)
@@ -84,6 +86,8 @@ class Meta:
     async def publish_flow(self, flow_id: str) -> None:
         await asyncio.sleep(0.2)  # long enough for a second click
         self.calls.append("publish")
+        if self.publish_fail:
+            raise self.publish_fail
 
     async def deprecate_flow(self, flow_id: str) -> None:
         self.calls.append(f"deprecate {flow_id}")
@@ -223,7 +227,26 @@ def test_two_tabs_never_overwrite_each_other(world: World) -> None:
     assert world.meta.calls == []
 
 
-@pytest.mark.parametrize("bad", [[], {"a": "\x00"}, {"a": "\ud800"}, {"a": "x" * 200_001}])
+def _nested(levels: int) -> dict[str, Any]:
+    draft: dict[str, Any] = {}
+    for _ in range(levels):
+        draft = {"a": draft}
+    return draft
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [],
+        {"a": "\x00"},
+        {"a": "\ud800"},
+        {"a": "x" * 200_001},
+        _nested(30),
+        _nested(50_000),
+        {"a": {1, 2}},
+    ],
+    ids=["list", "nul", "surrogate", "size", "deep", "very-deep", "not-json"],
+)
 def test_a_draft_that_cannot_be_stored_is_refused(world: World, bad: Any) -> None:
     with pytest.raises(ValueError):
         world.save(bad, 0)
@@ -461,11 +484,61 @@ def test_a_tried_draft_is_never_replaced_nor_deprecated_and_holds_no_other_form(
     assert {tuple(r) for r in rows} == {(tried, "DRAFT", None), (live, "PUBLISHED", None)}
 
 
+def test_a_publish_with_a_lost_answer_is_finished_by_publishing_again(world: World) -> None:
+    world.publish()
+    old = world.meta.flows[0].id
+    form = world.save(_titled(world.load().draft, "Tu pedido"), 0)
+    world.meta.publish_fail = WhatsAppApiError("timeout", is_transport=True)
+    assert world.publish(form.revision).status == "pending"
+    world.meta.publish_fail = None
+    new = world.meta.flows[1].id
+    move = PostgresFlowStatusRepository().transition
+    with tenant_session(world.tenant) as session:
+        waba = session.get(WhatsAppPhoneNumber, world.phone).waba_id
+
+    def webhook(flow_id: str, status: str) -> None:
+        args = {"tenant_id": world.tenant, "waba_id": waba, "meta_flow_id": flow_id}
+        assert move(**args, new_status=status)
+
+    webhook(new, "PUBLISHED")
+    assert load_order_flow_for_phone(world.phone).meta_flow_id == new
+    assert not world.load().same_as_published  # the old one is still unreplaced
+    assert world.start(form.revision).status == "ready"
+    assert not world.load().same_as_published
+    assert world.publish(form.revision).status == "published"
+    assert world.load().same_as_published
+    webhook(old, "THROTTLED")
+    assert load_order_flow_for_phone(world.phone).meta_flow_id == new
+    assert world.load().same_as_published
+
+
+def test_a_draft_saved_while_the_publish_waited_is_never_overwritten(world: World) -> None:
+    first = world.save(_titled(world.load().draft, "Primero"), 0)
+    opener = world.service._open
+
+    @asynccontextmanager
+    async def stalled(tenant_id: UUID, connection_id: UUID) -> AsyncIterator[Any]:
+        world.service._open = opener
+        # In a thread: another tab saves and publishes after our first revision check.
+        await asyncio.to_thread(world.save, _titled(first.draft, "Segundo"), first.revision)
+        done = await asyncio.to_thread(world.publish, first.revision + 1)
+        assert done.status == "published"
+        async with opener(tenant_id, connection_id) as client:
+            yield client
+
+    world.service._open = stalled
+    with pytest.raises(DraftConflict) as conflict:
+        world.publish(first.revision)
+    assert conflict.value.current.revision == first.revision + 1
+    assert world.meta.calls.count("create") == world.meta.calls.count("publish") == 1
+    assert world.load().same_as_published
+
+
 def test_a_published_form_opens_as_the_draft(world: World) -> None:
     """Published from elsewhere (the CLI), nothing saved here."""
     spec = build_spec(_titled(world.load().draft, "Tu pedido"))
     number = world.service._number(world.tenant, world.phone)
-    world.service._ensure(world.tenant, number, spec, publish=True)
+    world.service._ensure(world.tenant, number, spec, 0, publish=True)
     form = world.load()
     assert form.draft["screens"][0]["title"] == "Tu pedido"
     assert (form.revision, form.same_as_published) == (0, True)

@@ -236,6 +236,19 @@ def test_a_publish_meta_accepted_but_we_never_saved_is_not_repeated() -> None:
     assert "publish" not in world.meta.calls
 
 
+def test_trying_a_form_whose_publish_answer_was_lost_finishes_the_take_over() -> None:
+    world = World()
+    old = world.run(publish=True).flow
+    new = world.run(_other_spec()).flow
+    world.meta.flows = [replace(f, status="PUBLISHED") for f in world.meta.flows]
+    for _ in range(2):  # the second run changes nothing
+        result = world.run(_other_spec())
+        assert (result.flow.id, result.flow.status) == (new.id, "PUBLISHED")
+        assert [(f.id, f.replaced_by_flow_id) for f in result.replaced] == [(old.id, new.id)]
+    # Trying the replaced form again does not bring it back.
+    assert [f.id for f in world.run().replaced] == [old.id]
+
+
 def test_a_new_form_replaces_the_old_only_once_published() -> None:
     world = World()
     old = world.run(publish=True).flow

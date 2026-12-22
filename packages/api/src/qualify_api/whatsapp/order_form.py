@@ -94,6 +94,7 @@ logger = logging.getLogger(__name__)
 TEST_CODE_TTL: Final = timedelta(minutes=15)
 #: Far above any form that compiles; only stops a runaway write.
 MAX_DRAFT_BYTES: Final = 200_000
+MAX_DRAFT_DEPTH: Final = 20
 #: Longest name the owner may give a field, by `kind` (the other limits are the `MAX_*` of
 #: `flow_builder`).
 LABEL_LIMITS: Final = {kind: limit for kind, (_, limit) in flow_builder._KINDS.items()}
@@ -115,7 +116,8 @@ class OrderForm:
     #: The status of the form customers have now (`PUBLISHED`, `THROTTLED`, or `BLOCKED` when
     #: no other works); `None` when there is none.
     published_status: str | None
-    #: The draft is exactly the form customers receive now: nothing to publish.
+    #: The draft is exactly the form customers receive now and no other one competes with
+    #: it: nothing to publish.
     same_as_published: bool
     updated_by_user_id: UUID | None = None
     updated_at: datetime | None = None
@@ -234,6 +236,13 @@ def _hash(draft: Any) -> str | None:
         return None
 
 
+def _deeper_than(value: Any, levels: int) -> bool:
+    if not isinstance(value, (dict, list, tuple)):
+        return False
+    children = value.values() if isinstance(value, dict) else value
+    return levels == 0 or any(_deeper_than(child, levels - 1) for child in children)
+
+
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -262,6 +271,15 @@ class OrderFormService:
         flows = list_order_flows(tenant_id, phone_row_id)
         live = next((f for f in flows if f.status in SENDABLE_FLOW_STATUSES), None)
         shown = live or (flows[0] if flows else None)
+        # A publish whose answer was lost leaves the previous form unreplaced, and customers
+        # could get it again: publishing once more finishes the job.
+        rival = any(
+            f is not live
+            and f.status in SENDABLE_FLOW_STATUSES
+            and f.phone_number_row_id == phone_row_id
+            and f.replaced_at is None
+            for f in flows
+        )
         if row is not None:
             draft = row.draft
         elif shown is not None and shown.spec is not None:
@@ -273,7 +291,10 @@ class OrderFormService:
             revision=row.revision if row else 0,
             published_status=shown.status if shown else None,
             same_as_published=(
-                live is not None and live.spec_hash is not None and live.spec_hash == _hash(draft)
+                live is not None
+                and not rival
+                and live.spec_hash is not None
+                and live.spec_hash == _hash(draft)
             ),
             updated_by_user_id=row.updated_by_user_id if row else None,
             updated_at=row.updated_at if row else None,
@@ -294,8 +315,16 @@ class OrderFormService:
         require_acting_member(tenant_id)
         self._number(tenant_id, phone_row_id)
         # Encoding refuses lone surrogates; Postgres refuses NUL inside jsonb.
-        encoded = json.dumps(draft, ensure_ascii=False, allow_nan=False).encode()
-        if not isinstance(draft, dict) or len(encoded) > MAX_DRAFT_BYTES or b"\\u0000" in encoded:
+        try:
+            encoded = json.dumps(draft, ensure_ascii=False, allow_nan=False).encode()
+        except (TypeError, RecursionError) as exc:
+            raise ValueError("the draft is not storable JSON") from exc
+        if (
+            not isinstance(draft, dict)
+            or len(encoded) > MAX_DRAFT_BYTES
+            or b"\\u0000" in encoded
+            or _deeper_than(draft, MAX_DRAFT_DEPTH)
+        ):
             raise ValueError("the draft must be a JSON object of a reasonable size")
         table = WhatsAppFlowDraft
         if revision == 0:
@@ -448,7 +477,7 @@ class OrderFormService:
         and the previous one is marked replaced. Repeating it changes nothing."""
         try:
             number, spec = self._ready(tenant_id, phone_row_id, revision)
-            flow = self._ensure(tenant_id, number, spec, publish=True)
+            flow = self._ensure(tenant_id, number, spec, revision, publish=True)
         except _Halt as halt:
             return PublishResult(halt.status, halt.problems)
         logger.info(
@@ -502,15 +531,19 @@ class OrderFormService:
             ).first()
         return test, *(send or (None, None))
 
+    def _at_revision(self, tenant_id: UUID, phone_row_id: UUID, revision: int) -> OrderForm:
+        form = self.load(tenant_id, phone_row_id)
+        if form.revision != revision:
+            raise DraftConflict(form)
+        return form
+
     def _ready(
         self, tenant_id: UUID, phone_row_id: UUID, revision: int
     ) -> tuple[_Number, FormSpec]:
         """The number and the compiled-ready form of exactly `revision`."""
         require_acting_member(tenant_id)
         number = self._number(tenant_id, phone_row_id)
-        form = self.load(tenant_id, phone_row_id)
-        if form.revision != revision:
-            raise DraftConflict(form)
+        form = self._at_revision(tenant_id, phone_row_id, revision)
         problems = validate_draft(form.draft)
         if problems:
             raise _Halt(*problems)
@@ -520,12 +553,13 @@ class OrderFormService:
         self, tenant_id: UUID, phone_row_id: UUID, revision: int
     ) -> tuple[_Number, FormSpec, FlowRecord]:
         number, spec = self._ready(tenant_id, phone_row_id, revision)
-        return number, spec, self._ensure(tenant_id, number, spec, publish=False)
+        return number, spec, self._ensure(tenant_id, number, spec, revision, publish=False)
 
     def _ensure(
-        self, tenant_id: UUID, number: _Number, spec: FormSpec, *, publish: bool
+        self, tenant_id: UUID, number: _Number, spec: FormSpec, revision: int, *, publish: bool
     ) -> FlowRecord:
-        """`ensure_order_flow` for this number; a Flow that can be sent, or `_Halt`."""
+        """`ensure_order_flow` for this number; a Flow that can be sent, or `_Halt`.
+        `DraftConflict` when a newer draft was saved before this run got the lock."""
 
         async def run() -> FlowRecord | None:
             async with self._open(tenant_id, number.connection_id) as client:
@@ -546,6 +580,7 @@ class OrderFormService:
                     spec=spec,
                     templates=PostgresTemplateRepository(),
                     publish=publish,
+                    recheck=lambda: self._at_revision(tenant_id, number.id, revision),
                 )
                 return result.flow
 
