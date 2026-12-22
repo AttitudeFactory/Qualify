@@ -495,7 +495,7 @@ def test_a_carousel_edited_past_its_cover_is_refused_on_every_tap(world) -> None
     store = MemoryStore()
     service = _service(Composer(), store)
     untouched, untouched_variant = _piece(w, store, slides=2)
-    assert _card(w, untouched).images_seen == text_edit.COVER_ONLY
+    assert _card(w, untouched).images_seen.startswith(text_edit.COVER_ONLY)
     _approve(service, w, untouched, untouched_variant, seen=_card(w, untouched).images_seen)
     assert _state_status(w, untouched) == APPROVED
 
@@ -546,3 +546,54 @@ def test_an_edit_between_the_two_reads_never_pairs_the_old_picture_with_the_new_
 def _state_status(w: Business, draft: UUID) -> str:
     with tenant_session(w.tenant) as session:
         return session.get(creative.ContentDraft, draft).status
+
+
+def _next_still(w: Business, draft: UUID, position: int):  # noqa: ANN202
+    """A later revision's picture: its own key, as a generation writes it."""
+    still = _still(w.tenant, draft, position)
+    key = still.object_key.replace("/r1/", "/r2/")
+    return replace(still, media_url=key, object_key=key)
+
+
+def test_a_carousel_regenerated_elsewhere_is_not_approved_with_the_old_cards_value(world) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    draft, _ = _piece(w, store, slides=2)
+    old_card = _card(w, draft).images_seen
+    repo = service._repo
+    repo.bump_revision(tenant_id=w.tenant, draft_id=draft)
+    repo.update_status(
+        tenant_id=w.tenant, draft_id=draft, new_status="drafting", failure_reason=None
+    )
+    repo.finish_generation(
+        tenant_id=w.tenant,
+        draft_id=draft,
+        brand_id=w.brand,
+        new_status=GENERATED,
+        failure_reason=None,
+        variants=(
+            VariantWrite(
+                ordinal=0,
+                copy={"hook": "Otra", "caption": "Ven", "cta": "Pide", "hashtags": []},
+                fidelity={},
+                model_id="claude-test",
+                model_revision="",
+            ),
+        ),
+        usage=(),
+        spent_usd=Decimal(0),
+        media=tuple(_next_still(w, draft, position) for position in (0, 1)),
+    )
+    with tenant_session(w.tenant) as session:
+        version = session.get(creative.ContentDraft, draft).active_version_id
+        variant = session.scalar(
+            select(creative.CopyVariant.id).where(creative.CopyVariant.version_id == version)
+        )
+    for _tap in range(2):  # a card that was not repainted
+        with pytest.raises(text_edit.ApprovalUnseen) as refused:
+            _approve(service, w, draft, variant, seen=old_card)
+        assert refused.value.detail == text_edit.SEEN_CHANGED_TEXT
+    assert _state_status(w, draft) == GENERATED
+    _approve(service, w, draft, variant, seen=_card(w, draft).images_seen)  # repainted
+    assert _state_status(w, draft) == APPROVED

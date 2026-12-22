@@ -37,6 +37,7 @@ from .campaign_provider import (
     error_message as campaign_error_message,
 )
 from .creative_provider import acting_user_id
+from .creative_state import _show_action_error
 from .gallery_state import GalleryState
 from .nav_url import (
     back_url_script,
@@ -108,6 +109,7 @@ from .planner_vm import (
     PLAN_GOAL_KEYS,
     PLAN_GOALS,
     REVIEW_EDIT_NOTE,
+    REVIEW_ERROR_ID,
     STEP_LAST,
     STEP_POST,
     STEP_WHEN,
@@ -1344,7 +1346,9 @@ class PlannerState(rx.State):
                     if current is not None:
                         self.detail = current
                     self.review_error = message
-            yield rx.toast.warning(message)
+            # no floating notice: the reason stays in the panel, brought into sight
+            for event in _show_action_error(REVIEW_ERROR_ID):
+                yield event
             return
         except Exception as exc:
             if not isinstance(exc, (PlannerError, CreativeInvalidTransition)):

@@ -235,11 +235,11 @@ _MISSING_POST = ("Publicación no disponible", "No disponible", "error")
 # while the attempt runs. `cancelled` is not one of the five: «Cancelar publicación»
 # removes the event from the calendar (`PlannerService.cancel_and_delete`), but changing
 # the words on an image cancels the date and keeps it (`text_edit`), so it needs a word.
-CANCELLED_LABEL = ("Cancelada", "neutral")
+CANCELLED_LABEL = ("Fecha cancelada", "neutral")
 #: m-25384385: «Aprobar» refused and the panel read again has no «Aprobar», for that reason
 DATE_CANCELLED_BY_TEXT_EDIT = (
     "Cambiaste los textos y esta fecha se canceló. "
-    "Abre la publicación para aprobarla y revisar su fecha."
+    "Abre la publicación y apruébala: si la hora no pasó, la fecha vuelve."
 )
 _STATUS_LABEL: dict[str, tuple[str, str]] = {
     "scheduled": ("Programado", "info"),
@@ -575,10 +575,12 @@ def zone_countries() -> dict[str, str]:
 
 #: m-24842984: the first sentence of a publication in review, always true on its own.
 REVIEW_NOTHING_WITHOUT_YOU = "Nada sale sin tu aprobación."
+#: the panel's «Aprobar» failure callout, brought into sight (m-25384385)
+REVIEW_ERROR_ID = "q-planner-review-error"
 #: m-24842984: left on the panel when «Aprobar» finds no version that passes the brand
 #: rules (or a price the catalog does not have) — where to fix it, with a link there.
-REVIEW_EDIT_NOTE = "Ninguna versión cumple las reglas de tu marca. Edítala en Por aprobar."
-REVIEW_EDIT_LINK = "Ir a Por aprobar ›"
+REVIEW_EDIT_NOTE = "Ninguna versión cumple las reglas de tu marca. Ábrela y edítala."
+REVIEW_EDIT_LINK = "Ver publicación ›"
 
 # What the Planificador tells the operator about automatic publication (QUA-111).
 AUTO_PUBLISH_ACTIVE = "active"  # the worker runs for this tenant and it has an account

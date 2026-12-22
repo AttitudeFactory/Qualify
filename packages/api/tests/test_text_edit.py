@@ -340,13 +340,27 @@ def test_a_screen_that_saw_only_the_cover_approves_no_changed_carousel(composer:
 
     single, carousel = [asset(0)], [asset(0), asset(1)]
     assert text_edit.cover_seen(single) == (text_edit.images_seen(single), single[0])
-    assert text_edit.cover_seen(carousel) == (text_edit.COVER_ONLY, None)
-    text_edit._require_seen(draft, carousel, text_edit.COVER_ONLY)
+    token, still = text_edit.cover_seen(carousel)
+    assert token.startswith(text_edit.COVER_ONLY) and still is None
+    text_edit._require_seen(draft, carousel, token)
     edited = [asset(0), asset(1, layer_source=text_edit.OWNER_EDIT)]
     for seen, shown, said in (
-        (text_edit.COVER_ONLY, edited, text_edit.OPEN_IT_TEXT),
-        (text_edit.COVER_ONLY, single, text_edit.SEEN_CHANGED_TEXT),
+        (token, edited, text_edit.OPEN_IT_TEXT),
+        (token, single, text_edit.SEEN_CHANGED_TEXT),
+        (token, [asset(0), asset(2)], text_edit.SEEN_CHANGED_TEXT),
     ):
         with pytest.raises(text_edit.ApprovalUnseen) as refused:
             text_edit._require_seen(draft, shown, seen)
         assert refused.value.detail == said
+
+
+def test_an_unchanged_carousel_of_an_older_shape_matches_its_own_card() -> None:
+    """No composer, no object key, no version: the card and the gate read the same rows."""
+    draft = SimpleNamespace(active_version_id=None)
+    rows = [
+        SimpleNamespace(
+            position=n, object_key=None, media_url=f"m/{n}.jpg", version_id=None, params=None
+        )
+        for n in (1, 0)
+    ]
+    text_edit._require_seen(draft, rows, text_edit.cover_seen(rows[::-1])[0])

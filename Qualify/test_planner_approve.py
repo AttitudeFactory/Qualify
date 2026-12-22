@@ -26,6 +26,7 @@ from qualify_api.creative.image_pipeline.text_edit import (
 from qualify_api.planner.fsm import EventStatus
 
 from . import planner_drawer, planner_provider, planner_state
+from .creative_state import _show_action_error
 from .planner_state import PlannerState
 from .planner_vm import (
     APPROVED_CHECK_TOAST,
@@ -34,6 +35,7 @@ from .planner_vm import (
     DATE_CANCELLED_BY_TEXT_EDIT,
     REVIEW_EDIT_LINK,
     REVIEW_EDIT_NOTE,
+    REVIEW_ERROR_ID,
     REVIEW_NOTHING_WITHOUT_YOU,
     EventDetailVM,
     approved_line,
@@ -41,6 +43,7 @@ from .planner_vm import (
     review_line,
     status_label,
 )
+from .test_action_error_visible import _scripts
 
 _TENANT = UUID("a0000000-0000-4000-8000-000000000001")
 _POST = UUID("b0000000-0000-4000-8000-000000000002")
@@ -354,7 +357,9 @@ async def test_no_passing_version_stays_on_the_panel_with_a_way_out(monkeypatch)
     assert state.review_error == REVIEW_EDIT_NOTE
     body = inspect.getsource(planner_drawer._detail_body)
     assert "PlannerState.review_error" in body and "REVIEW_EDIT_LINK" in body
-    assert REVIEW_EDIT_LINK == "Ir a Por aprobar ›"
+    assert REVIEW_EDIT_LINK == "Ver publicación ›"
+    # one way out: the section's own «Ver publicación» steps aside while this one shows
+    assert 'PlannerState.review_error == ""' in inspect.getsource(planner_drawer)
 
 
 async def test_a_blocked_price_stays_on_the_panel_in_the_guards_words(monkeypatch) -> None:
@@ -401,15 +406,15 @@ async def test_aprobar_sends_the_picture_on_the_panel_and_shows_the_new_one(monk
     events = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
     assert sent == ["old"] and state.detail == now and state.review_busy is False
     assert state.review_error == SEEN_CHANGED_TEXT
-    assert len(events) == 1 and SEEN_CHANGED_TEXT in str(events[0])
+    assert _scripts(events) == _scripts(_show_action_error(REVIEW_ERROR_ID))
     _ = [e async for e in PlannerState.approve_post_from_detail.fn(state)]  # one more tap
     assert sent == ["old", "new"] and state.review_error == ""
 
 
 def test_no_event_status_reaches_the_screen_as_its_raw_word() -> None:
     labels = {s.value: status_label(s.value)[0] for s in EventStatus}
-    assert labels["cancelled"] == "Cancelada"
-    assert set(labels.values()) == {"Programado", "Publicado", "Fallido", "Cancelada"}
+    assert labels["cancelled"] == "Fecha cancelada"
+    assert set(labels.values()) == {"Programado", "Publicado", "Fallido", "Fecha cancelada"}
 
 
 @pytest.mark.parametrize(
@@ -428,7 +433,10 @@ async def test_a_date_cancelled_by_a_text_edit_says_where_to_go(
     )
     state, _ = _panel_state(monkeypatch, approve=ApprovalUnseen(refusal), detail=after)
     events = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
-    assert state.review_error == says and says in str(events[0])
+    assert state.review_error == says
+    # no floating notice: only the move to the reason
+    assert _scripts(events) == _scripts(_show_action_error(REVIEW_ERROR_ID))
+    assert len(events) == len(_show_action_error(REVIEW_ERROR_ID))
     assert not state.detail.can_reject_post  # no «Aprobar»; the piece's link stays
     assert "d.detail_href + PlannerState.week_return_query" in inspect.getsource(
         planner_drawer._detail_body
