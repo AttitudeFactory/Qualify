@@ -511,6 +511,8 @@ class DraftPostReader:
                 )
                 .order_by(creative.CopyVariant.ordinal)
             ).first()
+        from qualify_api.creative.image_pipeline.text_edit import images_seen
+
         images = _images(session, draft.id)
         purged = draft.media_purged_at is not None
         # m-24828907: a purged piece's keys point at nothing — no thumbnail, no video URL.
@@ -593,4 +595,5 @@ class DraftPostReader:
             retention_state=kept.state.value if kept is not None else "",
             purge_deadline=kept.deadline.isoformat() if kept and kept.deadline else None,
             purge_days_left=kept.days_left(self._clock()) if kept is not None else None,
+            images_seen=images_seen(images),
         )

@@ -525,7 +525,7 @@ async def _quick_approve(monkeypatch, gallery, video_draft=None) -> tuple[Galler
     if video_draft is not None:
         approved_vm = replace(approved_vm, video_draft=video_draft)
 
-    def fake_approve(tenant_id, draft_id, variant_id, user_id):
+    def fake_approve(tenant_id, draft_id, variant_id, user_id, seen):
         approved.append(draft_id)
         return approved_vm
 
@@ -964,3 +964,45 @@ def test_the_discarded_fold_shows_its_arrow() -> None:
     page = str(drafts_index())
     assert "q-fold" in page and "q-fold-chevron" in page and "LucideChevronRight" in page
     assert 'htmlFor:"drafts-kind-filter"' in page  # «Tipo» labels the select
+
+
+async def test_quick_approve_sends_the_picture_on_that_card_and_shows_the_new_one(
+    monkeypatch,
+) -> None:
+    """m-25384385: with several cards, the tapped one's value; a change made elsewhere is
+    not approved, the grid shows the picture as it is now and one more tap approves it."""
+    from dataclasses import replace
+    from uuid import UUID
+
+    from qualify_api.creative.image_pipeline.text_edit import SEEN_CHANGED_TEXT, ApprovalUnseen
+
+    from . import gallery_state as module
+    from .planner_provider import GalleryData
+
+    other = "d0000000-0000-4000-8000-000000000009"
+    now = GalleryData(
+        posts=[
+            _post(other, images_seen="other"),
+            _post(_QA_POST_ID, images_seen="new", thumbnail_url="/new.png"),
+        ]
+    )
+    state, _, _ = await _quick_approve(monkeypatch, now)
+    sent: list[str] = []
+
+    def approve(tenant_id, draft_id, variant_id, user_id, seen):
+        sent.append(seen)
+        if seen != "new":
+            raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+        return replace(module.draft_detail(tenant_id, UUID(_QA_POST_ID)), status="approved")
+
+    monkeypatch.setattr(module, "approve_draft", approve)
+    state.posts = [
+        _post(other, images_seen="other"),
+        _post(_QA_POST_ID, images_seen="old", thumbnail_url="/old.png"),
+    ]
+    events = [e async for e in GalleryState.quick_approve.fn(state, _QA_POST_ID)]
+    assert sent == ["old"] and state.busy_post_id == ""
+    assert state.posts == now.posts
+    assert len(events) == 1 and SEEN_CHANGED_TEXT in str(events[0])
+    _ = [e async for e in GalleryState.quick_approve.fn(state, _QA_POST_ID)]
+    assert sent == ["old", "new"]

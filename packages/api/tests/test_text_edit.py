@@ -304,3 +304,23 @@ def test_off_no_image_is_offered(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QUALIFY_IMAGE_LAYER", raising=False)
     monkeypatch.delenv("QUALIFY_IMAGE_LAYER_TENANTS", raising=False)
     assert text_edit.text_slides(None, tenant_id=TENANT, draft_id=DRAFT) == ()
+
+
+# -- approving without saying what was seen (m-25384385) -------------------------------
+
+
+@pytest.mark.parametrize("composer", ["layer_still", "brand_still"])
+def test_a_missing_seen_is_refused_only_for_composed_stills(composer: str) -> None:
+    draft = SimpleNamespace(active_version_id=None)
+
+    def asset(params: dict) -> SimpleNamespace:
+        return SimpleNamespace(position=0, object_key="t/x/1.jpg", version_id=None, params=params)
+
+    stills = [asset({"composer": composer})]
+    with pytest.raises(text_edit.ApprovalUnseen) as refused:
+        text_edit._require_seen(draft, stills, None)
+    assert refused.value.detail == text_edit.SEEN_CHANGED_TEXT
+    text_edit._require_seen(draft, stills, text_edit.images_seen(stills))
+    for without in ([], [asset({})], [asset({"composer": "video_text"})]):
+        text_edit._require_seen(draft, without, None)
+        text_edit._require_seen(draft, without, "")

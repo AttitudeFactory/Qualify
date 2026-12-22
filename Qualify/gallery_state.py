@@ -601,6 +601,8 @@ class GalleryState(rx.State):
             if self.busy_post_id:
                 return
             self.busy_post_id = post_id
+            # m-25384385: the picture the card shows now, never one re-read at approval
+            seen = next((p.images_seen for p in self.posts if p.post_id == post_id), "")
         tenant_id = await self._tenant()
         try:
             draft_id = UUID(post_id)
@@ -617,7 +619,7 @@ class GalleryState(rx.State):
                 yield rx.toast.warning(_NO_PASSING_VARIANT)
                 return
             approved = await asyncio.to_thread(
-                approve_draft, tenant_id, draft_id, UUID(variant.variant_id), user_id
+                approve_draft, tenant_id, draft_id, UUID(variant.variant_id), user_id, seen
             )
         except ApprovalBlocked as exc:
             # ticket 24803289: a variations piece quoting a price that is not the
@@ -633,9 +635,17 @@ class GalleryState(rx.State):
             yield rx.toast.error(exc.detail)
             return
         except ApprovalUnseen as exc:
-            # m-25017288: the card's picture is not one the owner can vouch for from here
+            # m-25384385: not the picture on the card — show the current one, then ask again
+            try:
+                current = await asyncio.to_thread(load_gallery, tenant_id)
+            except Exception as read_exc:  # noqa: BLE001 — nothing was approved either way
+                logger.warning("gallery reread failed: %s", type(read_exc).__name__)
+                current = None
             async with self:
                 self.busy_post_id = ""
+                if current is not None:
+                    self.posts = list(current.posts)
+                    self.categories = list(current.categories)
             yield rx.toast.warning(exc.detail)
             return
         except NotEnoughCreations as exc:

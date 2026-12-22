@@ -18,7 +18,8 @@ creation, and Pillow only converts the PNG.
 - **Approval and schedule** (ADR 49 §2.3, founder D2): an approved piece goes back to «Por
   aprobar» and the events taken off are remembered on the slide (`params.unscheduled_events`);
   approving any version of the piece again (`approval_gate`) puts back the ones whose date has
-  not passed. An approval must carry what the owner saw (`images_seen`).
+  not passed. An approval of composed stills must carry what the owner saw (`images_seen`):
+  every screen sends the value it read with the picture it painted (m-25384385).
 - **Not here:** a published piece (D3 makes a new version; whether publishing it again
   consumes a creation is open), a Reel (a video), a piece without a stored base (ADR 49 §8.5),
   a change of layout, a slide drawn with the brand's style (`_Slide.styled`: `layer_still`
@@ -908,10 +909,13 @@ def _require_seen(draft: orm.ContentDraft, assets: list[orm.ImageAsset], seen: s
     if any(_held(asset.params) for asset in assets):
         raise ApprovalUnseen(HELD_TEXT)
     shown = [a for a in assets if a.version_id in (draft.active_version_id, None)]
-    if seen is None:  # a screen that cannot say what it showed
+    current = images_seen(shown)
+    if seen is None:  # a caller that cannot say what it showed: nothing with words on it
         if any((a.params or {}).get("layer_source") == OWNER_EDIT for a in shown):
             raise ApprovalUnseen(OPEN_IT_TEXT)
-    elif seen != images_seen(shown):
+        if current:
+            raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+    elif seen != current:
         raise ApprovalUnseen(SEEN_CHANGED_TEXT)
 
 

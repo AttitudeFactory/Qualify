@@ -794,6 +794,8 @@ class VariationsState(rx.State):
             self.error = ""
             self.outcome_message = ""
             set_id = self.set_id
+            # m-25384385: the picture the tile shows now, never one re-read at approval
+            seen = next((a.images_seen for a in self.angles if a.id == angle_id), "")
         ids = await self._session_ids()
         if ids is None:
             async with self:
@@ -806,7 +808,9 @@ class VariationsState(rx.State):
                 self.error = _NO_SESSION
             return
         try:
-            video = await asyncio.to_thread(approve_variation_angle, tenant_id, angle_id, user_id)
+            video = await asyncio.to_thread(
+                approve_variation_angle, tenant_id, angle_id, user_id, seen
+            )
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: approval refused: %s", type(exc).__name__)
             async with self:

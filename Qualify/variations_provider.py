@@ -345,12 +345,16 @@ def retry_variation_angle(tenant_id: UUID, angle_id: str, user_id: UUID) -> str:
     return str(draft_id)
 
 
-def approve_variation_angle(tenant_id: UUID, angle_id: str, user_id: UUID) -> VideoDraftVM:
+def approve_variation_angle(
+    tenant_id: UUID, angle_id: str, user_id: UUID, seen: str
+) -> VideoDraftVM:
     """Approve the angle's piece; returns its draft videos' state (m-24820142) — a
     1080p final being made, one that could not be ordered (`can_retry`), or none — so
     the screen picks its notice with `creative_vm.approval_notice`, like every other
     screen that approves."""
-    detail = _service().approve_angle(tenant_id=tenant_id, angle_id=UUID(angle_id), user_id=user_id)
+    detail = _service().approve_angle(
+        tenant_id=tenant_id, angle_id=UUID(angle_id), user_id=user_id, seen=seen
+    )
     params = [item.params for item in getattr(detail, "media", None) or ()]
     approved = getattr(detail, "status", "") == "approved"
     return video_draft_vm(

@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 
 import reflex as rx
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, OwnUploadRefused
 from qualify_api.planner.service import PlannerError
 from qualify_api.publishing.client import IMAGE_MAX_BYTES
@@ -1309,6 +1310,8 @@ class PlannerState(rx.State):
                 return
             event_id = self.detail.event_id
             view_tz = self.view_tz
+            # m-25384385: the picture the panel shows now, never one re-read at approval
+            seen = self.detail.images_seen
             self.review_busy = True
             self.review_error = ""
         tenant_id = await self._tenant()
@@ -1317,7 +1320,21 @@ class PlannerState(rx.State):
                 self.review_busy = False
             return
         try:
-            await asyncio.to_thread(approve_post, tenant_id, event_id)
+            await asyncio.to_thread(approve_post, tenant_id, event_id, seen)
+        except ApprovalUnseen as exc:
+            try:
+                current = await asyncio.to_thread(event_detail, tenant_id, event_id, view_tz)
+            except Exception as read_exc:  # noqa: BLE001 — nothing was approved either way
+                logger.warning("planner detail reread failed: %s", type(read_exc).__name__)
+                current = None
+            async with self:
+                self.review_busy = False
+                if self.detail.event_id == event_id:
+                    if current is not None:
+                        self.detail = current
+                    self.review_error = exc.detail
+            yield rx.toast.warning(exc.detail)
+            return
         except Exception as exc:
             if not isinstance(exc, (PlannerError, CreativeInvalidTransition)):
                 logger.error("planner approve_post failed: %s", type(exc).__name__)

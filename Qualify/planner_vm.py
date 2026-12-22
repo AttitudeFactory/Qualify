@@ -1231,6 +1231,8 @@ class PostOptionVM:
     # review that lacks something else still belongs to «Por aprobar»).
     approved_at: str = ""
     is_approved: bool = False
+    #: what the card's picture was painted from; «Aprobar» carries it (m-25384385)
+    images_seen: str = ""
     #: m-25019220: a view-only own upload (`creative_vm.is_view_only_upload`) — no «Por
     #: probar», a plain line saying why (`history_help`), never scheduled again.
     view_only: bool = False
@@ -1347,6 +1349,8 @@ class EventDetailVM:
     # m-24842984: what a publication in review says above «Aprobar» / «No la quiero» —
     # «Nada sale sin tu aprobación. Si la apruebas, sale el lunes 28 … a las 3:00 p. m.»
     review_line: str = field(init=False, default=REVIEW_NOTHING_WITHOUT_YOU)
+    #: what the panel's picture was painted from; «Aprobar» carries it (m-25384385)
+    images_seen: str = ""
 
     def __post_init__(self) -> None:
         title, hint = event_panel_texts(went_out=self.went_out, has_link=self.permalink != "")
@@ -1834,6 +1838,7 @@ def build_post_option(
     approved_at: str = "",
     reuse_type: str | None = None,
     occasion_label: str = "",
+    images_seen: str = "",
 ) -> PostOptionVM:
     ready = readiness(approval, is_publishable=is_publishable, reason=unpublishable_reason)
     r_label, r_tone = retention_badge(retention_state, purge_days_left)
@@ -1907,6 +1912,7 @@ def build_post_option(
             VIEW_ONLY_NOTE if view_only else history_help(times_published) if shows_history else ""
         ),
         approved_at=approved_at or "",
+        images_seen=images_seen,
         is_approved=approval == "approved",
         view_only=view_only,
         is_story=(story := is_story_post(category or "", [chip.port for chip in chips])),

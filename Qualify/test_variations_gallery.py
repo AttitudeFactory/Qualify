@@ -444,7 +444,7 @@ async def test_an_approval_that_lands_says_so(monkeypatch: pytest.MonkeyPatch) -
         lambda *_: _set_vm(_angle(status="approved", draft_status="approved")),
     )
     yielded = await _drain(VariationsState.approve_angle.fn(state, _ANGLE_ID))
-    assert approved == [(_TENANT_ID, _ANGLE_ID, _USER_ID)]
+    assert approved == [(_TENANT_ID, _ANGLE_ID, _USER_ID, "")]
     assert state.error == "" and state.outcome_message == ""
     # m-24842981: the gallery's words, never «Pieza aprobada.»
     toast = str(yielded[0])

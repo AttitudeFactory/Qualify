@@ -20825,7 +20825,7 @@ class CreativeState(rx.State):
             return
         tenant_id, _, user_id = ids
         # m-25017288: what is on screen goes with the approval
-        seen = (draft.images_seen,) if draft.images_seen else ()
+        seen = draft.images_seen
         try:
             if draft.viewing_previous_version:
                 vm = await asyncio.to_thread(
@@ -20835,7 +20835,7 @@ class CreativeState(rx.State):
                     UUID(variant.variant_id),
                     user_id,
                     UUID(draft.viewed_version_id),
-                    *seen,
+                    seen,
                 )
             else:
                 vm = await asyncio.to_thread(
@@ -20844,7 +20844,7 @@ class CreativeState(rx.State):
                     draft_uuid,
                     UUID(variant.variant_id),
                     user_id,
-                    *seen,
+                    seen,
                 )
         except ApprovalUnseen as exc:
             await self._reload_detail()  # the images as they are now, then the reason

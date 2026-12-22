@@ -283,6 +283,8 @@ class AngleView:
     price_conflicts: tuple[str, ...] = ()
     price_problem: str | None = None
     warnings: tuple[str, ...] = ()
+    #: `text_edit.images_seen` of the piece behind `preview_key` (m-25384385)
+    images_seen: str = ""
 
     @property
     def can_retry(self) -> bool:
@@ -506,7 +508,13 @@ class DraftEngine(Protocol):
     ) -> Mapping[UUID, DraftDetail]: ...
 
     def approve(
-        self, *, tenant_id: UUID, draft_id: UUID, variant_id: UUID, user_id: UUID
+        self,
+        *,
+        tenant_id: UUID,
+        draft_id: UUID,
+        variant_id: UUID,
+        user_id: UUID,
+        seen: str | None = None,
     ) -> DraftDetail: ...
 
     def reject(
@@ -1121,12 +1129,15 @@ class AngleSetService:
         detail = drafts.get(angle.draft_id)
         if detail is None:
             return AngleView(angle=angle)
+        from qualify_api.creative.image_pipeline.text_edit import images_seen
+
         variant = _variant(detail)
         copy: Mapping[str, object] = (variant.edited_copy or variant.copy) if variant else {}
         hook, caption, cta = (str(copy.get(k) or "") for k in ("hook", "caption", "cta"))
         texts = (hook, caption, cta)
         return AngleView(
             angle=angle,
+            images_seen=images_seen(detail.media),
             draft_status=detail.status,
             draft_failure_reason=detail.failure_reason,
             draft_failure_detail=detail.failure_detail,
@@ -1419,12 +1430,15 @@ class AngleSetService:
             self._repo.update_set(tenant_id=tenant_id, set_id=record.id, status=SET_GENERATING)
         return draft_id
 
-    def approve_angle(self, *, tenant_id: UUID, angle_id: UUID, user_id: UUID) -> DraftDetail:
+    def approve_angle(
+        self, *, tenant_id: UUID, angle_id: UUID, user_id: UUID, seen: str | None = None
+    ) -> DraftDetail:
         """Approve the angle's piece (its selected or first copy variant) through the
         content service — HITL #2 stays the content service's; this only records it. A
         copy that quotes a price other than the catalog's is refused (requirement 8).
         Returns the approved piece (a 480p draft video's 1080p final may be rendering:
-        m-24820142); `DraftExpired` from the content service passes through."""
+        m-24820142); `DraftExpired` from the content service passes through. `seen`:
+        the `AngleView.images_seen` of the tile the owner tapped (`ApprovalUnseen`)."""
         angle = self._require_angle(tenant_id, angle_id)
         if angle.draft_id is None:
             raise AngleNotActionable("Esa propuesta todavía no tiene pieza.")
@@ -1440,7 +1454,11 @@ class AngleSetService:
         if problem is not None:
             raise AngleNotActionable(problem)
         approved = self._drafts.approve(
-            tenant_id=tenant_id, draft_id=angle.draft_id, variant_id=variant.id, user_id=user_id
+            tenant_id=tenant_id,
+            draft_id=angle.draft_id,
+            variant_id=variant.id,
+            user_id=user_id,
+            seen=seen,
         )
         self._repo.update_angle(tenant_id=tenant_id, angle_id=angle_id, status=ANGLE_APPROVED)
         return approved

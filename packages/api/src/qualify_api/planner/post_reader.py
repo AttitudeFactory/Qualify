@@ -142,6 +142,9 @@ class PostSummary:
     retention_state: str = ""
     purge_deadline: str | None = None
     purge_days_left: int | None = None
+    # m-25384385: `text_edit.images_seen` of the media behind the thumbnail, read with it —
+    # what «Aprobar» from a card or the event panel carries ("" = no composed stills).
+    images_seen: str = ""
 
     @property
     def output_ports(self) -> tuple[str, ...]:

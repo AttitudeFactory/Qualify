@@ -216,6 +216,8 @@ class AngleVM:
     can_save: bool = False
     #: Who the idea talks to (`audience_label`); "" = no tag, as before the levels.
     audience_label: str = ""
+    #: what the tile's picture was painted from; «Aprobar» carries it (m-25384385)
+    images_seen: str = ""
 
 
 def _failure_text(view: AngleView) -> str:
@@ -272,6 +274,7 @@ def build_angle_vm(view: AngleView, preview_url: Callable[[str], str]) -> AngleV
         saved=view.saved,
         can_save=view.can_save,
         audience_label=audience_label(angle.awareness_level),
+        images_seen=view.images_seen,
     )
 
 

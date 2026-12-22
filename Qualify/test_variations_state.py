@@ -372,3 +372,33 @@ async def test_catalog_failure_is_not_a_loaded_empty_catalog(
     monkeypatch.setattr(module, "catalog_products", lambda *_: ())
     await VariationsState.load.fn(state)
     assert state.products_loaded and not state.has_products
+
+
+async def test_approving_sends_that_tiles_picture_and_a_change_shows_the_new_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25384385: with several tiles, the tapped one's value; a change made elsewhere is
+    not approved and the set is read again."""
+    from qualify_api.creative.image_pipeline.text_edit import SEEN_CHANGED_TEXT, ApprovalUnseen
+
+    other = "f0000000-0000-4000-8000-000000000009"
+    now = _set_vm(_angle(other, images_seen="other"), _angle(images_seen="new"))
+    sent: list[str] = []
+
+    def approve(tenant_id: UUID, angle_id: str, user_id: UUID, seen: str) -> Any:
+        sent.append(seen)
+        raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+
+    async def session(self: VariationsState) -> tuple[UUID, UUID, UUID]:
+        return _TENANT_ID, _BRAND_ID, _USER_ID
+
+    monkeypatch.setattr(VariationsState, "_session_ids", session)
+    monkeypatch.setattr(module, "approve_variation_angle", approve)
+    monkeypatch.setattr(module, "variation_set_detail", lambda tenant_id, set_id: now)
+    state = VariationsState()
+    state.set_id = _SET_ID
+    state.angles = [_angle(other, images_seen="other"), _angle(images_seen="old")]
+    _ = [e async for e in VariationsState.approve_angle.fn(state, _ANGLE_ID)]
+    assert sent == ["old"]
+    assert state.angles == list(now.angles) and state.busy_angle_id == ""
+    assert state.error == SEEN_CHANGED_TEXT

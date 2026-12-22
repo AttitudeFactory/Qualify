@@ -55,7 +55,8 @@ from qualify_api.creative.angle_sets import (
     product_facts,
 )
 from qualify_api.creative.angles_ai import AnglesProviderError
-from qualify_api.creative.service import BrandNotReady, DraftDetail, VariantRecord
+from qualify_api.creative.image_pipeline.text_edit import images_seen
+from qualify_api.creative.service import BrandNotReady, DraftDetail, ImageRecord, VariantRecord
 
 #: m-24955649: who pays for the faked Claude calls of this module.
 TEST_ATTRIBUTION = Attribution.no_business("test")
@@ -266,6 +267,7 @@ class FakeDrafts:
     details: dict[UUID, DraftDetail] = field(default_factory=dict)
     briefs: list[Any] = field(default_factory=list)
     approved: list[tuple[UUID, UUID]] = field(default_factory=list)
+    seen: list[str | None] = field(default_factory=list)
     rejected: list[tuple[UUID, str]] = field(default_factory=list)
     refuse: Exception | None = None
     refuse_titles: tuple[str, ...] = ()
@@ -315,8 +317,11 @@ class FakeDrafts:
         self.batch_reads.append(tuple(draft_ids))
         return {d: self.details[d] for d in draft_ids if d in self.details}
 
-    def approve(self, *, tenant_id: UUID, draft_id: UUID, variant_id: UUID, user_id: UUID):
+    def approve(
+        self, *, tenant_id: UUID, draft_id: UUID, variant_id: UUID, user_id: UUID, seen=None
+    ):
         self.approved.append((draft_id, variant_id))
+        self.seen.append(seen)
         self.details[draft_id] = replace(self.details[draft_id], status=DraftStatus.APPROVED.value)
         return self.details[draft_id]
 
@@ -1462,7 +1467,7 @@ def test_an_angle_approved_in_the_drafts_screen_is_recorded_as_approved() -> Non
 
 def test_the_view_carries_the_composition_warnings_of_the_piece() -> None:
     from qualify_api.creative.media import PRICE_NOT_PRINTED, PRICE_NOT_PRINTED_TEXT
-    from qualify_api.creative.service import COMPOSITION_WARNINGS_PARAM, ImageRecord
+    from qualify_api.creative.service import COMPOSITION_WARNINGS_PARAM
 
     service, _, drafts, set_id, angle = _generated_angle()
     assert angle.draft_id is not None
@@ -1481,6 +1486,32 @@ def test_the_view_carries_the_composition_warnings_of_the_piece() -> None:
     )
     drafts.details[angle.draft_id] = replace(drafts.details[angle.draft_id], media=(cover,))
     assert _view_of(service, set_id, angle.id).warnings == (PRICE_NOT_PRINTED_TEXT,)
+
+
+@pytest.mark.parametrize("composer", ["layer_still", "brand_still"])
+def test_the_tile_carries_what_its_picture_was_painted_from_to_the_approval(composer: str) -> None:
+    """m-25384385: `AngleView.images_seen` is the fingerprint the gate checks, and the one
+    the screen sends reaches the content service as it is."""
+    service, repo, _, drafts, _ = _service()
+    set_id = _create(service)
+    service.generate_pieces(tenant_id=TENANT, set_id=set_id, user_id=USER)
+    angle = repo.list_angles(tenant_id=TENANT, set_id=set_id)[0]
+    _land(drafts, angle, hook=f"Hoy a {repo.sets[set_id].price_label}")
+    angle = repo.angles[angle.id]
+    assert angle.draft_id is not None
+    still = ImageRecord(
+        id=uuid4(),
+        media_url="m/0.jpg",
+        width=None,
+        height=None,
+        aspect_ratio=None,
+        params={"composer": composer},
+        object_key="t/x/m/0.jpg",
+    )
+    drafts.details[angle.draft_id] = replace(drafts.details[angle.draft_id], media=(still,))
+    assert _view_of(service, set_id, angle.id).images_seen == images_seen((still,)) != ""
+    service.approve_angle(tenant_id=TENANT, angle_id=angle.id, user_id=USER, seen="on-screen")
+    assert drafts.seen == ["on-screen"]
 
 
 @pytest.mark.parametrize(

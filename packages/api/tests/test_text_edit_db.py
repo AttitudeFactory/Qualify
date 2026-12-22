@@ -28,6 +28,7 @@ from qualify_api.creative.service import (
     VariantWrite,
     _brief_row,
 )
+from qualify_api.planner.draft_post_reader import DraftPostReader
 from qualify_api.planner.models import CalendarEvent
 
 from .test_base_photos_db import _still
@@ -464,3 +465,18 @@ def test_a_publication_that_cannot_be_put_back_is_not_said_to_be_as_it_was(
         _edit(service, w, draft, shown.layer_id, "Otra cosa")
     assert str(refused.value) == text_edit.STUCK_TEXT
     assert _state(w, draft).status == GENERATED  # held: «Por aprobar», not «como estaba»
+
+
+def test_a_never_edited_piece_is_not_approved_without_what_was_seen(world) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    draft, variant = _piece(w, store)
+    with pytest.raises(text_edit.ApprovalUnseen):
+        service.approve(tenant_id=w.tenant, draft_id=draft, variant_id=variant, user_id=w.user)
+    assert _state(w, draft).status == GENERATED
+    # what a card or the event panel reads is the same value the gate checks
+    post = DraftPostReader().get(tenant_id=w.tenant, post_id=draft)
+    assert post.images_seen == _seen(service, w, draft) != ""
+    _approve(service, w, draft, variant, seen=post.images_seen)
+    assert _state(w, draft).status == APPROVED
