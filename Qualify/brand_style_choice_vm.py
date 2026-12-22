@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Final
+from typing import Any, Final, NamedTuple
 from uuid import UUID
 
 from qualify_api.creative.brand_style_rounds import (
@@ -18,6 +18,7 @@ from qualify_api.creative.brand_style_rounds import (
 )
 from qualify_api.creative.brand_style_samples import MIN_PHOTO_SIDE, MISSING_LOGO, MISSING_PHOTO
 
+from .catalog_choose_vm import ChoiceVM, ProductChoicesVM
 from .catalog_cutout_vm import CUTOUT_LABEL, ORIGINAL_LABEL
 from .catalog_vm import (
     BRAND_KIT_PATH,
@@ -89,8 +90,7 @@ SUBTITLE_ONE: Final = (
 LOAD_FAILED: Final = "No pudimos cargar tus opciones. Inténtalo de nuevo."
 
 WAIT_TITLE: Final = "Estamos preparando tus opciones"
-#: PR 2 adds the card in Inicio, and with it «aquí y en Inicio».
-WAIT_DETAIL: Final = "Tarda unos dos minutos. Puedes salir: las encuentras aquí y en Tu marca."
+WAIT_DETAIL: Final = "Tarda unos dos minutos. Puedes salir: las encuentras aquí y en Inicio."
 WAIT_LINE: Final = "Estamos preparando otras opciones. Tarda unos dos minutos."
 WAIT_SLOW_TEXT: Final = "Está tardando más de lo normal. Puedes salir y volver después."
 REFRESH: Final = "Actualizar"
@@ -147,6 +147,14 @@ WHOLE_LABEL: Final = ORIGINAL_LABEL
 PICK_TITLE: Final = "Muéstranos un producto"
 PICK_TEXT: Final = "Elige el que más vendes."
 PICK_ZONE: Final = "Toca para tomar una foto o elegirla de tu galería"
+#: not «tu galería», which in the zone above is the phone's
+PICK_KEPT: Final = "Elegir una que ya subiste"
+GALLERY_TITLE: Final = "Tu Galería"
+GALLERY_HELP: Final = "Toca la foto que quieres usar. Las muy pequeñas no aparecen."
+GALLERY_FAILED: Final = "No pudimos abrir tu Galería. Inténtalo de nuevo."
+GALLERY_EMPTY: Final = "Todavía no hay fotos para elegir. Sube una nueva."
+GALLERY_PHOTO_GONE: Final = "Esa foto ya no está en tu Galería. Elige otra."
+GALLERY_PHOTO_FAILED: Final = "No pudimos abrir esa foto. Inténtalo de nuevo o elige otra."
 PICK_TIPS_TITLE: Final = "Sale mejor si:"
 PICK_TIPS: Final = (
     "se ve un solo producto",
@@ -238,6 +246,52 @@ CARDS: Final[Mapping[str, tuple[str, str, bool]]] = {
     ),
 }
 
+#: The notice in «Crear»: kind -> (text, button); no button: there is nothing to do yet. Creating
+#: works the same with it, and a round that failed is not said there.
+CREATE_NOTICES: Final[Mapping[str, tuple[str, str]]] = {
+    NO_LOGO: (LOGO_TEXT, UPLOAD_LOGO),
+    NO_PHOTO: CARDS[NO_PHOTO][:2],
+    START: CARDS[START][:2],
+    PREPARING: ("Estamos preparando opciones para tu marca. Puedes seguir creando.", ""),
+    OPTIONS: ("Elige cómo se verá tu marca antes de crear.", "Elegir mi estilo"),
+}
+#: Where each of them goes among the notices of «Crear» (`one_notice`): choosing comes before
+#: everything, what is missing after the brand itself, and what needs nothing from the owner last.
+PLACE_READY, PLACE_ASKS, PLACE_WAITS = 1, 3, 5
+
+
+def create_place(kind: str) -> int:
+    """0 for a kind without a notice."""
+    if kind not in CREATE_NOTICES:
+        return 0
+    return {OPTIONS: PLACE_READY, PREPARING: PLACE_WAITS}.get(kind, PLACE_ASKS)
+
+
+class CreateNotices(NamedTuple):
+    style: Any
+    brand: Any
+    voice: Any
+
+
+def one_notice(
+    *, only_one: Any, style: Any, read: Any, place: Any, brand: Any, voice: Any
+) -> CreateNotices:
+    """Which notice «Crear» shows, the first that applies (UX review, m-25042557): options ready,
+    «Completa tu marca», what is missing for the options, «Tu marca todavía no tiene su voz»,
+    options on their way. Without `only_one` (the switch off) the brand's and the voice's come up
+    as before, together. `style`: what is being created takes the brand's style; until that is
+    `read` none is shown, so that one never gives way to another under the owner's thumb. It works
+    on Vars, hence `&`, `|` and `~` only."""
+    reading = style & ~read
+    ready = style & (place == PLACE_READY)
+    asks = style & (place == PLACE_ASKS)
+    waits = style & (place == PLACE_WAITS)
+    return CreateNotices(
+        style=only_one & read & (ready | (~brand & (asks | (~voice & waits)))),
+        brand=brand & ~(only_one & (reading | ready)),
+        voice=voice & ~(only_one & (reading | ready | brand | asks)),
+    )
+
 
 #: The drawings of an option: its field here -> the piece of the round's samples.
 SAMPLES: Final[Mapping[str, str]] = {
@@ -294,6 +348,21 @@ class Needs:
     #: a new product also shows in the menu of the business's number
     whatsapp: bool = False
     currency: str = ""
+    #: there are photos to choose from in the business's Galería
+    gallery: bool = False
+
+
+@dataclass(frozen=True)
+class GalleryPhotos:
+    """The photos of the business a round could use, as CM-5's tiles."""
+
+    products: list[ProductChoicesVM] = field(default_factory=list)
+    business: list[ChoiceVM] = field(default_factory=list)
+
+    @property
+    def tokens(self) -> set[str]:
+        groups = (*(p.choices for p in self.products), self.business)
+        return {one.token for group in groups for one in group}
 
 
 @dataclass(frozen=True)
@@ -510,8 +579,13 @@ def keeps_creating(return_to: str) -> bool:
 def logo_href(return_to: str = "") -> str:
     """The logo's section of «Tu marca», with the way back here (and from here to where the
     owner came from)."""
-    here = with_query(ROUTE, **{RETURN_PARAM: return_to})
+    here = screen_href(return_to)
     return with_query(BRAND_ROUTE, **{BRAND_SECTION_PARAM: "brandboard", RETURN_PARAM: here})
+
+
+def screen_href(return_to: str) -> str:
+    """This page, coming from `return_to`."""
+    return with_query(ROUTE, **{RETURN_PARAM: return_to})
 
 
 def style_param(params: Mapping[str, object]) -> str:
