@@ -104,6 +104,21 @@ def pick_waba_resolution(rows: Sequence[tuple[UUID, UUID, UUID]]) -> PhoneResolu
     )
 
 
+def tenants_of_waba(waba_id: str) -> list[UUID]:
+    """READ-ONLY: every tenant with a number on `waba_id` (several may share one WABA), for
+    an event that applies to each of them separately (m-25379652). Same worker door and
+    column grants as `resolve_waba`."""
+    with webhook_worker_session() as session:
+        return list(
+            session.scalars(
+                select(WhatsAppPhoneNumber.tenant_id)
+                .where(WhatsAppPhoneNumber.waba_id == waba_id)
+                .distinct()
+                .order_by(WhatsAppPhoneNumber.tenant_id)
+            )
+        )
+
+
 def resolve_waba(waba_id: str) -> PhoneResolution:
     """READ-ONLY cross-tenant lookup of who owns `waba_id` (WA-18): the template webhooks
     (`message_template_status_update`, `…_quality_update`) carry the WABA id as
