@@ -402,3 +402,29 @@ async def test_approving_sends_that_tiles_picture_and_a_change_shows_the_new_one
     assert sent == ["old"]
     assert state.angles == list(now.angles) and state.busy_angle_id == ""
     assert state.error == SEEN_CHANGED_TEXT
+
+
+async def test_a_style_to_choose_shows_the_block_never_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.brand_style_gate import StyleChoiceRequired
+
+    refused: list[int] = []
+
+    class _Creative:
+        def refuse_style(self, options: int) -> None:
+            refused.append(options)
+
+    async def creative(self: VariationsState, _cls: type) -> _Creative:
+        return _Creative()
+
+    def refuse(*_a: object) -> None:
+        raise StyleChoiceRequired(3)
+
+    state = _state(monkeypatch)
+    monkeypatch.setattr(VariationsState, "get_state", creative)
+    monkeypatch.setattr(module, "create_variation_set", refuse)
+    state.product_id, state.preset_key = _PRODUCT_ID, "scene_feed"
+    event = await VariationsState.create_set.fn(state)
+    assert refused == [3] and "q-style-gate" in str(event)
+    assert not state.error and not state.creating and not state.has_set

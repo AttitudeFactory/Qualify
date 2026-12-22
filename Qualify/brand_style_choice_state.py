@@ -178,6 +178,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
 
     @rx.var
     def next_label(self) -> str:
+        if self.return_to == vm.WEEK_ROUTE:
+            return vm.BACK_TO_WEEK
         return vm.KEEP_CREATING if vm.keeps_creating(self.return_to) else vm.CREATE
 
     @rx.var
@@ -674,7 +676,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     def go_on(self, to_brand: bool) -> rx.event.EventSpec:
         """The buttons of «Listo»: they take its place, so «atrás» never offers to choose
         again."""
-        keeps = vm.keeps_creating(self.return_to)
+        keeps = vm.keeps_creating(self.return_to) or self.return_to == vm.WEEK_ROUTE
         create = self.return_to if keeps else "/create"
         return rx.redirect(vm.BRAND_ROUTE if to_brand else create, replace=True)
 

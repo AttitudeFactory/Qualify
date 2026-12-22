@@ -399,6 +399,17 @@ def _kind_picker() -> rx.Component:
     )
 
 
+def _style_blocked() -> rx.Var[bool]:
+    """The style block has taken the form's place (m-25195547): what would push «Elegir mi
+    estilo» out of a phone steps aside. False with the switch off."""
+    reviewing = (
+        (CreativeState.gen_mode == "variations")
+        & VariationsState.has_set
+        & ~VariationsState.style_refused
+    )
+    return (CreativeState.style_gate_view != "") & ~reviewing
+
+
 def _options_panel() -> rx.Component:
     """The side panel, the full height of the screen beside the views (§ request
     2026-10-14); on a phone, on top of them (`.q-cr-options`). Inert while a piece
@@ -466,7 +477,15 @@ def _options_panel() -> rx.Component:
                 # Deivid 2026-11-13 (round 9): «Producto» right above the options —
                 # on «Arma tu video» too (Deivid 2026-11-17: back here, above «Guion para
                 # grabar», as before ED-05; its «Cambiar» opens the editor's side panel)
-                _product_chip(),
+                rx.cond(
+                    _style_blocked(),
+                    rx.box(
+                        _product_chip(),
+                        display=rx.breakpoints({"0px": "none", "900px": "block"}),
+                        width="100%",
+                    ),
+                    _product_chip(),
+                ),
                 rx.box(
                     _kind_picker(),
                     id="create-kind-options",
@@ -4863,9 +4882,11 @@ def _assist_shown() -> rx.Var[bool]:
     help), or whenever a counter is at 0 («Pedir más», §11.12-c)."""
     from .create_gallery_state import CreateGalleryState  # noqa: PLC0415 — as generator_page
 
-    return ((CreativeState.gen_mode == "create") & ~CreateGalleryState.active) | (
+    wanted = ((CreativeState.gen_mode == "create") & ~CreateGalleryState.active) | (
         _any_exhausted() != ""
     )
+    # m-25195547: nothing to suggest while the form is not there
+    return wanted & ~_style_blocked()
 
 
 def _create_assistant() -> rx.Component:
@@ -7706,7 +7727,12 @@ def _workspace(readiness: rx.Var) -> rx.Component:
         scroll_margin_top=T.SCROLL_MARGIN_TOP,
     )
     return rx.vstack(
-        rx.cond(~CreativeState.create_uses_step_frame, _kind_header()),
+        rx.cond(
+            # m-25195547: in «Variaciones» it repeats the row above the block
+            ~CreativeState.create_uses_step_frame
+            & ~((CreativeState.gen_mode == "variations") & _style_blocked()),
+            _kind_header(),
+        ),
         _create_error(),
         style_choice_notice(
             reads=CreativeState.one_notice & _takes_brand_style(),

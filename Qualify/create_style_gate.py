@@ -9,6 +9,7 @@ It is read when the owner picks what to create (or arrives) and when the server 
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Final
 
 import reflex as rx
@@ -18,6 +19,8 @@ from qualify_creative.enums import ContentKind
 from .brand_style_choice_vm import screen_href
 from .catalog_vm import VARIATIONS_RETURN_PATH
 from .ui.steps_vm import STEP_PARAM
+
+logger = logging.getLogger(__name__)
 
 GATE_ID: Final = "q-style-gate"
 TITLE: Final = "Antes de crear, elige cómo se verá tu marca"
@@ -44,8 +47,6 @@ class StyleGate(rx.State, mixin=True):
     #: the token `style_gate_options` was read for; anything else has to be read again
     style_gate_read: str = ""
     style_gate_options: int = 0
-    #: what the live region reads out after a refused «Crear»
-    style_gate_announce: str = ""
 
     @rx.var
     def style_gate_token(self) -> str:
@@ -77,7 +78,14 @@ class StyleGate(rx.State, mixin=True):
     def style_gate_kept(self) -> bool:
         """The owner already has something on this piece."""
         written = self.brief_topic.strip() or self.ad_scene_prompt.strip()
-        return bool(self.selected_product_id or written or self.clip_images or self.source_pins)
+        photos = self.media_product_keys or self.media_background_key or self.clip_images
+        return bool(
+            self.selected_product_id
+            or written
+            or photos
+            or self.carousel_slides  # empty until the owner adds one
+            or self.source_pins
+        )
 
     @rx.var
     def style_gate_carousel(self) -> bool:
@@ -85,13 +93,13 @@ class StyleGate(rx.State, mixin=True):
 
     def _forget_style_gate(self) -> None:
         """The next time what is being created is on screen, the state is read again."""
-        self.style_gate_read = self.style_gate_announce = ""
+        self.style_gate_read = ""
 
     def refuse_style(self, options: int) -> None:
         """The server refused to create: the block takes the form's place."""
+        self.one_notice = True  # the switch may have gone on since the page loaded
         self.style_gate_options = options
         self.style_gate_read = self.style_gate_token
-        self.style_gate_announce = TITLE
 
     @rx.event(background=True)
     async def read_style_gate(self) -> None:
@@ -99,10 +107,13 @@ class StyleGate(rx.State, mixin=True):
             token = self.style_gate_token
         if not token:
             return
-        ids = await self._session_ids()
         options = 0
-        if ids is not None:
-            options = await asyncio.to_thread(options_to_choose, ids[0], ids[1])
+        try:
+            ids = await self._session_ids()
+            if ids is not None:
+                options = await asyncio.to_thread(options_to_choose, ids[0], ids[1])
+        except Exception as exc:  # noqa: BLE001 — the form, never a skeleton for ever
+            logger.warning("create style gate not read: %s", type(exc).__name__)
         async with self:
             if token == self.style_gate_token:
                 self.style_gate_options, self.style_gate_read = options, token
@@ -111,7 +122,7 @@ class StyleGate(rx.State, mixin=True):
     def choose_style_first(self) -> rx.event.EventSpec:
         """«Elegir mi estilo», with the way back to this same step."""
         self._flush_phrase_drafts()
-        self.create_resume_pending = True
+        self.create_resume_pending = self.style_gate_kept
         back = (
             VARIATIONS_RETURN_PATH
             if self.gen_mode == _VARIATIONS

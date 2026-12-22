@@ -4783,6 +4783,20 @@ class CreativeState(StyleGate, rx.State):
         )
 
     @rx.event
+    def open_other_formats(self) -> rx.event.EventSpec | None:
+        """«Hacer un video o un guion» of the style block (m-25195547): the list from its
+        start, where the formats that stay free are."""
+        if self.gen_generating:
+            return None
+        self.gen_mode = "create"
+        self.create_options_open = True
+        return rx.call_script(
+            "setTimeout(() => { const list = document.getElementById('create-kind-options');"
+            " if (list) { list.style.scrollMarginTop = '1rem';"
+            " list.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 120)"
+        )
+
+    @rx.event
     def open_discover(self) -> rx.event.EventSpec:
         """The panel's «Descubrir ideas de videos» (ex «Descubrir reels»)."""
         self.create_options_open = False
@@ -16542,9 +16556,7 @@ class CreativeState(StyleGate, rx.State):
         """«Seguir después» (N2, founder 2026-10-25): saves what the owner carries and
         goes to Inicio, where a half-written piece appears with «Seguir»."""
         self._flush_phrase_drafts()
-        self.create_resume_pending = bool(
-            self.selected_product_id or self.brief_topic.strip() or self.source_pins
-        )
+        self.create_resume_pending = self.style_gate_kept
         return rx.redirect("/")
 
     @rx.event

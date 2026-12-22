@@ -13,6 +13,7 @@ from uuid import UUID
 
 from qualify_creative.enums import ContentKind, SlideSource
 from qualify_creative.schemas import ContentBrief
+from qualify_shared.db.session import tenant_unit_of_work
 
 from qualify_api.creative.brand_style_switch import brand_style_enabled
 
@@ -47,24 +48,29 @@ def options_to_choose(tenant_id: UUID, brand_id: UUID) -> int:
     if not brand_style_enabled(tenant_id):
         return 0
     try:
-        from qualify_api.creative import brand_style  # noqa: PLC0415
-        from qualify_api.creative.brand_style_rounds import (  # noqa: PLC0415
-            PostgresRoundRepository,
-        )
-
-        if brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id) is not None:
-            return 0
-        proposals = PostgresRoundRepository().proposals(tenant_id, brand_id)
-        if not proposals:
-            return 0
-        newest = proposals[0].round_id
-        shown = [p.version_id for p in proposals if p.round_id == newest or p.favorite]
-        return len(brand_style.choosable(tenant_id=tenant_id, brand_id=brand_id, version_ids=shown))
+        # `create_draft` asks inside the transaction that saves (the queue dispatcher's):
+        # without the savepoint a failed read would leave that transaction aborted
+        with tenant_unit_of_work(tenant_id) as session, session.begin_nested():
+            return _choosable_options(tenant_id, brand_id)
     except Exception as exc:  # noqa: BLE001 — an unreadable state never stops a creation
         logger.warning(
             "brand_style_gate.not_read tenant=%s error=%s", tenant_id, type(exc).__name__
         )
         return 0
+
+
+def _choosable_options(tenant_id: UUID, brand_id: UUID) -> int:
+    from qualify_api.creative import brand_style  # noqa: PLC0415
+    from qualify_api.creative.brand_style_rounds import PostgresRoundRepository  # noqa: PLC0415
+
+    if brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id) is not None:
+        return 0
+    proposals = PostgresRoundRepository().proposals(tenant_id, brand_id)
+    if not proposals:
+        return 0
+    newest = proposals[0].round_id
+    shown = [p.version_id for p in proposals if p.round_id == newest or p.favorite]
+    return len(brand_style.choosable(tenant_id=tenant_id, brand_id=brand_id, version_ids=shown))
 
 
 def require_style_choice(tenant_id: UUID, brand_id: UUID) -> None:

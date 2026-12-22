@@ -54,7 +54,8 @@ def _create(app_server: str, page, kind: str = "Imagen") -> None:  # noqa: ANN00
     sound = page.get_by_role("button", name="Ahora no")  # comes up over the head, when it wants
     page.add_locator_handler(sound, lambda: sound.click())
     visit(page, app_server + "/create")
-    expect(page.get_by_text("Sin producto").first).to_be_visible(timeout=30_000)
+    # attached, not visible: the style block hides the product row on a phone (m-25195547)
+    expect(page.get_by_text("Sin producto").first).to_be_attached(timeout=30_000)
     if kind:
         _kind(page, kind)
 
@@ -192,6 +193,10 @@ def test_with_the_switch_off_crear_and_inicio_are_as_before(
     blocks = "() => [...document.querySelector('#q-cr-view').children].map((e) => e.role ?? '')"
     assert page.evaluate(blocks)[:2] == ["status", "status"]
     assert page.evaluate(_HIDDEN) == 0
+    # m-25195547: nothing of Crear steps aside with the switch off
+    expect(page.get_by_text("Sin producto").locator("visible=true").first).to_be_visible()
+    suggests = page.get_by_text(re.compile("Qualify te sugiere|Sugerencias"))
+    expect(suggests.locator("visible=true").first).to_be_visible()
     visit(page, app_server + "/brand/kit/estilo")
     expect(page).to_have_url(re.compile(r"/brand/kit$"))
     expect(page.locator("#opciones-estilo")).to_have_count(0)

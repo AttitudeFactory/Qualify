@@ -47,6 +47,18 @@ def _drafts(tenant: UUID) -> int:
         return session.execute(text("SELECT count(*) FROM content_drafts")).scalar_one()
 
 
+def _product(tenant: UUID) -> tuple[str, str]:
+    with tenant_session(tenant) as session:
+        row = session.execute(text("SELECT id, name FROM brand_products LIMIT 1")).one()
+    return str(row.id), row.name
+
+
+def _summary(page) -> str:  # noqa: ANN001
+    """What «Revisa y crea» says."""
+    _settled(page)
+    return " ".join(page.locator("#q-cr-view").inner_text().split())
+
+
 def _block(page):  # noqa: ANN001, ANN202
     return page.locator("#q-style-gate")
 
@@ -83,9 +95,10 @@ def test_picking_an_image_shows_the_block_and_a_script_stays_free(
     assert page.evaluate(_SIDEWAYS) <= 0
     _shot(page, "crear-bloqueo", width)
     _block(page).get_by_role("button", name="Hacer un video o un guion").click()
-    page.wait_for_timeout(800)  # the options open
+    script = page.get_by_text("Guion para grabar", exact=True).locator("visible=true").last
+    expect(script).to_be_in_viewport()
     _shot(page, "crear-opciones-tras-bloqueo", width)
-    page.get_by_text("Guion para grabar", exact=True).locator("visible=true").last.click()
+    script.click()
     expect(_block(page)).to_have_count(0)
     expect(page.get_by_role("button", name="Siguiente")).to_be_visible()
 
@@ -97,8 +110,12 @@ def test_options_ready_while_writing_block_on_crear_and_the_way_back_keeps_every
     page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
     page.set_viewport_size({"width": width, "height": 812})
     asked = _set_up(page, options=0)
-    _create(app_server, page)
-    expect(page.get_by_text("Sin producto").first).to_be_visible()
+    product_id, product = _product(tenant)
+    _create(app_server, page)  # «Imagen», which Crear remembers
+    visit(page, app_server + f"/create?producto={product_id}")
+    expect(page.locator(".q-cr-product-row-name")).to_have_text(product, timeout=30_000)
+    expect(page).to_have_url(re.compile("paso=1"))  # the page has finished entering
+    _settled(page)
     next_step = page.get_by_role("button", name="Siguiente")
     create = page.get_by_role("button", name="Crear", exact=True)
     next_step.click()
@@ -112,9 +129,10 @@ def test_options_ready_while_writing_block_on_crear_and_the_way_back_keeps_every
         next_step.click()
         expect(page.get_by_text(f"Paso {step} de")).to_be_visible()
     finish_round(tenant, asked, OBJECTS_DIR, count=4)
-    page.wait_for_timeout(1_500)
     expect(_block(page)).to_have_count(0)  # nothing moves while they write
     drafts = _drafts(tenant)
+    written = _summary(page)
+    assert product in written and "1 foto" in written, written  # the product, with its photo
     _shot(page, "crear-ultimo-paso", width)
     create.click()
     expect(_block(page).get_by_role("heading", name=TITLE)).to_be_focused(timeout=20_000)
@@ -123,18 +141,19 @@ def test_options_ready_while_writing_block_on_crear_and_the_way_back_keeps_every
     _block(page).get_by_role("button", name=CHOOSE).click()
     expect(page).to_have_url(re.compile(r"/brand/kit/estilo\?volver="))
     _choose(page)
-    page.get_by_role("link", name=re.compile("Volver")).or_(
-        page.get_by_role("button", name=re.compile("Volver"))
-    ).first.click()
+    if width < 700:  # the usual way; the other width takes the head's «‹ volver»
+        page.get_by_role("button", name="Seguir con tu publicación").click()
+    else:
+        page.get_by_role("link", name=re.compile("Volver")).or_(
+            page.get_by_role("button", name=re.compile("Volver"))
+        ).first.click()
     expect(page).to_have_url(re.compile(r"/create"))
     expect(create).to_be_visible(timeout=20_000)
     expect(_block(page)).to_have_count(0)
-    page.wait_for_timeout(1_500)
     assert _drafts(tenant) == drafts == 0  # nothing created on its own
     _shot(page, "crear-de-vuelta", width)
-    assert IDEA in page.locator("#q-cr-view").inner_text() or IDEA in page.evaluate(
-        "() => [...document.querySelectorAll('textarea, input')].map(e => e.value).join()"
-    )
+    expect(page.locator("#q-cr-view")).to_contain_text(IDEA)
+    assert _summary(page) == written  # product, photos and text, as they were
 
 
 @_WIDTHS
@@ -149,6 +168,75 @@ def test_variations_shows_the_same_block(app_server: str, signed_up_page, width:
     _shot(page, "variaciones-bloqueo", width)
     _block(page).get_by_role("button", name=CHOOSE).click()
     expect(page).to_have_url(re.compile("modo%3Dvariaciones"))
+
+
+def _settled(page) -> None:  # noqa: ANN001
+    """Until nothing on the page has moved for a few frames."""
+    page.wait_for_function(
+        "() => new Promise((done) => { let last = '', same = 0; const tick = () => {"
+        " const now = JSON.stringify([...document.querySelectorAll('button, a.rt-Button')]"
+        ".map((e) => e.getBoundingClientRect())); same = now === last ? same + 1 : 0;"
+        " last = now; same > 20 ? done(true) : requestAnimationFrame(tick); }; tick(); })"
+    )
+
+
+def _fits(page) -> tuple[float, float]:  # noqa: ANN001
+    """Without scrolling: the bottom of «Elegir mi estilo» and the top of what sits under it."""
+    button = _block(page).get_by_role("button", name=CHOOSE)
+    expect(button).to_be_visible(timeout=20_000)
+    _settled(page)
+    bottom = button.bounding_box()
+    under = page.evaluate(
+        "() => Math.min(innerHeight, ...[...document.querySelectorAll("
+        "'.q-step-foot, .q-tabbar, .q-bottom-bar, nav')].map(e => e.getBoundingClientRect())"
+        ".filter(r => r.height > 0 && r.height < 300 && r.top > innerHeight / 2).map(r => r.top))"
+    )
+    return bottom["y"] + bottom["height"], under
+
+
+_PHONES = pytest.mark.parametrize("size", [(375, 812), (360, 640)])
+
+
+@_PHONES
+def test_choosing_fits_on_a_phone_without_scrolling(
+    app_server: str, signed_up_page, size: tuple[int, int]
+) -> None:  # noqa: ANN001
+    page, width = signed_up_page, size[0]
+    page.set_viewport_size({"width": width, "height": size[1]})
+    _set_up(page, options=4)
+    measured: dict[str, tuple[float, float]] = {}
+    for name, kind in (("imagen", "Imagen"), ("carrusel", "Carrusel")):
+        _create(app_server, page, kind)
+        measured[name] = _fits(page)
+        _shot(page, f"crear-bloqueo-{name}-alto{size[1]}", width)
+    visit(page, app_server + "/create?modo=variaciones")
+    measured["variaciones"] = _fits(page)
+    _shot(page, f"variaciones-bloqueo-alto{size[1]}", width)
+    print("FITS", size, measured)
+    assert all(bottom <= top for bottom, top in measured.values()), measured
+
+
+@_PHONES
+def test_choosing_fits_with_something_written(
+    app_server: str, signed_up_page, size: tuple[int, int]
+) -> None:  # noqa: ANN001
+    page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
+    width = size[0]
+    page.set_viewport_size({"width": width, "height": size[1]})
+    asked = _set_up(page, options=0)
+    _create(app_server, page)
+    page.get_by_role("button", name="Siguiente").click()
+    expect(page.get_by_text("Paso 2 de")).to_be_visible()
+    page.locator("#q-context-field").fill(IDEA)
+    page.evaluate("document.activeElement.blur()")
+    expect(page.get_by_role("button", name="Siguiente")).to_be_visible()
+    finish_round(tenant, asked, OBJECTS_DIR, count=4)
+    _create(app_server, page, "")  # «Imagen» is remembered
+    expect(page.get_by_text("Conservamos lo que llevas.")).to_be_attached(timeout=20_000)
+    measured = _fits(page)
+    print("FITS", size, {"con texto": measured})
+    _shot(page, f"crear-bloqueo-con-texto-alto{size[1]}", width)
+    assert measured[0] <= measured[1], measured
 
 
 @_WIDTHS
@@ -168,7 +256,7 @@ def test_the_buttons_of_the_notices_are_a_finger_tall(
         button = page.get_by_role("link", name=name).or_(page.get_by_role("button", name=name))
         button = button.locator("visible=true").first
         expect(button).to_be_visible(timeout=15_000)
-        page.wait_for_timeout(1_500)  # the page settles: the card is drawn again once
+        _settled(page)
         assert button.bounding_box()["height"] >= 44
         if width < 700:
             words = page.get_by_text(said).locator("visible=true").first.bounding_box()
