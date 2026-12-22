@@ -1,6 +1,6 @@
 ---
 name: qualify-docs-pr
-description: The short path to open and merge a Qualify PR that changes documentation ONLY (files under docs/ and the root README.md) — no local lint or tests, no UX review, no code review; the ticket, a green CI `test` job, the user's approval and `just merge` still apply. Use when a PR's whole diff is documentation, when asked to open or merge a docs PR, or when /qualify-docs-pr is typed. Not for CLAUDE.md, AGENTS.md, skills, agents, deploy/ or any PR that mixes docs with anything else (use qualify-pr).
+description: The short path to open and merge a Qualify PR that changes documentation ONLY (files under docs/ and the root README.md) — no local lint or tests, no UX review, no code review; the ticket, a green CI `test` job and `just merge` still apply. Use when a PR's whole diff is documentation, when asked to open or merge a docs PR, or when /qualify-docs-pr is typed. Not for CLAUDE.md, AGENTS.md, skills, agents, deploy/ or any PR that mixes docs with anything else (use qualify-pr).
 ---
 
 # Qualify — documentation-only pull requests
@@ -44,8 +44,8 @@ else echo "DOCS-ONLY"; fi
 
 Anything but `DOCS-ONLY` → stop and follow `qualify-pr` in full. No exceptions and no judgement
 calls. In particular these are **not** documentation: `CLAUDE.md`, `AGENTS.md`, `SKILL.md`,
-`.claude/**` and `.agents/**` at any depth, `docs/` included (they change how agents behave), `deploy/**` (ships to the server), package
-`README.md` files (the Docker build copies them), data files under `docs/` such as `.csv`
+`.claude/**` and `.agents/**` at any depth, `docs/` included (they change how agents behave),
+`deploy/**` (ships to the server), package `README.md` files (the Docker build copies them), data files under `docs/` such as `.csv`
 (evals read them), and `mkdocs.yml`.
 
 ## 2. What is skipped
@@ -73,8 +73,9 @@ In the PR description, in place of «Sugerencias de UX» and the review notes, w
 
 ## 4. Merge
 
-Only when the user asks to merge **that** PR: «merge the docs PR 123» or `/qualify-docs-pr 123`
-counts; asking only to open it does not.
+As `qualify-pr` step 9: once `test` is green and the ticket update is verified, agents merge
+without asking. Do not merge if the user asked only to open the PR or to wait, and hold it while
+anything the description lists for before merging is still open.
 
 1. Run the gate of §1 on the open PR.
 2. `just merge <pr> --check-only`. If `test` is still running, say so; do not force it. The SHA it
