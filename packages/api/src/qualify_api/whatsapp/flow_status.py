@@ -12,10 +12,15 @@ WABA's `flows` field; the same field carries health alerts (`CLIENT_ERROR_RATE`,
   only write (migration 0199 grants `qualify_webhook_worker` UPDATE on `status, updated_at`
   only). A Flow save never changes a stored status (m-25362553); this does, guarded:
   only to `PUBLISHED`/`THROTTLED`/`BLOCKED`/`DEPRECATED` (a late «created as DRAFT» event
-  never rolls a Flow back), never older than the last one applied (`status_event_at`, 0212,
-  Meta's `entry[].time`), never out of `DEPRECATED` (Meta's terminal state), never a
+  never rolls a Flow back), never out of `DEPRECATED` (Meta's terminal state), never a
   DRAFT without uploaded JSON (the 0196 CHECK), and only when the status differs — so the
   same event twice transitions once.
+- **The event is a signal; what is stored is the status Meta reports now** (m-25379655). Meta
+  redelivers for up to 36 h and dates a notification by when it was sent, so an old BLOCKED can
+  arrive last and look newest. The read happens outside any transaction, and it is stored only if
+  the row has not changed since before it (`updated_at`), so Qualify's own publish or deprecate
+  wins. If Meta cannot be read the queue retries; on the last attempt, or without a usable
+  credential, the event's own status is stored, so a real block is never lost.
 - **The owner's notice is the stored status.** No notice table exists in the app; like a
   template's `rejected_reason` or a promotion's issue, the owner sees what the mirror holds:
   `flow_status_notice(status, name)` is the Spanish line a screen shows while the Flow is
@@ -49,8 +54,10 @@ from qualify_shared.social.wa_shapes import (
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from qualify_api.webhooks.processor import Handler, Outcome, _sent_at, handler_key
+from qualify_api.connections.credential_reader import CredentialNotFound
+from qualify_api.webhooks.processor import Handler, Outcome, handler_key
 from qualify_api.webhooks.repository import (
+    MAX_ATTEMPTS,
     STATUS_AMBIGUOUS,
     STATUS_DEAD,
     STATUS_ORPHAN,
@@ -58,6 +65,7 @@ from qualify_api.webhooks.repository import (
     STATUS_UNSUPPORTED,
     ClaimedEvent,
 )
+from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
 
 if TYPE_CHECKING:
@@ -71,6 +79,7 @@ EVENT_STATUS_CHANGE: Final = "FLOW_STATUS_CHANGE"
 #: In total: httpx limits each phase of the request, not their sum, and other customers' messages
 #: wait for this worker.
 TELL_TEAM_SECONDS: Final = 10.0
+READ_STATUS_SECONDS: Final = 10.0
 #: What happened with the alert's own business's public key.
 KeyResult = Literal["uploaded", "failed", "missing"]
 
@@ -100,7 +109,11 @@ def flow_status_notice(status: str, name: str) -> str | None:
 
 class FlowStatusRepository(Protocol):
     """The worker side (`qualify_webhook_worker`, BYPASSRLS): the tenant predicate comes from
-    the WABA resolution. Returns whether the status actually changed."""
+    the WABA resolution."""
+
+    def last_change(self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str) -> datetime | None:
+        """The row's `updated_at`; None when there is no Flow a webhook may move."""
+        ...
 
     def transition(
         self,
@@ -109,29 +122,25 @@ class FlowStatusRepository(Protocol):
         waba_id: str,
         meta_flow_id: str,
         new_status: str,
-        sent_at: datetime | None,
-    ) -> bool: ...
+        seen: datetime,
+    ) -> bool:
+        """Whether the status changed. Nothing is written if the row moved after `seen`."""
+        ...
 
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 # Reads only the columns 0198 + 0199 grant the worker SELECT on.
-# The event's time is kept even when the status is already the same.
+_MOVABLE = """
+     WHERE tenant_id = :tenant_id AND waba_id = :waba_id AND meta_flow_id = :meta_flow_id
+       AND status <> 'DEPRECATED' AND json_version IS NOT NULL
+"""
+_LAST_CHANGE = text(f"SELECT updated_at FROM whatsapp_flows {_MOVABLE}")
 _TRANSITION = text(
-    """
-    WITH flow AS (
-        SELECT id, status FROM whatsapp_flows
-         WHERE tenant_id = :tenant_id AND waba_id = :waba_id AND meta_flow_id = :meta_flow_id
-           AND status <> 'DEPRECATED' AND json_version IS NOT NULL
-           AND (status_event_at IS NULL OR CAST(:sent_at AS timestamptz) IS NULL
-                OR status_event_at <= :sent_at)
-           FOR UPDATE)
-    UPDATE whatsapp_flows f
-       SET status = :new_status,
-           status_event_at = COALESCE(:sent_at, f.status_event_at),
-           updated_at = CASE WHEN flow.status <> :new_status THEN now() ELSE f.updated_at END
-      FROM flow WHERE f.id = flow.id
-    RETURNING flow.status <> :new_status AS changed
+    f"""
+    UPDATE whatsapp_flows SET status = :new_status, updated_at = now()
+    {_MOVABLE} AND status <> :new_status AND updated_at = :seen
+    RETURNING id
     """
 )
 
@@ -142,6 +151,11 @@ class PostgresFlowStatusRepository:
     def __init__(self, session_factory: SessionFactory = webhook_worker_session) -> None:
         self._session = session_factory
 
+    def last_change(self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str) -> datetime | None:
+        params = {"tenant_id": tenant_id, "waba_id": waba_id, "meta_flow_id": meta_flow_id}
+        with self._session() as session:
+            return session.scalar(_LAST_CHANGE, params)
+
     def transition(
         self,
         *,
@@ -149,7 +163,7 @@ class PostgresFlowStatusRepository:
         waba_id: str,
         meta_flow_id: str,
         new_status: str,
-        sent_at: datetime | None,
+        seen: datetime,
     ) -> bool:
         if new_status not in WEBHOOK_TARGET_STATUSES:
             return False
@@ -158,13 +172,21 @@ class PostgresFlowStatusRepository:
             "waba_id": waba_id,
             "meta_flow_id": meta_flow_id,
             "new_status": new_status,
-            "sent_at": sent_at,
+            "seen": seen,
         }
         with self._session() as session:
-            return bool(session.scalar(_TRANSITION, params))
+            return bool(session.execute(_TRANSITION, params).all())
 
 
 WabaResolver = Callable[[str], PhoneResolution]
+
+
+class StatusReader(Protocol):
+    """The Flow's status at Meta now; None when Meta says it cannot be seen."""
+
+    def __call__(
+        self, *, tenant_id: UUID, connection_id: UUID, meta_flow_id: str
+    ) -> Awaitable[str | None]: ...
 
 
 class KeyReuploader(Protocol):
@@ -178,11 +200,14 @@ def flow_status_handler(
     waba_tenants: Callable[[str], list[UUID]],
     reupload_keys: KeyReuploader,
     alerts: FlowAlerts,
+    read_status: StatusReader,
 ) -> Handler:
     """The `whatsapp_business_account:flows` handler."""
 
-    def _process(event: ClaimedEvent) -> Outcome | WAFlowEvent:
-        """The outcome, or the alert `_handle_alert` takes from here."""
+    def _process(
+        event: ClaimedEvent,
+    ) -> Outcome | tuple[WAFlowEvent, PhoneResolution | None]:
+        """The outcome, or the alert (no resolution) or status change to handle."""
         if event.field != FIELD_FLOWS:
             return Outcome(STATUS_UNSUPPORTED)
         try:
@@ -202,7 +227,7 @@ def flow_status_handler(
                 update.alert_state,
                 update.threshold,
             )
-            return update
+            return update, None
         if not update.flow_id or not update.new_status:
             logger.error("whatsapp flows webhook: event=%s status change without ids", event.id)
             return Outcome(STATUS_DEAD, "contract_violation")
@@ -222,28 +247,70 @@ def flow_status_handler(
                 event.entry_id,
             )
             return Outcome(STATUS_ORPHAN)
-        assert resolution.tenant_id is not None
+        return update, resolution
 
-        changed = repo.transition(
-            tenant_id=resolution.tenant_id,
-            waba_id=event.entry_id,
-            meta_flow_id=update.flow_id,
-            new_status=update.new_status,
-            sent_at=_sent_at(event.entry_time),
-        )
+    async def handle(event: ClaimedEvent) -> Outcome:
+        result = await asyncio.to_thread(_process, event)
+        if isinstance(result, Outcome):
+            return result
+        update, resolution = result
+        if resolution is None:
+            return await _handle_alert(event, update)
+        return await _handle_status(event, update, resolution)
+
+    async def _handle_status(
+        event: ClaimedEvent, update: WAFlowEvent, resolution: PhoneResolution
+    ) -> Outcome:
+        assert resolution.tenant_id and resolution.connection_id
+        assert update.flow_id and update.new_status
+        flow = {
+            "tenant_id": resolution.tenant_id,
+            "waba_id": event.entry_id,
+            "meta_flow_id": update.flow_id,
+        }
+        seen = await asyncio.to_thread(repo.last_change, **flow)
+        if seen is None:
+            return Outcome(STATUS_PROCESSED)
+        unreadable = "not visible"
+        try:
+            status = await asyncio.wait_for(
+                read_status(
+                    tenant_id=resolution.tenant_id,
+                    connection_id=resolution.connection_id,
+                    meta_flow_id=update.flow_id,
+                ),
+                READ_STATUS_SECONDS,
+            )
+        except Exception as exc:
+            no_credential = isinstance(exc, CredentialNotFound) or (
+                isinstance(exc, WhatsAppApiError) and exc.is_auth_error
+            )
+            if not no_credential and event.attempts < MAX_ATTEMPTS:
+                raise
+            status, unreadable = None, type(exc).__name__
+        if status is None:
+            status = update.new_status
+            logger.warning(
+                "whatsapp flows webhook: event=%s tenant=%s flow_id=%s status not read from Meta "
+                "(%s): using the event's",
+                event.id,
+                resolution.tenant_id,
+                update.flow_id,
+                unreadable,
+            )
+        changed = await asyncio.to_thread(repo.transition, **flow, new_status=status, seen=seen)
+        if not changed and await asyncio.to_thread(repo.last_change, **flow) not in (seen, None):
+            raise RuntimeError("the Flow changed while Meta was read")  # the retry reads it again
         logger.info(
-            "whatsapp flows webhook: tenant=%s flow_id=%s %s->%s changed=%s",
+            "whatsapp flows webhook: tenant=%s flow_id=%s event=%s->%s stored=%s changed=%s",
             resolution.tenant_id,
             update.flow_id,
             update.old_status,
             update.new_status,
+            status,
             changed,
         )
         return Outcome(STATUS_PROCESSED)
-
-    async def handle(event: ClaimedEvent) -> Outcome:
-        result = await asyncio.to_thread(_process, event)
-        return result if isinstance(result, Outcome) else await _handle_alert(event, result)
 
     async def _handle_alert(event: ClaimedEvent, update: WAFlowEvent) -> Outcome:
         alert = await asyncio.to_thread(alerts.record, event, update)
@@ -297,12 +364,22 @@ def production_flow_status_handler() -> Handler:
             tenant_id=tenant_id, waba_id=waba_id, event_id=event_id
         )
 
+    async def read_status(*, tenant_id: UUID, connection_id: UUID, meta_flow_id: str) -> str | None:
+        from qualify_api.config import MetaOAuthSettings  # noqa: PLC0415
+        from qualify_api.connections.crypto import DevEncryptor  # noqa: PLC0415
+        from qualify_api.whatsapp.outbox import ResolverClientFactory  # noqa: PLC0415
+
+        clients = ResolverClientFactory(MetaOAuthSettings.from_env(), DevEncryptor())
+        client = await clients(tenant_id=tenant_id, connection_id=connection_id)
+        return await client.get_flow_status(meta_flow_id)
+
     return flow_status_handler(
         resolve=resolve_waba,
         repo=PostgresFlowStatusRepository(),
         waba_tenants=tenants_of_waba,
         reupload_keys=reupload_keys,
         alerts=FlowAlerts(),
+        read_status=read_status,
     )
 
 

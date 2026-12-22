@@ -1,8 +1,9 @@
 """Meta's warnings about a live Flow's endpoint: stored, and told to the team and the owner
 (m-25379655, `docs/diseno-whatsapp-flows-produccion.md` §3.6).
 
-- **Stored** (`whatsapp_flow_alerts`, 0212): every `ENDPOINT_*` alert and every alert about the
-  number's public key, one row per webhook event. The business is the owner of the Flow row
+- **Stored** (`whatsapp_flow_alerts`, 0212): every `ENDPOINT_*` alert, every alert about the
+  number's public key and every `CLIENT_ERROR_RATE` recovery (it ends a key alert), one row per
+  webhook event. The business is the owner of the Flow row
   that matches the event's WABA and Flow id; an alert about an unknown Flow is only logged.
 - **The team** (`support.webhook.production_channel`) hears of an error rate of 10 % or more,
   availability under 90 %, a p90 latency of 5 s or more, and any public-key alert. An alert with
@@ -14,6 +15,9 @@
   worse, or the metric went back under the notifying level in between (a new incident).
 - **Recovery** is matched by threshold: back under 50 % does not end an alert for 10 %. An alert
   that recovered before it could be sent is not sent.
+  shortcut: ordered by `entry[].time`, when Meta SENT the notification, and Meta has no alert state
+  to read. An activation it redelivers after the recovery looks like a new incident: one extra
+  message, and the owner's notice for up to `OWNER_NOTICE_FOR`. Revisit if it is seen live.
 - Sending happens after the row is committed; a failed one is left to the webhook queue's
   retries, and no other is tried for `CHANNEL_PAUSE_SECONDS`, so a slow channel holds up the
   customers' messages once. A crash between sending and marking may repeat a message once.
@@ -48,6 +52,7 @@ logger = logging.getLogger(__name__)
 ERROR_RATE: Final = "ENDPOINT_ERROR_RATE"
 LATENCY: Final = "ENDPOINT_LATENCY"
 AVAILABILITY: Final = "ENDPOINT_AVAILABILITY"
+CLIENT_ERROR_RATE: Final = "CLIENT_ERROR_RATE"
 #: Notify from, and worse from: percent, and milliseconds of p90 latency (Meta's thresholds).
 _LEVELS: Final = {LATENCY: (5000, 7000)}
 _ERROR_LEVELS: Final = (10, 50)
@@ -224,7 +229,10 @@ class FlowAlerts:
     def record(self, event: ClaimedEvent, update: WAFlowEvent) -> FlowAlert | None:
         """Store the alert once per event; returns it when the team must be told."""
         public_key = update.public_key_alert()
-        if not update.flow_id or not (update.event.startswith("ENDPOINT_") or public_key):
+        recovery = update.event == CLIENT_ERROR_RATE and update.recovered()
+        if not update.flow_id or not (
+            update.event.startswith("ENDPOINT_") or public_key or recovery
+        ):
             return None
         now = self._clock()
         with self._session() as session:

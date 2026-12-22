@@ -369,9 +369,15 @@ health check de Meta.
     aviso no llega.
   - **La cola descartaba el segundo incidente:** un evento `flows` no trae fecha y se comparaba solo por
     su contenido, así que otra caída (o bloqueo) con los mismos números en 29 días se ignoraba. Ahora
-    su huella incluye `entry[].time`. Como un reenvío viejo con otra fecha ya no se descarta ahí, un
-    cambio de estado anterior al último aplicado se ignora (`whatsapp_flows.status_event_at`, 0212).
-  - `CLIENT_ERROR_RATE` sin error de clave sigue siendo solo log. **Sin verificar en vivo** (E-0): los
+    su huella incluye `entry[].time`. Esa fecha es la del envío, y Meta reintenta hasta 36 h: un
+    bloqueo viejo puede llegar al final con la fecha más nueva. Por eso un cambio de estado es solo
+    una señal y se guarda el estado que Meta informa en ese momento (`GET /{FLOW_ID}`). Si no se
+    puede leer, la cola reintenta; en el último intento, o sin credencial, se usa el del evento.
+  - **Límite aceptado:** para las alertas no hay un estado que leer, así que una alerta que Meta
+    reenvía después de la recuperación parece un incidente nuevo: un mensaje de más, y el aviso al
+    dueño hasta 24 h.
+  - `CLIENT_ERROR_RATE` sin error de clave sigue siendo solo log; su recuperación se guarda sin avisar,
+    para cerrar un problema de clave. **Sin verificar en vivo** (E-0): los
     nombres y unidades (`error_rate` y `availability` en %, `p90_latency` y su `threshold` en ms),
     `alert_state` `DEACTIVATED` al recuperarse y `entry[].time`. Una alerta sin número legible avisa.
 - Error de lectura en la base → respuesta con `error_message` («No pudimos cargar los productos,

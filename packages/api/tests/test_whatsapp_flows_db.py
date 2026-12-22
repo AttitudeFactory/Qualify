@@ -183,12 +183,10 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
                 "replaced_at",
                 "phone_number_row_id",
                 "endpoint_mode",  # 0211
-                "status_event_at",  # 0212
             )
         ),
         ("qualify_webhook_worker", "UPDATE", "status"),
         ("qualify_webhook_worker", "UPDATE", "updated_at"),
-        ("qualify_webhook_worker", "UPDATE", "status_event_at"),
     }
 
 
@@ -438,53 +436,35 @@ def test_worker_transition_is_guarded_and_idempotent(seeded) -> None:
     status_repo = PostgresFlowStatusRepository()
     flow = repo.save(_flow(TENANT, seeded["waba_a"], json_version="7.3", flow_json=_FLOW_JSON))
     repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
-    keys = {
-        "tenant_id": TENANT,
-        "waba_id": seeded["waba_a"],
-        "meta_flow_id": flow.meta_flow_id,
-        "sent_at": None,
-    }
+    keys = {"tenant_id": TENANT, "waba_id": seeded["waba_a"], "meta_flow_id": flow.meta_flow_id}
 
-    assert status_repo.transition(**keys, new_status="THROTTLED") is True
-    assert status_repo.transition(**keys, new_status="THROTTLED") is False  # replay
-    assert status_repo.transition(**keys, new_status="DRAFT") is False  # never back to DRAFT
+    def move(status: str, **other: object) -> bool:
+        seen = status_repo.last_change(**keys)
+        return status_repo.transition(**{**keys, **other}, new_status=status, seen=seen)
+
+    assert move("THROTTLED") is True
+    assert move("THROTTLED") is False  # replay
+    assert move("DRAFT") is False  # never back to DRAFT
     assert repo.get(tenant_id=TENANT, flow_id=flow.id).status == "THROTTLED"
     # Another tenant's resolution never reaches the row.
-    assert status_repo.transition(**{**keys, "tenant_id": OTHER_TENANT}, new_status="BLOCKED") is (
-        False
-    )
+    assert move("BLOCKED", tenant_id=OTHER_TENANT) is False
+    assert status_repo.last_change(**{**keys, "tenant_id": OTHER_TENANT}) is None
     # A draft without JSON is left alone instead of tripping the 0196 CHECK.
     draft = repo.save(_flow(TENANT, seeded["waba_a"]))
-    assert (
-        status_repo.transition(**{**keys, "meta_flow_id": draft.meta_flow_id}, new_status="BLOCKED")
-        is False
-    )
+    assert status_repo.last_change(**{**keys, "meta_flow_id": draft.meta_flow_id}) is None
+    assert move("BLOCKED", meta_flow_id=draft.meta_flow_id) is False
 
 
-def test_a_status_older_than_the_last_one_applied_is_ignored(seeded) -> None:
+def test_a_status_read_before_our_own_write_is_not_stored(seeded) -> None:
     status_repo = PostgresFlowStatusRepository()
     flow = repo.save(_flow(TENANT, seeded["waba_a"], json_version="7.3", flow_json=_FLOW_JSON))
+    keys = {"tenant_id": TENANT, "waba_id": seeded["waba_a"], "meta_flow_id": flow.meta_flow_id}
+    seen = status_repo.last_change(**keys)
     repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
-
-    def move(status: str, minute: int) -> bool:
-        return status_repo.transition(
-            tenant_id=TENANT,
-            waba_id=seeded["waba_a"],
-            meta_flow_id=flow.meta_flow_id,
-            new_status=status,
-            sent_at=datetime(2026, 12, 22, 10, minute, tzinfo=UTC),
-        )
-
-    assert move("BLOCKED", 1)  # no stored time yet
-    assert move("PUBLISHED", 5)
-    assert not move("BLOCKED", 1)  # Meta sends the first one again
+    assert status_repo.transition(**keys, new_status="BLOCKED", seen=seen) is False
     assert repo.get(tenant_id=TENANT, flow_id=flow.id).status == "PUBLISHED"
-    before = repo.get(tenant_id=TENANT, flow_id=flow.id).updated_at
-    assert not move("PUBLISHED", 9)  # nothing changes, but its time counts
-    assert repo.get(tenant_id=TENANT, flow_id=flow.id).updated_at == before
-    assert not move("THROTTLED", 7)
-    assert move("BLOCKED", 10)  # a second real block
-    assert repo.get(tenant_id=TENANT, flow_id=flow.id).status == "BLOCKED"
+    repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="DEPRECATED")
+    assert status_repo.last_change(**keys) is None  # terminal
 
 
 def test_set_status_without_json_is_refused_by_the_check(seeded) -> None:

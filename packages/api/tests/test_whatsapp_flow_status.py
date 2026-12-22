@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +13,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.webhooks.repository import (
+    MAX_ATTEMPTS,
     STATUS_AMBIGUOUS,
     STATUS_DEAD,
     STATUS_ORPHAN,
@@ -21,6 +24,7 @@ from qualify_api.webhooks.repository import (
     ClaimedEvent,
 )
 from qualify_api.whatsapp import flow_status
+from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.flow_status import (
     WEBHOOK_TARGET_STATUSES,
     flow_status_handler,
@@ -40,19 +44,38 @@ class _Repo:
     def __init__(self, rows: dict[tuple[UUID, str, str], str]) -> None:
         self.rows = rows
         self.calls = 0
+        self.changes = 1  # `updated_at`
+
+    def last_change(self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str) -> Any:
+        status = self.rows.get((tenant_id, waba_id, meta_flow_id))
+        return None if status in (None, "DEPRECATED") else self.changes
 
     def transition(
-        self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str, new_status: str, sent_at: Any
+        self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str, new_status: str, seen: Any
     ) -> bool:
         self.calls += 1
         key = (tenant_id, waba_id, meta_flow_id)
-        current = self.rows.get(key)
-        if current in (None, new_status, "DEPRECATED") or new_status not in (
-            WEBHOOK_TARGET_STATUSES
+        if (
+            self.rows.get(key) in (None, new_status, "DEPRECATED")
+            or new_status not in WEBHOOK_TARGET_STATUSES
+            or seen != self.changes
         ):
             return False
         self.rows[key] = new_status
+        self.changes += 1
         return True
+
+
+class _Meta:
+    """What `GET /{FLOW_ID}` answers now: a status, None (not visible) or an error."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+
+    async def __call__(self, **_: Any) -> str | None:
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
 
 
 class _Keys:
@@ -104,24 +127,82 @@ def _resolved(waba_id: str) -> PhoneResolution:
     )
 
 
-async def test_throttled_then_blocked_and_a_replay_changes_nothing() -> None:
-    repo = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"})
-    handler = flow_status_handler(
+def _status_handler(repo: _Repo, meta: Any) -> Any:
+    return flow_status_handler(
         resolve=_resolved,
         repo=repo,
         waba_tenants=lambda _: [TENANT],
         reupload_keys=_Keys(),
         alerts=_Alerts(),
+        read_status=meta,
     )
+
+
+ROW = (TENANT, WABA, FLOW_ID)
+BLOCKED = "whatsapp_flows_status_blocked_doc.json"
+
+
+async def test_throttled_then_blocked_and_a_replay_changes_nothing() -> None:
+    repo, meta = _Repo({ROW: "PUBLISHED"}), _Meta("THROTTLED")
+    handler = _status_handler(repo, meta)
     throttled = _event("whatsapp_flows_status_throttled_doc.json")
-
     assert (await handler(throttled)).status == STATUS_PROCESSED
-    assert repo.rows[(TENANT, WABA, FLOW_ID)] == "THROTTLED"
+    assert repo.rows[ROW] == "THROTTLED"
     assert (await handler(throttled)).status == STATUS_PROCESSED  # same event again
-    assert repo.rows[(TENANT, WABA, FLOW_ID)] == "THROTTLED"
+    assert repo.rows[ROW] == "THROTTLED"
 
-    await handler(_event("whatsapp_flows_status_blocked_doc.json"))
-    assert repo.rows[(TENANT, WABA, FLOW_ID)] == "BLOCKED"
+    meta.answer = "BLOCKED"
+    await handler(_event(BLOCKED))
+    assert repo.rows[ROW] == "BLOCKED"
+
+
+async def test_an_old_block_sent_again_later_does_not_move_the_flow_back() -> None:
+    repo = _Repo({ROW: "PUBLISHED"})
+    late = replace(_event(BLOCKED), entry_time=4_000_000_000)
+    assert (await _status_handler(repo, _Meta("PUBLISHED"))(late)).status == STATUS_PROCESSED
+    assert repo.rows[ROW] == "PUBLISHED"
+
+
+@pytest.mark.parametrize("error", [WhatsAppApiError("down", status=500), TimeoutError()])
+async def test_meta_unreadable_is_retried_and_the_last_attempt_trusts_the_event(
+    error: Exception,
+) -> None:
+    repo = _Repo({ROW: "PUBLISHED"})
+    handler = _status_handler(repo, _Meta(error))
+    with pytest.raises(type(error)):
+        await handler(replace(_event(BLOCKED), attempts=MAX_ATTEMPTS - 1))
+    assert repo.rows[ROW] == "PUBLISHED"
+    last = await handler(replace(_event(BLOCKED), attempts=MAX_ATTEMPTS))
+    assert (last.status, repo.rows[ROW]) == (STATUS_PROCESSED, "BLOCKED")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [CredentialNotFound("disconnected"), WhatsAppApiError("expired", code=190), None],
+)
+async def test_a_disconnected_number_trusts_the_event_at_once(answer: Any) -> None:
+    repo = _Repo({ROW: "PUBLISHED"})
+    assert (await _status_handler(repo, _Meta(answer))(_event(BLOCKED))).status == STATUS_PROCESSED
+    assert repo.rows[ROW] == "BLOCKED"
+
+
+async def test_our_own_write_during_the_read_wins_and_the_event_is_retried() -> None:
+    repo = _Repo({ROW: "PUBLISHED"})
+
+    async def meanwhile(**_: Any) -> str:
+        repo.changes += 1  # Qualify publishes or saves
+        return "BLOCKED"
+
+    with pytest.raises(RuntimeError, match="changed while"):
+        await _status_handler(repo, meanwhile)(_event(BLOCKED))
+    assert repo.rows[ROW] == "PUBLISHED"
+
+    async def deprecated(**_: Any) -> str:
+        repo.rows[ROW] = "DEPRECATED"
+        return "PUBLISHED"
+
+    assert (await _status_handler(repo, deprecated)(_event(BLOCKED))).status == STATUS_PROCESSED
+    assert repo.rows[ROW] == "DEPRECATED"
 
 
 async def test_a_late_creation_event_never_rolls_back_to_draft() -> None:
@@ -132,6 +213,7 @@ async def test_a_late_creation_event_never_rolls_back_to_draft() -> None:
         waba_tenants=lambda _: [TENANT],
         reupload_keys=_Keys(),
         alerts=_Alerts(),
+        read_status=_Meta(None),
     )
     created = {"event": "FLOW_STATUS_CHANGE", "flow_id": FLOW_ID, "new_status": "DRAFT"}
     event = _event("whatsapp_flows_status_throttled_doc.json", value=created)
@@ -169,6 +251,7 @@ async def test_other_alerts_are_processed_and_change_nothing(event: ClaimedEvent
         waba_tenants=lambda _: [TENANT],
         reupload_keys=keys,
         alerts=_Alerts(),
+        read_status=_Meta(None),
     )
     assert (await handler(event)).status == STATUS_PROCESSED
     assert (repo.calls, keys.calls) == (0, [])
@@ -192,6 +275,7 @@ async def test_a_public_key_alert_uploads_the_key_again_once(event: ClaimedEvent
         waba_tenants=lambda _: [TENANT],
         reupload_keys=keys,
         alerts=_Alerts(),
+        read_status=_Meta(None),
     )
     assert (await handler(event)).status == STATUS_PROCESSED
     assert keys.calls == [(TENANT, WABA, event.id)]
@@ -208,6 +292,7 @@ async def test_a_failed_reupload_is_left_for_the_queue_to_retry() -> None:
         waba_tenants=lambda _: [TENANT],
         reupload_keys=down,
         alerts=_Alerts(),
+        read_status=_Meta(None),
     )
     with pytest.raises(RuntimeError, match="meta down"):
         await handler(_event(KEY_ALERT))
@@ -224,6 +309,7 @@ async def test_the_team_hears_whether_the_key_went_up_and_a_lost_notice_is_retri
         waba_tenants=lambda _: [TENANT],
         reupload_keys=keys,
         alerts=alerts,
+        read_status=_Meta(None),
     )
     if delivered:
         assert (await handler(_event(KEY_ALERT))).status == STATUS_PROCESSED
@@ -260,6 +346,7 @@ async def test_the_key_result_is_the_alerts_own_business(
         waba_tenants=lambda _: list(numbers),
         reupload_keys=reupload,
         alerts=alerts,
+        read_status=_Meta(None),
     )
     with pytest.raises(RuntimeError, match="meta down") if failing else nullcontext():
         await handler(_event(KEY_ALERT))
@@ -279,6 +366,7 @@ async def test_a_slow_channel_is_cut_and_retried(monkeypatch: pytest.MonkeyPatch
         waba_tenants=lambda _: [],
         reupload_keys=_Keys(),
         alerts=Slow(True),
+        read_status=_Meta(None),
     )
     with pytest.raises(RuntimeError, match="did not take the alert"):
         await handler(_alert(event="ENDPOINT_AVAILABILITY", errors=None))
@@ -300,6 +388,7 @@ async def test_unresolved_waba_writes_nothing(outcome, expected) -> None:
         waba_tenants=lambda _: [],
         reupload_keys=keys,
         alerts=_Alerts(),
+        read_status=_Meta(None),
     )
     assert (await handler(_event("whatsapp_flows_status_blocked_doc.json"))).status == expected
     assert (await handler(_event(KEY_ALERT))).status == STATUS_ORPHAN
@@ -313,6 +402,7 @@ async def test_off_contract_is_dead_and_other_fields_unsupported() -> None:
         waba_tenants=lambda _: [TENANT],
         reupload_keys=_Keys(),
         alerts=_Alerts(),
+        read_status=_Meta(None),
     )
     dead = await handler(_event("whatsapp_flows_status_blocked_doc.json", value={"x": 1}))
     assert (dead.status, dead.error) == (STATUS_DEAD, "contract_violation")

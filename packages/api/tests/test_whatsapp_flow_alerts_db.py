@@ -44,6 +44,7 @@ def _handler(lark: Lark | None) -> Any:
         waba_tenants=lambda _: [uuid4()],
         reupload_keys=_no_keys,
         alerts=FlowAlerts(channel=lambda: lark),
+        read_status=None,  # type: ignore[arg-type]
     )
 
 
@@ -180,6 +181,29 @@ async def test_a_new_outage_after_a_recovery_is_told_and_a_recovered_one_is_not(
     assert (await _handler(lark)(third)).status == STATUS_PROCESSED
     assert len(lark.sent) == 2  # it was over before it could be told
     assert live_form_notice(world.tenant, world.phone) == ""
+
+
+async def test_a_key_problem_that_is_over_is_not_told_late_and_a_second_one_is(
+    world: LiveWorld,  # noqa: F811
+) -> None:
+    live = await _live(world)
+    lark = Lark()
+    lark.up = False
+    kind = {"event": "CLIENT_ERROR_RATE"}
+    key = {**kind, "errors": [{"error_type": "PUBLIC_KEY_MISSING"}]}
+    first = _alert(live, 5, ago=50, **key)
+    with pytest.raises(RuntimeError):
+        await _handler(lark)(first)
+    over = _alert(live, 5, ago=40, alert_state="DEACTIVATED", **kind)
+    await _handler(lark)(over)
+    lark.up = True
+    await _handler(lark)(first)
+    assert lark.sent == []
+    for ago, value in ((30, key), (20, {**kind, "alert_state": "DEACTIVATED"}), (10, key)):
+        await _handler(lark)(_alert(live, 5, ago=ago, **value))
+    assert len(lark.sent) == 2
+    await _handler(lark)(_alert(live, 50, **kind))  # not about the key: still only a log line
+    assert len(lark.sent) == 2 and _stored(world.tenant, live) == 5
 
 
 async def test_an_alert_stays_in_its_business(world: LiveWorld) -> None:  # noqa: F811

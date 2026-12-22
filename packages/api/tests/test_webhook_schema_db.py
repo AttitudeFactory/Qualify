@@ -319,8 +319,6 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         for c in (*_FLOW_ALERT_KEYS, "threshold", "value", "occurred_at")
     } | {
         ("qualify_webhook_worker", "whatsapp_flow_alerts", "operator_notified_at", "UPDATE"),
-        ("qualify_webhook_worker", "whatsapp_flows", "status_event_at", "SELECT"),
-        ("qualify_webhook_worker", "whatsapp_flows", "status_event_at", "UPDATE"),
     } | {
         ("qualify_webhook_worker", "whatsapp_opt_ins", c, "SELECT")
         for c in ("id", "tenant_id", "phone_e164", "revoked_at")

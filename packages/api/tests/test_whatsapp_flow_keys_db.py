@@ -456,6 +456,7 @@ async def test_an_alert_on_a_shared_waba_covers_each_tenant_and_a_retry_only_the
         waba_tenants=tenants_of_waba,
         reupload_keys=service.reupload_for_alert,
         alerts=FlowAlerts(channel=lambda: None),
+        read_status=None,  # type: ignore[arg-type]
     )
     event = ClaimedEvent(
         id=uuid4(),
