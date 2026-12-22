@@ -364,6 +364,29 @@ def test_the_piece_keeps_why_each_text_was_left_out(monkeypatch) -> None:
     assert "description" not in write.layer.spec["content"]["product"]
 
 
+def test_a_text_with_no_room_goes_unless_it_has_the_name_of_the_product(monkeypatch) -> None:
+    def narrow(document: Any, recipe: str, content: dict[str, Any]) -> list[str]:
+        long = "description" in content["product"]
+        return ["product.description has 40 characters > 20"] if long else []
+
+    monkeypatch.setattr(style_run, "content_problems", narrow)
+    [write] = Scene(monkeypatch).make().media
+    assert "description" not in write.layer.spec["content"]["product"]
+    assert write.params["layer_dropped"] == {
+        "product.description": "product.description has 40 characters > 20"
+    }
+    # this name only fits in the text, so without it the piece is not drawn
+    name = "Silla Nogal tapizada a mano en lino para la sala de lectura"
+    named = {**HERO, "product__title": {"linea_1": "Silla", "linea_2": ""}}
+    products = (replace(CHAIR, name=name),)
+    answers = [_response(copy.deepcopy(named)) for _ in range(3)]
+    outcome = Scene(monkeypatch, *answers, products=products).make()
+    assert _generic(outcome) and _missed(outcome) == style_run.TEXTS_REFUSED
+    monkeypatch.setattr(style_run, "content_problems", lambda *a: [])
+    [write] = Scene(monkeypatch, *answers, products=products).make().media
+    assert write.layer.spec["content"]["product"]["description"] == name
+
+
 def test_two_photos_are_two_render_jobs(monkeypatch) -> None:
     jobs = set()
     version = uuid4()

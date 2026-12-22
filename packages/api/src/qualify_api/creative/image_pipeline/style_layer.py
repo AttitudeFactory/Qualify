@@ -982,10 +982,13 @@ def _accept(
             replaced[name_slot] = "it does not have the product's whole name, which is drawn here"
         written[name_slot] = text
         result.phrases[text] = [{"frase": name, "tipo": "producto"} for name in rules.names]
-        if rules.slot(next(s for s in slots.written if s.path == name_slot), text):
+        refused = rules.slot(next(s for s in slots.written if s.path == name_slot), text)
+        if refused:  # a name with an emoji, a «#»…: nowhere to say it whole
+            answer.problems[name_slot] = refused
             return False
     drawn = _said_once(slots, written, rules, result.phrases)
     if name_slot and name_slot not in drawn:
+        answer.problems[name_slot] = ["the product's whole name repeats the title"]
         return False
     result.name_slot = name_slot
     if answer.offer.recipe == "combo":  # it has to say what it brings
