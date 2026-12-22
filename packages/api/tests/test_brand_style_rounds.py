@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image
 from qualify_creative.adapters.byteplus_ark import VendorBusy
-from qualify_creative.brand_system.library import LIBRARY_VERSION
+from qualify_creative.brand_system.library import LIBRARY_VERSION, load_library
 from qualify_creative.brand_system.render_gate import PieceLayout, PieceReport, TextLayout
 from qualify_creative.pricing import JsonPricingTable
 from qualify_creative.render.brand_still import BrandStillJobFailed, BrandStillRefused
@@ -270,7 +270,7 @@ def measured(
         piece=piece,
         price_drawn=price,
         smallest_text_scale=scale,
-        format="9:16" if piece == "story" else "4:5",
+        format="9:16" if piece == "product_story" else "4:5",
         layout=PieceLayout(
             logo=(80, 300, 200, 200),
             product=None,
@@ -615,8 +615,34 @@ def test_a_business_without_any_cutout_gets_its_proposals_with_whole_photos(worl
     assert len(world.work().accepted) == 4
     text = world.claude.calls[0]["messages"][0]["content"][-1]["text"]
     assert "Las fotos se usan con su fondo" in text and "cutout_glow" not in text
-    drawn = [r.content["product"] for r in world.render.requests if "product" in r.content]
-    assert len(drawn) == 8 and all(p["cutout"] is False for p in drawn)
+    drawn = [r.content["product"] for r in world.render.requests]
+    assert len(drawn) == 12 and all(p["cutout"] is False for p in drawn)
+
+
+def test_the_story_s_own_product_brings_its_cutout_and_its_price(world: World) -> None:
+    """The third product, whose photo fills the story best, is only drawn there."""
+
+    def cut(name: str) -> PhotoCut:
+        return PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/{name}.png")
+
+    wide = photo("Rosca", height=990, price="$ 10.000.000", cut=cut("rosca"))
+    world.material = replace(
+        world.material, photos=[photo(cut=cut("pan")), photo("Torta", cut=cut("torta")), wide]
+    )
+    world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
+    clear = picture(1200, clear=True)
+    world.objects.files |= {p.cut.object_key: clear for p in world.material.photos if p.cut}
+    frame = {"variant": "cutout_glow"}
+    world.claude.answer = [proposal(1, components__product_frame=frame)]
+    one = world.ask()
+    assert (one.inputs.story, one.inputs.hero.name) == (wide, "Pan de queso")
+    assert len(world.work().accepted) == 1
+    drawn = world.render.requests[2].content["product"]
+    assert wide.cut is not None and drawn["photo"] == f"asset://{wide.cut.cutout_id}"
+    assert (drawn["cutout"], drawn["price"]["amount"]) == (True, "10.000.000")
+    text = world.claude.calls[0]["messages"][0]["content"][-1]["text"]
+    assert "El precio más largo de este negocio tiene 10." in text
+    assert text.count('"precio": "sí, lo pone el motor"') == 3
 
 
 def test_an_approved_cutout_counts_as_looked_at(world: World) -> None:
@@ -795,7 +821,7 @@ def test_a_round_is_one_metered_call_and_four_stored_styles(world: World) -> Non
     options = world.service.options(TENANT, BRAND)
     assert [p.n for p in options.proposals] == [1, 2, 3, 4] and options.preparing is None
     for shown in options.proposals:
-        assert set(shown.samples) == {"product_hero", "product_alt", "story"}
+        assert set(shown.samples) == {"product_hero", "product_alt", "product_story"}
         assert all(key in world.objects.files for key in shown.samples.values())
 
 
@@ -1126,9 +1152,8 @@ def drawn_words(world: World, n: int) -> list[str]:
         if request.style_version_id.endswith(f":{n}"):
             recipe = request.document["recipes"][request.recipe]
             items = [item for block in recipe["blocks"] for item in block.get("items") or []]
-            story = request.content.get("story") or request.content
             out += [item.get("text") for item in items]
-            out += [story.get("kicker"), *story.get("ticker", [])]
+            out += [request.content["product"]["kicker"], *request.content["ticker"]]
     return [text for text in out if text]
 
 
@@ -1198,7 +1223,6 @@ def test_no_tag_is_a_valid_answer_however_it_is_written(world: World, tags: Any)
 def test_a_tag_its_recipe_does_not_hold_is_removed(world: World) -> None:
     wide = {"family": "Unbounded", "weight": 900, "uppercase": True, "letter_spacing_em": 0.2}
     tag = "Mmmmmmmmmmmmmmmmmmmmmmmmm"
-    world.executor._library_version = 2  # a later one may hold any tag
     world.claude.answer = [proposal(1, typography__label=wide, tone__tags__product_hero=tag)]
     world.ask()
     done = world.work()
@@ -1361,15 +1385,16 @@ NO_RECIPE_HOLDS = "Arepa de maíz pelado con queso costeño, " * 6
 
 
 def test_a_product_whose_name_no_recipe_holds_is_left_out_of_the_samples(world: World) -> None:
-    long = photo(NO_RECIPE_HOLDS, height=2000)  # the main one, and the story's
+    long = photo(NO_RECIPE_HOLDS)  # the main one, and the story's
     world.material = replace(world.material, photos=[long, photo("Torta", price="")])
     world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
     world.ask()
     assert len(world.work().accepted) == 4
     hero, alt, story = (r.content for r in world.render.requests[:3])
     assert [hero["product"]["title"], alt["product"]["title"]] == ["Torta", "Torta"]
-    assert story["story"]["title"] == "Torta" and long.media_id not in str([hero, alt, story])
+    assert story["product"]["title"] == "Torta" and long.media_id not in str([hero, alt, story])
     assert "price" not in hero["product"]  # the other product has none, and none is missed
+    assert hero["product"]["kicker"] == story["product"]["kicker"] == ""  # it was the first one's
 
 
 def test_a_business_with_only_that_product_gets_samples_without_its_name(world: World) -> None:
@@ -1378,7 +1403,7 @@ def test_a_business_with_only_that_product_gets_samples_without_its_name(world: 
     world.ask()
     assert len(world.work().accepted) == 4
     hero, _, story = (r.content for r in world.render.requests[:3])
-    assert hero["product"]["title"] == story["story"]["title"] == ""
+    assert hero["product"]["title"] == story["product"]["title"] == ""
     assert hero["product"]["price"]["amount"] == "5.000"
 
 
@@ -1539,7 +1564,7 @@ def test_four_alike_become_four_different_compositions(world: World) -> None:
     made = compositions(world)
     heroes = [hero for hero, _, _ in made]
     assert made[0] == ("product_hero.side", "product_hero.center", "story.full_photo")
-    assert len(set(heroes[:3])) == 3 and len({(h, s) for h, _, s in made}) == 4
+    assert len(set(heroes[:3])) == 3 and len({(h, a) for h, a, _ in made}) == 4
     assert all(hero != alt for hero, alt, _ in made)
 
 
@@ -1571,14 +1596,81 @@ def test_a_dropped_proposal_takes_no_composition(world: World) -> None:
     assert compositions(world)[0][0] == "product_hero.side"
 
 
-def test_a_photo_is_never_sent_to_a_story_that_blurs_it(world: World) -> None:
-    low = photo(width=1200, height=700)
-    world.material = replace(world.material, photos=[low])
-    world.objects.files[low.object_key] = PHOTO
-    world.claude.answer = [proposal(n, recipes__story="story.framed_photo") for n in range(1, 5)]
+def test_the_third_sample_is_the_story_of_a_product_with_its_price_and_its_tag(
+    world: World,
+) -> None:
+    world.claude.answer = [proposal(1, recipes__product_hero="product_hero.title_top")]
     world.ask()
     world.work()
-    assert {story for _, _, story in compositions(world)} == {"story.framed_photo"}
+    hero, _, story = world.render.requests
+    assert (story.recipe, set(story.content)) == ("product_story", {"brand", "ticker", "product"})
+    drawn = story.content["product"]
+    assert drawn["title"].replace("|", " ") == "Pan de queso" and drawn["price"]["code"] == "COP"
+    assert (drawn["kicker"], hero.content["product"]["kicker"]) == ("Ven a probar", "Date un gusto")
+    boxes = [
+        next(b["box"] for b in r["blocks"] if b["type"] == "product")
+        for r in (story.document["recipes"]["product_story"], *_stories("title_top"))
+    ]
+    assert boxes[0] == boxes[1]  # the layout that comes with the recipe of the first piece
+    assert world.saved[0].render.priced["product_story"] is True
+
+
+def _stories(family: str) -> list[dict[str, Any]]:
+    found = load_library(LIBRARY_VERSION).companions
+    return [c.recipe for c in found if c.id == f"product_story.{family}"]
+
+
+def test_a_price_the_story_lost_drops_the_candidate(world: World) -> None:
+    def lost(request: Any) -> PieceReport | None:
+        return measured("product_story", price=False) if request.recipe == "product_story" else None
+
+    world.render.fail = lost
+    world.ask()
+    done = world.work()
+    assert not done.accepted
+    assert done.discarded[0].reasons == ("render: product_story: the price was not drawn",)
+
+
+def test_a_style_is_kept_without_its_photo_story_only_when_a_product_s_was_drawn(
+    world: World,
+) -> None:
+    world.ask()
+    world.work()
+    version = world.saved[0]
+    assert "story" in version.doc["recipes"] and "story" not in version.render.priced
+    assert brand_style.check_version(version)
+
+    def refusal(pieces: set[str]) -> list[str]:
+        gate = version.render
+        priced = {p: gate.priced.get(p, False) for p in pieces}
+        reports = [measured(p) for p in pieces]
+        with pytest.raises(brand_style.StyleRefused) as refused:
+            brand_style.check_version(
+                replace(version, render=replace(gate, priced=priced, reports=reports))
+            )
+        return refused.value.reasons
+
+    heroes = {"product_hero", "product_alt"}
+    assert refusal(heroes) == ["render: story: not drawn"]
+    assert refusal({"product_hero", "product_story"}) == ["render: product_alt: not drawn"]
+    assert refusal({*heroes, "product_story", "combo"}) == [
+        "render: combo: not a piece of this document"
+    ]
+
+
+def test_a_name_only_one_family_holds_everywhere_is_drawn_whole_in_that_one(world: World) -> None:
+    """The story has the family of the first piece, so its name may ask for another one."""
+    name = "Arepa de maíz pelado con queso costeño, chicharrón y aguacate"
+    face = {"family": "Unbounded", "weight": 800}
+    one = photo(name)
+    world.material = replace(world.material, photos=[one])
+    world.objects.files[one.object_key] = PHOTO
+    world.claude.answer = [proposal(1, typography__display=face)]
+    world.ask()
+    world.work()
+    titles = [r.content["product"]["title"].replace("|", " ") for r in world.render.requests]
+    assert titles == [name] * 3
+    assert world.saved[0].doc["recipes"]["product_hero"] == "product_hero.center"
 
 
 # --- the shutdown -------------------------------------------------------------------------
@@ -1671,7 +1763,7 @@ def test_the_samples_carry_the_owners_data_and_the_whole_price(world: World) -> 
     assert hero["product"]["title"].replace("|", " ") == "Pan de queso"
     assert hero["product"]["price"]["amount"] == "5.000" and hero["product"]["price"]["code"]
     assert "price" not in alt["product"]  # that product has none
-    assert "hours" not in story["story"] and story["story"]["place"] == "Pereira"
+    assert "hours" not in story and "place" not in story["product"]
 
 
 def test_a_lost_price_or_a_shrunk_text_drops_the_candidate(world: World) -> None:
@@ -1701,15 +1793,17 @@ def test_a_covered_text_cut_letters_or_a_hidden_product_drop_the_candidate(
     world: World, crossing: dict[str, Any]
 ) -> None:
     def crossed(request: Any) -> PieceReport | None:
-        if request.style_version_id.endswith(":3") and request.recipe == "story":
-            return measured("story", **crossing)
+        if request.style_version_id.endswith(":3") and request.recipe == "product_story":
+            return measured("product_story", **crossing)
         return None
 
     world.render.fail = crossed
     world.ask()
     done = world.work()
     assert [a.n for a in done.accepted] == [1, 2, 4] and done.status == "ready"
-    assert done.discarded[0].n == 3 and done.discarded[0].reasons[0].startswith("render: story")
+    assert done.discarded[0].n == 3 and done.discarded[0].reasons[0].startswith(
+        "render: product_story"
+    )
 
 
 def test_a_proposal_is_drawn_and_kept_with_the_library_of_new_proposals(world: World) -> None:
@@ -1881,11 +1975,11 @@ def test_the_product_with_a_cutout_and_then_the_one_with_a_price_go_first() -> N
     assert alone.hero == alone.alt == alone.story
 
 
-def test_the_story_takes_the_tallest_photo() -> None:
+def test_the_story_takes_the_photo_it_draws_largest_whole() -> None:
     tall, wide = photo("T", height=2000), photo("W")
     chosen = samples.choose_inputs(
-        Material("N", logo_key="k", photos=[wide, tall]),
+        Material("N", logo_key="k", photos=[tall, wide]),
         automatic=False,
-        confirmed=[UUID(wide.media_id), UUID(tall.media_id)],
+        confirmed=[UUID(tall.media_id), UUID(wide.media_id)],
     )
-    assert chosen.story == tall
+    assert (chosen.hero, chosen.story) == (tall, wide)

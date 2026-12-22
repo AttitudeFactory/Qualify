@@ -140,6 +140,21 @@ def test_the_request_takes_the_room_for_a_price_from_the_check_that_discards() -
     assert "Caracteres de precio" not in _text(library_version=LIBRARY_VERSION)
 
 
+def test_the_third_piece_is_the_story_of_a_product_and_its_room_is_the_one_of_the_library() -> None:
+    asked = _text(library_version=LIBRARY_VERSION)
+    assert (
+        "product_story (la historia de un producto, 9:16; su etiqueta va en `tags.story`)" in asked
+    )
+    rooms = bp.story_photos(LIBRARY_VERSION)
+    assert rooms == {
+        "product_hero.side": (864, 720),  # its box leaves the canvas on the right
+        "product_hero.center": (907, 749),
+        "product_hero.title_top": (907, 720),
+    }
+    assert all(f"{recipe}, {w}x{h}" in asked for recipe, (w, h) in rooms.items())
+    assert "tags.story" in asked and '"product_story":' not in asked  # it is not chosen
+
+
 def test_the_request_says_what_was_already_shown() -> None:
     assert "ya vio" not in _text()
     assert "Clásico marino" in _text(seen=[{"nombre": "Clásico marino"}])
@@ -156,7 +171,7 @@ def test_v12_only_adds_the_cap_of_a_round() -> None:
 
 
 def test_the_request_says_how_each_part_is_painted_and_shares_out_the_recipes() -> None:
-    assert bp.PROPOSALS_PROMPT_VERSION == "estilo-marca-v4"
+    assert bp.PROPOSALS_PROMPT_VERSION == "estilo-marca-v5"
     assert "se pinta con su `fill`, no con su `ink`" in bp.SYSTEM
     assert "≥ 4,5:1 con outline_second" in bp.SYSTEM
     assert "Es mejor no poner etiqueta" in bp.SYSTEM and "Pide la tuya" in bp.SYSTEM

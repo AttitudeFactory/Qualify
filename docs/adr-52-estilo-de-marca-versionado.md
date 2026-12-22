@@ -511,7 +511,7 @@ producción.
 
 - **Modelo (Opus 5.5 decidido por el fundador el 2026-12-01, F7; *(nuestro)* esfuerzo `high` y que
   sea un ajuste que puede cambiar):** `claude-opus-5-5`, esfuerzo `high`,
-  esquema `v1`, prompt `estilo-marca-v4`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
+  esquema `v1`, prompt `estilo-marca-v5`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.
@@ -571,7 +571,8 @@ producción.
   revisión de textos: no marca ni aparta nada, y el siguiente worker sigue desde ahí.
 - **Lo que no cabe se resuelve gratis** (`fit_candidate`), antes de Haiku y del dibujo. Una etiqueta que no
   entra se quita. Si el precio entero o el nombre de un producto no entran en la receta elegida, la
-  propuesta toma otra de la biblioteca que sí los admita, y solo se descarta si no hay ninguna. **Los
+  propuesta toma otra de la biblioteca que sí los admita (la que deje más nombres enteros), y solo se descarta
+  si ninguna admite el precio. **Los
   textos del dueño van enteros o no van**: cortados pierden su condición («Envío gratis…» sin la compra
   mínima, «…prematuros solo»). Una descripción que no cabe se omite, porque ninguna receta la necesita.
   Un producto cuyo nombre no toma ninguna receta en esa letra se omite: la muestra usa otro producto de
@@ -621,10 +622,16 @@ producción.
 - **Rondas (F6).** Tres por marca, contando solo las que mostraron algo. **La cuarta se rechaza**: el
   cobro de una creación queda por conectar. Con cinco rondas pagadas y menos de tres con propuestas,
   la marca se detiene (`StyleOptions.paused`).
-- **Composición distinta en cada propuesta** (`prepare`). La biblioteca tiene tres recetas de producto y tres
-  de historia: se usan las tres de producto antes de repetir una y ninguna pareja producto-historia se
-  repite. Si dos propuestas coinciden, la segunda toma otra receta en la que quepa su contenido; una historia que
-  agrandaría la foto más de 1,2 veces no se asigna. Es gratis y siempre da lo mismo con la misma respuesta.
+- **La tercera muestra es la historia de un producto** (`product_story`, biblioteca v3), con su precio, y no
+  `story`. Sale con la composición de la primera muestra. La propuesta sigue eligiendo una receta `story`, para las
+  historias llevadas por una foto; se guarda sin haberla dibujado, y `check_version` lo acepta solo si se dibujó
+  `product_story`. Lleva la foto que ahí se ve más grande entera.
+- **La etiqueta de cada muestra va en `product.kicker`**, y la propuesta la escribe en `tone.tags` (la de la historia, en
+  `story`). Si la muestra termina usando otro producto, va sin etiqueta: se escribió para el primero.
+- **Composición distinta en cada propuesta** (`prepare`). La biblioteca tiene tres recetas de producto: en la
+  primera muestra se usan las tres antes de repetir una, y ninguna pareja de primera y segunda se repite. Si dos
+  propuestas coinciden, la segunda toma otra receta en la que quepa su contenido. Es gratis y siempre da lo mismo con
+  la misma respuesta.
 - **Anton no se ofrece** y se rechaza como letra de titulares: el precio se dibuja con esa letra más junta
   (`-0,04 em`) y las cifras se tocan. Cambiar ese espacio movería los estilos que ya se usan. **Pendiente:** por la
   caja de cada cifra, otras familias quedan igual de juntas en sus pesos más gruesos (Fredoka, Barlow Condensed, Outfit, Montserrat); el

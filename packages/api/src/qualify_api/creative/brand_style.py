@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+from qualify_creative.brand_system.compile import recipe_variants
 from qualify_creative.brand_system.ported_v0 import ASSET_PREFIX
 from qualify_creative.brand_system.render_gate import PieceReport, check_render
 from qualify_creative.brand_system.validator import (
@@ -55,6 +56,9 @@ _FONT_ROLES = ("display", "body", "label")
 #: The one piece a brand may have no data for: only drawn when its hours are stored.
 #: Exempt from the gate only until hours are stored: drawing it then must run the gate.
 _OPTIONAL_PIECE = "hours"
+#: The story led by a photo may go without a drawing when the one of a product was drawn: since
+#: the library v3 that is the story a round of proposals shows.
+_STORY, _PRODUCT_STORY = "story", "product_story"
 
 
 class StyleVersionNotFound(LookupError):
@@ -155,8 +159,11 @@ def check_version(version: NewStyleVersion) -> str:
     """The document's hash, once it passed the validator and the render gate. A style of
     `origin="ported"` is exempt from the contrast rule (the owner's design as it is)."""
     doc, schema, library = version.doc, version.schema_version, version.library_version
+    pieces = set(doc.get("recipes") or {})
     if schema == "v1" and library is not None:
-        _, problems = validate_v1(doc, version.brand, library_version=library)
+        proposal, problems = validate_v1(doc, version.brand, library_version=library)
+        if proposal is not None:
+            pieces = set(recipe_variants(proposal, library))
     elif schema == "ported_v0" and library is None:
         _, problems = validate_ported_v0(doc, version.brand, hand_ported=version.origin == "ported")
     else:
@@ -164,14 +171,14 @@ def check_version(version: NewStyleVersion) -> str:
     if problems:
         raise StyleRefused(problems)
     sha = doc_sha256(doc)
-    gate, pieces = version.render, set(doc["recipes"])
+    gate, chosen = version.render, set(doc["recipes"])
+    optional = {_OPTIONAL_PIECE} | ({_STORY} if _PRODUCT_STORY in gate.priced else set())
     if gate.doc_sha256 != sha:
         raise StyleRefused(["render: the report is about another document"])
     if gate.library_version != library:
         raise StyleRefused(["render: the report was drawn with another library"])
     reasons = [
-        f"render: {piece}: not drawn"
-        for piece in sorted(pieces - {_OPTIONAL_PIECE} - set(gate.priced))
+        f"render: {piece}: not drawn" for piece in sorted(chosen - optional - set(gate.priced))
     ]
     reasons += [
         f"render: {piece}: not a piece of this document"

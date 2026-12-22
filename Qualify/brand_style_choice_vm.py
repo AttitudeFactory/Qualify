@@ -243,7 +243,7 @@ CARDS: Final[Mapping[str, tuple[str, str, bool]]] = {
 SAMPLES: Final[Mapping[str, str]] = {
     "hero": "product_hero",
     "alt": "product_alt",
-    "story": "story",
+    "story": "product_story",
 }
 
 

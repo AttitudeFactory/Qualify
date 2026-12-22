@@ -9,10 +9,11 @@ A proposal falls only for its drawing or its contrast. Everything else is settle
   its recipe does not hold, is not drawn, and a ribbon left with fewer than `MIN_RIBBON` phrases
   is not either. No tag is a valid result.
 - **The proposals of a round differ in composition** (`prepare`). The library has three recipes
-  for the product and three for the story: every product recipe is used before one is repeated,
-  and no two proposals share both. The proposal keeps the recipe it chose when that holds;
-  otherwise it takes another one that draws its content; the story's are shared
-  out the same way. The colours, the letters and the components are never touched.
+  for the product, and the one of the first piece brings the story: each is used there before one
+  is repeated, and no two proposals share the first piece and the second. The proposal keeps the
+  recipe it chose when that holds; otherwise it takes another one that draws its content. The
+  recipes for the stories led by a photo, which no sample draws, are shared out the same way. The
+  colours, the letters and the components are never touched.
 """
 
 from __future__ import annotations
@@ -26,15 +27,16 @@ from itertools import product
 from typing import Any, Final
 
 from qualify_creative.brand_system.compile import compile_to_v0
-from qualify_creative.brand_system.content_fit import content_problems, fitting_recipes
+from qualify_creative.brand_system.content_fit import content_problems
 from qualify_creative.brand_system.library import load_library
 from qualify_creative.brand_system.model_v1 import PIECES
 from qualify_creative.brand_system.proposals import (
+    CHOSEN_PIECES,
     CUTOUT_FRAMES,
     LOGO_OPAQUE,
     NOT_FOR_TITLES,
     SAMPLE_PIECES,
-    story_photos,
+    TAG_OF,
 )
 from qualify_creative.brand_system.validator import phrase_facts, validate_v1
 from qualify_creative.layer_spec.text_rules import normalise
@@ -53,8 +55,6 @@ from qualify_api.creative.brand_style_texts import name_problems, phrase_problem
 MIN_RIBBON: Final = 2
 MAX_RIBBON: Final = 3
 _LONGEST: Final = {"etiqueta": 26, "cinta": 28}
-#: A photo drawn larger than this looks blurred: 900 px across the whole canvas.
-MAX_ENLARGED: Final = 1.2
 
 
 class CandidateRefused(Exception):
@@ -172,6 +172,8 @@ class ReadyStyle:
 
     document: dict[str, Any]
     contents: Mapping[str, Mapping[str, Any]]
+    #: the pieces whose recipe does not hold the name of their product
+    renamed: tuple[str, ...] = ()
 
 
 def fit_candidate(
@@ -183,10 +185,10 @@ def fit_candidate(
     library_version: int,
     prompt_version: str,
 ) -> ReadyStyle:
-    """The candidate, once its recipes hold what the business has: the price whole, the tags, and
-    the name of each product. A name so long that no recipe of the library takes it in this style's
-    letters is not the candidate's fault: its samples draw another product of the round, or none
-    of the names. Free. Raises `CandidateRefused`.
+    """The candidate, once its recipes hold what the business has: the price whole and the tags.
+    A name so long that its recipe does not take it in this style's letters is not the candidate's
+    fault: that sample draws another product of the round, or no name (`ReadyStyle.renamed`; who
+    chooses the recipes looks for the ones that lose the fewest). Free. Raises `CandidateRefused`.
 
     Not measured here: a description that is too long is left out, and no recipe needs one (the
     template draws the rest without it). No sample has hours. A proposal only uses the closed list
@@ -194,15 +196,15 @@ def fit_candidate(
     document = compiled(proposal, inputs, created_at, library_version, prompt_version)
     contents: dict[str, Mapping[str, Any]] = {}
     problems: list[str] = []
+    renamed: list[str] = []
     for piece in SAMPLE_PIECES:
         own = sample_content(inputs, piece, doc=raw, document=document)
         rest = content_problems(document, piece, untitled(own))
         name = [p for p in content_problems(document, piece, own) if p not in rest]
         problems += rest
-        if name and _another_takes(document, piece, own, raw, library_version):
-            problems += name
         contents[piece] = own
         if name:
+            renamed.append(piece)
             others = [
                 sample_content(inputs, piece, doc=raw, document=document, photo=photo)
                 for photo in stand_ins(inputs, piece)
@@ -211,22 +213,7 @@ def fit_candidate(
             contents[piece] = next(iter(fits), untitled(own))
     if problems:
         raise CandidateRefused([f"fit: {problem}" for problem in dict.fromkeys(problems)])
-    return ReadyStyle(document, contents)
-
-
-def _another_takes(
-    document: Mapping[str, Any],
-    piece: str,
-    content: Mapping[str, Any],
-    raw: Mapping[str, Any],
-    library_version: int,
-) -> bool:
-    """Whether another recipe of the library holds `content` in this style. The second product
-    piece picks from the recipes of the first: `product_hero.center`."""
-    kind = raw["recipes"][piece].split(".")[0]
-    own = {**document, "recipes": {kind: document["recipes"][piece]}}
-    found = fitting_recipes(own, kind, content, library_version=library_version)
-    return any(not problems for problems in found.values())
+    return ReadyStyle(document, contents, tuple(renamed))
 
 
 @dataclass(frozen=True)
@@ -245,7 +232,7 @@ class Maker:
         library = self.library_version
         proposal = check_candidate(doc, self.inputs, logo=self.logo, library_version=library)
         removed = [
-            f"etiqueta_{piece}: it does not fit in {doc['recipes'][piece]}"
+            f"etiqueta_{TAG_OF[piece]}: it does not fit in {piece}"
             for piece in SAMPLE_PIECES
             if self._too_long(doc, proposal, piece)
         ]
@@ -263,7 +250,7 @@ class Maker:
         return Candidate(doc, fitted, tuple(removed))
 
     def _too_long(self, doc: dict[str, Any], proposal: Any, piece: str) -> bool:
-        if piece not in doc["tone"]["tags"]:
+        if TAG_OF[piece] not in doc["tone"]["tags"]:
             return False
 
         def problems(some: dict[str, Any], made: Any) -> int:
@@ -276,7 +263,7 @@ class Maker:
         before = problems(doc, proposal)
         if not before:
             return False
-        less = without(doc, {f"etiqueta_{piece}"})
+        less = without(doc, {f"etiqueta_{TAG_OF[piece]}"})
         return problems(less, type(proposal).model_validate(less)) < before
 
 
@@ -341,12 +328,24 @@ def _composed(
         raise CandidateRefused(["schema: the proposal is not complete"])
     doc, removed = own_words(raw, maker.inputs, neutral)
     first: CandidateRefused | None = None
+    best: Candidate | None = None
+    tried = set[tuple[str, str]]()
     for recipes in _compositions(doc["recipes"], taken, maker):
+        pair = (recipes["product_hero"], recipes["product_alt"])
+        if pair in tried:  # no sample draws the third choice: it would say the same
+            continue
+        tried.add(pair)
         try:
             made = maker.ready({**doc, "recipes": {**doc["recipes"], **recipes}})
-            return Candidate(made.doc, made.ready, (*removed, *made.removed), neutral)
         except CandidateRefused as exc:
             first = first or exc
+            continue
+        if best is None or len(made.ready.renamed) < len(best.ready.renamed):
+            best = Candidate(made.doc, made.ready, (*removed, *made.removed), neutral)
+        if not best.ready.renamed:
+            break
+    if best is not None:
+        return best
     try:  # nothing of the library holds it: refused for what its own choice has wrong
         maker.ready(doc)
     except CandidateRefused as exc:
@@ -362,38 +361,33 @@ def _has_shape(raw: Mapping[str, Any]) -> bool:
         isinstance(tone, dict)
         and isinstance(components, dict)
         and isinstance(recipes, dict)
-        and all(isinstance(recipes.get(piece), str) for piece in SAMPLE_PIECES)
+        and all(isinstance(recipes.get(piece), str) for piece in CHOSEN_PIECES)
     )
 
 
 def _compositions(
     chosen: Mapping[str, str], taken: Sequence[Mapping[str, str]], maker: Maker
 ) -> Iterator[dict[str, str]]:
-    """The recipes a proposal may take, best first: a product recipe the round has used the least,
-    then a pair (product, story) nobody has, then what the proposal chose. A story that would
-    enlarge its photo too much is only the proposal's own choice. A recipe that is not in the
-    library is not guessed: the validator refuses it."""
+    """The recipes a proposal may take, best first: for the first piece the one the round has used
+    the least, then a pair (first piece, second) nobody has, then what the proposal chose. A
+    recipe that is not in the library is not guessed: the validator refuses it."""
     variants = load_library(maker.library_version).variants
     heroes, stories = (
         [v.id for v in variants if v.piece == kind] for kind in ("product_hero", "story")
     )
-    own = tuple(chosen[piece] for piece in SAMPLE_PIECES)
+    own = tuple(chosen[piece] for piece in CHOSEN_PIECES)
     if not {*own[:2]} <= {*heroes} or own[2] not in stories:
-        yield dict(zip(SAMPLE_PIECES, own, strict=True))
+        yield dict(zip(CHOSEN_PIECES, own, strict=True))
         return
-    photo, sizes = maker.inputs.story, story_photos(maker.library_version)
-    if photo.width and photo.height:
-        by = {s: max(sizes[s][0] / photo.width, sizes[s][1] / photo.height) for s in stories}
-        stories = [s for s in stories if by[s] <= max(MAX_ENLARGED, by[own[2]])]
     used = Counter(r["product_hero"] for r in taken)
-    pairs = Counter((r["product_hero"], r["story"]) for r in taken)
+    pairs = Counter((r["product_hero"], r["product_alt"]) for r in taken)
     told = Counter(r["story"] for r in taken)
 
     def cost(option: tuple[str, str, str]) -> tuple[int, ...]:
         hero, alt, story = option
-        changed = (hero != own[0], story != own[2], alt != own[1])
-        return (used[hero], pairs[hero, story], told[story], *map(int, changed))
+        changed = (hero != own[0], alt != own[1], story != own[2])
+        return (used[hero], pairs[hero, alt], told[story], *map(int, changed))
 
     options = [(h, a, s) for h, a, s in product(heroes, heroes, stories) if a != h]
     for option in sorted(options, key=cost):
-        yield dict(zip(SAMPLE_PIECES, option, strict=True))
+        yield dict(zip(CHOSEN_PIECES, option, strict=True))

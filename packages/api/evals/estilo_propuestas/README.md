@@ -1,7 +1,7 @@
 # Evaluación — las rondas de propuestas de estilo (m-25042555)
 
 Corre rondas completas con **el mismo código de producción** (`brand_style_round_ai`): petición
-`estilo-marca-v4`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
+`estilo-marca-v5`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
 (`style_check`) y el dibujo de cada candidata. Usa
 negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
 Dev corrió una vez y **no pasó** (abajo); test no se ha abierto.
@@ -124,7 +124,7 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
   un nombre de más de 50 caracteres. Las 48 imágenes pasan el control del dibujo, sin textos cruzados ni nombres cortados. Ese
   control no ve que en Anton las cifras del precio salen pegadas.
 
-### Qué cambió después de dev 1 (`estilo-marca-v4`, sin medir)
+### Qué cambió después de dev 1 (`estilo-marca-v4` y `v5`, sin medir)
 
 - Una etiqueta o una frase de la cinta que falla **se quita**; la propuesta sigue. Solo cae por su dibujo o su
   contraste. Al mirar `etiquetas` y `cinta`, vacío es válido.
@@ -135,6 +135,8 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
 - Cada propuesta de la ronda lleva otra composición, y lo asegura el código. Anton ya no se ofrece.
 - **Releído gratis** con las respuestas ya pagadas de dev 1: 5 de 8 llegan al dibujo (antes 0). Caen una por Anton y dos
   por contraste. Es una relectura de la petición vieja: no mide `v4`.
+- **`v5`** es para la biblioteca v3. La tercera imagen es la historia de un producto, con su precio
+  (`N-product_story.jpg`): mírala también para `precio_mal`. La etiqueta habla del producto de su imagen.
 
 ## Después de correrla
 
