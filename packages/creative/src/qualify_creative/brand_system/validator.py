@@ -302,8 +302,6 @@ def _item_pairs(system: BrandVisualSystem, item: StackItem, brand: BrandContext)
     """What `brand_still` paints for one stacked text item."""
     parts = system.components
     small, title = SMALL_TEXT_CONTRAST, TITLE_CONTRAST
-    if item.type == "tag" and item.slot is None and not item.text:
-        return  # the style has no tag for this piece: nothing is painted
     if item.type == "tag":
         if parts.tag.variant in ("tilted_block", "pill"):
             yield "tag", parts.tag.ink, parts.tag.fill, small

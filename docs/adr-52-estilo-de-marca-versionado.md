@@ -488,7 +488,7 @@ producción.
 
 - **Modelo (Opus 5.5 decidido por el fundador el 2026-12-01, F7; *(nuestro)* esfuerzo `high` y que
   sea un ajuste que puede cambiar):** `claude-opus-5-5`, esfuerzo `high`,
-  esquema `v1`, prompt `estilo-marca-v3`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
+  esquema `v1`, prompt `estilo-marca-v4`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.
@@ -515,7 +515,8 @@ producción.
 
 - **Dónde está.** Reglas y lecturas: `creative/brand_style_rounds.py`. Trabajo pagado:
   `creative/brand_style_round_ai.py` (`kind = brand_style_round`, en el mismo pool de Seedream que los
-  contornos). Datos y muestras: `brand_style_samples.py`. Palabras: `brand_style_texts.py`. Petición:
+  contornos). Datos y muestras: `brand_style_samples.py`. Palabras: `brand_style_texts.py`. Qué queda de cada
+  propuesta antes de dibujarla: `brand_style_candidates.py`. Petición:
   `qualify_creative/brand_system/proposals.py`. Migración 0209. La tabla de precios es la **v12**, con
   `per_brand_style_round_max` = US$0,50 en `claude-opus-5-5`.
 - **Una llamada por ronda y nunca dos.** La marca de tiempo se escribe antes de llamar y la respuesta
@@ -543,28 +544,40 @@ producción.
 - **Tope en dólares de una marca.** Cinco rondas pagadas en toda su vida, de US$0,50 como máximo:
   **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
   hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.
-- **Lo que no cabe se descarta gratis** (`fit_candidate`), antes de Haiku y del dibujo: un precio que
-  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. **Los
+- **Apagado del worker.** Cuando un despliegue le pide parar, la ronda no empieza ni la llamada ni otra
+  revisión de textos: no marca ni aparta nada, y el siguiente worker sigue desde ahí.
+- **Lo que no cabe se resuelve gratis** (`fit_candidate`), antes de Haiku y del dibujo. Una etiqueta que no
+  entra se quita. Si el precio entero o el nombre de un producto no entran en la receta elegida, la
+  propuesta toma otra de la biblioteca que sí los admita, y solo se descarta si no hay ninguna. **Los
   textos del dueño van enteros o no van**: cortados pierden su condición («Envío gratis…» sin la compra
   mínima, «…prematuros solo»). Una descripción que no cabe se omite, porque ninguna receta la necesita.
   Un producto cuyo nombre no toma ninguna receta en esa letra se omite: la muestra usa otro producto de
   la ronda o, si no hay, va sin nombre. A Opus ya se le pagó: antes no hay diseño que medir. Por eso la
-  petición (`estilo-marca-v2`) le dice cuántos caracteres de precio admite cada receta, preguntados al
+  petición (desde `estilo-marca-v2`) le dice cuántos caracteres de precio admite cada receta, preguntados al
   mismo control que descarta, y cuántos tiene el precio más largo de la ronda. No mide horarios
   (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista cerrada).
-- **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
-  descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
+- **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. **Solo cae por su
+  dibujo, su contraste o su nombre** (decidido el 2026-12-22, tras la primera ronda pagada: 0 de 8
+  válidas, 6 de ellas por una etiqueta o por un nombre que nadie dibuja). Los colores, las letras y los componentes
+  no se tocan nunca. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.
-- **Palabras.** SISVIS-003 dejó pasar «Cien por ciento fruta». Una etiqueta o una cinta que diga de qué
-  está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
-  haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo («Apto para
-  celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión de
-  m-25042550 (`style_check.check_texts`), una llamada por candidata: Haiku solo parte cada texto en
-  frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un texto de Claude. Si algo no
-  tiene prueba, o Haiku no contesta, la candidata no se muestra; tampoco si nuestras reglas ven una
-  afirmación y la revisión no marca ninguna. Del nombre, que no se dibuja, nuestras reglas solo cuentan
-  las ofertas, y lo que Haiku llama invitación no se vuelve a leer (`undrawn`). Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota
-  antes de pedirla, así que nunca se pide dos veces.
+- **Palabras.** SISVIS-003 dejó pasar «Cien por ciento fruta». Una etiqueta o una frase de la cinta que diga de
+  qué está hecho el producto, cómo se hace, cómo sale, qué no lleva o que es nuevo **se quita**, salvo que el dueño lo
+  haya escrito; la propuesta sigue sin ella. **No llevar etiqueta es un resultado válido**, y una cinta con menos de dos
+  frases no se dibuja. Primero van nuestras reglas (con las de m-25042550) y después la revisión de m-25042550
+  (`style_check.check_texts`), una llamada por candidata y solo si quedó alguna frase: Haiku parte cada
+  texto en frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un
+  texto de Claude. Lo que no tiene prueba se quita; si Haiku no contesta, se quitan todas. Cuesta
+  ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota antes de pedirla, así
+  que nunca se pide dos veces.
+- **Cómo se lee esa revisión en las rondas** (`brand_style_texts.unproven`; las piezas no lo usan y su revisión
+  no cambia). Haiku llama `producto` a casi todo lo que describe. Una lista cerrada deja pasar lo que solo invita
+  («Mírala de cerca») o solo habla de color sin decir cuál («Color hasta el borde»). Al revés, lo que un
+  cliente podría reclamar («Bien crujientes», «Color que no se va») necesita el dato del dueño aunque Haiku lo
+  llame invitación. Examen gratis en `test_brand_style_phrases.py`, con cada tipo que Haiku podría dar; no mide a
+  Haiku.
+- **El nombre** no se dibuja en ninguna pieza y puede decir cómo se ve el estilo («Mantel claro»). Lo revisa solo el código:
+  ofertas, promesas, precios y marcas ajenas de una lista corta, que no las cubre todas.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
   `reviewed_photos` de quien la pide. El código no detecta textos ni caras sobre el producto.
@@ -581,6 +594,14 @@ producción.
 - **Rondas (F6).** Tres por marca, contando solo las que mostraron algo. **La cuarta se rechaza**: el
   cobro de una creación queda por conectar. Con cinco rondas pagadas y menos de tres con propuestas,
   la marca se detiene (`StyleOptions.paused`).
+- **Composición distinta en cada propuesta** (`prepare`). La biblioteca tiene tres recetas de producto y tres
+  de historia: se usan las tres de producto antes de repetir una y ninguna pareja producto-historia se
+  repite. Si dos propuestas coinciden, la segunda toma otra receta en la que quepa su contenido; una historia que
+  agrandaría la foto más de 1,2 veces no se asigna. Es gratis y siempre da lo mismo con la misma respuesta.
+- **Anton no se ofrece** y se rechaza como letra de titulares: el precio se dibuja con esa letra más junta
+  (`-0,04 em`) y las cifras se tocan. Cambiar ese espacio movería los estilos que ya se usan. **Pendiente:** por la
+  caja de cada cifra, otras familias quedan igual de juntas en sus pesos más gruesos (Fredoka, Barlow Condensed, Outfit, Montserrat); el
+  arreglo de fondo es un espacio propio para las cifras en una versión nueva de la biblioteca.
 - **Sin medir:** esta versión de la petición y estas reglas (`just eval-estilo-propuestas`).
 
 ### 2.11 El precio (pregunta 8, respondida el 2026-12-01)

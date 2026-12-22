@@ -9,8 +9,8 @@ A proposal falls only for its drawing, its contrast or its name. Everything else
 - **The proposals of a round differ in composition** (`prepare`). The library has three recipes
   for the product and three for the story: every product recipe is used before one is repeated,
   and no two proposals share both. The proposal keeps the recipe it chose when that holds;
-  otherwise it takes another one that draws its content. The colours, the letters and the
-  components are never touched.
+  otherwise it takes another one that draws its content; the story's are shared
+  out the same way. The colours, the letters and the components are never touched.
 """
 
 from __future__ import annotations
@@ -32,12 +32,12 @@ from qualify_creative.brand_system.proposals import (
     LOGO_OPAQUE,
     NOT_FOR_TITLES,
     SAMPLE_PIECES,
+    story_photos,
 )
 from qualify_creative.brand_system.validator import phrase_facts, validate_v1
 
 from qualify_api.creative.brand_style_rounds import ROUND_MODEL_ID
 from qualify_api.creative.brand_style_samples import (
-    STORY_SIDE,
     StyleInputs,
     sample_content,
     stand_ins,
@@ -49,8 +49,8 @@ from qualify_api.creative.brand_style_texts import name_problems, phrase_problem
 MIN_RIBBON: Final = 2
 MAX_RIBBON: Final = 3
 _LONGEST: Final = {"etiqueta": 26, "cinta": 28}
-#: It covers the whole canvas: a narrow photo looks blurred there.
-_WHOLE_PHOTO: Final = "story.full_photo"
+#: A photo drawn larger than this looks blurred: 900 px across the whole canvas.
+MAX_ENLARGED: Final = 1.2
 
 
 class CandidateRefused(Exception):
@@ -72,8 +72,9 @@ def candidate_words(doc: Mapping[str, Any]) -> dict[str, str]:
 
 
 def without(doc: Mapping[str, Any], slots: Collection[str]) -> dict[str, Any]:
-    """The candidate without those phrases (`candidate_words`), and without its ribbon when too
-    few are left."""
+    """The candidate without those phrases (`candidate_words`), and without any for its ribbon when
+    too few are left: the template draws no empty ribbon. How the style paints one stays, for the
+    pieces that bring their own phrases."""
     kept = {slot: text for slot, text in candidate_words(doc).items() if slot not in slots}
     ribbon = [text for slot, text in kept.items() if slot.startswith("cinta_")]
     new = copy.deepcopy(dict(doc))
@@ -83,8 +84,6 @@ def without(doc: Mapping[str, Any], slots: Collection[str]) -> dict[str, Any]:
         if slot.startswith("etiqueta_")
     }
     new["tone"]["ticker"] = ribbon if len(ribbon) >= MIN_RIBBON else []
-    if not new["tone"]["ticker"]:
-        new["components"]["ticker"]["enabled"] = False
     return new
 
 
@@ -321,7 +320,6 @@ def _has_shape(raw: Mapping[str, Any]) -> bool:
     return (
         isinstance(tone, dict)
         and isinstance(components, dict)
-        and isinstance(components.get("ticker"), dict)
         and isinstance(recipes, dict)
         and all(isinstance(recipes.get(piece), str) for piece in SAMPLE_PIECES)
     )
@@ -331,8 +329,9 @@ def _compositions(
     chosen: Mapping[str, str], taken: Sequence[Mapping[str, str]], maker: Maker
 ) -> Iterator[dict[str, str]]:
     """The recipes a proposal may take, best first: a product recipe the round has used the least,
-    then a pair (product, story) nobody has, then what the proposal chose. One that is not in the
-    library is not guessed: only the choice itself, which the validator refuses."""
+    then a pair (product, story) nobody has, then what the proposal chose. A story that would
+    enlarge its photo too much is only the proposal's own choice. A recipe that is not in the
+    library is not guessed: the validator refuses it."""
     variants = load_library(maker.library_version).variants
     heroes, stories = (
         [v.id for v in variants if v.piece == kind] for kind in ("product_hero", "story")
@@ -341,9 +340,10 @@ def _compositions(
     if not {*own[:2]} <= {*heroes} or own[2] not in stories:
         yield dict(zip(SAMPLE_PIECES, own, strict=True))
         return
-    width = maker.inputs.story.width or 0
-    if width < STORY_SIDE:
-        stories = [s for s in stories if s != _WHOLE_PHOTO or s == own[2]]
+    photo, sizes = maker.inputs.story, story_photos(maker.library_version)
+    if photo.width and photo.height:
+        by = {s: max(sizes[s][0] / photo.width, sizes[s][1] / photo.height) for s in stories}
+        stories = [s for s in stories if by[s] <= max(MAX_ENLARGED, by[own[2]])]
     used = Counter(r["product_hero"] for r in taken)
     pairs = Counter((r["product_hero"], r["story"]) for r in taken)
     told = Counter(r["story"] for r in taken)

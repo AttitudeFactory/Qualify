@@ -11,7 +11,7 @@
 
 ## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): dev 1 no pasó, 0 de 8
 
-- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v3`
+- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v4`
   (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
   `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.
 - **Datos que recibe:** nombre, rubro, país, colores, logo y hasta tres fotos del catálogo con su
@@ -21,6 +21,11 @@
 - **`v3` (2026-12-22, por la revisión de UX):** ya no pide «una invitación o una sensación» en etiquetas y cinta, que
   llevaba a frases de relleno repetidas en cada pieza. Pide tratar de tú, no apurar, y nombres sencillos. `v2` nunca se
   corrió.
+- **`v4` (2026-12-22, por dev 1; sin medir):** dice que una etiqueta `plain`, `outline` u `underline` se pinta con
+  `fill`, y que el titular `outline_second` pide 4,5:1 en su segunda línea; reparte las recetas para que cada propuesta
+  tenga otra composición; prefiere no poner etiqueta a poner una que serviría a cualquier negocio; no ofrece Anton. Una
+  frase que falla se quita y ya no descarta la propuesta. Releídas gratis con el código nuevo, 5 de las 8 respuestas
+  de dev 1 llegan al dibujo; las otras caen por Anton (1) y por contraste (2), lo que `v4` ahora explica.
 - **Costo [H]:** ~US$0,24 por ronda, por lo medido en SISVIS-003 con una petición casi igual
   (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`), que incluye US$0,04 apartados para revisar los
   textos con Haiku 5.5. Costo nuestro.

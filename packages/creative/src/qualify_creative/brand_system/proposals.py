@@ -119,6 +119,22 @@ def _price_note(library_version: int, price: str) -> str:
     )
 
 
+def story_photos(library_version: int) -> dict[str, tuple[int, int]]:
+    """The size each story recipe draws its photo at, in px."""
+    return {
+        v.id: (round(block["box"][2] * 1080), round(block["box"][3] * 1920))
+        for v in load_library(library_version).variants
+        if v.piece == "story"
+        for block in v.recipe["blocks"]
+        if block["type"] == "photo"
+    }
+
+
+def _story_note(library_version: int) -> str:
+    sizes = "; ".join(f"{v}, {w}x{h}" for v, (w, h) in story_photos(library_version).items())
+    return f"En la historia, la foto se dibuja a este tamaño en px: {sizes}. Una foto bastante más pequeña que eso se verá borrosa ahí."
+
+
 def _composition_note(library_version: int, wanted: int) -> str:
     """How the proposals share out the recipes. The code does the same with the answer
     (`brand_style_candidates.prepare`)."""
@@ -271,7 +287,7 @@ Ten en cuenta:
 - {_composition_note(library_version, wanted)}
 - {_LOGO_NOTES[logo]}
 - {frame}{_price_note(library_version, price)}
-- En la historia, story.full_photo cubre 1080x1920: una foto de menos de 900 px de ancho se verá borrosa ahí. story.half_photo usa 1080x1150 y story.framed_photo unos 710x610.
+- {_story_note(library_version)}
 
 Forma de cada propuesta (cumple tipos y rangos: opacity 0,05–0,6; scale 0,5–2; angle_deg −45–45; radius_px 0–60; tilt_deg −6–6; shadow_offset_px 0–16; letter_spacing_em −0,08–0,2; variantes de fondo: {backgrounds}):
 {_json(_example(cutout=cutout, logo=logo))}

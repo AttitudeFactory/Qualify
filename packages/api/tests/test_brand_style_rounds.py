@@ -1107,7 +1107,8 @@ def test_a_ribbon_left_with_one_phrase_is_not_drawn(world: World) -> None:
     world.ask()
     assert world.work().status == "ready"
     doc = world.saved[0].doc
-    assert doc["tone"]["ticker"] == [] and doc["components"]["ticker"]["enabled"] is False
+    assert doc["tone"]["ticker"] == []
+    assert doc["components"]["ticker"] == PROPOSAL["components"]["ticker"]  # for later pieces
     assert "Pide el tuyo" not in drawn_words(world, 1)
 
 
@@ -1131,6 +1132,7 @@ def test_no_tag_is_a_valid_answer_however_it_is_written(world: World, tags: Any)
 def test_a_tag_its_recipe_does_not_hold_is_removed(world: World) -> None:
     wide = {"family": "Unbounded", "weight": 900, "uppercase": True, "letter_spacing_em": 0.2}
     tag = "Mmmmmmmmmmmmmmmmmmmmmmmmm"
+    world.executor._library_version = 2  # a later one may hold any tag
     world.claude.answer = [proposal(1, typography__label=wide, tone__tags__product_hero=tag)]
     world.ask()
     done = world.work()
@@ -1444,14 +1446,14 @@ def test_a_dropped_proposal_takes_no_composition(world: World) -> None:
     assert compositions(world)[0][0] == "product_hero.side"
 
 
-def test_a_narrow_photo_is_never_sent_to_cover_the_whole_story(world: World) -> None:
-    narrow = photo(width=700, height=1200)
-    world.material = replace(world.material, photos=[narrow])
-    world.objects.files[narrow.object_key] = PHOTO
-    world.claude.answer = [proposal(n, recipes__story="story.half_photo") for n in range(1, 5)]
+def test_a_photo_is_never_sent_to_a_story_that_blurs_it(world: World) -> None:
+    low = photo(width=1200, height=700)
+    world.material = replace(world.material, photos=[low])
+    world.objects.files[low.object_key] = PHOTO
+    world.claude.answer = [proposal(n, recipes__story="story.framed_photo") for n in range(1, 5)]
     world.ask()
     world.work()
-    assert "story.full_photo" not in {story for _, _, story in compositions(world)}
+    assert {story for _, _, story in compositions(world)} == {"story.framed_photo"}
 
 
 # --- the shutdown -------------------------------------------------------------------------
@@ -1461,7 +1463,7 @@ def test_a_worker_told_to_stop_starts_no_paid_call(world: World) -> None:
     one = world.ask()
     world.stop.set()
     with pytest.raises(VendorBusy):
-        world.work()
+        world.executor.submit(world.job(one.id))
     waiting = world.repo.rounds[one.id]
     assert waiting.is_open and not waiting.paid and not world.claude.calls
     world.stop.clear()  # the next worker

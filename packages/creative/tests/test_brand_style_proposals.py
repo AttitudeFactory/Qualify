@@ -153,3 +153,19 @@ def test_v12_only_adds_the_cap_of_a_round() -> None:
     added = dict(new["claude-opus-5-5"])
     assert str(added.pop("per_brand_style_round_max")) == "0.50"
     assert {**new, "claude-opus-5-5": added} == old
+
+
+def test_the_request_says_how_each_part_is_painted_and_shares_out_the_recipes() -> None:
+    assert bp.PROPOSALS_PROMPT_VERSION == "estilo-marca-v4"
+    assert "se pinta con su `fill`, no con su `ink`" in bp.SYSTEM
+    assert "≥ 4,5:1 con outline_second" in bp.SYSTEM
+    assert "Es mejor no poner etiqueta" in bp.SYSTEM and "Pide la tuya" in bp.SYSTEM
+    text = _text()
+    assert "usa las 3 antes de repetir una" in text
+    assert "una distinta en cada propuesta" in _text(wanted=3)
+
+
+def test_a_family_whose_price_digits_touch_is_not_offered() -> None:
+    offered = [line for line in _text().splitlines() if line.startswith("- ")]
+    assert not any(line.startswith("- Anton:") for line in offered)
+    assert any(line.startswith("- Bebas Neue:") for line in offered)

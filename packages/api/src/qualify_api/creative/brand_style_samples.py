@@ -46,7 +46,7 @@ MIN_PHOTO_SIDE: Final = 600
 #: The automatic round's own minimum (ADR 52 F3, amendment of 2026-12-22).
 REVIEWED_PHOTO_SIDE: Final = 1000
 #: `story.full_photo` covers 1080 px: a narrower photo looks blurred there.
-STORY_SIDE: Final = 900
+_STORY_SIDE: Final = 900
 
 LOGO_ASSET: Final = "logo"
 ASSET: Final = "asset://"
@@ -229,7 +229,7 @@ def confirmed_photos(material: Material, ids: Sequence[UUID]) -> list[SamplePhot
 
 def _tallest(photos: Iterable[SamplePhoto]) -> SamplePhoto | None:
     """The photo that fills a story best: the most vertical of the wide enough ones."""
-    wide = [p for p in photos if p.width and p.height and p.width >= STORY_SIDE]
+    wide = [p for p in photos if p.width and p.height and p.width >= _STORY_SIDE]
     return max(wide, key=lambda p: (p.height or 0) / (p.width or 1), default=None)
 
 

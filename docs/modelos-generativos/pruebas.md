@@ -3758,3 +3758,4 @@ Las partes suman las versiones de prompt 3 (`PART_PROMPT_VERSION_V5`) y 4 (`PART
 - **Resultado:** **NO PASA**, 0 de 8 candidatas válidas. 6 descartadas por la revisión de los textos y 2 por contraste.
 - **Costo real:** US$0,509716 (US$0,2533 y US$0,2565 por ronda). Llamadas de 113,2 y 109,1 s.
 - **Detalle y causas:** `packages/api/evals/estilo_propuestas/README.md`, «Corridas pagadas». Test no se ha abierto.
+- **Después (mismo día, sin llamadas pagadas):** `estilo-marca-v4`. Una frase que falla se quita en vez de descartar la propuesta. Releídas con ese código, 5 de las 8 respuestas guardadas llegan al dibujo; `v4` no se ha medido.

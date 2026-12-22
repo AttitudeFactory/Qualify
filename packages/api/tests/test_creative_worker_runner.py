@@ -681,3 +681,18 @@ def test_production_registers_real_executors_for_both_vendor_pools() -> None:
     from qualify_api.creative.product_cutout_ai import production_cutout_executor
 
     assert seedream._by_kind[q.KIND_PRODUCT_CUTOUT] is production_cutout_executor  # noqa: SLF001
+
+
+def test_the_rounds_of_styles_get_the_shutdown_signal_of_the_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25042555: a round pays several times in one job, so it asks before each one."""
+    from qualify_api.creative import brand_style_round_ai as rounds_ai
+    from qualify_api.creative.worker import __main__ as cli
+
+    given: list[Any] = []
+    monkeypatch.setattr(rounds_ai, "production_round_executor", given.append)
+    stop = threading.Event()
+    pool = cli.production_executors(stop)[q.SEEDREAM_PRO_POOL]
+    pool._by_kind[q.KIND_BRAND_STYLE_ROUND]()  # type: ignore[attr-defined]  # noqa: SLF001
+    assert given == [stop]
