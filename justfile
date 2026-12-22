@@ -58,8 +58,8 @@ link-login tenant email:
 refresh-referentes *args:
     uv run --no-sync python -m Qualify.refresh_referentes {{args}}
 
-# Classify, with Claude (Haiku 4.5), the catalog hashtags the rules left open.
-# SPENDS Anthropic credits (~$0.005 per batch of 80) — look first:
+# Classify, with Claude (Haiku 5.5), the catalog hashtags the rules left open.
+# SPENDS Anthropic credits (under $0.003 per batch of 80, estimated) — look first:
 #   just classify-hashtags --dry-run
 #   just classify-hashtags --max-batches 10
 classify-hashtags *args:

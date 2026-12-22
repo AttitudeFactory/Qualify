@@ -175,12 +175,12 @@ def test_image_happy_path_sends_the_photo_and_proposes_with_a_check_warning() ->
     product = proposal.products[0]
     assert product.price_amount == Decimal("6") and product.price_currency == ""  # bare «$»
     assert any("Revisa cada dato con tu foto" in w for w in proposal.warnings)
-    assert proposal.model_id == "claude-sonnet-5-5" and proposal.prompt_version == "wa-import-3"
+    assert proposal.model_id == "claude-sonnet-5-6" and proposal.prompt_version == "wa-import-3"
     assert proposal.input_tokens == 2_500 and proposal.output_tokens == 700
     call = client.messages.calls[0]
     blocks = call["messages"][0]["content"]
     assert blocks[0]["type"] == "image" and blocks[0]["source"]["media_type"] == "image/png"
-    assert call["model"] == "claude-sonnet-5-5"
+    assert call["model"] == "claude-sonnet-5-6"
     assert call["output_config"] == {"effort": "low"}
     assert client.messages.counts, "a photo is measured before the paid call"
 
@@ -803,14 +803,14 @@ def test_an_unavailable_message_carries_no_model_text() -> None:
 def test_the_budget_pays_two_worst_turns_of_the_largest_input() -> None:
     # a photo or PDF: the largest measured prompt, with the count's slack and margin
     media = int(MAX_MEDIA_INPUT_TOKENS * import_ai.COUNT_SLACK) + FIRST_TURN_MARGIN_TOKENS
-    worst_media = worst_turn_usd("claude-sonnet-5-5", media, MAX_TOKENS)
+    worst_media = worst_turn_usd("claude-sonnet-5-6", media, MAX_TOKENS)
     assert worst_media is not None and 2 * worst_media <= IMPORT_BUDGET_USD
     # a page: the heaviest text the caps let through (escaped quotes, multi-byte letters)
     body = "<html><body>" + "".join(f'<p>"ñ€" {i} "😀"</p>' for i in range(5000))
     doc = read_source(ImportSource(url="https://" + "a" * 60 + ".com"), fetch=_page_fetch(body))
     messages = import_ai._messages(doc, None)
     ceiling, _ = turn_input_ceiling(SYSTEM_PROMPT, messages, [import_ai._tool()])
-    worst_page = worst_turn_usd("claude-sonnet-5-5", ceiling, MAX_TOKENS)
+    worst_page = worst_turn_usd("claude-sonnet-5-6", ceiling, MAX_TOKENS)
     assert worst_page is not None and 2 * worst_page <= IMPORT_BUDGET_USD
     assert IMPORT_BUDGET_USD == Decimal("0.30")
 

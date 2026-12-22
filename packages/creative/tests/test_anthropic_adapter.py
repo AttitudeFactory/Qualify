@@ -79,7 +79,7 @@ class RefusalResponse:
 def ok_response(
     payload: dict[str, object],
     *,
-    model: str = "claude-opus-5-5",
+    model: str = "claude-opus-5-6",
     iterations: list[SimpleNamespace] | None = None,
     blocks: list[SimpleNamespace] | None = None,
 ) -> SimpleNamespace:
@@ -120,7 +120,7 @@ def test_generate_request_shape_and_result() -> None:
 
     kwargs = messages.create_kwargs
     assert kwargs is not None
-    assert kwargs["model"] == "claude-opus-5-5"
+    assert kwargs["model"] == "claude-opus-5-6"
     assert kwargs["max_tokens"] == 16000
     # Prompt caching: the stable prefix takes the cache_control breakpoint.
     assert kwargs["system"] == [
@@ -128,7 +128,7 @@ def test_generate_request_shape_and_result() -> None:
     ]
     # The volatile brief rides the user message, after the breakpoint.
     assert kwargs["messages"] == [{"role": "user", "content": VOLATILE_SUFFIX}]
-    # Opus 5.5: thinking is always on (`disabled` is a 400) and effort is explicit — its
+    # Opus 5.6: thinking is always on (`disabled` is a 400) and effort is explicit — its
     # own default is `medium` where Opus 5's was `high`
     assert kwargs["thinking"] == {"type": "adaptive"}
     # Structured output via output_config.format, never prefill or forced tool use.
@@ -140,14 +140,14 @@ def test_generate_request_shape_and_result() -> None:
     # A safety-classifier false positive is re-run server-side, not an outage
     assert kwargs["betas"] == [FALLBACK_BETA] == ["server-side-fallback-2026-07-01"]
     assert kwargs["fallbacks"] == "default"
-    # Sampling params 400 on Opus 5.5 — they must never appear.
+    # Sampling params 400 on Opus 5.6 — they must never appear.
     assert "temperature" not in kwargs
     assert "top_p" not in kwargs
     assert "top_k" not in kwargs
 
     assert result.payload == payload
     assert result.provider == "anthropic"
-    assert result.model_id == "claude-opus-5-5"
+    assert result.model_id == "claude-opus-5-6"
     assert result.usage.input_tokens == 1200
     assert result.usage.output_tokens == 350
     assert result.usage.cache_read_tokens == 1000
@@ -204,22 +204,32 @@ def test_refusal_raises_before_reading_content() -> None:
 
     with pytest.raises(CopyRefused) as excinfo:
         adapter.generate(make_request(), api_key="sk-k")
-    assert excinfo.value.model_id == "claude-opus-5-5"
+    assert excinfo.value.model_id == "claude-opus-5-6"
+
+
+def test_a_schema_failure_is_refused_as_an_unusable_payload() -> None:
+    """HTTP 200 whose content parses but does not match the schema: never used."""
+    failed = ok_response({"hook": "Nuevo drop", "caption": "c"})
+    failed.stop_reason = "schema_enforcement_failed"
+    adapter, _ = make_adapter(FakeMessages(response=failed))
+
+    with pytest.raises(ValueError, match="schema_enforcement_failed"):
+        adapter.generate(make_request(), api_key="sk-k")
 
 
 def test_estimate_cost_usd_counts_input_and_prices_allowance() -> None:
-    # Opus 5.5: 100_000 input tokens at $4/MTok = $0.40; 2_000 allowance at $20/MTok = $0.04.
+    # Opus 5.6: 100_000 input tokens at $4/MTok = $0.40; 2_000 allowance at $20/MTok = $0.04.
     messages = FakeMessages(count_result=SimpleNamespace(input_tokens=100_000))
     adapter, seen_keys = make_adapter(messages)
 
     estimate = adapter.estimate_cost_usd(
-        make_request(), JsonPricingTable("v4"), api_key="sk-count-key"
+        make_request(), JsonPricingTable("v11"), api_key="sk-count-key"
     )
 
     assert estimate == Decimal("0.44")
     assert seen_keys == ["sk-count-key"]
     assert messages.count_kwargs is not None
-    assert messages.count_kwargs["model"] == "claude-opus-5-5"
+    assert messages.count_kwargs["model"] == "claude-opus-5-6"
     # The counted prompt mirrors the generate prompt (system prefix + user brief).
     assert messages.count_kwargs["system"] == [{"type": "text", "text": STABLE_PREFIX}]
     assert messages.count_kwargs["messages"] == [{"role": "user", "content": VOLATILE_SUFFIX}]
@@ -373,3 +383,17 @@ def test_a_failed_repair_still_saves_the_draft_with_a_cut() -> None:
     adapter, _ = make_adapter(messages)
     result = adapter.generate(_copy_schema_request(), api_key="k")
     assert len(result.payload["hook"]) <= 60
+
+
+def test_a_repair_that_fails_its_schema_keeps_the_first_draft_with_a_cut() -> None:
+    first = ok_response({"hook": "x " * 40, "caption": "c", "cta": "Ven"})
+    broken = ok_response({"hook": "otro", "caption": "otra", "cta": "Ven"})
+    broken.stop_reason = "schema_enforcement_failed"
+    messages = SequenceMessages([first, broken])
+    adapter, _ = make_adapter(messages)
+
+    result = adapter.generate(_copy_schema_request(), api_key="k")
+
+    assert len(messages.calls) == 2
+    assert result.payload["caption"] == "c"  # nothing of the failed answer is used
+    assert result.payload["hook"].startswith("x x") and len(result.payload["hook"]) <= 60

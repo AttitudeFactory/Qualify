@@ -105,7 +105,7 @@ def test_a_paid_call_leaves_exactly_one_booking_with_its_business_and_function(
     assert (row.cache_read_tokens, row.cache_creation_tokens) == (3_000, 500)
     # every token at its own rate: 1000x0.10 + 3000x0.01 + 500x0.125 + 200x0.50, per MTok
     assert row.cost_usd == Decimal("0.0002925") and row.priced
-    assert row.pricing_table_version == "v7"
+    assert row.pricing_table_version == "v11"
     assert row.idempotency_key == "anthropic:msg_01abc"  # a retried write is dropped
 
 
@@ -259,7 +259,7 @@ def test_the_ledger_sink_writes_one_row_through_the_tenant_door(
             "cache_creation_tokens": 0,
             "cost_usd": Decimal("0.000002"),
             "metadata": {"model_revision": "rev", "prompt_version": "p1"},
-            "pricing_table_version": "v7",
+            "pricing_table_version": "v11",
             "idempotency_key": "anthropic:msg_x",
         }
     ]
@@ -447,7 +447,7 @@ def test_only_the_interceptor_talks_to_the_messages_api() -> None:
 
 
 @pytest.mark.parametrize("model_id", sorted(claude_tools.PRICES))
-def test_the_booked_prices_are_the_v7_sheet(model_id: str) -> None:
+def test_the_booked_prices_are_the_pinned_sheet(model_id: str) -> None:
     sheet = JsonPricingTable(claude_tools.PRICING_TABLE_VERSION)
     price_in, price_out = claude_tools.PRICES[model_id]
     assert sheet.unit_price(model_id=model_id, unit="per_mtok_in") == Decimal(repr(price_in))

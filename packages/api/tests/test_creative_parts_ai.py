@@ -408,7 +408,7 @@ def test_a_call_over_the_cap_is_refused_before_anything_is_sent() -> None:
 def test_the_guard_prices_from_the_versioned_table() -> None:
     config = ModelConfig(PROPOSE_MODEL, PROPOSE_EFFORT)
     worst = guard_price(config, input_tokens=3000, max_tokens=4000, limit_usd=Decimal("0.0475"))
-    # v8 preserves Sonnet 5's cache-write and output rates from v7.
+    # Sonnet 5.6 costs what Sonnet 5 did for cache writes and output.
     assert worst == Decimal("0.0475")
     with pytest.raises(PartsProposalUnavailable, match="over the .* cap"):
         guard_price(config, input_tokens=3000, max_tokens=4000, limit_usd=Decimal("0.0474"))
