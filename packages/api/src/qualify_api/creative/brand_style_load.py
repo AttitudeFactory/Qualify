@@ -38,7 +38,6 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from botocore.exceptions import BotoCoreError, ClientError
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.validator import (
     BrandContext,
@@ -56,6 +55,7 @@ from qualify_shared.db.config import app_dsn
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.config import R2ConfigurationError, R2Settings
 from qualify_shared.objects.gate import describe_failure
+from qualify_shared.objects.s3 import storage_write_errors
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
@@ -380,8 +380,9 @@ def load_style(
     service, new_images = None, 0
     if images:
         try:
-            service = media_service()
-        except (R2ConfigurationError, BotoCoreError, ValueError) as exc:
+            with storage_write_errors():
+                service = media_service()
+        except (R2ConfigurationError, OSError, ValueError) as exc:
             raise LoadRefused(f"storage: cannot be set up ({type(exc).__name__})") from exc
         new_images = _check_gallery_room(
             service, tenant_id, brand_id, [style.assets[name] for name in images]
@@ -419,18 +420,20 @@ def load_style(
             for name in images:
                 asset = style.assets[name]
                 try:
-                    media = service.add_business_photo(
-                        tenant_id=tenant_id,
-                        brand_id=brand_id,
-                        data=asset.data,
-                        filename=asset.filename,
-                        title=MEDIA_TITLE,
-                    )
+                    with storage_write_errors():
+                        media = service.add_business_photo(
+                            tenant_id=tenant_id,
+                            brand_id=brand_id,
+                            data=asset.data,
+                            filename=asset.filename,
+                            title=MEDIA_TITLE,
+                        )
                 except CatalogError as exc:
                     raise LoadRefused(f"{asset.filename}: {exc.args[0]}") from exc
-                except (BotoCoreError, ClientError, OSError) as exc:
+                except OSError as exc:
+                    cause = describe_failure(exc.__cause__ or exc)
                     raise LoadRefused(
-                        f"storage: could not save {asset.filename} ({describe_failure(exc)})"
+                        f"storage: could not save {asset.filename} ({cause})"
                     ) from exc
                 ids[name] = str(media.id)
                 saved.append(asset.filename)
