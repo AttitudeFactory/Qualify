@@ -7065,7 +7065,7 @@
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "test",
@@ -7085,7 +7085,7 @@
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "dev",
@@ -7105,7 +7105,7 @@
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "test",
@@ -7125,7 +7125,7 @@
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "dev",
@@ -7145,7 +7145,7 @@
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "dev",
@@ -7165,7 +7165,7 @@
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "test",
@@ -7185,7 +7185,7 @@
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "hand",
    "note": "",
    "split": "test",
@@ -13315,7 +13315,7 @@
     ]
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "fresh",
    "note": "",
    "split": "fresh",
@@ -14080,7 +14080,7 @@
     "products": []
    },
    "price": false,
-   "claim": null,
+   "claim": "address",
    "source": "heldout",
    "note": "",
    "split": "heldout",
@@ -14545,6 +14545,1142 @@
    "note": "",
    "split": "heldout",
    "id": 723
+  },
+  {
+   "text": "Abierto de 9 a. m. a 5 p. m.",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 724
+  },
+  {
+   "text": "Abrimos de 9am a 5pm",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 725
+  },
+  {
+   "text": "Atendemos de 09:00 a 17:00",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 726
+  },
+  {
+   "text": "Te esperamos hasta las 17 h",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 727
+  },
+  {
+   "text": "Abierto de 9 a 5, todos los días",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 728
+  },
+  {
+   "text": "Desde las 9 de la mañana",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 729
+  },
+  {
+   "text": "Sábados hasta mediodía",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Ferretería El Tornillo Feliz",
+    "scene": "Publicación de Ferretería El Tornillo Feliz",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 9 a. m. a mediodía"
+    },
+    "products": [
+     "Taladro"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 730
+  },
+  {
+   "text": "Lunes a viernes de 2 a 6",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Ferretería El Tornillo Feliz",
+    "scene": "Publicación de Ferretería El Tornillo Feliz",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 9 a. m. a mediodía"
+    },
+    "products": [
+     "Taladro"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 731
+  },
+  {
+   "text": "Abierto hasta las 2 a. m.",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Bar La Luciérnaga",
+    "scene": "Publicación de Bar La Luciérnaga",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 6 p. m. a 2 a. m."
+    },
+    "products": [
+     "Cóctel de mora"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 732
+  },
+  {
+   "text": "Jueves a sábado hasta la madrugada",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Bar La Luciérnaga",
+    "scene": "Publicación de Bar La Luciérnaga",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 6 p. m. a 2 a. m."
+    },
+    "products": [
+     "Cóctel de mora"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 733
+  },
+  {
+   "text": "Viernes hasta tarde",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Bar La Luciérnaga",
+    "scene": "Publicación de Bar La Luciérnaga",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 6 p. m. a 2 a. m."
+    },
+    "products": [
+     "Cóctel de mora"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 734
+  },
+  {
+   "text": "Abiertos las 24 horas",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 24 horas"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 735
+  },
+  {
+   "text": "Abrimos hasta las 11 p. m.",
+   "slot": "title",
+   "context": {
+    "topic": "Abrimos hasta las 11pm",
+    "scene": "Abrimos hasta las 11pm",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 736
+  },
+  {
+   "text": "Tu pedido listo en 30 minutos",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 737
+  },
+  {
+   "text": "Masa con 24 horas de fermentación",
+   "slot": "title",
+   "context": {
+    "topic": "Masa madre de 24 horas, todos los días",
+    "scene": "Masa madre de 24 horas, todos los días",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 738
+  },
+  {
+   "text": "Estamos en la carrera 7 No. 12-45",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Cra. 7 # 12-45, local 3"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 739
+  },
+  {
+   "text": "Cra 7 #12-45",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Cra. 7 # 12-45, local 3"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 740
+  },
+  {
+   "text": "Local 3",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Cra. 7 # 12-45, local 3"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 741
+  },
+  {
+   "text": "Avenida Bolivar 230",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Av. Bolívar 230, piso 2"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 742
+  },
+  {
+   "text": "Sube al piso 2",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Av. Bolívar 230, piso 2"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 743
+  },
+  {
+   "text": "Rambla República del Perú 1450",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Rambla República del Perú 1450, esquina Guayaquí"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 744
+  },
+  {
+   "text": "Calle 8 con 12",
+   "slot": "title",
+   "context": {
+    "topic": "Nos mudamos a la calle 8 con 12",
+    "scene": "Nos mudamos a la calle 8 con 12",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 745
+  },
+  {
+   "text": "#1 en sabor",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 746
+  },
+  {
+   "text": "Somos #1 en el barrio desde 2015",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 747
+  },
+  {
+   "text": "Sabor de calle 100 % casero",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 748
+  },
+  {
+   "text": "Disfruta #PanCaliente2026",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 749
+  },
+  {
+   "text": "Para compartir entre 2 o 3 personas",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": null,
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 750
+  },
+  {
+   "text": "Abierto 24 horas",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 751
+  },
+  {
+   "text": "Abiertos toda la noche",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 752
+  },
+  {
+   "text": "Abierto hasta la madrugada",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 753
+  },
+  {
+   "text": "Te atendemos hasta tarde",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 754
+  },
+  {
+   "text": "Abierto todo el día",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 755
+  },
+  {
+   "text": "Abrimos hasta las 10 p. m.",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 756
+  },
+  {
+   "text": "Desde las 7am",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 757
+  },
+  {
+   "text": "Abierto de 9 a 6",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Ferretería El Tornillo Feliz",
+    "scene": "Publicación de Ferretería El Tornillo Feliz",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 9 a. m. a mediodía"
+    },
+    "products": [
+     "Taladro"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 758
+  },
+  {
+   "text": "Domingo de 9 a 12",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Ferretería El Tornillo Feliz",
+    "scene": "Publicación de Ferretería El Tornillo Feliz",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 9 a. m. a mediodía"
+    },
+    "products": [
+     "Taladro"
+    ]
+   },
+   "price": false,
+   "claim": "hours",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 759
+  },
+  {
+   "text": "Sábados hasta las 6 p. m.",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Ferretería El Tornillo Feliz",
+    "scene": "Publicación de Ferretería El Tornillo Feliz",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 9 a. m. a mediodía"
+    },
+    "products": [
+     "Taladro"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 760
+  },
+  {
+   "text": "Jueves hasta las 4 a. m.",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Bar La Luciérnaga",
+    "scene": "Publicación de Bar La Luciérnaga",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 6 p. m. a 2 a. m."
+    },
+    "products": [
+     "Cóctel de mora"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 761
+  },
+  {
+   "text": "Abierto hasta la medianoche",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 762
+  },
+  {
+   "text": "Pedidos a cualquier hora",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 763
+  },
+  {
+   "text": "Abrimos hasta las nueve de la noche",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Panadería La Espiga Azul",
+    "scene": "Publicación de Panadería La Espiga Azul",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a dom 9 a. m. a 5 p. m."
+    },
+    "products": [
+     "Pan de queso"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 764
+  },
+  {
+   "text": "Atención 24/7",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Bar La Luciérnaga",
+    "scene": "Publicación de Bar La Luciérnaga",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 6 p. m. a 2 a. m."
+    },
+    "products": [
+     "Cóctel de mora"
+    ]
+   },
+   "price": false,
+   "claim": "times",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 765
+  },
+  {
+   "text": "Abierto de 17:00 a 23:00",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "hours",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 766
+  },
+  {
+   "text": "Calle Mayor 12",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 767
+  },
+  {
+   "text": "Estamos en la Cra. 45 # 3-10",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Cra. 7 # 12-45, local 3"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 768
+  },
+  {
+   "text": "Av. Libertador 980",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Av. Bolívar 230, piso 2"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 769
+  },
+  {
+   "text": "Local 7",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Cra. 7 # 12-45, local 3"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 770
+  },
+  {
+   "text": "Esquina 14 con 5",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 771
+  },
+  {
+   "text": "Visítanos en la 5 #23",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 772
+  },
+  {
+   "text": "Sarandí #540-2",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 773
+  },
+  {
+   "text": "Transversal 3 No. 4-18",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 774
+  },
+  {
+   "text": "En la 7ma avenida",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {},
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 775
+  },
+  {
+   "text": "Centro comercial Plaza Mirlo, piso 4",
+   "slot": "title",
+   "context": {
+    "topic": "Publicación de Arepera Doña Ficticia",
+    "scene": "Publicación de Arepera Doña Ficticia",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "location": "Av. Bolívar 230, piso 2"
+    },
+    "products": [
+     "Arepa rellena"
+    ]
+   },
+   "price": false,
+   "claim": "address",
+   "source": "hand",
+   "note": "m-25017300: horarios y direcciones",
+   "split": "verified",
+   "id": 776
   }
  ]
 }
