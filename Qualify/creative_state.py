@@ -8328,7 +8328,6 @@ class CreativeState(rx.State):
         need = clip_avatar_vm.estimate(script)
         long_text = bool(script.strip()) and need > seconds
         kind = str(entry.get("kind") or clip_avatar_vm.PRESENTER)
-        enabled = clip_avatar_kinds()
         give = (
             clip_avatar_vm.give_seconds(entry, ai_block_vm.laid_seconds(self._clip_ai_segments()))
             if long_text
@@ -8359,11 +8358,9 @@ class CreativeState(rx.State):
             ),
             "not_created": clip_avatar_vm.NOT_CREATED_LINE,
             "kind": kind,
-            "kind_label": clip_avatar_vm.KIND_LABELS.get(kind, ""),
             "kind_help": clip_avatar_vm.KIND_HELP.get(kind, ""),
             "prompt": str(entry.get("prompt") or ""),
             "presenter": "1" if kind == clip_avatar_vm.PRESENTER else "",
-            "both_kinds": "1" if all(enabled.get(k) for k in clip_avatar_vm.KINDS) else "",
             "brand_ready": "1" if self._clip_avatar_brand_ready else "",
         }
 

@@ -2096,31 +2096,48 @@ def _avatar_step(label: str, delta: int, off: rx.Var) -> rx.Component:
     )
 
 
+def _avatar_kind_button(block: rx.Var, kind: rx.Var) -> rx.Component:
+    """One kind of avatar. Switched off, it reads «… · Próximamente», is disabled and sends
+    nothing."""
+    look = {
+        "type": "button",
+        "size": "2",
+        "min_height": "44px",
+        "variant": rx.cond(kind["chosen"] == "1", "solid", "surface"),
+        "aria_pressed": rx.cond(kind["chosen"] == "1", "true", "false"),
+    }
+    return rx.cond(
+        kind["off"] == "1",
+        rx.button(
+            kind["label"],
+            " · ",
+            kind["soon"],
+            disabled=True,
+            aria_disabled="true",
+            class_name="q-button-off",
+            **look,
+        ),
+        rx.button(
+            kind["label"],
+            on_click=S.set_clip_avatar_field(block, "kind", kind["kind"]),
+            **look,
+        ),
+    )
+
+
 def _avatar_who(row: rx.Var) -> rx.Component:
-    """«¿Quién habla?»: the kind (both when both switches are on), what the chosen one is
-    under it, and — for the animated one — the brand's avatar as a fixed line, or the way to
+    """«¿Quién habla?»: both kinds (a switched-off one disabled), what the chosen one is
+    under them, and — for the animated one — the brand's avatar as a fixed line, or the way to
     make one. A presenter is described in its own field. Never «sube la imagen»."""
     return rx.vstack(
         rx.text(avatar_vm.QUESTION, size="2", weight="bold", as_="div"),
-        rx.cond(
-            row["both_kinds"] == "1",
-            rx.hstack(
-                rx.foreach(
-                    S.clip_avatar_kind_rows,
-                    lambda kind: rx.button(
-                        kind["label"],
-                        type="button",
-                        size="2",
-                        min_height="44px",
-                        variant=rx.cond(kind["chosen"] == "1", "solid", "surface"),
-                        aria_pressed=rx.cond(kind["chosen"] == "1", "true", "false"),
-                        on_click=S.set_clip_avatar_field(row["id"], "kind", kind["kind"]),
-                    ),
-                ),
-                spacing="2",
-                wrap="wrap",
+        rx.hstack(
+            rx.foreach(
+                S.clip_avatar_kind_rows,
+                lambda kind: _avatar_kind_button(row["id"], kind),
             ),
-            rx.text(row["kind_label"], size="2"),
+            spacing="2",
+            wrap="wrap",
         ),
         rx.text(row["kind_help"], size="1", color=T.TEXT_MUTED),
         rx.cond(

@@ -17,6 +17,7 @@ from qualify_api.creative import clip_avatar as server
 from qualify_api.creative.clip_avatar import BlockWait, ClipAvatarRefused, ClipWait
 
 from . import clip_avatar_vm as vm
+from . import clip_editor_view as view
 from . import clip_wait_state as wait_module
 from . import creative_provider as provider
 from . import editor_preview_contract as contract
@@ -74,6 +75,17 @@ def test_each_kind_off_is_proximamente_and_both_off_is_the_whole_avatar() -> Non
     ]
     assert vm.add_reason({}, count=0, used=0, cap=3).startswith("Próximamente")
     assert vm.first_enabled({"presenter": False, "animated": True}) == "animated"
+
+
+def test_the_button_of_a_switched_off_kind_is_disabled_and_sends_no_event() -> None:
+    kind = view.S.clip_avatar_kind_rows[0]
+    button = view._avatar_kind_button(view.S.clip_avatar_chosen["id"], kind)
+    choice = button.render()["children"][0]
+    assert '["off"]' in choice["cond_state"]
+    off, on = str(choice["true_value"]), str(choice["false_value"])
+    assert "disabled:true" in off and '"aria-disabled":"true"' in off
+    assert "onClick" not in off
+    assert "set_clip_avatar_field" in on and "disabled" not in on
 
 
 # -- the words ----------------------------------------------------------------------------

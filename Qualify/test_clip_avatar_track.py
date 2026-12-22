@@ -91,6 +91,22 @@ def test_switches_off_it_reads_nothing_and_the_option_says_proximamente(
     assert [str(m["kind"]) for m in state._clip_tl_media()] == ["photo", "photo"]
 
 
+# -- a kind of avatar switched off ------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_switched_off_kind_is_listed_off_and_cannot_be_chosen() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    assert [(r["kind"], r["off"]) for r in state.clip_avatar_kind_rows] == [
+        ("presenter", ""),
+        ("animated", "1"),
+    ]
+    before = [dict(a) for a in state.clip_avatars]
+    CreativeState.set_clip_avatar_field.fn(state, block, "kind", "animated")
+    assert state.clip_avatars == before
+
+
 # -- add, seconds, the text that must fit ----------------------------------------------------
 
 
