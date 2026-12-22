@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import threading
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -70,7 +71,7 @@ PROPOSAL: dict[str, Any] = {
     "tone": {
         "voice": "Cercano y sencillo, como en el mostrador.",
         "tags": {"product_hero": "Date un gusto", "story": "Ven a probar"},
-        "ticker": ["Pide el tuyo"],
+        "ticker": ["Pide el tuyo", "Mira de cerca"],
     },
     "recipes": {
         "product_hero": "product_hero.side",
@@ -328,7 +329,9 @@ class World:
         self.objects.files[LOGO_KEY] = picture(500, clear=True)
         for one in self.material.photos:
             self.objects.files[one.object_key] = PHOTO
+        self.stop = threading.Event()
         self.executor = ai.BrandStyleRoundExecutor(
+            stop=self.stop,
             repo=self.repo,
             objects=self.objects,
             ledger=self.ledger,
@@ -1050,29 +1053,88 @@ def test_r2_is_tried_again_and_never_written_over(world: World) -> None:
 # --- what the words claim -----------------------------------------------------------------
 
 
+def drawn_words(world: World, n: int) -> list[str]:
+    """Every phrase of the candidate `n` that a sample received or its recipe carries."""
+    out: list[str | None] = []
+    for request in world.render.requests:
+        if request.style_version_id.endswith(f":{n}"):
+            recipe = request.document["recipes"][request.recipe]
+            items = [item for block in recipe["blocks"] for item in block.get("items") or []]
+            story = request.content.get("story") or request.content
+            out += [item.get("text") for item in items]
+            out += [story.get("kicker"), *story.get("ticker", [])]
+    return [text for text in out if text]
+
+
 @pytest.mark.parametrize(
-    ("changes", "words", "slot"),
+    "changes",
     [
-        ({"tone__ticker": ["Todo es fruta"]}, "Todo es fruta", "cinta_1"),
-        ({"tone__tags__story": "Apto para celíacos"}, "Apto para celíacos", "etiqueta_story"),
-        ({"tone__ticker": ["Compra uno, lleva otro"]}, "Compra uno, lleva otro", "cinta_1"),
-        ({"name": "Bajo en calorías"}, "Bajo en calorías", "nombre"),
+        {"tone__ticker": ["Todo es fruta", "Pide el tuyo", "Mira de cerca"]},
+        {"tone__tags__story": "Apto para celíacos"},
+        {"tone__ticker": ["Compra uno, lleva otro", "Pide el tuyo", "Mira de cerca"]},
+        {"tone__tags__product_hero": "Bien crujientes"},
     ],
 )
-def test_a_claim_the_owner_did_not_make_drops_the_candidate(
-    world: World, changes: dict[str, Any], words: str, slot: str
+def test_a_claim_the_owner_did_not_make_is_removed_and_the_candidate_stays(
+    world: World, changes: dict[str, Any]
 ) -> None:
+    ((path, value),) = changes.items()
+    words = value if isinstance(value, str) else value[0]
     world.claude.answer = [proposal(1), proposal(2, **changes), proposal(3), proposal(4)]
-    proven = "Relleno de queso costeño"  # the owner wrote it
-    world.claude.answer[2]["tone"]["ticker"] = [proven]
-    world.checker.finds = {words, proven}
+    world.checker.finds = {words}
     world.ask()
     done = world.work()
-    assert [a.n for a in done.accepted] == [1, 3, 4]
-    (dropped,) = done.discarded
-    assert dropped.reasons == (f"claims: {slot}: «{words}» is not in the data",)
-    assert dropped.check_usd == CHECK_USD and done.cost_usd == CALL_USD + 4 * CHECK_USD
-    assert not any(r.style_version_id.endswith(":2") for r in world.render.requests)
+    assert [a.n for a in done.accepted] == [1, 2, 3, 4] and not done.discarded
+    assert done.cost_usd == CALL_USD + 4 * CHECK_USD and len(world.claude.calls) == 1
+    kept = json.dumps(world.saved[1].doc, ensure_ascii=False)
+    assert words not in kept and words not in drawn_words(world, 2) and drawn_words(world, 2)
+    if path == "tone__ticker":
+        assert world.saved[1].doc["tone"]["ticker"] == ["Pide el tuyo", "Mira de cerca"]
+
+
+def test_what_the_owner_did_say_is_drawn(world: World) -> None:
+    proven = "Relleno de queso costeño"  # the owner wrote it
+    world.claude.answer = [proposal(1, tone__ticker=[proven, "Pide el tuyo"])]
+    world.checker.finds = {proven}
+    world.ask()
+    world.work()
+    assert world.saved[0].doc["tone"]["ticker"] == [proven, "Pide el tuyo"]
+
+
+def test_a_ribbon_left_with_one_phrase_is_not_drawn(world: World) -> None:
+    world.claude.answer = [proposal(1, tone__ticker=["Todo es fruta", "Pide el tuyo"])]
+    world.checker.finds = {"Todo es fruta"}
+    world.ask()
+    assert world.work().status == "ready"
+    doc = world.saved[0].doc
+    assert doc["tone"]["ticker"] == [] and doc["components"]["ticker"]["enabled"] is False
+    assert "Pide el tuyo" not in drawn_words(world, 1)
+
+
+def test_a_candidate_with_no_phrase_left_is_drawn_and_pays_no_check(world: World) -> None:
+    world.claude.answer = [proposal(1, tone__tags={}, tone__ticker=[])]
+    world.ask()
+    done = world.work()
+    assert done.status == "ready" and not world.checker.calls and not world.ledger.checks
+    assert done.cost_usd == CALL_USD and drawn_words(world, 1) == []
+
+
+@pytest.mark.parametrize("tags", [None, {"product_hero": "", "story": None}, {"combo": "Hola"}])
+def test_no_tag_is_a_valid_answer_however_it_is_written(world: World, tags: Any) -> None:
+    world.claude.answer = [proposal(1, tone__tags=tags, tone__ticker=None)]
+    world.ask()
+    assert world.work().status == "ready"
+    tone = world.saved[0].doc["tone"]
+    assert (tone["tags"], tone["ticker"]) == ({}, [])
+
+
+def test_a_tag_its_recipe_does_not_hold_is_removed(world: World) -> None:
+    wide = {"family": "Unbounded", "weight": 900, "uppercase": True, "letter_spacing_em": 0.2}
+    tag = "Mmmmmmmmmmmmmmmmmmmmmmmmm"
+    world.claude.answer = [proposal(1, typography__label=wide, tone__tags__product_hero=tag)]
+    world.ask()
+    done = world.work()
+    assert done.status == "ready" and "product_hero" not in world.saved[0].doc["tone"]["tags"]
 
 
 def test_a_name_that_offers_something_is_dropped_without_paying_a_check(world: World) -> None:
@@ -1081,29 +1143,31 @@ def test_a_name_that_offers_something_is_dropped_without_paying_a_check(world: W
     done = world.work()
     assert [a.n for a in done.accepted] == [2] and len(world.checker.calls) == 1
     assert done.discarded[0].reasons[0].startswith("copy: name")
+    assert not done.discarded[0].check_usd
 
 
 def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World) -> None:
     said = "Pan hecho a mano cada mañana."
     world.material = replace(world.material, owner_words=[said])
-    claim = {"tone__ticker": ["Hecho a mano"]}  # the owner did say it
-    world.claude.answer = [proposal(1, **claim), proposal(2)]
+    claim = {"tone__tags__story": "Hecho a mano"}  # the owner did say it
+    world.claude.answer = [proposal(1, **claim)]
     world.ask("a")
-    done = world.work()
-    assert [a.n for a in done.accepted] == [2]
-    assert done.discarded[0].reasons == ("claims: cinta_1: «Hecho a mano» was not verified",)
+    world.work()
+    assert "story" not in world.saved[0].doc["tone"]["tags"]
     world.checker.finds = {"Hecho a mano"}  # now the check saw it, and the owner's words prove it
     world.claude.answer = [proposal(3, **claim)]
     world.ask("b")
-    assert [a.n for a in world.work().accepted] == [1]
+    world.work()
+    assert world.saved[1].doc["tone"]["tags"]["story"] == "Hecho a mano"
 
 
 def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
     world.material = replace(world.material, seen=[{"nombre": "Todo es fruta"}])
-    world.claude.answer = [proposal(1, tone__ticker=["Todo es fruta"])]
+    world.claude.answer = [proposal(1, tone__tags__story="Todo es fruta")]
     world.checker.finds = {"Todo es fruta"}  # as in a style the business was shown
     facts = ai.known_facts(world.ask().inputs)
-    assert world.work().status == "failed"
+    world.work()
+    assert "Todo es fruta" not in drawn_words(world, 1)
     assert facts == {
         "negocio": "Panadería El Trigal",
         "a_que_se_dedica": "panadería",
@@ -1113,72 +1177,56 @@ def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
     }
 
 
-def test_the_check_reads_every_text_and_none_of_the_data(world: World) -> None:
+def test_the_check_reads_every_drawn_phrase_and_neither_the_name_nor_the_data(world: World) -> None:
     world.ask()
     world.work()
     assert world.checker.calls[0] == {
-        "nombre": "Estilo 1",
         "etiqueta_product_hero": "Date un gusto",
         "etiqueta_story": "Ven a probar",
         "cinta_1": "Pide el tuyo",
+        "cinta_2": "Mira de cerca",
     }
     assert not any(words in world.checker.requests[0] for words in ("costeño", "Trigal"))
 
 
-def test_of_a_name_only_an_offer_or_what_the_check_saw_counts(world: World) -> None:
-    names = {1: "Domingo azul", 2: "Domingo de feria"}
-    world.claude.answer = [proposal(n, name=name) for n, name in names.items()]
-    world.checker.finds = {names[2]}
+def test_a_name_that_says_how_it_looks_is_never_a_reason(world: World) -> None:
+    names = ["Rojo de la flor", "Sol amarillo", "Domingo de feria", "Siempre contigo"]
+    world.claude.answer = [proposal(n, name=name) for n, name in enumerate(names, 1)]
+    world.checker.finds = set(names)
     world.ask()
-    done = world.work()
-    assert [a.n for a in done.accepted] == [1]
-    assert done.discarded[0].reasons == ("claims: nombre: «Domingo de feria» is not in the data",)
+    assert [a.n for a in world.work().accepted] == [1, 2, 3, 4]
 
 
-def test_what_only_seems_a_promise_counts_in_a_text_and_not_in_a_name(world: World) -> None:
-    words = "Siempre contigo"  # an invitation for the check, in both
-    world.claude.answer = [proposal(1, name=words), proposal(2, tone__ticker=[words])]
+def test_what_only_seems_a_promise_is_not_drawn(world: World) -> None:
+    words = "Siempre contigo"  # an invitation for the check
+    world.claude.answer = [proposal(1, tone__tags__story=words)]
     world.ask()
-    done = world.work()
-    assert [a.n for a in done.accepted] == [1]
-    assert done.discarded[0].reasons == ("claims: cinta_1: «siempre contigo» is not in the data",)
+    assert world.work().status == "ready" and words not in drawn_words(world, 1)
 
 
-@pytest.mark.parametrize(
-    ("changes", "recipe", "reason"),
-    [
-        (
-            {"price": "$ 125.000.000 COP"},
-            "product_hero.side",
-            "fit: product_hero: product.price has 11 characters > 9",
-        ),
-        (
-            {
-                "name": " ".join(
-                    [
-                        "Arepa de maíz pelado con queso costeño, chicharrón, aguacate,",
-                        "hogao de la casa, y huevo",
-                    ]
-                )
-            },
-            "product_hero.side",
-            "fit: product_hero: product.title has",
-        ),
-    ],
-)
-def test_a_design_that_cannot_hold_the_products_name_or_price_goes_before_the_check(
-    world: World, changes: dict[str, Any], recipe: str, reason: str
+LONG_NAME = "Arepa de maíz pelado con queso costeño, chicharrón, aguacate, hogao de la casa y huevo"
+
+
+@pytest.mark.parametrize("changes", [{"price": "$ 125.000.000 COP"}, {"name": LONG_NAME}])
+def test_a_recipe_that_cannot_hold_the_products_name_or_price_gives_way_to_one_that_does(
+    world: World, changes: dict[str, Any]
 ) -> None:
     world.material = replace(world.material, photos=[photo(**changes), photo("Torta", price="")])
     world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
-    holds = {"recipes__product_hero": "product_hero.center"}
-    world.claude.answer = [proposal(1, recipes__product_hero=recipe), proposal(2, **holds)]
+    world.claude.answer = [proposal(1, recipes__product_hero="product_hero.side")]
+    world.ask()
+    assert world.work().status == "ready"
+    assert world.saved[0].doc["recipes"]["product_hero"] != "product_hero.side"
+
+
+def test_a_price_no_recipe_holds_drops_the_candidate_before_the_check(world: World) -> None:
+    price = "$ 125.000.000.000.000.000.000 COP"
+    world.material = replace(world.material, photos=[photo(price=price)])
+    world.objects.files[world.material.photos[0].object_key] = PHOTO
     world.ask()
     done = world.work()
-    assert [a.n for a in done.accepted] == [2]
-    refused = done.discarded[0]
-    assert refused.reasons[0].startswith(reason) and refused.check_usd == 0
-    assert len(world.checker.calls) == 1 and len(world.render.requests) == 3  # the other one's
+    assert done.status == "failed" and not world.checker.calls and not world.render.requests
+    assert done.discarded[0].reasons[0].startswith("fit: product_hero: product.price has")
 
 
 NO_RECIPE_HOLDS = "Arepa de maíz pelado con queso costeño, " * 6
@@ -1257,7 +1305,7 @@ def test_the_request_says_which_recipes_hold_the_business_s_longest_price(
 @pytest.mark.parametrize(
     ("error", "cost"), [(None, CHECK_USD), (ApiError(500), None), (ApiError(400), Decimal(0))]
 )
-def test_a_candidate_that_could_not_be_checked_is_not_shown(
+def test_phrases_nobody_could_check_are_not_drawn_nor_asked_again(
     world: World, error: Exception | None, cost: Decimal | None
 ) -> None:
     world.claude.answer = [proposal(1)]
@@ -1267,9 +1315,8 @@ def test_a_candidate_that_could_not_be_checked_is_not_shown(
         world.checker.errors = [error]
     one = world.ask()
     done = world.work()
-    assert done.status == "failed" and not world.render.requests
+    assert done.status == "ready" and drawn_words(world, 1) == []
     assert len(world.checker.calls) == 1  # never asked for twice
-    assert done.discarded[0].reasons[0].startswith("claims: not checked")
     spent, answered = world.ledger.checks[one.id, 1]
     assert answered is (error is None)
     assert spent == cost if cost is not None else 0 < spent <= ai.CHECK_CAP_USD
@@ -1294,8 +1341,8 @@ def test_a_check_cut_in_the_middle_is_never_asked_for_again(world: World) -> Non
         world.executor.poll(job, task)
     world.draw(job, task)
     done = world.repo.rounds[one.id]
-    assert [a.n for a in done.accepted] == [2] and len(world.checker.calls) == 2
-    assert done.discarded[0].reasons == ("claims: not checked: its answer was lost",)
+    assert [a.n for a in done.accepted] == [1, 2] and len(world.checker.calls) == 2
+    assert drawn_words(world, 1) == [] and drawn_words(world, 2)
     assert world.ledger.checks[one.id, 1] == (ai.CHECK_CAP_USD, False)
 
 
@@ -1316,14 +1363,11 @@ def test_the_checks_fit_under_the_guard_whatever_the_owner_wrote(world: World) -
 @pytest.mark.parametrize(
     ("changes", "why"),
     [
-        ({"tone__ticker": ["Cien por ciento fruta"]}, "that the owner did not"),
-        ({"tone__tags__story": "Hecho a mano"}, "that the owner did not"),
-        ({"tone__tags__product_hero": "Solo trigo"}, "that the owner did not"),
-        ({"tone__ticker": ["Con domicilio"]}, "copy"),
-        ({"tone__ticker": ["Panadería El Trigal"]}, "copy"),
         ({"colors__ink": "#0b1f3a"}, "contrast"),
         ({"recipes__story": "story.inventada"}, "recipe"),
         ({"components__product_frame": {"variant": "cutout_glow"}}, "cutout"),
+        ({"typography__display": {"family": "Anton", "weight": 400}}, "digits"),
+        ({"name": "Rosa Barbie"}, "another brand"),
     ],
 )
 def test_a_bad_candidate_is_dropped_with_its_reason(
@@ -1335,6 +1379,108 @@ def test_a_bad_candidate_is_dropped_with_its_reason(
     assert done.status == "ready" and [a.n for a in done.accepted] == [1, 3, 4]
     (dropped,) = done.discarded
     assert dropped.n == 2 and why in " ".join(dropped.reasons)
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    ["Cien por ciento fruta", "Hecho a mano", "Solo trigo", "Con domicilio", "Panadería El Trigal"]
+    + ["Desde $5.000", "Una frase demasiado larga para la cinta"],
+)
+def test_a_phrase_that_breaks_our_rules_is_removed_without_asking(
+    world: World, phrase: str
+) -> None:
+    ribbon = ["Pide el tuyo", phrase, "Mira de cerca"]
+    world.claude.answer = [proposal(1, tone__ticker=ribbon, tone__tags__story=phrase)]
+    world.ask()
+    assert world.work().status == "ready"
+    tone = world.saved[0].doc["tone"]
+    assert tone["ticker"] == ["Pide el tuyo", "Mira de cerca"] and "story" not in tone["tags"]
+    assert phrase not in world.checker.calls[0].values()
+
+
+# --- the composition ----------------------------------------------------------------------
+
+
+def compositions(world: World) -> list[tuple[str, str, str]]:
+    order = ("product_hero", "product_alt", "story")
+    return [tuple(v.doc["recipes"][piece] for piece in order) for v in world.saved]  # type: ignore[misc]
+
+
+def test_four_alike_become_four_different_compositions(world: World) -> None:
+    world.ask()  # the four answers chose the very same recipes
+    assert len(world.work().accepted) == 4
+    made = compositions(world)
+    heroes = [hero for hero, _, _ in made]
+    assert made[0] == ("product_hero.side", "product_hero.center", "story.full_photo")
+    assert len(set(heroes[:3])) == 3 and len({(h, s) for h, _, s in made}) == 4
+    assert all(hero != alt for hero, alt, _ in made)
+
+
+def test_a_round_that_is_already_varied_keeps_what_it_chose(world: World) -> None:
+    chosen = [
+        ("side", "center", "full_photo"),
+        ("title_top", "side", "half_photo"),
+        ("center", "title_top", "framed_photo"),
+        ("side", "title_top", "half_photo"),
+    ]
+    world.claude.answer = [
+        proposal(
+            n,
+            recipes__product_hero=f"product_hero.{hero}",
+            recipes__product_alt=f"product_hero.{alt}",
+            recipes__story=f"story.{story}",
+        )
+        for n, (hero, alt, story) in enumerate(chosen, 1)
+    ]
+    world.ask()
+    world.work()
+    assert [tuple(r.split(".")[1] for r in made) for made in compositions(world)] == chosen
+
+
+def test_a_dropped_proposal_takes_no_composition(world: World) -> None:
+    world.claude.answer = [proposal(1, colors__ink="#0b1f3a"), proposal(2)]
+    world.ask()
+    assert [a.n for a in world.work().accepted] == [2]
+    assert compositions(world)[0][0] == "product_hero.side"
+
+
+def test_a_narrow_photo_is_never_sent_to_cover_the_whole_story(world: World) -> None:
+    narrow = photo(width=700, height=1200)
+    world.material = replace(world.material, photos=[narrow])
+    world.objects.files[narrow.object_key] = PHOTO
+    world.claude.answer = [proposal(n, recipes__story="story.half_photo") for n in range(1, 5)]
+    world.ask()
+    world.work()
+    assert "story.full_photo" not in {story for _, _, story in compositions(world)}
+
+
+# --- the shutdown -------------------------------------------------------------------------
+
+
+def test_a_worker_told_to_stop_starts_no_paid_call(world: World) -> None:
+    one = world.ask()
+    world.stop.set()
+    with pytest.raises(VendorBusy):
+        world.work()
+    waiting = world.repo.rounds[one.id]
+    assert waiting.is_open and not waiting.paid and not world.claude.calls
+    world.stop.clear()  # the next worker
+    assert len(world.work().accepted) == 4 and len(world.claude.calls) == 1
+
+
+def test_a_worker_told_to_stop_leaves_the_next_check_to_another_one(world: World) -> None:
+    one = world.ask()
+    job = world.job(one.id)
+    task = world.executor.submit(job)
+    world.settle_one(job, task)
+    world.stop.set()  # between two candidates
+    assert not world.executor.poll(job, task).terminal
+    assert len(world.checker.calls) == 1 and len(world.ledger.checks) == 1
+    world.stop.clear()
+    world.draw(job, task)
+    done = world.repo.rounds[one.id]
+    assert len(done.accepted) == 4 and drawn_words(world, 2)  # its phrases were not lost
+    assert len(world.checker.calls) == 4 and done.cost_usd == CALL_USD + 4 * CHECK_USD
 
 
 def test_an_opaque_logo_needs_its_badge(world: World) -> None:

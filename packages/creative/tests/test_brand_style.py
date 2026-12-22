@@ -401,11 +401,12 @@ def test_a_long_plain_number_is_refused_in_ported_text_and_plain_words_pass() ->
         ("product_alt", "product_hero.title_top"),
     ],
 )
-def test_a_recipe_that_draws_a_tag_needs_one(piece: str, variant_id: str) -> None:
+def test_a_style_without_tags_is_valid(piece: str, variant_id: str) -> None:
     raw = _with(f"recipes.{piece}", variant_id, _with("tone.tags", {}))
-    assert any(p.startswith(f"copy: tone.tags.{piece} is missing") for p in _problems(raw))
-    raw["tone"]["tags"] = {"product_hero": "Recién hecho", "product_alt": "Para hoy"}
     assert _problems(raw) == []
+    raw["components"]["tag"] = {"variant": "plain", "fill": "background", "ink": "ink"}
+    raw["tone"]["tags"] = {"product_hero": "Recién hecho", "product_alt": "Para hoy"}
+    assert any(p.startswith("contrast: tag:") for p in _problems(raw))  # painted with its `fill`
 
 
 # ------------------------------------------------------------------ text over photos

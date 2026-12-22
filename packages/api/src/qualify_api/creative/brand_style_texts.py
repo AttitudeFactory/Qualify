@@ -12,20 +12,29 @@ the business never said. Here every phrase goes through:
 - `product_claims`, here: what it is made of, how and when it is made, what it does not have,
   that it is new. It passes only when the owner's own words say it.
 
-A style's name is not drawn, but the owner reads it: `name_problems` refuses the ones that promise
-money or delivery.
+A phrase that fails is removed and the proposal goes on without it: no tag is a valid result.
+
+A style's name is never drawn on a piece, so it may say how the style looks: `name_problems` only
+refuses an offer, a promise, a price or another brand.
 
 Tables never cover every way to invent something («Apto para celíacos»): what passes here goes to
-`style_check` (Haiku) with the name, and the measurement's human column is what counts.
+`style_check` (Haiku), and `unproven` reads its answer for these short phrases. Haiku calls
+«producto» almost anything that describes, so `harmless` is a closed list of what only invites or
+only speaks of colour, and `described` finds what a customer could hold the business to even if
+Haiku calls it an invitation. The pieces of the owner use `style_check` alone: nothing here
+changes them. The measurement's human column is what counts.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
+from typing import Any
 
 from qualify_creative.layer_spec.schema import free_text_problems
-from qualify_creative.layer_spec.text_rules import ContextSupport, claims_in, tokens
+from qualify_creative.layer_spec.text_rules import ContextSupport, claims_in, normalise, tokens
 
+from qualify_api.creative.image_pipeline.style_check import TextVerdict, promises, proof
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     invented,
@@ -148,37 +157,124 @@ def phrase_problems(text: str, owner: OwnerData, support: ContextSupport) -> lis
 
 #: «Domingo de feria» is a name; «Envío gratis» is an offer.
 _OFFERS = frozenset({"delivery", "free", "promotion", "discount"})
+#: A price or an amount. «Retro 70» is a decade.
+_AMOUNT = re.compile(
+    r"[$€%]|\d{3}|\b(?:pesos|dolar(?:es)?|bolivares|precios?|barat[ao]s?|cuotas?)\b"
+)
+#: What the body gets, which the promises of `style_check` do not name.
+_DIET = re.compile(r"\b(?:calorias?|gluten|lactosa|dieta|light|vitaminas?)\b")
+#: Brands everybody knows and that are no ordinary word («puma» and «polar» are). A list never
+#: covers them all: the request also asks for names without any brand.
+_BRANDS = re.compile(
+    r"\b(?:coca[ -]?cola|pepsi|sprite|fanta|postobon|red ?bull|nestle|nutella|oreo|milo|ferrero"
+    r"|hershey\w*|m ?& ?m|starbucks|mc ?donald\w*|kfc|burger king|domino'?s|juan valdez"
+    r"|kinder|nike|adidas|gucci|chanel|louis vuitton|prada|dior|versace|hermes|tiffany|zara|lacoste"
+    r"|levi'?s|disney|pixar|marvel|barbie|hello kitty|pokemon|lego|mario bros|netflix|spotify"
+    r"|tik ?tok|instagram|facebook|whatsapp|youtube|google|samsung|iphone|ferrari|harley\w*)\b"
+)
 
 
-def name_problems(name: str, support: ContextSupport) -> list[str]:
-    """Why a style cannot be called `name`."""
-    return [
-        f"copy: name: «{words}» ({kind}) is not in the owner's data"
-        for kind, words in support.unsupported(claims_in(name, product_names=()))
-        if kind in _OFFERS
-    ]
+def name_problems(name: str) -> list[str]:
+    """Why a style cannot be called `name`. How it looks is never a reason."""
+    plain = normalise(name)
+    claims = claims_in(name, product_names=())
+    found = [f"{claims.words_for(kind)}» ({kind}" for kind in sorted(_OFFERS & claims.types)]
+    found += [f"{sentence}» (promise" for sentence in promises(name)]
+    for kind, table in (("price", _AMOUNT), ("promise", _DIET), ("another brand", _BRANDS)):
+        found += [f"{match.group()}» ({kind}" for match in table.finditer(plain)]
+    return [f"copy: name: «{what})" for what in found]
 
 
 _NOTHING = OwnerData.of([])
 
 
-def claims_something(text: str, *, name: bool = False) -> bool:
-    """Whether our rules see a fact in `text`, true or not. Of a style's `name`, only offers."""
+def claims_something(text: str) -> bool:
+    """Whether our rules see a fact in `text`, true or not."""
     kinds = claims_in(text, product_names=()).types
-    if name:
-        return bool(_OFFERS & kinds)
     return bool(kinds or invented(text, _NOTHING) or product_claims(text, ()))
 
 
-def tone_problems(
-    tone: Mapping[str, object], owner: OwnerData, support: ContextSupport
-) -> list[str]:
-    """The problems of a proposal's `tone` document (`tags` and `ticker`)."""
-    tags, ticker = tone.get("tags") or {}, tone.get("ticker") or []
-    drawn = [(f"tone.tags.{k}", v) for k, v in tags.items()]  # type: ignore[attr-defined]
-    drawn += [(f"tone.ticker.{i}", v) for i, v in enumerate(ticker)]  # type: ignore[arg-type]
-    return [
-        f"copy: {where}: {problem}"
-        for where, text in drawn
-        for problem in phrase_problems(str(text), owner, support)
-    ]
+# --- what the check said of a phrase --------------------------------------------------------
+
+_VERB = (
+    r"(?:pide|mira|prueba|disfruta|saborea|comparte|conoce|descubre)(?:l[ao]s?)?"
+    r"|ven|pasa(?:te)?|animate|antojate|asomate"
+)
+#: Only invites. «Pide una y llévate una» is an offer: nothing with a number or «una» is here, nor
+#: «a tu mesa» (delivery), «cuando quieras» (hours) or «a tu gusto» (made to order).
+_INVITES = re.compile(
+    rf"(?:{_VERB})(?: (?:de cerca|con calma|con los tuyos|con quien quieras|a probar))?"
+    rf"(?:(?: y|,) (?:{_VERB}|llevatel[ao]s?))?(?: (?:con los tuyos|con quien quieras))?"
+)
+#: Only speaks of colour, of none in particular: «rojo» may not be the product's.
+_LOOKS = re.compile(
+    r"(?:(?:un|una) )?(?:(?:vaso|plato|copa|vitrina) )?llen[ao]s? de (?:color|colores)"
+    r"|(?:mucho |a todo )?color(?:es)?"
+    r"(?: (?:hasta el borde|a la vista|por todas partes|por todos lados|de principio a fin"
+    r"|de lado a lado))?"
+)
+#: Words a customer can hold the business to in a phrase of six words, whatever the check calls
+#: it: what the product has, how it is, what it does, how much. Each one needs the owner's data.
+_DESCRIBED = re.compile(
+    r"color\w*|tonos?|crujien\w*|crocant\w*|suaves?|ligeros?|ligeras?|livian[ao]s?|grandes?|enormes?"
+    r"|jugos[ao]s?|tiern[ao]s?|cremos[ao]s?|esponjos[ao]s?|dorad[ao]s?|horno|lena|brasas?"
+    r"|maduras?|maduros?|vitaminas?|energia|dobles?|triples?|extra|regalos?|llen[ao]s?|traen?"
+    r"|pedid[ao]s?|vendid[ao]s?|elegid[ao]s?|ves|ve|igual|mesa|casa|cuida\w*"
+    r"|aliment\w*|refresc\w*|hidrat\w*|brill\w*|limpi\w*|premium|calidad|garant\w*|casero\w*"
+)
+#: «Color que no se va», «una torta que alimenta»: what it does, said of something.
+_THAT = re.compile(r"\b(?!(?:para|mira|ya|lo|la|es|de|por|asi|y) )(\w+) que (?!quieras|te gusta)")
+#: «Pide una y llévate una», «lleva uno y prueba otro»: one more for the price of one.
+_ONE_MORE = re.compile(r"\bun[ao]\b.*\b(?:llev\w*|otr[ao])\b|\by llev\w* un[ao]?\b")
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[¡!¿?.…]+", "", normalise(text)).strip()
+
+
+def harmless(text: str) -> bool:
+    """Whether the whole of `text` only invites or only speaks of colour, from a closed list. What
+    is not in it is not a lie: it needs the owner's data, as any other phrase."""
+    plain = _plain(text)
+    known = _INVITES.fullmatch(plain) or _LOOKS.fullmatch(plain)
+    return bool(known) and not promises(text) and not claims_something(text)
+
+
+def described(text: str) -> list[str]:
+    """The words of `text` that say something of the product, in a phrase that is not `harmless`."""
+    plain = _plain(text)
+    found = [w for w in tokens(plain) if _DESCRIBED.fullmatch(w)]
+    found += [match.group(1) for match in _THAT.finditer(plain)]
+    if _ONE_MORE.search(plain):
+        found.append("una")
+    return list(dict.fromkeys(found))
+
+
+def _without_invitation(claim: str) -> str:
+    """«para llevar» of «Pídelo para llevar»."""
+    return re.sub(rf"^(?:{_VERB})\b[ ,]*", "", normalise(claim))
+
+
+def unproven(text: str, verdict: TextVerdict, facts: Mapping[str, Any]) -> list[str]:
+    """Why a tag or a ribbon phrase is not drawn; empty: it states nothing, or the owner said it.
+
+    A promise is judged by `style_check` alone. A reading that listed nothing where our own rules
+    see a fact verifies nothing."""
+    if harmless(text):
+        return []
+    if promises(text):
+        return list(verdict.why)
+
+    def said(claim: str) -> bool:
+        rest = _without_invitation(claim)
+        return rest != normalise(claim) and proof(rest, text, facts) is not None
+
+    proven = [c.text for c in verdict.claims if c.datum is not None or said(c.text)]
+    why = [f"«{c.text}» is not in the data" for c in verdict.claims if c.text not in proven]
+    if not proven and proof(_without_invitation(text), text, facts) is not None:
+        words = set(tokens(text))
+    else:
+        words = {w for claim in proven for w in tokens(claim)}
+    if not why and (set(described(text)) - words or (not proven and claims_something(text))):
+        why.append(f"«{text}» was not verified")
+    return why

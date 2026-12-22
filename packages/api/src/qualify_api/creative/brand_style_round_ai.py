@@ -9,10 +9,11 @@ One job, three steps of the runner:
   guard (US$0.50) and the brand's monthly budget, and the render being up. The answer goes to R2
   before anything reads it or books it;
 - `poll` — one step of one candidate per poll, so the job's lease is renewed between them. First
-  the validator, the words (`brand_style_texts`) and one Haiku check of what they claim
-  (`style_check`, m-25042550); then the drawing of its three samples and the render gate. The one
+  the validator and our own rules (`brand_style_candidates`) and one Haiku check of what its phrases
+  claim (`style_check`, m-25042550); then the drawing of its samples and the render gate. The one
   that passes is stored as an `ai_proposal` version, never activated; the rest is written down
-  with its reasons. A candidate whose words could not be checked is not shown;
+  with its reasons. A phrase that claims something the owner did not say, or that
+  nobody could check, is removed: the candidate goes on without it and nothing is paid again;
 - `finish` — at least one candidate stored: `ready`, with as many as there are. None: `failed`.
   A second call is never made to complete a round.
 
@@ -31,6 +32,9 @@ database error while booking leaves the job claimed: the next claim books it fro
 answer. The round's guard covers the call and its checks (`CHECK_CAP_USD` each). No creation is
 taken.
 
+**A deploy.** Once the worker is told to stop, neither the call nor a check starts: nothing is
+marked or held, and the next worker goes on from there.
+
 **The render being down** never discards a candidate: the poll fails and is tried again for
 `DRAW_WINDOW` after the call; then the round ends with what it has."""
 
@@ -41,7 +45,8 @@ import io
 import json
 import logging
 import math
-from collections.abc import Callable, Mapping
+import threading
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
@@ -49,19 +54,14 @@ from typing import Any, Final, NoReturn, Protocol
 from uuid import UUID, uuid5
 
 from qualify_creative.adapters.byteplus_ark import VendorBusy
-from qualify_creative.brand_system.compile import compile_to_v0
-from qualify_creative.brand_system.content_fit import content_problems, fitting_recipes
 from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.proposals import (
-    CUTOUT_FRAMES,
-    LOGO_OPAQUE,
     SAMPLE_PIECES,
     SYSTEM,
     proposals_text,
     split_proposals,
 )
 from qualify_creative.brand_system.render_gate import PieceReport, check_render
-from qualify_creative.brand_system.validator import validate_v1
 from qualify_creative.logo_shape import (
     ImageUnreadable,
     PreparedLogo,
@@ -96,6 +96,14 @@ from qualify_api.claude_tools import (
 )
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_rounds as rounds
+from qualify_api.creative.brand_style_candidates import (
+    CandidateRefused,
+    Maker,
+    ReadyStyle,
+    candidate_words,
+    prepare,
+    without,
+)
 from qualify_api.creative.brand_style_rounds import (
     AcceptedStyle,
     DiscardedStyle,
@@ -112,18 +120,13 @@ from qualify_api.creative.brand_style_samples import (
     longest_price,
     request_cuts,
     request_photos,
-    sample_content,
-    stand_ins,
-    untitled,
 )
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.brand_style_texts import claims_something, name_problems, tone_problems
+from qualify_api.creative.brand_style_texts import unproven
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
-    TextVerdict,
     check_texts,
-    seen_by_rules,
 )
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND
 from qualify_api.creative.logo_palette import extract_palette
@@ -167,6 +170,8 @@ PHOTO_SIDE: Final = 1000
 #: How long a round waits for a busy service, and how long each time.
 BUSY_WINDOW: Final = timedelta(minutes=30)
 BUSY_RETRY_SECONDS: Final = 60.0
+#: How soon another worker may take a round this one left for a deploy.
+STOPPING_RETRY_SECONDS: Final = 5.0
 #: A stamp younger than this may belong to a worker that is still waiting for the answer.
 CALL_WINDOW: Final = timedelta(minutes=5)
 DRAW_WINDOW: Final = timedelta(hours=1)
@@ -366,51 +371,12 @@ def answer_cost_usd(answer: Mapping[str, Any]) -> Decimal:
 # --- the checks of one candidate -----------------------------------------------------------
 
 
-class CandidateRefused(Exception):
-    """The candidate is discarded, with why."""
-
-    def __init__(self, reasons: list[str]) -> None:
-        self.reasons = reasons
-        super().__init__("; ".join(reasons))
-
-
 @dataclass(frozen=True)
 class DrawnStyle:
     doc: dict[str, Any]
     reports: list[PieceReport]
     priced: dict[str, bool]
     stills: dict[str, bytes]
-
-
-def check_candidate(raw: Any, inputs: StyleInputs, *, logo: str, library_version: int) -> Any:
-    """The proposal, once the validator and the rules of its words accept it. Raises
-    `CandidateRefused`: a candidate is never repaired."""
-    if not isinstance(raw, dict):
-        raise CandidateRefused(["json: the proposal could not be read"])
-    proposal, problems = validate_v1(raw, inputs.brand_context(), library_version=library_version)
-    if proposal is None:
-        raise CandidateRefused(problems)
-    problems = tone_problems(raw["tone"], inputs.owner_data(), inputs.support())
-    problems += name_problems(raw["name"], inputs.support())
-    if logo == LOGO_OPAQUE and raw["components"]["logo"]["variant"] == "plain":
-        problems.append("logo: an opaque logo drawn without its badge")
-    if inputs.hero.cut is None and raw["components"]["product_frame"]["variant"] in CUTOUT_FRAMES:
-        problems.append("frame: it needs a cutout and the product has none")
-    if problems:
-        raise CandidateRefused(problems)
-    return proposal
-
-
-NAME_SLOT: Final = "nombre"
-
-
-def candidate_words(raw: Mapping[str, Any]) -> dict[str, str]:
-    """What the owner or a customer reads of a candidate that the model wrote."""
-    tone = raw["tone"]
-    words = {NAME_SLOT: raw["name"]}
-    words |= {f"etiqueta_{piece}": text for piece, text in (tone.get("tags") or {}).items()}
-    words |= {f"cinta_{i}": text for i, text in enumerate(tone.get("ticker") or [], 1)}
-    return words
 
 
 def known_facts(inputs: StyleInputs) -> dict[str, Any]:
@@ -425,32 +391,16 @@ def known_facts(inputs: StyleInputs) -> dict[str, Any]:
     }
 
 
-def _unproven(slot: str, text: str, verdict: TextVerdict, names: list[str]) -> list[str]:
-    """Why a text is not shown; empty: everything it states is in the owner's data.
-
-    `product_claims` sees facts the rules of the check do not («recién hecho»): a reading that
-    listed nothing there verifies nothing. Of a style's name, which no piece draws, our own rules
-    only count for offers: «Domingo azul» is not a promise."""
-    if slot == NAME_SLOT and not claims_something(text, name=True):
-        ours = seen_by_rules(text, names)
-        unproven = [c.text for c in verdict.claims if c.datum is None and c.text not in ours]
-        return [f"«{claim}» is not in the data" for claim in unproven]
-    why = list(verdict.why)
-    if not verdict.claims and claims_something(text, name=slot == NAME_SLOT):
-        why.append(f"«{text}» was not verified")
-    return why
-
-
 def check_words(
-    raw: Mapping[str, Any],
+    doc: Mapping[str, Any],
     one: StyleRound,
     *,
     client: Any,
     sleep: Callable[[float], None],
 ) -> dict[str, Any]:
-    """The verdict on a candidate's words, as it is stored: `claims` by text, or None with the
-    `error` when there was no complete answer. Never raises."""
-    words, facts = candidate_words(raw), known_facts(one.inputs)
+    """The verdict on the phrases a candidate draws, as it is stored: `claims` by phrase, or None
+    with the `error` when there was no complete answer. Never raises."""
+    words, facts = candidate_words(doc), known_facts(one.inputs)
     attribution = Attribution(tenant_id=one.tenant_id, feature=CHECK_FEATURE, brand_id=one.brand_id)
     for wait in (*CHECK_WAITS, None):
         meter = Meter(CHECK_MODEL)
@@ -461,15 +411,13 @@ def check_words(
             attribution=attribution,
             budget=DollarMeter(CHECK_CAP_USD),
             meter=meter,
-            undrawn=(NAME_SLOT,),
         )
         if wait is None or result.error is None or not _is_busy(result.error):
             break
         sleep(wait)
     error, claims = result.error, None
     if error is None:
-        names = [facts["negocio"], *facts["productos"]]
-        found = {slot: _unproven(slot, words[slot], v, names) for slot, v in result.texts.items()}
+        found = {slot: unproven(words[slot], v, facts) for slot, v in result.texts.items()}
         claims = {slot: why for slot, why in found.items() if why}
     free = error is not None and _nothing_created(error)
     return {
@@ -484,6 +432,16 @@ def check_words(
     }
 
 
+def unverified(verdict: Mapping[str, Any], doc: Mapping[str, Any]) -> list[str]:
+    """The phrases that are not drawn: the ones that claim something the owner did not say, or all
+    of them when nobody could read them."""
+    claims = verdict["claims"]
+    return list(candidate_words(doc) if claims is None else claims)
+
+
+#: What stands for the check of a candidate with no phrase left: nothing was asked.
+NOTHING_TO_CHECK: Final[Mapping[str, Any]] = {"claims": {}, "cost_usd": "0"}
+
 #: The verdict of a check that was started and left nothing behind.
 LOST_CHECK: Final[Mapping[str, Any]] = {
     "claims": None,
@@ -491,76 +449,6 @@ LOST_CHECK: Final[Mapping[str, Any]] = {
     "answered": False,
     "cost_usd": str(CHECK_CAP_USD),
 }
-
-
-@dataclass(frozen=True)
-class ReadyStyle:
-    """A candidate compiled, with what each of its samples draws."""
-
-    document: dict[str, Any]
-    contents: Mapping[str, Mapping[str, Any]]
-
-
-def fit_candidate(
-    raw: dict[str, Any],
-    proposal: Any,
-    inputs: StyleInputs,
-    *,
-    created_at: datetime,
-    library_version: int,
-    prompt_version: str,
-) -> ReadyStyle:
-    """The candidate, once its recipes hold what the business has: the price whole, the tags, and
-    the name of each product. A name so long that no recipe of the library takes it in this style's
-    letters is not the candidate's fault: its samples draw another product of the round, or none
-    of the names. Free. Raises `CandidateRefused`.
-
-    Not measured here: a description that is too long is left out, and no recipe needs one (the
-    template draws the rest without it). No sample has hours. A proposal only uses the closed list
-    of fonts (validator), and `content_fit` says nothing of a brand's own."""
-    document = compile_to_v0(
-        proposal,
-        library_version=library_version,
-        brand=inputs.business_name,
-        model=ROUND_MODEL.model_id,
-        prompt_version=prompt_version,
-        created_at=created_at.isoformat(),
-    )
-    contents: dict[str, Mapping[str, Any]] = {}
-    problems: list[str] = []
-    for piece in SAMPLE_PIECES:
-        own = sample_content(inputs, piece, doc=raw, document=document)
-        rest = content_problems(document, piece, untitled(own))
-        name = [p for p in content_problems(document, piece, own) if p not in rest]
-        problems += rest
-        if name and _another_takes(document, piece, own, raw, library_version):
-            problems += name
-        contents[piece] = own
-        if name:
-            others = [
-                sample_content(inputs, piece, doc=raw, document=document, photo=photo)
-                for photo in stand_ins(inputs, piece)
-            ]
-            fits = [c for c in others if not content_problems(document, piece, c)]
-            contents[piece] = next(iter(fits), untitled(own))
-    if problems:
-        raise CandidateRefused([f"fit: {problem}" for problem in dict.fromkeys(problems)])
-    return ReadyStyle(document, contents)
-
-
-def _another_takes(
-    document: Mapping[str, Any],
-    piece: str,
-    content: Mapping[str, Any],
-    raw: Mapping[str, Any],
-    library_version: int,
-) -> bool:
-    """Whether another recipe of the library holds `content` in this style. The second product
-    piece picks from the recipes of the first: `product_hero.center`."""
-    kind = raw["recipes"][piece].split(".")[0]
-    own = {**document, "recipes": {kind: document["recipes"][piece]}}
-    found = fitting_recipes(own, kind, content, library_version=library_version)
-    return any(not problems for problems in found.values())
 
 
 def draw_candidate(
@@ -618,14 +506,6 @@ def _still(
     raise RenderServiceError("timeout", 504, f"{piece}: every try was cancelled")
 
 
-def _require_no_claims(verdict: Mapping[str, Any]) -> None:
-    if verdict["claims"] is None:
-        raise CandidateRefused([f"claims: not checked: {verdict['error']}"])
-    found = [f"claims: {slot}: {why}" for slot, whys in verdict["claims"].items() for why in whys]
-    if found:
-        raise CandidateRefused(found)
-
-
 # --- the executor -------------------------------------------------------------------------
 
 
@@ -648,6 +528,7 @@ class BrandStyleRoundExecutor:
         enabled: Callable[[UUID], bool] = brand_style_enabled,
         has_style: Callable[[UUID, UUID], bool] = rounds.has_active_style,
         library_version: int = LIBRARY_VERSION,
+        stop: threading.Event | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], None] | None = None,
     ) -> None:
@@ -666,6 +547,8 @@ class BrandStyleRoundExecutor:
         self._enabled = enabled
         self._has_style = has_style
         self._library_version = library_version
+        #: the worker's: once it is set, no paid call starts (m-25382874)
+        self._stop = stop or threading.Event()
         self._clock = clock
         self._sleep = sleep or time.sleep
 
@@ -709,6 +592,8 @@ class BrandStyleRoundExecutor:
             self._fail(one, rounds.RENDER_DOWN)
             raise ValueError(rounds.RENDER_DOWN)
         client = self._claude_client(self._claude_key())
+        if self._stop.is_set():  # nothing is marked as asked: the next worker asks for it
+            raise VendorBusy(503, None, "the worker is stopping", STOPPING_RETRY_SECONDS)
         started = self._clock()
         if not self._repo.start_request(
             one.tenant_id, one.id, at=started, quoted_usd=call.quote_usd
@@ -811,32 +696,39 @@ class BrandStyleRoundExecutor:
         n = next((i for i in range(1, len(candidates) + 1) if i not in one.done), None)
         if n is None:
             return done
-        self._candidate(one, n, candidates[n - 1], library_version=answer["library_version"])
+        self._candidate(one, n, candidates[:n], library_version=answer["library_version"])
         return TaskPoll(status="running", next_poll_seconds=0.0)
 
-    def _candidate(self, one: StyleRound, n: int, raw: Any, *, library_version: int) -> None:
+    def _candidate(
+        self, one: StyleRound, n: int, raws: Sequence[Any], *, library_version: int
+    ) -> None:
+        """One step of the last of `raws`; the ones before it say which recipes are taken."""
         checked = Decimal(0)
         try:
             assets = self._assets(one)
-            proposal = check_candidate(
-                raw, one.inputs, logo=assets.logo.shape, library_version=library_version
+            maker = Maker(
+                one.inputs, assets.logo.shape, library_version, one.prompt_version, one.created_at
             )
-            ready = fit_candidate(
-                raw,
-                proposal,
-                one.inputs,
-                created_at=one.created_at,
-                library_version=library_version,
-                prompt_version=one.prompt_version,
-            )
-            verdict = self._verdict(one, n, raw)
+            made = prepare(raws, maker)[-1]
+            if isinstance(made, CandidateRefused):
+                raise made
+            verdict = self._verdict(one, n, made.doc)
             if verdict is None:
-                return  # asked in this poll: the next one draws it
+                return  # asked in this poll, or left for the next worker
             checked = Decimal(verdict["cost_usd"])
-            _require_no_claims(verdict)
+            bad = unverified(verdict, made.doc)
+            if bad:
+                made = replace(maker.ready(without(made.doc, bad)), removed=made.removed)
+            logger.info(
+                "brand_style_round_ai.words round=%s n=%d removed=%d unread=%s",
+                one.id,
+                n,
+                len(made.removed) + len(bad),
+                verdict["claims"] is None,
+            )
             drawn = draw_candidate(
-                raw,
-                ready,
+                made.doc,
+                made.ready,
                 one.inputs,
                 tenant_id=one.tenant_id,
                 draft_id=one.id,
@@ -868,15 +760,20 @@ class BrandStyleRoundExecutor:
         }
         self._repo.note_accepted(one.tenant_id, one.id, AcceptedStyle(n, version_id, kept, checked))
 
-    def _verdict(self, one: StyleRound, n: int, raw: Mapping[str, Any]) -> dict[str, Any] | None:
-        """What the check said of this candidate's words; None when it was asked for just now.
-        A check that was started and left no verdict is not asked for again."""
+    def _verdict(self, one: StyleRound, n: int, doc: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """What the check said of this candidate's phrases; None when it was asked for just now, or
+        when the worker is stopping and it was not. A check that was started and left no verdict
+        is not asked for again."""
+        if not candidate_words(doc):
+            return NOTHING_TO_CHECK
         key = f"{_folder(one)}/{n}-check.json"
         kept = self._json(one.tenant_id, key)
         if kept is None:
+            if self._stop.is_set():
+                return None  # nothing is held: the runner hands the job back
             if self._ledger.hold_check(one, n, occurred_at=self._clock()):
                 client = self._check_client(self._claude_key())
-                verdict = check_words(raw, one, client=client, sleep=self._sleep)
+                verdict = check_words(doc, one, client=client, sleep=self._sleep)
                 self._put_json(one, key, verdict)
                 return None
             kept = dict(LOST_CHECK)
@@ -1330,7 +1227,7 @@ def _render_ready(render_url: str) -> Callable[[], bool]:
     return check
 
 
-def production_round_executor() -> BrandStyleRoundExecutor:
+def production_round_executor(stop: threading.Event | None = None) -> BrandStyleRoundExecutor:
     import os  # noqa: PLC0415
 
     from qualify_shared.objects.config import R2Settings  # noqa: PLC0415
@@ -1353,4 +1250,5 @@ def production_round_executor() -> BrandStyleRoundExecutor:
         check_client=_check_claude,
         draw=render_drawer(render_url),
         render_ready=_render_ready(render_url),
+        stop=stop,
     )

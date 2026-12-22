@@ -261,10 +261,15 @@ def test_a_reused_folder_never_answers_for_another_round(
 
     monkeypatch.setattr(offline.Checker, "create", counted)
     assert _paid(run, tmp_path, offline.Claude())["valid"] == "8/8" and len(checks) == 8
-    monkeypatch.setattr(run, "PROPOSALS_PROMPT_VERSION", "estilo-marca-v4")
+    monkeypatch.setattr(run, "PROPOSALS_PROMPT_VERSION", "estilo-marca-otra")
     monkeypatch.setattr(offline.Checker, "create", lambda *_a, **_k: 1 / 0)
     claude = offline.Claude()
-    assert _paid(run, tmp_path, claude)["valid"] == "0/8" and len(claude.calls) == 2
+    assert _paid(run, tmp_path, claude)["valid"] == "8/8" and len(claude.calls) == 2
+    rows = [json.loads(line) for line in (tmp_path / "out/results-dev.jsonl").open()]
+    last = [row for row in rows if row["prompt_version"] == "estilo-marca-otra"]
+    tones = [style["doc"]["tone"] for row in last for style in row["accepted"]]
+    assert len(tones) == 8  # nobody read their phrases, and an old verdict never spoke for them
+    assert all(not tone["tags"] and not tone["ticker"] for tone in tones)
 
 
 def test_only_a_flag_that_does_nothing_else_creates_the_ledger(

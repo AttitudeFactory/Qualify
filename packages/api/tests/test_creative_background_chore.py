@@ -84,7 +84,7 @@ def test_slow_send_does_not_delay_recovery_load_or_monitor_and_no_submissions_ac
 
     monkeypatch.setattr(cli, "_load_dotenv", lambda: None)
     monkeypatch.setattr(cli, "BackgroundChore", TrackedChore)
-    monkeypatch.setattr(cli, "production_executors", lambda: {})
+    monkeypatch.setattr(cli, "production_executors", lambda _stop: {})
     monkeypatch.setattr(
         "qualify_api.creative.composition.production_content_service", lambda: object()
     )
