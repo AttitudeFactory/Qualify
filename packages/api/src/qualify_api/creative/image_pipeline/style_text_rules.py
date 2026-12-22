@@ -520,6 +520,16 @@ def ungrounded_seal(text: str, owner: OwnerData) -> list[str]:
     ]
 
 
+def number_and_unit(text: str) -> bool:
+    """Whether a seal reads as one datum: a number and the word it counts, and nothing more. «45 cm
+    asiento» and «Talla única» do not."""
+    words = tokens(text)
+    number, unit = words[:-1], words[-1] if words else ""
+    counts = all(w[0].isdigit() or w in _WRITTEN or w == "/" for w in number)
+    named = unit == "%" or (unit.isalpha() and unit not in _LINKS | _JOINS)
+    return bool(number) and counts and named
+
+
 def names_product(text: str, product_names: Iterable[str]) -> bool:
     """Whether a headline names one of the products, singular or plural."""
 
