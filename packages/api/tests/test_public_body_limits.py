@@ -1,11 +1,12 @@
-"""The Meta, Lark and Meegle webhooks stop reading a body at its cap or when it is too slow, and
-hand a valid one over byte for byte. The app runs through its real ASGI entry point."""
+"""The Meta, Lark, Meegle and Resend webhooks stop reading a body at its cap or when it is too
+slow, and hand a valid one over byte for byte. Runs through the real ASGI entry point."""
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import hmac
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -15,17 +16,24 @@ from fastapi import FastAPI
 from qualify_api.http import body as body_module
 from qualify_api.http import lark_routes, meegle_routes, mentions_routes, whatsapp_routes
 from qualify_api.http.app import create_app
+from qualify_api.larkbot.lark import signature_ok
+from qualify_api.mail import routes as mail_routes
+from qualify_api.mail.webhook import SvixHeaders
+from qualify_api.mail.webhook import verify_signature as verify_svix
+from qualify_api.meegle.envelope import verify_event_signature
 from qualify_api.mentions.signature import verify_signature
 from qualify_api.webhooks.envelope import MAX_BODY_BYTES
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
 
 SECRET = "test-app-secret"
 CHUNK = b"x" * 65536
+RESEND = mail_routes.router.prefix + "/resend"
 PATHS = [
     "/api/whatsapp/webhook",
     "/api/mentions/webhook",
     "/api/lark/events",
     "/api/meegle/events",
+    RESEND,
 ]
 
 
@@ -39,6 +47,8 @@ def app() -> FastAPI:
     app.dependency_overrides[meegle_routes.get_event_settings] = lambda: settings
     app.dependency_overrides[meegle_routes.get_delivery_recorder] = lambda: None
     app.dependency_overrides[lark_routes.get_bot] = lambda: None
+    app.dependency_overrides[mail_routes.get_webhook_settings] = lambda: settings
+    app.dependency_overrides[mail_routes.get_delivery_recorder] = lambda: None
     return app
 
 
@@ -131,3 +141,17 @@ async def test_a_non_ascii_signature_is_invalid_not_a_500(app: FastAPI, path: st
     headers = {"x-hub-signature-256": b"sha256=\xf1\xff"}
     assert await _post(app, path, receive, headers) == 403
     assert not verify_signature(body=b"{}", signature_header="sha256=ñ", app_secret=SECRET)
+
+
+def test_a_non_ascii_signature_from_lark_meegle_or_resend_is_invalid() -> None:
+    lark = {
+        "x-lark-signature": "ñ",
+        "x-lark-request-timestamp": "1",
+        "x-lark-request-nonce": "1",
+    }
+    assert not signature_ok("key", lark, b"{}")
+    # JSON can carry a lone surrogate, which UTF-8 cannot encode.
+    meegle = b'{"signature": "\\ud800", "request_time": 1}'
+    assert not verify_event_signature(body=meegle, plugin_id="p", callback_token="t")
+    svix = SvixHeaders("msg_1", str(int(time.time())), "v1,ñ")
+    assert not verify_svix(key=b"k", headers=svix, body=b"{}")
