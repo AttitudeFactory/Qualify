@@ -46,6 +46,9 @@ class StyleMailReads(Protocol):
     def owners(self, tenant_id: UUID) -> list[tuple[UUID, str]]:
         """(auth user id, email) of the owners with a login, oldest first."""
 
+    def has_style(self, tenant_id: UUID, brand_id: UUID) -> bool:
+        """Whether the brand uses a style now."""
+
 
 def send_ready_mail(
     one: StyleRound,
@@ -75,6 +78,7 @@ def send_ready_mail(
                 to=to,
                 business=reads.business(one.tenant_id, one.brand_id),
                 count=len(one.accepted),
+                has_style=_has_style(reads, one),
                 base_url=base_url(),
                 idempotency_key=f"brand-style-ready/{one.id}",
             )
@@ -90,6 +94,17 @@ def send_ready_mail(
         return False
     logger.info("brand_style_mail.sent tenant=%s round=%s", one.tenant_id, one.id)
     return True
+
+
+def _has_style(reads: StyleMailReads, one: StyleRound) -> bool:
+    """False when it cannot be read: the email goes without that sentence."""
+    try:
+        return reads.has_style(one.tenant_id, one.brand_id)
+    except Exception as exc:  # noqa: BLE001 — one sentence never costs the email
+        logger.warning(
+            "brand_style_mail.style_not_read round=%s error_type=%s", one.id, type(exc).__name__
+        )
+        return False
 
 
 class PostgresStyleMailReads:
@@ -145,3 +160,8 @@ class PostgresStyleMailReads:
                 .order_by(TenantMember.created_at, TenantMember.id)
             ).all()
         return [(row.auth_user_id, row.email) for row in rows]
+
+    def has_style(self, tenant_id: UUID, brand_id: UUID) -> bool:
+        from qualify_api.creative.brand_style_rounds import has_active_style  # noqa: PLC0415
+
+        return has_active_style(tenant_id, brand_id)

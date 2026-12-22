@@ -888,6 +888,7 @@ def test_the_email_reads_only_its_own_business(brand: UUID) -> None:
         reads.business(other, brand)
     assert reads.owners(other) == []
     assert not reads.chosen(TENANT, brand, versions)
+    assert not reads.has_style(TENANT, brand)
     brand_style.activate(
         tenant_id=TENANT,
         brand_id=brand,
@@ -897,4 +898,5 @@ def test_the_email_reads_only_its_own_business(brand: UUID) -> None:
         actor_user_id=None,
     )
     assert reads.chosen(TENANT, brand, versions)
+    assert reads.has_style(TENANT, brand) and not reads.has_style(other, brand)
     assert not reads.chosen(other, brand, versions)

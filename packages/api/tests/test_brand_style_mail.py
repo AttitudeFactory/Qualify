@@ -23,6 +23,7 @@ BASE = "https://app.example.com"
 class Reads:
     def __init__(self) -> None:
         self.picked = False
+        self.styled: bool | Exception = False
         self.people = [OWNER]
 
     def chosen(self, tenant_id: UUID, brand_id: UUID, version_ids: Sequence[UUID]) -> bool:
@@ -33,6 +34,11 @@ class Reads:
 
     def owners(self, tenant_id: UUID) -> list[tuple[UUID, str]]:
         return self.people
+
+    def has_style(self, tenant_id: UUID, brand_id: UUID) -> bool:
+        if isinstance(self.styled, Exception):
+            raise self.styled
+        return self.styled
 
 
 class Mail:
@@ -141,22 +147,73 @@ def test_a_sender_that_fails_leaves_the_round_ready_and_logs_no_address(
     assert OWNER[1] not in caplog.text and "El Trigal" not in caplog.text
 
 
-def test_the_texts_for_one_and_for_several() -> None:
-    def build(count: int) -> OutgoingMail:
-        return options_ready_mail(
-            to=OWNER[1], business="El Trigal", count=count, base_url=BASE, idempotency_key="k"
-        )
+KEEPS = "Mientras no elijas otra, tu estilo de ahora sigue en uso."
 
-    one, three = build(1), build(3)
-    assert one.subject == three.subject == "Tus opciones de estilo están listas"
-    assert (
-        "Preparamos una opción para mostrarte cómo se vería tu marca. Si te gusta, elígela: "
+
+def build(count: int, business: str = "El Trigal", *, has_style: bool = False) -> OutgoingMail:
+    return options_ready_mail(
+        to=OWNER[1],
+        business=business,
+        count=count,
+        base_url=BASE,
+        idempotency_key="k",
+        has_style=has_style,
+    )
+
+
+@pytest.mark.parametrize("has_style", [False, True])
+def test_the_texts_for_one_option(has_style: bool) -> None:
+    one = build(1, has_style=has_style)
+    assert one.subject == "El Trigal: tu opción de estilo está lista"
+    body = (
+        "Preparamos una opción para mostrarte cómo se vería El Trigal. Si te gusta, elígela: "
         "tus imágenes nuevas saldrán con ese estilo. Puedes cambiarlo cuando quieras."
-    ) in one.text
-    assert (
-        "Preparamos 3 opciones para mostrarte cómo se vería tu marca. Elige la que más te "
+    )
+    paragraph = f"{body} {KEEPS}" if has_style else body
+    assert one.text == "\n\n".join(
+        [
+            "Tu opción de estilo está lista",
+            paragraph,
+            f"Ver mi opción: {BASE}/brand/kit/estilo",
+            "Recibes este aviso porque hay una opción de estilo de El Trigal esperando en Qualify.",
+        ]
+    )
+    assert "Mírala y decide si te gusta." in one.html and "Ver mi opción</a>" in one.html
+
+
+@pytest.mark.parametrize("has_style", [False, True])
+def test_the_texts_for_several(has_style: bool) -> None:
+    three = build(3, has_style=has_style)
+    assert three.subject == "El Trigal: tus opciones de estilo están listas"
+    body = (
+        "Preparamos 3 opciones para mostrarte cómo se vería El Trigal. Elige la que más te "
         "guste: tus imágenes nuevas saldrán con ese estilo. Puedes cambiarlo cuando quieras."
-    ) in three.text
-    for built in (one, three):
-        assert f"Ver mis opciones: {BASE}/brand/kit/estilo" in built.text
-        assert "Ver mis opciones</a>" in built.html and "El Trigal" in built.html
+    )
+    paragraph = f"{body} {KEEPS}" if has_style else body
+    assert three.text == "\n\n".join(
+        [
+            "Tus opciones de estilo están listas",
+            paragraph,
+            f"Ver mis opciones: {BASE}/brand/kit/estilo",
+            "Recibes este aviso porque hay opciones de estilo de El Trigal esperando en Qualify.",
+        ]
+    )
+    assert "Míralas y elige la que más te guste." in three.html
+    assert "Ver mis opciones</a>" in three.html
+
+
+def test_the_business_name_is_escaped_and_never_breaks_the_subject() -> None:
+    built = build(2, "Pan\r\n<b>Queso</b> & Co")
+    assert built.subject == "Pan <b>Queso</b> & Co: tus opciones de estilo están listas"
+    assert "<b>Queso" not in built.html and "&lt;b&gt;Queso&lt;/b&gt; &amp; Co" in built.html
+
+
+@pytest.mark.parametrize("styled", [True, False, OSError("down")])
+def test_the_style_in_use_is_mentioned_only_when_read(
+    world: offline.World, mail: Mail, styled: bool | Exception
+) -> None:
+    mail.reads.styled = styled
+    world.ask()
+    world.work()
+    (one,) = mail.sent
+    assert (KEEPS in one.text) is (styled is True)
