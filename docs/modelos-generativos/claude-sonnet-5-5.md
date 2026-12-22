@@ -12,7 +12,7 @@
 
 `claude-sonnet-5-5`, esfuerzo `low`, `recorte-contorno-v2`, 12 fotos: **falló en las 12**. Deja fondo a
 la vista en todas y corta producto en 11. US$0,0099 y 5 a 14 s por foto; US$0,119384 en total. No
-sirve como alternativa al recorte por color. Detalle: [RECORTE-005](pruebas.md#recorte-005).
+sirvió en estas 12 fotos como alternativa al recorte por color. Detalle: [RECORTE-005](pruebas.md#recorte-005).
 
 ## Uso WA-SUG-001: costo por sugerencia (m-24936838), 2026-11-04
 

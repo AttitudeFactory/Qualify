@@ -15,8 +15,8 @@ outline is settled to what its usage billed.
 
     replay  --stored <dir 002> <dir 003> <dir 004> --out <dir>   # free: stored pairs, dev data
     keys    --out <dir>                                          # free: photos/*.jpg
-    run     --out <dir> --env <.env>                             # paid: the product path
-    outline --out <dir> --env <.env>                             # paid: the owner's «otra forma»
+    run     --out <dir> --env <.env> --i-have-spend-authorization   # paid: the product path
+    outline --out <dir> --env <.env> --i-have-spend-authorization   # paid: «otra forma»
     blind   --out <dir>                                          # free: anonymous sheets to judge
     report  --out <dir>                                          # free: joins labels.json
 
@@ -39,6 +39,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import httpx2
 from PIL import Image, ImageDraw
 from qualify_creative import product_cutout as pc
 
@@ -53,6 +54,7 @@ LIGHT, DARK = (255, 243, 220), (42, 14, 63)
 #: The cutout on a 1080 px piece, and that piece as a phone shows it.
 PIECE, PRODUCT_SIDE, PHONE = 1080, 860, 540
 BLIND_SEED = 25042551
+PAID = ("run", "outline")
 
 
 # --- money ------------------------------------------------------------------------------
@@ -94,14 +96,15 @@ class Spend:
             self.save()
 
 
-class CappedTransport(httpx.BaseTransport):
-    def __init__(
-        self, spend: Spend, label: str, worst: Decimal, inner: httpx.BaseTransport | None = None
-    ) -> None:
-        self._inner = inner or httpx.HTTPTransport()
+class _Capped:
+    """A transport that books every POST at its worst price before letting it leave. A failed
+    or refused-by-the-vendor POST keeps that price."""
+
+    def __init__(self, spend: Spend, label: str, worst: Decimal, inner: Any) -> None:
+        self._inner = inner
         self._spend, self._label, self._worst = spend, label, worst
 
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
+    def handle_request(self, request: Any) -> Any:
         if request.method != "POST":
             return self._inner.handle_request(request)
         row = self._spend.book(self._label, self._worst)
@@ -116,28 +119,22 @@ class CappedTransport(httpx.BaseTransport):
         self._spend.save()
         return response
 
+    def close(self) -> None:
+        self._inner.close()
 
-class CappedClaude:
-    """`client.messages.create` of an SDK client without retries: one call, one POST."""
 
-    def __init__(self, client: Any, spend: Spend, label: str, worst: Decimal) -> None:
-        self._client, self._spend, self._label, self._worst = client, spend, label, worst
+class CappedTransport(_Capped, httpx.BaseTransport):
+    """For the Seedream adapter, which speaks `httpx`."""
 
-    @property
-    def messages(self) -> CappedClaude:
-        return self
+    def __init__(self, spend: Spend, label: str, worst: Decimal, inner: Any = None) -> None:
+        super().__init__(spend, label, worst, inner or httpx.HTTPTransport())
 
-    def create(self, **kwargs: Any) -> Any:
-        row = self._spend.book(self._label, self._worst)
-        try:
-            response = self._client.messages.create(**kwargs)
-        except Exception as exc:
-            row["status"] = type(exc).__name__
-            self._spend.save()
-            raise
-        row["status"] = "200"
-        self._spend.save()
-        return response
+
+class CappedClaudeTransport(_Capped, httpx2.BaseTransport):
+    """For the Anthropic SDK, which speaks `httpx2`."""
+
+    def __init__(self, spend: Spend, label: str, worst: Decimal, inner: Any = None) -> None:
+        super().__init__(spend, label, worst, inner or httpx2.HTTPTransport())
 
 
 # --- the product, over the local disk ---------------------------------------------------
@@ -186,7 +183,7 @@ class Product:
         env: dict[str, str],
         *,
         seedream: httpx.BaseTransport | None = None,
-        claude: Any = None,
+        claude: httpx2.BaseTransport | None = None,
     ) -> None:
         from qualify_creative.adapters.byteplus_ark import BASE_URL, SeedreamImageAdapter
 
@@ -218,11 +215,13 @@ class Product:
             ledger=Booked(spend, self.label),
             budget=lambda _t, _b: None,
             seedream_key=lambda _t, _b: resolve_eval_key(env).value,
-            claude_client=lambda api_key: CappedClaude(
-                claude or ai._claude(api_key),
-                spend,
-                f"{self.label}.contorno",
-                ai.outline_quote_usd(),
+            # The product's own client (no SDK retries, its timeout) over the capped transport.
+            claude_client=lambda api_key: ai._claude(api_key).with_options(
+                http_client=httpx2.Client(
+                    transport=CappedClaudeTransport(
+                        spend, f"{self.label}.contorno", ai.outline_quote_usd(), claude
+                    )
+                )
             ),
             claude_key=lambda: env[claude_tools.API_KEY_ENV],
             enabled=lambda _t: True,
@@ -473,19 +472,27 @@ def replay(dirs: list[Path], out: Path) -> None:
     (out / "replay.json").write_text(json.dumps(rows, indent=1))
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["replay", "keys", "run", "outline", "blind", "report"])
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--env", type=Path)
     ap.add_argument("--stored", nargs=3, type=Path)
-    a = ap.parse_args()
+    ap.add_argument(
+        "--i-have-spend-authorization",
+        dest="authorized",
+        action="store_true",
+        help="run and outline pay vendors: the founder authorized this spend",
+    )
+    a = ap.parse_args(argv)
+    if a.cmd in PAID and not a.authorized:
+        ap.error(f"{a.cmd} pays vendors: it needs --i-have-spend-authorization")
     if a.cmd == "replay":
         replay(a.stored, a.out)
     elif a.cmd == "keys":
         for photo in photos_of(a.out):
             print(photo.stem, pc.choose_key(pc.decode_photo(photo.read_bytes())))
-    elif a.cmd in ("run", "outline"):
+    elif a.cmd in PAID:
         run(a.out, load_env(a.env), outline=a.cmd == "outline")
     elif a.cmd == "blind":
         blind(a.out)

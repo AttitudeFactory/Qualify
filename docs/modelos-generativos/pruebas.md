@@ -146,6 +146,11 @@ completa, 8 de 12 tienen algún defecto de fondo o borde.
 
 El veredicto no depende del caso límite: sin R08 serían 4, todavía sobre la vara.
 
+**Segunda lectura de R11.** El primer juez anotó el papel «apenas rosado» y lo dio por bueno. Una revisión
+independiente ve el papel crema **claramente rosado** y lo cuenta como malo (cambió de color). Con la
+primera lectura salen bien 6 de 12; con la segunda, 5 de 12, y «cambiado» sería 1, dentro del límite. **El
+veredicto es el mismo.** Las tablas y el archivo de métricas conservan la primera lectura, hecha a ciegas.
+
 **Por qué falla**
 
 1. **Vasos transparentes (3 de los 6 malos).** La clave se ve a través del plástico, pálida. `key_left`
@@ -164,13 +169,15 @@ y no a nuestras coordenadas. Hoy es el último recurso y además **sale sin avis
 **Costo: US$0,794384** de un tope de US$1,20. Quince imágenes de Seedream, US$0,675 (US$0,056 por foto
 con reintentos, 28 a 47 s por llamada); 12 contornos, US$0,119384 (US$0,0099 cada uno, 5 a 14 s). Precio
 de lista por el uso devuelto, no la factura. Un primer intento de contorno se detuvo antes de llamar
-porque el eval leía mal el nombre de la clave: costo cero, y es lo único que cambió en el código después
-de commitear las reglas.
+porque el eval leía mal el nombre de la clave: costo cero, y es lo único que cambió en el código entre
+las reglas y la corrida. Después, sin más llamadas pagadas, el tope del contorno pasó al transporte HTTP y
+los comandos pagados exigen `--i-have-spend-authorization`.
 
 **Qué cambiar (propuesto, sin medir)**
 
-1. **No ofrecer el contorno** como salida automática ni como «Probar de otra forma». Si el color falla,
-   usar la foto completa.
+1. **Retirar el contorno: es una propuesta y la decide el fundador**, que lo firmó como segunda opción.
+   Mientras no decida, sigue como está. Se propone que no salga solo ni como «Probar de otra forma», y
+   que si el color falla se use la foto completa.
 2. **Medir el tinte pálido comparado con la foto original.** En R01, R02 y R04 ocupa 2,3 a 5,3 % del
    recorte y 0,3 a 0,5 % de la foto; en R06, con verde propio, 4,1 % y 3,6 %. Se vio en estas mismas
    fotos: es una pista, no una regla probada. No ve R08.
