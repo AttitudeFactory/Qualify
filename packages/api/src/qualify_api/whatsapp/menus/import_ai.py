@@ -51,7 +51,7 @@ ScrapeCreators profile reader of `creative/brand_prefill.py`, which needs the te
 profile cache (a DB door) and credits outside this meter — not a straight reuse here,
 so they are `SourceUnsupported` with a Spanish reason.
 
-**Cost.** Claude Sonnet 5.5, low effort: one call plus one retry on a refusal, a
+**Cost.** Claude Sonnet 5.6, low effort: one call plus one retry on a refusal, a
 truncation or no tool call, inside `IMPORT_BUDGET_USD`. A photo or a PDF is measured
 first with `messages.count_tokens` (free): base64 bytes bound nothing useful.
 """
@@ -114,7 +114,7 @@ try:  # the SDK is an optional dependency (`qualify-creative[llm]`)
 except ImportError:  # pragma: no cover — offline installs without the SDK
     _TRANSPORT_ERRORS = (ConnectionError, TimeoutError)
 
-IMPORT_MODEL: Final = ModelConfig("claude-sonnet-5-5", effort="low")
+IMPORT_MODEL: Final = ModelConfig("claude-sonnet-5-6", effort="low")
 TOOL_NAME: Final = "proponer_datos_menu"
 #: Prompt version, for provenance (bump on any prompt or tool change).
 PROMPT_VERSION: Final = "wa-import-3"

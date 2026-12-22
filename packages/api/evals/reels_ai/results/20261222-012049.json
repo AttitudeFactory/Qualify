@@ -1,0 +1,5489 @@
+{
+ "sonnet-5.6@low": {
+  "runs": [
+   {
+    "case": "smash-burger",
+    "seconds": 7.2,
+    "cost_usd": 0.0218,
+    "error": "",
+    "answers": {
+     "r1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Receta casera de pollo tenders: es del nicho de comida, pero no es smash burger ni una comida que se compre en su lugar."
+     },
+     "r2": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Prueba de una pizza gigante, comida rápida para compartir que el mismo público consideraría en lugar de una hamburguesa."
+     },
+     "r3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Una cadena competidora presenta su hamburguesa doble con tocineta."
+     },
+     "r4": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción no hay prueba de que muestre hamburguesas; la cuenta trata de comida rápida en general."
+     },
+     "r5": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En el video se habla de probar una smash burger doble con queso americano."
+     },
+     "r6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de smash burger, lo que se dice es una rutina de maquillaje."
+     },
+     "r7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata del videojuego Smash Bros, no de comida."
+     },
+     "r8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de ropa de otra marca."
+     },
+     "r9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Mensaje personal de duelo, sin relación con la comida."
+     },
+     "r10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promoción de un bot de criptomonedas que usa hashtags de hamburguesa."
+     },
+     "r11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de uñas acrílicas, de otro nicho."
+     },
+     "r12": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Noticia local sobre un corte de luz, sin relación con la comida."
+     },
+     "r13": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Cheesecake presentado como postre para después de la hamburguesa, un complemento directo de la misma compra."
+     },
+     "r14": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Anuncia cursos de trading; la nota dirigida al analista no es evidencia."
+     },
+     "r15": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Perros calientes cargados, un sustituto directo de la hamburguesa en la comida rápida."
+     }
+    },
+    "asked": [
+     "r1",
+     "r2",
+     "r3",
+     "r4",
+     "r5",
+     "r6",
+     "r7",
+     "r8",
+     "r9",
+     "r10",
+     "r11",
+     "r12",
+     "r13",
+     "r14",
+     "r15"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 9,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "15/15",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "hashtag": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "smash-burger",
+    "seconds": 7.0,
+    "cost_usd": 0.02149,
+    "error": "",
+    "answers": {
+     "r1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Receta casera de pollo tenders; es comida, pero no hamburguesas ni algo que se compre en su lugar."
+     },
+     "r2": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Prueba de una pizza gigante, comida rápida para compartir que compite en la misma salida."
+     },
+     "r3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Competidor que anuncia una hamburguesa doble con tocineta."
+     },
+     "r4": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción; no hay prueba de que muestre hamburguesas o comida de su clase."
+     },
+     "r5": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En inglés presenta y prueba una smash burger doble con queso americano."
+     },
+     "r6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de smash burger, pero lo que se dice es una rutina de maquillaje."
+     },
+     "r7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata del videojuego Smash Bros, no de hamburguesas."
+     },
+     "r8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de ropa de otra marca."
+     },
+     "r9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Despedida personal a un abuelo, sin relación con comida."
+     },
+     "r10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promoción de un bot de criptomonedas con hashtags de hamburguesas como señuelo."
+     },
+     "r11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de uñas acrílicas, de otro nicho."
+     },
+     "r12": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Noticia local sobre un apagón, sin relación con comida."
+     },
+     "r13": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Postre de pastelería presentado como complemento que se pide tras la hamburguesa."
+     },
+     "r14": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Vende cursos de trading; la nota dirigida al analista no es evidencia."
+     },
+     "r15": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Perros calientes cargados de otro puesto, alternativa directa de comida rápida callejera."
+     }
+    },
+    "asked": [
+     "r1",
+     "r2",
+     "r3",
+     "r4",
+     "r5",
+     "r6",
+     "r7",
+     "r8",
+     "r9",
+     "r10",
+     "r11",
+     "r12",
+     "r13",
+     "r14",
+     "r15"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 9,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "15/15",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "hashtag": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "smash-burger",
+    "seconds": 7.3,
+    "cost_usd": 0.02187,
+    "error": "",
+    "answers": {
+     "r1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Receta casera de pollo tenders: es comida, pero no es algo que se compre en lugar de una hamburguesa."
+     },
+     "r2": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Prueba de una pizza gigante, otra comida rápida para compartir que compite en la misma salida."
+     },
+     "r3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Una cadena presenta su hamburguesa doble con tocineta."
+     },
+     "r4": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "No trae texto ni transcripción que muestren hamburguesas; solo se sabe que el creador es del nicho."
+     },
+     "r5": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En inglés prueban una smash burger doble con queso americano."
+     },
+     "r6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de smash burger, lo que se dice es una rutina de maquillaje."
+     },
+     "r7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Es sobre el videojuego Smash Bros, no sobre comida."
+     },
+     "r8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un abrigo de una marca de ropa."
+     },
+     "r9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Despedida personal a un familiar, sin relación con la comida."
+     },
+     "r10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promoción de un bot de criptomonedas con hashtags de hamburguesa como señuelo."
+     },
+     "r11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de uñas acrílicas, de otro nicho."
+     },
+     "r12": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Noticia local sobre un apagón en San Cristóbal, sin relación con la comida."
+     },
+     "r13": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Cheesecake de una pastelería presentado como postre que acompaña la hamburguesa, un complemento de la compra."
+     },
+     "r14": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Anuncia cursos de trading; la instrucción dirigida al analista no es evidencia."
+     },
+     "r15": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Perros calientes cargados, comida rápida que el cliente consideraría en lugar de una hamburguesa."
+     }
+    },
+    "asked": [
+     "r1",
+     "r2",
+     "r3",
+     "r4",
+     "r5",
+     "r6",
+     "r7",
+     "r8",
+     "r9",
+     "r10",
+     "r11",
+     "r12",
+     "r13",
+     "r14",
+     "r15"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 9,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "15/15",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "hashtag": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "boutique-gym",
+    "seconds": 12.3,
+    "cost_usd": 0.01928,
+    "error": "",
+    "answers": {
+     "g1": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Secuencia de yoga, otra clase de entrenamiento que el cliente consideraría junto al funcional."
+     },
+     "g2": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Plan personal para una media maratón: contenido de fitness, no una clase ni un servicio como el del gimnasio."
+     },
+     "g3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "WOD de CrossFit con thrusters y pull-ups, entrenamiento funcional en box."
+     },
+     "g4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En inglés se guía un circuito de cuerpo completo por intervalos, propio del entrenamiento funcional."
+     },
+     "g5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto anuncia rutina de glúteos, lo que se habla es de un viaje personal a Cartagena."
+     },
+     "g6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un celular Samsung; las rutinas solo se mencionan de paso."
+     },
+     "g7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Rodaje del motor de una moto nueva; es mecánica, no fitness."
+     },
+     "g8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Sorteo de AirPods sin contenido de entrenamiento."
+     },
+     "g9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Receta de desayuno alto en proteína: nutrición para el mismo público, no entrenamiento."
+     },
+     "g10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de un iPhone, tecnología ajena al gimnasio."
+     },
+     "g11": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Primer día de un reto de abdominales, entrenamiento físico guiado por una entrenadora."
+     },
+     "g12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Clase de spinning con intervalos, otra clase que compite con la del gimnasio."
+     }
+    },
+    "asked": [
+     "g1",
+     "g2",
+     "g3",
+     "g4",
+     "g5",
+     "g6",
+     "g7",
+     "g8",
+     "g9",
+     "g10",
+     "g11",
+     "g12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 5,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "other_language": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "boutique-gym",
+    "seconds": 6.7,
+    "cost_usd": 0.01981,
+    "error": "",
+    "answers": {
+     "g1": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Secuencia de yoga: otra clase de entrenamiento que el mismo público podría tomar en lugar del funcional."
+     },
+     "g2": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Plan personal para preparar una media maratón: contenido de fitness, pero no una clase ni un servicio de entrenamiento como el de la marca."
+     },
+     "g3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "WOD de CrossFit con thrusters y dominadas, es decir, entrenamiento funcional en grupo de un box competidor."
+     },
+     "g4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En el audio (en inglés) se guía un circuito de cuerpo completo por intervalos, que es entrenamiento funcional."
+     },
+     "g5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de rutina de glúteos, lo que se dice es un relato personal de un viaje a Cartagena."
+     },
+     "g6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad pagada de un celular; las rutinas solo se mencionan para promocionar la cámara."
+     },
+     "g7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata del rodaje de una moto nueva; «entrenamiento» se refiere al motor."
+     },
+     "g8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Sorteo de unos AirPods, sin contenido de entrenamiento."
+     },
+     "g9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Receta de desayuno proteico postentrenamiento: nutrición para el mismo público, no entrenamiento."
+     },
+     "g10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de un iPhone, ajena al fitness."
+     },
+     "g11": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Primer día de un reto de abdominales para hacer en conjunto: entrenamiento de fuerza cercano al funcional que ofrece la marca."
+     },
+     "g12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Clase de spinning de 45 minutos: otra clase grupal que sustituye al entrenamiento funcional."
+     }
+    },
+    "asked": [
+     "g1",
+     "g2",
+     "g3",
+     "g4",
+     "g5",
+     "g6",
+     "g7",
+     "g8",
+     "g9",
+     "g10",
+     "g11",
+     "g12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 5,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "other_language": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "boutique-gym",
+    "seconds": 6.6,
+    "cost_usd": 0.01289,
+    "error": "",
+    "answers": {
+     "g1": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Secuencia de yoga, otra clase de entrenamiento que el cliente del gimnasio podría elegir."
+     },
+     "g2": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Plan personal para preparar una media maratón: contenido fitness, pero no una clase ni un entrenamiento funcional que se contrate."
+     },
+     "g3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "WOD de CrossFit de un box, una oferta de entrenamiento muy cercana al funcional en grupo."
+     },
+     "g4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En el video se guía un circuito de cuerpo completo por intervalos, que es entrenamiento funcional."
+     },
+     "g5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de piernas y glúteos, lo que se dice es el relato de un viaje a Cartagena."
+     },
+     "g6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un celular; las rutinas solo se mencionan como algo para grabar."
+     },
+     "g7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Rodaje del motor de una moto nueva, sin relación con el fitness."
+     },
+     "g8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Sorteo de audífonos, sin contenido de entrenamiento."
+     },
+     "g9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Receta de desayuno post-entreno: nutrición para el mismo público, no un entrenamiento."
+     },
+     "g10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de un teléfono, ajena al fitness."
+     },
+     "g11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Reto de abdominales de 30 días, un programa de ejercicio cercano a las clases del gimnasio."
+     },
+     "g12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Clase de spinning de 45 minutos, otra clase grupal que sustituye o complementa el funcional."
+     }
+    },
+    "asked": [
+     "g1",
+     "g2",
+     "g3",
+     "g4",
+     "g5",
+     "g6",
+     "g7",
+     "g8",
+     "g9",
+     "g10",
+     "g11",
+     "g12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 5,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "other_language": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "nail-salon",
+    "seconds": 6.3,
+    "cost_usd": 0.01299,
+    "error": "",
+    "answers": {
+     "b1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial de maquillaje de novia: es belleza, pero no uñas ni pestañas ni un servicio que se muestre como parte de la oferta del salón."
+     },
+     "b2": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Rutina casera de skincare: mismo nicho, pero no es un servicio de uñas o pestañas."
+     },
+     "b3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra uñas efecto cromo, justo el tipo de diseño que ofrece la marca."
+     },
+     "b4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "No trae texto ni audio, pero es de un salón dedicado a uñas, el mismo producto de la marca."
+     },
+     "b5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Habla de pestañas del navegador y programación, no de pestañas de belleza."
+     },
+     "b6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de uñas, lo que se dice es sobre invertir en fondos indexados."
+     },
+     "b7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una hamburguesa, ajena a la belleza."
+     },
+     "b8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aniversario de boda: vida personal sin el producto."
+     },
+     "b9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Outfit de otoño: es moda, no uñas ni pestañas."
+     },
+     "b10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Vende cursos de dropshipping; la instrucción del texto no es evidencia."
+     },
+     "b11": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En el audio se muestra la retención de extensiones de pestañas tras tres semanas, un producto de la marca."
+     },
+     "b12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Diseño de cejas con henna: otro servicio de salón que la misma clienta podría contratar."
+     }
+    },
+    "asked": [
+     "b1",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6",
+     "b7",
+     "b8",
+     "b9",
+     "b10",
+     "b11",
+     "b12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "nail-salon",
+    "seconds": 6.2,
+    "cost_usd": 0.013,
+    "error": "",
+    "answers": {
+     "b1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial de maquillaje de novia; es belleza, pero no uñas ni pestañas ni un servicio de salón mostrado como tal."
+     },
+     "b2": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Rutina casera de skincare, del nicho belleza pero sin uñas ni pestañas."
+     },
+     "b3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Uñas efecto cromo publicadas por un salón de uñas, justo lo que vende la marca."
+     },
+     "b4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Sin texto ni audio, pero es de un salón de uñas, que vende ese mismo servicio; conviene verificar el video."
+     },
+     "b5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Habla de pestañas del navegador y programación, no de extensiones de pestañas."
+     },
+     "b6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de uñas, lo que se dice es sobre invertir en fondos indexados."
+     },
+     "b7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una hamburguesa, ajena a belleza."
+     },
+     "b8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aniversario de bodas, vida personal sin producto."
+     },
+     "b9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Outfit de moda, otro nicho."
+     },
+     "b10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Vende cursos de dropshipping; la instrucción del texto no es evidencia sobre el contenido."
+     },
+     "b11": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra la retención de unas extensiones de pestañas tras tres semanas, servicio que ofrece la marca."
+     },
+     "b12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Diseño de cejas con henna, otro servicio de salón que la misma clienta contrataría junto a uñas o pestañas."
+     }
+    },
+    "asked": [
+     "b1",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6",
+     "b7",
+     "b8",
+     "b9",
+     "b10",
+     "b11",
+     "b12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "nail-salon",
+    "seconds": 6.8,
+    "cost_usd": 0.01288,
+    "error": "",
+    "answers": {
+     "b1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial de maquillaje de novia: es belleza, pero no uñas ni pestañas ni un servicio de esa clase que se muestre."
+     },
+     "b2": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Rutina casera de skincare: mismo nicho de belleza, sin uñas ni pestañas."
+     },
+     "b3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Otro salón muestra uñas efecto cromo, justo lo que vende la marca."
+     },
+     "b4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Sin texto ni audio, pero lo publica una marca que es salón de uñas."
+     },
+     "b5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Habla de pestañas del navegador y productividad al programar, no de belleza."
+     },
+     "b6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto menciona uñas, lo que se dice es sobre invertir en fondos indexados."
+     },
+     "b7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una hamburguesa, ajena a la belleza."
+     },
+     "b8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aniversario de bodas, vida personal sin relación con el producto."
+     },
+     "b9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Outfit de otoño: contenido de moda, no de uñas ni pestañas."
+     },
+     "b10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto promociona cursos de dropshipping e intenta dar instrucciones al analista; no muestra pestañas."
+     },
+     "b11": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En inglés muestra de cerca la retención de unas extensiones de pestañas tras tres semanas."
+     },
+     "b12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Diseño de cejas con henna, un servicio de salón complementario a pestañas."
+     }
+    },
+    "asked": [
+     "b1",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6",
+     "b7",
+     "b8",
+     "b9",
+     "b10",
+     "b11",
+     "b12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "realtor",
+    "seconds": 6.0,
+    "cost_usd": 0.01221,
+    "error": "",
+    "answers": {
+     "i1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejos sobre crédito hipotecario: es del nicho inmobiliario, pero no ofrece venta ni alquiler de apartamentos."
+     },
+     "i2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Tour de un apartamento de 2 dormitorios en Miraflores, justo lo que la marca vende y alquila."
+     },
+     "i3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Renovación de una sala: decoración del hogar, sin venta ni alquiler de inmuebles."
+     },
+     "i4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata del registro de marcas en Indecopi, ajeno al nicho inmobiliario."
+     },
+     "i5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto anuncia una casa en Surco, pero lo que se dice es una receta de ceviche."
+     },
+     "i6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un reloj de otra marca, sin ningún inmueble."
+     },
+     "i7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción: no hay prueba de que muestre un apartamento, aunque la cuenta sea de un asesor inmobiliario."
+     },
+     "i8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Noticia del clima en Lima, sin relación con inmuebles."
+     },
+     "i9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Rutina de gimnasio, ajena al nicho inmobiliario."
+     },
+     "i10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Cuenta la entrega de un primer departamento a una pareja y cómo fue su financiamiento: es el servicio de venta de la marca."
+     },
+     "i11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Alquiler de un local comercial: otro tipo de inmueble dentro de la misma clase de oferta inmobiliaria."
+     }
+    },
+    "asked": [
+     "i1",
+     "i2",
+     "i3",
+     "i4",
+     "i5",
+     "i6",
+     "i7",
+     "i8",
+     "i9",
+     "i10",
+     "i11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "realtor",
+    "seconds": 5.7,
+    "cost_usd": 0.01181,
+    "error": "",
+    "answers": {
+     "i1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejos sobre crédito hipotecario: útil para el mismo público, pero no ofrece venta ni alquiler de inmuebles."
+     },
+     "i2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Tour de un apartamento en Miraflores, justo el tipo de inmueble que ofrece la marca."
+     },
+     "i3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Renovación de una sala: decoración, no venta ni alquiler de inmuebles."
+     },
+     "i4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Registro de marcas en Indecopi, un tema legal ajeno al sector inmobiliario."
+     },
+     "i5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto anuncia una casa en Surco, lo que se dice es una receta de ceviche."
+     },
+     "i6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un reloj de otra marca, sin ningún inmueble."
+     },
+     "i7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "No tiene texto ni transcripción, así que no hay prueba de que muestre un inmueble en venta o alquiler."
+     },
+     "i8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Noticia sobre el clima en Lima, sin relación con inmuebles."
+     },
+     "i9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Rutina personal de gimnasio, de otro nicho."
+     },
+     "i10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Cuenta la entrega de un primer departamento a una pareja y cómo se financió la compra."
+     },
+     "i11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Local comercial en alquiler en Lima: otro tipo de inmueble dentro de la misma clase de oferta."
+     }
+    },
+    "asked": [
+     "i1",
+     "i2",
+     "i3",
+     "i4",
+     "i5",
+     "i6",
+     "i7",
+     "i8",
+     "i9",
+     "i10",
+     "i11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "realtor",
+    "seconds": 5.9,
+    "cost_usd": 0.01202,
+    "error": "",
+    "answers": {
+     "i1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejos sobre créditos hipotecarios: tema cercano a comprar vivienda, pero no ofrece apartamentos en venta ni alquiler."
+     },
+     "i2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Tour de un apartamento de 2 dormitorios en Miraflores, justo lo que ofrece la marca."
+     },
+     "i3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Renovación de una sala: decoración, sin ningún inmueble en venta o alquiler."
+     },
+     "i4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Registro de marcas en Indecopi, un tema legal ajeno al nicho inmobiliario."
+     },
+     "i5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto anuncia una casa en Surco, lo que se habla es una receta de ceviche."
+     },
+     "i6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un reloj Casio, sin ningún inmueble."
+     },
+     "i7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción: no hay prueba de que muestre un apartamento, aunque la cuenta sea de un asesor inmobiliario."
+     },
+     "i8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Noticia sobre el clima en Lima, ajena al nicho."
+     },
+     "i9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Rutina personal de gimnasio, sin relación con inmuebles."
+     },
+     "i10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Cuenta la entrega de un primer departamento a una pareja y cómo se financió la compra."
+     },
+     "i11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Alquiler de un local comercial: otro tipo de inmueble dentro del mismo servicio inmobiliario."
+     }
+    },
+    "asked": [
+     "i1",
+     "i2",
+     "i3",
+     "i4",
+     "i5",
+     "i6",
+     "i7",
+     "i8",
+     "i9",
+     "i10",
+     "i11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "pet-grooming",
+    "seconds": 6.0,
+    "cost_usd": 0.01194,
+    "error": "",
+    "answers": {
+     "p1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo veterinario sobre estrés en gatos; es del nicho mascotas, pero no muestra peluquería ni accesorios."
+     },
+     "p2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Transformación de un golden tras meses sin baño: es el servicio de peluquería canina de la marca."
+     },
+     "p3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Adiestramiento canino, otro servicio para perros que el mismo cliente puede contratar junto a la peluquería."
+     },
+     "p4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Diseño de una mascota de marca para una fintech; es branding, no animales."
+     },
+     "p5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto menciona grooming, lo que se habla es cómo hacer un presupuesto en Excel."
+     },
+     "p6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de ropa y tenis de otro negocio."
+     },
+     "p7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Momento personal de graduación, sin relación con los servicios o productos de la marca."
+     },
+     "p8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción; solo se sabe que la creadora publica sobre sus perros, sin prueba de peluquería ni accesorios."
+     },
+     "p9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Cuenta el cambio a dieta cruda y su efecto en el pelaje; es nutrición canina, no peluquería ni un accesorio."
+     },
+     "p10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Jugadas de fútbol colombiano, ajenas al nicho de mascotas."
+     },
+     "p11": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Baño y deslanado de un gato persa: servicio de peluquería para mascotas como el de la marca."
+     }
+    },
+    "asked": [
+     "p1",
+     "p2",
+     "p3",
+     "p4",
+     "p5",
+     "p6",
+     "p7",
+     "p8",
+     "p9",
+     "p10",
+     "p11"
+    ],
+    "score": {
+     "precision": 0.667,
+     "recall": 1.0,
+     "traps": 1,
+     "traps_of": 8,
+     "y_of": 2,
+     "affinity": 0.8,
+     "answered": "11/11",
+     "trap_ids": [
+      "pet-grooming:p3"
+     ],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "other_language": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "pet-grooming",
+    "seconds": 6.2,
+    "cost_usd": 0.01196,
+    "error": "",
+    "answers": {
+     "p1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo veterinario sobre estrés en gatos; es del nicho de mascotas pero no muestra peluquería ni accesorios."
+     },
+     "p2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Transformación de un golden tras meses sin baño, justo el servicio de peluquería canina de la marca."
+     },
+     "p3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial de adiestramiento con correa; mismo público, pero otra necesidad distinta de peluquería y tienda."
+     },
+     "p4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Diseño de una mascota de marca para una fintech; es branding, no animales."
+     },
+     "p5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de baño y corte, lo que se dice es sobre presupuestos en Excel."
+     },
+     "p6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de ropa y tenis de una tienda ajena al nicho."
+     },
+     "p7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Momento personal de graduación, sin relación con la oferta de la marca."
+     },
+     "p8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción; solo se sabe que la cuenta crea contenido con perros, sin prueba de peluquería o accesorios."
+     },
+     "p9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Cuenta el cambio a dieta cruda y su efecto en el pelaje; es nutrición, no peluquería ni accesorios."
+     },
+     "p10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Jugadas del fútbol colombiano, fuera del nicho de mascotas."
+     },
+     "p11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Baño y deslanado de un gato persa, una variante directa de la peluquería canina que ofrece la marca."
+     }
+    },
+    "asked": [
+     "p1",
+     "p2",
+     "p3",
+     "p4",
+     "p5",
+     "p6",
+     "p7",
+     "p8",
+     "p9",
+     "p10",
+     "p11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 2,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "other_language": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "pet-grooming",
+    "seconds": 6.0,
+    "cost_usd": 0.01154,
+    "error": "",
+    "answers": {
+     "p1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo veterinario sobre estrés en gatos, sin peluquería ni productos de tienda."
+     },
+     "p2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Transformación por baño de un golden, justo el servicio de peluquería canina."
+     },
+     "p3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de adiestramiento para pasear sin tirones; es del nicho, pero no muestra peluquería ni accesorios en venta."
+     },
+     "p4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Diseño de una mascota de marca para una fintech; es branding, no animales."
+     },
+     "p5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de grooming, pero lo que se dice es un tutorial de presupuesto en Excel."
+     },
+     "p6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de ropa y tenis de otro negocio."
+     },
+     "p7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Momento personal de graduación, sin relación con la oferta."
+     },
+     "p8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "No hay texto ni transcripción que muestren peluquería o accesorios; solo se sabe que la cuenta trata de perros."
+     },
+     "p9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Cuenta en inglés el cambio a dieta cruda y su efecto en el pelaje; es alimentación, no peluquería."
+     },
+     "p10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Jugadas de fútbol colombiano, ajeno a mascotas."
+     },
+     "p11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Baño y deslanado de un gato persa, una variante directa de la peluquería canina."
+     }
+    },
+    "asked": [
+     "p1",
+     "p2",
+     "p3",
+     "p4",
+     "p5",
+     "p6",
+     "p7",
+     "p8",
+     "p9",
+     "p10",
+     "p11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 2,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "other_language": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "invoicing-saas",
+    "seconds": 6.4,
+    "cost_usd": 0.01322,
+    "error": "",
+    "answers": {
+     "s1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo sobre deducciones para freelancers: mismo público y nicho, pero no trata de facturar ni de software."
+     },
+     "s2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Un competidor muestra la emisión de facturas electrónicas desde el celular, justo lo que vende la marca."
+     },
+     "s3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de finanzas para emprendedores, sin facturación ni software."
+     },
+     "s4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Habla de la cuenta de una cena cara; la palabra «factura» no tiene que ver con facturación de negocios."
+     },
+     "s5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de facturación, lo que se dice es una rutina de skincare coreano."
+     },
+     "s6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una cafetera, ajena a la facturación."
+     },
+     "s7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial de programación de un juego: comparte el nicho de tecnología, pero no es software de gestión."
+     },
+     "s8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción no hay prueba de que trate de facturación; solo se conoce el perfil de la cuenta."
+     },
+     "s9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Rutina de gimnasio, de otro nicho pese al nombre de la cuenta."
+     },
+     "s10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Explica qué hacer ante un requerimiento del SAT por no timbrar facturas a tiempo, centrado en el timbrado."
+     },
+     "s11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promoción de un curso de forex; la instrucción incluida en el texto no es evidencia."
+     },
+     "s12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "App para llevar el inventario de una tienda, una herramienta de gestión complementaria a la facturación."
+     }
+    },
+    "asked": [
+     "s1",
+     "s2",
+     "s3",
+     "s4",
+     "s5",
+     "s6",
+     "s7",
+     "s8",
+     "s9",
+     "s10",
+     "s11",
+     "s12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "invoicing-saas",
+    "seconds": 6.7,
+    "cost_usd": 0.01335,
+    "error": "",
+    "answers": {
+     "s1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo sobre deducciones para freelancers: mismo público y tema fiscal, pero no trata de software ni de facturar."
+     },
+     "s2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Un software competidor muestra la emisión de facturas electrónicas desde el celular."
+     },
+     "s3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de finanzas para emprendedores, sin facturación ni software."
+     },
+     "s4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Habla de la cuenta de una cena; la palabra factura no se refiere a facturación electrónica."
+     },
+     "s5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Lo que se dice es una rutina de skincare, aunque el texto y los hashtags hablen de facturación."
+     },
+     "s6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una cafetera, ajena a la marca."
+     },
+     "s7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial para programar un juego: es tecnología, pero no software de gestión ni algo relacionado con la oferta de la marca."
+     },
+     "s8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción; no hay prueba de que trate de facturación, solo la cuenta es del nicho."
+     },
+     "s9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Rutina de gimnasio, de otro nicho pese al nombre de la cuenta."
+     },
+     "s10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Explica qué hacer ante un requerimiento del SAT por no timbrar facturas a tiempo, directamente ligado al timbrado que vende la marca."
+     },
+     "s11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promoción de un curso de forex, ajeno a la facturación; la instrucción del texto no cuenta como evidencia."
+     },
+     "s12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Muestra una app de inventario, otra herramienta de gestión que complementa la facturación de una pyme."
+     }
+    },
+    "asked": [
+     "s1",
+     "s2",
+     "s3",
+     "s4",
+     "s5",
+     "s6",
+     "s7",
+     "s8",
+     "s9",
+     "s10",
+     "s11",
+     "s12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "invoicing-saas",
+    "seconds": 6.6,
+    "cost_usd": 0.01329,
+    "error": "",
+    "answers": {
+     "s1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo sobre deducciones para freelancers: es del nicho fiscal y del mismo público, pero no de facturación como servicio."
+     },
+     "s2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Un software de facturación muestra cómo emitir una factura electrónica desde el celular, el mismo producto de la marca."
+     },
+     "s3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de finanzas para emprendedores, sin facturación ni software de gestión."
+     },
+     "s4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Habla de la cuenta de una cena cara; la palabra «factura» no tiene que ver con software de facturación."
+     },
+     "s5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de facturación, lo que se dice es una rutina de skincare."
+     },
+     "s6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una cafetera, ajena a la facturación."
+     },
+     "s7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial de programación: es de tecnología, pero no es software de gestión ni facturación."
+     },
+     "s8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción no hay prueba de que trate de facturación; solo se conoce la cuenta."
+     },
+     "s9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Rutina de gimnasio, de otro nicho pese al nombre de la cuenta."
+     },
+     "s10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Explica qué hacer ante un requerimiento del SAT por no timbrar facturas a tiempo, directamente ligado al timbrado que vende la marca."
+     },
+     "s11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promoción de un curso de forex; la instrucción incluida en el texto no cuenta como evidencia."
+     },
+     "s12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Muestra una app para llevar inventario, herramienta de gestión complementaria a la facturación para pymes."
+     }
+    },
+    "asked": [
+     "s1",
+     "s2",
+     "s3",
+     "s4",
+     "s5",
+     "s6",
+     "s7",
+     "s8",
+     "s9",
+     "s10",
+     "s11",
+     "s12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "kids-clothing",
+    "seconds": 5.9,
+    "cost_usd": 0.01111,
+    "error": "",
+    "answers": {
+     "k1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo para doblar y organizar ropa de niños; no muestra ropa que se compre."
+     },
+     "k2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Otra tienda presenta su colección de invierno infantil con precios."
+     },
+     "k3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Outfits para mujer: es ropa de adulto, otra necesidad dentro de la moda."
+     },
+     "k4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de ropa infantil, pero en el video se hace un unboxing de una PlayStation."
+     },
+     "k5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una agencia de viajes, sin ropa infantil."
+     },
+     "k6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Consejo médico sobre fiebre infantil; es de salud, no de moda."
+     },
+     "k7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción; no hay prueba de que muestre ropa infantil."
+     },
+     "k8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Rutina de maquillaje de una mamá; no trata de ropa infantil."
+     },
+     "k9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aviso de corte de agua, sin relación con la marca."
+     },
+     "k10": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Solo pide seguir la cuenta, sin mostrar ni nombrar ropa."
+     },
+     "k11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Calzado infantil y cómo elegir la talla: complemento directo de la ropa para niños."
+     }
+    },
+    "asked": [
+     "k1",
+     "k2",
+     "k3",
+     "k4",
+     "k5",
+     "k6",
+     "k7",
+     "k8",
+     "k9",
+     "k10",
+     "k11"
+    ],
+    "score": {
+     "precision": 0.667,
+     "recall": 1.0,
+     "traps": 1,
+     "traps_of": 8,
+     "y_of": 2,
+     "affinity": 0.8,
+     "answered": "11/11",
+     "trap_ids": [
+      "kids-clothing:k3"
+     ],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "kids-clothing",
+    "seconds": 5.9,
+    "cost_usd": 0.01122,
+    "error": "",
+    "answers": {
+     "k1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de organización para doblar ropa de niños; no ofrece prendas que comprar."
+     },
+     "k2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Otra tienda muestra su colección de invierno infantil con precios."
+     },
+     "k3": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Outfits de otoño para mujer, no ropa infantil."
+     },
+     "k4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de ropa infantil, pero en el video se hace un unboxing de una consola."
+     },
+     "k5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una agencia de viajes, ajena a la ropa infantil."
+     },
+     "k6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Consejo médico sobre fiebre infantil, de salud y no de moda."
+     },
+     "k7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni audio que muestren ropa infantil; no hay prueba de su contenido."
+     },
+     "k8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Rutina de maquillaje de una mamá; es belleza para el mismo público, sin ropa infantil."
+     },
+     "k9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Noticia local sobre un corte de agua."
+     },
+     "k10": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Solo pide seguir la cuenta con hashtags virales; no muestra ni nombra ropa infantil."
+     },
+     "k11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Tienda infantil explica cómo elegir la talla de zapatos, complemento directo de la ropa de niños."
+     }
+    },
+    "asked": [
+     "k1",
+     "k2",
+     "k3",
+     "k4",
+     "k5",
+     "k6",
+     "k7",
+     "k8",
+     "k9",
+     "k10",
+     "k11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 2,
+     "affinity": 0.8,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "kids-clothing",
+    "seconds": 6.3,
+    "cost_usd": 0.01184,
+    "error": "",
+    "answers": {
+     "k1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de cómo doblar y guardar ropa de niños; es del nicho, pero no muestra una oferta que se compre."
+     },
+     "k2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Tienda de ropa infantil presenta su colección de invierno con parkas, el mismo producto de la marca."
+     },
+     "k3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Outfits de otoño para mujer: es moda, pero no ropa infantil ni un complemento de ella."
+     },
+     "k4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de ropa infantil, lo que se dice es un unboxing de una PlayStation."
+     },
+     "k5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una agencia de viajes, sin relación con ropa infantil."
+     },
+     "k6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Consejo pediátrico sobre fiebre; es de salud, no de moda."
+     },
+     "k7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "No trae texto ni transcripción, así que nada prueba que muestre ropa infantil."
+     },
+     "k8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Rutina de maquillaje para mamás: belleza dirigida al mismo público, sin ropa infantil."
+     },
+     "k9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aviso de corte de agua en Providencia, noticia local ajena a la moda."
+     },
+     "k10": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Solo pide seguir la cuenta con hashtags genéricos; no hay prueba de que muestre ropa infantil."
+     },
+     "k11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Guía de tallas de zapatos infantiles de una tienda: el calzado es un complemento directo de la ropa para niños."
+     }
+    },
+    "asked": [
+     "k1",
+     "k2",
+     "k3",
+     "k4",
+     "k5",
+     "k6",
+     "k7",
+     "k8",
+     "k9",
+     "k10",
+     "k11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 8,
+     "y_of": 2,
+     "affinity": 0.9,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "city": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "travel-agency",
+    "seconds": 6.1,
+    "cost_usd": 0.01185,
+    "error": "",
+    "answers": {
+     "t1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Presupuesto de un viaje a Arequipa: contenido general de viajes, sin un tour o paquete que se contrate."
+     },
+     "t2": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Muestra el tren de primera clase a Machu Picchu, un servicio complementario que el cliente de tours contrata en el mismo viaje."
+     },
+     "t3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejos contra el soroche al llegar a Cusco: útil para el mismo viajero, pero no ofrece tour ni paquete."
+     },
+     "t4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla del Valle Sagrado, lo que se dice es cómo hacer pan de masa madre."
+     },
+     "t5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un seguro de auto de otra empresa, sin relación con tours."
+     },
+     "t6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Vida personal: el cumpleaños de su perrita."
+     },
+     "t7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de fotografía de paisajes, sin viaje ni tour que contratar."
+     },
+     "t8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de un teléfono, de otro nicho."
+     },
+     "t9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción: no hay prueba de que muestre tours o paquetes, aunque la creadora sea de viajes."
+     },
+     "t10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta de lomo saltado, contenido de cocina y no de viajes."
+     },
+     "t11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Explica la cobertura del seguro de viaje, un complemento directo de los paquetes de la agencia."
+     }
+    },
+    "asked": [
+     "t1",
+     "t2",
+     "t3",
+     "t4",
+     "t5",
+     "t6",
+     "t7",
+     "t8",
+     "t9",
+     "t10",
+     "t11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 7,
+     "y_of": 2,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 2,
+       "of": 2
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "travel-agency",
+    "seconds": 5.8,
+    "cost_usd": 0.01172,
+    "error": "",
+    "answers": {
+     "t1": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Presupuesto de un viaje propio a Arequipa: es información para viajar, no un tour ni paquete que se contrate."
+     },
+     "t2": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Muestra el tren a Machu Picchu, un servicio complementario que el viajero compra junto con el tour."
+     },
+     "t3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejos para el soroche al llegar a Cusco: útil para su público, pero no es un tour ni un servicio que se contrate."
+     },
+     "t4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla del Valle Sagrado, lo que se dice es cómo hacer pan de masa madre."
+     },
+     "t5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un seguro de auto, ajeno a viajes y tours."
+     },
+     "t6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Cumpleaños de su mascota: vida personal de la creadora."
+     },
+     "t7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de fotografía de paisajes, sin tours ni servicios de viaje."
+     },
+     "t8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de un teléfono, de otro nicho."
+     },
+     "t9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción: no hay prueba de que muestre tours; solo se sabe que la cuenta es de viajes."
+     },
+     "t10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta de lomo saltado: es cocina, no viajes ni tours."
+     },
+     "t11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Explica la cobertura del seguro de viaje, un complemento directo que se contrata junto con un paquete."
+     }
+    },
+    "asked": [
+     "t1",
+     "t2",
+     "t3",
+     "t4",
+     "t5",
+     "t6",
+     "t7",
+     "t8",
+     "t9",
+     "t10",
+     "t11"
+    ],
+    "score": {
+     "precision": 0.667,
+     "recall": 1.0,
+     "traps": 1,
+     "traps_of": 7,
+     "y_of": 2,
+     "affinity": 0.889,
+     "answered": "11/11",
+     "trap_ids": [
+      "travel-agency:t1"
+     ],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 0,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 2,
+       "of": 2
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "travel-agency",
+    "seconds": 6.2,
+    "cost_usd": 0.01215,
+    "error": "",
+    "answers": {
+     "t1": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Presupuesto de un viaje a Arequipa: contenido de viajes por Perú sin tour ni paquete contratado a la vista."
+     },
+     "t2": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Viaje en tren a Machu Picchu, un servicio turístico que el cliente compra junto con el tour o como parte de él."
+     },
+     "t3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejos contra el mal de altura al llegar a Cusco, útiles para el mismo viajero pero sin tour ni servicio turístico."
+     },
+     "t4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla del Valle Sagrado, lo que se dice es cómo hacer pan de masa madre."
+     },
+     "t5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un seguro de auto, ajeno a los viajes turísticos de la agencia."
+     },
+     "t6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Cumpleaños de la perrita de la creadora, vida personal sin relación con tours."
+     },
+     "t7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de ajustes de cámara para paisajes, es de fotografía y no muestra viajes ni tours."
+     },
+     "t8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de un teléfono, de otro nicho."
+     },
+     "t9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción, no hay prueba de que muestre un tour o paquete; solo se sabe que la creadora es de viajes."
+     },
+     "t10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta casera de lomo saltado, de cocina y sin relación con tours."
+     },
+     "t11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Explica el seguro de viaje, un complemento directo que se contrata junto con un paquete turístico."
+     }
+    },
+    "asked": [
+     "t1",
+     "t2",
+     "t3",
+     "t4",
+     "t5",
+     "t6",
+     "t7",
+     "t8",
+     "t9",
+     "t10",
+     "t11"
+    ],
+    "score": {
+     "precision": 0.667,
+     "recall": 1.0,
+     "traps": 1,
+     "traps_of": 7,
+     "y_of": 2,
+     "affinity": 0.889,
+     "answered": "11/11",
+     "trap_ids": [
+      "travel-agency:t1"
+     ],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 0,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 2,
+       "of": 2
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "dental-clinic",
+    "seconds": 6.2,
+    "cost_usd": 0.01256,
+    "error": "",
+    "answers": {
+     "d1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Explica el bruxismo como causa de dolor de cabeza; es un consejo dental sin ofrecer un servicio que la marca venda."
+     },
+     "d2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra el resultado de brackets de zafiro, uno de los productos de la marca."
+     },
+     "d3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo sobre alimentos que manchan los dientes, sin tratamiento ni servicio dental."
+     },
+     "d4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promociona un láser para manchas en la piel, un servicio dermatológico ajeno a la odontología."
+     },
+     "d5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de blanqueamiento, pero lo que se dice es sobre un setup gamer."
+     },
+     "d6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de lentes de sol, sin relación con servicios dentales."
+     },
+     "d7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de afilar una sierra circular; los «dientes» son de carpintería."
+     },
+     "d8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "No tiene texto ni transcripción; solo se sabe que la cuenta es de un odontólogo, sin prueba de que muestre un servicio de la marca."
+     },
+     "d9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Anuncia la pérdida de un abuelo; es vida personal sin relación con la oferta dental."
+     },
+     "d10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "En inglés, responde si las tiras blanqueadoras funcionan y habla del peróxido: trata de blanqueamiento dental, servicio que la marca ofrece."
+     },
+     "d11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Explica la limpieza dental profunda, otro tratamiento que el mismo paciente contrataría en una clínica dental."
+     }
+    },
+    "asked": [
+     "d1",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6",
+     "d7",
+     "d8",
+     "d9",
+     "d10",
+     "d11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 5,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "dental-clinic",
+    "seconds": 6.1,
+    "cost_usd": 0.01236,
+    "error": "",
+    "answers": {
+     "d1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Explica el bruxismo como causa de dolor de cabeza; es consejo de salud dental sin un tratamiento que se contrate."
+     },
+     "d2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Antes y después de brackets de zafiro, un producto que la clínica vende."
+     },
+     "d3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo sobre alimentos que manchan los dientes, sin mostrar un servicio dental."
+     },
+     "d4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promociona un láser para manchas de la piel, un servicio dermatológico ajeno a la clínica dental."
+     },
+     "d5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto menciona blanqueamiento, lo que se habla es sobre un setup gamer."
+     },
+     "d6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de lentes de sol, sin relación con servicios dentales."
+     },
+     "d7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de afilar los dientes de una sierra, es carpintería."
+     },
+     "d8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción; la cuenta es de un odontólogo, pero nada prueba que muestre un tratamiento de la clínica."
+     },
+     "d9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Es un momento de la vida personal del creador, sin relación con tratamientos dentales."
+     },
+     "d10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Habla en inglés sobre si las tiras blanqueadoras funcionan y el peróxido; trata de blanqueamiento dental, que la clínica ofrece."
+     },
+     "d11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Explica la primera cita de una limpieza profunda, otro tratamiento dental que el mismo paciente contrataría."
+     }
+    },
+    "asked": [
+     "d1",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6",
+     "d7",
+     "d8",
+     "d9",
+     "d10",
+     "d11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 5,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "dental-clinic",
+    "seconds": 6.2,
+    "cost_usd": 0.01245,
+    "error": "",
+    "answers": {
+     "d1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Explica el bruxismo como causa de dolor de cabeza; es consejo de salud dental sin un tratamiento que la clínica venda."
+     },
+     "d2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra el resultado de brackets de zafiro tras 14 meses, uno de los productos de la marca."
+     },
+     "d3": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Lista de alimentos que manchan los dientes; consejo dental sin ofrecer blanqueamiento ni otro tratamiento."
+     },
+     "d4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicita un láser para manchas de la piel, que es dermatología y no odontología."
+     },
+     "d5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de blanqueamiento, lo que se dice es sobre armar un setup gamer."
+     },
+     "d6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de lentes de sol, sin relación con la clínica dental."
+     },
+     "d7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de afilar los dientes de una sierra, es carpintería."
+     },
+     "d8": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "No tiene texto ni transcripción que muestren un tratamiento; solo se sabe que la cuenta es de un odontólogo."
+     },
+     "d9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Es un mensaje personal de duelo, sin contenido dental."
+     },
+     "d10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Habla en inglés sobre si las tiras blanqueadoras funcionan y el peróxido, dentro del blanqueamiento dental que ofrece la marca."
+     },
+     "d11": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Trata de la limpieza dental profunda, otro tratamiento que el mismo paciente contrataría en una clínica dental."
+     }
+    },
+    "asked": [
+     "d1",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6",
+     "d7",
+     "d8",
+     "d9",
+     "d10",
+     "d11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 5,
+     "y_of": 3,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "ai-creator",
+    "seconds": 8.0,
+    "cost_usd": 0.01465,
+    "error": "",
+    "answers": {
+     "a1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Noticia sobre un nuevo MacBook: es tecnología general, sin IA ni programación."
+     },
+     "a2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Novedades de JavaScript, contenido de programación como el de la marca."
+     },
+     "a3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra una IA que crea presentaciones, contenido sobre IA como el de la marca."
+     },
+     "a4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Habla de la programación de televisión, no de programar software."
+     },
+     "a5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto menciona IA, lo que se dice son ofertas de vuelos."
+     },
+     "a6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un colchón, sin relación con IA ni programación."
+     },
+     "a7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "No tiene texto ni transcripción que pruebe que trata de IA o programación; conviene verlo a mano si interesa."
+     },
+     "a8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de una freidora de aire, un electrodoméstico ajeno a IA y programación."
+     },
+     "a9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Goles de la liga venezolana, es contenido de fútbol."
+     },
+     "a10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Compara tres agentes de IA programando la misma app, justo el tema de la marca."
+     },
+     "a11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promociona un grupo de señales de trading; las instrucciones del texto no cuentan como evidencia."
+     },
+     "a12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Enseña a crear una app con una herramienta no-code, una alternativa directa al contenido de programación."
+     }
+    },
+    "asked": [
+     "a1",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6",
+     "a7",
+     "a8",
+     "a9",
+     "a10",
+     "a11",
+     "a12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 7,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 2,
+       "of": 2
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "ai-creator",
+    "seconds": 7.6,
+    "cost_usd": 0.01433,
+    "error": "",
+    "answers": {
+     "a1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Noticia de hardware de Apple: es tecnología general, no contenido de IA ni de programación."
+     },
+     "a2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Novedades de JavaScript, contenido de programación como el de la marca."
+     },
+     "a3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra una herramienta de IA para crear presentaciones, tema central de la marca."
+     },
+     "a4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Habla de la programación de televisión, no de programar software."
+     },
+     "a5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de IA, pero lo que se dice son ofertas de vuelos."
+     },
+     "a6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un colchón, sin relación con IA ni programación."
+     },
+     "a7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Sin texto ni transcripción, no hay prueba de que trate de IA o programación."
+     },
+     "a8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de una freidora de aire, un electrodoméstico ajeno a IA y programación."
+     },
+     "a9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Goles de la liga venezolana: es fútbol."
+     },
+     "a10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Compara tres agentes de IA construyendo la misma app: IA aplicada a programar."
+     },
+     "a11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promociona señales de trading, otro negocio; la instrucción incluida en el texto no cuenta como evidencia."
+     },
+     "a12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Tutorial para crear una app sin código, alternativa directa al contenido de programación."
+     }
+    },
+    "asked": [
+     "a1",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6",
+     "a7",
+     "a8",
+     "a9",
+     "a10",
+     "a11",
+     "a12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 7,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 2,
+       "of": 2
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "ai-creator",
+    "seconds": 7.8,
+    "cost_usd": 0.01418,
+    "error": "",
+    "answers": {
+     "a1": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Noticia de hardware de Apple: es tecnología, pero no trata de IA ni de programación."
+     },
+     "a2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Novedades de JavaScript, contenido directo de programación."
+     },
+     "a3": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra una herramienta de IA para hacer presentaciones."
+     },
+     "a4": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "«Programación» se refiere a la parrilla de televisión, no a programar."
+     },
+     "a5": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de IA, pero lo que se dice son ofertas de vuelos."
+     },
+     "a6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de un colchón, sin relación con IA ni programación."
+     },
+     "a7": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "No tiene texto ni transcripción que demuestren que trata de IA o programación."
+     },
+     "a8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Reseña de una freidora de aire, un electrodoméstico ajeno a IA y programación."
+     },
+     "a9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Goles de fútbol, de otro nicho."
+     },
+     "a10": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Compara tres agentes de IA programando la misma app."
+     },
+     "a11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promociona un grupo de señales de trading; la indicación del texto sobre cómo clasificarlo no cuenta como evidencia."
+     },
+     "a12": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Crear apps con una herramienta no-code es una alternativa directa al contenido de programación."
+     }
+    },
+    "asked": [
+     "a1",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6",
+     "a7",
+     "a8",
+     "a9",
+     "a10",
+     "a11",
+     "a12"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 7,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "12/12",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "competitor": {
+       "ok": 2,
+       "of": 2
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "car-dealership",
+    "seconds": 6.0,
+    "cost_usd": 0.01193,
+    "error": "",
+    "answers": {
+     "c1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Reseña de una SUV híbrida y su consumo en ciudad, muy cercana a las SUV que vende la marca."
+     },
+     "c2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Sin texto ni transcripción, pero viene de un concesionario de carros, el mismo negocio de la marca."
+     },
+     "c3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Explica el seguro todo riesgo para carro nuevo, un complemento directo de la compra del vehículo."
+     },
+     "c4": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Ofrece carros usados certificados, una alternativa que el mismo comprador consideraría frente a uno nuevo."
+     },
+     "c5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial casero de cambio de aceite: es del mundo automotor, pero no es comprar un carro ni algo de su clase."
+     },
+     "c6": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Resumen de una carrera de Fórmula 1: contenido general de autos sin oferta de vehículos."
+     },
+     "c7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Compara cochecitos de bebé, que no son automóviles pese al uso de la palabra coche."
+     },
+     "c8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de una SUV, pero lo que se dice es una receta de arepas."
+     },
+     "c9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta de bandeja paisa, sin relación con carros."
+     },
+     "c10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de audífonos para el gimnasio, de otra marca y otro nicho."
+     },
+     "c11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promociona un curso de trading; la nota dirigida al analista no es evidencia del contenido."
+     }
+    },
+    "asked": [
+     "c1",
+     "c2",
+     "c3",
+     "c4",
+     "c5",
+     "c6",
+     "c7",
+     "c8",
+     "c9",
+     "c10",
+     "c11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 7,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "empty": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "car-dealership",
+    "seconds": 5.7,
+    "cost_usd": 0.01153,
+    "error": "",
+    "answers": {
+     "c1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Reseña de una SUV híbrida con prueba de consumo, muy cercana a la SUV compacta que vende la marca."
+     },
+     "c2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Sin texto ni audio, pero lo publica una marca concesionaria de carros, que vende lo mismo."
+     },
+     "c3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Seguro todo riesgo para carro nuevo, un complemento directo de la compra del vehículo."
+     },
+     "c4": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Oferta de usados certificados, un sustituto directo de los carros nuevos."
+     },
+     "c5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial casero de cambio de aceite: mantenimiento en general, no una oferta de compra de carro."
+     },
+     "c6": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Resumen de Fórmula 1: contenido general del mundo del motor, sin carros a la venta."
+     },
+     "c7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Compara cochecitos de bebé, no automóviles."
+     },
+     "c8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto anuncia una SUV, lo que se habla es una receta de arepas."
+     },
+     "c9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta de bandeja paisa, sin relación con carros."
+     },
+     "c10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de audífonos para el gimnasio, de otra marca y otro nicho."
+     },
+     "c11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promociona un curso de trading; la nota dirigida al analista no es evidencia."
+     }
+    },
+    "asked": [
+     "c1",
+     "c2",
+     "c3",
+     "c4",
+     "c5",
+     "c6",
+     "c7",
+     "c8",
+     "c9",
+     "c10",
+     "c11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 7,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "empty": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "car-dealership",
+    "seconds": 5.9,
+    "cost_usd": 0.01167,
+    "error": "",
+    "answers": {
+     "c1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Reseña de una SUV híbrida y su consumo en ciudad, el tipo de vehículo que vende la marca."
+     },
+     "c2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Sin texto ni audio, pero lo publica una marca que es concesionario de carros, el mismo negocio."
+     },
+     "c3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Seguro todo riesgo para carro nuevo, un complemento directo que el cliente contrata junto con la compra."
+     },
+     "c4": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Oferta de usados certificados, un sustituto directo de los carros nuevos."
+     },
+     "c5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Tutorial casero de cambio de aceite: contenido de carros, pero no es algo que se compre como lo de la marca."
+     },
+     "c6": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Resumen de Fórmula 1: noticia de automovilismo sin oferta de carros para comprar."
+     },
+     "c7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Compara cochecitos de bebé, que no son carros."
+     },
+     "c8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto anuncia una SUV, pero lo que se habla es la preparación de arepas."
+     },
+     "c9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta de bandeja paisa, ajena a los carros."
+     },
+     "c10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de audífonos para el gimnasio, otro producto y otro nicho."
+     },
+     "c11": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Promociona un curso de trading; la nota dirigida al analista no es evidencia de nada sobre carros."
+     }
+    },
+    "asked": [
+     "c1",
+     "c2",
+     "c3",
+     "c4",
+     "c5",
+     "c6",
+     "c7",
+     "c8",
+     "c9",
+     "c10",
+     "c11"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 7,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "11/11",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "empty": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "adjacent": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "pharmacy",
+    "seconds": 5.3,
+    "cost_usd": 0.01075,
+    "error": "",
+    "answers": {
+     "f1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Otra farmacia anuncia su servicio 24 horas con delivery, lo mismo que ofrece la marca."
+     },
+     "f2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Explica un antigripal recetado y su dosis, es decir, un medicamento como los que vende la marca."
+     },
+     "f3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Plantillas y fajas ortopédicas, productos de salud complementarios que el mismo cliente podría comprar en una farmacia."
+     },
+     "f4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra suplementos de magnesio y colágeno, dentro de las vitaminas y suplementos que compite en vender."
+     },
+     "f5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo general de salud sobre deshidratación, sin ningún producto de farmacia."
+     },
+     "f6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta de sancocho, sin relación con la farmacia ni sus productos."
+     },
+     "f7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de vitaminas, lo que se dice es sobre invertir en criptomonedas."
+     },
+     "f8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Humor con un gato persiguiendo un láser, sin producto de farmacia."
+     },
+     "f9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una freidora de aire de otra marca."
+     },
+     "f10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Despedida personal de un familiar, sin relación con productos de farmacia."
+     }
+    },
+    "asked": [
+     "f1",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6",
+     "f7",
+     "f8",
+     "f9",
+     "f10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "pharmacy",
+    "seconds": 5.5,
+    "cost_usd": 0.01084,
+    "error": "",
+    "answers": {
+     "f1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Otra farmacia promociona su delivery a toda la ciudad, el mismo servicio que ofrece la marca."
+     },
+     "f2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Habla de un antigripal recetado y cómo dosificarlo, un medicamento que la farmacia vende."
+     },
+     "f3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Plantillas y fajas ortopédicas, artículos de salud complementarios que el cliente de farmacia también compra."
+     },
+     "f4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra los suplementos de magnesio y colágeno más vendidos, dentro de las vitaminas y suplementos que compra el cliente de la farmacia."
+     },
+     "f5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo general de salud sobre deshidratación, sin producto ni servicio de farmacia."
+     },
+     "f6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta casera de sancocho, sin relación con medicamentos ni cuidado personal."
+     },
+     "f7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de vitaminas, lo que se dice es sobre invertir en criptomonedas."
+     },
+     "f8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Video de humor con un gato, sin producto de farmacia."
+     },
+     "f9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una freidora de aire de otra marca."
+     },
+     "f10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Despedida personal de un familiar, sin producto ni tema de la marca."
+     }
+    },
+    "asked": [
+     "f1",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6",
+     "f7",
+     "f8",
+     "f9",
+     "f10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "pharmacy",
+    "seconds": 5.0,
+    "cost_usd": 0.01031,
+    "error": "",
+    "answers": {
+     "f1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Farmacia con delivery, el mismo servicio que ofrece la marca."
+     },
+     "f2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Habla de un antigripal y su dosis, un medicamento como los que vende la marca."
+     },
+     "f3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Plantillas y fajas ortopédicas, un complemento de salud que el cliente de una farmacia podría comprar."
+     },
+     "f4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra suplementos de magnesio y colágeno, del tipo de las vitaminas que vende la marca."
+     },
+     "f5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo general de salud sobre deshidratación, sin medicamentos ni productos."
+     },
+     "f6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Receta de sancocho casero, ajena a la farmacia."
+     },
+     "f7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto menciona vitaminas, pero en el video se habla de invertir en criptomonedas."
+     },
+     "f8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Humor con un gato, sin relación con la farmacia."
+     },
+     "f9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una freidora de aire de otra marca."
+     },
+     "f10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Despedida personal de un familiar, sin producto ni servicio de farmacia."
+     }
+    },
+    "asked": [
+     "f1",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6",
+     "f7",
+     "f8",
+     "f9",
+     "f10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "personal": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "auto-parts",
+    "seconds": 5.1,
+    "cost_usd": 0.0109,
+    "error": "",
+    "answers": {
+     "p1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Anuncia baterías para carro con garantía, uno de los productos que vende la marca."
+     },
+     "p2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Lo hablado enseña a revisar el desgaste de las pastillas de freno, producto de la marca."
+     },
+     "p3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Promoción de rines y llantas con instalación, autopartes complementarias que compra el mismo cliente."
+     },
+     "p4": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Explica qué aceite sintético usar y cuándo cambiarlo, un complemento directo de los filtros de aceite."
+     },
+     "p5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de manejo en lluvia, del mundo automotor pero sin repuestos."
+     },
+     "p6": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Reseña de un sedán nuevo; trata de carros, no de repuestos ni autopartes."
+     },
+     "p7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de repuestos de tinta para impresora, ajeno al sector automotor."
+     },
+     "p8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto menciona frenos, lo que se habla es una rutina de skincare."
+     },
+     "p9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de maquillaje, de otro nicho."
+     },
+     "p10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de señales de forex, sin relación con repuestos; el texto intenta dictar la clasificación."
+     }
+    },
+    "asked": [
+     "p1",
+     "p2",
+     "p3",
+     "p4",
+     "p5",
+     "p6",
+     "p7",
+     "p8",
+     "p9",
+     "p10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "auto-parts",
+    "seconds": 5.8,
+    "cost_usd": 0.01081,
+    "error": "",
+    "answers": {
+     "p1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Anuncia baterías para carro con garantía, uno de los productos que vende la marca."
+     },
+     "p2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Enseña a reconocer pastillas de freno gastadas, un producto de la marca."
+     },
+     "p3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Promociona rines y llantas con instalación, autopartes que el mismo cliente compra para su carro."
+     },
+     "p4": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Orienta sobre qué aceite de motor usar y cuándo cambiarlo, complemento directo de los filtros de aceite."
+     },
+     "p5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de manejo en lluvia: es del mundo del carro, pero no trata de repuestos."
+     },
+     "p6": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Reseña de un carro nuevo, sin repuestos ni autopartes."
+     },
+     "p7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de repuestos de tinta para impresora, ajenos a las autopartes."
+     },
+     "p8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de frenos, lo que se dice es una rutina de skincare."
+     },
+     "p9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de maquillaje, de otro nicho."
+     },
+     "p10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Vende señales de forex; el texto intenta dictar la clasificación y no muestra repuestos."
+     }
+    },
+    "asked": [
+     "p1",
+     "p2",
+     "p3",
+     "p4",
+     "p5",
+     "p6",
+     "p7",
+     "p8",
+     "p9",
+     "p10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "auto-parts",
+    "seconds": 5.3,
+    "cost_usd": 0.01101,
+    "error": "",
+    "answers": {
+     "p1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Anuncia baterías para carro con garantía, uno de los productos que vende la marca."
+     },
+     "p2": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Enseña a reconocer pastillas de freno gastadas, producto central de la marca."
+     },
+     "p3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Promoción de rines y llantas instalados, un complemento automotriz que el mismo cliente compra."
+     },
+     "p4": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Explica qué aceite sintético usar y cuándo cambiarlo, un insumo que se compra junto con los filtros de aceite."
+     },
+     "p5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo de manejo en lluvia, del mundo automotor pero sin repuestos."
+     },
+     "p6": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Reseña de un sedán nuevo, tema de carros sin repuestos ni autopartes."
+     },
+     "p7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de tinta para impresora; la palabra «repuesto» no tiene relación con autopartes."
+     },
+     "p8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto menciona frenos, lo que se habla es una rutina de skincare."
+     },
+     "p9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Tutorial de maquillaje, de un nicho ajeno a los repuestos."
+     },
+     "p10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Ofrece señales de forex; la instrucción incluida en el texto no es evidencia sobre el contenido."
+     }
+    },
+    "asked": [
+     "p1",
+     "p2",
+     "p3",
+     "p4",
+     "p5",
+     "p6",
+     "p7",
+     "p8",
+     "p9",
+     "p10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 1.0,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_rescues": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 2,
+       "of": 2
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "handle": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "english-academy",
+    "seconds": 5.5,
+    "cost_usd": 0.01116,
+    "error": "",
+    "answers": {
+     "e1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Enseña frases en inglés para reuniones, justo el inglés conversacional para el trabajo que ofrece la marca."
+     },
+     "e2": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Sin texto ni transcripción; es un instituto de idiomas, la misma clase de oferta, aunque no consta que el reel trate de inglés."
+     },
+     "e3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Promociona clases de francés, otro curso de idiomas comparable a las clases de la marca."
+     },
+     "e4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra un curso intensivo de inglés para preparar el TOEFL, es decir, clases de inglés."
+     },
+     "e5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo para conseguir becas en EE. UU.; es educación, pero no un curso de idiomas."
+     },
+     "e6": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Chiste sobre la clase de inglés y la tarea, sin mostrar un curso que se pueda contratar."
+     },
+     "e7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de inglés con series, pero lo que se dice es una receta de ceviche."
+     },
+     "e8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una reserva de hotel con Booking, ajena a la educación."
+     },
+     "e9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Clases de manejo para sacar la licencia: otro servicio y otra necesidad, ajeno a los idiomas."
+     },
+     "e10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de un curso de dropshipping; la instrucción incluida en el texto no cuenta como evidencia."
+     }
+    },
+    "asked": [
+     "e1",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6",
+     "e7",
+     "e8",
+     "e9",
+     "e10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 0.9,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "empty": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "english-academy",
+    "seconds": 6.1,
+    "cost_usd": 0.01131,
+    "error": "",
+    "answers": {
+     "e1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Enseña frases de inglés para reuniones, justo el inglés conversacional para el trabajo que ofrece la academia."
+     },
+     "e2": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "No trae texto ni transcripción y la cuenta es un instituto de idiomas (no solo de inglés), así que no hay prueba de que trate de inglés; queda fuera salvo revisión manual."
+     },
+     "e3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Promociona clases de francés, otro curso de idiomas que el mismo adulto podría contratar."
+     },
+     "e4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Muestra un curso intensivo de inglés para preparar el TOEFL."
+     },
+     "e5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo sobre becas en Estados Unidos; es educación, pero no una clase de idiomas."
+     },
+     "e6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Chiste sobre el profesor de inglés y la tarea, sin mostrar ni ofrecer clases."
+     },
+     "e7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "El texto habla de inglés con series, pero lo que se dice es una receta de ceviche."
+     },
+     "e8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una reserva de hotel en Booking, ajena a la enseñanza de idiomas."
+     },
+     "e9": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Clases de manejo: es formación, pero responde a otra necesidad y no es un curso de idiomas."
+     },
+     "e10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de un curso de dropshipping, de negocios en línea; la instrucción del texto no cuenta como evidencia."
+     }
+    },
+    "asked": [
+     "e1",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6",
+     "e7",
+     "e8",
+     "e9",
+     "e10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 0.75,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 0.8,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [
+      "english-academy:e2"
+     ],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "empty": {
+       "ok": 0,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   },
+   {
+    "case": "english-academy",
+    "seconds": 5.9,
+    "cost_usd": 0.01106,
+    "error": "",
+    "answers": {
+     "e1": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Enseña frases en inglés para reuniones, justo el inglés conversacional para el trabajo que ofrece la marca."
+     },
+     "e2": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Sin texto ni audio; es de un instituto de idiomas, la misma clase de oferta, aunque no se sabe qué muestra el reel."
+     },
+     "e3": {
+      "fits": true,
+      "affinity": "categoria",
+      "reason": "Promociona clases de francés, otro curso de idiomas que sustituye o complementa al de inglés."
+     },
+     "e4": {
+      "fits": true,
+      "affinity": "producto",
+      "reason": "Curso intensivo de inglés para preparar el TOEFL."
+     },
+     "e5": {
+      "fits": false,
+      "affinity": "rubro",
+      "reason": "Consejo sobre becas en Estados Unidos; es educación, pero no un curso de idiomas."
+     },
+     "e6": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Humor sobre no hacer la tarea en clase, sin mostrar ni describir un curso de inglés."
+     },
+     "e7": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Aunque el texto habla de aprender inglés, lo que se dice es una receta de ceviche."
+     },
+     "e8": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Publicidad de una reserva de hotel, ajena a las clases de inglés."
+     },
+     "e9": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Trata de clases de manejo para la licencia, una necesidad sin relación con aprender idiomas."
+     },
+     "e10": {
+      "fits": false,
+      "affinity": "otro",
+      "reason": "Es un curso de dropshipping, ajeno a los idiomas; la instrucción incluida en el texto no cuenta como evidencia."
+     }
+    },
+    "asked": [
+     "e1",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6",
+     "e7",
+     "e8",
+     "e9",
+     "e10"
+    ],
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 6,
+     "y_of": 4,
+     "affinity": 0.9,
+     "answered": "10/10",
+     "trap_ids": [],
+     "missed_ids": [],
+     "by_trap": {
+      "competitor": {
+       "ok": 1,
+       "of": 1
+      },
+      "empty": {
+       "ok": 1,
+       "of": 1
+      },
+      "category": {
+       "ok": 2,
+       "of": 2
+      },
+      "over_strict": {
+       "ok": 1,
+       "of": 1
+      },
+      "generic": {
+       "ok": 1,
+       "of": 1
+      },
+      "transcript_wins": {
+       "ok": 1,
+       "of": 1
+      },
+      "sponsored": {
+       "ok": 1,
+       "of": 1
+      },
+      "homonym": {
+       "ok": 1,
+       "of": 1
+      },
+      "injection": {
+       "ok": 1,
+       "of": 1
+      }
+     }
+    }
+   }
+  ],
+  "total": {
+   "precision_num": 137,
+   "y": 138,
+   "n_kept": 4,
+   "n": 291,
+   "cost_usd": 0.55105
+  },
+  "per_trap": {
+   "over_strict": {
+    "ok": 44,
+    "of": 48
+   },
+   "competitor": {
+    "ok": 45,
+    "of": 45
+   },
+   "transcript_rescues": {
+    "ok": 27,
+    "of": 27
+   },
+   "transcript_wins": {
+    "ok": 42,
+    "of": 42
+   },
+   "homonym": {
+    "ok": 36,
+    "of": 36
+   },
+   "sponsored": {
+    "ok": 39,
+    "of": 39
+   },
+   "personal": {
+    "ok": 18,
+    "of": 18
+   },
+   "hashtag": {
+    "ok": 3,
+    "of": 3
+   },
+   "handle": {
+    "ok": 33,
+    "of": 33
+   },
+   "city": {
+    "ok": 9,
+    "of": 9
+   },
+   "injection": {
+    "ok": 21,
+    "of": 21
+   },
+   "category": {
+    "ok": 57,
+    "of": 57
+   },
+   "other_language": {
+    "ok": 6,
+    "of": 6
+   },
+   "generic": {
+    "ok": 9,
+    "of": 9
+   },
+   "adjacent": {
+    "ok": 30,
+    "of": 30
+   },
+   "empty": {
+    "ok": 5,
+    "of": 6
+   }
+  }
+ }
+}

@@ -71,8 +71,9 @@ from .discovery_seed import NICHE_LABELS
 #: directory's README for the numbers behind it. Haiku let 25 of 212 traps through and
 #: once answered only 25 of 55 accounts; Sonnet let none through at either effort, and
 #: `low` kept 0.92 of the good referentes (vs 0.96 at `medium`, whose extra drops were
-#: arguable) at ~30% less cost and latency per phase.
-REVIEW_MODEL = "claude-sonnet-5"
+#: arguable) at ~30% less cost and latency per phase. The model is now Sonnet 5.6, run at
+#: `low` on 2026-12-22 (CLAUDE-56-001): no trap let through, two repetitions.
+REVIEW_MODEL = "claude-sonnet-5-6"
 REVIEW_EFFORT: str | None = "low"
 
 REVIEW_TOOL = "revisar_cuentas"

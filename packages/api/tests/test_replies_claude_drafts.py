@@ -86,6 +86,10 @@ def test_thinking_blocks_never_leak_into_the_draft() -> None:
         (_response(stop_reason="refusal"), "refused"),
         (_response(_text("Graci"), stop_reason="max_tokens"), "max_tokens"),
         (_response(_text("   ")), "empty"),
+        (
+            _response(_text("Graci"), stop_reason="schema_enforcement_failed"),
+            "schema_enforcement_failed",
+        ),
     ],
 )
 def test_unusable_answers_raise_instead_of_saving_a_bad_draft(

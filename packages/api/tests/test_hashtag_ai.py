@@ -254,7 +254,7 @@ def _classified(*rows: tuple[str, str, str, str]) -> list[Any]:
     return [_use(CLASSIFY_TOOL, {"results": results})]
 
 
-def test_classify_forces_its_tool_on_haiku_and_drops_what_it_was_not_asked() -> None:
+def test_classify_runs_haiku_at_low_effort_and_drops_what_it_was_not_asked() -> None:
     client = ScriptedClient(
         _classified(
             ("hamburguesas", "topic", "food_drink", ""),
@@ -273,9 +273,11 @@ def test_classify_forces_its_tool_on_haiku_and_drops_what_it_was_not_asked() -> 
         attribution=TEST_ATTRIBUTION,
     )
     call = client.calls[0]
-    assert call["model"] == CLASSIFY_MODEL
-    assert call["tool_choice"] == {"type": "tool", "name": CLASSIFY_TOOL}
-    assert "output_config" not in call
+    assert call["model"] == CLASSIFY_MODEL == "claude-haiku-5-5"
+    # the measured configuration: with an effort it thinks, so no forced tool call
+    assert call["output_config"] == {"effort": "low"}
+    assert call["tool_choice"] == {"type": "auto"}
+    assert call["max_tokens"] == 16000
     assert call["tools"][0]["strict"] is True
     assert [(r.tag, r.kind, r.niche, r.country_code) for r in results] == [
         ("hamburguesas", "topic", "food_drink", None),
