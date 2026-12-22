@@ -31,7 +31,7 @@ decisión lleva solo lo que él dijo; *(parte de la opción que eligió)* es tex
 | F0 | Firma | **ADR 52 firmado**: la arquitectura de su §2. |
 | F1 | Componente de precio (preg. 8) | El estilo de una marca **puede traer su propio componente de precio** (banderín, etiqueta, sello), como el de Bianki. La regla del 2026-11-14 (línea de texto, nunca pastilla ni botón) **sigue para los 7 diseños genéricos de `layer_still`**. El precio siempre sale del catálogo, nunca lo escribe el modelo; una pieza con precio nunca sale sin él. |
 | F2 | Segunda moneda (preg. 8) | La imagen puede mostrar el precio en una segunda moneda (la «REF 6,50» de Bianki) **solo si el negocio la tiene cargada**, como el dueño la escribió; nunca convertida con una tasa ni escrita por el modelo. El catálogo guarda **un solo precio** por producto [V, 2026-12-01, `catalog/models.py`]: hasta que exista un segundo precio, los flyers de Bianki salen **sin la línea «REF»**. *(nuestro)* La historia m-25195544 y su forma de guardarlo son propuesta nuestra para cumplir F2. |
-| F3 | Datos mínimos (preg. 1) | «solo logo, pues el brand kit debe extraer automático los colores y datos de la marca de sus redes sociales». Lo mínimo es **el logo**; colores y datos de la marca los saca la identidad de marca de sus redes. Sin productos cargados, las propuestas se muestran con **fotos de sus redes** («puede ser instagram o tiktok»). *(nuestro)* La pieza con precio aparece cuando exista un producto con precio. **Sin probar** con fotos de las redes: medición **m-25195545** antes de construir esa parte. Ticket del mismo día **m-25195038** (logo desde la foto de perfil): de una foto de perfil que no es un logo no se proponen colores ni logo, se pide subirlo. *(nuestro)* Que corra también para negocios existentes es consecuencia nuestra de F9; Facebook fuera por ahora por nuestra lectura de «Instagram o TikTok». |
+| F3 | Datos mínimos (preg. 1) | **Enmendada el 2026-12-22:** el logo sigue siendo obligatorio; las fotos de las redes se usan solo si hay ahí una foto limpia y propia de un producto (*(nuestro)* 1000 px o más); si no, **se le pide una al dueño antes de generar propuestas** y ninguna ronda pagada corre sin ella («Sí, pedírsela»; detalle en ADR 52, «Enmienda a F3»). Texto del 2026-12-01, reemplazado en lo que la contradiga: «solo logo, pues el brand kit debe extraer automático los colores y datos de la marca de sus redes sociales». Lo mínimo es **el logo**; colores y datos de la marca los saca la identidad de marca de sus redes. Sin productos cargados, las propuestas se muestran con **fotos de sus redes** («puede ser instagram o tiktok»). *(nuestro)* La pieza con precio aparece cuando exista un producto con precio. **Sin probar** con fotos de las redes: medición **m-25195545** antes de construir esa parte. Ticket del mismo día **m-25195038** (logo desde la foto de perfil): de una foto de perfil que no es un logo no se proponen colores ni logo, se pide subirlo. *(nuestro)* Que corra también para negocios existentes es consecuencia nuestra de F9; Facebook fuera por ahora por nuestra lectura de «Instagram o TikTok». |
 | F4 | Bloquear o provisional (preg. 2) | **Crear queda bloqueado hasta que el dueño elige su estilo**: antes de su primera imagen, carrusel, historia o plantilla elige en «¿Cómo se vería tu marca?»; **sin estilo provisional**. *(Nuestro, no objetado:)* no aplica a guiones, videos ni a subir a la Galería; tampoco a un negocio sin propuestas todavía (por ejemplo, sin logo), que sigue con los 7 diseños y se le dice qué le falta. Historia nueva **m-25195547**. |
 | F5 | Cuántas y favoritas (preg. 3 y A) | **Cuatro** propuestas por ronda. Con «Ver otras opciones», las favoritas **se quedan a la vista** y llegan cuatro nuevas. *(parte de la opción que eligió)* Las no marcadas salen de la pantalla pero quedan guardadas. |
 | F6 | Rondas y tope (preg. 3 y 9) | Primera ronda **automática y gratis**; **dos rondas más a pedido sin costo** (hasta 12 propuestas, sin creaciones); **después, cada ronda extra consume una creación**. |
@@ -138,7 +138,7 @@ principal (no son de esta épica).
 - Meegle: Herwin como Reporter y Assignee; se reasigna al tomarla.
 - *(nuestro: propuesta sin aprobar)* **`QUALIFY_BRAND_STYLE` apagado** no solo apaga `brand_still`
   (lo único que le asigna ADR 52 §2.6): también deja sin efecto m-25042551 (recorte pagado al subir
-  cada foto), m-25042552 (lanzaría una ronda a cada negocio con logo), m-25042557 («¿Cómo se vería
+  cada foto), m-25042552 (lanzaría una ronda a cada negocio con logo y foto limpia de un producto), m-25042557 («¿Cómo se vería
   tu marca?») y m-25195547 (bloquea crear).
 
 ## Recorte de historias (2026-11-30)
@@ -177,7 +177,7 @@ una medición chica y aparte.
 
 - `[V]` SISVIS-002: un negocio con **solo el nombre** no recibe nada publicable; uno con **logo +
   colores + un producto con precio y fotos de teléfono** recibe propuestas publicables pero simples.
-  *(Respondida el 2026-12-01: solo el logo, F3.)* La pregunta 1 (datos mínimos) ya tiene evidencia — **logo + 1 producto con foto y precio**.
+  *(Respondida el 2026-12-01: solo el logo, F3; enmendada el 2026-12-22: el logo y una foto limpia de un producto.)* La pregunta 1 (datos mínimos) ya tiene evidencia — **logo + 1 producto con foto y precio**.
 - `[V]` Spike §7.4: con el producto recortado, esas mismas propuestas se acercan al listón de Bianki.
 - `[V]` SISVIS-002: las propuestas restringidas (esquema v1) cuestan **US$0,13–0,56 por ronda de
   tres** y tardan **1–2 minutos**; **Opus 5.5 ≈ Fable 5.2** en calidad con **~3,5× menos** costo.
@@ -227,8 +227,8 @@ que depende.
 | Ticket | Historia | Dueño | P/T | Bloqueado por |
 |---|---|---|---|---|
 | m-25195038 | Logo propuesto desde la foto de perfil de la red y colores sacados de él (el dueño acepta o cambia) | creative + reflex-ui | P1/M | — |
-| m-25195545 | **Nueva (F3).** Medición: propuestas con fotos de las redes en vez del catálogo **[F]** (tope de gasto) | datasci | P1/S | tope del fundador |
-| m-25042552 | Con el logo cargado se disparan solas las propuestas (primera ronda gratis) | backend + reflex-ui | P1/S | 25192165, 25042544; *(nuestro)* 25042555, 25195038 y, para las muestras sin catálogo, 25195545 |
+| m-25195545 | **Nueva (F3).** Medición: propuestas con fotos de las redes en vez del catálogo. **Medida el 2026-12-22** (SISVIS-003, US$0,74): 1 de 3 negocios aprobó; F3 enmendada | datasci | P1/S | — |
+| m-25042552 | Con el logo y una foto limpia de un producto se disparan solas las propuestas (primera ronda gratis); si falta la foto, se le pide al dueño (F3, 2026-12-22) | backend + reflex-ui | P1/S | 25192165, 25042544; *(nuestro)* 25042555, 25195038 y, para las muestras sin catálogo, 25195545 |
 | m-25042555 | La IA propone cuatro estilos (Opus 5.5, guardia US$0,50, dos rondas extra gratis, después 1 creación) | creative (medición datasci) | P1/L | 25192165, 25042544, 25042547 |
 | m-25042557 | «¿Cómo se vería tu marca?»: veo las propuestas sobre mi contenido y elijo una; las favoritas se quedan | reflex-ui | P1/L | 25042552, 25042555 |
 | m-25195547 | **Nueva (F4).** Antes de la primera imagen, carrusel, historia o plantilla, el dueño elige su estilo | reflex-ui + creative | P1/M | 25042557, 25192166 |
@@ -269,7 +269,8 @@ que depende.
    m-25042550 → **m-25192166** (*(nuestro)* también después de la migración de m-25042551;
    verificación previa y encendido para todos a la vez).
 4. Fase 3: *(nuestro)* m-25195038 y m-25042555 → m-25042552 → m-25042557 → m-25195547 y
-   m-25042560. Las muestras con fotos de las redes esperan m-25195545 (y su tope).
+   m-25042560. Las muestras con fotos de las redes siguen la
+   regla de F3 enmendada (m-25195545, medida el 2026-12-22).
 5. Fase 4 sobre m-25192166; Fase 5 al final.
 
 **En paralelo, sin depender de nada:** m-25192168 (medición de sombras, ~US$0,45),
@@ -421,11 +422,13 @@ Requisitos de la decisión firmada (`docs/decision-recorte-de-producto.md`):
 RECORTE-002/003, reglas escritas antes, tope US$1; por foto: clave, segundo intento, `halo`, sombra o
 borde de la clave, producto cambiado. Documentada como RECORTE-004 en `pruebas.md` con veredicto.
 
-**m-25042552 — Con el logo, las propuestas se disparan solas.** El mínimo es **el logo** (F3). La
-primera vez que la marca tiene logo (subido o aceptado desde su red, m-25195038) se encola una sola
+**m-25042552 — Con el logo y una foto, las propuestas se disparan solas.** El mínimo es **el logo y
+una foto limpia de un producto** (F3 enmendada el 2026-12-22; antes, solo el logo). La primera vez que
+la marca tiene las dos cosas (logo subido o aceptado desde su red, m-25195038) se encola una sola
 ronda automática y gratis (`request_key = hash(brand_id, 'auto_first')`). Sin logo, en «Tu marca»:
 **«Para mostrarte cómo se vería tu marca, falta: tu logo.»** con **«Subir logo»** (pendiente de UX); el negocio no queda
-bloqueado. Sin productos, las muestras usan fotos de Instagram o TikTok según m-25195545. Corre
+bloqueado. Sin productos, las muestras usan la foto de Instagram o TikTok que cumpla F3; **si no hay ninguna, se
+le pide una al dueño y no se encola nada pagado** (texto pendiente de UX); tampoco queda bloqueado. Corre
 también para negocios existentes *(nuestro, de F9)*. Nunca en el Alta. **Evidencia** `[V]` SISVIS-002: con solo el nombre no sale nada
 publicable; con logo + 1 producto con foto y precio, sí.
 
@@ -441,7 +444,8 @@ opciones antes de continuar, y así asegurarme de elegir la primera.»
 
 **m-25195545 — Medición con fotos de las redes (nueva, F3).** 3–4 negocios reales con logo y redes
 públicas, sin catálogo; Opus 5.5, cuatro propuestas, guardia de US$0,50; reglas escritas antes;
-documentada como SISVIS-003. **Espera el tope de gasto del fundador.**
+documentada como SISVIS-003. **Hecha el 2026-12-22** con tres negocios: 1 de 3 aprobó, US$0,74. El
+fundador decidió la regla de F3; **todavía no ha juzgado cuáles de las 12 propuestas publicaría**.
 
 **m-25195547 — Elegir el estilo antes de crear (nueva, F4).** Como dueña de la heladería, quiero elegir
 cómo se ve mi marca antes de crear, para que todo salga de la misma familia desde la primera
@@ -527,8 +531,9 @@ C, D, E de ADR 52 (tabla «Decisiones del fundador (2026-12-01)» arriba; la 4 e
 2026-12-01). **La 6** no la respondió él: *(nuestro)* se cierra con nuestra lectura de ADR 52 §2.7.
 Quedan abiertas:
 
-1. **Tope de gasto para medir propuestas con fotos de las redes** (m-25195545): sin él no se corre
-   la medición y las muestras sin catálogo no se construyen.
+1. ~~**Tope de gasto para medir propuestas con fotos de las redes** (m-25195545).~~ **Resuelta el
+   2026-12-22:** medida (SISVIS-003) y F3 enmendada. Queda que el fundador diga cuáles de las 12
+   propuestas publicaría.
 2. **Facebook como red de origen** para el logo y las fotos (m-25195038, m-25195545): hoy queda fuera
    por nuestra lectura de «Instagram o TikTok», no por una respuesta directa.
 3. **Nombre para el cliente** del «estilo de tu marca»: lo decide UX (no es del fundador, pero sigue

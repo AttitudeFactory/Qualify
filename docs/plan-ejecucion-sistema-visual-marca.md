@@ -48,7 +48,7 @@ Por eso:
    mensaje). Después de cada fusión se comprueba el despliegue antes de la siguiente.
 5. **Lo que el cliente ve o lo que gasta queda detrás de `QUALIFY_BRAND_STYLE`, apagado**
    (propuesta): m-25042551 (recorte pagado al subir cada foto), m-25042552 (lanzaría una ronda de
-   propuestas a cada negocio con logo), m-25042557 y m-25195547 (bloquea crear).
+   propuestas a cada negocio con logo y foto limpia de un producto), m-25042557 y m-25195547 (bloquea crear).
 
 Descartado: una rama de integración (sin CI, una revisión gigante y un solo despliegue con todo).
 
@@ -73,7 +73,7 @@ Una ola empieza cuando sus dependencias están listas; no hace falta que la ante
 | m-25195038 | Logo desde la red social; **parte de «Usar mi foto de perfil», que ya existe** | `creative-engineer` + `ux-designer` | abierto | — |
 | m-25042551 | Recorte de producto: (a) migración, trabajo y precio; (b) pantalla de aprobación | `creative-engineer` + `ux-designer` | abierto | la migración (a) espera a m-25192165; cierra con m-25192168 |
 | m-25192168 | Confirmar clave y sombras del recorte | `data-scientist-fde` | decidido | **tope** y qué fotos |
-| m-25195545 | Propuestas con fotos de las redes | `data-scientist-fde` | decidido | **tope** y qué negocios |
+| m-25195545 | Propuestas con fotos de las redes: **medida el 2026-12-22** (SISVIS-003) | `data-scientist-fde` | decidido: F3 enmendada | que el fundador diga cuáles publicaría |
 | m-25195544 | Segundo precio de referencia | `ux-designer`, luego `programador` | abierto | **¿existe y dónde va?** |
 
 ### Ola 2 — con el esquema
@@ -99,7 +99,7 @@ Una ola empieza cuando sus dependencias están listas; no hace falta que la ante
 | Ticket | Qué | Agente | Diseño | Espera |
 |---|---|---|---|---|
 | m-25192166 | La capa usa `brand_still` | `creative-engineer` | abierto | m-25192165, m-25042547, m-25042550, m-25042551 (migración); al fusionarse queda apagado; **se enciende después de la ola 6**, con un sí |
-| m-25042552 | Con el logo se disparan las propuestas | `programador` | decidido | m-25192165, m-25042555, m-25195038 (y m-25195545 para muestras sin catálogo) |
+| m-25042552 | Con el logo **y una foto limpia de un producto** se disparan las propuestas; sin foto, se le pide al dueño y no corre ninguna ronda pagada (F3 enmendada el 2026-12-22) | `programador` | decidido; el texto que pide la foto, `ux-designer` | m-25192165, m-25042555, m-25195038 |
 | m-25042566 | Ajustes de un toque | `ux-designer`, luego `programador` | abierto (qué cambia cada botón) | m-25042545, m-25042547 |
 | m-25017300 | Datos del negocio en un solo lugar (toca pagos y ubicación en uso) | `backend-engineer`, luego `programador` | abierto | — |
 
@@ -191,7 +191,7 @@ m-25042530 se cierra cuando lo útil esté copiado.
 |---|---|---|
 | Antes de fusionar m-25042551 | Interruptor para lo que el cliente ve o gasta | Sí, `QUALIFY_BRAND_STYLE` apagado |
 | Antes de m-25042547 (c) | Ver el Bianki portado lado a lado | Mirarlo antes de cargarlo |
-| Antes de cada medición | Topes y datos: m-25192168 (US$1), m-25195545 (US$2), m-25042550, m-25042555, m-25017287 | Uno a uno |
+| Antes de cada medición | Topes y datos: m-25192168 (US$1), ~~m-25195545 (US$2)~~ (hecha), m-25042550, m-25042555, m-25017287 | Uno a uno |
 | Antes de m-25195544 | ¿Se guarda un segundo precio por producto, como lo escriba el dueño? | Sí, campo opcional, después |
 | Antes de las pantallas | Nombre para el cliente de «estilo» | Lo propone UX y se confirma al ver la pantalla |
 | Antes de m-25042566 | Qué cambian «Más color», «Otra letra» y «Otro fondo» | Decidirlo entonces |

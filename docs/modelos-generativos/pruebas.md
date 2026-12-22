@@ -120,10 +120,14 @@ que es un indicio, no una medida.
 
 - **Límites:** un solo juez, que además escribió las reglas y el prompt; una ronda por negocio; tres
   negocios del mismo rubro y país; fotos elegidas y recortadas a mano, no por un clasificador; solo
-  Instagram, sin TikTok. El juicio que vale es el del fundador, que falta.
+  Instagram, sin TikTok.
+- **Decisión del fundador (2026-12-22):** decidió la **regla**: si no hay una foto limpia de un
+  producto, se le pide al dueño antes de proponer estilos («Sí, pedírsela»). **Todavía no ha juzgado
+  cuáles de las 12 propuestas publicaría**: las cifras de «publicable» de arriba son de un solo juez,
+  del equipo.
 - **Qué cambia en el ADR 52:** se cumple en 2 de 3 negocios su condición para reabrirse («las
-  propuestas con fotos de las redes no salen publicables»). Propuesta: mantener F3 con la condición
-  del punto 1. La decide el fundador.
+  propuestas con fotos de las redes no salen publicables»). F3 quedó enmendada el 2026-12-22 con la
+  condición del punto 1.
 - **Métricas anónimas:** [`metrics.json`](../../packages/api/evals/estilo_fotos_redes/metrics.json).
   Las imágenes y las hojas de contacto están solo en disco local.
 
