@@ -29,6 +29,7 @@ from qualify_api.whatsapp.optins import MemoryOptInRepository, OptInService
 from qualify_api.whatsapp.outbox import MemoryOutboxRepository, OutboxSender
 from qualify_api.whatsapp.templates import (
     FlowButtonNotPublished,
+    FlowButtonReplaced,
     MemoryTemplateRepository,
     TemplateRecord,
     TemplateService,
@@ -66,6 +67,7 @@ class _Flow:
     id: UUID
     meta_flow_id: str
     status: str
+    replaced_at: datetime | None = None
 
 
 class FakeFlows:
@@ -414,3 +416,18 @@ def test_chat_list_hides_empty_chats_but_the_thread_lookup_still_finds_them() ->
     assert listed() == [talked]
     assert listed(before=NOW + timedelta(minutes=1)) == [talked]
     assert listed(thread_id=empty) == [empty]
+
+
+async def test_create_refuses_a_replaced_flow_before_calling_meta() -> None:
+    old = _Flow(uuid4(), META_FLOW, "PUBLISHED", replaced_at=datetime(2026, 12, 1))
+    service, client = _template_service(FakeFlows(old))
+    with pytest.raises(FlowButtonReplaced):
+        await service.create(
+            tenant_id=TENANT,
+            connection_id=CONNECTION,
+            name="pedido_flow",
+            language="es",
+            category="MARKETING",
+            components=_components(),
+        )
+    assert client.created == []

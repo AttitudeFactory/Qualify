@@ -1,7 +1,7 @@
 """product_media_cutouts: the owner-approved cutout of a product photo (m-25042551)
 
 Revision ID: 0205
-Revises: 0204
+Revises: 0203
 Create Date: 2026-12-22
 
 Ticket m-25042551 (epic m-25042540, ADR 52 §2.7-§2.8): each new product photo is cut out by
@@ -58,9 +58,12 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0205"
-down_revision = "0204"
+down_revision = "0203"
 branch_labels = None
 depends_on = None
+
+#: Never queue behind a long transaction while holding `creative_jobs` or `piece_layers`.
+LOCK_TIMEOUT = "SET LOCAL lock_timeout = '5s'"
 
 _TABLE = "product_media_cutouts"
 _JOBS = "creative_jobs"
@@ -135,6 +138,7 @@ def _media_ref_holders(body: str) -> str:
 
 
 def upgrade() -> None:
+    op.execute(LOCK_TIMEOUT)
     op.execute(f"""
     CREATE TABLE {_TABLE} (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -273,6 +277,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(LOCK_TIMEOUT)
     op.execute(f"""
     DO $$
     BEGIN

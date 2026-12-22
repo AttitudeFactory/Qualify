@@ -17,13 +17,14 @@ import pytest
 from PIL import Image
 from qualify_creative import product_cutout as pc
 from qualify_creative.adapters.byteplus_ark import ArkAPIError, SeedreamDisconnected, VendorBusy
+from sqlalchemy.exc import OperationalError
 
 from qualify_api import claude_tools
 from qualify_api.creative import product_cutout_ai as ai
 from qualify_api.creative import product_cutouts as cutouts
 from qualify_api.creative.job_queue import KIND_PRODUCT_CUTOUT, SEEDREAM_PRO_POOL
 from qualify_api.creative.product_sticker_ai import Budget, PriceGuardRefused, SubmissionAborted
-from qualify_api.creative.worker.executor import SUCCEEDED, JobContext
+from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, RetryLater
 
 TENANT, BRAND, USER = uuid4(), uuid4(), uuid4()
 NOW = datetime(2026, 12, 22, 15, 0, tzinfo=UTC)
@@ -127,8 +128,12 @@ class Objects:
 @dataclass
 class Ledger:
     booked: dict[UUID, tuple[str, str, Decimal]] = field(default_factory=dict)
+    failures: int = 0  # the next N writes find the database down
 
     def record(self, cutout: cutouts.Cutout, *, provider: str, unit: str, cost_usd: Decimal, **_):
+        if self.failures:
+            self.failures -= 1
+            raise OperationalError("INSERT", {}, Exception("the database is down"))
         if cutout.id in self.booked:
             return False
         self.booked[cutout.id] = (provider, unit, cost_usd)
@@ -194,7 +199,7 @@ class World:
         job = self.job(self.repo.jobs.pop(0))
         try:
             task = self.executor.submit(job)
-        except VendorBusy:
+        except (VendorBusy, RetryLater):
             self.repo.jobs.insert(0, job.product_cutout_id)  # type: ignore[arg-type]
             raise
         except Exception:
@@ -215,6 +220,7 @@ class World:
 
 @pytest.fixture
 def w(monkeypatch: pytest.MonkeyPatch) -> World:
+    monkeypatch.setattr(cutouts, "CUT_NEW_PHOTOS_AUTOMATICALLY", True)
     monkeypatch.setattr(claude_tools, "_book_consumption", lambda *a, **k: None)
     return World()
 
@@ -238,6 +244,18 @@ def test_with_the_switch_off_a_new_photo_creates_nothing_and_costs_nothing(w: Wo
     with pytest.raises(cutouts.CutoutsOff):
         w.service.request_cutout(TENANT, BRAND, media, USER)
     assert not w.repo.cutouts and not w.repo.jobs and w.ledger.total == 0
+
+
+def test_automatic_cutting_is_off_and_the_owner_still_asks(
+    w: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.undo()  # the module as it ships
+    monkeypatch.setattr(claude_tools, "_book_consumption", lambda *a, **k: None)
+    assert cutouts.CUT_NEW_PHOTOS_AUTOMATICALLY is False
+    media = w.photo()
+    assert w.service.cut_new_photo(TENANT, BRAND, media) is None
+    assert not w.repo.cutouts and not w.repo.jobs
+    assert w.service.request_cutout(TENANT, BRAND, media, USER).state == cutouts.STATE_WORKING
 
 
 def test_the_real_switch_is_the_default_and_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -428,7 +446,7 @@ def test_a_decision_on_a_photo_that_is_gone_is_refused(w: World) -> None:
     for decide in (w.service.approve, w.service.reject, w.service.stop_using):
         with pytest.raises(cutouts.PhotoGone) as gone:
             decide(TENANT, BRAND, cutout_id, USER)
-        assert "Ya quitaste esta foto" in gone.value.message
+        assert "ya no está en tu catálogo" in gone.value.message
     assert w.service.queue(TENANT, BRAND) == ()
 
 
@@ -563,10 +581,23 @@ def test_a_photo_that_cannot_be_read_now_does_not_burn_a_way(w: World) -> None:
     media = w.photo()
     w.service.cut_new_photo(TENANT, BRAND, media)
     real, w.objects.open_object = w.objects.open_object, _r2_down  # type: ignore[method-assign]
-    w.run()
-    assert w.rows()[0].fail_reason == cutouts.NOT_STARTED and w.state(media).can_request
-    w.objects.open_object = real  # type: ignore[method-assign]
+    with pytest.raises(RetryLater):
+        w.executor.submit(w.job(w.repo.jobs[0]))
+    (row,) = w.rows()
+    assert row.status == cutouts.PENDING and row.vendor_request_started_at is None
     assert not w.seedream.keys and not w.claude.calls
+    w.objects.open_object = real  # type: ignore[method-assign]
+    w.run()
+    assert w.seedream.keys == ["green"] and w.state(media).state == cutouts.STATE_READY
+
+
+def test_out_of_retries_before_paying_it_can_be_asked_again(w: World) -> None:
+    media = w.photo()
+    cutout = w.service.cut_new_photo(TENANT, BRAND, media)
+    assert cutout is not None
+    w.executor.finish(w.job(cutout.id), None, "failed")
+    assert w.rows()[0].fail_reason == cutouts.NOT_STARTED and w.state(media).can_request
+    assert not w.ledger.booked
 
 
 def _r2_down(*_a: Any) -> io.BytesIO:
@@ -599,6 +630,137 @@ def test_another_kind_of_job_is_refused(w: World) -> None:
     assert cutout is not None
     with pytest.raises(ValueError, match="not a pending"):
         w.executor.submit(replace(w.job(cutout.id), kind="sticker_character"))
+
+
+# --- a paid call reaches the ledger ---
+
+
+def test_a_key_cut_whose_booking_failed_is_booked_and_opens_no_outline(w: World) -> None:
+    media = w.photo()
+    cutout = w.service.cut_new_photo(TENANT, BRAND, media)
+    assert cutout is not None
+    w.ledger.failures = 1
+    w.run()
+    (row,) = w.rows()
+    assert (row.status, row.fail_reason) == (cutouts.FAILED, cutouts.NOT_RECORDED)
+    assert w.ledger.booked[cutout.id][2] == row.cost_usd == Decimal("0.045")
+    assert w.seedream.keys == ["green"] and not w.claude.calls
+
+
+def test_an_outline_whose_booking_failed_is_booked_at_what_it_cost(w: World) -> None:
+    _media, first = _ready(w)
+    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
+    w.ledger.failures = 1
+    w.run()
+    outline = w.rows()[-1]
+    assert len(w.rows()) == 2 and len(w.claude.calls) == 1
+    assert outline.fail_reason == cutouts.NOT_RECORDED and outline.outline is not None
+    assert w.ledger.booked[outline.id][2] == outline.cost_usd == Decimal("0.014")
+
+
+def test_out_of_attempts_a_paid_call_is_booked_and_never_stays_working(w: World) -> None:
+    media = w.photo()
+    cutout = w.service.cut_new_photo(TENANT, BRAND, media)
+    assert cutout is not None
+    w.repo.start_request(TENANT, cutout.id, at=NOW, key_color="green")
+    w.executor.give_up(w.job(cutout.id))
+    assert w.ledger.booked[cutout.id][2] == Decimal("0.045")
+    assert w.repo.cutouts[cutout.id].status == cutouts.FAILED
+
+
+def test_out_of_attempts_with_the_database_still_down_opens_nothing(w: World) -> None:
+    media = w.photo()
+    cutout = w.service.cut_new_photo(TENANT, BRAND, media)
+    assert cutout is not None
+    w.repo.jobs.clear()
+    w.repo.start_request(TENANT, cutout.id, at=NOW, key_color="green")
+    w.ledger.failures = 1
+    w.executor.give_up(w.job(cutout.id))
+    assert w.rows()[0].fail_reason == cutouts.NOT_RECORDED and not w.repo.jobs
+
+
+@pytest.mark.parametrize("reason", [cutouts.UNCERTAIN, cutouts.LOST_RESULT])
+def test_a_lost_call_opens_nothing_paid_and_can_be_asked_again(w: World, reason: str) -> None:
+    media = w.photo()
+    cutout = w.service.cut_new_photo(TENANT, BRAND, media)
+    assert cutout is not None
+    w.repo.jobs.clear()
+    w.repo.start_request(TENANT, cutout.id, at=NOW, key_color="green")  # a worker died here
+    if reason == cutouts.UNCERTAIN:
+        with pytest.raises(SubmissionAborted):
+            w.executor.submit(w.job(cutout.id))
+    else:
+        w.executor.give_up(w.job(cutout.id))
+    (row,) = w.rows()
+    assert row.fail_reason == reason and row.cost_usd == Decimal("0.045")
+    assert w.ledger.booked[row.id][2] == Decimal("0.045")
+    assert not w.repo.jobs and w.state(media).can_request
+    w.service.request_cutout(TENANT, BRAND, media, USER)
+    w.run()
+    assert w.seedream.keys == ["green"] and w.state(media).state == cutouts.STATE_READY
+
+
+def _two_toned(w: World) -> UUID:
+    """A photo no key colour fits: its only way is the outline."""
+    both = _image((240, 240, 240), (120, 50, 200))
+    both[60:100, 60:100] = (10, 140, 50)
+    media = w.photo()
+    w.objects.files[w.repo.photos[media].object_key] = _png(both)
+    return media
+
+
+@pytest.mark.parametrize("reason", [cutouts.UNCERTAIN, cutouts.NOT_RECORDED])
+def test_a_lost_outline_can_be_asked_again(w: World, reason: str) -> None:
+    media = _two_toned(w)
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.step()  # no key fits: the outline is queued
+    if reason == cutouts.UNCERTAIN:
+        w.repo.start_request(TENANT, w.rows()[-1].id, at=NOW, key_color=None)  # a worker died
+    else:
+        w.ledger.failures = 1
+    w.run()
+    assert w.rows()[-1].fail_reason == reason and w.state(media).can_request
+    w.service.request_cutout(TENANT, BRAND, media, USER)
+    w.run()
+    assert w.state(media).state == cutouts.STATE_SECOND_READY and not w.seedream.keys
+
+
+def test_no_key_colour_and_a_failed_outline_leaves_nothing_to_ask(w: World) -> None:
+    media = _two_toned(w)
+    w.claude.answer = {"polygons": []}
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.run()
+    shown = w.state(media)
+    assert shown.state == cutouts.STATE_NOTHING_WORKED and not shown.can_request
+    w.service.request_cutout(TENANT, BRAND, media, USER)
+    assert not w.repo.jobs and len(w.rows()) == 2
+
+
+# --- a removed product ---
+
+
+def _remove_product(w: World, media: UUID) -> None:
+    w.repo.removed_products.add(w.repo.photos[media].product_id)
+
+
+def test_a_job_queued_before_the_product_was_removed_pays_nothing(w: World) -> None:
+    media = w.photo()
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    _remove_product(w, media)
+    w.run()
+    assert not w.seedream.keys and not w.claude.calls and not w.ledger.booked
+    assert w.rows()[0].fail_reason == cutouts.NO_SOURCE and len(w.rows()) == 1
+
+
+def test_a_removed_product_is_not_listed_queued_or_cut(w: World) -> None:
+    media = w.photo()
+    _remove_product(w, media)
+    assert w.service.cut_new_photo(TENANT, BRAND, media) is None
+    with pytest.raises(cutouts.PhotoGone):
+        w.service.request_cutout(TENANT, BRAND, media, USER)
+    with pytest.raises(cutouts.PhotoGone):
+        w.service.photo(TENANT, BRAND, media)
+    assert not w.repo.cutouts and not w.repo.jobs and w.service.queue(TENANT, BRAND) == ()
 
 
 # --- the outline request ---

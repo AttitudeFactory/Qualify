@@ -74,8 +74,9 @@ def erase_pinterest_credentials(tenant_id: UUID, cutoff_version: int) -> None:
 def read_flow_key_ciphertexts(tenant_id: UUID, phone_row_id: UUID) -> list[EncryptedFlowKey]:
     """A number's WhatsApp Flow private keys still in use (`whatsapp_flow_keys`, 0204), newest
     first: the current one, and any replaced less than 24 h ago. The only reader of that
-    `ciphertext`."""
+    `ciphertext`. Bounded: the Flows endpoint answers a customer within 2 s."""
     with credential_session(tenant_id) as session:
+        session.execute(text("SELECT set_config('statement_timeout', '1500', true)"))
         rows = session.execute(
             text("""SELECT ciphertext, key_id FROM whatsapp_flow_keys
             WHERE phone_number_row_id = :phone

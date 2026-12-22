@@ -40,6 +40,11 @@ def _provision(tenant: UUID) -> tuple[UUID, UUID]:
     return brand, user
 
 
+@pytest.fixture(autouse=True)
+def _automatic_cutting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cutouts, "CUT_NEW_PHOTOS_AUTOMATICALLY", True)
+
+
 @pytest.fixture
 def owner() -> tuple[UUID, UUID]:
     return _provision(TENANT)
@@ -255,6 +260,20 @@ def test_a_photo_a_piece_uses_cut_out_is_not_removed(owner: tuple[UUID, UUID]) -
     assert _service().queue(TENANT, brand) == ()
     with pytest.raises(cutouts.PhotoGone):
         _service().approve(TENANT, brand, cutout.id, user)
+
+
+def test_a_removed_product_is_neither_listed_nor_queued(owner: tuple[UUID, UUID]) -> None:
+    brand, user = owner
+    media, cutout = _new(brand)
+    ((photo, _rows),) = REPO.list_brand(TENANT, brand)
+    CatalogService(store=object()).update_product(  # type: ignore[arg-type]  # rows only
+        tenant_id=TENANT, product_id=photo.product_id, is_active=False
+    )
+    assert _service().queue(TENANT, brand) == ()
+    with pytest.raises(cutouts.PhotoGone):
+        _service().request_cutout(TENANT, brand, media, user)
+    with REPO.on_cutout(TENANT, cutout.id) as tx:
+        assert tx.photo is None
 
 
 def test_a_cutout_never_takes_a_creation(owner: tuple[UUID, UUID]) -> None:

@@ -67,6 +67,7 @@ from .catalog_vm import (
     missing_photo_suggestion_text,
     opens_new_product_form,
     parse_price_input,
+    parse_stock_input,
     product_count_label,
     products_to_show,
     rejection_message,
@@ -188,6 +189,11 @@ class CatalogState(rx.State):
     edit_category: str = ""
     edit_price: str = ""
     edit_currency: str = ""
+    edit_stock: str = ""
+    #: What «Disponibles» showed when the editor was filled: untouched, it is not saved.
+    _stock_shown: str = ""
+    #: Shown under «Disponibles» itself, not in the editor's general notice.
+    edit_stock_error: str = ""
     edit_error: str = ""
     edit_saving: bool = False
     #: «Eliminar producto» (request 2026-10-22): the dialog is open while this names it.
@@ -278,6 +284,7 @@ class CatalogState(rx.State):
             category=self.edit_category,
             price=self.edit_price,
             currency=self.edit_currency,
+            stock=self.edit_stock,
         )
 
     @rx.var
@@ -1018,6 +1025,8 @@ class CatalogState(rx.State):
         self.edit_category = product.category
         self.edit_price = product.price_amount
         self.edit_currency = product.price_currency
+        self.edit_stock = self._stock_shown = product.stock_qty
+        self.edit_stock_error = ""
 
     def _find(self, product_id: str) -> ProductVM | None:
         return next((p for p in self.products if p.product_id == product_id), None)
@@ -1292,6 +1301,11 @@ class CatalogState(rx.State):
     def set_edit_currency(self, value: str) -> None:
         self.edit_currency = currency_from_choice(value)
 
+    @rx.event
+    def set_edit_stock(self, value: str) -> None:
+        self.edit_stock = value
+        self.edit_stock_error = ""
+
     @rx.event(background=True)
     async def save_product(self) -> AsyncIterator[rx.event.EventSpec]:
         stay: list[rx.event.EventSpec] | None = None
@@ -1299,6 +1313,7 @@ class CatalogState(rx.State):
             if self.edit_saving or not self.selected_id:
                 return
             price = None
+            self.edit_error = ""
             if not self.edit_name.strip():
                 self.edit_error = _NAME_REQUIRED
                 stay = self._stay_after_refusal()
@@ -1308,12 +1323,21 @@ class CatalogState(rx.State):
                 except ValueError as exc:
                     self.edit_error = str(exc)
                     stay = self._stay_after_refusal()
+                try:
+                    stock = parse_stock_input(self.edit_stock)
+                    self.edit_stock_error = ""
+                except ValueError as exc:
+                    self.edit_stock_error = str(exc)
+                    stay = stay if stay is not None else self._stay_after_refusal()
             if stay is None:
                 self.edit_saving = True
                 self.edit_error = ""
                 product_id = UUID(self.selected_id)
                 form = (self.edit_name, self.edit_description, self.edit_category)
                 currency = self.edit_currency
+                # untouched «Disponibles» is not written back over a newer count
+                changed = self.edit_stock.strip() != self._stock_shown
+                stock_change = {"stock_qty": stock} if changed else {}
         if stay is not None:
             for event in stay:
                 yield event
@@ -1337,6 +1361,7 @@ class CatalogState(rx.State):
                     category=category,
                     price_amount=price,
                     price_currency=currency,
+                    **stock_change,
                 )
             )
         except CatalogError as exc:
@@ -1388,7 +1413,8 @@ class CatalogState(rx.State):
         out of view, so it is said as a toast too."""
         self._leave_target = ""
         self._wa_after_save = ""
-        return [*self._restore_url(), rx.toast.error(self.edit_error, duration=_TOAST_MS)]
+        reason = self.edit_error or self.edit_stock_error
+        return [*self._restore_url(), rx.toast.error(reason, duration=_TOAST_MS)]
 
     # -- media --------------------------------------------------------------------------
 

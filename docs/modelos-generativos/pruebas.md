@@ -22,6 +22,330 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="recorte-004"></a>
+
+## RECORTE-004 — Regla de clave de color y recorte de sombras del producto, con 10 fotos no usadas antes (m-25192168) — 2026-12-22 · TOPE US$1
+
+> **Reglas escritas y commiteadas antes de generar.** Los resultados van debajo, en «Resultado», sin
+> tocar las reglas.
+
+- **Por qué:** `docs/decision-recorte-de-producto.md` pide confirmar con fotos nuevas la regla que
+  salió de RECORTE-003 antes de cerrar m-25042551. RECORTE-003 vive en la rama
+  `spike/m-25042530-sistema-visual-marca`.
+- **Código:** `packages/api/evals/sistema_visual/recorte004.py`. Usa `key_cut(shadow=True)` de
+  `recorte003.py` **sin cambios** (`recorte002.py` y `recorte003.py` se copian tal cual de la rama).
+  Después de medir se cerraron sus comandos pagados y se quitó su código, porque su medidor cuenta de
+  menos. El código que corrió está en el commit `1ac522e8`. El recorte no cambió.
+- **Ajustes:** `dola-seedream-5-0-pro-260628`, 1K, una foto de referencia, prompt
+  `recorte-foto-v2`, recorte `recorte-key-1+sombra`, tabla de precios `v10` (US$0,045 por imagen).
+- **Tope en el código:** antes de cada POST, también de los reintentos internos del adaptador, se
+  anotan US$0,045 en disco. Un intento fallido no se devuelve. Se niega el POST que pase de US$1.
+  Probado sin red con cortes simulados: corta en 22 POST (US$0,99).
+
+### Reglas
+
+**Clave de color.**
+
+1. **Verde por defecto.**
+2. **Magenta** si más del **2 %** del centro de la foto (el 60 % central) es verde dominante. Un
+   píxel es verde dominante si su verde supera a rojo y azul por más de 25 y por más del 45 % de su
+   brillo. Es la misma prueba del recorte de sombras: los píxeles que una clave verde se podría comer.
+3. **Nunca azul.**
+
+**Recorte:** siempre con la corrección de borde que sigue a la clave y con el recorte de sombras del
+tono de la clave (`shadow=True`).
+
+**Segundo intento: uno solo, con la otra clave,** si se cumple cualquiera de estas dos:
+
+- **`halo` de la clave usada > 2 %.** Es lo que pide la decisión firmada. Aviso, visto **antes** de
+  generar al volver a medir las 40 imágenes de RECORTE-003: **da 0,0000 en las 40, también en las que
+  fallaron.** `key_cut` baja el canal de la clave en la misma franja que `halo` mide, así que no puede
+  saltar nunca. Se mide igual, para dejar constancia.
+- **`residuo` > 1 %** (medida nueva). Es la parte de los píxeles opacos de **todo** el recorte con el
+  tono de la clave (exceso mayor que 25 y mayor que el 20 % del brillo), menos la parte que ya tenía
+  el centro de la foto. En las imágenes viejas salta en 5 de 40. En las de comida o bebida, solo en
+  dos fotos que de verdad fallan (P15 y P27).
+
+Los umbrales salieron **solo** de las imágenes de RECORTE-003. Allí el verde dominante da 6,7 % en los
+combos con botella verde y 0,3 % o menos en el resto.
+
+**Vara por foto** (los criterios C1 a C9 de RECORTE-003; se mira el resultado al lado de la original,
+sobre un color claro y uno oscuro):
+
+| Falla | Qué es |
+|---|---|
+| **Cambiado** (C1–C7) | Cambian la cantidad, la forma, el color, el envase o el texto legible; aparece o falta algo del producto |
+| **Comido** | El recorte por color borra parte del producto (aparte de lo que hizo Seedream) |
+| **Fondo** (C8) | Queda sombra, mesa, mano o equipo. El plato, vaso o bandeja en que se sirve puede quedar |
+| **Borde** (C9) | Se ve orla de la clave, borde serruchado o huecos |
+
+Si el producto está cortado por el borde de la foto, puede seguir cortado o completarse con una forma
+creíble.
+
+**Vara del conjunto** (se juzga el resultado final, después del segundo intento si saltó). La regla
+queda **confirmada** solo si se cumplen las tres:
+
+1. fondo + borde: **≤ 1 de 10**;
+2. producto cambiado: **≤ 1 de 10**;
+3. producto comido por el recorte: **0**.
+
+El magenta se informa aparte, con su n. Si algo falla, se escribe qué cambiar en m-25042551.
+
+**Control informativo:** si sobra tope, una foto que falle a la vista sin que salte el segundo intento
+se repite una vez con la otra clave. No cuenta para el veredicto.
+
+**Un solo juez,** el mismo agente que escribió las reglas.
+
+### Fotos
+
+10 fotos de carta de 2 negocios, ninguna usada en RECORTE-002 ni 003. El catálogo de producción
+(`SELECT` de solo lectura) **no tiene fotos nuevas**: las 20 que hay ya se usaron, y el tercer negocio
+autorizado no tiene productos. Por eso salen de la carta publicada en la web de pedidos (disco local)
+y de la galería del negocio (`SELECT` + `GET`).
+
+| Foto | Negocio | Tipo | Origen | Verde dominante | Clave de la regla |
+|---|---|---|---|---|---|
+| N01 | 1 · jugos | 4 botellas en nevera | cliente, teléfono | 0 % | verde |
+| N02 | 1 · jugos | botella en primer plano, vecinas cortadas | cliente, teléfono | 0 % | verde |
+| N03 | 2 · comida rápida | 4 shawarmas en bandejas negras | cliente, GoPro | 0 % | verde |
+| N04 | 2 · comida rápida | 3 shawarmas en mesa de acero | cliente, GoPro | 0 % | verde |
+| N05 | 2 · comida rápida | ensalada con lechuga, plato claro cortado | banco | 0 % | verde |
+| N06 | 2 · comida rápida | ensalada con lechuga y aguacate, plato azul | banco | 5,5 % | magenta |
+| N07 | 2 · comida rápida | vaso de vidrio transparente con limón, fondo negro | banco | 0 % | verde |
+| N08 | 2 · comida rápida | vaso de jugo en una mesa con más objetos | banco | 0 % | verde |
+| N09 | 2 · comida rápida | botella verde, fondo blanco | marca del refresco | 12,1 % | magenta |
+| N10 | 2 · comida rápida | lata verde con sombra, fondo blanco | banco | 15,8 % | magenta |
+
+«Banco» son fotos reales de banco de imágenes que el negocio publica en su carta: comida y vidrio de
+verdad, pero no tomadas por el dueño.
+
+### Resultado (2026-12-22): la regla NO queda confirmada tal como está
+
+**No sirven tal cual el borde que deja `shadow=True`, el aviso de segundo intento ni el segundo
+intento con magenta.** Lo que se vio de lo demás, con pocas fotos:
+
+- **Verde por regla (7 fotos):** en el primer intento no se comió ningún producto. Falló el vaso de
+  vidrio (N07), y la escena (N08) conservó objetos de atrás.
+- **Magenta por regla (3 fotos):** pasaron los 2 envases verdes. En la ensalada (N06) el verde salió
+  **mejor** que el magenta. Son muy pocas para decir que la regla de magenta funciona.
+- **Quitar sombras:** quitó las 2 sombras pintadas que se vieron en los primeros intentos (N01 y N06;
+  en N06 dejó puntos oscuros). En el control con magenta de N04 quedó una sombra oscura.
+
+| Vara | Resultado | ¿Cumple? |
+|---|---|---|
+| Fondo + borde ≤ 1 de 10 | **8 de 10** (5 notorias, 3 leves) | **No**, ni contando solo las notorias |
+| Producto cambiado por Seedream ≤ 1 de 10 | **0 de 10** | Sí |
+| Producto comido por el recorte = 0 | **2 de 10** (N05 y N07, en el segundo intento) | **No** |
+
+| Foto | Clave | ¿Segundo intento? | `halo` | `residuo` | Sombra o clave que queda | ¿Producto cambiado? | Veredicto final |
+|---|---|---|---|---|---|---|---|
+| N01 | verde | no | 0 | 0,0 % | Sombra pintada: quitada. Borde algo serruchado | no | falla leve de borde |
+| N02 | verde | no | 0 | 0,1 % | Línea verde fina en el corte de la foto | no | falla leve de borde |
+| N03 | verde | no | 0 | 0,0 % | Bandejas negras serruchadas, con puntos sueltos | no | **falla de borde** |
+| N04 | verde | no | 0 | 0,0 % | Bandejas algo serruchadas | no | falla leve de borde |
+| N05 | verde → magenta | **sí** | 0 → 2,4 % | 3,6 % → 24 % | Verde: bien a la vista, borde algo serruchado. Magenta: Seedream no pintó el fondo completo y el recorte se comió el plato | no | **falla: el segundo intento dañó un recorte bueno** |
+| N06 | magenta | no | 0 | −1,7 % | Sombra grande: quitada. Borde serruchado y puntos oscuros abajo | no | **falla de borde** |
+| N07 | verde → magenta | **sí** | 0 → 0 | 53 % → 44 % | La clave se ve a través del vidrio con las dos | no | **falla: va al respaldo** |
+| N08 | verde | no | 0 | 0,7 % | Quedan el tazón y el mantel de atrás, y verde en la boca del vaso | no | **falla de fondo: es una escena** |
+| N09 | magenta | no | 0 | 0,0 % | nada | no | **pasa** |
+| N10 | magenta | no | 0 | 0,0 % | nada | no | **pasa** |
+
+**Magenta elegido por la regla:** pasan 2 de 3 (los dos envases verdes).
+
+**Por qué falla:**
+
+1. **El recorte de sombras serrucha el borde.** Sí quita las sombras: en los 10 primeros
+   intentos solo quedan puntos oscuros en N06, que sin él sale con una mancha grande. Pero pone la transparencia en 0 de
+   golpe. Se nota más en objetos oscuros. Con `shadow=False` el borde de esas mismas fotos es suave.
+2. **`halo` no detecta nada.** Da 0 en 17 de los 18 recortes nuevos y en los 40 de RECORTE-003. *Fe de
+   erratas de las reglas:* dije que no podía saltar nunca. Saltó en 1, el segundo intento de N05,
+   porque Seedream no pintó la clave. No vio el vidrio verde de N07.
+3. **`residuo` se equivocó en N05.** Confundió la lechuga con la clave y mandó a repetir un recorte
+   que estaba bien.
+4. **El segundo intento con magenta es peligroso.** No arregló ninguna de las 2 fotos en que saltó.
+
+**Control informativo** (6 llamadas con la otra clave; no cuenta para el veredicto):
+
+| Foto | Otra clave | Qué pasó |
+|---|---|---|
+| N01, N02 | magenta | **Se come la etiqueta morada** del envase |
+| N03 | magenta | Igual que en verde: borde serruchado |
+| N04 | magenta | Peor: deja una sombra magenta oscura |
+| N06 | verde | **Mejor que con magenta:** borde apenas serruchado, sin puntos, y la lechuga entera |
+| N08 | magenta | Peor: además conserva la tabla y el cuchillo |
+
+### Qué cambiar en m-25042551
+
+1. **Clave: no hay datos para cambiarla.** Sigue verde por defecto, magenta sobre 2 % y nunca azul,
+   con el magenta visto en solo 3 fotos. En la ensalada (N06) el 2 %
+   eligió magenta sin necesidad, pero su 5,5 % está muy cerca del 6,7 % de los combos en que el verde
+   sí se come la botella. Con estos datos no hay un corte mejor.
+2. **Borde:** después de `shadow=True`, suavizar 1 px hacia adentro, tomar el color del borde de los
+   píxeles sólidos vecinos y quitar los puntos sueltos. Hay una referencia en
+   `recorte004.soften_edge` (no quita los puntos sueltos).
+3. **Aviso:** quitar `halo`. Usar `recorte004.proposed_trigger`: más del 1 % de los píxeles opacos pasa
+   la prueba de la clave, **o** el fondo medido está a más de 120 de la clave.
+4. **Segundo intento:** no usar magenta si el centro de la foto tiene más de ~10 % de tono morado o
+   magenta (N01 13 %, N02 11 %); en ese caso, directo al respaldo. Y quedarse con el **mejor** de los
+   dos intentos, no con el último.
+5. **Vidrio transparente y escenas:** van al respaldo por precaución. Es lo visto en **1 foto de
+   vidrio** (N07) y **1 escena** (N08): ni verde ni magenta sirvieron, y no se probó otra clave. No
+   alcanza para decir que ninguna sirve con todo el vidrio. N08 no lo detecta ningún aviso: solo lo
+   frena la aprobación del dueño al lado de su foto, que ya está firmada.
+
+**Los puntos 2, 3 y 4 son *post hoc*:** salieron de mirar estas mismas fotos, sin llamadas nuevas.
+
+- El borde suavizado mejora a la vista N01, N03, N04 y N05. N03 queda algo ondulado y N06 conserva los
+  puntos de abajo.
+- El aviso propuesto, sobre las 58 imágenes de RECORTE-003 y 004, no salta en ningún recorte de comida
+  que estuviera bien con la clave de la regla. Con la clave cambiada tiene una falsa alarma: N06 en
+  verde, porque el producto es verde. Sí salta en N07, en el segundo intento de N05 y en la
+  escena de cocina P27.
+- Falta confirmarlos con fotos nuevas antes de darlos por medidos.
+
+### Gasto
+
+| Gasto | Llamadas | US$ |
+|---|---|---|
+| Primer intento | 10 | 0,45 |
+| Segundo intento | 2 | 0,09 |
+| Control informativo | 6 | 0,27 |
+| **Total** | **18** | **0,81 de 1,00** |
+
+18 respuestas correctas, ningún intento fallido, 20–33 s por llamada. No se usó el respaldo de Claude
+ni otro modelo. Llave de la app, porque no hay llave de evaluaciones en el `.env` local. Con 2 segundos
+intentos en 10 fotos, el costo es US$0,054 por foto: unos US$13,50 al mes con 250 recortes (volumen
+estimado en la decisión).
+
+### Límites
+
+- **10 fotos, 2 negocios, un solo juez.** Con tan pocas, 0 de 10 cambiadas no descarta una tasa real
+  de hasta ~26 % (95 %); junto con RECORTE-003 es 1 de 40.
+- **Solo 4 de las 10 son fotos tomadas por un cliente;** 5 son de banco y 1 del fabricante. N03 y N04 son
+  tomas nuevas de una sesión cuyas otras fotos ya se usaron.
+- **Magenta por regla: solo 3 fotos.** Vidrio transparente vacío: solo 1.
+- El borde se juzgó a 1080 px, sin pasar por la receta real de `brand_still`.
+
+Métricas por foto, sin datos del cliente: `packages/api/evals/sistema_visual/recorte004_metrics.json`.
+Las imágenes quedan solo en disco local.
+
+---
+
+<a id="sisvis-003"></a>
+
+## SISVIS-003 — Propuestas de estilo con fotos de las redes, sin catálogo (ADR 52 F3, m-25195545) — 2026-12-22 · PASA 1 DE 3 NEGOCIOS: 2 de 12 propuestas publicables según un solo juez; fallan la foto, el logo sin recortar y algunas recetas; US$0,74
+
+- **Pregunta:** ¿un negocio con logo y fotos de sus redes, pero sin catálogo, recibe propuestas lo
+  bastante buenas para publicar?
+- **Respuesta corta:** no como regla general. Las 12 propuestas pasaron el validador y el control de
+  render, pero solo 2 de 12 se pueden publicar tal cual. Las dos son del único negocio con fotos de
+  producto propias, limpias y nítidas. La foto pesa, pero no es lo único: también fallaron el logo
+  sin recortar y algunas recetas. Con tres negocios y un juez, es un indicio, no una regla probada.
+- **Reglas** (qué foto se elige, qué se descarta, qué es «publicable»):
+  [`README.md`](../../packages/api/evals/estilo_fotos_redes/README.md), fijadas en un commit antes de
+  la primera llamada pagada, pero después de haber mirado las fotos.
+- **Montaje:** `claude-opus-5-5` @ `high`, prompt `estilo-marca-redes-v1`, esquema `v1`, biblioteca
+  v1, validador `brand-style-1`, cuatro propuestas en una sola llamada, `max_tokens` 20.000, sin
+  respaldo ni reintentos. Dibuja `brand_still` de `main` (motor 1), corrido directo en el Mac y no en
+  la imagen de Docker. Sin modelo de imagen.
+- **Datos:** tres negocios reales de comida y bebida en Venezuela. Logo = foto de perfil; colores =
+  `extract_palette` de ese logo; fotos = las 24 publicaciones más recientes de Instagram (el
+  negocio 1 tiene 13); texto de la muestra = palabras del propio negocio. Nada de esto está en el
+  repo.
+
+| | Negocio 1 (comida) | Negocio 2 (bebidas) | Negocio 3 (bebidas) |
+|---|---|---|---|
+| Fotos propias de producto, limpias y de 1000 px o más | 0 (2 recortando volantes) | 5 | 0 (1 recortando la portada de un video) |
+| Tokens (entrada + salida) | 7.384 + 10.153 | 7.966 + 11.421 | 6.054 + 10.057 |
+| US$ de la ronda | 0,2326 | 0,2603 | 0,2254 |
+| Segundos | 97 | 106 | 94 |
+| Válidas a la primera | 4/4 | 4/4 | 4/4 |
+| Descartadas en el render | 0 | 0 | 0 |
+| Rasgos distintos entre pares (de 5) | 4–5 | 4–5 | 4–5 |
+| Pieza de producto publicable | 2/4 | 2/4 | 0/4 |
+| Historia publicable | 0/4 | 2/4 | 3/4 |
+| **Propuestas publicables** | **0/4** | **2/4** | **0/4** |
+| Con los dos arreglos de abajo (control, no cuenta) | 3/4 | 3/4 | 0/4 |
+
+- **Juicios dudosos:** en el negocio 1, si se tolera el letrero cortado en la historia, pasan 2 de 4.
+  En el negocio 3, la propuesta 3 está bien compuesta y falla solo por la foto; si se tolera, pasa 1
+  de 4 y el negocio sigue sin aprobar. En el negocio 2, la propuesta 4 pasa por poco.
+- **Costo:** US$0,7182 en Claude más US$0,0171 de ScrapeCreators (9 créditos): **US$0,7353** de los
+  US$1,50 autorizados. Promedio de US$0,239 por ronda de cuatro, algo más que los US$0,17–0,23 que
+  estimaba el ADR 52. Las tres rondas gratis cuestan unos US$0,72 por negocio. El peor caso cotizado
+  (US$0,43) cabe en la guardia de US$0,50 con `max_tokens` 20.000.
+
+**Por qué fallaron las piezas**
+
+- **La foto del negocio 3:** su única foto de producto es la portada de un video (480 px de ancho)
+  con un subtítulo encima. Recortada, corta las botellas y muestra tanto la cava como el producto.
+- **La historia del negocio 1:** le tocó una foto horizontal de su local. El marco corta el letrero y
+  deja a la vista un tablero con un precio.
+- **El logo:** la foto de perfil es un cuadrado opaco. Las 3 propuestas que usaron `logo: plain` lo
+  muestran como un parche, aunque el prompt lo advertía. En las 9 con `on_badge` no se ve el parche.
+- **El titular encima del logo:** `product_hero.title_top` lo tapa en 4 de 8 piezas. Con
+  `product_hero.side` y marco `rounded`, el titular se monta en la foto.
+- **El velo:** `story.full_photo` oscureció tanto la foto que el producto casi no se ve (1 de 1).
+- **Un dato inventado:** en el negocio 3 escribió «Cien por ciento fruta» y «Solo fruta». El negocio
+  dice «100% naturales», y sus videos nombran jugos con zanahoria y remolacha. El validador no lo
+  detectó: busca cifras, y esto va en palabras.
+
+Las recetas que tapan el logo o el producto (los dos puntos de arriba sobre el titular y el velo) se
+corrigen en **m-25382003**.
+
+**Ni el validador ni el control de render ven estos defectos.** Los dos dieron 12 de 12.
+
+**Control gratis, hecho después de ver los resultados y contado aparte:** las mismas propuestas con la
+foto de perfil recortada en círculo y, en el negocio 1, la foto de producto en la historia. Pasan 3 de
+4 en los negocios 1 y 2. El negocio 3 sigue en 0 de 4: ahí falta la foto. Se juzgó en miniatura, así
+que es un indicio, no una medida.
+
+**Otros hallazgos sobre las redes como fuente**
+
+- Los enlaces de las imágenes vencen: los de un perfil en caché de 21 días devolvieron 403. Hay que
+  guardar el archivo, no el enlace.
+- Las portadas de video llegaron a 480 px de ancho; las fotos, casi todas a 1080 px o más.
+- El perfil trae publicaciones de otras cuentas (colaboraciones): 3 de 13 en el negocio 1. Entre ellas
+  estaban las mejores imágenes de su producto y una de otro negocio.
+- Las 9 publicaciones de foto del negocio 1 son volantes ya diseñados.
+- El negocio 1 publica dos horas de cierre distintas: una en la biografía y otra en una publicación.
+- El modelo puso en la cinta el lema del negocio 1, que no iba en el texto enviado. Se lee en los
+  tableros de la foto del local, así que lo más probable es que lo tomara de ahí. Esos tableros
+  también muestran nombres de productos y un precio: en ese negocio el modelo **no estuvo del todo a
+  ciegas** de lo que vende.
+
+**Lo que debe llevar el generador de producción (m-25042555)**
+
+1. **Condición para usar fotos de las redes:** al menos una foto propia de producto, sin texto encima
+   y de 1000 px o más por el lado corto. Si no la hay, pedirle una foto al dueño antes de gastar la
+   ronda. El umbral es una propuesta: sale de tres negocios.
+2. Descartar por código las publicaciones de otra cuenta y las portadas de video. El texto encima, las
+   caras de clientes y los menores necesitan un clasificador, que está sin medir.
+3. Recortar la foto de perfil en círculo antes de usarla como logo, o prohibir `logo: plain`.
+4. En la historia, preferir la foto de producto. La del local, solo si es vertical y sin precios.
+5. Título y descripción de la muestra, de la publicación de esa misma foto. El dueño confirma el
+   horario y que puede usar la foto (una acreditaba a un fotógrafo).
+6. En el prompt: prohibir que afirme de qué está hecho el producto y que copie texto que aparezca en
+   las fotos.
+7. Fuera del prompt: corregir `title_top`, `side` con `rounded` y el velo de `full_photo` en la
+   biblioteca v2 (m-25382003); que el render avise si un texto tapa el logo o la foto; que el validador rechace
+   «por ciento» y las afirmaciones de composición.
+
+- **Límites:** un solo juez, que además escribió las reglas y el prompt; una ronda por negocio; tres
+  negocios del mismo rubro y país; fotos elegidas y recortadas a mano, no por un clasificador; solo
+  Instagram, sin TikTok.
+- **Decisión del fundador (2026-12-22):** decidió la **regla**: si no hay una foto limpia de un
+  producto, se le pide al dueño antes de proponer estilos («Sí, pedírsela»). **Todavía no ha juzgado
+  cuáles de las 12 propuestas publicaría**: las cifras de «publicable» de arriba son de un solo juez,
+  del equipo.
+- **Qué cambia en el ADR 52:** se cumple en 2 de 3 negocios su condición para reabrirse («las
+  propuestas con fotos de las redes no salen publicables»). F3 quedó enmendada el 2026-12-22 con la
+  decisión del fundador; el detalle del punto 1 (foto propia, 1000 px) es nuestro.
+- **Métricas anónimas:** [`metrics.json`](../../packages/api/evals/estilo_fotos_redes/metrics.json).
+  Las imágenes y las hojas de contacto están solo en disco local.
+
+---
+
 <a id="referentes-pais-001"></a>
 
 ## REFERENTES-PAIS-001 — País de una cuenta por IA, solo con evidencia escrita (RF-12, m-25119986) — 2026-11-30 · PASA: precisión del país en test 1,00 (set nuevo) y 0,97 (set viejo) frente a 0,95; rubro 0,88; `encaja` y trampas sin regresión; US$0,33
