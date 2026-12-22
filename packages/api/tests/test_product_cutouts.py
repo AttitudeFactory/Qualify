@@ -409,9 +409,7 @@ def test_a_refused_second_key_the_owner_asked_for_is_shown_when_usable(
 def _purple(w: World) -> UUID:
     """A purple product: green cuts it, magenta would eat it."""
     media = w.photo()
-    w.objects.files[w.repo.photos[media].object_key] = _png(
-        _image((240, 240, 240), (120, 50, 200))
-    )
+    w.objects.files[w.repo.photos[media].object_key] = _png(_image((240, 240, 240), (120, 50, 200)))
     return media
 
 
