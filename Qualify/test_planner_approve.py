@@ -17,7 +17,13 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from qualify_api.creative.image_pipeline.text_edit import SEEN_CHANGED_TEXT, ApprovalUnseen
+from qualify_api.creative.image_pipeline.text_edit import (
+    HELD_TEXT,
+    OPEN_IT_TEXT,
+    SEEN_CHANGED_TEXT,
+    ApprovalUnseen,
+)
+from qualify_api.planner.fsm import EventStatus
 
 from . import planner_drawer, planner_provider, planner_state
 from .planner_state import PlannerState
@@ -25,6 +31,7 @@ from .planner_vm import (
     APPROVED_CHECK_TOAST,
     AUTO_PUBLISH_ACTIVE,
     AUTO_PUBLISH_NO_CONNECTION,
+    DATE_CANCELLED_BY_TEXT_EDIT,
     REVIEW_EDIT_LINK,
     REVIEW_EDIT_NOTE,
     REVIEW_NOTHING_WITHOUT_YOU,
@@ -32,6 +39,7 @@ from .planner_vm import (
     approved_line,
     approved_toast,
     review_line,
+    status_label,
 )
 
 _TENANT = UUID("a0000000-0000-4000-8000-000000000001")
@@ -396,3 +404,32 @@ async def test_aprobar_sends_the_picture_on_the_panel_and_shows_the_new_one(monk
     assert len(events) == 1 and SEEN_CHANGED_TEXT in str(events[0])
     _ = [e async for e in PlannerState.approve_post_from_detail.fn(state)]  # one more tap
     assert sent == ["old", "new"] and state.review_error == ""
+
+
+def test_no_event_status_reaches_the_screen_as_its_raw_word() -> None:
+    labels = {s.value: status_label(s.value)[0] for s in EventStatus}
+    assert labels["cancelled"] == "Cancelada"
+    assert set(labels.values()) == {"Programado", "Publicado", "Fallido", "Cancelada"}
+
+
+@pytest.mark.parametrize(
+    ("refusal", "says"),
+    [
+        (SEEN_CHANGED_TEXT, DATE_CANCELLED_BY_TEXT_EDIT),
+        (OPEN_IT_TEXT, DATE_CANCELLED_BY_TEXT_EDIT),
+        (HELD_TEXT, HELD_TEXT),
+    ],
+)
+async def test_a_date_cancelled_by_a_text_edit_says_where_to_go(
+    monkeypatch, refusal: str, says: str
+) -> None:
+    after = EventDetailVM(
+        event_id=_EVENT, status_label=status_label("cancelled")[0], detail_href="/drafts/x"
+    )
+    state, _ = _panel_state(monkeypatch, approve=ApprovalUnseen(refusal), detail=after)
+    events = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
+    assert state.review_error == says and says in str(events[0])
+    assert not state.detail.can_reject_post  # no «Aprobar»; the piece's link stays
+    assert "d.detail_href + PlannerState.week_return_query" in inspect.getsource(
+        planner_drawer._detail_body
+    )

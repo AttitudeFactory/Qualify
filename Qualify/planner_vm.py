@@ -232,13 +232,21 @@ _MISSING_POST = ("Publicación no disponible", "No disponible", "error")
 # derived from what already exists (`EventStatus`, `rules.is_expired_scheduled`, the
 # POST's approval); nothing new is persisted. Two persisted statuses have no word of
 # their own on purpose: `publishing` is a transient of seconds and reads «Programado»
-# while the attempt runs; `cancelled` never reaches a screen — «Cancelar publicación»
-# removes the event from the calendar (`PlannerService.cancel_and_delete`).
+# while the attempt runs. `cancelled` is not one of the five: «Cancelar publicación»
+# removes the event from the calendar (`PlannerService.cancel_and_delete`), but changing
+# the words on an image cancels the date and keeps it (`text_edit`), so it needs a word.
+CANCELLED_LABEL = ("Cancelada", "neutral")
+#: m-25384385: «Aprobar» refused and the panel read again has no «Aprobar», for that reason
+DATE_CANCELLED_BY_TEXT_EDIT = (
+    "Cambiaste los textos y esta fecha se canceló. "
+    "Abre la publicación para aprobarla y elegir otra fecha."
+)
 _STATUS_LABEL: dict[str, tuple[str, str]] = {
     "scheduled": ("Programado", "info"),
     "publishing": ("Programado", "info"),
     "published": ("Publicado", "ok"),
     "failed": ("Fallido", "error"),
+    "cancelled": CANCELLED_LABEL,
 }
 # A scheduled event whose POST is no longer approved (edited after approval — the only
 # way there since D1): it must go through review again before the worker will take it.

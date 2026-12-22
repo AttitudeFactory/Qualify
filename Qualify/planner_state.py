@@ -20,7 +20,7 @@ from uuid import UUID, uuid4
 
 import reflex as rx
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
-from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
+from qualify_api.creative.image_pipeline.text_edit import HELD_TEXT, ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, OwnUploadRefused
 from qualify_api.planner.service import PlannerError
 from qualify_api.publishing.client import IMAGE_MAX_BYTES
@@ -99,6 +99,8 @@ from .planner_vm import (
     AUTO_PUBLISH_UNAVAILABLE,
     CALENDAR_DEFAULT_TZ,
     CAMPAIGN_NEW,
+    CANCELLED_LABEL,
+    DATE_CANCELLED_BY_TEXT_EDIT,
     EMPTY_SEASON_NOTICE,
     KIND_ICONS,
     OPEN_GROUPS_MAX,
@@ -1327,13 +1329,22 @@ class PlannerState(rx.State):
             except Exception as read_exc:  # noqa: BLE001 — nothing was approved either way
                 logger.warning("planner detail reread failed: %s", type(read_exc).__name__)
                 current = None
+            message = exc.detail
+            # only a text edit leaves a cancelled date on the calendar; while it is still
+            # being made (`HELD_TEXT`) the date may yet come back
+            if (
+                current is not None
+                and current.status_label == CANCELLED_LABEL[0]
+                and message != HELD_TEXT
+            ):
+                message = DATE_CANCELLED_BY_TEXT_EDIT
             async with self:
                 self.review_busy = False
                 if self.detail.event_id == event_id:
                     if current is not None:
                         self.detail = current
-                    self.review_error = exc.detail
-            yield rx.toast.warning(exc.detail)
+                    self.review_error = message
+            yield rx.toast.warning(message)
             return
         except Exception as exc:
             if not isinstance(exc, (PlannerError, CreativeInvalidTransition)):
