@@ -94,6 +94,12 @@ customer's note is the record's `note`, the delivery choice `collected["entrega"
 values the menu engine uses, so the order card words it as for a menu order). Same
 idempotency on `source_message_id`.
 
+The response is read with the `FormSpec` of the Flow that was answered (m-25379646); every
+other field lands in `collected[key]` as `{"key", "label", "value"}`, and the record keeps
+`spec_version` / `spec_hash`. A Flow with no stored spec is read leniently with the default
+one (only product and quantity can fail it); with a stored spec, a missing required field or
+a value of the wrong type makes the response unreadable.
+
 Pure: no I/O, no clock (the caller passes every instant).
 """
 
@@ -103,11 +109,18 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Final
 from uuid import UUID
 
+from qualify_api.whatsapp.flow_builder import (
+    NOTES_KEY,
+    FormField,
+    FormSpec,
+    load_default_spec,
+    spec_hash,
+)
 from qualify_api.whatsapp.menus.engine import format_money
 
 # Reserved keys inside `whatsapp_thread_state.context` (leading `_`: never an engine key).
@@ -141,6 +154,21 @@ FLOW_ENGINE_VERSION: Final = "wa-flow-order-0.1.0"
 FLOW_DELIVERY_LABELS: Final = {"retiro": "Paso a recogerlo", "envio": "Envío a domicilio"}
 _FLOW_DELIVERY_COLLECTED: Final = {"retiro": "Pasa a buscarlo", "envio": "A domicilio"}
 MAX_FLOW_PRODUCT_CHARS: Final = 200
+#: `response_json` comes from outside: anything longer is not parsed at all.
+MAX_FLOW_RESPONSE_CHARS: Final = 50_000
+#: The chat text of an unreadable response: WhatsApp's own text body limit.
+MAX_RAW_TEXT_CHARS: Final = 4096
+#: Names of the keys Qualify assigns, for a response read without its spec.
+_FLOW_KEY_NAMES: Final = {
+    "producto": "Producto",
+    "cantidad": "Cantidad",
+    "entrega": "Entrega",
+    "direccion": "Dirección",
+    "fecha": "Fecha",
+    "nombre": "Nombre",
+    "telefono": "Teléfono",
+    "notas": "Notas",
+}
 
 #: «Pedido listo» line for a cart product that is not in Galería: its catalog code.
 UNLINKED_PRODUCT_LABEL: Final = "Producto (código {code})"
@@ -273,10 +301,10 @@ def _cart_qty(value: Any) -> int | None:
     if isinstance(value, bool):
         return None
     number = _decimal(value)
-    if number is None or number != number.to_integral_value():
+    # The range first: `int()` of a huge exponent («1e99999») would stall the worker.
+    if number is None or not 1 <= number <= MAX_CART_QTY:
         return None
-    qty = int(number)
-    return qty if 1 <= qty <= MAX_CART_QTY else None
+    return int(number) if number == number.to_integral_value() else None
 
 
 def _cart_price(value: Any) -> Decimal | None:
@@ -527,20 +555,38 @@ def cart_record(
 
 
 @dataclass(frozen=True)
+class FlowField:
+    """A form field beyond product, quantity, delivery and notes, as the owner labelled it."""
+
+    key: str
+    label: str
+    value: str
+
+
+@dataclass(frozen=True)
 class FlowOrder:
-    """What the «Hacer pedido» Flow's form carried, validated."""
+    """What the «Hacer pedido» Flow's form carried, validated against its spec."""
 
     product: str
     qty: int
     #: `"retiro"` / `"envio"`, or `None` when the form sent anything else.
     delivery: str | None = None
+    #: The owner's label for it; `None` when the Flow stores no spec.
+    delivery_label: str | None = None
     notes: str | None = None
+    notes_label: str = "Notas"
+    fields: tuple[FlowField, ...] = ()
+    #: Provenance: the spec it was read with.
+    spec_version: int | None = None
+    spec_hash: str | None = None
 
 
 def parse_flow_response(raw: Any) -> dict[str, Any] | None:
     """`nfm_reply.response_json` (a JSON string) as an object; `None` for anything that is
-    not one (malformed JSON, a list, a number) — never raises."""
+    not one (malformed JSON, a list, a number, far too long) — never raises."""
     if isinstance(raw, str):
+        if len(raw) > MAX_FLOW_RESPONSE_CHARS:
+            return None
         try:
             raw = json.loads(raw)
         except (ValueError, RecursionError):
@@ -548,25 +594,105 @@ def parse_flow_response(raw: Any) -> dict[str, Any] | None:
     return raw if isinstance(raw, dict) else None
 
 
-def flow_order_from_response(data: Mapping[str, Any]) -> FlowOrder | None:
-    """The order of a Flow response, or `None` when it has no product or no whole,
-    positive quantity (`cantidad` may arrive as a string or a number)."""
-    raw = data.get("producto")
-    product = (
-        str(raw).strip() if isinstance(raw, str | int) and not isinstance(raw, bool) else ""
-    )[:MAX_FLOW_PRODUCT_CHARS]
-    qty = _cart_qty(data.get("cantidad"))
-    if not product or qty is None:
+def _clean(text: str) -> str:
+    """Postgres takes neither NUL nor a lone surrogate, and both can arrive escaped."""
+    return text.encode("utf-8", "ignore").decode("utf-8").replace("\x00", "").strip()
+
+
+def _empty(raw: Any) -> bool:
+    return raw is None or (isinstance(raw, str) and not _clean(raw))
+
+
+def _pair(label: str, value: str) -> str:
+    """«Label: value»; a label that asks takes no colon."""
+    return f"{label} {value}" if label.endswith("?") else f"{label}: {value}"
+
+
+def _raw_value(key: str, kind: str | None, raw: Any) -> str:
+    """An answer of an unreadable response as a person reads it; what is not
+    recognised stays as it came."""
+    if isinstance(raw, bool):
+        return "Sí" if raw else "No"
+    text = str(raw)
+    word = text.strip().lower()
+    if kind == "delivery" or key == "entrega":
+        return FLOW_DELIVERY_LABELS.get(word, text)
+    if kind == "checkbox":
+        return {"true": "Sí", "false": "No"}.get(word, text)
+    if kind == "datetime" or key == "fecha":
+        try:
+            return date.fromisoformat(word).strftime("%d/%m/%Y")
+        except ValueError:
+            return text
+    return text
+
+
+def _field_value(item: FormField, raw: Any) -> str | None:
+    """A field's answer as a person reads it (`delivery`: its id); `None` when it is
+    empty or not a value of this kind."""
+    if item.kind == "checkbox":
+        if isinstance(raw, str):
+            raw = {"true": True, "false": False}.get(raw.strip().lower())
+        if not isinstance(raw, bool) or (item.required and not raw):
+            return None
+        return "Sí" if raw else "No"
+    if item.kind == "quantity":
+        qty = _cart_qty(raw)
+        return None if qty is None else str(qty)
+    if not isinstance(raw, str | int) or isinstance(raw, bool):
         return None
-    delivery = data.get("entrega")
-    delivery = delivery.strip().lower() if isinstance(delivery, str) else None
-    notes = data.get("notas")
-    notes = notes.strip()[:MAX_NOTE_CHARS] if isinstance(notes, str) else ""
+    text = _clean(str(raw))
+    if item.kind == "product":
+        return text[:MAX_FLOW_PRODUCT_CHARS] or None
+    if item.kind == "delivery":
+        return text.lower() if text.lower() in FLOW_DELIVERY_LABELS else None
+    if item.kind == "choice":
+        return text if text in (item.options or ()) else None
+    if item.kind == "datetime":
+        try:
+            return date.fromisoformat(text).strftime("%d/%m/%Y")
+        except ValueError:
+            return None
+    return text[:MAX_NOTE_CHARS] or None
+
+
+def flow_order_from_response(
+    data: Mapping[str, Any], spec: FormSpec | None = None
+) -> FlowOrder | None:
+    """The order of a Flow response, read with the answered Flow's `spec` (`None`: the
+    Flow stores none, see the module docs). `None` when it has no product or no whole,
+    positive quantity, or breaks a stored spec. Keys the spec does not name are ignored."""
+    strict = spec is not None
+    spec = spec or load_default_spec()
+    values: dict[str, str] = {}
+    fields: list[FlowField] = []
+    notes_label = "Notas"
+    delivery_label: str | None = None
+    for item in (f for screen in spec.screens for f in screen.fields):
+        raw = data.get(item.key)
+        value = _field_value(item, raw)
+        if value is None:
+            answered = not _empty(raw)
+            if item.kind in ("product", "quantity") or (strict and (item.required or answered)):
+                return None
+            continue
+        values[item.kind if item.kind in ("product", "quantity", "delivery") else item.key] = value
+        if strict and item.kind == "delivery":
+            delivery_label = item.label
+        if item.key == NOTES_KEY:
+            notes_label = item.label
+        elif item.kind not in ("product", "quantity", "delivery"):
+            fields.append(FlowField(item.key, item.label, value))
     return FlowOrder(
-        product=product,
-        qty=qty,
-        delivery=delivery if delivery in FLOW_DELIVERY_LABELS else None,
-        notes=notes or None,
+        product=values["product"],
+        qty=int(values["quantity"]),
+        delivery=values.get("delivery"),
+        delivery_label=delivery_label,
+        notes=values.get(NOTES_KEY),
+        notes_label=notes_label,
+        fields=tuple(fields),
+        spec_version=spec.spec_version,
+        spec_hash=spec_hash(spec),
     )
 
 
@@ -576,9 +702,45 @@ def flow_order_text(order: FlowOrder) -> str:
     parts = [f"Pedido: {order.qty} × {order.product}"]
     if order.delivery is not None:
         parts.append(FLOW_DELIVERY_LABELS[order.delivery])
+    parts += [_pair(f.label, f.value) for f in order.fields]
     if order.notes:
-        parts.append(f"Notas: {order.notes}")
+        parts.append(_pair(order.notes_label, order.notes))
     return " · ".join(parts)
+
+
+def flow_raw_text(data: Mapping[str, Any], spec: FormSpec | None = None) -> str | None:
+    """What the chat shows for a response that is not an order: every answer as it came
+    (never the token), so a person can read it. `None` when there is nothing to show."""
+    known = {f.key: f for screen in spec.screens for f in screen.fields} if spec else {}
+    # The form's own order (else the usual one), so a cut never takes the product first.
+    order = [*known] if spec else [*_FLOW_KEY_NAMES]
+    keys = [k for k in order if k in data] + [k for k in data if k not in order]
+    parts: list[str] = []
+    for key in keys:
+        raw = data[key]
+        if key == "flow_token" or _empty(raw):
+            continue
+        item = known.get(key)
+        label = item.label if item else _FLOW_KEY_NAMES.get(key, "Otro dato")
+        value = _clean(_raw_value(key, item.kind if item else None, raw))
+        if len(value) > MAX_NOTE_CHARS:
+            value = value[: MAX_NOTE_CHARS - 1] + "…"
+        parts.append(_pair(label, value))
+    if not parts:
+        return None
+    text = "Respuesta del formulario: " + " · ".join(parts)
+    return text if len(text) <= MAX_RAW_TEXT_CHARS else text[: MAX_RAW_TEXT_CHARS - 1] + "…"
+
+
+def _collected_delivery(order: FlowOrder) -> dict[str, Any]:
+    """`collected["entrega"]`: the menu engine's value, with the owner's label when the
+    Flow stores a spec."""
+    if order.delivery is None:
+        return {}
+    value: Any = _FLOW_DELIVERY_COLLECTED[order.delivery]
+    if order.delivery_label:
+        value = {"key": "entrega", "label": order.delivery_label, "value": value}
+    return {"entrega": value}
 
 
 def flow_order_record(
@@ -598,15 +760,16 @@ def flow_order_record(
         "total": "0",
         "currency": None,
         "confirmed_at": confirmed_at.isoformat(),
-        "collected": (
-            {"entrega": _FLOW_DELIVERY_COLLECTED[order.delivery]}
-            if order.delivery is not None
-            else {}
-        ),
+        "collected": {
+            **_collected_delivery(order),
+            **{f.key: {"key": f.key, "label": f.label, "value": f.value} for f in order.fields},
+        },
         "source_message_id": source_message_id,
         "engine_version": FLOW_ENGINE_VERSION,
         "source": SOURCE_FLOW,
         "flow_id": str(flow_id),
+        "spec_version": order.spec_version,
+        "spec_hash": order.spec_hash,
         **({"note": order.notes} if order.notes else {}),
     }
 
@@ -977,6 +1140,7 @@ __all__ = [
     "CartProduct",
     "FLOW_DELIVERY_LABELS",
     "FLOW_ENGINE_VERSION",
+    "FlowField",
     "FlowOrder",
     "OrderLine",
     "OrderSummary",
@@ -990,6 +1154,7 @@ __all__ = [
     "flow_order_from_response",
     "flow_order_record",
     "flow_order_text",
+    "flow_raw_text",
     "order_ready_request_key",
     "order_ready_text",
     "order_total_label",

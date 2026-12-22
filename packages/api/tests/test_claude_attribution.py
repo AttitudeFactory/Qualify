@@ -370,6 +370,7 @@ _NO_BUSINESS_ALLOWED = {
     "packages/api/src/qualify_api/evals/awareness_levels.py": "eval (m-25026482)",
     "packages/api/src/qualify_api/evals/legibility_claude.py": "eval",
     "packages/api/src/qualify_api/intent/eval.py": "eval",
+    "packages/api/evals/estilo_fotos_redes/run.py": "eval (m-25195545)",
     "packages/api/evals/hashtag_ai/run_eval.py": "eval",
     "packages/api/evals/hashtag_caption/run_eval.py": "eval (m-25032581)",
     "packages/api/evals/mejorar_texto/run_experiment.py": "eval",

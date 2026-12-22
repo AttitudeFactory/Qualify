@@ -19,7 +19,7 @@ from qualify_api.webhooks.repository import (
     STATUS_UNSUPPORTED,
     ClaimedEvent,
 )
-from qualify_api.whatsapp.client import TemplateCreateResult, TemplateInfo
+from qualify_api.whatsapp.client import TemplateCreateResult, TemplateInfo, WhatsAppApiError
 from qualify_api.whatsapp.resolve import (
     PhoneResolution,
     PhoneResolutionOutcome,
@@ -55,7 +55,7 @@ class FakeClient:
         self.created.append((waba_id, name, language, category))
         return TemplateCreateResult(id="9001", status="PENDING", category=category.lower())
 
-    async def list_templates(self, waba_id: str) -> list[TemplateInfo]:
+    async def list_templates(self, waba_id: str, strict: bool = False) -> list[TemplateInfo]:
         return list(self.listing)
 
     async def delete_template(self, waba_id: str, name: str) -> None:
@@ -336,3 +336,13 @@ def test_pick_waba_resolution() -> None:
         pick_waba_resolution([(a, TENANT, c), (b, uuid4(), c)]).outcome
         is PhoneResolutionOutcome.AMBIGUOUS
     )
+
+
+async def test_a_strict_sync_refuses_an_unknown_category(service, client) -> None:
+    client.listing = [
+        TemplateInfo(id="9", name="odd", language="es", status="APPROVED", category="weird")
+    ]
+    with pytest.raises(WhatsAppApiError):
+        await service.sync_from_meta(tenant_id=TENANT, connection_id=CONNECTION, strict=True)
+    report = await service.sync_from_meta(tenant_id=TENANT, connection_id=CONNECTION)
+    assert report.listed == 1

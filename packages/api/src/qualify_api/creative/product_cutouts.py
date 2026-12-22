@@ -1,8 +1,10 @@
 """The cutout of a product photo and the owner's word on it (ADR 52 §2.8, m-25042551,
 table `product_media_cutouts`, migration 0205).
 
-**What starts one.** Every NEW photo that enters the catalog (`CatalogService.add_media` →
-`cut_new_photo`), while `QUALIFY_BRAND_STYLE` is on for the business. Not for a business
+**What starts one.** Today only the owner, with `request_cutout`: automatic cutting is OFF
+(`CUT_NEW_PHOTOS_AUTOMATICALLY`). With it on, every NEW photo that enters the catalog
+(`CatalogService.add_media` → `cut_new_photo`), while `QUALIFY_BRAND_STYLE` is on for the
+business. Not for a business
 whose saved sector is `SECTORS_NOT_CUT` (a house or a beach is not a product to cut out),
 nor over `DAILY_PHOTO_CAP`: those photos, and the ones already in the catalog when the
 switch is turned on, are NOT cut by themselves — the owner asks for one with
@@ -16,9 +18,13 @@ switch is turned on, are NOT cut by themselves — the owner asks for one with
 3. the outline (Claude), when the key ways gave nothing, or when the owner rejects the
    first cutout and asks for the other way.
 
-No step is ever paid twice for a photo: a step whose paid call was started is never opened
-again. If the outline fails too, the better of the refused key cuts is shown, when there is
-a usable one; if the owner rejects what there is, the whole photo stays, as today.
+A removed product (`is_active` false) is ignored: nothing of it is listed, queued, cut or
+paid, also for a job queued before the removal.
+
+No step is opened twice by itself. A step whose paid call was started is taken, unless its
+result was lost (a dead worker, a failure of ours): then nothing else paid opens by itself, and
+the owner may ask again. If the outline fails too, the better of the refused key cuts is shown,
+when there is a usable one; if the owner rejects what there is, the whole photo stays, as today.
 
 **The owner decides** (`approve`, `reject`, `stop_using`): `ready` → `approved` ·
 `rejected`; `approved` → `retired`; `rejected` · `retired` → `approved` without a new paid
@@ -61,6 +67,9 @@ TRIGGER_OWNER: Final = "owner"
 TRIGGER_RETRY: Final = "retry"
 TRIGGER_SECOND_WAY: Final = "second_way"
 
+#: Cut every new catalog photo by itself. Off until the founder decides (RECORTE-005 did not
+#: confirm the rule, ADR 52 §2.8); set to True to turn it on. `request_cutout` is not affected.
+CUT_NEW_PHOTOS_AUTOMATICALLY: Final[bool] = False
 #: Photos a business can have cut in one of its days, uploaded or asked for. A photo costs
 #: US$0.045; with the second key and the outline ~US$0.11, and never over US$0.17 (their
 #: quotes). A bulk import cannot pass ~US$4 a day per business.
@@ -82,7 +91,11 @@ VENDOR_FAILED: Final = "vendor_failed"
 UNCERTAIN: Final = "uncertain"
 LOST_RESULT: Final = "lost_result"
 NOT_STARTED: Final = "not_started"
-_NO_OTHER_WAY: Final = frozenset({NO_SOURCE, SWITCHED_OFF, BUDGET_CAP, NOT_STARTED})
+#: Paid, and something of ours failed: no other paid way opens by itself.
+NOT_RECORDED: Final = "not_recorded"
+#: The call was paid, or may have been, and its result is gone: the owner may ask again.
+_RESULT_GONE: Final = frozenset({UNCERTAIN, LOST_RESULT, NOT_RECORDED})
+_NO_OTHER_WAY: Final = _RESULT_GONE | {NO_SOURCE, SWITCHED_OFF, BUDGET_CAP, NOT_STARTED}
 
 #: `PhotoCutout.state`, what the screen says.
 STATE_NONE: Final = "none"
@@ -102,7 +115,7 @@ STATES_TO_REVIEW: Final = frozenset({STATE_READY, STATE_SECOND_READY})
 class ProductCutoutError(ValueError):
     """Base: `message` is what the screen shows."""
 
-    message = "No pudimos guardar tu respuesta. Tócalo de nuevo."
+    message = "No pudimos guardar tu respuesta. Inténtalo de nuevo."
 
     def __init__(self, message: str | None = None) -> None:
         if message:
@@ -111,21 +124,24 @@ class ProductCutoutError(ValueError):
 
 
 class CutoutsOff(ProductCutoutError):
-    message = "El recorte de productos todavía no está disponible para tu negocio."
+    message = (
+        "El recorte de productos todavía no está disponible para tu negocio. "
+        "Seguimos usando tu foto completa."
+    )
 
 
 class PhotoGone(ProductCutoutError):
-    message = "Ya quitaste esta foto. No hay nada que revisar."
+    message = "Esta foto ya no está en tu catálogo. No hay nada que revisar."
 
 
 class CutoutNotFound(ProductCutoutError):
-    message = "No encontramos ese recorte. Actualiza la pantalla."
+    message = "No encontramos ese recorte. Actualiza la página."
 
 
 class CutoutChanged(ProductCutoutError):
     """The row is not in a status the action accepts (another tap, the worker)."""
 
-    message = "Este recorte cambió mientras tanto. Actualiza la pantalla."
+    message = "Este recorte cambió mientras tanto. Actualiza la página."
 
 
 class DailyCapReached(ProductCutoutError):
@@ -205,8 +221,13 @@ class Cutout:
 
     @property
     def spent(self) -> bool:
-        """Its step is taken: running, or its paid call was started."""
-        return self.status == PENDING or self.vendor_request_started_at is not None
+        """Its step is taken: running, no key colour fits, or its paid call was started and
+        its result was not lost."""
+        return (
+            self.status == PENDING
+            or self.fail_reason == pc.NO_KEY
+            or (self.vendor_request_started_at is not None and self.fail_reason not in _RESULT_GONE)
+        )
 
 
 @dataclass(frozen=True)
@@ -349,10 +370,11 @@ class ProductCutoutService:
     # --- what starts one ----------------------------------------------------------------
 
     def cut_new_photo(self, tenant_id: UUID, brand_id: UUID, media_id: UUID) -> Cutout | None:
-        """A new photo entered the catalog: cut it, or do nothing (switch off, a sector that
-        is not cut, the day's cap). Never raises: the photo is already saved."""
+        """A new photo entered the catalog: cut it, or do nothing (automatic cutting off, the
+        switch off, a sector that is not cut, the day's cap). Never raises: the photo is
+        already saved."""
         try:
-            if not self._enabled(tenant_id):
+            if not CUT_NEW_PHOTOS_AUTOMATICALLY or not self._enabled(tenant_id):
                 return None
             if self._repo.sector(tenant_id, brand_id) in SECTORS_NOT_CUT:
                 logger.info("product_cutouts.sector_not_cut tenant=%s", tenant_id)
@@ -703,6 +725,14 @@ class MemoryCutoutRepository:
         self.cutouts: dict[UUID, Cutout] = {}
         self.jobs: list[UUID] = []
         self.sectors: dict[UUID, str] = {}
+        #: Product ids with `is_active` false.
+        self.removed_products: set[UUID] = set()
+
+    def _active(self, media_id: UUID) -> CutoutPhoto | None:
+        photo = self.photos.get(media_id)
+        if photo is None or photo.product_id in self.removed_products:
+            return None
+        return photo
 
     def _of(self, media_id: UUID | None) -> list[Cutout]:
         rows = [c for c in self.cutouts.values() if c.source_media_id == media_id]
@@ -724,7 +754,7 @@ class MemoryCutoutRepository:
             raise
 
     def on_photo(self, tenant_id: UUID, brand_id: UUID, media_id: UUID) -> Any:
-        photo = self.photos.get(media_id)
+        photo = self._active(media_id)
         if photo is not None and (photo.tenant_id, photo.brand_id) != (tenant_id, brand_id):
             photo = None
         return self._tx(photo, self._of(media_id) if photo else [])
@@ -733,7 +763,7 @@ class MemoryCutoutRepository:
         row = self.get(tenant_id, cutout_id)
         if row is None:
             return self._tx(None, [])
-        photo = self.photos.get(row.source_media_id) if row.source_media_id else None
+        photo = self._active(row.source_media_id) if row.source_media_id else None
         return self._tx(photo, self._of(row.source_media_id) if photo else [row])
 
     def get(self, tenant_id: UUID, cutout_id: UUID) -> Cutout | None:
@@ -746,7 +776,9 @@ class MemoryCutoutRepository:
         found = [
             (p, self._of(p.media_id))
             for p in self.photos.values()
-            if (p.tenant_id, p.brand_id) == (tenant_id, brand_id) and media_id in (None, p.media_id)
+            if (p.tenant_id, p.brand_id) == (tenant_id, brand_id)
+            and media_id in (None, p.media_id)
+            and self._active(p.media_id) is not None
         ]
         found = [(p, rows) for p, rows in found if rows or media_id is not None]
         return sorted(found, key=lambda item: not item[0].is_primary)
@@ -882,7 +914,7 @@ class PostgresCutoutRepository:
                     text(
                         f"SELECT {_PHOTO} FROM product_media m "
                         "JOIN brand_products p ON p.id = m.product_id "
-                        "WHERE m.id = :id AND m.media_type = 'image' "
+                        "WHERE m.id = :id AND m.media_type = 'image' AND p.is_active "
                         "AND (CAST(:brand AS uuid) IS NULL OR m.brand_id = :brand) "
                         "FOR UPDATE OF m"
                     ),
@@ -930,7 +962,8 @@ class PostgresCutoutRepository:
                 text(
                     f"SELECT {_PHOTO} FROM product_media m "
                     "JOIN brand_products p ON p.id = m.product_id "
-                    f"WHERE m.brand_id = :brand AND m.media_type = 'image' AND {where} "
+                    "WHERE m.brand_id = :brand AND m.media_type = 'image' AND p.is_active "
+                    f"AND {where} "
                     "ORDER BY m.is_primary DESC, p.position, p.created_at, m.position, m.id"
                 ),
                 {"brand": brand_id, "media": media_id},

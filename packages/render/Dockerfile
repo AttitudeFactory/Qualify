@@ -35,7 +35,8 @@ COPY templates/brand_still/fonts.bundle.json ./templates/brand_still/
 RUN npm ci --omit=dev && rm -rf node_modules/@fontsource && npm cache clean --force
 
 # Chrome Headless Shell, downloaded at build time (never at runtime).
-RUN npx remotion browser ensure
+# Its folders come owner-only; the service runs as `node`.
+RUN npx remotion browser ensure && chmod -R a+rX node_modules/.remotion
 
 COPY tsconfig.json remotion.config.ts ./
 COPY src ./src
@@ -49,7 +50,8 @@ RUN npx remotion bundle src/index.ts --out-dir /app/build --log=error
 COPY server.mjs ./
 COPY server ./server
 
-RUN mkdir -p /data/renders /data/assets && chown -R node:node /app /data
+# The service only writes under /data. A recursive chown of /app would store it all twice.
+RUN mkdir -p /data/renders /data/assets && chown -R node:node /data
 USER node
 
 ENV PORT=3200 \

@@ -9,6 +9,31 @@ malos salieron sin aviso. Falla típica: el verde se ve, pálido, a través de l
 15 llamadas, US$0,675 (US$0,056 por foto), 28 a 47 s cada una. Detalle:
 [RECORTE-005](pruebas.md#recorte-005).
 
+## Prueba RECORTE-004 — 2026-12-22 (m-25192168)
+
+Recorte del producto con 10 fotos no usadas antes: Seedream lo redibuja sobre un color plano y el
+recorte por color lo saca. 1K, una foto de referencia, prompt `recorte-foto-v2`, recorte
+`recorte-key-1+sombra`. Detalle en [pruebas.md](pruebas.md#recorte-004).
+
+| Medida | Valor |
+|---|---|
+| Producto cambiado por Seedream | **0 de 10** |
+| Falla de fondo o borde (resultado final) | **8 de 10** (5 notorias, 3 leves); la vara era ≤ 1 |
+| Producto comido por el recorte | 2 de 10, en el segundo intento |
+| Llamadas y gasto | 18 llamadas, **US$0,81** de un tope de US$1, ninguna fallida, 20–33 s |
+
+- **Veredicto:** la regla **no** queda confirmada tal como está. La clave (verde, magenta si el
+  producto es verde, nunca azul) sigue porque no hay datos para cambiarla: el magenta por regla se vio
+  en solo 3 fotos (pasaron 2) y en la tercera el verde salió mejor. Hay que cambiar el borde del recorte de sombras, el
+  aviso y el segundo intento.
+- **Lo que aprendimos del modelo:**
+  - Conserva bien envases, etiquetas y teléfonos impresos.
+  - Aunque el prompt pide «sin sombra», a veces la pinta igual, en un tono de la clave.
+  - En la única foto de vidrio transparente (n = 1) pintó la clave **a través** del vidrio, con verde
+    y con magenta. No se probó otro color ni otro vidrio.
+  - No siempre pinta el fondo completo: en 1 de 18 dejó el producto pegado a los bordes de la foto.
+  - En la única escena (n = 1) conservó los objetos de atrás, con las dos claves.
+
 ## Prueba AVFOTO-001 — personaje desde la foto de una persona real — 2026-11-26 (m-25129385)
 
 Seedream 5.0 pro aceptó las 3 fotos de personas reales (con permiso escrito) y dibujó los 6
