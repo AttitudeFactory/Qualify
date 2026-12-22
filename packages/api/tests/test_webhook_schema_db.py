@@ -292,7 +292,7 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
     } | {
         # 0203 (m-25379645): the answered form's spec, and replaced forms sort last.
         ("qualify_webhook_worker", "whatsapp_flows", c, "SELECT")
-        for c in ("spec", "spec_hash", "spec_version", "replaced_at")
+        for c in ("spec", "spec_hash", "spec_version", "replaced_at", "phone_number_row_id")
     } | {
         # 0205 (m-25379649): the owner's form test, spent by the message with its code.
         ("qualify_webhook_worker", "whatsapp_flow_tests", c, "SELECT")

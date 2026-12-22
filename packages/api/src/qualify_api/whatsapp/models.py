@@ -520,6 +520,7 @@ class WhatsAppFlow(Base):
         Index(
             "uq_wa_flow_phone_spec",
             "phone_number_row_id",
+            "waba_id",
             "spec_hash",
             unique=True,
             postgresql_where=sql_now("status <> 'DEPRECATED'"),

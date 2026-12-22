@@ -456,9 +456,12 @@ def run_layer_stage(
     price_line: str = "",
     usage: list[MediaUsage] | None = None,
     env: Mapping[str, str] | None = None,
+    owner_photo: bool = False,
 ) -> LayerOutcome:
     """The layers of `scenes` (position → base), regenerating a base once when Claude saw
-    invented text in it. Off (`QUALIFY_IMAGE_LAYER`), or on any failure: no layers."""
+    invented text in it. Off (`QUALIFY_IMAGE_LAYER`), or on any failure: no layers.
+    `owner_photo` (m-25017286, «Usar mi foto»): every scene is the owner's own photo — the
+    model is told so and nothing is ever regenerated."""
     scenes = dict(scenes)
     if not scenes or not layer_enabled(env, tenant_id):
         return LayerOutcome(scenes, {})
@@ -490,7 +493,10 @@ def run_layer_stage(
             brand_id=brief.brand_id,
             format=brief.format.aspect_ratio,
             piece_type=piece_type(brief, gallery=gallery),
-            slides=tuple(SlideInput(position=p, photo=scenes[p].image) for p in sorted(scenes)),
+            slides=tuple(
+                SlideInput(position=p, photo=scenes[p].image, owner_photo=owner_photo)
+                for p in sorted(scenes)
+            ),
             slide_count=slide_count,
             brand_name=brand,
             topic=brief.topic,
@@ -614,9 +620,13 @@ def rewrite_layers(
     writer, _claim, _context = _seams(producer)
     budget = outcome.budget
     scenes = outcome.scenes
+    owners = {s.position for s in request.slides if s.owner_photo}
     again = replace(
         request,
-        slides=tuple(SlideInput(position=p, photo=scenes[p].image) for p in sorted(notes)),
+        slides=tuple(
+            SlideInput(position=p, photo=scenes[p].image, owner_photo=p in owners)
+            for p in sorted(notes)
+        ),
         # a gallery keeps its roles: the count is the whole gallery's
         slide_count=request.count if request.is_carousel else None,
         rewrite_note="\n".join(f"- imagen {p}: {why}" for p, why in sorted(notes.items())),

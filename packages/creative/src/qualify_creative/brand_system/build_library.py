@@ -1,0 +1,390 @@
+"""Writes ``recipe_library.vN.json``, the team's geometry (ADR 52 §2.2).
+
+The nine v1 layouts come from the AI proposals drawn in spike m-25042530 (SISVIS-001), already
+normalized: colours are roles, tag text is ``{{tag}}`` (filled from the proposal's tone), prices
+and every other fact are slots. No business data lives here.
+
+A published file is never rewritten: a change is a new version.
+
+    PYTHONPATH=packages/creative/src python -m qualify_creative.brand_system.build_library
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+
+def _b(kind: str, box: tuple[float, float, float, float], z: int, **extra: object) -> dict:
+    return {"type": kind, "box": list(box), "z": z, **extra}
+
+
+def _i(kind: str, **extra: object) -> dict:
+    return {"type": kind, **extra}
+
+
+def _veil(*stops: tuple[str, float, int]) -> list[dict]:
+    return [{"color": color, "alpha": alpha, "at": at} for color, alpha, at in stops]
+
+
+def _requires(blocks: list[dict]) -> list[str]:
+    """Hard requirements only (a photo must exist); missing text is just skipped."""
+    return sorted({b["slot"] for b in blocks if b.get("slot") in ("product", "story.photo")})
+
+
+def _variant(variant_id: str, fmt: str, blocks: list[dict]) -> dict:
+    return {
+        "id": variant_id,
+        "piece": variant_id.split(".")[0],
+        "format": fmt,
+        "summary": ", ".join(dict.fromkeys(b["type"] for b in blocks)),
+        "requires": _requires(blocks),
+        "recipe": {"format": fmt, "background": None, "blocks": blocks},
+    }
+
+
+_V1: list[dict] = [
+    _variant(
+        "product_hero.side",
+        "4:5",
+        [
+            _b("glow", (0.38, 0.27, 0.76, 0.6), 1, colors=["accent"]),
+            _b("product", (0.46, 0.33, 0.6, 0.48), 3, slot="product"),
+            _b("logo", (0.07, 0.035, 0.16, 0.128), 6, slot="brand.logo"),
+            _b(
+                "text_stack",
+                (0.07, 0.19, 0.62, 0.28),
+                6,
+                align="left",
+                valign="top",
+                items=[
+                    _i("tag", text="{{tag}}"),
+                    _i("headline", slot="product.title", size=150, space_before=14),
+                ],
+            ),
+            _b("stamp", (0.815, 0.29, 0.17, 0.136), 7, slot="product.stamp", rotate_deg=10),
+            _b(
+                "text_stack",
+                (0.07, 0.5, 0.37, 0.37),
+                6,
+                align="left",
+                valign="top",
+                items=[
+                    _i("body", slot="product.description", size=38),
+                    _i("price", slot="product.price", size=104, space_before=30),
+                ],
+            ),
+            _b("sparkle", (0.9, 0.2, 0.05, 0.04), 5),
+            _b("sparkle", (0.37, 0.83, 0.06, 0.048), 5),
+            _b("ticker", (0, 0.905, 1, 0.062), 8, slot="ticker"),
+        ],
+    ),
+    _variant(
+        "product_hero.center",
+        "4:5",
+        [
+            _b("logo", (0.43, 0.03, 0.14, 0.112), 5, slot="brand.logo"),
+            _b("product", (0.26, 0.155, 0.48, 0.42), 2, slot="product"),
+            _b("stamp", (0.655, 0.44, 0.18, 0.144), 4, slot="product.stamp", rotate_deg=-8),
+            _b(
+                "text_stack",
+                (0.1, 0.6, 0.8, 0.37),
+                5,
+                align="center",
+                valign="top",
+                items=[
+                    _i("headline", slot="product.title", size=104),
+                    _i("body", slot="product.description", size=36, space_before=18),
+                    _i("price", slot="product.price", size=84, space_before=26),
+                ],
+            ),
+        ],
+    ),
+    _variant(
+        "product_hero.title_top",
+        "4:5",
+        [
+            _b("logo", (0.05, 0.03, 0.14, 0.112), 6, slot="brand.logo", rotate_deg=-6),
+            _b(
+                "text_stack",
+                (0.1, 0.04, 0.8, 0.26),
+                6,
+                align="center",
+                valign="top",
+                items=[
+                    _i("tag", text="{{tag}}"),
+                    _i("headline", slot="product.title", size=130, space_before=14),
+                ],
+            ),
+            _b("product", (0.24, 0.29, 0.52, 0.416), 2, slot="product"),
+            _b("stamp", (0.69, 0.3, 0.19, 0.152), 5, slot="product.stamp", rotate_deg=12),
+            _b("sparkle", (0.12, 0.42, 0.06, 0.048), 4),
+            _b("sparkle", (0.84, 0.6, 0.07, 0.056), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.72, 0.84, 0.19),
+                6,
+                align="center",
+                valign="top",
+                items=[
+                    _i("body", slot="product.description", size=34),
+                    _i("price", slot="product.price", size=88, space_before=18),
+                ],
+            ),
+            _b("ticker", (0, 0.925, 1, 0.06), 8, slot="ticker"),
+        ],
+    ),
+    _variant(
+        "hours.icon_corner",
+        "4:5",
+        [
+            _b("logo", (0.07, 0.04, 0.17, 0.136), 6, slot="brand.logo"),
+            _b("icon_feature", (0.7, 0.07, 0.22, 0.176), 4, icon="clock", rotate_deg=8),
+            _b(
+                "text_stack",
+                (0.07, 0.23, 0.86, 0.62),
+                6,
+                align="left",
+                valign="top",
+                items=[
+                    _i("tag", slot="hours.days"),
+                    _i("headline", slot="hours.title", size=170, space_before=16),
+                    _i(
+                        "flag",
+                        slot="hours.range",
+                        size=96,
+                        shape="double",
+                        space_before=40,
+                        small_em=0.5,
+                    ),
+                    _i("body", slot="hours.address", size=42, space_before=44, line_height=1.3),
+                ],
+            ),
+            _b("sparkle", (0.82, 0.6, 0.08, 0.064), 5),
+            _b("ticker", (0, 0.905, 1, 0.062), 8, slot="hours.ticker"),
+        ],
+    ),
+    _variant(
+        "hours.sun_corner",
+        "4:5",
+        [
+            _b("sun", (0.66, 0.66, 0.46, 0.368), 0, colors=["pop", "pop"]),
+            _b("logo", (0.08, 0.05, 0.16, 0.128), 5, slot="brand.logo"),
+            _b("icon_feature", (0.72, 0.06, 0.2, 0.16), 4, icon="pin"),
+            _b(
+                "text_stack",
+                (0.08, 0.22, 0.84, 0.62),
+                5,
+                align="left",
+                valign="top",
+                items=[
+                    _i("tag", slot="hours.days"),
+                    _i("headline", slot="hours.title", size=150, space_before=18),
+                    _i(
+                        "flag",
+                        slot="hours.range",
+                        size=84,
+                        shape="rect",
+                        space_before=36,
+                        small_em=0.5,
+                    ),
+                    _i("body", slot="hours.address", size=42, space_before=40, line_height=1.35),
+                ],
+            ),
+            _b("ticker", (0, 0.91, 1, 0.06), 8, slot="hours.ticker"),
+        ],
+    ),
+    _variant(
+        "hours.twin_icons",
+        "4:5",
+        [
+            _b("logo", (0.41, 0.035, 0.18, 0.144), 5, slot="brand.logo"),
+            _b("icon_feature", (0.07, 0.08, 0.17, 0.136), 4, icon="clock", rotate_deg=-10),
+            _b("icon_feature", (0.76, 0.08, 0.17, 0.136), 4, icon="pin", rotate_deg=10),
+            _b(
+                "text_stack",
+                (0.08, 0.21, 0.84, 0.29),
+                6,
+                align="center",
+                valign="top",
+                items=[
+                    _i("tag", slot="hours.days"),
+                    _i("headline", slot="hours.title", size=140, space_before=14),
+                ],
+            ),
+            _b(
+                "text_stack",
+                (0.08, 0.52, 0.84, 0.33),
+                6,
+                align="center",
+                valign="top",
+                items=[
+                    _i("flag", slot="hours.range", size=90, shape="pennant", small_em=0.5),
+                    _i("body", slot="hours.address", size=42, space_before=40, line_height=1.35),
+                ],
+            ),
+            _b("sparkle", (0.1, 0.56, 0.06, 0.048), 4),
+            _b("ticker", (-0.05, 0.885, 1.1, 0.062), 8, slot="hours.ticker", rotate_deg=-3),
+        ],
+    ),
+    _variant(
+        "story.full_photo",
+        "9:16",
+        [
+            _b(
+                "photo",
+                (0, 0, 1, 1),
+                1,
+                slot="story.photo",
+                focus=[0.5, 0.42],
+                saturate=1.1,
+                veil=_veil(
+                    ("shadow", 0.6, 0),
+                    ("shadow", 0, 22),
+                    ("background", 0, 34),
+                    ("background", 0.82, 48),
+                    ("background", 0.97, 76),
+                    ("background", 1, 100),
+                ),
+            ),
+            _b("ticker", (0, 0.135, 1, 0.04), 6, slot="story.ticker"),
+            _b("logo", (0.07, 0.195, 0.17, 0.096), 6, slot="brand.logo"),
+            _b(
+                "text_stack",
+                (0.07, 0.48, 0.86, 0.358),
+                5,
+                align="left",
+                valign="bottom",
+                items=[
+                    _i("tag", slot="story.kicker"),
+                    _i("headline", slot="story.title", size=160, space_before=14),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=92,
+                        shape="double",
+                        space_before=34,
+                        small_em=0.5,
+                    ),
+                    _i("note", slot="story.place", size=40, space_before=26),
+                ],
+            ),
+        ],
+    ),
+    _variant(
+        "story.half_photo",
+        "9:16",
+        [
+            _b(
+                "photo",
+                (0, 0, 1, 0.6),
+                1,
+                slot="story.photo",
+                focus=[0.5, 0.35],
+                veil=_veil(
+                    ("background", 0, 0),
+                    ("background", 0, 36),
+                    ("background", 0.9, 54),
+                    ("background", 1, 60),
+                    ("background", 1, 100),
+                ),
+            ),
+            _b("sun", (0.25, 0.875, 0.5, 0.28), 2, colors=["pop", "pop"]),
+            _b("logo", (0.07, 0.14, 0.17, 0.096), 5, slot="brand.logo"),
+            _b(
+                "text_stack",
+                (0.1, 0.53, 0.8, 0.31),
+                4,
+                align="center",
+                valign="center",
+                items=[
+                    _i("tag", slot="story.kicker"),
+                    _i("headline", slot="story.title", size=136, space_before=14),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=78,
+                        shape="rect",
+                        space_before=30,
+                        small_em=0.5,
+                    ),
+                    _i("note", slot="story.place", size=38, space_before=24),
+                ],
+            ),
+        ],
+    ),
+    _variant(
+        "story.framed_photo",
+        "9:16",
+        [
+            _b("logo", (0.42, 0.135, 0.16, 0.09), 6, slot="brand.logo"),
+            _b(
+                "photo",
+                (0.17, 0.275, 0.66, 0.32),
+                2,
+                slot="story.photo",
+                focus=[0.5, 0.38],
+                framed=True,
+                rotate_deg=-4,
+            ),
+            _b(
+                "text_stack",
+                (0.1, 0.228, 0.5, 0.04),
+                5,
+                align="left",
+                valign="center",
+                rotate_deg=-6,
+                items=[_i("tag", slot="story.kicker")],
+            ),
+            _b("sparkle", (0.83, 0.27, 0.07, 0.04), 4),
+            _b("sparkle", (0.08, 0.54, 0.06, 0.034), 4),
+            _b(
+                "text_stack",
+                (0.08, 0.6, 0.84, 0.24),
+                6,
+                align="center",
+                valign="center",
+                items=[
+                    _i("headline", slot="story.title", size=124),
+                    _i(
+                        "flag",
+                        slot="story.hours",
+                        size=78,
+                        shape="pennant",
+                        space_before=24,
+                        small_em=0.5,
+                    ),
+                    _i("note", slot="story.place", size=38, space_before=16),
+                ],
+            ),
+        ],
+    ),
+]
+
+
+def build(version: int = 1) -> str:
+    """The exact text of the library file for ``version``."""
+    if version != 1:
+        raise ValueError(f"unknown library version {version}")
+    library = {
+        "library_version": 1,
+        "fonts_version": 1,
+        "min_text_scale": 0.85,
+        "variants": _V1,
+    }
+    return json.dumps(library, ensure_ascii=False, indent=1) + "\n"
+
+
+def write(version: int = 1, folder: Path = HERE) -> Path:
+    path = folder / f"recipe_library.v{version}.json"
+    text = build(version)
+    if path.exists() and path.read_text(encoding="utf-8") != text:
+        raise FileExistsError(f"{path.name} is published: add a new version instead")
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+if __name__ == "__main__":  # pragma: no cover
+    print(f"wrote {write()}")
