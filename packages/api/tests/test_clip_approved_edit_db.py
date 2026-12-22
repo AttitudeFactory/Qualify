@@ -95,7 +95,7 @@ class _Media:
             return self._assemble(draft_id, brief, folder, "")
         key = _Saver(self.store, folder, "")("video.mp4", self.part, MP4)
         params: dict[str, Any] = {
-            "duration_seconds": 5.0,
+            "duration_seconds": "5.0",  # as Seedance answers it: text
             "part": {"index": 1, "seconds": 5, "mode": "reference", "made_seconds": 5.0},
         }
         if self.drafted:
@@ -202,7 +202,8 @@ class _Approved:
             """
             UPDATE image_assets SET params = jsonb_set(params, '{draft}',
                 (params->'draft') || jsonb_build_object(
-                    'status', 'part_final', 'part_final_key', CAST(:k AS text)))
+                    'status', 'part_final', 'part_final_key', CAST(:k AS text),
+                    'raw_final', jsonb_build_object('duration_seconds', '5.0')))
             WHERE draft_id = :p AND params ? 'draft'
         """,
             k=key,
@@ -444,8 +445,17 @@ def test_the_origin_is_never_the_callers(
     content = world["service"]._content  # noqa: SLF001
     brief = _clip(world["brand"], world["tenant"])
     origin = CopiedFrom(draft_id=uuid4(), revision=1, version_id=uuid4())
+    # its own stretch only: an AI block is checked with the recipe the parts give it
     claimed = brief.model_copy(
-        update={"media": brief.media.model_copy(update={"copied_from": origin})}
+        update={
+            "media": brief.media.model_copy(
+                update={
+                    "segments": brief.media.segments[:1],
+                    "ai_parts": (),
+                    "copied_from": origin,
+                }
+            )
+        }
     )
     inputs = content.new_draft_inputs(
         tenant_id=world["tenant"], brand_id=world["brand"], brief=claimed
