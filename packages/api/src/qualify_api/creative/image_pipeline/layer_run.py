@@ -178,32 +178,32 @@ def resolve_piece_price(
     product_ref: str | None,
     edited: bool = False,
 ) -> tuple[tuple[CatalogProduct, ...], PiecePrice]:
-    """The brief's product among `found` (the catalog's matches for `product_ref`) and the
-    price the piece prints. The brief's `price_line` only says whether the piece shows a
-    price; the figure is the catalog's TODAY — never the stale line — except when the owner
-    typed it for this piece (`edited`, m-25042541: what the caption says, printed as is):
+    """The product of the piece among `found` (the catalog's matches for `product_ref`) and the
+    price it prints. Title, texts and price belong to ONE product, tied by its identity, so it is
+    the only one returned. When nothing tells several apart, all of them are, without a price: the
+    piece may name none.
 
-    - no `price_line` (the angle hides it): no product priced, no price;
-    - the brief's product is found and priced today: it is the ONE priced product and its
-      current label is printed, also when it changed since the brief (logged, recorded);
+    The brief's `price_line` only says whether the piece shows a price; the figure is the catalog's
+    TODAY — never the stale line — except when the owner typed it for this piece (`edited`,
+    m-25042541: what the caption says, printed as is):
+
+    - no `price_line` (the angle hides it): no price;
+    - the brief's product is found and priced today: its current label is printed, also when it
+      changed since the brief (logged, recorded);
     - not found, several candidates with nothing to tell them apart, or no price today: the
       piece shows no price (recorded, logged) — nothing required, nothing accepted.
 
-    The product: the one named exactly like `product_ref` (the one whose label is the
-    brief's line first, when several share the name), else the one whose label is the brief's
-    line, else the only match."""
+    The product: the only one named exactly like `product_ref`, else the only match, else, among
+    those, the only one whose label is the brief's line."""
     line = price_line.strip()
-    unpriced = tuple(replace(p, has_price=False) for p in found)
+    ref = (product_ref or "").strip().casefold()
+    named = [p for p in found if p.name.strip().casefold() == ref] or list(found)
+    if len(named) > 1 and line:
+        named = [p for p in named if p.price_text.strip() == line] or named
+    product = named[0] if len(named) == 1 else None
+    unpriced = tuple(replace(p, has_price=False) for p in ([product] if product else found))
     if not line:
         return unpriced, PiecePrice("hidden")
-    ref = (product_ref or "").strip().casefold()
-    named = [p for p in found if p.name.strip().casefold() == ref]
-    product = (
-        next((p for p in named if p.price_text.strip() == line), None)
-        or (named[0] if named else None)
-        or next((p for p in found if p.price_text.strip() == line), None)
-        or (found[0] if len(found) == 1 else None)
-    )
     if product is None:
         status = "ambiguous" if found else "product_not_found"
         logger.warning("piece price: %s for %r, printed without a price", status, product_ref)
@@ -217,11 +217,8 @@ def resolve_piece_price(
         status, label = "edited", line
     if status == "changed":
         logger.warning("piece price: the catalog says %r, the brief said %r", label, line)
-    products = tuple(
-        replace(p, has_price=p is product, price_text=label if p is product else p.price_text)
-        for p in found
-    )
-    return products, PiecePrice(status, line, label, str(product.product_id))
+    priced = replace(product, has_price=True, price_text=label)
+    return (priced,), PiecePrice(status, line, label, str(product.product_id))
 
 
 def piece_type(brief: ContentBrief, *, gallery: bool) -> str:
@@ -509,7 +506,8 @@ def run_layer_stage(
             hook=copy.hook,
             cta=copy.cta,
             facts=facts,
-            products=products,
+            # of several, the model would name one by guessing
+            products=products if len(products) == 1 else (),
             title_font=title_font,
             price_line=price.label,  # the catalog's label today, "" = no price
             positions=tuple(sorted(scenes)),
@@ -518,8 +516,8 @@ def run_layer_stage(
             # m-25042541: e.g. a gallery whose only generated still is its last slide
             logger.warning("draft %s: no image can carry the price, printed without", draft_id)
             price = PiecePrice("no_slide", price.brief_line, product_id=price.product_id)
-            products = tuple(replace(p, has_price=False) for p in products)
-            request = replace(request, products=products, price_line="")
+            unpriced = tuple(replace(p, has_price=False) for p in request.products)
+            request = replace(request, products=unpriced, price_line="")
 
         def first() -> dict[str, Any]:
             result = _paid(producer, usage, lambda: writer(request, budget=budget))

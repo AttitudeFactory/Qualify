@@ -91,6 +91,11 @@ def test_the_products_a_brief_names_with_whether_their_price_prints(seeded) -> N
     assert prefix[1].price_text == ""
     assert load_catalog_products(TENANT, seeded["brand"], "Descontinuado") == ()  # inactive
     assert load_catalog_products(TENANT, seeded["brand"], " ") == ()
+    # every match: a price that only one of three has may be that of a fourth too
+    with tenant_session(TENANT) as session:
+        for position, name in enumerate(("Shawarma XL", "Shawarma mini"), start=5):
+            _product(session, TENANT, seeded["brand"], name, position=position)
+    assert len(load_catalog_products(TENANT, seeded["brand"], "shawarma")) == 4
 
 
 def test_another_business_cannot_read_a_regeneration_claim(

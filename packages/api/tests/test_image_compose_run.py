@@ -723,6 +723,24 @@ def test_review2_the_layer_validation_and_the_compositor_share_one_rule() -> Non
             "ambiguous",
             "",
         ),
+        # the beginning of several names: the one whose label is the brief's line, if only one
+        (
+            (("Silla Roble", "$90.000"), ("Silla Nogal", "$22.000")),
+            "$22.000",
+            "Silla",
+            "matches",
+            "$22.000",
+        ),
+        (
+            (("Silla Roble", "$22.000"), ("Silla Nogal", "$22.000")),
+            "$22.000",
+            "Silla",
+            "ambiguous",
+            "",
+        ),
+        # the same name twice, and neither has the brief's price
+        ((("Silla", "$90.000"), ("Silla", "$22.000")), "$15.000", "Silla", "ambiguous", ""),
+        ((("Silla Roble", "$90.000"), ("Silla Nogal", "$22.000")), "", "Silla", "hidden", ""),
     ],
 )
 def test_review1_the_catalog_decides_the_price_never_the_stale_line(
@@ -734,6 +752,10 @@ def test_review1_the_catalog_decides_the_price_never_the_stale_line(
     offered, price = resolve_piece_price(products, price_line=line, product_ref=ref)
     assert (price.status, price.label, price.brief_line) == (status, label, line.strip())
     assert sum(p.has_price for p in offered) == (1 if label else 0)
+    if label:  # the priced product and no other: a title cannot say the name of its neighbour
+        assert [(str(p.product_id), p.price_text) for p in offered] == [(price.product_id, label)]
+    elif len(found) > 1:
+        assert len(offered) == len(found)  # nobody knows which
     assert price.provenance()["catalog_price_label"] == label
 
 
@@ -808,7 +830,7 @@ def test_review1_a_changed_price_prints_today_s_label_and_records_both() -> None
     )
     request = writer.requests[0]
     assert request.price_line == "$13.500"
-    assert [p.has_price for p in request.products] == [True, False]
+    assert [p.product_id for p in request.products] == [mine.product_id]
     assert outcome.prices == {str(mine.product_id): "$13.500"}
     assert outcome.price.provenance() == {
         "price_status": "changed",

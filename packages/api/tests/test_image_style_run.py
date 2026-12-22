@@ -699,6 +699,41 @@ def test_a_recipe_where_the_price_does_not_fit_is_not_offered(monkeypatch) -> No
     assert "product_alt" in str(sent["tools"]) and "product_hero" not in str(sent["tools"])
 
 
+OAK = CatalogProduct(UUID(int=5), "Silla Roble", has_price=True, price_text="$90.000")
+
+
+def _any_chair(**media: Any) -> Any:
+    return flyer(**media).model_copy(update={"product_ref": "Silla"})
+
+
+@pytest.mark.parametrize("products", [(CHAIR, OAK), (OAK, CHAIR)])
+def test_the_title_is_that_of_the_product_whose_price_is_drawn(
+    monkeypatch: pytest.MonkeyPatch, products: tuple[CatalogProduct, ...]
+) -> None:
+    other = {**copy.deepcopy(HERO), "product__title": {"linea_1": "Silla Roble", "linea_2": ""}}
+    answers = [_response(copy.deepcopy(other)) for _ in range(2)]
+    scene = Scene(monkeypatch, *answers, products=products, brief=_any_chair())
+    [write] = scene.make().media
+    assert write.params["composer"] == "brand_still"
+    drawn = scene.still.requests[0].content["product"]
+    assert drawn["title"].replace("|", " ") == "Silla Nogal"
+    assert drawn["price"]["amount"] == "22.000"
+    asked = str(scene.claude.client.requests[0])
+    assert "Silla Nogal" in asked and "Silla Roble" not in asked
+
+
+@pytest.mark.parametrize("line", ["$15.000", ""])
+def test_a_reference_to_several_products_names_and_prices_none(
+    monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    scene = Scene(monkeypatch, products=(CHAIR, OAK), brief=_any_chair(price_line=line))
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.NO_RECIPE
+    assert scene.claude.requests == []
+    # today's piece is not told their names either: it would pick one
+    assert scene.layer.requests[0].products == () and scene.layer.requests[0].price_line == ""
+
+
 def test_an_unknown_error_is_today_s_piece(monkeypatch) -> None:
     scene = Scene(monkeypatch)
 

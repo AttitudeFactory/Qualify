@@ -1098,6 +1098,19 @@ def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World
     assert [a.n for a in world.work().accepted] == [1]
 
 
+def test_what_the_business_sells_in_several_sizes_can_be_said_by_a_style(world: World) -> None:
+    """A tag or a ribbon may say the line of several products, never one that hides what one is."""
+    said = "Helados de yogur"
+    sizes = ["Helado de yogur 8 oz", "Helado de yogur 12 oz"]
+    for names, shown in ((sizes, [1]), ([*sizes, "Helado de yogur vegano"], [])):
+        world = World()
+        world.material = replace(world.material, product_names=names)
+        world.claude.answer = [proposal(1, tone__ticker=[said])]
+        world.checker.finds = {said}
+        world.ask()
+        assert [a.n for a in world.work().accepted] == shown, names
+
+
 def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
     world.material = replace(world.material, seen=[{"nombre": "Todo es fruta"}])
     world.claude.answer = [proposal(1, tone__ticker=["Todo es fruta"])]

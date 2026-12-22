@@ -453,8 +453,7 @@ def _prepare(
         product_ref=brief.product_ref,
         edited=media.price_edited,
     )
-    priced = UUID(price.product_id) if price.product_id else None
-    product_id = priced or (products[0].product_id if len(products) == 1 else None)
+    product_id = products[0].product_id if len(products) == 1 else None
     saved = context.facts(tenant_id, brief.brand_id, product_id)
     logo = _stored_file(producer, logo_key, "the brand's logo") if logo_key else None
     ids = asset_ids(document)

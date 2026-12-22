@@ -41,7 +41,6 @@ OWNER_PHOTO = "owner_photo"
 
 #: catalog §1.5: payment methods shown, at most, and how they are joined.
 _PAYMENT_MAX = 4
-_PRODUCTS_MAX = 3
 
 
 class LayerWriteRefused(ValueError):
@@ -80,8 +79,9 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
 def load_catalog_products(
     tenant_id: UUID, brand_id: UUID, product_ref: str | None
 ) -> tuple[CatalogProduct, ...]:
-    """The catalog products the brief names (`catalog.read._match`), each with whether
-    its price prints whole (`price_label`, the price guard's rule: whole or not at all)."""
+    """The catalog products the brief names (`catalog.read._match`), all of them, each with whether
+    its price prints whole (`price_label`, the price guard's rule: whole or not at all). Which one
+    the piece is about is `layer_run.resolve_piece_price`'s to say."""
     from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
     from qualify_api.catalog.read import _match, price_label  # noqa: PLC0415
 
@@ -103,7 +103,7 @@ def load_catalog_products(
                 has_price=bool(label := price_label(p.price_amount, p.price_currency or "")),
                 price_text=label,
             )
-            for p in matches[:_PRODUCTS_MAX]
+            for p in matches
         )
 
 

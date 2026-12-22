@@ -26,7 +26,9 @@ lists let some through. The work is split so that no answer of a model can appro
    product's own stored price (`PRICE`).
 
 6. **A product is called by its whole name** (`cut_name`): «Cadena de oro» is not «Cadena de oro 18k
-   laminada», whatever the description says.
+   laminada», whatever the description says. What several products begin with, or the business says
+   it sells, is a line and not a cut name («Helados de yogur», in two sizes), unless one of them is
+   not quite that (`_NOT_QUITE`, a closed list: what it misses is what this cannot see).
 7. **A value that talks to whoever reads it proves nothing**, none of it.
 
 The proof is by words, not by meaning, so it refuses true paraphrases: the text is written again or
@@ -57,6 +59,7 @@ from qualify_creative.layer_spec.text_rules import (
     AMOUNT_AFTER,
     AMOUNT_BEFORE,
     CURRENCY_SYMBOLS,
+    UNITS,
     WRITTEN,
     claims_in,
     normalise,
@@ -250,6 +253,19 @@ _ADDRESSED = re.compile(
 _NAME_PARTS = re.compile(r"<[^<>]*>|[<>{}\[\]|]|(?<=[.;!?])\s+")
 #: Names, not statements: «Pan Sin Culpa» proves only how it is called.
 _NAMES = frozenset({"negocio", "productos"})
+#: Where the owner says what the business sells or does.
+_SECTORS = ("rubro", "a_que_se_dedica")
+#: At the end of a name, what makes the thing something else than its beginning says, or only partly
+#: that: coated, imitated, a substitute, mixed or used.
+_NOT_QUITE = re.compile(
+    r"laminad[ao]s?|(?:en)?chapad[ao]s?|banad[ao]s?|recubiert[ao]s?|revestid[ao]s?|dorad[ao]s?"
+    r"|platead[ao]s?|filled|plated|goldfilled|bano|sintetic[ao]s?|artificial(?:es)?|imitacion"
+    r"|replicas?|fals[ao]s?|simil|similar(?:es)?|fantasia|copias?|clon(?:es)?|aaa|inspirad[ao]s?"
+    r"|apariencia|parecid[ao]s?|efecto|generic[ao]s?|compatibles?|alternativ[ao]s?|acrilic[ao]s?"
+    r"|plastic[ao]s?|poliester|cuerina|ecocuero|ecologic[ao]s?|pu|pvc|vegan[ao]s?|vegetal(?:es)?"
+    r"|vegetarian[ao]s?|descafeinad[ao]s?|mezclas?|mezclad[ao]s?|usad[ao]s?|segunda"
+    r"|reacondicionad[ao]s?|remanufacturad[ao]s?"
+)
 #: The product's stored price, as the piece prints it. It proves nothing: it only says which amount
 #: of the owner's text is not a condition.
 PRICE = "precio"
@@ -575,9 +591,15 @@ def clean_name(name: str) -> str | None:
     return " ".join(" ".join(parts).split()) or None
 
 
-def cut_name(text: str, products: Iterable[str]) -> str | None:
+def _stem_at(words: Sequence[str]) -> list[tuple[str, int]]:
+    """The stem of each word that states something, and where it is."""
+    return [(stem, i) for i, word in enumerate(words) for stem in _needed([word])]
+
+
+def cut_name(text: str, products: Iterable[str], sector: Iterable[str] = ()) -> str | None:
     """The product that `text` names without the end of its name: «Cadena de oro» of «Cadena de oro
-    18k laminada». Its first word alone («tu cadena») only says what it is."""
+    18k laminada». Its first word alone («tu cadena») only says what it is, and a beginning that
+    `_is_a_line` of the business names no product."""
     products = list(products)
     said: list[str] = []
     for word in masked(_one(text), products):
@@ -586,10 +608,87 @@ def cut_name(text: str, products: Iterable[str]) -> str | None:
         elif not word.isalnum() or word in _DENIALS:
             said.append("")
     for name in products:
-        begins = list(_needed(tokens(_one(name))))
-        if len(begins) > 2 and _at(said, begins[:2]) >= 0:
-            return name
+        whole = [stem for stem, _ in _stem_at(tokens(_one(name)))]
+        for at in range(len(said)):
+            same = takewhile(lambda pair: pair[0] == pair[1], zip(said[at:], whole, strict=False))
+            begin = [stem for stem, _ in same]
+            if len(whole) < 3 or not 1 < len(begin) < len(whole):
+                continue
+            if not _is_a_line(begin, _rests(begin, products), sector):
+                return name
     return None
+
+
+def _rests(begin: list[str], products: Iterable[str]) -> list[list[str]]:
+    """What each product whose name begins with `begin` says after it."""
+    found = []
+    for words in dict.fromkeys(tuple(tokens(_one(name))) for name in products):
+        stems = _stem_at(words)
+        if [stem for stem, _ in stems[: len(begin)]] == begin:
+            found.append(list(words[stems[len(begin) - 1][1] + 1 :]))
+    return found
+
+
+def _shared_line(claim: str, products: Sequence[str]) -> str | None:
+    """The first of the products that say `claim` by all being one («Helados de yogur» of two
+    sizes), None when it is not a line of theirs."""
+    begin = [stem for stem, _ in _stem_at(tokens(_one(claim)))]
+    if len(begin) < 2 or _DENIALS.intersection(tokens(_one(claim))):
+        return None
+    rests = _rests(begin, products)
+    if len(rests) < 2 or not _is_a_line(begin, rests, ()):
+        return None
+    return next(name for name in products if _rests(begin, [name]))
+
+
+def _is_a_line(begin: list[str], rests: list[list[str]], sector: Iterable[str]) -> bool:
+    """Whether the beginning of a name says a line of the business («Helados de yogur») and hides
+    nothing: `rests` is how each product that begins so goes on. The owner says it of the business,
+    or several products share it and no word that all of them add is left out («Champú de avena» of
+    two sizes of «Champú de avena para perros»). Never when one of them `_is_not_quite` it."""
+    if any(_is_not_quite(begin, rest) for rest in rests):
+        return False
+    if any(_sells(begin, said) for said in sector):
+        return True
+    return len(rests) > 1 and not set.intersection(*map(_added, rests))
+
+
+def _is_not_quite(begin: Sequence[str], rest: Sequence[str]) -> bool:
+    """Whether what follows the beginning of a name says that the thing is not that, not all of it,
+    or only for some: «laminada», «y poliéster», «sin leche», «12 %», «para perros»."""
+    if rest and rest[0] in _PARTS - {",", "(", ")", ":", "-", "–", "—"}:
+        return True
+    for word, after in zip_longest(rest, rest[1:], fillvalue=""):
+        if word == "%" or _NOT_QUITE.fullmatch(word):
+            return True
+        if word in _DENIALS and _stem(after) in begin:
+            return True
+        if word == "para" and not after[:1].isdigit():  # «para 10 personas» is a size
+            return True
+    return False
+
+
+def _added(rest: Sequence[str]) -> set[str]:
+    """The words of the end of a name that are no size: neither numbers nor what they count."""
+    found = set()
+    for before, word in zip(["", *rest], rest, strict=False):
+        counted = before.isdigit() and (word in UNITS or word.endswith("s") or len(word) < 3)
+        if not word[0].isdigit() and not counted:
+            found |= set(_needed([word]))
+    return found
+
+
+def _sells(begin: list[str], sector: str) -> bool:
+    """Whether the owner says that the business sells or does that, and nothing narrower."""
+    if talks_to_the_reader(sector):
+        return False
+    for part in (p for clause in _clauses(sector) for p in _parts(clause)):
+        stems = _stem_at(part)
+        at = _at([stem for stem, _ in stems], begin)
+        if at >= 0 and not _DENIALS.intersection(part):
+            if not _is_not_quite(begin, part[stems[at + len(begin) - 1][1] + 1 :]):
+                return True
+    return False
 
 
 def _nouns(names: Iterable[str]) -> dict[str, str]:
@@ -891,6 +990,7 @@ def judge(
     """The verdict on a text from the phrases the model `listed`, each `{"frase", "tipo"}`; one
     without its kind is a claim. Free: it asks nothing."""
     names = names_of(data)
+    products = [c for n in _listed(data.get("productos")) if (c := clean_name(n))]
     if not listed:
         return TextVerdict(False, why=(f"the check read nothing in «{text[:80]}»",))
     text, phrases = _without_to_go(text, _phrases(listed), data)
@@ -911,7 +1011,9 @@ def judge(
         """A promise is proven with its whole sentence, and so is what is said in it."""
         said = tokens(_one(claim))
         inside = [d for sentence, d in made.items() if said and _at(tokens(sentence), said) >= 0]
-        return inside[0] if inside else proof(claim, text, known(said))
+        if inside:
+            return inside[0]
+        return proof(claim, text, known(said)) or _shared_line(claim, products)
 
     read = {" ".join(tokens(_one(claim))) for claim, _ in stated}
     claims = (
@@ -928,7 +1030,7 @@ def judge(
         for sentence, proven in made.items()
         if proven is None
     ]
-    cut = cut_name(text, [c for n in _listed(data.get("productos")) if (c := clean_name(n))])
+    cut = cut_name(text, products, [s for key in _SECTORS for s in _listed(data.get(key))])
     if cut:
         why.append(f"it leaves out the end of the name «{cut}»: write it whole")
     return TextVerdict(not why, claims, tuple(why))
