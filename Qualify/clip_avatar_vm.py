@@ -718,6 +718,9 @@ ACTION_FAILED = "No pudimos hacerlo ahora. Inténtalo de nuevo en un momento."
 SECONDS_MIN = 1
 SECONDS_MAX = MAX_SECONDS
 SECONDS_DEFAULT = 5
+#: The entry's mark ("1") once the owner sizes the block by hand: its text stops moving its
+#: time. The screen's only (`request_fields` never sends it).
+BY_HAND = "by_hand"
 #: The server's reading speed (`creations.CHARS_PER_SECOND`: 1 s for each 15 characters).
 CHARS_PER_SECOND = int(server.CHARS_PER_SECOND)
 NAME = "Avatar {n}"
@@ -788,6 +791,23 @@ def estimate(script: str) -> int:
 def start_seconds(script: str) -> int:
     """A new block's seconds: its text's estimate, or 5 s while it has none."""
     return clamp_seconds(estimate(script)) if str(script or "").strip() else SECONDS_DEFAULT
+
+
+def follows_text(entry: Mapping[str, Any]) -> bool:
+    """Whether the text still moves the block's time (the owner has not sized it by hand). An
+    entry without the mark follows only while it has no text: one saved before the mark
+    keeps the time it has."""
+    mark = entry.get(BY_HAND)
+    if mark is None:
+        return not str(entry.get("script") or "").strip()
+    return not mark
+
+
+def follow_seconds(script: str, others_s: float) -> int:
+    """The time of a block that follows its text: `start_seconds`, inside 30 s and what the
+    video's 60 s leave after `others_s` (everything but this block)."""
+    room = max_seconds(SECONDS_MIN, others_s, block_s=0)
+    return min(start_seconds(script), room)
 
 
 def seconds_of(entry: Mapping[str, Any]) -> int:
@@ -905,6 +925,7 @@ def new_entry(entries: Sequence[Mapping[str, Any]], kind: str) -> dict[str, str]
         "image_key": "",
         "rights": "",
         "seconds": str(SECONDS_DEFAULT),
+        BY_HAND: "",
     }
 
 

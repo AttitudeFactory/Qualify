@@ -2191,8 +2191,9 @@ class CreativeState(rx.State):
     _clip_avatar_cap: int = 0
     _clip_avatar_brand_ready: bool = False
     _clip_avatar_read: bool = False
-    #: the seconds an avatar's bar had when a key began to move it (Escape gives them back)
-    _clip_avatar_secs_before: dict[str, int] = {}
+    #: the seconds an avatar's bar had when a key began to move it, and whether its text
+    #: still moved them (Escape gives both back)
+    _clip_avatar_secs_before: dict[str, tuple[int, bool]] = {}
     #: m-25142725: the reference tracks under «Fotos y videos» — each item a block of
     #: «Fotos / Videos / Audios de referencia» (`clip_refs_vm`). Only with the AI parts on;
     #: kept at once, as every change. Always a new list.
@@ -7781,12 +7782,21 @@ class CreativeState(rx.State):
         return self._clip_removed(track, place)
 
     def _clip_avatar_set_seconds(
-        self, block: str, seconds: int, *, side: str = "", say: bool = True
+        self,
+        block: str,
+        seconds: int,
+        *,
+        side: str = "",
+        say: bool = True,
+        began: tuple[int, bool] | None = None,
+        follow: bool = False,
     ) -> bool:
-        """The ONE way an avatar's seconds on the track change (its two bars and the keys):
-        1 to 30 s and what the video's 60 s leave. The seconds are the SCREEN's — the server
-        takes none; they are the time the avatar has to speak and how much text fits. With a
-        text the block lasts what the text lasts (`block_seconds`), whatever these say."""
+        """The ONE way the owner changes an avatar's seconds on the track (its two bars, the
+        keys and the buttons): 1 to 30 s and what the video's 60 s leave. The seconds are the
+        SCREEN's — the server takes none; they are the time the avatar has to speak and how
+        much text fits. With a text the block lasts what the text lasts (`block_seconds`),
+        whatever these say. A change marks the block as sized by hand, unless it goes back to
+        `began` (the seconds and mark before the keys) or `follow` hands it to the text."""
         entry = self._clip_avatar_entry(block)
         if not entry:
             return False
@@ -7796,8 +7806,18 @@ class CreativeState(rx.State):
             current, total, block_s=clip_avatar_vm.block_seconds(entry)
         )
         seconds = min(clip_avatar_vm.clamp_seconds(seconds), top)
+        follows = clip_avatar_vm.follows_text(entry)
+        if follow:
+            follows = True
+        elif began and seconds == began[0]:
+            follows = began[1]
+        elif seconds != current:
+            follows = False
         before = self._clip_edit_snapshot()
-        self._clip_avatar_put(block, {**entry, "seconds": str(seconds)})
+        mark = "" if follows else "1"
+        self._clip_avatar_put(
+            block, {**entry, "seconds": str(seconds), clip_avatar_vm.BY_HAND: mark}
+        )
         said = self._clip_ai_fit_joins(block, side, seconds) if side else []
         self._clip_fit_overlays()
         self._clip_effects_follow()
@@ -7819,12 +7839,14 @@ class CreativeState(rx.State):
             self._clip_avatar_secs_before.pop(block, None)
             self._clip_avatar_set_seconds(block, round(number), side=what)
         elif what == ai_block_vm.HANDLE_STEP:
-            self._clip_avatar_secs_before.setdefault(block, seconds)
-            self._clip_avatar_set_seconds(block, round(number), say=False)
+            began = self._clip_avatar_secs_before.setdefault(
+                block, (seconds, clip_avatar_vm.follows_text(entry))
+            )
+            self._clip_avatar_set_seconds(block, round(number), say=False, began=began)
         elif what == ai_block_vm.HANDLE_UNDO:
             back = self._clip_avatar_secs_before.pop(block, None)
-            if back is not None and back != seconds:
-                self._clip_avatar_set_seconds(block, back)
+            if back is not None and back[0] != seconds:
+                self._clip_avatar_set_seconds(block, back[0], began=back)
         elif what in ai_block_vm.HANDLE_SETTLE:
             began = self._clip_avatar_secs_before.pop(block, None)
             before = self._clip_edit_snapshot()
@@ -7833,7 +7855,7 @@ class CreativeState(rx.State):
                 self._clip_edit_changed(before)
             line = (
                 [clip_avatar_vm.SECONDS_LINE.format(n=self._clip_avatar_number(block), s=seconds)]
-                if began not in (None, seconds)
+                if began and began[0] != seconds
                 else []
             )
             if line or said:
@@ -7841,9 +7863,9 @@ class CreativeState(rx.State):
 
     @rx.event
     def set_clip_avatar_script(self, block: str, text: str) -> None:
-        """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling; a new
-        block that has no text yet takes its estimate as its seconds (never one it already
-        has: the owner may have stretched it)."""
+        """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling. Until
+        the owner sizes the block by hand, its seconds follow the text (`follow_seconds`).
+        Said to nobody and no `_clip_edit_changed`: this runs at every pause of the typing."""
         entry = self._clip_avatar_entry(block)
         if not entry:
             return
@@ -7852,12 +7874,11 @@ class CreativeState(rx.State):
             return
         self._clip_notice_done()
         grown = {**entry, "script": words}
-        if (
-            not entry.get("script", "").strip()
-            and words.strip()
-            and entry.get("seconds") == str(clip_avatar_vm.SECONDS_DEFAULT)
-        ):
-            grown["seconds"] = str(clip_avatar_vm.start_seconds(words))
+        if clip_avatar_vm.follows_text(entry):
+            total = ai_block_vm.laid_seconds(self._clip_ai_segments())
+            others = total - clip_avatar_vm.block_seconds(entry)
+            grown["seconds"] = str(clip_avatar_vm.follow_seconds(words, others))
+            grown[clip_avatar_vm.BY_HAND] = ""
         self._clip_avatar_put(block, grown)
 
     @rx.event
@@ -7896,7 +7917,7 @@ class CreativeState(rx.State):
         give = clip_avatar_vm.give_seconds(entry, total)
         if give:
             self._clip_avatar_secs_before.pop(block, None)
-            self._clip_avatar_set_seconds(block, give, side="end")
+            self._clip_avatar_set_seconds(block, give, side="end", follow=True)
 
     @rx.event
     def choose_clip_avatar(self, uid: str) -> list[Any]:
