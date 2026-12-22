@@ -28,6 +28,8 @@ from typing import Any
 
 from qualify_api.creative import clip_avatar as server
 from qualify_api.creative.video_pipeline.ai_parts import AI_CHILDREN_MAX
+from qualify_api.creative.voice_access import default_public_voice
+from qualify_creative.adapters.byteplus_speech import PUBLIC_SPANISH_VOICES, PUBLIC_VOICE_IDS
 from qualify_creative.schemas import LOCAL_TOTAL_MIN_S
 
 from . import editor_preview_contract as contract
@@ -82,6 +84,14 @@ VOICE_LABEL = "Elige la voz"
 #: `voice_id` None: the platform's own voice.
 VOICE_DEFAULT_ID = ""
 VOICE_DEFAULT_NAME = "Voz recomendada"
+#: The select's value for the recommended voice (an item cannot be ""): the screen's only.
+VOICE_PICK_DEFAULT = "recommended"
+VOICE_FIELD_ID = "q-avatar-voice"
+VOICE_HELP = (
+    "Si tu avatar es hombre, elige una voz de hombre. La escucharás cuando el avatar esté creado."
+)
+#: `(gender, group heading)`, in the order the select lists them.
+VOICE_GENDERS = (("female", "Mujer"), ("male", "Hombre"))
 #: The script's example (a placeholder, never sent).
 SCRIPT_EXAMPLE = "Ej.: ¡Hola! Hoy hay 2×1 en combos. Escríbenos y pide el tuyo."
 #: Under an avatar's panel: it plays at its own pace, it is not cut.
@@ -184,10 +194,48 @@ def own_seconds(segments: Sequence[contract.SourceSegment]) -> float:
     return sum(s.output_seconds for s in segments if not is_placeholder(s.key))
 
 
+def voice_of(entry: Mapping[str, str]) -> str:
+    """The avatar's own public voice ("" = the recommended one, also for an entry without a
+    voice or with one that is no longer listed)."""
+    voice = str(entry.get("voice") or "")
+    return voice if voice in PUBLIC_VOICE_IDS else VOICE_DEFAULT_ID
+
+
+def _with_gender(name: str, gender: str) -> str:
+    """«Name (mujer)» / «Name (hombre)», from the voice's own data."""
+    return f"{name} ({dict(VOICE_GENDERS)[gender].lower()})"
+
+
+def recommended_voice_label() -> str:
+    """«Voz recomendada · Nombre (mujer)»: the voice the server reads with when none is sent
+    (`default_public_voice`)."""
+    voice_id = default_public_voice()
+    voice = next(v for v in PUBLIC_SPANISH_VOICES if v["id"] == voice_id)
+    return f"{VOICE_DEFAULT_NAME} · {_with_gender(voice['name'], voice['gender'])}"
+
+
+def voice_groups(
+    voices: Sequence[Mapping[str, str]],
+) -> list[tuple[str, list[dict[str, str]]]]:
+    """The public voices (`creative_provider.public_voices`) under «Mujer» and «Hombre»,
+    each naming its gender: the closed select shows only the chosen option's words."""
+    return [
+        (
+            label,
+            [
+                {**v, "name": _with_gender(v["name"], v["gender"])}
+                for v in voices
+                if v["gender"] == gender
+            ],
+        )
+        for gender, label in VOICE_GENDERS
+    ]
+
+
 def request_fields(entry: Mapping[str, str]) -> dict[str, Any]:
     """The entry as `AvatarBlockRequest`'s fields (only what its kind takes)."""
     kind = str(entry.get("kind") or PRESENTER)
-    voice = str(entry.get("voice") or "")
+    voice = voice_of(entry)
     fields: dict[str, Any] = {
         "kind": kind,
         "script": str(entry.get("script") or "").strip(),
