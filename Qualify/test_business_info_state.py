@@ -325,3 +325,43 @@ def test_the_whatsapp_profile_leads_back_here_only_when_opened_from_here() -> No
     assert opened(vm.ROUTE) and not opened("/create") and not opened("")
     page = str(whatsapp_profile_index())
     assert vm.BACK_TO_WHATSAPP_RETURN in page and f'to:"{vm.ROUTE}"' in page
+
+
+async def test_the_business_panel_reads_and_saves_on_the_tenants_brand_not_the_numbers(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two brands: the tenant's own and the one behind the selected WhatsApp number."""
+    own, numbers = UUID(int=1), UUID(int=2)
+    used: list[tuple[str, UUID]] = []
+
+    async def states(_self: Any, cls: type) -> SimpleNamespace:
+        return SimpleNamespace(
+            session_tenant_id=str(_T),
+            selected_connection_id=str(UUID(int=3)),
+            has_whatsapp=True,
+        )
+
+    def read(_tenant: UUID, brand: UUID) -> list[dict[str, Any]]:
+        used.append(("read", brand))
+        return []
+
+    def create(_tenant: UUID, brand: UUID, _user: None, **_form: Any) -> str:
+        used.append(("save", brand))
+        return "m1"
+
+    monkeypatch.setattr(WhatsAppPaymentsState, "get_state", states)
+    monkeypatch.setattr(payments, "default_brand_id", lambda _t: own)
+    monkeypatch.setattr(payments, "brand_for_number", lambda _t, _c: numbers)
+    monkeypatch.setattr(payments, "acting_user_id", lambda _t: None)
+    monkeypatch.setattr(payments, "business_currency", lambda _t: "COP")
+    monkeypatch.setattr(payments, "list_methods", read)
+    monkeypatch.setattr(payments, "create_method", create)
+    state = WhatsAppPaymentsState(_reflex_internal_init=True)
+
+    await WhatsAppPaymentsState.ensure_business_loaded.fn(state)
+    state._brand_id = ""  # the save looks the brand up by itself too
+    state.flow_open, state.f_name, state.f_on_delivery = True, "Efectivo", True
+    state.f_active = False
+    await _run(WhatsAppPaymentsState.save_flow.fn(state))
+
+    assert used == [("read", own), ("save", own)]
