@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from qualify_api.whatsapp import flow_builder as fb
-from qualify_api.whatsapp.orders import FLOW_DELIVERY_LABELS
+from qualify_api.whatsapp.orders import FLOW_DELIVERY_LABELS, MAX_FLOW_PRODUCT_CHARS
 
 FIXTURES = Path(__file__).parent / "fixtures" / "whatsapp"
 #: Built from the m-25362552 capture's keys and option ids: no live Flow JSON was stored.
@@ -115,6 +115,15 @@ def test_keys_are_assigned_and_later_screens_carry_earlier_values() -> None:
         (_field("choice", options=[str(i) for i in range(21)]), "too_many_options"),
         (_field("choice", options=["x" * 31]), "option_too_long"),
         (_field("product"), "duplicate_kind"),
+        (_field("text", label="a\nb"), "label_reserved_chars"),
+        (_field("text", label="a\x00b"), "label_reserved_chars"),
+        (_field("text", label="a\ud800b"), "label_reserved_chars"),
+        (_field("text", label="a\u202eb"), "label_reserved_chars"),
+        (_field("text", label="a\u200bb"), "label_reserved_chars"),
+        (_field("text", label="a\u200db"), "label_reserved_chars"),
+        (_field("text", label="\u200b\ufeff"), "label_missing"),
+        (_field("choice", options=["\ud800"]), "option_missing"),
+        (_field("choice", options=["Limón", "LIMO\u0301N"]), "duplicate_option"),
     ],
 )
 def test_a_bad_field_is_rejected_with_its_position(field: dict[str, Any], code: str) -> None:
@@ -175,3 +184,26 @@ def test_spec_hash_ignores_json_key_order_and_follows_the_pipeline_version(
     assert fb.spec_hash(fb.parse_spec(reordered)) == before and len(before) == 64
     monkeypatch.setattr(fb, "PIPELINE_VERSION", "wa-flow-builder-9")
     assert fb.spec_hash(spec) != before
+
+
+def test_text_is_normalised_and_emoji_sequences_survive() -> None:
+    family = "\U0001f468\u200d\U0001f469\U0001f3fd\u200d\U0001f4bb"
+    spec = fb.build_spec(_draft([*BASE, _field("text", label=f" Limo\u0301n {family}\n")]))
+    assert spec.screens[0].fields[-1].label == f"Lim\u00f3n {family}"
+
+
+def test_the_number_of_screens_is_capped() -> None:
+    screens = [BASE, *[[_field("text")]] * (fb.MAX_SCREENS - 1)]
+    spec = fb.build_spec(_draft(*screens))
+    for build in (
+        lambda: fb.build_spec(_draft(*screens, [_field("text")])),
+        lambda: fb.parse_spec({**spec.to_dict(), "screens": spec.to_dict()["screens"] * 2}),
+    ):
+        with pytest.raises(fb.FlowSpecError, match="too_many_screens"):
+            build()
+
+
+def test_the_product_input_admits_what_the_order_parser_keeps() -> None:
+    flow = fb.compile_spec(fb.load_default_spec())
+    product = flow["screens"][0]["layout"]["children"][0]
+    assert product["max-chars"] == fb.MAX_PRODUCT_CHARS == MAX_FLOW_PRODUCT_CHARS
