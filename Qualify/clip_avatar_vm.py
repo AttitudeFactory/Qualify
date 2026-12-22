@@ -87,7 +87,9 @@ VOICE_DEFAULT_NAME = "Voz recomendada"
 #: The select's value for the recommended voice (an item cannot be ""): the screen's only.
 VOICE_PICK_DEFAULT = "recommended"
 VOICE_FIELD_ID = "q-avatar-voice"
-VOICE_HELP = "La escucharás cuando el avatar esté creado."
+VOICE_HELP = (
+    "Si tu avatar es hombre, elige una voz de hombre. La escucharás cuando el avatar esté creado."
+)
 #: `(gender, group heading)`, in the order the select lists them.
 VOICE_GENDERS = (("female", "Mujer"), ("male", "Hombre"))
 #: The script's example (a placeholder, never sent).
@@ -199,21 +201,34 @@ def voice_of(entry: Mapping[str, str]) -> str:
     return voice if voice in PUBLIC_VOICE_IDS else VOICE_DEFAULT_ID
 
 
+def _with_gender(name: str, gender: str) -> str:
+    """«Name (mujer)» / «Name (hombre)», from the voice's own data."""
+    return f"{name} ({dict(VOICE_GENDERS)[gender].lower()})"
+
+
 def recommended_voice_label() -> str:
     """«Voz recomendada · Nombre (mujer)»: the voice the server reads with when none is sent
     (`default_public_voice`)."""
     voice_id = default_public_voice()
     voice = next(v for v in PUBLIC_SPANISH_VOICES if v["id"] == voice_id)
-    gender = dict(VOICE_GENDERS)[voice["gender"]].lower()
-    return f"{VOICE_DEFAULT_NAME} · {voice['name']} ({gender})"
+    return f"{VOICE_DEFAULT_NAME} · {_with_gender(voice['name'], voice['gender'])}"
 
 
 def voice_groups(
     voices: Sequence[Mapping[str, str]],
-) -> list[tuple[str, list[Mapping[str, str]]]]:
-    """The public voices (`creative_provider.public_voices`) under «Mujer» and «Hombre»."""
+) -> list[tuple[str, list[dict[str, str]]]]:
+    """The public voices (`creative_provider.public_voices`) under «Mujer» and «Hombre»,
+    each naming its gender: the closed select shows only the chosen option's words."""
     return [
-        (label, [v for v in voices if v["gender"] == gender]) for gender, label in VOICE_GENDERS
+        (
+            label,
+            [
+                {**v, "name": _with_gender(v["name"], v["gender"])}
+                for v in voices
+                if v["gender"] == gender
+            ],
+        )
+        for gender, label in VOICE_GENDERS
     ]
 
 

@@ -926,6 +926,62 @@ def test_the_voices_are_grouped_by_woman_and_man_from_the_servers_list() -> None
     ]
 
 
+def test_every_voice_says_its_gender_and_the_help_says_to_match_it() -> None:
+    words = {"female": "mujer", "male": "hombre"}
+    shown = {
+        v["id"]: v["name"]
+        for _, voices in vm.voice_groups(provider.public_voices())
+        for v in voices
+    }
+    assert shown == {
+        v["id"]: f"{v['name']} · {v['style']} ({words[v['gender']]})" for v in PUBLIC_SPANISH_VOICES
+    }
+    assert vm.VOICE_HELP == (
+        "Si tu avatar es hombre, elige una voz de hombre. "
+        "La escucharás cuando el avatar esté creado."
+    )
+    drawn = list(_drawn(view._avatar_panel().render()))
+    assert set(shown.values()) <= set(drawn)
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_each_voice_stays_with_its_avatar_through_kind_move_and_remove(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        state_module, "clip_avatar_kinds", lambda: {"presenter": True, "animated": True}
+    )
+    state = _state()
+    first = _add_avatar(state)
+    _write(state, first, "Hola")
+    second = _add_avatar(state, 99.0)
+    _write(state, second, "Chao")
+    man, woman = _other_voice("male"), _other_voice("female")
+    _pick(state, first, man)
+    _pick(state, second, woman)
+
+    def sent() -> list[tuple[str, str, str | None]]:
+        return [
+            (p["block"]["script"], p["block"]["kind"], p["block"]["voice_id"])
+            for p in state._clip_avatar_placements()
+        ]
+
+    # the animated avatar sends its voice too, and going back keeps it
+    CreativeState.set_clip_avatar_field.fn(state, first, "kind", "animated")
+    assert sent() == [("Hola", "animated", man), ("Chao", "presenter", woman)]
+    CreativeState.set_clip_avatar_field.fn(state, first, "kind", "presenter")
+    assert sent() == [("Hola", "presenter", man), ("Chao", "presenter", woman)]
+    CreativeState.drop_clip_block.fn(state, second, "move", 0)
+    assert sent() == [("Chao", "presenter", woman), ("Hola", "presenter", man)]
+    state.clip_edit_block = second
+    CreativeState.clip_block_action.fn(state, "Quitar")
+    assert sent() == [("Hola", "presenter", man)]
+    third = _add_avatar(state, 99.0)
+    assert state.clip_avatar_chosen["voice"] == vm.VOICE_PICK_DEFAULT
+    _write(state, third, "Ven")
+    assert sent() == [("Hola", "presenter", man), ("Ven", "presenter", None)]
+
+
 def _drawn(node: object) -> Iterator[str]:
     """Every text and prop of a rendered tree (the texts decoded: accents come escaped)."""
     if isinstance(node, dict):
