@@ -80,7 +80,7 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 - m-25042551: sin botón «Usar todos»: cada recorte se aprueba junto a su original, como firmaste.
 - m-25017300: ¿guardar la dirección en Qualify también cambia la del perfil de WhatsApp? Se construye que no: se muestra la diferencia (el perfil es público en Meta).
 - m-25017300: una sola dirección por negocio, por ahora.
-- m-25017300 (UX, 2026-12-22): ¿agregamos los domicilios a los datos del negocio? El servicio no tiene dónde guardarlos. Recomendado: sí, en un ticket aparte.
+- ~~m-25017300, domicilios~~ **Respondida 2026-12-22, 19:36: «Sí, después».** Ticket m-25389262 (P2, con migración), después de la pantalla; no es condición para encender.
 - m-25017300 (UX, 2026-12-22): ¿sale la pantalla aunque por ahora solo las imágenes usen esos datos, y no el texto que acompaña la publicación? Recomendado: sí; la pantalla dice «tus imágenes».
 - Resuelto 2026-12-22: Docker se llenó y se colgó; con tu permiso se reinició y se borró la caché de compilación (22,7 GB según Docker). Quedaron 8,8 GB libres dentro de Docker.
 - m-25042546: las imágenes del estilo (patrones de fondo) quedan en la Galería del negocio y los selectores las ofrecen como fotos. Se construye así, con el título «Imagen del estilo de tu marca». ¿Las ocultamos de los selectores de fotos? Recomendación: sí, en una historia aparte.
