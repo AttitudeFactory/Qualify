@@ -136,6 +136,25 @@ x-app-env-file: &app-env-file
     - path: ${QUALIFY_ENV_FILE:-/opt/qualify/.env.prod}
       required: true
 
+# What a deploy stops FIRST (m-25382874): the workers with a long stop_grace_period. `up`
+# recreates in dependency order (old stopped, new created) and starts nothing until every
+# service is recreated, so without this the web app was down until the slowest worker had
+# stopped (up to 5 min). api, reflex and render merge this into their `depends_on`: the old
+# app keeps serving, with its render, while these finish, and goes last.
+# `service_started` only orders: a worker that crashes after it starts, or is unhealthy, never
+# holds the app back. Never `restart: true` here: Compose would stop the app first.
+# A new service with a grace period over 30 s goes in this list
+# (packages/api/tests/test_deploy_stop_order.py).
+x-after-slow-workers: &after-slow-workers
+  connection-purge-worker:
+    condition: service_started
+  creative-worker:
+    condition: service_started
+  media-worker:
+    condition: service_started
+  reels-worker:
+    condition: service_started
+
 x-logging: &logging
   logging:
     driver: json-file
@@ -269,6 +288,7 @@ services:
     volumes:
       - uploads:/data/uploaded_files
     depends_on:
+      <<: *after-slow-workers
       postgres:
         condition: service_healthy
       redis:
@@ -316,6 +336,7 @@ services:
       - avatars:/data/avatars
       - reflex_states:/app/.states
     depends_on:
+      <<: *after-slow-workers
       postgres:
         condition: service_healthy
       redis:
@@ -595,7 +616,8 @@ services:
   # the heavy-video gate (`heavy_video.assembling`), so it never overlaps a part join.
   # stop_grace_period 150s (m-25382874, founder 2026-12-22): on SIGTERM it takes no new job
   # and waits for the paid calls in flight to save their result (up to ~106 s); tasks BytePlus
-  # already has are handed back and polled by the new worker. Idle, it exits at once.
+  # already has are handed back and polled by the new worker. Idle, it exits at once. The web
+  # app keeps serving meanwhile (x-after-slow-workers).
   creative-worker:
     <<: [*app-image, *app-env-file, *logging]
     restart: unless-stopped
@@ -716,7 +738,8 @@ services:
   # connection-purge-worker's does); restart policy as every worker.
   # A deploy sends SIGTERM: the loop stops after the current job. 4m covers a 60 s video's
   # ~3 min transcode, so a deploy rarely kills one (it would cost one of its 3 attempts;
-  # the job is reclaimed when its 10-minute lease expires). Worst case a deploy waits 4 min.
+  # the job is reclaimed when its 10-minute lease expires). Worst case a deploy waits 4 min,
+  # with the web app still serving (x-after-slow-workers).
   media-worker:
     <<: [*app-image, *app-env-file, *logging]
     restart: unless-stopped
@@ -756,6 +779,8 @@ services:
   render:
     profiles: ["render"]
     build: ../packages/render
+    # Not needed to run: it keeps the render up while the old app still serves (m-25382874).
+    depends_on: *after-slow-workers
     mem_limit: 1536m
     image: ${QUALIFY_IMAGE_PREFIX:-}qualify-render:${QUALIFY_IMAGE_TAG:-latest}
     restart: unless-stopped

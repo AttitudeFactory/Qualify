@@ -220,7 +220,7 @@ Después: abrir <https://qualify.attitudefactory.co/login>. Para crear el primer
 
 ```bash
 ssh -t deploy@<IP> 'cd /opt/qualify/current && docker compose --env-file /opt/qualify/.env.prod \
-  -f deploy/docker-compose.prod.yml run --rm -it api \
+  -f deploy/docker-compose.prod.yml run --rm --no-deps -it api \
   python -m qualify_api.auth.provision register --name "Attitude" --email <correo> \
   --country CO --timezone America/Bogota --currency USD'
 ```
@@ -619,7 +619,33 @@ Si a los 150 s una llamada sigue en curso, el proceso muere y **no se vuelve a p
 - Sticker, personaje o recorte: si la imagen alcanzó a guardarse se usa; si no, se anota el costo y el intento falla.
 - Llamada hecha durante la preparación de una pieza (texto, imagen, voz): el paso queda como incierto y no se repite.
 
-**Cuánto puede tardar el deploy.** Docker detiene los servicios independientes a la vez, así que manda el más lento (`connection-purge-worker`, 5 min; luego `media-worker`, 4 min): los 150 s no alargan el peor caso. El trabajo `deploy` de GitHub Actions tiene 20 min en total.
+El plazo con el que Docker para un contenedor es el que tenía **al crearse**: el primer deploy que trae los 150 s todavía corta al worker anterior a los 10 s. Valen desde el siguiente.
+
+### 7.5 En qué orden se detienen los servicios en un deploy (m-25382874)
+
+`docker compose up -d` primero recrea todo (detiene el contenedor viejo y crea el nuevo, sin arrancarlo) y solo después arranca. Por eso los workers con más de 30 s de plazo van **antes** que la app: `creative-worker` (150 s), `reels-worker` (120 s), `media-worker` (4 min) y `connection-purge-worker` (5 min). `api`, `reflex` y `render` dependen de ellos en el compose (`x-after-slow-workers`), y `caddy` depende de la app. Mientras esos workers terminan, la app anterior sigue atendiendo.
+
+| | Workers lentos sin trabajo | Con un trabajo en curso |
+|---|---|---|
+| El `up` completo | ~15-20 s | hasta ~5 min (se detienen a la vez: manda el más lento) |
+| La app sin responder | ~1 min | ~1 min |
+
+Ese minuto son unos 15 s de contenedores detenidos y unos 45 s de arranque de `reflex` (seis deploys del 2026-12-22: `/ping` volvió a dar 200 unos 60 s después de «Starting»).
+
+Mientras dura la espera:
+
+- La app **anterior** trabaja con el esquema ya migrado: segundos casi siempre, hasta ~5 min en el peor caso. Es la regla de siempre (expandir → contraer, §7).
+- Lo que un cliente pida para generar queda en la cola y sale cuando arranca el worker nuevo.
+- Los workers de plazo corto (`whatsapp-worker`, `webhook-worker`, `conversations-worker`, `calendar-worker`) sí se detienen al principio y vuelven al final, con todos. Nada se pierde (los eventos y envíos esperan en Postgres), pero las respuestas automáticas se atrasan ese rato.
+- Nunca corren a la vez la copia vieja y la nueva de un servicio: no hace falta más memoria.
+
+Un worker que arranca y se cae no detiene la app: la dependencia es `service_started`, que solo ordena. Si Docker no logra **crear o detener** un worker, el `up` falla con la app anterior todavía arriba. Si no logra **arrancar** uno, el `up` falla y la app queda detenida; antes de este cambio podía pasar igual.
+
+Aplica igual al workflow, a `just deploy`, a `just env-push` y al `rollback`: el orden sale del compose del release que se levanta, así que volver a un release anterior a este cambio usa el orden viejo. No hay que reinstalar nada en el servidor.
+
+**Cómo comprobarlo en el log de un deploy:** después de `==> Starting`, `reflex-1 Recreate` y `api-1 Recreate` salen **después** de los cuatro `… Recreated` de los workers lentos. El job `docker-deploy` lo prueba con Compose de verdad en cada PR que toca `deploy/` (`.github/scripts/deploy_stop_order.py`).
+
+**Al correr un comando suelto con `dc run … api`, usar `--no-deps`.** Sin eso, Compose también revisa los workers de los que `api` depende, y puede arrancarlos o recrearlos.
 
 ## 8. Respaldos de Postgres
 
@@ -696,7 +722,7 @@ Los roles son globales del clúster y sobreviven al `DROP DATABASE`, así que no
 6. Comprobar: `/forgot` con un correo propio → llega desde `no-reply@send.qualify.la`; y una invitación real desde el servidor, que debe llegar al buzón (si Resend falla, el CLI imprime el enlace y el motivo —dominio sin verificar, clave inválida, cuota— queda en el log):
 
    ```bash
-   dc run --rm -T api python -m qualify_api.auth.provision invite --email <tu correo> --name Prueba
+   dc run --rm --no-deps -T api python -m qualify_api.auth.provision invite --email <tu correo> --name Prueba
    ```
 
    Cada envío aparece en <https://resend.com/emails> con su estado (delivered / bounced).
