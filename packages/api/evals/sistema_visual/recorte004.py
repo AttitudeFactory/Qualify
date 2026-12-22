@@ -160,6 +160,42 @@ def measure(raw: bytes, photo: Image.Image, key: str) -> tuple[Image.Image, dict
     return cut, row
 
 
+def _box(plane: np.ndarray) -> np.ndarray:
+    pad = np.pad(plane, 1, mode="edge")
+    h, w = plane.shape
+    return sum(pad[y : y + h, x : x + w] for y in range(3) for x in range(3)) / 9
+
+
+def soften_edge(cut: Image.Image) -> Image.Image:
+    """POST HOC proposal for m-25042551, seen on these same photos: not part of the measured rule.
+
+    ``key_cut(shadow=True)`` zeroes the alpha of shadow pixels outright, which leaves a serrated
+    edge. This feathers one pixel inwards and takes the edge colour from its solid neighbours.
+    """
+    px = np.asarray(cut.convert("RGBA"), dtype=np.float32)
+    alpha = px[..., 3] / 255
+    solid = _box((alpha > 0.99).astype(np.float32)) > 0.999
+    feathered = np.where(alpha > 0, np.minimum(alpha, np.clip((_box(alpha) - 0.33) / 0.5, 0, 1)), 0)
+    colour, weight = px[..., :3] * solid[..., None], solid.astype(np.float32)
+    for _ in range(3):
+        colour = np.dstack([_box(colour[..., c]) for c in range(3)])
+        weight = _box(weight)
+    edge = ~solid & (alpha > 0) & (weight > 0.02)
+    rgb = np.where(edge[..., None], colour / np.maximum(weight, 1e-6)[..., None], px[..., :3])
+    out = np.dstack([rgb, feathered * 255]).round().clip(0, 255).astype(np.uint8)
+    return Image.fromarray(out, mode="RGBA")
+
+
+def proposed_trigger(cut: Image.Image, background: list[int], key: str) -> bool:
+    """POST HOC proposal for m-25042551: the key shows in the cut-out (over 1 % of its opaque
+    pixels pass the shadow test) or Seedream did not paint the key at all."""
+    px = np.asarray(cut.convert("RGBA"), dtype=np.float32)
+    opaque = px[..., 3] > 128
+    left = _hue_mask(px[..., :3], key, SHADOW_EXCESS, SHADOW_SHARE) & opaque
+    far = float(np.linalg.norm(np.array(background) - np.array(KEYS[key]))) > 120
+    return far or float(left.sum() / max(opaque.sum(), 1)) > 0.01
+
+
 def generate(photo: Path, key: str, out: Path, tag: str, env: dict[str, str]) -> dict[str, Any]:
     from qualify_creative.adapters.byteplus_ark import BASE_URL, SeedreamImageAdapter
     from qualify_creative.enums import GenerationTask
