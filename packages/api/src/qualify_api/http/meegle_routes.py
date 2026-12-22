@@ -27,6 +27,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
+from qualify_api.http.body import read_body
 from qualify_api.meegle.envelope import MAX_EVENT_BYTES
 from qualify_api.meegle.receiver import MeegleEventSettings
 from qualify_api.webhooks.receiver import RecordedDelivery
@@ -65,9 +66,7 @@ async def receive_event(
     settings: MeegleEventSettings = Depends(get_event_settings),
     record: MeegleDeliveryRecorder = Depends(get_delivery_recorder),
 ) -> Response:
-    body = await request.body()
-    if len(body) > MAX_EVENT_BYTES:
-        raise HTTPException(status_code=413, detail="payload too large")
+    body = await read_body(request, MAX_EVENT_BYTES)
     if not settings.verify(body):
         raise HTTPException(status_code=401, detail="invalid signature")
 
