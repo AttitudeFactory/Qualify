@@ -30,6 +30,7 @@ outside this package.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -85,6 +86,10 @@ class ObjectNotFound(Exception):
     the SAME 404 as an unknown or expired token — never a distinguishable 500 or a bare
     `KeyError` leaking past the route.
     """
+
+
+class DestinationConflict(Exception):
+    """`copy_object` found a DIFFERENT object at the destination. Never overwritten."""
 
 
 #: R2 error codes that mean the bucket itself will not let this delete happen: a bucket
@@ -383,6 +388,38 @@ class ObjectGate:
                 "multipart is deliberately not implemented"
             )
         self._store.put(key, fileobj, content_type)
+
+    def copy_object(self, tenant_id: UUID, source_key: str, destination_key: str) -> None:
+        """Copy one object of this tenant to a new key under `t/{tenant}/`, inside the
+        store (the bytes and their content type are not re-uploaded). The source passes the
+        read check, the destination the write check, both before the store is touched.
+
+        Repeatable: a destination that already holds an object of the source's SIZE is
+        taken as this copy landed earlier and nothing is written; one of another size raises
+        `DestinationConflict`. Only the size is compared, as `put_once` does, and nothing is
+        downloaded: the caller derives destinations from its attempt and never rewrites a
+        source, so this does not prove the bytes are equal. A copy that fails (another one
+        landed first and the lock refused this one, or the answer was lost) is success when
+        the destination now has that size; otherwise the store's own error goes up. A
+        missing source raises `ObjectNotFound`. No size ceiling is checked: nothing over
+        `MAX_MEDIA_BYTES` can have entered the bucket through this gate.
+        """
+        source = require_tenant_object(tenant_id, source_key)
+        destination = require_tenant_prefix(tenant_id, destination_key)
+        size = self._store.size(source)  # type: ignore[attr-defined]
+        try:
+            held = self._store.size(destination)  # type: ignore[attr-defined]
+        except ObjectNotFound:
+            try:
+                self._store.copy(source, destination)  # type: ignore[attr-defined]
+            except Exception:
+                with contextlib.suppress(Exception):
+                    if self._store.size(destination) == size:  # type: ignore[attr-defined]
+                        return
+                raise
+            return
+        if held != size:
+            raise DestinationConflict("the destination already holds a different object")
 
     def open_object(self, tenant_id: UUID, object_key: str) -> IO[bytes]:
         """Open a stored object for streaming — the publisher's source for the resumable
