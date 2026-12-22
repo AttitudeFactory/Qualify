@@ -278,8 +278,9 @@ al preguntar. En vez de `RESTRICT`, manda el disparador de borrado (FK a los med
   antes las recetas de otro formato, sin la foto o el dato que necesitan, o que no imprimen el precio
   de una pieza que lo tiene; si no queda ninguna, va a `layer_still` sin llamar al modelo. Claude solo
   puede escribir etiqueta, título de dos líneas, texto, sello y cinta. Cada afirmación tiene que estar en
-  los datos del dueño: primero la revisan reglas sin costo y después Haiku 5.5, que debe copiar el dato que
-  la prueba. Un texto que falla se corrige una vez; después se quita si es opcional, y si es el título se
+  lo que el dueño guardó o escribió, nunca en el tema que propuso Claude: primero la revisan reglas sin costo
+  y después Haiku 5.5, que solo ve los textos y lista lo que afirman; el código busca cada afirmación en los
+  datos. Un texto que falla se corrige una vez; después se quita si es opcional, y si es el título se
   pone uno seguro (el nombre del producto o el título fijo de la receta). Sin título seguro, sin receta, con
   un error de la API al escribir o con un estilo que no se puede leer, la pieza va a `layer_still`. Si lo que
   falla es la revisión, solo se dibuja lo que pone el servidor. Por ahora escribe una imagen por llamada:

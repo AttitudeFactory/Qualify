@@ -401,13 +401,11 @@ _DIRECT_CALLS = re.compile(
 )
 #: Where a direct call is allowed: (file, enclosing class or function, or None = whole
 #: file). `claude_tools` IS the interceptor; the reel analysis' `_Recording` is the
-#: client handed TO `create_turn` (its calls are still booked), and so is `_Heard`, of the
-#: check of the brand styles' words; `anthropic_copy` is the
+#: client handed TO `create_turn` (its calls are still booked); `anthropic_copy` is the
 #: generator's copy adapter, not yet routed through it (ticket m-24976796).
 _DIRECT_ALLOWED: dict[str, str | None] = {
     "packages/api/src/qualify_api/claude_tools.py": None,
     "packages/api/src/qualify_api/referentes/reel_analysis_ai.py": "_Recording",
-    "packages/api/src/qualify_api/creative/brand_style_round_ai.py": "_Heard",
     "packages/creative/src/qualify_creative/adapters/anthropic_copy.py": None,
 }
 
