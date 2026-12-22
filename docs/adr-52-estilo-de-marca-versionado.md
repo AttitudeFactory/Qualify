@@ -247,8 +247,9 @@ al preguntar. En vez de `RESTRICT`, manda el disparador de borrado (FK a los med
   antes las recetas de otro formato, sin la foto o el dato que necesitan, o que no imprimen el precio
   de una pieza que lo tiene; si no queda ninguna, va a `layer_still` sin llamar al modelo. Claude solo
   puede escribir etiqueta, título de dos líneas, texto, sello y cinta. Un texto que rompe una regla se
-  corrige una vez; después se quita si es opcional, y si es el título la pieza va a `layer_still`. Por
-  ahora escribe una imagen por llamada: los carruseles siguen en `layer_still`.
+  corrige una vez; después se quita si es opcional, y si es el título la pieza va a `layer_still`. Un
+  error de la API o un estilo que no se puede leer también terminan en `layer_still`. Por ahora
+  escribe una imagen por llamada: los carruseles siguen en `layer_still`.
 
 ### 2.7 La pieza fija su versión
 

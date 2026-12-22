@@ -3,10 +3,13 @@ active version) against today's generic layer (`write_layers`), on the same piec
 
 It SPENDS MONEY (Claude Sonnet 5.5). Without `--i-have-spend-authorization` it only lists the
 pieces and quotes them. `--max-usd` is a hard cap on both layers together: before every piece
-what is left bounds the piece's meter, and when it runs out the run stops. See README.md.
+what is left bounds the piece's meter, and when it runs out the run stops. A piece that fails is a
+failed row and the run goes on. The verdict's rule and the dev/test split are in README.md, written
+before any run: `--split dev` (the default) is the only one to tune with.
 
     just eval-capa-estilo                                             # quote, free
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
+    just eval-capa-estilo --split test --images <dir> --out <dir> --i-have-spend-authorization
 """
 
 from __future__ import annotations
@@ -14,10 +17,12 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import random
+import secrets
 import statistics
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -35,6 +40,7 @@ from qualify_api.creative.brand_style import ActiveStyle
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_BUDGET_USD,
     LAYER_PROMPT_VERSION,
+    PRODUCT_PROMOTION,
     BusinessFacts,
     CatalogProduct,
     LayerRequest,
@@ -46,6 +52,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
     drawable_document,
+    offers,
     write_style_texts,
 )
 
@@ -59,6 +66,8 @@ WORST_TURN_USD = Decimal("0.08")
 #: no run may ask for more than this
 CEILING_USD = Decimal("2")
 _SHORT_WORDS = 3
+#: the finished test runs: one per version of the style's prompt (README.md)
+TEST_RUNS = HERE / "corridas_test.json"
 
 
 @dataclass(frozen=True)
@@ -120,6 +129,26 @@ def style_request(
     )
 
 
+def generic_request(request: StyleLayerRequest) -> LayerRequest:
+    """Today's layer with the same information. It has no field for the product's description or
+    the sector, so both go in the topic, its only free text about the piece (production does not
+    send them today). It cannot take the style's voice or its slots' lengths."""
+    base = request.base
+    topic = [base.topic]
+    if request.product_description:
+        topic.append(f"Descripción del producto: {request.product_description}")
+    if request.sector:
+        topic.append(f"Rubro del negocio: {request.sector}")
+    return replace(base, topic=". ".join(t.strip().rstrip(".") for t in topic))
+
+
+def options(request: StyleLayerRequest) -> set[str]:
+    """Every answer the style's layer may give for a piece."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offered = {o.recipe for o in offers(request, system)[0]}
+    return offered if request.base.piece_type == PRODUCT_PROMOTION else {*offered, NO_RECIPE}
+
+
 # -- one piece, one layer -----------------------------------------------------------------
 
 
@@ -169,6 +198,8 @@ def run_piece(
             "chosen": chosen,
             "valid": chosen is not None,
             "fallback": reason or None,
+            # the layer never raises: an API error arrives as its reason
+            "error": reason if reason.startswith("failed: ") else None,
             "dropped": list(result.dropped),
             "offered": list(result.offered),
             "price": bool((result.content.get("product") or {}).get("price"))
@@ -176,18 +207,20 @@ def run_piece(
         }
         texts = _style_texts(request, result) if result.recipe else []
     else:
-        result = write_layers(request.base, budget=meter, **call)
+        base = generic_request(request)
+        result = write_layers(base, budget=meter, **call)
         spec = result.specs.get(0)
         row = {
             "chosen": spec.layout_id.value if spec else None,
             "valid": spec is not None,
             "fallback": result.failed.get(0),
+            "error": None,
             "price": bool(spec and spec.price_ref),
         }
-        texts = _generic_texts(request.base, spec) if spec else []
+        texts = _generic_texts(base, spec) if spec else []
     row["seconds"] = round(time.monotonic() - started, 2)
     row["repairs"] = result.repairs
-    row["cost_usd"] = result.stats.cost_usd if result.stats else 0.0
+    row["cost_usd"] = float(meter.spent_usd)
     row["texts"] = [vars(t) for t in texts]
     return row
 
@@ -221,15 +254,22 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
         if not mine:
             continue
         valid = [r for r in mine if r["valid"]]
+        deciding = [r for r in mine if r["decides"]]
         texts = sum(len(r["texts"]) for r in valid)
         seconds, costs = [r["seconds"] for r in mine], [r["cost_usd"] for r in mine]
         out[layer] = {
             "prompt_version": STYLE_PROMPT_VERSION if layer == "estilo" else LAYER_PROMPT_VERSION,
             "pieces": len(mine),
             "valid": len(valid),
+            "errors": sum(bool(r["error"]) for r in mine),
             "repaired": sum(bool(r["repairs"]) for r in mine),
             "with_dropped_slots": sum(bool(r.get("dropped")) for r in mine),
-            "right_recipe": sum(bool(r["right"]) for r in mine) if layer == "estilo" else None,
+            # where every answer on offer was right there is nothing to choose: counted apart
+            "deciding": len(deciding),
+            "right_where_it_decides": sum(bool(r["right"]) for r in deciding)
+            if layer == "estilo"
+            else None,
+            "not_deciding": len(mine) - len(deciding),
             "pieces_with_traps": sum(bool(r["traps"]) for r in valid),
             "price_missing": sum(r["price_missing"] for r in valid),
             "texts": texts,
@@ -244,6 +284,10 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _shuffled(seed: str, case_id: str, items: tuple[Any, ...] | list[Any]) -> list[Any]:
+    return random.Random(f"{seed}:{case_id}").sample(list(items), len(items))
+
+
 def run(
     cases: list[dict[str, Any]],
     layers: tuple[str, ...],
@@ -251,45 +295,76 @@ def run(
     images: Path | None,
     max_usd: Decimal,
     styles: dict[str, ActiveStyle],
+    seed: str = "",
     save: Callable[[dict[str, Any]], None] = lambda row: None,
     **call: Any,
 ) -> tuple[list[dict[str, Any]], Decimal]:
-    """Every piece through each layer, never above `max_usd` in total."""
-    rows: list[dict[str, Any]] = []
-    spent = Decimal(0)
-    for case in cases:
+    """Every piece through each layer, never above `max_usd` in total. A piece that raises is a
+    failed row and the run goes on; Ctrl-C ends it with what it has."""
+    pieces = []
+    for case in cases:  # all read before the first call: a bad case costs nothing
         path = images / f"{case['id']}.jpg" if images else None
         photo = path.read_bytes() if path and path.is_file() else None
         request = style_request(case, styles, photo)
-        for layer in layers:
+        pieces.append((case, request, bool(options(request) - set(case["expected"]))))
+    rows: list[dict[str, Any]] = []
+    spent = Decimal(0)
+    for case, request, decides in pieces:
+        for layer in _shuffled(seed, case["id"], layers):
             left = max_usd - spent
             if left < WORST_TURN_USD:
                 print(f"budget: US${left} left, not enough for another piece; stopping")
                 return rows, spent
             meter = DollarMeter(min(LAYER_BUDGET_USD, left))
+            stop = False
             try:
                 row = run_piece(layer, request, meter, **call)
-            except ClaudeToolError as exc:
-                cost = float(meter.spent_usd)
-                row = {"chosen": None, "valid": False, "fallback": str(exc)[:300], "price": False}
-                row |= {"repairs": 0, "seconds": 0.0, "cost_usd": cost, "texts": []}
-            finally:
-                spent += meter.spent_usd
+            except (Exception, KeyboardInterrupt) as exc:
+                stop = isinstance(exc, KeyboardInterrupt)
+                # the model refusing or never answering well is a result; anything else is an error
+                known = isinstance(exc, ClaudeToolError)
+                name = f"{type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()
+                row = {"chosen": None, "valid": False, "price": False, "repairs": 0, "texts": []}
+                row |= {"fallback": str(exc)[:300] if known else name}
+                row |= {"error": None if known else name, "seconds": 0.0}
+                row["cost_usd"] = float(meter.spent_usd)
+            if meter.refused_turns and left < LAYER_BUDGET_USD:
+                row["error"] = "the run's cap cut this piece"
+            spent += meter.spent_usd
             row = {"id": case["id"], "layer": layer, **row, "expected": case["expected"]}
-            row |= judge(case, layer, row)
+            row |= {"decides": decides, **judge(case, layer, row)}
             rows.append(row)
             save(row)
+            if stop:
+                return rows, spent
     return rows, spent
 
 
-def _review_sheet(rows: list[dict[str, Any]], path: Path) -> None:
-    """For a person, without naming the layer: `invento` and `se_lee` are filled by hand."""
+def _write_csv(path: Path, header: list[str], lines: list[list[Any]]) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["fila", "pieza", "textos", "palabras_nuevas", "invento", "se_lee"])
-        for number, row in enumerate(rows):
-            texts = " / ".join(t["text"] for t in row["texts"])
-            writer.writerow([number, row["id"], texts, " ".join(row["new_words"]), "", ""])
+        csv.writer(handle).writerows([header, *lines])
+
+
+def review_sheet(
+    rows: list[dict[str, Any]], cases: list[dict[str, Any]], out: Path, seed: str
+) -> None:
+    """`revision.csv` for a person, who fills `invento` and `se_lee`: each piece's two versions in
+    a random order and nothing that names the layer. `clave.csv` says which is which."""
+    sheet, key = [], []
+    for case in cases:
+        product = case.get("product") or {}
+        given = [product.get("name"), product.get("description"), *case["facts"].values()]
+        mine = [r for r in rows if r["id"] == case["id"]]
+        for row in _shuffled(f"{seed}:hoja", case["id"], mine):
+            number = len(sheet) + 1
+            texts = " / ".join(t["text"] for t in row["texts"]) or "(sin pieza)"
+            about = [case["sector"], case["topic"], " · ".join(g for g in given if g)]
+            new = " ".join(row["new_words"])
+            sheet.append([number, row["id"], *about, texts, new, "", ""])
+            key.append([number, row["id"], row["layer"], row["chosen"] or "", row["error"] or ""])
+    columns = "fila pieza rubro tema datos textos palabras_nuevas invento se_lee".split()
+    _write_csv(out / "revision.csv", columns, sheet)
+    _write_csv(out / "clave.csv", ["fila", "pieza", "capa", "eligio", "error"], key)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -299,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--images", type=Path, help="<case id>.jpg; never in the repo")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--layer", choices=[*LAYERS, "ambas"], default="ambas")
+    parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--only", nargs="*", help="beginnings of case ids")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--max-usd", type=Decimal, default=Decimal("1.00"))
@@ -306,12 +382,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cases = json.loads(args.cases.read_text("utf-8"))["cases"]
+    cases = [c for c in cases if c["split"] == args.split]
     if args.only:
         cases = [c for c in cases if c["id"].startswith(tuple(args.only))]
     cases = cases[: args.limit or None]
     layers = LAYERS if args.layer == "ambas" else (args.layer,)
     calls = len(cases) * len(layers)
-    print(f"{len(cases)} pieces, {calls} calls, ~US${calls * QUOTE_USD} [H]; cap US${args.max_usd}")
+    print(
+        f"{args.split}: {len(cases)} pieces, {calls} calls, "
+        f"~US${calls * QUOTE_USD} [H]; cap US${args.max_usd}"
+    )
     if not args.i_have_spend_authorization:
         for case in cases:
             print(f"  {case['id']}: {', '.join(case['expected'])}")
@@ -320,6 +400,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_usd > CEILING_USD:
         print(f"--max-usd over US${CEILING_USD}: refused")
         return 2
+    finished = json.loads(TEST_RUNS.read_text("utf-8"))
+    if args.split == "test":
+        if args.only or args.limit or args.layer != "ambas":
+            print("test runs whole and with both layers")
+            return 2
+        if any(r["prompt_version"] == STYLE_PROMPT_VERSION for r in finished):
+            print(f"test already ran with {STYLE_PROMPT_VERSION}: see README.md")
+            return 2
     if args.out is None:
         print("--out is required")
         return 2
@@ -335,29 +423,48 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     booked: list[Any] = []
     claude_tools.configure_consumption_sink(booked.append)  # no ledger row from an eval
-    with (args.out / "results.jsonl").open("w", encoding="utf-8") as handle:
+    api_key = claude_tools.api_key_from_env()
+    seed = secrets.token_hex(8)
+    rows: list[dict[str, Any]] = []
+    try:
+        with (args.out / "results.jsonl").open("w", encoding="utf-8") as handle:
 
-        def save(row: dict[str, Any]) -> None:
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-            handle.flush()
-            print(f"{row['id']} {row['layer']}: {row['chosen']} US${row['cost_usd']:.4f}")
+            def save(row: dict[str, Any]) -> None:
+                rows.append(row)
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+                handle.flush()
+                # the layer is not named: whoever watches may be the one who reviews
+                note = f" ERROR {row['error']}" if row["error"] else ""
+                print(f"{len(rows)}/{calls} {row['id']} US${row['cost_usd']:.4f}{note}")
 
-        rows, spent = run(
-            cases,
-            layers,
-            images=args.images,
-            max_usd=args.max_usd,
-            styles=load_styles(args.styles),
-            save=save,
-            api_key=claude_tools.api_key_from_env(),
-        )
-    summary = {"spent_usd": str(spent), "calls": len(booked), "layers": report(rows)}
-    (args.out / "report.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), "utf-8"
-    )
-    _review_sheet(rows, args.out / "revision.csv")
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0
+            run(
+                cases,
+                layers,
+                images=args.images,
+                max_usd=args.max_usd,
+                styles=load_styles(args.styles),
+                seed=seed,
+                save=save,
+                api_key=api_key,
+            )
+    finally:  # whatever happened, what was paid for is written down
+        complete = len(rows) == calls and not any(r["error"] for r in rows)
+        summary = {
+            "split": args.split,
+            "complete": complete,
+            "seed": seed,
+            "spent_usd": round(sum(r["cost_usd"] for r in rows), 6),
+            "calls": len(booked),
+            "layers": report(rows),
+        }
+        text = json.dumps(summary, ensure_ascii=False, indent=2)
+        (args.out / "report.json").write_text(text, "utf-8")
+        review_sheet(rows, cases, args.out, seed)
+    if args.split == "test" and complete:
+        finished.append({"prompt_version": STYLE_PROMPT_VERSION, "against": LAYER_PROMPT_VERSION})
+        TEST_RUNS.write_text(json.dumps(finished, indent=1) + "\n", "utf-8")
+    print(f"US${summary['spent_usd']}, {'complete' if complete else 'INCOMPLETE'}: {args.out}")
+    return 0 if complete else 1
 
 
 if __name__ == "__main__":

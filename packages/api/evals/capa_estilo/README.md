@@ -35,3 +35,54 @@ Cada caso trae `split`. Con **dev** (10) se ajustan el prompt, las reglas de tex
 veces que haga falta. **Test** (20) no se mira para ajustar y se corre **una vez por versión de
 prompt**. Si después de verlo se cambia algo, la siguiente medición necesita casos de test nuevos. Los
 casos de clientes traen su propio `split`, con la misma regla.
+
+## Cómo se corre
+
+```bash
+just eval-capa-estilo                    # cotiza dev, gratis
+just eval-capa-estilo --split dev  --images <carpeta> --out <carpeta> --i-have-spend-authorization
+just eval-capa-estilo --split test --images <carpeta> --out <carpeta> --i-have-spend-authorization
+```
+
+- **Costo [H]:** dev ~US$0,30 (20 llamadas) y test ~US$0,60 (40), a US$0,015 por llamada sin contar
+  reparaciones. Cada corrida se detiene en `--max-usd` (US$1,00; el código no acepta más de US$2).
+- **Fotos:** `<id del caso>.jpg` en una carpeta fuera del repo. La capa genérica las necesita.
+- Una pieza que falla (error de la API, tiempo agotado) queda como fila con `error` y la corrida sigue.
+  `report.json`, `revision.csv` y `clave.csv` se escriben siempre, también con Ctrl-C. Con errores o
+  piezas sin correr, `complete` es `false`.
+- Una corrida completa de test queda anotada en `corridas_test.json`, que se sube al repo, y el código
+  no la repite con la misma versión de prompt.
+
+## Cómo se revisa a ciegas
+
+1. Abre solo `revision.csv`. Cada caso trae sus dos versiones en orden al azar, sin decir de qué capa
+   son. No abras `clave.csv`, `results.jsonl` ni `report.json` hasta terminar.
+2. `invento`: 1 si un texto afirma algo que no está en `rubro`, `tema` ni `datos`; si no, 0.
+   `palabras_nuevas` solo ayuda a buscar.
+3. `se_lee`: 1 si se publicaría así; si no, 0. «(sin pieza)» lleva 0.
+4. Cruza con `clave.csv` por `fila` y aplica la regla de arriba.
+
+El ciego no es perfecto: la capa genérica no escribe sello ni cinta, y eso puede notarse.
+
+## Qué recibe cada capa
+
+Las dos reciben la misma foto, negocio, tema, producto, precio y datos guardados. La genérica no tiene
+campo para la **descripción del producto** ni para el **rubro**: aquí se le agregan al final del tema,
+aunque hoy en producción no los recibe. No puede recibir la voz del estilo, los largos de cada hueco ni
+la foto del segundo producto de un combo.
+
+En 11 de los 30 casos (7 de test) cualquier receta ofrecida está bien: salen aparte
+(`not_deciding`). Siguen sirviendo para medir inventos, precio y lectura.
+
+## Las reglas de texto, sin gastar
+
+`reglas_estilo.py` pasa `style_text_rules` por `capa_texto/reglas_set.json`, en los 403 textos que una
+persona marcó sin precio ni promesa (2026-12-22):
+
+- Textos escritos por el modelo para su propio contexto: **0 de 145** rechazados.
+- Textos escritos a mano: 114 de 258. No son falsos positivos claros: afirman algo que su contexto no
+  dice («Pizza de 8 porciones» para una panadería de empanadas), y eso es lo que la regla busca. La
+  lectura la hizo quien escribió la regla.
+
+Las reglas se ajustaron mirando estos mismos textos, también los de test: 0 de 145 es un piso, no una
+medición independiente.

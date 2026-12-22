@@ -148,5 +148,6 @@ Detalle: [`pruebas.md` § CAPA-004](pruebas.md#capa-004), [§ CAPA-003](pruebas.
 | Configuración | la de la capa: `claude-sonnet-5-5`, esfuerzo `low`, `max_tokens` 4.000, tope de US$0,25 por pieza compartido con la capa genérica. Herramienta estricta `escribir_receta`, con una rama cerrada (`anyOf`) por receta posible |
 | Datos | precio, horario, dirección, pagos, contacto, fotos y logo los pone el servidor; la herramienta no tiene campo para ellos |
 | Reintentos | una reparación; después se quitan los huecos opcionales que siguen mal; si falla el título, la pieza va a la capa genérica |
+| Fallos | nunca lanza una excepción: un error de la API, una respuesta rechazada o un estilo que no se puede leer terminan en la capa genérica, con lo gastado en el resultado (`stats` y `spent_usd`). Si falla la reparación, se conserva la primera respuesta que tenga título válido |
 | Costo esperado [H] | ~US$0,015 por pieza, como `capa-v3`; US$0 cuando ninguna receta sirve (no se llama) |
-| Medición pendiente | `just eval-capa-estilo` contra `capa-v5`: ~US$0,72 [H], tope en el código de US$1,00. Falta también comprobar en vivo que la API acepta el esquema con `anyOf` |
+| Medición pendiente | `just eval-capa-estilo` contra `capa-v5`: ~US$0,90 [H] (dev US$0,30 y test US$0,60), tope de US$1,00 por corrida. La regla del veredicto y la división dev/test están escritas antes de correr en `packages/api/evals/capa_estilo/README.md`. Falta también comprobar en vivo que la API acepta el esquema con `anyOf` |
