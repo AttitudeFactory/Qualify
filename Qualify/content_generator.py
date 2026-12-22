@@ -42,6 +42,7 @@ from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_cutout_page import create_cutout_notice
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
 from .clip_editor_view import arma_tu_video
+from .create_style_gate_ui import style_gate_block, style_gate_hooks
 from .creative_state import (
     _INSPIRATION_TARGETS,
     _NO_CATALOG_TARGETS,
@@ -103,6 +104,7 @@ from .ui import (
     app_shell,
     assistant_panel,
     assistant_toggle,
+    button_link,
     callout,
     card,
     choice_card,
@@ -119,7 +121,6 @@ from .ui import (
     page_header,
     progress_panel,
     removable_pill,
-    button_link,
     skeleton_card,
     suggestion_card,
     tag,
@@ -7578,24 +7579,34 @@ def _generator_frame() -> rx.Component:
             # with «Aprobar» in «Tu video completo»; its foot keeps «Atrás» and «Seguir
             # después», no primary
             rx.cond(
-                _approves_on_card(),
+                # m-25195547: the block is the way forward; only leaving stays in the foot
+                CreativeState.style_gate_view != "",
                 step_foot(
                     None,
                     step=CreativeState.create_step_n,
                     on_primary=None,
-                    on_back=CreativeState.create_back,
                     on_later=CreativeState.save_for_later,
                 ),
-                step_foot(
-                    CreativeState.create_primary_label,
-                    step=CreativeState.create_step_n,
-                    on_primary=CreativeState.create_continue,
-                    on_back=CreativeState.create_back,
-                    on_later=CreativeState.save_for_later,
-                    primary_disabled=CreativeState.create_primary_disabled,
-                    primary_loading=CreativeState.is_submitting,
-                    primary_busy=CreativeState.create_primary_busy,
-                    reason=CreativeState.create_reason,
+                rx.cond(
+                    _approves_on_card(),
+                    step_foot(
+                        None,
+                        step=CreativeState.create_step_n,
+                        on_primary=None,
+                        on_back=CreativeState.create_back,
+                        on_later=CreativeState.save_for_later,
+                    ),
+                    step_foot(
+                        CreativeState.create_primary_label,
+                        step=CreativeState.create_step_n,
+                        on_primary=CreativeState.create_continue,
+                        on_back=CreativeState.create_back,
+                        on_later=CreativeState.save_for_later,
+                        primary_disabled=CreativeState.create_primary_disabled,
+                        primary_loading=CreativeState.is_submitting,
+                        primary_busy=CreativeState.create_primary_busy,
+                        reason=CreativeState.create_reason,
+                    ),
                 ),
             ),
         ),
@@ -7667,6 +7678,7 @@ def _takes_brand_style() -> rx.Var[bool]:
 def _workspace(readiness: rx.Var) -> rx.Component:
     """The centre of /create: what was chosen, the brand's warnings, and then the
     discovery, the piece once generated, or the chosen option's views."""
+    blocked = CreativeState.style_gate_view == "blocked"
     notices = one_notice(
         only_one=CreativeState.one_notice,
         style=_takes_brand_style(),
@@ -7697,14 +7709,16 @@ def _workspace(readiness: rx.Var) -> rx.Component:
         rx.cond(~CreativeState.create_uses_step_frame, _kind_header()),
         _create_error(),
         style_choice_notice(
-            reads=CreativeState.one_notice & _takes_brand_style(), shown=notices.style
+            reads=CreativeState.one_notice & _takes_brand_style(),
+            shown=notices.style & ~blocked,
         ),
+        style_gate_hooks(),
         # The BrandReadiness gate is lifted for now (§ request 2026-09-30):
         # the warning stays, but it never blocks Generar. Both notices are about creating
         # a piece: the reels ideas (R7, UX review 6) do not show them — on a phone they
         # pushed the first idea below the screen.
         rx.cond(
-            CreativeState.gen_mode != "discover",
+            (CreativeState.gen_mode != "discover") & ~blocked,
             rx.fragment(
                 rx.cond(notices.brand, _brand_flag()),
                 rx.cond(notices.voice, _voice_flag()),
@@ -7725,7 +7739,16 @@ def _workspace(readiness: rx.Var) -> rx.Component:
             CreativeState.gen_mode,
             ("discover", _discover_view()),
             ("variations", variations_view()),
-            rx.cond(CreativeState.generator_view == "result", result, _create_view()),
+            rx.cond(
+                CreativeState.generator_view == "result",
+                result,
+                rx.match(
+                    CreativeState.style_gate_view,
+                    ("reading", skeleton_card(4)),
+                    ("blocked", style_gate_block()),
+                    _create_view(),
+                ),
+            ),
         ),
         spacing="4",
         width="100%",
