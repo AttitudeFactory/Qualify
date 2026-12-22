@@ -108,7 +108,9 @@ def real_output_cost(selected: list[dict[str, Any]]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--split", choices=["dev", "test", "fresh", "revision", "heldout", "all"], default="test"
+        "--split",
+        choices=["dev", "test", "fresh", "revision", "heldout", "verified", "all"],
+        default="test",
     )
     parser.add_argument("--misses", action="store_true")
     args = parser.parse_args()

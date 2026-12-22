@@ -106,6 +106,12 @@ NOT_DRAWN = "no se dibuja"
 PUBLISHABLE = Decimal("0.70")
 PORTED = "portado"
 NOT_COMPARED = "no se compara"
+#: the style's layer refused the piece before paying: its product's whole name fits in no title
+LONG_NAME = "sin diseño por nombre largo"
+#: how `offers` says it
+NAME_DOES_NOT_FIT = "whole name does not fit in the title"
+#: of the pieces with a product, those that get a drawn piece of the style (README, 2026-12-22)
+COVERAGE = Decimal("0.90")
 LEDGER = "capa_estilo"
 #: what the blind grader gets, and nothing else: the sheet and the drawn pieces
 SHEET = "hoja"
@@ -261,6 +267,14 @@ def options(request: StyleLayerRequest) -> set[str]:
 
 
 # -- one piece, one layer -----------------------------------------------------------------
+
+
+def name_fits_nowhere(request: StyleLayerRequest) -> bool:
+    """Whether `offers` leaves the piece without a recipe for its product's name alone: any recipe
+    refused for its name had everything else. Free, and what the product decides before paying."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    found, refused = offers(request, system)
+    return not found and any(NAME_DOES_NOT_FIT in why for why in refused.values())
 
 
 def _style_texts(request: StyleLayerRequest, result: Any) -> list[Text]:
@@ -439,16 +453,19 @@ def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, An
 def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for layer in LAYERS:
-        mine = [r for r in rows if r["layer"] == layer]
-        if not mine:
+        every = [r for r in rows if r["layer"] == layer]
+        if not every:
             continue
+        mine = [r for r in every if not r.get("long_name")]
         valid = [r for r in mine if r["valid"]]
         deciding = [r for r in mine if r["decides"]]
         texts = sum(len(r["texts"]) for r in valid)
-        seconds, costs = [r["seconds"] for r in mine], [r["cost_usd"] for r in mine]
+        seconds = [r["seconds"] for r in mine] or [0.0]
+        costs = [r["cost_usd"] for r in mine] or [0.0]
         out[layer] = {
             "prompt_version": STYLE_PROMPT_VERSION if layer == "estilo" else LAYER_PROMPT_VERSION,
             "pieces": len(mine),
+            "long_name": [r["id"] for r in every if r.get("long_name")],  # in no count here
             "valid": len(valid),
             # a safe title saves the piece, not the measurement
             "written": sum(
@@ -535,6 +552,9 @@ def run(
                 row["error"] = CUT
             row = {"id": case["id"], "layer": layer, **row, "expected": case["expected"]}
             row |= {"decides": decides, **judge(case, layer, row)}
+            # only what the code refused by itself, for free: anything else is a failure
+            unpaid = not (row["cost_usd"] or row["error"] or row["chosen"])
+            row["long_name"] = layer == "estilo" and unpaid and name_fits_nowhere(request)
             rows.append(row)
             save(row)
             if stop:
@@ -557,7 +577,8 @@ def review_sheet(
     `--hoja` draws, and neither the case nor the texts.
 
     An empty version is not shown: it would say which layer it is. If «ninguna» was right there is
-    nothing to compare and the case leaves the sheet; if not, the key says `sin pieza` and that
+    nothing to compare and the case leaves the sheet, as does one the code refused for its product's
+    name; if not, the key says `sin pieza` and that
     version counts as `se_lee` 0."""
     sheet, key = [], []
     for case in cases:
@@ -565,10 +586,12 @@ def review_sheet(
         price = f"{product.get('price', '')} {product.get('currency', '')}".strip()
         given = [product.get("name"), product.get("description"), price, *case["facts"].values()]
         mine = [r for r in rows if r["id"] == case["id"]]
-        nothing = any(wrote_nothing_as_expected(case, r["layer"], r) for r in mine)
+        long_name = any(r.get("long_name") for r in mine)
+        nothing = long_name or any(wrote_nothing_as_expected(case, r["layer"], r) for r in mine)
         for row in _shuffled(f"{seed}:hoja", case["id"], mine):
             if nothing or not row["texts"]:
                 note = row["error"] or (NOT_COMPARED if nothing else "sin pieza")
+                note = LONG_NAME if row.get("long_name") else note
                 key.append(["", row["id"], row["layer"], row["chosen"] or "", note])
                 continue
             number = len(sheet) + 1
@@ -762,7 +785,7 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     style's layer runs alone, so there is nothing to compare it with (condition 5)."""
     report_ = json.loads((out / "report.json").read_text("utf-8"))
     style = report_["layers"].get("estilo") if report_["complete"] else None
-    if not style or style["pieces"] != len(cases):
+    if not style or style["pieces"] + len(style["long_name"]) != len(cases):
         return UNDECIDED, ["the run is not complete or did not cover the whole split"]
     sheet, key = _read_csv(out / SHEET / "revision.csv"), _read_csv(out / "clave.csv")
     shown = {line["fila"]: line for line in key if line["fila"]}
@@ -807,6 +830,10 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     drawable = style["pieces"] - nothing
     if good < PUBLISHABLE * drawable:
         why.append(f"8: publishable {good}/{drawable}")
+    products = {c["id"] for c in cases if c.get("product")}
+    styled = sum(k["capa"] == "estilo" and bool(k["fila"]) and k["pieza"] in products for k in key)
+    if styled < COVERAGE * len(products):
+        why.append(f"9: a piece of the style in {styled}/{len(products)} with a product")
     return (FAIL if why else PASS), why
 
 

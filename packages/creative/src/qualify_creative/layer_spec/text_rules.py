@@ -5,7 +5,8 @@
 2. **Claims** (`claims_in`, `ContextSupport`): a promise about days, every day, opening hours,
    a closure, a discount, something free, delivery, a promotion or a novelty, which the
    piece's context (brief, approved hook and invitation, saved data) must state with the same
-   TYPE — and, for days, the same days — to be written.
+   TYPE — and, for days, the same days — to be written. Times of day (`hours_claims`) and
+   address fragments (`address_claims`) must be stated one by one (m-25017300).
 
 The text is normalised once (Unicode compatibility, non-breaking spaces, case, accents) and
 tokenised; every decision reads small explicit tables below, never one-off patterns. Linear
@@ -18,6 +19,13 @@ import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+
+from qualify_creative.layer_spec.address_claims import (
+    address_fragments,
+    canonical,
+    unsupported_fragments,
+)
+from qualify_creative.layer_spec.hours_claims import TimeFact, supported, time_facts
 
 # -- normalisation and tokens ----------------------------------------------------------------
 
@@ -616,6 +624,9 @@ CLAIM_WORDS = frozenset(
 )
 
 
+_ABBREVIATED = frozenset(_DAY_ABBREVIATIONS) | frozenset(_DAY_OF)
+
+
 def _negated(words: Sequence[str], start: int) -> bool:
     """A negation before `start` in the same clause (at most 4 words back)."""
     j = start - 1
@@ -742,6 +753,19 @@ def _closing(words: Sequence[str]) -> tuple[int, str] | None:
     return None
 
 
+def _claim_days(toks: Sequence[str]) -> list[tuple[int, list[str], str]]:
+    """The day mentions next to a time, abbreviations included when they cannot be another
+    word: «mar» and «dom» only inside a range («mar a dom»)."""
+    words = list(toks)
+    for i, w in enumerate(toks):
+        ranged = (
+            i + 2 < len(toks) and toks[i + 1] in ("a", "-") and toks[i + 2] in _ABBREVIATED
+        ) or (i >= 2 and toks[i - 1] in ("a", "-") and toks[i - 2] in _ABBREVIATED)
+        if w in _DAY_ABBREVIATIONS and w not in _ONE_LETTER and (ranged or w not in ("mar", "dom")):
+            words[i] = _DAY_ABBREVIATIONS[w]
+    return _days(words, abbreviations=True)
+
+
 def _mask(normalised: str, names: Iterable[str]) -> str:
     """The text without the catalog's product names: «Combo Domingo» is not a schedule. A
     name made only of claim words («Envío Gratis») is a claim phrase itself: never masked."""
@@ -763,6 +787,9 @@ class Claims:
     types: frozenset[str] = frozenset()
     days: frozenset[str] = frozenset()
     evidence: tuple[tuple[str, str], ...] = ()
+    #: the times stated about being open, and the address fragments
+    times: tuple[TimeFact, ...] = ()
+    addresses: tuple[str, ...] = ()
 
     def words_for(self, kind: str) -> str:
         return next((w for k, w in self.evidence if k == kind), kind)
@@ -776,8 +803,10 @@ def claims_in(
     negation: bool = False,
 ) -> Claims:
     """The claims of `text`. `negation` (the context's view): a mention denied in its
-    clause states nothing. `abbreviations` (saved hours): «Lun-Dom», «L a V» count."""
-    words = _TOKEN.findall(_mask(normalise(text), product_names))
+    clause states nothing. `abbreviations` (saved hours): «Lun-Dom», «L a V» count and every
+    number is a time."""
+    masked_text = _mask(normalise(text), product_names)
+    words = _TOKEN.findall(masked_text)
     evidence: list[tuple[str, str]] = []
     for kind, phrases in PHRASES.items():
         for phrase in phrases:
@@ -807,7 +836,20 @@ def claims_in(
         evidence.append(("day", ", ".join(day_words)))
     if len(days - {"festivo"}) == 7:
         evidence.append(("every_day", ", ".join(day_words)))
-    return Claims(frozenset(k for k, _ in evidence), frozenset(days), tuple(evidence))
+    times = time_facts(
+        masked_text,
+        days_of=(lambda t: _days(t, abbreviations=True)) if abbreviations else _claim_days,
+        negated=_negated if negation else None,
+        saved=abbreviations,
+    )
+    if times:
+        evidence.append(("times", ", ".join(dict.fromkeys(f.words for f in times))))
+    addresses = tuple(address_fragments(masked_text))
+    if addresses:
+        evidence.append(("address", ", ".join(addresses)))
+    return Claims(
+        frozenset(k for k, _ in evidence), frozenset(days), tuple(evidence), times, addresses
+    )
 
 
 @dataclass(frozen=True)
@@ -818,35 +860,61 @@ class ContextSupport:
 
     claims: Claims = field(default_factory=Claims)
     has_hours: bool = False
+    saved_times: tuple[TimeFact, ...] = ()
+    #: the context's texts as address fragments are looked for in them
+    places: tuple[str, ...] = ()
 
     @classmethod
     def of(cls, texts: Iterable[str], *, saved_hours: str | None = None) -> ContextSupport:
         types: set[str] = set()
         days: set[str] = set()
+        times: list[TimeFact] = []
+        places: list[str] = []
+        saved: tuple[TimeFact, ...] = ()
         for text in texts:
             if text and text.strip():
                 c = claims_in(text, negation=True)
                 types |= c.types
                 days |= c.days
+                times += c.times
+                places.append(canonical(normalise(text)))
         if saved_hours and saved_hours.strip():
             c = claims_in(saved_hours, negation=True, abbreviations=True)
             types |= c.types
             days |= c.days
+            saved = c.times
         if "every_day" in types:
             days |= set(DAYS)
         return cls(
-            Claims(frozenset(types), frozenset(days)), bool(saved_hours and saved_hours.strip())
+            Claims(frozenset(types), frozenset(days), times=tuple(times)),
+            bool(saved_hours and saved_hours.strip()),
+            saved,
+            tuple(places),
         )
 
     def unsupported(self, claims: Claims) -> list[tuple[str, str]]:
         """Each claim of `claims` the context does not state: (type, the words that make it).
-        Days are checked day by day."""
+        Days are checked day by day, times and address fragments one by one."""
         missing = []
         for kind in sorted(claims.types):
             if kind == "day":
                 extra = claims.days - self.claims.days
                 if extra:
                     missing.append(("day", claims.words_for("day")))
+                continue
+            if kind == "times":
+                false = [
+                    f.words
+                    for f in claims.times
+                    if not supported(f, self.saved_times, self.claims.times)
+                ]
+                if false:
+                    missing.append(("times", ", ".join(dict.fromkeys(false))))
+                continue
+            if kind == "address":
+                invented = unsupported_fragments(claims.addresses, self.places)
+                if invented:
+                    missing.append(("address", ", ".join(invented)))
                 continue
             if kind == "hours" and (self.has_hours or {"hours", "every_day"} & self.claims.types):
                 continue

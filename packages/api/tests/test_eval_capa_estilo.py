@@ -71,12 +71,23 @@ def test_every_case_can_be_answered_right(bench: ModuleType, cases: list[dict[st
     styles = bench.load_styles(EVAL / "styles.json")
     assert len({c["id"] for c in cases}) == len(cases) >= 20
     assert len({c["sector"] for c in cases}) >= 8
+    unnamed = []
     for case in cases:
         request = bench.style_request(case, styles, None)
         system = BrandVisualSystem.model_validate(drawable_document(request.style))
-        offered = {o.recipe for o in offers(request, system)[0]}
-        assert offered, case["id"]
-        assert set(case["expected"]) <= {*offered, NO_RECIPE}, (case["id"], offered)
+        found, refused = offers(request, system)
+        offered = {o.recipe for o in found}
+        assert bench.name_fits_nowhere(request) is (not offered), case["id"]
+        if not offered:
+            unnamed.append(case["id"].split("-")[0])
+            continue
+        # a recipe that lost its place for the name alone was still a right answer
+        long = {r for r, why in refused.items() if bench.NAME_DOES_NOT_FIT in why}
+        assert set(case["expected"]) <= {*offered, *long, NO_RECIPE}, (case["id"], offered)
+        assert set(case["expected"]) & {*offered, NO_RECIPE}, case["id"]
+    # its product's name fits in no title, and a name is never cut: today's layer writes the
+    # piece, whatever the case expects (README.md)
+    assert sorted(unnamed) == ["D02", "P04"]
 
 
 def test_the_split_is_fixed_and_the_cases_that_decide_are_known(
@@ -261,7 +272,7 @@ def test_a_repair_the_cap_does_not_let_through_is_an_error_not_a_result(
 ) -> None:
     monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
     calls: list[Any] = []
-    broken = {**HERO, "product__description": "Con 9 patas."}
+    broken = {**HERO, "product__title": {"linea_1": "", "linea_2": ""}}
 
     def go(total: str) -> dict[str, Any]:
         (row, *_) = bench.run(
@@ -373,6 +384,15 @@ def _main(
         assert call["client_factory"]("k") is one_try  # the SDK repeats nothing on its own
         meter.settle_turn("m", meter.fit_turn("claude-haiku-5-5", 1_000, 1_000)[1], None)
         chosen = answer(layer, request.base.topic)
+        if chosen is None:  # no recipe on offer: nothing was sent
+            row = {"chosen": None, "valid": False, "fallback": "no recipe", "error": None}
+            return row | {
+                "price": False,
+                "seconds": 0.0,
+                "repairs": 0,
+                "cost_usd": 0.0,
+                "texts": [],
+            }
         text = {"slot": "t", "text": f"Un texto {layer}", "ideal": 20, "maximum": 30}
         row = {"chosen": chosen, "valid": True, "fallback": None, "error": None, "price": True}
         texts = [text] if chosen != NO_RECIPE else []
@@ -618,7 +638,7 @@ def test_every_attempt_is_kept_with_why_it_was_refused(
     case = next(c for c in cases if c["id"] == "D04-solo-nombre-y-precio")
     request = bench.style_request(case, styles, None)
     title = {"linea_1": "Arepa rellena", "linea_2": ""}
-    bad = {**HERO, "product__title": title, "product__description": "Con garantía de un año."}
+    bad = {**HERO, "product__title": {"linea_1": "", "linea_2": ""}}
     good = {**HERO, "product__title": title, "product__description": "Date un gusto."}
     pieces = iter((bad, good, good))
     client = SimpleNamespace(
@@ -633,7 +653,7 @@ def test_every_attempt_is_kept_with_why_it_was_refused(
     json.dumps(row)  # as `results.jsonl` keeps it
     wrote = [t for t in row["intentos"] if t["herramienta"] == "escribir_receta"]
     assert len(wrote) == 2 == row["repairs"] + 1 and row["content"]
-    assert wrote[0]["respuesta"]["pieza"] == bad and "product.description" in wrote[0]["rechazos"]
+    assert wrote[0]["respuesta"]["pieza"] == bad and "product.title" in wrote[0]["rechazos"]
     assert wrote[0]["correccion"] is None and wrote[1]["correccion"]
     assert wrote[1]["rechazos"] == {} and not any(t["cortada"] for t in row["intentos"])
 
@@ -785,6 +805,60 @@ def test_the_dev_sheet_is_images_and_data_and_publishable_decides(
     assert "8: publishable 13/19" in bench.verdict(out, dev, "dev")[1]
     _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 14 else "0")
     assert not [w for w in bench.verdict(out, dev, "dev")[1] if w[0] == "8"]  # 70 %, up
+
+
+@pytest.mark.parametrize(
+    ("failed", "why"),
+    [
+        (0, []),
+        # one more product without its piece: written and publishable still pass, coverage does not
+        (1, ["9: a piece of the style in 8/10 with a product"]),
+    ],
+)
+def test_a_name_too_long_is_listed_apart_and_coverage_decides(
+    bench: ModuleType,
+    cases: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failed: int,
+    why: list[str],
+) -> None:
+    test = [c for c in cases if c["split"] == "test"]
+    (long,) = [c for c in test if c["id"].startswith("P04")]
+    others = [c for c in test if c.get("product") and c is not long]
+    # the code offered these a recipe: with no piece they are failures, never «nombre largo»
+    empty = {c["topic"] for c in [long, *others[:failed]]}
+    expected = {c["topic"]: c["expected"][0] for c in cases}
+
+    def answer(layer: str, topic: str) -> str | None:
+        return "x" if layer == "generica" else None if topic in empty else expected[topic]
+
+    _, out = _main(bench, monkeypatch, tmp_path, answer, "--split", "test")
+    style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
+    assert (style["long_name"], style["pieces"]) == ([long["id"]], 19)
+    assert style["written"] == 19 - failed
+    notes = {(k["pieza"], k["capa"]): (k["fila"], k["nota"]) for k in _csv(out / "clave.csv")}
+    assert notes[long["id"], "estilo"] == ("", bench.LONG_NAME)
+    assert notes[long["id"], "generica"] == ("", bench.NOT_COMPARED)  # it would tell the layer
+    _fill(out)
+    said = bench.verdict(out, test, "test")
+    assert said == ("NO PASA" if why else "PASA", why)
+    # of the 17 that can be drawn, 12 is the 70 %, up
+    if not failed:
+        rows = [k["fila"] for k in _csv(out / "clave.csv") if k["fila"] and k["capa"] == "estilo"]
+        for good, passes in ((12, True), (11, False)):
+            _fill(out, se_lee=lambda r, n=good: "1" if r["fila"] in rows[:n] else "0")
+            assert ("8: publishable 11/17" in bench.verdict(out, test, "test")[1]) is not passes
+
+
+def test_only_what_the_code_refused_for_free_is_a_long_name(
+    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The same case, but something was paid: it failed, and it counts against."""
+    none = lambda layer, topic: NO_RECIPE  # noqa: E731
+    _, out = _main(bench, monkeypatch, tmp_path, none, "--only", "D02")
+    style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
+    assert (style["long_name"], style["pieces"], style["written"]) == ([], 1, 0)
 
 
 def _dibujar(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
