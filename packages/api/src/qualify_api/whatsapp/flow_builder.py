@@ -165,23 +165,23 @@ def _is_hidden(text: str, i: int) -> bool:
     )
 
 
-def _text(value: Any, what: str, limit: int, s: int, f: int | None = None) -> str:
+def _text(value: Any, what: str, limit: int | None, s: int, f: int | None = None) -> str:
     text = unicodedata.normalize("NFC", value).strip() if isinstance(value, str) else ""
     if all(c.isspace() or unicodedata.category(c).startswith("C") for c in text):
         raise FlowSpecError(f"{what}_missing", s, f)
     # Flow JSON reads `${...}` and backticks as dynamic expressions.
     if "${" in text or text.startswith("`") or any(_is_hidden(text, i) for i in range(len(text))):
         raise FlowSpecError(f"{what}_reserved_chars", s, f)
-    if len(text) > limit:
+    if limit is not None and len(text) > limit:
         raise FlowSpecError(f"{what}_too_long", s, f)
     return text
 
 
-def _field(raw: dict[str, Any], key: str, s: int, f: int) -> FormField:
+def _field(raw: dict[str, Any], key: str, s: int, f: int, limits: bool = True) -> FormField:
     kind = raw.get("kind")
     if not isinstance(kind, str) or kind not in _KINDS:
         raise FlowSpecError("unknown_kind", s, f)
-    label = _text(raw.get("label"), "label", _KINDS[kind][1], s, f)
+    label = _text(raw.get("label"), "label", _KINDS[kind][1] if limits else None, s, f)
     required = raw.get("required")
     if not isinstance(required, bool):
         raise FlowSpecError("required_not_boolean", s, f)
@@ -193,25 +193,29 @@ def _field(raw: dict[str, Any], key: str, s: int, f: int) -> FormField:
             raise FlowSpecError("options_not_allowed", s, f)
         return FormField(key, kind, label, required)
     items = _list(options, "options_missing", s, f)
-    if len(items) > MAX_OPTIONS:
+    if limits and len(items) > MAX_OPTIONS:
         raise FlowSpecError("too_many_options", s, f)
-    titles = tuple(_text(item, "option", MAX_OPTION_TITLE_CHARS, s, f) for item in items)
+    limit = MAX_OPTION_TITLE_CHARS if limits else None
+    titles = tuple(_text(item, "option", limit, s, f) for item in items)
     if len({unicodedata.normalize("NFC", t.casefold()) for t in titles}) != len(titles):
         raise FlowSpecError("duplicate_option", s, f)
     return FormField(key, kind, label, required, titles)
 
 
-def _screen(screen_id: str, title: Any, fields: list[FormField], s: int) -> FormScreen:
-    if len(fields) + 1 > MAX_COMPONENTS_PER_SCREEN:  # + the footer
+def _screen(
+    screen_id: str, title: Any, fields: list[FormField], s: int, limits: bool = True
+) -> FormScreen:
+    if limits and len(fields) + 1 > MAX_COMPONENTS_PER_SCREEN:  # + the footer
         raise FlowSpecError("too_many_fields", s)
-    if sum(f.kind == "checkbox" for f in fields) > MAX_OPTINS_PER_SCREEN:
+    if limits and sum(f.kind == "checkbox" for f in fields) > MAX_OPTINS_PER_SCREEN:
         raise FlowSpecError("too_many_checkboxes", s)
-    return FormScreen(screen_id, _text(title, "title", MAX_SCREEN_TITLE_CHARS, s), tuple(fields))
+    limit = MAX_SCREEN_TITLE_CHARS if limits else None
+    return FormScreen(screen_id, _text(title, "title", limit, s), tuple(fields))
 
 
-def _screen_list(value: Any) -> list[Any]:
+def _screen_list(value: Any, limits: bool = True) -> list[Any]:
     screens = _list(value, "no_screens")
-    if len(screens) > MAX_SCREENS:
+    if limits and len(screens) > MAX_SCREENS:
         raise FlowSpecError("too_many_screens")
     return screens
 
@@ -245,14 +249,15 @@ def _valid_key(key: Any, kind: str) -> bool:
     return number != key and number.isascii() and number.isdigit()
 
 
-def parse_spec(data: Any) -> FormSpec:
-    """A complete spec (stored or shipped) → the validated model."""
+def parse_spec(data: Any, *, limits: bool = True) -> FormSpec:
+    """A complete spec (stored or shipped) → the validated model. `limits=False` reads a
+    stored one: same structure, no length or count limits (they may shrink later)."""
     data = _object(data, {"spec_version", "screens"}, None, None)
     version = data.get("spec_version")
     if type(version) is not int or version != SPEC_VERSION:
         raise FlowSpecError("unsupported_spec_version")
     screens: list[FormScreen] = []
-    for s, raw_screen in enumerate(_screen_list(data.get("screens"))):
+    for s, raw_screen in enumerate(_screen_list(data.get("screens"), limits)):
         raw_screen = _object(raw_screen, {"id", "title", "fields"}, s, None)
         screen_id = raw_screen.get("id")
         # Letters and underscores only; SUCCESS is reserved by Meta.
@@ -266,11 +271,11 @@ def parse_spec(data: Any) -> FormSpec:
         fields: list[FormField] = []
         for f, raw in enumerate(_list(raw_screen.get("fields"), "no_fields", s)):
             raw = _object(raw, {"key", "kind", "label", "required", "options"}, s, f)
-            item = _field(raw, raw.get("key"), s, f)
+            item = _field(raw, raw.get("key"), s, f, limits)
             if not _valid_key(item.key, item.kind):
                 raise FlowSpecError("invalid_key", s, f)
             fields.append(item)
-        screens.append(_screen(screen_id, raw_screen.get("title"), fields, s))
+        screens.append(_screen(screen_id, raw_screen.get("title"), fields, s, limits))
     _check_form(screens)
     return FormSpec(SPEC_VERSION, tuple(screens))
 
