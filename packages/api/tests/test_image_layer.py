@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import anthropic
 import pytest
 
 from qualify_api import claude_tools
@@ -525,3 +526,123 @@ def test_a_data_block_is_offered_only_when_its_value_fits(fmt: str, offered: boo
     assert ("hours" in _slide_schema(tool)["info_blocks"]["items"]["enum"]) == offered
     # the full value still backs a claim
     assert layer.unsupported_claims("Abrimos de 2 p. m. a 6 p. m.", request) == []
+
+
+# -- one deadline for the whole layer (m-25382874) ----------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class SlowClient(FakeClient):
+    """Each attempt takes its seconds on the fake clock; past its timeout, it times out."""
+
+    def __init__(self, clock: Clock, *attempts: tuple[float, Any]) -> None:
+        super().__init__()
+        self.clock, self.attempts, self.timeouts = clock, list(attempts), []
+
+    def _create(self, **kwargs: Any) -> Any:
+        self.requests.append(kwargs)
+        seconds, outcome = self.attempts.pop(0)
+        timeout = kwargs["timeout"].read
+        self.timeouts.append(timeout)
+        self.clock.now += min(seconds, timeout)
+        if seconds > timeout:
+            raise anthropic.APITimeoutError(request=_HTTP)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+_HTTP = SimpleNamespace(method="POST", url="https://api.anthropic.com/v1/messages")
+
+
+def _overloaded(**headers: str) -> Exception:
+    response = SimpleNamespace(status_code=529, headers=headers, request=_HTTP)
+    return anthropic.APIStatusError("overloaded", response=response, body=None)
+
+
+def _write(client: SlowClient, clock: Clock) -> layer.LayerResult:
+    return write_layers(
+        _request(), api_key="k", client_factory=lambda _k: client, clock=clock, sleep=clock.sleep
+    )
+
+
+_PROMO = _slide(subtitle="Hoy con 2x1")  # a claim nothing supports: it asks for a repair
+
+
+def test_three_slow_calls_stop_at_the_deadline() -> None:
+    clock = Clock()
+    client = SlowClient(clock, (500, None), (500, None), (500, None), (500, None))
+    with pytest.raises(anthropic.APITimeoutError):
+        _write(client, clock)
+    assert client.timeouts[:2] == [80.0, 80.0] and client.timeouts[2] < 80
+    assert len(client.requests) == 3 and clock.now <= layer.LAYER_DEADLINE_SECONDS
+
+
+def test_slow_first_call_and_nudge_leave_the_repair_what_is_left() -> None:
+    clock = Clock()
+    client = SlowClient(
+        clock,
+        (75, _response(None)),
+        (75, _response([_PROMO])),
+        (75, _response([_slide()], "t2")),
+    )
+    result = _write(client, clock)
+    assert client.timeouts == [80.0, 80.0, 80.0] and not result.specs[0].subtitle
+    assert result.repairs == 1 and clock.now == 225
+
+
+def test_a_slow_first_call_skips_the_repair_and_keeps_the_best_answer() -> None:
+    clock = Clock()
+    client = SlowClient(clock, (100, None), (100, None), (60, _response([_PROMO])))
+    result = _write(client, clock)
+    assert len(client.requests) == 3 and result.repairs == 0
+    assert clock.now > layer.LAYER_DEADLINE_SECONDS - layer.LAYER_MIN_TURN_SECONDS
+    assert not result.specs[0].subtitle  # trimmed, as when a repair fails
+
+
+def test_a_slow_first_call_without_the_tool_is_not_nudged() -> None:
+    clock = Clock()
+    client = SlowClient(clock, (100, None), (100, None), (60, _response(None)))
+    with pytest.raises(LayerError, match="did not call"):
+        _write(client, clock)
+    assert len(client.requests) == 3
+
+
+def test_a_repair_cut_by_the_deadline_keeps_the_first_answer() -> None:
+    clock = Clock()
+    client = SlowClient(clock, (60, _response([_PROMO])), (500, None), (500, None), (500, None))
+    result = _write(client, clock)
+    assert result.specs[0].title == _PROMO["title"] and not result.specs[0].subtitle
+    assert clock.now <= layer.LAYER_DEADLINE_SECONDS
+
+
+def test_a_529_storm_retries_twice_and_gives_up() -> None:
+    clock = Clock()
+    client = SlowClient(clock, *[(1, _overloaded())] * 4)
+    with pytest.raises(anthropic.APIStatusError):
+        _write(client, clock)
+    assert len(client.requests) == 1 + layer.LAYER_MAX_RETRIES and clock.now < 10
+
+
+def test_a_529_is_retried_and_a_wait_past_the_deadline_is_not() -> None:
+    clock = Clock()
+    result = _write(SlowClient(clock, (1, _overloaded()), (1, _response([_slide()]))), clock)
+    assert result.failed == {}
+    client = SlowClient(Clock(), (1, _overloaded(**{"retry-after": "600"})))
+    with pytest.raises(anthropic.APIStatusError):
+        _write(client, client.clock)
+    assert len(client.requests) == 1 and client.clock.now == 1
+
+
+def test_the_layers_own_client_leaves_the_retries_to_the_deadline() -> None:
+    assert layer._layer_client("k").max_retries == 0
