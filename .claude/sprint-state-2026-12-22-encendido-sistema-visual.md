@@ -27,7 +27,7 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | en curso |
-| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; corrigiendo que muestre a qué base y almacenamiento escribe |
+| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; correcciones subidas (`d34bcc6d`), en segunda revisión |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en curso |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); espera cupo de constructor y el interruptor de m-25042551 |
 | 2 | Cargar Bianki | hilo principal | espera la comparación |
@@ -50,3 +50,4 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 - m-25042551: sin botón «Usar todos»: cada recorte se aprueba junto a su original, como firmaste.
 - m-25017300: ¿guardar la dirección en Qualify también cambia la del perfil de WhatsApp? Se construye que no: se muestra la diferencia (el perfil es público en Meta).
 - m-25017300: una sola dirección por negocio, por ahora.
+- **Docker en la Mac está lleno (0 bytes libres, 2026-12-22).** Hay ~21 GB de caché de compilación, compartida por todos los proyectos; borrarla no toca contenedores, imágenes ni datos, pero la próxima compilación de cada proyecto tarda más. No se borra sin tu permiso. Mientras tanto, las pruebas que necesitan contenedores pueden fallar.
