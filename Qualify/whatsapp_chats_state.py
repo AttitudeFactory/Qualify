@@ -119,6 +119,7 @@ from .whatsapp_chats_vm import (
     COMPOSE_TEXT,
     CONFIRM_ORDER_CHANGED,
     CONFIRM_ORDER_TOAST,
+    CONFIRM_ORDER_TOAST_STOCK,
     DIRECTIONS_FAILED,
     EMPTY_DIRECTIONS,
     EMPTY_MENU,
@@ -146,6 +147,7 @@ from .whatsapp_chats_vm import (
     MENU_NOT_ACTIVE_VM,
     NO_PERMISSION_NOTICE,
     OFFER_FAILED,
+    ORDER_WAITS,
     PAYMENT_ALREADY,
     PAYMENT_CONFIRM_FAILED,
     PAYMENT_GONE,
@@ -617,7 +619,9 @@ class WhatsAppChatsState(rx.State):
     _records: list[MessageRecord] = []
     _unsent: list[UnsentItem] = []
     _order_raw: Any = None
-    _stock_check: Any = None
+    _stock_checks: Any = None
+    #: «Confirmar pedido» was refused: said next to the button (and on top of the chat).
+    confirm_error: str = ""
     #: m-25192038: «Pedido listo» already went out for this order → the button resends.
     order_ready_sent: bool = False
     # m-25018684: the archived orders and the wamids of the carts still on record.
@@ -697,7 +701,10 @@ class WhatsAppChatsState(rx.State):
         """m-25027371: the folded order — «Pedido · 3 productos · COP 45.000», plus the
         payment only when the header shows none and something waits behind the fold."""
         return order_strip_label(
-            self.order.items_label, self.order.total_label, strip_payment_part(self.payment)
+            self.order.items_label,
+            self.order.total_label,
+            strip_payment_part(self.payment),
+            ORDER_WAITS if self.order.confirm_key else "",
         )
 
     @rx.var
@@ -785,7 +792,8 @@ class WhatsAppChatsState(rx.State):
         self._sent_media = {}
         self.expanded_options = []
         self._order_raw = None
-        self._stock_check = None
+        self._stock_checks = None
+        self.confirm_error = ""
         self.order_ready_sent = False
         self._previous_orders_raw = ()
         self._cart_ids = frozenset()
@@ -879,7 +887,7 @@ class WhatsAppChatsState(rx.State):
             zone=zone,
             previous=previous,
             has_payment=self._payment_raw is not None or self._payment_unread,
-            stock=self._stock_check,
+            stock=self._stock_checks,
         )
         self.payment = build_payment(
             self._payment_raw, now=now, zone=zone, agents={a.user_id: a for a in self.agents}
@@ -1140,7 +1148,7 @@ class WhatsAppChatsState(rx.State):
             fresh = getattr(conv, "sent_media", None) or {}
             self._sent_media = {**self._sent_media, **fresh} if silent else dict(fresh)
             self._order_raw = conv.order
-            self._stock_check = getattr(conv, "stock_check", None)
+            self._stock_checks = getattr(conv, "stock_checks", None)
             self.order_ready_sent = bool(getattr(conv, "order_ready_sent", False))
             self._previous_orders_raw = conv.previous_orders
             self._cart_ids = conv.cart_ids
@@ -2808,10 +2816,12 @@ class WhatsAppChatsState(rx.State):
         async with self:
             if not self.order.confirm_key:
                 return
+            self.confirm_error = ""
             if key != self.order.confirm_key:
-                self._set_banner(CONFIRM_ORDER_CHANGED, "warn")
+                self._refuse_confirm()
                 return
-            order, seen = self._order_raw, self._stock_check
+            order = self._order_raw
+            seen = self._stock_checks[order.source_message_id]
 
         def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
             return gateway().confirm_order(
@@ -2820,6 +2830,10 @@ class WhatsAppChatsState(rx.State):
 
         async for event in self._act("confirm_order", call=call):
             yield event
+
+    def _refuse_confirm(self) -> None:
+        self.confirm_error = CONFIRM_ORDER_CHANGED
+        self._set_banner(CONFIRM_ORDER_CHANGED, "warn")
 
     async def _act(
         self,
@@ -2854,7 +2868,7 @@ class WhatsAppChatsState(rx.State):
             # it (today the sends: close/reopen/assign have none in either channel).
             with acting_login(login):
                 if call is not None:
-                    await asyncio.to_thread(call, tenant_id, connection, thread, user)
+                    result = await asyncio.to_thread(call, tenant_id, connection, thread, user)
                 elif action == "takeover":
                     await asyncio.to_thread(gw.takeover, tenant_id, connection, thread, user)
                 elif action == "resume":
@@ -2886,7 +2900,8 @@ class WhatsAppChatsState(rx.State):
         except OrderChanged:
             async with self:
                 self.acting = ""
-                self._set_banner(CONFIRM_ORDER_CHANGED, "warn")
+                if self.open_thread_id == thread_id:
+                    self._refuse_confirm()
             yield WhatsAppChatsState.refresh
             return
         except UnknownAgent:
@@ -2914,6 +2929,7 @@ class WhatsAppChatsState(rx.State):
                 closed = action == "close"
                 self._change_row(thread_id, status="closed" if closed else "open", is_closed=closed)
         if action == "confirm_order":
-            yield rx.toast.success(CONFIRM_ORDER_TOAST, duration=_TOAST_MS)
+            text = CONFIRM_ORDER_TOAST_STOCK if result else CONFIRM_ORDER_TOAST
+            yield rx.toast.success(text, duration=_TOAST_MS)
         yield WhatsAppChatsState.refresh
         yield _inbox_list_refresh()

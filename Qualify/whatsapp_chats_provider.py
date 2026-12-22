@@ -156,7 +156,7 @@ class ChatsStore(Protocol):
 
     def timezone(self, tenant_id: UUID) -> str: ...
 
-    def stock_check(self, tenant_id: UUID, order: OrderSummary) -> StockCheck: ...
+    def stock_checks(self, tenant_id: UUID, orders: Sequence[OrderSummary]) -> list[StockCheck]: ...
 
 
 class PostgresChatsStore:
@@ -229,8 +229,8 @@ class PostgresChatsStore:
             ).scalar_one_or_none()
         return zone or DEFAULT_TIMEZONE
 
-    def stock_check(self, tenant_id: UUID, order: OrderSummary) -> StockCheck:
-        return check_stock(tenant_id, order)
+    def stock_checks(self, tenant_id: UUID, orders: Sequence[OrderSummary]) -> list[StockCheck]:
+        return check_stock(tenant_id, orders)
 
 
 # ======================================================================================
@@ -256,8 +256,9 @@ class Conversation:
     sent_media: dict[str, SentMedia] = field(default_factory=dict)
     #: m-25192038: «Pedido listo» already went out for the current `order`.
     order_ready_sent: bool = False
-    #: m-25379654: what confirming `order` would find; `None` when there is nothing to confirm.
-    stock_check: StockCheck | None = None
+    #: m-25379654: `source_message_id` → what confirming would find (or would have found),
+    #: for each order on record that still awaits the owner.
+    stock_checks: dict[str | None, StockCheck] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -465,20 +466,23 @@ class ChatsGateway:
         context = self._store.thread_context(tenant_id, thread_id)
         unsent = self._store.unsent(tenant_id, thread_id, self._clock())
         order = read_order(context)
+        previous = read_previous_orders(context)
+        waiting = [o for o in (order, *(p.order for p in previous)) if o and o.awaits_owner]
+        checks = self._store.stock_checks(tenant_id, waiting) if waiting else []
         return Conversation(
             summary=summary,
             messages=messages,
             unsent=unsent,
             order=order,
             has_more=len(messages) >= MESSAGES_PAGE,
-            previous_orders=read_previous_orders(context),
+            previous_orders=previous,
             cart_ids=cart_message_ids(context),
             sent_media=self.resolve_sent_media(tenant_id, messages, unsent),
             order_ready_sent=order is not None
             and self.service.was_queued(tenant_id, order_ready_request_key(thread_id, order)),
-            stock_check=self._store.stock_check(tenant_id, order)
-            if order is not None and order.confirmable and order.owner_confirmed_at is None
-            else None,
+            stock_checks={
+                o.source_message_id: check for o, check in zip(waiting, checks, strict=True)
+            },
         )
 
     def confirm_order(
@@ -490,7 +494,8 @@ class ChatsGateway:
         source_message_id: str | None,
         seen: StockCheck,
     ) -> bool:
-        """«Confirmar pedido» (m-25379654): lowers the stock once, sends nothing."""
+        """«Confirmar pedido» (m-25379654): lowers the stock once, sends nothing. Whether
+        units were taken."""
         self._owned(tenant_id, connection_id, thread_id)
         return confirm_order(
             tenant_id,

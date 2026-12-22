@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.whatsapp.order_confirm import OrderChanged, StockCheck
-from qualify_api.whatsapp.orders import read_order
+from qualify_api.whatsapp.orders import PreviousOrder, read_order
 
 from . import whatsapp_chats_state as state_module
 from .whatsapp_chats_state import WhatsAppChatsState
@@ -21,6 +21,7 @@ from .whatsapp_chats_vm import (
     ORDER_TITLE_MENU,
     OrderCardVM,
     build_order_card,
+    build_previous_order,
 )
 from .whatsapp_tab_chats import _confirm_order_block
 
@@ -29,7 +30,7 @@ TENANT = UUID("a0000000-0000-4000-8000-000025379654")
 USER = UUID("e0000000-0000-4000-8000-000025379654")
 CONN = "d0000000-0000-4000-8000-000025379654"
 THREAD = "f0000000-0000-4000-8000-000025379654"
-TRACKED = StockCheck(tracked=True)
+TRACKED = StockCheck(tracked=1)
 
 
 def _order(line: dict[str, Any] | None = None, **overrides: Any) -> Any:
@@ -48,25 +49,56 @@ def _order(line: dict[str, Any] | None = None, **overrides: Any) -> Any:
         "confirmed_at": NOW.isoformat(),
         "source_message_id": "wamid.flow",
         "source": "flow",
+        "confirmable": True,
     }
     return read_order({"_order": record | overrides})
 
 
 def _card(order: Any, stock: StockCheck | None = TRACKED) -> OrderCardVM:
-    return build_order_card(order, now=NOW, zone=ZoneInfo("UTC"), stock=stock)
+    checks = {} if stock is None else {"wamid.flow": stock}
+    return build_order_card(order, now=NOW, zone=ZoneInfo("UTC"), stock=checks)
+
+
+_LOWERS = "Al confirmar, restamos estas unidades de «Disponibles» en tu Galería."
+_SOME = (
+    "Al confirmar, restamos de «Disponibles» en tu Galería las unidades de los productos "
+    "que llevas contados."
+)
+_CLOSING = "No se puede deshacer desde aquí. A tu cliente no le llega ningún mensaje."
+_SHORT = "Si confirmas igual, Arepa quedará en 0 disponibles."
 
 
 def test_a_live_order_waits_for_the_owner() -> None:
     card = _card(_order())
     assert (card.title, card.total_label) == (ORDER_TITLE_FLOW, "COP 18.000")
     assert card.confirm_key and card.confirm_notices == [] and card.price_notice == ""
-    assert card.confirm_hint == (
-        "Al confirmar, restamos este pedido de tus disponibles. "
-        "A tu cliente no le llega ningún mensaje."
-    )
     assert card.confirmed_label.startswith("Llegó")
-    untracked = _card(_order(), StockCheck())
-    assert untracked.confirm_hint == "A tu cliente no le llega ningún mensaje."
+
+
+@pytest.mark.parametrize(
+    ("check", "hint"),
+    [
+        (StockCheck(tracked=1), f"{_LOWERS} {_CLOSING}"),
+        (StockCheck(tracked=1, partial=True), f"{_SOME} {_CLOSING}"),
+        (
+            StockCheck(),
+            "Queda marcado como confirmado para tu negocio. "
+            "A tu cliente no le llega ningún mensaje.",
+        ),
+        (StockCheck(tracked=1, short=(("Arepa", 2),)), f"{_SHORT} {_CLOSING}"),
+        (StockCheck(tracked=2, short=(("Arepa", 2),)), f"{_LOWERS} {_SHORT} {_CLOSING}"),
+        (
+            StockCheck(tracked=2, partial=True, short=(("Arepa", 2),)),
+            f"{_SOME} {_SHORT} {_CLOSING}",
+        ),
+        (
+            StockCheck(tracked=3, short=(("Arepa", 2), ("Jugo", 0), ("Café", 1))),
+            f"Si confirmas igual, Arepa, Jugo y Café quedarán en 0 disponibles. {_CLOSING}",
+        ),
+    ],
+)
+def test_the_explanation_says_what_will_happen(check: StockCheck, hint: str) -> None:
+    assert _card(_order(), check).confirm_hint == hint
 
 
 @pytest.mark.parametrize(
@@ -78,52 +110,89 @@ def test_a_live_order_waits_for_the_owner() -> None:
     ],
 )
 def test_short_stock_is_said_before_confirming(left: int, text: str) -> None:
-    card = _card(_order(), StockCheck(tracked=True, short=(("Arepa", left),)))
+    card = _card(_order(), StockCheck(tracked=1, short=(("Arepa", left),)))
     assert card.confirm_notices == [text] and card.confirm_key
-    assert "Si confirmas igual, quedarás con 0 disponibles de Arepa." in card.confirm_hint
 
 
-def test_a_changed_price_and_a_deleted_product_are_said_before_confirming() -> None:
+def test_a_deleted_product_is_said_before_confirming() -> None:
+    gone = _card(_order(), StockCheck(missing=("Arepa",)))
+    assert gone.confirm_notices == ["Arepa ya no está en tu Galería. Revisa si todavía lo vendes."]
+    some = _card(_order(), StockCheck(tracked=1, partial=True, missing=("Arepa",)))
+    assert some.confirm_notices == ["Arepa ya no está en tu Galería: no hay nada que restar."]
+
+
+def test_a_changed_price_is_said_before_confirming() -> None:
     changed = {"price_mismatch": True, "gallery_unit_price": "7000", "gallery_currency": "COP"}
-    card = _card(_order(changed), StockCheck(missing=("Arepa",)))
-    assert card.price_notice == (
+    said = (
         "El precio de Arepa cambió desde que tu cliente abrió el formulario. "
         "Revísalo antes de confirmar."
     )
+    card = _card(_order(changed))
+    assert card.price_notice == f"{said} El total usa el precio que vio tu cliente."
     assert card.lines[0].price_note == "En tu Galería: COP 7.000 cada uno"
-    assert card.confirm_notices == ["Arepa ya no está en tu Galería: no hay nada que restar."]
+    # The customer saw no price: there is no total to talk about.
+    assert _card(_order(changed | {"unit_price": None}, total="0")).price_notice == said
 
 
 def test_a_confirmed_order_shows_it_and_nothing_to_tap() -> None:
-    order = _order({"price_mismatch": True}, owner_confirmed={"at": NOW.isoformat()})
-    card = _card(order, None)
+    card = _card(_order({"price_mismatch": True}, owner_confirmed={"at": NOW.isoformat()}), None)
     assert card.confirm_key == card.price_notice == ""
-    assert card.owner_confirmed_label.startswith("Pedido confirmado · ")
+    assert card.owner_confirmed_label.startswith("Confirmado por tu negocio · 3:00")
 
 
-def test_a_cart_is_confirmed_too_and_menu_and_fixed_form_orders_stay_as_they_were() -> None:
+def test_a_cart_is_confirmed_too_and_every_other_order_stays_as_it_was() -> None:
     cart = _card(_order(source="cart"))
     assert cart.title == ORDER_TITLE_CART and cart.confirm_key
-    for order in (_order(source=None), _order({"linked": False, "unit_price": None}, total="0")):
+    old_cart = _card(_order(source="cart", confirmable=None))  # stored before this version
+    assert (old_cart.title, old_cart.confirm_key) == (ORDER_TITLE_CART, "")
+    fixed = _order({"linked": False, "unit_price": None}, total="0", confirmable=False)
+    for order in (_order(source=None, confirmable=None), fixed):
         card = _card(order, None)
         assert (card.title, card.confirm_key) == (ORDER_TITLE_MENU, "")
         assert card.confirmed_label.startswith("Confirmado")
 
 
+def test_the_folded_card_says_it_waits() -> None:
+    state = _state()
+    assert state.order_strip_label == "Pedido · 3 productos · COP 18.000 · Por confirmar"
+    state._order_raw = _order(owner_confirmed={"at": NOW.isoformat()})
+    state._render_conversation()
+    assert state.order_strip_label == "Pedido · 3 productos · COP 18.000"
+
+
+def test_previous_orders_say_whether_they_were_confirmed() -> None:
+    def line(stock: StockCheck | None = None, **overrides: Any) -> tuple[str, str]:
+        previous = PreviousOrder(order=_order(**overrides))
+        vm = build_previous_order(previous, now=NOW, zone=ZoneInfo("UTC"), stock=stock)
+        return vm.origin_label.split(" · ")[0], vm.confirm_line
+
+    origin, confirmed = line(owner_confirmed={"at": NOW.isoformat()})
+    assert origin == "Desde tu formulario"
+    assert confirmed.startswith("Confirmado por tu negocio · 3:00")
+    assert line(TRACKED)[1] == (
+        "Sin confirmar: no restamos estas unidades. Si lo vendiste, corrige «Disponibles» "
+        "en tu Galería."
+    )
+    assert line(StockCheck())[1] == ""
+    assert line(TRACKED, source="cart", confirmable=None) == ("Desde tu catálogo", "")
+
+
 def test_the_block_renders() -> None:
-    assert "Confirmar pedido" in str(_confirm_order_block())
+    block = str(_confirm_order_block())
+    assert "Confirmar pedido" in block and "confirm_error" in block
 
 
 class FakeGateway:
     def __init__(self) -> None:
         self.calls: list[Any] = []
         self.fail: Exception | None = None
+        self.took = True
 
     def confirm_order(self, *args: Any) -> bool:
         self.calls.append(args)
         if self.fail is not None:
             raise self.fail
-        return True
+        return self.took
 
 
 @pytest.fixture
@@ -149,7 +218,7 @@ def gw(monkeypatch: pytest.MonkeyPatch) -> FakeGateway:
 def _state() -> Any:
     state = WhatsAppChatsState()
     state._connection_id, state.open_thread_id = CONN, THREAD
-    state._order_raw, state._stock_check = _order(), TRACKED
+    state._order_raw, state._stock_checks = _order(), {"wamid.flow": TRACKED}
     state._render_conversation()
     return state
 
@@ -162,18 +231,28 @@ async def test_the_tap_confirms_what_was_on_screen(gw: FakeGateway) -> None:
     state = _state()
     events = await _tap(state, state.order.confirm_key)
     assert gw.calls == [(TENANT, UUID(CONN), UUID(THREAD), USER, "wamid.flow", TRACKED)]
-    assert "Pedido confirmado." in events and state.acting == ""
+    assert "Pedido confirmado. Ya restamos tus disponibles." in events and state.acting == ""
+    gw.took = False
+    events = await _tap(state, state.order.confirm_key)
+    assert "Pedido confirmado." in events and "Ya restamos" not in events
 
 
 async def test_a_card_that_changed_is_not_confirmed(gw: FakeGateway) -> None:
     state = _state()
     old = state.order.confirm_key
-    state._stock_check = StockCheck(tracked=True, short=(("Arepa", 1),))
+    state._stock_checks = {"wamid.flow": StockCheck(tracked=1, short=(("Arepa", 1),))}
     state._render_conversation()
     await _tap(state, old)
-    assert gw.calls == [] and state.banner == CONFIRM_ORDER_CHANGED
+    assert gw.calls == [] and state.banner == state.confirm_error == CONFIRM_ORDER_CHANGED
 
     gw.fail = OrderChanged()  # it changed after the last read
     events = await _tap(state, state.order.confirm_key)
-    assert state.banner == CONFIRM_ORDER_CHANGED and "Pedido confirmado." not in events
+    assert (
+        state.banner == state.confirm_error == CONFIRM_ORDER_CHANGED
+        and "Pedido confirmado." not in events
+    )
     assert state.acting == ""
+
+    gw.fail = None
+    await _tap(state, state.order.confirm_key)
+    assert state.confirm_error == ""

@@ -341,16 +341,24 @@ health check de Meta.
   - *Confirmar.* Antes no existía: la tarjeta solo tenía «Pedido listo», que es un mensaje al
     cliente. Ahora tiene **«Confirmar pedido»**, para los pedidos con algún producto de la Galería
     que llegan del formulario en vivo **y del carrito** (mismo camino). Los del menú y los del
-    formulario fijo no cambian. Confirmar no le envía nada al cliente.
+    formulario fijo no cambian. Confirmar no le envía nada al cliente. El pedido lleva la marca
+    `confirmable` desde que se guarda: un carrito guardado antes de esta versión no la tiene y no se
+    puede confirmar, porque quizá se entregó hace semanas.
   - *Una sola vez.* `whatsapp/order_confirm.py` baja `brand_products.stock_qty` y escribe la marca
     `_order.owner_confirmed` (cuándo, quién, cuánto se restó) en una transacción, con la fila de la
     conversación bloqueada: el mismo candado que toma el webhook. Sin tabla ni migración.
   - *Lo que vio el dueño es lo que pasa.* Al tocar viaja lo que había en pantalla; si el pedido fue
     reemplazado o el stock cambió de forma que altera el aviso, no se toca nada y se le pide
-    revisar otra vez. Un pedido archivado sin confirmar ya no se puede confirmar.
+    revisar otra vez, junto al botón. Un pedido archivado sin confirmar ya no se puede confirmar: en
+    «pedidos anteriores» dice que no se restó, si algún producto lleva la cuenta.
   - *Si no alcanza.* El dueño puede confirmar igual: el producto queda en **0**, nunca en negativo, y
     la tarjeta lo dice antes. Un producto sin control de stock no se toca; uno borrado se avisa y
     no se resta. Con varias líneas, se aplican todas o ninguna.
+  - *El editor de la Galería no borra un descuento.* Al cambiar «Disponibles», el editor manda el
+    número que mostraba y el nuevo (`update_product(stock_change=(visto, nuevo))`, la única puerta que
+    escribe esa columna a mano). Solo se guarda si el visto sigue siendo el actual; si no, no se
+    guarda nada, se conserva lo que escribió y se le dice cuántos hay ahora. El siguiente guardado se
+    compara con ese número.
   - *Límite.* Confirmar no se deshace: si el pedido se cae, el dueño corrige «Disponibles» en el
     catálogo.
 - **Caché:** no hace falta. Un negocio tiene decenas de productos; la lectura es un índice por

@@ -15,12 +15,16 @@ and the `StockCheck` that was on screen; if either is no longer true nothing cha
 **Not enough stock.** The owner may confirm anyway: the product stays at 0 (what was left went
 into this order), never below. NULL stock (not tracked) is never touched; a product deleted
 meanwhile has nothing to lower. Several lines go together or not at all.
+
+The Galería editor writes the same column: it saves a new count only over the one it showed
+(`CatalogService.update_product`, `stock_change`), so it never erases what was taken here.
 """
 
 from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -33,7 +37,7 @@ from qualify_api.catalog.models import BrandProduct
 from qualify_api.inbox.models import Thread
 from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp.models import WhatsAppThreadState
-from qualify_api.whatsapp.orders import OrderSummary, read_order
+from qualify_api.whatsapp.orders import CTX_ORDER_RECORD, OrderSummary, read_order
 
 
 class OrderChanged(Exception):
@@ -44,8 +48,10 @@ class OrderChanged(Exception):
 class StockCheck:
     """What confirming an order would find, by the names on its lines."""
 
-    #: Some product of the order has its stock tracked.
-    tracked: bool = False
+    #: Products of the order whose stock is tracked.
+    tracked: int = 0
+    #: Tracked and not: some line has nothing to subtract from.
+    partial: bool = False
     #: (name, units left) of each product with less than the order asks for.
     short: tuple[tuple[str, int], ...] = ()
     #: Products deleted from the Galería since the order arrived.
@@ -81,7 +87,9 @@ def _read_stock(
     stock = {r.id: r.stock_qty for r in session.execute(query.with_for_update() if lock else query)}
     tracked = {i: left for i, left in stock.items() if left is not None}
     check = StockCheck(
-        tracked=bool(tracked),
+        tracked=len(tracked),
+        partial=bool(tracked)
+        and (len(tracked) < len(names) or not all(line.linked for line in order.lines)),
         short=tuple(
             (names[i], tracked[i]) for i in names if i in tracked and tracked[i] < wanted[i]
         ),
@@ -90,9 +98,9 @@ def _read_stock(
     return check, {i: min(wanted[i], left) for i, left in tracked.items()}
 
 
-def check_stock(tenant_id: UUID, order: OrderSummary) -> StockCheck:
+def check_stock(tenant_id: UUID, orders: Sequence[OrderSummary]) -> list[StockCheck]:
     with tenant_session(tenant_id) as session:
-        return _read_stock(session, order)[0]
+        return [_read_stock(session, order)[0] for order in orders]
 
 
 def confirm_order(
@@ -104,19 +112,17 @@ def confirm_order(
     seen: StockCheck,
     at: datetime,
 ) -> bool:
-    """`False` when this order was already confirmed (a second tap, tab or person)."""
+    """Whether units were taken for this order. Already confirmed (a second tap, tab or
+    person): nothing changes, and the answer is what the first one did."""
     require_acting_member(tenant_id)
     with tenant_session(tenant_id) as session:
         session.execute(
             select(Thread.id).where(Thread.id == thread_id).with_for_update(key_share=True)
         )
-        order = read_order(
-            session.scalar(
-                select(WhatsAppThreadState.context).where(
-                    WhatsAppThreadState.thread_id == thread_id
-                )
-            )
+        context = session.scalar(
+            select(WhatsAppThreadState.context).where(WhatsAppThreadState.thread_id == thread_id)
         )
+        order = read_order(context)
         if (
             order is None
             or not order.confirmable
@@ -125,7 +131,7 @@ def confirm_order(
         ):
             raise OrderChanged
         if order.owner_confirmed_at is not None:
-            return False
+            return any(context[CTX_ORDER_RECORD]["owner_confirmed"]["stock"].values())
         check, taken = _read_stock(session, order, lock=True)
         if check != seen:
             raise OrderChanged
@@ -141,7 +147,7 @@ def confirm_order(
             "stock": {str(product_id): qty for product_id, qty in taken.items()},
         }
         session.execute(_MARK_CONFIRMED, {"thread_id": thread_id, "mark": json.dumps(mark)})
-    return True
+    return any(taken.values())
 
 
 __all__ = ["OrderChanged", "StockCheck", "check_stock", "confirm_order"]

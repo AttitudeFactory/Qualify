@@ -8,15 +8,19 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
+from sqlalchemy import update
 
 from qualify_api.catalog.models import BrandProduct
+from qualify_api.catalog.service import CatalogService, StockChanged
 from qualify_api.connections.models import PlatformApp, SocialConnection
+from qualify_api.creative.media import LocalMediaStore
 from qualify_api.inbox.models import Thread
 from qualify_api.tenancy.models import Brand, Tenant, User
 from qualify_api.whatsapp.catalog import load_cart_products_for_phone
@@ -77,6 +81,7 @@ class Shop:
                 for i, name, qty in lines
             ],
             "source": "flow",
+            "confirmable": True,
             "source_message_id": wamid,
         }
         with tenant_session(self.tenant) as session:
@@ -90,7 +95,7 @@ class Shop:
     def check(self) -> StockCheck:
         order = read_order(self.context())
         assert order is not None
-        return check_stock(self.tenant, order)
+        return check_stock(self.tenant, [order])[0]
 
     def confirm(self, wamid: str = "wamid.1", seen: StockCheck | None = None) -> bool:
         return confirm_order(
@@ -167,11 +172,11 @@ def test_confirming_twice_lowers_the_stock_once(shop: Shop) -> None:
     arepa = shop.product("Arepa", 5)
     shop.order((arepa, "Arepa", 2))
     seen = shop.check()
-    assert seen == StockCheck(tracked=True)
+    assert seen == StockCheck(tracked=1)
     assert shop.stock(arepa) == 5  # an order nobody confirmed touches nothing
 
     assert shop.confirm(seen=seen) is True
-    assert shop.confirm(seen=seen) is False
+    assert shop.confirm("wamid.1", StockCheck()) is True  # it was: nothing is taken again
 
     assert shop.stock(arepa) == 3
     mark = shop.context()["_order"]["owner_confirmed"]
@@ -186,7 +191,7 @@ def test_concurrent_confirmations_lower_the_stock_once(shop: Shop) -> None:
     seen = shop.check()
     with ThreadPoolExecutor(6) as pool:
         done = list(pool.map(lambda _: shop.confirm(seen=seen), range(12)))
-    assert done.count(True) == 1
+    assert done == [True] * 12  # every tap reads the same answer
     assert shop.stock(arepa) == 48
 
 
@@ -194,10 +199,10 @@ def test_short_stock_is_told_first_and_confirming_leaves_zero(shop: Shop) -> Non
     arepa = shop.product("Arepa", 2)
     shop.order((arepa, "Arepa", 5))
     with pytest.raises(OrderChanged):  # the owner had not seen that it falls short
-        shop.confirm(seen=StockCheck(tracked=True))
+        shop.confirm(seen=StockCheck(tracked=1))
     assert shop.stock(arepa) == 2 and "owner_confirmed" not in shop.context()["_order"]
 
-    assert shop.check() == StockCheck(tracked=True, short=(("Arepa", 2),))
+    assert shop.check() == StockCheck(tracked=1, short=(("Arepa", 2),))
     assert shop.confirm() is True
     assert shop.stock(arepa) == 0
     assert shop.context()["_order"]["owner_confirmed"]["stock"] == {arepa: 2}
@@ -218,7 +223,7 @@ def test_a_replaced_order_is_not_confirmed(shop: Shop) -> None:
     arepa = shop.product("Arepa", 5)
     shop.order((arepa, "Arepa", 1), wamid="wamid.new")
     with pytest.raises(OrderChanged):
-        shop.confirm("wamid.old", StockCheck(tracked=True))
+        shop.confirm("wamid.old", StockCheck(tracked=1))
     assert shop.stock(arepa) == 5
 
 
@@ -227,6 +232,7 @@ def test_several_lines_go_together(shop: Shop) -> None:
     agua = shop.product("Agua", None)
     shop.order((arepa, "Arepa", 1), (jugo, "Jugo", 2), (arepa, "Arepa", 3), (agua, "Agua", 4))
     seen = shop.check()
+    assert seen == StockCheck(tracked=2, partial=True)
     with tenant_session(shop.tenant) as session:
         session.get_one(BrandProduct, UUID(jugo)).stock_qty = 1
     with pytest.raises(OrderChanged):
@@ -240,7 +246,7 @@ def test_several_lines_go_together(shop: Shop) -> None:
 def test_a_deleted_product_does_not_block_the_rest(shop: Shop) -> None:
     arepa, gone = shop.product("Arepa", 5), str(uuid4())
     shop.order((arepa, "Arepa", 1), (gone, "Jugo", 1))
-    assert shop.check() == StockCheck(tracked=True, missing=("Jugo",))
+    assert shop.check() == StockCheck(tracked=1, partial=True, missing=("Jugo",))
     assert shop.confirm() is True
     assert shop.stock(arepa) == 4
 
@@ -255,7 +261,7 @@ def test_another_business_neither_confirms_nor_lowers(shop: Shop) -> None:
             shop.thread,
             other.user,
             source_message_id="wamid.1",
-            seen=StockCheck(tracked=True),
+            seen=StockCheck(tracked=1),
             at=NOW,
         )
     # An order of `other` that names a product of `shop` finds nothing to lower.
@@ -301,7 +307,7 @@ def test_the_webhooks_next_order_keeps_the_mark_in_the_archive(shop: Shop) -> No
     assert "owner_confirmed" not in context["_order"]
     assert context["_orders_previous"][0]["order"]["owner_confirmed"]["stock"] == {arepa: 1}
     with pytest.raises(OrderChanged):  # the archived order is not confirmed again
-        shop.confirm("wamid.1", StockCheck(tracked=True))
+        shop.confirm("wamid.1", StockCheck(tracked=1))
     assert shop.stock(arepa) == 4
 
 
@@ -325,3 +331,68 @@ def test_a_confirmation_waits_for_the_webhook_and_is_refused_if_it_replaced_the_
         with pytest.raises(OrderChanged):
             tap.result(timeout=20)
     assert shop.stock(arepa) == 5
+
+
+def test_nothing_tracked_only_marks_the_order(shop: Shop) -> None:
+    agua = shop.product("Agua", None)
+    shop.order((agua, "Agua", 1))
+    assert shop.check() == StockCheck()
+    assert shop.confirm() is False
+    assert shop.stock(agua) is None and "owner_confirmed" in shop.context()["_order"]
+
+
+def test_a_cart_stored_before_the_mark_is_not_confirmed(shop: Shop) -> None:
+    arepa = shop.product("Arepa", 5)
+    shop.order((arepa, "Arepa", 1))
+    old = shop.context()["_order"] | {"source": "cart"}
+    del old["confirmable"]
+    with tenant_session(shop.tenant) as session:
+        session.get_one(WhatsAppThreadState, shop.thread).context = {"_order": old}
+    with pytest.raises(OrderChanged):
+        shop.confirm(seen=StockCheck(tracked=1))
+    assert shop.stock(arepa) == 5
+
+
+def test_the_editor_never_erases_a_deduction(shop: Shop, tmp_path: Path) -> None:
+    arepa = shop.product("Arepa", 9)
+    shop.order((arepa, "Arepa", 2))
+    catalog = CatalogService(store=LocalMediaStore(tmp_path))
+
+    def save(shown: int | None, new: int | None) -> None:
+        catalog.update_product(
+            tenant_id=shop.tenant, product_id=UUID(arepa), name="Otra", stock_change=(shown, new)
+        )
+
+    shop.confirm()  # while the editor shows 9
+    with pytest.raises(StockChanged, match="de Arepa cambiaron mientras editabas: ahora son 7"):
+        save(9, 20)
+    with tenant_session(shop.tenant) as session:
+        row = session.get_one(BrandProduct, UUID(arepa))
+        assert (row.stock_qty, row.name) == (7, "Arepa")  # nothing was saved, not even the name
+    save(7, 20)
+    assert shop.stock(arepa) == 20
+    with pytest.raises(StockChanged, match="ahora son 20"):
+        save(None, 3)
+    save(20, None)
+    with pytest.raises(StockChanged, match="ahora no llevas la cuenta"):
+        save(20, 5)
+
+
+def test_an_editor_save_waits_for_a_confirmation_in_flight(shop: Shop, tmp_path: Path) -> None:
+    arepa = shop.product("Arepa", 9)
+    with ThreadPoolExecutor(1) as pool:
+        with tenant_session(shop.tenant) as session:
+            session.execute(
+                update(BrandProduct).where(BrandProduct.id == UUID(arepa)).values(stock_qty=7)
+            )
+            edit = pool.submit(
+                CatalogService(store=LocalMediaStore(tmp_path)).update_product,
+                tenant_id=shop.tenant,
+                product_id=UUID(arepa),
+                stock_change=(9, 20),
+            )
+            with pytest.raises(TimeoutError):
+                edit.result(timeout=1)
+        with pytest.raises(StockChanged):
+            edit.result(timeout=20)
+    assert shop.stock(arepa) == 7

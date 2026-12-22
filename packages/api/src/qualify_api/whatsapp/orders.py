@@ -109,7 +109,9 @@ Galería's). An id that is not found leaves the unlinked, unpriced line of a fix
 
 **The owner's confirmation.** `owner_confirmed` (`{at, by, stock}`) is written on the current
 record by `order_confirm.confirm_order`, for a `confirmable` order only: a cart or a Flow
-order with a linked line. A menu order is not confirmed by the owner.
+order with a linked line, marked `"confirmable": true` when it is recorded. A cart stored
+before that mark existed is never confirmable (its goods may have left weeks ago), and a menu
+order is not confirmed by the owner.
 
 Pure: no I/O, no clock (the caller passes every instant).
 """
@@ -227,13 +229,15 @@ class OrderSummary:
     #: Cart only: more than `MAX_CART_LINES` lines / a note over `MAX_NOTE_CHARS` were cut.
     lines_truncated: bool = False
     note_truncated: bool = False
+    #: The owner confirms it: marked when recorded (a cart or a Flow order with a Galería
+    #: product), so an older record never is.
+    confirmable: bool = False
     #: When a person of the business confirmed it (`order_confirm`), `None` = not yet.
     owner_confirmed_at: datetime | None = None
 
     @property
-    def confirmable(self) -> bool:
-        """The owner confirms it: a cart or a Flow order with a Galería product."""
-        return self.source != SOURCE_MENU and any(line.linked for line in self.lines)
+    def awaits_owner(self) -> bool:
+        return self.confirmable and self.owner_confirmed_at is None
 
     @property
     def item_count(self) -> int:
@@ -242,6 +246,10 @@ class OrderSummary:
     @property
     def is_cart(self) -> bool:
         return self.source == SOURCE_CART
+
+    @property
+    def is_flow(self) -> bool:
+        return self.source == SOURCE_FLOW
 
     @property
     def has_prices(self) -> bool:
@@ -552,6 +560,7 @@ def cart_record(
         "engine_version": CART_ENGINE_VERSION,
         "source": SOURCE_CART,
         "catalog_id": catalog_id or None,
+        "confirmable": any(line["linked"] for line in lines),
         "note": note_text[:MAX_NOTE_CHARS] or None,
     }
     if lines_truncated:
@@ -828,6 +837,7 @@ def flow_order_record(
         "engine_version": FLOW_ENGINE_VERSION,
         "source": SOURCE_FLOW,
         "flow_id": str(flow_id),
+        "confirmable": line["linked"],
         "spec_version": order.spec_version,
         "spec_hash": order.spec_hash,
         **({"note": order.notes} if order.notes else {}),
@@ -1105,6 +1115,7 @@ def _summary_from_record(record: Any) -> OrderSummary | None:
         totals_by_currency=totals if len(totals) > 1 else {},
         lines_truncated=record.get("lines_truncated") is True,
         note_truncated=record.get("note_truncated") is True,
+        confirmable=record.get("confirmable") is True,
         owner_confirmed_at=_when(owner.get("at")) if isinstance(owner, Mapping) else None,
     )
 

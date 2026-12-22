@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import io
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -85,8 +86,8 @@ class FakeStore:
     def timezone(self, tenant_id: UUID) -> str:
         return "America/Bogota"
 
-    def stock_check(self, tenant_id: UUID, order: OrderSummary) -> StockCheck:
-        return StockCheck(tracked=True)
+    def stock_checks(self, tenant_id: UUID, orders: Sequence[OrderSummary]) -> list[StockCheck]:
+        return [StockCheck(tracked=1) for _ in orders]
 
 
 class ServiceChannels:
@@ -171,7 +172,7 @@ def test_conversation_carries_messages_unsent_and_order(world: World) -> None:
     assert [m.text for m in conv.messages] == ["Hola, quiero pedir"]
     assert conv.unsent == [pending]
     assert conv.order is not None and conv.order.total == 25000
-    assert conv.stock_check is None  # the owner does not confirm a menu order
+    assert conv.stock_checks == {}  # the owner does not confirm a menu order
     assert conv.has_more is False
 
 
@@ -186,11 +187,14 @@ def test_conversation_reads_previous_orders_and_carts_from_one_context_read(
         "source": "cart",
         "source_message_id": "wamid.cart",
         "collected": {},
+        "confirmable": True,
     }
+    unconfirmed = {**cart, "source_message_id": "wamid.before"}
     world.store.contexts[thread_id] = {
         "_order": cart,
         "_orders_previous": [
-            {"order": ORDER_CONTEXT["_order"], "archived_at": None, "payment": None}
+            {"order": ORDER_CONTEXT["_order"], "archived_at": None, "payment": None},
+            {"order": unconfirmed, "archived_at": None, "payment": None},
         ],
     }
     reads: list[UUID] = []
@@ -204,9 +208,9 @@ def test_conversation_reads_previous_orders_and_carts_from_one_context_read(
     conv = world.gateway.conversation(TENANT, NUMBER, thread_id)
     assert reads == [thread_id]
     assert conv.order is not None and conv.order.is_cart
-    assert conv.stock_check == StockCheck(tracked=True)
-    assert [p.order.is_cart for p in conv.previous_orders] == [False]
-    assert conv.cart_ids == frozenset({"wamid.cart"})
+    assert set(conv.stock_checks) == {"wamid.cart", "wamid.before"}
+    assert [p.order.is_cart for p in conv.previous_orders] == [False, True]
+    assert conv.cart_ids == frozenset({"wamid.cart", "wamid.before"})
 
 
 def test_conversation_without_archive_has_no_previous_orders(world: World) -> None:

@@ -386,6 +386,7 @@ async def test_saving_a_product_sends_the_price_the_editor_shows(monkeypatch) ->
             "category": "shawarmas",
             "price_amount": Decimal("12.50"),
             "price_currency": "USD",
+            "stock_change": None,
         }
     ]
     assert state.edit_saving is False and state.edit_error == ""
@@ -1290,7 +1291,39 @@ async def test_saving_sends_the_stock_only_when_the_owner_changed_it(
 
     await _drain(CatalogState.save_product.fn(state))
 
-    assert updated[0]["stock_qty"] == saved
+    assert updated[0]["stock_change"] == (3, saved)
+
+
+@pytest.mark.parametrize(
+    ("now", "said", "shown"),
+    [(7, "ahora son 7", "7"), (1, "ahora es 1", "1"), (None, "ahora no llevas la cuenta", "")],
+)
+async def test_a_stock_that_moved_while_editing_keeps_what_was_typed_and_says_the_new_one(
+    monkeypatch, now: int | None, said: str, shown: str
+) -> None:
+    from qualify_api.catalog.service import StockChanged
+
+    updated: list[dict[str, Any]] = []
+    state = _editor(monkeypatch, updated, _product(stock_qty="9"))
+    saves = catalog_state_module.update_product
+
+    def moved(*_: Any, **__: Any) -> None:
+        raise StockChanged("Arepa", now)
+
+    monkeypatch.setattr(catalog_state_module, "update_product", moved)
+    state.set_edit_stock("20")
+    await _drain(CatalogState.save_product.fn(state))
+
+    assert state.edit_stock_error == (
+        f"Tus disponibles de Arepa cambiaron mientras editabas: {said}. "
+        "Revisa el número y guarda otra vez."
+    )
+    assert state.edit_stock == "20" and state.edit_error == "" and not state.edit_saving
+    assert state.selected_id == str(_PRODUCT_ID) and state.products[0].stock_qty == shown
+
+    monkeypatch.setattr(catalog_state_module, "update_product", saves)
+    await _drain(CatalogState.save_product.fn(state))
+    assert updated[0]["stock_change"] == (now, 20)
 
 
 async def test_a_stock_that_is_not_a_whole_number_is_refused(monkeypatch) -> None:
