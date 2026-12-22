@@ -36,3 +36,13 @@ if os.environ.get("QUALIFY_E2E_FAKE_CAPTION_HASHTAGS") == "1":
         _caption.suggest_for_caption = _fake_suggest_for_caption
     except Exception:  # noqa: BLE001, S110 — a stub must never stop the interpreter
         pass
+
+if os.environ.get("QUALIFY_E2E_FAKE_STYLE"):  # m-25192166: see `brand_style_fakes`
+    try:
+        import brand_style_fakes
+
+        brand_style_fakes.install()
+    except Exception:  # noqa: BLE001 — said, but it must never stop the interpreter
+        import traceback
+
+        traceback.print_exc()

@@ -145,6 +145,9 @@ class PostSummary:
     # m-25384385: `text_edit.cover_seen` of the media, read with the thumbnail — what
     # «Aprobar» from a card or the event panel carries ("" = no composed stills).
     images_seen: str = ""
+    # m-25192166: said beside its «Aprobar» — made without the brand's style, or the new version
+    # that did not come out ("" = nothing to say).
+    style_note: str = ""
 
     @property
     def output_ports(self) -> tuple[str, ...]:

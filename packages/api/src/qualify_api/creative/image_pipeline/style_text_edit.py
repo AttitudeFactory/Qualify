@@ -262,7 +262,6 @@ def prints_facts(design: Design, spec: Mapping[str, Any]) -> bool:
             SlotKind.LOCATION,
             SlotKind.PAYMENT,
             SlotKind.CONTACT,
-            SlotKind.SIGNATURE,
         )
     )
 

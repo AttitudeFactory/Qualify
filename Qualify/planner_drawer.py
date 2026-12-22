@@ -2209,6 +2209,8 @@ def _detail_body() -> rx.Component:
             d.destination == "story",
             callout(STORY_CAPTION_NOTE, "info"),
         ),
+        # m-25192166: before «Aprobar», as on the publication's own page
+        rx.cond(d.can_reject_post & (d.style_note != ""), callout(d.style_note, "warn")),
         # m-24842984: in review, what approving means — nothing goes out without the
         # owner, and if they approve it goes out on the day and hour they chose (N13).
         # The hour only when the worker can publish for this tenant and nothing else is

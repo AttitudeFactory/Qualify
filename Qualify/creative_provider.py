@@ -123,6 +123,7 @@ from .creative_vm import (
     CopyVariantVM,
     DraftSummaryVM,
     DraftVM,
+    ImageTextFieldVM,
     ImageTextSlideVM,
     KitFormVM,
     MediaVM,
@@ -1649,6 +1650,15 @@ _PRICE_NOTES = {
 }
 
 
+#: m-25192166: an image of the brand's style may print the business's own data.
+_FACTS_NOTE = (
+    "La dirección, las formas de pago y el teléfono tampoco se cambian aquí: son los de tu "
+    "negocio cuando creaste esta publicación. Si cambiaron, actualízalos en «Ajustes de chats» "
+    "y crea una publicación nueva."
+)
+_PLACEHOLDERS = {"call_phrase": "Ej.: Pídelo hoy por WhatsApp"}
+
+
 def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM, ...]:
     """The images whose words can be changed (m-25017288). The service is asked only for a
     piece the compositor drew; a failed read offers nothing, never breaks the screen."""
@@ -1663,11 +1673,6 @@ def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM
         return ()
     out: list[ImageTextSlideVM] = []
     for slide in slides:
-        fields: dict[str, Any] = {}
-        for slot in slide.slots:
-            fields[slot.name] = slot.value
-            fields[f"has_{slot.name}"] = True
-            fields[f"{slot.name}_max"] = slot.max_chars
         label = (
             "Cambiar el texto de la imagen"
             if len(detail.media) == 1
@@ -1678,9 +1683,19 @@ def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM
                 position=slide.position,
                 button_label=label,
                 layer_id=str(slide.layer_id),
+                fields=tuple(
+                    ImageTextFieldVM(
+                        name=slot.name,
+                        label=slot.label,
+                        value=slot.value,
+                        max_chars=slot.max_chars,
+                        placeholder=_PLACEHOLDERS.get(slot.name, ""),
+                    )
+                    for slot in slide.slots
+                ),
                 price_note=_PRICE_NOTES.get(slide.price, ""),
+                facts_note=_FACTS_NOTE if slide.facts else "",
                 one_of=slide.one_of,
-                **fields,
             )
         )
     return tuple(out)

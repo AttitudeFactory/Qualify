@@ -1361,6 +1361,8 @@ class EventDetailVM:
     review_line: str = field(init=False, default=REVIEW_NOTHING_WITHOUT_YOU)
     #: what the panel's picture was painted from; «Aprobar» carries it (m-25384385)
     images_seen: str = ""
+    #: the image was made without the brand's style, or its new version failed (m-25192166)
+    style_note: str = ""
 
     def __post_init__(self) -> None:
         title, hint = event_panel_texts(went_out=self.went_out, has_link=self.permalink != "")

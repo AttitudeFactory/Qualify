@@ -23,12 +23,8 @@ from qualify_api.creative.brand_style import (
     active_style,
     style_version,
 )
+from qualify_api.creative.image_pipeline.style_notices import STYLE_FALLBACK_PARAM
 from qualify_api.creative.product_cutouts import Cutout, ProductCutoutService
-
-#: `image_assets.params`: why a piece came out without the brand's style, for the screen that
-#: will tell the owner («Esta publicación salió sin el estilo de tu marca»). `code` is one of
-#: `style_run`'s closed list; `detail` is for the team, never shown.
-STYLE_FALLBACK_PARAM = "brand_style_fallback"
 
 
 @dataclass(frozen=True)

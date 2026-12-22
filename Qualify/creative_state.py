@@ -20247,9 +20247,8 @@ class CreativeState(rx.State):
 
     #: the image being changed (its position), -1 = the form is closed
     image_text_position: int = -1
-    image_text_title: str = ""
-    image_text_subtitle: str = ""
-    image_text_call: str = ""
+    #: what the owner is writing, by the field's name
+    image_text_values: dict[str, str] = {}
     image_text_saving: bool = False
     image_text_error: str = ""
     _image_text_layer: str = ""
@@ -20272,22 +20271,13 @@ class CreativeState(rx.State):
             return
         self.image_text_position = slide.position
         self._image_text_layer = slide.layer_id
-        self.image_text_title = slide.title
-        self.image_text_subtitle = slide.subtitle
-        self.image_text_call = slide.call_phrase
+        self.image_text_values = {field.name: field.value for field in slide.fields}
         self.image_text_error = ""
 
     @rx.event
-    def set_image_text_title(self, value: str) -> None:
-        self.image_text_title = value
-
-    @rx.event
-    def set_image_text_subtitle(self, value: str) -> None:
-        self.image_text_subtitle = value
-
-    @rx.event
-    def set_image_text_call(self, value: str) -> None:
-        self.image_text_call = value
+    def set_image_text(self, name: str, value: str) -> None:
+        if name in self.image_text_values:
+            self.image_text_values[name] = value
 
     @rx.event
     def cancel_image_text(self) -> None:
@@ -20306,12 +20296,7 @@ class CreativeState(rx.State):
             self.image_text_saving = True
             self.image_text_error = ""
             draft_id, layer_id = self._route_draft_id(), self._image_text_layer
-            typed = (
-                ("title", form.has_title, self.image_text_title),
-                ("subtitle", form.has_subtitle, self.image_text_subtitle),
-                ("call_phrase", form.has_call_phrase, self.image_text_call),
-            )
-            texts = {name: value for name, offered, value in typed if offered}
+            texts = {f.name: self.image_text_values.get(f.name, f.value) for f in form.fields}
         error, notice = "", ""
         try:
             ids = await self._session_ids()

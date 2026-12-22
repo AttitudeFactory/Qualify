@@ -1195,24 +1195,29 @@ class PieceVersionVM:
 
 
 @dataclass(frozen=True)
+class ImageTextFieldVM:
+    """One text of an image, by the name its design gives it."""
+
+    name: str
+    label: str
+    value: str
+    max_chars: int
+    placeholder: str = ""
+
+
+@dataclass(frozen=True)
 class ImageTextSlideVM:
     """m-25017288: one image whose words the owner can change. `layer_id` is what the change
-    is made over; a text the design does not carry has `has_*` False."""
+    is made over; `fields` are only the texts its design carries."""
 
     position: int
     button_label: str
     layer_id: str
-    title: str = ""
-    has_title: bool = False
-    title_max: int = 0
-    subtitle: str = ""
-    has_subtitle: bool = False
-    subtitle_max: int = 0
-    call_phrase: str = ""
-    has_call_phrase: bool = False
-    call_phrase_max: int = 0
+    fields: tuple[ImageTextFieldVM, ...] = ()
     #: the fixed line about the printed price, "" = none printed
     price_note: str = ""
+    #: the same about the business's address, payment methods and phone
+    facts_note: str = ""
     #: the design takes the subtitle or the call phrase, not both
     one_of: bool = False
 

@@ -1136,8 +1136,8 @@ def test_the_version_that_missed_the_style_keeps_its_reason_and_its_cost() -> No
     after = repo.drafts[draft]
     assert after.status == "generated" and repo.media[draft] is shown
     assert after.failure_detail == (
-        "La nueva versión no se pudo generar: Esta vez no pudimos usar el estilo de tu marca. "
-        "Se mantiene la versión anterior."
+        "La nueva versión no se pudo generar: esta vez no pudimos usar el estilo de tu marca. "
+        "Se mantiene la versión anterior. Puedes intentarlo de nuevo en unos minutos."
     )
     assert repo.causes == [None, "brand_style:drawing_refused"]
     assert [u.cost_usd for u in repo.usage if u.model_id == paid.model_id].count(paid.cost_usd) == 1

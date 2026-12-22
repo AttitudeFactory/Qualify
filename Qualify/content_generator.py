@@ -7389,6 +7389,11 @@ def _result_view() -> rx.Component:
             tag(CreativeState.effective_format_label, size="2"),
             spacing="2",
         ),
+        # m-25192166: the same notices its review page shows, before the image itself
+        rx.cond(
+            CreativeState.gen_is_ready,
+            rx.foreach(CreativeState.gen_draft.warnings, lambda warning: callout(warning, "warn")),
+        ),
         rx.cond(
             CreativeState.gen_is_ready,
             rx.match(

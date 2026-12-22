@@ -130,6 +130,7 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.heartbeat import beating
+from qualify_api.creative.image_pipeline.style_notices import kept_step, style_notice
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
     KEPT_FROM_REVISION,
@@ -479,6 +480,8 @@ class DraftDetail:
                 )
                 if warning.code:
                     seen.setdefault((warning.code, warning.detail), warning)
+        if notice := style_notice(self.media):  # m-25192166: made without the brand's style
+            seen.setdefault(notice, DraftWarning(*notice))
         return tuple(seen.values())
 
 
@@ -5040,6 +5043,8 @@ class ContentService:
         `cause`: a code kept with that version, for the team."""
         reason = detail.rstrip(". ") if detail else "algo falló al generarla"
         note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior."
+        if step := kept_step(cause):
+            note = f"{note} {step}"
         self._finish_generation(
             draft,
             tenant_id=tenant_id,

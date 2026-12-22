@@ -89,10 +89,7 @@ from qualify_api.creative.image_pipeline.base import BaseScene, _image_type
 from qualify_api.creative.image_pipeline.compose_run import ComposedSlide, RenderUnavailable
 from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput, layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
-from qualify_api.creative.image_pipeline.style_context import (
-    STYLE_FALLBACK_PARAM,
-    DbStyleContext,
-)
+from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
@@ -103,6 +100,13 @@ from qualify_api.creative.image_pipeline.style_layer import (
     offers,
     refilled,
     write_style_texts,
+)
+from qualify_api.creative.image_pipeline.style_notices import (
+    CUTOUT_FILE,
+    LOGO_FILE,
+    STYLE_CAUSE,
+    STYLE_FALLBACK_PARAM,
+    STYLE_PHOTO_FILE,
 )
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
@@ -138,8 +142,8 @@ RENDER_FAILED = "render_failed"  # the drawing itself failed
 FAILED = "failed"  # anything else
 
 #: What the owner reads when their styled piece stays (`service.KEPT_PREVIOUS_PREFIX` + this).
-NO_DESIGN_TEXT = "El estilo de tu marca todavía no tiene un diseño para esta publicación"
-STYLE_FAILED_TEXT = "Esta vez no pudimos usar el estilo de tu marca"
+NO_DESIGN_TEXT = "el estilo de tu marca todavía no tiene un diseño para esta publicación"
+STYLE_FAILED_TEXT = "esta vez no pudimos usar el estilo de tu marca"
 
 #: The piece's media in a request, before their bytes are known.
 _PHOTO, _CUTOUT, _LOGO = "photo", "cutout", "logo"
@@ -397,7 +401,7 @@ def _kept(
         FailureReason.RENDER_ERROR.value,
         NO_DESIGN_TEXT if no_design else STYLE_FAILED_TEXT,
         raw=f"brand style {fallback.code}: {fallback.detail}",
-        cause=f"brand_style:{fallback.code}",
+        cause=STYLE_CAUSE + fallback.code,
     )
 
 
@@ -456,10 +460,10 @@ def _prepare(
     priced = UUID(price.product_id) if price.product_id else None
     product_id = priced or (products[0].product_id if len(products) == 1 else None)
     saved = context.facts(tenant_id, brief.brand_id, product_id)
-    logo = _stored_file(producer, logo_key, "the brand's logo") if logo_key else None
+    logo = _stored_file(producer, logo_key, LOGO_FILE) if logo_key else None
     ids = asset_ids(document)
     keys = context.files(tenant_id, brief.brand_id, ids) if ids else {}
-    style_files = {i: _stored_file(producer, keys[i], "a photo of the style") for i in ids}
+    style_files = {i: _stored_file(producer, keys[i], STYLE_PHOTO_FILE) for i in ids}
     cutout, cutout_file, product = None, None, {"photo": ASSET_PREFIX + _PHOTO}
     if len(media.product_keys) == 1 and not media.background_key:
         cutout = context.cutout(tenant_id, brief.brand_id, media.product_keys[0])
@@ -467,7 +471,7 @@ def _prepare(
             cutout = None
     if cutout is not None:
         key = cutout.source_object_key if cutout.is_outline else cutout.object_key
-        cutout_file = _stored_file(producer, key or "", "the product's cutout")
+        cutout_file = _stored_file(producer, key or "", CUTOUT_FILE)
         product = {"photo": ASSET_PREFIX + _CUTOUT, "cutout": True}
         if cutout.is_outline:
             product["outline"] = [[list(p) for p in shape] for shape in cutout.outline or ()]

@@ -2024,19 +2024,14 @@ def _edit_actions() -> rx.Component:
     )
 
 
-def _image_text_field(
-    label: str,
-    value: rx.Var,
-    on_change: rx.EventHandler,
-    max_length: rx.Var,
-    placeholder: str = "",
-) -> rx.Component:
+def _image_text_field(field: rx.Var) -> rx.Component:
+    value = CreativeState.image_text_values[field.name]
     return rx.vstack(
         rx.hstack(
-            rx.text(label, size="1", weight="medium"),
+            rx.text(field.label, size="1", weight="medium"),
             rx.spacer(),
             rx.text(
-                value.length().to_string() + "/" + max_length.to_string(),
+                value.length().to_string() + "/" + field.max_chars.to_string(),
                 size="1",
                 color=T.TEXT_FAINT,
             ),
@@ -2044,10 +2039,10 @@ def _image_text_field(
         ),
         rx.input(
             value=value,
-            on_change=on_change,
-            max_length=max_length,
-            placeholder=placeholder,
-            aria_label=label,
+            on_change=CreativeState.set_image_text(field.name),
+            max_length=field.max_chars,
+            placeholder=field.placeholder,
+            aria_label=field.label,
             width="100%",
             min_height=T.TAP,
         ),
@@ -2064,6 +2059,10 @@ def _image_text_form() -> rx.Component:
             rx.text(form.price_note, size="1", color=T.TEXT_MUTED),
         ),
         rx.cond(
+            form.facts_note != "",
+            rx.text(form.facts_note, size="1", color=T.TEXT_MUTED),
+        ),
+        rx.cond(
             form.one_of,
             rx.text(
                 "En este diseño cabe el subtítulo o la invitación a comprar, no los dos.",
@@ -2071,34 +2070,7 @@ def _image_text_form() -> rx.Component:
                 weight="medium",
             ),
         ),
-        rx.cond(
-            form.has_title,
-            _image_text_field(
-                "Título",
-                CreativeState.image_text_title,
-                CreativeState.set_image_text_title,
-                form.title_max,
-            ),
-        ),
-        rx.cond(
-            form.has_subtitle,
-            _image_text_field(
-                "Subtítulo",
-                CreativeState.image_text_subtitle,
-                CreativeState.set_image_text_subtitle,
-                form.subtitle_max,
-            ),
-        ),
-        rx.cond(
-            form.has_call_phrase,
-            _image_text_field(
-                "Invitación a comprar",
-                CreativeState.image_text_call,
-                CreativeState.set_image_text_call,
-                form.call_phrase_max,
-                placeholder="Ej.: Pídelo hoy por WhatsApp",
-            ),
-        ),
+        rx.foreach(form.fields, _image_text_field),
         rx.text(
             rx.cond(
                 CreativeState.draft.status == "approved",
