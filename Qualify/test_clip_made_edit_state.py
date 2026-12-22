@@ -307,6 +307,19 @@ def test_the_action_has_one_name() -> None:
     assert "Editar" not in str(view.made_trim_section().render())
 
 
+def test_after_an_undone_trim_the_servers_notice_shows_and_the_action_is_back(
+    world: _World,
+) -> None:
+    """A trim that did not come out is undone by the server, which leaves the Clip
+    `generated` with its own notice (`failure_detail`): shown as it comes, above the action."""
+    from . import creative_pages
+
+    rendered = str(creative_pages._single_piece_detail().render())
+    assert rendered.index("failure_detail") < rendered.index("q-made-trim")
+    state = _loaded()  # mounted again once the draft landed: the parts are read afresh
+    assert state.has_parts and not state.editing
+
+
 def test_the_decision_bar_waits_while_the_trim_is_open() -> None:
     from . import creative_pages
 
