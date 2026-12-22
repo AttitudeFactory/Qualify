@@ -30,14 +30,14 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; fallo de CI corregido (`a4dcbe94`); espera CI y revisión corta |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | construido (`feat/m-25042547-regresion`), en revisión (sonnet); memoria máxima 514 MB de 1536; 8 pares iguales salvo el precio y el texto pequeño un poco más delgado |
-| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | construido (`feat/m-25042545-volver-estilo`); en revisión (opus) y prueba en navegador a 375 px |
+| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | revisado (opus): 4 correcciones antes del PR (doble registro con dos pestañas, sesión cerrada a media carga, tests, «Listo» falso); espera la prueba en navegador. No encender antes de m-25192166: la tarjeta promete algo que aún no ocurre |
 | 2 | Cargar Bianki | hilo principal | autorizado; espera #1000 y m-25042547 en producción y una simulación limpia allá |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | construido (`feat/m-25042551-recorte`, migración 0205); en revisión (opus) |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | en construcción (`feat/m-25042551-aprobar-recorte`, encadenada a (a)) |
 | 3 | RECORTE-005, confirmar la regla nueva (tope US$1,20) | data-scientist-fde (opus) | en curso |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); revisado (opus): corregir datos inventados, caída a la capa genérica y la medición antes de gastar; corrigiendo |
-| 3 | m-25195545 SISVIS-003, propuestas con fotos de redes | data-scientist-fde (opus) | PR #1003 abierto, revisado; espera CI y su turno para fusionar |
+| 3 | m-25195545 SISVIS-003, propuestas con fotos de redes | data-scientist-fde (opus) | PR #1003 en rojo: llamada a Claude fuera del registro de gasto; en corrección |
 | 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
