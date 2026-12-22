@@ -256,7 +256,8 @@ class Product:
             self.executor.finish(job, task, SUCCEEDED)
 
     def upload(self) -> dict[str, Any]:
-        self.service.cut_new_photo(self.tenant, self.brand, self.media)
+        # The owner asks: the product cuts nothing by itself (CUT_NEW_PHOTOS_AUTOMATICALLY).
+        self.service.request_cutout(self.tenant, self.brand, self.media, None)
         self.drain()
         return self.record()
 
@@ -321,8 +322,8 @@ def _update(path: Path, key: str, row: dict[str, Any]) -> None:
 
 
 def run(out: Path, env: dict[str, str], *, outline: bool) -> None:
-    """`run`: every photo as if it had just been uploaded. `outline`: afterwards, with what is
-    left of the cap, the outline of the photos the key solved (informative)."""
+    """`run`: every photo as if its owner had just asked for the cutout. `outline`: afterwards,
+    with what is left of the cap, the outline of the photos the key solved (informative)."""
     spend = Spend(out / "spend.json")
     target = out / ("outline.json" if outline else "results.json")
     done = json.loads(target.read_text()) if target.exists() else {}

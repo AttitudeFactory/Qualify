@@ -29,7 +29,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 > **Reglas escritas y commiteadas antes de la primera llamada pagada.** Los resultados van debajo, en
 > «Resultado», sin tocar las reglas.
 
-- **Por qué:** RECORTE-004 (rama `docs/m-25192168-recorte-004`) no confirmó la regla anterior. La
+- **Por qué:** RECORTE-004 (abajo) no confirmó la regla anterior. La
   nueva se ajustó mirando esas mismas fotos, así que no está probada
   (`docs/decision-recorte-de-producto.md` §9).
 - **Código:** `packages/api/evals/sistema_visual/recorte005.py`. No copia la regla: corre
@@ -39,6 +39,9 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 - **Ajustes del producto:** `dola-seedream-5-0-pro-260628`, 1K, `recorte-foto-v2`, `recorte-key-3`,
   precios `v11`; contorno con `claude-sonnet-5-5`, esfuerzo `low`, `recorte-contorno-v2`,
   `recorte-outline-1`.
+- **El código cambió después de medir:** hoy el recorte automático está apagado (el arnés lo pide como
+  el dueño) y cambiaron el manejo de fallos y del cobro; la regla, los prompts y los modelos son los
+  mismos.
 - **Tope en el código:** antes de cada POST, también de los reintentos, se anota en disco el peor
   precio (US$0,045 la imagen, US$0,073 el contorno) y se niega el que pase de US$1,20. El contorno se
   ajusta después a lo que cobró. Probado sin red con proveedores simulados, incluida una conexión
