@@ -135,6 +135,7 @@ from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
     KEPT_FROM_REVISION,
     RESUMED_VIDEO_FAILED_TEXT,
+    UNAVAILABLE_TEXT,
     BasePhoto,
     FinalOutcome,
     MediaProducer,
@@ -146,7 +147,12 @@ from qualify_api.creative.media import (
     gallery_slide_is_paid,
 )
 from qualify_api.creative.pieces import orm_top_level_piece
-from qualify_api.creative.pipeline import current_preparation, frozen_inputs, pipeline_assembly
+from qualify_api.creative.pipeline import (
+    current_preparation,
+    frozen_inputs,
+    has_paid_steps,
+    pipeline_assembly,
+)
 from qualify_api.creative.queue_dispatch import (
     CheckpointError,
     QueueDispatcher,
@@ -4357,7 +4363,19 @@ class ContentService:
         tasks = self._tasks_of(tenant_id, draft)
         waiting = self._binding(tenant_id, draft, tasks, {})
         stage: tuple[list[VariantWrite], list[UsageWrite], Decimal, bool] | None
-        if resumable(tasks) and self._media is not None and waiting is not None:
+        # m-25379642: every key the media needs, before the first paid step. Not for a
+        # run that already paid one (a vendor task, a queue checkpoint): it goes on.
+        check = getattr(self._media, "missing_key", None)
+        missing = (
+            check(tenant_id, brief)
+            if callable(check) and not tasks and not has_paid_steps()
+            else None
+        )
+        if missing is not None:
+            logger.warning("draft %s: no platform key for %s; nothing made", draft.id, missing)
+            media_failure, media_detail = FailureReason.PROVIDER_ERROR.value, UNAVAILABLE_TEXT
+            stage = ([], [], Decimal(0), False)
+        elif resumable(tasks) and self._media is not None and waiting is not None:
             # m-24852154: an earlier run of this revision left a vendor task pending —
             # its copy is reused (the video was made from it) and the task is waited for
             # before anything is paid again; never submitted a second time

@@ -733,6 +733,13 @@ def in_preparation() -> bool:
     return _preparation.get() is not None
 
 
+def has_paid_steps() -> bool:
+    """m-25379642: whether this queue run repeats one that already saved a paid step (0
+    on; the negative ones are frozen inputs). False outside the queue."""
+    run = _preparation.get()
+    return run is not None and PipelineStore().load_step(run, 0) is not None
+
+
 def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:
     """Fence the final database write, including all cost rows, in one transaction."""
 

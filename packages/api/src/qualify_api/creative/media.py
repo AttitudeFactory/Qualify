@@ -264,6 +264,9 @@ OMNIHUMAN = "omnihuman"
 #: BytePlus ModelArk (§ 2026-10-07): one key, two router links.
 SEEDREAM = "seedream"
 SEEDANCE = "seedance"
+#: m-25379642: what a talking presenter pays, in order (photo, voice, video). Only here:
+#: if the voice changes vendor, edit this.
+_PRESENTER_LINKS = (SEEDREAM, SEED_SPEECH, OMNIHUMAN)
 #: The Seedance aspect ratio of each format: Seedance has no 4:5, so the feed post is
 #: rendered 3:4 (the closest it takes — Instagram shows a 3:4 video inside a 4:5 slot).
 SEEDANCE_RATIOS: dict[ContentFormat, str] = {
@@ -2800,6 +2803,37 @@ class MediaProducer:
         if self._seedance_resolution in family.resolutions:
             return self._seedance_resolution, False
         return "720p", False
+
+    def missing_key(self, tenant_id: UUID, brief: ContentBrief) -> str | None:
+        """m-25379642: the first vendor the media of `brief` pays whose platform key is
+        not there, or None. Asked before the first paid step, so a later step's missing
+        key never wastes an earlier one. Resolves keys only: no vendor call."""
+        for link in self._paid_links(brief):
+            try:
+                self._credentials.resolve(
+                    tenant_id=tenant_id, brand_id=brief.brand_id, provider=link
+                )
+            except Exception:  # noqa: BLE001 — what fails here would fail at the call too
+                return link
+        return None
+
+    def _paid_links(self, brief: ContentBrief) -> tuple[str, ...]:
+        """The vendors `_produce` will pay for `brief`'s media (one link per key)."""
+        media = brief.media
+        if brief.kind.is_video:
+            if media.video_engine is VideoEngine.OMNIHUMAN:
+                return _PRESENTER_LINKS
+            return (SEEDANCE,) if media.video_engine is VideoEngine.SEEDANCE else ()
+        if brief.kind is ContentKind.CLIP:
+            return () if media.clip_reference_mode == "local" else (SEEDANCE,)
+        if brief.kind is ContentKind.STATIC_FLYER:
+            generated = self._generated_ad_images and media.ad_mode is not AdImageMode.OWN_PHOTO
+            return (SEEDREAM,) if generated else ()
+        if brief.kind is ContentKind.CAROUSEL and any(
+            slide.source in (SlideSource.GENERATED, SlideSource.ANIMATED) for slide in media.slides
+        ):
+            return (SEEDREAM,)
+        return ()
 
     def produce(
         self,
