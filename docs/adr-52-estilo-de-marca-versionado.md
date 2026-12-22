@@ -181,6 +181,13 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    achicada a 0,82). Solo las que pasan se insertan como versiones. Costo [V+H]: US$0 de proveedor
    (Remotion propio); 4 propuestas × 3 muestras ≈ 12 imágenes × 0,8–2,1 s ≈ 10–25 s en el render de
    concurrencia 1.
+   Desde la **biblioteca v2** (m-25382003) el control también mira la pieza **ya dibujada**, no las
+   cajas declaradas: descarta un título o una etiqueta sobre el logo o el producto, un texto de
+   menos de 30 px, una historia fuera de la zona segura (270–1536) y, donde el texto va sobre la foto
+   a propósito, un contraste insuficiente o una foto tapada por el velo. Los topes viven en la
+   biblioteca (`layout`) y las reglas de dibujo en el documento (`legibility`); **un estilo portado
+   no lleva ninguna** y se dibuja igual que antes. Las propuestas nuevas usan `LIBRARY_VERSION`; la
+   v1 sigue cargando para las versiones guardadas con ella.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 

@@ -1,0 +1,167 @@
+// The measured layout of `brand_still` (m-25382003) against a RUNNING render service:
+//
+//   node scripts/brand-still-layout.mjs [BASE_URL]      (exit 1 when a rule does not hold)
+//
+// It draws every layout of the current recipe library with invented data and asserts what the
+// report measured on the page, with the library's own limits: nothing on the logo or the product,
+// stories inside the safe zone, no text under the minimum. Then it breaks a layout on purpose and
+// asserts that the report says so. Facts of the page, not pixels: it also holds on a Mac.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {decodePng} from './png-compare.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const pictures = path.join(here, '..', 'regression', 'brand_still');
+const python = path.join(here, '..', '..', 'creative');
+const readJson = (...parts) => JSON.parse(fs.readFileSync(path.join(...parts), 'utf8'));
+const LIBRARY = 2;
+const library = readJson(python, 'src', 'qualify_creative', 'brand_system', `recipe_library.v${LIBRARY}.json`);
+const {document} = readJson(python, 'tests', 'fixtures', `brand_style_compiled.library_v${LIBRARY}.json`);
+const base = process.argv[2] ?? 'http://127.0.0.1:3200';
+const PORTS = {'4:5': 'feed', '1:1': 'square', '9:16': 'story'};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+const call = async (url, init) => {
+  const res = await fetch(`${base}${url}`, init);
+  if (!res.ok) throw new Error(`${url}: ${res.status} ${(await res.text()).slice(0, 800)}`);
+  return res;
+};
+for (let i = 0; ; i++) {
+  const health = await fetch(`${base}/health`).then((r) => r.json()).catch(() => null);
+  if (health?.bundleReady) break;
+  if (i === 60) throw new Error(`the render service at ${base} is not ready`);
+  await sleep(1000);
+}
+
+const upload = async (svg) => {
+  const res = await call('/assets', {method: 'POST', headers: {'content-type': 'image/svg+xml'}, body: svg});
+  return `asset://${(await res.json()).assetId}`;
+};
+const [logo, plant, place] = await Promise.all(['logo', 'planta', 'invernadero'].map((n) => upload(fs.readFileSync(path.join(pictures, `${n}.svg`), 'utf8'))));
+const lightLogo = await upload('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><circle cx="50" cy="50" r="40" fill="#fff"/><rect x="100" y="20" width="90" height="60" fill="#fff"/></svg>');
+
+const draw = async (system, recipe, content) => {
+  const port = PORTS[system.recipes[recipe].format];
+  const jobId = crypto.randomUUID();
+  await call('/render', {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({jobId, templateId: 'brand_still', version: 1, outputs: [port], props: {system, recipe, content}}),
+  });
+  let job;
+  do {
+    await sleep(300);
+    job = await (await call(`/jobs/${jobId}`)).json();
+  } while (!['completed', 'failed', 'cancelled'].includes(job.status));
+  if (job.status !== 'completed') throw new Error(`${recipe}: ${JSON.stringify(job)}`);
+  return {report: job.outputs[port].report, png: async () => Buffer.from(await (await call(`/jobs/${jobId}/outputs/${port}`)).arrayBuffer())};
+};
+
+const ticker = ['Plantas de interior', 'Macetas de barro', 'Domicilios'];
+const content = {
+  brand: {logo},
+  product: {
+    photo: place,
+    title: 'Helecho de Boston en maceta',
+    description: 'Riego cada ocho días, sombra y tierra fresca',
+    price: {amount: '48.000', symbol: '$', code: 'COP'},
+    price_ref: 'US$ 12,50',
+    stamp: {big: '40', small: 'cm'},
+  },
+  ticker,
+  hours: {days: 'Lunes a sábado', title: 'Horario del vivero', range: '8 AM <<a>> 5 PM', address: '**Calle Inventada 12**\nAl lado del parque', ticker},
+  story: {photo: place, title: '¡Llegaron los helechos!', kicker: 'Recién llegados', place: '@vivero.inventado', hours: '8 AM <<a>> 5 PM', ticker},
+};
+const withRecipe = (piece, recipe, change = () => {}) => {
+  const system = clone(document);
+  system.recipes = {[piece]: JSON.parse(JSON.stringify(recipe).replaceAll('{{tag}}', 'Recién regados'))};
+  change(system, system.recipes[piece].blocks);
+  return system;
+};
+
+const failures = [];
+const expect = (ok, what, got) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'}  ${what}`);
+  if (!ok) failures.push(`${what}: ${JSON.stringify(got)}`);
+};
+
+// every layout of the library, with a framed photo and, for the product, with a cut-out too
+const limits = library.layout;
+const [top, bottom] = limits.story_safe_y;
+for (const variant of library.variants) {
+  for (const cutout of variant.piece === 'product_hero' ? [false, true] : [false]) {
+    const system = withRecipe(variant.piece, variant.recipe, (s) => {
+      s.components.product_frame.variant = cutout ? 'cutout_glow' : 'rounded'; // the card tilts: the widest frame
+    });
+    const data = cutout ? {...content, product: {...content.product, photo: plant, cutout: true}} : content;
+    const {report} = await draw(system, variant.piece, data);
+    const {layout} = report;
+    const name = `${variant.id}${cutout ? ' (cut-out)' : ''}`;
+    expect(layout && layout.logo && layout.texts.length > 1, `${name}: measured`, report);
+    if (!layout) continue;
+    const crossing = layout.texts.filter((t) => t.on_logo > limits.text_on_logo || (t.item === 'stamp' ? t.on_product > limits.stamp_on_product : t.on_product > limits.text_on_product || t.crossed > limits.crossed_text));
+    expect(crossing.length === 0, `${name}: nothing on the logo or the product`, crossing);
+    expect(layout.smallest_text_px >= library.legibility.min_text_px, `${name}: no text under ${library.legibility.min_text_px} px`, layout.texts);
+    expect(report.smallest_text_scale >= library.min_text_scale, `${name}: no text block shrank too much`, report.smallest_text_scale);
+    expect(variant.piece !== 'product_hero' || report.price_drawn, `${name}: the price is there`, report.warnings);
+    if (variant.format === '9:16') {
+      const out = [layout.logo, ...layout.texts.map((t) => t.box)].filter((b) => b[1] < top || b[1] + b[3] > bottom);
+      expect(out.length === 0, `${name}: logo and texts inside ${top}-${bottom}`, out);
+    }
+    if (variant.recipe.blocks.some((b) => b.text_over)) {
+      expect(layout.photo?.clear >= limits.clear_photo, `${name}: the photo is in sight`, layout.photo);
+      const low = layout.texts.filter((t) => t.contrast !== null && t.contrast < limits.title_contrast);
+      expect(low.length === 0, `${name}: texts readable over any photo`, low);
+    }
+  }
+}
+
+// the same layouts broken on purpose: the measure has to notice
+const recipeOf = (id) => library.variants.find((v) => v.id === id).recipe;
+const headline = (layout) => layout.texts.find((t) => t.item === 'headline');
+const onLogo = await draw(withRecipe('product_hero', recipeOf('product_hero.title_top'), (_, blocks) => (blocks.find((b) => b.type === 'logo').box = [0.25, 0.1, 0.14, 0.112])), 'product_hero', content);
+expect(headline(onLogo.report.layout).on_logo > 0.05, 'a title over the logo is measured', onLogo.report.layout);
+const onProduct = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (s, blocks) => {
+  s.components.product_frame.variant = 'disc';
+  blocks.find((b) => b.type === 'product').box = [0.3, 0.1, 0.6, 0.48];
+}), 'product_hero', content);
+expect(headline(onProduct.report.layout).crossed > 0.1, 'a title over the product is measured', onProduct.report.layout);
+const hidden = await draw(withRecipe('story', recipeOf('story.full_photo'), (_, blocks) => (blocks.find((b) => b.type === 'photo').veil = [{color: 'background', alpha: 0.6, at: 0}])), 'story', content);
+expect(hidden.report.layout.photo.clear === 0 && headline(hidden.report.layout).contrast < 4.5, 'a photo behind a flat veil: hidden, and its texts not safe', hidden.report.layout);
+
+// a list of payment methods: drawn as ever without the rules, readable with them
+const ported = readJson(pictures, 'style.json');
+const payments = {payments_title: 'Formas de pago', payments: [{title: 'En el local', items: [{label: 'Marca clara', logo: lightLogo, sub: 'débito y crédito'}]}], ticker};
+/** Share of the white shapes whose left edge has contrast 3 with what is behind them. */
+const readable = (png) => {
+  const {width, height, bpp: channels, pixels: data} = decodePng(png);
+  const lum = (i) => [0.2126, 0.7152, 0.0722].reduce((sum, k, c) => {
+    const v = data[i + c] / 255;
+    return sum + k * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  const white = (i) => data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255;
+  let [edges, clear] = [0, 0];
+  for (let y = 0; y < height; y++)
+    for (let x = 4; x < width; x++) {
+      const i = (y * width + x) * channels;
+      if (!white(i) || white(i - channels)) continue;
+      edges++;
+      if (1.05 / (lum(i - 4 * channels) + 0.05) >= 3) clear++;
+    }
+  return edges ? clear / edges : 0;
+};
+const plain = await draw(ported, 'payments', payments);
+expect(plain.report.layout === null, 'a style without the rules is not measured', plain.report.layout);
+expect(readable(await plain.png()) < 0.5, 'a style without the rules keeps the light logo as it was', null);
+const ruled = await draw({...ported, legibility: library.legibility}, 'payments', payments);
+const list = ruled.report.layout.texts.find((t) => t.item === 'list');
+expect(list.px >= 30, 'the small line of a payment method reaches 30 px', list);
+expect(readable(await ruled.png()) > 0.9, 'a light payment logo gets a ground it is seen on', null);
+
+if (failures.length) {
+  console.error(`\n${failures.join('\n')}`);
+  process.exit(1);
+}

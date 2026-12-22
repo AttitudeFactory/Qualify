@@ -14,10 +14,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from qualify_creative.brand_system.ported_v0 import Format, Recipe
+from qualify_creative.brand_system.ported_v0 import Format, Legibility, Recipe
 
 HERE = Path(__file__).parent
-LIBRARY_VERSION = 1
+#: The version new proposals are written with. A stored style keeps its own ``library_version``.
+LIBRARY_VERSION = 2
 FONTS_VERSION = 1
 #: Spanish glyphs every family must cover (uppercase too: a face may be set in caps).
 REQUIRED_GLYPHS = "ñÑ¿¡áéíóúüÁÉÍÓÚÜ"
@@ -48,11 +49,30 @@ class Variant(_Frozen):
     recipe: dict
 
 
+class LayoutLimits(_Frozen):
+    """What the render gate accepts of the boxes measured on the drawn piece. Shares are 0-1."""
+
+    text_on_logo: float = Field(description="Of the logo, covered by any text.")
+    text_on_product: float = Field(description="Of the product, covered by titles and labels.")
+    crossed_text: float = Field(description="Of one title or label, lying on the product.")
+    stamp_on_product: float = Field(description="Of the product, covered by its own stamp.")
+    clear_photo: float = Field(description="Least share of a text_over photo left in sight.")
+    title_contrast: float = Field(description="Least contrast of large text over a photo.")
+    text_contrast: float = Field(description="Least contrast of small text over a photo.")
+    story_safe_y: tuple[int, int] = Field(description="9:16: logo and texts stay inside, in px.")
+
+
 class Library(_Frozen):
     library_version: int
     fonts_version: int
     min_text_scale: float = Field(
         gt=0, le=1, description="Render gate: a text block shrunk below this discards."
+    )
+    legibility: Legibility | None = Field(
+        default=None, description="Copied into every document compiled with this version."
+    )
+    layout: LayoutLimits | None = Field(
+        default=None, description="None = this version predates the measured boxes."
     )
     variants: list[Variant]
 

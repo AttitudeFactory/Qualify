@@ -223,3 +223,61 @@ test('a computed font family matches the one asked for, quoted or not', () => {
 test('the warning of a character the face lacks names it, its code and the family', () => {
   assert.equal(missingGlyph('→', 'Archivo'), "character '→' (U+2192) is not in Archivo: drawn with a font of the render image");
 });
+
+// what a drawn piece looks like (m-25382003): the measured layout and its colour arithmetic
+const {parseHex, luminance, contrastOf, veilAt, worstContrast, backingFor, inPolygon} = await import('../src/templates/brand_still/tone.ts');
+
+test('report: the measured layout is handed over as is; a style without the rules has none', () => {
+  const about = {piece: 'story', engineRevision: 3, fontSource: 'bundled', format: '9:16'};
+  const layout = {logo: [60, 280, 150, 150], product: null, photo: null, smallest_text_px: 36, texts: []};
+  assert.deepEqual(reportFromEvents([{kind: 'layout', layout}], about).layout, layout);
+  assert.equal(reportFromEvents([], about).layout, null);
+});
+
+test('report: a character the face lacks is named apart, for the owner', () => {
+  const about = {piece: 'story', engineRevision: 3, fontSource: 'bundled', format: '9:16'};
+  const lacks = {kind: 'warn', message: missingGlyph('→', 'Archivo'), char: '→'};
+  assert.deepEqual(reportFromEvents([lacks, lacks], about).missing_characters, ['→']);
+  assert.deepEqual(reportFromEvents([{kind: 'warn', message: 'another thing'}], about).missing_characters, []);
+});
+
+test('422: the drawing rules are optional, bounded and closed', () => {
+  const withRules = (legibility) => validateProps(manifest, props({system: {...clone(sample), legibility}}), ['feed']);
+  assert.deepEqual(withRules({min_text_px: 30, logo_backing: true, contain_cutout: true, balance_title: true}), []);
+  assert.deepEqual(withRules(null), []);
+  assert.notDeepEqual(withRules({min_text_px: 200}), []);
+  assert.notDeepEqual(withRules({tiny: true}), []);
+});
+
+test('the veil is read at a height the way CSS paints it', () => {
+  const rows = [
+    {at: 0.4, rgb: [255, 255, 255], alpha: 0},
+    {at: 0.6, rgb: [40, 0, 40], alpha: 0.8},
+  ];
+  assert.equal(veilAt(rows, 0.1).alpha, 0);
+  const mid = veilAt(rows, 0.5);
+  assert.ok(Math.abs(mid.alpha - 0.4) < 1e-9);
+  assert.deepEqual(mid.rgb.map(Math.round), [40, 0, 40]); // premultiplied: the clear stop adds no white
+  assert.equal(veilAt(rows, 0.9).alpha, 0.8);
+  assert.equal(veilAt([], 0.5).alpha, 0);
+});
+
+test('contrast over a photo counts the worst photo, not this one', () => {
+  const white = [255, 255, 255];
+  assert.equal(worstContrast(white, {rgb: [0, 0, 0], alpha: 0}), 1); // a white photo hides white text
+  assert.ok(worstContrast(white, {rgb: [40, 0, 40], alpha: 0.5}) < 4.5);
+  assert.ok(worstContrast(white, {rgb: [40, 0, 40], alpha: 0.92}) > 4.5);
+});
+
+test('a payment logo gets the first colour it can be read on', () => {
+  const candidates = ['#ffffff', '#2a0a33', '#111111'];
+  assert.equal(backingFor([[20, 20, 90], [30, 30, 100]], candidates), '#ffffff');
+  assert.equal(backingFor([[250, 250, 250], [240, 240, 235]], candidates), '#2a0a33'); // light logo, light tile
+  assert.ok(contrastOf(luminance([250, 250, 250]), luminance(parseHex('#2a0a33'))) > 3);
+});
+
+test('an outlined cut-out is only where its polygon is', () => {
+  const triangle = [[0, 0], [1, 0], [0, 1]];
+  assert.equal(inPolygon(0.2, 0.2, triangle), true);
+  assert.equal(inPolygon(0.9, 0.9, triangle), false);
+});

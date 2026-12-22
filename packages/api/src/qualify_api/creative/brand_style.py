@@ -26,7 +26,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.ported_v0 import ASSET_PREFIX
 from qualify_creative.brand_system.render_gate import PieceReport, check_render
 from qualify_creative.brand_system.validator import (
@@ -165,7 +164,7 @@ def _checked(version: NewStyleVersion) -> str:
         f"render: {piece}: not a piece of this document"
         for piece in sorted(set(gate.priced) - pieces)
     ]
-    reasons += check_render(gate.reports, gate.priced, library_version=library or LIBRARY_VERSION)
+    reasons += check_render(gate.reports, gate.priced, library_version=library)
     if reasons:
         raise StyleRefused(reasons)
     return sha

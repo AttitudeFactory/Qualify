@@ -1,0 +1,228 @@
+// What a drawn piece looks like, measured on the page (m-25382003, CONTRACT «brand_still»): where
+// the logo, the picture and each text ended up, how much of one covers the other, the smallest
+// text and, for a photo that carries texts on purpose, their contrast and how much of it is still
+// in sight. Only facts: Python's render gate judges them with the limits of the recipe library.
+//
+// Shapes are asked of the browser (`elementsFromPoint` on a grid), so a disc, an arch, a blob, a
+// tilted card or a clipped banner counts as drawn, not as its declared box.
+import {drawnText} from './media';
+import {backingFor, inPolygon, veilAt, worstContrast, type Rgb, type VeilRow} from './tone';
+
+export type Box = [x: number, y: number, w: number, h: number];
+export type TextMeasure = {
+  item: string;
+  box: Box;
+  /** Smallest font size drawn in it, in px of the image. */
+  px: number;
+  /** Share of the logo this text covers. */
+  on_logo: number;
+  /** Share of the picture (the product, or a photo that is not `text_over`) it covers. */
+  on_product: number;
+  /** Share of this text that lies on the picture. */
+  crossed: number;
+  /** Over a `text_over` photo: least contrast whatever the photo holds there; null elsewhere. */
+  contrast: number | null;
+};
+export type LayoutReport = {
+  logo: Box | null;
+  product: Box | null;
+  photo: {box: Box; clear: number} | null;
+  smallest_text_px: number | null;
+  texts: TextMeasure[];
+};
+
+/** Grid of the measurement, px. */
+const STEP = 6;
+/** A veil this thin still lets the photo be seen. */
+export const CLEAR_VEIL = 0.35;
+
+// ------------------------------------------------------------------ images
+type Pixels = {data: Uint8ClampedArray; w: number; h: number; aspect: number};
+/** The image's pixels at most `side` px wide or high (the service serves assets with CORS). */
+const pixelsOf = async (src: string, side: number): Promise<Pixels> => {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = src;
+  await img.decode();
+  const aspect = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+  const w = Math.max(1, Math.round(aspect >= 1 ? side : side * aspect));
+  const h = Math.max(1, Math.round(aspect >= 1 ? side / aspect : side));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const draw = canvas.getContext('2d', {willReadFrequently: true});
+  if (!draw) throw new Error('no 2d canvas');
+  draw.drawImage(img, 0, 0, w, h);
+  return {data: draw.getImageData(0, 0, w, h).data, w, h, aspect};
+};
+
+/** The colour to put behind a logo, or null when it brings its own ground (no transparent edge). */
+export const logoBacking = async (src: string, candidates: string[]): Promise<string | null> => {
+  const {data, w, h} = await pixelsOf(src, 96);
+  const alphaAt = (x: number, y: number) => data[(y * w + x) * 4 + 3]!;
+  if ([alphaAt(0, 0), alphaAt(w - 1, 0), alphaAt(0, h - 1), alphaAt(w - 1, h - 1)].every((a) => a > 230)) return null;
+  const pixels: Rgb[] = [];
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 127) pixels.push([data[i]!, data[i + 1]!, data[i + 2]!]);
+  return backingFor(pixels, candidates);
+};
+
+// ------------------------------------------------------------------ the page
+const round = (n: number, digits = 4): number => Number(n.toFixed(digits));
+const boxOf = (r: {left: number; top: number; right: number; bottom: number}): Box => [Math.round(r.left), Math.round(r.top), Math.round(r.right - r.left), Math.round(r.bottom - r.top)];
+type Area = {left: number; top: number; right: number; bottom: number};
+const union = (areas: Area[]): Area => ({
+  left: Math.min(...areas.map((a) => a.left)),
+  top: Math.min(...areas.map((a) => a.top)),
+  right: Math.max(...areas.map((a) => a.right)),
+  bottom: Math.max(...areas.map((a) => a.bottom)),
+});
+const touch = (a: Area, b: Area): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const within = (a: Area, x: number, y: number): boolean => x >= a.left && x < a.right && y >= a.top && y < a.bottom;
+
+/** The scale every ancestor's transform adds to an element. */
+const scaleOf = (el: Element): number => {
+  let scale = 1;
+  for (let at: Element | null = el; at; at = at.parentElement) {
+    const css = getComputedStyle(at).transform;
+    if (css && css !== 'none') {
+      const m = new DOMMatrixReadOnly(css);
+      scale *= Math.hypot(m.a, m.b);
+    }
+  }
+  return scale;
+};
+
+const rgbOf = (css: string): {rgb: Rgb; alpha: number} | null => {
+  const m = css.match(/[\d.]+/g)?.map(Number);
+  return m && m.length >= 3 ? {rgb: [m[0]!, m[1]!, m[2]!], alpha: m[3] ?? 1} : null;
+};
+const painted = (el: Element): boolean => (rgbOf(getComputedStyle(el).backgroundColor)?.alpha ?? 0) > 0.05;
+
+type Run = {area: Area; parent: Element; px: number; ink: Rgb};
+type Part = {item: string; grounds: Element[]; runs: Run[]; px: number; area: Area};
+
+/** Each line of a text as inked: the browser's line box cut to the glyphs' own height. */
+const runsOf = (part: Element): Array<Run & {ground: Element | undefined}> => {
+  const pen = document.createElement('canvas').getContext('2d')!;
+  return drawnText(part).flatMap(({text, node, parent}) => {
+    const css = getComputedStyle(parent);
+    const scale = scaleOf(parent);
+    const size = parseFloat(css.fontSize);
+    pen.font = `${css.fontWeight} ${size}px ${css.fontFamily}`;
+    const m = pen.measureText(text);
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    let ground: Element | undefined;
+    for (let el: Element | null = parent; el && !ground; el = el === part ? null : el.parentElement) if (painted(el)) ground = el;
+    const fill = rgbOf(css.color);
+    const ink = fill && fill.alpha > 0 ? fill.rgb : (rgbOf(css.webkitTextStrokeColor)?.rgb ?? [0, 0, 0]);
+    return [...range.getClientRects()]
+      .filter((r) => r.width > 0.5 && r.height > 0.5)
+      .map((r) => {
+        const line = (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent) * scale;
+        const base = r.top + (r.height - line) / 2 + m.fontBoundingBoxAscent * scale;
+        const area = {left: r.left, right: r.right, top: base - m.actualBoundingBoxAscent * scale, bottom: base + m.actualBoundingBoxDescent * scale};
+        return {area, parent, px: size * scale, ink: ink as Rgb, ground};
+      });
+  });
+};
+
+/** Whether a cut-out has something at (x, y); a photo or a badge fills its whole shape. */
+const filled = async (el: HTMLElement): Promise<(x: number, y: number) => boolean> => {
+  if (el.dataset.outline) {
+    const {polys, bounds, mirror} = JSON.parse(el.dataset.outline) as {polys: Array<Array<[number, number]>>; bounds: Box; mirror: boolean};
+    const r = el.getBoundingClientRect();
+    return (x, y) => {
+      const u = (x - r.left) / r.width;
+      return polys.some((p) => inPolygon(bounds[0] + (mirror ? 1 - u : u) * bounds[2], bounds[1] + ((y - r.top) / r.height) * bounds[3], p));
+    };
+  }
+  if (el.dataset.cutout === undefined || !(el instanceof HTMLImageElement)) return () => true;
+  const {data, w, h, aspect} = await pixelsOf(el.src, 240);
+  const r = el.getBoundingClientRect();
+  const dw = Math.min(r.width, r.height * aspect); // `contain` in its box, centred
+  const dh = dw / aspect;
+  const [left, top] = [r.left + (r.width - dw) / 2, r.top + (r.height - dh) / 2];
+  return (x, y) => {
+    let u = (x - left) / dw;
+    const v = (y - top) / dh;
+    if (el.dataset.cutout === 'mirror') u = 1 - u;
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+    return data[(Math.floor(v * h) * w + Math.floor(u * w)) * 4 + 3]! > 64;
+  };
+};
+
+/** `veils[i]` = the veil of the recipe's block `i`, for the photos marked `data-over`. */
+export const measureLayout = async (stage: HTMLElement, veils: Record<string, VeilRow[]>): Promise<LayoutReport> => {
+  await Promise.all([...stage.querySelectorAll('img')].map((img) => img.decode()));
+  const all = (part: string) => [...stage.querySelectorAll<HTMLElement>(`[data-part="${part}"]`)];
+  const frame = stage.getBoundingClientRect();
+  const parts: Part[] = all('text').flatMap((el) => {
+    const runs = runsOf(el);
+    if (!runs.length) return [];
+    const grounds = [...new Set(runs.flatMap((r) => (r.ground ? [r.ground] : [])))];
+    const bare = runs.filter((r) => !r.ground);
+    const area = union([...grounds.map((g) => g.getBoundingClientRect()), ...bare.map((r) => r.area)]);
+    return [{item: el.dataset.item ?? 'text', grounds, runs: bare, px: Math.min(...runs.map((r) => r.px)), area}];
+  });
+
+  /** Counts the grid points of `area` inside the canvas that pass `test`. */
+  const count = (area: Area, test: (x: number, y: number, under: Element[]) => boolean): number => {
+    let n = 0;
+    const start = (from: number, edge: number) => Math.max(edge, Math.floor(from / STEP) * STEP) + STEP / 2;
+    for (let y = start(area.top, frame.top); y < Math.min(area.bottom, frame.bottom); y += STEP)
+      for (let x = start(area.left, frame.left); x < Math.min(area.right, frame.right); x += STEP) if (test(x, y, document.elementsFromPoint(x, y))) n++;
+    return n;
+  };
+  const inText = (p: Part, x: number, y: number, under: Element[]): boolean =>
+    p.grounds.some((g) => under.includes(g)) || p.runs.some((r) => within(r.area, x, y) && under.includes(r.parent));
+  const shape = async (el: HTMLElement | undefined) => {
+    if (!el) return null;
+    const area: Area = el.getBoundingClientRect();
+    const solid = await filled(el);
+    const has = (x: number, y: number, under: Element[]) => under.includes(el) && solid(x, y);
+    return {area, has, points: Math.max(1, count(area, has))};
+  };
+
+  const photos = all('photo');
+  const over = photos.find((el) => el.dataset.over !== undefined);
+  const logo = await shape(all('logo')[0]);
+  const picture = await shape(all('product')[0] ?? photos.find((el) => el.dataset.over === undefined));
+  const veil = over ? (veils[over.dataset.over!] ?? []) : [];
+  const photoArea = over?.getBoundingClientRect();
+  const height = frame.height;
+
+  const texts = parts.map((p): TextMeasure => {
+    const share = (what: typeof logo) => (what && touch(p.area, what.area) ? count(p.area, (x, y, under) => inText(p, x, y, under) && what.has(x, y, under)) : 0);
+    const onPicture = share(picture);
+    let contrast: number | null = null;
+    if (photoArea)
+      for (const run of p.runs)
+        for (let y = Math.max(run.area.top, photoArea.top); y < Math.min(run.area.bottom, photoArea.bottom); y += STEP)
+          contrast = Math.min(contrast ?? Infinity, worstContrast(run.ink, veilAt(veil, (y - frame.top) / height)));
+    return {
+      item: p.item,
+      box: boxOf(p.area),
+      px: round(p.px, 1),
+      on_logo: round(logo ? share(logo) / logo.points : 0),
+      on_product: round(picture ? onPicture / picture.points : 0),
+      crossed: onPicture ? round(onPicture / Math.max(1, count(p.area, (x, y, under) => inText(p, x, y, under)))) : 0,
+      contrast: contrast === null ? null : round(contrast, 2),
+    };
+  });
+
+  let photo: LayoutReport['photo'] = null;
+  if (over && photoArea) {
+    const covers = [...parts.map((p) => p.area), ...(logo ? [logo.area] : [])];
+    const total = Math.max(1, count(photoArea, () => true));
+    const clear = count(photoArea, (x, y) => veilAt(veil, (y - frame.top) / height).alpha <= CLEAR_VEIL && !covers.some((a) => within(a, x, y)));
+    photo = {box: boxOf(photoArea), clear: round(clear / total)};
+  }
+  return {
+    logo: logo ? boxOf(logo.area) : null,
+    product: picture ? boxOf(picture.area) : null,
+    photo,
+    smallest_text_px: texts.length ? Math.min(...texts.map((t) => t.px)) : null,
+    texts,
+  };
+};

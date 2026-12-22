@@ -23,6 +23,7 @@ from qualify_creative.render.brand_still import (
     build_props,
     compose_brand_still,
     engine_revision,
+    owner_notes,
 )
 from qualify_creative.render.client import RemotionRenderClient
 from qualify_creative.render.registry import TemplateRegistry, default_templates_dir
@@ -250,17 +251,44 @@ def test_compose_uploads_rewrites_and_hands_back_the_gate_report() -> None:
     assert props["content"]["product"]["photo"] == f"asset://{2:064x}"
     assert service.posts[0]["outputs"] == ["feed"]
     assert still.piece_report == render_gate.PieceReport(
-        piece="product_hero", price_drawn=True, smallest_text_scale=0.91
+        piece="product_hero", price_drawn=True, smallest_text_scale=0.91, format="4:5"
     )
-    assert render_gate.check_render([still.piece_report], {"product_hero": True}) == []
+    sent = {"product_hero": True}
+    assert render_gate.check_render([still.piece_report], sent, library_version=None) == []
     assert still.provenance["engine_revision"] == 1
     assert still.provenance["cost_usd"] == "0"
+
+
+def test_a_character_the_letter_lacks_is_told_to_the_owner_in_spanish() -> None:
+    report = {**REPORT, "missing_characters": ["→", "♥"]}
+    assert owner_notes(report) == [
+        'Tu letra no tiene el signo "→". Cámbialo o quítalo.',
+        'Tu letra no tiene el signo "♥". Cámbialo o quítalo.',
+    ]
+    assert owner_notes(REPORT) == []
+
+
+def test_the_measured_layout_reaches_the_gate() -> None:
+    text = {"item": "headline", "box": [75, 60, 700, 260], "px": 90, "contrast": None}
+    layout = {
+        "logo": [60, 40, 150, 150],
+        "product": None,
+        "photo": None,
+        "smallest_text_px": 36,
+        "texts": [{**text, "on_logo": 0.26, "on_product": 0, "crossed": 0}],
+    }
+    service = FakeService(report={**REPORT, "layout": layout})
+    still = compose_brand_still(_client(service), _request(), read_asset=_read)
+    assert render_gate.check_render([still.piece_report], {"product_hero": True}) == [
+        "render: product_hero: the headline covers 26.0% of the logo"
+    ]
 
 
 def test_a_dropped_price_is_caught_by_the_gate() -> None:
     service = FakeService(report={**REPORT, "price_drawn": False})
     still = compose_brand_still(_client(service), _request(), read_asset=_read)
-    assert render_gate.check_render([still.piece_report], {"product_hero": True}) == [
+    sent = {"product_hero": True}
+    assert render_gate.check_render([still.piece_report], sent, library_version=None) == [
         "render: product_hero: the price was not drawn"
     ]
 
