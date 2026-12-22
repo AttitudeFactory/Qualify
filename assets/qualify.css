@@ -1059,6 +1059,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-bar-fill { transition: none; }
 }
 
+/* `--even` (stacked foot only, below): without «Atrás» its empty column takes no gap, so the
+   main button keeps the same margin on both sides (m-25042557). */
+
 /* A narrow panel on a wide screen (a side pane, a split window) gets the phone's
    stacked foot too: the slot is the container the foot measures. After the foot's base
    rules (same specificity: the later one wins — `.q-step-primary`'s 9rem minimum). */
@@ -1075,6 +1078,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-reason { justify-self: stretch; text-align: center; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; min-height: 40px; }
+  .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
 }
 
 @media (max-width: 640px) {
@@ -1089,6 +1093,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-reason { justify-self: stretch; text-align: center; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; min-height: 40px; }
+  .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
   .q-step-head-below { display: none; }
   /* The step's head is as opaque as its foot: the page scrolls under it and the words
      that pass there must not show through the glass (UX review m-25249767). */
