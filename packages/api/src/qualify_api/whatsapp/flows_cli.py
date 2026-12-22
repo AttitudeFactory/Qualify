@@ -1,7 +1,14 @@
 """`just wa-flow-create`: publish a business's order form as a WhatsApp Flow (m-25379645).
 
     python -m qualify_api.whatsapp.flows_cli --tenant <uuid> [--phone <row id>]
-        [--publish | --deprecate-replaced] [--dry-run]
+        [--live] [--publish | --deprecate-replaced] [--dry-run]
+
+`--live` (m-25379653) makes the LIVE form instead (products, prices and stock from our
+endpoint) with the questions of the number's published fixed form, which stays as the
+fallback. With `--publish` customers start getting it: NOT for a client before the security
+review (E-7, m-25379656). Nothing else turns it on. Run it again after the owner publishes
+other questions: until then customers get the fixed form. The endpoint's address is
+`QUALIFY_PUBLIC_URL`, https.
 
 Calls Meta for real; a published Flow can be neither edited nor deleted, and a deprecated one
 cannot come back. `--deprecate-replaced` (m-25379647) deprecates the forms replaced 7 or more
@@ -15,27 +22,32 @@ import argparse
 import asyncio
 import json
 import sys
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select
 
+from qualify_api.auth.invites import signup_base_url
 from qualify_api.tenancy.models import Tenant
 from qualify_api.whatsapp.campaigns import PostgresCampaignRepository
 from qualify_api.whatsapp.client import WhatsAppApiError, WhatsAppClient
-from qualify_api.whatsapp.flow_builder import load_default_spec
+from qualify_api.whatsapp.flow_builder import load_default_spec, parse_spec
+from qualify_api.whatsapp.flow_keys import FlowKeyBusy, production_flow_key_service
 from qualify_api.whatsapp.flows import (
     SENDABLE_FLOW_STATUSES,
     CampaignListing,
     Deprecation,
     FlowBusy,
     FlowService,
+    LiveEndpoint,
     OrderFlowResult,
     PostgresFlowRepository,
     TemplateListing,
     TemplatesNotSynced,
     TemplateSync,
+    list_order_flows,
 )
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
 from qualify_api.whatsapp.templates import PostgresTemplateRepository, TemplateService
@@ -82,6 +94,11 @@ def production_service() -> FlowService:
         PostgresTemplateRepository().waba_for_connection,
         chats=None,  # type: ignore[arg-type]
     )
+
+
+async def _ensure_key(**ids: UUID) -> object:
+    # Settings are read here, so a dry run needs none.
+    return await production_flow_key_service().ensure_key(**ids)
 
 
 def _report(result: OrderFlowResult, *, publish: bool, dry_run: bool) -> int:
@@ -152,6 +169,7 @@ def main(
     template_sync: TemplateSync | None = None,
     campaigns: CampaignListing | None = None,
     now: datetime | None = None,
+    ensure_key: Callable[..., Awaitable[object]] = _ensure_key,
 ) -> int:
     parser = argparse.ArgumentParser(prog="qualify_api.whatsapp.flows_cli", description=__doc__)
     parser.add_argument("--tenant", required=True, type=UUID, help="tenant id")
@@ -161,8 +179,14 @@ def main(
     action.add_argument(
         "--deprecate-replaced", action="store_true", help="retire old forms (cannot be undone)"
     )
+    parser.add_argument(
+        "--live", action="store_true", help="the live form; not for a client before E-7"
+    )
     parser.add_argument("--dry-run", action="store_true", help="no Meta calls, no writes")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+
+    if args.live and args.deprecate_replaced:
+        parser.error("--deprecate-replaced already covers live forms: drop --live")
 
     numbers = numbers_of(args.tenant)
     chosen = [n for n in numbers if args.phone is None or n[0] == args.phone]
@@ -181,6 +205,17 @@ def main(
         f"business: {business_name(args.tenant)} | number: {chosen[0][2]} {chosen[0][0]}",
         flush=True,
     )
+    spec, live = load_default_spec(), None
+    if args.live:
+        fixed = next(iter(list_order_flows(args.tenant, chosen[0][0])), None)
+        if fixed is None or fixed.spec is None or fixed.status not in SENDABLE_FLOW_STATUSES:
+            print("a live form needs the published fixed form as fallback", file=sys.stderr)
+            return EXIT_USAGE
+        live = LiveEndpoint(signup_base_url(), ensure_key)
+        if not live.base_url.startswith("https://"):
+            print("set QUALIFY_PUBLIC_URL to the public https address", file=sys.stderr)
+            return EXIT_USAGE
+        spec = parse_spec(fixed.spec, limits=False)
     try:
         if args.deprecate_replaced:
             results = asyncio.run(
@@ -200,10 +235,11 @@ def main(
             (service or production_service()).ensure_order_flow(
                 tenant_id=args.tenant,
                 connection_id=chosen[0][1],
-                spec=load_default_spec(),
+                spec=spec,
                 templates=templates or PostgresTemplateRepository(),
                 publish=args.publish,
                 dry_run=args.dry_run,
+                live=live,
             )
         )
     except WhatsAppApiError as exc:
@@ -215,7 +251,7 @@ def main(
     except TemplatesNotSynced as exc:
         print(f"templates not synced from Meta: {exc}; nothing deprecated", file=sys.stderr)
         return EXIT_REFUSED
-    except FlowBusy:
+    except (FlowBusy, FlowKeyBusy):
         print("another run is working on this number's form; try again", file=sys.stderr)
         return EXIT_REFUSED
     return _report(result, publish=args.publish, dry_run=args.dry_run)

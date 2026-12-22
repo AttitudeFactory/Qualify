@@ -182,6 +182,7 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
                 "spec_version",
                 "replaced_at",
                 "phone_number_row_id",
+                "endpoint_mode",  # 0211
             )
         ),
         ("qualify_webhook_worker", "UPDATE", "status"),

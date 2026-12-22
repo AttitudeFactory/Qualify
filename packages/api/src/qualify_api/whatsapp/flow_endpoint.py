@@ -4,9 +4,9 @@ Served by `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`
 (`qualify_api.http.whatsapp_routes`). It only READS: the order still arrives through the
 `nfm_reply` webhook. Design: `docs/diseno-whatsapp-flows-produccion.md` §3.
 
-**The contract the live Flow JSON is compiled against (E-4).** Flow JSON 7.3,
-`data_api_version` 4.0, sent with `flow_action: data_exchange` (so that opening it asks for
-`INIT`). Every value below is a string.
+**The contract the live Flow JSON is compiled against** (`flow_builder.compile_live_spec`,
+E-4). Flow JSON 7.3, `data_api_version` 4.0, sent with `flow_action: data_exchange` (so that
+opening it asks for `INIT`). Every value below is a string.
 
 1. `PRODUCTO`, the entry screen.
    - data: `mensaje` (a text to show, never empty) and `productos`, 1 to 200 items
@@ -74,6 +74,8 @@ from qualify_api.connections.models import SocialConnection
 from qualify_api.whatsapp.flow_builder import (
     MAX_OPTION_TITLE_CHARS,
     MAX_PRODUCT_CHARS,
+    SCREEN_PRODUCT,
+    SCREEN_QUANTITY,
     load_default_spec,
     parse_spec,
 )
@@ -82,8 +84,6 @@ from qualify_api.whatsapp.models import WhatsAppFlow, WhatsAppPhoneNumber
 
 logger = logging.getLogger(__name__)
 
-SCREEN_PRODUCT: Final = "PRODUCTO"
-SCREEN_QUANTITY: Final = "CANTIDAD"
 RELOAD_ID: Final = "recargar"
 #: https://developers.facebook.com/docs/whatsapp/flows/reference/components (Dropdown).
 MAX_DROPDOWN_OPTIONS: Final = 200

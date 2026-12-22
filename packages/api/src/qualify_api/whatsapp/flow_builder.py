@@ -3,7 +3,8 @@
 Pure: no DB, no Meta. Design: `docs/diseno-whatsapp-flows-produccion.md` §1 and §2.
 `parse_spec` validates a stored/complete spec, `build_spec` turns an owner's draft (no
 keys, no screen ids) into one, `compile_spec` emits the Flow JSON of a Flow without an
-endpoint and `spec_hash` identifies the pair (spec, pipeline). Errors are `FlowSpecError`
+endpoint, `compile_live_spec` (m-25379653) the one that asks `flow_endpoint` for products,
+prices and stock, and `spec_hash` identifies what is made at Meta. Errors are `FlowSpecError`
 (stable `code` + 0-based position); the Spanish wording belongs to the caller.
 
 No Flow JSON of the m-25362552 live test is stored in the repo: the default form was built
@@ -21,8 +22,15 @@ from typing import Any, Final
 
 #: Bump on any change to what `compile_spec` emits (it is part of `spec_hash`).
 PIPELINE_VERSION: Final = "wa-flow-builder-0.1.0"
+#: The same for `compile_live_spec`.
+LIVE_PIPELINE_VERSION: Final = "wa-flow-live-0.1.0"
 SPEC_VERSION: Final = 1
 FLOW_JSON_VERSION: Final = "7.3"
+#: From 4.0 Meta signs the `flow_token` for the endpoint. Unverified live.
+DATA_API_VERSION: Final = "4.0"
+#: The two screens `flow_endpoint` fills.
+SCREEN_PRODUCT: Final = "PRODUCTO"
+SCREEN_QUANTITY: Final = "CANTIDAD"
 
 # --- Meta's limits (from the docs; none verified live yet, F-7 fixes them on the test WABA)
 _COMPONENTS_DOC: Final = "https://developers.facebook.com/docs/whatsapp/flows/reference/components"
@@ -375,10 +383,136 @@ def compile_spec(spec: FormSpec) -> dict[str, Any]:
     return {"version": FLOW_JSON_VERSION, "screens": screens}
 
 
-def spec_hash(spec: FormSpec) -> str:
-    """sha256 of the canonical JSON of the spec plus `PIPELINE_VERSION`."""
+def _live_screen(
+    screen_id: str,
+    title: str,
+    data: dict[str, Any],
+    children: list[dict[str, Any]],
+    action: dict[str, Any],
+) -> dict[str, Any]:
+    footer = {"type": "Footer", "label": "Continuar", "on-click-action": action}
+    return {
+        "id": screen_id,
+        "title": title,
+        "data": data,
+        "layout": {"type": "SingleColumnLayout", "children": [*children, footer]},
+    }
+
+
+def _example(value: str) -> dict[str, Any]:
+    return {"type": "string", "__example__": value}
+
+
+def _options(**example: str) -> dict[str, Any]:
+    return {
+        "type": "array",
+        "items": {"type": "object", "properties": {k: {"type": "string"} for k in example}},
+        "__example__": [example],
+    }
+
+
+def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
+    """The Flow JSON of the live form: the contract in `flow_endpoint`'s docstring. The
+    owner's screens follow `PRODUCTO` and `CANTIDAD`, without those two fields."""
+    labels = {f.kind: f.label for s in spec.screens for f in s.fields}
+    own = [
+        FormScreen(s.id, s.title, tuple(f for f in s.fields if f.kind not in _REQUIRED_KINDS))
+        for s in spec.screens
+    ]
+    own = [s for s in own if s.fields]
+    for index, screen in enumerate(spec.screens):
+        if screen.id in (SCREEN_PRODUCT, SCREEN_QUANTITY):
+            raise FlowSpecError("invalid_screen_id", index)
+    if own:
+        screens = compile_spec(FormSpec(spec.spec_version, tuple(own)))["screens"]
+    else:  # nothing else to ask: the customer confirms
+        footer = {"type": "Footer", "label": "Enviar pedido", "on-click-action": {}}
+        summary = [
+            {"type": "TextSubheading", "text": f"${{screen.{SCREEN_QUANTITY}.data.resumen}}"},
+            {"type": "TextCaption", "text": labels["quantity"]},
+            {"type": "TextBody", "text": f"${{screen.{SCREEN_QUANTITY}.form.cantidad}}"},
+        ]
+        screens = [
+            {
+                "id": "CONFIRMAR",
+                "title": "Confirma tu pedido",
+                "terminal": True,
+                "layout": {"type": "SingleColumnLayout", "children": [*summary, footer]},
+            }
+        ]
+    # The last button asks the endpoint, which checks the order again and closes the form.
+    last = screens[-1]["layout"]["children"][-1]
+    last["on-click-action"] = {
+        "name": "data_exchange",
+        "payload": last["on-click-action"].get("payload", {})
+        | {
+            "producto": f"${{screen.{SCREEN_PRODUCT}.form.producto}}",
+            "cantidad": f"${{screen.{SCREEN_QUANTITY}.form.cantidad}}",
+            "precio": f"${{screen.{SCREEN_QUANTITY}.data.precio}}",
+            "moneda": f"${{screen.{SCREEN_QUANTITY}.data.moneda}}",
+        },
+    }
+    product = _live_screen(
+        SCREEN_PRODUCT,
+        "Tu producto",
+        {
+            "mensaje": _example("Elige tu producto."),
+            "productos": _options(id="1", title="Arepa — $ 6.000", description="Arepa"),
+        },
+        [
+            {"type": "TextBody", "text": "${data.mensaje}"},
+            {
+                "type": "Dropdown",
+                "name": "producto",
+                "label": labels["product"],
+                "required": True,
+                "data-source": "${data.productos}",
+            },
+        ],
+        {"name": "data_exchange", "payload": {"producto": "${form.producto}"}},
+    )
+    quantity = _live_screen(
+        SCREEN_QUANTITY,
+        "Cantidad",
+        {
+            "resumen": _example("Arepa — $ 6.000 COP"),
+            "precio": _example("6000.00"),
+            "moneda": _example("COP"),
+            "cantidades": _options(id="1", title="1"),
+        },
+        [
+            {"type": "TextSubheading", "text": "${data.resumen}"},
+            {
+                "type": "Dropdown",
+                "name": "cantidad",
+                "label": labels["quantity"],
+                "required": True,
+                "data-source": "${data.cantidades}",
+            },
+        ],
+        {"name": "navigate", "next": {"type": "screen", "name": screens[0]["id"]}, "payload": {}},
+    )
+    quantity["refresh_on_back"] = True
+    screens = [product, quantity, *screens]
+    ids = [s["id"] for s in screens]
+    return {
+        "version": FLOW_JSON_VERSION,
+        "data_api_version": DATA_API_VERSION,
+        "routing_model": {i: ids[n + 1 : n + 2] for n, i in enumerate(ids)},
+        "screens": screens,
+    }
+
+
+def spec_hash(spec: FormSpec, endpoint_uri: str | None = None) -> str:
+    """sha256 of the canonical JSON of the spec plus `PIPELINE_VERSION`; for a live form,
+    `LIVE_PIPELINE_VERSION` and its endpoint, which a published Flow cannot change."""
+    made_with = (
+        {"pipeline_version": PIPELINE_VERSION}
+        if endpoint_uri is None
+        else {"pipeline_version": LIVE_PIPELINE_VERSION, "endpoint_uri": endpoint_uri}
+    )
     canonical = json.dumps(
-        {"pipeline_version": PIPELINE_VERSION, "spec": spec.to_dict()},
+        made_with | {"spec": spec.to_dict()},
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
