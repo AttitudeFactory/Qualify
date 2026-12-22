@@ -18,6 +18,7 @@ from qualify_api.whatsapp import flows_cli
 from qualify_api.whatsapp.client import (
     FlowCreateResult,
     FlowInfo,
+    HttpWhatsAppClient,
     WhatsAppApiError,
     _raise_for_status,
 )
@@ -77,6 +78,7 @@ class Meta:
 
     def __init__(self) -> None:
         self.flows: list[FlowInfo] = []
+        self.statuses: dict[str, str] = {}  # by id, for Flows the list omits
         self.calls: list[str] = []
         self.upload_errors: list[dict[str, Any]] = []
         self.fail: str | None = None
@@ -92,6 +94,10 @@ class Meta:
     async def list_flows(self, waba_id: str) -> list[FlowInfo]:
         self._call("list")
         return list(self.flows)
+
+    async def get_flow_status(self, flow_id: str) -> str | None:
+        self._call("get")
+        return self.statuses.get(flow_id)
 
     async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
         await asyncio.sleep(0)  # let a concurrent run in
@@ -329,3 +335,51 @@ def test_metas_message_is_kept_apart_and_without_tokens() -> None:
         _raise_for_status(httpx.Response(400, json=body), "publish_flow")
     assert caught.value.meta_text == "Bad [redacted] | Verify it"
     assert "Verify it" not in str(caught.value)
+
+
+@pytest.mark.parametrize("fail", [None, "get"])
+def test_a_draft_missing_from_the_list_is_kept_unless_meta_says_it_is_gone(
+    fail: str | None,
+) -> None:
+    world = World()
+    old = world.run().flow
+    listed, world.meta.flows = world.meta.flows, []
+    world.meta.statuses = {old.meta_flow_id: "DRAFT"}
+    world.meta.fail = fail
+    if fail:
+        with pytest.raises(WhatsAppApiError):
+            world.run()
+    else:
+        assert world.run().flow.id == old.id
+    assert world.repo.rows[old.id].status == "DRAFT" and world.meta.calls.count("create") == 1
+    world.meta.flows = listed
+    assert world.run(publish=True).flow.id == old.id
+
+
+def _graph(status: int, body: dict[str, Any]) -> HttpWhatsAppClient:
+    transport = httpx.MockTransport(lambda _: httpx.Response(status, json=body))
+    return HttpWhatsAppClient(
+        httpx.AsyncClient(transport=transport), "https://graph.test/v21.0", phone_number_id="1"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"data": [{"id": "1", "name": "n"}]},
+        {"data": ["x"]},
+        {"data": [], "paging": {"next": "https://graph.test/next"}},
+    ],
+)
+def test_list_flows_refuses_a_list_it_cannot_trust(body: dict[str, Any]) -> None:
+    with pytest.raises(WhatsAppApiError):
+        asyncio.run(_graph(200, body).list_flows("1"))
+
+
+def test_get_flow_status_is_none_only_when_meta_says_it_is_gone() -> None:
+    gone = {"error": {"code": 100, "error_subcode": 33}}
+    assert asyncio.run(_graph(400, gone).get_flow_status("1")) is None
+    assert asyncio.run(_graph(200, {"status": "DRAFT"}).get_flow_status("1")) == "DRAFT"
+    for status, body in [(400, {"error": {"code": 100}}), (500, {}), (200, {})]:
+        with pytest.raises(WhatsAppApiError):
+            asyncio.run(_graph(status, body).get_flow_status("1"))

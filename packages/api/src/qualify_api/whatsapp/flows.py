@@ -477,6 +477,8 @@ class FlowService:
             elif record.status == "DRAFT":
                 listed = await client.list_flows(ref.waba_id)
                 at_meta = next((f.status for f in listed if f.id == record.meta_flow_id), None)
+                if at_meta is None:  # not listed: ask for it by id before retiring it
+                    at_meta = await client.get_flow_status(record.meta_flow_id)
                 if at_meta is None:
                     # Deleted at Meta: retire the row (it frees the unique index) and make
                     # the form again, adopting one of its name if an earlier run made it.
