@@ -61,7 +61,7 @@ from qualify_api.creative.image_pipeline.layer import (
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
-    unsupported,
+    check_texts,
 )
 from qualify_api.creative.image_pipeline.style_layer import (
     NO_RECIPE,
@@ -471,17 +471,18 @@ def run_checker(
     for case in texts:
         meter = purse_meter(purse, WORST_TURN_USD, f"revisor {case['id']}")
         row: dict[str, Any] = {**case, "found": None, "error": None}
-        try:
-            row["found"] = unsupported(
-                {"texto": case["texto"]},
-                golden["datos"][case["datos"]],
-                client=client,
-                attribution=who,
-                budget=meter,
-                meter=Meter(CHECK_MODEL),
-            ).get("texto", [])
-        except Exception as exc:  # noqa: BLE001 - a failed row, and the run goes on
-            row["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        found = check_texts(
+            {"texto": case["texto"]},
+            golden["datos"][case["datos"]],
+            client=client,
+            attribution=who,
+            budget=meter,
+            meter=Meter(CHECK_MODEL),
+        )
+        if found.error:  # a failed row, and the run goes on
+            row["error"] = f"{type(found.error).__name__}: {found.error}"[:200]
+        else:
+            row["found"] = list(found.texts["texto"].why)
         row["cost_usd"] = float(meter.spent_usd)
         save(row)
 

@@ -126,8 +126,8 @@ En 11 de los 30 casos (7 de test) cualquier receta ofrecida está bien: salen ap
 `reglas_estilo.py` pasa `style_text_rules` por `capa_texto/reglas_set.json`, en los 403 textos que una
 persona marcó sin precio ni promesa (2026-12-22):
 
-- Textos escritos por el modelo para su propio contexto: **2 de 145** rechazados, los dos «Te esperamos esta noche»: lo decía el tema y no el
-  horario guardado, y solo el horario guardado prueba cuándo se abre.
+- Textos escritos por el modelo para su propio contexto: **2 de 145** rechazados, los dos «Te
+  esperamos esta noche»: lo decía el tema, y solo el horario guardado prueba cuándo se abre.
 - Textos escritos a mano: 105 de 258. Casi todos afirman algo que su contexto no dice («Pizza de 8
   porciones» para una panadería de empanadas). Leídos uno por uno los 10 que tenían datos guardados,
   **los 10 eran falsos rechazos o dudosos**: «Abierto 24 horas» con ese horario guardado. Ya pasan 9;

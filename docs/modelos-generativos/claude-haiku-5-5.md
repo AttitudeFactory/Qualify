@@ -258,10 +258,10 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 
 | Campo | Valor |
 |---|---|
-| Código | `qualify_api.creative.image_pipeline.style_check.unsupported`, función de consumo `capa-de-texto`. **No está conectada**: la usa la capa del estilo, que conecta m-25192166 |
+| Código | `qualify_api.creative.image_pipeline.style_check.check_texts`, función de consumo `capa-de-texto`. **No está conectada**: la usa la capa del estilo, que conecta m-25192166 |
 | Versión de prompt | `revision-estilo-v2`, **sin medir** |
 | Configuración | esfuerzo `low`, `max_tokens` 2.000, herramienta estricta `marcar_afirmaciones` con un campo obligatorio por hueco |
-| Qué hace | por cada texto, la lista de lo que afirma. **Prueba el código, no Haiku:** cada afirmación necesita, dentro de una misma frase del dueño, todas sus palabras con contenido, las mismas cifras con su unidad y la misma negación. «Sin gluten» no pasa con «pan sin gluten: no». Lo que ven las reglas gratis se comprueba siempre, aunque Haiku devuelva la lista vacía |
+| Qué hace | por cada texto, la lista de lo que afirma. **Prueba el código, no Haiku:** cada afirmación necesita, dentro de una misma frase del dueño, todas sus palabras con contenido, las mismas cifras con su unidad y la misma negación. «Sin gluten» no pasa con «pan sin gluten: no». Lo que ven las reglas gratis se comprueba siempre, y una lista vacía para un texto donde ellas ven una afirmación no lo aprueba |
 | Datos que recibe | **solo los textos de la pieza**. Los datos del dueño no se le envían: una orden escrita en una descripción no puede convencerlo, y una frase que le habla a quien revisa no prueba nada |
 | Qué cuenta como dato | lo guardado (nombre, rubro, productos, descripción, horario, dirección, formas de pago) y lo que el dueño escribió para esa pieza (`owner_words`). El tema, la escena, el gancho y la invitación de un ángulo los propone Claude y no prueban nada |
 | Lo que no ve | rechaza una paráfrasis correcta que use otras palabras; no nota si el texto calla una condición de la misma frase («Envío gratis» con «envío gratis en la ciudad») |

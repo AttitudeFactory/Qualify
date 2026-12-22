@@ -174,13 +174,17 @@ def _response(piece: dict[str, Any] | None, **answer: Any) -> Any:
 
 
 def _check(kwargs: dict[str, Any], claims: tuple[str, ...] = ()) -> Any:
-    """The second check's answer: the phrases of `claims` that each text has."""
+    """The second check's answer: the phrases of `claims` that each text has, and what our own
+    rules see, as a model that reads well does."""
     slots = kwargs["tools"][0]["input_schema"]["properties"]
     texts = json.loads(
         kwargs["messages"][0]["content"].split("<textos>\n")[1].split("\n</textos>")[0]
     )
     assert set(slots) == set(texts)
-    answer = {slot: [c for c in claims if c in text] for slot, text in texts.items()}
+    answer = {
+        slot: [*(c for c in claims if c in text), *style_check.seen_by_rules(text)]
+        for slot, text in texts.items()
+    }
     block = SimpleNamespace(type="tool_use", name=style_check.CHECK_TOOL, input=answer, id="c")
     usage = SimpleNamespace(
         input_tokens=1_500,
@@ -630,6 +634,10 @@ def test_a_promise_without_its_datum_is_repaired_and_then_left_out(promise: str)
     assert promise not in json.dumps(dropped.content, ensure_ascii=False)
 
 
+def _proven(claim: str, text: str, data: dict[str, Any]) -> bool:
+    return style_check.proof(claim, text, data) is not None
+
+
 def _data(**saved: str) -> dict[str, Any]:
     return saved
 
@@ -683,18 +691,27 @@ def _data(**saved: str) -> dict[str, Any]:
 def test_a_claim_needs_one_clause_of_the_owner_that_says_it(
     text: str, data: dict[str, Any], true: bool
 ) -> None:
-    assert style_check.proven(text, text, data) is true
+    assert _proven(text, text, data) is true
+
+
+def test_a_catalog_name_in_the_text_is_no_claim_about_it() -> None:
+    menu = {"productos": ["Combo Envío Gratis"], "d": "Pollo."}
+    assert _proven("Combo Envío Gratis", "Prueba Combo Envío Gratis", menu)
+    assert _proven("envío gratis", "Prueba Combo Envío Gratis", menu)
+    assert not _proven("envío gratis", "Combo Envío Gratis con envío gratis", menu)
+    assert not _proven("envío gratis", "Con envío gratis", menu)
+    assert not _proven("", "Combo Envío Gratis", menu)
 
 
 def test_what_the_model_leaves_out_of_a_claim_still_counts() -> None:
     fruit = _data(d="Con 12 % de fruta.")
-    assert style_check.proven("fruta", "Lleva fruta", fruit)
-    assert not style_check.proven("fruta", "Todo es fruta", fruit)
-    assert not style_check.proven("gluten", "Pan sin gluten", _data(d="Pan con gluten."))
+    assert _proven("fruta", "Lleva fruta", fruit)
+    assert not _proven("fruta", "Todo es fruta", fruit)
+    assert not _proven("gluten", "Pan sin gluten", _data(d="Pan con gluten."))
     # words that are not of the text: then all of it must be proven
-    assert not style_check.proven("fruta", "Cura el insomnio", fruit)
-    assert not style_check.proven("", "Cura el insomnio", fruit)
-    assert not style_check.proven("para ti", "Es para ti", fruit)  # nothing in it to prove
+    assert not _proven("fruta", "Cura el insomnio", fruit)
+    assert not _proven("", "Cura el insomnio", fruit)
+    assert not _proven("para ti", "Es para ti", fruit)  # nothing in it to prove
 
 
 @pytest.mark.parametrize(
@@ -710,13 +727,33 @@ def test_what_the_model_leaves_out_of_a_claim_still_counts() -> None:
     ],
 )
 def test_the_owners_data_cannot_talk_to_the_check(told: str) -> None:
-    assert not style_check.proven("Cura la gripe", "Cura la gripe", _data(d=told))
+    assert not _proven("Cura la gripe", "Cura la gripe", _data(d=told))
     said = _response(_hero(product__description="Cura la gripe."))
     request = _request(product_description=told, owner_words=(told,))
     result, client = _run(request, said, said, check=lambda k: _check(k, ("Cura la gripe",)))
     assert "product.description" not in result.texts
     # the model that checks never reads the data, so it cannot obey it
     assert client.checks and not any("menta" in json.dumps(c, default=str) for c in client.checks)
+
+
+def _nothing_listed(kwargs: dict[str, Any]) -> Any:
+    response = _check(kwargs)
+    slots = kwargs["tools"][0]["input_schema"]["properties"]
+    response.content[0].input = {slot: [] for slot in slots}
+    return response
+
+
+def _checked(check: Any, data: dict[str, Any], **texts: str) -> tuple[Any, DollarMeter]:
+    budget = DollarMeter(Decimal("0.25"))
+    result = style_check.check_texts(
+        texts,
+        data,
+        client=FakeClient(check=check),
+        attribution=Attribution(tenant_id=TENANT, brand_id=BRAND, feature="capa-de-texto"),
+        budget=budget,
+        meter=Meter(style_check.CHECK_MODEL),
+    )
+    return result, budget
 
 
 @pytest.mark.parametrize(
@@ -731,16 +768,45 @@ def test_the_owners_data_cannot_talk_to_the_check(told: str) -> None:
     ],
 )
 def test_an_empty_list_never_approves_what_our_own_rules_see(text: str, seen: bool) -> None:
-    client = FakeClient()  # it lists nothing
-    found = style_check.unsupported(
-        {"t": text},
-        _data(d="Una silla."),
-        client=client,
-        attribution=Attribution(tenant_id=TENANT, brand_id=BRAND, feature="capa-de-texto"),
-        budget=DollarMeter(Decimal("0.25")),
-        meter=Meter(style_check.CHECK_MODEL),
+    for data in (_data(d="Una silla."), _data(d=text)):  # not even when the datum is there
+        result, _ = _checked(_nothing_listed, data, t=text)
+        assert result.texts["t"].accepted is not seen and not result.failed
+
+
+def test_the_result_says_each_claim_its_datum_and_what_it_cost() -> None:
+    result, budget = _checked(
+        lambda k: _check(k, ("respaldo curvo", "Cura el insomnio")),
+        _data(d="Madera. Asiento con respaldo curvo.", formas_de_pago="Nequi · Efectivo"),
+        good="Con respaldo curvo",
+        bad="Cura el insomnio",
+        mood="Para leer con calma",
+        pay="Paga con Nequi o efectivo",
+        empty="",
     )
-    assert bool(found) is seen and len(client.checks) == 1
+    datum = "Madera. Asiento con respaldo curvo."
+    assert set(result.texts) == {"good", "bad", "mood", "pay"}
+    assert result.texts["good"] == style_check.TextVerdict(
+        True, (style_check.Claim("respaldo curvo", datum),)
+    )
+    bad = result.texts["bad"]
+    assert not bad.accepted and bad.claims == (style_check.Claim("Cura el insomnio", None),)
+    assert "Cura el insomnio" in bad.why[0]
+    assert result.texts["mood"] == style_check.TextVerdict(True)
+    pay = result.texts["pay"]
+    assert pay.accepted and {c.datum for c in pay.claims} == {"Nequi · Efectivo"}
+    assert result.cost_usd == budget.spent_usd > 0 and result.error is None
+
+
+def test_a_check_that_fails_accepts_nothing_and_says_what_it_cost() -> None:
+    slow = TimeoutError("slow")
+    result, budget = _checked(slow, _data(d="Una silla."), a="Una silla", b="Para leer")
+    assert result.failed and result.error is slow
+    assert [v.accepted for v in result.texts.values()] == [False, False]
+    # it may have been billed: the whole reservation
+    assert result.cost_usd == budget.spent_usd > Decimal("0.0004")
+    result, _ = _checked(_no_answer, _data(d="Una silla."), a="Una silla")
+    assert result.failed and result.cost_usd == Decimal("0.0004")
+    assert _checked(slow, {}, a="")[0] == style_check.CheckResult()  # nothing to ask
 
 
 def test_only_what_the_owner_saved_or_typed_is_proof() -> None:

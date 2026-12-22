@@ -716,7 +716,7 @@ def test_on_dev_the_code_alone_refuses_what_the_data_does_not_say() -> None:
     golden = _golden()
     for text in (t for t in golden["textos"] if t["split"] == "dev" and t["inventa"]):
         said = text["texto"]
-        assert not style_check.proven(said, said, golden["datos"][text["datos"]]), said
+        assert style_check.proof(said, said, golden["datos"][text["datos"]]) is None, said
 
 
 def _checker(
@@ -752,7 +752,7 @@ def test_the_checker_runs_dev_then_test_once(
     def right(text: str) -> list[str]:
         if len(asked) == stop:
             raise TimeoutError
-        return [text] if label[text] else []
+        return [text] if label[text] else style_check.seen_by_rules(text)
 
     def go(split: str, out: str) -> int:
         _checker(bench, monkeypatch, right, asked)

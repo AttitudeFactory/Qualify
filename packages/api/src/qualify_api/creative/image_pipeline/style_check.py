@@ -7,8 +7,9 @@ lists let some through. The work is split so that no answer of a model can appro
 
 1. **Claude Haiku 5.5 only reads the texts** and lists what each one states. It never sees the
    owner's data, so nothing written there can talk to it, and it is not asked whether a claim is
-   true. What the free rules see in a text is added to its list: an empty answer approves nothing.
-2. **The code proves each claim** (`proven`): ONE clause of ONE of the owner's values must say every
+   true. What the free rules see in a text is added to its list, and an empty list for such a text
+   does not approve it, whatever the data says: the reading failed.
+2. **The code proves each claim** (`proof`): ONE clause of ONE of the owner's values must say every
    word of it, with the same negation. «pan sin gluten: no» proves neither «sin gluten» nor «apto
    para celíacos»; «12 % de fruta» does not prove «todo es fruta».
 
@@ -16,8 +17,8 @@ The proof is by words, not by meaning, so it refuses true paraphrases: the text 
 left out. It cannot see that two things said in one clause are not related, nor a limit that the
 text leaves out («envío gratis» of «envío gratis en la ciudad»).
 
-**Closed.** One required field per slot, so none can be skipped. Whatever is not a complete answer
-raises, and `style_layer` then draws no text that was not checked.
+**Closed.** One required field per slot, so none can be skipped. Without a complete answer the
+result carries the `error` and accepts no text.
 
 Cost [H]: ~1,000 tokens in and ~400 out, under US$0.0004 a check, at most two per piece. Not
 measured yet: `packages/api/evals/capa_estilo` (`--revisor`).
@@ -28,7 +29,8 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from typing import Any
 
 from qualify_creative.layer_spec.text_rules import claims_in, normalise, tokens
@@ -212,8 +214,9 @@ def _implied(key: str, value: str) -> set[str]:
     return {_stem(w) for w in words}
 
 
-def _evidence(data: Mapping[str, Any]) -> list[tuple[list[str], set[str]]]:
-    """(the words of a clause, the stems its field implies) of everything the owner states."""
+def _evidence(data: Mapping[str, Any]) -> list[tuple[list[str], set[str], str]]:
+    """(the words of a clause, the stems its field implies, the whole datum) of everything the
+    owner states."""
     out = []
     for key, value in data.items():
         if key in _NAMES:
@@ -221,7 +224,7 @@ def _evidence(data: Mapping[str, Any]) -> list[tuple[list[str], set[str]]]:
         for text in value if isinstance(value, list | tuple) else [value]:
             said = str(text).replace("\n", " . ")
             if not _ADDRESSED.search(normalise(said)):
-                out += [(words, _implied(key, said)) for words in _clauses(said)]
+                out += [(words, _implied(key, said), str(text)) for words in _clauses(said)]
     return out
 
 
@@ -268,24 +271,29 @@ def _pairs(words: Sequence[str]) -> set[tuple[str, str]]:
     return {(n, m) for n, m in both if n[0].isdigit() and m.isalpha()}
 
 
-def proven(claim: str, text: str, data: Mapping[str, Any]) -> bool:
-    """Whether one clause of the owner's `data` says what `claim`, words of `text`, states."""
+def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
+    """The owner's datum with a clause that says what `claim`, words of `text`, states."""
     names = [n for key in _NAMES for n in _listed(data.get(key))]
+    said, rest = tokens(claim), masked(text, names)
+    for name in names:  # «2 dólares» of «Combo 2 dólares»: only how the product is called
+        if _at(rest, said) < 0 <= _at(tokens(name), said) and _at(tokens(text), tokens(name)) >= 0:
+            return name
     words = masked(claim, names)
     ways = {k: v for k, v in data.items() if k == "formas_de_pago"}
     joint = [i for i, w in enumerate(words) if w in ("y", "o", ",")]
     if ways and joint:  # «Nequi o tarjeta»: a list, saved one by one
         parts = [words[a:b] for a, b in zip([0, *(j + 1 for j in joint)], [*joint, None])]
-        if all(proven(" ".join(p), text, ways) for p in parts):
-            return True
-    one = _Claim(" ".join(words), masked(text, names))
+        found = [proof(" ".join(p), text, ways) for p in parts]
+        if all(found):
+            return " · ".join(dict.fromkeys(datum for datum in found if datum))
+    one = _Claim(" ".join(words), rest)
     if not one.needed:
-        return False
-    return any(
-        one.numbers - {(n, m) for n, m in one.numbers if m in implied} <= _pairs(clause)
-        and _proves(clause, implied, one)
-        for clause, implied in _evidence(data)
-    )
+        return None
+    for clause, implied, datum in _evidence(data):
+        numbers = {(n, m) for n, m in one.numbers if m not in implied}
+        if numbers <= _pairs(clause) and _proves(clause, implied, one):
+            return datum
+    return None
 
 
 def _listed(value: Any) -> list[str]:
@@ -300,7 +308,39 @@ def seen_by_rules(text: str, names: Iterable[str] = ()) -> list[str]:
     return list(dict.fromkeys([*said, *said_facts(text, names)]))
 
 
-def unsupported(
+@dataclass(frozen=True)
+class Claim:
+    """Something a text states. `datum` is the owner's value that says it, as it was saved."""
+
+    text: str
+    datum: str | None
+
+
+@dataclass(frozen=True)
+class TextVerdict:
+    """What the check found in one text. `why` says what was wrong when it is not accepted."""
+
+    accepted: bool
+    claims: tuple[Claim, ...] = ()
+    why: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """`texts` has every text that was asked about. With an `error` there was no complete answer
+    and none is accepted. `cost_usd` is what the call booked in the budget, the whole reservation
+    when it may have been billed without an answer."""
+
+    texts: Mapping[str, TextVerdict] = field(default_factory=dict)
+    error: Exception | None = None
+    cost_usd: Decimal = Decimal(0)
+
+    @property
+    def failed(self) -> bool:
+        return self.error is not None
+
+
+def check_texts(
     texts: Mapping[str, str],
     data: Mapping[str, Any],
     *,
@@ -308,14 +348,44 @@ def unsupported(
     attribution: Attribution,
     budget: DollarMeter,
     meter: Meter,
-) -> dict[str, list[str]]:
-    """The claims of each text that `data` does not prove, by slot; a slot with none is left out.
-    `data` holds only what the owner saved or typed, by the names of `_IMPLIED` and `_NAMES`: never
-    what a model wrote. Raises when there is no complete answer: the caller must not draw what was
-    not checked."""
+) -> CheckResult:
+    """What each text states and the datum of the owner that says it, in one call; an empty text is
+    not asked about. `data` holds only what the owner saved or typed, by the names of `_IMPLIED` and
+    `_NAMES`: never what a model wrote. A call that fails does not raise: it is the `error`."""
     texts = {slot: text for slot, text in texts.items() if text}
     if not texts:
-        return {}
+        return CheckResult()
+    before = budget.spent_usd
+    try:
+        listed = _listed_claims(texts, client, attribution, budget, meter)
+    except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked
+        refused = {slot: TextVerdict(False, why=("it was not checked",)) for slot in texts}
+        return CheckResult(refused, exc, budget.spent_usd - before)
+    verdicts = {slot: _verdict(text, listed[slot], data) for slot, text in texts.items()}
+    return CheckResult(verdicts, None, budget.spent_usd - before)
+
+
+def _verdict(text: str, listed: Sequence[str], data: Mapping[str, Any]) -> TextVerdict:
+    seen = seen_by_rules(text, [n for key in _NAMES for n in _listed(data.get(key))])
+    claims = tuple(Claim(c, proof(c, text, data)) for c in dict.fromkeys([*listed, *seen]))
+    why = [
+        f"«{' '.join(c.text.split())[:80] or text[:80]}» is not in the data"
+        for c in claims
+        if c.datum is None
+    ]
+    if seen and not listed:
+        why.append(f"the check listed nothing, and the text states «{seen[0]}»")
+    return TextVerdict(not why, claims, tuple(why))
+
+
+def _listed_claims(
+    texts: Mapping[str, str],
+    client: Any,
+    attribution: Attribution,
+    budget: DollarMeter,
+    meter: Meter,
+) -> dict[str, list[str]]:
+    """What the model says each text states. Raises without a complete answer."""
     config = meter.config
     response = create_turn(
         client,
@@ -339,24 +409,21 @@ def unsupported(
     if not isinstance(answer, Mapping):
         raise ClaudeToolError(f"{config.model_id} did not call {CHECK_TOOL}", stats=meter.stats())
     meter.tool_calls += 1
-    names = [n for key in _NAMES for n in _listed(data.get(key))]
-    found: dict[str, list[str]] = {}
-    for slot, text in texts.items():
+    for slot in texts:
         claims = answer.get(slot)
         if not isinstance(claims, list) or not all(isinstance(c, str) for c in claims):
             raise ClaudeToolError(f"the check left out {slot}", stats=meter.stats())
-        for claim in dict.fromkeys([*claims, *seen_by_rules(text, names)]):
-            if not proven(claim, text, data):
-                said = " ".join(claim.split())[:80] or text[:80]
-                found.setdefault(slot, []).append(f"«{said}» is not in the data")
-    return found
+    return {slot: answer[slot] for slot in texts}
 
 
 __all__ = [
     "CHECK_MODEL",
     "CHECK_PROMPT_VERSION",
     "CHECK_TOOL",
-    "proven",
+    "CheckResult",
+    "Claim",
+    "TextVerdict",
+    "check_texts",
+    "proof",
     "seen_by_rules",
-    "unsupported",
 ]

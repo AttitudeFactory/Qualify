@@ -112,7 +112,7 @@ from qualify_api.creative.image_pipeline.layer import (
     image_tokens,
     unsupported_claims,
 )
-from qualify_api.creative.image_pipeline.style_check import CHECK_MODEL, unsupported
+from qualify_api.creative.image_pipeline.style_check import CHECK_MODEL, check_texts
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     invented,
@@ -895,7 +895,7 @@ def _write(
         texts = {k: _joined(s, drawn[s.path]) for k, s in slots.items()}
         texts = {k: t for k, t in texts.items() if t and slots[k].path not in answer.problems}
         new = {k: t for k, t in texts.items() if (k, t) not in verdicts}
-        found = unsupported(
+        found = check_texts(
             new,
             rules.evidence,
             client=client,
@@ -903,7 +903,9 @@ def _write(
             budget=budget,
             meter=checks,
         )
-        verdicts.update({(k, t): found.get(k, []) for k, t in new.items()})
+        if found.error:
+            raise found.error
+        verdicts.update({(k, new[k]): list(v.why) for k, v in found.texts.items()})
         for key, text in texts.items():
             why, path = verdicts[key, text], slots[key].path
             if why and answer.ribbons.pop(path, None) is None:
