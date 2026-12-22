@@ -12,17 +12,27 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.render.brand_still import BrandStillRefused
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import func, select, text
 
+from qualify_api import claude_tools
 from qualify_api.catalog.models import BrandProduct
 from qualify_api.creative import models as orm
+from qualify_api.creative.brand_style import StyleAssetGone
 from qualify_api.creative.fsm import APPROVED, GENERATED
-from qualify_api.creative.image_pipeline import style_text_edit, text_edit
+from qualify_api.creative.image_pipeline import (
+    style_check,
+    style_checked_texts,
+    style_notices,
+    style_run,
+    style_text_edit,
+    text_edit,
+)
+from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
 from qualify_api.creative.layer_store import OWNER_EDIT
 from qualify_api.creative.media import MediaOutcome
 from qualify_api.creative.service import ContentService
@@ -101,6 +111,8 @@ class Piece:
             self.edit(texts)
         assert len(_layers(self.w, self.draft)) == layers
         after = _state(self.w, self.draft)
+        for state in (before, after):
+            state.params.pop(CHECKED_KEY, None)  # what the checker read, for the next time
         assert (after.key, after.status, after.params) == (before.key, before.status, before.params)
         return str(said.value)
 
@@ -186,6 +198,7 @@ def test_new_words_are_drawn_with_everything_the_piece_pinned(piece: Piece, monk
         assert getattr(edited, pin) == getattr(root, pin), pin
     assert edited.spec == {**drawn_before, "content": expected}
     now = _state(w, piece.draft)
+    assert f"/{edited.id}/" in now.key  # a change never writes over another one's file
     assert now.key != first.key and piece.scene.files.files[now.key].startswith(b"styled:")
     assert first.key in piece.scene.files.files  # the version before is not touched
     kept = ("composer", "catalog_price_label", "price_status", "base_sha256", "printed")
@@ -243,6 +256,9 @@ def test_an_edit_draws_the_cutout_the_piece_was_made_with(world, monkeypatch) ->
         ({BODY: "Escribe al 300 123 4567."}, "Texto: no escribas teléfonos."),
         ({BODY: "Mira www.ejemplo.com hoy."}, "Texto: no uses símbolos como"),
         ({BODY: "Con [asiento] ancho."}, "Texto: no uses símbolos como"),
+        ({LINE_1: "Silla|Nogal", LINE_2: "ya"}, "Título: no uses símbolos como"),
+        ({LINE_2: "para|leer"}, "Título: no uses símbolos como"),
+        ({BIG: "4|5"}, "Sello: no uses símbolos como"),
         ({BIG: ""}, "Sello: escribe también el texto grande, o deja los dos vacíos."),
         ({LINE_1: "¡Silla!", LINE_2: "¡Nogal!"}, "«¡…!»"),
         (
@@ -354,7 +370,212 @@ def test_a_file_that_is_gone_is_said(piece: Piece, role: str, said: str) -> None
     assert said in piece.refused({LINE_2: "para ti"})
 
 
+def test_a_file_the_layer_does_not_know_where_to_find_offers_nothing(
+    piece: Piece, monkeypatch
+) -> None:
+    real = text_edit.leaf_of
+
+    def without_a_key(session: Any, **where: Any) -> Any:
+        leaf = real(session, **where)
+        session.expunge(leaf)  # a layer is never rewritten
+        files = copy.deepcopy(leaf.spec["files"])
+        next(iter(files.values()))["key"] = None
+        leaf.spec = {**leaf.spec, "files": files}
+        return leaf
+
+    monkeypatch.setattr(text_edit, "leaf_of", without_a_key)
+    assert _shown(piece.service, piece.w, piece.draft) == ()
+    assert piece.refused({LINE_2: "para ti"}) == text_edit.NOT_NOW_TEXT
+
+
+def test_the_photos_of_the_style_are_drawn_and_said_when_gone(piece: Piece, monkeypatch) -> None:
+    photo, key = str(uuid4()), "t/style/pattern.png"
+    slide = _slide(piece)
+    design = SimpleNamespace(document={"background": {"image": f"asset://{photo}"}})
+    context = SimpleNamespace(files=lambda *_: {photo: key})
+    monkeypatch.setattr(piece.scene.producer, "_style_context", context, raising=False)
+    piece.scene.files.files[key] = b"\x89PNG\r\n\x1a\n a pattern"
+    read = style_text_edit._files(piece.scene.producer, piece.w.tenant, slide, design)
+    assert read[photo] == (piece.scene.files.files[key], "image/png")
+
+    def gone(*_: Any) -> Any:
+        raise StyleAssetGone("the style draws a medium that is gone")
+
+    for broken in ("file", "medium"):
+        if broken == "file":
+            del piece.scene.files.files[key]
+        else:
+            context.files = gone
+        with pytest.raises(text_edit.TextEditRefused, match="una de las fotos del diseño"):
+            style_text_edit._files(piece.scene.producer, piece.w.tenant, slide, design)
+
+
+# -- what proves a text ------------------------------------------------------------------------
+
+
+def _slide(piece: Piece) -> Any:
+    with tenant_session(piece.w.tenant) as session:
+        return text_edit._slides(session, session.get(orm.ContentDraft, piece.draft))[0]
+
+
+def _data(piece: Piece, **brief: Any) -> dict[str, Any]:
+    producer, slide = piece.scene.producer, _slide(piece)
+    design = style_text_edit.read_design(producer, piece.w.tenant, slide)
+    said = piece.scene.brief.model_copy(update=brief)
+    return style_text_edit._evidence(producer, piece.w.tenant, slide, design, said)[0]
+
+
+def test_a_topic_written_by_the_model_proves_nothing(piece: Piece) -> None:
+    topic = "Envío gratis a todo el país"
+    assert piece.scene.brief.product_ref
+    assert topic not in str(_data(piece, topic=topic))
+    assert topic in str(_data(piece, topic=topic, product_ref=None))  # the owner's own words
+
+
+def test_the_price_that_proves_is_the_one_printed(piece: Piece) -> None:
+    printed = _state(piece.w, piece.draft).params["catalog_price_label"]
+    with tenant_session(piece.w.tenant) as session:
+        session.scalar(select(BrandProduct)).price_amount = Decimal("30000")
+    assert style_check.PRICE in (data := _data(piece))
+    assert printed in str(data[style_check.PRICE])
+
+
+def test_the_drawing_is_judged_with_the_library_the_piece_was_made_with(
+    piece: Piece, monkeypatch
+) -> None:
+    judged: list[Any] = []
+    real = style_text_edit.check_render
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        judged.append(kwargs["library_version"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(style_text_edit, "check_render", spy)
+    assert piece.edit({LINE_2: "para ti"}).changed
+    assert judged == [piece.layer.recipe_library_version] and judged[0]
+
+
+def test_the_render_service_is_asked_for_a_new_job_after_a_failed_one(monkeypatch) -> None:
+    asked: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        style_text_edit, "compose_brand_still", lambda *_, **kwargs: asked.append(kwargs)
+    )
+    client = SimpleNamespace(bounded=lambda seconds: ("bounded", seconds))
+    producer = SimpleNamespace(_remotion=SimpleNamespace(client=client))
+    style_text_edit._composer(producer)(SimpleNamespace(), lambda _ref: None)
+    assert asked[0]["renew_failed"] is True
+    assert asked[0]["timeout_seconds"] == text_edit.RENDER_WAIT_SECONDS
+
+
+# -- what a check costs --------------------------------------------------------------------------
+
+_CLAIM = "Envío gratis a todo el país."
+
+
+def test_a_check_is_booked_to_its_publication(piece: Piece, monkeypatch) -> None:
+    rows: list[Any] = []
+    monkeypatch.setattr(claude_tools, "_consumption_sink", rows.append)
+    piece.edit({LINE_2: "para ti"})
+    [row] = rows
+    assert row.attribution.draft_id == piece.draft and row.cost_usd > 0
+    booked: list[dict[str, Any]] = []
+    monkeypatch.setattr("qualify_api.consumption.record_now", lambda **k: booked.append(k))
+    claude_tools.ledger_sink(row)
+    assert booked[0]["metadata"]["draft_id"] == str(piece.draft)
+
+
+def test_a_check_has_a_ceiling(piece: Piece, monkeypatch) -> None:
+    monkeypatch.setattr(style_text_edit, "CHECK_BUDGET_USD", Decimal("0.000001"))
+    assert piece.refused({LINE_2: "para ti"}) == style_text_edit.NOT_CHECKED_TEXT
+    assert piece.haiku.checks == []
+
+
+def test_the_same_words_are_read_once_and_judged_with_the_data_of_now(piece: Piece) -> None:
+    for _tap in range(3):
+        assert "no está en los datos de tu negocio" in piece.refused({BODY: _CLAIM})
+    assert len(piece.haiku.checks) == 1
+    # the owner adds it to the product, as the refusal says, and saves again: nothing more is paid
+    with tenant_session(piece.w.tenant) as session:
+        session.scalar(select(BrandProduct)).description += f" {_CLAIM}"
+    assert piece.edit({BODY: _CLAIM}).changed and len(piece.haiku.checks) == 1
+    params = _state(piece.w, piece.draft).params
+    assert Decimal(params["text_check"]["cost_usd"]) == 0
+    # it goes on with the image: back to the first words, and to these again
+    first = "Con asiento ancho y respaldo curvo."
+    assert piece.edit({BODY: first}).changed and len(piece.haiku.checks) == 2
+    assert piece.edit({BODY: _CLAIM}).changed and len(piece.haiku.checks) == 2
+
+
+def test_only_the_words_nobody_asked_about_are_paid(piece: Piece) -> None:
+    piece.refused({BODY: _CLAIM})
+    piece.refused({BODY: _CLAIM, LINE_2: "para ti"})
+    assert [list(c["tools"][0]["input_schema"]["properties"]) for c in piece.haiku.checks] == [
+        ["product__description"],
+        ["product__title"],
+    ]
+
+
+def test_another_checker_reads_them_again(piece: Piece, monkeypatch) -> None:
+    piece.refused({BODY: _CLAIM})
+    monkeypatch.setattr(style_checked_texts, "reader", lambda: "another prompt")
+    piece.refused({BODY: _CLAIM})
+    assert len(piece.haiku.checks) == 2
+
+
+def test_taps_at_the_same_time_pay_one_check(piece: Piece) -> None:
+    said: list[str] = []
+    real = piece.haiku.check
+
+    def slow(kwargs: Any) -> Any:
+        for _tap in range(2):  # while the first is being answered
+            with pytest.raises(text_edit.TextEditRefused) as refused:
+                piece.edit({LINE_2: "para ti"})
+            said.append(str(refused.value))
+        return real(kwargs)
+
+    piece.haiku.check = slow
+    assert piece.edit({LINE_2: "para ti"}).changed
+    assert said == [style_text_edit.BEING_CHECKED_TEXT] * 2
+    assert len(piece.haiku.checks) == len(piece.still.requests) == 1
+
+
+def test_a_check_that_died_blocks_its_words_only_for_a_while(piece: Piece, monkeypatch) -> None:
+    asset, texts = _slide(piece).asset_id, {"product__title": "Silla Nogal para ti"}
+    claim = style_checked_texts.claim
+    assert claim(piece.w.tenant, asset, texts, seconds=60) == {}
+    assert piece.refused({LINE_2: "para ti"}) == style_text_edit.BEING_CHECKED_TEXT
+    later = datetime.now(UTC) + timedelta(seconds=61)
+    monkeypatch.setattr(
+        style_checked_texts,
+        "datetime",
+        SimpleNamespace(now=lambda _zone: later, fromisoformat=datetime.fromisoformat),
+    )
+    assert piece.edit({LINE_2: "para ti"}).changed
+
+
+def test_an_image_keeps_only_its_newest_texts(piece: Piece, monkeypatch) -> None:
+    monkeypatch.setattr(style_checked_texts, "_KEPT", 2)
+    for words in ("para ti", "para leer hoy", "para leer"):
+        assert piece.edit({LINE_2: words}).changed
+    assert len(_state(piece.w, piece.draft).params[CHECKED_KEY]) == 2
+
+
 # -- the approval, the calendar, the repeated tap ---------------------------------------------
+
+
+def test_the_planner_says_what_the_image_missed(piece: Piece) -> None:
+    from qualify_api.planner.draft_post_reader import DraftPostReader
+
+    def note() -> str:
+        found = DraftPostReader().get_many(tenant_id=piece.w.tenant, post_ids=[piece.draft])
+        return found[piece.draft].style_note
+
+    assert note() == ""
+    missed = style_run.StyleFallback(style_run.NO_RECIPE).params()
+    with tenant_session(piece.w.tenant) as session:
+        image = session.scalar(select(orm.ImageAsset).where(orm.ImageAsset.draft_id == piece.draft))
+        image.params = {**image.params, **missed}
+    assert note() == style_notices.NO_DESIGN_TEXT
 
 
 def test_an_approved_piece_goes_back_and_keeps_its_date(piece: Piece) -> None:

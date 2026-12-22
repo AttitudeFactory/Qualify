@@ -295,7 +295,9 @@ class Shop:
         """`(key, params, sha256 of the stored file)` of the publication's image."""
         [item] = self.detail(draft).media
         data = (Path(os.environ["QUALIFY_OBJECT_STORE_DIR"]) / item.object_key).read_bytes()
-        return item.object_key, dict(item.params), hashlib.sha256(data).hexdigest()
+        # without what the text checker read: it is kept for the next time, also when it refuses
+        params = {k: v for k, v in item.params.items() if k != "text_checks"}
+        return item.object_key, params, hashlib.sha256(data).hexdigest()
 
     def pins(self, draft: UUID) -> list[tuple[Any, ...]]:
         from qualify_api.creative.models import PieceLayer
@@ -347,6 +349,7 @@ class Screen:
 
     def whole(self, shape: str) -> None:
         """The image is seen whole, named by its real shape, and «Aprobar» can be tapped."""
+        self.loaded()
         box, real = self.page.locator(".q-rv-stage img").first.evaluate(
             "i => [i.getBoundingClientRect(), [i.naturalWidth, i.naturalHeight]]"
         )

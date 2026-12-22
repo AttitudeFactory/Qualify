@@ -88,6 +88,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
     compose_params,
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
+from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
 from qualify_api.creative.layer_store import OWNER_EDIT, append_layer, leaf_of
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
 from qualify_api.planner.fsm import EventStatus, EventTrigger
@@ -859,6 +860,8 @@ def _write(
         removed = _unschedule(events)  # none, unless the hold ran out and it was approved
         remembered = [*(current.get(UNSCHEDULED_KEY) or ()), *removed]
         params = {k: v for k, v in params.items() if k not in (UNSCHEDULED_KEY, HOLD_KEY)}
+        if CHECKED_KEY in current:  # answered after the slide was read
+            params[CHECKED_KEY] = current[CHECKED_KEY]
         if remembered:
             params[UNSCHEDULED_KEY] = remembered
         if draft.preview_key == asset.object_key:
@@ -934,6 +937,7 @@ class _StyledChange(_LayerChange):
         self.edit = self.styled.new_edit(
             self.producer,
             tenant_id=self.tenant_id,
+            draft_id=self.draft_id,
             slide=self.slide,
             design=self.design,
             texts=texts,

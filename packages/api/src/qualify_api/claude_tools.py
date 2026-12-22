@@ -192,6 +192,8 @@ class Attribution:
     feature: str
     brand_id: UUID | None = None
     prompt_version: str | None = None
+    #: The publication the call is about, when there is one.
+    draft_id: UUID | None = None
 
     def __post_init__(self) -> None:
         if not self.feature or not self.feature.strip():
@@ -210,6 +212,7 @@ class Attribution:
             ("feature", feature),
             ("brand_id", None),
             ("prompt_version", prompt_version),
+            ("draft_id", None),
         ):
             object.__setattr__(made, name, value)
         return made
@@ -273,6 +276,8 @@ def ledger_sink(record: ClaudeConsumption) -> None:
         "model_revision": record.model_revision,
         "prompt_version": attribution.prompt_version,
     }
+    if attribution.draft_id is not None:
+        metadata["draft_id"] = str(attribution.draft_id)
     if not record.priced:
         metadata["unpriced"] = True
     if attribution.tenant_id is None:

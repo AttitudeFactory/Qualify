@@ -11,7 +11,8 @@ module only knows what a STYLED one is made of.
   stay as printed.
 - **Checked before anything is held or drawn**, cheapest first: lengths and the rules of a free
   text, the fit in the design (`content_problems`), and last the text checker (`style_check`,
-  Haiku, one call for the texts that changed). What it cannot prove with the owner's saved data
+  Haiku, one call for the texts that changed and nobody asked about before:
+  `style_checked_texts`). What it cannot prove with the owner's saved data
   goes back to the owner with the phrase quoted; without its answer nothing changes.
 - **No image model and no creation.** The owner's words are never rewritten (founder D1).
 """
@@ -63,15 +64,15 @@ from qualify_api.claude_tools import (
     default_client,
 )
 from qualify_api.creative.brand_style import StyleAssetGone, StyleVersion
-from qualify_api.creative.image_pipeline import layer_run, text_edit
+from qualify_api.creative.image_pipeline import layer_run, style_checked_texts, text_edit
 from qualify_api.creative.image_pipeline.base import _image_type
 from qualify_api.creative.image_pipeline.compose_run import RenderUnavailable, _kind
 from qualify_api.creative.image_pipeline.layer import FEATURE, LayerRequest, SlideInput
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
-    CheckResult,
-    check_texts,
+    judge,
+    listed_phrases,
 )
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
@@ -96,6 +97,8 @@ logger = logging.getLogger(__name__)
 CHECK_BUDGET_USD = Decimal("0.01")
 #: The owner waits for the check: one short try and one more.
 CHECK_SECONDS = 15.0
+#: How long the same words wait for that answer: its two tries, and room for the write.
+_ASKING_SECONDS = 2 * CHECK_SECONDS + 10
 
 #: What the owner reads (qualify-copy-es).
 _NAMES = {
@@ -116,6 +119,7 @@ NOT_CHECKED_TEXT = (
     "No pudimos revisar tu texto ahora. Tu publicación sigue como estaba. "
     "Inténtalo de nuevo en unos minutos."
 )
+BEING_CHECKED_TEXT = "Ya estamos revisando ese texto. Espera un momento."
 NOT_DRAWN_TEXT = (
     "No pudimos dibujar la imagen con ese texto. Tu publicación sigue como estaba. "
     "Prueba con otro texto."
@@ -268,17 +272,18 @@ def prints_facts(design: Design, spec: Mapping[str, Any]) -> bool:
 
 def with_texts(
     design: Design, spec: Mapping[str, Any], texts: Mapping[str, str]
-) -> tuple[dict[str, Any], tuple[Slot, ...]]:
-    """The content with the owner's words, and the slots that changed."""
-    content, changed = copy.deepcopy(dict(spec["content"])), []
+) -> tuple[dict[str, Any], dict[Slot, tuple[str, ...]]]:
+    """The content with the owner's words, and the slots that changed with the lines typed."""
+    content = copy.deepcopy(dict(spec["content"]))
+    changed: dict[Slot, tuple[str, ...]] = {}
     for slot in design.slots.written:
         before = _parts(slot, _at(content, slot.path))
         after = tuple(_clean(texts.get(_field(slot, i), old)) for i, old in enumerate(before))
         if after == before:
             continue
-        changed.append(slot)
+        changed[slot] = after
         _put(content, slot.path, _value(slot, after))
-    return content, tuple(changed)
+    return content, changed
 
 
 def _put(content: dict[str, Any], path: str, value: Any) -> None:
@@ -295,9 +300,10 @@ def _put(content: dict[str, Any], path: str, value: Any) -> None:
 # -- may the owner's words go on the image? -------------------------------------------------
 
 
-def _own_problems(slot: Slot, name: str, value: Any, products: Sequence[str]) -> list[str]:
-    """What is wrong with one changed text by itself, for free."""
-    parts = _parts(slot, value)
+def _own_problems(
+    slot: Slot, name: str, parts: Sequence[str], products: Sequence[str]
+) -> list[str]:
+    """What is wrong with one changed text by itself, for free: its lines as they were typed."""
     if slot.kind is SlotKind.HEADLINE and not any(parts):
         return [NEEDS_TITLE_TEXT]
     if slot.kind is SlotKind.SEAL and parts[1] and not parts[0]:
@@ -308,8 +314,9 @@ def _own_problems(slot: Slot, name: str, value: Any, products: Sequence[str]) ->
         if len(text) > limit:
             part = _NAMES[slot.kind][i] if i < len(_NAMES[slot.kind]) else name
             out.append(f"{part}: admite como máximo {limit} caracteres.")
-    whole = _joined(slot, value) if value else ""
-    if _MARKUP.search(whole) or _LINK.search(whole):
+    whole = _joined(slot, value) if (value := _value(slot, parts)) else ""
+    # line by line: a title is kept as «line|line», where a «|» of the owner's would not show
+    if any(_MARKUP.search(text) or _LINK.search(text) for text in (*parts, whole)):
         out.append(f"{name}: {MARKUP_TEXT}")
     # «Combo 2 dólares» is that product's name and «6 cuotas» a count: neither is a price
     words = re.sub(r"\b\d{1,2} cuotas?\b", ".", " ".join(masked(whole, products)))
@@ -399,43 +406,58 @@ def _client() -> Any:
     return client.with_options(timeout=CHECK_SECONDS, max_retries=1)
 
 
-def _checked(
-    producer: Any,
-    tenant_id: UUID,
-    slide: _Slide,
-    texts: Mapping[str, str],
-    evidence: Mapping[str, Any],
-) -> tuple[CheckResult, dict[str, str]]:
-    """The checker's answer and what it cost. `TextEditRefused` when it did not answer."""
+def _read_by_checker(
+    producer: Any, tenant_id: UUID, draft_id: UUID, slide: _Slide, texts: Mapping[str, str]
+) -> tuple[dict[str, style_checked_texts.Listed], dict[str, str]]:
+    """What the checker reads in each text, and what it cost now: nothing for the texts of this
+    image it already read. `TextEditRefused` when it did not answer."""
     if not texts:
-        return CheckResult(), {}
+        return {}, {}
+    try:
+        known = style_checked_texts.claim(tenant_id, slide.asset_id, texts, seconds=_ASKING_SECONDS)
+    except style_checked_texts.BeingChecked as exc:
+        raise text_edit.TextEditRefused(BEING_CHECKED_TEXT) from exc
+    asked = {slot: text for slot, text in texts.items() if slot not in known}
+    spent, listed = Decimal(0), None
+    try:
+        if asked:
+            listed, spent = _ask(producer, tenant_id, draft_id, slide, asked)
+    finally:
+        if asked:
+            try:
+                style_checked_texts.settle(tenant_id, slide.asset_id, asked, listed)
+            except Exception:  # noqa: BLE001 - the same words would be paid again, no more
+                logger.warning("a text check was not kept", exc_info=True)
+    return known | (listed or {}), {
+        "model_id": CHECK_MODEL.model_id,
+        "prompt_version": CHECK_PROMPT_VERSION,
+        "cost_usd": str(spent),
+    }
+
+
+def _ask(
+    producer: Any, tenant_id: UUID, draft_id: UUID, slide: _Slide, texts: Mapping[str, str]
+) -> tuple[dict[str, style_checked_texts.Listed], Decimal]:
+    """The paid call. `TextEditRefused` without a complete answer."""
     budget, meter = DollarMeter(CHECK_BUDGET_USD), Meter(CHECK_MODEL)
     try:
         client = (getattr(producer, "_text_check_client", None) or _client)()
     except Exception as exc:  # noqa: BLE001 - no key: nothing can be checked
         logger.warning("text check unavailable: %s", type(exc).__name__)
         raise text_edit.TextEditRefused(NOT_CHECKED_TEXT) from exc
-    found = check_texts(
-        texts,
-        evidence,
-        client=client,
-        attribution=Attribution(
-            tenant_id=tenant_id,
-            brand_id=slide.brand_id,
-            feature=FEATURE,
-            prompt_version=CHECK_PROMPT_VERSION,
-        ),
-        budget=budget,
-        meter=meter,
+    attribution = Attribution(
+        tenant_id=tenant_id,
+        brand_id=slide.brand_id,
+        feature=FEATURE,
+        prompt_version=CHECK_PROMPT_VERSION,
+        draft_id=draft_id,
     )
-    if found.error is not None:
-        logger.warning("text check failed: %s", type(found.error).__name__)
-        raise text_edit.TextEditRefused(NOT_CHECKED_TEXT) from found.error
-    return found, {
-        "model_id": CHECK_MODEL.model_id,
-        "prompt_version": CHECK_PROMPT_VERSION,
-        "cost_usd": str(found.cost_usd),
-    }
+    try:
+        listed = listed_phrases(texts, client, attribution, budget, meter)
+    except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked
+        logger.warning("text check failed: %s", type(exc).__name__)
+        raise text_edit.TextEditRefused(NOT_CHECKED_TEXT) from exc
+    return listed, budget.spent_usd
 
 
 def _quoted(text: str, claims: Sequence[str]) -> list[str]:
@@ -480,6 +502,7 @@ def new_edit(
     producer: MediaProducer,
     *,
     tenant_id: UUID,
+    draft_id: UUID,
     slide: _Slide,
     design: Design,
     texts: Mapping[str, str],
@@ -495,8 +518,8 @@ def new_edit(
     evidence, products, described = _evidence(producer, tenant_id, slide, design, brief)
     problems = [
         problem
-        for slot in changed
-        for problem in _own_problems(slot, names[slot.path], _at(content, slot.path), products)
+        for slot, parts in changed.items()
+        for problem in _own_problems(slot, names[slot.path], parts, products)
     ]
     most = 1 if design.system.tone.exclamations else 0
     said = _exclamations(design, content)
@@ -505,16 +528,16 @@ def new_edit(
     joined = {s: _joined(s, value) for s in design.slots.written if (value := _at(content, s.path))}
     problems += text_edit.forbidden_words(joined.values(), kit)
     if not problems:
-        unfit = _fit(design, slide.spec["content"], content, changed)
+        unfit = _fit(design, slide.spec["content"], content, tuple(changed))
         problems += [f"{names[slot.path]}: {_TOO_LONG}" for slot in unfit]
     if problems:
         raise text_edit.TextEditRefused(" ".join(problems))
     asked = {_key(s): (s, joined[s]) for s in changed if s in joined}
-    verdicts, check = _checked(
-        producer, tenant_id, slide, {k: text for k, (_, text) in asked.items()}, evidence
+    listed, check = _read_by_checker(
+        producer, tenant_id, draft_id, slide, {k: text for k, (_, text) in asked.items()}
     )
     for key, (slot, text) in asked.items():
-        verdict = verdicts.texts[key]
+        verdict = judge(text, listed[key], evidence)
         if verdict.accepted:
             continue
         claims = [c.text for c in verdict.claims if c.datum is None]
@@ -534,7 +557,7 @@ def new_edit(
         recipe_library_version=slide.recipe_library_version,
         cutout_id=slide.cutout_id,
     )
-    return Edit(layer, changed, design, check)
+    return Edit(layer, tuple(changed), design, check)
 
 
 # -- drawing it ------------------------------------------------------------------------------

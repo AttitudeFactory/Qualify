@@ -380,8 +380,8 @@ ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
   en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
   pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
   `does_not_fit`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
-  `render_failed`, `failed` o `switched_off` (§ paso 3). Dos casos no son del estilo: con el servicio de render caído la pieza
-  espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
+  `render_failed`, `failed` o `switched_off` (adenda del paso 3). Dos casos no son del estilo: con el
+  servicio de render caído la pieza espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
   hoy no vuelve al estilo en otra pasada.
 - **Si el dueño pide otra versión de una pieza que tiene el estilo y el estilo falla, la que ve se
   queda** y se le devuelve la creación: nunca la reemplaza la pieza de hoy. El dueño lee que esa vez no
@@ -419,7 +419,11 @@ lo que sigue es *(nuestro)*.
   revisor no responde, no se cambia nada: nunca se dibuja un texto sin revisar.
 - **Costo para el dueño:** 0 creaciones y ninguna imagen generada. El revisor sí
   gasta: como máximo US$0,01 por cambio (unos US$0,001 por llamada [H]), registrado como el resto de
-  las llamadas a Claude.
+  las llamadas a Claude, con la publicación a la que pertenece (`metadata.draft_id`).
+- **Lo ya revisado no se paga otra vez.** Lo que el revisor leyó en cada texto queda junto a la imagen
+  (`image_assets.params.text_checks`, los 40 textos más nuevos) y el código lo juzga de nuevo, gratis,
+  con los datos de hoy: así pasa la frase que el dueño acaba de agregar a su producto. Dos toques a la
+  vez pagan una revisión. **Falta un tope diario por publicación:** el número lo decide el fundador.
 - **Más estricto que `layer_still`:** una afirmación cierta del dueño que no está en los datos de su
   negocio se rechaza y se le dice dónde agregarla.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
