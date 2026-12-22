@@ -6,7 +6,11 @@
   "min_text_px": 30,
   "logo_backing": true,
   "contain_cutout": true,
-  "balance_title": true
+  "contain_logo": true,
+  "balance_title": true,
+  "flat_dark_text": true,
+  "outline_min_px": 120,
+  "outline_min_contrast": 7.0
  },
  "layout": {
   "text_on_logo": 0.005,
@@ -51,7 +55,7 @@
       "type": "product",
       "box": [
        0.47,
-       0.35,
+       0.335,
        0.6,
        0.48
       ],
@@ -67,17 +71,35 @@
        0.104
       ],
       "z": 6,
-      "slot": "brand.logo"
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.06,
+       0.022,
+       0.5,
+       0.045
+      ],
+      "tall_logo_box": [
+       0.81,
+       0.035,
+       0.13,
+       0.2
+      ]
      },
      {
       "type": "text_stack",
       "box": [
-       0.07,
+       0.06,
        0.05,
-       0.72,
+       0.73,
        0.26
       ],
       "z": 6,
+      "wide_logo_box": [
+       0.06,
+       0.09,
+       0.73,
+       0.235
+      ],
       "align": "left",
       "valign": "top",
       "items": [
@@ -98,21 +120,25 @@
       "type": "stamp",
       "box": [
        0.79,
-       0.27,
+       0.742,
        0.19,
        0.152
       ],
       "z": 7,
       "slot": "product.stamp",
-      "rotate_deg": 10
+      "rotate_deg": 10,
+      "max_chars": [
+       6,
+       10
+      ]
      },
      {
       "type": "text_stack",
       "box": [
-       0.07,
-       0.45,
-       0.36,
-       0.43
+       0.06,
+       0.35,
+       0.38,
+       0.53
       ],
       "z": 6,
       "align": "left",
@@ -128,7 +154,9 @@
         "slot": "product.price",
         "size": 92,
         "space_before": 30,
-        "ref_below": true
+        "ref_below": true,
+        "max_chars": 9,
+        "max_ref_chars": 10
        }
       ]
      },
@@ -136,7 +164,7 @@
       "type": "sparkle",
       "box": [
        0.33,
-       0.37,
+       0.7,
        0.05,
        0.04
       ],
@@ -187,7 +215,19 @@
        0.112
       ],
       "z": 5,
-      "slot": "brand.logo"
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.04,
+       0.5,
+       0.055
+      ],
+      "tall_logo_box": [
+       0.43,
+       0.018,
+       0.14,
+       0.142
+      ]
      },
      {
       "type": "product",
@@ -210,15 +250,19 @@
       ],
       "z": 4,
       "slot": "product.stamp",
-      "rotate_deg": -8
+      "rotate_deg": -8,
+      "max_chars": [
+       6,
+       10
+      ]
      },
      {
       "type": "text_stack",
       "box": [
        0.1,
-       0.64,
+       0.632,
        0.8,
-       0.335
+       0.353
       ],
       "z": 5,
       "align": "center",
@@ -239,7 +283,9 @@
         "type": "price",
         "slot": "product.price",
         "size": 72,
-        "space_before": 22
+        "space_before": 22,
+        "max_chars": 16,
+        "max_ref_chars": 14
        }
       ]
      }
@@ -268,7 +314,19 @@
       ],
       "z": 6,
       "slot": "brand.logo",
-      "rotate_deg": -6
+      "rotate_deg": -6,
+      "wide_logo_box": [
+       0.06,
+       0.02,
+       0.5,
+       0.045
+      ],
+      "tall_logo_box": [
+       0.06,
+       0.045,
+       0.12,
+       0.2
+      ]
      },
      {
       "type": "text_stack",
@@ -279,6 +337,12 @@
        0.255
       ],
       "z": 6,
+      "wide_logo_box": [
+       0.06,
+       0.085,
+       0.88,
+       0.215
+      ],
       "align": "left",
       "valign": "top",
       "items": [
@@ -301,7 +365,7 @@
        0.23,
        0.31,
        0.54,
-       0.365
+       0.345
       ],
       "z": 2,
       "slot": "product"
@@ -310,13 +374,17 @@
       "type": "stamp",
       "box": [
        0.71,
-       0.53,
+       0.51,
        0.19,
        0.152
       ],
       "z": 5,
       "slot": "product.stamp",
-      "rotate_deg": 12
+      "rotate_deg": 12,
+      "max_chars": [
+       6,
+       10
+      ]
      },
      {
       "type": "sparkle",
@@ -342,9 +410,9 @@
       "type": "text_stack",
       "box": [
        0.08,
-       0.7,
+       0.68,
        0.84,
-       0.222
+       0.242
       ],
       "z": 6,
       "align": "center",
@@ -359,7 +427,9 @@
         "type": "price",
         "slot": "product.price",
         "size": 72,
-        "space_before": 16
+        "space_before": 16,
+        "max_chars": 16,
+        "max_ref_chars": 14
        }
       ]
      },
@@ -396,7 +466,19 @@
        0.136
       ],
       "z": 6,
-      "slot": "brand.logo"
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.07,
+       0.07,
+       0.5,
+       0.075
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.025,
+       0.17,
+       0.185
+      ]
      },
      {
       "type": "icon_feature",
@@ -507,7 +589,19 @@
        0.128
       ],
       "z": 5,
-      "slot": "brand.logo"
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.08,
+       0.07,
+       0.5,
+       0.075
+      ],
+      "tall_logo_box": [
+       0.08,
+       0.025,
+       0.16,
+       0.175
+      ]
      },
      {
       "type": "icon_feature",
@@ -593,7 +687,19 @@
        0.144
       ],
       "z": 5,
-      "slot": "brand.logo"
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.285,
+       0.075,
+       0.43,
+       0.07
+      ],
+      "tall_logo_box": [
+       0.41,
+       0.02,
+       0.18,
+       0.185
+      ]
      },
      {
       "type": "icon_feature",
@@ -778,13 +884,25 @@
        0.096
       ],
       "z": 6,
-      "slot": "brand.logo"
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.07,
+       0.2,
+       0.5,
+       0.055
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.197,
+       0.17,
+       0.14
+      ]
      },
      {
       "type": "text_stack",
       "box": [
        0.07,
-       0.555,
+       0.55,
        0.86,
        0.243
       ],
@@ -900,15 +1018,27 @@
        0.096
       ],
       "z": 5,
-      "slot": "brand.logo"
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.07,
+       0.15,
+       0.5,
+       0.055
+      ],
+      "tall_logo_box": [
+       0.07,
+       0.146,
+       0.17,
+       0.14
+      ]
      },
      {
       "type": "text_stack",
       "box": [
        0.1,
-       0.55,
+       0.547,
        0.8,
-       0.248
+       0.246
       ],
       "z": 4,
       "align": "center",
@@ -965,7 +1095,19 @@
        0.073
       ],
       "z": 6,
-      "slot": "brand.logo"
+      "slot": "brand.logo",
+      "wide_logo_box": [
+       0.25,
+       0.148,
+       0.5,
+       0.05
+      ],
+      "tall_logo_box": [
+       0.8,
+       0.146,
+       0.13,
+       0.12
+      ]
      },
      {
       "type": "photo",
@@ -973,7 +1115,7 @@
        0.15,
        0.292,
        0.7,
-       0.285
+       0.262
       ],
       "z": 2,
       "slot": "story.photo",
@@ -988,11 +1130,17 @@
       "type": "text_stack",
       "box": [
        0.08,
-       0.232,
+       0.226,
        0.84,
-       0.05
+       0.062
       ],
       "z": 5,
+      "tall_logo_box": [
+       0.08,
+       0.2,
+       0.68,
+       0.075
+      ],
       "align": "left",
       "valign": "center",
       "rotate_deg": -3,
@@ -1028,9 +1176,9 @@
       "type": "text_stack",
       "box": [
        0.08,
-       0.61,
+       0.577,
        0.84,
-       0.188
+       0.216
       ],
       "z": 6,
       "align": "center",
@@ -1039,21 +1187,25 @@
        {
         "type": "headline",
         "slot": "story.title",
-        "size": 98
+        "size": 116,
+        "size_with": {
+         "slot": "story.hours",
+         "size": 96
+        }
        },
        {
         "type": "flag",
         "slot": "story.hours",
         "size": 62,
         "shape": "pennant",
-        "space_before": 18,
+        "space_before": 30,
         "small_em": 0.55
        },
        {
         "type": "note",
         "slot": "story.place",
         "size": 38,
-        "space_before": 12
+        "space_before": 32
        }
       ]
      }

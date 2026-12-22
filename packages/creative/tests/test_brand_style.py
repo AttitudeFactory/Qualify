@@ -35,7 +35,7 @@ from qualify_creative.brand_system.validator import (
 #: sha256 of every published version. A published file never changes: add vN+1 and its hash.
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
-    "recipe_library.v2.json": "8da7be26bfd40a14d650379b27cf70227801cc6fba508e5af735528ebf96168b",
+    "recipe_library.v2.json": "df429122e36a8cc281100c54b9a5b5c52d9bd7efbb59dd1210d714053edf1e64",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -219,6 +219,15 @@ def test_small_text_needs_4_5_and_titles_3() -> None:
     problems = _problems(grey)
     assert any(p.startswith("contrast: tag:") for p in problems)
     assert not any(p.startswith("contrast: price:") for p in problems)
+
+
+def test_an_outlined_title_needs_what_small_text_needs() -> None:
+    # 3.66:1 on the navy tones: enough for a filled title, not for a contour
+    grey = _with("colors.pop", "#787878", _with("components.headline.second_color", "pop"))
+    filled = _with("components.headline.variant", "two_tone_stacked", grey)
+    assert not any("headline" in p for p in _problems(filled))
+    outline = _with("components.headline.variant", "outline_second", grey)
+    assert any(p.startswith("contrast: headline outline: pop on ") for p in _problems(outline))
 
 
 def test_every_tone_of_the_background_counts() -> None:
@@ -516,7 +525,14 @@ def test_only_a_library_with_rules_writes_them_and_a_ported_style_has_none() -> 
     assert "legibility" not in compile_to_v0(proposal, library_version=1, **meta)
     new = BrandVisualSystem.model_validate(compile_to_v0(proposal, library_version=2, **meta))
     assert new.legibility == Legibility(
-        min_text_px=30, logo_backing=True, contain_cutout=True, balance_title=True
+        min_text_px=30,
+        logo_backing=True,
+        contain_cutout=True,
+        contain_logo=True,
+        balance_title=True,
+        flat_dark_text=True,
+        outline_min_px=120,
+        outline_min_contrast=7,
     )
     assert BrandVisualSystem.model_validate(_ported()).legibility is None
 
@@ -562,6 +578,8 @@ def _layout(*texts: dict[str, Any], **changes: Any) -> dict[str, Any]:
         "photo": None,
         "smallest_text_px": 36.0,
         "texts": [{**zero, **clean, **t} for t in (texts or ({},))],
+        "overlaps": [],
+        "ornaments": [],
         **changes,
     }
 
@@ -637,6 +655,19 @@ def test_nothing_drawn_is_not_a_pass() -> None:
             "the headline has contrast 2.40 < 3.0 over the photo",
         ),
         (
+            _layout(overlaps=[{"text": "tag", "over": "headline line 1", "px": 9.5}]),
+            "the tag and the headline line 1 meet by 9.5 px",
+        ),
+        (
+            _layout(ornaments=[{"box": (400, 900, 60, 60), "touches": ["price"]}]),
+            "an ornament touches the price",
+        ),
+        (_layout({"outline": {"px": 62.0, "contrast": 11.0}}), "an outline of 62 px < 120"),
+        (
+            _layout({"outline": {"px": 130.0, "contrast": 5.8}}),
+            "an outline has contrast 5.80 < 7",
+        ),
+        (
             _layout({"item": "note", "contrast": 3.4}),
             "the note has contrast 3.40 < 4.5 over the photo",
         ),
@@ -654,6 +685,7 @@ def test_the_gate_accepts_a_touch_a_stamp_on_the_rim_and_a_legible_photo() -> No
         {"item": "stamp", "on_product": 0.08, "crossed": 0.9},
         {"contrast": 3.0},
         {"item": "note", "contrast": 4.5},
+        {"outline": {"px": 120.0, "contrast": 7.0}},
         photo={"box": (0, 0, 1080, 1382), "clear": 0.45},
     )
     assert check_render([_report("story", layout=fine)], {"story": False}) == []

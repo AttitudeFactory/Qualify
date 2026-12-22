@@ -36,6 +36,13 @@ class _Report(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class OutlineLayout(_Report):
+    """A line drawn only with its contour."""
+
+    px: float = Field(gt=0)
+    contrast: float = Field(description="Of the contour, with the worst tone behind it.")
+
+
 class TextLayout(_Report):
     """One text item as drawn. Shares are 0-1 of what each description names."""
 
@@ -48,6 +55,22 @@ class TextLayout(_Report):
     contrast: float | None = Field(
         default=None, description="Over a text_over photo: the least it can be."
     )
+    outline: OutlineLayout | None = None
+
+
+class OverlapLayout(_Report):
+    """Two texts whose ink meets: accents, tails and the shape behind each of them included."""
+
+    text: str
+    over: str
+    px: float = Field(gt=0, description="How deep.")
+
+
+class OrnamentLayout(_Report):
+    """An ornament still drawn: one that touches a text or the logo is left out."""
+
+    box: Box
+    touches: list[str]
 
 
 class PhotoLayout(_Report):
@@ -61,6 +84,8 @@ class PieceLayout(_Report):
     photo: PhotoLayout | None = Field(description="Only a photo that carries texts on purpose.")
     smallest_text_px: float | None
     texts: list[TextLayout]
+    overlaps: list[OverlapLayout]
+    ornaments: list[OrnamentLayout]
 
 
 class PieceReport(_Report):
@@ -101,8 +126,22 @@ def _layout_reasons(report: PieceReport, library: Library, limits: LayoutLimits)
         needed = limits.title_contrast if text.item in _LARGE else limits.text_contrast
         if text.contrast is not None and text.contrast < needed:
             yield f"the {text.item} has contrast {text.contrast:.2f} < {needed} over the photo"
+        rules = library.legibility
+        if text.outline and rules:
+            if text.outline.px < rules.outline_min_px:
+                yield f"an outline of {text.outline.px:g} px < {rules.outline_min_px}"
+            if text.outline.contrast < rules.outline_min_contrast:
+                yield (
+                    f"an outline has contrast {text.outline.contrast:.2f} "
+                    f"< {rules.outline_min_contrast:g}"
+                )
         if story and not _inside(text.box, top, bottom):
             yield f"the {text.item} leaves the safe zone of a story"
+    for pair in layout.overlaps:
+        yield f"the {pair.text} and the {pair.over} meet by {pair.px:g} px"
+    for ornament in layout.ornaments:
+        if ornament.touches:
+            yield f"an ornament touches the {', '.join(ornament.touches)}"
     if layout.photo is not None and layout.photo.clear < limits.clear_photo:
         yield f"only {layout.photo.clear:.0%} of the photo is in sight < {limits.clear_photo:.0%}"
 

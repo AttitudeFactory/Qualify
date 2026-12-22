@@ -171,6 +171,64 @@
           "title": "Box",
           "type": "array"
         },
+        "wide_logo_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The box when the logo is much wider than tall: the logo's own, or that of a block that makes room for it.",
+          "title": "Wide Logo Box"
+        },
+        "tall_logo_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The same when the logo is much taller than wide.",
+          "title": "Tall Logo Box"
+        },
         "align": {
           "default": "left",
           "enum": [
@@ -343,6 +401,29 @@
           "description": "photo: texts sit on it on purpose. The render measures their contrast and how much of the photo stays clear, instead of refusing the crossing.",
           "title": "Text Over",
           "type": "boolean"
+        },
+        "max_chars": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "stamp: the longest big and small lines drawn whole with any font of the closed list.",
+          "title": "Max Chars"
         },
         "colors": {
           "description": "glow/sun/sparkle: colour overrides.",
@@ -774,11 +855,39 @@
           "title": "Contain Cutout",
           "type": "boolean"
         },
+        "contain_logo": {
+          "default": false,
+          "description": "logo: whole inside its box, whatever its proportions.",
+          "title": "Contain Logo",
+          "type": "boolean"
+        },
         "balance_title": {
           "default": false,
-          "description": "headline: a title that would shrink below 60 % of its size to keep its split breaks where its two lines come out most even.",
+          "description": "headline: a title that would shrink below 60 % of its size to keep its split, or would leave one line under 40 % of the other, breaks where its two lines come out most even. body/note: lines of even length.",
           "title": "Balance Title",
           "type": "boolean"
+        },
+        "flat_dark_text": {
+          "default": false,
+          "description": "body/note: no shadow under text darker than the background.",
+          "title": "Flat Dark Text",
+          "type": "boolean"
+        },
+        "outline_min_px": {
+          "default": 0,
+          "description": "headline outline_second: below this drawn size the second line is filled with second_color instead. 0 = off.",
+          "maximum": 220,
+          "minimum": 0,
+          "title": "Outline Min Px",
+          "type": "integer"
+        },
+        "outline_min_contrast": {
+          "default": 0,
+          "description": "The same below this contrast with any tone of the background. 0 = off.",
+          "maximum": 21,
+          "minimum": 0,
+          "title": "Outline Min Contrast",
+          "type": "number"
         }
       },
       "title": "Legibility",
@@ -1115,6 +1224,29 @@
       "title": "Shapes",
       "type": "object"
     },
+    "SizeWith": {
+      "additionalProperties": false,
+      "description": "A smaller size for a stack that carries one more item.",
+      "properties": {
+        "slot": {
+          "description": "When this slot has data, ``size`` replaces the item's own.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "size": {
+          "maximum": 220,
+          "minimum": 1,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "slot",
+        "size"
+      ],
+      "title": "SizeWith",
+      "type": "object"
+    },
     "SparkleSpec": {
       "additionalProperties": false,
       "properties": {
@@ -1207,6 +1339,45 @@
           "minimum": 0,
           "title": "Size",
           "type": "integer"
+        },
+        "size_with": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SizeWith"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_chars": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "price: the longest amount drawn whole with any font of the closed list.",
+          "title": "Max Chars"
+        },
+        "max_ref_chars": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "price: the same for the second price.",
+          "title": "Max Ref Chars"
         },
         "space_before": {
           "default": -1,
