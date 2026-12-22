@@ -9,7 +9,11 @@
 - **Publish:** only the `publish` event, only from its own view.
 
 Every backend call goes through `_call`: the session's login, tenant and number, read when the
-owner tapped. `_gen` drops an answer that lands after the editor was opened again.
+owner tapped. `Context.token` names one opening: an answer to another one (a second opening, a
+business switch, a logout) is dropped (`_current`).
+
+A tap that arrives late (a double tap) acts on a screen that already changed: every change of
+shape carries the `shape` it was drawn with, and is refused when it is not the current one.
 """
 
 from __future__ import annotations
@@ -17,9 +21,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from collections.abc import AsyncIterator, Callable, Mapping
-from typing import Any
+from typing import Any, NamedTuple
+from uuid import uuid4
 
 import reflex as rx
 from qualify_api.auth import NotAMember
@@ -45,8 +49,13 @@ logger = logging.getLogger(__name__)
 
 TITLE_ID = "wa-form-title"
 
-#: (tenant, connection, email, login)
-Context = tuple[str, str, str, str]
+
+class Context(NamedTuple):
+    tenant: str
+    connection: str
+    email: str
+    login: str
+    token: str
 
 
 def _settle() -> rx.event.EventSpec:
@@ -86,6 +95,10 @@ class WhatsAppFormState(rx.State):
     #: Read by screen readers after a row moved.
     announced: str = ""
     leaving: bool = False
+    #: Asking whether to drop another number's form to open this one.
+    switching: bool = False
+    #: Grows with every step, question or option added, removed or moved.
+    shape: int = 0
 
     problem: str = ""
     problem_lines: list[str] = []
@@ -98,6 +111,8 @@ class WhatsAppFormState(rx.State):
     test_state: str = "none"
     test_outdated: bool = False
     test_stalled: bool = False
+    #: We know this version never got to the owner's phone.
+    untested: bool = False
 
     same_as_published: bool = False
     #: Customers have a form that works: publishing another replaces it.
@@ -111,10 +126,19 @@ class WhatsAppFormState(rx.State):
     _theirs: dict[str, Any] = {}
     _theirs_revision: int = 0
     _owner: tuple[str, str] = ("", "")
-    _gen: int = 0
+    #: This opening of the editor; "" (also after `reset()`) is none.
+    _token: str = ""
+    _reached: bool = False
+    #: A publish ended with the drawer closed: opening again shows how.
+    _unseen: bool = False
     _polls: int = 0
 
     # --- what the screen reads --------------------------------------------------------
+
+    @rx.var
+    def number(self) -> str:
+        """The connection whose form is being edited."""
+        return self._owner[1]
 
     @rx.var
     def current_step(self) -> vm.StepVM:
@@ -140,7 +164,7 @@ class WhatsAppFormState(rx.State):
     @rx.var
     def title(self) -> str:
         return {
-            vm.VIEW_STEP: self.current_step.number,
+            vm.VIEW_STEP: f"{self.current_step.number} de tu formulario",
             vm.VIEW_PICK: vm.PICK_TITLE,
             vm.VIEW_FIELD: self.current_field.kind_name,
             vm.VIEW_TEST: vm.TEST_TITLE,
@@ -151,7 +175,8 @@ class WhatsAppFormState(rx.State):
     def polling(self) -> bool:
         return (
             self.is_open
-            and self.view == vm.VIEW_TEST
+            and self.view in (vm.VIEW_TEST, vm.VIEW_PUBLISH)
+            and not self.published
             and self.test_state in vm.UNSETTLED
             and not self.test_stalled
         )
@@ -164,15 +189,21 @@ class WhatsAppFormState(rx.State):
     async def _session(self) -> Context:
         auth = await self.get_state(AuthState)
         shell = await self.get_state(WhatsAppState)
-        return (
+        return Context(
             auth.session_tenant_id,
             shell.selected_connection_id,
             auth.user_email,
             auth._auth_user_id,
+            self._token,
         )
 
+    def _current(self, context: Context) -> bool:
+        """Is this still the opening, of the same number, that asked?"""
+        return self._token == context.token != "" and self._owner == context[:2]
+
     async def _call(self, call: Callable[..., Any], context: Context, *args: Any, **kw: Any) -> Any:
-        tenant, connection, login = (tenant_uuid(context[i]) for i in (0, 1, 3))
+        ids = (context.tenant, context.connection, context.login)
+        tenant, connection, login = map(tenant_uuid, ids)
         if tenant is None or connection is None or login is None:
             raise PermissionError
         with acting_login(login):
@@ -187,9 +218,20 @@ class WhatsAppFormState(rx.State):
         return otherwise
 
     async def _start(self, action: str) -> Context | None:
-        """Inside the lock: claims `busy` for the number the editor was opened on."""
+        """Inside the lock: claims `busy` for the number the editor was opened on, or says
+        why not (the caller scrolls to it)."""
         context = await self._session()
-        if self.busy or self.conflict or not self.is_open or context[:2] != self._owner:
+        refused = ""
+        if self.busy:
+            refused = vm.WAIT
+        elif self.conflict:
+            refused = vm.CHOOSE_FIRST
+        elif not (context.tenant and context.login):
+            refused = vm.NO_SESSION
+        elif not self._current(context):
+            refused = vm.OTHER_NUMBER
+        if refused:
+            self.notice = refused
             return None
         self.busy, self.error, self.notice = action, "", ""
         self._show_problems([])
@@ -199,6 +241,16 @@ class WhatsAppFormState(rx.State):
         self.problem, self.problem_lines = vm.problem_lines(problems)
         self.help_message = vm.help_message(problems)
         self.steps = vm.build_steps(self._plain(), problems)
+
+    def _end(self) -> None:
+        self.busy = self.notice = ""
+
+    def _reshape(self, shape: int, view: str, draft: vm.Draft | None) -> bool:
+        """`_edit` for what is added, removed or moved: only from the screen as it is now."""
+        if shape != self.shape or view != self.view or not self._edit(draft):
+            return False
+        self.shape += 1
+        return True
 
     def _edit(self, draft: vm.Draft | None) -> bool:
         """The one place the owner's edits land. `None`: the position does not exist."""
@@ -219,11 +271,14 @@ class WhatsAppFormState(rx.State):
         self.same_as_published = same and not self.dirty
         self.conflict, self.conflict_lines, self._theirs = False, [], {}
         self._checked = False
+        self.published, self.replaced = "", False
+        self._reached = self.untested = False
+        self.shape += 1
         self.view, self.step, self.item = vm.VIEW_STEPS, 0, 0
         self._show_problems([])
 
     def _on_conflict(self, current: OrderForm) -> None:
-        self.busy = ""
+        self._end()
         if not self.dirty:  # nothing of the owner's to lose
             self._adopt(current.draft, current.revision, same=current.same_as_published)
             self.notice = vm.CHANGED_ELSEWHERE
@@ -232,12 +287,12 @@ class WhatsAppFormState(rx.State):
         self.conflict, self.conflict_lines = True, vm.summary(self._theirs)
 
     def _clear(self) -> None:
-        self._gen += 1
+        self._token = uuid4().hex
         self._adopt({"screens": []}, 0)
-        self.loading, self.leaving, self.busy = False, False, ""
-        self.load_error = self.notice = self.error = self.announced = self.published = ""
+        self.loading = self.leaving = self.switching = self._unseen = False
+        self.busy = self.load_error = self.notice = self.error = self.announced = ""
         self.test_link, self.test_state = "", "none"
-        self.test_outdated = self.test_stalled = self.has_previous = self.replaced = False
+        self.test_outdated = self.test_stalled = self.has_previous = False
 
     def _go(self, view: str) -> rx.event.EventSpec:
         self.view = view
@@ -246,9 +301,11 @@ class WhatsAppFormState(rx.State):
 
     async def _store(self, context: Context) -> bool:
         """Write the draft; True when what is on screen is what is stored. Ends `busy` when
-        it is not."""
+        it is not, and says why."""
         async with self:
-            sent, revision, gen = self._plain(), self.revision, self._gen
+            if not self._current(context):
+                return False
+            sent, revision = self._plain(), self.revision
         form, conflict, error = None, None, ""
         try:
             form = await self._call(save_form, context, sent, revision=revision, email=context[2])
@@ -257,34 +314,46 @@ class WhatsAppFormState(rx.State):
         except Exception as exc:  # noqa: BLE001 — worded, never shown
             error = self._words(exc, vm.SAVE_FAILED)
         async with self:
-            if gen != self._gen:
+            if not self._current(context):
                 return False
             if conflict is not None:
                 self._on_conflict(conflict)
                 return False
             if form is None:
-                self.busy, self.error = "", error
+                self._end()
+                self.error = error
                 return False
             self.revision = form.revision
             self.dirty = self._plain() != sent  # typed while it was being saved
             self.same_as_published = form.same_as_published and not self.dirty
+            self._reached = self.untested = False
             if self.dirty:
-                self.busy = ""
+                self.busy, self.notice = "", vm.SAVED_NOT_LAST
             return not self.dirty
 
     # --- open and close ---------------------------------------------------------------
 
     @rx.event(background=True)
     async def open_editor(self) -> AsyncIterator[Any]:
-        """The number's draft; edits not saved yet on this same number are still here."""
+        """The number's draft. What is not saved yet, or still running, on this same number
+        is still here; on another number of the business, ask first."""
         async with self:
             context = await self._session()
+            same = context[:2] == self._owner
+            if context.tenant == self._owner[0] and not same and (self.dirty or self.busy):
+                self.switching = True
+                return
+            menu = await self.get_state(WhatsAppMenuState)
+            params = menu._flow_params()
+            if params.get("flujo") != vm.FLOW_NAME:
+                menu._form_from = dict(params)
             self.is_open = True
-            if self.dirty and context[:2] == self._owner:
-                self.busy, self.leaving = "", False
+            if same and (self.dirty or self.busy or self._unseen):
+                self.leaving = self._unseen = False
                 return
             self._clear()
-            self._owner, gen = context[:2], self._gen
+            self._owner = context[:2]
+            context = context._replace(token=self._token)
             self.loading = True
         form, error = None, ""
         try:
@@ -292,7 +361,7 @@ class WhatsAppFormState(rx.State):
         except Exception as exc:  # noqa: BLE001
             error = self._words(exc, vm.LOAD_FAILED)
         async with self:
-            if gen != self._gen:
+            if not self._current(context):
                 return
             self.loading = False
             if form is None:
@@ -302,57 +371,69 @@ class WhatsAppFormState(rx.State):
             self.has_previous = form.published_status in SENDABLE_FLOW_STATUSES
         yield _settle()
 
-    async def _close(self) -> rx.event.EventSpec:
+    @rx.event
+    def set_switching(self, value: bool) -> None:
+        self.switching = bool(value) and self.switching
+
+    @rx.event
+    def drop_other(self) -> rx.event.EventSpec | None:
+        """«Abrir este formulario»: the other number's unsaved changes are lost."""
+        if self.busy or not self.switching:
+            return None
+        self._clear()
+        return WhatsAppFormState.open_editor
+
+    def _close(self) -> rx.event.EventSpec:
         self.is_open = self.leaving = False
-        (await self.get_state(WhatsAppMenuState))._form_left_at = time.time()
         return rx.call_script(close_flow_script(vm.FLOW_NAME))
 
     @rx.event
-    async def set_open(self, value: bool) -> rx.event.EventSpec | None:
+    def set_open(self, value: bool) -> rx.event.EventSpec | None:
         """The drawer's own ✕, Esc and backdrop."""
         if value or not self.is_open:
             return None
         if self.dirty:
             self.leaving = True
             return None
-        return await self._close()
+        return self._close()
 
     @rx.event
     def set_leaving(self, value: bool) -> None:
         self.leaving = bool(value) and self.dirty
 
     @rx.event
-    async def leave_without_saving(self) -> rx.event.EventSpec:
+    def leave_without_saving(self) -> rx.event.EventSpec | None:
+        if self.busy:  # the save under way would store them anyway
+            return None
         self._clear()
-        return await self._close()
+        return self._close()
 
     @rx.event(background=True)
     async def leave_saving(self) -> AsyncIterator[Any]:
         async with self:
             self.leaving = False
             context = await self._start("save")
-        if context is None:
-            return
-        if not await self._store(context):
+        if context is None or not await self._store(context):
             yield _settle()
             return
         async with self:
-            self.busy = ""
-            event = await self._close()
+            if not self._current(context):
+                return
+            self._end()
+            event = self._close()
         yield event
 
-    def follow_address(self, params: Mapping[str, object]) -> bool:
+    def follow_address(self, params: Mapping[str, object]) -> None:
         """«atrás» of the phone or browser: one view back, then out (asking first when
-        there are unsaved changes). True when the address left the editor."""
+        there are unsaved changes)."""
         if not self.is_open:
-            return False
+            return
         wanted = flow_param(params, vm.FLOW_NAME, max(vm.DEPTH.values()))
         if not wanted:
             self.is_open = self.leaving = self.dirty
-            return True
+            return
         while vm.DEPTH[self.view] > wanted:
             self.view = vm.PARENT[self.view]
-        return False
 
     # --- moving around ----------------------------------------------------------------
 
@@ -382,22 +463,22 @@ class WhatsAppFormState(rx.State):
     # --- editing ------------------------------------------------------------------------
 
     @rx.event
-    def add_step(self) -> rx.event.EventSpec | None:
-        if not self._edit(vm.add_step(self._plain())):
+    def add_step(self, shape: int) -> rx.event.EventSpec | None:
+        if not self._reshape(shape, vm.VIEW_STEPS, vm.add_step(self._plain())):
             return None
         self.step = len(self.steps) - 1
         return self._go(vm.VIEW_STEP)
 
     @rx.event
-    def remove_step(self) -> rx.event.EventSpec | None:
-        if not self._edit(vm.remove_step(self._plain(), self.step)):
+    def remove_step(self, shape: int) -> rx.event.EventSpec | None:
+        if not self._reshape(shape, vm.VIEW_STEP, vm.remove_step(self._plain(), self.step)):
             return None
         self.step = 0
         return self._go(vm.VIEW_STEPS)
 
     @rx.event
-    def move_step(self, step: int, by: int) -> rx.event.EventSpec | None:
-        if not self._edit(vm.move_step(self._plain(), step, by)):
+    def move_step(self, step: int, by: int, shape: int) -> rx.event.EventSpec | None:
+        if not self._reshape(shape, vm.VIEW_STEPS, vm.move_step(self._plain(), step, by)):
             return None
         moved = self.steps[step + by]
         self.announced = f"«{moved.name}» ahora es el paso {step + by + 1} de {len(self.steps)}."
@@ -405,25 +486,28 @@ class WhatsAppFormState(rx.State):
 
     @rx.event
     def set_title(self, value: str) -> None:
-        self._edit(vm.set_title(self._plain(), self.step, value))
+        if self.view == vm.VIEW_STEP:
+            self._edit(vm.set_title(self._plain(), self.step, value))
 
     @rx.event
-    def add_question(self, kind: str) -> rx.event.EventSpec | None:
-        if not self._edit(vm.add_field(self._plain(), self.step, kind)):
+    def add_question(self, kind: str, shape: int) -> rx.event.EventSpec | None:
+        if not self._reshape(shape, vm.VIEW_PICK, vm.add_field(self._plain(), self.step, kind)):
             return None
         self.item = len(self.current_step.fields) - 1
         return self._go(vm.VIEW_FIELD)
 
     @rx.event
-    def remove_field(self) -> rx.event.EventSpec | None:
-        if not self._edit(vm.remove_field(self._plain(), self.step, self.item)):
+    def remove_field(self, shape: int) -> rx.event.EventSpec | None:
+        draft = vm.remove_field(self._plain(), self.step, self.item)
+        if not self._reshape(shape, vm.VIEW_FIELD, draft):
             return None
         self.item = 0
         return self._go(vm.VIEW_STEP)
 
     @rx.event
-    def move_field(self, item: int, by: int) -> rx.event.EventSpec | None:
-        if not self._edit(vm.move_field(self._plain(), self.step, item, by)):
+    def move_field(self, item: int, by: int, shape: int) -> rx.event.EventSpec | None:
+        draft = vm.move_field(self._plain(), self.step, item, by)
+        if not self._reshape(shape, vm.VIEW_STEP, draft):
             return None
         fields = self.steps[self.step].fields
         self.announced = (
@@ -433,35 +517,40 @@ class WhatsAppFormState(rx.State):
 
     @rx.event
     def set_label(self, value: str) -> None:
-        self._edit(vm.set_label(self._plain(), self.step, self.item, value))
+        if self.view == vm.VIEW_FIELD:
+            self._edit(vm.set_label(self._plain(), self.step, self.item, value))
 
     @rx.event
     def set_required(self, value: bool) -> None:
-        self._edit(vm.set_required(self._plain(), self.step, self.item, value))
+        if self.view == vm.VIEW_FIELD:
+            self._edit(vm.set_required(self._plain(), self.step, self.item, value))
 
     @rx.event
-    def add_option(self) -> None:
-        self._edit(vm.add_option(self._plain(), self.step, self.item))
+    def add_option(self, shape: int) -> None:
+        self._reshape(shape, vm.VIEW_FIELD, vm.add_option(self._plain(), self.step, self.item))
 
     @rx.event
     def set_option(self, option: int, value: str) -> None:
-        self._edit(vm.set_option(self._plain(), self.step, self.item, option, value))
+        if self.view == vm.VIEW_FIELD:
+            self._edit(vm.set_option(self._plain(), self.step, self.item, option, value))
 
     @rx.event
-    def remove_option(self, option: int) -> None:
-        self._edit(vm.remove_option(self._plain(), self.step, self.item, option))
+    def remove_option(self, option: int, shape: int) -> None:
+        draft = vm.remove_option(self._plain(), self.step, self.item, option)
+        self._reshape(shape, vm.VIEW_FIELD, draft)
 
     # --- save, and two tabs -----------------------------------------------------------
 
     @rx.event(background=True)
     async def save(self) -> AsyncIterator[Any]:
         async with self:
-            context = await self._start("save") if self.dirty else None
-        if context is None:
-            return
-        if await self._store(context):
+            if not self.dirty:
+                return
+            context = await self._start("save")
+        if context is not None and await self._store(context):
             async with self:
-                self.busy, self.notice = "", vm.SAVED
+                if self._current(context):
+                    self.busy, self.notice = "", vm.SAVED
         yield _settle()  # what happened is said at the top
 
     @rx.event
@@ -486,19 +575,20 @@ class WhatsAppFormState(rx.State):
         """«Siguiente: probarlo»: everything filled in, saved, and what the last try said."""
         async with self:
             context = await self._start("save")
-            if context is None:
-                return
-            self._checked = True
-            problems = validate_draft(self._plain())
+            problems, must_save = [], self.dirty
+            if context is not None:
+                self._checked = True
+                problems = validate_draft(self._plain())
             if problems:
-                self.busy = ""
+                self._end()
                 self._show_problems(problems)
-            must_save = self.dirty
-        if problems or (must_save and not await self._store(context)):
+        if context is None or problems or (must_save and not await self._store(context)):
             yield _settle()  # what is wrong is said at the top
             return
         async with self:
-            self.busy = ""
+            if not self._current(context):
+                return
+            self._end()
             settle = self._go(vm.VIEW_TEST)
             self._polls, self.test_stalled = 0, False
         yield settle
@@ -506,7 +596,9 @@ class WhatsAppFormState(rx.State):
 
     async def _read_test(self, context: Context) -> None:
         async with self:
-            gen, link = self._gen, self.test_link
+            if not self._current(context):
+                return
+            link, revision = self.test_link, self.revision
         try:
             status: FormTestStatus = await self._call(tried_state, context)
         except Exception as exc:  # noqa: BLE001 — the next poll tries again
@@ -514,9 +606,12 @@ class WhatsAppFormState(rx.State):
             return
         async with self:
             # `busy`, or another link: a newer try started while this was read
-            if gen != self._gen or self.busy or link != self.test_link:
+            asked = (link, revision) == (self.test_link, self.revision)
+            if not self._current(context) or self.busy or not asked:
                 return
             self.test_state, self.test_outdated = status.state, status.outdated
+            self._reached = not status.outdated and (self._reached or status.state == "sent")
+            self.untested = not self._reached
             if status.state != "waiting" or status.outdated:
                 self.test_link = ""
             if status.state == "waiting" and not self.test_link:
@@ -526,7 +621,7 @@ class WhatsAppFormState(rx.State):
     async def tick(self, _date: str = "") -> None:
         async with self:
             context = await self._session()
-            if not self.polling or self.busy or context[:2] != self._owner:
+            if not self.polling or self.busy or not self._current(context):
                 return
             self._polls += 1
             if self._polls > vm.MAX_POLLS:
@@ -539,18 +634,28 @@ class WhatsAppFormState(rx.State):
         async with self:
             self.test_stalled, self._polls = False, 0
             context = await self._session()
-            if not self.polling or context[:2] != self._owner:
+            if not self.polling or not self._current(context):
                 return
         await self._read_test(context)
 
+    async def _start_stored(self, action: str) -> Context | None:
+        """`_start` for what uses the stored draft: not while the screen shows another."""
+        context = await self._start(action)
+        if context is not None and self.dirty:
+            self.busy, self.notice = "", vm.SAVE_FIRST
+            return None
+        return context
+
     @rx.event(background=True)
-    async def try_it(self, again: bool = False) -> None:
+    async def try_it(self, again: bool = False) -> AsyncIterator[Any]:
         """«Probar en mi teléfono» / «Mandarlo otra vez»."""
         async with self:
-            context = await self._start("test") if self.view == vm.VIEW_TEST else None
-            if context is None:
+            if self.view != vm.VIEW_TEST:
                 return
-            revision, gen = self.revision, self._gen
+            context, revision = await self._start_stored("test"), self.revision
+        if context is None:
+            yield _settle()
+            return
         result, conflict, error = None, None, ""
         try:
             result = await self._call(
@@ -561,9 +666,10 @@ class WhatsAppFormState(rx.State):
         except Exception as exc:  # noqa: BLE001
             error = self._words(exc, vm.TEST_ERROR)
         async with self:
-            if gen != self._gen:
+            if not self._current(context):
                 return
-            self.busy, self.error = "", error
+            self._end()
+            self.error = error
             if conflict is not None:
                 self._on_conflict(conflict)
             elif result is None:
@@ -584,7 +690,8 @@ class WhatsAppFormState(rx.State):
     def go_publish(self) -> rx.event.EventSpec | None:
         if self.view != vm.VIEW_TEST or self.busy:
             return None
-        self.error = ""
+        self.error = self.notice = self.published = ""
+        self.replaced = False
         self._show_problems([])
         return self._go(vm.VIEW_PUBLISH)
 
@@ -592,11 +699,12 @@ class WhatsAppFormState(rx.State):
     async def publish(self) -> AsyncIterator[Any]:
         """«Publicar mi formulario»: the only event that publishes."""
         async with self:
-            ready = self.view == vm.VIEW_PUBLISH and not self.dirty and not self.same_as_published
-            context = await self._start("publish") if ready else None
-            if context is None:
+            if self.view != vm.VIEW_PUBLISH or self.same_as_published:
                 return
-            revision, gen = self.revision, self._gen
+            context, revision = await self._start_stored("publish"), self.revision
+        if context is None:
+            yield _settle()
+            return
         outcome, conflict, error = None, None, ""
         try:
             outcome = await self._call(publish_form, context, revision=revision, email=context[2])
@@ -605,9 +713,11 @@ class WhatsAppFormState(rx.State):
         except Exception as exc:  # noqa: BLE001
             error = self._words(exc, vm.PUBLISH_FAILED)
         async with self:
-            if gen != self._gen:
+            if not self._current(context):
                 return
-            self.busy, self.error = "", error
+            self._end()
+            self.error = error
+            self._unseen = not self.is_open
             if conflict is not None:
                 self._on_conflict(conflict)
                 return
@@ -619,8 +729,12 @@ class WhatsAppFormState(rx.State):
             if outcome.result.status == "pending":
                 self.error = vm.PUBLISH_PENDING
                 return
-            self.published = vm.PUBLISHED_MESSAGE.get(outcome.menu_use, vm.PUBLISHED_ONLY)
-            self.replaced, self.has_previous = self.has_previous, True
-            self.same_as_published = True
+            replaced, self.has_previous = self.has_previous, True
+            if self.dirty or self.revision != revision:  # changed while it was published
+                self.notice, self.same_as_published = vm.PUBLISHED_NOT_LAST, False
+            else:
+                self.published = vm.PUBLISHED_MESSAGE.get(outcome.menu_use, vm.PUBLISHED_ONLY)
+                self.replaced = replaced
+                self.same_as_published = True
         # The menu can be published now, and any warning about the old form is over.
         yield WhatsAppMenuState.reload

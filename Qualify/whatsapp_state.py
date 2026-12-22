@@ -25,7 +25,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import mimetypes
-import time
 from collections.abc import AsyncIterator, Mapping
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -453,8 +452,7 @@ class WhatsAppState(rx.State):
             state.flow_ready = False
         if flow != "menu":
             (await self.get_state(WhatsAppMenuState)).flow_ready = False
-        if (await self.get_state(WhatsAppFormState)).follow_address(params):
-            (await self.get_state(WhatsAppMenuState))._form_left_at = time.time()
+        (await self.get_state(WhatsAppFormState)).follow_address(params)
 
     @rx.event
     async def enter_history(self, lease: dict) -> list[rx.event.EventSpec | rx.event.EventHandler]:
@@ -499,6 +497,7 @@ class WhatsAppState(rx.State):
         (await self.get_state(WhatsAppChatsState)).tpl_open = False
         (await self.get_state(WhatsAppTemplatesState)).form_open = False
         (await self.get_state(WhatsAppFormState)).is_open = False
+        (await self.get_state(WhatsAppMenuState))._form_from = {}
 
     def _show_panel(self, panel: str) -> rx.event.EventSpec | None:
         if panel == self.active_tab:

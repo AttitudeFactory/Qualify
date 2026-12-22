@@ -67,6 +67,8 @@ class PaletteItem:
     #: What a new one says; "" when only the owner knows.
     label: str
     icon: str
+    #: Example for the kinds only the owner can word.
+    placeholder: str = ""
 
 
 PALETTE: Final = (
@@ -89,19 +91,28 @@ PALETTE: Final = (
     PaletteItem(
         "datetime",
         "Fecha y hora",
-        "Tu cliente elige el día en un calendario. Para la hora, agrega un «Texto libre».",
+        "Tu cliente elige el día en un calendario. Si necesitas la hora, agrega también un "
+        "«Texto libre».",
         "¿Para qué día?",
         "calendar",
     ),
     PaletteItem("name", "Nombre", "Para saber de quién es el pedido.", "Nombre", "user-round"),
     PaletteItem("phone", "Teléfono", "Por si necesitas llamarlo.", "Teléfono", "phone"),
-    PaletteItem("text", "Texto libre", "Tu cliente responde con sus palabras.", "", "text"),
+    PaletteItem(
+        "text",
+        "Texto libre",
+        "Tu cliente responde con sus palabras.",
+        "",
+        "text",
+        "Ej.: ¿Algo que debamos saber?",
+    ),
     PaletteItem(
         "choice",
         "Una opción de una lista",
         "Tú escribes las opciones y tu cliente elige una. Por ejemplo, la salsa.",
         "",
         "list",
+        "Ej.: ¿Qué salsa?",
     ),
     PaletteItem(
         "checkbox",
@@ -109,6 +120,7 @@ PALETTE: Final = (
         "Tu cliente la marca si quiere. Por ejemplo, «Quiero cubiertos».",
         "",
         "square-check",
+        "Ej.: Quiero cubiertos",
     ),
 )
 _BY_KIND: Final = {item.kind: item for item in PALETTE}
@@ -138,7 +150,10 @@ OPTIONS_LABEL: Final = "Opciones para elegir"
 ADD_OPTION: Final = "Agregar otra opción"
 OPTIONS_FULL: Final = f"Ya tienes {MAX_OPTIONS} opciones, el máximo."
 REQUIRED: Final = "Obligatorio"
-REQUIRED_HINT: Final = "Tu cliente no puede enviar el pedido sin llenarlo."
+REQUIRED_ON: Final = "Tu cliente no puede enviar el pedido sin llenarlo."
+REQUIRED_OFF: Final = "Tu cliente puede dejarlo vacío."
+CHECKBOX_ON: Final = "Tu cliente no puede enviar el pedido sin marcarla."
+CHECKBOX_OFF: Final = "Tu cliente puede dejarla sin marcar."
 REQUIRED_LOCKED: Final = "Siempre es obligatorio: sin este dato no hay pedido."
 REMOVE_FIELD: Final = "Quitar este dato"
 TOO_LONG: Final = "Es muy largo: quítale algunas letras."
@@ -156,6 +171,20 @@ SAVE_FAILED: Final = (
     "No pudimos guardar tu formulario. Lo que escribiste sigue aquí: vuelve a intentarlo en un "
     "momento."
 )
+SAVED_NOT_LAST: Final = (
+    "Guardamos tu formulario, pero cambiaste algo mientras tanto. Toca el botón otra vez."
+)
+#: Why a button did nothing.
+WAIT: Final = "Espera un momento: todavía estamos terminando lo anterior."
+CHOOSE_FIRST: Final = "Primero elige con cuál formulario te quedas."
+OTHER_NUMBER: Final = (
+    "Ahora estás viendo otro número. Para seguir con este formulario, ciérralo y vuelve al "
+    "número en el que lo estabas cambiando."
+)
+SAVE_FIRST: Final = (
+    "Cambiaste tu formulario y todavía no lo guardaste. Toca «Atrás» hasta ver los pasos y luego "
+    "«Siguiente: probarlo»."
+)
 NO_SESSION: Final = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 
 UNSAVED_NOTE: Final = "Tienes cambios sin guardar en tu formulario."
@@ -164,6 +193,16 @@ LEAVE_BODY: Final = "Tienes cambios en tu formulario que todavía no guardaste."
 LEAVE_STAY: Final = "Seguir editando"
 LEAVE_DISCARD: Final = "Salir sin guardar"
 LEAVE_SAVE: Final = "Guardar y salir"
+
+#: Opening the form of a number with another one's still being changed.
+SWITCH_TITLE: Final = "¿Abrir este formulario?"
+SWITCH_LOSES: Final = (
+    "Tienes cambios sin guardar en el formulario de tu otro número. Si abres este, se pierden. "
+    "Para guardarlos, cancela y vuelve a ese número."
+)
+SWITCH_READY: Final = "Ya terminamos con el formulario de tu otro número. Puedes abrir este."
+SWITCH_CANCEL: Final = "Cancelar"
+SWITCH_OPEN: Final = "Abrir este formulario"
 
 CONFLICT: Final = (
     "Este formulario se guardó desde otra pestaña u otro teléfono mientras lo cambiabas. Lo que "
@@ -210,14 +249,21 @@ PUBLISH_BUTTON: Final = "Publicar mi formulario"
 PUBLISH_REVIEW: Final = "Esto es lo que tus clientes van a llenar:"
 PUBLISHED_LIVE: Final = "Publicamos tu formulario. Tus clientes ya lo ven en el menú."
 PUBLISHED_PAUSED: Final = (
-    "Publicamos tu formulario. Tu menú está en pausa: tus clientes lo verán cuando toques "
-    "«Reanudar el menú»."
+    "Publicamos tu formulario. Tu menú está en pausa: tus clientes lo verán cuando actives "
+    "«Responder en tu WhatsApp»."
 )
 PUBLISHED_NO_MENU: Final = (
     "Publicamos tu formulario. Tus clientes todavía no lo ven: publica tu menú con el paso "
     "«Formulario de pedido»."
 )
 PUBLISHED_ONLY: Final = "Publicamos tu formulario."
+PUBLISHED_NOT_LAST: Final = (
+    "Publicamos la versión anterior de tu formulario. Tus últimos cambios todavía no están "
+    "publicados."
+)
+UNTESTED: Final = (
+    "Todavía no probaste esta versión. Toca «Atrás» si quieres verla primero en tu teléfono."
+)
 PREVIOUS_NOTICE: Final = (
     "Tu formulario anterior sigue funcionando una semana para quien ya lo tenga en su chat."
 )
@@ -264,7 +310,9 @@ class FieldVM:
     name: str = ""  # the label, or «Sin nombre»
     label: str = ""
     count: str = ""
+    placeholder: str = ""
     required: bool = False
+    required_hint: str = ""
     locked: bool = False
     is_choice: bool = False
     options: list[OptionVM] = field(default_factory=list)
@@ -323,6 +371,14 @@ def _issue(problems: Sequence[FlowProblem], step: int, item: int | None) -> str:
     return next((_plain(p) for p in problems if (p.screen, p.field) == (step, item)), "")
 
 
+def _required_hint(kind: str, required: bool) -> str:
+    if kind in ALWAYS_REQUIRED_KINDS:
+        return REQUIRED_LOCKED
+    if kind == "checkbox":
+        return CHECKBOX_ON if required else CHECKBOX_OFF
+    return REQUIRED_ON if required else REQUIRED_OFF
+
+
 def _field_vm(raw: dict[str, Any], issue: str) -> FieldVM:
     kind = raw["kind"]
     label = raw["label"]
@@ -337,7 +393,9 @@ def _field_vm(raw: dict[str, Any], issue: str) -> FieldVM:
         name=label.strip() or UNNAMED,
         label=label,
         count=count,
+        placeholder=_BY_KIND[kind].placeholder,
         required=raw["required"],
+        required_hint=_required_hint(kind, raw["required"]),
         locked=kind in ALWAYS_REQUIRED_KINDS,
         is_choice=kind == "choice",
         options=options,
@@ -372,10 +430,12 @@ def summary(draft: Draft) -> list[str]:
 
 
 def palette_for(draft: Draft) -> list[PickVM]:
+    """What can still be added first, what is already there last."""
     used = {f["kind"] for s in draft["screens"] for f in s["fields"]}
-    return [
+    picks = [
         PickVM(p.kind, p.name, p.help, p.icon, taken=p.kind in SINGLE_KINDS & used) for p in PALETTE
     ]
+    return sorted(picks, key=lambda pick: pick.taken)
 
 
 # --- changing the draft (always a copy; positions come over the wire, so they are checked)

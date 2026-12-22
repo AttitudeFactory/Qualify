@@ -23,6 +23,7 @@ from .ui.flow_history import flow_sync
 from .ui.steps import step_foot
 from .whatsapp_form_state import TITLE_ID, WhatsAppFormState
 from .whatsapp_marketing_ui import confirm_action, order_form_help
+from .whatsapp_state import WhatsAppState
 
 F = WhatsAppFormState
 
@@ -60,7 +61,7 @@ def _limited(
     issue: rx.Var,
     *,
     field_id: str | rx.Var,
-    placeholder: str = "",
+    placeholder: str | rx.Var = "",
 ) -> rx.Component:
     """A text with its limit under it («18 de 20 letras»)."""
     return form_field(
@@ -86,7 +87,7 @@ def _arrow(prefix: str, way: str, name: rx.Var, index: rx.Var, move: Any, off: A
     return rx.icon_button(
         rx.icon(f"arrow-{way}", size=T.ICON_MD),
         id=f"{prefix}-{way}-{index}",
-        on_click=move(index, -1 if way == "up" else 1),
+        on_click=move(index, -1 if way == "up" else 1, F.shape),
         disabled=off,
         aria_label=label,
         type="button",
@@ -167,7 +168,7 @@ def _steps_view() -> rx.Component:
         _hint(vm.STEPS_HELP),
         rx.cond(F.steps.length() == 0, callout(vm.NO_STEPS, "info")),
         rx.foreach(F.steps, row),
-        _button(vm.ADD_STEP, F.add_step, icon="plus", disabled=full),
+        _button(vm.ADD_STEP, F.add_step(F.shape), icon="plus", disabled=full),
         rx.cond(full, _hint(vm.STEPS_FULL)),
         rx.divider(),
         _button(
@@ -230,7 +231,7 @@ def _step_view() -> rx.Component:
             title=vm.REMOVE_STEP,
             description=vm.REMOVE_STEP_CONFIRM,
             verb="Quitar",
-            on_confirm=F.remove_step,
+            on_confirm=F.remove_step(F.shape),
         ),
         **_COLUMN,
     )
@@ -262,7 +263,7 @@ def _pick_view() -> rx.Component:
                 align="center",
             ),
             type="button",
-            on_click=F.add_question(pick.kind),
+            on_click=F.add_question(pick.kind, F.shape),
             disabled=pick.taken,
             class_name=rx.cond(pick.taken, "q-choice-card q-choice-card--off", "q-choice-card"),
             padding="0.75rem 1rem",
@@ -286,7 +287,7 @@ def _options() -> rx.Component:
             ),
             rx.icon_button(
                 rx.icon("trash-2", size=T.ICON_MD),
-                on_click=F.remove_option(index),
+                on_click=F.remove_option(index, F.shape),
                 aria_label=f"Quitar la {option.name}",
                 type="button",
                 variant="ghost",
@@ -304,7 +305,7 @@ def _options() -> rx.Component:
     return rx.vstack(
         rx.text(vm.OPTIONS_LABEL, size="3", weight="medium"),
         rx.foreach(options, row),
-        _button(vm.ADD_OPTION, F.add_option, icon="plus", disabled=full),
+        _button(vm.ADD_OPTION, F.add_option(F.shape), icon="plus", disabled=full),
         rx.cond(full, _hint(vm.OPTIONS_FULL)),
         **_COLUMN,
     )
@@ -325,7 +326,7 @@ def _field_view() -> rx.Component:
             item.count,
             item.issue,
             field_id="wa-form-label",
-            placeholder="Ej.: ¿Qué salsa?",
+            placeholder=item.placeholder,
         ),
         rx.cond(item.is_choice, _options()),
         rx.el.label(
@@ -339,11 +340,11 @@ def _field_view() -> rx.Component:
                 min_height=T.TAP,
             ),
         ),
-        _hint(rx.cond(item.locked, vm.REQUIRED_LOCKED, vm.REQUIRED_HINT)),
+        _hint(item.required_hint),
         rx.divider(),
         _button(
             vm.REMOVE_FIELD,
-            F.remove_field,
+            F.remove_field(F.shape),
             icon="trash-2",
             variant="ghost",
             margin="0",
@@ -426,6 +427,10 @@ def _publish_view() -> rx.Component:
         rx.cond(
             rx.cond(F.published != "", F.replaced, F.has_previous & ~F.same_as_published),
             callout(vm.PREVIOUS_NOTICE, "info"),
+        ),
+        rx.cond(
+            F.untested & ~F.same_as_published & (F.published == ""),
+            callout(vm.UNTESTED, "info"),
         ),
         rx.text(vm.PUBLISH_REVIEW, size="3", weight="medium"),
         rx.foreach(F.review, lambda line: rx.text(line, size="2", overflow_wrap="anywhere")),
@@ -526,6 +531,42 @@ def _foot() -> rx.Component:
     )
 
 
+def _switch_dialog() -> rx.Component:
+    """The editor still holds another number's form: ask before dropping it."""
+    big = {"type": "button", "size": "3", "min_height": T.TAP}
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title(vm.SWITCH_TITLE),
+            rx.alert_dialog.description(
+                rx.cond(
+                    F.busy != "",
+                    vm.WAIT,
+                    rx.cond(F.dirty, vm.SWITCH_LOSES, vm.SWITCH_READY),
+                ),
+                size="2",
+            ),
+            rx.flex(
+                rx.alert_dialog.cancel(
+                    rx.button(vm.SWITCH_CANCEL, variant="soft", **big, **T.tone_scheme("neutral"))
+                ),
+                rx.button(
+                    vm.SWITCH_OPEN,
+                    on_click=F.drop_other,
+                    disabled=F.busy != "",
+                    **big,
+                    **T.tone_scheme("error"),
+                ),
+                spacing="3",
+                wrap="wrap",
+                justify="end",
+                margin_top="1rem",
+            ),
+        ),
+        open=F.switching,
+        on_open_change=F.set_switching,
+    )
+
+
 def form_editor() -> rx.Component:
     return rx.fragment(
         drawer(
@@ -564,7 +605,7 @@ def form_editor() -> rx.Component:
         ),
         unsaved_dialog(
             vm.LEAVE_TITLE,
-            vm.LEAVE_BODY,
+            rx.cond(F.busy != "", vm.WAIT, vm.LEAVE_BODY),
             stay=vm.LEAVE_STAY,
             discard=vm.LEAVE_DISCARD,
             save=vm.LEAVE_SAVE,
@@ -572,7 +613,10 @@ def form_editor() -> rx.Component:
             on_open_change=F.set_leaving,
             on_discard=F.leave_without_saving,
             on_save=F.leave_saving,
+            save_disabled=F.busy != "",
+            discard_disabled=F.busy != "",
         ),
+        _switch_dialog(),
     )
 
 
@@ -588,7 +632,10 @@ def editor_button(has_form: rx.Var[bool]) -> rx.Component:
             size="3",
             min_height=T.TAP,
         ),
-        rx.cond(F.dirty & ~F.is_open, _hint(vm.UNSAVED_NOTE)),
+        rx.cond(
+            F.dirty & ~F.is_open & (F.number == WhatsAppState.selected_connection_id),
+            _hint(vm.UNSAVED_NOTE),
+        ),
         spacing="2",
         align_items="start",
     )
