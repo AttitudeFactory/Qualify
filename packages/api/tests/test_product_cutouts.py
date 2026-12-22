@@ -404,6 +404,9 @@ def test_a_refused_second_key_the_owner_asked_for_is_shown_when_usable(
     assert view.state == cutouts.STATE_READY
     assert view.cutout is not None and (view.cutout.id != first) is shown
     assert view.other_way_failed is not shown
+    assert [r.status for r in w.rows()] == (  # never two cuts waiting at once
+        [cutouts.REJECTED, cutouts.READY] if shown else [cutouts.READY, cutouts.FAILED]
+    )
     assert not view.can_try_other_way and not w.repo.jobs and len(w.rows()) == 2
 
 
@@ -494,6 +497,25 @@ def test_a_failed_other_way_brings_the_earlier_cut_back_until_they_choose(
         cutouts.STATE_APPROVED if choice == "approve" else cutouts.STATE_REJECTED
     )
     assert not w.repo.jobs
+
+
+def test_a_failed_automatic_retry_shows_no_new_text(w: World) -> None:
+    w.seedream.answers = [_dirty("green"), ArkAPIError(400, "x", "y")]
+    media, shown = _ready(w)
+    view = w.state(media)
+    assert len(w.rows()) == 2 and view.cutout is not None and view.cutout.id == shown
+    assert view.state == cutouts.STATE_READY and not view.other_way_failed
+
+
+def test_a_plain_rejection_while_the_other_way_runs_stands(w: World) -> None:
+    media, first = _ready(w)
+    w.seedream.answers = [ArkAPIError(400, "x", "y")]
+    w.service.reject(TENANT, BRAND, first, USER, try_other_way=True)
+    w.service.reject(TENANT, BRAND, first, USER)
+    w.run()
+    view = w.state(media)
+    assert view.state == cutouts.STATE_REJECTED and not view.to_review
+    assert view.cutout is not None and view.cutout.id == first and not view.other_way_failed
 
 
 # --- rows and jobs of the retired outline way (m-25388106) ---

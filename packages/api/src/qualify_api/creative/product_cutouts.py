@@ -267,9 +267,10 @@ def _can_request(rows: Sequence[Cutout]) -> bool:
 
 
 def _other_way_failed(shown: Cutout, rows: Sequence[Cutout]) -> bool:
-    return any(
-        r.status == FAILED and r.trigger == TRIGGER_SECOND_WAY and r.version > shown.version
-        for r in rows
+    # Only a cut the rule accepted can be followed by a way the owner asked for. A refused one
+    # on screen comes from the automatic attempts (old outlines included): nothing to explain.
+    return shown.fail_reason is None and any(
+        r.status == FAILED and r.version > shown.version for r in rows
     )
 
 
@@ -550,6 +551,9 @@ class ProductCutoutService:
                 raise CutoutsOff()
             if row.status == READY:
                 tx.save(replace(row, status=REJECTED))
+            elif not try_other_way and any(r.status == PENDING for r in tx.rows):
+                # «Usar mi foto completa» while the other way runs: retired, never brought back
+                tx.save(replace(row, status=RETIRED))
             if opens:
                 self._open(
                     tx,

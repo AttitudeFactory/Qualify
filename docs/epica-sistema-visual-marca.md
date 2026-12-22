@@ -406,7 +406,8 @@ quedó retirado el 2026-12-22 (m-25388106, ADR 52 §2.8):
   de la clave.
 - **Rechazo automático con un reintento:** con `halo` sobre el umbral se repite una vez con la otra
   clave; si vuelve a fallar, el dueño ve el mejor recorte que haya o se usa la foto completa.
-- **Si el dueño rechaza el recorte:** se ofrece la otra clave si no se probó; si no, **la foto va
+- **Si el dueño rechaza el recorte:** se ofrece la otra clave si la regla aceptó el primero y no se
+  probó; si no, **la foto va
   dentro del disco**.
 - **Procedencia:** modelo, prompt `recorte-foto-v2`, versión del recorte, clave, intento y foto de
   origen; la original nunca se toca. `product_media_cutouts` con RLS, un aprobado por foto, trabajo
