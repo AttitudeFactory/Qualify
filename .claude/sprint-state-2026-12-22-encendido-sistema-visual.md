@@ -35,7 +35,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 2 | Cargar Bianki | hilo principal | hecho 2026-12-22 01:45: simulación limpia, versión `0bac2511` portada y activa, sin imágenes nuevas; interruptor apagado |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | en producción apagado (#1012, `70b9099b`, migración 0205) |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | en producción (#1014, `df9a169f`), apagada; el ticket pasa a Done con el informe RECORTE-005 |
-| 3 | RECORTE-005 | data-scientist-fde (opus); pruebas: programador (sonnet) | PR abierto (`0aac2154`), CI en curso; la regla no se confirma (6 de 12 bien, ningún producto cambiado). Causa de las 7 pruebas rotas: el recorte automático quedó apagado; el arnés lo pide como el dueño |
+| 3 | RECORTE-005 | data-scientist-fde (opus); pruebas: programador (sonnet) | PR #1015 (`0aac2154`), CI en curso; la regla no se confirma (6 de 12 bien, ningún producto cambiado). Causa de las 7 pruebas rotas: el recorte automático quedó apagado; el arnés lo pide como el dueño |
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
 | 3 | m-25042550 elección de receta | creative-engineer (opus) | `b576a894`: PR sí, **medición no** (`eval-out/specs/m-25042550-revision-5.md`): con la lista del revisor, 10 de 36 promesas salen sin su condición («va por la casa», «dos por uno»). Decidido: la condición se exige a TODA afirmación que Haiku liste, no solo a palabras fijas; guardar las respuestas crudas de Haiku; revisar el saldo antes de abrir los textos de prueba; incluir `revisor.json` en la huella del código. Toma el primer cupo |
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
@@ -51,7 +51,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042555, m-25042550 (quinta revisión), pruebas de RECORTE-005 e inicio de sesión de `tests/e2e` (programador, sonnet). Siguen: 1. m-25192166 cuando pasen la receta y los diseños · 2. m-25382506 (formatos que faltan)
+En curso: m-25042555, m-25042550 (quinta revisión), diagnóstico de 5 fallos E2E en ancho de teléfono (programador, sonnet; rama `test/m-25042540-e2e-login` `985c47d7`: inicio de sesión reparado; «Editar texto» no aparece tras guardar y «Salir» queda fuera de la pantalla: ¿prueba vieja o defecto real?). Siguen: 1. m-25192166 cuando pasen la receta y los diseños · 2. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
