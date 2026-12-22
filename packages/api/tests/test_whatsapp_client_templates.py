@@ -148,3 +148,21 @@ def test_template_create_body_limits(name, language, category, components, match
 
 def test_category_is_accepted_in_any_case() -> None:
     assert build_template_create_body("promo", "es", "Utility", BODY)["category"] == "UTILITY"
+
+
+_ROW = {"id": "1", "name": "a", "language": "es", "status": "APPROVED", "category": "UTILITY"}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"data": ["junk"]},
+        {"data": [{**_ROW, "id": None}]},
+        {"data": [{**_ROW, "components": "junk"}]},
+        {"data": [_ROW], "paging": {"next": "https://example.test/next"}},
+    ],
+)
+async def test_a_strict_list_refuses_to_leave_anything_out(payload: dict) -> None:
+    with pytest.raises(WhatsAppApiError):
+        await _client(_Script((200, payload))).list_templates(WABA_ID, strict=True)
+    await _client(_Script((200, payload))).list_templates(WABA_ID)  # the screens: tolerant

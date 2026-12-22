@@ -78,7 +78,7 @@ Qué hace, en orden:
 
 Columnas nuevas en `whatsapp_flows` (una migración): `spec` jsonb, `spec_hash` text,
 `spec_version` int, `replaced_by_flow_id` uuid (FK compuesta al mismo tenant), `endpoint_mode`
-(`none` | `live`). Índice único parcial `(phone_number_row_id, spec_hash) WHERE status <> 'DEPRECATED'`
+(`none` | `live`). Índice único parcial `(phone_number_row_id, waba_id, spec_hash) WHERE status <> 'DEPRECATED'`
 para que la idempotencia la garantice la base, no el código.
 
 **Qué ve el dueño:** nada técnico. En «Formulario de pedido» del menú aparece «Tu formulario está
@@ -232,6 +232,14 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 
 **Firma adicional:** el JSON del Flow se genera en 7.3 con `data_api_version` 4.0 para recibir
 `flow_token_signature` y verificarlo también (defensa en profundidad; el nuestro ya es HMAC).
+
+**Construido en E-3 (m-25362560):** `whatsapp/flow_endpoint.py`, cuyo docstring es el contrato de
+pantallas contra el que E-4 compila el Flow en vivo: `PRODUCTO` (lista) → `CANTIDAD` (hasta el
+stock) → las pantallas del formulario del dueño. Con más de 200 productos (tope de Meta por lista)
+se muestran los primeros 200 en el orden de la Galería y se avisa. Si la base no responde al leer la
+clave no hay cómo cifrar un mensaje: se responde 421 y Meta reintenta. **Sin verificar en vivo**
+(E-0): las fixtures reales, el nombre del dato con el token dentro de `flow_token_signature` y el
+health check de Meta.
 
 ### 3.4 Claves
 
