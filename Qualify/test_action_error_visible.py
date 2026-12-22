@@ -10,7 +10,11 @@ from uuid import uuid4
 
 import pytest
 import reflex as rx
+from pydantic import BaseModel
+from qualify_api.creative.clip_avatar import ClipAvatarRefused
+from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
+from qualify_api.creative.versions import VersionRefused
 from reflex_base.event.processor import base_state_processor
 
 from . import creative_pages
@@ -203,7 +207,7 @@ def test_every_handler_that_writes_the_reason_shows_it() -> None:
     assert {"finish_gallery_generated", "finish_gallery_current"} <= shown
 
 
-def test_the_callout_takes_focus_and_is_announced_once() -> None:
+def test_the_callout_takes_focus_and_is_announced() -> None:
     rendered = str(creative_pages.draft_detail_index())
     assert ACTION_ERROR_ID in rendered
     start = rendered.index(f'id:"{ACTION_ERROR_ID}"')
@@ -211,7 +215,70 @@ def test_the_callout_takes_focus_and_is_announced_once() -> None:
     assert "tabIndex:-1" in callout
     own = str(
         creative_pages.callout(
-            CreativeState.action_error, "error", live=False, id=ACTION_ERROR_ID, tab_index=-1
+            CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1
         )
     )
-    assert own in rendered and 'role:"alert"' not in own
+    # announced even when the focus stays in a field
+    assert own in rendered and 'role:"alert"' in own
+
+
+class _Number(BaseModel):
+    value: int
+
+
+def _raising(error: Exception):
+    def raise_it(*args, **kwargs):
+        raise error
+
+    return raise_it
+
+
+def _technical() -> ValueError:
+    try:
+        _Number(value="not a number")
+    except ValueError as exc:
+        return exc
+    raise AssertionError("pydantic accepted it")
+
+
+async def _call(monkeypatch, state, name: str, payload: dict) -> str:
+    _login(monkeypatch, (uuid4(), uuid4(), uuid4()))
+    events = await _as_reflex_calls_it(
+        monkeypatch, CreativeState.event_handlers[name], _Proxy(state), payload
+    )
+    assert _shown(events)
+    return state.action_error
+
+
+@pytest.mark.parametrize(
+    ("error", "says"),
+    [
+        (
+            ClipAvatarRefused("clip_children_changed", "Tu video cambió."),
+            "Tu video cambió.",
+        ),
+        (ClipAvatarRefused("x", "En español.", raw="english detail"), "En español."),
+        (VersionRefused("Esta versión no está disponible."), "Esta versión no está disponible."),
+        (_technical(), state_module._DB_ERROR),
+        (ValueError("a POST needs a title"), state_module._DB_ERROR),
+        (InvalidTransition("no transition from 'published'"), state_module._NOT_APPROVABLE),
+    ],
+)
+async def test_approving_never_shows_a_technical_text(monkeypatch, error, says) -> None:
+    state = _approving(monkeypatch, _raising(error))
+    assert await _call(monkeypatch, state, "approve_selected", {}) == says
+
+
+@pytest.mark.parametrize(
+    ("error", "says"),
+    [
+        (VersionRefused("Esta versión no está disponible."), "Esta versión no está disponible."),
+        (_technical(), state_module._DB_ERROR),
+    ],
+)
+async def test_viewing_a_version_never_shows_a_technical_text(monkeypatch, error, says) -> None:
+    state = _approvable_state(monkeypatch)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: _DRAFT_UUID)
+    monkeypatch.setattr(state_module, "preview_draft_version", _raising(error))
+    payload = {"requested_version_id": str(uuid4())}
+    assert await _call(monkeypatch, state, "view_version", payload) == says

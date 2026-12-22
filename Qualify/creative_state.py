@@ -76,6 +76,7 @@ from qualify_api.creative.service import (
     UnknownDraft,
     UnknownVariant,
 )
+from qualify_api.creative.versions import VersionRefused
 from qualify_api.creative.voice_service import NotProposed, UnknownBrandKit, UnknownVersion
 from qualify_api.stock.keys import is_stock_key
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
@@ -525,6 +526,9 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
     return single
 
 
+_NOT_APPROVABLE = (
+    "Esta publicación ya no está en revisión, así que no se puede aprobar. Actualiza la página."
+)
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 _NO_BRAND = "Este negocio no tiene ninguna marca provisionada todavía."
 _NO_USER = "Este negocio no tiene ningún usuario al que atribuir la acción."
@@ -20389,8 +20393,13 @@ class CreativeState(rx.State):
             async with self:
                 self.action_error = _DRAFT_GONE
         except (ValueError, SQLAlchemyError) as exc:
+            # only a `VersionRefused` is written for the owner (a `ValueError` may be
+            # pydantic's English)
+            refused = isinstance(exc, VersionRefused)
+            if not refused:
+                logger.error("version view failed", exc_info=exc)
             async with self:
-                self.action_error = str(exc) if isinstance(exc, ValueError) else _DB_ERROR
+                self.action_error = str(exc) if refused else _DB_ERROR
         finally:
             async with self:
                 self.version_loading = False
@@ -20842,9 +20851,21 @@ class CreativeState(rx.State):
             async with self:
                 self.action_error = exc.detail
             return
-        except ValueError as exc:
+        except ClipAvatarRefused as exc:
+            logger.warning("approve refused: %s (%s)", exc.code, exc)
             async with self:
-                self.action_error = str(exc)
+                self.action_error = exc.owner_message
+            return
+        except ValueError as exc:
+            refused = isinstance(exc, VersionRefused)
+            if not refused:
+                logger.error("approve failed", exc_info=exc)
+            async with self:
+                self.action_error = str(exc) if refused else _DB_ERROR
+            return
+        except InvalidTransition:
+            async with self:
+                self.action_error = _NOT_APPROVABLE
             return
         except (UnknownDraft, UnknownVariant):
             async with self:

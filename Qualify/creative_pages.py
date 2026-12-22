@@ -3867,15 +3867,9 @@ def draft_detail_index() -> rx.Component:
             rx.cond(CreativeState.detail_error != "", _error_callout(CreativeState.detail_error)),
             rx.cond(
                 CreativeState.action_error != "",
-                # m-25381945: a failed action moves the focus here, which reads it out;
-                # `role="alert"` on top would read it twice
-                callout(
-                    CreativeState.action_error,
-                    "error",
-                    live=False,
-                    id=ACTION_ERROR_ID,
-                    tab_index=-1,
-                ),
+                # m-25381945: a failed action moves the focus here; `role="alert"` stays
+                # for when the focus is left in a field
+                callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),
             ),
             rx.cond(
                 CreativeState.detail_loading,
