@@ -370,9 +370,6 @@ def test_from_galeria_to_por_aprobar(app_server: str, browser, tmp_path: Path, d
     expect(page.get_by_role("switch")).to_have_count(0)  # no video: no sound question
     page.get_by_role("button", name="Cambiar lo que elegiste").click()
     expect(page.get_by_text("1 elegida")).to_be_visible(timeout=60_000)
-    # off the grid: the pointer left by «Cambiar» can rest on a card's bottom edge, where
-    # the 2 px hover lift takes the card from under it, again and again
-    page.mouse.move(0, 0)
     page.get_by_role("checkbox", name=f"Video de {round(videos[part_1] / 1000)} segundos").click()
     page.get_by_role("checkbox", name=f"Foto de {product}").click()
     expect(page.get_by_text("3 elegidas")).to_be_visible()
