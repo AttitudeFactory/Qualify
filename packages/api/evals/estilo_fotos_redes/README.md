@@ -81,4 +81,14 @@ python packages/api/evals/estilo_fotos_redes/run.py photos    # recorta y prepar
 python packages/api/evals/estilo_fotos_redes/run.py quote     # cotiza las rondas; sin costo
 python packages/api/evals/estilo_fotos_redes/run.py run --i-have-spend-authorization
 python packages/api/evals/estilo_fotos_redes/run.py render    # valida, dibuja y arma las hojas
+python packages/api/evals/estilo_fotos_redes/run.py control   # sin costo; ver abajo
 ```
+
+`run` y `quote` leen la llave de `QUALIFY_ENV_FILE`. `render` y `control` necesitan el servicio de
+`packages/render` en `--render-url`. `credits --credits N` anota los créditos de ScrapeCreators.
+
+## Agregado después de la corrida (2026-12-22)
+
+Las secciones 1 a 4 no cambiaron. `control` se escribió **después** de ver los resultados: dibuja las
+mismas propuestas con la foto de perfil en círculo y otra foto en la historia. Se informa aparte y no
+cuenta para el veredicto. Resultados: `docs/modelos-generativos/pruebas.md#sisvis-003`.

@@ -29,7 +29,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 from qualify_creative.brand_system.compile import compile_to_v0
 from qualify_creative.brand_system.library import LIBRARY_VERSION, load_fonts, load_library
-from qualify_creative.brand_system.model_v1 import BackgroundVariant
+from qualify_creative.brand_system.model_v1 import BackgroundVariant, ProposalV1
 from qualify_creative.brand_system.render_gate import check_render
 from qualify_creative.brand_system.validator import VALIDATOR_VERSION, BrandContext, validate_v1
 from qualify_creative.render.brand_still import BrandStillRequest, compose_brand_still
@@ -542,10 +542,64 @@ def render(base_url: str) -> None:
     print(json.dumps(metrics, ensure_ascii=False, indent=1))
 
 
+def control(base_url: str) -> None:
+    """Free re-render AFTER seeing the results (reported apart, never counted in the verdict): the
+    same proposals with the profile picture cut to a circle, as the network shows it, and the
+    story photo that ``control_story`` names in businesses.json."""
+    client = RemotionRenderClient(base_url)
+    for b in businesses():
+        folder = out_dir() / b["slug"]
+        logo = Image.open(folder / "photos" / "logo.jpg").convert("RGB")
+        mask = Image.new("L", logo.size, 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, logo.width - 1, logo.height - 1), fill=255)
+        logo.putalpha(mask)
+        logo.save(folder / "photos" / "logo-circle.png")
+        story = b.get("control_story", "story")
+        files = {
+            "logo": ("logo-circle.png", "image/png"),
+            "product_hero": ("product_hero.jpg", "image/jpeg"),
+            "story": (f"{story}.jpg", "image/jpeg"),
+        }
+
+        def read_asset(
+            asset_id: str, folder: Path = folder, files: dict[str, tuple[str, str]] = files
+        ) -> tuple[bytes, str]:
+            name, mime = files[asset_id]
+            return (folder / "photos" / name).read_bytes(), mime
+
+        proposals = _parse((folder / "raw.txt").read_text())
+        for path in sorted(folder.glob("p?.system.json")):
+            n = int(path.name[1])
+            tone = ProposalV1.model_validate(proposals[n - 1]).tone
+            document = json.loads(path.read_text())
+            document["components"]["logo"]["variant"] = "plain"
+            for piece in ("product_hero", "story"):
+                content = content_for(b, piece, tone)
+                if piece == "story":
+                    content["story"]["title"] = b["photos"][story]["title"]
+                still = compose_brand_still(
+                    client,
+                    BrandStillRequest(
+                        tenant_id="local",
+                        draft_id="sisvis-003-control",
+                        style_version_id=f"{b['slug']}-{n}-control",
+                        recipe=piece,
+                        document=document,
+                        content=content,
+                    ),
+                    read_asset=read_asset,
+                )
+                (folder / f"control-p{n}-{piece}.png").write_bytes(still.png)
+        print(b["slug"], "control rendered")
+
+
 def sheet(b: dict[str, Any], rows: list[dict[str, Any]]) -> None:
     """One contact sheet: a row per proposal, plus the photos the round used."""
     folder, pieces = out_dir() / b["slug"], pieces_of(b)
-    font = ImageFont.load_default(26)
+    try:
+        font: Any = ImageFont.truetype("Arial.ttf", 26)  # Pillow's own font lacks «ó»
+    except OSError:
+        font = ImageFont.load_default(26)
     cell_w, cell_h, head = 440, 784, 50
     names = {
         "product_hero": "Producto",
@@ -585,7 +639,7 @@ def sheet(b: dict[str, Any], rows: list[dict[str, Any]]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["photos", "quote", "run", "render", "credits"])
+    parser.add_argument("step", choices=["photos", "quote", "run", "render", "control", "credits"])
     parser.add_argument("--i-have-spend-authorization", action="store_true")
     parser.add_argument("--only", help="slug of one business")
     parser.add_argument("--render-url", default="http://localhost:3393")
@@ -600,6 +654,8 @@ def main() -> None:
         print(f"TOTAL US${ledger.spent:.4f} of {CAP_TOTAL}")
     elif args.step == "render":
         render(args.render_url)
+    elif args.step == "control":
+        control(args.render_url)
     else:
         if args.step == "run" and not args.i_have_spend_authorization:
             raise SystemExit("a paid run needs --i-have-spend-authorization")
