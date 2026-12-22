@@ -379,6 +379,9 @@ estilo por sorpresa.
   `cutout_id` (*(nuestro)* la columna llega con m-25042551); recomponer usa la versión y el recorte
   fijados, nunca los activos (test). Cola, reintento, costo y B5 iguales en los dos
   caminos. Nada se recompone en masa.
+- **Avance (2026-12-22), paso 1 de 3:** la pieza ya puede guardar su versión, su receta y su
+  biblioteca (migración 0208) y la aprobación reconoce `brand_still`; nada dibuja todavía con un
+  estilo (ADR 52 §2.7, adenda).
 
 **m-25042541 — Precio en la imagen.** Como dueño del local de comida, quiero que la imagen de mi
 producto muestre su precio, para que el cliente no tenga que preguntar. Con producto del catálogo
@@ -396,21 +399,23 @@ CAPA-004 A.
 
 **m-25042551 — Producto recortado (desbloqueada).** Como dueño del local de comida, quiero que mi
 producto aparezca recortado y grande sobre el color de mi marca, sin que cambie lo que vendo.
-Requisitos de la decisión firmada (`docs/decision-recorte-de-producto.md`):
+Requisitos de la decisión firmada (`docs/decision-recorte-de-producto.md`); el respaldo por contorno
+quedó retirado el 2026-12-22 (m-25388106, ADR 52 §2.8):
 - **Regla de clave:** verde por defecto; magenta si más del 2 % del centro de la foto tiene verde
   dominante; nunca azul. Corrección de borde según la clave y recorte de sombras pintadas en un tono
   de la clave.
 - **Rechazo automático con un reintento:** con `halo` sobre el umbral se repite una vez con la otra
-  clave; si vuelve a fallar, respaldo.
-- **Respaldo:** contorno de Claude (Sonnet 5.5, esfuerzo bajo; `product.outline`) cuando el dueño
-  rechaza el recorte o la foto es una escena; si también lo rechaza, **la foto va dentro del disco**.
+  clave; si vuelve a fallar, el dueño ve el mejor recorte que haya o se usa la foto completa.
+- **Si el dueño rechaza el recorte:** se ofrece la otra clave si la regla aceptó el primero y no se
+  probó; si no, **la foto va
+  dentro del disco**.
 - **Procedencia:** modelo, prompt `recorte-foto-v2`, versión del recorte, clave, intento y foto de
   origen; la original nunca se toca. `product_media_cutouts` con RLS, un aprobado por foto, trabajo
   `product_cutout` idempotente. Costo `per_product_cutout` US$0,045, registrado como costo nuestro: **no consume creaciones** (F8).
 - **Un recorte sin aprobar nunca entra en una pieza.**
 - **Pantalla de aprobación — texto propuesto, pendiente de UX:** título **«Revisa tu producto
   recortado»**; imágenes con **«Tu foto»** y **«Recortado»**; texto **«Compara las dos. Si tu
-  producto cambió en algo, no uses el recorte.»**; botones **«Usar este recorte»** y **«Probar de
+  producto cambió o quedó algo del fondo, no uses el recorte.»**; botones **«Usar este recorte»** y **«Probar de
   otra forma»**. Respaldo: **«Probemos recortando tu foto tal como es. El borde puede quedar menos
   fino.»** con **«Usar este recorte»** y **«Usar mi foto completa»**. Mientras se hace: **«Estamos
   recortando tu producto. Tarda menos de un minuto.»** Si nada sirve: **«No pudimos recortar esta

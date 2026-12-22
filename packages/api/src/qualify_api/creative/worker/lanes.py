@@ -14,7 +14,8 @@ worker are derived from the job's queue columns, without a new column:
 - `standard` — any other `immediate` job: previews, regenerations, presenters, carousel
   scenes.
 - `scheduled` — `nightly`: finals of approved previews, sent in their first night (the
-  enqueuer sets `not_before` to the business's 00:00).
+  enqueuer sets `not_before` to the business's 00:00); and the automatic rounds of brand
+  styles, at any hour (m-25042555).
 
 The enqueuer (m-24852166) sets `lane` and `priority`; this module only reads them.
 
@@ -29,6 +30,15 @@ The enqueuer (m-24852166) sets `lane` and `priority`; this module only reads the
    preview.
 4. **At most `MAX_PER_TENANT` (2) slots per business** in `standard` + `scheduled`, and
    2 more in `now` + `final` (so one business cannot take all the reserved slots either).
+   **Automatic rounds of brand styles** (m-25042555) are apart, since nobody waits for them:
+   one at a time per business account, whatever its brands, and `AUTOMATIC_ROUNDS` in the whole
+   pool. They take none of the slots of rules 3 and 4 from anyone else: in a pool of three slots
+   or more they run in room that `standard` may not use. The pool they ride (Seedream) has no
+   `now` nor `final` jobs, so there an owner's own request never waits for one. An automatic
+   round its owner asks for while it is queued stops being one (`expedite_brand_style_round_job`).
+   This assumes the default Seedream pool of 10. A pool of one or two slots reserves none: one
+   automatic round at a time shares them, after the owners' requests (until it ages, rule 6),
+   and an owner may wait for that one to end; nothing blocks for good. Size 0 pauses the pool.
 5. **Turns between businesses:** inside a lane, the business with the fewest jobs in
    flight goes first, then the job that has waited longest.
 6. **Aging:** a job waiting `AGING_AFTER` (15 min) or more climbs ONE lane
@@ -46,7 +56,12 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from qualify_api.creative.final_deadline import final_is_urgent
-from qualify_api.creative.job_queue import KIND_FINAL, LANE_NIGHTLY, QueueRow
+from qualify_api.creative.job_queue import (
+    KIND_BRAND_STYLE_ROUND,
+    KIND_FINAL,
+    LANE_NIGHTLY,
+    QueueRow,
+)
 
 NOW = "now"
 FINAL = "final"
@@ -65,6 +80,9 @@ RESERVED_SLOTS = 3
 #: Slots one business may hold at once per pool, in `standard` + `scheduled`, and again
 #: in `now` + `final`.
 MAX_PER_TENANT = 2
+#: Automatic rounds of brand styles at once in a pool: two, so one that waits for the render does
+#: not stop the rest. Never over the reserved slots, or owners could wait for them.
+AUTOMATIC_ROUNDS = 2
 #: Waiting this long climbs one lane.
 AGING_AFTER = timedelta(minutes=15)
 
@@ -103,6 +121,11 @@ def reserved_slots(size: int) -> int:
     return min(RESERVED_SLOTS, size // 3)
 
 
+def is_automatic_round(row: QueueRow) -> bool:
+    """A round of brand styles nobody asked for: the enqueuer gives those the `nightly` lane."""
+    return row.kind == KIND_BRAND_STYLE_ROUND and row.lane == LANE_NIGHTLY
+
+
 def pick_next(
     waiting: Sequence[QueueRow], in_flight: Sequence[QueueRow], *, size: int, now: datetime
 ) -> QueueRow | None:
@@ -121,7 +144,10 @@ def pick_next(
     common_by_tenant: Counter = Counter()
     priority_by_tenant: Counter = Counter()
     total_by_tenant: Counter = Counter()
+    automatic = Counter(row.tenant_id for row in in_flight if is_automatic_round(row))
     for row in in_flight:
+        if is_automatic_round(row):
+            continue
         total_by_tenant[row.tenant_id] += 1
         if lane_of(row) in PRIORITY_LANES:
             priority_by_tenant[row.tenant_id] += 1
@@ -141,6 +167,12 @@ def pick_next(
         )
 
     for row in sorted(waiting, key=order):
+        if is_automatic_round(row):
+            if automatic[row.tenant_id] or automatic.total() >= min(
+                AUTOMATIC_ROUNDS, max(1, reserved)
+            ):
+                continue
+            return row
         # The per-business cap follows the lane the job was enqueued in (an aged preview
         # is still a preview: never a third one for the same business) ...
         if lane_of(row) in PRIORITY_LANES:

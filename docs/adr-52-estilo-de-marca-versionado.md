@@ -205,6 +205,36 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    achicada a 0,82). Solo las que pasan se insertan como versiones. Costo [V+H]: US$0 de proveedor
    (Remotion propio); 4 propuestas × 3 muestras ≈ 12 imágenes × 0,8–2,1 s ≈ 10–25 s en el render de
    concurrencia 1.
+   Desde la **biblioteca v2** (m-25382003) el control también mira la pieza **ya dibujada**, no las
+   cajas declaradas: descarta un título o una etiqueta sobre el logo o el producto, un texto de
+   menos de 30 px, una historia fuera de la zona segura (270–1536) y, donde el texto va sobre la foto
+   a propósito, un contraste insuficiente o una foto tapada por el velo. Los topes viven en la
+   biblioteca (`layout`) y las reglas de dibujo en el documento (`legibility`); **un estilo portado
+   no lleva ninguna** y se dibuja igual que antes. Las propuestas nuevas usan `LIBRARY_VERSION`; la
+   v1 sigue cargando para las versiones guardadas con ella.
+   El **contorno** de un título (`outline_second`) solo se dibuja desde 120 px de letra ya achicada y
+   con contraste 7:1 contra el peor tono del fondo; por debajo, la segunda línea se rellena con
+   `second_color`. Es un solo umbral para el dibujo y para el control, fijado dibujando títulos de 70
+   a 150 px con contrastes de 3 a 11 y mirándolos en ancho de teléfono. El validador pide 4,5 a ese
+   color. También se rellena, con cualquier tamaño, la letra hecha de piezas encimadas (las variables,
+   como Unbounded o Fredoka): su contorno deja rayas dentro.
+   **Ningún texto toca a otro:** el dibujo separa etiqueta, líneas del título, franja, precio y nota
+   por su tinta real, con tildes, eñes y rabos («Ñoquis» no puede leerse «Noquis»), y el control mide
+   cada texto contra todos los demás y rechaza cualquier cruce. Un destello que toque un texto o el
+   logo no se dibuja. Tampoco se corta: la muesca de un banderín no llega a la letra, y el control
+   rechaza cualquier letra fuera de su banderín, de su sello o de la pieza.
+   **El producto recortado se ve entero:** se coloca por su silueta, lo más grande posible dentro de
+   la ventana visible y sin quedar debajo del sello. Una foto sin recorte sigue llenando la ventana.
+   **Lo que no cabe se sabe antes de pagar:** cada receta de producto declara el precio y el sello
+   más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
+   precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
+   nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, el horario, la
+   nota y el usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
+   responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
+   cuántos caracteres caben. **No mide** la descripción ni la dirección: esas solo las juzga el control
+   sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier llamada pagada:
+   m-25042550, m-25042555 y m-25192166**. Las rondas de propuestas (m-25042555) ya lo hacen antes
+   de pagar la revisión con Haiku y de dibujar; las otras dos, todavía no.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 
@@ -233,6 +263,13 @@ comprueba que cada `asset://` existe antes de validar.
 
 *(Enmienda m-25192165, firmada por el fundador el 2026-12-21)* Sin conciliador: el candado se lee
 al preguntar. En vez de `RESTRICT`, manda el disparador de borrado (FK a los medios en `CASCADE`).
+
+*(Adenda m-25192166, 2026-12-22, nuestra)* La migración 0208 suma el tercer caso a
+`brand_style_version_holds_media`: la versión que fijó una pieza. «Que existe» se lee como «que
+todavía necesita sus archivos» (`piece_holds_media`, la misma regla de la foto y del recorte de la
+pieza): un borrador, una aprobada o una programada siempre; una publicada, 30 días; una descartada,
+nunca. Una pieza no se borra nunca, así que leerlo al pie de la letra dejaría la foto bloqueada
+para siempre.
 
 ### 2.5 Fuentes: lista cerrada, empaquetadas en la imagen de render
 
@@ -267,6 +304,17 @@ al preguntar. En vez de `RESTRICT`, manda el disparador de borrado (FK a los med
   sigue en `layer_still` con los 7 diseños y se le dice qué le falta *(nuestro, no objetado)*.
 - Nada se recompone en masa al encender: las piezas ya compuestas se quedan como están.
 - Carrusel: un trabajo de `brand_still` por diapositiva, como `layer_still` (ADR 49 §2.2).
+- **Cómo elige la receta** *(nuestro, m-25042550, construido sin conectar)*: el servidor descarta
+  antes las recetas de otro formato, sin la foto o el dato que necesitan, o que no imprimen el precio
+  de una pieza que lo tiene; si no queda ninguna, va a `layer_still` sin llamar al modelo. Claude solo
+  puede escribir etiqueta, título de dos líneas, texto, sello y cinta. Cada afirmación tiene que estar en
+  lo que el dueño guardó o escribió, nunca en el tema que propuso Claude: primero la revisan reglas sin costo
+  y después Haiku 5.5, que solo ve los textos y lista lo que afirman; el código busca cada afirmación en los
+  datos. Un texto que falla se corrige una vez; después se quita si es opcional, y si es el título se
+  pone uno seguro (el nombre del producto o el título fijo de la receta). Sin título seguro, sin receta, con
+  un error de la API al escribir o con un estilo que no se puede leer, la pieza va a `layer_still`. Si lo que
+  falla es la revisión, solo se dibuja lo que pone el servidor. Por ahora escribe una imagen por llamada:
+  los carruseles siguen en `layer_still`.
 
 ### 2.7 La pieza fija su versión
 
@@ -280,6 +328,28 @@ el producto de una pieza no puede cambiar ni volver al disco sin que nadie lo pi
 Por eso las piezas aprobadas o programadas **no cambian** cuando el dueño cambia o vuelve de
 estilo. *(nuestro)* Es nuestra lectura de la arquitectura firmada para la pregunta 6; el fundador
 no la respondió aparte.
+
+#### Adenda (2026-12-22, m-25192166, paso 1 de 3): cómo queda guardado
+
+Construido con el interruptor apagado: todavía nada dibuja con un estilo.
+
+- **Columnas (migración 0208).** `style_version_id`, con FK por negocio **y marca**;
+  `recipe_variant_id`, la variante de la biblioteca (`product_hero.side`) o el nombre de la receta
+  en un estilo `ported_v0`; `recipe_library_version`, nula en `ported_v0`, que no tiene biblioteca.
+  `cutout_id` ya existía (0205). `layout_id` guarda el nombre de la receta (`product_hero`): su
+  regla no admite puntos.
+- **Reglas de la base:** hay receta si y solo si hay estilo; biblioteca y recorte, solo con estilo.
+- **Una pieza con estilo nunca se guarda sin él.** Si falta, no es de la marca o su biblioteca no es
+  la de la versión, `record_layers` falla y no se guarda nada de la pieza. En una de `layer_still`
+  sigue como antes: se guarda sin su capa.
+- **Una capa derivada copia** la versión, la biblioteca y el recorte de la que edita; si trae otros,
+  se rechaza. Solo la receta puede cambiar.
+- **Leer la versión fijada:** `brand_style.style_version`, esté o no en uso.
+- **Aprobar:** `brand_still` cuenta igual que `layer_still` (`COMPOSERS`): si la imagen cambió
+  después de verla, no se aprueba. Lo que se publica es el archivo aprobado, sin volver a dibujarlo
+  (test).
+- **Editar sus textos todavía no se ofrece:** hasta que se dibuje con la versión fijada, la edición
+  se rechaza en vez de rehacer la imagen con `layer_still`.
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 
@@ -320,6 +390,57 @@ no la respondió aparte.
   con 100 negocios (`docs/decision-recorte-de-producto.md` §3).
   Es costo nuestro registrado: **el recorte no consume creaciones del dueño** (F8; las figuritas sí)
   y su `creation_charge_id` queda nulo.
+
+#### Adenda (2026-12-22, m-25042551): cómo quedó construido
+
+Completa lo de arriba; donde no coincide, vale esto. Las diferencias de regla salen de RECORTE-004
+(`docs/decision-recorte-de-producto.md` §9).
+
+- **Dos cambios de estado nuevos,** pedidos por el diseño de la pantalla: `approved → retired` sin
+  reemplazo («Dejar de usarlo») y `rejected` · `retired → approved` (el dueño cambió de opinión, sin
+  llamada nueva). Sigue habiendo un solo aprobado por foto. Aprobar vuelve a leer el estado y que la
+  foto exista, con la fila de la foto bloqueada; si no, se niega.
+- **Un estado más del trabajador:** `failed → ready`. Si ninguna clave da un recorte que pase la
+  regla, el dueño ve el mejor de los rechazados, no el último, siempre que la clave no se vea a
+  través del producto.
+- **`object_key` es la imagen que el dueño mira, en los dos métodos.** Del contorno también se guarda
+  una vista previa; la pieza se dibuja con la foto real y `outline`, más `photo_width` y
+  `photo_height`.
+- **`key_left` reemplaza a `halo_metric`:** parte del producto visible que aún tiene el tono de la
+  clave. `pipeline_version` (`recorte-key-3`) cubre el recorte **y** la regla que lo juzga.
+- **`key_color` lo elige el trabajador** al empezar la llamada, porque sale de los píxeles de la foto.
+- **La fila sobrevive a la foto** (`ON DELETE SET NULL` en `source_media_id`): es la procedencia de
+  una llamada pagada. Una fila sin foto no se lista, no se aprueba y no se recorta. **Pendiente:** los
+  archivos del recorte de una foto quitada siguen en R2; falta el borrado diario que describe este
+  apartado, que además depende del bloqueo de 90 días del bucket.
+- **El candado de aprobación está en la base:** un disparador de `piece_layers` rechaza un `cutout_id`
+  que no esté aprobado, salvo que la misma pieza ya lo tuviera fijado.
+- **El recorte automático está apagado** *(nuestro, pendiente del fundador)*: RECORTE-005 no confirmó
+  la regla. Hoy un recorte solo empieza cuando el dueño lo pide (`request_cutout`). La constante
+  `CUT_NEW_PHOTOS_AUTOMATICALLY` (`creative/product_cutouts.py`) lo vuelve a encender.
+- **Producto eliminado** (`is_active = false`): no se lista, no se pone en cola, no se recorta ni se
+  paga, tampoco con un trabajo ya en cola.
+- **Qué lo dispara con el automático encendido:** cada foto **nueva** de un producto (`CatalogService.add_media`), con
+  `QUALIFY_BRAND_STYLE` encendido para el negocio. No se recortan solas las de negocios cuyo rubro
+  guardado es inmobiliaria o viajes. **Las fotos que ya estaban no se recortan al encender:** el dueño
+  lo pide foto por foto y, mientras tanto, se usa su foto completa como hoy.
+- **Tope diario: 25 fotos por negocio** (día del negocio), subidas o pedidas. El segundo intento y el
+  contorno de una misma foto no cuentan aparte. Lo que pase del tope no se recorta solo; el dueño
+  puede pedirlo al día siguiente.
+- **Costo por foto:** US$0,045; con segundo intento, US$0,09. El tope cuenta fotos nuevas: 25 en un
+  día son como mucho ~US$2,25, pero no es un techo diario, porque el segundo intento pedido hoy para
+  una foto de días anteriores no cuenta. Ningún paso se paga dos veces: el sello `vendor_request_started_at` se escribe
+  antes de cada llamada.
+- **Un solo tipo de trabajo** (`product_cutout`), en la cola de Seedream. Si el interruptor se apaga
+  con trabajos en espera, terminan sin pagar.
+- **El contorno queda retirado** *(decisión del fundador, 2026-12-22, m-25388106)*: falló en las 12
+  fotos de RECORTE-005. No se abre ni se paga ninguno; «Probar de otra forma» es la otra clave, solo
+  si no se ha probado y la regla aceptó el primer recorte. Si esa otra clave es magenta sobre un
+  producto morado, termina sin pagar. Si la otra forma no da nada, el primer recorte vuelve a
+  `ready` (`rejected → ready`) para que el dueño decida. Las filas `claude_outline` ya guardadas
+  siguen sirviendo (se usan, se aprueban, se rechazan).
+- **`QUALIFY_BRAND_STYLE`:** `on`, o una lista de UUID de **negocios** (`tenant_id`). Cualquier otro
+  valor, o una lista con una entrada que no sea UUID, es apagado. Se lee solo en `brand_style_enabled`.
 
 ### 2.9 Bianki se carga con un comando de administración
 
@@ -367,7 +488,7 @@ producción.
 
 - **Modelo (Opus 5.5 decidido por el fundador el 2026-12-01, F7; *(nuestro)* esfuerzo `high` y que
   sea un ajuste que puede cambiar):** `claude-opus-5-5`, esfuerzo `high`,
-  esquema `v1`, prompt `estilo-marca-v1`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
+  esquema `v1`, prompt `estilo-marca-v3`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.
@@ -389,6 +510,78 @@ producción.
   («Ver otras opciones», `trigger = owner_more_options`, con su propia `request_key` por toque),
   con el conteo de F6.
 - **Asistido:** la IA propone, el dueño elige (`kind = choose`); nada se activa ni se publica solo.
+
+#### Adenda (2026-12-22, m-25042555): cómo quedó construido *(nuestro)*
+
+- **Dónde está.** Reglas y lecturas: `creative/brand_style_rounds.py`. Trabajo pagado:
+  `creative/brand_style_round_ai.py` (`kind = brand_style_round`, en el mismo pool de Seedream que los
+  contornos). Datos y muestras: `brand_style_samples.py`. Palabras: `brand_style_texts.py`. Petición:
+  `qualify_creative/brand_system/proposals.py`. Migración 0209. La tabla de precios es la **v12**, con
+  `per_brand_style_round_max` = US$0,50 en `claude-opus-5-5`.
+- **Una llamada por ronda y nunca dos.** La marca de tiempo se escribe antes de llamar y la respuesta
+  va a R2 antes de leerla o de anotar su costo. Tras una caída, o un error de la base, se sigue con la
+  respuesta guardada y se anota una sola vez. Solo se reintenta lo que con seguridad no se cobró:
+  servicio ocupado o render caído, hasta 30 minutos.
+- **Un despliegue en medio de la llamada la pierde.** La llamada tarda ~100 s y Docker deja 10 s al
+  worker: queda por decidir con el fundador (`stop_grace_period`). La ronda se cierra sola unos 5 o 6
+  minutos después (`uncertain`), se anota la cotización, el dueño lee que se interrumpió y puede pedirla
+  de nuevo sin gastar una de las tres. Una ronda automática perdida así se abre **una vez más**; si
+  también se pierde, solo la pide el dueño. Quien la dispara (m-25042552) tiene que volver a pedirla.
+- **Antes de pagar** se abren el logo, las fotos y los recortes que se van a dibujar. Si falta uno, la
+  ronda termina ahí, sin costo.
+- **Un trabajo cancelado o muerto** no deja la marca bloqueada: la siguiente lectura o petición cierra
+  su ronda, con lo que ya tenga guardado. Si la respuesta de Claude quedó en R2, se conserva y se anota
+  lo que costó de verdad; si no, la cotización. Un error al anotar no rompe la pantalla: la ronda sigue
+  abierta y se intenta en la lectura siguiente.
+- **Cola.** Las rondas automáticas van en el carril más bajo (`nightly`): lo que pide un dueño se toma
+  antes. Corre **una a la vez por cuenta**, sumando todas sus marcas, y **dos en toda la cola**. No
+  gastan los dos cupos de la cuenta ni los siete comunes: lo que pide un dueño no espera por ellas.
+  Si el dueño pide opciones mientras la suya espera, **esa misma ronda** pasa al carril de lo que piden
+  los dueños: no hay otra ronda ni otro cobro, y le quedan sus dos rondas extra. Si ya empezó, sigue
+  igual. Supone los 10 cupos de Seedream (`QUALIFY_VENDOR_POOLS` sin cambiar). Con uno o dos cupos
+  corre una automática a la vez y un dueño puede esperar a que termine; nada queda bloqueado.
+- **Tope en dólares de una marca.** Cinco rondas pagadas en toda su vida, de US$0,50 como máximo:
+  **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
+  hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.
+- **Lo que no cabe se descarta gratis** (`fit_candidate`), antes de Haiku y del dibujo: un precio que
+  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. **Los
+  textos del dueño van enteros o no van**: cortados pierden su condición («Envío gratis…» sin la compra
+  mínima, «…prematuros solo»). Una descripción que no cabe se omite, porque ninguna receta la necesita.
+  Un producto cuyo nombre no toma ninguna receta en esa letra se omite: la muestra usa otro producto de
+  la ronda o, si no hay, va sin nombre. A Opus ya se le pagó: antes no hay diseño que medir. Por eso la
+  petición (`estilo-marca-v2`) le dice cuántos caracteres de precio admite cada receta, preguntados al
+  mismo control que descarta, y cuántos tiene el precio más largo de la ronda. No mide horarios
+  (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista cerrada).
+- **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
+  descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
+  `failed`. No se paga una segunda llamada para completar las cuatro.
+- **Palabras.** SISVIS-003 dejó pasar «Cien por ciento fruta». Una etiqueta o una cinta que diga de qué
+  está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
+  haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo («Apto para
+  celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión de
+  m-25042550 (`style_check.check_texts`), una llamada por candidata: Haiku solo parte cada texto en
+  frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un texto de Claude. Si algo no
+  tiene prueba, o Haiku no contesta, la candidata no se muestra; tampoco si nuestras reglas ven una
+  afirmación y la revisión no marca ninguna. Del nombre, que no se dibuja, nuestras reglas solo cuentan
+  las ofertas, y lo que Haiku llama invitación no se vuelve a leer (`undrawn`). Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota
+  antes de pedirla, así que nunca se pide dos veces.
+- **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
+  La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
+  `reviewed_photos` de quien la pide. El código no detecta textos ni caras sobre el producto.
+  Si el dueño confirma fotos (`photo_ids`), la primera es la principal y no se usa ninguna otra; las
+  rondas siguientes repiten las ya miradas mientras sigan en productos activos. Sin ninguna, solo
+  sirven las que tienen recorte aprobado; si tampoco hay, se le pide que elija una
+  (`MissingMinimum.choose_photo`). Una foto que nadie miró no se usa nunca.
+- **Biblioteca.** Cada propuesta se compila con `LIBRARY_VERSION` y guarda esa versión. El control
+  sobre la pieza dibujada (§2.3) descarta la candidata antes de que el dueño la vea.
+- **Con estilo activo no hay ronda automática**: se niega al pedirla y otra vez antes de pagar.
+- **Logo.** El de perfil se recorta al círculo que muestra la red; un cuadrado subido, solo si fuera del
+  círculo no hay nada. Otro logo opaco exige la insignia (`on_badge`).
+- **Horario.** No se guarda todavía, así que no se dibuja la pieza `hours`.
+- **Rondas (F6).** Tres por marca, contando solo las que mostraron algo. **La cuarta se rechaza**: el
+  cobro de una creación queda por conectar. Con cinco rondas pagadas y menos de tres con propuestas,
+  la marca se detiene (`StyleOptions.paused`).
+- **Sin medir:** esta versión de la petición y estas reglas (`just eval-estilo-propuestas`).
 
 ### 2.11 El precio (pregunta 8, respondida el 2026-12-01)
 

@@ -1325,20 +1325,29 @@ ASSIST_LANDMARK = "Sugerencias de Qualify"
 ASSIST_CLOSE_LABEL = "Cerrar sugerencias"
 ASSIST_BODY_ID = "q-assist-body"
 
-# A phone's bottom bar hides while the focus is in an edit's buttons (qualify.css): a tap
-# that starts with no field focused would hide it under the finger, move the buttons and
-# lose the tap. So that press leaves the focus where it is. With a field focused the focus
-# must move (the field sends its last letters on blur), and the bar is already hidden.
+# A press that focuses a button can move it from under the pointer, and the click is lost
+# (qualify.css reacts to where the focus is).
+# · Review's edit bar, any pointer: the press leaves the focus where it is, so a sheet
+#   folded by a focused field stays folded. The field is blurred on the click, before the
+#   button's own handler, so it still sends its last letters first.
+# · Tu marca's open section, on touch: the bar hides while the focus is in its buttons, so a
+#   tap that starts with no field focused leaves the focus where it is. With a field focused
+#   the focus must move, and the bar is already hidden.
 _KEEP_BAR_STILL = """
 if (!window.__qKeepBarStill) {
   window.__qKeepBarStill = true;
+  var typing = function (a) {
+    return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  };
   document.addEventListener('mousedown', function (e) {
-    if (!window.matchMedia('(pointer: coarse)').matches || !e.target.closest) return;
-    var a = document.activeElement;
-    if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
-    if (e.target.closest('.q-rv-editbar button, .q-kit-section--open button')) {
-      e.preventDefault();
-    }
+    if (!e.target.closest) return;
+    if (e.target.closest('.q-rv-editbar button')) { e.preventDefault(); return; }
+    if (!window.matchMedia('(pointer: coarse)').matches || typing(document.activeElement)) return;
+    if (e.target.closest('.q-kit-section--open button')) e.preventDefault();
+  }, true);
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('.q-rv-editbar button')) return;
+    if (typing(document.activeElement)) document.activeElement.blur();
   }, true);
 }
 """

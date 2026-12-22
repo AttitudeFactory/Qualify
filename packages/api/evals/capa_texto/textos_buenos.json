@@ -1,0 +1,2150 @@
+{
+ "doc": "m-25017300: good short texts of invented shops (Colombia, Venezuela, Uruguay). A refusal of one of them costs more than a missed claim.",
+ "rows": [
+  {
+   "kind": "duraciones",
+   "text": "Masa con 18 horas de fermentación",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Fermentado 24 h antes de ir al horno",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Ahumado 14 horas a fuego lento",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Costillas con 16 horas de cocción",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Marinado desde el día anterior, 24 hs de sabor",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "12 horas al humo, cero afán",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Tu pedido listo en 20 minutos",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Encarga tu torta con 48 horas de anticipación",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Pide tu torta 24 horas antes",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Garantía de 12 meses",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Batería que dura 18 horas",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Termo: 24 horas frío, 12 caliente",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Reposa 15 horas para quedar cremoso",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Cerveza madurada 21 días",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Cocción lenta de 13 hs",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Protección de 48 horas",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Listo en 15:00 minutos de horno",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Horneado en 30 min",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Cambios hasta 8 días después",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "El secreto está en las 20 horas de humo",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "duraciones",
+   "text": "Cada pan reposa 36 h",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Pan calientico todas las mañanas",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Desayunos de 7 a 10",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Almuerzos desde las 12",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Almorzamos a las 12 en familia",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "El antojo de las 3 de la tarde",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Para tu café de las 4",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "La pola de las 7 p. m. sabe mejor",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Horneamos desde las 4 a. m. para ti",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Nos levantamos a las 3 para amasar",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "La parrilla prende desde las 10",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Un heladito a media tarde",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Toda la noche contigo en mente",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Sol de mediodía, helado en mano",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Menú ejecutivo de 12 a 3",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Meriendas de 4 a 6",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Planes para esta noche",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Cena rica sin cocinar",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Buenos días con olor a pan",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Regalos para despertar a las 6",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Trasnochamos preparando esta receta",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Sobremesa hasta que se acabe el cuento",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Hoy abrimos hasta las 8",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Hoy abrimos hasta la 1",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Abrimos a las 6 a. m.",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Lunes a sábado de 6 a 8",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Domingos de 7 a 1",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Domingos hasta mediodía no, hasta la 1 p. m.",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Martes a domingo desde las 12 m.",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Te esperamos de 12 a 10",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Abierto hasta las 10 de la noche",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Abrimos de 12 del mediodía a 10 de la noche",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Sábados de 10 a 18 hs",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Sábados hasta las 18hs",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Lun. a vie. de 9 a 12 y de 2 a 6",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Te atendemos hasta las 6 p. m.",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Abrimos 18 hs, cerramos 2 a. m.",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Jueves a sábado desde las 18 hs",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Viernes hasta las 2 de la madrugada",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Hoy hasta las 2 a. m.",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Lunes a sábado de 8 a. m. a 7 p. m.",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Atendemos de 8:00 a 19:00",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Esta tarde estamos hasta las 7",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Mañana abrimos a las 8",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Ya abrimos, pasa por tu pan",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Abrimos al mediodía",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Calle 10 # 5-20",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Local 12, C.C. La Ceiba",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Estamos en la Cl 10 # 5-20",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Centro Comercial La Ceiba, local 12",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Avenida 5 #12-30",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Av 5 con calle 8",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Calle 8 esquina, piso 2",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Sube al 2do piso",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Avenida Italia 2345",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Av. Italia 2345, Loc. 3",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Boulevard Artigas 1180",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Bulevar Artigas 1180 esquina Rivera",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Cra 7 con 45",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Carrera 7 con calle 45",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "CC Plaza Mirlo, piso 2, local 8",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Segundo piso, local 8",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Calle 45, Plaza Mirlo",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Kra. 7 # calle 45",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Loc. 12 te espera",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Local 3 en Avda. Italia",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Apartamento 3 alcobas",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Local 2 plantas",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Torta de manzana 8 tajadas",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Apto 3 alcobas y 2 baños",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Smart TV 55 pulgadas",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "TV 50 en oferta de temporada",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Moto 150 cc 2026",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Piso 60x60 para tu sala",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Porcelanato piso 45 x 45",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Camino de mesa 150 cm",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Silla de oficina 1 año de garantía",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Manzana 2 libras",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Sabor de calle 24/7 no, casero",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Comida de calle 100% real",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "#1 en sabor del barrio",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Combo 2 #1 en ventas",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Torre de 3 sabores",
+   "context": {
+    "topic": "Helados de fruta de Heladería Nube Fría",
+    "scene": "Helados de fruta de Heladería Nube Fría",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 12 p. m. y 2 p. m. a 6 p. m.; Sáb 10 a 18",
+     "location": "Avda. Italia 2345, local 3"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Camiseta de local 10",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Carrera 5K este año",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Carro 2015, km 80000",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Apto para 4 personas",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Café local 1 libra",
+   "context": {
+    "topic": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "scene": "Pan artesanal de masa madre de Panadería Trigo Manso",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cl. 10 No. 5 - 20, Loc. 12, C.C. La Ceiba"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Juego de local 3 piezas",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Cerveza de 33 cl 6 unidades",
+   "context": {
+    "topic": "Cerveza artesanal de Cervecería El Faro Chico",
+    "scene": "Cerveza artesanal de Cervecería El Faro Chico",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Jue a sáb 18:00 a 02:00",
+     "location": "Bvar. Artigas 1180 esq. Rivera"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Parrilla para 2 o 3",
+   "context": {
+    "topic": "Carne asada y ahumada de Asados Don Chepe",
+    "scene": "Carne asada y ahumada de Asados Don Chepe",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Mar a dom 12 p. m. a 10 p. m.",
+     "location": "Av. 5 # 12-30, esquina calle 8, piso 2"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Kit de oficina 12 piezas",
+   "context": {
+    "topic": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "scene": "Hogar, ropa y tecnología de Variedades La Ñapa",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 8 a 19",
+     "location": "Carrera 7 con calle 45, Centro Comercial Plaza Mirlo, 2do piso, local 8"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Pedidos que alegran la noche entera",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Estamos pensando en ti todo el día",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Domicilios con sabor de día y de noche, así se sienten",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Te esperamos, que la fruta rinde todo el día",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Un servicio que te acompaña la noche entera",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Sueña toda la noche con nuestro postre",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "momentos",
+   "text": "Jugos para toda hora",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Entre semana hasta las 6",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Entre semana de 9 a 6",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "9 a 6 de lunes a viernes, sábados 9 a 12",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "6 a. m. a 8 p. m. de lunes a sábado, domingos 7 a 1",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Lunes a sábado de 6 a 8 y domingos de 7 a 1",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Clases de cocina los sábados de 2 a 4",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Taller de arepas: viernes de 7 a 9 p. m.",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Curso de jugos, lunes y miércoles 7 a 9 p. m.",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Show en vivo el sábado a las 9 p. m.",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Entregas de lunes a viernes de 2 a 4",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "horas",
+   "text": "Sábado de 9 a 12, te esperamos",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Carrera 7 con 45",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "5ta Avenida",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Avenida 5ta, local 4",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Av. 5ta, 2do piso",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "Carrera 5 # 10 – 20",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "direcciones",
+   "text": "C.C. Los Robles, local 4",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Oficina 2 en 1 para tu casa",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Carrera solidaria 2026",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Piso 3 en 1, limpia y brilla",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "La calle se llena 2 veces",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Torre de 3 leches",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Sabor de calle desde hace 10 años",
+   "context": {
+    "topic": "Tienda Doña Fruta",
+    "scene": "Tienda Doña Fruta",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a sáb 6 a. m. a 8 p. m.; Dom 7 a. m. a 1 p. m.",
+     "location": "Cra 5 No 10 - 20, Avenida 5, segundo piso"
+    },
+    "products": []
+   }
+  },
+  {
+   "kind": "no_direcciones",
+   "text": "Camino a los 10 años",
+   "context": {
+    "topic": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "scene": "Almuerzos caseros de Cocina La Abuela Pilar",
+    "hook": "",
+    "cta": "",
+    "facts": {
+     "hours": "Lun a vie 9 a. m. a 6 p. m.; Sáb 9 a. m. a mediodía",
+     "location": "Calle 45 con Carrera 7, 5ta Avenida, C.C. Los Robles, local 4"
+    },
+    "products": []
+   }
+  }
+ ]
+}

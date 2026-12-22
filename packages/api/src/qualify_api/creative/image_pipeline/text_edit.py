@@ -18,10 +18,13 @@ creation, and Pillow only converts the PNG.
 - **Approval and schedule** (ADR 49 §2.3, founder D2): an approved piece goes back to «Por
   aprobar» and the events taken off are remembered on the slide (`params.unscheduled_events`);
   approving any version of the piece again (`approval_gate`) puts back the ones whose date has
-  not passed. An approval must carry what the owner saw (`images_seen`).
+  not passed. An approval of composed stills must carry what the owner saw (`images_seen`):
+  every screen sends the value it read with the picture it painted, or a `COVER_ONLY` value
+  when it painted one slide of several (m-25384385).
 - **Not here:** a published piece (D3 makes a new version; whether publishing it again
   consumes a creation is open), a Reel (a video), a piece without a stored base (ADR 49 §8.5),
-  a change of layout.
+  a change of layout, a slide drawn with the brand's style (`_Slide.styled`: `layer_still`
+  must never redraw it; m-25192166 draws it with its pinned version).
 """
 
 from __future__ import annotations
@@ -76,7 +79,7 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.image_pipeline.compose_run import (
-    COMPOSE_PIPELINE,
+    COMPOSERS,
     RenderUnavailable,
     _kind,
     compose_brand,
@@ -161,6 +164,9 @@ OPEN_IT_TEXT = (
     "Cambiaste el texto de esta imagen. Abre la publicación, mírala y apruébala desde ahí."
 )
 HELD_TEXT = "Estamos cambiando el texto de esta imagen. Espera un momento y vuelve a mirarla."
+#: how the value of a screen that paints only the cover of a carousel starts (`cover_seen`):
+#: it saw no other slide, so it may approve only one nobody changed (m-25384385)
+COVER_ONLY = "cover-only:"
 PRICE_DOES_NOT_FIT_TEXT = "Con ese texto el precio no cabe en la imagen. Escríbelo más corto."
 _PRICE_PROBLEM = "no escribas precios aquí; el precio sale de tu producto en Galería."
 _FREE_TEXT_PROBLEMS = {
@@ -233,6 +239,8 @@ class _Slide:
     prompt_version: str
     base_key: str
     base_sha256: str
+    #: drawn with the brand's style: its words cannot be changed here yet
+    styled: bool = False
 
 
 @dataclass(frozen=True)
@@ -259,11 +267,23 @@ def images_seen(media: Iterable[Any]) -> str:
     rows = sorted(
         (item.position, item.object_key or "")
         for item in media
-        if (item.params or {}).get("composer") == COMPOSE_PIPELINE
+        if (item.params or {}).get("composer") in COMPOSERS
     )
     if not rows:
         return ""
     return hashlib.sha256(repr(rows).encode()).hexdigest()
+
+
+def cover_seen(media: Iterable[Any]) -> tuple[str, Any | None]:
+    """For a screen that paints one picture per piece: what its «Aprobar» carries, and the
+    still it must paint, from these same rows, for that value to be true (None: the piece's
+    usual cover). A carousel's value covers every image, composed or not."""
+    items = list(media)
+    if len({item.position for item in items}) > 1:
+        rows = sorted((i.position, i.object_key or i.media_url or "") for i in items)
+        return COVER_ONLY + hashlib.sha256(repr(rows).encode()).hexdigest(), None
+    still = next((i for i in items if (i.params or {}).get("composer") in COMPOSERS), None)
+    return images_seen(items), still
 
 
 def _held(params: Mapping[str, Any] | None) -> bool:
@@ -304,11 +324,14 @@ def _slides(session: Session, draft: orm.ContentDraft) -> dict[int, _Slide]:
     out: dict[int, _Slide] = {}
     for asset in assets:
         params = dict(asset.params or {})
-        if asset.media_type != "image" or params.get("composer") != COMPOSE_PIPELINE:
+        if asset.media_type != "image" or params.get("composer") not in COMPOSERS:
             continue
         leaf = leaf_of(session, version_id=version.id, position=asset.position)
-        if leaf is None or leaf.layout_version != LAYOUT_VERSION:
+        if leaf is None:
             continue
+        styled = leaf.style_version_id is not None
+        if not styled and leaf.layout_version != LAYOUT_VERSION:
+            continue  # `LAYOUT_VERSION` is `layer_still`'s catalog, not a style's
         sha = str(params.get("base_sha256") or "")
         if leaf.base_asset_id is not None:
             base = session.get(orm.PieceBasePhoto, leaf.base_asset_id)
@@ -332,6 +355,7 @@ def _slides(session: Session, draft: orm.ContentDraft) -> dict[int, _Slide]:
             prompt_version=leaf.prompt_version or str(params.get("layer_prompt_version") or ""),
             base_key=key,
             base_sha256=sha,
+            styled=styled,
         )
     return out
 
@@ -388,7 +412,7 @@ def text_slides(brands: BrandService, *, tenant_id: UUID, draft_id: UUID) -> tup
         draft = session.get(orm.ContentDraft, draft_id)
         if _refusal(draft, _events(session, draft_id)) is not None:
             return ()
-        found = _slides(session, draft)
+        found = {p: slide for p, slide in _slides(session, draft).items() if not slide.styled}
     if not found:
         return ()
     kit = brands.kit(tenant_id=tenant_id, brand_id=next(iter(found.values())).brand_id)
@@ -837,7 +861,7 @@ def edit_text(
         if why := _refusal(draft, _events(session, draft_id)):
             raise TextEditRefused(why)
         slide = _slides(session, draft).get(position)
-    if slide is None:
+    if slide is None or slide.styled:
         raise TextEditRefused(NOT_NOW_TEXT)
     kit = brands.kit(tenant_id=tenant_id, brand_id=slide.brand_id)
     brief = brief_of(slide.brief_id)
@@ -901,10 +925,19 @@ def _require_seen(draft: orm.ContentDraft, assets: list[orm.ImageAsset], seen: s
     if any(_held(asset.params) for asset in assets):
         raise ApprovalUnseen(HELD_TEXT)
     shown = [a for a in assets if a.version_id in (draft.active_version_id, None)]
-    if seen is None:  # a screen that cannot say what it showed
+    current = images_seen(shown)
+    cover_only = seen is not None and seen.startswith(COVER_ONLY)
+    # a caller that did not see every slide never approves words the owner changed
+    if seen is None or cover_only:
         if any((a.params or {}).get("layer_source") == OWNER_EDIT for a in shown):
             raise ApprovalUnseen(OPEN_IT_TEXT)
-    elif seen != images_seen(shown):
+    if cover_only:
+        if seen != cover_seen(shown)[0]:  # another cover or slide, or no carousel now
+            raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+    elif seen is None:
+        if current:
+            raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+    elif seen != current:
         raise ApprovalUnseen(SEEN_CHANGED_TEXT)
 
 

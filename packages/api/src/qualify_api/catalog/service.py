@@ -23,7 +23,7 @@ import io
 import logging
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -248,8 +248,12 @@ class CatalogService:
         store: MediaStore,
         video: VideoNormalizer | None = None,
         gallery: BusinessMediaService | None = None,
+        on_new_photo: Callable[[UUID, UUID, UUID], object] | None = None,
     ) -> None:
+        """`on_new_photo(tenant_id, brand_id, media_id)` is told of every product photo once
+        it is saved (its cutout, m-25042551): it must never raise."""
         self._store = store
+        self._on_new_photo = on_new_photo
         self._video = video
         self._gallery = gallery
 
@@ -388,7 +392,9 @@ class CatalogService:
         description: str = "",
         category: str = "",
         tags: tuple[str, ...] = (),
+        is_active: bool = True,
     ) -> UUID:
+        """`is_active=False`: nobody sees it until `update_product(is_active=True)`."""
         clean = name.strip()
         if not clean:
             raise CatalogError(NAME_REQUIRED_TEXT)
@@ -422,6 +428,7 @@ class CatalogService:
                 category=category.strip(),
                 tags=[t.strip() for t in tags if t.strip()],
                 position=int(position or -1) + 1,
+                is_active=is_active,
                 created_by=user_id,
             )
             session.add(row)
@@ -569,7 +576,10 @@ class CatalogService:
             )
             session.add(media)
             session.flush()
-            return _media_record(media)
+            record = _media_record(media)
+        if self._on_new_photo is not None and media_type == MEDIA_TYPE_IMAGE:
+            self._on_new_photo(tenant_id, brand_id, record.id)
+        return record
 
     def set_primary(self, *, tenant_id: UUID, product_id: UUID, media_id: UUID) -> None:
         with tenant_session(tenant_id) as session:

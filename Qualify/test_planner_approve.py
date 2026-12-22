@@ -12,25 +12,38 @@ panel in Tu semana.
 from __future__ import annotations
 
 import inspect
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from qualify_api.creative.image_pipeline.text_edit import (
+    HELD_TEXT,
+    OPEN_IT_TEXT,
+    SEEN_CHANGED_TEXT,
+    ApprovalUnseen,
+)
+from qualify_api.planner.fsm import EventStatus
 
 from . import planner_drawer, planner_provider, planner_state
+from .creative_state import _show_action_error
 from .planner_state import PlannerState
 from .planner_vm import (
     APPROVED_CHECK_TOAST,
     AUTO_PUBLISH_ACTIVE,
     AUTO_PUBLISH_NO_CONNECTION,
+    DATE_CANCELLED_BY_TEXT_EDIT,
     REVIEW_EDIT_LINK,
     REVIEW_EDIT_NOTE,
+    REVIEW_ERROR_ID,
     REVIEW_NOTHING_WITHOUT_YOU,
     EventDetailVM,
     approved_line,
     approved_toast,
     review_line,
+    status_label,
 )
+from .test_action_error_visible import _scripts
 
 _TENANT = UUID("a0000000-0000-4000-8000-000000000001")
 _POST = UUID("b0000000-0000-4000-8000-000000000002")
@@ -149,7 +162,7 @@ def provider(monkeypatch):
     monkeypatch.setattr(
         creative_provider,
         "approve_draft",
-        lambda t, d, v, u: calls.append((t, d, v, u)),
+        lambda t, d, v, u, seen: calls.append((t, d, v, u)),
     )
     return calls, drafts
 
@@ -163,7 +176,7 @@ def test_approve_post_approves_the_first_version_that_passes(provider) -> None:
             _variant(first_ok, passed=True),
         )
     )
-    planner_provider.approve_post(_TENANT, _EVENT)
+    planner_provider.approve_post(_TENANT, _EVENT, "")
     assert calls == [(_TENANT, _POST, UUID(first_ok), _TENANT)]
 
 
@@ -171,7 +184,7 @@ def test_approve_post_with_no_passing_version_says_what_to_do(provider) -> None:
     calls, drafts = provider
     drafts["draft"] = SimpleNamespace(variants=(_variant(str(_POST), passed=False),))
     with pytest.raises(planner_provider.NoPassingVariant) as err:
-        planner_provider.approve_post(_TENANT, _EVENT)
+        planner_provider.approve_post(_TENANT, _EVENT, "")
     assert calls == []
     assert planner_provider.approve_error_message(err.value).startswith(
         "Ninguna versión cumple las reglas de tu marca"
@@ -191,7 +204,7 @@ def test_approve_post_blocked_by_a_price_says_what_to_correct(provider, monkeypa
 
     monkeypatch.setattr(creative_provider, "approve_draft", blocked)
     with pytest.raises(planner_provider.PriceBlocked) as err:
-        planner_provider.approve_post(_TENANT, _EVENT)
+        planner_provider.approve_post(_TENANT, _EVENT, "")
     assert planner_provider.approve_error_message(err.value) == (
         "El precio no es el del catálogo: corrígelo."
     )
@@ -199,7 +212,7 @@ def test_approve_post_blocked_by_a_price_says_what_to_correct(provider, monkeypa
 
 def test_approve_post_of_a_missing_publication(provider) -> None:
     with pytest.raises(planner_provider.UnknownPost):
-        planner_provider.approve_post(_TENANT, _EVENT)
+        planner_provider.approve_post(_TENANT, _EVENT, "")
 
 
 def test_approve_error_messages_speak_of_approving() -> None:
@@ -226,7 +239,7 @@ def _panel_state(monkeypatch, *, approve=None, detail=None) -> tuple[PlannerStat
     async def fake_tenant(self):
         return _TENANT
 
-    def fake_approve(tenant_id: UUID, event_id: str) -> None:
+    def fake_approve(tenant_id: UUID, event_id: str, seen: str) -> None:
         if isinstance(approve, Exception):
             raise approve
         approved.append(event_id)
@@ -344,7 +357,9 @@ async def test_no_passing_version_stays_on_the_panel_with_a_way_out(monkeypatch)
     assert state.review_error == REVIEW_EDIT_NOTE
     body = inspect.getsource(planner_drawer._detail_body)
     assert "PlannerState.review_error" in body and "REVIEW_EDIT_LINK" in body
-    assert REVIEW_EDIT_LINK == "Ir a Por aprobar ›"
+    assert REVIEW_EDIT_LINK == "Ver publicación ›"
+    # one way out: the section's own «Ver publicación» steps aside while this one shows
+    assert 'PlannerState.review_error == ""' in inspect.getsource(planner_drawer)
 
 
 async def test_a_blocked_price_stays_on_the_panel_in_the_guards_words(monkeypatch) -> None:
@@ -358,3 +373,71 @@ async def test_a_refusal_not_about_the_text_leaves_no_panel_note(monkeypatch) ->
     state, _ = _panel_state(monkeypatch, approve=planner_provider.UnknownPost(str(_POST)))
     _ = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
     assert state.review_error == ""
+
+
+def test_the_panel_approval_hands_the_backend_what_it_was_given(monkeypatch) -> None:
+    from . import creative_provider
+
+    sent: list[str] = []
+    monkeypatch.setattr(planner_provider, "production_planner_service", lambda: _OnlyGet())
+    monkeypatch.setattr(planner_provider, "acting_user_id", lambda tenant_id: _TENANT)
+    draft = SimpleNamespace(variants=(_variant(str(_POST), passed=True),), images_seen="newer")
+    monkeypatch.setattr(creative_provider, "draft_detail", lambda t, d: draft)
+    monkeypatch.setattr(
+        creative_provider, "approve_draft", lambda t, d, v, u, seen: sent.append(seen)
+    )
+    planner_provider.approve_post(_TENANT, _EVENT, "on-screen")
+    assert sent == ["on-screen"]  # never the draft re-read at approval
+
+
+async def test_aprobar_sends_the_picture_on_the_panel_and_shows_the_new_one(monkeypatch) -> None:
+    """m-25384385: the image changed in another tab."""
+    now = EventDetailVM(event_id=_EVENT, thumbnail_url="/new.png", images_seen="new")
+    state, _ = _panel_state(monkeypatch, detail=now)
+    state.detail = replace(state.detail, thumbnail_url="/old.png", images_seen="old")
+    sent: list[str] = []
+
+    def approve(tenant_id: UUID, event_id: str, seen: str) -> None:
+        sent.append(seen)
+        if seen != "new":
+            raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+
+    monkeypatch.setattr(planner_state, "approve_post", approve)
+    events = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
+    assert sent == ["old"] and state.detail == now and state.review_busy is False
+    assert state.review_error == SEEN_CHANGED_TEXT
+    assert _scripts(events) == _scripts(_show_action_error(REVIEW_ERROR_ID))
+    _ = [e async for e in PlannerState.approve_post_from_detail.fn(state)]  # one more tap
+    assert sent == ["old", "new"] and state.review_error == ""
+
+
+def test_no_event_status_reaches_the_screen_as_its_raw_word() -> None:
+    labels = {s.value: status_label(s.value)[0] for s in EventStatus}
+    assert labels["cancelled"] == "Fecha cancelada"
+    assert set(labels.values()) == {"Programado", "Publicado", "Fallido", "Fecha cancelada"}
+
+
+@pytest.mark.parametrize(
+    ("refusal", "says"),
+    [
+        (SEEN_CHANGED_TEXT, DATE_CANCELLED_BY_TEXT_EDIT),
+        (OPEN_IT_TEXT, DATE_CANCELLED_BY_TEXT_EDIT),
+        (HELD_TEXT, HELD_TEXT),
+    ],
+)
+async def test_a_date_cancelled_by_a_text_edit_says_where_to_go(
+    monkeypatch, refusal: str, says: str
+) -> None:
+    after = EventDetailVM(
+        event_id=_EVENT, status_label=status_label("cancelled")[0], detail_href="/drafts/x"
+    )
+    state, _ = _panel_state(monkeypatch, approve=ApprovalUnseen(refusal), detail=after)
+    events = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
+    assert state.review_error == says
+    # no floating notice: only the move to the reason
+    assert _scripts(events) == _scripts(_show_action_error(REVIEW_ERROR_ID))
+    assert len(events) == len(_show_action_error(REVIEW_ERROR_ID))
+    assert not state.detail.can_reject_post  # no «Aprobar»; the piece's link stays
+    assert "d.detail_href + PlannerState.week_return_query" in inspect.getsource(
+        planner_drawer._detail_body
+    )

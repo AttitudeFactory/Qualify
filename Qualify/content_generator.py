@@ -36,6 +36,7 @@ from . import (
 from .ask_more_ui import ask_more_block, ask_more_card
 from .audience_view import audience_question
 from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
+from .catalog_cutout_page import create_cutout_notice
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
 from .clip_editor_view import arma_tu_video
 from .creative_state import (
@@ -2999,6 +3000,7 @@ def _product_chip() -> rx.Component:
             width="100%",
             class_name="q-cr-product-row",
         ),
+        create_cutout_notice(CreativeState.selected_product_id),
         width="100%",
         class_name="q-cr-product-chip",
     )

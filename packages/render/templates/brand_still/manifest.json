@@ -16,7 +16,7 @@
   },
   "cost_model": {"seconds_per_still": 3.0},
   "brand_still": {
-    "engine_revision": 2,
+    "engine_revision": 3,
     "schema": "style_ported_v0.schema.json",
     "fonts": "fonts.v1.json",
     "fonts_bundle": "fonts.bundle.json",

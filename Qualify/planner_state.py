@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 
 import reflex as rx
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
+from qualify_api.creative.image_pipeline.text_edit import HELD_TEXT, ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, OwnUploadRefused
 from qualify_api.planner.service import PlannerError
 from qualify_api.publishing.client import IMAGE_MAX_BYTES
@@ -36,6 +37,7 @@ from .campaign_provider import (
     error_message as campaign_error_message,
 )
 from .creative_provider import acting_user_id
+from .creative_state import _show_action_error
 from .gallery_state import GalleryState
 from .nav_url import (
     back_url_script,
@@ -98,6 +100,8 @@ from .planner_vm import (
     AUTO_PUBLISH_UNAVAILABLE,
     CALENDAR_DEFAULT_TZ,
     CAMPAIGN_NEW,
+    CANCELLED_LABEL,
+    DATE_CANCELLED_BY_TEXT_EDIT,
     EMPTY_SEASON_NOTICE,
     KIND_ICONS,
     OPEN_GROUPS_MAX,
@@ -105,6 +109,7 @@ from .planner_vm import (
     PLAN_GOAL_KEYS,
     PLAN_GOALS,
     REVIEW_EDIT_NOTE,
+    REVIEW_ERROR_ID,
     STEP_LAST,
     STEP_POST,
     STEP_WHEN,
@@ -1309,6 +1314,8 @@ class PlannerState(rx.State):
                 return
             event_id = self.detail.event_id
             view_tz = self.view_tz
+            # m-25384385: the picture the panel shows now, never one re-read at approval
+            seen = self.detail.images_seen
             self.review_busy = True
             self.review_error = ""
         tenant_id = await self._tenant()
@@ -1317,7 +1324,32 @@ class PlannerState(rx.State):
                 self.review_busy = False
             return
         try:
-            await asyncio.to_thread(approve_post, tenant_id, event_id)
+            await asyncio.to_thread(approve_post, tenant_id, event_id, seen)
+        except ApprovalUnseen as exc:
+            try:
+                current = await asyncio.to_thread(event_detail, tenant_id, event_id, view_tz)
+            except Exception as read_exc:  # noqa: BLE001 — nothing was approved either way
+                logger.warning("planner detail reread failed: %s", type(read_exc).__name__)
+                current = None
+            message = exc.detail
+            # only a text edit leaves a cancelled date on the calendar; while it is still
+            # being made (`HELD_TEXT`) the date may yet come back
+            if (
+                current is not None
+                and current.status_label == CANCELLED_LABEL[0]
+                and message != HELD_TEXT
+            ):
+                message = DATE_CANCELLED_BY_TEXT_EDIT
+            async with self:
+                self.review_busy = False
+                if self.detail.event_id == event_id:
+                    if current is not None:
+                        self.detail = current
+                    self.review_error = message
+            # no floating notice: the reason stays in the panel, brought into sight
+            for event in _show_action_error(REVIEW_ERROR_ID):
+                yield event
+            return
         except Exception as exc:
             if not isinstance(exc, (PlannerError, CreativeInvalidTransition)):
                 logger.error("planner approve_post failed: %s", type(exc).__name__)

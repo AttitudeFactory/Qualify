@@ -15,6 +15,10 @@
 
 ## Decisión del fundador (2026-11-30): Seedream 5.0 pro, con el contorno de Claude como respaldo
 
+> **2026-12-22 (m-25388106), decisión del fundador:** el contorno de Claude queda retirado (falló en
+> las 12 fotos de RECORTE-005). Lo que esta página dice del respaldo por contorno ya no aplica:
+> quedan los dos intentos por color (ADR 52 §2.8) y, si no sirven, la foto completa.
+
 - **El recorte del producto usa Seedream 5.0 pro por el camino de las figuritas.** Seedream
   redibuja el producto real sobre un fondo plano y el recorte por color lo saca; es la opción 3 de
   §3. **Si el recorte no sirve, el respaldo es el contorno de Claude** sobre la foto real.
@@ -28,6 +32,8 @@
   §1 y en `docs/recorte-producto-medicion.md`, en la rama del spike.
 
 ### Lo que tiene que incluir la historia de construcción m-25042551
+
+> Los puntos 1 y 2 cambiaron el 2026-12-22 con la medición de fotos nuevas: ver el §9.
 
 1. **Regla de clave de color** — **propuesta [H], no medida como regla:** sale de RECORTE-003
    (el verde pasó 10 de 10; el magenta pasó 3 de 8 y nunca se probó con las combinaciones de
@@ -279,3 +285,32 @@ rama `spike/m-25042530-sistema-visual-marca`. Por eso este anexo va aquí. Cuand
 
 **Consecuencia:** el trabajo de recorte tiene que crear su propia sesión liviana. Con la sesión por
 defecto de `rembg`, IS-Net no cabe en ningún tope razonable.
+
+## 9. Adenda (2026-12-22): qué cambió la medición con fotos nuevas
+
+RECORTE-004 (m-25192168, 10 fotos no usadas antes) **no confirmó la regla del recorte**: 8 de 10
+fallaron por fondo o borde y, en 2, el segundo intento se comió parte del producto. Seedream no cambió
+ningún producto (0 de 10). **La decisión firmada no cambia:** Seedream 5.0 pro, con el contorno de
+Claude como respaldo y la aprobación del dueño. Cambia lo que hacemos con la imagen:
+
+| Pieza de la regla | Antes | Ahora (`recorte-key-3`) |
+|---|---|---|
+| Clave | Verde; magenta si más del 2 % del centro es verde; nunca azul | **Igual.** Si el producto tiene los dos tonos, va directo al contorno |
+| Borde | Quedaba serruchado al quitar la sombra | Se suaviza 1 px hacia adentro, con el color de los píxeles limpios vecinos, y se quitan los puntos sueltos |
+| Aviso | `halo` del borde (dio 0 en 57 de 58 recortes, también en los malos) | Más del 1 % del producto conserva el tono de la clave, **o** Seedream no pintó el fondo de la clave |
+| Segundo intento | Siempre con la otra clave | No se usa magenta si más del 10 % del centro es morado o magenta: va al contorno |
+| Cuál se queda | El último | El **mejor** |
+| Vidrio transparente | Segundo intento | Si la clave se ve en más del 10 % del producto, directo al contorno |
+
+**Lo que ningún aviso detecta** (una escena con más objetos, por ejemplo) lo frena la aprobación del
+dueño, que ve el recorte al lado de su foto.
+
+**Todavía no está confirmada.** Los umbrales salieron de mirar esas mismas fotos. Repetimos sin costo
+los 46 recortes guardados que usan verde o magenta (los 12 en azul no aplican): el aviso salta en
+los dos casos de vidrio (N07), en la escena de cocina (P27) y en dos recortes hechos con la clave que
+la regla no elige (N01 y N06). El segundo intento malo de N05 se descarta. Falta medirla con fotos
+nuevas. Para repetirla sin red: `qualify_creative.product_cutout.judge_cut(foto, imagen_de_seedream,
+clave)`, que es exactamente lo que usa producción.
+
+El contorno (`recorte-contorno-v2`) tampoco está medido: usa la misma redacción de RECORTE-002, pero
+responde por una herramienta estricta.
