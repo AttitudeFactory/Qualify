@@ -34,8 +34,9 @@ opening it asks for `INIT`). Every value below is a string.
 `SUCCESS` closes it. The `nfm_reply` then carries `flow_token`, `producto` (the NAME, what the
 order parser reads), `product_id`, `cantidad`, `unit_price` + `currency` (absent without a
 price) and the spec's other keys. `unit_price` and `currency` are what the customer SAW, echoed
-by the phone. **E-5 must check `product_id` (of the number's brand), `unit_price` and `currency`
-against the Galería again**: nothing in an `nfm_reply` is trusted.
+by the phone: the webhook checks `product_id` (of the number's brand), `unit_price` and
+`currency` against the Galería again (`orders`, m-25379654). Nothing in an `nfm_reply` is
+trusted.
 
 **When something is wrong** the same screen comes back with `error_message`. Without a list to
 show (no products, or the database failed) `productos` is the single item `RELOAD_ID`: choosing

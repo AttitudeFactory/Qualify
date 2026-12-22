@@ -36,7 +36,8 @@ from qualify_api.whatsapp.chats import (
     ThreadNotFound,
     UnknownAgent,
 )
-from qualify_api.whatsapp.orders import order_ready_text, read_order
+from qualify_api.whatsapp.order_confirm import StockCheck
+from qualify_api.whatsapp.orders import OrderSummary, order_ready_text, read_order
 from qualify_api.whatsapp.outbox import MemoryOutboxRepository
 
 from . import whatsapp_chats_provider
@@ -83,6 +84,9 @@ class FakeStore:
 
     def timezone(self, tenant_id: UUID) -> str:
         return "America/Bogota"
+
+    def stock_check(self, tenant_id: UUID, order: OrderSummary) -> StockCheck:
+        return StockCheck(tracked=True)
 
 
 class ServiceChannels:
@@ -167,6 +171,7 @@ def test_conversation_carries_messages_unsent_and_order(world: World) -> None:
     assert [m.text for m in conv.messages] == ["Hola, quiero pedir"]
     assert conv.unsent == [pending]
     assert conv.order is not None and conv.order.total == 25000
+    assert conv.stock_check is None  # the owner does not confirm a menu order
     assert conv.has_more is False
 
 
@@ -199,6 +204,7 @@ def test_conversation_reads_previous_orders_and_carts_from_one_context_read(
     conv = world.gateway.conversation(TENANT, NUMBER, thread_id)
     assert reads == [thread_id]
     assert conv.order is not None and conv.order.is_cart
+    assert conv.stock_check == StockCheck(tracked=True)
     assert [p.order.is_cart for p in conv.previous_orders] == [False]
     assert conv.cart_ids == frozenset({"wamid.cart"})
 

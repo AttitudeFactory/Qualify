@@ -96,6 +96,7 @@ from qualify_api.whatsapp.chats import (
     ThreadSummary,
 )
 from qualify_api.whatsapp.models import WhatsAppOutboxItem, WhatsAppThreadState
+from qualify_api.whatsapp.order_confirm import StockCheck, check_stock, confirm_order
 from qualify_api.whatsapp.orders import (
     OrderSummary,
     PreviousOrder,
@@ -154,6 +155,8 @@ class ChatsStore(Protocol):
     def unsent(self, tenant_id: UUID, thread_id: UUID, now: datetime) -> list[UnsentItem]: ...
 
     def timezone(self, tenant_id: UUID) -> str: ...
+
+    def stock_check(self, tenant_id: UUID, order: OrderSummary) -> StockCheck: ...
 
 
 class PostgresChatsStore:
@@ -226,6 +229,9 @@ class PostgresChatsStore:
             ).scalar_one_or_none()
         return zone or DEFAULT_TIMEZONE
 
+    def stock_check(self, tenant_id: UUID, order: OrderSummary) -> StockCheck:
+        return check_stock(tenant_id, order)
+
 
 # ======================================================================================
 # Read shapes
@@ -250,6 +256,8 @@ class Conversation:
     sent_media: dict[str, SentMedia] = field(default_factory=dict)
     #: m-25192038: «Pedido listo» already went out for the current `order`.
     order_ready_sent: bool = False
+    #: m-25379654: what confirming `order` would find; `None` when there is nothing to confirm.
+    stock_check: StockCheck | None = None
 
 
 @dataclass(frozen=True)
@@ -468,6 +476,29 @@ class ChatsGateway:
             sent_media=self.resolve_sent_media(tenant_id, messages, unsent),
             order_ready_sent=order is not None
             and self.service.was_queued(tenant_id, order_ready_request_key(thread_id, order)),
+            stock_check=self._store.stock_check(tenant_id, order)
+            if order is not None and order.confirmable and order.owner_confirmed_at is None
+            else None,
+        )
+
+    def confirm_order(
+        self,
+        tenant_id: UUID,
+        connection_id: UUID,
+        thread_id: UUID,
+        user_id: UUID,
+        source_message_id: str | None,
+        seen: StockCheck,
+    ) -> bool:
+        """«Confirmar pedido» (m-25379654): lowers the stock once, sends nothing."""
+        self._owned(tenant_id, connection_id, thread_id)
+        return confirm_order(
+            tenant_id,
+            thread_id,
+            user_id,
+            source_message_id=source_message_id,
+            seen=seen,
+            at=self._clock(),
         )
 
     def resolve_sent_media(

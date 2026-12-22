@@ -79,6 +79,7 @@ from qualify_api.whatsapp.chats import (
     UnknownAgent,
     WindowClosed,
 )
+from qualify_api.whatsapp.order_confirm import OrderChanged
 from qualify_api.whatsapp.payment_status import CONFIRM_TEXT, NOT_FOUND_TEXT, NoPendingPayment
 from qualify_api.whatsapp.payments import PaymentMethodNotFound
 from qualify_api.whatsapp.template_reply import (
@@ -116,6 +117,8 @@ from .whatsapp_chats_provider import NoOrder, gateway
 from .whatsapp_chats_vm import (
     COMPOSE_BUTTONS,
     COMPOSE_TEXT,
+    CONFIRM_ORDER_CHANGED,
+    CONFIRM_ORDER_TOAST,
     DIRECTIONS_FAILED,
     EMPTY_DIRECTIONS,
     EMPTY_MENU,
@@ -614,6 +617,7 @@ class WhatsAppChatsState(rx.State):
     _records: list[MessageRecord] = []
     _unsent: list[UnsentItem] = []
     _order_raw: Any = None
+    _stock_check: Any = None
     #: m-25192038: «Pedido listo» already went out for this order → the button resends.
     order_ready_sent: bool = False
     # m-25018684: the archived orders and the wamids of the carts still on record.
@@ -781,6 +785,7 @@ class WhatsAppChatsState(rx.State):
         self._sent_media = {}
         self.expanded_options = []
         self._order_raw = None
+        self._stock_check = None
         self.order_ready_sent = False
         self._previous_orders_raw = ()
         self._cart_ids = frozenset()
@@ -874,6 +879,7 @@ class WhatsAppChatsState(rx.State):
             zone=zone,
             previous=previous,
             has_payment=self._payment_raw is not None or self._payment_unread,
+            stock=self._stock_check,
         )
         self.payment = build_payment(
             self._payment_raw, now=now, zone=zone, agents={a.user_id: a for a in self.agents}
@@ -1134,6 +1140,7 @@ class WhatsAppChatsState(rx.State):
             fresh = getattr(conv, "sent_media", None) or {}
             self._sent_media = {**self._sent_media, **fresh} if silent else dict(fresh)
             self._order_raw = conv.order
+            self._stock_check = getattr(conv, "stock_check", None)
             self.order_ready_sent = bool(getattr(conv, "order_ready_sent", False))
             self._previous_orders_raw = conv.previous_orders
             self._cart_ids = conv.cart_ids
@@ -2795,7 +2802,31 @@ class WhatsAppChatsState(rx.State):
         async for event in self._act("assign", agent_id=value):
             yield event
 
-    async def _act(self, action: str, agent_id: str = "") -> AsyncIterator[rx.event.EventSpec]:
+    @rx.event(background=True)
+    async def confirm_order(self, key: str) -> AsyncIterator[rx.event.EventSpec]:
+        """«Confirmar pedido» (m-25379654): `key` is the card the owner tapped."""
+        async with self:
+            if not self.order.confirm_key:
+                return
+            if key != self.order.confirm_key:
+                self._set_banner(CONFIRM_ORDER_CHANGED, "warn")
+                return
+            order, seen = self._order_raw, self._stock_check
+
+        def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
+            return gateway().confirm_order(
+                tenant, connection, thread, user, order.source_message_id, seen
+            )
+
+        async for event in self._act("confirm_order", call=call):
+            yield event
+
+    async def _act(
+        self,
+        action: str,
+        agent_id: str = "",
+        call: Callable[[UUID, UUID, UUID, UUID], object] | None = None,
+    ) -> AsyncIterator[rx.event.EventSpec]:
         async with self:
             if self.acting or not self.open_thread_id:
                 return
@@ -2812,7 +2843,7 @@ class WhatsAppChatsState(rx.State):
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
             user = None
-            if action == "takeover":
+            if action == "takeover" or call is not None:
                 user = await self._acting_user(tenant_id)
                 if user is None:
                     async with self:
@@ -2822,7 +2853,9 @@ class WhatsAppChatsState(rx.State):
             # m-25027374: the login acts; the membership check runs where a service makes
             # it (today the sends: close/reopen/assign have none in either channel).
             with acting_login(login):
-                if action == "takeover":
+                if call is not None:
+                    await asyncio.to_thread(call, tenant_id, connection, thread, user)
+                elif action == "takeover":
                     await asyncio.to_thread(gw.takeover, tenant_id, connection, thread, user)
                 elif action == "resume":
                     await asyncio.to_thread(gw.resume, tenant_id, connection, thread)
@@ -2850,6 +2883,12 @@ class WhatsAppChatsState(rx.State):
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return
+        except OrderChanged:
+            async with self:
+                self.acting = ""
+                self._set_banner(CONFIRM_ORDER_CHANGED, "warn")
+            yield WhatsAppChatsState.refresh
+            return
         except UnknownAgent:
             async with self:
                 self.acting = ""
@@ -2874,5 +2913,7 @@ class WhatsAppChatsState(rx.State):
             elif action in ("close", "reopen"):
                 closed = action == "close"
                 self._change_row(thread_id, status="closed" if closed else "open", is_closed=closed)
+        if action == "confirm_order":
+            yield rx.toast.success(CONFIRM_ORDER_TOAST, duration=_TOAST_MS)
         yield WhatsAppChatsState.refresh
         yield _inbox_list_refresh()

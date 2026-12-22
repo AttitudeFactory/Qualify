@@ -55,6 +55,7 @@ from .seasonal_vm import CREATE_HREF as SEASONAL_LIBRARY_CREATE_HREF
 from .seasonal_vm import PRODUCT_RECIPES, PRODUCT_SEASON_KEY, product_message
 
 if TYPE_CHECKING:  # the reader's shapes; this module stays free of backend imports
+    from qualify_api.whatsapp.order_confirm import StockCheck
     from qualify_api.whatsapp.orders import OrderLine, OrderSummary, PreviousOrder
 
 # ======================================================================================
@@ -952,6 +953,19 @@ def merge_pages(older: Sequence[Any], newest: Sequence[Any]) -> list[Any]:
 #: customer sent it and the owner still has to look at it.
 ORDER_TITLE_MENU = "Pedido confirmado"
 ORDER_TITLE_CART = "Pedido desde tu catálogo"
+#: m-25379654: an order of the live form, which the owner still has to confirm.
+ORDER_TITLE_FLOW = "Pedido de tu formulario"
+CONFIRM_ORDER_LABEL = "Confirmar pedido"
+CONFIRM_ORDER_TOAST = "Pedido confirmado."
+CONFIRM_ORDER_CHANGED = (
+    "Este pedido o tus disponibles cambiaron. Revísalo otra vez antes de confirmar."
+)
+CONFIRM_NO_MESSAGE = "A tu cliente no le llega ningún mensaje."
+CONFIRM_LOWERS_STOCK = "Al confirmar, restamos este pedido de tus disponibles."
+FLOW_PRICE_CHANGED = (
+    "El precio de {name} cambió desde que tu cliente abrió el formulario. "
+    "Revísalo antes de confirmar."
+)
 UNLINKED_PRODUCT_NAME = "Producto sin nombre"
 UNLINKED_CODE_LABEL = "Código en tu catálogo de WhatsApp:"
 #: The backend does not cap a catalog code: the card shows at most this many characters.
@@ -986,6 +1000,31 @@ def price_mismatch_notice(count: int) -> str:
     return (
         f"El precio de {what} en tu catálogo de WhatsApp no es el de tu Galería. "
         "El total usa el precio que vio tu cliente."
+    )
+
+
+def stock_notices(check: StockCheck | None) -> list[str]:
+    """What the owner must know about the stock before confirming."""
+    if check is None:
+        return []
+    out = []
+    for name, left in check.short:
+        units = {0: "no quedan unidades", 1: "queda 1"}.get(left, f"quedan {left}")
+        out.append(f"No alcanza: {units} de {name}.")
+    out += [f"{name} ya no está en tu Galería: no hay nada que restar." for name in check.missing]
+    return out
+
+
+def confirm_hint(check: StockCheck | None) -> str:
+    """What «Confirmar pedido» does, next to the button."""
+    if check is None or not check.tracked:
+        return CONFIRM_NO_MESSAGE
+    if not check.short:
+        return f"{CONFIRM_LOWERS_STOCK} {CONFIRM_NO_MESSAGE}"
+    names = ", ".join(name for name, _ in check.short)
+    return (
+        f"{CONFIRM_LOWERS_STOCK} Si confirmas igual, quedarás con 0 disponibles de {names}. "
+        f"{CONFIRM_NO_MESSAGE}"
     )
 
 
@@ -1084,6 +1123,13 @@ class OrderCardVM:
     previous_label: str = ""
     #: The line next to «Pedido listo»: what the message will carry.
     ready_hint: str = ""
+    #: «Confirmar pedido» (m-25379654): "" hides it; else what is on screen, so a tap on a
+    #: card that changed meanwhile is refused.
+    confirm_key: str = ""
+    confirm_notices: list[str] = field(default_factory=list)
+    confirm_hint: str = ""
+    #: «Pedido confirmado · hoy 3:00 p. m.», once a person confirmed it.
+    owner_confirmed_label: str = ""
 
 
 EMPTY_ORDER = OrderCardVM(present=False)
@@ -1154,6 +1200,7 @@ def build_order_card(
     zone: tzinfo,
     previous: Sequence[PreviousOrder] = (),
     has_payment: bool = True,
+    stock: StockCheck | None = None,
 ) -> OrderCardVM:
     """`previous` are the thread's archived orders (newest first); `has_payment` is
     whether the chat has a payment record — `True` too when it could not be read, so a
@@ -1161,11 +1208,12 @@ def build_order_card(
     if order is None:
         return EMPTY_ORDER
     cart = order.is_cart
+    to_confirm = order.confirmable and order.owner_confirmed_at is None
     lines = []
     mismatches = 0
     for line in order.lines:
         total = line.line_total
-        mismatch = cart and line.price_mismatch
+        mismatch = line.price_mismatch
         mismatches += 1 if mismatch else 0
         lines.append(
             OrderLineVM(
@@ -1201,10 +1249,23 @@ def build_order_card(
     note_shown, note_rest = split_note(note) if note else ("", "")
     confirmed = ""
     if order.confirmed_at is not None:
-        verb = "Llegó" if cart else "Confirmado"
+        verb = "Llegó" if order.confirmable or cart else "Confirmado"
         confirmed = f"{verb} {message_time(order.confirmed_at, now, zone)}"
     previous_vms = [build_previous_order(p, now=now, zone=zone) for p in previous]
     statuses = [p.payment.status if p.payment is not None else None for p in previous]
+    price_notice = price_mismatch_notice(mismatches)
+    if not cart:  # a form's order: the price only matters until the owner confirms
+        price_notice = " ".join(
+            FLOW_PRICE_CHANGED.format(name=line.name)
+            for line in order.lines
+            if to_confirm and line.price_mismatch
+        )
+    title = ORDER_TITLE_FLOW if order.confirmable else ORDER_TITLE_MENU
+    notices = stock_notices(stock) if to_confirm else []
+    hint = confirm_hint(stock) if to_confirm else ""
+    owner_confirmed = ""
+    if order.owner_confirmed_at is not None:
+        owner_confirmed = f"Pedido confirmado · {message_time(order.owner_confirmed_at, now, zone)}"
     return OrderCardVM(
         present=True,
         lines=lines,
@@ -1214,10 +1275,14 @@ def build_order_card(
         items_label=_items_label(order.item_count),
         collected=collected,
         confirmed_label=confirmed,
-        title=ORDER_TITLE_CART if cart else ORDER_TITLE_MENU,
+        title=ORDER_TITLE_CART if cart else title,
         pickup_label=pickup,
         is_cart=cart,
-        price_notice=price_mismatch_notice(mismatches),
+        price_notice=price_notice,
+        confirm_key="|".join([order.source_message_id or "", *notices, hint]) if hint else "",
+        confirm_notices=notices,
+        confirm_hint=hint,
+        owner_confirmed_label=owner_confirmed,
         charge_hint=CART_CHARGE_HINT if cart and not has_payment else "",
         truncated_line=ORDER_TRUNCATED_LINE if cart and order.lines_truncated else "",
         note=note_shown,

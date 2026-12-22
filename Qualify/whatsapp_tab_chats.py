@@ -122,6 +122,7 @@ from .whatsapp_chats_vm import (
     ADD_PRODUCT_LABEL,
     ASK_CONSENT_LABEL,
     COMPOSE_BUTTONS,
+    CONFIRM_ORDER_LABEL,
     CREATE_AGAIN_LABEL,
     CREATE_APPROVED_LABEL,
     CREATE_APPROVED_ROUTE,
@@ -654,6 +655,33 @@ def _payment_confirm_dialog() -> rx.Component:
     )
 
 
+def _confirm_order_block() -> rx.Component:
+    """m-25379654: what will happen to the stock, then the owner's tap. Sends nothing."""
+    order = S.order
+    return rx.cond(
+        order.confirm_key != "",
+        rx.vstack(
+            rx.foreach(order.confirm_notices, lambda notice: callout(notice, "warn")),
+            rx.button(
+                rx.icon("check", size=T.ICON_SM),
+                CONFIRM_ORDER_LABEL,
+                on_click=S.confirm_order(order.confirm_key),
+                loading=S.acting == "confirm_order",
+                size="3",
+                min_height=T.TAP,
+            ),
+            rx.text(order.confirm_hint, size="2", color=T.TEXT_MUTED),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+        rx.cond(
+            order.owner_confirmed_label != "",
+            rx.text(order.owner_confirmed_label, size="2", color=T.tone_color("ok", 11)),
+        ),
+    )
+
+
 def _order_card() -> rx.Component:
     """m-25027371 (UX §4 point 9): the order folds into a strip «Pedido · 3 productos ·
     COP 45.000 · Pago por revisar»; one tap opens today's card inside, unchanged."""
@@ -724,6 +752,7 @@ def _order_card_body() -> rx.Component:
                     order.charge_hint != "",
                     rx.text(order.charge_hint, size="2", color=T.TEXT_MUTED),
                 ),
+                _confirm_order_block(),
                 _payment_block(),
                 rx.hstack(
                     rx.button(

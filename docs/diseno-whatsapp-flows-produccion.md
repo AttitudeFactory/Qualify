@@ -332,6 +332,27 @@ health check de Meta.
 - **Precio:** el precio de la respuesta se **re-valida en el webhook** contra la Galería; si cambió
   entre que el cliente abrió y envió, el pedido queda con `price_mismatch` (ya existe para el
   carrito) y el dueño decide.
+- **Cómo quedó hecho (E-5, m-25379654).**
+  - *Vínculo.* El webhook busca el `product_id` de la respuesta solo entre los productos de la marca
+    del número. Si lo encuentra, la línea lleva el nombre de la Galería, el precio que vio el
+    cliente y el total; si ese precio o su moneda no son los de la Galería en ese momento, queda
+    `price_mismatch`. Si no lo encuentra (borrado, de otro negocio, alterado), el pedido se guarda
+    igual, legible y sin vincular, como el del formulario fijo.
+  - *Confirmar.* Antes no existía: la tarjeta solo tenía «Pedido listo», que es un mensaje al
+    cliente. Ahora tiene **«Confirmar pedido»**, para los pedidos con algún producto de la Galería
+    que llegan del formulario en vivo **y del carrito** (mismo camino). Los del menú y los del
+    formulario fijo no cambian. Confirmar no le envía nada al cliente.
+  - *Una sola vez.* `whatsapp/order_confirm.py` baja `brand_products.stock_qty` y escribe la marca
+    `_order.owner_confirmed` (cuándo, quién, cuánto se restó) en una transacción, con la fila de la
+    conversación bloqueada: el mismo candado que toma el webhook. Sin tabla ni migración.
+  - *Lo que vio el dueño es lo que pasa.* Al tocar viaja lo que había en pantalla; si el pedido fue
+    reemplazado o el stock cambió de forma que altera el aviso, no se toca nada y se le pide
+    revisar otra vez. Un pedido archivado sin confirmar ya no se puede confirmar.
+  - *Si no alcanza.* El dueño puede confirmar igual: el producto queda en **0**, nunca en negativo, y
+    la tarjeta lo dice antes. Un producto sin control de stock no se toca; uno borrado se avisa y
+    no se resta. Con varias líneas, se aplican todas o ninguna.
+  - *Límite.* Confirmar no se deshace: si el pedido se cae, el dueño corrige «Disponibles» en el
+    catálogo.
 - **Caché:** no hace falta. Un negocio tiene decenas de productos; la lectura es un índice por
   `brand_id`. Si un día pesa, caché en memoria de 30 s por marca, nunca Redis para esto.
 
