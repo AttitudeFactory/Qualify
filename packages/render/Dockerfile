@@ -41,7 +41,9 @@ COPY --chown=node:node templates/brand_still/fonts.bundle.json ./templates/brand
 RUN npm ci --omit=dev && rm -rf node_modules/@fontsource && npm cache clean --force
 
 # Chrome Headless Shell, downloaded at build time (never at runtime).
-RUN npx remotion browser ensure
+# Its folders come owner-only; the service runs as `node`. The chmod stays in this same step:
+# on its own it would store Chrome a second time.
+RUN npx remotion browser ensure && chmod -R a+rX node_modules/.remotion
 
 COPY --chown=node:node tsconfig.json remotion.config.ts ./
 COPY --chown=node:node src ./src

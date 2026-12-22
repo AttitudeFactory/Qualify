@@ -220,6 +220,14 @@ webhook-requeue-deleted *args:
 whatsapp-smoke *args:
     uv run --no-sync python -m qualify_api.whatsapp.smoke {{args}}
 
+# m-25379645: create the business's order form as a WhatsApp Flow (design
+# docs/diseno-whatsapp-flows-produccion.md §1). Calls Meta for real; --publish cannot be undone.
+# Locally always against the test WABA. --phone only when the business has several numbers.
+#   just wa-flow-create --tenant <uuid> [--phone <phone_number_row_id>] [--publish] [--dry-run]
+#   just wa-flow-create --tenant <uuid> --deprecate-replaced [--dry-run]   # forms replaced 7+ days ago
+wa-flow-create *args:
+    uv run --no-sync python -m qualify_api.whatsapp.flows_cli {{args}}
+
 # E-0 (m-25379650): live probe of the Flows data endpoint, TEST WABA only. `upload-key` and
 # `key-status` call real Meta and need --confirm. Guide: docs/guia-prueba-viva-flows-endpoint.md
 #   just wa-flow-probe keygen | serve [--delay 12] | upload-key ... | key-status ...
@@ -967,6 +975,13 @@ e2e *ARGS:
 # creates/migrates `qualify_test` itself, never the dev `qualify`.
 e2e-galeria *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e/test_galeria_to_por_aprobar.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
+
+# m-25042546 (ADR 52 §2.9): load ONE brand's existing style as its first `ported` version.
+# Dry run unless --apply --confirm-target … --confirm-business … (both as the dry run prints them).
+#   just brand-style-load --tenant <uuid> --brand <uuid> --folder <dir> --source "…" --loaded-by "…"
+[positional-arguments]
+brand-style-load *args:
+    uv run --no-sync python -m qualify_api.creative.brand_style_load "$@"
 
 # m-24852167: team-only, read-only queue/slots/waits report; no generation or messages.
 creative-queue *args:

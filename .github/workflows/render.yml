@@ -17,6 +17,7 @@ on:
     paths:
       - 'packages/render/**'
       - '.github/workflows/render.yml'
+      - '.github/scripts/check-release-layers.sh'
   workflow_dispatch:
 
 concurrency:
@@ -46,7 +47,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  # Build (never push) the render image so a broken Dockerfile is caught before `just up`.
+  # Build (never push) the render image so a broken Dockerfile is caught before `just up`, and
+  # compare what `brand_still` draws in it with the expected images.
   # Layers cached in GHA.
   docker-render:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -65,9 +67,10 @@ jobs:
           cache-to: type=gha,scope=render,mode=max
       - name: Layers — a template change adds little to the server's disk (m-25381468)
         run: .github/scripts/check-release-layers.sh qualify-render:ci 'remotion browser ensure' 200
+      # One container for both checks, with the production limits (docker-compose.prod.yml).
       - name: Smoke — the service boots as `node` and reports its bundle ready
         run: |
-          docker run -d --name render qualify-render:ci
+          docker run -d --name render --memory 1536m -p 127.0.0.1:3200:3200 -e RENDER_CONCURRENCY=1 qualify-render:ci
           for _ in $(seq 1 30); do
             if docker exec render node -e "fetch('http://127.0.0.1:3200/health').then(r=>r.json()).then(j=>process.exit(j.ok&&j.bundleReady?0:1)).catch(()=>process.exit(1))"; then
               docker logs render
@@ -77,3 +80,13 @@ jobs:
             sleep 2
           done
           docker logs render; exit 1
+      # An invented business: no client data.
+      - name: brand_still draws the same pixels
+        run: node packages/render/scripts/brand-still-regression.mjs || { docker logs --tail 50 render; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: brand-still-regression
+          path: packages/render/scripts/smoke-out/
+          if-no-files-found: ignore
+          retention-days: 7
