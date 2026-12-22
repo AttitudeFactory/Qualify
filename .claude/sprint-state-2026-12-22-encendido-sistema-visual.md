@@ -29,13 +29,13 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
-| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; fallo de CI corregido (`a4dcbe94`); espera CI y revisión corta |
+| 2 | m-25042546 comando que carga un estilo existente | programador (sonnet) | fusionado (#1000, `d15cd80b`); desplegando |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | PR #1007 abierto, revisado; espera CI (imágenes de arm64 contra x64) |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | revisado (opus): 4 correcciones antes del PR (doble registro con dos pestañas, sesión cerrada a media carga, tests, «Listo» falso); espera la prueba en navegador. No encender antes de m-25192166: la tarjeta promete algo que aún no ocurre |
 | 2 | Cargar Bianki | hilo principal | autorizado; espera #1000 y m-25042547 en producción y una simulación limpia allá |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | revisado (opus): reenganchar la migración 0205 a la cabeza de main, anotar la llamada pagada si falla la base de datos, probar las conexiones, no recortar productos eliminados; espera cupo de constructor |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | construida (`feat/m-25042551-aprobar-recorte`); en revisión (opus), falta el navegador |
-| 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, falta revisión |
+| 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, revisada, en corrección |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
 | 3 | m-25042550 Claude elige la receta y escribe los textos | creative-engineer (opus) | corregido (`feat/m-25042550-elige-receta`, `9fc184ea`); segunda revisión (opus) antes de medir (~US$0,90, tope US$1 sumando las dos partes) |
 | 3 | m-25195545 SISVIS-003, propuestas con fotos de redes | data-scientist-fde (opus) | PR #1003, corregido (`bdb20bd8`); espera CI y su turno |
@@ -61,4 +61,4 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 - m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
 - **Decidido 2026-12-22:** se carga el estilo de Bianki con el texto pequeño un poco más delgado («Sí, cárgalo así»).
 - Bianki: las piezas publicadas dicen 4 a 11 p. m.; las notas del spike dicen que su sitio pone hasta las 12 a. m. ¿Cuál es el horario correcto?
-- Recorte: la regla falló dos mediciones seguidas con fotos nuevas (RECORTE-004 y 005). ¿Se enciende el sistema sin recorte automático? Recomendación: sí. Las piezas usan la foto completa dentro de su marco, el recorte solo se hace si el dueño lo pide y siempre lo aprueba, y se quita el contorno de respaldo. Por defecto, mientras no responda: se construye así.
+- Recorte: la regla falló dos mediciones seguidas con fotos nuevas (RECORTE-004 y 005). ¿Se enciende el sistema sin recorte automático? Recomendación: sí. Las piezas usan la foto completa dentro de su marco, el recorte solo se hace si el dueño lo pide y siempre lo aprueba, y se quita el contorno de respaldo, que el fundador había firmado (falló en las 12 fotos): quitarlo también es decisión suya. Por defecto, mientras no responda: se construye así.
