@@ -28,8 +28,9 @@ is nowhere to write them.
 here with the rules of `style_text_rules`. A broken optional slot (label, body, seal, ribbon) is
 left out, since the template draws nothing for an empty slot. Only a broken headline, or an answer
 with no offered recipe, gets ONE repair turn naming every problem. Still broken, the headline
-becomes a safe one: the product's own name, or the fixed title of an hours, payments or contact
-recipe. Without a safe one (a story, a name that does not fit) the generic layer writes the piece.
+becomes a safe one: the product's own name (or the beginning that names it, `short_names`), or the
+fixed title of an hours, payments or contact recipe. Without a safe one (a story, a name that does
+not fit) the generic layer writes the piece.
 
 **Two checks of what a text states.** The rules of `style_text_rules` are free and catch facts with
 a fixed shape. What passes them goes to `style_check`: Haiku 5.5 lists what each text states and the
@@ -122,6 +123,8 @@ from qualify_api.creative.image_pipeline.style_check import (
     PRICE,
     judge,
     listed_phrases,
+    short_names,
+    talks_to_the_reader,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
@@ -788,13 +791,17 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
 def _safe_title(offer: Offer, rules: _Rules) -> str | None:
     """A headline with nothing to check, in the two lines of the slot; None when none fits."""
     fixed = _SAFE_TITLES.get(offer.recipe)
-    text = fixed or next((_plain(name) for name in rules.names), "")
-    for slot in offer.slots.of(SlotKind.HEADLINE):
-        words = text.split()
-        for cut in range(len(words), 0, -1):
-            title = "|".join(t for t in (" ".join(words[:cut]), " ".join(words[cut:])) if t)
-            if not rules.slot(slot, title):
-                return title
+    name = next(iter(rules.names), "")
+    # a name that does not fit, or that somebody wrote an order in, is called by its beginning
+    short = [begin for begin in short_names(rules.names) if name.startswith(begin)]
+    whole = [_plain(name)] if not talks_to_the_reader(name) else []
+    for text in [fixed] if fixed else [*whole, *short]:
+        for slot in offer.slots.of(SlotKind.HEADLINE):
+            words = text.split()
+            for cut in range(len(words), 0, -1):
+                title = "|".join(t for t in (" ".join(words[:cut]), " ".join(words[cut:])) if t)
+                if not rules.slot(slot, title):
+                    return title
     return None
 
 

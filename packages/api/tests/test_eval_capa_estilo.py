@@ -259,7 +259,7 @@ def test_a_repair_the_cap_does_not_let_through_is_an_error_not_a_result(
 ) -> None:
     monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
     calls: list[Any] = []
-    broken = {**HERO, "product__description": "Con 9 patas."}
+    broken = {**HERO, "product__title": {"linea_1": "", "linea_2": ""}}
 
     def go(total: str) -> dict[str, Any]:
         (row, *_) = bench.run(
