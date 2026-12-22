@@ -364,6 +364,7 @@ SUGGEST_IMPORT = "import"
 #: Seconds before the waiting screen says «Está tardando más de lo normal…» (spec §4 b).
 IMPORT_SLOW_AFTER = 60.0
 
+_FORM_CLOSE_SECONDS = 5
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 _LOAD_FAILED = "No pudimos cargar los menús de este número. Toca «Reintentar» en un momento."
 _SAVE_FAILED = "No se pudo guardar la versión. Vuelve a intentarlo en un momento."
@@ -553,6 +554,9 @@ class WhatsAppMenuState(rx.State):
     publish_confirm_open: bool = False
     flow_ready: bool = False
     advanced_open: bool = False  # «Más opciones (avanzado)»: the full editor
+    # When the order-form drawer (m-25379649) was closed: that «atrás» lands on this menu's
+    # address, and must not take the owner out of the step they opened it from.
+    _form_left_at: float = 0.0
     catalog: list[CatalogRowVM] = []  # the brand's products, for step 3 (names + prices)
     #: m-24955838 — step 3's «N productos sin categoría» (0 = no line).
     group_notice_count: int = 0
@@ -1609,6 +1613,9 @@ class WhatsAppMenuState(rx.State):
     @rx.event
     def restore_flow(self) -> rx.event.EventSpec | None:
         """Restore only a loaded number's menu; never save or publish from history."""
+        left_at, self._form_left_at = self._form_left_at, 0.0
+        if time.time() - left_at < _FORM_CLOSE_SECONDS:
+            return None
         params = self._flow_params()
         wanted = uuid_param(params, "objeto")
         if flow_param(params, "menu", GUIDED_STEPS) and wanted:

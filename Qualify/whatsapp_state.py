@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import mimetypes
+import time
 from collections.abc import AsyncIterator, Mapping
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -425,6 +426,7 @@ class WhatsAppState(rx.State):
         """Close stale views before reads begin, never after a user has opened a new form."""
         from .whatsapp_campaigns_state import WhatsAppCampaignsState
         from .whatsapp_chats_state import WhatsAppChatsState
+        from .whatsapp_form_state import WhatsAppFormState
         from .whatsapp_menu_state import WhatsAppMenuState
         from .whatsapp_templates_state import WhatsAppTemplatesState
 
@@ -451,6 +453,8 @@ class WhatsAppState(rx.State):
             state.flow_ready = False
         if flow != "menu":
             (await self.get_state(WhatsAppMenuState)).flow_ready = False
+        if (await self.get_state(WhatsAppFormState)).follow_address(params):
+            (await self.get_state(WhatsAppMenuState))._form_left_at = time.time()
 
     @rx.event
     async def enter_history(self, lease: dict) -> list[rx.event.EventSpec | rx.event.EventHandler]:
@@ -479,6 +483,7 @@ class WhatsAppState(rx.State):
     async def leave_page_flows(self) -> None:
         from .whatsapp_campaigns_state import WhatsAppCampaignsState
         from .whatsapp_chats_state import WhatsAppChatsState
+        from .whatsapp_form_state import WhatsAppFormState
         from .whatsapp_menu_state import WhatsAppMenuState
         from .whatsapp_templates_state import WhatsAppTemplatesState
 
@@ -493,6 +498,7 @@ class WhatsAppState(rx.State):
         (await self.get_state(WhatsAppCampaignsState)).wizard_open = False
         (await self.get_state(WhatsAppChatsState)).tpl_open = False
         (await self.get_state(WhatsAppTemplatesState)).form_open = False
+        (await self.get_state(WhatsAppFormState)).is_open = False
 
     def _show_panel(self, panel: str) -> rx.event.EventSpec | None:
         if panel == self.active_tab:

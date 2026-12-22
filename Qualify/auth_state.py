@@ -352,6 +352,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .whatsapp_campaigns_state import WhatsAppCampaignsState
     from .whatsapp_chats_state import WhatsAppChatsState
     from .whatsapp_contacts_state import WhatsAppContactsState
+    from .whatsapp_form_state import WhatsAppFormState
     from .whatsapp_location_state import WhatsAppLocationState
     from .whatsapp_menu_state import WhatsAppMenuState
     from .whatsapp_metrics_state import WhatsAppMetricsState
@@ -499,6 +500,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         ClipWaitState,
         # WA-16: the number's menus, the open editor draft and the preview chat
         WhatsAppMenuState,
+        # m-25379649: the number's order form being edited
+        WhatsAppFormState,
         # WA-18: templates, opt-ins, campaigns and the Conexión metrics block
         WhatsAppTemplatesState,
         WhatsAppContactsState,

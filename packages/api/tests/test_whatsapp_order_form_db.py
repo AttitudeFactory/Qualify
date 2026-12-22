@@ -31,10 +31,12 @@ from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from qualify_api.auth import NotAMember
+from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.inbox.models import Message, Thread
 from qualify_api.tenancy.acting import acting_login
 from qualify_api.whatsapp.client import FlowCreateResult, FlowInfo, WhatsAppApiError
 from qualify_api.whatsapp.flow_builder import build_spec
+from qualify_api.whatsapp.flow_errors import DISCONNECTED_MESSAGE, FlowProblem
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flow_token import SECRET_ENV, verify_flow_token
 from qualify_api.whatsapp.flow_trial import TEST_EXPIRED, TEST_RECEIVED
@@ -574,12 +576,26 @@ def test_problems_pending_and_refusals_publish_nothing(world: World) -> None:
     world.meta.fail = WhatsAppApiError("not verified", status=400, code=100)
     refused = world.publish(2)
     assert refused.status == "problems" and refused.problems[0].needs_help
+    world.meta.fail = WhatsAppApiError("expired", status=401, code=190)
+    for result in (world.publish(2), world.start(2)):
+        assert result.problems == (FlowProblem(DISCONNECTED_MESSAGE, needs_help=True),)
     world.meta.fail = None
     world.meta.upload_errors = [{"error": "SOMETHING_NEW", "message": "x"}]
     refused = world.publish(2)
     assert refused.status == "problems" and refused.problems[0].needs_help
     assert "publish" not in world.meta.calls
     assert world.load().published_status is None
+
+
+def test_a_number_without_a_credential_is_said_as_disconnected(world: World) -> None:
+    @asynccontextmanager
+    async def opener(tenant_id: UUID, connection_id: UUID) -> AsyncIterator[Any]:
+        raise CredentialNotFound(connection_id)
+        yield
+
+    world.service = OrderFormService(opener)
+    for result in (world.publish(), world.start()):
+        assert result.problems == (FlowProblem(DISCONNECTED_MESSAGE, needs_help=True),)
 
 
 def test_menu_use(world: World) -> None:
