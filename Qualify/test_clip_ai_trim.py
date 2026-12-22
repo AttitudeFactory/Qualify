@@ -533,6 +533,7 @@ def test_reading_the_parts_of_a_clip_never_locks_or_writes(
     class Clip:
         status = "generated"
         parent_draft_id = None
+        brief_id = None  # m-25367033: the read also looks up where each part plays
 
     class Session:
         def get(self, model: Any, key: Any, **kw: Any) -> Any:

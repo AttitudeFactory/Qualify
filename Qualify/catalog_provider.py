@@ -130,12 +130,12 @@ def update_product(
     category: str,
     price_amount: Decimal | None = None,
     price_currency: str = "",
-    stock_qty: int | None | object = ...,
+    stock_change: tuple[int | None, int | None] | None = None,
 ) -> None:
     """The editor shows the stored price, so what it sends is what the product keeps:
     an amount replaces it and `None` clears it — that is the operator emptying the
-    field on purpose, the only way the screen ever drops a price. `stock_qty` is left
-    alone unless given (`None` = stops tracking it)."""
+    field on purpose, the only way the screen ever drops a price. The stock is left
+    alone unless `stock_change` (shown, new) is given (`None` = not tracked)."""
     _service().update_product(
         tenant_id=tenant_id,
         product_id=product_id,
@@ -144,7 +144,7 @@ def update_product(
         category=category,
         price_amount=price_amount,
         price_currency=price_currency,
-        stock_qty=stock_qty,
+        stock_change=stock_change,
     )
 
 
