@@ -37,7 +37,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | fusionada (#1014, `df9a169f`), despliegue en curso; apagada |
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12). Rama con main unido `e5340a68`; 7 de sus pruebas fallan con el código final del recorte (no llega a llamar a Seedream; revisar si es el interruptor apagado). En cola: arreglar las pruebas y abrir el PR. No frena el encendido |
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
-| 3 | m-25042550 elección de receta | creative-engineer (opus) | `bd711758`: PR sí, **medición no** (`eval-out/specs/m-25042550-revision-4.md`). Por corregir antes de medir: promesas sin su condición («Envío gratis» de «los martes»: 13 de 13 pasan), promesas que Haiku no lista, 3 textos de prueba que siempre fallan. Decidido: para promesas (gratis, envío, descuento, garantía, cuotas, cambios, salud) el código exige la frase completa con su condición |
+| 3 | m-25042550 elección de receta | creative-engineer (opus) | `b576a894`: promesas con su condición comprobadas por código (0 de 36 sin condición, 0 de 20 sin dato, 1 de 34 buenas rechazada, en la lista del autor); quinta revisión (opus) con lista propia en curso, luego medición (est. US$0,82–0,92, tope US$1) y PR |
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
 | 3 | m-25042555 generador de propuestas | creative-engineer (opus) | corrigiendo la segunda revisión (`eval-out/specs/m-25042555-revision-2.md`) sobre `bd711758`; quita `_Heard` y deja `_DIRECT_ALLOWED` como en main. Medición ~US$1,44 (tope US$2). Su migración pasa a 0208 sobre 0207 |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador (sonnet) | parte 1a: en producción (#1013, `730163c0`, migración 0207). Faltan pantalla y conexión. **Antes de conectar el generador:** `text_rules.py:841` lee días y no horas. La migración del generador pasa a 0208 sobre 0207 |
@@ -51,7 +51,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042555, m-25382003, m-25042550 (cuarta revisión). Siguen: 1. pruebas de RECORTE-005 y el paso de inicio de sesión de `tests/e2e/conftest.py` (desactualizado; hace falta para el recorrido final) · 2. m-25382506 (formatos que faltan)
+En curso: m-25042555, m-25382003, pruebas de RECORTE-005 e inicio de sesión de `tests/e2e` (programador, sonnet). Siguen: 1. m-25192166 cuando pasen la receta y los diseños · 2. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
