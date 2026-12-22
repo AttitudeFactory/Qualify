@@ -131,7 +131,13 @@ CHOOSE_PHOTO: Final = "Elegir foto"
 
 CHECK_TITLE: Final = "¿Se ve bien tu producto?"
 CHECK_TEXT: Final = "La usaremos para mostrarte cómo se vería tu marca."
-CHECKS: Final = ("Se ve completo y con luz", "Sin letras encima", "Sin otras personas")
+CHECK_TEXT_BOTH: Final = "Usaremos las dos para mostrarte cómo se vería tu marca."
+CHECKS_TITLE: Final = "Revisa que:"
+CHECKS: Final = (
+    "se vea completo, con luz y sin estar borroso",
+    "no tenga letras encima",
+    "no salgan otras personas",
+)
 OTHER_PHOTO: Final = "Usar otra foto"
 YES_PREPARE: Final = "Sí, preparar mis opciones"
 #: The two pictures of a photo with its approved cutout: a round draws with both.

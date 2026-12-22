@@ -26,6 +26,7 @@ from .brand_style_photo_state import StylePhotoSteps
 from .brand_style_state import _session
 from .brand_style_vm import UNCONFIRMED
 from .ui.route_history import visit_document
+from .ui.steps import settle_step
 
 logger = logging.getLogger(__name__)
 
@@ -237,7 +238,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self.load_error = ""
         self._had_no_logo = self._had_no_logo or screen.kind == vm.NO_LOGO
         if screen.kind not in (vm.OPTIONS, vm.NO_LOGO, *vm.ASKS_PHOTO):
-            self.asking = self.naming = False
+            self.asking = self.naming = self.checking = False
         if screen.kind != vm.OPTIONS:
             self._show_needs(screen.needs)
         if self.open_id and not self.opened.id:
@@ -626,7 +627,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         `photo`: the one the owner just confirmed and the cutout it was shown with."""
         async with self:
             first, was_open = self.kind != vm.OPTIONS, self.ask_open
-        problem = missing = photo_problem = ""
+            step = self.photo_step
+        problem = missing = photo_problem = changed = ""
         returned = refused = False
         try:
             await asyncio.to_thread(
@@ -634,7 +636,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             )
             returned = True
         except (rounds.PhotoChanged, rounds.PhotoRefused) as exc:
-            photo_problem = exc.message  # the reload brings the photo there is now
+            photo_problem = exc.message
+            changed = getattr(exc, "photo_id", "")
         except rounds.MissingMinimum as exc:
             missing = vm.NO_LOGO if MISSING_LOGO in exc.missing else vm.NO_PHOTO
         except (
@@ -648,10 +651,11 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             logger.warning("style round not asked for: %s", type(exc).__name__)
             problem = vm.FIRST_NOT_ASKED if first else vm.EXTRA_FAILED
         read = await self._reload(tenant_id)
-        async with self:
-            # a page that was not asking for anything did not read what its steps show
-            unread = missing != "" or (photo_problem != "" and self.kind == vm.OPTIONS)
-        known = not (unread and read) or await self._read_needs(tenant_id)
+        # a page that was not asking for anything did not read what its steps show; a photo that
+        # changed is the one to look at again, whatever others there are
+        known = not ((missing or photo_problem) and read) or await self._read_needs(
+            tenant_id, first=changed
+        )
         async with self:
             if self._tenant != str(tenant_id):
                 return []
@@ -663,12 +667,18 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 if read is False:
                     self.notice = vm.LOAD_FAILED
                 self._clear_steps()
-            elif photo_problem and self.photo_step == vm.STEP_PRODUCT:
-                # the product, or its photo, left the catalogue meanwhile: from the start again
-                self.product_choice = self._draft_media = ""
-                self.form_error = photo_problem
+            elif photo_problem and not (read and known):
+                self._clear_steps()
+                self.notice = vm.LOAD_FAILED
             elif photo_problem:
-                self.photo_error = photo_problem
+                # back to «¿Se ve bien tu producto?», whatever was tapped. A picked photo is in
+                # the catalogue with its product by now: nothing of it is asked for, or saved, twice
+                self._clear_steps()
+                self.checking, self.photo_error = True, photo_problem
+                if self.kind == vm.OPTIONS:
+                    self.asking = True
+                elif self.kind not in vm.ASKS_PHOTO:
+                    self.kind = vm.NO_PHOTO
             elif missing and self.kind == vm.OPTIONS:
                 self.asking = self.naming = False
                 self.extra = vm.FAILED_LOGO if missing == vm.NO_LOGO else vm.FAILED_PHOTO
@@ -682,7 +692,15 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 # with the page unread nobody knows whether it was asked for
                 self.notice = vm.LOAD_FAILED if read is False else problem
             left = stepped and self.photo_step == ""
+            asks_again = photo_problem != "" and self.photo_step not in ("", step)
+            number = self._address_no()
         events = [rx.call_script(vm.STEPS_DONE_SCRIPT)] if left else []
+        if asks_again:
+            if step == vm.STEP_PRODUCT:
+                events.append(self._to_address(vm.step_back_script(number)))
+            elif number:
+                events.append(self._to_address(vm.step_push_script(number)))
+            events.append(settle_step())
         if moved and not was_open:  # no dialog closes to move the focus
             events.append(rx.call_script(FOCUS_SCRIPT))
         return events

@@ -67,8 +67,10 @@ class StylePhotoSteps(rx.State, mixin=True):
     asking: bool = False
     #: the picked photo, still without a product (a key of the upload folder)
     draft: str = ""
-    #: …and it is the good one: which product is it?
+    #: which product is it? Only for the photo of `_confirmed`
     naming: bool = False
+    #: the photo of a round was not what it was: the one there is now is asked about
+    checking: bool = False
     #: the pictures that loaded: until they do, there is nothing to say yes to
     loaded: list[str] = []
     photo_error: str = ""
@@ -85,6 +87,10 @@ class StylePhotoSteps(rx.State, mixin=True):
 
     #: the logo was missing when the owner started: it counts as a step already done
     _had_no_logo: bool = False
+    #: the picked photo «Usar esta foto» said yes to (its key): another one has none
+    _confirmed: str = ""
+    #: the product created for it, out of the catalogue until it has its photo
+    _made: str = ""
     #: the picked photo once it is in the catalogue: trying again does not add it twice
     _draft_media: str = ""
     #: one per upload: a late one never answers for another
@@ -105,14 +111,18 @@ class StylePhotoSteps(rx.State, mixin=True):
             return vm.STEP_LOGO
         if self.kind not in vm.ASKS_PHOTO and not (self.kind == vm.OPTIONS and self.asking):
             return ""
-        if self.naming and self.draft and not self.uploading:
+        if self.naming and self._is_confirmed() and not self.uploading:
             return vm.STEP_PRODUCT
         # a photo that a round could not use is not offered again
-        if self.photo.media_id and not self.asking and self.kind != vm.FAILED_PHOTO:
+        offered = not self.asking and self.kind != vm.FAILED_PHOTO
+        if self.photo.media_id and (offered or self.checking):
             return vm.STEP_CHECK
         if not self.draft or self.uploading:
             return vm.STEP_PICK
         return vm.STEP_PICKED
+
+    def _is_confirmed(self) -> bool:
+        return self.draft != "" and self._confirmed == self.draft
 
     def _count(self) -> tuple[int, int]:
         return vm.step_count(
@@ -150,7 +160,10 @@ class StylePhotoSteps(rx.State, mixin=True):
         """Also what a logout calls (`AuthState`): the picked photo is on disk."""
         if self.draft:
             provider.draft_path(self.draft).unlink(missing_ok=True)
-        self.draft, self._draft_media = "", ""
+        self._forget_draft()
+
+    def _forget_draft(self) -> None:
+        self.draft = self._confirmed = self._made = self._draft_media = ""
 
     def _clear_steps(self) -> None:
         """Over, or another business: nothing of the photo stays."""
@@ -158,8 +171,8 @@ class StylePhotoSteps(rx.State, mixin=True):
             self._discard_files()
         except OSError as exc:  # the catalogue's cleaning takes it later
             logger.warning("style photo not deleted: %s", type(exc).__name__)
-            self.draft, self._draft_media = "", ""
-        self.asking = self.naming = self.uploading = False
+            self._forget_draft()
+        self.asking = self.naming = self.checking = self.uploading = False
         self._step_in = ""
         self.product_choice = self.new_name = self.new_price = ""
         self._say_nothing()
@@ -178,10 +191,12 @@ class StylePhotoSteps(rx.State, mixin=True):
         if not self.is_new_product and self.product_choice not in {p.id for p in needs.products}:
             self.product_choice = self._draft_media = ""
 
-    async def _read_needs(self, tenant_id: UUID, *, renew: bool = False) -> bool:
+    async def _read_needs(self, tenant_id: UUID, *, renew: bool = False, first: str = "") -> bool:
         """False when they could not be read, or the business is another one now."""
         try:
-            needs = await asyncio.to_thread(provider.read_needs, tenant_id, renew=renew)
+            needs = await asyncio.to_thread(
+                provider.read_needs, tenant_id, renew=renew, first=first
+            )
         except Exception as exc:  # noqa: BLE001 — the caller says so
             logger.warning("style photo needs not read: %s", type(exc).__name__)
             return False
@@ -211,7 +226,7 @@ class StylePhotoSteps(rx.State, mixin=True):
         """The browser wrote the address: from here on «atrás» goes back one step."""
         self._step_in = str(document) if self._address_no() > 0 else ""
 
-    def _follow_steps(self, document: str) -> rx.event.EventSpec | None:
+    def _follow_steps(self, document: str) -> list[rx.event.EventSpec] | None:
         """The browser's «atrás» and «adelante» among the steps."""
         if self.busy or self.uploading or not self.photo_step:
             return None
@@ -220,17 +235,21 @@ class StylePhotoSteps(rx.State, mixin=True):
             return None
         # with the options behind, the address is what asks for a photo; without them the page is
         self.asking = at >= self._photo_no()
-        self.naming = at > self._photo_no() and self.draft != ""
+        self.naming = at > self._photo_no()
         self._step_in = document if at > 0 else ""
-        return settle_step() if self.photo_step not in ("", before) else None
+        events = [settle_step()] if self.photo_step not in ("", before) else []
+        if at > self._address_no():  # «adelante» to the product of a photo nobody said yes to
+            events.append(self._to_address(vm.step_set_script(self._address_no())))
+        return events or None
 
     def _resume(self) -> rx.event.EventSpec | None:
         """On arrival: the step the owner left, with its address."""
         if self.kind == vm.OPTIONS:
-            self.asking = self.naming = False  # the options are what they came for
+            # the options are what they came for
+            self.asking = self.naming = self.checking = False
         if self.draft and not provider.draft_path(self.draft).is_file():
-            self.draft = self._draft_media = ""
-        self.naming = self.naming and self.draft != ""
+            self._forget_draft()
+        self.naming = self.naming and self._is_confirmed()
         number = self._address_no()
         if number == vm.step_param(self._query()) == 0:
             return None
@@ -262,9 +281,9 @@ class StylePhotoSteps(rx.State, mixin=True):
             if tried >= len(PHOTO_WAITS_S):
                 self.photo_error = vm.PHOTO_UNREADABLE
                 return
-            self._photo_tries = tried + 1
+            self._photo_tries, asked = tried + 1, self.photo.media_id
         await asyncio.sleep(PHOTO_WAITS_S[tried])
-        await self._read_needs(tenant_id, renew=True)
+        await self._read_needs(tenant_id, renew=True, first=asked)
         async with self:
             # the same address again: the browser would not ask for it a second time
             if address in (self.photo.url, self.photo.cut_url):
@@ -285,7 +304,7 @@ class StylePhotoSteps(rx.State, mixin=True):
             if not read:
                 self.notice = vm.LOAD_FAILED
                 return
-            self.asking = True
+            self.asking, self.checking = True, False
             self._say_nothing()
             number = self._address_no()
         yield self._to_address(vm.step_push_script(number))
@@ -301,7 +320,9 @@ class StylePhotoSteps(rx.State, mixin=True):
         if self.photo_step == vm.STEP_PICKED:
             self._discard_files()
             return [settle_step()]
-        self.asking = True
+        asked, self.asking, self.checking = self.asking, True, False
+        if asked:  # over the options, where the address already says this step
+            return [settle_step()]
         return [self._to_address(vm.step_push_script(self._address_no())), settle_step()]
 
     @rx.event
@@ -391,7 +412,7 @@ class StylePhotoSteps(rx.State, mixin=True):
         if self.busy or self.photo_step != vm.STEP_PICKED or not self.photo_ready:
             return None
         self._say_nothing()
-        self.naming = True
+        self.naming, self._confirmed = True, self.draft
         return [self._to_address(vm.step_push_script(self._address_no())), settle_step()]
 
     @rx.event
@@ -408,7 +429,8 @@ class StylePhotoSteps(rx.State, mixin=True):
         if self.busy or (value != vm.NEW and value not in {p.id for p in self.products}):
             return
         if value != self.product_choice:
-            self.product_choice, self._draft_media = value, ""
+            self.product_choice = value
+            self._made = self._draft_media = ""
         self._say_nothing()
 
     @rx.event
@@ -444,7 +466,8 @@ class StylePhotoSteps(rx.State, mixin=True):
     @rx.event(background=True)
     async def prepare_with_product(self, seen: str) -> AsyncIterator[rx.event.EventSpec | None]:
         """«Preparar mis opciones»: the product, its photo and the round, in that order. What
-        was already done stays done when it is tapped again."""
+        was already done stays done when it is tapped again. A new product enters the catalogue
+        with its photo: until then nobody sees it."""
         async with self:
             tenant_id, login = await _session(self)
             if tenant_id is None:
@@ -464,7 +487,8 @@ class StylePhotoSteps(rx.State, mixin=True):
                 if self.name_error or self.price_error:
                     return
             self.busy, self.notice = True, ""
-            product_id = "" if self.is_new_product else self.product_choice
+            new = self.is_new_product
+            product_id = self._made if new else self.product_choice
             media_id, draft, currency = self._draft_media, self.draft, self.currency
         problem = ""
         try:
@@ -480,9 +504,7 @@ class StylePhotoSteps(rx.State, mixin=True):
                 async with self:
                     if self._tenant != str(tenant_id):
                         return
-                    # from here on it is one of the owner's: trying again uses it
-                    self.products = [*self.products, ProductChoice(product_id, name)]
-                    self.product_choice = product_id
+                    self._made = product_id
             if not media_id:
                 async with heavy_media_slot():
                     media_id = await run_heavy_in_thread(
@@ -492,6 +514,21 @@ class StylePhotoSteps(rx.State, mixin=True):
                     if self._tenant != str(tenant_id):
                         return
                     self._draft_media = media_id
+            if new:
+                await asyncio.to_thread(
+                    provider.show_product,
+                    tenant_id,
+                    product_id,
+                    name=name,
+                    price=price,
+                    currency=currency,
+                )
+                async with self:
+                    if self._tenant != str(tenant_id):
+                        return
+                    # from here on it is one of the owner's
+                    self.products = [*self.products, ProductChoice(product_id, name)]
+                    self.product_choice, self._made = product_id, ""
         except CatalogError as exc:
             problem = str(exc.args[0]) if exc.args else vm.PHOTO_NOT_SENT
         except UnknownProduct:
@@ -506,7 +543,7 @@ class StylePhotoSteps(rx.State, mixin=True):
                 self.busy, self.form_error = False, problem
                 if problem == vm.PRODUCT_GONE:
                     self.products = [p for p in self.products if p.id != product_id]
-                    self.product_choice = ""
+                    self.product_choice = self._made = self._draft_media = ""
             return
         for event in await self._ask(tenant_id, login, seen, photo=(media_id, "")):
             yield event

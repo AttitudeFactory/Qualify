@@ -169,9 +169,13 @@ class PhotoRefused(StyleRoundError):
 
 class PhotoChanged(StyleRoundError):
     """The owner confirmed a photo as it was shown, and its approved cutout is another one now
-    (or there is none any more); nothing was spent."""
+    (or there is none any more); nothing was spent. `photo_id`: which photo."""
 
     message = "Esta foto cambió. Mírala de nuevo antes de seguir."
+
+    def __init__(self, photo_id: str = "") -> None:
+        self.photo_id = photo_id
+        super().__init__()
 
 
 class NoRoundsLeft(StyleRoundError):
@@ -415,9 +419,10 @@ class BrandStyleRounds:
         seen: str | None = None,
     ) -> StyleRound:
         """A round the owner asked for. `photo_ids`: the photos the owner confirmed, the main
-        one first; no other photo is used. Without them, the ones looked at for an earlier round
-        are used while they last, then the ones with an approved cutout; with none left the
-        owner has to choose (`MissingMinimum.choose_photo`). The same `request_key`, or a tap while
+        one first; no other photo is used. Without them, exactly the ones looked at for an
+        earlier round, each with the cutout it had then: one that is gone or changed is refused,
+        never replaced; with no earlier one the owner has to choose
+        (`MissingMinimum.choose_photo`). The same `request_key`, or a tap while
         a round is being prepared, returns the round there is, with the photos it was asked with;
         if that one is automatic and still queued, it stops waiting behind the other automatic ones.
         `shown_cuts`: for each of `photo_ids`, the approved cutout the owner saw (its id, "" for
@@ -437,8 +442,13 @@ class BrandStyleRounds:
         if current is not None:
             return current
         material = self._read(tenant_id, brand_id)
-        confirmed = tuple(photo_ids) or tuple(samples.still_usable(material, earlier))
-        inputs = _inputs(material, automatic=False, confirmed=confirmed)
+        if not photo_ids:
+            photo_ids = [UUID(p.media_id) for p in earlier]
+            shown_cuts = [p.cut.cutout_id if p.cut else "" for p in earlier]
+        if not photo_ids:
+            missing = samples.missing_in(material, automatic=False) or (samples.MISSING_PHOTO,)
+            raise MissingMinimum(missing, choose_photo=bool(material.photos))
+        inputs = _inputs(material, automatic=False, confirmed=tuple(photo_ids))
         if shown_cuts is not None:
             _require_shown(material, photo_ids, shown_cuts)
         with self._repo.on_brand(tenant_id, brand_id) as tx:
@@ -551,18 +561,17 @@ def _inputs(
 
 def _require_shown(material: Material, photo_ids: Sequence[UUID], cuts: Sequence[str]) -> None:
     now = {p.media_id: p.cut.cutout_id if p.cut else "" for p in material.photos}
-    if any(now.get(str(i)) != cut for i, cut in zip(photo_ids, cuts, strict=True)):
-        raise PhotoChanged()
+    for photo_id, cut in zip(photo_ids, cuts, strict=True):
+        if now.get(str(photo_id)) != cut:
+            raise PhotoChanged(str(photo_id))
 
 
-def _confirmed_before(rounds: Sequence[StyleRound]) -> list[str]:
-    """The photos somebody looked at for the newest round that had them: the ones the owner
-    confirmed, or the ones of the automatic round, which only uses reviewed photos."""
+def _confirmed_before(rounds: Sequence[StyleRound]) -> list[samples.SamplePhoto]:
+    """The photos of the newest round whose photos somebody looked at, as it used them: the
+    owner confirmed them, or it was the automatic round, which only uses reviewed photos."""
     for one in reversed(rounds):
-        if one.inputs.confirmed:
-            return one.inputs.confirmed
-        if one.trigger == TRIGGER_AUTOMATIC:
-            return [p.media_id for p in samples.request_photos(one.inputs)]
+        if one.inputs.confirmed or one.trigger == TRIGGER_AUTOMATIC:
+            return samples.request_photos(one.inputs)
     return []
 
 

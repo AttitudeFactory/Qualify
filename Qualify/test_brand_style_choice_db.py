@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import io
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +23,7 @@ from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_rounds as rounds
 from qualify_api.creative import brand_style_samples as samples
 from qualify_api.creative.product_cutouts import ProductCutoutService
+from qualify_api.creative.worker.store import PostgresQueueStore
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -39,11 +42,16 @@ _no_jobs_left = rounds_db._no_jobs_left
 
 
 @pytest.fixture(autouse=True)
-def _this_brand(monkeypatch: pytest.MonkeyPatch, brand: UUID) -> None:
-    """The tests' business has one brand per test: the page would open the eldest."""
+def _this_brand(monkeypatch: pytest.MonkeyPatch, brand: UUID) -> Iterator[None]:
+    """The tests' business has one brand per test: the page would open the eldest. Its rounds
+    leave the queue afterwards: the queue's own tests count what the business has waiting."""
     monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
     monkeypatch.setattr(provider, "default_brand_id", lambda tenant: brand)
     monkeypatch.setattr(brand_style_provider, "default_brand_id", lambda tenant: brand)
+    yield
+    with tenant_session(TENANT) as session:
+        session.execute(text("UPDATE creative_jobs SET status = 'cancelled'"))
+    PostgresQueueStore().recover(now=datetime.now(UTC) + timedelta(hours=1), tenant_ids=(TENANT,))
 
 
 def _round(brand: UUID) -> rounds.StyleRound:
@@ -252,6 +260,37 @@ def test_the_photo_of_the_page_is_the_one_the_round_draws(
     assert asked.inputs.hero.cut is not None and asked.inputs.hero.cut.cutout_id == now.cut_id
 
 
+def test_a_retry_never_draws_what_the_owner_has_not_seen(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The confirmed photo of a failed round, with a cutout approved since, and then out of the
+    catalogue: nothing is opened, and the page asks about the one there is."""
+    monkeypatch.setattr(provider, "cut_view_path", lambda *_key: "/r2seasonal/cut")
+    photo, other = samples.read_material(TENANT, brand).photos[:2]
+    provider.ask_round(TENANT, seen="", auth_user_id="", photo=(photo.media_id, ""))
+    failed = provider.load_screen(TENANT).seen
+    rounds_db.REPO.settle(
+        TENANT, UUID(failed), status="failed", reason=rounds.NOT_STARTED, at=datetime.now(UTC)
+    )
+    jobs = _jobs()
+    rounds_db._cutout(brand, UUID(photo.media_id), "approved")
+    rounds_db._cutout(brand, UUID(other.media_id), "approved")
+    with pytest.raises(rounds.PhotoChanged) as changed:
+        provider.ask_round(TENANT, seen=failed, auth_user_id="")
+    assert changed.value.photo_id == photo.media_id
+    assert provider.read_needs(TENANT, first=photo.media_id).photo.media_id == photo.media_id
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text("UPDATE brand_products SET is_active = false WHERE id = :p"),
+            {"p": photo.product_id},
+        )
+    with pytest.raises(rounds.PhotoRefused) as gone:
+        provider.ask_round(TENANT, seen=failed, auth_user_id="")
+    assert gone.value.gone and _count("brand_style_rounds", brand) == 1 and _jobs() == jobs
+    now = provider.read_needs(TENANT, first=photo.media_id).photo
+    assert now.media_id == other.media_id and now.cut_id
+
+
 def test_a_picked_photo_becomes_a_product_and_the_main_photo_of_the_round(
     brand: UUID, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -265,9 +304,15 @@ def test_a_picked_photo_becomes_a_product_and_the_main_photo_of_the_round(
     assert str(TENANT) in draft and provider.draft_path(draft).is_file()
     assert len(provider.read_needs(TENANT).products) == 2  # nothing in the catalogue yet
     product = provider.create_product(
-        TENANT, name="Shawarma mixto", price=Decimal(18000), currency="COP", auth_user_id=""
+        TENANT, name="Shawarma", price=None, currency="COP", auth_user_id=""
     )
+    # out of the catalogue until it has its photo, and with what was written last
+    assert product not in {p.id for p in provider.read_needs(TENANT).products}
     media = provider.add_photo(TENANT, product, draft)
+    assert product not in {p.id for p in provider.read_needs(TENANT).products}
+    provider.show_product(
+        TENANT, product, name="Shawarma mixto", price=Decimal(18000), currency="COP"
+    )
     assert _count("product_media_cutouts", brand) == 0 and _jobs() == jobs  # no cutout by itself
     assert len(kept) == 1
     provider.ask_round(TENANT, seen="", auth_user_id="", photo=(media, ""))

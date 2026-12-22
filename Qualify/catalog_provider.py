@@ -102,11 +102,14 @@ def create_product(
     category: str,
     price_amount: Decimal | None = None,
     price_currency: str = "",
+    is_active: bool = True,
 ) -> UUID:
     """Raises `CatalogError` (Spanish message in `args[0]`) when the service refuses.
     The price is OPTIONAL (m-24803289): `None` creates a product without one, and the
-    pieces of such a product print no price at all rather than an invented one."""
+    pieces of such a product print no price at all rather than an invented one.
+    `is_active=False`: out of the catalog until `show_product`."""
     return _service().create_product(
+        is_active=is_active,
         tenant_id=tenant_id,
         brand_id=brand_id,
         user_id=user_id,
@@ -159,6 +162,20 @@ def product_price_label(tenant_id: UUID, product_id: UUID) -> str:
     meanwhile (another tab, the Catálogo screen) is never overwritten. Under the
     tenant's RLS: another business's product is `UnknownProduct`."""
     return _service().get_product(tenant_id=tenant_id, product_id=product_id).price_label
+
+
+def show_product(
+    tenant_id: UUID, product_id: UUID, *, name: str, price_amount: Decimal | None, currency: str
+) -> None:
+    """A product created hidden enters the catalog, with what the owner wrote last."""
+    _service().update_product(
+        tenant_id=tenant_id,
+        product_id=product_id,
+        name=name,
+        price_amount=price_amount,
+        price_currency=currency,
+        is_active=True,
+    )
 
 
 def deactivate_product(tenant_id: UUID, product_id: UUID) -> None:

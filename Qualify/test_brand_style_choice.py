@@ -209,6 +209,7 @@ class _World:
         self.on_call: Any = None
         self.query: dict[str, str] = {}
         self.needs = vm.Needs()
+        self.asked_about: list[str] = []
         self.auth = AuthState()
         self.auth.session_tenant_id = str(_TENANT)
         self.auth._auth_user_id = _LOGIN
@@ -234,8 +235,9 @@ class _World:
     def ids(self) -> list[str]:
         return [str(p.version_id) for p in self.options.proposals]
 
-    def read_needs(self, tenant_id: UUID, *, renew: bool = False) -> vm.Needs:
+    def read_needs(self, tenant_id: UUID, *, renew: bool = False, first: str = "") -> vm.Needs:
         assert tenant_id == _TENANT
+        self.asked_about.append(first)
         return self.needs
 
     def load_screen(self, tenant_id: UUID, *, card: bool = False) -> vm.Screen:

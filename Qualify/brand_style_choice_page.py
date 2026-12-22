@@ -514,14 +514,12 @@ def _line(text: str | rx.Var, **props: Any) -> rx.Component:
     return rx.text(text, size="3", color=T.TEXT_STRONG, **props)
 
 
-def _list(items: tuple[str, ...], icon: str | None) -> rx.Component:
-    """The checks of the photo («✓») or the advice before taking it («•»)."""
-    return rx.el.ul(
+def _list(title: str, items: tuple[str, ...]) -> tuple[rx.Component, rx.Component]:
+    """What the owner looks for in the photo, before or after picking it."""
+    return rx.text(title, size="3", weight="medium", color=T.TEXT_STRONG), rx.el.ul(
         *(
             rx.el.li(
-                rx.icon(icon, size=T.ICON_SM, flex_shrink="0", aria_hidden="true")
-                if icon
-                else rx.text("•", as_="span", aria_hidden="true"),
+                rx.text("•", as_="span", aria_hidden="true"),
                 rx.text(one, as_="span", size="3"),
                 display="flex",
                 align_items="center",
@@ -597,16 +595,20 @@ def _step_note(text: rx.Var[str], tone: str = "warn") -> rx.Component:
     return rx.box(rx.cond(text != "", callout(text, tone)), role="alert", width="100%")
 
 
-def _check_body(picture: rx.Component, under: rx.Component, again: str) -> rx.Component:
+def _check_body(
+    picture: rx.Component, under: rx.Component, again: str, *, said: str | rx.Var[str]
+) -> rx.Component:
+    opened = S.photo_error != vm.PHOTO_UNREADABLE
     return rx.vstack(
-        _line(vm.CHECK_TEXT),
+        _line(said),
         _step_note(S.photo_error),
         # without a picture to look at, «usar otra» is what the owner has to find
-        rx.cond(
-            S.photo_error != vm.PHOTO_UNREADABLE, rx.box(picture, width="100%", max_width="32rem")
-        ),
+        rx.cond(opened, rx.box(picture, width="100%", max_width="32rem")),
         under,
-        _list(vm.CHECKS, "check"),
+        rx.cond(
+            opened,
+            rx.vstack(*_list(vm.CHECKS_TITLE, vm.CHECKS), spacing="3", align_items="start"),
+        ),
         rx.button(
             again,
             on_click=S.other_photo,
@@ -664,8 +666,7 @@ def _pick_body() -> rx.Component:
             max_width="32rem",
             color=T.TEXT_STRONG,
         ),
-        rx.text(vm.PICK_TIPS_TITLE, size="3", weight="medium", color=T.TEXT_STRONG),
-        _list(vm.PICK_TIPS, None),
+        *_list(vm.PICK_TIPS_TITLE, vm.PICK_TIPS),
         spacing="4",
         width="100%",
         align_items="start",
@@ -764,6 +765,7 @@ def _steps() -> rx.Component:
                     _catalog_picture(),
                     _line(S.photo.name, weight="medium", overflow_wrap="anywhere"),
                     vm.OTHER_PHOTO,
+                    said=rx.cond(S.photo.cut_url != "", vm.CHECK_TEXT_BOTH, vm.CHECK_TEXT),
                 ),
             ),
             (vm.STEP_PICK, _pick_body()),
@@ -773,6 +775,7 @@ def _steps() -> rx.Component:
                     _whole(rx.get_upload_url(S.draft), S.draft, vm.PICKED_ALT),
                     rx.fragment(),
                     vm.PICK_AGAIN,
+                    said=vm.CHECK_TEXT,
                 ),
             ),
             (vm.STEP_PRODUCT, _product_body()),

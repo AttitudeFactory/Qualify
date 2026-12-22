@@ -64,9 +64,10 @@ def load_screen(tenant_id: UUID, *, card: bool = False) -> vm.Screen:
     return replace(screen, needs=read_needs(tenant_id))
 
 
-def read_needs(tenant_id: UUID, *, renew: bool = False) -> vm.Needs:
+def read_needs(tenant_id: UUID, *, renew: bool = False, first: str = "") -> vm.Needs:
     """The photo to ask about, the products to choose from and what a new one implies. `renew`:
-    with new addresses, when the browser could not load the photo."""
+    with new addresses, when the browser could not load the photo. `first`: the photo that is
+    being asked about, before any other while it is there."""
     from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
     from qualify_api.connections.models import SocialConnection  # noqa: PLC0415
     from sqlalchemy import select  # noqa: PLC0415
@@ -85,7 +86,7 @@ def read_needs(tenant_id: UUID, *, renew: bool = False) -> vm.Needs:
             .limit(1)
         )
     return vm.Needs(
-        photo=_catalog_photo(tenant_id, brand_id, material, renew=renew),
+        photo=_catalog_photo(tenant_id, brand_id, material, renew=renew, first=first),
         products=[vm.ProductChoice(str(row.id), row.name) for row in products],
         whatsapp=number is not None,
         currency=catalog_provider.business_currency(tenant_id),
@@ -93,14 +94,14 @@ def read_needs(tenant_id: UUID, *, renew: bool = False) -> vm.Needs:
 
 
 def _catalog_photo(
-    tenant_id: UUID, brand_id: UUID, material: samples.Material, *, renew: bool
+    tenant_id: UUID, brand_id: UUID, material: samples.Material, *, renew: bool, first: str
 ) -> vm.CatalogPhoto:
     """The photo a round would put first, if the owner says yes: one already cut out, then one
     with a price, in the catalogue's order. One saved without its size goes last."""
     usable = {str(i) for i in samples.still_usable(material, (p.media_id for p in material.photos))}
     ranked = sorted(
         (p for p in material.photos if p.media_id in usable),
-        key=lambda p: (p.width is None, p.cut is None, not p.price),
+        key=lambda p: (p.media_id != first, p.width is None, p.cut is None, not p.price),
     )
     for photo in ranked:
         url = issue_view_path(tenant_id, photo.object_key, "image", renew=renew)
@@ -140,7 +141,8 @@ def draft_path(key: str) -> Path:
 def create_product(
     tenant_id: UUID, *, name: str, price: Decimal | None, currency: str, auth_user_id: str
 ) -> str:
-    """Raises `CatalogError` with the owner's message."""
+    """Out of the catalogue until it has its photo (`show_product`): an owner who leaves halfway
+    never has a product on sale without one. Raises `CatalogError` with the owner's message."""
     made = catalog_provider.create_product(
         tenant_id,
         _brand(tenant_id),
@@ -150,8 +152,17 @@ def create_product(
         category="",
         price_amount=price,
         price_currency=currency,
+        is_active=False,
     )
     return str(made)
+
+
+def show_product(
+    tenant_id: UUID, product_id: str, *, name: str, price: Decimal | None, currency: str
+) -> None:
+    catalog_provider.show_product(
+        tenant_id, UUID(product_id), name=name, price_amount=price, currency=currency
+    )
 
 
 def add_photo(tenant_id: UUID, product_id: str, draft: str) -> str:

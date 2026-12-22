@@ -49,9 +49,11 @@ class _Photos(_World):
         self.missing = ("photo",)
         self.saved: list[tuple[Any, ...]] = []
         self.save_failure: Exception | None = None
+        self.show_failure: Exception | None = None
+        self.on_save: Any = None
         self.folder = folder
         monkeypatch.setattr(photo_module, "PHOTO_WAITS_S", (0, 0))
-        for name in ("keep_draft", "draft_path", "create_product", "add_photo"):
+        for name in ("keep_draft", "draft_path", "create_product", "add_photo", "show_product"):
             monkeypatch.setattr(provider, name, getattr(self, name))
 
     def keep_draft(self, tenant_id: UUID, data: bytes) -> str:
@@ -65,9 +67,9 @@ class _Photos(_World):
 
     def create_product(self, tenant_id: UUID, **product: Any) -> str:
         self.saved.append(("product", product["name"], product["price"], product["currency"]))
-        made = vm.ProductChoice(str(UUID(int=len(self.saved))), product["name"])
-        self.needs = replace(self.needs, products=[*self.needs.products, made])
-        return made.id
+        if self.on_save is not None:
+            self.on_save()
+        return str(UUID(int=len(self.saved)))
 
     def add_photo(self, tenant_id: UUID, product_id: str, draft: str) -> str:
         assert (self.folder / draft).is_file()
@@ -75,6 +77,13 @@ class _Photos(_World):
         if self.save_failure is not None:
             raise self.save_failure
         return str(UUID(int=900 + len(self.saved)))
+
+    def show_product(self, tenant_id: UUID, product_id: str, **product: Any) -> None:
+        if self.show_failure is not None:
+            raise self.show_failure
+        self.saved.append(("shown", product_id, product["name"], product["price"]))
+        made = vm.ProductChoice(product_id, product["name"])
+        self.needs = replace(self.needs, products=[*self.needs.products, made])
 
     @property
     def step(self) -> str:
@@ -300,6 +309,7 @@ async def test_a_new_product_its_photo_and_the_round_once(world: _Photos) -> Non
     assert world.saved == [
         ("product", "Shawarma mixto", Decimal(18000), "COP"),
         ("photo", str(UUID(int=1))),
+        ("shown", str(UUID(int=1)), "Shawarma mixto", Decimal(18000)),
     ]
     assert [call[3] for call in world.asked] == [(str(UUID(int=902)), "")]
     assert world.state.kind == vm.PREPARING and not draft.exists()
@@ -312,12 +322,21 @@ async def test_trying_again_uses_the_product_that_was_created(world: _Photos) ->
     world.save_failure = RuntimeError("bucket")
     await world.prepare()
     assert world.state.form_error == vm.PHOTO_NOT_SENT and world.asked == []
-    world.save_failure, world.failure = None, RuntimeError("database")
+    # leaving now leaves nothing on sale: it is not in the catalogue without its photo
+    assert world.needs.products == [] and world.state.is_new_product
+    world.do("leave")
+    await world.run("load")
+    world.save_failure, world.show_failure = None, RuntimeError("database")
+    await world.prepare()
+    assert world.state.form_error == vm.PHOTO_NOT_SENT and world.asked == []
+    world.do("set_new_name", "Shawarma de pollo")  # the last name is the one it gets
+    world.show_failure, world.failure = None, RuntimeError("database")
     await world.prepare()
     assert world.step == vm.STEP_PRODUCT and world.state.notice == vm.FIRST_NOT_ASKED
     world.failure = None
     await world.prepare()
-    assert [one[0] for one in world.saved] == ["product", "photo", "photo"]
+    assert [one[0] for one in world.saved] == ["product", "photo", "photo", "shown"]
+    assert world.saved[-1][2] == "Shawarma de pollo"
     assert {one[1] for one in world.saved[1:]} == {str(UUID(int=1))}
     assert len({call[3] for call in world.asked}) == 1 and world.state.preparing
 
@@ -372,7 +391,7 @@ async def test_the_browsers_back_goes_one_step(world: _Photos) -> None:
     world.query = {"paso": "1"}
     world.do("follow_history", _VISIT)
     assert world.step == vm.STEP_PICKED
-    world.query = {"paso": "2"}  # «adelante»
+    world.query = {"paso": "2"}  # «adelante», to the photo the owner said yes to
     world.do("follow_history", _VISIT)
     assert world.step == vm.STEP_PRODUCT
     world.do("back_to_photo")
@@ -380,6 +399,53 @@ async def test_the_browsers_back_goes_one_step(world: _Photos) -> None:
     world.query = {}
     world.do("follow_history", _VISIT)
     assert world.step == vm.STEP_CHECK
+
+
+async def test_forward_never_takes_a_photo_nobody_said_yes_to(world: _Photos) -> None:
+    await world.to_product()
+    world.do("step_addressed", "this load")
+    world.do("set_new_name", "Shawarma mixto")
+    world.do("back_to_photo")
+    world.do("other_photo")  # «Elegir otra»
+    world.query = {"paso": "2"}
+    world.do("follow_history", _VISIT)
+    assert world.step == vm.STEP_PICK  # nothing picked
+    await world.pick()
+    events = world.do("follow_history", _VISIT)
+    assert world.step == vm.STEP_PICKED and "'paso', '1'" in str(events)
+    await world.prepare()
+    assert world.saved == [] and world.asked == []
+    world.do("use_photo")  # it has not been seen yet
+    assert world.step == vm.STEP_PICKED
+    world.do("photo_loaded", world.state.draft)
+    world.do("use_photo")
+    assert world.step == vm.STEP_PRODUCT
+    await world.pick()  # over the one that was good: another image, another yes
+    assert world.step == vm.STEP_PICKED
+
+
+async def test_a_photo_that_arrives_while_it_is_prepared_changes_nothing(world: _Photos) -> None:
+    await world.to_product()
+    world.do("set_new_name", "Shawarma mixto")
+    kept = world.state.draft
+    world.state.busy = True
+    await world.do("take_photo", [_file()])
+    assert world.state.draft == kept and len(list(world.folder.iterdir())) == 1
+    assert world.step == vm.STEP_PRODUCT and not world.state.uploading
+
+
+async def test_a_business_switch_while_the_product_is_saved_stops_there(world: _Photos) -> None:
+    await world.to_product()
+    world.do("set_new_name", "Shawarma mixto")
+
+    def switch() -> None:
+        world.state._clear()
+        world.state._tenant = str(uuid4())
+
+    world.on_save = switch
+    await world.prepare()
+    assert [one[0] for one in world.saved] == ["product"] and world.asked == []
+    assert world.state._made == "" and world.state.products == []
 
 
 async def test_another_business_never_gets_the_photo(world: _Photos) -> None:
@@ -421,6 +487,72 @@ async def test_with_options_the_photo_is_asked_for_over_them(world: _Photos) -> 
     world.failure = None
     await world.prepare()
     assert world.step == "" and world.state.preparing and len(world.state.options) == 4
+
+
+@pytest.mark.parametrize("options", [False, True], ids=["none yet", "with options"])
+async def test_a_retry_whose_photo_changed_asks_about_it_again(
+    world: _Photos, options: bool
+) -> None:
+    """The server refuses the image nobody saw: the owner looks at it, and only then it starts."""
+    failed = _round("failed", reason=rounds.PROBLEM_OTHER)
+    world.options = _options(_proposals() if options else (), failed=failed)
+    await world.run("load")
+    assert world.step == "" and world.asked == []
+    if options:
+        world.do("open_ask")
+    world.needs, world.failure = vm.Needs(photo=_CUT), rounds.PhotoChanged(_CUT.media_id)
+    events = await world.ask()
+    assert world.asked_about[-1] == _CUT.media_id  # that one, whatever others there are
+    assert world.step == vm.STEP_CHECK and world.state.photo == _CUT and not world.state.ask_open
+    assert world.state.photo_error == rounds.PhotoChanged.message and not world.state.preparing
+    assert ("pushState" in str(events)) is options
+    world.do("other_photo")
+    assert world.step == vm.STEP_PICK
+    if options:
+        world.do("step_addressed", "this load")
+        world.do("follow_history", _VISIT)  # «atrás»: the options
+        assert world.step == "" and world.state.kind == vm.OPTIONS
+        world.do("open_ask")
+    else:
+        await world.run("load")
+    await world.ask()
+    world.failure = None
+    for address in (_CUT.url, _CUT.cut_url):
+        world.do("photo_loaded", address)
+    await world.confirm()
+    assert world.asked[-1][3] == (_CUT.media_id, _CUT.cut_id) and world.state.preparing
+
+
+async def test_a_retry_whose_photo_is_gone_asks_for_another(world: _Photos) -> None:
+    world.options = _options(failed=_round("failed", reason=rounds.PROBLEM_OTHER))
+    await world.run("load")
+    world.failure = rounds.PhotoRefused(gone=True)
+    await world.ask()
+    assert world.step == vm.STEP_PICK and "Elige otra" in world.state.photo_error
+
+
+@pytest.mark.parametrize("reason", [None, rounds.PROBLEM_PHOTO], ids=["first", "photo failed"])
+async def test_a_photo_that_changed_once_saved_never_makes_the_product_twice(
+    world: _Photos, reason: str | None
+) -> None:
+    if reason:
+        world.options = _options(failed=_round("failed", reason=reason))
+    await world.to_product()
+    world.do("set_new_name", "Shawarma mixto")
+    world.failure = RuntimeError("database")
+    await world.prepare()
+    media = world.asked[-1][3][0]
+    now = replace(_CUT, media_id=media)  # its cutout was approved in another tab
+    world.needs, world.failure = replace(world.needs, photo=now), rounds.PhotoChanged(media)
+    await world.prepare()
+    assert world.step == vm.STEP_CHECK and world.state.photo == now
+    assert world.asked_about[-1] == media and world.state.new_name == ""
+    world.failure = None
+    for address in (now.url, now.cut_url):
+        world.do("photo_loaded", address)
+    await world.confirm()
+    assert world.asked[-1][3] == (media, now.cut_id) and world.state.preparing
+    assert [one[0] for one in world.saved] == ["product", "photo", "shown"]
 
 
 # --- the page --------------------------------------------------------------------------------
