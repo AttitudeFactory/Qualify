@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
+import pytest
 from qualify_api.whatsapp.menus import engine
 from qualify_api.whatsapp.orders import read_order
 
@@ -108,3 +109,14 @@ def test_a_flow_field_shows_the_owners_label() -> None:
         ("¿Dónde?", "Calle 5"),  # the address still goes first
         ("Sabor de la salsa", "Ajo"),
     ]
+
+
+@pytest.mark.parametrize("value", [DELIVERY_PICKUP, "A domicilio"])
+def test_a_delivery_with_the_owners_label(value: str) -> None:
+    entrega = {"key": "entrega", "label": "¿Cómo te llega?", "value": value}
+    card = build_order_card(read_order(_record({"entrega": entrega})), now=NOW, zone=ZONE)
+    rows = [(f.label, f.value) for f in card.collected]
+    if value == DELIVERY_PICKUP:  # said once, at the top
+        assert (card.pickup_label, rows) == (PICKUP_LABEL, [])
+    else:
+        assert (card.pickup_label, rows) == ("", [("¿Cómo te llega?", value)])

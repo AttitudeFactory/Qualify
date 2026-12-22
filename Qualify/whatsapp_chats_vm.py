@@ -1175,7 +1175,10 @@ def build_order_card(
                 price_note=_price_note(line) if mismatch else "",
             )
         )
-    pickup = PICKUP_LABEL if order.collected.get(DELIVERY_FIELD) == DELIVERY_PICKUP else ""
+    delivery = order.collected.get(DELIVERY_FIELD)
+    if isinstance(delivery, Mapping):
+        delivery = delivery.get("value")
+    pickup = PICKUP_LABEL if delivery == DELIVERY_PICKUP else ""
     fields: list[tuple[str, OrderFieldVM]] = []  # (the key's label, to sort; the row)
     for k, v in order.collected.items():
         rank = label = collected_label(str(k))

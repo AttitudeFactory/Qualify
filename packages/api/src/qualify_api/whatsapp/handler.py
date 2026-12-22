@@ -486,7 +486,9 @@ def message_text(message: WAMessage) -> str | None:
             return reply.title
         data = _flow_reply_data(message)
         if data is not None:
-            return _flow_reply_text(flow_order_from_response(data), data, None)
+            # No spec in hand here (the last attempt loads nothing): every answer as
+            # it came, never a guess with another form.
+            return flow_raw_text(data)
     media = message.media
     if media is not None and media.caption:
         return media.caption
@@ -528,7 +530,7 @@ def read_flow_reply(
     broken = False
     if stored is not None and stored[0] is not None:
         try:
-            spec = parse_spec(stored[0])
+            spec = parse_spec(stored[0], limits=False)
         except FlowSpecError as exc:
             # A spec we cannot read: never guess with another one; a person reads it.
             logger.error(

@@ -20,8 +20,11 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from qualify_api.webhooks.repository import ClaimedEvent
+from qualify_api.webhooks import processor
+from qualify_api.webhooks.repository import MAX_ATTEMPTS, ClaimedEvent
+from qualify_api.whatsapp.flow_builder import parse_spec
 from qualify_api.whatsapp.flow_token import SECRET_ENV, sign_flow_token
+from qualify_api.whatsapp.flows import load_flow_spec
 from qualify_api.whatsapp.handler import (
     CTX_HANDOFF,
     FLOW_HANDOFF_REASON,
@@ -32,7 +35,10 @@ from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from qualify_api.whatsapp.orders import (
     CTX_ORDER_RECORD,
     FLOW_ENGINE_VERSION,
+    MAX_RAW_TEXT_CHARS,
     SOURCE_FLOW,
+    flow_order_from_response,
+    flow_raw_text,
     read_order,
 )
 from qualify_api.whatsapp.repository import MemoryWhatsAppInboxRepository, StoredThreadState
@@ -406,7 +412,7 @@ async def test_the_new_kinds_are_readable() -> None:
     await world.deliver(_value(token=_token(thread_id), response=response))
 
     assert world.repo.messages[(CONN, WAMID)]["text"] == (
-        "Pedido: 6 × Arepa · ¿Dónde?: Calle 5 · Para cuándo: 24/12/2026 · A nombre de: Ana"
+        "Pedido: 6 × Arepa · ¿Dónde? Calle 5 · Para cuándo: 24/12/2026 · A nombre de: Ana"
         " · Celular: 3001234567 · Con cubiertos: Sí"
     )
     assert len(world.order_record()["spec_hash"]) == 64  # computed when none is stored
@@ -454,3 +460,93 @@ async def test_hostile_text_is_cleaned_and_bounded() -> None:
 
     name = world.order_record()["items"][0]["name"]
     assert name == "a" + "b" * 199
+
+
+def test_blank_optional_answers_are_empty_not_invalid() -> None:
+    spec = parse_spec(_spec({**SALSA, "required": False}))
+    order = flow_order_from_response({"producto": "Arepa", "cantidad": "1", "extra_1": "  "}, spec)
+    assert order is not None and order.fields == ()
+
+
+@pytest.mark.parametrize("qty", ["1e99999", "NaN", "Infinity", "-Infinity", float("inf")])
+def test_a_monstrous_quantity_is_rejected_without_converting_it(qty: Any) -> None:
+    assert flow_order_from_response({"producto": "Arepa", "cantidad": qty}) is None
+
+
+def test_raw_text_reads_like_a_person_wrote_it() -> None:
+    data = {
+        "extra_9": True,
+        "fecha": "2026-12-25",
+        "entrega": "retiro",
+        "producto": "Arepa",
+        "flow_token": "secret",
+    }
+    assert flow_raw_text(data) == (
+        "Respuesta del formulario: Producto: Arepa · Entrega: Paso a recogerlo"
+        " · Fecha: 25/12/2026 · Otro dato: Sí"
+    )
+    asks = parse_spec(
+        _spec({"key": "extra_1", "kind": "text", "label": "¿A qué mesa?", "required": False})
+    )
+    assert flow_raw_text({"extra_1": "4"}, asks) == "Respuesta del formulario: ¿A qué mesa? 4"
+
+
+def test_raw_text_keeps_product_and_address_and_marks_the_cut() -> None:
+    data = {f"extra_{n}": "n" * 3000 for n in range(6)}
+    data |= {"direccion": "Calle 5", "producto": "Arepa", "cantidad": "2"}
+
+    text = flow_raw_text(data)
+
+    assert text is not None and len(text) == MAX_RAW_TEXT_CHARS and text.endswith("…")
+    assert "Producto: Arepa · Cantidad: 2 · Dirección: Calle 5" in text
+
+
+async def test_a_stored_spec_stays_readable_past_todays_limits() -> None:
+    long = {**SALSA, "label": "Sabor " * 20, "options": [f"o{n}" for n in range(40)]}
+    world, thread_id = await _world_with_thread({FLOW: (_spec(long), "h")})
+
+    await world.deliver(_value(token=_token(thread_id), response={"extra_1": "o39"}))
+
+    assert world.order_record()["collected"]["extra_1"]["value"] == "o39"
+
+
+async def test_a_spec_that_never_loads_keeps_every_answer_and_goes_to_a_person() -> None:
+    world, thread_id = await _world_with_thread()
+
+    def broken(tenant_id: UUID, flow_id: UUID) -> Any:
+        raise RuntimeError("db down")
+
+    handle = whatsapp_messages_handler(
+        resolve=lambda pn: RESOLVED, repo=world.repo, flow_spec_loader=broken, clock=lambda: NOW
+    )
+    value = _value(token=_token(thread_id), response={"direccion": "Calle 5", "nombre": "Ana"})
+    event = ClaimedEvent(
+        id=uuid4(),
+        delivery_id=uuid4(),
+        object="whatsapp_business_account",
+        entry_id="102290129340398",
+        field="messages",
+        value=value,
+        attempts=MAX_ATTEMPTS,
+    )
+
+    await handle(event)
+
+    text = world.repo.messages[(CONN, WAMID)]["text"]
+    assert "Dirección: Calle 5" in text and "Nombre: Ana" in text and "flow_token" not in text
+    assert world.state().paused_at is not None
+    assert world.order_record() is None
+
+
+def test_production_reads_the_spec_of_the_answered_flow(monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: dict[str, Any] = {}
+
+    def spy(**kwargs: Any) -> Any:
+        wired.update(kwargs)
+        return whatsapp_messages_handler(**kwargs)
+
+    monkeypatch.setattr("qualify_api.whatsapp.handler.whatsapp_messages_handler", spy)
+
+    processor.production_processor(worker_id="test")
+
+    assert wired["flow_spec_loader"] is load_flow_spec
