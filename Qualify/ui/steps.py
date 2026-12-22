@@ -226,6 +226,7 @@ def step_foot(
     reason: str | rx.Var | None = None,
     in_drawer: bool = False,
     class_name: str = "",
+    phone_later: tuple[str, Any] | None = None,
 ) -> rx.Component:
     """The frame's fixed foot. «Atrás» (``on_back``: back one step, keeping what was
     written) is never rendered on step 1. The primary button carries the caller's verb
@@ -248,7 +249,11 @@ def step_foot(
     ``loading`` (``primary_loading``) hides the text, so it is for short waits only.
 
     ``class_name="q-step-foot--even"``: on a phone, a foot without «Atrás» keeps the same
-    margin on both sides of the main button."""
+    margin on both sides of the main button.
+
+    ``phone_later`` (label, event): on a phone, the step's second action takes the place of
+    «Seguir después», which stays on a desktop. The caller's copy of that action in the body
+    carries ``q-step-wide`` (hidden on a phone); leaving is the head's «‹ destino»."""
     back_button = rx.button(
         BACK_LABEL,
         variant="soft",
@@ -292,26 +297,30 @@ def step_foot(
             class_name="q-step-primary",
         )
     )
-    later = (
-        rx.button(
-            LATER_LABEL,
+
+    def quiet(label: str, on_click: Any, only: str, **props: Any) -> rx.Component:
+        return rx.button(
+            label,
             variant="ghost",
             color_scheme="gray",
             size="2",
-            on_click=on_later,
-            class_name="q-step-later",
+            on_click=on_click,
+            class_name=f"q-step-later {only}".strip(),
+            **props,
         )
-        if on_later is not None
-        else None
-    )
+
+    later = []
+    if on_later is not None:
+        later.append(quiet(LATER_LABEL, on_later, "q-step-wide" if phone_later else ""))
+    if phone_later is not None:
+        later.append(quiet(*phone_later, "q-step-phone", disabled=primary_loading))
     cells: list[rx.Component] = []
     if back is not None:
         cells.append(back)
     if reason is not None:
         why = rx.text(reason, size="1", color=T.TEXT_MUTED, class_name="q-step-reason")
         cells.append(rx.cond(reason, why) if isinstance(reason, rx.Var) else why)
-    if later is not None:
-        cells.append(later)
+    cells.extend(later)
     if primary is not None:
         cells.append(primary)
     island = rx.box(

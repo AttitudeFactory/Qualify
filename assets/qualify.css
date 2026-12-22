@@ -1015,6 +1015,13 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
 }
 .q-step-later { grid-area: later; }
+/* `step_foot(phone_later=…)`: one action of the step, in the body on a desktop and in the
+   place of «Seguir después» on a phone (m-25042557). */
+.rt-Button.q-step-phone { display: none; }
+@media (max-width: 640px) {
+  .rt-Button.q-step-phone { display: inline-flex; }
+  .rt-Button.q-step-wide { display: none; }
+}
 /* Radix pulls a ghost button out with negative margins; in a grid cell it would overlap
    the row above. */
 .q-step-foot .rt-Button.q-step-later { margin: 0; }
