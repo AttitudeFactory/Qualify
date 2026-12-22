@@ -1,7 +1,7 @@
 """whatsapp_flow_drafts + whatsapp_flow_tests: the owner's order-form editor (m-25379649)
 
-Revision ID: 0205
-Revises: 0203
+Revision ID: 0210
+Revises: 0209
 Create Date: 2026-12-21
 
 WA-22b F-6, `docs/diseno-whatsapp-flows-produccion.md` §2.4. `whatsapp_flows` mirrors what
@@ -32,8 +32,8 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
-revision = "0205"
-down_revision = "0203"
+revision = "0210"
+down_revision = "0209"
 branch_labels = None
 depends_on = None
 

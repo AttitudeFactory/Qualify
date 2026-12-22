@@ -467,7 +467,7 @@ async def _approve(monkeypatch, state: CreativeState, *, gallery=None) -> list:
     monkeypatch.setattr(
         creative_state_module,
         "approve_draft",
-        lambda tenant_id, draft_id, variant_id, user_id: _approved_vm(state.draft),
+        lambda tenant_id, draft_id, variant_id, user_id, seen: _approved_vm(state.draft),
     )
     data = gallery if gallery is not None else _gallery_with(schedulable=True)
     monkeypatch.setattr(creative_state_module, "load_gallery", lambda tenant_id: data)
@@ -501,7 +501,7 @@ async def test_an_unreadable_readiness_still_offers_the_way_to_tu_semana(monkeyp
     monkeypatch.setattr(
         creative_state_module,
         "approve_draft",
-        lambda tenant_id, draft_id, variant_id, user_id: _approved_vm(state.draft),
+        lambda tenant_id, draft_id, variant_id, user_id, seen: _approved_vm(state.draft),
     )
     monkeypatch.setattr(creative_state_module, "load_gallery", boom)
     events = _no_tiktok([event async for event in CreativeState.approve_selected.fn(state)])
@@ -630,7 +630,7 @@ async def test_approving_a_draft_whose_final_renders_holds_the_day_and_time(
     monkeypatch.setattr(
         creative_state_module,
         "approve_draft",
-        lambda tenant_id, draft_id, variant_id, user_id: replace(
+        lambda tenant_id, draft_id, variant_id, user_id, seen: replace(
             _approved_vm(state.draft), video_draft=rendering
         ),
     )
@@ -675,7 +675,7 @@ async def test_approving_a_draft_whose_final_could_not_be_ordered_says_so(
     monkeypatch.setattr(
         creative_state_module,
         "approve_draft",
-        lambda tenant_id, draft_id, variant_id, user_id: replace(
+        lambda tenant_id, draft_id, variant_id, user_id, seen: replace(
             _approved_vm(state.draft), video_draft=failed
         ),
     )

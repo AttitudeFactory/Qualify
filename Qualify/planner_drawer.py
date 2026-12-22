@@ -83,6 +83,7 @@ from .planner_vm import (
     PLAN_GOALS,
     RESCHEDULE_AGAIN,
     REVIEW_EDIT_LINK,
+    REVIEW_ERROR_ID,
     REVIEW_NOTHING_WITHOUT_YOU,
     STEP_POST,
     STEP_PREVIEW,
@@ -2225,7 +2226,7 @@ def _detail_body() -> rx.Component:
         rx.cond(
             PlannerState.review_error != "",
             rx.vstack(
-                callout(PlannerState.review_error, "warn"),
+                callout(PlannerState.review_error, "warn", id=REVIEW_ERROR_ID, tab_index=-1),
                 rx.cond(
                     d.detail_href != "",
                     rx.link(
@@ -2317,7 +2318,8 @@ def _detail_body() -> rx.Component:
                 rx.text("Sin texto.", size="2", color=T.TEXT_MUTED),
             ),
             action=rx.cond(
-                d.detail_href != "",
+                # one way out: the refusal's own link stands for this one while it shows
+                (d.detail_href != "") & (PlannerState.review_error == ""),
                 # Stays in Qualify (N9: no ↗) and comes back with «‹ Tu semana».
                 rx.link(
                     rx.button(

@@ -651,6 +651,12 @@ eval-hashtags-caption *args:
 eval-textos-clip *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env {{args}}
 
+# m-25367364 TEXTOS-CLIP-001: todos los casos (+ los reales de private/) con Haiku y, si se pide,
+# la base de captions con Opus. GASTA dinero real: `--max-usd` es obligatorio (p. ej.
+# `just eval-textos-clip-all --max-usd 0.30 --baseline-captions 10`); solo con el OK escrito.
+eval-textos-clip-all *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env --live-all --private-cases packages/api/evals/textos_clip/private/real_cases.json {{args}}
+
 # Fase 6 (plan §7): referentes (real labelled accounts), Brand Kit documents (fictional),
 # ad-image scenes (Seedream, images go to the review queue) and local Whisper (needs `ml`).
 eval-referentes *args:
@@ -714,6 +720,18 @@ eval-mejorar-texto *args:
 # vs change, Haiku 5.5 judge. `--suite identity` is free; a paid run stops at `--cap-usd`.
 eval-niveles *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/niveles_consciencia/run_experiment.py {{args}}
+
+# m-25042550: the layer that picks a recipe of the brand's style vs today's generic layer.
+# Without `--i-have-spend-authorization` it only quotes; US$1.50 is the cap of every run together,
+# kept in `~/.qualify-evals/capa_estilo.jsonl` (created once with `--create-ledger`).
+eval-capa-estilo *args:
+    PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/capa_estilo/run.py {{args}}
+
+# m-25042555: whole rounds of brand style proposals (Opus 5.5) through the production executor.
+# Without `--i-have-spend-authorization` it only quotes; US$2.00 is the cap of every run together,
+# kept in `~/.qualify-evals/estilo_propuestas.jsonl` (created once with `--create-ledger`).
+eval-estilo-propuestas *args:
+    PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/estilo_propuestas/run.py {{args}}
 
 eval-voz *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/voice_ai/run_experiment.py {{args}}

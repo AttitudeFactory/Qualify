@@ -205,3 +205,25 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-21 | lector | - | Read Herwin's new rules; which env keys the avatar needs | success | model=haiku; design=none; escalated=no; found missing Seed Speech/OmniHuman keys before the paid test |
 | 2026-12-21 | programador | - | Diagnose a retry click that did nothing in the live test | success | model=sonnet; design=none; escalated=no; cause was the 3140 backend hang, not the PR |
 | 2026-12-21 | programador | - | Fix duplicated REMOVED_LINE from a fresh agent | failure | model=sonnet; design=none; escalated=no; worktree hook blocked writes to another agent's worktree; redone by the owning agent |
+| 2026-12-19 | principal-architect | qualify-measure, qualify-copy-es | plan m-25367364 textos con IA | success | model=opus; design=open; escalated=no; plan aprobado por Deivid |
+| 2026-12-19 | programador | qualify-copy-es, qualify-measure, qualify-dev-env | m-25367364 PR1 servidor (#961) | success | model=sonnet; design=none; escalated=no; 4 rondas de review con arreglos |
+| 2026-12-19 | general-purpose (review-agent) | review-agent | review #961 x4 | success | model=opus; design=none; escalated=no; detectó falsos positivos de cifras en letras |
+| 2026-12-19 | ux-designer | qualify-ux, qualify-copy-es | UX textos #961 | success | model=sonnet; design=none; escalated=no; sugerencias aplicadas |
+| 2026-12-19 | programador | qualify-dev-env | tests «Crear» con cola apagada (#958) | success | model=sonnet; design=none; escalated=no; mutación comprobada |
+| 2026-12-21 | programador | qualify-copy-es, qualify-dev-env | m-25367365 tope «Mejorar mi texto» (#964) | success | model=sonnet; design=none; escalated=no; reserva por peor caso |
+| 2026-12-21 | general-purpose (review-agent) | review-agent | review #964 | success | model=opus; design=none; escalated=no; 2 nits corregidos |
+| 2026-12-21 | ux-designer | qualify-ux, qualify-copy-es | UX textos #964 | success | model=sonnet; design=none; escalated=no; textos alineados con #961 |
+| 2026-12-21 | tickets | — | cierres m-25205601, m-25367365 y transiciones | success | model=haiku; design=none; escalated=no; un criterio devuelto para decidir |
+| 2026-12-21 | general-purpose | qualify-measure | casos reales anonimizados (un cliente de dev) | partial | model=sonnet; design=none; escalated=no; los clientes previstos no están en dev; sin texto en pantalla real |
+| 2026-12-21 | data-scientist-fde | qualify-measure | TEXTOS-CLIP-001 en vivo | failure | model=sonnet; design=none; escalated=no; clave de Anthropic inválida (401), sin gasto; falta modo --live-all |
+| 2026-12-21 | programador | qualify-measure, qualify-dev-env | eval textos_clip --live-all con tope | success | model=sonnet; design=none; escalated=no; sin red, 13 pruebas |
+| 2026-12-21 | tickets | — | crear m-25379485 (redondeo del tope) | partial | model=haiku; design=none; escalated=no; la etiqueta no se puede poner por CLI |
+| 2026-12-21 | data-scientist-fde | qualify-measure | TEXTOS-CLIP-001 en vivo (v2) | success | model=sonnet; design=none; escalated=no; US$0,1677 de 0,30 |
+| 2026-12-21 | programador | — | registrar el juicio a ciegas en pruebas.md | success | model=sonnet; design=none; escalated=no; 10 de 10 usables |
+| 2026-12-21 | ux-designer | qualify-ux, qualify-copy-es | UX del PR 2 de m-25367364 | success | model=sonnet; design=none; escalated=no; 3 bloqueantes para encender, ninguno para el PR |
+| 2026-12-21 | general-purpose (review-agent) | review-agent | review del PR 2 x3 | success | model=opus; design=none; escalated=no; 1 blocker del tope, arreglado |
+| 2026-12-21 | programador | qualify-measure | arreglos de la review del PR 2 (MeteredBaseline) | success | model=sonnet; design=none; escalated=no; 25 pruebas sin red |
+| 2026-12-22 | programador | qualify-copy-es, qualify-ux | Avatar quota line, switched-off kind disabled, tickets agent added (m-25112921) | success | model=sonnet; design=none; escalated=yes; stopped before coding: the server charges the real voice length, not the bars; founder chose the estimate |
+| 2026-12-22 | general-purpose | review-agent | Review of the avatar quota PR | success | model=sonnet; design=none; escalated=no; no blockers; 3 findings applied, one a false line for plans without a quota |
+| 2026-12-22 | ux-designer | qualify-ux, qualify-copy-es | Local UX review of the avatar quota line and the switched-off kind | success | model=opus; design=none; escalated=no; code-only, no browser; 2 fixes applied before PR |
+| 2026-12-21 | lector | - | Read the avatar panel, the video quota and the tests of criterion 9 | success | model=haiku; design=none; escalated=no; flagged that the charge had to be checked against output_seconds |

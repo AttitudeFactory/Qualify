@@ -412,6 +412,8 @@ def _all_app_states() -> list[type]:
         cls = pending.pop()
         pending.extend(cls.__subclasses__())
         parts = cls.__module__.split(".")
+        if cls._mixin:
+            continue  # it holds nothing: the states that use it do, and they are here
         # Test modules define throwaway states of their own; they are not the app.
         if parts[0] == "Qualify" and not parts[-1].startswith(("test_", "conftest")):
             found.append(cls)

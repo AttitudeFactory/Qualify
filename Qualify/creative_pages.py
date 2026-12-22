@@ -21,7 +21,12 @@ from .campaign_state import CampaignState
 from .clip_wait_ui import clip_wait_box, clip_wait_watcher
 from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
-from .creative_state import GENERATION_STAGES, CreativeState, _scroll_field_into_view
+from .creative_state import (
+    ACTION_ERROR_ID,
+    GENERATION_STAGES,
+    CreativeState,
+    _scroll_field_into_view,
+)
 from .creative_vm import (
     AI_LABEL_HINT,
     BEST_IDEA_HINT,
@@ -3860,7 +3865,12 @@ def draft_detail_index() -> rx.Component:
                 align="center",
             ),
             rx.cond(CreativeState.detail_error != "", _error_callout(CreativeState.detail_error)),
-            rx.cond(CreativeState.action_error != "", _error_callout(CreativeState.action_error)),
+            rx.cond(
+                CreativeState.action_error != "",
+                # m-25381945: a failed action moves the focus here; `role="alert"` stays
+                # for when the focus is left in a field
+                callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),
+            ),
             rx.cond(
                 CreativeState.detail_loading,
                 skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD),

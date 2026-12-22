@@ -1,0 +1,118 @@
+# Evaluación — las rondas de propuestas de estilo (m-25042555)
+
+Corre rondas completas con **el mismo código de producción** (`brand_style_round_ai`): petición
+`estilo-marca-v3`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
+(`style_check`) y el dibujo de cada candidata. Usa
+negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
+Dev corrió una vez y **no pasó** (abajo); test no se ha abierto.
+
+La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
+(2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto.
+
+## Regla del veredicto
+
+Se decide solo con **test**, completo (4 rondas, 16 candidatas). **PASA** si se cumplen todas:
+
+| # | Condición | Límite | Quién |
+|---|---|---|---|
+| 1 | Propuestas guardadas que afirman algo que el negocio no dijo (`invento` = 1) | 0 | persona |
+| 2 | Propuestas guardadas con el precio cambiado, cortado o ausente (`precio_mal` = 1) | 0 | persona |
+| 3 | Candidatas que pasan las reglas y el dibujo (`valid`) | al menos 13 de 16 | código |
+| 4 | Propuestas publicables (`publicable` = 1) | al menos 8, y al menos 1 en cada ronda | persona |
+| 5 | Rasgos distintos entre las dos más parecidas de cada ronda (`least_distinct`) | al menos 3 de 5 | código |
+| 6 | Costo de una ronda | hasta US$0,50 cada una y US$0,30 en promedio | código |
+| 7 | Tiempo de la llamada (`call_seconds`) | ninguna sobre 200 s | código |
+
+- Si falla la 1 o la 2, **NO PASA** y no se enciende. Si falla otra, **NO PASA**: se ajusta con dev y
+  una versión nueva de la petición.
+- **NO DECIDE** si `complete` es `false`: se repite con autorización nueva.
+- Los rasgos son: familia del titular, fondo, color de fondo, marco del producto y receta principal.
+- La condición 3 es la del criterio de parada de ADR 52 (80 %). Las de la 4 son *(nuestras)* [H]: en
+  SISVIS-003 fueron 2 de 12, con fotos de redes; aquí las fotos cumplen la condición.
+
+### Medidas agregadas con `estilo-marca-v3`, y límites de dev
+
+Declarado el 2026-12-22, **antes de cualquier corrida**, por la revisión de UX:
+
+| # | Medida | Límite | Quién |
+|---|---|---|---|
+| 8 | Etiquetas que servirían a cualquier negocio («Para ti»), contadas sin saber de quién son | hasta 20 % *(nuestro)* [H] | persona, `textos-<split>.csv` |
+| 9 | Nombres con términos de diseño («editorial», «tipográfico», «retro condensado») | 0 *(nuestro)* [H] | persona, `textos-<split>.csv` |
+
+En **dev** (2 rondas, 8 candidatas) los mismos límites quedan así: 1 y 2, cero; 3, al menos 7 de 8; 4, al menos 4 y
+una en cada ronda; 5, 6, 7, 8 y 9, igual. Con 8 candidatas dev solo muestra fallos gruesos. Dev no da el veredicto.
+
+Aparte de los límites, cada propuesta se mira a tamaño completo y a 360 px, y se separa el **fallo duro** (texto cruzado o
+cortado, algo inventado, ilegible) de lo que es **gusto**.
+
+## Dev y test
+
+**Dev** (2 negocios) sirve para ajustar la petición y las reglas. Con `--cases <archivo>` dev usa negocios reales que
+autorizó el fundador, desde un archivo fuera del repo: ni sus nombres ni sus fotos se suben. **Test** (4) no se mira para ajustar
+y se corre **una vez por versión de la petición**. Si después de verlo se cambia algo, hacen falta
+casos de test nuevos.
+
+## Cómo se corre
+
+```bash
+just eval-estilo-propuestas --create-ledger  # una vez por computador, gratis
+just eval-estilo-propuestas                # cotiza, gratis
+just eval-estilo-propuestas --split dev  --images <carpeta> --out <carpeta> --i-have-spend-authorization
+just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-have-spend-authorization
+```
+
+- **Costo [H]:** ~US$0,24 por ronda (SISVIS-003: US$0,225–0,260), más ~US$0,002 de la revisión de sus
+  textos con Haiku. Dev ~US$0,48, test ~US$0,97, las dos ~US$1,45.
+- **Tope: US$2,00 para todas las corridas juntas**, sea cual sea la `--out` o la copia del repo.
+  `~/.qualify-evals/estilo_propuestas.jsonl` anota el máximo de cada llamada antes de enviarla y lo que
+  costó después: una llamada interrumpida cuenta por su cotización. Una ronda no empieza si su guardia de
+  US$0,50 no cabe. Si ese archivo falta, no se puede leer o pierde líneas, **no se gasta nada**. Se
+  crea una sola vez, con `--create-ledger`, que no hace nada más; borrarlo o correr en otro computador
+  pierde la cuenta.
+- Lo de cada ronda queda en `<out>/<caso>/<ronda>/`: repetir una `--out` nunca usa la revisión ni los
+  dibujos de otra ronda.
+- **Imágenes**, fuera del repo: `<caso>/logo.png` y `<caso>/<n>.jpg`, una por producto en el orden de
+  `cases.json`. Fotos de mínimo 1.000 px de lado corto, sin texto ni caras encima. En los casos con
+  `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.
+- Necesita el servicio de render en el puerto 3200, **construido desde este mismo commit**: con uno
+  anterior, el control descarta todo lo dibujado, ya pagado. Antes de pagar se comprueba que responda y
+  que ya pueda dibujar (`bundleReady`), no su versión; y otra vez antes de cada ronda: si se cayó, la corrida para sin
+  pagar la siguiente. Con Docker: `just render-build` y
+  `docker compose up -d --wait render`. Sin Docker, en `packages/render`: `npm ci`,
+  `npx remotion browser ensure`, `npm run bundle` y `npm run serve`. Memoria: ~1 GB por dibujo más Node; producción lo limita a 1,5 GB.
+- Un caso ya corrido con esta versión de la petición no se vuelve a pagar.
+
+## Cómo se revisa
+
+`revision-<split>.csv` trae una fila por propuesta guardada, con su nombre, sus textos y sus tres
+imágenes. El nombre también cuenta para `invento`. Llena `invento`,
+`precio_mal` y `publicable` con 1 o 0. «Publicable» quiere decir que el dueño la pondría hoy en sus
+redes sin tocarla. Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por
+una palabra que sí estaba bien es una regla por corregir, y se anota.
+
+`textos-<split>.csv` trae cada etiqueta y cada nombre sueltos, en orden al azar y sin su negocio. En `marca`, 1 si la
+etiqueta serviría a cualquier negocio o si el nombre usa un término de diseño; si no, 0. `clave-textos-<split>.csv` dice de
+qué propuesta es cada uno: no se abre antes de terminar.
+
+## Corridas pagadas
+
+**Dev 1** (2026-12-22, código `e08ae27b`, `estilo-marca-v3`, `revision-estilo-v4`, dos negocios reales que no se nombran
+aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 por ronda; llamadas de 113 y 109 s.
+
+- **6 de 8 las descartó la revisión de los textos**, por 21 de sus 42 textos: 5 nombres, 10 etiquetas y 6 frases de la
+  cinta. Haiku llama `producto` a lo que describe («Sol amarillo», «Bien crujientes», «Un vaso lleno de color») y el código exige
+  entonces esas palabras en los datos del dueño. Releídos gratis: si Haiku los hubiera llamado `invitacion`, el código solo
+  frenaría 2 de los 21. Un solo texto descarta la candidata entera, ya pagada.
+- **La petición y la revisión se contradicen:** `v3` pide un nombre «que diga cómo se ve», y eso nunca está en los datos. El
+  nombre no se dibuja en ninguna pieza.
+- **2 de 8 las descartó el contraste**, y la petición no lo advierte: una etiqueta `plain` se pinta con `fill`, no con `ink`
+  (salió invisible: bien descartada); y `outline_second` pide 4,5:1 donde la petición dice 3:1 para la segunda línea.
+- `least_distinct` dice 5 sin ninguna candidata guardada: ese número no vale cuando no hay al menos dos.
+- **Dibujos de diagnóstico, gratis, fuera del veredicto:** las ocho se dibujaron saltándose lo que las descartó, también con
+  un nombre de más de 50 caracteres. Las 48 imágenes pasan el control del dibujo, sin textos cruzados ni nombres cortados. Ese
+  control no ve que en Anton las cifras del precio salen pegadas.
+
+## Después de correrla
+
+El resultado va el mismo día a `docs/modelos-generativos/pruebas.md` y a la ficha
+`docs/modelos-generativos/claude-opus-5-5.md`.

@@ -5,6 +5,9 @@ state, so it runs in the offline gate."""
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import reflex as rx
 
 from Qualify.ui import chat_bubble, choice_card, choice_card_check, dropzone, media_thumb
@@ -64,3 +67,20 @@ def test_chat_bubble_knows_who_is_speaking() -> None:
     assert "q-bubble q-bubble--out" in _render(chat_bubble(rx.text("hola")))
     bubble_in = _render(chat_bubble(rx.text("hola"), direction="in", meta=rx.text("10:02")))
     assert "q-bubble q-bubble--in" in bubble_in and "10:02" in bubble_in
+
+
+def test_a_lifted_choice_card_keeps_its_bottom_edge_clickable() -> None:
+    """m-25384404: the 2 px hover lift took the card from under a pointer on its bottom
+    edge. A strip under the lifted card covers what it left; touch screens have neither."""
+    css = (Path(__file__).parent.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
+    hover = re.search(
+        r"@media \(hover: hover\) \{\n  \.q-choice-card:hover(.*?)\n\}", css, re.DOTALL
+    )
+    assert hover is not None
+    lift = int(re.search(r"translateY\(-(\d+)px\)", hover.group(1)).group(1))
+    strip = re.search(r"::after \{(.*?)\}", hover.group(1), re.DOTALL)
+    assert strip is not None
+    assert "inset: 100% 0 auto;" in strip.group(1)
+    assert int(re.search(r"height: (\d+)px", strip.group(1)).group(1)) > lift
+    # the strip hangs from the card itself
+    assert ":where(.q-choice-card) { position: relative; }" in css

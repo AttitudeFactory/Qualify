@@ -541,7 +541,9 @@ def test_the_active_style_keeps_its_photos(brand: UUID) -> None:
     plain = _save(brand)  # no assets
     _activate(brand, styled)
     service = _gallery()
-    with pytest.raises(MediaInUse, match="la usa el estilo de tu marca") as refused:
+    with pytest.raises(
+        MediaInUse, match="la usa un estilo de tu marca, actual o anterior"
+    ) as refused:
         service.remove_business_media(tenant_id=TENANT_A, media_id=photo)
     assert refused.value.holders == ()
     with pytest.raises(IntegrityError):  # the trigger, without the service

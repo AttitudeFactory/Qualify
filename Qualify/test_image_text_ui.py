@@ -19,6 +19,7 @@ from . import creative_state as creative_state_module
 from .creative_state import CreativeState
 from .creative_vm import DraftVM, ImageTextSlideVM
 from .planner_provider import approve_error_message
+from .test_action_error_visible import _scripts
 from .test_creative_state import _DRAFT_UUID, _approvable_state, _state
 from .variations_vm import variation_error_message
 
@@ -116,7 +117,9 @@ async def test_approving_sends_what_is_on_screen_and_a_mismatch_reloads(monkeypa
 
     monkeypatch.setattr(creative_state_module, "approve_draft", approve)
     monkeypatch.setattr(CreativeState, "_reload_detail", reload)
-    assert [event async for event in CreativeState.approve_selected.fn(state)] == []
+    events = [event async for event in CreativeState.approve_selected.fn(state)]
+    # m-25381945: the refusal is brought into sight
+    assert _scripts(events) == _scripts(creative_state_module._show_action_error())
     assert sent == ["what-this-tab-shows"] and reloads == [True]
     assert state.action_error == SEEN_CHANGED_TEXT and not state.just_approved
 
@@ -131,8 +134,9 @@ def test_every_screen_that_approves_says_why_it_was_refused() -> None:
     ("price", "says"),
     [("product", "tu producto"), ("typed", "el que escribiste"), ("", "")],
 )
+@pytest.mark.parametrize("composer", ["layer_still", "brand_still"])
 def test_the_price_line_says_where_the_printed_price_came_from(
-    monkeypatch: pytest.MonkeyPatch, price: str, says: str
+    monkeypatch: pytest.MonkeyPatch, price: str, says: str, composer: str
 ) -> None:
     slot = TextSlot(name="call_phrase", label="", value="Pide ya", max_chars=24, required=False)
     slide = TextSlide(position=0, layer_id=UUID(LAYER), slots=(slot,), price=price, one_of=True)
@@ -143,7 +147,7 @@ def test_the_price_line_says_where_the_printed_price_came_from(
 
     class Detail:
         id = _DRAFT_UUID
-        media = (type("Media", (), {"params": {"composer": "layer_still"}})(),)
+        media = (type("Media", (), {"params": {"composer": composer}})(),)
 
     monkeypatch.setattr(creative_provider, "production_content_service", Service)
     [vm] = creative_provider._image_texts(_DRAFT_UUID, Detail())
