@@ -82,6 +82,8 @@ FAKE_ENV = {
     "QUALIFY_VENDOR_RECOVERY": "off",
     # m-25032581: «Sugerir con IA» answers from `stubs/sitecustomize.py`, never Claude
     "QUALIFY_E2E_FAKE_CAPTION_HASHTAGS": "1",
+    # m-25042557: «¿Cómo se vería tu marca?»; its rounds are run by `style_fixtures`
+    "QUALIFY_BRAND_STYLE": "on",
 }
 #: On the booted app's PYTHONPATH only (see `stubs/sitecustomize.py`).
 STUBS_DIR = Path(__file__).resolve().parent / "stubs"

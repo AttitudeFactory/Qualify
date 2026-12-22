@@ -38,7 +38,8 @@ from . import brand_documents
 from . import brand_rubro_vm as rubro_vm
 from .ad_enhancements_ui import ad_enhancement_permissions
 from .brand_avatar_panel import brand_avatar_card
-from .brand_logo_card import editor_logo_card
+from .brand_logo_card import LogoCardState, editor_logo_card
+from .brand_style_choice_ui import style_choice_card
 from .brand_style_ui import brand_style_section
 from .catalog_vm import (
     IDEAS_RETURN_LABEL,
@@ -1739,6 +1740,13 @@ def _summary_view() -> rx.Component:
     return rx.vstack(
         # m-25195038: without a logo yet, the profile picture is proposed first
         editor_logo_card(closed=BrandEditState.open_section == ""),
+        # m-25042557: the proposed styles, while the brand has none
+        style_choice_card(
+            _section_icon("sparkles"),
+            logo_known=LogoCardState.offered
+            | (BrandWizardState.logo_key != "")
+            | (BrandWizardState.logo_versions.length() > 0),
+        ),
         brand_avatar_card(),
         *(_section(*spec) for spec in SECTIONS[:_AFTER_COLOURS]),
         # m-25042545: after «Colores»; not a section of `SECTIONS` (no «Cambiar» to save)
