@@ -89,6 +89,7 @@ from qualify_api.creative.image_pipeline.base import BaseScene, _image_type
 from qualify_api.creative.image_pipeline.compose_run import ComposedSlide, RenderUnavailable
 from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput, layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
+from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
 from qualify_api.creative.image_pipeline.style_context import (
     STYLE_FALLBACK_PARAM,
     DbStyleContext,
@@ -453,9 +454,14 @@ def _prepare(
         product_ref=brief.product_ref,
         edited=media.price_edited,
     )
-    priced = UUID(price.product_id) if price.product_id else None
-    product_id = priced or (products[0].product_id if len(products) == 1 else None)
+    product_id = products[0].product_id if len(products) == 1 else None
     saved = context.facts(tenant_id, brief.brand_id, product_id)
+    if price.shared:  # the description is that of one of several products
+        saved = replace(saved, product_description="")
+        names = [name for p in found if (name := clean_name(p.name))]
+        cut = cut_name(products[0].name, names, [saved.sector])
+        if cut:
+            raise _Fallback(NO_RECIPE, f"«{products[0].name}» hides what «{cut}» is")
     logo = _stored_file(producer, logo_key, "the brand's logo") if logo_key else None
     ids = asset_ids(document)
     keys = context.files(tenant_id, brief.brand_id, ids) if ids else {}

@@ -75,11 +75,12 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from qualify_creative.brand_system.compile import compile_to_v0
+from qualify_creative.brand_system.compile import compile_to_v0, recipe_variants
 from qualify_creative.brand_system.content_fit import content_problems
 from qualify_creative.brand_system.model_v1 import ProposalV1
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import (
+    IDEA_RECIPES,
     MAX_LIST_ITEMS,
     RIBBON_PHRASES,
     SEAL_LIMITS,
@@ -150,7 +151,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v6"
+STYLE_PROMPT_VERSION = "capa-estilo-v7"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -289,8 +290,9 @@ def drawable_document(style: ActiveStyle) -> dict[str, Any]:
 
 
 def _variant_id(style: ActiveStyle, recipe: str) -> str:
-    chosen = style.doc.get("recipes") if style.schema_version == "v1" else None
-    return str(chosen[recipe]) if chosen else recipe
+    if style.schema_version != "v1" or style.library_version is None:
+        return recipe
+    return recipe_variants(ProposalV1.model_validate(style.doc), style.library_version)[recipe]
 
 
 # -- which recipes this piece can take ------------------------------------------------------
@@ -365,10 +367,9 @@ def _titled(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Offer | 
     products = request.base.products
     if headline is None or not products:
         return offer
-    combo = headline.path.startswith("combo.")
-    if not rules.names or (combo and len(rules.names) < len(products)):
+    if len(rules.names) < len(products):
         return "a product has no name that can be printed"
-    written = list(_two_lines(rules.whole_name(headline), headline.maximum))
+    written = list(_two_lines(rules.whole_name(), headline.maximum))
     if not written:
         return "the product's whole name does not fit in the title"
     titles = tuple(title for title in written if not rules.slot(headline, title))
@@ -396,6 +397,18 @@ def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | 
         return "the piece is about the business's data"
     if base.piece_type == PRODUCT_PROMOTION and essential is not None:
         return "the piece is about a product"
+    if len(base.products) > 1:
+        if not all(s.path.startswith("combo.") for s in slots.of(SlotKind.HEADLINE)):
+            return "the piece is about one product, and nothing says which of them"
+        if len(products) < len(base.products):
+            return "it does not show each of its products"
+        if base.price_line.strip():
+            return "the price is that of one of its products"
+    if slots.recipe in IDEA_RECIPES:
+        if base.piece_type == PRODUCT_PROMOTION:
+            return "the piece is about a product"
+        if request.photo and not slots.of(SlotKind.PHOTO):
+            return "the piece has a photo and it draws none"
     values: dict[str, Any] = {}
     main = products[0].path if products else None
     for slot in slots.slots:
@@ -417,6 +430,10 @@ def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | 
             value = _fact(request, slot)
         if value is not None:
             values[slot.path] = value
+    shown = [values[s.path] for s in products if s.path in values]
+    photos = [p.get("photo") if isinstance(p, Mapping) else p for p in shown]
+    if len(set(photos)) < len(photos):
+        return "it would show the same photo twice"
     if essential and not any(s.path in values for s in slots.of(essential)):
         return f"the business has no {essential.value} that fits"
     if base.price_line.strip() and not any(s.path in values for s in prices):
@@ -443,6 +460,13 @@ def offers(
             refused[recipe] = offer
         else:
             found.append(offer)
+    whole = bool(system.legibility and system.legibility.whole_photo)
+    shows_it = any(o.slots.of(SlotKind.PRODUCT) for o in found)
+    if whole and shows_it and base.piece_type == PRODUCT_PROMOTION:
+        # a photo that fills the canvas cuts the product: only the ones that show it whole
+        for offer in [o for o in found if not o.slots.of(SlotKind.PRODUCT)]:
+            found.remove(offer)
+            refused[offer.recipe] = "another recipe shows the product itself"
     return found, refused
 
 
@@ -617,12 +641,14 @@ def _slot_line(slot: Slot) -> str:
         size = "no hay lugar: vacío"
     else:
         size = f"cómodo {slot.ideal}, máx. {slot.maximum}"
-    return f"  - {_key(slot)} ({name}): {size}"
+    about = f". {slot.about[0].upper()}{slot.about[1:]}" if slot.about else ""
+    return f"  - {_key(slot)} ({name}): {size}{about}"
 
 
 def _recipe_text(offer: Offer) -> str:
     slots = offer.slots
-    lines = [f"- {offer.recipe}: {_PURPOSE.get(offer.recipe, 'una pieza de la marca')}"]
+    purpose = slots.about or _PURPOSE.get(offer.recipe, "una pieza de la marca")
+    lines = [f"- {offer.recipe}: {purpose}"]
     lines += [_slot_line(s) for s in slots.written]
     shown = [_FACT_NAMES[s.kind] for s in slots.slots if s.kind in _FACT_NAMES]
     present = [
@@ -784,10 +810,10 @@ class _Rules:
         self.ticker = [_clean(p) for p in tone.get("ticker") or []][:RIBBON_PHRASES]
         self.exclamations = 1 if system.tone.exclamations else 0
 
-    def whole_name(self, headline: Slot) -> str:
-        """What the title of the product's recipe says: its name, or all of theirs in a combo."""
-        every = headline.path.startswith("combo.")
-        return " y ".join(self.names if every else self.names[:1])
+    def whole_name(self) -> str:
+        """What the title of the product's recipe says: its name, or all of theirs in a combo, the
+        only recipe that takes several (`_filled`)."""
+        return " y ".join(self.names)
 
     def slot(self, slot: Slot, value: Any) -> list[str]:
         """Why a slot's text cannot be drawn (empty: it can)."""
@@ -822,16 +848,13 @@ class _Rules:
             if not number_and_unit(whole):
                 out.append("a seal is a number and its unit, and nothing else")
         if self.names and slot.kind is SlotKind.HEADLINE:
-            combo = slot.path.startswith("combo.")
             if _names_products(slot):
-                whole_name = len(names_in_full(whole, self.names)) >= (
-                    len(self.names) if combo else 1
-                )
+                whole_name = len(names_in_full(whole, self.names)) == len(self.names)
             else:  # another title may not speak of the product, but never cuts its name
                 left = stated_words(" ".join(masked(whole, self.names)))
                 whole_name = not left & stated_words(" ".join(self.names))
             if not whole_name:
-                out.append(f"the title must have the whole name: «{self.whole_name(slot)}»")
+                out.append(f"the title must have the whole name: «{self.whole_name()}»")
         return list(dict.fromkeys(out))
 
 

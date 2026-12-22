@@ -224,7 +224,8 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    logo no se dibuja. Tampoco se corta: la muesca de un banderín no llega a la letra, y el control
    rechaza cualquier letra fuera de su banderín, de su sello o de la pieza.
    **El producto recortado se ve entero:** se coloca por su silueta, lo más grande posible dentro de
-   la ventana visible y sin quedar debajo del sello. Una foto sin recorte sigue llenando la ventana.
+   la ventana visible y sin quedar debajo del sello. Una foto sin recorte sigue llenando la ventana
+   en la v2; desde la v3 también se ve entera (abajo).
    **Lo que no cabe se sabe antes de pagar:** cada receta de producto declara el precio y el sello
    más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
    precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
@@ -235,6 +236,28 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    solo las juzga el control sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier
    llamada pagada: m-25042550, m-25042555 y m-25192166**. La generación ya lo hace (§2.7, paso 2) y
    las rondas de propuestas (m-25042555) también, antes de pagar la revisión con Haiku y de dibujar.
+
+   **Biblioteca v3** (m-25382506). Las propuestas nuevas se escriben con ella; las guardadas con la v1
+   o la v2 se siguen dibujando igual y no ganan piezas.
+   - **Acompañantes** (`companions`): los formatos que nadie elige y que cada estilo recibe al
+     compilarse, de la misma familia que las recetas que eligió. De `product_hero` salen el producto
+     en 1:1 (`product_square`), la historia de producto con precio (`product_story`) y la idea sin
+     producto ni foto en 4:5 y 1:1 (`idea`, `idea_square`); de `story`, la idea con foto
+     (`idea_photo`, `idea_photo_square`). Todas las de producto admiten el precio más largo, porque
+     no hay otra receta de ese formato a la que ir. La propuesta de la IA no cambia: elige lo mismo.
+   - **La foto con su fondo se ve entera** (`legibility.whole_photo`): el marco toma la forma de la
+     foto, dentro de la imagen. Antes un círculo cortaba un frasco alto o una silla.
+   - **La etiqueta de producto se escribe para cada pieza** (`product.kicker`) o no está; antes era la
+     misma del estilo en todas. `tone.tags` queda sin uso en las recetas de producto.
+   - **En una historia, las palabras van arriba y la foto baja hasta el final** (las tres de `story` y
+     las tres de `product_story`). Con el texto debajo de la foto, el color tapaba la mitad del
+     producto y quedaban unos 400 px vacíos, porque bajo 1536 no puede ir texto; el medio círculo
+     del pie parecía un hueco donde faltaba algo y ya no se dibuja en ninguna.
+   - **Cada hueco de una idea pide algo distinto.** `slots.py` dice qué escribir en cada uno
+     (`Slot.about`) y para qué es la receta (`RecipeSlots.about`): el título no anuncia una lista que
+     el texto no trae, y el texto no repite el título.
+   - Una pieza de producto solo recibe recetas que muestran el producto, y ninguna receta de dos
+     productos se ofrece con la misma foto dos veces.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 

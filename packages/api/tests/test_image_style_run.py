@@ -335,7 +335,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v6" and layer.model_id == "claude-sonnet-5-5"
+    assert layer.prompt_version == "capa-estilo-v7" and layer.model_id == "claude-sonnet-5-5"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -639,7 +639,7 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v6+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v7+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 
@@ -697,6 +697,96 @@ def test_a_recipe_where_the_price_does_not_fit_is_not_offered(monkeypatch) -> No
     assert len(scene.claude.requests) == 1
     [sent] = scene.claude.client.requests
     assert "product_alt" in str(sent["tools"]) and "product_hero" not in str(sent["tools"])
+
+
+OAK = CatalogProduct(UUID(int=5), "Silla Roble", has_price=True, price_text="$90.000")
+
+
+def _any_chair(**media: Any) -> Any:
+    return flyer(**media).model_copy(update={"product_ref": "Silla"})
+
+
+@pytest.mark.parametrize("products", [(CHAIR, OAK), (OAK, CHAIR)])
+def test_the_title_is_that_of_the_product_whose_price_is_drawn(
+    monkeypatch: pytest.MonkeyPatch, products: tuple[CatalogProduct, ...]
+) -> None:
+    other = {**copy.deepcopy(HERO), "product__title": {"linea_1": "Silla Roble", "linea_2": ""}}
+    answers = [_response(copy.deepcopy(other)) for _ in range(2)]
+    scene = Scene(monkeypatch, *answers, products=products, brief=_any_chair())
+    [write] = scene.make().media
+    assert write.params["composer"] == "brand_still"
+    drawn = scene.still.requests[0].content["product"]
+    assert drawn["title"].replace("|", " ") == "Silla Nogal"
+    assert drawn["price"]["amount"] == "22.000"
+    asked = str(scene.claude.client.requests[0])
+    assert "Silla Nogal" in asked and "Silla Roble" not in asked
+
+
+PINE = replace(OAK, product_id=UUID(int=6), name="Silla Pino", price_text="$22.000")
+
+
+@pytest.mark.parametrize(
+    ("products", "line", "edited"),
+    [
+        ((CHAIR, PINE), "$22.000", False),
+        ((replace(CHAIR, name="Silla"), replace(PINE, name="Silla")), "$22.000", False),
+        ((CHAIR, OAK), "$25.000", True),
+    ],
+)
+def test_a_price_true_of_several_products_is_drawn_with_the_name_the_owner_chose(
+    monkeypatch: pytest.MonkeyPatch,
+    products: tuple[CatalogProduct, ...],
+    line: str,
+    edited: bool,
+) -> None:
+    brief = _any_chair(price_line=line, price_edited=edited)
+    of_one = {"product__description": "", "product__stamp": {"grande": "", "chico": ""}}
+    answer = _response({**copy.deepcopy(HERO), **of_one})
+    scene = Scene(monkeypatch, answer, answer, products=products, brief=brief)
+    [write] = scene.make().media
+    drawn = scene.still.requests[0].content["product"]
+    assert write.params["composer"] == "brand_still"
+    assert drawn["price"]["amount"] == line.strip("$")
+    if products[0].name != "Silla":
+        assert drawn["title"] == "Silla"  # «Silla Nogal» of the model is one of them
+    # neither the names of the candidates nor what the owner wrote of one of them
+    asked = str(scene.claude.client.requests[0])
+    assert not any(name in asked for name in ("Nogal", "Pino", "Roble", "respaldo curvo"))
+
+    # and in today's piece
+    today = Scene(monkeypatch, products=products, brief=brief, context=Context(None))
+    assert _missed(today.make()) is None
+    [sent] = today.layer.requests
+    assert sent.price_line == line and [p.name for p in sent.products] == ["Silla"]
+    assert today.composer.requests[0].price_text == line
+
+
+def test_the_name_the_owner_chose_never_hides_what_a_candidate_is(monkeypatch) -> None:
+    golds = tuple(
+        CatalogProduct(UUID(int=i), f"Cadena de oro {end}", True, "$22.000")
+        for i, end in enumerate(("18k", "laminada"), start=7)
+    )
+    brief = flyer().model_copy(update={"product_ref": "Cadena de oro"})
+    scene = Scene(monkeypatch, products=golds, brief=brief)
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.NO_RECIPE
+    assert scene.claude.requests == [] and scene.composer.requests[0].price_text == "$22.000"
+
+
+@pytest.mark.parametrize("line", ["$15.000", ""])
+def test_a_reference_to_several_products_names_and_prices_none(
+    monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    scene = Scene(monkeypatch, products=(CHAIR, OAK), brief=_any_chair(price_line=line))
+    asked: list[Any] = []
+    facts = scene.context.facts
+    scene.context.facts = lambda *args: (asked.append(args[-1]), facts(*args))[1]
+    outcome = scene.make()
+    assert asked == [None]  # the description of none
+    assert _generic(outcome) and _missed(outcome) == style_run.NO_RECIPE
+    assert scene.claude.requests == []
+    # today's piece is not told their names either: it would pick one
+    assert scene.layer.requests[0].products == () and scene.layer.requests[0].price_line == ""
 
 
 def test_an_unknown_error_is_today_s_piece(monkeypatch) -> None:

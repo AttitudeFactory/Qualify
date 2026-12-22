@@ -855,6 +855,12 @@
           "title": "Contain Cutout",
           "type": "boolean"
         },
+        "whole_photo": {
+          "default": false,
+          "description": "product: a photo that is not a cut-out is seen whole, on the canvas: its frame takes the shape of the photo.",
+          "title": "Whole Photo",
+          "type": "boolean"
+        },
         "contain_logo": {
           "default": false,
           "description": "logo: whole inside its box, whatever its proportions.",
@@ -1362,7 +1368,7 @@
             }
           ],
           "default": null,
-          "description": "price: the longest amount drawn whole with any font of the closed list.",
+          "description": "price: the longest amount drawn whole with any font of the closed list. body/note: the longest text to write for its box.",
           "title": "Max Chars"
         },
         "max_ref_chars": {
@@ -1911,7 +1917,13 @@
           "hours",
           "payments",
           "contact",
-          "story"
+          "story",
+          "product_square",
+          "product_story",
+          "idea",
+          "idea_square",
+          "idea_photo",
+          "idea_photo_square"
         ]
       },
       "title": "Recipes",

@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
@@ -13,11 +14,12 @@ from typing import Any, get_args
 import pytest
 
 from qualify_creative.brand_system import build_library
-from qualify_creative.brand_system.compile import compile_to_v0
+from qualify_creative.brand_system.compile import compile_to_v0, recipe_variants
 from qualify_creative.brand_system.library import (
     HERE,
     LIBRARY_VERSION,
     REQUIRED_GLYPHS,
+    Companion,
     Variant,
     load_fonts,
     load_library,
@@ -36,6 +38,7 @@ from qualify_creative.brand_system.validator import (
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
     "recipe_library.v2.json": "5eb6b120d58432b65fafb497c31cc6e75e542e21ea7d1504df5a9eb4148c9c7a",
+    "recipe_library.v3.json": "13bfcca7d429b327bd9b094942ceef1d6fcf18182b8ace38e84eac82d30fba7a",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -403,9 +406,11 @@ def test_a_long_plain_number_is_refused_in_ported_text_and_plain_words_pass() ->
 )
 def test_a_recipe_that_draws_a_tag_needs_one(piece: str, variant_id: str) -> None:
     raw = _with(f"recipes.{piece}", variant_id, _with("tone.tags", {}))
-    assert any(p.startswith(f"copy: tone.tags.{piece} is missing") for p in _problems(raw))
+    missing = f"copy: tone.tags.{piece} is missing"
+    assert any(p.startswith(missing) for p in validate_v1(raw, BRAND, library_version=2)[1])
+    assert _problems(raw) == []  # since v3 the label of a product is written for each piece
     raw["tone"]["tags"] = {"product_hero": "Recién hecho", "product_alt": "Para hoy"}
-    assert _problems(raw) == []
+    assert validate_v1(raw, BRAND, library_version=2)[1] == []
 
 
 # ------------------------------------------------------------------ text over photos
@@ -496,7 +501,7 @@ def _golden(library_version: int) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("library_version", [1, 2])
+@pytest.mark.parametrize("library_version", [1, 2, 3])
 def test_a_compiled_sample_never_changes_for_a_library_version(library_version: int) -> None:
     """Hard-coded values of ``compile_to_v0`` are part of what a stored version looks like:
     a change needs a new library version and a new snapshot, never an edit of this one."""
@@ -511,11 +516,12 @@ def test_compiling_does_not_touch_the_library() -> None:
 
 
 # ------------------------------------------------------------------ library v2 (m-25382003)
-def test_v2_keeps_every_id_of_v1_so_a_written_proposal_stays_valid() -> None:
-    v1, v2 = load_library(1), load_library(2)
-    assert LIBRARY_VERSION == 2
+@pytest.mark.parametrize("version", [2, 3])
+def test_a_version_keeps_every_id_of_v1_so_a_written_proposal_stays_valid(version: int) -> None:
+    v1, new = load_library(1), load_library(version)
+    assert LIBRARY_VERSION == 3
     assert [(v.id, v.piece, v.format, v.requires) for v in v1.variants] == [
-        (v.id, v.piece, v.format, v.requires) for v in v2.variants
+        (v.id, v.piece, v.format, v.requires) for v in new.variants
     ]
 
 
@@ -541,8 +547,17 @@ def _apart(a: list[float], b: list[float]) -> bool:
     return a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]
 
 
-@pytest.mark.parametrize("variant", load_library(2).variants, ids=lambda v: v.id)
-def test_v2_declares_no_text_on_the_logo_nor_on_the_product(variant: Variant) -> None:
+JUDGED = [
+    pytest.param(layout, id=f"v{version}-{layout.id}")
+    for version in (2, 3)
+    for layout in (*load_library(version).variants, *load_library(version).companions)
+]
+
+
+@pytest.mark.parametrize("variant", JUDGED)
+def test_a_layout_declares_no_text_on_the_logo_nor_on_the_product(
+    variant: Variant | Companion,
+) -> None:
     blocks = variant.recipe["blocks"]
     texts = [b["box"] for b in blocks if b["type"] in ("text_stack", "ticker")]
     keep = [b["box"] for b in blocks if b["type"] in ("logo", "product")]
@@ -552,17 +567,101 @@ def test_v2_declares_no_text_on_the_logo_nor_on_the_product(variant: Variant) ->
             assert _apart(text, box), (variant.id, text, box)
 
 
-def test_v2_stories_declare_logo_and_texts_inside_the_safe_zone() -> None:
-    library = load_library(2)
+@pytest.mark.parametrize("version", [2, 3])
+def test_stories_declare_logo_and_texts_inside_the_safe_zone(version: int) -> None:
+    library = load_library(version)
     assert library.layout is not None
     top, bottom = (y / 1920 for y in library.layout.story_safe_y)
-    for variant in library.variants:
+    for variant in (*library.variants, *library.companions):
         if variant.format == "9:16":
             for block in variant.recipe["blocks"]:
                 if block["type"] in ("logo", "text_stack", "ticker"):
                     _, y, w, h = block["box"]
                     h = w * 1080 / 1920 if block["type"] == "logo" else h
                     assert y >= top and y + h <= bottom, (variant.id, block["type"])
+
+
+# ------------------------------------------------------------------ library v3 (m-25382506)
+FORMATS = {
+    "product_square": "1:1",
+    "product_story": "9:16",
+    "idea": "4:5",
+    "idea_square": "1:1",
+    "idea_photo": "4:5",
+    "idea_photo_square": "1:1",
+}
+
+
+def _compiled(version: int, **recipes: str) -> tuple[BrandVisualSystem, dict[str, str]]:
+    raw = _proposal()
+    raw["recipes"] |= recipes
+    proposal = ProposalV1.model_validate(raw)
+    meta = {"brand": "B", "model": "m", "prompt_version": "p", "created_at": "x"}
+    document = compile_to_v0(proposal, library_version=version, **meta)
+    return BrandVisualSystem.model_validate(document), recipe_variants(proposal, version)
+
+
+@pytest.mark.parametrize("family", ["side", "center", "title_top"])
+@pytest.mark.parametrize("story", ["full_photo", "half_photo", "framed_photo"])
+def test_every_v3_style_draws_the_formats_nobody_chose(family: str, story: str) -> None:
+    chosen = {"product_hero": f"product_hero.{family}", "story": f"story.{story}"}
+    system, variants = _compiled(3, **chosen)
+    assert {name: system.recipes[name].format for name in FORMATS} == FORMATS
+    for name in FORMATS:
+        assert variants[name] == f"{name}.{story if name.startswith('idea_photo') else family}"
+    assert set(variants) == set(system.recipes)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_style_saved_with_an_older_library_gets_no_new_piece(version: int) -> None:
+    system, variants = _compiled(version)
+    assert set(system.recipes) == set(variants) == set(_proposal()["recipes"])
+    assert "whole_photo" not in (load_library(version).legibility or Legibility()).model_fields_set
+
+
+def test_v3_draws_a_photo_whole_and_no_product_carries_the_same_label_as_every_other() -> None:
+    library = load_library(3)
+    assert library.legibility is not None and library.legibility.whole_photo
+    for layout in (*library.variants, *library.companions):
+        assert "{{tag}}" not in json.dumps(layout.recipe), layout.id
+
+
+def test_a_v3_story_has_its_words_on_top_and_its_photo_down_to_the_end() -> None:
+    """No half circle left with nothing on it, no colour over the photo, no empty end."""
+    library = load_library(3)
+    stories = [x for x in (*library.variants, *library.companions) if x.format == "9:16"]
+    assert len(stories) == 6
+    for story in stories:
+        blocks = story.recipe["blocks"]
+        assert not [b for b in blocks if b["type"] == "sun"], story.id
+        (photo,) = (b for b in blocks if b["type"] in ("photo", "product"))
+        top, bottom = photo["box"][1], photo["box"][1] + photo["box"][3]
+        assert bottom >= 0.9, story.id
+        assert all(b["box"][1] + b["box"][3] <= top for b in blocks if b["type"] == "text_stack")
+        clear = [v["at"] / 100 for v in photo.get("veil") or [] if v["alpha"] == 0]
+        assert not clear or min(at for at in clear if at > top) - top <= 0.06, story.id
+
+
+def test_a_companion_takes_the_longest_price_since_there_is_no_other_layout_to_go_to() -> None:
+    for layout in load_library(3).companions:
+        items = [i for b in layout.recipe["blocks"] for i in b.get("items") or []]
+        prices = [i for i in items if i["type"] == "price"]
+        assert len(prices) == layout.piece.startswith("product")
+        assert all((i["max_chars"], i["max_ref_chars"]) == (16, 14) for i in prices)
+
+
+def test_the_new_pieces_ask_the_validator_for_no_colour_v2_did_not_ask_for() -> None:
+    """A style that was accepted is not refused for a piece nobody chose."""
+    for path, value in (("colors.ink", "#33506f"), ("colors.accent", "#2b4a70")):
+        old, new = (
+            validate_v1(_with(path, value), BRAND, library_version=version)[1] for version in (2, 3)
+        )
+        # «contrast: note: ink on background = 1.98 < 4.5»: the pair, whatever text and piece
+        pairs = [
+            {re.sub(r"recipes\.\w+", "a photo", p.split(": ")[-1]) for p in problems}
+            for problems in (old, new)
+        ]
+        assert pairs[1] and pairs[1] <= pairs[0]
 
 
 # ------------------------------------------------------------------ render gate

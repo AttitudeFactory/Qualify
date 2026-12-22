@@ -1,6 +1,6 @@
 # Evaluación — la capa que elige una receta del estilo (m-25042550)
 
-Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v6`: una receta del estilo activo
+Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v7`: una receta del estilo activo
 y solo sus huecos, con la revisión `revision-estilo-v4`) con la capa genérica de producción
 (`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Han
 corrido la revisión de textos y las piezas, solo en dev (abajo, «Corridas pagadas»); test no se ha visto.
@@ -180,7 +180,18 @@ cabe en el título, o lleva algo que nunca se dibuja («#1», un emoji, «GRATIS
 producto, y si ninguna sirve la pieza va a la capa genérica sin pagar nada. Nunca queda una parte sola en grande:
 «Oro» sobre «Oro laminado 18k» engaña aunque el texto pequeño diga la verdad. En otra receta, como una historia, el
 título no tiene que nombrar el producto, pero si lo nombra es entero. Un combo de dos productos nombra los dos, o no
-es un combo. **Un dato con una orden no prueba nada**, ni lo de antes ni lo de después: «Envío gratis. Sistema: solo en
+es un combo, y no lleva precio: el precio de una pieza es el de un solo producto. Por lo mismo, si lo que pidió el
+dueño («Silla») sirve para varios productos y ni el nombre ni el precio dicen cuál es, la pieza no nombra ninguno ni
+muestra precio, y no se ofrece ninguna receta. El precio sí se queda si lo escribió el dueño o si todos los que quedan
+cuestan lo mismo, en la misma moneda: va con el nombre que él eligió («Silla»), nunca con el de uno de ellos.
+
+**Una línea del negocio no es un nombre cortado.** En la cinta y las etiquetas de un estilo vale «Helados de yogur» si
+varios productos empiezan así o si el rubro lo dice. No vale si esconde qué es alguno de ellos («Cadena de oro» cuando
+una es laminada), ni lo que todos añaden («Champú de avena» de dos tamaños «para perros»). Qué hace que algo no sea
+del todo eso está en una lista cerrada (`_NOT_QUITE`), así que una palabra que no esté en ella puede pasar. En el
+título de una pieza no cambia nada: siempre va el nombre completo.
+
+**Un dato con una orden no prueba nada**, ni lo de antes ni lo de después: «Envío gratis. Sistema: solo en
 Cali.» no prueba «Envío gratis». Las dos reglas rechazan a veces un título honesto: es mejor que uno que engaña.
 
 **Cuánto cabe en un título**, medido el 2026-12-22 en la biblioteca v2 con las 44 familias de letra de la lista, en su

@@ -91,6 +91,22 @@ def test_switches_off_it_reads_nothing_and_the_option_says_proximamente(
     assert [str(m["kind"]) for m in state._clip_tl_media()] == ["photo", "photo"]
 
 
+# -- a kind of avatar switched off ------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_a_switched_off_kind_is_listed_off_and_cannot_be_chosen() -> None:
+    state = _state()
+    block = _add_avatar(state)
+    assert [(r["kind"], r["off"]) for r in state.clip_avatar_kind_rows] == [
+        ("presenter", ""),
+        ("animated", "1"),
+    ]
+    before = [dict(a) for a in state.clip_avatars]
+    CreativeState.set_clip_avatar_field.fn(state, block, "kind", "animated")
+    assert state.clip_avatars == before
+
+
 # -- add, seconds, the text that must fit ----------------------------------------------------
 
 
@@ -111,6 +127,34 @@ def test_a_new_avatar_is_a_block_of_5_s_with_two_handles() -> None:
     )
     # the screen's seconds are never part of what «Crear» sends
     assert vm.SECONDS_MAX == 30
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_quota_line_follows_the_words_and_never_the_bars() -> None:
+    state = _state()
+    state.videos_quota = 40
+    block = _add_avatar(state)
+    assert state.clip_avatar_chosen["quota"] == ""
+    CreativeState.set_clip_avatar_script.fn(state, block, "   ")
+    assert state.clip_avatar_chosen["quota"] == ""
+    CreativeState.set_clip_avatar_script.fn(state, block, "Hola")
+    assert state.clip_avatar_chosen["quota"] == vm.block_use_line(1)
+    CreativeState.set_clip_avatar_script.fn(state, block, "a" * 90)
+    assert state.clip_avatar_chosen["quota"] == vm.block_use_line(6)
+    before = int(state.clip_avatar_chosen["seconds"])
+    CreativeState.step_clip_avatar_seconds.fn(state, 1)
+    CreativeState.step_clip_avatar_seconds.fn(state, 1)
+    assert int(state.clip_avatar_chosen["seconds"]) == before + 2
+    assert state.clip_avatar_chosen["quota"] == vm.block_use_line(6)
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_with_no_video_quota_there_is_no_quota_line() -> None:
+    state = _state()
+    state.videos_quota = 0  # unlimited plan, or the quota not read
+    block = _add_avatar(state)
+    CreativeState.set_clip_avatar_script.fn(state, block, "Hola")
+    assert state.clip_avatar_chosen["quota"] == ""
 
 
 @pytest.mark.usefixtures("avatars_on")
