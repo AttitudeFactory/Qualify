@@ -446,7 +446,7 @@ def test_a_decision_on_a_photo_that_is_gone_is_refused(w: World) -> None:
     for decide in (w.service.approve, w.service.reject, w.service.stop_using):
         with pytest.raises(cutouts.PhotoGone) as gone:
             decide(TENANT, BRAND, cutout_id, USER)
-        assert "Ya quitaste esta foto" in gone.value.message
+        assert "ya no está en tu catálogo" in gone.value.message
     assert w.service.queue(TENANT, BRAND) == ()
 
 
@@ -677,6 +677,63 @@ def test_out_of_attempts_with_the_database_still_down_opens_nothing(w: World) ->
     w.ledger.failures = 1
     w.executor.give_up(w.job(cutout.id))
     assert w.rows()[0].fail_reason == cutouts.NOT_RECORDED and not w.repo.jobs
+
+
+@pytest.mark.parametrize("reason", [cutouts.UNCERTAIN, cutouts.LOST_RESULT])
+def test_a_lost_call_opens_nothing_paid_and_can_be_asked_again(w: World, reason: str) -> None:
+    media = w.photo()
+    cutout = w.service.cut_new_photo(TENANT, BRAND, media)
+    assert cutout is not None
+    w.repo.jobs.clear()
+    w.repo.start_request(TENANT, cutout.id, at=NOW, key_color="green")  # a worker died here
+    if reason == cutouts.UNCERTAIN:
+        with pytest.raises(SubmissionAborted):
+            w.executor.submit(w.job(cutout.id))
+    else:
+        w.executor.give_up(w.job(cutout.id))
+    (row,) = w.rows()
+    assert row.fail_reason == reason and row.cost_usd == Decimal("0.045")
+    assert w.ledger.booked[row.id][2] == Decimal("0.045")
+    assert not w.repo.jobs and w.state(media).can_request
+    w.service.request_cutout(TENANT, BRAND, media, USER)
+    w.run()
+    assert w.seedream.keys == ["green"] and w.state(media).state == cutouts.STATE_READY
+
+
+def _two_toned(w: World) -> UUID:
+    """A photo no key colour fits: its only way is the outline."""
+    both = _image((240, 240, 240), (120, 50, 200))
+    both[60:100, 60:100] = (10, 140, 50)
+    media = w.photo()
+    w.objects.files[w.repo.photos[media].object_key] = _png(both)
+    return media
+
+
+@pytest.mark.parametrize("reason", [cutouts.UNCERTAIN, cutouts.NOT_RECORDED])
+def test_a_lost_outline_can_be_asked_again(w: World, reason: str) -> None:
+    media = _two_toned(w)
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.step()  # no key fits: the outline is queued
+    if reason == cutouts.UNCERTAIN:
+        w.repo.start_request(TENANT, w.rows()[-1].id, at=NOW, key_color=None)  # a worker died
+    else:
+        w.ledger.failures = 1
+    w.run()
+    assert w.rows()[-1].fail_reason == reason and w.state(media).can_request
+    w.service.request_cutout(TENANT, BRAND, media, USER)
+    w.run()
+    assert w.state(media).state == cutouts.STATE_SECOND_READY and not w.seedream.keys
+
+
+def test_no_key_colour_and_a_failed_outline_leaves_nothing_to_ask(w: World) -> None:
+    media = _two_toned(w)
+    w.claude.answer = {"polygons": []}
+    w.service.cut_new_photo(TENANT, BRAND, media)
+    w.run()
+    shown = w.state(media)
+    assert shown.state == cutouts.STATE_NOTHING_WORKED and not shown.can_request
+    w.service.request_cutout(TENANT, BRAND, media, USER)
+    assert not w.repo.jobs and len(w.rows()) == 2
 
 
 # --- a removed product ---

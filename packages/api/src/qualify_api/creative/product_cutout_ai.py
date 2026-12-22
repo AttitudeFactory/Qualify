@@ -462,7 +462,7 @@ class ProductCutoutExecutor:
         """An earlier claim started the paid call and died. Its result is used if it was
         kept; otherwise it may have been billed. Either way it is booked, and never repeats."""
         found = self._repo.get(cutout.tenant_id, cutout.id) or cutout
-        self._book(found, found.cost_usd or found.quoted_usd)  # once per attempt: else a no-op
+        self._book_stamped(found)  # once per attempt: else a no-op
         if found.outline is not None or self._has_raw(found):
             return self._task_id(found)
         self._fail(found, cutouts.UNCERTAIN)
