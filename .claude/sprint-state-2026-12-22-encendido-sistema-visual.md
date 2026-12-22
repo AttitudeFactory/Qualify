@@ -43,9 +43,12 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166 la pieza usa el estilo activo | creative-engineer (opus) | diseño (solo lectura) en curso |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
+| 5 | m-25042552, m-25195547 y m-25042560: qué ve el dueño al encender | ux-designer (opus) y programador (sonnet) | especificación lista (`eval-out/specs/m-25195547-ux.md`), un PR cada una, después de m-25042557 y m-25192166; incluye el recorrido de prueba (§6) y qué mirar en producción (§7) |
 | 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | `c40aeb0a` aprobado en código; faltan 3 ajustes antes del PR: devolver `role="alert"` (`creative_pages.py:3875`), `ClipAvatarRefused.owner_message` e `InvalidTransition` en `approve_selected` |
 | 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | construido `a85e8541`: 12 propuestas sin cruces, piezas portadas con 0 píxeles de diferencia; revisión de código y UX (opus) en curso; duda abierta: títulos solo de contorno ; UX pide 5 ajustes (`eval-out/specs/m-25382003-ux.md`), se aplican con los de código. Después: m-25382366 (logo con fondo blanco, ideal antes de encender) y m-25382368 (más historias) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
+
+**Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
 1. m-25042551 (a) (ediciones cortas) · 2. m-25381945 (3 ajustes cortos) · 3. m-25382003, al llegar su revisión de código · 4. m-25042551 (b), después de (a)
@@ -62,6 +65,8 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 - m-25042546: las imágenes del estilo (patrones de fondo) quedan en la Galería del negocio y los selectores las ofrecen como fotos. Se construye así, con el título «Imagen del estilo de tu marca». ¿Las ocultamos de los selectores de fotos? Recomendación: sí, en una historia aparte.
 - **Decidido 2026-12-22** (m-25195545, m-25042555, m-25042557): sin una foto limpia de un producto, se le pide al dueño antes de proponer estilos; Cambia F3; enmienda en `docs/m-25195545-sisvis-003` (`ece8b619`). Lo demás es propuesta nuestra: ≥1000 px, solo fotos propias, las del catálogo cuentan, no bloquea crear. Abierto: cómo detecta el código que una foto es «limpia» (texto encima, caras).
 - m-25042557 (por defecto se construye lo recomendado): (a) ¿encender con tres rondas y conectar después el cobro de la cuarta (F6)? Recomendado sí. (b) Sin rondas y sin favorita, ¿puede volver a ver las que no marcó? Recomendado sí; mientras tanto no se muestran (F5). (c) ¿Avisar también por correo? Recomendado no al inicio. (d) ¿Encender sin fotos de redes? Recomendado sí: catálogo o pedirla.
+- m-25195547: ¿los carruseles se bloquean desde el primer día? F4 los nombra, pero todavía no usan el estilo. Recomendado: esperar a que lo usen. Mientras tanto: bloqueados, como se firmó.
+- m-25195547: «Publicación del mes» se crea sin el dueño presente; ¿espera a que elija? Recomendado sí (riesgo: perder la de ese mes). Mientras tanto: espera, sin cobrar.
 - m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
 - **Decidido 2026-12-22:** se carga el estilo de Bianki con el texto pequeño un poco más delgado («Sí, cárgalo así»).
 - Bianki: las piezas publicadas dicen 4 a 11 p. m.; las notas del spike dicen que su sitio pone hasta las 12 a. m. ¿Cuál es el horario correcto?
