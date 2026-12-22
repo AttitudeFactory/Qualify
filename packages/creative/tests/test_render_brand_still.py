@@ -273,9 +273,10 @@ def test_the_measured_layout_reaches_the_gate() -> None:
     layout = {
         "logo": [60, 40, 150, 150],
         "product": None,
+        "cutout": None,
         "photo": None,
         "smallest_text_px": 36,
-        "texts": [{**text, "on_logo": 0.26, "on_product": 0, "crossed": 0}],
+        "texts": [{**text, "on_logo": 0.26, "on_product": 0, "crossed": 0, "cut": 0}],
         "overlaps": [],
         "ornaments": [],
     }

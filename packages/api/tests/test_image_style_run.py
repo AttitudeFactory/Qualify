@@ -130,9 +130,11 @@ class Context:
 
 
 def _report(recipe: str, fmt: str, **over: Any) -> PieceReport:
+    drawn = over.pop("drawn", {})
     layout = {
         "logo": (400, 300, 200, 80),
         "product": None,
+        "cutout": None,
         "photo": None,
         "smallest_text_px": 40,
         "texts": [],
@@ -144,7 +146,7 @@ def _report(recipe: str, fmt: str, **over: Any) -> PieceReport:
         "price_drawn": True,
         "smallest_text_scale": 1,
         "format": fmt,
-        "layout": layout,
+        "layout": {**layout, **drawn},
     }
     return PieceReport.model_validate({**values, **over})
 
@@ -614,6 +616,43 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     assert write.layer.prompt_version == "capa-estilo-v3+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
+
+
+_SEAL = {
+    "item": "stamp",
+    "box": (700, 700, 100, 60),
+    "px": 60,
+    "on_logo": 0,
+    "on_product": 0,
+    "crossed": 0,
+}
+
+
+@pytest.mark.parametrize(
+    ("drawn", "why"),
+    [
+        ({"texts": [{**_SEAL, "cut": 0.02}]}, "letters of the stamp are cut"),
+        ({"cutout": {"box": (500, 600, 500, 500), "hidden": 0.02}}, "product is not seen"),
+    ],
+)
+def test_cut_letters_or_a_hidden_product_take_another_recipe_or_today_s_piece(
+    monkeypatch: pytest.MonkeyPatch, drawn: dict[str, Any], why: str
+) -> None:
+    """What only the drawing knows: one more try, told why, where Claude can take another
+    recipe; if that is refused too, today's piece over the same photo."""
+    other = {k: v for k, v in HERO.items() if k != "product__stamp"} | {"receta": "product_alt"}
+    answers = [_response(copy.deepcopy(HERO)), _response(other)]
+    scene = Scene(monkeypatch, *answers, still=Still({"drawn": drawn}))
+    [write] = scene.make().media
+    assert write.params["composer"] == "brand_still"
+    assert [r.recipe for r in scene.still.requests] == ["product_hero", "product_alt"]
+    note = scene.claude.requests[1].base.rewrite_note
+    assert why in note and "usa otra receta" in note
+
+    scene = Scene(monkeypatch, *answers, still=Still({"drawn": drawn}, {"drawn": drawn}))
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.DRAWING_REFUSED
+    assert len(scene.still.requests) == 2 and len(scene.vendor.requests) == 1
 
 
 def test_a_recipe_where_the_price_does_not_fit_is_not_offered(monkeypatch) -> None:

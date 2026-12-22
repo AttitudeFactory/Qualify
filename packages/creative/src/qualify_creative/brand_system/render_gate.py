@@ -56,6 +56,9 @@ class TextLayout(_Report):
         default=None, description="Over a text_over photo: the least it can be."
     )
     outline: OutlineLayout | None = None
+    cut: float = Field(
+        ge=0, le=1, description="Of its letters, outside their own banner or seal, or the canvas."
+    )
 
 
 class OverlapLayout(_Report):
@@ -73,6 +76,15 @@ class OrnamentLayout(_Report):
     touches: list[str]
 
 
+class CutoutLayout(_Report):
+    """A cut-out product as drawn."""
+
+    box: Box
+    hidden: float = Field(
+        ge=0, le=1, description="Of it, off the canvas, out of its window or under the seal."
+    )
+
+
 class PhotoLayout(_Report):
     box: Box
     clear: float = Field(ge=0, le=1, description="Of the photo, with no text and a thin veil.")
@@ -81,6 +93,7 @@ class PhotoLayout(_Report):
 class PieceLayout(_Report):
     logo: Box | None
     product: Box | None = Field(description="Product, or a photo that carries no text.")
+    cutout: CutoutLayout | None
     photo: PhotoLayout | None = Field(description="Only a photo that carries texts on purpose.")
     smallest_text_px: float | None
     texts: list[TextLayout]
@@ -135,8 +148,12 @@ def _layout_reasons(report: PieceReport, library: Library, limits: LayoutLimits)
                     f"an outline has contrast {text.outline.contrast:.2f} "
                     f"< {rules.outline_min_contrast:g}"
                 )
+        if text.cut > 0:
+            yield f"{text.cut:.1%} of the letters of the {text.item} are cut"
         if story and not _inside(text.box, top, bottom):
             yield f"the {text.item} leaves the safe zone of a story"
+    if layout.cutout and layout.cutout.hidden > limits.hidden_cutout:
+        yield f"{layout.cutout.hidden:.1%} of the product is not seen"
     for pair in layout.overlaps:
         yield f"the {pair.text} and the {pair.over} meet by {pair.px:g} px"
     for ornament in layout.ornaments:

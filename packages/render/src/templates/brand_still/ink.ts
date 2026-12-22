@@ -47,17 +47,12 @@ export const groundOf = (parent: Element, root: Element, lines = false): HTMLEle
 };
 
 let pen: CanvasRenderingContext2D | null = null;
-/** The box of each letter's ink; a letter with a ground is inside it, and the ground is what counts. */
-const shapesOf = (el: HTMLElement): Polygon[] => {
+/** The box of the ink of each letter of the text nodes `wanted` lets through. */
+export const lettersOf = (el: HTMLElement, wanted: (parent: Element) => boolean): Array<{shape: Polygon; parent: Element}> => {
   pen ??= document.createElement('canvas').getContext('2d')!;
-  const grounds = new Set<HTMLElement>();
-  const letters: Polygon[] = [];
+  const letters: Array<{shape: Polygon; parent: Element}> = [];
   for (const {node, parent} of drawnText(el)) {
-    const ground = groundOf(parent, el, true);
-    if (ground) {
-      grounds.add(ground);
-      continue;
-    }
+    if (!wanted(parent)) continue;
     const css = getComputedStyle(parent);
     const {scale, turn} = turned(parent);
     pen.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
@@ -73,10 +68,21 @@ const shapesOf = (el: HTMLElement): Polygon[] => {
       const left = -(m.width + (parseFloat(css.letterSpacing) || 0)) / 2;
       const base = (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2;
       const box = [left - m.actualBoundingBoxLeft, base - m.actualBoundingBoxAscent, left + m.actualBoundingBoxRight, base + m.actualBoundingBoxDescent].map((v) => v * scale) as [number, number, number, number];
-      letters.push(placed([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]], centre(rect), turn));
+      letters.push({parent, shape: placed([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]], centre(rect), turn)});
     }
   }
-  return [...[...grounds].map(groundShape), ...letters];
+  return letters;
+};
+
+/** The letters of a text, or the ground behind them: a letter with a ground is inside it. */
+const shapesOf = (el: HTMLElement): Polygon[] => {
+  const grounds = new Set<HTMLElement>();
+  const letters = lettersOf(el, (parent) => {
+    const ground = groundOf(parent, el, true);
+    if (ground) grounds.add(ground);
+    return !ground;
+  });
+  return [...[...grounds].map(groundShape), ...letters.map((l) => l.shape)];
 };
 
 /** Every text of `root` in the order it is drawn: items, titles line by line. */

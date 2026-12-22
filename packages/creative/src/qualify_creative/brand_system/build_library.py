@@ -840,6 +840,7 @@ _LIBRARIES: dict[int, dict] = {
             "text_on_product": 0.003,
             "crossed_text": 0.005,
             "stamp_on_product": 0.08,
+            "hidden_cutout": 0.01,
             "clear_photo": 0.45,
             "title_contrast": 3.0,
             "text_contrast": 4.5,
