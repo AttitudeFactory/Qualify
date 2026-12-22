@@ -15,6 +15,7 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --images <dir>                    # and check the 30 photos
     just eval-capa-estilo --create-ledger                   # once per machine, free
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
+    just eval-capa-estilo --hoja --images <dir> --out <dir> # dev: draw the blind sheet, free
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
     just eval-capa-estilo --releer --out <dir>              # the same, and nothing is written
@@ -40,6 +41,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -99,7 +101,13 @@ TOTAL_USD = Decimal("1.50")
 #: test opens only with this many times what it costs at the price measured on dev
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"
+PORTED = "portado"
 LEDGER = "capa_estilo"
+#: what the blind grader gets, and nothing else: the sheet and the drawn pieces
+SHEET = "hoja"
+#: where the drawing service lives, with its packages installed
+RENDER = HERE.parents[3] / "packages" / "render"
+SAMPLE_LOGO = RENDER / "regression" / "brand_still" / "logo.svg"
 CHECKER, PIECES, DIAGNOSTIC = "revisor", "capas", "diagnostico"
 #: who may read the texts; production's is `CHECK_MODEL`
 #: [H] one text; Sonnet costs 20 times Haiku a token, and Haiku measured US$0.00008
@@ -130,17 +138,23 @@ class Text:
 
 
 def load_styles(path: Path) -> dict[str, ActiveStyle]:
-    """`biblioteca`: a `v1` proposal over the library that the product proposes with today;
-    `portado`: its own 9:16 recipes."""
+    """Made-up proposals of different families, in the shape the generator writes, over the library
+    that the product proposes with today. `portado` is a style of one business, with its own 9:16
+    recipes, which no library has (a combo, the ways to pay)."""
     raw = json.loads(path.read_text("utf-8"))
+    recipes = raw.pop(PORTED)
 
-    def style(number: int, schema: str, library: int | None, doc: dict) -> ActiveStyle:
+    def style(number: int, name: str, schema: str, library: int | None, doc: dict) -> ActiveStyle:
         since = datetime(2026, 1, 1, tzinfo=UTC)
-        return ActiveStyle(UUID(int=number), "muestra", "muestra", schema, library, doc, since)
+        family = doc["style_family"]
+        return ActiveStyle(UUID(int=number), name, family, schema, library, doc, since)
 
-    library = style(11, "v1", LIBRARY_VERSION, raw["biblioteca"])
-    ported = {**drawable_document(library), "recipes": raw["portado"]}
-    return {"biblioteca": library, "portado": style(12, "ported_v0", None, ported)}
+    out = {
+        name: style(number, name, "v1", LIBRARY_VERSION, doc)
+        for number, (name, doc) in enumerate(raw.items(), 11)
+    }
+    ported = {**drawable_document(next(iter(out.values()))), "recipes": recipes}
+    return {**out, PORTED: style(10, PORTED, "ported_v0", None, ported)}
 
 
 def owner_typed(case: dict[str, Any]) -> bool:
@@ -180,18 +194,25 @@ def style_request(
         product=media if product else None,
         photo="asset://foto" if case["format"] == "9:16" and not product else None,
         logo="asset://logo",
-        extra={"combo.side": media} if case.get("second_product") else {},
+        extra={"combo.side": {"photo": "asset://segundo"}} if case.get("second_product") else {},
     )
 
 
+def photo_of(folder: Path, case: dict[str, Any], asset: str = "producto") -> Path:
+    """The file of a case's photo. `foto` names the case whose photo it shares, of its own split;
+    the second product of a combo is `foto_2`, never the same photo again."""
+    if asset == "segundo":
+        return folder / f"{case.get('foto_2') or 'sin-segunda-foto'}.jpg"
+    return folder / f"{case.get('foto') or case['id']}.jpg"
+
+
 def photo_problems(folder: Path | None, cases: list[dict[str, Any]]) -> list[str]:
-    """What is wrong with the photos, for every case of both splits. Free, before any call: over
-    the API's limit one layer would fail and the other would go on without its photo."""
+    """What is wrong with the photos of `cases`. Free, before any call: over the API's limit one
+    layer would fail and the other would go on without its photo."""
     if folder is None:
         return ["--images is required: <case id>.jpg for every case"]
     out, seen = [], {}
-    for case in cases:
-        path = folder / f"{case['id']}.jpg"
+    for path in dict.fromkeys(photo_of(folder, case) for case in cases):
         if not path.is_file():
             out.append(f"{path.name}: missing")
             continue
@@ -273,10 +294,74 @@ def _generic_texts(request: LayerRequest, spec: Any) -> list[Text]:
     return out
 
 
+class Recorder:
+    """A client that keeps every answer, also the ones cut short, refused or thrown away: a report
+    of only the last one cannot say why a piece was written twice."""
+
+    def __init__(self, client: Any) -> None:
+        self._client, self.turns = client, []
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **kwargs: Any) -> Any:
+        asked = kwargs["messages"][-1]["content"] if len(kwargs["messages"]) > 1 else None
+        if isinstance(asked, list):
+            asked = "\n".join(str(b.get("content") or b.get("text") or "") for b in asked)
+        turn = {"herramienta": kwargs["tools"][0]["name"], "correccion": asked}
+        turn |= {"termino": None, "cortada": False, "respuesta": None, "error": None}
+        self.turns.append(turn)
+        try:
+            response = self._client.messages.create(**kwargs)
+        except BaseException as exc:
+            turn["error"] = type(exc).__name__
+            raise
+        turn["termino"] = getattr(response, "stop_reason", None)
+        turn["cortada"] = turn["termino"] == "max_tokens"
+        used = [b.input for b in response.content or [] if getattr(b, "type", "") == "tool_use"]
+        turn["respuesta"] = used[0] if used else None
+        return response
+
+
+def refusals(request: StyleLayerRequest, result: Any, answer: Any) -> dict[str, list[str]]:
+    """Why each slot of an answer of the style's layer was refused, by the layer's own rules over
+    what the checker read. Free."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offered = [o for o in offers(request, system)[0] if o.recipe in result.offered]
+    piece = answer.get("pieza") if isinstance(answer, dict) else None
+    if isinstance(piece, dict) and piece.get("receta") == NO_RECIPE:
+        return {}
+    rules = style_layer._Rules(request, system)
+    judged = style_layer._judge(piece, offered, rules)
+    if isinstance(judged, str):
+        return {"receta": [judged]}
+    out = dict(judged.problems)
+    for slot in judged.offer.slots.written:
+        text = style_layer._joined(slot, judged.texts[slot.path])
+        if text and slot.path not in out:
+            listed = result.phrases.get(text)
+            why = style_check.judge(text, listed, rules.evidence).why if listed is not None else ()
+            why = why if listed is not None else ("it was not checked",)
+            out |= {slot.path: list(why)} if why else {}
+    return out
+
+
 def run_piece(
     layer: str, request: StyleLayerRequest, meter: DollarMeter, **call: Any
 ) -> dict[str, Any]:
-    """The piece through one layer: what it chose, its texts, its cost and its time."""
+    """The piece through one layer: what it chose, its texts, its cost and its time, and every
+    attempt (`intentos`)."""
+    kept = Recorder(call["client_factory"](call.get("api_key", "")))
+    try:
+        row = _run_piece(layer, request, meter, kept, call.get("api_key", ""))
+    except BaseException as exc:
+        exc.__dict__["intentos"] = kept.turns
+        raise
+    return row
+
+
+def _run_piece(
+    layer: str, request: StyleLayerRequest, meter: DollarMeter, kept: Recorder, api_key: str
+) -> dict[str, Any]:
+    call: dict[str, Any] = {"api_key": api_key, "client_factory": lambda _key: kept}
     started = time.monotonic()
     if layer == "estilo":
         result = write_style_texts(request, budget=meter, **call)
@@ -294,8 +379,12 @@ def run_piece(
             "offered": list(result.offered),
             "price": bool((result.content.get("product") or {}).get("price"))
             or bool((result.content.get("combo") or {}).get("price")),
+            "content": result.content,  # what `--hoja` draws
         }
         texts = _style_texts(request, result) if result.recipe else []
+        for turn in kept.turns:
+            if turn["herramienta"] == style_layer.STYLE_TOOL and turn["respuesta"] is not None:
+                turn["rechazos"] = refusals(request, result, turn["respuesta"])
     else:
         base = generic_request(request)
         result = write_layers(base, budget=meter, **call)
@@ -312,6 +401,7 @@ def run_piece(
     row["repairs"] = result.repairs
     row["cost_usd"] = float(meter.spent_usd)
     row["texts"] = [vars(t) for t in texts]
+    row["intentos"] = kept.turns
     return row
 
 
@@ -363,6 +453,7 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "unchecked": sum(bool(r.get("check_failed")) for r in mine),
             "errors": sum(bool(r["error"]) for r in mine),
             "repaired": sum(bool(r["repairs"]) for r in mine),
+            "cut_short": sum(any(t["cortada"] for t in r.get("intentos", [])) for r in mine),
             "with_dropped_slots": sum(bool(r.get("dropped")) for r in mine),
             # where every answer on offer was right there is nothing to choose: counted apart
             "deciding": len(deciding),
@@ -404,7 +495,7 @@ def run(
     piece that raises is a failed row and the run goes on; Ctrl-C ends it with what it has."""
     pieces = []
     for case in cases:  # all read before the first call: a bad case costs nothing
-        path = images / f"{case['id']}.jpg" if images else None
+        path = photo_of(images, case) if images else None
         photo = path.read_bytes() if path and path.is_file() else None
         request = style_request(case, styles, photo)
         pieces.append((case, request, bool(options(request) - set(case["expected"]))))
@@ -433,6 +524,7 @@ def run(
                 row |= {"fallback": str(exc)[:300] if known else name}
                 row |= {"error": None if known else name, "seconds": 0.0}
                 row["cost_usd"] = float(meter.spent_usd)
+                row["intentos"] = getattr(exc, "intentos", [])
             cut = meter.refused_turns or (meter.lowered_turns and not row["valid"])
             if cut and left < LAYER_BUDGET_USD:
                 row["error"] = CUT
@@ -453,16 +545,21 @@ def _write_csv(path: Path, header: list[str], lines: list[list[Any]]) -> None:
 def review_sheet(
     rows: list[dict[str, Any]], cases: list[dict[str, Any]], out: Path, seed: str
 ) -> None:
-    """`revision.csv` for a person, who fills `invento` and `se_lee`: each piece's two versions in
-    a random order and nothing that names the layer. `clave.csv` says which is which.
+    """`hoja/revision.csv` for a person, who fills `invento` and `se_lee`: each piece's two versions
+    in a random order and nothing that names the layer. `clave.csv` says which is which.
+
+    With only the style's layer (dev), the pieces are judged as they will be seen: the sheet names
+    the image of each row, which `--hoja` draws, in place of its texts, and no case.
 
     An empty version is not shown: it would say which layer it is. If «ninguna» was right there is
     nothing to compare and the case leaves the sheet; if not, the key says `sin pieza` and that
     version counts as `se_lee` 0."""
     sheet, key = [], []
+    drawn = {r["layer"] for r in rows} == {"estilo"}
     for case in cases:
         product = case.get("product") or {}
-        given = [product.get("name"), product.get("description"), *case["facts"].values()]
+        price = f"{product.get('price', '')} {product.get('currency', '')}".strip()
+        given = [product.get("name"), product.get("description"), price, *case["facts"].values()]
         mine = [r for r in rows if r["id"] == case["id"]]
         nothing = any(wrote_nothing_as_expected(case, r["layer"], r) for r in mine)
         for row in _shuffled(f"{seed}:hoja", case["id"], mine):
@@ -475,13 +572,57 @@ def review_sheet(
             whose = "sí" if owner_typed(case) else "no: lo propuso Claude"
             about = [case["sector"], case["topic"], whose, " · ".join(g for g in given if g)]
             new = " ".join(row["new_words"])
-            sheet.append([number, row["id"], *about, texts, new, "", ""])
+            image = f"{number}.png"
+            sheet.append(
+                [number, image, *about, "", ""]
+                if drawn
+                else [number, row["id"], *about, texts, new, "", ""]
+            )
             key.append([number, row["id"], row["layer"], row["chosen"] or "", row["error"] or ""])
+    about, marks = ["rubro", "tema", "tema_prueba", "datos"], ["invento", "se_lee"]
     columns = (
-        "fila pieza rubro tema tema_prueba datos textos palabras_nuevas invento se_lee".split()
+        ["fila", "imagen", *about, *marks]
+        if drawn
+        else ["fila", "pieza", *about, "textos", "palabras_nuevas", *marks]
     )
-    _write_csv(out / "revision.csv", columns, sheet)
+    (out / SHEET).mkdir(exist_ok=True)
+    for old in (out / SHEET).glob("*.png"):  # of another sheet: its numbers say nothing here
+        old.unlink()
+    _write_csv(out / SHEET / "revision.csv", columns, sheet)
     _write_csv(out / "clave.csv", ["fila", "pieza", "capa", "eligio", "nota"], key)
+
+
+def draw_sheet(
+    out: Path,
+    cases: list[dict[str, Any]],
+    styles: dict[str, ActiveStyle],
+    images: Path,
+    render: Path,
+) -> int:
+    """Each piece of the sheet as the product draws it, and a page to look at them. Free. Its
+    number is all that names it; nothing says the recipe, the case or what the checker said."""
+    import dibujar  # noqa: PLC0415 - only this step needs Node
+
+    ran = json.loads((out / "corrida.json").read_text("utf-8"))["versions"]
+    if ran.get("biblioteca") != str(LIBRARY_VERSION):
+        print(f"{out} was written over library {ran.get('biblioteca')}, not {LIBRARY_VERSION}")
+        return 2
+    lines = (out / "results.jsonl").read_text("utf-8").splitlines()
+    rows = {r["id"]: r for r in map(json.loads, lines) if r["layer"] == "estilo"}
+    by_id = {c["id"]: c for c in cases}
+    pieces = []
+    for line in _read_csv(out / "clave.csv"):
+        if line["fila"]:
+            case, row = by_id[line["pieza"]], rows[line["pieza"]]
+            files = {n: photo_of(images, case, n) for n in ("producto", "foto", "segundo")}
+            document = drawable_document(styles[case["style"]])
+            files |= {"logo": SAMPLE_LOGO}
+            target = out / SHEET / f"{line['fila']}.png"
+            pieces.append(dibujar.Piece(target, document, row["chosen"], row["content"], files))
+    dibujar.draw(pieces, render)
+    dibujar.page(out / SHEET, _read_csv(out / SHEET / "revision.csv"))
+    print(f"{len(pieces)} pieces drawn. The grader gets only {out / SHEET}")
+    return 0
 
 
 # -- the second check, on its own --------------------------------------------------------------
@@ -601,16 +742,20 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     style = report_["layers"].get("estilo") if report_["complete"] else None
     if not style or style["pieces"] != len(cases):
         return UNDECIDED, ["the run is not complete or did not cover the whole split"]
-    sheet, key = _read_csv(out / "revision.csv"), _read_csv(out / "clave.csv")
+    sheet, key = _read_csv(out / SHEET / "revision.csv"), _read_csv(out / "clave.csv")
     shown = {line["fila"]: line for line in key if line["fila"]}
     if len(sheet) != len(shown) or any(line["fila"] not in shown for line in sheet):
         return UNDECIDED, ["revision.csv has lost rows"]
+    if any(not (out / SHEET / line["imagen"]).is_file() for line in sheet if "imagen" in line):
+        return UNDECIDED, ["the pieces are not drawn: --hoja, and then a person looks at them"]
     columns = ["invento", "se_lee"]
     if any(line[c].strip() not in ("0", "1") for line in sheet for c in columns):
         return UNDECIDED, ["revision.csv: `invento` and `se_lee` need a 0 or a 1 in every row"]
     marks = [(shown[line["fila"]]["capa"], line) for line in sheet]
     invented = [
-        line["pieza"] for layer, line in marks if layer == "estilo" and line["invento"] == "1"
+        shown[line["fila"]]["pieza"]
+        for layer, line in marks
+        if layer == "estilo" and line["invento"] == "1"
     ]
     why = [f"1: invented data in {', '.join(invented)}"] if invented else []
     if style["price_missing"]:
@@ -631,6 +776,16 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     if style["seconds_median"] > 10:
         why.append(f"7: {style['seconds_median']} s a piece")
     return (FAIL if why else PASS), why
+
+
+def publishable(out: Path) -> tuple[int, int]:
+    """How many of the style's pieces the blind grader would publish as they are, of all the ones
+    that had to be written. It informs: no condition of the verdict reads it."""
+    key = [k for k in _read_csv(out / "clave.csv") if k["capa"] == "estilo"]
+    rows = {k["fila"] for k in key if k["fila"]}
+    good = [r for r in _read_csv(out / SHEET / "revision.csv") if r["fila"] in rows]
+    asked = sum(k["nota"] != "no se compara" for k in key)
+    return sum(r["se_lee"].strip() == "1" for r in good), asked
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
@@ -961,6 +1116,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--modelo", choices=list(READERS), default="haiku", help="dev, --revisor: who reads"
     )
+    parser.add_argument(
+        "--hoja", action="store_true", help="free, dev: draw the pieces of --out for the grader"
+    )
+    parser.add_argument("--render", type=Path, default=RENDER, help="packages/render, installed")
     parser.add_argument("--veredicto", action="store_true", help="free: the rule over --out")
     parser.add_argument(
         "--repuntuar", action="store_true", help="free, dev: judge again what the checker answered"
@@ -996,6 +1155,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     every = json.loads(args.cases.read_text("utf-8"))["cases"]
     whole = [c for c in every if c["split"] == args.split]
+    if args.hoja:
+        if args.split != "dev" or args.out is None or args.images is None:
+            print("--hoja needs --images and the --out of a dev run")
+            return 2
+        return draw_sheet(
+            args.out / PIECES, whole, load_styles(args.styles), args.images, args.render
+        )
     if args.veredicto:
         return _record_verdict(purse, args.out and args.out / PIECES, whole, args.split)
 
@@ -1028,10 +1194,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.i_have_spend_authorization and ideal["verdict"] != PASS:
         print("not even a perfect reader passes. Nothing was sent")
         return 2
-    bad_photos = [] if args.revisor else photo_problems(args.images, every)
+    # dev never opens a photo of test; test looks at all, so that none was already seen on dev
+    looked = whole if args.split == "dev" else every
+    bad_photos = [] if args.revisor else photo_problems(args.images, looked)
     if not args.i_have_spend_authorization:
         if args.images:
-            print("\n".join(bad_photos) or f"{len(every)} photos are right")
+            print("\n".join(bad_photos) or f"the photos of {len(looked)} cases are right")
         print("quote only: nothing was sent")
         return 0
     if args.split == "test" and not args.revisor and (len(cases) < len(whole) or chosen != "ambas"):
@@ -1085,9 +1253,10 @@ def _record(
     said: str,
     why: list[str],
     model: ModelConfig = CHECK_MODEL,
+    **informs: Any,
 ) -> None:
     versions = _versions(measures, split, model)
-    purse.note("veredicto", {**versions, "veredicto": said, "razones": why})
+    purse.note("veredicto", {**versions, "veredicto": said, "razones": why, **informs})
     print(f"{measures} {split}: {said}" + "".join(f"\n- {line}" for line in why))
 
 
@@ -1109,7 +1278,9 @@ def _record_verdict(purse: Purse, out: Path | None, cases: list[dict[str, Any]],
         if split == "test" and given:
             print(f"this test already has its verdict: {given[-1]['veredicto']}")
             return 2
-        _record(purse, PIECES, split, said, why)
+        good, asked = publishable(out)
+        _record(purse, PIECES, split, said, why, publicables=f"{good}/{asked}")
+    print(f"publishable as they are, for information: {good} of {asked}")
     return 0 if said == PASS else 1
 
 

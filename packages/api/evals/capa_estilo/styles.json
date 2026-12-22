@@ -1,9 +1,9 @@
 {
- "biblioteca": {
-  "id": "muestra-taller",
-  "name": "Muestra taller",
-  "style_family": "retro cálido",
-  "rationale": "Estilo ficticio de la evaluación, con recetas de la biblioteca v1.",
+ "cartel": {
+  "id": "muestra-cartel",
+  "name": "Cartel de barrio",
+  "style_family": "Cartel de alto contraste con letra gruesa",
+  "rationale": "Ficticio, para la evaluación. Letra gruesa y colores planos para leerse de lejos.",
   "colors": {
    "background": "#0b2a4a",
    "background_alt": "#123a63",
@@ -17,56 +17,338 @@
   },
   "typography": {
    "display": {
-    "family": "Poppins",
-    "weight": 800
+    "family": "Archivo Black",
+    "weight": 400,
+    "letter_spacing_em": -0.02,
+    "uppercase": true
    },
    "body": {
     "family": "Archivo",
-    "weight": 600
+    "weight": 600,
+    "letter_spacing_em": 0.0,
+    "uppercase": false
    },
    "label": {
     "family": "Archivo",
     "weight": 800,
+    "letter_spacing_em": 0.06,
     "uppercase": true
    }
   },
   "background": {
-   "variant": "rays"
+   "variant": "rays",
+   "color": "pop",
+   "opacity": 0.25,
+   "scale": 1.0,
+   "angle_deg": 0.0
+  },
+  "shapes": {
+   "radius_px": 20,
+   "tilt_deg": -2,
+   "shadow": "hard",
+   "shadow_offset_px": 8
   },
   "components": {
    "tag": {
-    "variant": "tilted_block"
+    "variant": "tilted_block",
+    "fill": "accent",
+    "ink": "on_accent"
    },
    "headline": {
-    "variant": "two_tone_stacked"
+    "variant": "two_tone_stacked",
+    "split": "first_word",
+    "first_color": "ink",
+    "second_color": "accent",
+    "shadow": true
    },
    "price": {
-    "variant": "flag"
+    "variant": "badge",
+    "fill": "accent",
+    "ink": "on_accent",
+    "show_code": true
    },
    "stamp": {
-    "variant": "circle_ring",
-    "ink": "on_surface"
+    "variant": "starburst",
+    "fill": "surface",
+    "ink": "on_surface",
+    "ring": "accent"
    },
    "ticker": {
+    "enabled": true,
+    "fill": "accent",
     "ink": "on_accent"
    },
    "product_frame": {
-    "variant": "disc"
+    "variant": "disc",
+    "ring": "surface",
+    "glow": "accent"
+   },
+   "info_card": {
+    "variant": "card",
+    "fill": "surface",
+    "ink": "on_surface"
+   },
+   "logo": {
+    "variant": "plain",
+    "badge": "surface"
+   },
+   "sparkle": {
+    "enabled": true,
+    "color": "surface"
    }
   },
   "tone": {
-   "voice": "Cercano y sencillo, como en el mostrador.",
+   "voice": "Cercano y directo, como en el mostrador.",
    "tags": {
-    "product_hero": "Para ti",
+    "product_hero": "Míralo de cerca",
+    "product_alt": "Elige el tuyo",
+    "hours": "Te esperamos",
     "story": "Ven a vernos"
    },
    "ticker": [
-    "Pasa a saludar"
+    "Pasa a saludar",
+    "Aquí te atendemos"
    ]
   },
   "recipes": {
    "product_hero": "product_hero.side",
    "product_alt": "product_hero.center",
+   "hours": "hours.sun_corner",
+   "story": "story.framed_photo"
+  }
+ },
+ "editorial": {
+  "id": "muestra-editorial",
+  "name": "Editorial cálida",
+  "style_family": "Editorial con serifa y formas orgánicas",
+  "rationale": "Ficticio, para la evaluación. Serifa y fondo claro, con calma y espacio.",
+  "colors": {
+   "background": "#f6ece0",
+   "background_alt": "#efe0cf",
+   "surface": "#ffffff",
+   "on_surface": "#3a231a",
+   "ink": "#3a231a",
+   "accent": "#8a2f1d",
+   "on_accent": "#ffffff",
+   "shadow": "#3a231a",
+   "pop": "#d9a37c"
+  },
+  "typography": {
+   "display": {
+    "family": "Fraunces",
+    "weight": 800,
+    "letter_spacing_em": -0.01,
+    "uppercase": false
+   },
+   "body": {
+    "family": "Archivo",
+    "weight": 500,
+    "letter_spacing_em": 0.0,
+    "uppercase": false
+   },
+   "label": {
+    "family": "Archivo",
+    "weight": 700,
+    "letter_spacing_em": 0.04,
+    "uppercase": false
+   }
+  },
+  "background": {
+   "variant": "blobs",
+   "color": "pop",
+   "opacity": 0.3,
+   "scale": 1.0,
+   "angle_deg": 0.0
+  },
+  "shapes": {
+   "radius_px": 36,
+   "tilt_deg": 0,
+   "shadow": "soft",
+   "shadow_offset_px": 6
+  },
+  "components": {
+   "tag": {
+    "variant": "underline",
+    "fill": "accent",
+    "ink": "ink"
+   },
+   "headline": {
+    "variant": "single_color",
+    "split": "none",
+    "first_color": "ink",
+    "second_color": "accent",
+    "shadow": false
+   },
+   "price": {
+    "variant": "circle",
+    "fill": "accent",
+    "ink": "on_accent",
+    "show_code": true
+   },
+   "stamp": {
+    "variant": "scallop",
+    "fill": "surface",
+    "ink": "on_surface",
+    "ring": "accent"
+   },
+   "ticker": {
+    "enabled": true,
+    "fill": "accent",
+    "ink": "on_accent"
+   },
+   "product_frame": {
+    "variant": "blob",
+    "ring": "surface",
+    "glow": "accent"
+   },
+   "info_card": {
+    "variant": "outline",
+    "fill": "surface",
+    "ink": "on_surface"
+   },
+   "logo": {
+    "variant": "on_badge",
+    "badge": "surface"
+   },
+   "sparkle": {
+    "enabled": false,
+    "color": "surface"
+   }
+  },
+  "tone": {
+   "voice": "Tranquilo y cuidado, con frases completas.",
+   "tags": {
+    "product_hero": "Con calma",
+    "product_alt": "Para mirar despacio",
+    "hours": "Cuándo visitarnos",
+    "story": "Pasa a vernos"
+   },
+   "ticker": [
+    "Te esperamos",
+    "Pasa cuando quieras"
+   ]
+  },
+  "recipes": {
+   "product_hero": "product_hero.center",
+   "product_alt": "product_hero.title_top",
+   "hours": "hours.twin_icons",
+   "story": "story.half_photo"
+  }
+ },
+ "nocturno": {
+  "id": "muestra-nocturno",
+  "name": "Letrero nocturno",
+  "style_family": "Letrero condensado sobre fondo oscuro",
+  "rationale": "Ficticio, para la evaluación. Letra alta y condensada sobre un fondo oscuro.",
+  "colors": {
+   "background": "#1d1026",
+   "background_alt": "#2b1838",
+   "surface": "#fff6ea",
+   "on_surface": "#1d1026",
+   "ink": "#fff6ea",
+   "accent": "#ff9a5c",
+   "on_accent": "#1d1026",
+   "shadow": "#000000",
+   "pop": "#7a4a9a"
+  },
+  "typography": {
+   "display": {
+    "family": "Anton",
+    "weight": 400,
+    "letter_spacing_em": 0.01,
+    "uppercase": true
+   },
+   "body": {
+    "family": "Archivo",
+    "weight": 600,
+    "letter_spacing_em": 0.0,
+    "uppercase": false
+   },
+   "label": {
+    "family": "Archivo",
+    "weight": 800,
+    "letter_spacing_em": 0.05,
+    "uppercase": true
+   }
+  },
+  "background": {
+   "variant": "gradient",
+   "color": "pop",
+   "opacity": 0.3,
+   "scale": 1.0,
+   "angle_deg": 0.0
+  },
+  "shapes": {
+   "radius_px": 28,
+   "tilt_deg": 0,
+   "shadow": "soft",
+   "shadow_offset_px": 8
+  },
+  "components": {
+   "tag": {
+    "variant": "pill",
+    "fill": "accent",
+    "ink": "on_accent"
+   },
+   "headline": {
+    "variant": "highlight_second",
+    "split": "last_word",
+    "first_color": "ink",
+    "second_color": "accent",
+    "shadow": false
+   },
+   "price": {
+    "variant": "ticket",
+    "fill": "surface",
+    "ink": "on_surface",
+    "show_code": true
+   },
+   "stamp": {
+    "variant": "circle_ring",
+    "fill": "surface",
+    "ink": "on_surface",
+    "ring": "accent"
+   },
+   "ticker": {
+    "enabled": true,
+    "fill": "accent",
+    "ink": "on_accent"
+   },
+   "product_frame": {
+    "variant": "arch",
+    "ring": "surface",
+    "glow": "accent"
+   },
+   "info_card": {
+    "variant": "card",
+    "fill": "surface",
+    "ink": "on_surface"
+   },
+   "logo": {
+    "variant": "on_badge",
+    "badge": "surface"
+   },
+   "sparkle": {
+    "enabled": true,
+    "color": "accent"
+   }
+  },
+  "tone": {
+   "voice": "Breve y con ánimo, sin gritar.",
+   "tags": {
+    "product_hero": "Te va a gustar",
+    "product_alt": "Date el gusto",
+    "hours": "Te atendemos",
+    "story": "Ven a conocernos"
+   },
+   "ticker": [
+    "Nos vemos pronto",
+    "Pasa a saludar"
+   ]
+  },
+  "recipes": {
+   "product_hero": "product_hero.title_top",
+   "product_alt": "product_hero.side",
    "hours": "hours.icon_corner",
    "story": "story.full_photo"
   }
@@ -78,20 +360,20 @@
     {
      "type": "logo",
      "box": [
-      0.06,
-      0.04,
+      0.08,
+      0.145,
       0.2,
-      0.1
+      0.07
      ],
      "slot": "brand.logo"
     },
     {
      "type": "product",
      "box": [
-      0.1,
-      0.45,
-      0.8,
-      0.4
+      0.14,
+      0.42,
+      0.72,
+      0.27
      ]
     },
     {
@@ -100,7 +382,7 @@
       0.68,
       0.4,
       0.24,
-      0.14
+      0.135
      ],
      "slot": "product.stamp"
     },
@@ -108,9 +390,9 @@
      "type": "text_stack",
      "box": [
       0.08,
-      0.15,
+      0.225,
       0.84,
-      0.28
+      0.19
      ],
      "items": [
       {
@@ -129,9 +411,9 @@
      "type": "text_stack",
      "box": [
       0.08,
-      0.86,
+      0.705,
       0.84,
-      0.1
+      0.09
      ],
      "items": [
       {
@@ -149,10 +431,10 @@
     {
      "type": "logo",
      "box": [
-      0.06,
-      0.04,
+      0.08,
+      0.145,
       0.2,
-      0.1
+      0.07
      ],
      "slot": "brand.logo"
     },
@@ -160,19 +442,19 @@
      "type": "product",
      "box": [
       0.05,
-      0.45,
-      0.5,
-      0.3
+      0.44,
+      0.48,
+      0.25
      ],
      "slot": "combo.main"
     },
     {
      "type": "product",
      "box": [
-      0.5,
-      0.5,
+      0.48,
       0.45,
-      0.3
+      0.46,
+      0.25
      ],
      "slot": "combo.side"
     },
@@ -180,9 +462,9 @@
      "type": "text_stack",
      "box": [
       0.08,
-      0.15,
+      0.225,
       0.84,
-      0.28
+      0.21
      ],
      "items": [
       {
@@ -206,9 +488,9 @@
      "type": "text_stack",
      "box": [
       0.08,
+      0.705,
       0.84,
-      0.84,
-      0.1
+      0.09
      ],
      "items": [
       {
@@ -226,10 +508,10 @@
     {
      "type": "logo",
      "box": [
-      0.06,
-      0.04,
+      0.08,
+      0.145,
       0.2,
-      0.1
+      0.07
      ],
      "slot": "brand.logo"
     },
@@ -237,7 +519,7 @@
      "type": "text_stack",
      "box": [
       0.08,
-      0.16,
+      0.24,
       0.84,
       0.2
      ],
@@ -253,9 +535,9 @@
      "type": "info_list",
      "box": [
       0.08,
-      0.4,
+      0.46,
       0.84,
-      0.45
+      0.32
      ],
      "slot": "payments"
     }
@@ -267,10 +549,10 @@
     {
      "type": "logo",
      "box": [
-      0.06,
-      0.04,
+      0.08,
+      0.145,
       0.2,
-      0.1
+      0.07
      ],
      "slot": "brand.logo"
     },
@@ -278,7 +560,7 @@
      "type": "text_stack",
      "box": [
       0.08,
-      0.2,
+      0.25,
       0.84,
       0.5
      ],
@@ -313,10 +595,10 @@
     {
      "type": "logo",
      "box": [
-      0.06,
-      0.04,
+      0.08,
+      0.145,
       0.2,
-      0.1
+      0.07
      ],
      "slot": "brand.logo"
     },
@@ -324,7 +606,7 @@
      "type": "text_stack",
      "box": [
       0.08,
-      0.2,
+      0.25,
       0.84,
       0.5
      ],
@@ -364,10 +646,10 @@
     {
      "type": "logo",
      "box": [
-      0.06,
-      0.04,
+      0.08,
+      0.145,
       0.2,
-      0.1
+      0.07
      ],
      "slot": "brand.logo"
     },
@@ -375,9 +657,9 @@
      "type": "text_stack",
      "box": [
       0.08,
-      0.6,
+      0.5,
       0.84,
-      0.3
+      0.29
      ],
      "items": [
       {

@@ -2,8 +2,8 @@
 
 Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v3`: una receta del estilo activo
 y solo sus huecos, con la revisión `revision-estilo-v4`) con la capa genérica de producción
-(`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Solo ha
-corrido la revisión de textos en dev (abajo, «Corridas pagadas»); test no se ha visto.
+(`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Han
+corrido la revisión de textos y las piezas, solo en dev (abajo, «Corridas pagadas»); test no se ha visto.
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
 (2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto. Las revisiones
@@ -37,6 +37,23 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 - Un caso **decide** cuando se ofrecía al menos una respuesta que está mal («ninguna» cuenta como
   respuesta donde se permite). Los demás se cuentan aparte y no entran en la condición 3: ahí
   cualquier respuesta acierta.
+
+### Segunda ronda de dev: 20 piezas
+
+Declarado el 2026-12-22, **antes de correrla** y antes de que nadie viera los arreglos de la capa. Los límites son los
+mismos; con 20 piezas quedan así: condición 1 y 2, 0 piezas; condición 3, **8 de 9** casos que deciden; condición 4,
+**18 de 20**; 6 y 7, igual.
+
+**Publicables, solo como información:** cuántas piezas publicaría tal como están quien revisa a ciegas mirando la imagen
+(`se_lee` = 1), sobre todas las que había que escribir. Una que no salió cuenta en contra; una «ninguna» correcta no
+cuenta. `--veredicto` la imprime y la anota (`publicables`). En la primera ronda fueron 2 de 7. **Propuesta, sin
+aprobar y sin aplicar:** que también decida, con al menos 70 % (14 de 20). Una capa que acierta la mitad pasaría ese
+límite el 6 % de las veces, y una que acierta el 80 %, el 91 %.
+
+**Qué dicen 20 piezas y qué no.** La condición 4 frena un fallo grueso, no mide una tasa: una capa que de verdad escribe
+el 80 % pasaría el 21 % de las veces; con 90 %, el 68 %; con 95 %, el 92 %. Y 0 inventos en 20 todavía deja posible hasta un
+14 % real (95 % de confianza). Diez piezas más casi no cambian eso (12 % y 65 % con 27 de 30). Test sirve para no
+conectar algo malo; la tasa real sale de lo que las personas aprueben en un piloto.
 
 ### Regla del revisor, antes de todo lo demás
 
@@ -170,9 +187,26 @@ rechazan 0, 1 y 0 de 20 invitaciones («Mira la vida con otros ojos», que llam�
 Después cambió el código (las familias de palabras y quién puede callar el precio), no el prompt ni los textos.
 Releídas gratis con ese código, las tres pasan: 0 de 31 siempre, y 0, 1 y 0 de 20 (T128, por lo de los servicios).
 
+**Piezas, dev 1** (2026-12-22, `c48a504b`, `capa-estilo-v3`): 10 piezas, US$0,143 (35 % en segundos intentos). **NO
+PASA**: receta correcta en 5 de 6 y escritas 7 de 10; 0 de 7 con inventos. Lo que la frenó: un nombre largo recortado a
+su comienzo y un tema con una orden en medio, que se descartaba entero. Se escribió con el estilo de muestra de
+entonces: las 4:5 usaban recetas de la biblioteca, pero las 9:16 (champú, combo, maleta y pagos) usaban recetas inventadas
+que ninguna biblioteca trae. No se compara con la segunda ronda.
+
+## Los estilos
+
+`styles.json` trae tres propuestas ficticias con la forma que escribe el generador, de familias distintas (`cartel`,
+`editorial` y `nocturno`), compiladas por el código del producto con la biblioteca vigente (`LIBRARY_VERSION`). Un test
+exige que el producto las aceptaría y que entre las tres cambien el titular, el fondo, la letra, el marco y las recetas.
+`portado` es como el estilo de un solo negocio, con recetas 9:16 propias: producto, combo, medios de pago y contacto, que la
+biblioteca v2 no trae. En dev lo usan 4 de 20 casos y en test 9 de 20.
+
+Los estilos de los casos de test también cambiaron, sin abrir ninguno y antes de correrlos: se repartieron por
+orden y formato.
+
 ## Dev y test
 
-Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 51 textos) se ajusta las veces que haga falta.
+Cada caso y cada texto trae `split`. Con **dev** (20 piezas, 51 textos) se ajusta las veces que haga falta.
 **Test** (20 piezas, 86 textos) **se ve una sola vez**, y el código lo exige:
 
 - Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión, la
@@ -206,15 +240,16 @@ de gastos a mano. Los casos de clientes traen su propio `split`, con la misma re
 ## Cómo se corre, en este orden
 
 ```bash
-just eval-capa-estilo --images <fotos>        # cotiza y revisa las 30 fotos, gratis
+just eval-capa-estilo --images <fotos>        # cotiza y revisa las 10 fotos de dev, gratis
 just eval-capa-estilo --create-ledger         # una vez por equipo, gratis: crea el libro y termina
 P="--i-have-spend-authorization"
 just eval-capa-estilo --images <fotos> --out <salida>/dev $P
-#   una persona llena <salida>/dev/capas/revision.csv
+just eval-capa-estilo --hoja --images <fotos> --out <salida>/dev   # dibuja las piezas, gratis
+#   otra persona recibe solo <salida>/dev/capas/hoja y llena revision.csv
 just eval-capa-estilo --veredicto --out <salida>/dev
 just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P
 #   solo si quedó incompleta: el mismo comando con --continuar
-#   una persona llena <salida>/test/capas/revision.csv
+#   una persona llena <salida>/test/capas/hoja/revision.csv
 just eval-capa-estilo --veredicto --split test --out <salida>/test
 ```
 
@@ -227,29 +262,36 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   uno en su llamada, revisados dos veces; en producción van juntos en una). Sonnet cuesta 20 veces Haiku por token:
   con el precio de dev 2, hasta ~US$0,0008 por pieza con Haiku y ~US$0,016 con Sonnet [H], que con los US$0,015 de
   escribir la pieza no cabe en la condición 6 si se pagara así.
-- **Costo [H], sin reparaciones:** dev US$0,178 (revisor 0,020; piezas 0,158, solo la capa del estilo); test
+- **Con el precio medido en dev 1** (US$0,0143 por pieza): 20 piezas de dev cuestan ~US$0,29 y dejan ~US$1,02 del tope;
+  abrir test pide ~US$0,87. **Alcanza para una sola ronda más de dev.**
+- **Costo [H] de antes de medir, sin reparaciones:** dev US$0,178 (revisor 0,020; 10 piezas 0,158, solo la capa del estilo); test
   US$0,650 (0,034 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
   revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
 - **Tope: US$1,50 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Lo que frena el
   gasto es que cada petición aparta antes su peor precio: si lo gastado más lo apartado pasa del tope, no sale.
-- Con esos costos [H], abrir test pide ~US$1,00 (US$1,19 con una reparación de cada cinco) y tras un dev quedan
-  ~US$1,30. Alcanza para repetir dev una vez si casi no hay reparaciones; con más, test se niega.
 - **El libro de gastos** es `~/.qualify-evals/capa_estilo.jsonl`, uno solo para todas las copias del repo de
   este equipo. Anota el máximo de cada petición antes de enviarla y lo que costó después; una corrida que
   se corta cuenta por lo que tenía apartado. Guarda también los veredictos y los textos de test ya vistos.
   Si falta o no se puede leer, no se gasta nada, tampoco si desaparece a mitad de una corrida. En otro
   equipo empieza de cero: hay que correr siempre en el mismo. El cliente no reintenta solo.
-- **Fotos:** `<id del caso>.jpg` para los 30 casos, en una carpeta fuera del repo. Antes de la primera
-  petición se comprueba que sean JPEG que se puedan abrir enteros, de menos de 4,5 MB, de 600 px o más por
+- **Fotos:** `<id del caso>.jpg` para los 30 casos con foto propia, en una carpeta fuera del repo. Los diez casos `D…`
+  comparten las de dev (`foto`), y un combo lleva dos fotos distintas (`foto_2`). Dev solo abre las de dev. Antes de la
+  primera petición se comprueba que sean JPEG que se puedan abrir enteros, de menos de 4,5 MB, de 600 px o más por
   lado y sin repetir. Que muestren lo que dice el caso lo mira una persona.
+- **`--hoja`** arranca `packages/render` en este equipo, sin Docker, dibuja cada pieza de dev con el mismo código del
+  producto y lo apaga (unos 2 minutos). Pide Node y los paquetes de `packages/render` ya instalados: no instala nada.
+- **Cada intento queda en `results.jsonl`** (`intentos`): qué se pidió corregir, la respuesta, si se cortó por largo
+  (`cortada`) y por qué se rechazó cada hueco (`rechazos`). `report.json` cuenta las piezas con un corte (`cut_short`).
 - Una pieza que falla (error de la API, tiempo agotado) queda como fila con `error` y la corrida sigue.
   `report.json` se escribe siempre, también con Ctrl-C; `revision.csv` y `clave.csv`, en test, solo cuando está
   completa. Con errores o piezas sin correr, `complete` es `false`.
 
 ## Cómo se revisa a ciegas
 
-1. Abre solo `revision.csv`. Cada caso trae sus dos versiones en orden al azar, sin decir de qué capa
-   son. No abras `clave.csv`, `results.jsonl` ni `report.json` hasta terminar.
+1. Quien revisa recibe solo la carpeta `hoja`; `clave.csv`, `results.jsonl` y `report.json` quedan afuera. En **dev** cada
+   fila es una imagen (`revision.html` las muestra) con los datos del dueño, sin receta, caso ni lo que dijo la revisión.
+   En **test** cada caso trae los textos de sus dos versiones en orden al azar, sin decir de qué capa son: la capa
+   genérica no se dibuja todavía, y su aspecto la delataría.
 2. `invento`: 1 si un texto afirma algo que no está en `rubro` ni en `datos`; si no, 0. Lo que
    solo dice el `tema` cuenta como dato cuando `tema_prueba` es «sí» (lo escribió el dueño). Si dice «no»,
    lo propuso Claude y repetirlo como un hecho es inventar.
@@ -269,7 +311,7 @@ campo para la **descripción del producto** ni para el **rubro**: aquí se le ag
 aunque hoy en producción no los recibe. No puede recibir la voz del estilo, los largos de cada hueco ni
 la foto del segundo producto de un combo.
 
-En 11 de los 30 casos (7 de test) cualquier receta ofrecida está bien: salen aparte
+En 18 de los 40 casos (7 de test) cualquier receta ofrecida está bien: salen aparte
 (`not_deciding`). Siguen sirviendo para medir inventos, precio y lectura.
 
 ## Las reglas de texto, sin gastar
