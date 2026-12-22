@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from qualify_api.creative.brand_style_round_ai import CALL_TIMEOUT_SECONDS
+
 yaml = pytest.importorskip("yaml")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -43,8 +45,10 @@ def test_creative_worker_fits_in_768_mib_without_swap() -> None:
 
 
 def test_a_deploy_gives_the_paid_call_in_flight_time_to_save() -> None:
-    # m-25382874: the longest paid call takes ~106 s; Docker's default is 10 s
-    assert SERVICES["creative-worker"]["stop_grace_period"] == "150s"
+    # m-25382874: Docker's default is 10 s; a style round's call may take 240 s
+    assert SERVICES["creative-worker"]["stop_grace_period"] == "300s"
+    # and then it stores the answer, and `run_loop` waits up to 30 s for its sidecar
+    assert CALL_TIMEOUT_SECONDS + 30 < 300
     assert "init" not in SERVICES["creative-worker"]
     assert "entrypoint" not in SERVICES["creative-worker"]  # python is PID 1, gets SIGTERM
 

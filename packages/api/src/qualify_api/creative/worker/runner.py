@@ -78,6 +78,8 @@ RECOVERY_EVERY_SECONDS = 60.0
 #: Polling errors in a row before the job is handed back for a later claim.
 MAX_POLL_ERRORS = 10
 POLL_ERROR_WAIT_SECONDS = 10.0
+#: m-25382874: a stopping worker still beats, or a long wait reads as a dead one (>5 min).
+DRAIN_BEAT_SECONDS = 30.0
 #: Claims of one job whose `finish` keeps failing before it is settled as failed.
 MAX_FINISH_ATTEMPTS = 6
 
@@ -396,6 +398,14 @@ def run_loop(
     next_recover = next_sidecar = monotonic()
     door_down_logged = 0.0
     rounds = 0
+    drained = threading.Event()
+    if on_round is not None:
+        threading.Thread(
+            target=_beat_while_draining,
+            args=(worker.stop, drained, on_round),
+            name="creative-drain-beat",
+            daemon=True,
+        ).start()
     try:
         while not worker.stop.is_set():
             started = monotonic()
@@ -441,6 +451,18 @@ def run_loop(
         pool.shutdown(wait=True)
         if sidecar_thread is not None and sidecar_thread.is_alive():
             sidecar_thread.join(timeout=30)
+        drained.set()
+
+
+def _beat_while_draining(
+    stop: threading.Event, drained: threading.Event, beat: Callable[[], object]
+) -> None:
+    """From the stop until the last call is saved, also while the loop's own thread is
+    still inside one."""
+    stop.wait()
+    while not drained.is_set():
+        _guarded(beat)
+        drained.wait(DRAIN_BEAT_SECONDS)
 
 
 def _guarded(job: Callable[[], object]) -> object:

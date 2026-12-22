@@ -694,6 +694,26 @@ def test_a_result_being_saved_at_sigterm_is_settled() -> None:
     assert store.jobs[job_id].status == q.SUCCEEDED
 
 
+def test_a_stopping_worker_keeps_beating_while_a_call_is_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner, "DRAIN_BEAT_SECONDS", 0.02)
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    store.add(A)
+    worker = make_worker(store, vendor, clock)
+    beats: list[bool] = []
+    submit = vendor.submit
+
+    def slow_submit(job: JobContext) -> str:
+        worker.stop.set()
+        time.sleep(PAID_CALL_SECONDS)
+        return submit(job)
+
+    vendor.submit = slow_submit  # type: ignore[method-assign]
+    run_loop(worker, once=False, interval=0.01, on_round=lambda: beats.append(worker.stop.is_set()))
+    assert beats.count(True) >= 3
+
+
 def test_a_job_claimed_but_not_sent_is_handed_back_on_shutdown() -> None:
     store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
     job_id = store.add(A)
