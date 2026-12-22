@@ -1,4 +1,5 @@
-"""Migrations 0196 (m-25362553) and 0198 (m-25362556): `whatsapp_flows` — grants per real
+"""Migrations 0196 (m-25362553), 0198 (m-25362556) and 0203 (m-25379645):
+`whatsapp_flows` — grants per real
 role, RLS, the checks and `PostgresFlowRepository` through the production doors. Same method as
 `test_whatsapp_marketing_schema_db.py`. Every Flow gets fresh ids, so a database that keeps
 data between runs does not collide.
@@ -24,6 +25,7 @@ from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flows import (
+    FlowBusy,
     FlowRecord,
     PostgresFlowRepository,
     has_order_flow,
@@ -168,6 +170,11 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
                 "status",
                 "updated_at",
                 "json_version",
+                "spec",
+                "spec_hash",
+                "spec_version",
+                "replaced_at",
+                "phone_number_row_id",
             )
         ),
         ("qualify_webhook_worker", "UPDATE", "status"),
@@ -546,3 +553,122 @@ def test_listed_order_flows_follow_the_number_not_its_connection(seeded) -> None
     assert [f.id for f in list_order_flows(TENANT, seeded["phone_a"])] == [mine.id]
     assert [f.id for f in list_order_flows(TENANT, phone_c)] == [other_waba.id]
     assert list_order_flows(TENANT, seeded["phone_b"]) == []
+
+
+# --- the order form's columns (0203, m-25379645) --------------------------------------------
+
+
+def _with_form(tenant_id: UUID, waba: str, phone: UUID, spec_hash: str, **overrides) -> FlowRecord:
+    return _flow(
+        tenant_id,
+        waba,
+        phone_number_row_id=phone,
+        spec={"spec_version": 1},
+        spec_hash=spec_hash,
+        spec_version=1,
+        **overrides,
+    )
+
+
+def test_the_form_columns_round_trip_and_are_immutable(seeded) -> None:
+    first = repo.save(_with_form(TENANT, seeded["waba_a"], seeded["phone_a"], "h1"))
+    stored = repo.get(tenant_id=TENANT, flow_id=first.id)
+    assert (stored.spec, stored.spec_hash, stored.spec_version) == ({"spec_version": 1}, "h1", 1)
+    assert (stored.endpoint_mode, stored.replaced_by_flow_id, stored.replaced_at) == (
+        "none",
+        None,
+        None,
+    )
+    again = repo.save(replace(first, spec={"spec_version": 2}, spec_hash="h2"))
+    assert (again.spec, again.spec_hash) == ({"spec_version": 1}, "h1")
+
+
+def test_one_live_flow_per_number_and_form(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    first = repo.save(_with_form(TENANT, waba, phone, "h1"))
+    with pytest.raises(IntegrityError, match="uq_wa_flow_phone_spec"):
+        repo.save(_with_form(TENANT, waba, phone, "h1"))
+    repo.save(_with_form(TENANT, waba, phone, "h2"))  # another form
+    repo.save(_flow(TENANT, waba, phone_number_row_id=phone))  # Flows without a form repeat
+    repo.save(_flow(TENANT, waba, phone_number_row_id=phone))
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text(
+                "UPDATE whatsapp_flows SET status = 'DEPRECATED', flow_json = '{}', "
+                "json_version = '7.3' WHERE id = :id"
+            ),
+            {"id": first.id},
+        )
+    repo.save(_with_form(TENANT, waba, phone, "h1"))
+
+
+def test_replaced_by_cannot_point_at_another_tenant(seeded) -> None:
+    mine = repo.save(_flow(TENANT, seeded["waba_a"]))
+    theirs = repo.save(_flow(OTHER_TENANT, seeded["waba_b"]))
+    with pytest.raises(IntegrityError, match="fk_wa_flow_replaced_by_tenant"):
+        with tenant_session(TENANT) as session:
+            session.execute(
+                text(
+                    "UPDATE whatsapp_flows SET replaced_by_flow_id = :other, "
+                    "replaced_at = now() WHERE id = :id"
+                ),
+                {"other": theirs.id, "id": mine.id},
+            )
+
+
+def test_take_over_marks_the_previous_form_and_lookup_prefers_the_new_one(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    old = repo.save(
+        _with_form(TENANT, waba, phone, "old", flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    new = repo.save(
+        _with_form(TENANT, waba, phone, "new", flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    for flow in (old, new):
+        repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    before = repo.get(tenant_id=TENANT, flow_id=old.id).updated_at
+    repo.take_over(tenant_id=TENANT, flow_id=new.id, phone_number_row_id=phone)
+    marked = repo.get(tenant_id=TENANT, flow_id=old.id)
+    assert (marked.replaced_by_flow_id, marked.updated_at) == (new.id, before)
+    assert marked.replaced_at is not None
+    repo.set_status(tenant_id=TENANT, flow_id=old.id, status="THROTTLED")  # newest updated_at
+    assert load_order_flow_for_phone(phone).id == new.id
+
+
+def test_order_flow_lock_refuses_a_second_holder(seeded) -> None:
+    kwargs = {"tenant_id": TENANT, "phone_number_row_id": seeded["phone_a"]}
+    with repo.order_flow_lock(**kwargs):
+        with pytest.raises(FlowBusy):
+            with repo.order_flow_lock(**kwargs):
+                pass
+    with repo.order_flow_lock(**kwargs):
+        pass
+
+
+def test_two_numbers_on_one_waba_keep_their_own_form(seeded) -> None:
+    waba, phone_a = seeded["waba_a"], seeded["phone_a"]
+    with admin_session() as session:
+        app = PlatformApp(app_id=f"app-{uuid4()}", secret_ref="ref", api_version="v21.0")
+        session.add(app)
+        session.flush()
+        app_id = app.id
+    phone_b = _seed_number(TENANT, app_id, seeded["user_a"], waba)
+    unnumbered = _published(TENANT, waba, "PUBLISHED")
+    assert load_order_flow_for_phone(phone_b).id == unnumbered.id  # the fallback
+    mine = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone_a)
+    theirs = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone_b)
+    assert load_order_flow_for_phone(phone_a).id == mine.id
+    assert load_order_flow_for_phone(phone_b).id == theirs.id
+    assert [f.id for f in list_order_flows(TENANT, phone_a)] == [mine.id, unnumbered.id]
+
+
+def test_take_over_includes_a_flow_without_spec_and_skips_another_waba(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    legacy = _published(TENANT, waba, "PUBLISHED", phone_number_row_id=phone)
+    elsewhere = _published(TENANT, f"waba-{uuid4()}", "PUBLISHED", phone_number_row_id=phone)
+    form = {"flow_json": _FLOW_JSON, "json_version": "7.3"}
+    new = repo.save(_with_form(TENANT, waba, phone, "h1", **form))
+    repo.take_over(tenant_id=TENANT, flow_id=new.id, phone_number_row_id=phone)
+    assert repo.get(tenant_id=TENANT, flow_id=legacy.id).replaced_by_flow_id == new.id
+    assert repo.get(tenant_id=TENANT, flow_id=elsewhere.id).replaced_at is None
+    repo.save(_with_form(TENANT, f"waba-{uuid4()}", phone, "h1"))  # same form, another WABA

@@ -77,6 +77,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -174,6 +175,7 @@ FLOW_CATEGORIES: Final = (
     "OTHER",
 )
 FLOW_MESSAGE_VERSION: Final = "3"
+MAX_FLOW_LIST_PAGES: Final = 50
 # Meta advises at most 30 characters and no emoji for the button; we enforce both.
 MAX_FLOW_CTA_CHARS: Final = 30
 # `POST /{FLOW_ID}/assets`: the JSON file is application/json, 10 MB at most.
@@ -251,6 +253,9 @@ class WhatsAppApiError(Exception):
         self.subcode = subcode
         self.error_data_details = error_data_details
         self.is_transport = is_transport
+        #: Meta's own `message` / `error_user_msg`, for the operator's CLI only: never part
+        #: of `str(exc)`, so it reaches no log or screen on its own.
+        self.meta_text: str | None = None
 
     @property
     def is_auth_error(self) -> bool:
@@ -390,6 +395,15 @@ class FlowCreateResult:
 
     id: str
     validation_errors: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class FlowInfo:
+    """One Flow as `GET /{WABA_ID}/flows` lists it; `status` is verbatim."""
+
+    id: str
+    name: str
+    status: str
 
 
 @dataclass(frozen=True)
@@ -583,6 +597,14 @@ class WhatsAppClient(Protocol):
 
     async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
         """A new Flow, always DRAFT; `category` is one of `FLOW_CATEGORIES`."""
+        ...
+
+    async def list_flows(self, waba_id: str) -> list[FlowInfo]:
+        """Every Flow of the WABA."""
+        ...
+
+    async def get_flow_status(self, flow_id: str) -> str | None:
+        """The Flow's status; None only when Meta says it no longer exists."""
         ...
 
     async def upload_flow_json(
@@ -1112,13 +1134,30 @@ def _raise_for_status(response: httpx.Response, what: str) -> None:
     if response.status_code == 200:
         return
     code, subcode, details = _error_fields(response)
-    raise WhatsAppApiError(
+    error = WhatsAppApiError(
         f"{what} failed with HTTP {response.status_code} (code={code}, subcode={subcode})",
         status=response.status_code,
         code=code,
         subcode=subcode,
         error_data_details=details,
     )
+    error.meta_text = _meta_text(response)
+    raise error
+
+
+_TOKEN_LIKE: Final = re.compile(r"EAA[0-9A-Za-z_-]{8,}|(?<=access_token=)[^&\s\"']+")
+
+
+def _meta_text(response: httpx.Response) -> str | None:
+    try:
+        error = dict(response.json()).get("error")
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(error, dict):
+        return None
+    keys = ("message", "error_user_title", "error_user_msg")
+    parts = [error[k] for k in keys if isinstance(error.get(k), str) and error[k]]
+    return _TOKEN_LIKE.sub("[redacted]", " | ".join(parts))[:600] or None
 
 
 def _parse_send_response(payload: dict[str, Any]) -> str:
@@ -1852,6 +1891,48 @@ class HttpWhatsAppClient:
         )
         return _parse_flow_create(payload)
 
+    async def list_flows(self, waba_id: str) -> list[FlowInfo]:
+        """[DOC] guides/flowsapi: `{data: [{id, name, status, …}], paging}`."""
+        url = self._url(f"{self._check_waba(waba_id)}/flows")
+        params: dict[str, str] = {}
+        flows: list[FlowInfo] = []
+        for _ in range(MAX_FLOW_LIST_PAGES):
+            payload = await self._get_json(url, "list_flows", params=params)
+            data = payload.get("data")
+            if not isinstance(data, list):
+                raise WhatsAppApiError("list_flows response carried no data[]")
+            for item in data:
+                row = item if isinstance(item, dict) else {}
+                flow_id, name, status = (_opt_str(row.get(k)) for k in ("id", "name", "status"))
+                if not (flow_id and name and status):
+                    raise WhatsAppApiError("list_flows response carried a malformed item")
+                flows.append(FlowInfo(flow_id, name, status))
+            paging = payload.get("paging")
+            if not (isinstance(paging, dict) and paging.get("next")):
+                return flows
+            cursors = paging.get("cursors")
+            after = _opt_str(cursors.get("after")) if isinstance(cursors, dict) else None
+            if after is None:
+                raise WhatsAppApiError("list_flows response had a next page but no cursor")
+            params = {"after": after}
+        # A partial list could hide the Flow a retry must adopt: fail instead.
+        raise WhatsAppApiError(f"list_flows did not finish within {MAX_FLOW_LIST_PAGES} pages")
+
+    async def get_flow_status(self, flow_id: str) -> str | None:
+        """[DOC] `GET /{FLOW_ID}`. Graph's "object does not exist" is code 100 / subcode 33;
+        any other failure raises."""
+        url = self._url(_flow_path_id(flow_id))
+        try:
+            payload = await self._get_json(url, "get_flow", params={"fields": "id,status"})
+        except WhatsAppApiError as exc:
+            if (exc.code, exc.subcode) == (100, 33):
+                return None
+            raise
+        status = _opt_str(payload.get("status"))
+        if not status:
+            raise WhatsAppApiError("get_flow response carried no status")
+        return status
+
     async def upload_flow_json(
         self, flow_id: str, flow_json: dict[str, Any]
     ) -> list[dict[str, Any]]:
@@ -2123,6 +2204,18 @@ def build_flow_create_body(name: str, category: str) -> dict[str, Any]:
     if category not in FLOW_CATEGORIES:
         raise ValueError(f"flow category must be one of {FLOW_CATEGORIES}")
     return {"name": name, "categories": [category]}
+
+
+def template_flow_ids(components: list[Any]) -> set[str]:
+    """The Meta Flow ids a mirrored template's buttons open. Unlike `template_flow_buttons`
+    it never raises: a synced template may carry a FLOW button we would not build."""
+    return {
+        str(button["flow_id"])
+        for component in components
+        if isinstance(component, dict)
+        for button in component.get("buttons") or []
+        if isinstance(button, dict) and button.get("flow_id")
+    }
 
 
 def _flow_path_id(flow_id: str) -> str:

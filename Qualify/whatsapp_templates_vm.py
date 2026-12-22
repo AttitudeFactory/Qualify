@@ -805,6 +805,12 @@ ORDER_FORM_REVIEW = "Escríbenos y lo revisamos"
 ORDER_FORM_REVIEW_MESSAGE = "WhatsApp bloqueó mi formulario de pedido. Quiero revisarlo."
 
 
+NEWEST_FORM_BLOCKED = (
+    "WhatsApp bloqueó tu formulario de pedido más nuevo. Mientras tanto, el menú les manda el "
+    "anterior a tus clientes. Escríbenos y lo revisamos contigo."
+)
+
+
 @dataclass(frozen=True)
 class OrderFormVM:
     """One of the business's order forms (a `whatsapp_flows` row, read-only; built by
@@ -816,6 +822,7 @@ class OrderFormVM:
     first_screen: str  # the screen the button opens; "" when the JSON names none
     notice: str  # `flow_status_notice` (THROTTLED / BLOCKED), else ""
     sendable: bool
+    replaced: bool = False  # a newer form took over: not offered for new messages
 
 
 def first_screen(flow_json: Any) -> str:
@@ -828,15 +835,19 @@ def first_screen(flow_json: Any) -> str:
 
 def pickable_forms(forms: Sequence[OrderFormVM]) -> list[OrderFormVM]:
     """What the template's «Formulario de pedido» dropdown offers."""
-    return [f for f in forms if f.sendable and f.first_screen]
+    return [f for f in forms if f.sendable and f.first_screen and not f.replaced]
 
 
 def order_form_notice(forms: Sequence[OrderFormVM]) -> str:
     """The owner's warning for the order form a menu sends — the newest sendable one
-    (`flows.find_order_flow`'s rule; `forms` newest first), else the newest blocked one."""
+    (`flows.find_order_flow`'s rule; `forms` newest first), else the newest blocked one.
+    When a replaced form is being sent because the newer one is blocked, say that."""
     chosen = next((f for f in forms if f.sendable), None) or next(
         (f for f in forms if f.status == "BLOCKED"), None
     )
+    if chosen and chosen.replaced:
+        if any(f.status == "BLOCKED" and not f.replaced for f in forms):
+            return NEWEST_FORM_BLOCKED
     return chosen.notice if chosen else ""
 
 
