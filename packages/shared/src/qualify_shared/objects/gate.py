@@ -87,6 +87,10 @@ class ObjectNotFound(Exception):
     """
 
 
+class DestinationConflict(Exception):
+    """`copy_object` found a DIFFERENT object at the destination. Never overwritten."""
+
+
 #: R2 error codes that mean the bucket itself will not let this delete happen: a bucket
 #: lock rule (`ObjectLockedByBucketPolicy`, the code R2 gave for an OVERWRITE on
 #: 2026-11-05; whether it also refuses deletes was never measured), an object lock, or a
@@ -383,6 +387,27 @@ class ObjectGate:
                 "multipart is deliberately not implemented"
             )
         self._store.put(key, fileobj, content_type)
+
+    def copy_object(self, tenant_id: UUID, source_key: str, destination_key: str) -> None:
+        """Copy one object of this tenant to a new key under `t/{tenant}/`, inside the
+        store (the bytes and their content type are not re-uploaded). The source passes the
+        read check, the destination the write check, both before the store is touched.
+
+        Repeatable: a destination that already holds the same bytes (same size, then same
+        SHA-256) is success and nothing is written; a different object there raises
+        `DestinationConflict`. A missing source raises `ObjectNotFound`. No size check:
+        nothing over `MAX_MEDIA_BYTES` can have entered the bucket through this gate.
+        """
+        source = require_tenant_object(tenant_id, source_key)
+        destination = require_tenant_prefix(tenant_id, destination_key)
+        size = self._store.size(source)  # type: ignore[attr-defined]
+        try:
+            held = self._store.size(destination)  # type: ignore[attr-defined]
+        except ObjectNotFound:
+            self._store.copy(source, destination)  # type: ignore[attr-defined]
+            return
+        if held != size or self._store.sha256(source) != self._store.sha256(destination):  # type: ignore[attr-defined]
+            raise DestinationConflict("the destination already holds a different object")
 
     def open_object(self, tenant_id: UUID, object_key: str) -> IO[bytes]:
         """Open a stored object for streaming — the publisher's source for the resumable

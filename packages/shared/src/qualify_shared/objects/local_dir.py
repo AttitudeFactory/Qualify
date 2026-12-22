@@ -10,7 +10,7 @@ production).
 
 Off by default; **refused when `QUALIFY_DEPLOY_ENV=production`** (`local_store_dir()`
 raises), so a stray variable on the server can never redirect the bucket. The store
-implements what `ObjectGate` calls on R2 — `put`, `open`, `sha256`, `size`,
+implements what `ObjectGate` calls on R2 — `put`, `copy`, `open`, `sha256`, `size`,
 `open_range`, `list_prefix`, `delete_keys` — with R2's semantics (a missing key is
 `ObjectNotFound`, deleting a missing key is not an error).
 """
@@ -68,6 +68,13 @@ class LocalDirObjectStore:
             while chunk := fileobj.read(1 << 20):
                 out.write(chunk)
         tmp.replace(path)  # atomic, like R2's PUT
+
+    def copy(self, source_key: str, destination_key: str) -> None:
+        source = self._path(source_key)
+        if not source.is_file():
+            raise ObjectNotFound(source_key)
+        with source.open("rb") as fh:
+            self.put(destination_key, fh, "")
 
     def open(self, key: str) -> IO[bytes]:
         path = self._path(key)
