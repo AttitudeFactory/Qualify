@@ -299,6 +299,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .catalog_whatsapp_state import CatalogWhatsAppState
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
+    from .clip_made_edit_state import ClipMadeEditState
     from .clip_wait_state import ClipWaitState
     from .connections_state import ConnectionsState
     from .contact_sheet_panel import ContactSheetState
@@ -352,6 +353,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .whatsapp_campaigns_state import WhatsAppCampaignsState
     from .whatsapp_chats_state import WhatsAppChatsState
     from .whatsapp_contacts_state import WhatsAppContactsState
+    from .whatsapp_form_state import WhatsAppFormState
     from .whatsapp_location_state import WhatsAppLocationState
     from .whatsapp_menu_state import WhatsAppMenuState
     from .whatsapp_metrics_state import WhatsAppMetricsState
@@ -395,6 +397,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         PublishHubState,
         DashboardState,
         CreativeState,
+        # m-25367033: the AI parts of a made Clip being trimmed on its detail
+        ClipMadeEditState,
         # m-24921082 UI-7: the rows of a video by parts
         PartProgressState,
         # m-25026643 ED-09: the editor's video whose 480p copy failed (a tenant key)
@@ -499,6 +503,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         ClipWaitState,
         # WA-16: the number's menus, the open editor draft and the preview chat
         WhatsAppMenuState,
+        # m-25379649: the number's order form being edited
+        WhatsAppFormState,
         # WA-18: templates, opt-ins, campaigns and the Conexión metrics block
         WhatsAppTemplatesState,
         WhatsAppContactsState,

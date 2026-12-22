@@ -54,6 +54,7 @@ from qualify_api.whatsapp.flow_builder import (
     spec_hash,
 )
 from qualify_api.whatsapp.flow_errors import (
+    DISCONNECTED_MESSAGE,
     UNKNOWN_MESSAGE,
     FlowProblem,
     from_meta_errors,
@@ -99,7 +100,13 @@ MAX_DRAFT_DEPTH: Final = 20
 #: `flow_builder`).
 LABEL_LIMITS: Final = {kind: limit for kind, (_, limit) in flow_builder._KINDS.items()}
 
+#: One of each per form; the other kinds repeat.
+SINGLE_KINDS: Final = frozenset(flow_builder._FIXED_KEYS)
+#: «Obligatorio» cannot be turned off.
+ALWAYS_REQUIRED_KINDS: Final = frozenset(flow_builder._REQUIRED_KINDS)
+
 _NEEDS_HELP: Final = FlowProblem(UNKNOWN_MESSAGE, needs_help=True)
+_DISCONNECTED: Final = FlowProblem(DISCONNECTED_MESSAGE, needs_help=True)
 
 ClientOpener = Callable[[UUID, UUID], AbstractAsyncContextManager[WhatsAppClient]]
 
@@ -205,6 +212,8 @@ def validate_draft(draft: Any) -> list[FlowProblem]:
         if found is not None:
             problems.append(from_spec_error(FlowSpecError(found.code, s)))
         fields = screen.get("fields")
+        if fields == []:
+            problems.append(from_spec_error(FlowSpecError("no_fields", s)))
         for f, item in enumerate(fields if isinstance(fields, list) else []):
             kind = item.get("kind") if isinstance(item, dict) else None
             rest = [b for b in base if b["kind"] != kind]
@@ -249,8 +258,6 @@ def _utcnow() -> datetime:
 
 def _is_transient(exc: WhatsAppApiError) -> bool:
     """Meta may have done it, or will on a retry; anything else is a refusal."""
-    if exc.is_auth_error:
-        return False
     return exc.status is None or exc.status == 429 or exc.status >= 500
 
 
@@ -594,10 +601,12 @@ class OrderFormService:
                 exc.code,
                 exc.is_transport,
             )
+            if exc.is_auth_error:
+                raise _Halt(_DISCONNECTED) from exc
             raise (_Halt() if _is_transient(exc) else _Halt(_NEEDS_HELP)) from exc
         except CredentialNotFound as exc:
             logger.warning("whatsapp.order_form.no_credential tenant_id=%s", tenant_id)
-            raise _Halt(_NEEDS_HELP) from exc
+            raise _Halt(_DISCONNECTED) from exc
         except (FlowError, SQLAlchemyError) as exc:
             # Another run holds the form, or our save was lost: a retry reconciles.
             logger.warning(
@@ -640,7 +649,9 @@ def production_order_form_service() -> OrderFormService:
 
 
 __all__ = [
+    "ALWAYS_REQUIRED_KINDS",
     "LABEL_LIMITS",
+    "SINGLE_KINDS",
     "TEST_CODE_TTL",
     "DraftConflict",
     "FormTestResult",

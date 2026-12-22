@@ -84,5 +84,5 @@ def decrypt_request(body: Any, private_keys: Sequence[rsa.RSAPrivateKey]) -> Flo
 def encrypt_response(payload: Mapping[str, Any], aes_key: bytes, iv: bytes) -> str:
     """The base64 text body of the answer to the request that carried `aes_key` and `iv`."""
     flipped = bytes(byte ^ 0xFF for byte in iv)
-    plain = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    plain = json.dumps(payload, separators=(",", ":")).encode()
     return base64.b64encode(AESGCM(aes_key).encrypt(flipped, plain, None)).decode("ascii")

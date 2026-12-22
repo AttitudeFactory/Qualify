@@ -73,6 +73,8 @@ from .ui import (
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import step_foot, step_frame, step_head
+from .whatsapp_form_state import WhatsAppFormState
+from .whatsapp_form_ui import editor_button, form_editor
 from .whatsapp_marketing_ui import order_form_help
 from .whatsapp_menu_state import (
     _NO_SESSION,
@@ -1537,8 +1539,10 @@ def _flow_fields() -> rx.Component:
                 ),
             ),
         ),
+        editor_button(S.order_form_ready),
         rx.cond(
-            S.order_form_ready,
+            # one help drawer at a time: the editor mounts its own
+            S.order_form_ready | WhatsAppFormState.is_open,
             rx.fragment(),
             order_form_help(
                 rx.cond(S.order_form_notice != "", ORDER_FORM_REVIEW, ORDER_FORM_HELP),
@@ -4001,6 +4005,7 @@ def _editor() -> rx.Component:
             rx.cond(S.advanced_open, _advanced(), _guided_card()),
             _import_dialog(),
             _publish_dialog(),
+            form_editor(),
             spacing="4",
             width="100%",
             min_width="0",

@@ -1875,12 +1875,14 @@ def unsaved_dialog(
     on_discard: Any,
     on_save: Any,
     save_disabled: Any = None,
+    discard_disabled: Any = None,
 ) -> rx.Component:
     """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer first and on Esc, the
     save as the verb, leaving the changes as the destructive one. Stacked full-width on a
     phone (N12). Shared by Catálogo (leaving) and «Tu marca» (opening another section)."""
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     save_extra = {} if save_disabled is None else {"disabled": save_disabled}
+    discard_extra = {} if discard_disabled is None else {"disabled": discard_disabled}
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(title),
@@ -1902,6 +1904,7 @@ def unsaved_dialog(
                     variant="soft",
                     type="button",
                     on_click=on_discard,
+                    **discard_extra,
                     **T.tone_scheme("error"),
                     **big,
                 ),

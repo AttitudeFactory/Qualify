@@ -45,6 +45,7 @@ _FLOW_INSTALL_SCRIPT = r"""
       programar: path === '/planner', reprogramar: path === '/planner',
       consulta: path === '/responder' || path === '/conversations',
       menu: path === '/chats/ajustes/whatsapp',
+      formulario: path === '/chats/ajustes/whatsapp',
       promocion: path === '/whatsapp/promociones' && (!sub || sub === 'enviadas'),
       'mensaje-aprobado': path === '/whatsapp/promociones' && sub === 'aprobados',
       'mensaje-chat': waChat,
