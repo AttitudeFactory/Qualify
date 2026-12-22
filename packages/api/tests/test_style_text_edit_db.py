@@ -1,0 +1,392 @@
+"""`db`-marked tests of «Cambiar textos» on an image drawn with the brand's style (m-25192166):
+the piece's own version, cutout, photo and logo whatever the brand uses now; only texts that fit
+and that the owner's data proves; the approval of what was seen. The render service and Haiku are
+fakes, and no image model nor creation is ever asked."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID
+
+import pytest
+from qualify_creative.render.brand_still import BrandStillRefused
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import func, select, text
+
+from qualify_api.catalog.models import BrandProduct
+from qualify_api.creative import models as orm
+from qualify_api.creative.fsm import APPROVED, GENERATED
+from qualify_api.creative.image_pipeline import style_text_edit, text_edit
+from qualify_api.creative.layer_store import OWNER_EDIT
+from qualify_api.creative.media import MediaOutcome
+from qualify_api.creative.service import ContentService
+from qualify_api.creative.service import _brief_row as brief_row
+
+from .test_image_style_run import (
+    CUT_BYTES,
+    LOGO_BYTES,
+    Scene,
+    Still,
+    on,  # noqa: F401 - autouse
+)
+from .test_image_style_run_db import _chair, _library_style, _scene
+from .test_piece_style_db import (
+    _cutout,
+    _finish,
+    _layers,
+    _use,
+    _version,
+    world,  # noqa: F401 - a fixture
+)
+from .test_style_layer import FakeClient
+from .test_text_edit_db import Business, _approve, _event, _seen, _shown, _state
+from .test_v9_flyer_consumer import PHOTO, no_generation  # noqa: F401 - autouse
+
+pytestmark = pytest.mark.db
+
+LINE_1, LINE_2 = "product.title#0", "product.title#1"
+BODY, BIG, SMALL = "product.description#0", "product.stamp#0", "product.stamp#1"
+
+
+class Piece:
+    """One styled publication, generated and stored, and the service its screen talks to."""
+
+    def __init__(self, w: Business, scene: Scene, outcome: MediaOutcome) -> None:
+        self.w, self.scene = w, scene
+        with tenant_session(w.tenant) as session:
+            brief = brief_row(w.tenant, w.user, scene.brief)
+            session.add(brief)
+            session.flush()
+            session.get(orm.ContentDraft, scene.draft).brief_id = brief.id
+        self.variant = _finish(w, scene.draft, *outcome.media)
+        self.draft = scene.draft
+        self.kit = scene.kit
+        self.haiku = FakeClient()
+        scene.producer._text_check_client = lambda: self.haiku
+        scene.producer._router = None  # an image model asked for would break here
+        self.still = scene.producer._style_composer = Still()
+        self.service = ContentService(
+            router=None,
+            pricing=None,
+            credentials=None,
+            voice_service=None,
+            brand_service=SimpleNamespace(kit=lambda **_: self.kit),
+            media=scene.producer,
+        )
+
+    @property
+    def layer(self) -> orm.PieceLayer:
+        return _layers(self.w, self.draft)[-1]
+
+    def edit(self, texts: dict[str, str], layer: UUID | None = None, position: int = 0) -> Any:
+        return self.service.edit_image_text(
+            tenant_id=self.w.tenant,
+            draft_id=self.draft,
+            position=position,
+            layer_id=layer or self.layer.id,
+            texts=texts,
+            user_id=self.w.user,
+        )
+
+    def refused(self, texts: dict[str, str]) -> str:
+        """The sentence the owner reads; the publication is exactly as it was."""
+        before, layers = _state(self.w, self.draft), len(_layers(self.w, self.draft))
+        with pytest.raises(text_edit.TextEditRefused) as said:
+            self.edit(texts)
+        assert len(_layers(self.w, self.draft)) == layers
+        after = _state(self.w, self.draft)
+        assert (after.key, after.status, after.params) == (before.key, before.status, before.params)
+        return str(said.value)
+
+
+@pytest.fixture(autouse=True)
+def fake_jpeg(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr(style_text_edit, "to_meta_jpeg", lambda data: data)
+    return
+
+
+@pytest.fixture
+def piece(world, monkeypatch) -> Piece:  # noqa: F811
+    w = world["a"]
+    _library_style(w)
+    _product, key = _chair(w)
+    scene = _scene(monkeypatch, w, key)
+    return Piece(w, scene, scene.make())
+
+
+# -- what is offered -----------------------------------------------------------------------
+
+
+def test_the_fields_are_the_recipe_s_with_their_limits(piece: Piece) -> None:
+    [slide] = _shown(piece.service, piece.w, piece.draft)
+    fields = {s.name: s for s in slide.slots}
+    assert [(fields[n].label, fields[n].value) for n in (LINE_1, LINE_2, BODY, BIG, SMALL)] == [
+        ("Título, línea 1", "Silla Nogal"),
+        ("Título, línea 2", "para leer"),
+        ("Texto", "Con asiento ancho y respaldo curvo."),
+        ("Sello, texto grande", "45"),
+        ("Sello, texto pequeño", "cm"),
+    ]
+    assert [fields[n].max_chars for n in (BIG, SMALL)] == [6, 10]
+    assert all(f.max_chars >= len(f.value) and f.max_chars for f in fields.values())
+    assert [n for n, f in fields.items() if f.required] == [LINE_1]
+    # the price is the owner's datum: said, never a field
+    assert slide.price == "product" and not any("price" in name for name in fields)
+    assert slide.layer_id == piece.layer.id and not slide.one_of
+
+
+# -- the piece's own style, never the one in use --------------------------------------------
+
+
+def test_new_words_are_drawn_with_everything_the_piece_pinned(piece: Piece, monkeypatch) -> None:
+    w, root, first = piece.w, piece.layer, _state(piece.w, piece.draft)
+    drawn_before = copy.deepcopy(root.spec)
+    # since then: another style, another logo, another price, and the switch off
+    _use(w, _version(w))
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    new_logo = f"t/{w.tenant}/brand/new-logo.png"
+    piece.scene.files.files[new_logo] = b"\x89PNG\r\n\x1a\n another logo"
+    piece.kit = piece.kit.model_copy(update={"logo_asset_key": new_logo})
+    with tenant_session(w.tenant) as session:
+        session.scalar(select(BrandProduct)).price_amount = Decimal("30000")
+    paid = _usage(w, piece.draft)
+
+    [slide] = _shown(piece.service, w, piece.draft)
+    result = piece.edit({LINE_1: "Tu Silla Nogal", LINE_2: "para leer"})
+
+    assert result.changed and slide.price == "product"
+    [request] = piece.still.requests
+    assert UUID(request.style_version_id) == root.style_version_id
+    product = request.content["product"]
+    assert product["title"] == "Tu Silla Nogal|para leer" and product["price"]["amount"] == "22.000"
+    expected = copy.deepcopy(drawn_before["content"])
+    expected["product"]["title"] = "Tu Silla Nogal|para leer"
+    assert request.content == expected
+    assert sorted(piece.still.assets[0].values()) == sorted([PHOTO, LOGO_BYTES])
+    edited = piece.layer
+    assert (edited.source, edited.parent_layer_id, edited.created_by) == (
+        OWNER_EDIT,
+        root.id,
+        w.user,
+    )
+    for pin in (
+        "style_version_id",
+        "recipe_variant_id",
+        "recipe_library_version",
+        "cutout_id",
+        "version_id",
+        "layout_id",
+    ):
+        assert getattr(edited, pin) == getattr(root, pin), pin
+    assert edited.spec == {**drawn_before, "content": expected}
+    now = _state(w, piece.draft)
+    assert now.key != first.key and piece.scene.files.files[now.key].startswith(b"styled:")
+    assert first.key in piece.scene.files.files  # the version before is not touched
+    kept = ("composer", "catalog_price_label", "price_status", "base_sha256", "printed")
+    assert {k: now.params[k] for k in kept} == {k: first.params[k] for k in kept}
+    assert now.params["layer_source"] == OWNER_EDIT
+    assert now.params["text_check"]["model_id"] == "claude-haiku-5-5"
+    assert Decimal(now.params["text_check"]["cost_usd"]) < style_text_edit.CHECK_BUDGET_USD
+    # no creation, no image model, and the reel of costs of the generation is as it was
+    assert _usage(w, piece.draft) == paid and len(piece.scene.vendor.requests) == 1
+
+
+def _usage(w: Business, draft: UUID) -> int:
+    with tenant_session(w.tenant) as session:
+        event = orm.CreativeUsageEvent
+        return session.scalar(
+            select(func.count()).select_from(event).where(event.draft_id == draft)
+        )
+
+
+def test_an_edit_draws_the_cutout_the_piece_was_made_with(world, monkeypatch) -> None:  # noqa: F811
+    """It draws no photo at all: losing the photo behind it takes nothing from the owner."""
+    w = world["a"]
+    version, cutout = _library_style(w), _cutout(w)
+    with tenant_session(w.tenant) as session:
+        row = session.scalar(select(BrandProduct))
+        row.name, row.description = "Silla Nogal", "Asiento de 45 cm, ancho, respaldo curvo."
+        row.price_amount, row.price_currency = Decimal("22000"), "COP"
+        key, stored = session.execute(
+            text("SELECT source_object_key, object_key FROM product_media_cutouts")
+        ).one()
+    scene = _scene(monkeypatch, w, key)
+    scene.files.files[stored] = CUT_BYTES
+    piece = Piece(w, scene, scene.make())
+    assert piece.layer.cutout_id == cutout
+    for name in [n for n in scene.files.files if "/base/" in n or n == key]:
+        del scene.files.files[name]
+    with tenant_session(w.tenant) as session:  # and the owner withdrew it since
+        session.execute(text("UPDATE product_media_cutouts SET status = 'retired'"))
+    assert _shown(piece.service, w, piece.draft)
+    assert piece.edit({LINE_2: ""}).changed
+    assert sorted(piece.still.assets[0].values()) == sorted([CUT_BYTES, LOGO_BYTES])
+    assert (piece.layer.cutout_id, piece.layer.style_version_id) == (cutout, version)
+    assert piece.layer.spec["content"]["product"]["title"] == "Silla Nogal"
+
+
+# -- what is refused, and why ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("texts", "said"),
+    [
+        ({LINE_1: "", LINE_2: ""}, "Título: este diseño lo necesita, no puede quedar vacío."),
+        ({LINE_1: "Una silla con un nombre larguísimo"}, "Título, línea 1: admite como máximo"),
+        ({BODY: "Por solo $18.000."}, "Texto: no escribas precios aquí"),
+        ({BODY: "Escribe al 300 123 4567."}, "Texto: no escribas teléfonos."),
+        ({BODY: "Mira www.ejemplo.com hoy."}, "Texto: no uses símbolos como"),
+        ({BODY: "Con [asiento] ancho."}, "Texto: no uses símbolos como"),
+        ({BIG: ""}, "Sello: escribe también el texto grande, o deja los dos vacíos."),
+        ({LINE_1: "¡Silla!", LINE_2: "¡Nogal!"}, "«¡…!»"),
+        (
+            {BODY: "Envío gratis a todo el país."},
+            "no está en los datos de tu negocio. Escríbelo de otra forma o agrégalo primero a la "
+            "descripción de tu producto en Galería.",
+        ),
+    ],
+)
+def test_a_refusal_names_the_text_and_why(piece: Piece, texts: dict[str, str], said: str) -> None:
+    refused = piece.refused(texts)
+    assert said in refused and piece.still.requests == []
+    free = "datos de tu negocio" not in said
+    assert len(piece.haiku.checks) == (0 if free else 1)  # the free rules go first
+    if not free:
+        assert refused.startswith("Texto: «Envío gratis")
+
+
+def test_only_the_texts_that_changed_are_read(piece: Piece) -> None:
+    """What the piece already says is not judged again: the owner did not write it now."""
+    with tenant_session(piece.w.tenant) as session:
+        session.scalar(select(BrandProduct)).description = "Otra cosa."
+    assert piece.edit({LINE_2: "para ti"}).changed
+    [call] = piece.haiku.checks
+    assert list(call["tools"][0]["input_schema"]["properties"]) == ["product__title"]
+
+
+def test_the_brand_s_forbidden_words_hold(piece: Piece) -> None:
+    piece.kit = piece.kit.model_copy(update={"banned_words": ("curvo",)})
+    assert "Tu marca no permite decir «curvo»." in piece.refused({LINE_2: "de respaldo curvo"})
+
+
+def test_without_the_check_nothing_changes(piece: Piece) -> None:
+    piece.haiku.check = ConnectionError("down")
+    assert piece.refused({LINE_2: "para ti"}) == style_text_edit.NOT_CHECKED_TEXT
+    assert piece.still.requests == []
+    piece.haiku = FakeClient()
+    assert piece.edit({LINE_2: "para ti"}).changed  # «Inténtalo de nuevo» works
+
+
+def test_a_text_that_does_not_fit_the_drawing_does_not_replace_the_image(piece: Piece) -> None:
+    piece.still.script = [{"smallest_text_scale": 0.3}]
+    assert (
+        piece.refused({LINE_2: "para ti"}) == "Título: no cabe en la imagen. Escríbelo más corto."
+    )
+    piece.still.script = [{"smallest_text_scale": 0.3}]
+    several = {LINE_2: "para ti", BODY: ""}
+    assert piece.refused(several) == text_edit.DOES_NOT_FIT_TEXT
+    piece.still.script = [{"price_drawn": False}]
+    assert piece.refused({LINE_2: "para ti"}) == text_edit.PRICE_DOES_NOT_FIT_TEXT
+
+
+@pytest.mark.parametrize(
+    ("failure", "said"),
+    [
+        (ConnectionError("down"), text_edit.UNAVAILABLE_TEXT),
+        (BrandStillRefused("invalid_parameters", 422, "no"), style_text_edit.NOT_DRAWN_TEXT),
+    ],
+)
+def test_a_render_that_fails_leaves_the_image(piece: Piece, failure: Exception, said: str) -> None:
+    piece.still.script = [failure]
+    assert piece.refused({LINE_2: "para ti"}) == said
+
+
+def test_a_letter_the_design_does_not_have_is_said(piece: Piece, monkeypatch) -> None:
+    missing = {"missing_characters": ["Ω"]}
+    real = piece.still.__call__
+    piece.scene.producer._style_composer = lambda *a: replace(real(*a), report=missing)
+    assert (
+        piece.refused({LINE_2: "para Ω"}) == 'Tu letra no tiene el signo "Ω". Cámbialo o quítalo.'
+    )
+
+
+@pytest.mark.parametrize(
+    ("role", "said"), [("photo", "Ya no tenemos la foto"), ("logo", "Ya no tenemos el logo")]
+)
+def test_a_file_that_is_gone_is_said(piece: Piece, role: str, said: str) -> None:
+    [key] = [f["key"] for f in piece.layer.spec["files"].values() if f["role"] == role]
+    held = piece.scene.files.files.pop(key)
+    assert said in piece.refused({LINE_2: "para ti"})
+    piece.scene.files.files[key] = held + b"changed"  # another file under its name
+    assert said in piece.refused({LINE_2: "para ti"})
+
+
+# -- the approval, the calendar, the repeated tap ---------------------------------------------
+
+
+def test_an_approved_piece_goes_back_and_keeps_its_date(piece: Piece) -> None:
+    w, draft, service = piece.w, piece.draft, piece.service
+    _approve(service, w, draft, piece.variant)
+    event = _event(w, draft, datetime.now(UTC) + timedelta(days=2))
+    seen = _seen(service, w, draft)
+    result = piece.edit({LINE_2: "para ti"})
+    assert result.approval_voided and result.unscheduled == 1
+    assert _state(w, draft).status == GENERATED
+    with pytest.raises(text_edit.ApprovalUnseen):  # a tab that still shows the old picture
+        _approve(service, w, draft, piece.variant, seen=seen)
+    with pytest.raises(text_edit.ApprovalUnseen):  # one that sends nothing
+        service.approve(
+            tenant_id=w.tenant, draft_id=draft, variant_id=piece.variant, user_id=w.user
+        )
+    key = _state(w, draft).key
+    _approve(service, w, draft, piece.variant)
+    after = _state(w, draft)
+    assert after.status == APPROVED and after.events[event][0] == "scheduled"
+    assert after.key == key  # what goes out is the file that was approved
+
+
+def test_a_repeated_tap_draws_once(piece: Piece) -> None:
+    root = piece.layer.id
+    texts = {LINE_1: "  Silla   Nogal ", LINE_2: "para ti"}
+    assert piece.edit(texts).changed
+    assert piece.edit(texts, layer=root).changed
+    assert len(piece.still.requests) == len(piece.haiku.checks) == 1
+    with pytest.raises(text_edit.TextEditRefused, match="cambió mientras escribías"):
+        piece.edit({LINE_2: "otra cosa"}, layer=root)
+    assert not piece.edit({LINE_2: "para ti"}).changed  # the same words are no change
+    assert piece.edit({BIG: "", SMALL: ""}).changed  # and a second change goes over the first
+    assert "stamp" not in piece.layer.spec["content"]["product"]
+    assert piece.layer.spec["content"]["product"]["title"] == "Silla Nogal|para ti"
+    assert len(piece.haiku.checks) == 1  # nothing new to read in a text that goes away
+
+
+def test_another_business_changes_nothing(piece: Piece, world) -> None:  # noqa: F811
+    other = world["b"]
+    assert _shown(piece.service, other, piece.draft) == ()
+    with pytest.raises(text_edit.TextEditRefused, match=text_edit.NOT_NOW_TEXT):
+        piece.service.edit_image_text(
+            tenant_id=other.tenant,
+            draft_id=piece.draft,
+            position=0,
+            layer_id=piece.layer.id,
+            texts={LINE_2: "x"},
+            user_id=other.user,
+        )
+    assert piece.still.requests == [] and len(_layers(piece.w, piece.draft)) == 1
+
+
+def test_a_style_that_cannot_be_read_offers_nothing_and_breaks_nothing(
+    piece: Piece, monkeypatch
+) -> None:
+    def broken(*args: Any) -> Any:
+        raise RuntimeError("the document is damaged")
+
+    monkeypatch.setattr(style_text_edit, "read_design", broken)
+    assert _shown(piece.service, piece.w, piece.draft) == ()
+    assert piece.refused({LINE_2: "para ti"}) == text_edit.UNAVAILABLE_TEXT

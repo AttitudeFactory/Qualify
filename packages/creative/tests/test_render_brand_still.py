@@ -295,6 +295,28 @@ def test_a_dropped_price_is_caught_by_the_gate() -> None:
     ]
 
 
+def test_a_job_that_had_failed_is_submitted_again_only_when_asked() -> None:
+    """The service answers a repeated job with what it kept of it."""
+
+    class Remembers(FakeService):
+        def post(self, path: str, json: Any = None, files: Any = None) -> _Response:
+            if path == "/render" and json["jobId"] in self.jobs:
+                self.posts.append(json)
+                return _Response(200, self.jobs[json["jobId"]])
+            return super().post(path, json, files)
+
+    service = Remembers(report=REPORT, fail="render_error")
+    for _ in range(2):
+        with pytest.raises(BrandStillJobFailed):
+            compose_brand_still(_client(service), _request(), read_asset=_read)
+    assert len(service.jobs) == 1
+    service.fail = None
+    done = compose_brand_still(_client(service), _request(), read_asset=_read, renew_failed=True)
+    assert done.job_id == _request(attempt=1).job_id() and done.provenance["attempt"] == 1
+    again = compose_brand_still(_client(service), _request(), read_asset=_read, renew_failed=True)
+    assert again.job_id == done.job_id and len(service.jobs) == 2  # the finished one is taken
+
+
 def test_a_refusal_and_a_failure_are_typed() -> None:
     with pytest.raises(BrandStillRefused):
         compose_brand_still(

@@ -40,7 +40,7 @@ from qualify_creative.brand_system.slots import (
     read_recipe,
 )
 from qualify_creative.layer_spec.schema import _forbidden_title, free_text_problems
-from qualify_creative.layer_spec.text_rules import price_problem
+from qualify_creative.layer_spec.text_rules import price_problem, tokens
 from qualify_creative.photo.normalize import to_meta_jpeg
 from qualify_creative.render.brand_still import (
     AssetReader,
@@ -438,10 +438,24 @@ def _checked(
     }
 
 
-def _unproven(name: str, claims: Sequence[str], *, has_product: bool) -> str:
-    said = " y ".join(f"«{_clean(claim)}»" for claim in claims[:2])
-    verb = "no están" if len(claims) > 1 else "no está"
-    why = f"{name}: {said} {verb} en los datos de tu negocio. Escríbelo de otra forma"
+def _quoted(text: str, claims: Sequence[str]) -> list[str]:
+    """The sentences that say what is not proven, as the owner wrote them; the whole text when
+    the checker's words are in none of them."""
+    said = [" ".join(tokens(claim)) for claim in claims]
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?…])\s+", text) if s.strip()]
+    found = [
+        s
+        for s in sentences
+        if any(claim and f" {claim} " in f" {' '.join(tokens(s))} " for claim in said)
+    ]
+    return [s.rstrip(".") for s in found or [text]]
+
+
+def _unproven(name: str, text: str, claims: Sequence[str], *, has_product: bool) -> str:
+    said = _quoted(text, claims)
+    verb = "no están" if len(said) > 1 else "no está"
+    quoted = " y ".join(f"«{phrase}»" for phrase in said)
+    why = f"{name}: {quoted} {verb} en los datos de tu negocio. Escríbelo de otra forma"
     if has_product:
         return f"{why} o agrégalo primero a la descripción de tu producto en Galería."
     return f"{why}."
@@ -484,9 +498,7 @@ def new_edit(
     said = _exclamations(design, content)
     if said > max(most, _exclamations(design, slide.spec["content"])):
         problems.append(ONE_EXCLAMATION_TEXT if most else NO_EXCLAMATIONS_TEXT)
-    joined = {
-        s: _joined(s, value) for s in design.slots.written if (value := _at(content, s.path))
-    }
+    joined = {s: _joined(s, value) for s in design.slots.written if (value := _at(content, s.path))}
     problems += text_edit.forbidden_words(joined.values(), kit)
     if not problems:
         unfit = _fit(design, slide.spec["content"], content, changed)
@@ -501,10 +513,8 @@ def new_edit(
         verdict = verdicts.texts[key]
         if verdict.accepted:
             continue
-        unproven = list(dict.fromkeys(c.text for c in verdict.claims if c.datum is None))
-        problems.append(
-            _unproven(names[slot.path], unproven or [text], has_product=bool(products))
-        )
+        claims = [c.text for c in verdict.claims if c.datum is None]
+        problems.append(_unproven(names[slot.path], text, claims, has_product=bool(products)))
     if problems:
         raise text_edit.TextEditRefused(" ".join(problems))
     spec = {**slide.spec, "content": content}

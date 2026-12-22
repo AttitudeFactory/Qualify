@@ -28,12 +28,13 @@ import hashlib
 import json
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from typing import Any
 
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.render.client import JobStatus, RemotionRenderClient, RenderServiceError
+from qualify_creative.render.layer_compose import _MAX_RENEWALS, _failed_before
 
 TEMPLATE_ID = "brand_still"
 TEMPLATE_VERSION = 1

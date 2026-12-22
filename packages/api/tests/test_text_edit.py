@@ -303,7 +303,7 @@ def test_only_a_missing_photo_is_said_to_be_gone(error: Exception, said: str) ->
 def test_off_no_image_is_offered(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QUALIFY_IMAGE_LAYER", raising=False)
     monkeypatch.delenv("QUALIFY_IMAGE_LAYER_TENANTS", raising=False)
-    assert text_edit.text_slides(None, tenant_id=TENANT, draft_id=DRAFT) == ()
+    assert text_edit.text_slides(None, None, tenant_id=TENANT, draft_id=DRAFT) == ()
 
 
 # -- approving without saying what was seen (m-25384385) -------------------------------
