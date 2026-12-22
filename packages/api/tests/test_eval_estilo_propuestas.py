@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from packages.api.tests import test_brand_style_rounds as offline
+from PIL import Image
 from qualify_creative.render.client import RemotionRenderClient
 
 from qualify_api import claude_tools
@@ -79,7 +80,7 @@ def test_the_split_is_fixed_and_every_case_can_be_judged(run: ModuleType) -> Non
 
 
 @pytest.mark.parametrize(
-    "args", [["--max-usd", "2.01"], ["--i-have-spend-authorization"], ["--split", "all"]]
+    "args", [["--max-usd", "2.61"], ["--i-have-spend-authorization"], ["--split", "all"]]
 )
 def test_bad_arguments_stop_before_paying(run: ModuleType, args: list[str]) -> None:
     with pytest.raises(SystemExit):
@@ -134,6 +135,36 @@ def test_real_businesses_come_from_a_file_outside_the_repo_and_only_on_dev(
             run.main(args)
 
 
+def test_a_photo_the_product_would_refuse_stops_the_run_before_paying(
+    run: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    case, images = run.load_cases("dev")[0], _images(run, tmp_path / "images")
+    side = run.MIN_PHOTO_SIDE
+    photo = run.case_images(images, case)[1]
+    Image.new("RGB", (side, side * 2)).save(photo, "JPEG")
+    assert run.too_small(images, [case]) == []  # the product's own minimum, not a stricter one
+    Image.new("RGB", (side - 1, side * 2)).save(photo, "JPEG")
+    claude = offline.Claude()
+    args = ["--images", str(images), "--out", str(tmp_path / "out")]
+    with pytest.raises(SystemExit):
+        run.main(
+            [*args, "--i-have-spend-authorization"],
+            draw=offline.Render(),
+            client=lambda _key: claude,
+        )
+    assert f"{side - 1}x{side * 2}" in capsys.readouterr().err
+    assert not claude.calls and _purse(run).spent == 0
+
+
+def test_two_proposals_are_needed_to_compare_them(run: ModuleType, tmp_path: Path) -> None:
+    claude = offline.Claude()
+    claude.answer = offline.ApiError(400)  # no proposal at all
+    summary = _paid(run, tmp_path, claude)
+    assert run.least_distinct([{}]) == summary["least_distinct"] == "no aplica"
+    assert {c["least_distinct"] for c in summary["by_case"]} == {"no aplica"}
+    assert all(c["valid"] == 0 and c["photos_px"] for c in summary["by_case"])
+
+
 def test_it_never_writes_inside_the_repo_nor_pays_without_the_images(
     run: ModuleType, tmp_path: Path
 ) -> None:
@@ -171,9 +202,9 @@ def test_the_cap_counts_every_run_whatever_its_folder(run: ModuleType, tmp_path:
     claude = offline.Claude()
     for n in range(8):
         summary = _paid(run, tmp_path, claude, folder=f"out-{n}")
-    # a round starts only with US$0.50 left: after the seventh there is less
-    assert len(claude.calls) == 7 and summary["rounds"] == 0 and not summary["complete"]
-    assert Decimal("1.50") < Decimal(summary["every_run_usd"]) <= run.TOTAL_CAP_USD
+    # a round starts only with US$0.50 left: after the tenth there is less
+    assert len(claude.calls) == 10 and summary["rounds"] == 0 and not summary["complete"]
+    assert Decimal("2.10") < Decimal(summary["every_run_usd"]) <= run.TOTAL_CAP_USD
 
 
 def test_a_lower_cap_also_counts_what_other_runs_spent(run: ModuleType, tmp_path: Path) -> None:

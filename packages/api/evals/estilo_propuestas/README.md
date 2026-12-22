@@ -45,6 +45,18 @@ una en cada ronda; 5, 6, 7, 8 y 9, igual. Con 8 candidatas dev solo muestra fall
 Aparte de los límites, cada propuesta se mira a tamaño completo y a 360 px, y se separa el **fallo duro** (texto cruzado o
 cortado, algo inventado, ilegible) de lo que es **gusto**.
 
+### Decisiones del 2026-12-22, después de dev 1 y antes de la segunda ronda
+
+1. **Los arreglos de la petición y de la revisión de textos van en otro PR.** Test sigue cerrado.
+2. **Tope: US$2,60** (antes US$2,00). Ya van US$0,51; alcanza para otra ronda de dev (~US$0,51) y un test (~US$1,02).
+3. **Las fotos se aceptan con la regla del producto:** 600 px de lado corto (`MIN_PHOTO_SIDE`), no 1.000, para medir lo que
+   los dueños usarán de verdad. Una más pequeña detiene la corrida antes de pagar. El tamaño sale junto a cada resultado
+   (`photos_px`, en `results` y en `by_case` del informe), no en la hoja de quien revisa.
+4. **`least_distinct` dice «no aplica»** en una ronda con menos de dos candidatas válidas: no hay par que comparar. La
+   condición 5 se mira en las demás; las que faltaron ya cuentan en la 3.
+5. **Cifras del precio pegadas (se vio en Anton):** es **fallo duro** (`precio_mal` = 1) si a 360 px de ancho alguna cifra
+   no se distingue. Si todas se distinguen, es **gusto**: `precio_mal` = 0 y se anota en `nota`.
+
 ## Dev y test
 
 **Dev** (2 negocios) sirve para ajustar la petición y las reglas. Con `--cases <archivo>` dev usa negocios reales que
@@ -62,8 +74,8 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 ```
 
 - **Costo [H]:** ~US$0,24 por ronda (SISVIS-003: US$0,225–0,260), más ~US$0,002 de la revisión de sus
-  textos con Haiku. Dev ~US$0,48, test ~US$0,97, las dos ~US$1,45.
-- **Tope: US$2,00 para todas las corridas juntas**, sea cual sea la `--out` o la copia del repo.
+  textos con Haiku. Medido en dev 1: US$0,255 por ronda. Dev ~US$0,51, test ~US$1,02.
+- **Tope: US$2,60 para todas las corridas juntas**, sea cual sea la `--out` o la copia del repo.
   `~/.qualify-evals/estilo_propuestas.jsonl` anota el máximo de cada llamada antes de enviarla y lo que
   costó después: una llamada interrumpida cuenta por su cotización. Una ronda no empieza si su guardia de
   US$0,50 no cabe. Si ese archivo falta, no se puede leer o pierde líneas, **no se gasta nada**. Se
@@ -72,7 +84,7 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 - Lo de cada ronda queda en `<out>/<caso>/<ronda>/`: repetir una `--out` nunca usa la revisión ni los
   dibujos de otra ronda.
 - **Imágenes**, fuera del repo: `<caso>/logo.png` y `<caso>/<n>.jpg`, una por producto en el orden de
-  `cases.json`. Fotos de mínimo 1.000 px de lado corto, sin texto ni caras encima. En los casos con
+  `cases.json`. Fotos de mínimo 600 px de lado corto, como pide el producto, sin texto ni caras encima. En los casos con
   `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.
 - Necesita el servicio de render en el puerto 3200, **construido desde este mismo commit**: con uno
   anterior, el control descarta todo lo dibujado, ya pagado. Antes de pagar se comprueba que responda y
@@ -87,7 +99,7 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 `revision-<split>.csv` trae una fila por propuesta guardada, con su nombre, sus textos y sus tres
 imágenes. El nombre también cuenta para `invento`. Llena `invento`,
 `precio_mal` y `publicable` con 1 o 0. «Publicable» quiere decir que el dueño la pondría hoy en sus
-redes sin tocarla. Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por
+redes sin tocarla. `precio_mal` también es 1 si a 360 px de ancho alguna cifra del precio no se distingue. Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por
 una palabra que sí estaba bien es una regla por corregir, y se anota.
 
 `textos-<split>.csv` trae cada etiqueta y cada nombre sueltos, en orden al azar y sin su negocio. En `marca`, 1 si la
@@ -107,7 +119,7 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
   nombre no se dibuja en ninguna pieza.
 - **2 de 8 las descartó el contraste**, y la petición no lo advierte: una etiqueta `plain` se pinta con `fill`, no con `ink`
   (salió invisible: bien descartada); y `outline_second` pide 4,5:1 donde la petición dice 3:1 para la segunda línea.
-- `least_distinct` dice 5 sin ninguna candidata guardada: ese número no vale cuando no hay al menos dos.
+- `least_distinct` decía 5 sin ninguna candidata guardada. Ahora dice «no aplica».
 - **Dibujos de diagnóstico, gratis, fuera del veredicto:** las ocho se dibujaron saltándose lo que las descartó, también con
   un nombre de más de 50 caracteres. Las 48 imágenes pasan el control del dibujo, sin textos cruzados ni nombres cortados. Ese
   control no ve que en Anton las cifras del precio salen pegadas.

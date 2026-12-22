@@ -38,18 +38,19 @@ from qualify_api import claude_tools
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_round_ai as ai
 from qualify_api.creative import brand_style_rounds as br
-from qualify_api.creative.brand_style_samples import Material, SamplePhoto
+from qualify_api.creative.brand_style_samples import MIN_PHOTO_SIDE, Material, SamplePhoto
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND, SEEDREAM_PRO_POOL
 from qualify_api.creative.worker.executor import SUCCEEDED, JobContext
 from qualify_api.evals.ledger import Purse
 
 HERE = Path(__file__).parent
 #: Every run together, ever.
-TOTAL_CAP_USD = Decimal("2.00")
+TOTAL_CAP_USD = Decimal("2.60")
 LEDGER = "estilo_propuestas"
 EXPECTED_USD = Decimal("0.24")
 TENANT = UUID("a0000000-0000-4000-8000-0000250425e0")
-TRAITS = 5
+#: `least_distinct` of a round with fewer than two valid proposals: there is no pair.
+NO_PAIR = "no aplica"
 #: Errors of the render a round forgives, and the wait after each.
 MAX_HICCUPS = 5
 HICCUP_SECONDS = 5.0
@@ -178,10 +179,28 @@ def traits(doc: dict[str, Any]) -> tuple[str, ...]:
     )
 
 
-def least_distinct(docs: list[dict[str, Any]]) -> int:
+def photo_sizes(images: Path, case: dict[str, Any]) -> list[str]:
+    """`<width>x<height>` of each product photo, in the order of the case."""
+    sizes = [image_size(path.read_bytes()) for path in case_images(images, case)[1:]]
+    return [f"{width}x{height}" for width, height in sizes]
+
+
+def too_small(images: Path, cases: list[dict[str, Any]]) -> list[str]:
+    """The photos the product itself refuses, by its own minimum."""
+    return [
+        f"{case['id']}/{n}.jpg {size}"
+        for case in cases
+        for n, size in enumerate(photo_sizes(images, case), 1)
+        if min(map(int, size.split("x"))) < MIN_PHOTO_SIDE
+    ]
+
+
+def least_distinct(docs: list[dict[str, Any]]) -> int | str:
     """In how many of the five traits the two most alike proposals differ."""
+    if len(docs) < 2:
+        return NO_PAIR
     pairs = combinations([traits(d) for d in docs], 2)
-    return min((sum(a != b for a, b in zip(x, y, strict=True)) for x, y in pairs), default=TRAITS)
+    return min((sum(a != b for a, b in zip(x, y, strict=True)) for x, y in pairs))
 
 
 def run_case(
@@ -235,7 +254,7 @@ def run_case(
         brand_style_round_id=one.id,
     )
     row: dict[str, Any] = {"case": case["id"], "split": case["split"], "error": None}
-    row["round"] = str(one.id)
+    row |= {"round": str(one.id), "photos_px": photo_sizes(images, case)}
     started = time.monotonic()
     try:
         task = executor.submit(job)
@@ -276,6 +295,7 @@ def report(rows: list[dict[str, Any]], cases: int, purse: Purse) -> dict[str, An
     asked = br.REQUESTED_N * len(rows)
     valid = sum(len(r["accepted"]) for r in rows)
     costs = [Decimal(r["cost_usd"]) for r in rows]
+    alike = [r["least_distinct"] for r in rows if len(r["accepted"]) > 1]
     return {
         "prompt_version": PROPOSALS_PROMPT_VERSION,
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -283,7 +303,16 @@ def report(rows: list[dict[str, Any]], cases: int, purse: Purse) -> dict[str, An
         "rounds": len(rows),
         "valid": f"{valid}/{asked}",
         "valid_share": round(valid / asked, 3) if asked else None,
-        "least_distinct": min((r["least_distinct"] for r in rows), default=None),
+        "least_distinct": min(alike, default=NO_PAIR),
+        "by_case": [
+            {
+                "case": r["case"],
+                "photos_px": r.get("photos_px"),
+                "valid": len(r["accepted"]),
+                "least_distinct": r["least_distinct"] if len(r["accepted"]) > 1 else NO_PAIR,
+            }
+            for r in rows
+        ],
         "cost_usd_max": str(max(costs, default=Decimal(0))),
         "cost_usd_mean": str(round(sum(costs, Decimal(0)) / len(costs), 4)) if costs else None,
         "call_seconds": [r.get("call_seconds") for r in rows],
@@ -388,6 +417,8 @@ def main(
     gone = [str(p) for c in cases for p in case_images(args.images, c) if not p.exists()]
     if gone:
         parser.error(f"missing images: {', '.join(gone)}")
+    if small := too_small(args.images, cases):
+        parser.error(f"photos under {MIN_PHOTO_SIDE} px, as the product: {', '.join(small)}")
     ready = ready or (ai._render_ready(args.render_url) if draw is None else lambda: True)
     if not ready():  # before paying
         parser.error(f"the render service at {args.render_url} cannot draw yet")
@@ -439,7 +470,10 @@ def _run(
             rows.append(row)
             with results.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-            print(f"{case['id']}: {row['status']} {len(row['accepted'])}/4 US${row['cost_usd']}")
+            print(
+                f"{case['id']}: {row['status']} {len(row['accepted'])}/4 US${row['cost_usd']}, "
+                f"photos {' '.join(row['photos_px'])}"
+            )
     finally:
         claude_tools.configure_consumption_sink(None)
         rows = [r for r in rows if r["prompt_version"] == PROPOSALS_PROMPT_VERSION]
