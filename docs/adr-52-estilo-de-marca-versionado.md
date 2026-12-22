@@ -399,9 +399,9 @@ Completa lo de arriba; donde no coincide, vale esto. Las diferencias de regla sa
   reemplazo («Dejar de usarlo») y `rejected` · `retired → approved` (el dueño cambió de opinión, sin
   llamada nueva). Sigue habiendo un solo aprobado por foto. Aprobar vuelve a leer el estado y que la
   foto exista, con la fila de la foto bloqueada; si no, se niega.
-- **Un estado más del trabajador:** `failed → ready`. Si el contorno tampoco sirve, el dueño ve el
-  mejor de los recortes por clave rechazados, no el último, siempre que la clave no se vea a través
-  del producto.
+- **Un estado más del trabajador:** `failed → ready`. Si ninguna clave da un recorte que pase la
+  regla, el dueño ve el mejor de los rechazados, no el último, siempre que la clave no se vea a
+  través del producto.
 - **`object_key` es la imagen que el dueño mira, en los dos métodos.** Del contorno también se guarda
   una vista previa; la pieza se dibuja con la foto real y `outline`, más `photo_width` y
   `photo_height`.
@@ -426,11 +426,18 @@ Completa lo de arriba; donde no coincide, vale esto. Las diferencias de regla sa
 - **Tope diario: 25 fotos por negocio** (día del negocio), subidas o pedidas. El segundo intento y el
   contorno de una misma foto no cuentan aparte. Lo que pase del tope no se recorta solo; el dueño
   puede pedirlo al día siguiente.
-- **Costo por foto:** US$0,045; con segundo intento y contorno, ~US$0,11, y nunca más de US$0,17 (la
-  suma de sus cotizaciones). Con el tope, un negocio no pasa de ~US$4 al día. Ningún paso se paga dos
-  veces: el sello `vendor_request_started_at` se escribe antes de cada llamada.
-- **Un solo tipo de trabajo** (`product_cutout`) para los dos métodos, en la cola de Seedream. Si el
-  interruptor se apaga con trabajos en espera, terminan sin pagar.
+- **Costo por foto:** US$0,045; con segundo intento, US$0,09. El tope cuenta fotos nuevas: 25 en un
+  día son como mucho ~US$2,25, pero no es un techo diario, porque el segundo intento pedido hoy para
+  una foto de días anteriores no cuenta. Ningún paso se paga dos veces: el sello `vendor_request_started_at` se escribe
+  antes de cada llamada.
+- **Un solo tipo de trabajo** (`product_cutout`), en la cola de Seedream. Si el interruptor se apaga
+  con trabajos en espera, terminan sin pagar.
+- **El contorno queda retirado** *(decisión del fundador, 2026-12-22, m-25388106)*: falló en las 12
+  fotos de RECORTE-005. No se abre ni se paga ninguno; «Probar de otra forma» es la otra clave, solo
+  si no se ha probado y la regla aceptó el primer recorte. Si esa otra clave es magenta sobre un
+  producto morado, termina sin pagar. Si la otra forma no da nada, el primer recorte vuelve a
+  `ready` (`rejected → ready`) para que el dueño decida. Las filas `claude_outline` ya guardadas
+  siguen sirviendo (se usan, se aprueban, se rechazan).
 - **`QUALIFY_BRAND_STYLE`:** `on`, o una lista de UUID de **negocios** (`tenant_id`). Cualquier otro
   valor, o una lista con una entrada que no sea UUID, es apagado. Se lee solo en `brand_style_enabled`.
 

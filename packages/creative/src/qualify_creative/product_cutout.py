@@ -2,29 +2,26 @@
 network, no database. Measured in RECORTE-002/003 (spike m-25042530) and, on photos nobody
 had seen, in RECORTE-004 (m-25192168), whose findings are `recorte-key-3`.
 
-Two ways, in this order:
+**By key colour** (`seedream_key`): Seedream 5.0 pro repeats the product alone on a flat
+key colour (prompt `recorte-foto-v2`, 1K, US$0.045) and `cut` removes that colour in numpy,
+the stickers' path (`seasonal.kawaii`: Pillow only decodes and encodes). What this adds to
+the stickers' key:
 
-- **By key colour** (`seedream_key`): Seedream 5.0 pro repeats the product alone on a flat
-  key colour (prompt `recorte-foto-v2`, 1K, US$0.045) and `cut` removes that colour in
-  numpy, the stickers' path (`seasonal.kawaii`: Pillow only decodes and encodes). What this
-  adds to the stickers' key:
+- **the key is chosen** (`choose_key`): green; magenta when more than 2 % of the centre of
+  the photo is saturated green (a green bottle would be eaten); never blue (6 of 12 failed);
+- **painted shadows** in a darker tone of the key go too, where they touch the border;
+- **the edge follows the key colour**: soft pixels are un-mixed from it, and in a 2 px band
+  its tint is taken off (`kawaii` corrects magenta only, and only on soft pixels);
+- **the edge is feathered and loose specks go** (`_softened`, `_without_specks`): taking a
+  painted shadow out leaves a serrated edge;
+- **the result is judged** (`judge_cut`): refused when Seedream did not paint the key, or
+  when over `KEY_LEFT_MAX` of the visible product still has the key's tone. Then ONE more
+  try with the other key, unless that key would eat the product or the key shows THROUGH it
+  (clear glass).
 
-  - **the key is chosen** (`choose_key`): green; magenta when more than 2 % of the centre of
-    the photo is saturated green (a green bottle would be eaten); never blue (6 of 12 failed);
-  - **painted shadows** in a darker tone of the key go too, where they touch the border;
-  - **the edge follows the key colour**: soft pixels are un-mixed from it, and in a 2 px band
-    its tint is taken off (`kawaii` corrects magenta only, and only on soft pixels);
-  - **the edge is feathered and loose specks go** (`_softened`, `_without_specks`): taking a
-    painted shadow out leaves a serrated edge;
-  - **the result is judged** (`judge_cut`): refused when Seedream did not paint the key, or
-    when over `KEY_LEFT_MAX` of the visible product still has the key's tone. Then ONE more
-    try with the other key, unless that key would eat the product or the key shows THROUGH it
-    (clear glass): those go to the outline.
-
-- **By outline** (`claude_outline`, the second way): Claude writes one closed polygon per
-  object and the real photo is masked by them. Remotion draws the piece from the photo and
-  the polygons (`product.outline` of `brand_still`); `outline_cut` makes the image the owner
-  looks at before approving.
+`Outline` is the shape of the rows of the retired outline way (`claude_outline`, m-25388106):
+Remotion still draws an approved one from the photo and its polygons (`product.outline` of
+`brand_still`).
 """
 
 from __future__ import annotations
@@ -33,7 +30,6 @@ import io
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -104,21 +100,13 @@ PURPLE_CENTRE_MAX = 0.10
 #: A label's purple is less saturated than a painted key: a looser tone than `TONE_SHARE`.
 PURPLE_SHARE = 0.20
 
-#: The outline: the photo's largest side for Claude, and what an answer may hold.
-OUTLINE_MAX_SIDE = 1568
-OUTLINE_PREVIEW_SIDE = 1280
-OUTLINE_MIN_AREA = 0.002
-OUTLINE_MAX_POLYGONS = 40
-OUTLINE_MAX_POINTS = 400
-
 #: Failure codes (`product_media_cutouts.fail_reason`).
 UNREADABLE_IMAGE = "unreadable_image"
 NO_PRODUCT = "no_product"
 BACKGROUND_NOT_KEY = "background_not_key"
 KEY_LEFT = "key_left"
-#: The product has the tone of both keys: no paid call, straight to the outline.
+#: The product has the tone of both keys: no paid call, the photo stays whole.
 NO_KEY = "no_key"
-BAD_OUTLINE = "bad_outline"
 
 
 class CutoutError(Exception):
@@ -140,7 +128,7 @@ class ProductCut:
     coverage: float
     #: Where the product was in the source image: left, top, right, bottom, 0 to 1.
     bbox: tuple[float, float, float, float]
-    #: Share of the visible product that still has the key's tone (None: cut by outline).
+    #: Share of the visible product that still has the key's tone (None when not measured).
     key_left: float | None = None
     background: tuple[int, int, int] | None = None
 
@@ -198,7 +186,7 @@ def key_allowed(photo: Image.Image, key: str) -> bool:
 
 def choose_key(photo: Image.Image) -> str | None:
     """Green; magenta when the product itself is saturated green; None when it is purple too
-    (`NO_KEY`: the outline). Never blue."""
+    (`NO_KEY`: the photo stays whole). Never blue."""
     return next((key for key in (KEY_GREEN, KEY_MAGENTA) if key_allowed(photo, key)), None)
 
 
@@ -408,7 +396,7 @@ class CutVerdict:
     cut: ProductCut | None
     #: None: it may be shown to the owner. Else a failure code.
     problem: str | None = None
-    #: The key worth ONE more try; None: go to the outline.
+    #: The key worth ONE more try; None: none is.
     retry_key: str | None = None
 
 
@@ -434,7 +422,7 @@ def judge_cut(photo: Image.Image | bytes, vendor_image: bytes, key: str) -> CutV
 
 
 def best_attempt(key_left: Sequence[float | None]) -> int | None:
-    """Which refused attempt to keep in case the outline gives nothing either: the one that
+    """Which refused attempt to show the owner when no key gave a good one: the one that
     kept less of its key, the first on a tie, never simply the last (RECORTE-004: the second
     try spoiled a good cut). None: nothing was cut, or the key shows through all of them."""
     usable = [(left, i) for i, left in enumerate(key_left) if left is not None]
@@ -443,84 +431,6 @@ def best_attempt(key_left: Sequence[float | None]) -> int | None:
     return min(usable)[1]
 
 
-# --- the outline ------------------------------------------------------------------------
+# --- the retired outline way -------------------------------------------------------------
 
 Outline = tuple[tuple[tuple[float, float], ...], ...]
-
-
-def outline_photo_jpeg(photo: Image.Image) -> bytes:
-    """What Claude looks at: the upright photo at its largest useful side."""
-    small = photo.convert("RGB")
-    small.thumbnail((OUTLINE_MAX_SIDE, OUTLINE_MAX_SIDE), Image.Resampling.LANCZOS)
-    buf = io.BytesIO()
-    small.save(buf, format="JPEG", quality=88)
-    return buf.getvalue()
-
-
-def _area(points: Sequence[tuple[float, float]]) -> float:
-    pairs = zip(points, [*points[1:], points[0]], strict=True)
-    return 0.5 * abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in pairs))
-
-
-def validate_outline(answer: Any) -> Outline:
-    """The usable polygons of a model's answer: coordinates clamped to the photo, at least 3
-    points and `OUTLINE_MIN_AREA`. None left, or numbers that are not numbers: refused."""
-    outline: list[tuple[tuple[float, float], ...]] = []
-    try:
-        for polygon in answer["polygons"][:OUTLINE_MAX_POLYGONS]:
-            points = tuple(
-                (
-                    round(min(max(float(point["x"]), 0.0), 1.0), 5),
-                    round(min(max(float(point["y"]), 0.0), 1.0), 5),
-                )
-                for point in polygon["points"][:OUTLINE_MAX_POINTS]
-            )
-            if any(value != value for point in points for value in point):
-                raise ValueError("not a number")
-            if len(points) >= 3 and _area(points) >= OUTLINE_MIN_AREA:
-                outline.append(points)
-    except (KeyError, TypeError, ValueError) as exc:
-        raise CutoutError(BAD_OUTLINE, type(exc).__name__) from exc
-    if not outline:
-        raise CutoutError(BAD_OUTLINE, "no usable polygon")
-    return tuple(outline)
-
-
-def _inside(points: Sequence[tuple[float, float]], h: int, w: int) -> np.ndarray:
-    """Which of h×w pixel centres are inside the polygon (winding number, as SVG fills)."""
-    turns = np.zeros((h, w + 1), dtype=np.int32)
-    rows = np.arange(h) + 0.5
-    for (x0, y0), (x1, y1) in zip(points, [*points[1:], points[0]], strict=True):
-        ax, ay, bx, by = x0 * w, y0 * h, x1 * w, y1 * h
-        if ay == by:
-            continue
-        hit = np.nonzero((rows >= min(ay, by)) & (rows < max(ay, by)))[0]
-        x = ax + (rows[hit] - ay) * (bx - ax) / (by - ay)
-        start = np.clip(np.ceil(x - 0.5), 0, w).astype(int)
-        np.add.at(turns, (hit, start), 1 if by > ay else -1)
-    return np.cumsum(turns, axis=1)[:, :w] != 0
-
-
-def outline_cut(photo: Image.Image, outline: Outline) -> ProductCut:
-    """The real photo masked by the polygons, at most `OUTLINE_PREVIEW_SIDE` px: what the
-    owner compares with the original. The piece itself is masked by Remotion."""
-    small = photo.convert("RGB")
-    small.thumbnail((OUTLINE_PREVIEW_SIDE, OUTLINE_PREVIEW_SIDE), Image.Resampling.LANCZOS)
-    rgb = np.asarray(small, dtype=np.uint8)
-    h, w = rgb.shape[:2]
-    mask = np.zeros((h * 2, w * 2), dtype=bool)
-    for polygon in outline:
-        mask |= _inside(polygon, h * 2, w * 2)
-    alpha = mask.reshape(h, 2, w, 2).mean(axis=(1, 3))  # 2×2 samples per pixel: a soft edge
-    coverage = float((alpha > 0.5).mean())
-    if coverage <= 0:
-        raise CutoutError(BAD_OUTLINE, "empty mask")
-    rgba = np.dstack([rgb, (alpha * 255).round().astype(np.uint8)])
-    image, bbox = _trimmed(rgba)
-    return ProductCut(
-        data=lossless_webp(image),
-        width=image.width,
-        height=image.height,
-        coverage=round(coverage, 4),
-        bbox=bbox,
-    )

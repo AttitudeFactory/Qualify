@@ -60,19 +60,8 @@ REPO = cutouts.PostgresCutoutRepository()
 
 def _ready(cutout: cutouts.Cutout, *, key: str = "green") -> None:
     """What the worker leaves after a paid call."""
-    if cutout.is_outline:
-        assert REPO.start_request(TENANT, cutout.id, at=NOW, key_color=None)
-        _service().note_paid(
-            TENANT,
-            cutout.id,
-            cost_usd=Decimal("0.014"),
-            vendor_request_id="x",
-            outline=(((0.1, 0.1), (0.9, 0.1), (0.5, 0.9)),),
-            photo_size=(1080, 1350),
-        )
-    else:
-        assert REPO.start_request(TENANT, cutout.id, at=NOW, key_color=key)
-    raw = None if cutout.is_outline else ai.ProductCutoutExecutor._key(cutout, 2)  # noqa: SLF001
+    assert REPO.start_request(TENANT, cutout.id, at=NOW, key_color=cutout.key_color or key)
+    raw = ai.ProductCutoutExecutor._key(cutout, 2)  # noqa: SLF001
     view = ai.ProductCutoutExecutor._key(cutout, 1)  # noqa: SLF001
     assert _service().mark_ready(TENANT, cutout.id, object_key=view, raw_object_key=raw, cut=CUT)
 
@@ -157,9 +146,40 @@ def test_the_row_reads_back_whole(owner: tuple[UUID, UUID]) -> None:
     second = REPO.list_brand(TENANT, owner[0])[0][1][-1]
     _ready(second)
     kept = REPO.get(TENANT, second.id)
-    assert kept is not None and kept.outline == (((0.1, 0.1), (0.9, 0.1), (0.5, 0.9)),)
-    assert (kept.photo_width, kept.photo_height) == (1080, 1350)
+    assert kept is not None and (kept.attempt, kept.key_color) == (2, "magenta")
     assert kept.creation_charge_id is None
+
+
+def test_a_row_of_the_retired_outline_reads_back_and_is_approved(
+    owner: tuple[UUID, UUID],
+) -> None:
+    brand, user = owner
+    media, cutout = _new(brand)
+    old = replace(
+        cutout,
+        id=uuid4(),
+        version=2,
+        method=cutouts.METHOD_OUTLINE,
+        trigger=cutouts.TRIGGER_SECOND_WAY,
+        request_key=f"{media}:2",
+    )
+    shape = (((0.1, 0.1), (0.9, 0.1), (0.5, 0.9)),)
+    with REPO.on_photo(TENANT, brand, media) as tx:
+        tx.insert_with_job(old)
+        tx.save(
+            replace(
+                old,
+                status=cutouts.READY,
+                object_key=ai.ProductCutoutExecutor._key(old, 1),  # noqa: SLF001
+                outline=shape,
+                photo_width=1080,
+                photo_height=1350,
+            )
+        )
+    _service().approve(TENANT, brand, old.id, user)
+    used = _service().approved_cutout(TENANT, brand, media)
+    assert used is not None and used.outline == shape
+    assert (used.photo_width, used.photo_height) == (1080, 1350)
 
 
 def test_the_stamp_is_taken_once(owner: tuple[UUID, UUID]) -> None:

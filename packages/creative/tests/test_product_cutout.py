@@ -194,7 +194,7 @@ def test_a_green_and_purple_product_has_no_key() -> None:
     assert pc.choose_key(Image.fromarray(photo)) is None
 
 
-def test_clear_glass_goes_straight_to_the_outline() -> None:
+def test_clear_glass_gets_no_second_key() -> None:
     verdict = pc.judge_cut(_photo(), _with_key_inside(60), pc.KEY_GREEN)  # 36 %
     assert verdict.problem == pc.KEY_LEFT and verdict.retry_key is None
 
@@ -234,57 +234,6 @@ def test_bytes_that_are_not_an_image_are_refused() -> None:
     with pytest.raises(pc.CutoutError) as error:
         pc.cut(b"no", pc.KEY_GREEN)
     assert error.value.code == pc.UNREADABLE_IMAGE
-
-
-# --- the outline ---
-
-
-def _answer(*polygons: list[tuple[float, float]]) -> dict[str, object]:
-    return {
-        "polygons": [{"label": "x", "points": [{"x": x, "y": y} for x, y in p]} for p in polygons]
-    }
-
-
-SQUARE = [(0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)]
-
-
-def test_the_outline_masks_the_real_photo() -> None:
-    photo = Image.fromarray(_scene((240, 240, 240)).astype(np.uint8))
-    result = pc.outline_cut(photo, pc.validate_outline(_answer(SQUARE)))
-    rgba = _rgba(result)
-    assert result.key_left is None and result.coverage == pytest.approx(0.25, abs=0.01)
-    assert tuple(rgba[rgba.shape[0] // 2, rgba.shape[1] // 2]) == (*RED, 255)
-    assert rgba[0, 0, 3] == 0
-
-
-def test_overlapping_polygons_in_any_direction_add_up() -> None:
-    photo = Image.new("RGB", (200, 200), RED)
-    reverse = [(0.5, 0.5), (0.5, 0.9), (0.9, 0.9), (0.9, 0.5)]
-    result = pc.outline_cut(photo, pc.validate_outline(_answer(SQUARE, reverse)))
-    assert result.coverage == pytest.approx(0.25 + 0.16 - 0.0625, abs=0.01)
-
-
-def test_the_outline_is_clamped_and_small_scraps_are_dropped() -> None:
-    outline = pc.validate_outline(
-        _answer([(-1, 0), (2, 0), (0.5, 3)], [(0, 0), (0.01, 0), (0, 0.01)], [(0, 0), (1, 1)])
-    )
-    assert outline == (((0.0, 0.0), (1.0, 0.0), (0.5, 1.0)),)
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        {},
-        {"polygons": []},
-        {"polygons": [{"points": [{"x": "a", "y": 0}]}]},
-        _answer([(float("nan"), 0), (1, 0), (1, 1)]),
-        None,
-    ],
-)
-def test_an_unusable_outline_is_refused(answer: object) -> None:
-    with pytest.raises(pc.CutoutError) as error:
-        pc.validate_outline(answer)
-    assert error.value.code == pc.BAD_OUTLINE
 
 
 def test_a_turned_photo_is_read_upright() -> None:

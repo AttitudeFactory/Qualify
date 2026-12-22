@@ -128,7 +128,7 @@ def production_executors() -> dict[str, JobExecutor]:
                 KIND_STICKER_CHARACTER: production_character_executor,
                 # m-25129385: the business characters' options ride the same pool
                 q.KIND_BUSINESS_CHARACTER: production_business_character_executor,
-                # m-25042551: the cutouts of the product photos, and their outlines
+                # m-25042551: the cutouts of the product photos
                 q.KIND_PRODUCT_CUTOUT: production_cutout_executor,
             },
         ),

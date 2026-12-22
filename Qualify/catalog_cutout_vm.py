@@ -21,7 +21,7 @@ _CATALOG_PATH: Final = "/catalog"
 _NOT_KEPT: Final = (ONE_PARAM, QUEUE_PARAM, "producto", "flujo", "paso")
 SLOW_AFTER_S: Final = 120
 
-WORKING_STATES: Final = frozenset({pc.STATE_WORKING, pc.STATE_SECOND_WORKING})
+WORKING_STATES: Final = frozenset({pc.STATE_WORKING})
 DECIDE_STATES: Final = frozenset(
     {pc.STATE_READY, pc.STATE_SECOND_READY, pc.STATE_APPROVED, pc.STATE_REJECTED}
 )
@@ -37,6 +37,10 @@ COMPARE: Final = (
     "Quitamos el fondo para mostrar solo tu producto. Compara las dos: si cambió o quedó "
     "algo del fondo, no uses la foto sin fondo; seguiremos con tu foto completa."
 )
+OTHER_WAY_FAILED: Final = (
+    "No pudimos hacer otra versión sin fondo. Esta es la de antes: puedes usarla o seguir "
+    "con tu foto completa."
+)
 SECOND_READY: Final = (
     "Esta vez le quitamos el fondo a tu foto tal como es. El borde puede quedar menos fino."
 )
@@ -46,7 +50,6 @@ WORKING_ONE: Final = (
 )
 WORKING_SEVERAL: Final = "Estamos quitando el fondo de tus fotos. Puedes salir y volver después."
 WORKING_SLOW: Final = "Está tardando más de lo normal. Puedes salir y volver después."
-WORKING_SECOND: Final = "Estamos quitando el fondo de otra forma. Tarda unos segundos."
 NOTHING_WORKED: Final = (
     "No pudimos quitar el fondo de esta foto. Usaremos tu foto completa, con el marco de tu marca."
 )
@@ -133,6 +136,7 @@ class CutoutVM:
     cutout_id: str = ""
     cutout_src: str = ""  # a view path, only for the photo on screen
     can_try_other_way: bool = False
+    other_way_failed: bool = False  # the earlier cut is back: the other way gave nothing
     can_request: bool = False
     slow: bool = False  # working for over two minutes
 
@@ -150,6 +154,7 @@ def build_cutout_vm(view: Any, *, now: datetime, cutout_src: str = "") -> Cutout
         cutout_id=str(view.cutout.id) if view.cutout is not None else "",
         cutout_src=cutout_src,
         can_try_other_way=view.can_try_other_way,
+        other_way_failed=view.other_way_failed,
         can_request=view.can_request,
         slow=since is not None and (now - since).total_seconds() > SLOW_AFTER_S,
     )
@@ -180,11 +185,9 @@ def tile_kind(photo: CutoutVM) -> str:
     return TILE_REQUEST
 
 
-def working_text(photo_state: str, *, several: bool, slow: bool) -> str:
+def working_text(*, several: bool, slow: bool) -> str:
     if slow:
         return WORKING_SLOW
-    if photo_state == pc.STATE_SECOND_WORKING:
-        return WORKING_SECOND
     return WORKING_SEVERAL if several else WORKING_ONE
 
 
@@ -193,13 +196,15 @@ def body_text(photo: CutoutVM, *, ended: str, several: bool) -> str:
     if ended:
         return _END_TEXT.get(ended, "")
     if photo.state in WORKING_STATES:
-        return working_text(photo.state, several=several, slow=photo.slow)
+        return working_text(several=several, slow=photo.slow)
     if photo.state == pc.STATE_SECOND_READY:
         return SECOND_READY
     if photo.state == pc.STATE_APPROVED:
         return KEPT_PIECES
     if photo.state == pc.STATE_NOTHING_WORKED:
         return NOTHING_WORKED
+    if photo.other_way_failed and photo.state == pc.STATE_READY:
+        return OTHER_WAY_FAILED
     return COMPARE if photo.state in DECIDE_STATES else ""
 
 
