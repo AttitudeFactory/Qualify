@@ -33,6 +33,9 @@ down_revision = "0205"
 branch_labels = None
 depends_on = None
 
+#: Never queue behind a long transaction while holding `creative_jobs` (as 0205).
+LOCK_TIMEOUT = "SET LOCAL lock_timeout = '5s'"
+
 _TABLE = "brand_style_rounds"
 _JOBS = "creative_jobs"
 _OLD_KINDS = (
@@ -63,6 +66,7 @@ _NEW_SUBJECT = _subject(
 
 
 def upgrade() -> None:
+    op.execute(LOCK_TIMEOUT)
     op.execute(f"""
     ALTER TABLE {_TABLE}
         ADD COLUMN inputs jsonb NOT NULL DEFAULT '{{}}'::jsonb,
@@ -93,6 +97,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(LOCK_TIMEOUT)
     op.execute(f"""
     DO $$
     BEGIN
