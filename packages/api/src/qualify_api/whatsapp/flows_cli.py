@@ -1,10 +1,12 @@
 """`just wa-flow-create`: publish a business's order form as a WhatsApp Flow (m-25379645).
 
     python -m qualify_api.whatsapp.flows_cli --tenant <uuid> [--phone <row id>]
-        [--publish] [--dry-run]
+        [--publish | --deprecate-replaced] [--dry-run]
 
-Calls Meta for real; a published Flow can be neither edited nor deleted. Exit 0 done,
-1 Meta or the Flow refused (nothing published), 4 usage / no WhatsApp number.
+Calls Meta for real; a published Flow can be neither edited nor deleted, and a deprecated one
+cannot come back. `--deprecate-replaced` (m-25379647) deprecates the forms replaced 7 or more
+days ago that no approved template or open campaign uses. Exit 0 done, 1 Meta or the Flow
+refused, 4 usage / no WhatsApp number.
 """
 
 from __future__ import annotations
@@ -13,15 +15,19 @@ import argparse
 import asyncio
 import json
 import sys
+from datetime import UTC, datetime
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select
 
+from qualify_api.whatsapp.campaigns import PostgresCampaignRepository
 from qualify_api.whatsapp.client import WhatsAppApiError, WhatsAppClient
 from qualify_api.whatsapp.flow_builder import load_default_spec
 from qualify_api.whatsapp.flows import (
     SENDABLE_FLOW_STATUSES,
+    CampaignListing,
+    Deprecation,
     FlowBusy,
     FlowService,
     OrderFlowResult,
@@ -102,16 +108,46 @@ def _report(result: OrderFlowResult, *, publish: bool, dry_run: bool) -> int:
     return EXIT_OK
 
 
+_OUTCOMES = {
+    "deprecated": "deprecated",
+    "already_deprecated": "was already deprecated at Meta; row updated",
+    "would_deprecate": "would deprecate",
+    "too_recent": "kept: replaced less than 7 days ago",
+    "replacement_unusable": "kept: its replacement cannot be sent",
+    "not_published": "kept: only a PUBLISHED Flow can be deprecated, this one is",
+    "template_in_use": "kept: used by approved template(s)",
+    "campaign_in_use": "kept: used by scheduled or running campaign(s)",
+    "failed": "Meta refused",
+}
+
+
+def _report_deprecations(results: list[Deprecation], *, dry_run: bool) -> int:
+    if dry_run:
+        print("dry run: nothing sent to Meta, nothing written")
+    if not results:
+        print("no replaced forms to deprecate")
+    for r in results:
+        detail = f": {', '.join(r.detail)}" if r.detail else ""
+        print(f"meta_flow_id={r.flow.meta_flow_id} {_OUTCOMES[r.outcome]}{detail}")
+    return EXIT_REFUSED if any(r.outcome == "failed" for r in results) else EXIT_OK
+
+
 def main(
     argv: list[str] | None = None,
     *,
     service: FlowService | None = None,
     templates: TemplateListing | None = None,
+    campaigns: CampaignListing | None = None,
+    now: datetime | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(prog="qualify_api.whatsapp.flows_cli", description=__doc__)
     parser.add_argument("--tenant", required=True, type=UUID, help="tenant id")
     parser.add_argument("--phone", type=UUID, help="whatsapp_phone_numbers row id")
-    parser.add_argument("--publish", action="store_true", help="publish (cannot be undone)")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--publish", action="store_true", help="publish (cannot be undone)")
+    action.add_argument(
+        "--deprecate-replaced", action="store_true", help="retire old forms (cannot be undone)"
+    )
     parser.add_argument("--dry-run", action="store_true", help="no Meta calls, no writes")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
@@ -119,15 +155,27 @@ def main(
     chosen = [n for n in numbers if args.phone is None or n[0] == args.phone]
     if len(chosen) != 1:
         if not numbers:
-            print("this business has no WhatsApp number; nothing created", file=sys.stderr)
+            print("this business has no WhatsApp number; nothing done", file=sys.stderr)
         else:
             why = "several numbers: pass --phone" if args.phone is None else "no such --phone"
-            print(f"{why}; nothing created", file=sys.stderr)
+            print(f"{why}; nothing done", file=sys.stderr)
             for row_id, _, display in numbers:
                 print(f"  {row_id}  {display}", file=sys.stderr)
         return EXIT_USAGE
 
     try:
+        if args.deprecate_replaced:
+            results = asyncio.run(
+                (service or production_service()).deprecate_replaced(
+                    tenant_id=args.tenant,
+                    connection_id=chosen[0][1],
+                    templates=templates or PostgresTemplateRepository(),
+                    campaigns=campaigns or PostgresCampaignRepository(),
+                    now=now or datetime.now(UTC),
+                    dry_run=args.dry_run,
+                )
+            )
+            return _report_deprecations(results, dry_run=args.dry_run)
         result = asyncio.run(
             (service or production_service()).ensure_order_flow(
                 tenant_id=args.tenant,
@@ -142,7 +190,7 @@ def main(
         print(f"Meta refused: {exc} {exc.error_data_details or ''}".rstrip(), file=sys.stderr)
         return EXIT_REFUSED
     except FlowBusy:
-        print("another run is publishing this number's form; try again", file=sys.stderr)
+        print("another run is working on this number's form; try again", file=sys.stderr)
         return EXIT_REFUSED
     return _report(result, publish=args.publish, dry_run=args.dry_run)
 

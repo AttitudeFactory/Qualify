@@ -7,9 +7,11 @@ data between runs does not collide.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -27,12 +29,14 @@ from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flows import (
     FlowBusy,
     FlowRecord,
+    FlowService,
     PostgresFlowRepository,
     has_order_flow,
     list_order_flows,
     load_order_flow_for_phone,
 )
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
+from qualify_api.whatsapp.templates import WabaRef
 
 pytestmark = pytest.mark.db
 
@@ -642,3 +646,48 @@ def test_order_flow_lock_refuses_a_second_holder(seeded) -> None:
                 pass
     with repo.order_flow_lock(**kwargs):
         pass
+
+
+def test_deprecating_replaced_forms_never_reaches_another_tenant(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    old, new = (
+        repo.save(_with_form(TENANT, waba, phone, h, flow_json=_FLOW_JSON, json_version="7.3"))
+        for h in ("old", "new")
+    )
+    for flow in (old, new):
+        repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    repo.take_over(tenant_id=TENANT, flow_id=new.id, phone_number_row_id=phone)
+    called: list[str] = []
+
+    class Meta:
+        async def deprecate_flow(self, flow_id: str) -> None:
+            called.append(flow_id)
+
+    class NoRows:
+        def list(self, **_: object) -> list[object]:
+            return []
+
+        def list_campaigns(self, **_: object) -> list[object]:
+            return []
+
+    async def clients(**_: object) -> Meta:
+        return Meta()
+
+    def run(tenant_id: UUID) -> list[str]:
+        # The same WABA and number for both: only RLS keeps tenant B out.
+        service = FlowService(repo, clients, lambda **_: WabaRef(waba, phone), chats=None)
+        results = asyncio.run(
+            service.deprecate_replaced(
+                tenant_id=tenant_id,
+                connection_id=uuid4(),
+                templates=NoRows(),
+                campaigns=NoRows(),
+                now=datetime.now(UTC) + timedelta(days=8),
+            )
+        )
+        return [r.outcome for r in results]
+
+    assert run(OTHER_TENANT) == [] and called == []
+    assert run(TENANT) == ["deprecated"] and called == [old.meta_flow_id]
+    assert repo.get(tenant_id=TENANT, flow_id=old.id).status == "DEPRECATED"
+    assert run(TENANT) == [] and len(called) == 1
