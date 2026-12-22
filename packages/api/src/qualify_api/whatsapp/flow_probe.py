@@ -40,10 +40,9 @@ from qualify_api.whatsapp.flow_crypto import FlowDecryptError, decrypt_request, 
 
 #: Gitignored: throwaway keys and captures.
 DEFAULT_DIR: Final = Path(".flow-probe")
-#: Test number of the test WABA (`docs/plan-modulo-whatsapp-cloud-api.md` §10).
-TEST_PHONE_NUMBER_IDS: Final = frozenset({"1393787420477981"})
-#: Bianki's real number (same doc): refused even with the second-number flag.
-CLIENT_PHONE_NUMBER_IDS: Final = frozenset({"1355617947639492"})
+#: The test WABA and its test number (`docs/plan-modulo-whatsapp-cloud-api.md` §10).
+TEST_WABA_ID: Final = "2338576026889338"
+TEST_PHONE_NUMBER_ID: Final = "1393787420477981"
 #: For the probe's Meta calls only; the app's own client keeps `QUALIFY_META_API_VERSION`.
 GRAPH_VERSION: Final = "v26.0"
 PRODUCTS: Final = [
@@ -273,21 +272,30 @@ def _meta_request(
     return body
 
 
-def _is_test_number(phone_number_id: str, second: str | None) -> bool:
-    if phone_number_id in CLIENT_PHONE_NUMBER_IDS:
-        return False
-    if phone_number_id in TEST_PHONE_NUMBER_IDS:
-        return True
-    return phone_number_id.isdigit() and phone_number_id == second
+def _in_test_waba(phone_number_id: str, token: str) -> bool:
+    """True only if Meta lists the id under `TEST_WABA_ID`; a failed GET is a no."""
+    path = f"{TEST_WABA_ID}/phone_numbers"
+    after = ""
+    while True:
+        page = _meta_request(path + after, token)
+        if page is None:
+            return False
+        if any(number.get("id") == phone_number_id for number in page.get("data", [])):
+            return True
+        paging = page.get("paging") or {}
+        if not paging.get("next"):
+            return False
+        # The cursor, not `next`: that URL can carry the token.
+        after = f"?after={paging['cursors']['after']}"
 
 
 def _meta_command(args: argparse.Namespace) -> int:
     if not args.confirm:
         print("this calls real Meta: repeat with --confirm", file=sys.stderr)
         return 2
-    if not _is_test_number(args.phone_number_id, args.second_test_phone_number_id):
+    if args.phone_number_id not in (TEST_PHONE_NUMBER_ID, args.second_test_phone_number_id):
         print(
-            f"{args.phone_number_id} is not a test number: refused. A second TEST number needs "
+            f"{args.phone_number_id} is not the test number: refused. A second TEST number needs "
             "--second-test-phone-number-id with the same id",
             file=sys.stderr,
         )
@@ -302,6 +310,12 @@ def _meta_command(args: argparse.Namespace) -> int:
         if "BEGIN PUBLIC KEY" not in public_key:
             print(f"{args.public_key} is not a PEM public key", file=sys.stderr)
             return 2
+    if not _in_test_waba(args.phone_number_id, token):
+        print(
+            f"{args.phone_number_id} is not listed in the test WABA {TEST_WABA_ID}: refused",
+            file=sys.stderr,
+        )
+        return 2
     path = f"{args.phone_number_id}/whatsapp_business_encryption"
     if public_key is not None:
         number = _meta_request(

@@ -153,6 +153,12 @@ def test_meta_commands_only_touch_test_numbers_and_never_print_the_token(
 
     async def fake(path: str, token: str, data: dict[str, str] | None = None) -> httpx.Response:
         calls.append((path, data))
+        if path.startswith(f"{flow_probe.TEST_WABA_ID}/phone_numbers"):
+            if "?after=c1" in path:
+                return httpx.Response(200, json={"data": [{"id": "42"}]})
+            paging = {"next": "https://unused", "cursors": {"after": "c1"}}
+            first = {"data": [{"id": "1393787420477981"}], "paging": paging}
+            return httpx.Response(200, json=first)
         return httpx.Response(
             200,
             json={
@@ -174,8 +180,6 @@ def test_meta_commands_only_touch_test_numbers_and_never_print_the_token(
         ["upload-key", "--phone-number-id", "42", "--confirm", "--public-key", str(public_key)],
         ["key-status", "--phone-number-id", "42", "--confirm",
          "--second-test-phone-number-id", "43"],
-        ["key-status", "--phone-number-id", "1355617947639492", "--confirm",
-         "--second-test-phone-number-id", "1355617947639492"],
     )  # fmt: skip
     for argv in refused:
         assert flow_probe.main(argv) == 2
@@ -187,6 +191,7 @@ def test_meta_commands_only_touch_test_numbers_and_never_print_the_token(
     argv = ["upload-key", "--phone-number-id", test_id, "--confirm", "--public-key"]
     assert flow_probe.main([*argv, str(public_key)]) == 0
     assert [(path.split("?")[0], data is None) for path, data in calls] == [
+        (f"{flow_probe.TEST_WABA_ID}/phone_numbers", True),
         (test_id, True),
         (f"{test_id}/whatsapp_business_encryption", False),
     ]
@@ -194,6 +199,25 @@ def test_meta_commands_only_touch_test_numbers_and_never_print_the_token(
     assert "signature_status=VALID" in printed.out
     assert "number: +1 555 000 verified_name='Prueba'" in printed.out
     assert "tok-123" not in printed.out + printed.err
+
+
+@pytest.mark.parametrize("status", [200, 500])
+def test_no_upload_unless_the_test_waba_lists_the_number(
+    status: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[tuple[str, dict[str, str] | None]] = []
+
+    async def fake(path: str, token: str, data: dict[str, str] | None = None) -> httpx.Response:
+        calls.append((path, data))
+        return httpx.Response(status, json={"data": [{"id": "1393787420477981"}]})
+
+    monkeypatch.setattr(flow_probe, "_graph_call", fake)
+    monkeypatch.setenv("QUALIFY_WA_SYSTEM_USER_TOKEN", "tok-123")
+    public_key = tmp_path / "public.pem"
+    public_key.write_text("-----BEGIN PUBLIC KEY-----\n", encoding="ascii")
+    argv = ["upload-key", "--phone-number-id", "42", "--second-test-phone-number-id", "42"]
+    assert flow_probe.main([*argv, "--confirm", "--public-key", str(public_key)]) == 2
+    assert calls == [(f"{flow_probe.TEST_WABA_ID}/phone_numbers", None)]
 
 
 def test_probe_flow_json_matches_the_probe_answers() -> None:
