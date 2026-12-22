@@ -1,4 +1,5 @@
-"""Migrations 0196 (m-25362553) and 0198 (m-25362556): `whatsapp_flows` — grants per real
+"""Migrations 0196 (m-25362553), 0198 (m-25362556) and 0203 (m-25379645):
+`whatsapp_flows` — grants per real
 role, RLS, the checks and `PostgresFlowRepository` through the production doors. Same method as
 `test_whatsapp_marketing_schema_db.py`. Every Flow gets fresh ids, so a database that keeps
 data between runs does not collide.
@@ -168,6 +169,10 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
                 "status",
                 "updated_at",
                 "json_version",
+                "spec",
+                "spec_hash",
+                "spec_version",
+                "replaced_at",
             )
         ),
         ("qualify_webhook_worker", "UPDATE", "status"),
@@ -546,3 +551,64 @@ def test_listed_order_flows_follow_the_number_not_its_connection(seeded) -> None
     assert [f.id for f in list_order_flows(TENANT, seeded["phone_a"])] == [mine.id]
     assert [f.id for f in list_order_flows(TENANT, phone_c)] == [other_waba.id]
     assert list_order_flows(TENANT, seeded["phone_b"]) == []
+
+
+# --- the order form's columns (0203, m-25379645) --------------------------------------------
+
+
+def _with_form(tenant_id: UUID, waba: str, phone: UUID, spec_hash: str, **overrides) -> FlowRecord:
+    return _flow(
+        tenant_id,
+        waba,
+        phone_number_row_id=phone,
+        spec={"spec_version": 1},
+        spec_hash=spec_hash,
+        spec_version=1,
+        **overrides,
+    )
+
+
+def test_the_form_columns_round_trip_and_are_immutable(seeded) -> None:
+    first = repo.save(_with_form(TENANT, seeded["waba_a"], seeded["phone_a"], "h1"))
+    stored = repo.get(tenant_id=TENANT, flow_id=first.id)
+    assert (stored.spec, stored.spec_hash, stored.spec_version) == ({"spec_version": 1}, "h1", 1)
+    assert (stored.endpoint_mode, stored.replaced_by_flow_id, stored.replaced_at) == (
+        "none",
+        None,
+        None,
+    )
+    again = repo.save(replace(first, spec={"spec_version": 2}, spec_hash="h2"))
+    assert (again.spec, again.spec_hash) == ({"spec_version": 1}, "h1")
+
+
+def test_one_live_flow_per_number_and_form(seeded) -> None:
+    waba, phone = seeded["waba_a"], seeded["phone_a"]
+    first = repo.save(_with_form(TENANT, waba, phone, "h1"))
+    with pytest.raises(IntegrityError, match="uq_wa_flow_phone_spec"):
+        repo.save(_with_form(TENANT, waba, phone, "h1"))
+    repo.save(_with_form(TENANT, waba, phone, "h2"))  # another form
+    repo.save(_flow(TENANT, waba, phone_number_row_id=phone))  # Flows without a form repeat
+    repo.save(_flow(TENANT, waba, phone_number_row_id=phone))
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text(
+                "UPDATE whatsapp_flows SET status = 'DEPRECATED', flow_json = '{}', "
+                "json_version = '7.3' WHERE id = :id"
+            ),
+            {"id": first.id},
+        )
+    repo.save(_with_form(TENANT, waba, phone, "h1"))
+
+
+def test_replaced_by_cannot_point_at_another_tenant(seeded) -> None:
+    mine = repo.save(_flow(TENANT, seeded["waba_a"]))
+    theirs = repo.save(_flow(OTHER_TENANT, seeded["waba_b"]))
+    with pytest.raises(IntegrityError, match="fk_wa_flow_replaced_by_tenant"):
+        with tenant_session(TENANT) as session:
+            session.execute(
+                text(
+                    "UPDATE whatsapp_flows SET replaced_by_flow_id = :other, "
+                    "replaced_at = now() WHERE id = :id"
+                ),
+                {"other": theirs.id, "id": mine.id},
+            )
