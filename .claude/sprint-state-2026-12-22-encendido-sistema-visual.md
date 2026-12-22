@@ -40,18 +40,18 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | corrigiendo la segunda revisión; medición pagada (≤ US$1) solo después de revisar |
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
 | 3 | m-25042555 generador de propuestas | creative-engineer (opus) | construido `09f05374` (0206; ~US$0,24 por ronda estimado; B1–B4 hechos); revisión de Opus en curso. Orden de fusión: 25042551 → 25042550 → 25382003 → este. Medición ~US$1,44 (tope US$2) solo después de revisar |
-| 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
+| 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador (sonnet) | diseño listo (`eval-out/specs/m-25017300-backend.md`); en construcción la parte 1a (tablas y servicio, 0207 provisional, sin conectar). Después: generador, pantalla, WhatsApp |
 | 4 | m-25192166 la pieza usa el estilo activo | creative-engineer (opus) | diseño listo (`eval-out/specs/m-25192166-diseno.md`): tres PR; espera en main m-25042551 (a), m-25042550 y m-25382003. Riesgo a cubrir en el PR 1: el control «apruebas lo que viste» solo reconoce `layer_still` |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
 | 5 | m-25042552, m-25195547 y m-25042560: qué ve el dueño al encender | ux-designer (opus) y programador (sonnet) | especificación lista (`eval-out/specs/m-25195547-ux.md`), un PR cada una, después de m-25042557 y m-25192166; incluye el recorrido de prueba (§6) y qué mirar en producción (§7) |
-| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | `c40aeb0a` aprobado en código; faltan 3 ajustes antes del PR: devolver `role="alert"` (`creative_pages.py:3875`), `ClipAvatarRefused.owner_message` e `InvalidTransition` en `approve_selected` |
+| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | `e65edc83` con los 3 ajustes y un error nuevo `VersionRefused`; segunda revisión corta en curso, luego PR |
 | 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | construido `a85e8541`: 12 propuestas sin cruces, piezas portadas con 0 píxeles de diferencia; revisión de código y UX (opus) en curso; duda abierta: títulos solo de contorno ; UX pide 5 ajustes (`eval-out/specs/m-25382003-ux.md`), se aplican con los de código. Después: m-25382366 (logo con fondo blanco, ideal antes de encender) y m-25382368 (más historias) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042551 (a), m-25381945, m-25042550. Siguen: 1. m-25382003, al llegar su revisión de código · 2. m-25042551 (b), después de (a) · 3. m-25382506 (formatos que faltan)
+En curso: m-25042551 (a), m-25042550, m-25017300 (1a). Siguen: 1. m-25382003, al llegar su revisión de código · 2. m-25042551 (b), después de (a) · 3. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
