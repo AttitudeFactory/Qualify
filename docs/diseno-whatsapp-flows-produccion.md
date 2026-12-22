@@ -163,7 +163,9 @@ humana: nada se publica sin que el dueño pulse «Publicar» (asistido, nunca au
 `whatsapp_flow_drafts` (uno por número, con `revision`: dos pestañas no se pisan). «Probar en mi
 teléfono» sube el borrador como `DRAFT` y da un enlace `wa.me` con un código de un solo uso que
 vence a los 15 minutos (`whatsapp_flow_tests`); el dueño manda ese mensaje y el webhook contesta
-**solo a ese chat**. El `flow_token` de la prueba va firmado como prueba: su respuesta nunca es un
+**solo a ese chat**. Si el código venció, ya se usó o no existe, contesta «Este código ya venció o
+ya se usó. Vuelve a Qualify y toca «Probar en mi teléfono» otra vez.» y el menú no interviene. El
+`flow_token` de la prueba va firmado como prueba: su respuesta nunca es un
 pedido, tampoco si ese mismo Flow se publica después. Un formulario probado y nunca publicado
 queda en Meta como `DRAFT` (uno por versión distinta; probar la misma no crea otro): ningún
 cliente puede recibirlo y hoy nada lo borra. Que un `DRAFT` se pueda mandar a cualquier teléfono

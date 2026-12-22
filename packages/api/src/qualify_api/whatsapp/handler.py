@@ -170,8 +170,9 @@ told `FLOW_UNAVAILABLE_MESSAGE` and the chat goes to a person (`CTX_HANDOFF`, re
 **«Probar en mi teléfono» (m-25379649).** A text that is exactly the editor's test request
 with a live code of THIS number (`flow_trial.requested_code`, `repo.claim_flow_test`) is
 never menu input: the chat that sent it gets the form being tested, a DRAFT one in
-`mode: draft`, as ONE `automation` row. Any other code falls through to the menu, and
-nothing else in this module can send a DRAFT Flow. The form's token is a TEST token, so its
+`mode: draft`, as ONE `automation` row. Any other code (expired, used, unknown) is not menu
+input either: the chat is told to ask for a new one (`TEST_EXPIRED`). Nothing else in this
+module can send a DRAFT Flow. The form's token is a TEST token, so its
 answer records no order and pauses nothing: the tester is only told it arrived.
 
 No `mark_read` here: the sender (WA-08) marks the inbound read when it answers.
@@ -225,7 +226,12 @@ from qualify_api.whatsapp.flow_token import (
     sign_flow_token,
     verify_flow_token,
 )
-from qualify_api.whatsapp.flow_trial import TEST_RECEIVED, build_test_message, requested_code
+from qualify_api.whatsapp.flow_trial import (
+    TEST_EXPIRED,
+    TEST_RECEIVED,
+    build_test_message,
+    requested_code,
+)
 from qualify_api.whatsapp.flows import OrderFlowRef
 from qualify_api.whatsapp.menus.engine import (
     CTX_ORDER,
@@ -911,8 +917,9 @@ def whatsapp_messages_handler(
         thread_id: UUID,
         message: WAMessage,
     ) -> bool:
-        """m-25379649: answer the owner's test request with the form being tested. False
-        when the message is not one (or its code is not live): the menu handles it."""
+        """m-25379649: answer the owner's test request with the form being tested, or with
+        `TEST_EXPIRED` when its code is not live. False when the message is not a test
+        request: the menu handles it."""
         code = requested_code(message_text(message)) if message.type == "text" else None
         if code is None:
             return False
@@ -924,7 +931,20 @@ def whatsapp_messages_handler(
             at=clock(),
         )
         if flow is None:
-            return False
+            tx.enqueue_outbox(
+                tenant_id=ctx.tenant_id,
+                connection_id=ctx.connection_id,
+                thread_id=thread_id,
+                kind=OUTBOX_KIND_AUTOMATION,
+                payload=build_text_body(message.from_, TEST_EXPIRED, False),
+            )
+            logger.info(
+                "whatsapp webhook: tenant=%s thread=%s wamid=%s form test code not live",
+                ctx.tenant_id,
+                thread_id,
+                message.id,
+            )
+            return True
         try:
             payload, attachment = build_test_message(
                 flow, tenant_id=ctx.tenant_id, thread_id=thread_id, to=message.from_, code=code

@@ -31,9 +31,14 @@ _REQUEST_RE: Final = re.compile(
 #: the editor finds the send's outcome. The sender ignores it.
 ATTACHMENT_KIND_FLOW_TEST: Final = "flow_test"
 
-TEST_BODY: Final = "Llénalo y envíalo: es una prueba y no queda como pedido."
+TEST_BODY: Final = (
+    "Este es tu formulario. Llénalo y envíalo: es una prueba y no se crea ningún pedido."
+)
 TEST_CTA: Final = "Abrir formulario"
-TEST_RECEIVED: Final = "Recibimos tu prueba. Tu formulario funciona y no queda como pedido."
+TEST_RECEIVED: Final = "Recibimos tu prueba: tu formulario funciona. No se creó ningún pedido."
+TEST_EXPIRED: Final = (
+    "Este código ya venció o ya se usó. Vuelve a Qualify y toca «Probar en mi teléfono» otra vez."
+)
 
 
 @dataclass(frozen=True)

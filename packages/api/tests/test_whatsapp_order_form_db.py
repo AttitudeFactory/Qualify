@@ -37,7 +37,7 @@ from qualify_api.whatsapp.client import FlowCreateResult, FlowInfo, WhatsAppApiE
 from qualify_api.whatsapp.flow_builder import build_spec
 from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
 from qualify_api.whatsapp.flow_token import SECRET_ENV, verify_flow_token
-from qualify_api.whatsapp.flow_trial import TEST_RECEIVED
+from qualify_api.whatsapp.flow_trial import TEST_EXPIRED, TEST_RECEIVED
 from qualify_api.whatsapp.flows import (
     FlowService,
     PostgresFlowRepository,
@@ -302,6 +302,10 @@ def test_the_worker_never_reads_a_draft_and_only_spends_a_test() -> None:
 # --- try it on my phone -----------------------------------------------------------------------
 
 
+def _bodies(rows: list[WhatsAppOutboxItem]) -> list[str]:
+    return [row.payload["text"]["body"] for row in rows]
+
+
 def test_the_test_answers_only_the_chat_that_sent_the_code(world: World) -> None:
     result = world.start()
     assert result.status == "ready" and result.link.startswith("https://wa.me/15556336018?")
@@ -311,12 +315,14 @@ def test_the_test_answers_only_the_chat_that_sent_the_code(world: World) -> None
 
     owner, customer = _wa_id(), _wa_id()
     world.receive(customer, "Quiero probar mi formulario de pedido")
-    world.receive(customer, "Quiero probar mi formulario de pedido (AAAAAAAAAA)")
     assert world.outbox(customer) == []
+    world.receive(customer, "Quiero probar mi formulario de pedido (AAAAAAAAAA)")
+    assert _bodies(world.outbox(customer)) == [TEST_EXPIRED]
     # Another business's number does not honour the code.
     other = World(OTHER_TENANT)
     other.receive(customer, _message_of(result.link))
-    assert other.outbox(customer) == [] and world.status().state == "waiting"
+    assert _bodies(other.outbox(customer)) == [TEST_EXPIRED]
+    assert world.status().state == "waiting"
 
     event = _event(world.business, owner, _message_of(result.link))
     world.deliver(event)
@@ -331,13 +337,15 @@ def test_the_test_answers_only_the_chat_that_sent_the_code(world: World) -> None
     assert world.status().state == "sent" and not world.status().outdated
 
     world.receive(customer, _message_of(result.link))  # the code is spent
-    assert world.outbox(customer) == []
+    # One per rejected code, never the form.
+    assert _bodies(world.outbox(customer)) == [TEST_EXPIRED, TEST_EXPIRED]
+    assert world.status().state == "sent"
     # The menu's lookup never finds a DRAFT form.
     assert load_order_flow_for_phone(world.phone) is None
     assert list_order_flows(world.tenant, world.phone) == []
 
 
-def test_an_expired_code_sends_nothing(world: World) -> None:
+def test_an_expired_code_says_so_once(world: World) -> None:
     link = world.start().link
     with tenant_session(world.tenant) as session:
         session.execute(
@@ -346,8 +354,10 @@ def test_an_expired_code_sends_nothing(world: World) -> None:
             .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
         )
     owner = _wa_id()
-    world.receive(owner, _message_of(link))
-    assert world.outbox(owner) == []
+    event = _event(world.business, owner, _message_of(link))
+    world.deliver(event)
+    world.deliver(event)
+    assert _bodies(world.outbox(owner)) == [TEST_EXPIRED]
     world.now += timedelta(seconds=5)
     assert world.status().state == "expired"
     assert world.start().link != link
@@ -370,7 +380,7 @@ def test_a_test_answer_is_never_an_order_even_after_publishing(world: World) -> 
     del event.value["messages"][0]["text"]
     world.deliver(event)
     world.deliver(event)
-    assert [r.payload["text"]["body"] for r in world.outbox(owner)[1:]] == [TEST_RECEIVED]
+    assert _bodies(world.outbox(owner)[1:]) == [TEST_RECEIVED]
     with tenant_session(world.tenant) as session:
         thread_id = session.scalar(select(Thread.id).where(Thread.external_thread_id == owner))
         assert session.get(WhatsAppThreadState, thread_id) is None  # no order, not paused
