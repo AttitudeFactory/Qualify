@@ -672,6 +672,10 @@ def refusal(
         return "these test texts were already seen: write new ones (README.md)"
     if _finished(out):
         return f"{out} is finished: --veredicto reads it, another run needs another --out"
+    if seen and any(marks & set(n["textos"]) for n in purse.notes("completa")):
+        return (
+            "this test was already finished, whatever its folder says: write new texts (README.md)"
+        )
     if seen and not goes_on:
         return f"{out} is an incomplete test: --continuar runs what is missing, and only that"
     return None
@@ -759,6 +763,8 @@ def session(
         }
         text = json.dumps(report_, ensure_ascii=False, indent=2)
         (out / "report.json").write_text(text, "utf-8")
+        if whole and split == "test":  # its folder may change; that it was all asked, not
+            purse.note("completa", {"mide": measures, "textos": _marks(texts)})
     return report_
 
 
@@ -824,6 +830,9 @@ def _rescore(purse: Purse, out: Path | None, golden: dict[str, Any], split: str)
         if not found["complete"]:
             print(f"{UNDECIDED}: the paid command runs what is missing")
             return 1
+        if split == "test":  # it may have died before writing that down too
+            asked = [c["texto"] for c in golden["textos"] if c["split"] == split]
+            purse.note("completa", {"mide": CHECKER, "textos": _marks(asked)})
         _record(purse, CHECKER, split, found["verdict"], [*found["why"], "judged again, free"])
     return 0 if found["verdict"] == PASS else 1
 

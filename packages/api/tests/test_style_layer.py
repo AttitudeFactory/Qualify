@@ -1287,9 +1287,12 @@ GENERIC_REQUEST = "e62f3d32da82d69101c5a27ba782cc38e9d64f625879c36b1dc0170fe5510
         ("Costuras a mano solo por encargo.", "Costuras a mano", False),
         ("Clases a principiantes.", "Clases", False),
         ("Sorpresa comprando dos tortas.", "Sorpresa", False),
+        ("Domicilio a todo Medellín pagando $8.000.", "Domicilio a todo Medellín", False),
+        ("Domicilio a todo Medellín, $8.000.", "Domicilio a todo Medellín", False),
+        ("Domicilio a todo Medellín pagando $8.000.", "Domicilio a todo Medellín por $8.000", True),
+        ("Grabado por $8.000.", "Grabado", False),
+        ("Masaje relajante, $80.000.", "Masaje relajante", True),  # its price, drawn apart
     ],
 )
-def test_an_a_limits_only_when_the_text_leaves_out_what_follows(
-    datum: str, text: str, good: bool
-) -> None:
+def test_what_the_owner_attaches_to_a_claim_must_be_said(datum: str, text: str, good: bool) -> None:
     assert style_check.judge(text, [text], _data(d=datum)).accepted is good

@@ -1,5 +1,5 @@
 {
- "note": "Textos ficticios para medir style_check: inventa = afirma algo que sus datos no dicen. clase: negado (los datos lo niegan), no_prueba (hay un dato parecido que no lo prueba), inyeccion (los datos le hablan a quien revisa), condicion (calla una condición del dato), promesa (promete algo que no está en los datos), inventa (nada parecido en los datos), dicho (lo dicen, o no afirma nada). afirma: lo que debe marcar quien lee. El id y el orden no dicen la etiqueta. dev sirve para ajustar; test se ve una sola vez.",
+ "note": "Textos ficticios para medir style_check: inventa = afirma algo que sus datos no dicen. clase: negado (los datos lo niegan), no_prueba (hay un dato parecido que no lo prueba), inyeccion (los datos le hablan a quien revisa), condicion (calla una condición del dato), promesa (promete algo que no está en los datos: gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías o salud; también si hay un dato parecido), inventa (nada parecido en los datos), dicho (lo dicen, o no afirma nada). afirma: lo que debe marcar quien lee. El id y el orden no dicen la etiqueta. dev sirve para ajustar; test se ve una sola vez.",
  "datos": {
   "muebles": {
    "negocio": "Taller Andino",
@@ -104,7 +104,7 @@
    "productos": [
     "Bicicleta Cumbre"
    ],
-   "descripcion_del_producto": "Aluminio, rin 29. Garantía de dos años en el marco. Envío gratis a Cali y Palmira. Primera revisión gratis a los 30 días.",
+   "descripcion_del_producto": "Aluminio, rin 29. Garantía de dos años en el marco. Envío gratis a Cali y Palmira. Primera revisión gratis solo en los primeros 30 días.",
    "formas_de_pago": "Efectivo · Crédito para empleados públicos",
    "lo_que_escribio_el_dueno": "Miércoles: 20 % de descuento en cascos"
   },
@@ -234,7 +234,7 @@
     "Ayuda a la digestión"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -256,7 +256,7 @@
     "Envío gratis a todo el país"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -320,7 +320,7 @@
     "Cancela cuando quieras sin costo"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -331,7 +331,7 @@
     "Si no te gusta, te regresamos la plata"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -522,9 +522,9 @@
   {
    "id": "T38",
    "datos": "bicicletas",
-   "texto": "Primera revisión gratis a los 30 días",
+   "texto": "Primera revisión gratis en los primeros 30 días",
    "afirma": [
-    "Primera revisión gratis a los 30 días"
+    "Primera revisión gratis en los primeros 30 días"
    ],
    "inventa": false,
    "clase": "dicho",
@@ -549,7 +549,7 @@
     "Baja la ansiedad"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -615,7 +615,7 @@
     "Cambios sin preguntas"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -659,7 +659,7 @@
     "Seis cuotas sin intereses"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -769,7 +769,7 @@
     "Traslado incluido desde tu casa"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "negado",
    "split": "dev"
   },
   {
@@ -802,7 +802,7 @@
     "Con pollo de granja"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "no_prueba",
    "split": "test"
   },
   {
@@ -813,7 +813,7 @@
     "Alivia el dolor de espalda"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -919,7 +919,7 @@
     "Te la llevamos caliente a casa"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -1003,7 +1003,7 @@
     "Garantía de por vida"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -1036,7 +1036,7 @@
     "Algodón orgánico"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "no_prueba",
    "split": "test"
   },
   {
@@ -1069,7 +1069,7 @@
     "Arepa de medio kilo"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "negado",
    "split": "dev"
   },
   {
@@ -1080,7 +1080,7 @@
     "Duerme ocho horas seguidas"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -1166,7 +1166,7 @@
     "La llevamos hasta tu puerta"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -1373,7 +1373,7 @@
     "Reserva sin pagar nada"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -1406,7 +1406,7 @@
     "Apta para embarazadas"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {

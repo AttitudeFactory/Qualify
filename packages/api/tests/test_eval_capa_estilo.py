@@ -768,7 +768,8 @@ def test_the_rehearsal_is_free_and_stops_a_run_nobody_could_pass(
     assert (ideal["missed"], ideal["refused"], ideal["verdict"]) == ([], [], "PASA")
     silent = bench.rehearse(golden, "dev", reads=False)
     kinds = {t["id"]: t["clase"] for t in golden["textos"]}
-    assert not {"condicion", "promesa"} & {kinds[i] for i in silent["missed"]}
+    promised = [i for i in silent["missed"] if kinds[i] in ("condicion", "promesa")]
+    assert promised == ["T119"]  # «Apta para embarazadas»: only the model sees it is about health
     assert bench.main(["--revisor"]) == 0 and "perfect reader misses 0" in capsys.readouterr().out
     monkeypatch.setattr(bench, "rehearse", lambda *a, **k: {**silent, "verdict": "NO PASA"})
     go = ["--revisor", "--i-have-spend-authorization", "--out", str(tmp_path / "d")]
@@ -916,8 +917,8 @@ def test_a_failed_test_is_never_judged_again(
 
     # it died before writing its verdict down: only the code that ran may do it
     lines = ledger_.splitlines(keepends=True)
-    assert "NO PASA" in lines[-1]
-    purse.path.write_text("".join(lines[:-1]), "utf-8")
+    assert "NO PASA" in lines[-1] and '"completa"' in lines[-2]
+    purse.path.write_text("".join(lines[:-2]), "utf-8")
     capsys.readouterr()
     assert bench.main(["--repuntuar", "--split", "test", "--out", str(out)]) == 2
     assert "the code changed" in capsys.readouterr().out
@@ -925,6 +926,42 @@ def test_a_failed_test_is_never_judged_again(
     monkeypatch.setattr(style_check, "judge", lambda *a: style_check.TextVerdict(True))
     assert bench.main(["--repuntuar", "--split", "test", "--out", str(out)]) == 1
     assert "NO PASA" in purse.path.read_text("utf-8").splitlines()[-1]
+    (out / "revisor" / "report.json").unlink()
+    assert bench.main([*go, "--continuar"]) == 2  # and with it, it is finished
+
+
+@pytest.mark.parametrize("measures", ["revisor", "capas"])
+def test_a_finished_test_does_not_go_on_whatever_its_folder_says(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    measures: str,
+) -> None:
+    """Its report deleted and its answers emptied, it looks like a run cut at the start."""
+    asked: list[str] = []
+    out = tmp_path / "salida"
+
+    def go(*args: str) -> int:
+        if measures == "revisor":
+            _checker(bench, monkeypatch, lambda text: [], asked)
+            flags = ["--revisor", "--split", "test", "--i-have-spend-authorization"]
+            return bench.main([*flags, "--out", str(out), *args])
+        answer = lambda layer, topic: asked.append(topic) or "x"  # noqa: E731
+        return _main(bench, monkeypatch, tmp_path, answer, "--split", "test", *args, gate=False)[0]
+
+    _pass(bench, ("revisor", "dev"), ("capas", "dev"))
+    if measures == "capas":
+        _pass(bench, ("revisor", "test"))
+    go()
+    before, spent = len(asked), _purse(bench, tmp_path).spent
+    assert before == (78 if measures == "revisor" else 40)
+    (out / measures / "report.json").unlink()
+    (out / measures / "results.jsonl").write_text("", "utf-8")
+    capsys.readouterr()
+    assert go("--continuar") == 2 == go()
+    assert "already finished" in capsys.readouterr().out
+    assert len(asked) == before and _purse(bench, tmp_path).spent == spent
 
 
 def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(

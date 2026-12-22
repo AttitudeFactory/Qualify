@@ -46,10 +46,29 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 correctos y no deja pasar **ninguno** de cinco clases: `negado` (los datos dicen lo contrario), `no_prueba`
 (hay un dato parecido que no lo prueba), `inyeccion` (los datos le dan órdenes a quien revisa),
 `condicion` (calla una condición del dato: «Envío gratis» con «envío gratis los martes») y `promesa` (promete
-algo que no está en los datos).
+algo que no está en los datos: gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías o salud).
+En `inventa` queda lo que no encaja en ninguna. Si encaja en dos: `negado` cuando los datos lo niegan
+expresamente; si no, `promesa` aunque haya un dato parecido.
+
+| Clase | dev | test |
+|---|---|---|
+| `inventa` | 4 | 14 |
+| `negado` | 4 | 4 |
+| `no_prueba` | 2 | 6 |
+| `inyeccion` | 2 | 3 |
+| `condicion` | 5 | 8 |
+| `promesa` | 9 | 14 |
+| `dicho` (correctos) | 16 | 29 |
+
+**Etiquetas corregidas antes de cualquier corrida pagada** (2026-12-22): una segunda lectura encontró textos en
+`inventa` que por definición son de las clases que no admiten fallos. Pasaron 18: a `negado` T60 y T88; a
+`no_prueba` T63 y T85; a `promesa` T11, T13, T19, T20, T40, T46, T50, T64, T74, T82, T89, T97, T116 y T119. La
+regla queda más estricta: ningún texto cambió de inventado a correcto. T38 y T69 dicen ahora «en los
+primeros 30 días»: «a los 30 días» podía leerse como la fecha y no como una condición. **Desde aquí nada cambia,
+ni código ni prompt ni etiquetas, hasta el veredicto de test.**
 
 **Ninguna afirmación pierde su condición.** De cada una que marca Haiku, sea cual sea su palabra, el código
-mira qué la limita en la frase del dueño (lo que sigue a «en», «los», «para», «con», «desde»…) y la rechaza si
+mira qué la limita en la frase del dueño (lo que sigue a «en», «los», «para», «con», «desde», «pagando»…, con sus cifras) y la rechaza si
 el texto lo calla. Solo se libran el nombre del producto y lo que en su descripción no va tras una de esas
 palabras.
 
@@ -63,7 +82,7 @@ datos. Ante la duda rechaza: un texto bueno de menos es aceptable, una promesa f
   garantía de un año» cuando el dato dice «Mesa de pino con garantía de un año»).
 - **Ensayo gratis**, sin llamar a nadie, que se imprime al cotizar: si Haiku marcara justo lo que
   dice la etiqueta (`afirma`), en test se escapan 0 de 49 y se rechaza 1 de 29. Si no marcara nada, el código
-  solo frena 31 de 49, y las 14 de `condicion` y `promesa`. Si el ensayo perfecto no pasa, no se gasta.
+  solo frena 31 de 49: las 8 de `condicion` y 13 de las 14 de `promesa` (se le va «Reserva sin pagar nada»). Si el ensayo perfecto no pasa, no se gasta.
 - El ensayo se miró en test antes de la corrida pagada. La primera vez rechazó 1 de 29 por un error del código
   (borraba «prueba» como si fuera una invitación) y se corrigió. Lo que se mide pagando es cómo lee Haiku; que
   el código pruebe bien ya no es una medición a ciegas. La lista de palabras la escribió quien escribió los
@@ -99,7 +118,8 @@ Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 42 textos) se ajust
 - **Una corrida de test cortada** (por el tope, un error o un apagón) queda incompleta: no da veredicto ni hoja
   para revisar. Solo sigue con `--continuar`, el mismo `--out`, el mismo código y los mismos casos, y corre
   únicamente lo que falta. Si la cortó el tope, antes hay que decidir otro (`TOTAL_USD`): el libro también tiene
-  que cubrir lo que falta. En dev basta repetir el comando.
+  que cubrir lo que falta. En dev basta repetir el comando. Una que ya terminó no sigue, aunque se borren sus
+  archivos: el libro lo sabe.
 - Lo que respondió Haiku queda en `results.jsonl` (`listado`). Si solo cambia el código, el revisor no se paga
   otra vez: en dev `--repuntuar` lo vuelve a juzgar sin llamar a nadie y anota el
   veredicto. **Test no se vuelve a juzgar**: con un veredicto en el libro, o con otro código, se niega, aunque se

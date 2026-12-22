@@ -162,7 +162,7 @@ _LIMITS = frozenset(
     "no para pedido pedidos por previa previo salvo segun si sin solamente solo sujeto unicamente "
     "valida valido validos lunes martes miercoles jueves viernes sabado sabados domingo domingos "
     "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre "
-    "diciembre comprando".split()
+    "diciembre comprando pagando".split()
 )
 #: What begins a sentence that limits the one before it («Envío gratis. Solo en la ciudad.»).
 _LIMITS_BEFORE = re.compile(
@@ -383,7 +383,13 @@ def _dropped(said: _Said, claimed: Iterable[str]) -> set[str]:
         if i and parts[i - 1][0] in _LIMITS:
             near += parts[i - 1]
         near += [w for p in takewhile(lambda p: p[0] in _LIMITS, parts[i + 1 :]) for w in p]
-    return {_stem(w) for w in _needed(near).values() if w not in _NO_LIMIT}
+    return _limiting_stems(near)
+
+
+def _limiting_stems(words: Sequence[str]) -> set[str]:
+    """What a text may not leave out of the `words` that limit it, any number included: «8.000»."""
+    left = {w for w in _needed(words).values() if w not in _NO_LIMIT}
+    return {_stem(w) for w in left | {w for w in words if w[0].isdigit()}}
 
 
 def _limit_at(part: Sequence[str], claimed: set[str]) -> int:
@@ -488,7 +494,7 @@ def _limits(said: _Said, promised: set[str]) -> set[str]:
     not found by its words («15 %» of «15 % de descuento los lunes»)."""
     parts = _parts(said.words)
     if not promised & {stem for part in parts for stem in _promised(part)}:
-        return {_stem(w) for w in _needed(said.words).values() if w not in _NO_LIMIT}
+        return _limiting_stems(said.words)
     near: list[str] = [*said.limits]
     for i, part in enumerate(parts):
         if not promised & _promised(part):
@@ -497,11 +503,11 @@ def _limits(said: _Said, promised: set[str]) -> set[str]:
         if i and parts[i - 1][0] in _LIMITS:
             near += parts[i - 1]
         near += [w for p in takewhile(_limiting, parts[i + 1 :]) for w in p]
-    return {_stem(w) for w in _needed(near).values() if w not in _NO_LIMIT}
+    return _limiting_stems(near)
 
 
 def _limiting(part: Sequence[str]) -> bool:
-    return part[0] in _LIMITS or part[0][0].isdigit()
+    return part[0] in _LIMITS or part[0] == "$" or part[0][0].isdigit()
 
 
 def _listed(value: Any) -> list[str]:
