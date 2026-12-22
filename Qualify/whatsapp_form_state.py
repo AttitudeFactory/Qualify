@@ -272,6 +272,7 @@ class WhatsAppFormState(rx.State):
             if not self._current(context):
                 return
             self._end()
+            self._unseen = not self.is_open
             if form is None:
                 self.error = vm.INTERRUPTED
             else:

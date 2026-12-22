@@ -176,8 +176,8 @@ SAVED_NOT_LAST: Final = (
 )
 #: A save, a try or a publish that nobody saw end (the app restarted meanwhile).
 INTERRUPTED: Final = (
-    "Se cortó lo último que pediste y no sabemos si terminó. Revisa cómo quedó tu formulario y "
-    "vuelve a intentarlo."
+    "Se cortó lo último que pediste, pero lo que escribiste sigue aquí. Revisa tu formulario y, "
+    "si falta algo, inténtalo otra vez."
 )
 #: Why a button did nothing.
 WAIT: Final = "Espera un momento: todavía estamos terminando lo anterior."

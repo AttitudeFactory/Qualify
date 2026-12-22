@@ -912,6 +912,17 @@ async def test_a_lost_publish_is_never_said_to_have_worked(
     assert (WhatsAppMenuState.reload in events) is landed
 
 
+async def test_a_lost_publish_with_the_form_closed_is_told_on_return(editor: Editor) -> None:
+    await editor.to_publish()
+    editor.state._claim("publish")
+    await editor.state.set_open(False)
+    assert not editor.state.is_open
+    _restart(editor)
+    await editor.run(WhatsAppFormState.recover)
+    await editor.run(WhatsAppFormState.open_editor)
+    assert editor.state.is_open and editor.state.notice == vm.INTERRUPTED
+
+
 async def test_a_lost_action_that_cannot_be_read_again_still_frees_the_editor(
     editor: Editor,
 ) -> None:
