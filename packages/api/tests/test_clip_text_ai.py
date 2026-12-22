@@ -525,6 +525,69 @@ def test_a_figure_of_the_brand_used_another_way_is_refused(text: str, positionin
     assert _figure(text, positioning).endswith(" used unlike the brand")
 
 
+@pytest.mark.parametrize(
+    ("text", "positioning"),
+    [
+        ("Contigo desde 1990.", "Desde 1990."),
+        ("Contigo desde 1990", "Desde 1990. Pan de barrio."),
+        ("Te esperamos en la Calle 10.", "Local en la calle 10, barrio centro."),
+        ("Toma la línea 123.", "Junto a la línea 123."),
+        ("Abierto 24/7.", "Atención 24/7."),
+        ("Camisetas 100% algodón.", "Ropa 100% algodón."),
+        ("Camisetas 100 por ciento de algodón.", "Ropa 100% algodón."),
+        ("Prueba 20 sabores.", "Hay 20 deliciosos sabores."),
+        ("Prueba 20 deliciosos sabores.", "Veinte sabores."),
+        ("Abrimos a las 6 de la mañana.", "Desde las 6 am."),
+        ("De 6 a 8 de la noche.", "De seis a ocho p. m."),
+        ("Son 20 años de garantía.", "20 años de garantía."),
+    ],
+)
+def test_an_identical_use_of_the_brands_figure_is_accepted(text: str, positioning: str) -> None:
+    assert _figure(text, positioning) == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "positioning"),
+    [
+        ("Almuerza a 15.000 cada uno", "Ya van 15 mil clientes."),
+        ("Almuerza a 15.000 todos los días", "Ya van 15 mil clientes."),
+        ("Almuerza a 15.000 diarios", "Ya van 15 mil clientes."),
+        ("Desde 15.000", "Desde 15.000 clientes."),
+        ("Cuesta 20", "Cuesta 20 años aprenderlo."),
+        ("Calle 10 sabores", "Local en la calle 10."),
+        ("20% algodón", "Más de 20 años."),
+        ("100% de descuento", "100% de descuento."),
+        ("100% menos", "100% algodón."),
+        ("A las 6 de la tarde", "Desde las seis de la mañana."),
+        ("A las 6 pm", "Desde las 6 am."),
+        ("De 6 a 8 de la mañana", "De seis a ocho de la noche."),
+        ("20 años gratis", "Más de 20 años."),
+        ("20 años de garantía", "Más de 20 años."),
+        ("20 sabores", "20 años. Sabores de siempre."),
+        ("24/7 pesos", "Atención 24/7."),
+    ],
+)
+def test_a_use_that_only_looks_alike_is_refused(text: str, positioning: str) -> None:
+    assert _figure(text, positioning)
+
+
+def test_a_one_word_name_with_digits_is_part_of_the_name() -> None:
+    stated = ct.brand_texts(None, "Studio54")
+    assert (
+        ct.invented_figure("Ven a Studio54", "pan", brand_texts=stated, names=("Studio54",)) == ""
+    )
+    assert ct.invented_figure("Paga 54", "pan", brand_texts=stated, names=("Studio54",))
+
+
+@pytest.mark.parametrize("answer", ["texto suelto", ["a"], None])
+def test_an_answer_that_is_not_an_object_fails_and_counts(answer: Any) -> None:
+    reply = _avatar_response()
+    reply.content[0].input = answer
+    service, ledger, _ = _service(FakeFactory(reply))
+    assert _code(service) == ct.TEXT_SUGGESTION_FAILED
+    assert len(ledger.rows) == 1
+
+
 def test_a_figure_the_brand_never_writes_is_plainly_invented() -> None:
     assert _figure("Abrimos a las 7", "Desde las seis.") == "7"
 

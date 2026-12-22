@@ -68,7 +68,11 @@ Textos reales anonimizados: van en un archivo local con el mismo formato bajo `p
 
 **Cifras que solo están en la marca.** Se aceptan cuando cuentan lo mismo («veinte sabores» y «20
 sabores»), cuando en las dos son una hora («de seis a ocho» y «de 6 a 8») o cuando son parte del
-nombre del negocio o de la categoría. Nunca junto a moneda o `%`, ni como «2x1» o «dos por uno».
+nombre del negocio o de la categoría. También tras la misma palabra («calle 10»; «desde 1990», solo
+años), o cuando la expresión está igual en la marca («24/7», «100% algodón», nunca un descuento).
+Si las dos horas dicen mañana, tarde, noche, am o pm, deben coincidir, y una cifra seguida de
+«gratis» o «garantía» solo vale si la marca lo dice. Nunca junto a moneda o `%`, ni como «2x1» o
+«dos por uno».
 `failed_by_brand_figure` cuenta contra todos los números escritos en la marca, y
 `discarded_brand_figure_other_use` cuántos descartes fueron por usar una de otra forma, para
 leerlos a mano.

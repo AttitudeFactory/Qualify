@@ -913,6 +913,33 @@ def test_a_discard_for_using_a_brand_figure_otherwise_is_counted_apart(runner: A
     assert out["discarded_brand_figure_other_use"] == 3
 
 
+def test_an_answer_that_is_not_an_object_is_kept_with_its_cost(runner: Any, tmp_path: Path) -> None:
+    def create(**kwargs: Any) -> Any:
+        block = SimpleNamespace(
+            type="tool_use", id="t", name=kwargs["tools"][0]["name"], input="texto suelto"
+        )
+        return SimpleNamespace(
+            id="m",
+            model="claude-haiku-5-5-20261008",
+            stop_reason="tool_use",
+            usage=_usage(),
+            content=[block],
+        )
+
+    def factory(key: str) -> Any:
+        return SimpleNamespace(messages=SimpleNamespace(create=create))
+
+    data = runner.load_cases()
+    case = data["cases"][0]
+    row = runner.haiku_case(case, data, runner.Spend(Decimal("1")), client_factory=factory)
+    assert row["answer"] == "texto suelto" and row["added_facts"] == []
+    assert row["outcome"] == ct.TEXT_SUGGESTION_FAILED and Decimal(row["cost_usd"]) > 0
+    assert row["input_tokens"] == 900
+    result = {"rows": [row], "stopped": None, "spend": {}}
+    runner.write_outputs(result, data, tmp_path)
+    assert runner.rescore_row(row, case, data)["cost_usd"] == row["cost_usd"]
+
+
 def test_the_english_heuristic_flags_marketing_anglicisms_and_function_words(runner: Any) -> None:
     data = runner.load_cases()
     case = data["cases"][0]

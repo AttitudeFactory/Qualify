@@ -617,14 +617,14 @@ def failed_over_brand_figure(
 
 
 def _keeping_answer(
-    read: Callable[[Any], list[Any]], answers: list[dict[str, Any]]
+    read: Callable[[Any], list[Any]], answers: list[Any]
 ) -> Callable[[Any], list[Any]]:
     """The service's own reading of an answer, also keeping the whole tool call: the service
     never logs what the model wrote."""
 
     def reading(response: Any) -> list[Any]:
         uses = read(response)
-        answers.extend(dict(use.input or {}) for use in uses)
+        answers.extend(use.input for use in uses)  # as it came, object or not
         return uses
 
     return reading
@@ -685,7 +685,7 @@ def haiku_case(
     )
     texts: tuple[str, ...] = ()
     outcome = "ok"
-    answers: list[dict[str, Any]] = []
+    answers: list[Any] = []
     read = ct.tool_uses
     ct.tool_uses = _keeping_answer(read, answers)
     try:
@@ -717,7 +717,8 @@ def haiku_case(
             cache_creation_tokens=row.cache_creation_tokens,
         )
     answer = answers[0] if answers else None
-    facts = [str(f).strip() for f in (answer or {}).get("added_facts") or () if str(f).strip()]
+    listed = answer.get("added_facts") if isinstance(answer, dict) else None
+    facts = [str(f).strip() for f in listed or () if str(f).strip()]
     discarded = parse_problems(
         next((str(line[10]) for line in handler.lines if line[10]), None), target
     )
@@ -1169,7 +1170,8 @@ def _written(row: dict[str, Any]) -> Iterator[str]:
     """Everything the model wrote in a row."""
     yield from row["texts"]
     yield from row.get("added_facts", ())
-    yield from _strings(list((row.get("answer") or {}).values()))
+    answer = row.get("answer")
+    yield from _strings(list(answer.values()) if isinstance(answer, dict) else answer)
 
 
 def leaks_real(fixed_doc: dict[str, Any], real: list[dict[str, Any]], data: dict[str, Any]) -> bool:
@@ -1257,7 +1259,7 @@ def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _replay(answer: dict[str, Any], target: ct.ClipTextTarget) -> Callable[[str], Any]:
+def _replay(answer: Any, target: ct.ClipTextTarget) -> Callable[[str], Any]:
     """A client that answers with what the model already wrote: no network."""
     block = SimpleNamespace(type="tool_use", id="replay", name=ct.TOOL_NAMES[target], input=answer)
     response = SimpleNamespace(

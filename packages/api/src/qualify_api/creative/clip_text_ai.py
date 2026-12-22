@@ -738,7 +738,9 @@ def _known_figures(material: str) -> set[int]:
 #: A number (grouped or plain, its decimals apart), a word or a sign.
 _USE_TOKENS = re.compile(
     r"(?P<number>\d{1,3}(?:[ .,\u00a0]\d{3})+(?!\d)|\d+)(?:[.,]\d+)?|[a-z]+|[%$€×]"
+    r"|(?P<stop>[.,;:!?()\n|])"
 )
+_BS = re.compile(r"\bbs\.")
 _AMPM = re.compile(r"\b([ap])\.\s?m\b\.?")
 #: The bolivar's code, written in capitals («ves» is also «you see»).
 _VES = re.compile(r"\bVES\b")
@@ -746,32 +748,54 @@ _CURRENCIES: Final = frozenset(
     {"$", "€", "peso", "pesos", "dolar", "dolares", "sol", "soles", "bolivar", "bolivares",
      "euro", "euros", "luca", "lucas", "bs", "usd", "cop", "uyu"}
 )  # fmt: skip
-#: Words after a number that do not say what it counts.
+#: Words next to a number that do not say what it counts.
 _NOT_COUNTED: Final = frozenset(
-    {"al", "como", "con", "de", "del", "desde", "el", "en", "es", "hasta", "la", "las", "le",
-     "lo", "los", "mas", "menos", "mil", "no", "off", "para", "pero", "por", "que", "se", "si",
-     "son", "su", "tu", "un", "una", "ya"}
+    {"al", "am", "cada", "como", "con", "de", "del", "desde", "diario", "diarios", "el", "en",
+     "es", "estamos", "hasta", "hs", "la", "las", "le", "lo", "los", "mas", "me", "menos", "mil",
+     "no", "nos", "off", "para", "pero", "pm", "por", "que", "se", "si", "somos", "son", "su",
+     "te", "todas", "todos", "tu", "un", "una", "ya"}
 )  # fmt: skip
+#: Before a number these announce a price or a deal, so sharing one of them says nothing.
+_PRICE_WORDS: Final = frozenset(
+    {"cuesta", "lleva", "llevate", "paga", "precio", "solo", "vale", "valor"}
+)
+#: A number followed by one of these is a promise: the brand has to make it too.
+_PROMISES: Final = frozenset({"gratis", "garantia"})
+_DISCOUNT_WORD = re.compile(
+    r"desc|dcto|off|menos|rebaj|ofert|promo|ahorr|gratis|bono|reembols|devol"
+)
+_SLASHED = re.compile(r"(?<![\w.,/$€])\d+/\d+(?![\w/%]|[.,]\d)")
+_SHARE = re.compile(r"(?<![\w.,$€])(\d+)\s*%\s*(?:de\s+)?([a-z]+)")
+#: What may not follow a name or an expression taken out of the text: it would be a price.
+_NOT_PRICED = r"(?![a-z0-9]|[.,]\d|\s*(?:mil\b|%|\$|€|pesos?\b|dolar(?:es)?\b))"
 _HOUR_LEADS: Final = tuple([lead, art] for lead in ("a", "desde", "hasta") for art in ("la", "las"))
 _HOUR_MARKS: Final = frozenset({"am", "pm", "hs"})
 
 
 class _Number(NamedTuple):
-    """A number of a text: its value and the tokens `start` to `end` that write it."""
+    """A number of a text: its value and the tokens `start` to `end` that write it. `year`:
+    four digits with no separator."""
 
     value: int
     start: int
     end: int
     in_digits: bool
+    year: bool
 
 
 def _scan(plain_text: str) -> tuple[list[str], list[_Number]]:
-    """The tokens of a text and its numbers, in digits or words («15 mil» is 15000)."""
-    spelled = _PERCENT.sub(" % ", _AMPM.sub(r"\1m", plain_text))
-    tokens = [
-        re.sub(r"\D", "", m["number"]) if m["number"] else m[0]
-        for m in _USE_TOKENS.finditer(spelled)
-    ]
+    """The tokens of a text («|» for punctuation) and its numbers, in digits or words («15
+    mil» is 15000)."""
+    spelled = _PERCENT.sub(" % ", _AMPM.sub(r"\1m", _BS.sub("bs", plain_text)))
+    tokens: list[str] = []
+    years: set[int] = set()
+    for match in _USE_TOKENS.finditer(spelled):
+        if match["number"]:
+            if len(match[0]) == 4 and match[0].isdigit():
+                years.add(len(tokens))
+            tokens.append(re.sub(r"\D", "", match["number"]))
+        else:
+            tokens.append("|" if match["stop"] else match[0])
     numbers: list[_Number] = []
     i = 0
     while i < len(tokens):
@@ -784,7 +808,8 @@ def _scan(plain_text: str) -> tuple[list[str], list[_Number]]:
         else:
             i += 1
             continue
-        numbers.append(_Number(value, i, end, tokens[i].isdigit()))
+        year = i in years and end == i + 1
+        numbers.append(_Number(value, i, end, tokens[i].isdigit(), year))
         i = end
     return tokens, numbers
 
@@ -836,13 +861,19 @@ def _is_hour(tokens: list[str], number: _Number) -> bool:
     return _at(tokens, start) in ("a", "hasta") and hour(start - 1)
 
 
-def _counted(tokens: list[str], number: _Number) -> str:
-    """What the number counts: the word after it («de» aside), or ""."""
-    index = number.end + (_at(tokens, number.end) == "de")
-    word = _at(tokens, index)
+def _content(word: str) -> str:
+    """`word` when it can say what a number is about, else ""."""
     if len(word) < 2 or not word.isalpha() or word in _NOT_COUNTED or word in _CURRENCIES:
         return ""
     return "" if _is_number(word) else word
+
+
+def _counted(tokens: list[str], number: _Number) -> tuple[str, str]:
+    """What the number counts: the word after it («de» aside) and the one right after that,
+    in case the first is an adjective."""
+    index = number.end + (_at(tokens, number.end) == "de")
+    first = _content(_at(tokens, index))
+    return first, _content(_at(tokens, index + 1)) if first else ""
 
 
 def _same_word(one: str, other: str) -> bool:
@@ -854,24 +885,73 @@ def _same_word(one: str, other: str) -> bool:
             plural.add(word[:-1] + "ces")
         return {word, *plural}
 
-    return one in forms(other) or other in forms(one)
+    return bool(one and other) and (one in forms(other) or other in forms(one))
+
+
+def _daypart(tokens: list[str], number: _Number) -> str:
+    """«am», «pm», «manana», «tarde» or «noche» of an hour, or "". In «de 6 a 8 pm» it is
+    both numbers'."""
+    end = number.end
+    if _at(tokens, end) in ("a", "hasta"):
+        other = end + 1 + (_at(tokens, end + 1) in ("la", "las"))
+        if _is_number(_at(tokens, other)) or _at(tokens, other).isdigit():
+            end = other + 1
+    if _at(tokens, end) in ("am", "pm"):
+        return tokens[end]
+    return tokens[end + 2] if tokens[end : end + 3] in _DAYPART_PHRASES else ""
+
+
+def _same_daypart(one: str, other: str) -> bool:
+    """Whether two hours may be the same one: one that says no part of the day fits any."""
+    if not one or not other or one == other:
+        return True
+    return {one, other} in ({"am", "manana"}, {"pm", "tarde"}, {"pm", "noche"})
+
+
+def _promised(tokens: list[str], number: _Number) -> set[str]:
+    """The `_PROMISES` that follow the number in its sentence, within three words."""
+    after = tokens[number.end : number.end + 3]
+    if "|" in after:
+        after = after[: after.index("|")]
+    return _PROMISES.intersection(after)
 
 
 def _without_names(plain_text: str, names: Sequence[str]) -> str:
     """`plain_text` without the business's and the category's names, written the same: the
-    figure inside one is part of the name. A one-word name is left in."""
+    figure inside one is part of the name. A one-word name counts only when it mixes letters
+    and digits («Studio54»)."""
     for name in names:
         words = _plain(name).split()
-        if len(words) > 1:
-            pattern = r"(?<![a-z0-9])" + r"\s+".join(map(re.escape, words))
-            plain_text = re.sub(pattern + r"(?![a-z0-9]|[.,]\d|\s*mil\b)", " n ", plain_text)
+        mixed = any(c.isalpha() for c in "".join(words)) and any(c.isdigit() for c in name)
+        if len(words) > 1 or mixed:
+            pattern = r"(?<![a-z0-9$€])" + r"\s+".join(map(re.escape, words))
+            plain_text = re.sub(pattern + _NOT_PRICED, " n ", plain_text)
+    return plain_text
+
+
+def _without_shared_phrases(plain_text: str, brand_texts: Sequence[str]) -> str:
+    """`plain_text` without the expressions a text of the brand writes the same: «24/7» and
+    a percentage of the same thing («100% algodon»), never of a discount."""
+    plain_text = _PERCENT.sub("%", plain_text)
+    for source in brand_texts:
+        stated = _PERCENT.sub("%", _plain(source))
+        patterns = [re.escape(found[0]) for found in _SLASHED.finditer(stated)]
+        patterns += [
+            rf"{number}\s*%\s*(?:de\s+)?{word}"
+            for number, word in _SHARE.findall(stated)
+            if word not in _NOT_COUNTED and not _DISCOUNT_WORD.match(word)
+        ]
+        for pattern in patterns:
+            plain_text = re.sub(r"(?<![\w.,/$€])" + pattern + _NOT_PRICED, " n ", plain_text)
     return plain_text
 
 
 def _used_like_brand(value: int, plain_text: str, brand_texts: Sequence[str]) -> bool:
     """Whether every time `plain_text` writes `value` as a figure it uses it as a text of the
-    brand does: counting the same thing, or both as an hour. Never next to a currency or a
-    percent, nor as «NxM»."""
+    brand does: counting the same thing, both as an hour of the same part of the day, or
+    after the same word («calle 10»; «desde» only before a year) with nothing counted
+    against it. Never next to a currency or a percent, nor as «NxM», nor promising what the
+    brand does not."""
     tokens, numbers = _scan(plain_text)
     words = [number for number in numbers if not number.in_digits]
     counts = [counted for _, counted in _word_figures(plain_text)]
@@ -891,11 +971,29 @@ def _used_like_brand(value: int, plain_text: str, brand_texts: Sequence[str]) ->
     def like(number: _Number) -> bool:
         if _is_price_or_deal(tokens, number):
             return False
-        word, hour = _counted(tokens, number), _is_hour(tokens, number)
-        return any(
-            (hour and _is_hour(source, n)) or bool(word and _same_word(word, _counted(source, n)))
-            for source, n in theirs
-        )
+        first, second = _counted(tokens, number)
+        before = _at(tokens, number.start - 1)
+        hour, part = _is_hour(tokens, number), _daypart(tokens, number)
+        for source, other in theirs:
+            if not _promised(tokens, number) <= _promised(source, other):
+                continue
+            if not _same_daypart(part, _daypart(source, other)):
+                continue
+            if hour and _is_hour(source, other):
+                return True
+            one, two = _counted(source, other)
+            if _same_word(first, one) or _same_word(first, two) or _same_word(second, one):
+                return True
+            if first.endswith("s") or second.endswith("s"):
+                continue  # it counts something the brand does not
+            previous = _at(source, other.start - 1)
+            if before == "desde":
+                if number.year and previous == "desde":
+                    return True
+            elif _content(before) and before not in _PRICE_WORDS:
+                if _same_word(before, previous):
+                    return True
+        return False
 
     return bool(mine) and all(like(number) for number in mine)
 
@@ -928,6 +1026,7 @@ def invented_figure(
         return "currency"
     known = _known_figures(owner_material)
     plain_text = _without_names(_plain(_VES.sub(" bolivares ", text)), names)
+    plain_text = _without_shared_phrases(plain_text, brand_texts)
     figures = [
         *sorted(_amounts(plain_text)),
         *(value for value, counts in _word_figures(plain_text) if counts),
@@ -1129,7 +1228,9 @@ class ClipTextService:
         self._settle(tenant_id, brand_id, event_id, meter)
         stats = meter.stats()
         calls = [use for use in tool_uses(response) if use.name == tool_name]
-        answer = (calls[0].input or {}) if calls else {}
+        answer = calls[0].input if calls else None
+        if not isinstance(answer, Mapping):  # not an object: no approach to read
+            answer = {}
         added = [str(fact).strip() for fact in answer.get("added_facts") or () if str(fact).strip()]
         material = "\n".join(
             part
