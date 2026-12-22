@@ -151,7 +151,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v6"
+STYLE_PROMPT_VERSION = "capa-estilo-v7"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -641,12 +641,14 @@ def _slot_line(slot: Slot) -> str:
         size = "no hay lugar: vacío"
     else:
         size = f"cómodo {slot.ideal}, máx. {slot.maximum}"
-    return f"  - {_key(slot)} ({name}): {size}"
+    about = f". {slot.about[0].upper()}{slot.about[1:]}" if slot.about else ""
+    return f"  - {_key(slot)} ({name}): {size}{about}"
 
 
 def _recipe_text(offer: Offer) -> str:
     slots = offer.slots
-    lines = [f"- {offer.recipe}: {_PURPOSE.get(offer.recipe, 'una pieza de la marca')}"]
+    purpose = slots.about or _PURPOSE.get(offer.recipe, "una pieza de la marca")
+    lines = [f"- {offer.recipe}: {purpose}"]
     lines += [_slot_line(s) for s in slots.written]
     shown = [_FACT_NAMES[s.kind] for s in slots.slots if s.kind in _FACT_NAMES]
     present = [

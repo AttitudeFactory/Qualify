@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import replace
 from typing import Any
 
@@ -21,10 +22,11 @@ from qualify_api.creative.image_pipeline.layer import FREE_IDEA, PRODUCT_PROMOTI
 from qualify_api.creative.image_pipeline.style_layer import (
     StyleLayerRequest,
     drawable_document,
+    fitting,
     offers,
 )
 
-from .test_style_layer import PROPOSAL, _hero, _request, _response, _run, _style
+from .test_style_layer import PRODUCT, PROPOSAL, _hero, _request, _response, _run, _style
 
 FAMILIES = ["side", "center", "title_top"]
 STORIES = ["full_photo", "half_photo", "framed_photo"]
@@ -96,6 +98,46 @@ def test_every_combination_finds_its_recipe(
 def test_a_product_piece_in_4_5_still_has_its_two_layouts() -> None:
     found, _ = _offers(_piece(_with_library(), "4:5", "$22.000", product=True))
     assert found == ["product_alt", "product_hero"]
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("story", STORIES)
+@pytest.mark.parametrize("name", ["Silla Nogal", "Helado de yogur griego con mora 12 oz"])
+def test_a_product_has_a_recipe_that_says_its_whole_name(
+    family: str, story: str, name: str
+) -> None:
+    """With the rules of the name and the real letters: what is offered before any paid call."""
+    style = _with_library(family, story)
+    document = drawable_document(style)
+    system = BrandVisualSystem.model_validate(document)
+    for fmt, recipe in (("4:5", "product_alt"), ("9:16", "product_story")):
+        for price in ("", "$22.000", LONGEST):
+            request = _piece(style, fmt, price, product=True)
+            product = replace(PRODUCT, name=name, has_price=bool(price))
+            request = replace(request, base=replace(request.base, products=(product,)))
+            found, refused = fitting(document, offers(request, system)[0])
+            assert recipe in [o.recipe for o in found], (fmt, price, refused)
+            assert all(o.titles[0].replace("|", " ") == name for o in found)
+
+
+def test_the_writer_is_told_what_each_recipe_and_slot_is_for() -> None:
+    """Without it the first paid round said the same thing in every slot."""
+    for fmt, product in (("9:16", True), ("4:5", False), ("1:1", False)):
+        for photo in (True, False):
+            if product and not photo:
+                continue
+            request = _piece(_with_library(), fmt, "", product=product, photo=photo)
+            system = BrandVisualSystem.model_validate(drawable_document(request.style))
+            found, _ = offers(request, system)
+            result, client = _run(request, _response(None), _response(None))
+            asked = json.dumps(client.requests[0]["messages"], ensure_ascii=False)
+            for slots in (o.slots for o in found):
+                if slots.about:
+                    assert f"- {slots.recipe}: {slots.about}" in asked
+                for slot in slots.written:
+                    about = slot.about.replace('"', '\\"')
+                    assert about[1:] in asked, slot.path
+            assert result.prompt_version == "capa-estilo-v7"
 
 
 def test_a_product_is_never_told_as_an_idea_nor_cut_by_a_full_photo() -> None:
