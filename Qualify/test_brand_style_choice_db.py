@@ -1,0 +1,159 @@
+"""`db`-marked (m-25042557): the proposed styles against the test Postgres — what the screen
+reads of real rounds, one activation per choice, one round per request, and another business's
+options refused under RLS. The rounds go through the real worker; Claude, R2 and the render are
+the stubs of `packages/api/tests/test_brand_style_rounds_db.py`."""
+
+from __future__ import annotations
+
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_api.creative import brand_style
+from qualify_api.creative import brand_style_rounds as rounds
+from qualify_api.creative import brand_style_samples as samples
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import text
+
+from packages.api.tests import test_brand_style_db as styles
+from packages.api.tests import test_brand_style_rounds_db as rounds_db
+
+from . import brand_style_choice_provider as provider
+from . import brand_style_choice_vm as vm
+from . import brand_style_provider
+
+pytestmark = pytest.mark.db
+
+TENANT = rounds_db.TENANT
+brand = rounds_db.brand
+_no_jobs_left = rounds_db._no_jobs_left
+
+
+@pytest.fixture(autouse=True)
+def _this_brand(monkeypatch: pytest.MonkeyPatch, brand: UUID) -> None:
+    """The tests' business has one brand per test: the page would open the eldest."""
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    monkeypatch.setattr(provider, "default_brand_id", lambda tenant: brand)
+    monkeypatch.setattr(brand_style_provider, "default_brand_id", lambda tenant: brand)
+
+
+def _round(brand: UUID) -> rounds.StyleRound:
+    return rounds_db.Stand().work(rounds_db._ask(brand))
+
+
+def _count(table: str, brand: UUID) -> int:
+    with tenant_session(TENANT) as session:
+        found = session.execute(
+            text(f"SELECT count(*) FROM {table} WHERE brand_id = :b"),  # noqa: S608
+            {"b": brand},
+        )
+        return found.scalar_one()
+
+
+def _choose(version: str, *, known: str = "", key: str | None = None) -> None:
+    provider.choose(
+        TENANT, UUID(version), known_active=known, request_key=key or uuid4().hex, auth_user_id=""
+    )
+
+
+def test_a_marked_one_and_the_new_round_are_shown_and_the_rest_is_kept(brand: UUID) -> None:
+    first = _round(brand)
+    marked = first.accepted[1].version_id
+    provider.set_favorite(TENANT, marked, favorite=True, auth_user_id="")
+    second = _round(brand)
+    shown = provider.load_screen(TENANT)
+    assert shown.kind == vm.OPTIONS and shown.footer == vm.MORE
+    assert [r.id for r in shown.options] == [str(a.version_id) for a in second.accepted]
+    assert [r.id for r in shown.liked] == [str(marked)] and shown.liked[0].favorite
+    assert all(r.hero and r.alt and r.story for r in (*shown.options, *shown.liked))
+    assert not any(str(TENANT) in r.hero for r in shown.options)  # an opaque link
+    assert _count("brand_style_versions", brand) == 8
+
+
+def test_choosing_is_one_activation_whatever_is_tapped(brand: UUID) -> None:
+    _round(brand)
+    chosen, other = (r.id for r in provider.load_screen(TENANT).options[:2])
+    key, ready = uuid4().hex, threading.Barrier(2)
+
+    def tap(request_key: str) -> None:
+        ready.wait()
+        _choose(chosen, key=request_key)
+
+    with ThreadPoolExecutor(2) as pool:
+        for tapped in [pool.submit(tap, k) for k in (key, key)]:
+            tapped.result()
+    _choose(chosen)  # another tab, the same style
+    assert _count("brand_style_activations", brand) == 1
+    with pytest.raises(provider.StyleChanged):  # another tab that never saw that choice
+        _choose(other)
+    assert _count("brand_style_activations", brand) == 1
+    after = provider.load_screen(TENANT)
+    assert after.active_id == chosen and [r.in_use for r in after.options].count(True) == 1
+    _choose(other, known=chosen)
+    assert provider.load_screen(TENANT).active_id == other
+    current, previous = brand_style_provider.load_styles(TENANT)
+    assert current["proposed"] == "1" and [row["id"] for row in previous] == [chosen]
+
+
+def test_asking_for_others_twice_is_one_round(brand: UUID) -> None:
+    photos = [UUID(p.media_id) for p in samples.read_material(TENANT, brand).photos]
+    first = uuid4().hex
+    asked = rounds.BrandStyleRounds().request_more(
+        TENANT, brand, request_key=first, user_id=None, photo_ids=photos
+    )
+    for key in (first, uuid4().hex):
+        provider.ask_round(TENANT, request_key=key, auth_user_id="")
+    assert _count("brand_style_rounds", brand) == 1
+    shown = provider.load_screen(TENANT)
+    assert shown.kind == vm.PREPARING
+    assert shown.preparing_since == pytest.approx(asked.created_at.timestamp(), abs=5)
+
+
+def test_what_is_missing_is_what_a_request_would_be_refused_for(brand: UUID) -> None:
+    shown = provider.load_screen(TENANT)
+    try:
+        provider.ask_round(TENANT, request_key=uuid4().hex, auth_user_id="")
+        refused = False
+    except rounds.MissingMinimum:
+        refused = True
+    assert (shown.kind == vm.NO_PHOTO) == refused and shown.kind in (vm.NO_PHOTO, vm.START)
+
+
+def test_a_brand_with_its_own_style_never_gets_a_round(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = brand_style.save_version(
+        tenant_id=TENANT, brand_id=brand, version=styles._new(styles._doc())
+    )
+    styles._activate(brand, own, tenant=TENANT)
+
+    def never(*_args: Any) -> Any:
+        raise AssertionError("its options are never read")
+
+    monkeypatch.setattr(rounds.BrandStyleRounds, "options", never)
+    assert provider.load_screen(TENANT).kind == vm.OWN
+    with pytest.raises(provider.StyleChanged):
+        provider.ask_round(TENANT, request_key=uuid4().hex, auth_user_id="")
+    assert _count("brand_style_rounds", brand) == 0
+    assert "proposed" not in brand_style_provider.load_styles(TENANT)[0]
+
+
+def test_another_business_sees_and_chooses_nothing_of_this_one(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    theirs = _round(brand).accepted[0].version_id
+    other = rounds_db._brand(rounds_db.OTHER)
+    # even asking for the first one's brand by name
+    for asked in (other, brand):
+        monkeypatch.setattr(provider, "default_brand_id", lambda tenant, b=asked: b)
+        shown = provider.load_screen(rounds_db.OTHER)
+        assert shown.options == [] and shown.liked == []
+        with pytest.raises(brand_style.StyleVersionNotFound):
+            provider.choose(
+                rounds_db.OTHER, theirs, known_active="", request_key="x", auth_user_id=""
+            )
+        with pytest.raises(brand_style.StyleVersionNotFound):
+            provider.set_favorite(rounds_db.OTHER, theirs, favorite=True, auth_user_id="")
+    assert _count("brand_style_activations", brand) == 0
