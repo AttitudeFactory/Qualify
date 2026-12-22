@@ -40,7 +40,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | corrigiendo la segunda revisión; medición pagada (≤ US$1) solo después de revisar |
 | 3 | m-25195545 SISVIS-003 | data-scientist-fde (opus) | en main y desplegado (#1003), ticket en Done |
 | 3 | m-25042555 generador de propuestas | creative-engineer (opus) | construido `09f05374` (0206; ~US$0,24 por ronda estimado; B1–B4 hechos); revisión de Opus en curso. Orden de fusión: 25042551 → 25042550 → 25382003 → este. Medición ~US$1,44 (tope US$2) solo después de revisar |
-| 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador (sonnet) | diseño listo (`eval-out/specs/m-25017300-backend.md`); en construcción la parte 1a (tablas y servicio, 0207 provisional, sin conectar). Después: generador, pantalla, WhatsApp |
+| 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador (sonnet) | parte 1a construida `5a5af21a` (tablas y servicio, 0207 provisional, sin conectar); revisión de código (opus) y de textos (UX) en curso. Después: generador (tras m-25042550, mismos archivos), pantalla, WhatsApp |
 | 4 | m-25192166 la pieza usa el estilo activo | creative-engineer (opus) | diseño listo (`eval-out/specs/m-25192166-diseno.md`): tres PR; espera en main m-25042551 (a), m-25042550 y m-25382003. Riesgo a cubrir en el PR 1: el control «apruebas lo que viste» solo reconoce `layer_still` |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
 | 5 | m-25042552, m-25195547 y m-25042560: qué ve el dueño al encender | ux-designer (opus) y programador (sonnet) | especificación lista (`eval-out/specs/m-25195547-ux.md`), un PR cada una, después de m-25042557 y m-25192166; incluye el recorrido de prueba (§6) y qué mirar en producción (§7) |
@@ -51,7 +51,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042551 (b), m-25042550, m-25017300 (1a). Siguen: 1. m-25382003, al llegar su revisión de código · 2. m-25382506 (formatos que faltan)
+En curso: m-25042551 (b), m-25042550. Siguen: 1. m-25382003, al llegar su revisión de código · 2. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
