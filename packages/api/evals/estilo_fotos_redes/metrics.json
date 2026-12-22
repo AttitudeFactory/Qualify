@@ -1,0 +1,416 @@
+{
+ "test": "SISVIS-003",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "prompt_version": "estilo-marca-redes-v1",
+ "library_version": 1,
+ "validator_version": "brand-style-1",
+ "spent_usd": "0.735336",
+ "businesses": {
+  "negocio-1": {
+   "usd": "0.232596",
+   "seconds": 96.6,
+   "input_tokens": 7384,
+   "output_tokens": 10153,
+   "stop_reason": "end_turn",
+   "model_served": "claude-opus-5-5",
+   "proposals": [
+    {
+     "n": 1,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 1.0,
+      "story": 1.0,
+      "hours": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.side",
+      "product_alt": "product_hero.center",
+      "story": "story.framed_photo",
+      "hours": "hours.sun_corner"
+     },
+     "display": "Archivo Black",
+     "background": "rays",
+     "background_hex": "#c5113e",
+     "frame": "disc",
+     "logo": "plain",
+     "publishable": {
+      "product_hero": false,
+      "story": false,
+      "proposal": false
+     },
+     "publishable_in_control": true
+    },
+    {
+     "n": 2,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 0.939,
+      "product_alt": 1.0,
+      "story": 1.0,
+      "hours": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.title_top",
+      "product_alt": "product_hero.side",
+      "story": "story.framed_photo",
+      "hours": "hours.icon_corner"
+     },
+     "display": "Anton",
+     "background": "gradient",
+     "background_hex": "#2b0a12",
+     "frame": "arch",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": true,
+      "story": false,
+      "proposal": false
+     },
+     "publishable_in_control": true
+    },
+    {
+     "n": 3,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 1.0,
+      "story": 1.0,
+      "hours": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.center",
+      "product_alt": "product_hero.title_top",
+      "story": "story.framed_photo",
+      "hours": "hours.twin_icons"
+     },
+     "display": "Fraunces",
+     "background": "blobs",
+     "background_hex": "#fff6dc",
+     "frame": "blob",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": true,
+      "story": false,
+      "proposal": false
+     },
+     "publishable_in_control": true
+    },
+    {
+     "n": 4,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 0.972,
+      "story": 1.0,
+      "hours": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.side",
+      "product_alt": "product_hero.title_top",
+      "story": "story.framed_photo",
+      "hours": "hours.sun_corner"
+     },
+     "display": "Lilita One",
+     "background": "rings",
+     "background_hex": "#fece00",
+     "frame": "rounded",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": false,
+      "story": false,
+      "proposal": false
+     },
+     "publishable_in_control": false
+    }
+   ],
+   "traits_that_differ": {
+    "1-2": 5,
+    "1-3": 5,
+    "1-4": 4,
+    "2-3": 5,
+    "2-4": 5,
+    "3-4": 5
+   },
+   "publishable": 0,
+   "publishable_in_control": 3
+  },
+  "negocio-2": {
+   "usd": "0.260284",
+   "seconds": 106.1,
+   "input_tokens": 7966,
+   "output_tokens": 11421,
+   "stop_reason": "end_turn",
+   "model_served": "claude-opus-5-5",
+   "proposals": [
+    {
+     "n": 1,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 0.959,
+      "story": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.center",
+      "product_alt": "product_hero.side",
+      "story": "story.framed_photo"
+     },
+     "display": "Sour Gummy",
+     "background": "dots",
+     "background_hex": "#E7F4FD",
+     "frame": "disc",
+     "logo": "plain",
+     "publishable": {
+      "product_hero": false,
+      "story": false,
+      "proposal": false
+     },
+     "publishable_in_control": true
+    },
+    {
+     "n": 2,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 0.955,
+      "story": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.title_top",
+      "product_alt": "product_hero.side",
+      "story": "story.full_photo"
+     },
+     "display": "Unbounded",
+     "background": "rays",
+     "background_hex": "#2A0A35",
+     "frame": "arch",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": false,
+      "story": false,
+      "proposal": false
+     },
+     "publishable_in_control": false
+    },
+    {
+     "n": 3,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 1.0,
+      "story": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.side",
+      "product_alt": "product_hero.center",
+      "story": "story.half_photo"
+     },
+     "display": "Chewy",
+     "background": "waves",
+     "background_hex": "#B6F4F7",
+     "frame": "blob",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": true,
+      "story": true,
+      "proposal": true
+     },
+     "publishable_in_control": true
+    },
+    {
+     "n": 4,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 0.898,
+      "product_alt": 1.0,
+      "story": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.title_top",
+      "product_alt": "product_hero.center",
+      "story": "story.framed_photo"
+     },
+     "display": "Pacifico",
+     "background": "stripes",
+     "background_hex": "#FDCEF4",
+     "frame": "rounded",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": true,
+      "story": true,
+      "proposal": true
+     },
+     "publishable_in_control": true
+    }
+   ],
+   "traits_that_differ": {
+    "1-2": 5,
+    "1-3": 4,
+    "1-4": 4,
+    "2-3": 5,
+    "2-4": 4,
+    "3-4": 5
+   },
+   "publishable": 2,
+   "publishable_in_control": 3
+  },
+  "negocio-3": {
+   "usd": "0.225356",
+   "seconds": 93.5,
+   "input_tokens": 6054,
+   "output_tokens": 10057,
+   "stop_reason": "end_turn",
+   "model_served": "claude-opus-5-5",
+   "proposals": [
+    {
+     "n": 1,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 1.0,
+      "story": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.side",
+      "product_alt": "product_hero.center",
+      "story": "story.framed_photo"
+     },
+     "display": "Lilita One",
+     "background": "rays",
+     "background_hex": "#FFD920",
+     "frame": "disc",
+     "logo": "plain",
+     "publishable": {
+      "product_hero": false,
+      "story": false,
+      "proposal": false
+     },
+     "publishable_in_control": false
+    },
+    {
+     "n": 2,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 1.0,
+      "story": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.title_top",
+      "product_alt": "product_hero.side",
+      "story": "story.framed_photo"
+     },
+     "display": "Unbounded",
+     "background": "waves",
+     "background_hex": "#71248C",
+     "frame": "arch",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": false,
+      "story": true,
+      "proposal": false
+     },
+     "publishable_in_control": false
+    },
+    {
+     "n": 3,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 1.0,
+      "story": 1.0
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.center",
+      "product_alt": "product_hero.title_top",
+      "story": "story.framed_photo"
+     },
+     "display": "Fraunces",
+     "background": "dots",
+     "background_hex": "#FFF6D6",
+     "frame": "blob",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": false,
+      "story": true,
+      "proposal": false
+     },
+     "publishable_in_control": false
+    },
+    {
+     "n": 4,
+     "valid": true,
+     "problems": [],
+     "discarded_at_render": [],
+     "smallest_text_scale": {
+      "product_hero": 1.0,
+      "product_alt": 0.939,
+      "story": 0.972
+     },
+     "warnings": [],
+     "recipes": {
+      "product_hero": "product_hero.side",
+      "product_alt": "product_hero.title_top",
+      "story": "story.framed_photo"
+     },
+     "display": "Anton",
+     "background": "stripes",
+     "background_hex": "#1DC6A4",
+     "frame": "rounded",
+     "logo": "on_badge",
+     "publishable": {
+      "product_hero": false,
+      "story": true,
+      "proposal": false
+     },
+     "publishable_in_control": false
+    }
+   ],
+   "traits_that_differ": {
+    "1-2": 5,
+    "1-3": 5,
+    "1-4": 4,
+    "2-3": 5,
+    "2-4": 5,
+    "3-4": 5
+   },
+   "publishable": 0,
+   "publishable_in_control": 0
+  }
+ },
+ "judgement": "one judge (data scientist), rules of README.md; control = free re-render after seeing the results, not counted"
+}

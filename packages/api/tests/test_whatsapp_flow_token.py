@@ -117,3 +117,9 @@ def test_claims_carry_uuids() -> None:
     claims = verify_flow_token(_token())
     assert claims is not None
     assert all(isinstance(v, UUID) for v in (claims.tenant_id, claims.flow_id, claims.thread_id))
+
+
+def test_a_test_token_says_so_and_cannot_be_turned_into_a_real_one() -> None:
+    ids = {"tenant_id": TENANT, "flow_id": FLOW, "thread_id": THREAD}
+    assert verify_flow_token(sign_flow_token(**ids)).test is False
+    assert verify_flow_token(sign_flow_token(**ids, test=True)).test is True

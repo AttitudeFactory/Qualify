@@ -21,11 +21,12 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any
 
 import httpx
 
 from qualify_api.creative.worker.operations import PREFIX, QueueMonitor, RedisStore
+from qualify_api.support.webhook import TeamChannel, production_channel
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +44,6 @@ _INCIDENT = f"{PREFIX}render:incident:health"
 #: down), so a latch left behind (profile turned off, worker stopped) cannot later skip
 #: the grace or silence a new outage.
 LATCH_TTL_SECONDS = 4 * 60 * 60
-
-
-class TeamChannel(Protocol):
-    def send(self, text: str) -> bool:
-        """True when the channel accepted the message. Must not raise."""
-        ...
 
 
 @dataclass(frozen=True)
@@ -143,20 +138,6 @@ def clear_latches(store: RedisStore) -> None:
     """Profile off: nothing to watch, and nothing left over for the day it comes back."""
     store.delete(_UNHEALTHY_SINCE)
     store.delete(_INCIDENT)
-
-
-def production_channel(environ: Mapping[str, str] = os.environ) -> TeamChannel | None:
-    """The Qualify-devs bot when configured, else the internal channel, else none."""
-    from qualify_api.support.webhook import TextWebhook  # noqa: PLC0415
-
-    for url_env, secret_env in (
-        ("QUALIFY_DEVOPS_WEBHOOK_URL", "QUALIFY_DEVOPS_WEBHOOK_SECRET"),
-        ("QUALIFY_SUPPORT_WEBHOOK_URL", "QUALIFY_SUPPORT_WEBHOOK_SECRET"),
-    ):
-        url = environ.get(url_env, "").strip()
-        if url:
-            return TextWebhook(url, secret=environ.get(secret_env, "").strip())
-    return None
 
 
 def render_watch_chore(store: RedisStore) -> Callable[[], None] | None:

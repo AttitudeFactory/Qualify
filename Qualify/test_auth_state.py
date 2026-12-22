@@ -174,6 +174,7 @@ def test_only_the_brand_kit_reads_the_draft_tenant() -> None:
         "auth_pages.py",
         "brand_documents.py",
         "brand_finish.py",
+        "brand_logo_card.py",  # m-25195038: «Tu logo» on «Tu marca»
         "brand_minimal.py",  # m-24848529: «Tu marca» in five steps
         "creative_state.py",
         "creative_wizard_pages.py",
@@ -411,6 +412,8 @@ def _all_app_states() -> list[type]:
         cls = pending.pop()
         pending.extend(cls.__subclasses__())
         parts = cls.__module__.split(".")
+        if cls._mixin:
+            continue  # it holds nothing: the states that use it do, and they are here
         # Test modules define throwaway states of their own; they are not the app.
         if parts[0] == "Qualify" and not parts[-1].startswith(("test_", "conftest")):
             found.append(cls)

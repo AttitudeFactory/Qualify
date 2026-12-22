@@ -808,6 +808,12 @@ class PieceLayer(Base):
         ),
         Index("ix_piece_layers_draft", "tenant_id", "draft_id"),
         Index("ix_piece_layers_version", "version_id", "tenant_id"),
+        Index(
+            "ix_piece_layers_style_version",
+            "tenant_id",
+            "style_version_id",
+            postgresql_where=text("style_version_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -829,11 +835,67 @@ class PieceLayer(Base):
     base_asset_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     base_media_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(Text, nullable=False)
+    #: The approved cutout the slide was drawn with (0205, ADR 52 §2.7); None = the whole
+    #: photo. The database refuses one that was never approved, or one without a style.
+    cutout_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    #: The brand style version the slide was drawn with (0208, ADR 52 §2.7); None =
+    #: `layer_still`. An edit draws with this one, never with the brand's active style.
+    style_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    #: The library's variant (`product_hero.side`), or the recipe's name in a hand-ported
+    #: style; `layout_id` is always the recipe's name. Set if and only if there is a style.
+    recipe_variant_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: None also for a hand-ported style: it has no library.
+    recipe_library_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     parent_layer_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     model_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     prompt_version: Mapped[str | None] = mapped_column(Text, nullable=True)
     pipeline_version: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class PieceMediaRef(Base):
+    """A photo of the Galería (`business_media`) or of the catalog (`product_media`) that a
+    piece made with «Usar mi foto» uses as it is (0200, ADR 49 §2.6, m-25017286). While a
+    piece holds it (`media_ref_holders` in the migration: drafts, approved and scheduled
+    pieces always; a published one for 30 days; a purged one never) the database refuses to
+    remove the photo — the tombstone of a Galería medium, the delete of either row.
+
+    Exactly one medium per row; every key carries `tenant_id`; deleting the piece deletes
+    its rows (`ON DELETE CASCADE`). Written by `creative.media_refs` only."""
+
+    __tablename__ = "piece_media_refs"
+    __table_args__ = (
+        CheckConstraint(
+            "(business_media_id IS NULL) <> (product_media_id IS NULL)",
+            name="ck_piece_media_refs_one_medium",
+        ),
+        Index(
+            "ix_piece_media_refs_business",
+            "business_media_id",
+            "tenant_id",
+            postgresql_where=text("business_media_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_piece_media_refs_product",
+            "product_media_id",
+            "tenant_id",
+            postgresql_where=text("product_media_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False
+    )
+    brand_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    draft_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    business_media_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    product_media_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

@@ -84,7 +84,9 @@ from qualify_creative.schemas import (
     ClipAvatarSlot,
     ContentBrief,
     MediaInputs,
+    OwnerRebuild,
     SourceSegment,
+    TrimBefore,
 )
 
 from qualify_api.creative.heavy_video import LocalVideoWait
@@ -2028,10 +2030,13 @@ class ClipAvatarService:
         number of blocks, an own-video Clip with 3 s of the owner's own, the recipe with
         the blocks at their estimated length, the brand, today's cap, the month's video
         for every uncharged block, the Clip's own price. `request_key`: the same «Crear»
-        again returns what it made and dispatches nothing."""
+        again returns what it made and dispatches nothing. With the generation queue off (or
+        a malformed switch) it is refused first (`queue_off`, as `retry_block`): before any
+        read, write, charge or dispatch, with the same words as every other path."""
         from qualify_api.creative.service import DuplicateDraftRequest  # noqa: PLC0415
         from qualify_api.creative.video_pipeline.local import is_local_recipe  # noqa: PLC0415
 
+        _refuse_without_queue()
         placements = tuple(blocks)
         # 1. what needs no read
         if not placements:
@@ -2828,13 +2833,22 @@ class ClipAvatarService:
         return self._new_version(tenant_id, user_id, clip, fresh)
 
     def _new_version(
-        self, tenant_id: UUID, user_id: UUID, clip: ClipRow, brief: ContentBrief
+        self,
+        tenant_id: UUID,
+        user_id: UUID,
+        clip: ClipRow,
+        brief: ContentBrief,
+        *,
+        trims: tuple[TrimBefore, ...] = (),
     ) -> UUID:
         """The Clip's next version from `brief`, as «Pedir otra versión» makes one (the
         local cap, the charge row of 0, the revision, `drafting`, the dispatch after the
         commit) — without scoring it as a rejection of the version the owner sees. With the
         generation queue off it is refused first (`queue_off`): the Clip would be built in a
-        thread of the screen's process."""
+        thread of the screen's process.
+
+        m-25388633: the new version keeps the text shown, and one that does not come out
+        gives back the brief and the parts' intervals (`trims`) there were just before."""
         _refuse_without_queue()
         from qualify_api.creative.fsm import (  # noqa: PLC0415
             GENERATED,
@@ -2849,6 +2863,13 @@ class ClipAvatarService:
         )
 
         content, repo = self._content, self._content.repository
+        brief = with_owner_rebuild(
+            brief,
+            clip.revision + 1,
+            restore_on_failure=True,
+            previous_brief_id=clip.brief_id,
+            trims=trims,
+        )
         status = clip.status
         if status == GENERATED:
             status = apply_transition(status, DraftTrigger.REJECT)
@@ -2926,6 +2947,27 @@ class ClipAvatarService:
 #: A Clip a block can be added to: shown to the owner, its copy written (a block carries
 #: its Clip's text, `ContentService._inherited_copy`) and not approved yet.
 _CLIP_READY = frozenset({"generated", "rejected"})
+
+
+def with_owner_rebuild(
+    brief: ContentBrief,
+    revision: int,
+    *,
+    restore_on_failure: bool = False,
+    previous_brief_id: UUID | None = None,
+    trims: tuple[TrimBefore, ...] = (),
+) -> ContentBrief:
+    """m-25388633: `brief` marked so that `revision` of its made Clip keeps the text of
+    the version shown (`OwnerRebuild`). Pure."""
+    mark = OwnerRebuild(
+        revision=revision,
+        restore_on_failure=restore_on_failure,
+        previous_brief_id=previous_brief_id,
+        trims=trims,
+    )
+    return brief.model_copy(
+        update={"media": brief.media.model_copy(update={"owner_rebuild": mark})}
+    )
 
 
 def clip_block_charges(

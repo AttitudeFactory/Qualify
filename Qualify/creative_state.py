@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
+import inspect
 import json
 import logging
 import math
@@ -36,16 +38,20 @@ from pydantic import ValidationError
 from qualify_api.catalog.read import price_label
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative.brand_references import BrandReferenceError
+from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.campaigns import InvalidCampaignName, clean_name
 from qualify_api.creative.clip_avatar import ClipAvatarRefused
 from qualify_api.creative.context_ai import (
     PREVIOUS_VERSIONS_SENT,
     PROPOSAL_MAX_CHARS,
     ContextNoUsableVersion,
+    ContextRefused,
     ContextTooLong,
 )
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.image_pipeline.layer import layer_enabled
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -62,6 +68,7 @@ from qualify_api.creative.plan_blocks import ClipBlocks
 from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT  # the server's own words
 from qualify_api.creative.queue_visibility import CANCEL_NOT_AVAILABLE, QueueCancellationUnavailable
 from qualify_api.creative.service import (
+    KEPT_PREVIOUS_PREFIX,
     ApprovalBlocked,
     BrandNotReady,
     DraftEditConflict,
@@ -71,10 +78,12 @@ from qualify_api.creative.service import (
     UnknownDraft,
     UnknownVariant,
 )
+from qualify_api.creative.versions import VersionRefused
 from qualify_api.creative.voice_service import NotProposed, UnknownBrandKit, UnknownVersion
 from qualify_api.stock.keys import is_stock_key
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
 from qualify_creative.creations import (
+    REQUEST_OWN_PHOTO,
     CreationNotOffered,
     CreationPrice,
     is_presenter_request,
@@ -102,6 +111,7 @@ from qualify_creative.schemas import (
     MAX_PRODUCT_IMAGES,
     PART_DESCRIPTION_MAX,
     PRESENTER_DESCRIPTIONS,
+    PRICE_LINE_MAX,
     VideoPartPlan,
 )
 from sqlalchemy.exc import SQLAlchemyError
@@ -184,6 +194,7 @@ from .creative_provider import (
     default_brand_id,
     draft_detail,
     draft_queue,
+    edit_image_text,
     edit_variant,
     enhance_generator_context,
     final_video_state,
@@ -240,6 +251,7 @@ from .creative_vm import (
     DraftSummaryVM,
     DraftVM,
     HashtagIdeaVM,
+    ImageTextSlideVM,
     KitFormVM,
     ReadinessVM,
     RouteOptionVM,
@@ -380,6 +392,15 @@ _ALIGN_VIEW_JS = (
 )
 
 
+def _image_layer_offered(tenant_id: str) -> bool:
+    """Whether «Usar mi foto» may be shown: the image layer is on for THIS business (the
+    same rule the server refuses with, `ContentService._resolve_own_photo`)."""
+    try:
+        return layer_enabled(tenant_id=UUID(tenant_id)) if tenant_id else layer_enabled()
+    except ValueError:
+        return False
+
+
 def _scroll_to_view() -> rx.event.EventSpec:
     """CREAR-6 (UX review): on a phone the options are one column taller than the
     screen, so what opens when one is chosen is below it — bring the centre
@@ -455,6 +476,61 @@ def _with_scroll(events: _Events) -> _Events:
     return [events, _scroll_to_view()]
 
 
+#: «Revisar publicación»'s failure callout (m-25381945).
+ACTION_ERROR_ID = "q-action-error"
+
+
+def _show_action_error(element_id: str = ACTION_ERROR_ID) -> list[rx.event.EventSpec]:
+    """Keyboard on the failure callout, and the callout in sight: on a phone it sits far
+    above the button that failed. A no-op on a screen without it."""
+    return [
+        # one focus, retried as the scroll is, and never out of a field the owner is in
+        rx.call_script(
+            "(() => { let done = false; const focus = () => {"
+            f" const box = document.getElementById('{element_id}');"
+            " const at = document.activeElement;"
+            " if (done || !box || at?.matches('input, textarea, select, [contenteditable]'))"
+            " return;"
+            " done = true; box.focus({preventScroll: true}); };"
+            " setTimeout(focus, 60); setTimeout(focus, 600); })()"
+        ),
+        _scroll_field_into_view(element_id),
+    ]
+
+
+def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
+    """For every handler that writes `action_error`: when it did (the same text again
+    counts), end with `_show_action_error`. Success adds nothing."""
+
+    async def failures(state: Any) -> int:
+        async with state:
+            return getattr(state, "_action_failures", 0)
+
+    if inspect.isasyncgenfunction(handler):
+
+        @functools.wraps(handler)
+        async def stream(self: Any, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+            before = await failures(self)
+            async for event in handler(self, *args, **kwargs):
+                yield event
+            if await failures(self) != before:
+                for event in _show_action_error():
+                    yield event
+
+        return stream
+
+    @functools.wraps(handler)
+    async def single(self: Any, *args: Any, **kwargs: Any) -> Any:
+        before = await failures(self)
+        result = await handler(self, *args, **kwargs)
+        return _show_action_error() if await failures(self) != before else result
+
+    return single
+
+
+_NOT_APPROVABLE = (
+    "Esta publicación ya no está en revisión, así que no se puede aprobar. Actualiza la página."
+)
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 _NO_BRAND = "Este negocio no tiene ninguna marca provisionada todavía."
 _NO_USER = "Este negocio no tiene ningún usuario al que atribuir la acción."
@@ -1468,6 +1544,11 @@ async def _mint_sound_srcs(
 class CreativeState(rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        super().__setattr__(name, value)
+        if name == "action_error" and value:
+            self._action_failures += 1
+
     # -- shared -------------------------------------------------------------
     readiness: ReadinessVM | None = None
     _brand_id: str = ""
@@ -1556,6 +1637,9 @@ class CreativeState(rx.State):
     #: kit_voice_configured`): the generator flags it and sends there (§ request
     #: 2026-10-06). Read on load; a failed read never flags.
     kit_voice_missing: bool = False
+    #: One notice at a time above the form (`brand_style_choice_vm.one_notice`), for a business
+    #: with the brand's visual system on; the others keep theirs as they were (m-25042557).
+    one_notice: bool = False
     brief_objective: str = "consideration"
     #: m-25026509: «¿A quién le habla este video?» — an `AwarenessLevel` value, or ""
     #: for «Sin preferencia». Asked only for a clip (and its video by parts, whose card
@@ -1805,6 +1889,9 @@ class CreativeState(rx.State):
     #: (product, background) are optional since 2026-10-12 — the mode (`AdImageMode`)
     #: is derived from what was uploaded (`_ad_mode`), not picked.
     ad_scene_prompt: str = ""
+    #: «Usar mi foto» (m-25017286): the advertising image is the owner's one photo with
+    #: the text on it — no image model (`AdImageMode.OWN_PHOTO`). Off by default.
+    ad_own_photo: bool = False
     voice_id: str = ""
     avatar_source: str = "ai"
     avatar_prompt: str = ""
@@ -2109,8 +2196,9 @@ class CreativeState(rx.State):
     _clip_avatar_cap: int = 0
     _clip_avatar_brand_ready: bool = False
     _clip_avatar_read: bool = False
-    #: the seconds an avatar's bar had when a key began to move it (Escape gives them back)
-    _clip_avatar_secs_before: dict[str, int] = {}
+    #: the seconds an avatar's bar had when a key began to move it, and whether its text
+    #: still moved them (Escape gives both back)
+    _clip_avatar_secs_before: dict[str, tuple[int, bool]] = {}
     #: m-25142725: the reference tracks under «Fotos y videos» — each item a block of
     #: «Fotos / Videos / Audios de referencia» (`clip_refs_vm`). Only with the AI parts on;
     #: kept at once, as every change. Always a new list.
@@ -2437,6 +2525,8 @@ class CreativeState(rx.State):
     approved_ready: bool = True
     approved_note: str = ""
     action_error: str = ""
+    #: m-25381945: how many failures were written, so a repeated text still counts
+    _action_failures: int = 0
     poll_timed_out: bool = False
     poll_elapsed_label: str = ""
     _polling_draft_id: str = ""
@@ -2767,6 +2857,8 @@ class CreativeState(rx.State):
             and not self.edit_blocking
             and not self.edit_mode
             and not self.version_loading
+            # m-25017288: never approved while the words on its image are being changed
+            and self.image_text_position < 0
             # founder 2026-10-24: approving counts the videos — not without enough left
             and not self.approve_videos_short
         )
@@ -4520,6 +4612,7 @@ class CreativeState(rx.State):
             text_look = None
         async with self:
             self.readiness = verdict
+            self.one_notice = brand_style_enabled(tenant_id)
             # N4 (m-24842973): back on /create (from «Agregar producto») the route the
             # owner had open stays open; only a first visit takes the type's default.
             returning = bool(self.route_options)
@@ -7695,12 +7788,21 @@ class CreativeState(rx.State):
         return self._clip_removed(track, place)
 
     def _clip_avatar_set_seconds(
-        self, block: str, seconds: int, *, side: str = "", say: bool = True
+        self,
+        block: str,
+        seconds: int,
+        *,
+        side: str = "",
+        say: bool = True,
+        began: tuple[int, bool] | None = None,
+        follow: bool = False,
     ) -> bool:
-        """The ONE way an avatar's seconds on the track change (its two bars and the keys):
-        1 to 30 s and what the video's 60 s leave. The seconds are the SCREEN's — the server
-        takes none; they are the time the avatar has to speak and how much text fits. With a
-        text the block lasts what the text lasts (`block_seconds`), whatever these say."""
+        """The ONE way the owner changes an avatar's seconds on the track (its two bars, the
+        keys and the buttons): 1 to 30 s and what the video's 60 s leave. The seconds are the
+        SCREEN's — the server takes none; they are the time the avatar has to speak and how
+        much text fits. With a text the block lasts what the text lasts (`block_seconds`),
+        whatever these say. A change marks the block as sized by hand, unless it goes back to
+        `began` (the seconds and mark before the keys) or `follow` hands it to the text."""
         entry = self._clip_avatar_entry(block)
         if not entry:
             return False
@@ -7710,8 +7812,18 @@ class CreativeState(rx.State):
             current, total, block_s=clip_avatar_vm.block_seconds(entry)
         )
         seconds = min(clip_avatar_vm.clamp_seconds(seconds), top)
+        follows = clip_avatar_vm.follows_text(entry)
+        if follow:
+            follows = True
+        elif began and seconds == began[0]:
+            follows = began[1]
+        elif seconds != current:
+            follows = False
         before = self._clip_edit_snapshot()
-        self._clip_avatar_put(block, {**entry, "seconds": str(seconds)})
+        mark = "" if follows else "1"
+        self._clip_avatar_put(
+            block, {**entry, "seconds": str(seconds), clip_avatar_vm.BY_HAND: mark}
+        )
         said = self._clip_ai_fit_joins(block, side, seconds) if side else []
         self._clip_fit_overlays()
         self._clip_effects_follow()
@@ -7733,12 +7845,14 @@ class CreativeState(rx.State):
             self._clip_avatar_secs_before.pop(block, None)
             self._clip_avatar_set_seconds(block, round(number), side=what)
         elif what == ai_block_vm.HANDLE_STEP:
-            self._clip_avatar_secs_before.setdefault(block, seconds)
-            self._clip_avatar_set_seconds(block, round(number), say=False)
+            began = self._clip_avatar_secs_before.setdefault(
+                block, (seconds, clip_avatar_vm.follows_text(entry))
+            )
+            self._clip_avatar_set_seconds(block, round(number), say=False, began=began)
         elif what == ai_block_vm.HANDLE_UNDO:
             back = self._clip_avatar_secs_before.pop(block, None)
-            if back is not None and back != seconds:
-                self._clip_avatar_set_seconds(block, back)
+            if back is not None and back[0] != seconds:
+                self._clip_avatar_set_seconds(block, back[0], began=back)
         elif what in ai_block_vm.HANDLE_SETTLE:
             began = self._clip_avatar_secs_before.pop(block, None)
             before = self._clip_edit_snapshot()
@@ -7747,7 +7861,7 @@ class CreativeState(rx.State):
                 self._clip_edit_changed(before)
             line = (
                 [clip_avatar_vm.SECONDS_LINE.format(n=self._clip_avatar_number(block), s=seconds)]
-                if began not in (None, seconds)
+                if began and began[0] != seconds
                 else []
             )
             if line or said:
@@ -7755,9 +7869,9 @@ class CreativeState(rx.State):
 
     @rx.event
     def set_clip_avatar_script(self, block: str, text: str) -> None:
-        """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling; a new
-        block that has no text yet takes its estimate as its seconds (never one it already
-        has: the owner may have stretched it)."""
+        """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling. Until
+        the owner sizes the block by hand, its seconds follow the text (`seconds_of`).
+        Said to nobody and no `_clip_edit_changed`: this runs at every pause of the typing."""
         entry = self._clip_avatar_entry(block)
         if not entry:
             return
@@ -7766,12 +7880,8 @@ class CreativeState(rx.State):
             return
         self._clip_notice_done()
         grown = {**entry, "script": words}
-        if (
-            not entry.get("script", "").strip()
-            and words.strip()
-            and entry.get("seconds") == str(clip_avatar_vm.SECONDS_DEFAULT)
-        ):
-            grown["seconds"] = str(clip_avatar_vm.start_seconds(words))
+        if clip_avatar_vm.follows_text(entry):
+            grown[clip_avatar_vm.BY_HAND] = ""  # an older entry without text now follows
         self._clip_avatar_put(block, grown)
 
     @rx.event
@@ -7786,6 +7896,22 @@ class CreativeState(rx.State):
             return  # an unknown kind, or one whose switch is off
         self._clip_notice_done()
         self._clip_avatar_put(block, {**entry, field: value[:400]})
+
+    @rx.event
+    def set_clip_avatar_voice(self, block: str, value: str) -> None:
+        """«Elige la voz» of one avatar: the recommended one or a listed public voice;
+        anything else is ignored. Neither its time nor the quota changes."""
+        entry = self._clip_avatar_entry(block)
+        if value == clip_avatar_vm.VOICE_PICK_DEFAULT:
+            voice = clip_avatar_vm.VOICE_DEFAULT_ID
+        else:
+            voice = clip_avatar_vm.voice_of({"voice": value})
+            if not voice:
+                return
+        if not entry:
+            return
+        self._clip_notice_done()
+        self._clip_avatar_put(block, {**entry, "voice": voice})
 
     @rx.event
     def step_clip_avatar_seconds(self, delta: int) -> None:
@@ -7810,7 +7936,7 @@ class CreativeState(rx.State):
         give = clip_avatar_vm.give_seconds(entry, total)
         if give:
             self._clip_avatar_secs_before.pop(block, None)
-            self._clip_avatar_set_seconds(block, give, side="end")
+            self._clip_avatar_set_seconds(block, give, side="end", follow=True)
 
     @rx.event
     def choose_clip_avatar(self, uid: str) -> list[Any]:
@@ -8242,7 +8368,6 @@ class CreativeState(rx.State):
         need = clip_avatar_vm.estimate(script)
         long_text = bool(script.strip()) and need > seconds
         kind = str(entry.get("kind") or clip_avatar_vm.PRESENTER)
-        enabled = clip_avatar_kinds()
         give = (
             clip_avatar_vm.give_seconds(entry, ai_block_vm.laid_seconds(self._clip_ai_segments()))
             if long_text
@@ -8260,8 +8385,14 @@ class CreativeState(rx.State):
             "key": f"{block}-{kind}",
             "seconds": str(seconds),
             "seconds_text": f"{seconds} s",
-            "fit": clip_avatar_vm.fit_line(seconds),
-            "used": clip_avatar_vm.USED_LINE.format(e=need, s=seconds) if script.strip() else "",
+            **clip_avatar_vm.panel_lines(entry),  # «fit», «used», «help»
+            # an estimate: the same count the server checks the quota with at «Crear»
+            "quota": (
+                clip_avatar_vm.block_use_line(clip_avatar_vm.block_seconds(entry))
+                # no video quota (unlimited, or unread): nothing is used up
+                if script.strip() and self.videos_quota > 0
+                else ""
+            ),
             "long": clip_avatar_vm.long_line(need) if long_text else "",
             "give": str(give) if give else "",
             "give_label": clip_avatar_vm.GIVE_LABEL.format(e=give) if give else "",
@@ -8273,17 +8404,16 @@ class CreativeState(rx.State):
             ),
             "not_created": clip_avatar_vm.NOT_CREATED_LINE,
             "kind": kind,
-            "kind_label": clip_avatar_vm.KIND_LABELS.get(kind, ""),
             "kind_help": clip_avatar_vm.KIND_HELP.get(kind, ""),
             "prompt": str(entry.get("prompt") or ""),
+            "voice": clip_avatar_vm.voice_of(entry) or clip_avatar_vm.VOICE_PICK_DEFAULT,
             "presenter": "1" if kind == clip_avatar_vm.PRESENTER else "",
-            "both_kinds": "1" if all(enabled.get(k) for k in clip_avatar_vm.KINDS) else "",
             "brand_ready": "1" if self._clip_avatar_brand_ready else "",
         }
 
     @rx.var
     def clip_avatar_kind_rows(self) -> list[dict[str, str]]:
-        """The kinds the chosen avatar can be (both switched on), the chosen one marked."""
+        """Both kinds; a switched-off one is marked off, the chosen one marked."""
         entry = self._clip_avatar_entry(self.clip_edit_block)
         if not entry:
             return []
@@ -8568,10 +8698,16 @@ class CreativeState(rx.State):
         if trim is None:
             return False
         part = self.clip_ai_parts[self._clip_ai_index(block_id)]
-        served = (
-            ai_block_vm.half(part.get("served_start", trim[0])),
-            ai_block_vm.half(part.get("served_end", trim[1])),
+        # read the server's stretch as the screen's is read: a part of 3.8 s left alone
+        # shows 3.5 and is not a change
+        served = ai_block_vm.trim_data(
+            {
+                "made_s": part.get("made_s"),
+                "trim_start": part.get("served_start", trim[0]),
+                "trim_end": part.get("served_end", trim[1]),
+            }
         )
+        assert served is not None  # `made_s` is the one `trim` was read with
         return abs(trim[0] - served[0]) > 1e-6 or abs(trim[1] - served[1]) > 1e-6
 
     def _clip_ai_trim_room(self, length: float) -> float:
@@ -8673,23 +8809,18 @@ class CreativeState(rx.State):
         trim = self._clip_ai_trim(block)
         if trim is None or self._clip_ai_trim_spent:  # spent: the buttons are off, say why
             return
-        start, end, _made = trim
-        step = ai_block_vm.TRIM_STEP
+        start, end, made = trim
         self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
         self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
         self._clip_ai_trim_before.pop(block, None)
-        if action == "slide_back":
-            self._clip_ai_slide(block, start - step)
-        elif action == "slide_forward":
-            self._clip_ai_slide(block, start + step)
-        elif action == "start_less":  # «Empieza − ½ s»: it begins earlier, so it plays more
-            self._clip_ai_set_trim(block, "start", end - start + step, side="start")
-        elif action == "start_more":
-            self._clip_ai_set_trim(block, "start", end - start - step, side="start")
-        elif action == "end_less":
-            self._clip_ai_set_trim(block, "end", end - start - step, side="end")
-        elif action == "end_more":
-            self._clip_ai_set_trim(block, "end", end - start + step, side="end")
+        new_start, new_end = ai_block_vm.trim_nudge(
+            start, end, made, self._clip_ai_trim_room(end - start), action
+        )
+        if action in ai_block_vm.TRIM_NUDGE_ENDS:
+            edge = ai_block_vm.TRIM_NUDGE_ENDS[action][0]
+            self._clip_ai_set_trim(block, edge, new_end - new_start, side=edge)
+        else:
+            self._clip_ai_slide(block, new_start)
 
     def _clip_ai_trim_panel(self, block: str) -> dict[str, str]:
         """The chosen created part's trim panel in strings ({} = none): «Qué parte del video
@@ -8700,54 +8831,15 @@ class CreativeState(rx.State):
         if trim is None:
             return {}
         start, end, made = trim
-        length = end - start
-        step = ai_block_vm.TRIM_STEP
-        room = self._clip_ai_trim_room(length)
-        edit = ai_block_vm
-        start_less = (
-            edit.TRIM_START_OFF
-            if start <= 0
-            else edit.TRIM_ROOM_OFF
-            if length + step > room + 1e-6
-            else ""
+        return ai_block_vm.trim_panel(
+            start,
+            end,
+            made,
+            room=self._clip_ai_trim_room(end - start),
+            cap=local_daily_cap(),
+            spent=self._clip_ai_trim_spent,
+            says=self.clip_ai_trim_says.get(block, ""),
         )
-        end_more = (
-            edit.TRIM_END_OFF
-            if end >= made
-            else edit.TRIM_ROOM_OFF
-            if length + step > room + 1e-6
-            else ""
-        )
-        shorter_off = edit.TRIM_MIN_OFF if length - step < edit.TRIM_MIN - 1e-6 else ""
-        offs = {
-            "slide_back_off": edit.TRIM_START_OFF if start <= 0 else "",
-            "slide_forward_off": edit.TRIM_END_OFF if end >= made else "",
-            "start_less_off": start_less,
-            "start_more_off": shorter_off,
-            "end_less_off": shorter_off,
-            "end_more_off": end_more,
-        }
-        if self._clip_ai_trim_spent:
-            # the server already said today's changes are spent: every button says so
-            offs = {key: edit.TRIM_SPENT_OFF for key in offs}
-        return {
-            "label": edit.TRIM_LABEL,
-            "use": edit.trim_use(length, made),
-            "hatch": edit.TRIM_HATCH,
-            "left": f"{start / made * 100:.2f}%",
-            "width": f"{length / made * 100:.2f}%",
-            "from": timeline_vm.clock_exact(start),
-            "to": timeline_vm.clock_exact(end),
-            # the value beside each pair of buttons (ED-10 note: see what each tap did)
-            "slide_value": edit.TRIM_SPAN.format(
-                desde=timeline_vm.clock_exact(start), hasta=timeline_vm.clock_exact(end)
-            ),
-            "start_value": timeline_vm.clock_exact(start),
-            "end_value": timeline_vm.clock_exact(end),
-            **offs,
-            "free": edit.trim_free(local_daily_cap()),
-            "says": self.clip_ai_trim_says.get(block, ""),
-        }
 
     # -- m-25205615 (PR 2): reading the made Clip's parts, and saving the trim on leaving ---
 
@@ -17746,11 +17838,55 @@ class CreativeState(rx.State):
             self.voice_gender = value
         self._sync_voice()
 
+    @rx.var
+    def own_photo_offered(self) -> bool:
+        """«Usar mi foto» is offered for an advertising image with exactly one photo, while
+        the image layer is on (the text goes on the photo only through it). The server
+        checks again for this business (`ContentService._resolve_own_photo`)."""
+        return (
+            self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) == 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
+    @rx.var
+    def own_photo_needs_one(self) -> bool:
+        """An advertising image with two or more photos: «Usar mi foto» takes only one."""
+        return (
+            self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) > 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
+    @rx.var
+    def own_photo_on(self) -> bool:
+        return self.ad_own_photo and self.own_photo_offered
+
+    @rx.event
+    def set_ad_own_photo(self, value: bool) -> None:
+        self.ad_own_photo = bool(value)
+
+    def _loaded_tenant(self) -> str:
+        """The business the creation screen was loaded for ("" before it loaded)."""
+        identity = self._create_loaded_identity
+        return str(identity[0]) if identity else ""
+
+    def _own_photo_in(self) -> bool:
+        return (
+            self.ad_own_photo
+            and self.brief_kind == "static_flyer"
+            and len(self._product_keys_in("static_flyer")) == 1
+            and _image_layer_offered(self._loaded_tenant())
+        )
+
     def _ad_mode(self) -> str:
         """`AdImageMode` for the advertising image, from the photos it has: both, one
         of them, or the scene alone (§ 2026-10-12: no photo is required). The catalog
         product chosen first counts as its product photo (2026-10-14) — before, with no
-        upload the mode was the scene alone and the catalog's photos were dropped."""
+        upload the mode was the scene alone and the catalog's photos were dropped.
+        «Usar mi foto» on, with its one photo: `own_photo`."""
+        if self._own_photo_in():
+            return "own_photo"
         has_product = bool(self.media_product_keys or self._catalog_photos_in())
         if has_product and self.media_background_key:
             return "both"
@@ -18759,7 +18895,13 @@ class CreativeState(rx.State):
             try:
                 proposal = await asyncio.wait_for(
                     asyncio.to_thread(
-                        lambda: enhance_generator_context(ids[0], ids[1], **form)  # type: ignore[arg-type]
+                        lambda: enhance_generator_context(
+                            ids[0],
+                            ids[1],
+                            ids[2],
+                            token,  # one key a tap: the server never pays twice for it
+                            **form,  # type: ignore[arg-type]
+                        )
                     ),
                     timeout=ENHANCE_TIMEOUT_SECONDS,
                 )
@@ -18772,6 +18914,14 @@ class CreativeState(rx.State):
                 async with self:
                     if self._own_enhance(token):
                         self.context_enhance_error = str(exc)
+                return
+            except ContextRefused as exc:
+                # the cap said no (m-25367365) and the model was not called; a repeated tap
+                # shows nothing new: the run already in progress keeps the button
+                logger.info("context enhancement refused: %s", exc.code)
+                async with self:
+                    if self._own_enhance(token):
+                        self.context_enhance_error = exc.owner_message
                 return
             except ContextNoUsableVersion as exc:
                 # every version was dropped (a scene that showed text): the field stays,
@@ -18977,6 +19127,10 @@ class CreativeState(rx.State):
         clip is priced at ITS length (`clip_duration`, m-24851828), with its reference
         videos and sound as the brief will carry them."""
         kind = self.brief_kind
+        if self._own_photo_in():
+            # m-25017286 (ADR 49 #12): «Usar mi foto» uses no creation — the same rule
+            # `weight_for` charges with
+            return CreationPrice(REQUEST_OWN_PHOTO, 0, videos=0)
         clip = kind == "clip"
         slides = self.carousel_slides if kind == "carousel" else []
         animated = [s for s in slides if s.get("source") == "animated"]
@@ -19441,6 +19595,32 @@ class CreativeState(rx.State):
     def toggle_show_more(self) -> None:
         self.show_more_open = not self.show_more_open
 
+    def _image_price(self) -> tuple[str, bool]:
+        """What the image prints for the chosen catalog product, and whether the owner
+        typed it: the price the caption takes (`_highlight_pairs`' «Precio») in the
+        catalog's format, else the catalog's own. ("", False) without a product or a
+        catalog price, or too long to print whole; a typed text that is not a price
+        prints none — never a figure the caption does not say."""
+        item = next((i for i in self.catalog_items if i.get("id") == self.selected_product_id), {})
+        label = item.get("price_label", "").strip()
+        if not label:
+            return "", False
+        typed = next(
+            (
+                value
+                for name, value in self._highlight_pairs()
+                if is_price_fact({"key": name, "value": value})
+            ),
+            "",
+        )
+        price, edited = label, False
+        if typed and typed != label:
+            currency = item.get("price_currency", "")
+            amount = parse_owner_price(typed, currency)
+            price = price_label(amount, currency) if amount is not None else ""
+            edited = bool(price) and price != label
+        return (price, edited) if len(price) <= PRICE_LINE_MAX else ("", False)
+
     def _media_inputs(self) -> dict[str, object]:
         kind = self.brief_kind
         if kind == "clip":
@@ -19489,9 +19669,18 @@ class CreativeState(rx.State):
         if kind in REF_LIST_KINDS and product_keys:
             # m-24985141 round 11: «Producto» / «Estilo» of the single list
             media["product_image_roles"] = self._product_image_roles(product_keys)
+        if kind in ("static_flyer", "carousel"):
+            price, edited = self._image_price()  # m-25042541: the image prints it
+            if price:
+                media["price_line"] = price
+            if edited:
+                media["price_edited"] = True
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()
+            if media["ad_mode"] == "own_photo":
+                # the owner's photo as it is: no background, no other image (m-25017286)
+                media["background_key"] = None
         if kind == "carousel":
             # round 12: «Tus fotos» shared out among the slides (`_carousel_brief_slides`)
             photos, roles, slides = self._carousel_brief_slides(bool(media["background_key"]))
@@ -19576,6 +19765,7 @@ class CreativeState(rx.State):
         self.avatar_prompt = ""
         self.human_avatar_prompt = ""
         self.ad_scene_prompt = ""
+        self.ad_own_photo = False
         self._forget_context_versions()  # the scene's cards go with the scene
         self.avatar_image_key = ""
         self.avatar_image_name = ""
@@ -20044,6 +20234,12 @@ class CreativeState(rx.State):
             self.edit_saving = False
             self.edit_conflict = False
             self._edit_revision = None
+            self.image_text_position = -1
+            self.image_text_saving = False
+        elif not self.image_text_saving and all(
+            s.position != self.image_text_position for s in vm.image_texts
+        ):
+            self.image_text_position = -1  # that image can no longer be changed
         self.draft = vm
         current = {v.variant_id for v in vm.variants}
         if self.selected_variant_id not in current:
@@ -20053,7 +20249,117 @@ class CreativeState(rx.State):
 
     version_loading: bool = False
 
+    # -- the words on the image (m-25017288) ----------------------------------
+
+    #: the image being changed (its position), -1 = the form is closed
+    image_text_position: int = -1
+    image_text_title: str = ""
+    image_text_subtitle: str = ""
+    image_text_call: str = ""
+    image_text_saving: bool = False
+    image_text_error: str = ""
+    _image_text_layer: str = ""
+
+    @rx.var
+    def image_text_form(self) -> ImageTextSlideVM:
+        """The open image's fields (which ones its design carries, and their limits)."""
+        slides = self.draft.image_texts if self.draft is not None else ()
+        return next(
+            (s for s in slides if s.position == self.image_text_position),
+            ImageTextSlideVM(position=-1, button_label="", layer_id=""),
+        )
+
+    @rx.event
+    def start_image_text(self, position: int) -> None:
+        if self.draft is None or self.edit_mode or self.image_text_saving:
+            return
+        slide = next((s for s in self.draft.image_texts if s.position == position), None)
+        if slide is None:
+            return
+        self.image_text_position = slide.position
+        self._image_text_layer = slide.layer_id
+        self.image_text_title = slide.title
+        self.image_text_subtitle = slide.subtitle
+        self.image_text_call = slide.call_phrase
+        self.image_text_error = ""
+
+    @rx.event
+    def set_image_text_title(self, value: str) -> None:
+        self.image_text_title = value
+
+    @rx.event
+    def set_image_text_subtitle(self, value: str) -> None:
+        self.image_text_subtitle = value
+
+    @rx.event
+    def set_image_text_call(self, value: str) -> None:
+        self.image_text_call = value
+
+    @rx.event
+    def cancel_image_text(self) -> None:
+        if not self.image_text_saving:
+            self.image_text_position = -1
+            self.image_text_error = ""
+
     @rx.event(background=True)
+    async def save_image_text(self) -> AsyncIterator[rx.event.EventSpec]:
+        """Compose the image again with the owner's words. A refusal keeps the form open
+        with what they typed; nothing changed on the publication."""
+        async with self:
+            form = self.image_text_form
+            if self.image_text_saving or self.draft is None or form.position < 0:
+                return
+            self.image_text_saving = True
+            self.image_text_error = ""
+            draft_id, layer_id = self._route_draft_id(), self._image_text_layer
+            typed = (
+                ("title", form.has_title, self.image_text_title),
+                ("subtitle", form.has_subtitle, self.image_text_subtitle),
+                ("call_phrase", form.has_call_phrase, self.image_text_call),
+            )
+            texts = {name: value for name, offered, value in typed if offered}
+        error, notice = "", ""
+        try:
+            ids = await self._session_ids()
+            if ids is None or draft_id is None:
+                error = _NO_SESSION
+            else:
+                tenant_id, _, user_id = ids
+                try:
+                    notice = await asyncio.to_thread(
+                        lambda: edit_image_text(
+                            tenant_id,
+                            draft_id,
+                            user_id,
+                            position=form.position,
+                            layer_id=UUID(layer_id),
+                            texts=texts,
+                        )
+                    )
+                except ValueError as exc:
+                    error = str(exc)
+                except SQLAlchemyError as exc:
+                    logger.error("image text edit failed: %s", type(exc).__name__)
+                    error = _DB_ERROR
+        finally:
+            async with self:
+                self.image_text_saving = False
+        async with self:
+            if self._route_draft_id() != draft_id:
+                return
+            self.image_text_error = error
+            if not error:
+                self.image_text_position = -1
+                self.just_approved = False
+        if error:
+            return
+        await self._reload_detail()
+        if notice:
+            yield rx.toast.success(notice)
+            yield PendingState.refresh_now  # the piece may be back in «Por aprobar»
+
+    @rx.event(background=True)
+    @_shows_action_error
     async def view_version(self, requested_version_id: str) -> None:
         async with self:
             if self.version_loading or self.edit_saving or self.edit_mode:
@@ -20093,8 +20399,13 @@ class CreativeState(rx.State):
             async with self:
                 self.action_error = _DRAFT_GONE
         except (ValueError, SQLAlchemyError) as exc:
+            # only a `VersionRefused` is written for the owner (a `ValueError` may be
+            # pydantic's English)
+            refused = isinstance(exc, VersionRefused)
+            if not refused:
+                logger.error("version view failed", exc_info=exc)
             async with self:
-                self.action_error = str(exc) if isinstance(exc, ValueError) else _DB_ERROR
+                self.action_error = str(exc) if refused else _DB_ERROR
         finally:
             async with self:
                 self.version_loading = False
@@ -20102,6 +20413,7 @@ class CreativeState(rx.State):
     queue_cancelling: bool = False
 
     @rx.event(background=True)
+    @_shows_action_error
     async def cancel_queue(self, requested_draft_id: str) -> None:
         ids = await self._session_ids()
         async with self:
@@ -20293,17 +20605,29 @@ class CreativeState(rx.State):
                     # still the draft on screen? then its detail is refreshed; otherwise
                     # the poll only waits for the end to say so
                     on_screen = self._poll_on_screen(polling_id)
+                    current = on_screen and not (self.draft and self.draft.viewing_previous_version)
                     if on_screen:
                         self.poll_elapsed_label = f"{int(time.monotonic() - started)} s"
                     if vm is not None:
-                        if on_screen and not (self.draft and self.draft.viewing_previous_version):
+                        if current:
                             self._apply_detail(vm)
                         if not vm.is_drafting:
-                            outcome = "failed" if vm.is_failed else "ready"
+                            # a new version that did not come out leaves the previous one
+                            # `generated`, told only by its note
+                            kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
+                            outcome = "failed" if vm.is_failed or kept else "ready"
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
-                    if on_screen and vm is not None and vm.can_finish_gallery:
+                    if current and vm is not None:
+                        # read while `drafting`: what approving and another version use
+                        # are only true now (m-25367033)
+                        await self._load_regen_creations(tenant_id, ids[1], draft_id)
+                        await self._load_approval_videos(tenant_id, draft_id)
+                        await self._load_recreate_note(
+                            tenant_id, ids[1], draft_id, vm.video_draft.expired
+                        )
+                    elif on_screen and vm is not None and vm.can_finish_gallery:
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
                     for event in _generation_done_events(outcome, source="draft"):
                         yield event
@@ -20371,6 +20695,7 @@ class CreativeState(rx.State):
             return False
 
     @rx.event(background=True)
+    @_shows_action_error
     async def save_edit(self) -> None:
         """Re-run layer 1 over the edit IN THE ACT (§6.5): blocking failures render and
         keep the approve button disabled with the reason."""
@@ -20494,6 +20819,7 @@ class CreativeState(rx.State):
                 self._apply_detail(vm)
 
     @rx.event(background=True)
+    @_shows_action_error
     async def approve_selected(self) -> AsyncIterator[rx.event.EventSpec]:
         """Approve the selected variant (the FSM guard requires one). Approving no
         longer downloads anything (founder, 2026-10-06): the media has its own download
@@ -20516,6 +20842,8 @@ class CreativeState(rx.State):
                 self.action_error = _NO_SESSION
             return
         tenant_id, _, user_id = ids
+        # m-25017288: what is on screen goes with the approval
+        seen = draft.images_seen
         try:
             if draft.viewing_previous_version:
                 vm = await asyncio.to_thread(
@@ -20525,14 +20853,37 @@ class CreativeState(rx.State):
                     UUID(variant.variant_id),
                     user_id,
                     UUID(draft.viewed_version_id),
+                    seen,
                 )
             else:
                 vm = await asyncio.to_thread(
-                    approve_draft, tenant_id, draft_uuid, UUID(variant.variant_id), user_id
+                    approve_draft,
+                    tenant_id,
+                    draft_uuid,
+                    UUID(variant.variant_id),
+                    user_id,
+                    seen,
                 )
-        except ValueError as exc:
+        except ApprovalUnseen as exc:
+            await self._reload_detail()  # the images as they are now, then the reason
             async with self:
-                self.action_error = str(exc)
+                self.action_error = exc.detail
+            return
+        except ClipAvatarRefused as exc:
+            logger.warning("approve refused: %s (%s)", exc.code, exc)
+            async with self:
+                self.action_error = exc.owner_message
+            return
+        except ValueError as exc:
+            refused = isinstance(exc, VersionRefused)
+            if not refused:
+                logger.error("approve failed", exc_info=exc)
+            async with self:
+                self.action_error = str(exc) if refused else _DB_ERROR
+            return
+        except InvalidTransition:
+            async with self:
+                self.action_error = _NOT_APPROVABLE
             return
         except (UnknownDraft, UnknownVariant):
             async with self:
@@ -20628,6 +20979,7 @@ class CreativeState(rx.State):
             self.recreate_note = note
 
     @rx.event(background=True)
+    @_shows_action_error
     async def recreate_expired(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Crearla otra vez» (founder, 2026-10-24): the vista previa expired, so a new
         piece is made from the same request (one vista previa per video) and opened."""
@@ -20853,6 +21205,7 @@ class CreativeState(rx.State):
                 self.finishing_gallery = False
 
     @rx.event(background=True)
+    @_shows_action_error
     async def finish_gallery_generated(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Crear las que faltan» on «Crear pieza»'s result: the same piece goes back to
         waiting, and the screen watches it as after «Crear»."""
@@ -20872,6 +21225,7 @@ class CreativeState(rx.State):
         yield CreativeState.poll_generator
 
     @rx.event(background=True)
+    @_shows_action_error
     async def finish_gallery_current(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Crear las que faltan» on the piece's own page."""
         async with self:
@@ -20892,6 +21246,7 @@ class CreativeState(rx.State):
             yield CreativeState.poll_draft
 
     @rx.event(background=True)
+    @_shows_action_error
     async def retry_final_render(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Reintentar video final» (m-24820142): order again a final that failed."""
         async with self:
@@ -21046,6 +21401,7 @@ class CreativeState(rx.State):
         return CreativeState.reject_current(regenerate)
 
     @rx.event(background=True)
+    @_shows_action_error
     async def reject_current(self, regenerate: bool) -> AsyncIterator[None]:
         async with self:
             self.action_error = ""

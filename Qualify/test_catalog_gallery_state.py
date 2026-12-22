@@ -600,3 +600,19 @@ async def test_saving_a_file_removed_elsewhere_says_so(monkeypatch) -> None:
     await _drain(CatalogGalleryState.save_detail.fn(state))
 
     assert state.detail_error == module.DETAIL_GONE and state.detail_saving is False
+
+
+def test_a_stale_in_use_offer_is_never_shown_nor_confirmed() -> None:
+    """m-25017286: the links and «Descartar borrador…» last only while their refusal is
+    the notice on screen (a later notice, or a removal that worked, takes them away)."""
+    from .catalog_gallery_state import CatalogGalleryState
+
+    state = CatalogGalleryState()
+    row = {"id": "d1", "title": "Copa", "link": "Ver «Copa»", "href": "/drafts/d1", "discard": "1"}
+    state.in_use_pieces = [row]
+    state._in_use_text = state.upload_error = "No puedes quitar esta foto todavía: …"
+    assert state.in_use_shown == [row]
+    state.upload_error = "Ese video se está cortando."
+    assert state.in_use_shown == []
+    state.ask_discard_holder("d1", "Copa")
+    assert not state.discard_open

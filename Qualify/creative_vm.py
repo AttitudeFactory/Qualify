@@ -1129,6 +1129,8 @@ CATEGORY_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     # «Ad» (the template's video) left the panel on 2026-10-14
 )
+#: The categories that make an image, which is what the brand's style draws (m-25042557).
+STYLED_CATEGORIES: tuple[str, ...] = ("image", "carousel", "template")
 #: Within Avatar, its types — (key, title, blurb, icon): the two avatar kinds.
 VIDEO_TYPE_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
     (
@@ -1192,6 +1194,29 @@ class PieceVersionVM:
     created_label: str
     available: bool
     current: bool
+
+
+@dataclass(frozen=True)
+class ImageTextSlideVM:
+    """m-25017288: one image whose words the owner can change. `layer_id` is what the change
+    is made over; a text the design does not carry has `has_*` False."""
+
+    position: int
+    button_label: str
+    layer_id: str
+    title: str = ""
+    has_title: bool = False
+    title_max: int = 0
+    subtitle: str = ""
+    has_subtitle: bool = False
+    subtitle_max: int = 0
+    call_phrase: str = ""
+    has_call_phrase: bool = False
+    call_phrase_max: int = 0
+    #: the fixed line about the printed price, "" = none printed
+    price_note: str = ""
+    #: the design takes the subtitle or the call phrase, not both
+    one_of: bool = False
 
 
 @dataclass(frozen=True)
@@ -1277,6 +1302,10 @@ class DraftVM:
     has_ad_destination: bool = False
     revision: int = 1
     brand_ads_destination_url: str = ""
+    #: m-25017288: the images whose words can be changed now, () = none offered.
+    image_texts: tuple[ImageTextSlideVM, ...] = ()
+    #: m-25017288: the composed images on screen; approving sends it back.
+    images_seen: str = ""
 
 
 # -- Seedance 2.5 draft mode (m-24820142) --------------------------------------------------
@@ -2050,10 +2079,7 @@ PRICE_FACT_LABEL = "Precio"
 #: The grey hint under that row.
 PRICE_FACT_HINT = (
     "Viene de la Galería. Si lo cambias, allí también cambia al crear la publicación. "
-    # m-25017276: no price pill on the image; the copy prompt asks to feature it, but
-    # nothing guarantees the caption carries it
-    "El precio no se dibuja sobre la imagen. Si quieres que se vea, escríbelo en el texto "
-    "de la publicación."
+    "En «Imagen» y «Carrusel» lo ponemos sobre la imagen; revísalo antes de aprobar."
 )
 #: Another tab (or the Catálogo screen) changed the price while the piece was made.
 PRICE_CHANGED_ELSEWHERE = (

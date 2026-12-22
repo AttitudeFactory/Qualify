@@ -12,6 +12,8 @@
 #
 #   /api/*            -> api:8000     FastAPI (qualify_api.http.app:create_app); includes the
 #                                     Meta OAuth callback /api/connections/callback
+#                                     request bodies capped at 2 MB here and on the two
+#                                     /public routes below (m-25379656); a 413 beyond that
 #   /public/media/*   -> api:8000     unauthenticated media route Meta's fetcher calls (QUA-68)
 #   /public/catalog-media/*
 #                     -> api:8000     unauthenticated signed product photo Meta's catalog
@@ -67,6 +69,11 @@
 
 	@fastapi path /api/* /public/media/* /public/catalog-media/*
 	handle @fastapi {
+		# m-25379656: FastAPI reads a whole body before authenticating, so it is cut here.
+		# A route that needs more gets its own limit; app uploads use /_upload, not this.
+		request_body {
+			max_size 2MB
+		}
 		reverse_proxy api:8000
 	}
 

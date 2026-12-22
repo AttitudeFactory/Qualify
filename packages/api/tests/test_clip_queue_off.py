@@ -17,7 +17,6 @@ from qualify_creative.schemas import SourceSegment
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT, SWITCH
-from qualify_api.creative.video_pipeline.recipe import RecipeRefused
 
 from .test_clip_ai_part_actions import _actions, _fail, _made_clip, _Snapshot
 from .test_clip_ai_parts import (
@@ -173,15 +172,36 @@ def test_create_with_ai_parts_and_avatars_refuses_without_the_queue(
 def test_create_with_avatars_only_refuses_without_the_queue(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    """Today this path answers `RecipeRefused` with `local_unavailable` (EF-06), not `queue_off`."""
+    """Like every other path: `queue_off` with the server's words, first of all (it used to
+    answer `RecipeRefused` with `local_unavailable`, from `new_draft_inputs`)."""
     world = _world(env=BOTH_ON)
     assert world.ledger is not None
     before = world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID)
     monkeypatch.setenv(SWITCH, value)
-    with pytest.raises(RecipeRefused) as refused:
+    with pytest.raises(ca.ClipAvatarRefused) as refused:
         _avatars_only_create(world)
-    assert {p.code for p in refused.value.problems} == {"local_unavailable"}
+    assert refused.value.code == "queue_off"
+    assert refused.value.owner_message == QUEUE_OFF_TEXT
     _created_nothing(world, before)
+
+
+@pytest.mark.parametrize("value", _SWITCH_VALUES)
+def test_create_with_avatars_only_refuses_before_reading_anything(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """The queue check comes before every read: not even a brief that would be refused for
+    another reason (an empty list of avatars) gets past it."""
+    world = _world(env=BOTH_ON)
+    monkeypatch.setenv(SWITCH, value)
+    with pytest.raises(ca.ClipAvatarRefused) as refused:
+        world.service.create_clip_with_blocks(
+            tenant_id=TENANT_ID,
+            brand_id=BRAND_ID,
+            user_id=USER_ID,
+            brief=_clip((_own(4.0),), ()),
+            blocks=(),
+        )
+    assert refused.value.code == "queue_off"
 
 
 def test_create_with_avatars_and_the_queue_on_does_create() -> None:

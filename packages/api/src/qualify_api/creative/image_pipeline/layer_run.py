@@ -72,6 +72,8 @@ from qualify_api.creative.image_pipeline.layer import (
     LayerResult,
     SlideInput,
     layer_enabled,
+    price_required,
+    price_slots,
     write_layers,
 )
 from qualify_api.creative.media import LayerWrite, MediaUsage, _MediaPending
@@ -108,6 +110,9 @@ class LayerOutcome:
     price: PiecePrice | None = None
     #: the piece's usage list (m-25042157): the rewrite books its call into it too
     usage: list[MediaUsage] | None = None
+    #: m-25042541: the brief carries a price and the stage failed before it could build the
+    #: request (the catalog unreadable): the piece still must not come out without it
+    price_unresolved: bool = False
 
 
 def _default_writer(request: LayerRequest, *, budget: DollarMeter) -> LayerResult:
@@ -151,7 +156,9 @@ class PiecePrice:
     «precio del catálogo»): `label` is the product's CURRENT catalog label ("" = the piece
     shows no price), `status` why, `brief_line` what the brief said when it was made."""
 
-    status: str  # hidden | matches | changed | product_not_found | ambiguous | no_price_today
+    #: hidden | matches | changed | edited | product_not_found | ambiguous | no_price_today |
+    #: no_slide
+    status: str
     brief_line: str = ""
     label: str = ""
     product_id: str = ""
@@ -165,11 +172,16 @@ class PiecePrice:
 
 
 def resolve_piece_price(
-    found: Sequence[CatalogProduct], *, price_line: str, product_ref: str | None
+    found: Sequence[CatalogProduct],
+    *,
+    price_line: str,
+    product_ref: str | None,
+    edited: bool = False,
 ) -> tuple[tuple[CatalogProduct, ...], PiecePrice]:
     """The brief's product among `found` (the catalog's matches for `product_ref`) and the
     price the piece prints. The brief's `price_line` only says whether the piece shows a
-    price; the figure is the catalog's TODAY — never the stale line:
+    price; the figure is the catalog's TODAY — never the stale line — except when the owner
+    typed it for this piece (`edited`, m-25042541: what the caption says, printed as is):
 
     - no `price_line` (the angle hides it): no product priced, no price;
     - the brief's product is found and priced today: it is the ONE priced product and its
@@ -201,9 +213,14 @@ def resolve_piece_price(
         logger.warning("piece price: %r has no price today, printed without one", product.name)
         return unpriced, PiecePrice("no_price_today", line, product_id=str(product.product_id))
     status = "matches" if label == line else "changed"
+    if edited and status == "changed":
+        status, label = "edited", line
     if status == "changed":
         logger.warning("piece price: the catalog says %r, the brief said %r", label, line)
-    products = tuple(replace(p, has_price=p is product) for p in found)
+    products = tuple(
+        replace(p, has_price=p is product, price_text=label if p is product else p.price_text)
+        for p in found
+    )
     return products, PiecePrice(status, line, label, str(product.product_id))
 
 
@@ -388,6 +405,7 @@ def _checkpointed(
         return None
     if row["result"] is not None:
         return dict(row["result"])
+    pipeline.refuse_if_stopping(run)
     store.intent(run, step)
     identity = {**run.params(), "s": step}
     try:
@@ -439,9 +457,12 @@ def run_layer_stage(
     price_line: str = "",
     usage: list[MediaUsage] | None = None,
     env: Mapping[str, str] | None = None,
+    owner_photo: bool = False,
 ) -> LayerOutcome:
     """The layers of `scenes` (position → base), regenerating a base once when Claude saw
-    invented text in it. Off (`QUALIFY_IMAGE_LAYER`), or on any failure: no layers."""
+    invented text in it. Off (`QUALIFY_IMAGE_LAYER`), or on any failure: no layers.
+    `owner_photo` (m-25017286, «Usar mi foto»): every scene is the owner's own photo — the
+    model is told so and nothing is ever regenerated."""
     scenes = dict(scenes)
     if not scenes or not layer_enabled(env, tenant_id):
         return LayerOutcome(scenes, {})
@@ -454,19 +475,29 @@ def run_layer_stage(
         """The stage failed: no layers. The request and the price, once known, still ride
         along, so a priced piece fails (`require_price_drawn`, founder's D5: never published
         without its price) instead of falling back; a piece without price goes on as before."""
-        return LayerOutcome(scenes, {}, (), request, budget, {}, price, usage)
+        # before the request exists, only the brief says whether a price was due
+        due = bool(price.label if price else price_line.strip())
+        return LayerOutcome(
+            scenes, {}, (), request, budget, {}, price, usage, request is None and due
+        )
 
     try:
         facts, found = context(tenant_id, brief.brand_id, brief.product_ref)
         products, price = resolve_piece_price(
-            found, price_line=price_line, product_ref=brief.product_ref
+            found,
+            price_line=price_line,
+            product_ref=brief.product_ref,
+            edited=brief.media.price_edited,
         )
         request = LayerRequest(
             tenant_id=tenant_id,
             brand_id=brief.brand_id,
             format=brief.format.aspect_ratio,
             piece_type=piece_type(brief, gallery=gallery),
-            slides=tuple(SlideInput(position=p, photo=scenes[p].image) for p in sorted(scenes)),
+            slides=tuple(
+                SlideInput(position=p, photo=scenes[p].image, owner_photo=owner_photo)
+                for p in sorted(scenes)
+            ),
             slide_count=slide_count,
             brand_name=brand,
             topic=brief.topic,
@@ -477,7 +508,14 @@ def run_layer_stage(
             products=products,
             title_font=title_font,
             price_line=price.label,  # the catalog's label today, "" = no price
+            positions=tuple(sorted(scenes)),
         )
+        if price_required(request) and not price_slots(request):
+            # m-25042541: e.g. a gallery whose only generated still is its last slide
+            logger.warning("draft %s: no image can carry the price, printed without", draft_id)
+            price = PiecePrice("no_slide", price.brief_line, product_id=price.product_id)
+            products = tuple(replace(p, has_price=False) for p in products)
+            request = replace(request, products=products, price_line="")
 
         def first() -> dict[str, Any]:
             result = _paid(producer, usage, lambda: writer(request, budget=budget))
@@ -583,9 +621,13 @@ def rewrite_layers(
     writer, _claim, _context = _seams(producer)
     budget = outcome.budget
     scenes = outcome.scenes
+    owners = {s.position for s in request.slides if s.owner_photo}
     again = replace(
         request,
-        slides=tuple(SlideInput(position=p, photo=scenes[p].image) for p in sorted(notes)),
+        slides=tuple(
+            SlideInput(position=p, photo=scenes[p].image, owner_photo=p in owners)
+            for p in sorted(notes)
+        ),
         # a gallery keeps its roles: the count is the whole gallery's
         slide_count=request.count if request.is_carousel else None,
         rewrite_note="\n".join(f"- imagen {p}: {why}" for p, why in sorted(notes.items())),

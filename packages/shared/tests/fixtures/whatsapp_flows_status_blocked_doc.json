@@ -1,0 +1,22 @@
+{
+  "_note": "shape from Meta docs (developers.facebook.com/docs/whatsapp/flows/reference/flowswebhooks, read 2026-12-21), not a capture; replace with a live one when the flows field is subscribed (m-25362557).",
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "time": 1684969340,
+      "changes": [
+        {
+          "field": "flows",
+          "value": {
+            "event": "FLOW_STATUS_CHANGE",
+            "message": "Flow Webhook 3 changed status from THROTTLED to BLOCKED",
+            "flow_id": "1197715005513495",
+            "old_status": "THROTTLED",
+            "new_status": "BLOCKED"
+          }
+        }
+      ]
+    }
+  ]
+}

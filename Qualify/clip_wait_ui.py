@@ -10,7 +10,12 @@ from typing import Any
 import reflex as rx
 
 from . import clip_avatar_vm as vm
-from .clip_wait_state import CONFIRM_YES_ID, RETRY_ID_PREFIX, ClipWaitState
+from .clip_wait_state import (
+    REMOVE_NOTE_ID_PREFIX,
+    RETRY_ID_PREFIX,
+    RETRY_NOTE_ID_PREFIX,
+    ClipWaitState,
+)
 from .gallery_state import GalleryState
 from .ui import tokens as T
 from .ui.primitives import tone_badge
@@ -43,6 +48,31 @@ def _state_badge(card: Any) -> rx.Component:
     )
 
 
+def _retry_button(row: Any, busy: Any) -> rx.Component:
+    """«Intentar de nuevo»: solid while it can be tapped, soft and gray when it is off (cap
+    spent / queue off) or running. Off it is `aria-disabled`, never `disabled`, so its reason
+    stays reachable (`aria-describedby`); the tap does nothing and never calls the server."""
+    off = (S.retry_off != "") | (S.busy_block != "")
+
+    def button(**look: Any) -> rx.Component:
+        return rx.button(
+            rx.icon("refresh-cw", size=15),
+            rx.cond(busy, vm.BUSY, vm.RETRY),
+            id=RETRY_ID_PREFIX + row["block_id"],
+            size="2",
+            min_height="44px",
+            aria_label=vm.RETRY_ARIA.format(name="") + row["name"],
+            aria_disabled=rx.cond(off, "true", "false"),
+            aria_busy=rx.cond(busy, "true", "false"),
+            aria_describedby=RETRY_NOTE_ID_PREFIX + row["block_id"],
+            # no confirmation window (D5): the cost is said beside it
+            on_click=rx.cond(off, rx.noop(), S.retry(row["clip_id"], row["block_id"])),
+            **look,
+        )
+
+    return rx.cond(off, button(variant="soft", color_scheme="gray"), button())
+
+
 def _avatar_row(row: Any) -> rx.Component:
     """A failed avatar: its name, the server's words and its buttons (`actions`)."""
     busy = S.busy_block == row["block_id"]
@@ -54,64 +84,57 @@ def _avatar_row(row: Any) -> rx.Component:
             rx.flex(
                 rx.cond(
                     row["retry"] == "1",
-                    rx.button(
-                        rx.icon("refresh-cw", size=15),
-                        rx.cond(busy, vm.BUSY, vm.RETRY),
-                        id=RETRY_ID_PREFIX + row["block_id"],
-                        size="2",
+                    rx.flex(
+                        _retry_button(row, busy),
+                        rx.text(
+                            S.retry_note,
+                            id=RETRY_NOTE_ID_PREFIX + row["block_id"],
+                            # as readable as the button's reason when it is off
+                            size=rx.cond(S.retry_off != "", "2", "1"),
+                            color=T.TEXT_MUTED,
+                        ),
+                        align="center",
+                        gap="0.5rem",
+                        wrap="wrap",
                         min_height="44px",
-                        # a try counts for today's cap — none left, it is off
-                        disabled=(S.busy_block != "") | (S.day_left == 0),
-                        # it asks first (P2): «Sí, intentar» is what charges
-                        on_click=S.ask_retry(row["block_id"]),
                     ),
                 ),
                 rx.cond(
                     row["remove"] == "1",
-                    rx.button(
-                        rx.icon("trash-2", size=15),
-                        rx.cond(busy, vm.BUSY, vm.REMOVE),
-                        size="2",
-                        min_height="44px",
-                        variant="soft",
-                        color_scheme="gray",
-                        disabled=S.busy_block != "",
-                        on_click=S.remove(row["clip_id"], row["block_id"]),
-                    ),
-                ),
-                gap="0.5rem",
-                wrap="wrap",
-            ),
-            rx.cond(
-                S.confirm_block == row["block_id"],
-                rx.vstack(
-                    rx.text(S.retry_confirm, size="2", weight="medium", role="alert"),
                     rx.flex(
                         rx.button(
-                            vm.RETRY_CONFIRM_YES,
-                            id=CONFIRM_YES_ID,
-                            size="2",
-                            min_height="44px",
-                            on_click=S.confirm_retry(row["clip_id"], row["block_id"]),
-                        ),
-                        rx.button(
-                            vm.RETRY_CONFIRM_NO,
+                            rx.icon("trash-2", size=15),
+                            rx.cond(busy, vm.BUSY, vm.REMOVE),
                             size="2",
                             min_height="44px",
                             variant="soft",
                             color_scheme="gray",
-                            on_click=S.cancel_retry,
+                            aria_label=vm.REMOVE_ARIA.format(name="") + row["name"],
+                            aria_describedby=REMOVE_NOTE_ID_PREFIX + row["block_id"],
+                            aria_busy=rx.cond(busy, "true", "false"),
+                            disabled=S.busy_block != "",
+                            on_click=S.remove(row["clip_id"], row["block_id"]),
                         ),
+                        rx.text(
+                            vm.REMOVE_NOTE,
+                            id=REMOVE_NOTE_ID_PREFIX + row["block_id"],
+                            size="1",
+                            color=T.TEXT_MUTED,
+                        ),
+                        align="center",
                         gap="0.5rem",
                         wrap="wrap",
+                        min_height="44px",
                     ),
-                    spacing="2",
-                    align_items="start",
                 ),
+                gap="0.5rem",
+                wrap="wrap",
+                align="center",
             ),
+            # the last refusal stays here (besides the toast) until the owner acts again
             rx.cond(
-                row["retry"] == "1",
-                rx.text(S.retry_note, size="1", color=T.TEXT_MUTED),
+                S.refusals.contains(row["block_id"]),  # type: ignore[attr-defined]
+                rx.text(S.refusals[row["block_id"]], size="2", role="alert"),
             ),
             spacing="1",
             width="100%",

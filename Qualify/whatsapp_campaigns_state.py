@@ -38,8 +38,10 @@ import reflex as rx
 from qualify_api.whatsapp.campaigns import (
     CampaignNotFound,
     CampaignStateError,
+    FlowNotSendable,
     TemplateNotSendable,
 )
+from qualify_api.whatsapp.flow_token import FlowTokenUnavailable
 from qualify_api.whatsapp.templates import TemplateNotFound
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -119,6 +121,11 @@ _NOT_SENDABLE = (
     "Ese mensaje ya no está aprobado (o no es de este número). Revisa su estado en "
     "«Mensajes aprobados» y elige otro."
 )
+_FLOW_NOT_PUBLISHED = (
+    "El formulario de este mensaje todavía no está publicado. Publícalo y vuelve a enviar "
+    "la promoción."
+)
+_NOT_PREPARED = "No pudimos preparar el envío. Intenta en unos minutos; si sigue, escríbenos."
 _STATE_CHANGED = "La promoción cambió de estado mientras tanto. Actualizamos el detalle."
 _GONE = "Esa promoción ya no existe. Actualizamos la lista."
 _CANCELLED = "Promoción detenida: {n} envíos pendientes retirados."
@@ -139,6 +146,10 @@ def draft_key(
 def _campaign_error(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, UnknownUser):
         return _UNKNOWN_USER, "error"
+    if isinstance(exc, FlowNotSendable):
+        return _FLOW_NOT_PUBLISHED, "warn"
+    if isinstance(exc, FlowTokenUnavailable):
+        return _NOT_PREPARED, "error"
     if isinstance(exc, (TemplateNotSendable, TemplateNotFound)):
         return _NOT_SENDABLE, "warn"
     if isinstance(exc, CampaignStateError):
@@ -156,6 +167,7 @@ _ACTION_ERRORS = (
     TemplateNotFound,
     CampaignStateError,
     CampaignNotFound,
+    FlowTokenUnavailable,
     ValueError,
     SQLAlchemyError,
 )

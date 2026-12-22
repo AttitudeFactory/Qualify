@@ -22,8 +22,10 @@ Guarantees:
   `retry_after_seconds`, its attempt is not counted) and the slot is freed.
 - **A lost claim writes nothing:** every write carries the claim token; the worker stops
   working on a job as soon as a renewal fails.
-- **Shutdown** (SIGTERM on deploy): jobs not yet sent go back to the queue at once; jobs
-  already sent are handed back keeping their slot, and the next worker polls them.
+- **Shutdown** (SIGTERM on deploy): nothing new is claimed or sent; jobs not yet sent go
+  back to the queue at once; a paid call in flight is waited for and its answer saved (within
+  the service's `stop_grace_period`); jobs already sent are handed back keeping their slot,
+  and the next worker polls them.
 
 Beside the rounds, the worker runs the recovery of billed BytePlus videos of m-24852492
 (`creative.vendor_recovery`, drafts whose thread went quiet), moved here from the calendar
@@ -56,7 +58,12 @@ from qualify_api.creative.queue_dispatch import SubmissionUncertain
 from qualify_api.creative.vendor_timings import utcnow
 from qualify_api.creative.worker import lanes
 from qualify_api.creative.worker.downloads import DownloadGate
-from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, JobExecutor
+from qualify_api.creative.worker.executor import (
+    SUCCEEDED,
+    JobContext,
+    JobExecutor,
+    RetryLater,
+)
 from qualify_api.creative.worker.store import QueueStore
 
 logger = logging.getLogger("qualify_api.creative.worker")
@@ -71,12 +78,14 @@ RECOVERY_EVERY_SECONDS = 60.0
 #: Polling errors in a row before the job is handed back for a later claim.
 MAX_POLL_ERRORS = 10
 POLL_ERROR_WAIT_SECONDS = 10.0
+#: m-25382874: a stopping worker still beats, or a long wait reads as a dead one (>5 min).
+DRAIN_BEAT_SECONDS = 30.0
 #: Claims of one job whose `finish` keeps failing before it is settled as failed.
 MAX_FINISH_ATTEMPTS = 6
 
 SUCCEEDED_OUTCOME = "succeeded"
 FAILED_OUTCOME = "failed"
-DEFERRED = "deferred"  # BytePlus busy: back in the queue for later, not a failure
+DEFERRED = "deferred"  # busy vendor or `RetryLater`: tried again later, not a failure
 LOST = "lost"  # another claim took over: nothing written
 INTERRUPTED = "interrupted"  # shutdown or repeated polling errors: handed back
 FINISH_ERROR = "finish_error"  # the result could not be stored yet: retried by recovery
@@ -198,10 +207,15 @@ class CreativeWorker:
             submitted_at=row.submitted_at,
             sticker_character_id=row.sticker_character_id,
             business_character_id=getattr(row, "business_character_id", None),
+            product_cutout_id=getattr(row, "product_cutout_id", None),
+            brand_style_round_id=getattr(row, "brand_style_round_id", None),
         )
 
         task_id = row.vendor_task_id
         if task_id is None:
+            if self.stop.is_set():  # claimed, not sent yet: no paid call during a shutdown
+                self.store.hand_back(claim, now=self.clock())
+                return INTERRUPTED
             if row.kind == q.KIND_FINAL and final_deadline_passed(row.deadline, self.clock()):
                 return self._end(claim, executor, ctx, None, "expired", error=FINAL_EXPIRED_TEXT)
             try:
@@ -219,6 +233,15 @@ class CreativeWorker:
                     busy.retry_after_seconds,
                 )
                 return DEFERRED
+            except RetryLater:
+                logger.warning(
+                    "creative.worker.submit_retry job_id=%s attempts=%s",
+                    claim.job_id,
+                    row.attempts,
+                )
+                if row.attempts < MAX_FINISH_ATTEMPTS:
+                    return DEFERRED  # left claimed: the lease runs out, recovery requeues it
+                return self._end(claim, executor, ctx, None, "failed", error="retries_exhausted")
             except SubmissionUncertain:
                 logger.error("creative.worker.submission_uncertain job_id=%s", claim.job_id)
                 # Durable pre-POST not_before retains the slot across expired leases.
@@ -375,6 +398,14 @@ def run_loop(
     next_recover = next_sidecar = monotonic()
     door_down_logged = 0.0
     rounds = 0
+    drained = threading.Event()
+    if on_round is not None:
+        threading.Thread(
+            target=_beat_while_draining,
+            args=(worker.stop, drained, on_round),
+            name="creative-drain-beat",
+            daemon=True,
+        ).start()
     try:
         while not worker.stop.is_set():
             started = monotonic()
@@ -420,6 +451,18 @@ def run_loop(
         pool.shutdown(wait=True)
         if sidecar_thread is not None and sidecar_thread.is_alive():
             sidecar_thread.join(timeout=30)
+        drained.set()
+
+
+def _beat_while_draining(
+    stop: threading.Event, drained: threading.Event, beat: Callable[[], object]
+) -> None:
+    """From the stop until the last call is saved, also while the loop's own thread is
+    still inside one."""
+    stop.wait()
+    while not drained.is_set():
+        _guarded(beat)
+        drained.wait(DRAIN_BEAT_SECONDS)
 
 
 def _guarded(job: Callable[[], object]) -> object:

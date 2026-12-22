@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 
+from qualify_api.http.body import read_body
 from qualify_api.mail.webhook import (
     MAX_EVENT_BYTES,
     ResendWebhookNotConfigured,
@@ -73,9 +74,7 @@ async def receive_resend_event(
     settings: ResendWebhookSettings = Depends(get_webhook_settings),
     record: ResendDeliveryRecorder = Depends(get_delivery_recorder),
 ) -> Response:
-    body = await request.body()
-    if len(body) > MAX_EVENT_BYTES:
-        raise HTTPException(status_code=413, detail="payload too large")
+    body = await read_body(request, MAX_EVENT_BYTES)
     headers = SvixHeaders.from_headers(request.headers)
     if headers is None or not settings.verify(headers, body):
         raise HTTPException(status_code=401, detail="invalid signature")

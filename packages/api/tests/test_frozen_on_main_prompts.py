@@ -102,7 +102,8 @@ def compile_cases() -> dict[str, str]:
 
     for (tn, topic), (sn, scene) in cartesian(TOPICS.items(), SCENES.items()):
         flyer = _brief("static_flyer", topic, scene)
-        for mode in AdImageMode:
+        # «Usar mi foto» (m-25017286) compiles no image prompt
+        for mode in (m for m in AdImageMode if m.generates):
             for products, bg in cartesian((0, 1, 2), (False, True)):
                 run(
                     f"ad/{tn}/{sn}/{mode.value}/{products}/{bg}",

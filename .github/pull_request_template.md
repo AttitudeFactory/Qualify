@@ -17,7 +17,7 @@ Resolves m-<número>
 ## Verificación
 
 - [ ] Rama, título y descripción llevan `m-<número>` del ticket de Meegle
-- [ ] `just ci-lint` y `just ci-test` en verde localmente (o el run de `ci` en este PR)
+- [ ] `just ci-lint` y las pruebas del cambio en verde en local; la suite completa, en el run de `ci` de este PR
 - [ ] Si toca `migrations/postgres/`: `just migrate-down` → `just migrate` lo deja limpio
 - [ ] Si toca `packages/render/`: `npm run typecheck` pasa
 - [ ] Docs / `CLAUDE.md` actualizados cuando cambia un comando, una tabla o una decisión

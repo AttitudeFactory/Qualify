@@ -942,7 +942,7 @@ def support_drawer() -> rx.Component:
                 rx.fragment(),
             ),
             rx.cond(
-                ConnectionsState.has_guidance,
+                ConnectionsState.support_has_guidance,
                 callout(
                     "Adjuntamos el resultado de tu último intento para que la persona que "
                     "te atienda llegue con el contexto.",
@@ -993,9 +993,12 @@ def support_drawer() -> rx.Component:
         on_open_change=ConnectionsState.set_support_open,
         title="Pedir ayuda 1:1",
         icon="life-buoy",
-        description=(
+        description=rx.cond(
+            ConnectionsState.support_about_style,
+            "Una persona del equipo de Qualify te contacta y revisa contigo el estilo de tu "
+            "marca. Sin costo.",
             "Una persona del equipo de Qualify te contacta y deja la conexión lista "
-            "contigo. Sin costo."
+            "contigo. Sin costo.",
         ),
         footer=rx.hstack(
             rx.button(
@@ -1029,8 +1032,8 @@ def _connections_body() -> rx.Component:
 
     return page_body(
         rx.cond(
-            ConnectionsState.support_notice != "",
-            callout(ConnectionsState.support_notice, "ok", icon="life-buoy"),
+            ConnectionsState.connections_support_notice != "",
+            callout(ConnectionsState.connections_support_notice, "ok", icon="life-buoy"),
             rx.fragment(),
         ),
         rx.cond(ConnectionsState.has_guidance, connect_guidance_panel(), rx.fragment()),

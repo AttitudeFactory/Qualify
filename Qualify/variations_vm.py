@@ -38,6 +38,7 @@ from qualify_api.creative.angle_sets import (
     UnknownAngle,
     UnknownAngleSet,
 )
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.service import BrandNotReady, DraftExpired
 from qualify_creative.angles import AnglePreset, AngleProduct, AngleSetPlan, UnknownPreset
 from qualify_creative.creations import weight_for_request
@@ -215,6 +216,8 @@ class AngleVM:
     can_save: bool = False
     #: Who the idea talks to (`audience_label`); "" = no tag, as before the levels.
     audience_label: str = ""
+    #: what the tile's picture was painted from; «Aprobar» carries it (m-25384385)
+    images_seen: str = ""
 
 
 def _failure_text(view: AngleView) -> str:
@@ -271,6 +274,7 @@ def build_angle_vm(view: AngleView, preview_url: Callable[[str], str]) -> AngleV
         saved=view.saved,
         can_save=view.can_save,
         audience_label=audience_label(angle.awareness_level),
+        images_seen=view.images_seen,
     )
 
 
@@ -446,7 +450,14 @@ def variation_error_message(exc: BaseException) -> str:
     """What the operator reads when an action of the flow fails — Spanish, actionable,
     never a vendor's raw text."""
     if isinstance(
-        exc, (AngleGenerationFailed, AngleNotActionable, PresetNotAvailable, DraftExpired)
+        exc,
+        (
+            AngleGenerationFailed,
+            AngleNotActionable,
+            PresetNotAvailable,
+            DraftExpired,
+            ApprovalUnseen,
+        ),
     ):
         # DraftExpired (m-24820142): a 480p draft too old to make its final — regenerate
         return exc.detail

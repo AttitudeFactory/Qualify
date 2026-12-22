@@ -26,6 +26,8 @@ from uuid import UUID
 
 from qualify_api.connections.composition import degrade_connection_on_auth_error
 from qualify_api.whatsapp.client import WhatsAppApiError
+from qualify_api.whatsapp.flow_status import flow_status_notice
+from qualify_api.whatsapp.flows import SENDABLE_FLOW_STATUSES, FlowRecord, list_order_flows
 from qualify_api.whatsapp.templates import (
     PostgresTemplateRepository,
     SyncReport,
@@ -33,7 +35,15 @@ from qualify_api.whatsapp.templates import (
     TemplateService,
 )
 
-from .whatsapp_templates_vm import TemplateForm, TemplateVM, build_components, build_template_vm
+from .inbox_provider import tenant_zone
+from .whatsapp_templates_vm import (
+    OrderFormVM,
+    TemplateForm,
+    TemplateVM,
+    build_components,
+    build_template_vm,
+    first_screen,
+)
 
 Degrader = Callable[..., object]
 
@@ -160,3 +170,46 @@ async def delete_template(
         ),
         degrader=degrader,
     )
+
+
+def list_order_forms(tenant_id: UUID, phone_row_id: UUID) -> list[OrderFormVM]:
+    """The number's order forms (WhatsApp Flows), newest first, through
+    `flows.list_order_flows` (`tenant_session`, `find_order_flow`'s join). Blocking:
+    callers on the event loop run it off-thread."""
+    flows = list_order_flows(tenant_id, phone_row_id)
+    names = _owner_names(tenant_id, flows)
+    return [
+        OrderFormVM(
+            flow_id=f.meta_flow_id,
+            name=name,
+            status=f.status,
+            first_screen=first_screen(f.flow_json),
+            notice=flow_status_notice(f.status, name) or "",
+            sendable=f.status in SENDABLE_FLOW_STATUSES,
+            replaced=f.replaced_at is not None,
+        )
+        for f, name in zip(flows, names, strict=True)
+    ]
+
+
+def _owner_names(tenant_id: UUID, flows: list[FlowRecord]) -> list[str]:
+    """What the owner reads. A form Qualify built has a technical name (unique, for Meta):
+    it shows as «Formulario de pedido», dated when the current ones must be told apart."""
+    several = sum(f.spec_hash is not None and f.replaced_at is None for f in flows) > 1
+    zone = tenant_zone(tenant_id) if several else None
+    return [
+        f.name
+        if f.spec_hash is None
+        else "Formulario de pedido"
+        + (f" ({f.created_at.astimezone(zone):%d/%m})" if zone and f.created_at else "")
+        for f in flows
+    ]
+
+
+def connection_order_forms(tenant_id: UUID, connection_id: UUID) -> list[OrderFormVM]:
+    """`list_order_forms` for the number a template is created on — the row
+    `TemplateService` itself resolves (`waba_for_connection`). Blocking."""
+    ref = PostgresTemplateRepository().waba_for_connection(
+        tenant_id=tenant_id, connection_id=connection_id
+    )
+    return list_order_forms(tenant_id, ref.phone_number_row_id) if ref else []

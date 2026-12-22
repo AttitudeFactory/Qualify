@@ -282,12 +282,16 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .brand_avatar_panel import BrandAvatarState
     from .brand_documents import BrandDocumentState
     from .brand_kit_editor import BrandEditState
+    from .brand_logo_card import LogoCardState
     from .brand_minimal import BrandMinimalState
     from .brand_proposal import BrandProposalState
+    from .brand_style_choice_state import StyleChoiceState
+    from .brand_style_state import BrandStyleState
     from .campaign_state import CampaignState
     from .canva_state import CanvaState
     from .catalog_choose_state import CatalogChooseState
     from .catalog_cut_state import CatalogCutState
+    from .catalog_cutout_state import CatalogCutoutState
     from .catalog_gallery_state import CatalogGalleryState
     from .catalog_group_state import CatalogGroupState
     from .catalog_order_state import CatalogOrderState
@@ -295,6 +299,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .catalog_whatsapp_state import CatalogWhatsAppState
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
+    from .clip_made_edit_state import ClipMadeEditState
     from .clip_wait_state import ClipWaitState
     from .connections_state import ConnectionsState
     from .contact_sheet_panel import ContactSheetState
@@ -348,6 +353,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .whatsapp_campaigns_state import WhatsAppCampaignsState
     from .whatsapp_chats_state import WhatsAppChatsState
     from .whatsapp_contacts_state import WhatsAppContactsState
+    from .whatsapp_form_state import WhatsAppFormState
     from .whatsapp_location_state import WhatsAppLocationState
     from .whatsapp_menu_state import WhatsAppMenuState
     from .whatsapp_metrics_state import WhatsAppMetricsState
@@ -391,6 +397,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         PublishHubState,
         DashboardState,
         CreativeState,
+        # m-25367033: the AI parts of a made Clip being trimmed on its detail
+        ClipMadeEditState,
         # m-24921082 UI-7: the rows of a video by parts
         PartProgressState,
         # m-25026643 ED-09: the editor's video whose 480p copy failed (a tenant key)
@@ -414,8 +422,12 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         BrandConnectState,
         # m-24848529: the five steps' cursor and example phrase
         BrandMinimalState,
+        LogoCardState,
         # m-24852199: the Alta's proposed Brand Kit under review (tenant data)
         BrandProposalState,
+        BrandStyleState,
+        # m-25042557: the brand's proposed styles
+        StyleChoiceState,
         # The wizard's staged brief / brandboard and their pending proposals (request
         # 2026-09-25) — tenant files and tenant kit values.
         BrandDocumentState,
@@ -456,6 +468,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         CatalogGalleryState,
         # m-24955924 «Corta tu video en partes»: the open video and its timeline
         CatalogCutState,
+        # m-25042551: the business's cutouts and the photo on screen
+        CatalogCutoutState,
         # m-24955926 «Elegir para una publicación»: the media on screen and the choice
         CatalogChooseState,
         # m-24955928 «Crear» with Galería media: the chosen media and the request key
@@ -489,6 +503,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         ClipWaitState,
         # WA-16: the number's menus, the open editor draft and the preview chat
         WhatsAppMenuState,
+        # m-25379649: the number's order form being edited
+        WhatsAppFormState,
         # WA-18: templates, opt-ins, campaigns and the Conexión metrics block
         WhatsAppTemplatesState,
         WhatsAppContactsState,

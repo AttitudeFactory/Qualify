@@ -7,9 +7,9 @@ only sends `n:<uuid>` / `p:<uuid>` tokens, so another business's medium, a remov
 video being cut never reaches the piece.
 
 A business medium (`gallery/{tenant}/…`, R2) is COPIED into the owner's uploads
-(`t/{tenant}/uploads/gallery/…`) when it is added — the way CM-6 copies the media into the
-piece — so deleting it from the Galería later never breaks a new version of this piece. A
-product's medium is the catalog's own file, kept as the catalog's photos always were.
+(`t/{tenant}/uploads/gallery/{medium id}/…`) when it is added — the way CM-6 copies the
+media into the piece — so deleting it from the Galería later never breaks a new version of
+this piece. A product's medium is the catalog's own file, kept as the catalog's photos always were.
 Blocking functions: callers on the event loop run them with `asyncio.to_thread`.
 """
 
@@ -62,10 +62,12 @@ def gallery_choices(
 
 
 def _copy(tenant_id: UUID, medium: GalleryMedium) -> str:
-    """The business medium copied into the owner's uploads; its new key."""
+    """The business medium copied into the owner's uploads; its new key. The key names the
+    medium (`gallery/{medium id}/…`) so «Usar mi foto» can reference the Galería item it
+    came from (m-25017286, ADR 49 §2.6) — checked again on the server, never trusted."""
     name = PurePosixPath(medium.object_key).name or ("video.mp4" if medium.is_video else "foto.jpg")
     with upload_path(tenant_id, medium.object_key) as path, path.open("rb") as source:
-        return save_upload_file(tenant_id, source, name, folder=_COPY_FOLDER)
+        return save_upload_file(tenant_id, source, name, folder=f"{_COPY_FOLDER}/{medium.media_id}")
 
 
 def resolve_picks(

@@ -18,24 +18,45 @@ that limitation. The main thread keeps only conclusions.
 
 | Work | Send to |
 |---|---|
+| **Any decided code change** (code, tests, docs it touches) — the default for writing code (founder, 2026-12-03) | `programador` |
+| **Any read beyond a short read of a file you are about to edit**: where/how/who calls, several files, docs, long logs | `lector` |
 | Backend code: `packages/api` (not creative), `shared`, `scraper`, migrations, workers | `backend-engineer` |
 | Generator, Brand Kit, catalog, stock, Canva, `packages/render` | `creative-engineer` |
 | Screens under `Qualify/`, design system, E2E | `reflex-ui-engineer` |
-| UX only: client profile, user research, flow mockups, critique of a screen; the mandatory local review before opening any PR that touches client-facing paths (`qualify-pr` step 5) | `ux-designer` |
+| UX only: client profile, user research, flow mockups, critique of a screen; the mandatory local review before opening any PR (`qualify-pr` step 5) | `ux-designer` |
 | `deploy/`, `.github/`, `infra/`, compose, `justfile`, production questions | `platform-engineer` |
 | Evals, golden sets, model/vendor tests, `packages/models` | `data-scientist-fde` |
 | Architecture, schema design, ADRs, Meta constraints, docs↔code audit | `principal-architect` |
 | Market research (name the mode: oferta / vector / demanda) | `market-analyst` |
 | A business-technical decision for the founder (price, plan content or limits, margin, build-vs-buy with business impact) | main thread runs `qualify-business-decisions`; evidence fans out to market-analyst / datasci / architect per its step 3 |
-| Run the test suite / read a CI run / read long logs — verdict only | the client's general-purpose worker |
-| Find where something is across many files | the client's exploration agent |
+| Targeted tests for the change / read a CI run / read long logs — verdict only | the client's general-purpose worker |
+| **Full regression gate** | the PR's CI `test` job (Linux), read by the client's general-purpose worker — not a local full-suite run |
+| Find where something is across many files | `lector` (the client's exploration agent only as a fallback) |
+
+Full-suite runs moved to CI (SAGE rebalance, 2026-12-20): the local «validation worker» was
+`partial` on the same subtask twice, 2026-11-06 (stalled at 15 %, memory-harness failures, no
+cause) and 2026-11-09 (Windows path failure after 348 passes), and both times the verdict ended
+as «Linux verification pending». Locally, run only the tests for the change.
+
+**Pick the agent by the decision, not by the path.** Before choosing, answer one question:
+*is there a design decision still open?* (a new module, table or schema change; a contract
+between modules; a flow or behaviour nobody has specified; a choice between options that the
+founder or an ADR has not made).
+- **No** → `programador` (code) or `lector` (read), whatever area the files belong to.
+- **Yes** → the area role for that path settles the design and may write the code in the same
+  brief; or settle it first, then hand the decided change to `programador`.
+- **Not sure** → `programador`, whose charter makes it stop and report a decision it cannot make.
+
+Write the answer in the brief («Diseño: ninguno, decidido en …» / «Diseño abierto: …») and in
+the ledger row (§5).
 
 Native client adapters load `.agents/skills/<role>/SKILL.md`. When spawning a generic worker,
 include that path and require it to read the role and its required skills before acting.
 Use the client's follow-up/message tool to resume an agent (`SendMessage` in Claude Code).
 
 Small things stay in the main thread: answering from what is already loaded, a one-line config
-or doc edit, reading one known file.
+or doc edit, and a short targeted read (one known path, under ~200 lines) of a file you are about
+to edit or review.
 
 ## 2. Writing the brief
 
@@ -77,7 +98,14 @@ verdict and the failing lines, never the full log.
 - A decision, blocker or client request not in `docs/`, an ADR or Meegle should not evaporate:
   file the ticket (`meegle-ticket`) or note it for its owner.
 - When the business or app changes, update `qualify-context` (through a PR).
-- `sage-skill-evolution`: log delegated-task outcomes in `.claude/compass-sage/ledger.md`;
-  `compass-skill-synthesis` when a procedure is improvised twice — new procedures become
-  `qualify-*` skills. Never "evolve" the protected invariants (CLAUDE.md hard rules, ownership,
-  the PR/merge rule).
+- **Ledger at close, every delegating session — part of the synthesis, not optional.** Before
+  writing the synthesis (§4), append one row per delegated subagent to
+  `.claude/compass-sage/ledger.md`. Start the note with
+  `model=<model it ran on>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
+  scan the last ~30 rows, and in the synthesis name any trigger that crossed:
+  the same agent `partial`/`failure` on the same subtask ≥2× → SAGE rebalance; `improvised` (or a
+  note saying «COMPASS candidate») ≥2× for the same procedure → COMPASS. Act on it, or log that
+  it was seen and why it was left.
+- `sage-skill-evolution` and `compass-skill-synthesis` own the procedures; new procedures
+  become `qualify-*` skills. Never "evolve" the protected invariants (AGENTS.md hard rules,
+  ownership, the PR/merge rule).

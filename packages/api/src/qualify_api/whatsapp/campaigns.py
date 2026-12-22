@@ -36,6 +36,19 @@ outbox rows pushed out and re-paced on resume — follow-up).
    6 s limit on top. The consent is re-checked right before each enqueue (a STOP between
    2. and 5. skips the phone: `not_opted_in`).
 
+## A template with a FLOW button (m-25362558)
+
+When the template's `BUTTONS` component has a FLOW button, `launch` also needs, before any
+send row exists: the button's Flow to be a PUBLISHED/THROTTLED Flow of this tenant on the
+template's WABA, and the `flow_token` signing secret (`FlowTokenUnavailable` otherwise).
+Each outbox row is queued WITHOUT a chat and with a placeholder token in its
+`button`/`sub_type:'flow'` component, plus `attachment = {kind:'flow_token', flow_id}`.
+Only when the sender claims the row (`outbox.OutboxSender`) does it find or create the
+phone's chat and sign a fresh token for (tenant, our Flow id, that chat) — exactly what
+the Flow reply handler (m-25362555) verifies, unchanged. Binding the chat at enqueue would
+make that chat's other messages wait behind a not-yet-due campaign row (m-25192038's
+per-chat order). The owner's confirmation is still `launch` itself.
+
 ## After launch
 
 - The outbox sender settles the row; the trigger `wa_outbox_campaign_mirror` copies
@@ -72,7 +85,13 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
-from qualify_api.whatsapp.client import build_template_body
+from qualify_api.whatsapp.client import (
+    FLOW_TOKEN_PENDING,
+    build_template_body,
+    build_template_flow_button,
+    template_flow_buttons,
+)
+from qualify_api.whatsapp.flow_token import sign_flow_token
 from qualify_api.whatsapp.models import (
     CAMPAIGN_SEND_STATUSES,
     WhatsAppCampaign,
@@ -82,14 +101,19 @@ from qualify_api.whatsapp.models import (
 from qualify_api.whatsapp.optins import AudienceFilter, OptInRecord, OptInRepository
 from qualify_api.whatsapp.pricing import RATE_CARD_STATUS, estimate_cost
 from qualify_api.whatsapp.templates import (
+    FlowListing,
     TemplateNotFound,
     TemplateRecord,
     TemplateRepository,
+    default_flow_listing,
+    published_flows,
 )
 
 logger = logging.getLogger("qualify_api.whatsapp.campaigns")
 
 OUTBOX_KIND_CAMPAIGN: Final = "campaign_send"
+#: m-25362558: `whatsapp_outbox.attachment.kind` of a row whose Flow token the sender signs.
+FLOW_TOKEN_ATTACHMENT: Final = "flow_token"
 DEFAULT_MAX_PER_MINUTE: Final = 30
 ERROR_PER_USER_LIMIT: Final = "131049"
 ERROR_NOT_OPTED_IN: Final = "not_opted_in"
@@ -254,6 +278,11 @@ class TemplateNotSendable(CampaignError):
     """The template is not APPROVED (or not on the campaign number's WABA)."""
 
 
+class FlowNotSendable(TemplateNotSendable):
+    """m-25362558: the template's form button cannot go out — its Flow is not published,
+    the template has more than one, or the button is of a kind we do not send."""
+
+
 def _costs(sends: Iterable[NewSend | CampaignSendRecord]) -> tuple[CostLine, ...]:
     totals: dict[str, tuple[Decimal, int]] = {}
     for send in sends:
@@ -309,6 +338,7 @@ class CampaignRepository(Protocol):
         payload: dict[str, Any],
         next_attempt_at: datetime,
         created_by_user_id: UUID | None,
+        attachment: dict[str, Any] | None = None,
     ) -> UUID | None:
         """ONE transaction: lock the send; if still `pending` with no outbox row, insert
         the `campaign_send` outbox row and link it (`queued`). Returns the outbox id, or
@@ -489,6 +519,7 @@ class PostgresCampaignRepository:
         payload: dict[str, Any],
         next_attempt_at: datetime,
         created_by_user_id: UUID | None,
+        attachment: dict[str, Any] | None = None,
     ) -> UUID | None:
         with tenant_session(tenant_id) as session:
             send = session.get(WhatsAppCampaignSend, send_id, with_for_update=True)
@@ -499,6 +530,7 @@ class PostgresCampaignRepository:
                 connection_id=connection_id,
                 thread_id=None,
                 kind=OUTBOX_KIND_CAMPAIGN,
+                attachment=attachment,
                 payload=payload,
                 next_attempt_at=next_attempt_at,
                 created_by_user_id=created_by_user_id,
@@ -690,6 +722,7 @@ class MemoryCampaignRepository:
         payload: dict[str, Any],
         next_attempt_at: datetime,
         created_by_user_id: UUID | None,
+        attachment: dict[str, Any] | None = None,
     ) -> UUID | None:
         send = self.sends.get(send_id)
         if send is None or send.outbox_id is not None or send.status != "pending":
@@ -698,6 +731,7 @@ class MemoryCampaignRepository:
         self.outbox[outbox_id] = {
             "tenant_id": tenant_id,
             "connection_id": connection_id,
+            "attachment": attachment,
             "kind": OUTBOX_KIND_CAMPAIGN,
             "payload": payload,
             "next_attempt_at": next_attempt_at,
@@ -783,11 +817,13 @@ class CampaignService:
         opt_ins: OptInRepository,
         *,
         clock: Callable[[], datetime] = _utcnow,
+        flows: FlowListing | None = None,
     ) -> None:
         self._repo = repository
         self._templates = templates
         self._opt_ins = opt_ins
         self._clock = clock
+        self._flows = flows
 
     # -- reads ---------------------------------------------------------------------------
 
@@ -897,6 +933,7 @@ class CampaignService:
         if not template.is_sendable:
             raise TemplateNotSendable(f"template status is {template.status}")
         self._check_waba(tenant_id, campaign.connection_id, template)
+        flow_buttons = self._flow_buttons(tenant_id, template)
 
         audience = self.build_audience(tenant_id=tenant_id, audience_filter=campaign.audience)
         inserted = self._repo.insert_sends(
@@ -932,6 +969,15 @@ class CampaignService:
                 )
                 continue
             due = start + step * enqueued
+            components = list(campaign.send_components)
+            attachment = None
+            if flow_buttons:
+                # The chat and the real token are bound by the sender (module docstring).
+                components = [c for c in components if c.get("sub_type") != "flow"] + [
+                    build_template_flow_button(index, FLOW_TOKEN_PENDING)
+                    for index, _ in flow_buttons
+                ]
+                attachment = {"kind": FLOW_TOKEN_ATTACHMENT, "flow_id": str(flow_buttons[0][1])}
             outbox_id = self._repo.enqueue_send(
                 tenant_id=tenant_id,
                 send_id=send.id,
@@ -940,10 +986,11 @@ class CampaignService:
                     send.phone_e164,
                     template.name,
                     template.language,
-                    campaign.send_components or None,
+                    components or None,
                 ),
                 next_attempt_at=due,
                 created_by_user_id=user_id,
+                attachment=attachment,
             )
             if outbox_id is None:
                 continue
@@ -1017,6 +1064,32 @@ class CampaignService:
             raise TemplateNotFound(str(campaign.template_id))
         return template
 
+    def _flow_buttons(self, tenant_id: UUID, template: TemplateRecord) -> list[tuple[int, UUID]]:
+        """m-25362558: `(button index, OUR Flow id)` of the template's FLOW buttons, each a
+        sendable Flow of this tenant on the template's WABA (else `TemplateNotSendable`).
+        Signing is probed here so a missing secret refuses before any send row exists."""
+        try:
+            buttons = template_flow_buttons(template.components)
+        except ValueError as exc:  # a synced template whose FLOW button we cannot send
+            raise FlowNotSendable(f"unsupported flow button: {exc}") from exc
+        if not buttons:
+            return []
+        if len(buttons) > 1:
+            # shortcut: one Flow button per template (one token per row); allow more if a
+            # client asks and Meta is verified to accept it.
+            raise FlowNotSendable("only one flow button per template is supported")
+        published = published_flows(
+            self._flows or default_flow_listing(), tenant_id=tenant_id, waba_id=template.waba_id
+        )
+        resolved = []
+        for index, meta_flow_id in buttons:
+            record = published.get(meta_flow_id)
+            if record is None:
+                raise FlowNotSendable("the template's Flow is not published")
+            resolved.append((index, record.id))
+        sign_flow_token(tenant_id=tenant_id, flow_id=resolved[0][1], thread_id=uuid4())
+        return resolved
+
     def _check_waba(self, tenant_id: UUID, connection_id: UUID, template: TemplateRecord) -> None:
         ref = self._templates.waba_for_connection(tenant_id=tenant_id, connection_id=connection_id)
         if ref is None or ref.waba_id != template.waba_id:
@@ -1078,6 +1151,7 @@ __all__ = [
     "CampaignStateError",
     "CampaignSummary",
     "CostLine",
+    "FlowNotSendable",
     "LaunchReport",
     "MemoryCampaignRepository",
     "NewSend",

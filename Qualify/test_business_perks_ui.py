@@ -7,6 +7,7 @@ database, the kit service and the save are fakes here."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -243,7 +244,13 @@ def test_the_editor_saves_the_perks_only_from_their_section(
     connect = wiz.BrandConnectState()
     flags: list[bool] = []
 
-    async def save(_state: Any, *, with_perks: bool = False) -> bool:
+    async def save(
+        _state: Any,
+        flow: str | None = None,
+        *,
+        with_perks: bool = False,
+        on_styles: Callable[[], None] | None = None,
+    ) -> bool:
         flags.append(with_perks)
         return True
 

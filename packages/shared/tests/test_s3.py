@@ -22,7 +22,13 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from qualify_shared.objects.config import R2Settings
 from qualify_shared.objects.gate import ObjectNotFound
-from qualify_shared.objects.s3 import ObjectReadUnavailable, R2ObjectStore, storage_read_errors
+from qualify_shared.objects.s3 import (
+    ObjectReadUnavailable,
+    ObjectWriteUnavailable,
+    R2ObjectStore,
+    storage_read_errors,
+    storage_write_errors,
+)
 
 _SETTINGS = R2Settings(
     endpoint_url="https://example.r2.cloudflarestorage.com",
@@ -47,6 +53,15 @@ def test_opt_in_read_errors_map_vendor_failures_without_payload_text(error: Exce
     assert type(error).__name__ in str(refused.value)
     assert "secret-token" not in str(refused.value)
     assert refused.value.__cause__ is error
+
+
+def test_opt_in_write_errors_map_vendor_failures() -> None:
+    error = ClientError({"Error": {"Code": "AccessDenied", "Message": "secret-token"}}, "PutObject")
+    with pytest.raises(ObjectWriteUnavailable) as refused:
+        with storage_write_errors():
+            raise error
+    assert isinstance(refused.value, OSError) and refused.value.__cause__ is error
+    assert "secret-token" not in str(refused.value)
 
 
 def test_opt_in_read_errors_preserve_programming_errors() -> None:

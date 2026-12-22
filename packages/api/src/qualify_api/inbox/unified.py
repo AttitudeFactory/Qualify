@@ -76,6 +76,7 @@ from qualify_api.inbox.channels import (
     INBOX_CHANNELS,
     resolve_channels,
 )
+from qualify_api.whatsapp.repository import HAS_MESSAGE_SQL
 from qualify_api.whatsapp.window import WINDOW, window_state
 
 InboxFilter = Literal["por_responder", "todos", "cerrados", "pago_por_revisar", "ventana_vencida"]
@@ -106,8 +107,14 @@ _EXPIRED_SQL: Final = expired_unanswered_sql("t", now_param=_NOW_PARAM)
 # message the person unsent (m-25018661), so the unified list and its counts hide it
 # too, with that list's OWN predicate. The rule (`por_responder`, `ventana_vencida`)
 # cannot count such a chat anyway: an unsent message is also `deleted_at`, so it has no
-# visible inbound; only `todos` and `cerrados` need the clause. WhatsApp has no unsends.
-_VISIBLE_SQL: Final = f"(t.channel <> '{CHANNEL_INSTAGRAM_DM}' OR {NOT_ONLY_UNSENT_SQL})"
+# visible inbound; only `todos` and `cerrados` need the clause. WhatsApp has no unsends,
+# but a WhatsApp chat with no message at all (created for a Flow-button campaign send not
+# yet sent, m-25362558) is hidden the way the WhatsApp screen hides it (`HAS_MESSAGE_SQL`).
+_VISIBLE_SQL: Final = (
+    # Only ever ANDed into a filter, so the two clauses need no outer parentheses.
+    f"(t.channel <> '{CHANNEL_INSTAGRAM_DM}' OR {NOT_ONLY_UNSENT_SQL})"
+    f" AND (t.channel <> '{CHANNEL_WHATSAPP}' OR {HAS_MESSAGE_SQL})"
+)
 
 # What each filter keeps, over the `threads` row `t`. Each reads only `t` and correlated
 # subqueries, so the SAME text filters the page, `count_inbox` and `inbox_counts`.

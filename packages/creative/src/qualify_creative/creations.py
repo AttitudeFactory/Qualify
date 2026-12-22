@@ -55,7 +55,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from qualify_creative.enums import ContentKind, SlideSource, VideoEngine
+from qualify_creative.enums import AdImageMode, ContentKind, SlideSource, VideoEngine
 from qualify_creative.pricing import JsonPricingTable
 from qualify_creative.schemas import ContentBrief
 
@@ -79,6 +79,10 @@ REQUEST_SHOT_VIDEO = "shot_video"
 #: own video, with no vendor: no creation, no vista previa, no video second. Its charge
 #: row (weight 0) still records that it was made.
 REQUEST_LOCAL_VIDEO = "local_video"
+#: m-25017286 (ADR 49 #12): «Usar mi foto» — the owner's photo with its text, no image
+#: model: no creation. Its charge row (weight 0) records that it was made; its Claude
+#: calls (the text layer) are in the piece's usage with their dollars.
+REQUEST_OWN_PHOTO = "own_photo"
 #: m-25112920: an avatar block of a Clip (OmniHuman 1.5) uses nothing when it is made —
 #: its seconds are counted from the month's video when the Clip is APPROVED (Deivid,
 #: 2026-11-24), like a Seedance clip's; the block's creation is refused beforehand when
@@ -499,6 +503,8 @@ def weight_for(
     if media.clip_avatar_block:
         return CreationPrice(REQUEST_CLIP_AVATAR_BLOCK, 0, videos=0, video_seconds=0)
     kind = brief.kind
+    if kind is ContentKind.STATIC_FLYER and media.ad_mode is AdImageMode.OWN_PHOTO:
+        return CreationPrice(REQUEST_OWN_PHOTO, 0, videos=0)
     if kind is ContentKind.CHARACTER_SCENE:
         # m-25128784: one vista previa now; its requested seconds at the Clip's approval
         return character_scene_price(media.character_scenes[0].duration)
@@ -541,6 +547,7 @@ __all__ = [
     "REQUEST_IMAGE",
     "REQUEST_IMAGE_REDO",
     "REQUEST_LOCAL_VIDEO",
+    "REQUEST_OWN_PHOTO",
     "REQUEST_PRESENTER",
     "REQUEST_SCRIPT",
     "REQUEST_SHOT_VIDEO",

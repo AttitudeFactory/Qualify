@@ -469,8 +469,8 @@ async def test_queue_off_holds_both_before_the_month_and_sends_nothing(
         state.reel_create_all_reason
         == state.reel_try_first_reason
         == (
-            "Por ahora no podemos crear videos por partes. No se usó nada de tu mes. "
-            "Inténtalo más tarde."
+            "Ahora no podemos crear con IA. Inténtalo más tarde; mientras, puedes armar tu "
+            "video con tus fotos y videos."
         )
     )
     assert not state.reel_back_to_parts and not state.reel_to_ideas

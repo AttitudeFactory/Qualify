@@ -8,6 +8,14 @@
 | Uso en Qualify | `qualify_api.whatsapp.menus.suggest_ai` (m-24936838): propone el saludo o una «respuesta de siempre» con la voz de la marca y solo con los datos que escribió el dueño. Versión de prompt `wa-suggest-1` (`PROMPT_VERSION`, va en el log de cada llamada). También lo usa «Mejorar mi texto» del generador (`creative/context_ai.py`, tres versiones desde `context-v4-three-versions`, escena sin texto desde `context-v5-scene-no-text`; ver «Uso MEJORAR-TEXTO-001» y «-002» abajo) |
 | Datos | Lo que el dueño escribió en la pantalla (datos del negocio, otras respuestas, el texto del campo) y la identidad de marca. Nada se guarda: la propuesta reemplaza el campo y el dueño la revisa |
 
+## Prueba RECORTE-005, contorno de producto — 2026-12-22 (m-25042551)
+
+`claude-sonnet-5-5`, esfuerzo `low`, `recorte-contorno-v2`, 12 fotos: **falló en las 12**. Deja fondo a
+la vista en todas y corta producto en 11. US$0,0099 y 5 a 14 s por foto; US$0,119384 en total. No
+sirvió en estas 12 fotos como alternativa al recorte por color. Detalle: [RECORTE-005](pruebas.md#recorte-005).
+
+**Retirado el 2026-12-22** por decisión del fundador (m-25388106): el producto ya no pide contornos.
+
 ## Uso WA-SUG-001: costo por sugerencia (m-24936838), 2026-11-04
 
 **Costos medidos solo offline** (el uso real del 2026-11-05 está al final de esta sección, sin
@@ -127,7 +135,7 @@ Detalle: [`pruebas.md` § MEJORAR-TEXTO-002](pruebas.md#mejorar-texto-002).
 | Campo | Valor |
 |---|---|
 | Código | `qualify_api.creative.image_pipeline.layer.write_layers`, función de consumo `capa-de-texto` |
-| Versión de prompt | `capa-v4` en el código (revisión de redacción de `capa-v3`: sin el ejemplo «nuevo horario», «escribe corto», máximo de bloques de `info_card` según la foto): **sin medir**. `capa-v3` (tabla por pieza con solo sus diseños, largo ideal y máximo de cada texto; sin bloques de datos donde ningún diseño los lleva; `price_product_id` cerrado a los productos con precio; `info_card` para «Información de tu negocio»): medido en CAPA-003. `capa-v2` en CAPA-002, `capa-v1` en CAPA-001 |
+| Versión de prompt | `capa-v5` en el código (m-25042541: a una imagen con precio solo se le ofrecen `plate` y `band`; **sin medir**). Antes, `capa-v4` (revisión de redacción de `capa-v3`: sin el ejemplo «nuevo horario», «escribe corto», máximo de bloques de `info_card` según la foto): **sin medir**. `capa-v3` (tabla por pieza con solo sus diseños, largo ideal y máximo de cada texto; sin bloques de datos donde ningún diseño los lleva; `price_product_id` cerrado a los productos con precio; `info_card` para «Información de tu negocio»): medido en CAPA-003. `capa-v2` en CAPA-002, `capa-v1` en CAPA-001 |
 | Configuración | `claude-sonnet-5-5`, esfuerzo `low`, herramienta estricta `escribir_capa` (una entrada por imagen), `max_tokens` 4.000, tope de US$0,25 por pieza para todas sus llamadas (regeneración incluida); la foto va en base64 y se enmascara en Langfuse; el tope previo de cada turno cuenta las fotos con la regla de visión de Anthropic (≈ ancho × alto / 750 tras reducir a ≤ 1.568 px y ≈ 1,15 MP: ~1.530 tokens por base de Seedream) |
 | Reintentos | en la cola, cada llamada es un paso guardado: un reintento lee la respuesta y no vuelve a pagarla |
 | Interruptor | `QUALIFY_IMAGE_LAYER=on` (todos los negocios) o `QUALIFY_IMAGE_LAYER_TENANTS` (piloto); encendido para todos en producción desde 2026-11-17 (fundador) |
@@ -138,3 +146,17 @@ Detalle: [`pruebas.md` § MEJORAR-TEXTO-002](pruebas.md#mejorar-texto-002).
 **Primera pieza real en producción (CAPA-004, 2026-11-17):** Bianki, una «Imagen» 4:5 con `capa-v4`: la llamada tardó ~9 s y el render 3,0 s; la pieza salió bien, con dos caídas del compositor (foto achicada en `band`, palabra de acento sin contraste). Su costo no quedó en el registro de la pieza (error m-25042157, arreglado en su rama: cada llamada que consumió tokens queda como una línea de la pieza, también una que falló después de pagar, cuyos tokens se guardan con el error del paso y los anota la pasada que termina). Por lectura del código, el registro de consumo de Claude (`_book_consumption`) anota la llamada; la fila en producción no se revisó. Una sola imagen: no es una medición.
 
 Detalle: [`pruebas.md` § CAPA-004](pruebas.md#capa-004), [§ CAPA-003](pruebas.md#capa-003), [§ CAPA-002](pruebas.md#capa-002) y [§ CAPA-001](pruebas.md#capa-001).
+
+## Uso CAPA-ESTILO: la capa elige una receta del estilo de la marca (m-25042550) — sin medir
+
+| Campo | Valor |
+|---|---|
+| Código | `qualify_api.creative.image_pipeline.style_layer.write_style_texts`, función de consumo `capa-de-texto`. **No está conectada**: la conecta m-25192166 |
+| Versión de prompt | `capa-estilo-v2`, **sin medir** |
+| Configuración | la de la capa: `claude-sonnet-5-5`, esfuerzo `low`, `max_tokens` 4.000, tope de US$0,25 por pieza compartido con la capa genérica. Herramienta estricta `escribir_receta`, con una rama cerrada (`anyOf`) por receta posible |
+| Datos | precio, horario, dirección, pagos, contacto, fotos y logo los pone el servidor; la herramienta no tiene campo para ellos |
+| Reintentos | una reparación; después se quitan los huecos opcionales que siguen mal, y un título que sigue mal se cambia por uno seguro (el nombre del producto o el título fijo de la receta). Si no hay título seguro, la pieza va a la capa genérica |
+| Segunda revisión | Haiku 5.5 (`revision-estilo-v4`) dice de qué tipo es cada frase y el código busca las que afirman algo en lo que el dueño guardó o escribió, nunca en el tema que propuso Claude: ver `claude-haiku-5-5.md`, REVISION-ESTILO |
+| Fallos | nunca lanza una excepción: un error de la API, una respuesta rechazada o un estilo que no se puede leer terminan en la capa genérica, con lo gastado en el resultado (`stats` y `spent_usd`). Si falla la reparación, se conserva la primera respuesta que tenga título válido |
+| Costo esperado [H] | ~US$0,015 por pieza, como `capa-v3`, más US$0,0004 a US$0,0008 de la segunda revisión; US$0 cuando ninguna receta sirve (no se llama) |
+| Medición pendiente | `just eval-capa-estilo` contra `capa-v5`: ~US$0,82 [H] sin reparaciones, con un tope de **US$1,50 para todas las corridas juntas**; test solo se abre si alcanza al precio medido en dev, por 1,5. La regla del veredicto y la división dev/test están escritas antes de correr en `packages/api/evals/capa_estilo/README.md`. Falta también comprobar en vivo que la API acepta el esquema con `anyOf` |

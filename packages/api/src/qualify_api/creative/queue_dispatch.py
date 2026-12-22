@@ -34,6 +34,10 @@ class CheckpointError(Exception):
     """Infrastructure interrupted preparation; retry from durable checkpoints."""
 
 
+class WorkerStopping(CheckpointError):
+    """The worker got SIGTERM: no further paid step starts; the next one resumes."""
+
+
 def queue_enabled() -> bool:
     value = os.environ.get(SWITCH, "inline").strip().lower()
     if value not in {"inline", "queue"}:
@@ -46,7 +50,8 @@ def queue_enabled() -> bool:
 #: Nothing is created and nothing of the month is used. Shown by the screen too
 #: (`Qualify/reel_parts_vm.py` imports it from here).
 QUEUE_OFF_TEXT = (
-    "Por ahora no podemos crear videos por partes. No se usó nada de tu mes. Inténtalo más tarde."
+    "Ahora no podemos crear con IA. Inténtalo más tarde; mientras, puedes armar tu video "
+    "con tus fotos y videos."
 )
 
 

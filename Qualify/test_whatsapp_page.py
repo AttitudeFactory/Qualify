@@ -709,7 +709,7 @@ def _signed_in(monkeypatch: pytest.MonkeyPatch, tenant: str) -> None:
     """`get_state(AuthState)` on a bare state: a session for `tenant` ("" = none)."""
 
     async def get_state(self: WhatsAppState, cls: type) -> object:
-        return SimpleNamespace(session_tenant_id=tenant)
+        return SimpleNamespace(session_tenant_id=tenant, follow_address=lambda *_: None)
 
     monkeypatch.setattr(WhatsAppState, "get_state", get_state)
 
@@ -1440,7 +1440,9 @@ async def test_a_raced_load_frees_the_guard(monkeypatch: pytest.MonkeyPatch) -> 
     tenants = iter([first])  # the session at the start; then another one logged in
 
     async def get_state(self: WhatsAppState, cls: type) -> object:
-        return SimpleNamespace(session_tenant_id=next(tenants, second))
+        return SimpleNamespace(
+            session_tenant_id=next(tenants, second), follow_address=lambda *_: None
+        )
 
     monkeypatch.setattr(WhatsAppState, "get_state", get_state)
     monkeypatch.setattr(whatsapp_state, "tenant_uuid", lambda t: t)

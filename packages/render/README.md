@@ -26,6 +26,7 @@ Python (qualify_creative.render)  ──HTTP──►  server.mjs  ──►  @r
 | `Dockerfile` | `node:22-bookworm-slim` + Remotion's documented libs + Noto fonts + Chrome Headless Shell, pre-bundled, non-root, HEALTHCHECK. |
 | `scripts/smoke.sh` | End-to-end check against a running service (`just render-smoke`). |
 | `scripts/render-cli.mjs` | Render one composition from the CLI without the server (debugging). |
+| `scripts/brand-still-fonts.mjs` | `brand_still` fonts: copies the listed `@fontsource` woff2 to `public/fonts/brand_still/` (`npm ci` runs it); `--index` rewrites `fonts.bundle.json`. |
 
 ## Running
 

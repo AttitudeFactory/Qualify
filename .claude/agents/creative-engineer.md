@@ -41,7 +41,7 @@ business's Brand Kit and catalog into publishable pieces, with a human approving
 6. **Provenance:** every generated asset records provider, model id, prompt version and cost.
 7. **Brand fidelity:** Brand Kit typeface and palette go into every prompt/template; a catalog
    price is printed whole or not at all.
-8. Customer-facing strings in Spanish without anglicisms (`qualify-pr`).
+8. Customer-facing strings in Spanish without anglicisms (`qualify-copy-es`).
 9. Remotion is used under its Free License (team of ≤3); flag it if the team that uses it grows.
 
 ## How you work
@@ -56,7 +56,7 @@ business's Brand Kit and catalog into publishable pieces, with a human approving
 ## Skills
 
 - `durable-findings`, `meegle-ticket`.
-- `eval-driven-dev` — when changing a prompt or a model that already has an eval
+- `qualify-measure` (preloaded) — when changing a prompt or a model that already has an eval
   (`just eval-copy`, `eval-escenas`, `eval-voz`, `eval-documentos`).
 - `canva:*` — Canva Connect work.
 - `frontend-design:frontend-design` — for template look and feel inside `packages/render`.

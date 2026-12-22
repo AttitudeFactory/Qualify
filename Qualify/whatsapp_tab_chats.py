@@ -122,6 +122,7 @@ from .whatsapp_chats_vm import (
     ADD_PRODUCT_LABEL,
     ASK_CONSENT_LABEL,
     COMPOSE_BUTTONS,
+    CONFIRM_ORDER_LABEL,
     CREATE_AGAIN_LABEL,
     CREATE_APPROVED_LABEL,
     CREATE_APPROVED_ROUTE,
@@ -448,6 +449,7 @@ def _previous_order(entry: PreviousOrderVM) -> rx.Component:
             align="center",
             flex_wrap="wrap",
         ),
+        rx.cond(entry.confirm_line != "", rx.text(entry.confirm_line, size="1")),
         spacing="1",
         width="100%",
         min_width="0",
@@ -654,6 +656,35 @@ def _payment_confirm_dialog() -> rx.Component:
     )
 
 
+def _confirm_order_block() -> rx.Component:
+    """m-25379654: what will happen to the stock, then the owner's tap. Sends nothing."""
+    order = S.order
+    return rx.cond(
+        order.confirm_key != "",
+        rx.vstack(
+            rx.foreach(order.confirm_notices, lambda notice: callout(notice, "warn")),
+            rx.text(order.confirm_hint, size="2"),
+            rx.button(
+                rx.icon("check", size=T.ICON_SM),
+                CONFIRM_ORDER_LABEL,
+                on_click=S.confirm_order(order.confirm_key),
+                loading=S.acting == "confirm_order",
+                size="3",
+                min_height=T.TAP,
+            ),
+            # The chat's banner already announces it (`live=False`).
+            rx.cond(S.confirm_error != "", callout(S.confirm_error, "warn", live=False)),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+        rx.cond(
+            order.owner_confirmed_label != "",
+            rx.text(order.owner_confirmed_label, size="2", color=T.tone_color("ok", 11)),
+        ),
+    )
+
+
 def _order_card() -> rx.Component:
     """m-25027371 (UX §4 point 9): the order folds into a strip «Pedido · 3 productos ·
     COP 45.000 · Pago por revisar»; one tap opens today's card inside, unchanged."""
@@ -689,11 +720,14 @@ def _order_card_body() -> rx.Component:
                     order.truncated_line != "",
                     rx.text(order.truncated_line, size="1", color=T.TEXT_MUTED),
                 ),
-                rx.hstack(
-                    rx.text("Total", size="2", weight="bold", flex="1"),
-                    rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
-                    width="100%",
-                    align="baseline",
+                rx.cond(
+                    order.total_label != "",
+                    rx.hstack(
+                        rx.text("Total", size="2", weight="bold", flex="1"),
+                        rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
+                        width="100%",
+                        align="baseline",
+                    ),
                 ),
                 rx.cond(
                     order.price_notice != "",
@@ -721,6 +755,7 @@ def _order_card_body() -> rx.Component:
                     order.charge_hint != "",
                     rx.text(order.charge_hint, size="2", color=T.TEXT_MUTED),
                 ),
+                _confirm_order_block(),
                 _payment_block(),
                 rx.hstack(
                     rx.button(
@@ -737,7 +772,7 @@ def _order_card_body() -> rx.Component:
                         rx.cond(
                             S.order_ready_sent,
                             "Ya le avisaste a este cliente.",
-                            "Envía al cliente el resumen y el total de su pedido.",
+                            order.ready_hint,
                         ),
                         size="1",
                         color=T.TEXT_MUTED,

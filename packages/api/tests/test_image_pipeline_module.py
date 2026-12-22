@@ -111,7 +111,8 @@ def compile_cases(ad_scene_prompt=None, carousel_scene_prompt=None) -> dict[str,
                 product_image_roles=["composition", "product"][:products],
                 **({"background_key": f"t/{T}/stock/pixabay/1/f.jpg"} if background else {}),
             )
-            for mode in AdImageMode:
+            # «Usar mi foto» (m-25017286) compiles no image prompt
+            for mode in (m for m in AdImageMode if m.generates):
                 run(
                     f"ad/{tag}/{products}/{background}/{bool(scene)}/{mode.value}",
                     ad_scene_prompt,

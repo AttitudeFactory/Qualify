@@ -264,6 +264,9 @@ OMNIHUMAN = "omnihuman"
 #: BytePlus ModelArk (§ 2026-10-07): one key, two router links.
 SEEDREAM = "seedream"
 SEEDANCE = "seedance"
+#: m-25379642: what a talking presenter pays, in order (photo, voice, video). Only here:
+#: if the voice changes vendor, edit this.
+_PRESENTER_LINKS = (SEEDREAM, SEED_SPEECH, OMNIHUMAN)
 #: The Seedance aspect ratio of each format: Seedance has no 4:5, so the feed post is
 #: rendered 3:4 (the closest it takes — Instagram shows a 3:4 video inside a 4:5 slot).
 SEEDANCE_RATIOS: dict[ContentFormat, str] = {
@@ -346,6 +349,10 @@ class MediaWrite:
     #: `finish_generation` as the ROOT `piece_layers` row of its version and position. None
     #: while the layer stage is off (`QUALIFY_IMAGE_LAYER`) or when no valid layer came.
     layer: LayerWrite | None = None
+    #: m-25017286 («Usar mi foto», ADR 49 §2.6): the owner's photo this file was composed
+    #: over, instead of a `base` — `p:<product_media id>` / `n:<business_media id>`, written
+    #: to the layer's `base_media_ref`. None for any other file.
+    base_media_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -359,6 +366,22 @@ class LayerWrite:
     layout_version: int
     model_id: str
     prompt_version: str
+    #: What a slide drawn with the brand's style pins (0208, ADR 52 §2.7): the style version,
+    #: the recipe and its library (None for a hand-ported style), the approved cutout (None =
+    #: the whole photo). All None for `layer_still`.
+    style_version_id: UUID | None = None
+    recipe_variant_id: str | None = None
+    recipe_library_version: int | None = None
+    cutout_id: UUID | None = None
+
+    def _pins(self) -> dict[str, Any]:
+        pins = {
+            "style_version_id": self.style_version_id and str(self.style_version_id),
+            "recipe_variant_id": self.recipe_variant_id,
+            "recipe_library_version": self.recipe_library_version,
+            "cutout_id": self.cutout_id and str(self.cutout_id),
+        }
+        return {name: value for name, value in pins.items() if value is not None}
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -368,10 +391,12 @@ class LayerWrite:
             "layout_version": self.layout_version,
             "model_id": self.model_id,
             "prompt_version": self.prompt_version,
+            **self._pins(),
         }
 
     @classmethod
     def from_json(cls, row: Mapping[str, Any]) -> LayerWrite:
+        style, cutout = row.get("style_version_id"), row.get("cutout_id")
         return cls(
             spec=dict(row["spec"]),
             spec_sha256=str(row["spec_sha256"]),
@@ -379,6 +404,10 @@ class LayerWrite:
             layout_version=int(row["layout_version"]),
             model_id=str(row["model_id"]),
             prompt_version=str(row["prompt_version"]),
+            style_version_id=UUID(style) if style else None,
+            recipe_variant_id=row.get("recipe_variant_id"),
+            recipe_library_version=row.get("recipe_library_version"),
+            cutout_id=UUID(cutout) if cutout else None,
         )
 
 
@@ -2008,7 +2037,9 @@ def _with_pin_sources(media: Sequence[MediaWrite], brief: ContentBrief) -> tuple
             keys = set(inputs.product_keys) | {inputs.background_key}
             if brief.kind is ContentKind.STATIC_FLYER:
                 mode = ad_mode_for(inputs)
-                keys = set(inputs.product_keys) if mode.needs_product else set()
+                # «Usar mi foto» (m-25017286): its one photo IS the file's source
+                own = mode.needs_product or not mode.generates
+                keys = set(inputs.product_keys) if own else set()
                 if inputs.carousel and inputs.product_keys and mode.needs_product:
                     keys = set(inputs.product_keys[item.position : item.position + 1])
                 if mode.needs_background:
@@ -2246,6 +2277,7 @@ def _media_write_json(write: MediaWrite, seedance_slots: int = 0) -> dict[str, A
         **({"base": write.base.as_json()} if write.base is not None else {}),
         # m-25017283: and its layer, so a resumed run never pays the layer call again
         **({"layer": write.layer.as_json()} if write.layer is not None else {}),
+        **({"base_media_ref": write.base_media_ref} if write.base_media_ref else {}),
     }
 
 
@@ -2266,6 +2298,7 @@ def _media_write_from_json(row: Mapping[str, Any]) -> MediaWrite:
         rendered_prompt=row.get("rendered_prompt") or None,
         base=BasePhoto.from_json(row["base"]) if row.get("base") else None,
         layer=LayerWrite.from_json(row["layer"]) if row.get("layer") else None,
+        base_media_ref=row.get("base_media_ref") or None,
     )
 
 
@@ -2771,6 +2804,72 @@ class MediaProducer:
             return self._seedance_resolution, False
         return "720p", False
 
+    def missing_key(
+        self, tenant_id: UUID, brief: ContentBrief, kept_slides: Sequence[MediaWrite] = ()
+    ) -> str | None:
+        """m-25379642: the first vendor the media of `brief` pays whose platform key is
+        not there, or None. Asked before the first paid step, so a later step's missing
+        key never wastes an earlier one. `kept_slides`: what «Crear las que faltan»
+        reuses. Resolves keys only: no vendor call."""
+        links = (
+            self._gallery_links(tenant_id, brief.media, kept_slides)
+            if brief.kind is ContentKind.CAROUSEL
+            else self._paid_links(brief)
+        )
+        for link in links:
+            try:
+                self._credentials.resolve(
+                    tenant_id=tenant_id, brand_id=brief.brand_id, provider=link
+                )
+            except Exception:  # noqa: BLE001 — what fails here would fail at the call too
+                return link
+        return None
+
+    def _paid_links(self, brief: ContentBrief) -> tuple[str, ...]:
+        """The vendors `_produce` will pay for `brief`'s media (one link per key); a
+        gallery's are `_gallery_links`."""
+        media = brief.media
+        if brief.kind.is_video:
+            if media.video_engine is VideoEngine.OMNIHUMAN:
+                return _PRESENTER_LINKS
+            return (SEEDANCE,) if media.video_engine is VideoEngine.SEEDANCE else ()
+        if brief.kind is ContentKind.CLIP:
+            return () if media.clip_reference_mode == "local" else (SEEDANCE,)
+        if brief.kind is ContentKind.STATIC_FLYER:
+            generated = self._generated_ad_images and media.ad_mode is not AdImageMode.OWN_PHOTO
+            return (SEEDREAM,) if generated else ()
+        return ()
+
+    def _gallery_links(
+        self, tenant_id: UUID, media: MediaInputs, kept_slides: Sequence[MediaWrite]
+    ) -> tuple[str, ...]:
+        """What a gallery still pays. A kept slide is not made again, except a priced
+        gallery's still whose base was not kept (as `compose.carousel` decides)."""
+        priced = bool(media.price_line) and layer_enabled(tenant_id=tenant_id)
+        made = {
+            kept.position
+            for kept in kept_slides
+            if not (
+                priced
+                and kept.media_type == "image"
+                and kept.params.get("source") == SlideSource.GENERATED.value
+                and not kept.params.get("base_key")
+            )
+        }
+        sources = (SlideSource.GENERATED, SlideSource.ANIMATED)
+        scenes = any(
+            slide.source in sources and position not in made
+            for position, slide in enumerate(media.slides)
+        )
+        # a resume writes no copy, so Claude's first call is the price's layer, after the
+        # scenes are paid; only still slides carry a layer
+        layer = (
+            bool(kept_slides)
+            and priced
+            and any(slide.source is SlideSource.GENERATED for slide in media.slides)
+        )
+        return (*(("anthropic",) if layer else ()), *((SEEDREAM,) if scenes else ()))
+
     def produce(
         self,
         *,
@@ -3004,7 +3103,14 @@ class MediaProducer:
         # «precio no impreso» warning would talk about a pill that is never drawn. The
         # templates keep their own check (`_template_price`).
         try:
-            if brief.kind is ContentKind.STATIC_FLYER and self._generated_ad_images:
+            if (
+                brief.kind is ContentKind.STATIC_FLYER
+                and brief.media.ad_mode is AdImageMode.OWN_PHOTO
+            ):
+                # m-25017286 «Usar mi foto»: the owner's photo, its text, Remotion — no
+                # image model, whether Seedream is wired or not
+                media = own_photo_image(self, tenant_id, draft_id, brief, kit, copy, usage, save)
+            elif brief.kind is ContentKind.STATIC_FLYER and self._generated_ad_images:
                 # ADR 49 §2.3: the image pipeline's own module
                 media = ad_image(
                     self,
@@ -4011,7 +4117,12 @@ class MediaProducer:
             }
         )
         try:
-            if current.kind is ContentKind.STATIC_FLYER:
+            if (
+                current.kind is ContentKind.STATIC_FLYER
+                and not ad_mode_for(current.media).generates
+            ):
+                pass  # m-25017286 «Usar mi foto»: no scene for any image model to plan
+            elif current.kind is ContentKind.STATIC_FLYER:
                 plans = flyer_scene_plans(current.media, ad_mode_for(current.media))
                 if current.format is ContentFormat.REELS_9_16 and len(plans) != 1:
                     raise ScenePlanError(
@@ -4656,6 +4767,10 @@ class MediaProducer:
             # no prompt — its parts do, without brand images (VE-09), and the join lays
             # the logo once (VE-10b). Before this, a NEW parent through the production
             # service failed here (`invalid_parameters`) and never got its text.
+            return
+        if brief.kind is ContentKind.STATIC_FLYER and brief.media.ad_mode is AdImageMode.OWN_PHOTO:
+            # m-25017286 «Usar mi foto»: no image model, so no scene to check; the layer and
+            # the composition take only the logo
             return
         refs = selected.refs
         if not refs and brief.media.resource_plan_version < 2 and selected.block_version < 9:
@@ -11545,3 +11660,5 @@ from qualify_api.creative.image_pipeline.base_prompt import (  # noqa: E402
     carousel_scene_prompt,
 )
 from qualify_api.creative.image_pipeline.compose import ad_image, carousel  # noqa: E402
+from qualify_api.creative.image_pipeline.layer import layer_enabled  # noqa: E402
+from qualify_api.creative.image_pipeline.own_photo import own_photo_image  # noqa: E402

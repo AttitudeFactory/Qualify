@@ -5,7 +5,9 @@ generation writes, and the one writer of every derived layer (`append_layer`).
 
 Everything goes through `tenant_session`. Like the base photos, writing a generation's
 layers never costs the owner their paid piece: it runs in a SAVEPOINT and a refusal is
-logged, the piece is committed without its layer.
+logged, the piece is committed without its layer. **A piece drawn with the brand's style is the
+exception** (m-25192166, ADR 52 §2.7): without its layer nobody would know which style to draw
+it with again, so the refusal is raised and nothing of the piece is committed.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
 from qualify_api.creative import models as orm
+from qualify_api.creative.brand_style_models import BrandStyleVersion
+from qualify_api.creative.image_pipeline.compose_run import STYLE_COMPOSE_PIPELINE
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_PIPELINE_VERSION,
     BusinessFacts,
@@ -40,16 +44,20 @@ _PRODUCTS_MAX = 3
 
 
 class LayerWriteRefused(ValueError):
-    """A derived layer that breaks a rule the schema cannot state (ADR 49 §2.1)."""
+    """A layer that breaks a rule the schema cannot state (ADR 49 §2.1, ADR 52 §2.7)."""
 
 
 # -- what the layer stage reads -----------------------------------------------------------
 
 
 def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
-    """The business's saved data an info block may show. Today: the address and the
-    number of its connected WhatsApp line and its active payment methods; opening hours are
-    not stored yet (m-25017300), so an `hours` block is never offered."""
+    """The business's saved data an info block may show: the brand's address (else the one of
+    its connected WhatsApp line), its opening hours on the country's clock (m-25017300), the
+    line's number and its active payment methods. The address reference is never read here:
+    it does not go on an image."""
+    from qualify_api.business_info import PostgresBusinessInfoRepository  # noqa: PLC0415
+    from qualify_api.business_info.hours import piece_hours_text  # noqa: PLC0415
+    from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
     from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber  # noqa: PLC0415
 
     with tenant_session(tenant_id) as session:
@@ -65,8 +73,14 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
             .order_by(BrandPaymentMethod.position)
             .limit(_PAYMENT_MAX)
         ).all()
+    info = PostgresBusinessInfoRepository().get(tenant_id=tenant_id, brand_id=brand_id)
+    locale = read_business_locale(tenant_id) if info.shifts else None
+    number_address = getattr(line, "location_address", None) if line is not None else None
     return BusinessFacts(
-        location=getattr(line, "location_address", None) if line is not None else None,
+        location=info.address or number_address,
+        hours=piece_hours_text(
+            info.shifts, twenty_four_hour=locale is not None and locale.country == "UY"
+        ),
         contact=getattr(line, "display_phone_number", None) if line is not None else None,
         payment=" · ".join(m for m in methods if m) or None,
     )
@@ -169,15 +183,48 @@ def _root_rows(
             "layout_version": item.layer.layout_version,
             "spec": item.layer.spec,
             "spec_sha256": item.layer.spec_sha256,
-            "base_asset_id": bases.get(item.position),
+            # «Usar mi foto» (m-25017286): the owner's photo, never both (ck_piece_layers_one_base)
+            "base_asset_id": None if item.base_media_ref else bases.get(item.position),
+            "base_media_ref": item.base_media_ref,
             "source": MODEL_SOURCE,
             "model_id": item.layer.model_id,
             "prompt_version": item.layer.prompt_version,
             "pipeline_version": LAYER_PIPELINE_VERSION,
+            "style_version_id": item.layer.style_version_id,
+            "recipe_variant_id": item.layer.recipe_variant_id,
+            "recipe_library_version": item.layer.recipe_library_version,
+            "cutout_id": item.layer.cutout_id,
         }
         for item in media
         if item.layer is not None
     ]
+
+
+def _styled(item: MediaWrite) -> bool:
+    """Drawn with the brand's style, by what the file or its layer says."""
+    return item.params.get("composer") == STYLE_COMPOSE_PIPELINE or (
+        item.layer is not None and item.layer.style_version_id is not None
+    )
+
+
+def _require_style(session: Session, *, brand_id: UUID, item: MediaWrite) -> None:
+    """The file and its layer agree on the style, and the library is the version's own."""
+    layer = item.layer
+    if (
+        layer is None
+        or layer.style_version_id is None
+        or item.params.get("composer") != STYLE_COMPOSE_PIPELINE
+    ):
+        raise LayerWriteRefused(f"slide {item.position} is drawn with a style it does not name")
+    version = session.execute(
+        select(BrandStyleVersion.library_version).where(
+            BrandStyleVersion.id == layer.style_version_id, BrandStyleVersion.brand_id == brand_id
+        )
+    ).one_or_none()
+    if version is None:
+        raise LayerWriteRefused(f"slide {item.position} pins a style that is not the brand's")
+    if version.library_version != layer.recipe_library_version:
+        raise LayerWriteRefused(f"slide {item.position} pins another recipe library")
 
 
 def record_layers(
@@ -190,13 +237,19 @@ def record_layers(
     media: Sequence[MediaWrite],
 ) -> int:
     """The ROOT layer of each file that carries one, at its version and position, its base
-    the `piece_base_photos` row of the same position. Never raises: a refusal rolls back
-    its savepoint only, and the piece is committed without its layers."""
-    if not any(item.layer is not None for item in media):
+    the `piece_base_photos` row of the same position — or the owner's photo it was composed
+    over (`MediaWrite.base_media_ref`, «Usar mi foto»). For a piece drawn with `layer_still`
+    it never raises: a refusal rolls back its savepoint only, and the piece is committed
+    without its layers. For one drawn with the brand's style (any of its files) every refusal
+    is raised, so the caller's transaction commits no piece without its style."""
+    styled = [item for item in media if _styled(item)]
+    if not styled and not any(item.layer is not None for item in media):
         return 0
     session.flush()  # unrelated pending writes fail as themselves, outside the savepoint
     try:
         with session.begin_nested():
+            for item in styled:
+                _require_style(session, brand_id=brand_id, item=item)
             rows = _root_rows(
                 session,
                 tenant_id=tenant_id,
@@ -209,6 +262,8 @@ def record_layers(
                 session.execute(insert(orm.PieceLayer), rows)
             return len(rows)
     except Exception as exc:  # noqa: BLE001 - a layer never fails the paid piece
+        if styled:
+            raise
         logger.warning("layers of draft %s not written: %s", draft_id, exc)
         return 0
 
@@ -238,12 +293,16 @@ def append_layer(
     layer: LayerWrite,
     source: str,
     created_by: UUID | None = None,
+    layer_id: UUID | None = None,
 ) -> orm.PieceLayer:
     """A derived layer (an owner's edit, the visual check's correction, «Deshacer»): a
     child of `parent` in the SAME version and position (ADR 49 §2.3). Refused unless the
     parent is the current leaf of its version and position — the rules the schema cannot
-    state (`LayerWriteRefused`). The approval and the schedule are the caller's to void in
-    the same transaction (m-25017288)."""
+    state (`LayerWriteRefused`). The style version, its library and the cutout stay the
+    leaf's (ADR 52 §2.7): a layer written for other ones is refused, and only the recipe may
+    change. The approval and the schedule are the caller's to void in the same transaction
+    (m-25017288). `layer_id`: the row's id when the caller composed
+    the still under it before writing the row (`text_edit`)."""
     if source not in (MODEL_SOURCE, OWNER_EDIT):
         raise LayerWriteRefused(f"a derived layer comes from the model or the owner, not {source}")
     leaf = leaf_of(session, version_id=parent.version_id, position=parent.position)
@@ -251,8 +310,15 @@ def append_layer(
         raise LayerWriteRefused("a new layer derives from the current leaf of its slide only")
     if layer.spec.get("layout_id") != layer.layout_id:
         raise LayerWriteRefused("the layer's layout_id and its spec disagree")
+    if (layer.style_version_id, layer.recipe_library_version, layer.cutout_id) != (
+        leaf.style_version_id,
+        leaf.recipe_library_version,
+        leaf.cutout_id,
+    ):
+        raise LayerWriteRefused("a derived layer keeps the style, library and cutout of its slide")
     # built from the row just read and checked, never from the caller's object
     row = orm.PieceLayer(
+        **({"id": layer_id} if layer_id is not None else {}),
         tenant_id=leaf.tenant_id,
         brand_id=leaf.brand_id,
         draft_id=leaf.draft_id,  # same draft, by construction
@@ -264,6 +330,10 @@ def append_layer(
         spec_sha256=layer.spec_sha256,
         base_asset_id=leaf.base_asset_id,
         base_media_ref=leaf.base_media_ref,
+        style_version_id=leaf.style_version_id,
+        recipe_variant_id=layer.recipe_variant_id,
+        recipe_library_version=leaf.recipe_library_version,
+        cutout_id=leaf.cutout_id,
         source=source,
         parent_layer_id=leaf.id,
         created_by=created_by,

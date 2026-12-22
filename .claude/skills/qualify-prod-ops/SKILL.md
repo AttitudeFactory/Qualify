@@ -17,8 +17,8 @@ relevant part before acting; this skill holds the rules around it.
    backup, a rollback, `env-push` or `env-stage` of a new key, `edge-install` (cuts Pedidos 1-2 s), and any
    restart outside a deploy. Read-only is always fine: `just deploy-status qualify-prod`,
    `just deploy-logs qualify-prod [service]`, `gh run list --workflow deploy`.
-2. **Only the documented paths:** `deploy.yml` (auto per `QUALIFY_AUTO_DEPLOY`: `merge` until
-   2026-11-12, then `daily`), `gh workflow run deploy -f ref=<40-char sha>`, `just deploy`,
+2. **Only the documented paths:** `deploy.yml` (auto per the repo variable `QUALIFY_AUTO_DEPLOY`:
+   `merge`, `daily` or manual only), `gh workflow run deploy -f ref=<40-char sha>`, `just deploy`,
    `just env-push`, `just env-stage` followed by a deploy, `just edge-install`, and the remote session's rollback. Never `docker compose`
    or edit `.env.prod` by hand on the server.
 3. **A change that needs the server first** (new env var, edge proxy, volume): announce it to
@@ -57,6 +57,13 @@ relevant part before acting; this skill holds the rules around it.
    measured cgroup. No-egress networking and synthetic vendors prevent paid calls.
 10. **Health review every 4 h:** read-only (`deploy-status`, `deploy-logs`, the last deploy runs);
    anything wrong is alerted to the founder. No remediation without asking.
+
+## Infrastructure watchdog (m-25377742)
+
+- `calendar-worker` (`--all-tenants`) alerts the devops channel (`QUALIFY_DEVOPS_WEBHOOK_URL`,
+  else `QUALIFY_SUPPORT_WEBHOOK_URL`) when Postgres or Redis fail, Redis cannot save, or the
+  disk is under `QUALIFY_DISK_ALERT_FREE_GB` (8) / 2 GB. It does not cover the whole server
+  down or a dead calendar-worker; there is no external monitor (runbook §10.2).
 
 ## In an outage
 

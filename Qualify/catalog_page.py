@@ -30,6 +30,15 @@ from qualify_api.catalog.service import MAX_VIDEO_BYTES
 from .catalog_choose_page import choose_button, choose_view
 from .catalog_choose_state import CatalogChooseState
 from .catalog_cut_state import CatalogCutState
+from .catalog_cutout_page import (
+    card_cutout_badge,
+    cutout_drawer,
+    cutout_suggestion,
+    done_step_cutout,
+    remove_label,
+    tile_cutout,
+)
+from .catalog_cutout_state import CatalogCutoutState
 from .catalog_gallery_page import gallery_dialogs, gallery_section, picked_files
 from .catalog_gallery_state import CatalogGalleryState
 from .catalog_group_page import group_drawer
@@ -100,6 +109,7 @@ from .catalog_whatsapp_page import (
     problems_filter,
 )
 from .catalog_whatsapp_state import CatalogWhatsAppState
+from .media_in_use import discard_dialog, in_use_panel
 from .pinterest_ui import pinterest_section
 from .ui import (
     DragCard,
@@ -206,6 +216,9 @@ def _product_fields(
     on_price: object,
     currency: rx.Var[str],
     on_currency: object,
+    stock: rx.Var[str],
+    on_stock: object,
+    stock_error: rx.Var[str],
     name_autofocus: bool = False,
 ) -> rx.Component:
     """The same fields for creating and for editing a product."""
@@ -250,6 +263,23 @@ def _product_fields(
             "Nos ayuda a escribir el texto de la publicación. No se copia tal cual.",
         ),
         _price_field(price, on_price, currency, on_currency),
+        form_field(
+            "Disponibles",
+            rx.input(
+                id="edit-stock",
+                value=stock,
+                on_change=on_stock,
+                placeholder="Ej.: 12",
+                input_mode="numeric",
+                size="3",
+                min_height=T.TAP,
+                width="100%",
+                max_width="12rem",
+            ),
+            "Opcional. Anota cuántas unidades te quedan. Si no llevas la cuenta, déjalo vacío.",
+            html_for="edit-stock",
+            error=stock_error,
+        ),
         spacing="3",
         width="100%",
         align_items="start",
@@ -408,6 +438,7 @@ def _done_step() -> rx.Component:
             CatalogState.created_has_media & (CatalogState.upload_error != ""),
             callout(CatalogState.upload_error, "error"),
         ),
+        done_step_cutout(),
         spacing="3",
         width="100%",
         align_items="start",
@@ -694,6 +725,7 @@ def _media_tile(item: rx.Var[ProductMediaVM]) -> rx.Component:
                 color=T.TEXT_MUTED,
                 class_name="q-nums",
             ),
+            rx.cond(item.media_type == "image", tile_cutout(item.media_id)),
             rx.cond(
                 (item.media_type == "image") & ~item.is_primary,
                 rx.button(
@@ -714,7 +746,7 @@ def _media_tile(item: rx.Var[ProductMediaVM]) -> rx.Component:
             ),
             rx.button(
                 rx.icon("trash-2", size=T.ICON_SM),
-                REMOVE_MEDIA,
+                remove_label(item.media_type, REMOVE_MEDIA),
                 variant="soft",
                 size="2",
                 type="button",
@@ -722,7 +754,7 @@ def _media_tile(item: rx.Var[ProductMediaVM]) -> rx.Component:
                 width="100%",
                 on_click=CatalogState.ask_remove_media(item.media_id),
                 disabled=CatalogState.media_busy,
-                aria_label="Quitar " + item.filename,
+                aria_label=remove_label(item.media_type, REMOVE_MEDIA) + " " + item.filename,
                 **T.tone_scheme("error"),
             ),
             class_name="q-catalog-tile-foot",
@@ -820,9 +852,21 @@ def _media_block() -> rx.Component:
             CatalogState.upload_error != "",
             rx.vstack(
                 rx.text(CatalogState.upload_error, size="1", color=T.tone_color("error", 11)),
+                in_use_panel(
+                    CatalogState.in_use_shown,
+                    CatalogState.ask_discard_holder,
+                    label=CatalogState.discard_label_text,
+                ),
                 rx.button("Cerrar aviso", on_click=CatalogState.dismiss_upload_error, size="1"),
                 align="start",
             ),
+        ),
+        discard_dialog(
+            CatalogState.discard_open,
+            CatalogState.discard_text,
+            CatalogState.set_discard_open,
+            CatalogState.confirm_discard_holder,
+            label=CatalogState.discard_label_text,
         ),
         rx.cond(
             product.media.length() > 0,
@@ -957,6 +1001,9 @@ def _editor_body() -> rx.Component:
                 on_price=CatalogState.set_edit_price,
                 currency=CatalogState.edit_currency,
                 on_currency=CatalogState.set_edit_currency,
+                stock=CatalogState.edit_stock,
+                on_stock=CatalogState.set_edit_stock,
+                stock_error=CatalogState.edit_stock_error,
             ),
             rx.cond(
                 CatalogState.edit_error != "",
@@ -1176,6 +1223,7 @@ def _product_card(product: rx.Var[ProductVM]) -> rx.Component:
                 ),
                 # m-25017357: at most one WhatsApp badge (none for «not there yet»)
                 card_badge(product),
+                card_cutout_badge(product.product_id),
                 rx.spacer(),
                 rx.cond(
                     product.photo_count == 0,
@@ -1660,6 +1708,7 @@ def catalog_assistant() -> rx.Component:
     missing = ("Fotos que faltan", rx.text(CatalogState.missing_photo_text))
     return assistant_panel(
         rx.vstack(
+            cutout_suggestion(NavState.fold_assist_sheet),
             rx.cond(
                 CatalogState.show_missing_filter,
                 suggestion_card(
@@ -1791,6 +1840,7 @@ def catalog_index() -> rx.Component:
             ),
             _new_product_drawer(),
             _editor_drawer(),
+            cutout_drawer(),
             group_drawer(),
             _leave_dialog(),
             _delete_product_dialog(),
@@ -1814,6 +1864,7 @@ def catalog_index() -> rx.Component:
                     CatalogWhatsAppState.leave,
                     CatalogCutState.page_left,
                     CatalogChooseState.page_left,
+                    CatalogCutoutState.page_left,
                 ],
             ),
             gallery_dialogs(),

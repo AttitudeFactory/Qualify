@@ -26,9 +26,12 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Final
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any, Final, Protocol
+from uuid import UUID, uuid5
 
 from qualify_creative.prompt_text import visual_text
 from qualify_creative.schemas import BrandKit
@@ -46,7 +49,10 @@ from qualify_api.claude_tools import (
     forced_or_auto,
     strict_tool,
     tool_uses,
+    turn_input_ceiling,
+    worst_turn_usd,
 )
+from qualify_api.creative.suggestion_ledger import CapReached, Reserved
 
 logger = logging.getLogger("qualify_api.creative.context_ai")
 
@@ -514,6 +520,7 @@ def enhance_context(
     *,
     attribution: Attribution,
     client_factory: ClientFactory = default_client,
+    meter: Meter | None = None,
 ) -> ContextProposal:
     """Claude's three versions of `data.text`, booked to `attribution` (m-24955649).
 
@@ -522,12 +529,13 @@ def enhance_context(
     When none survives the first refusal is raised (`ContextTooLong`,
     `ContextMeaningUncertain`) or `ContextUnavailable`, so the caller keeps the text as it
     was. Raises `ContextUnavailable` with no key, on a refusal or when the answer is
-    unusable; `ValueError` for a text too short to keep."""
+    unusable; `ValueError` for a text too short to keep. `meter`: the caller's own, to read
+    what was billed when the call fails (`enhance_context_capped`)."""
     if len(data.text.strip()) < MIN_INPUT_CHARS:
         raise ValueError("the context is too short to enhance")
     try:
         client = client_factory(api_key_from_env())
-        meter = Meter(CONTEXT_MODEL)
+        meter = Meter(CONTEXT_MODEL) if meter is None else meter
         response = create_turn(
             client,
             CONTEXT_MODEL,
@@ -609,4 +617,218 @@ def enhance_context(
         model_id=stats.model_id,
         input_tokens=stats.input_tokens,
         output_tokens=stats.output_tokens,
+    )
+
+
+# -- the cap: ONE press is ONE reserved row of `creative_usage_events` (m-25367365) ----------
+
+#: How many presses a business may make per day of the business (`tenants.timezone`), shared by
+#: every text: the topic of a piece has no stable id, so there is no cap per text.
+BUSINESS_DAILY_ENHANCEMENTS: Final = 30
+#: `creative_usage_events.unit` of one press, and of a reservation whose call billed nothing.
+USAGE_UNIT: Final = "context_enhancement"
+RELEASED_UNIT: Final = "context_enhancement_released"
+LOCK_SPACE: Final = "context_enhance"
+SUBJECT_LOCK_SPACE: Final = "context_enhance_subject"
+#: The subject of a business's presses is `uuid5(SUBJECT_KEY, tenant_id)` (one lock queue a
+#: business, not one for all); the cap per subject never binds.
+SUBJECT_KEY: Final = UUID("2d6a51c4-8b1e-4f0a-9c33-253673650001")
+_NO_SUBJECT_CAP: Final = 1_000_000_000
+REQUEST_KEY_MAX: Final = 100
+_USAGE_NAMESPACE: Final = UUID("2d6a51c4-8b1e-4f0a-9c33-253673650002")
+
+DAILY_CAP: Final = "enhance_daily_cap"
+BUDGET_CAP: Final = "enhance_budget_cap"
+REPEATED: Final = "enhance_repeated"
+
+#: What the owner reads (`qualify-copy-es`); a repeated press shows nothing new.
+REFUSAL_TEXT: Final[Mapping[str, str]] = {
+    DAILY_CAP: (
+        f"Ya usaste tus {BUSINESS_DAILY_ENHANCEMENTS} mejoras de hoy. Crea con tu texto tal "
+        "como está o pide más mañana."
+    ),
+    BUDGET_CAP: (
+        "Por ahora no podemos mejorar más textos. Crea con tu texto tal como está; tu pieza "
+        "sigue igual."
+    ),
+    REPEATED: "",
+}
+_CAP_CODES: Final[Mapping[str, str]] = {
+    "repeated": REPEATED,
+    "subject_cap": DAILY_CAP,
+    "business_cap": DAILY_CAP,
+    "budget_cap": BUDGET_CAP,
+}
+
+
+class ContextRefused(ContextUnavailable):
+    """A press the cap refused: a stable `code` and the owner's `owner_message` (empty for a
+    repeated press, which shows nothing new). Nothing was sent to the model."""
+
+    def __init__(self, code: str, raw: str = "") -> None:
+        super().__init__(raw or code)
+        self.code = code
+        self.owner_message = REFUSAL_TEXT[code]
+
+
+class ContextLedger(Protocol):
+    def reserve(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        subject_key: UUID,
+        event_id: UUID,
+        bound_usd: Decimal,
+        now: datetime,
+        draft_id: UUID | None = None,
+    ) -> Reserved: ...
+
+    def settle(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        event_id: UUID,
+        cost_usd: Decimal,
+        input_tokens: int,
+        output_tokens: int,
+        cache_read_tokens: int,
+        cache_creation_tokens: int,
+        model_id: str,
+    ) -> None: ...
+
+    def release(self, *, tenant_id: UUID, brand_id: UUID, event_id: UUID) -> None: ...
+
+
+def usage_event_id(tenant_id: UUID, request_key: str) -> UUID:
+    """One press, one row: a repeated `request_key` of the business is the same row."""
+    return uuid5(_USAGE_NAMESPACE, f"{tenant_id}:{request_key}")
+
+
+def reservation_usd(data: ContextInput, kit: BrandKit | None) -> Decimal:
+    """The worst this press can bill, from the versioned price table: the request's input
+    bound (its bytes plus the first-turn margin, all as dearest cache writes) and the whole
+    `MAX_TOKENS` of output at `CONTEXT_MODEL`."""
+    ceiling, _ = turn_input_ceiling(
+        SYSTEM_PROMPT,
+        [{"role": "user", "content": render_request(data, kit)}],
+        [_tool(data.max_chars, data.approaches)],
+    )
+    bound = worst_turn_usd(CONTEXT_MODEL.model_id, ceiling, MAX_TOKENS)
+    if bound is None:
+        raise ContextUnavailable(f"{CONTEXT_MODEL.model_id} has no price: the call is unbounded")
+    return bound
+
+
+def _maybe_billed(exc: BaseException) -> bool:
+    """A dropped connection or a timeout may have reached the model and been billed."""
+    names = {klass.__name__ for klass in type(exc).__mro__}
+    return bool(names & {"APIConnectionError", "APITimeoutError", "TimeoutError"})
+
+
+def enhance_context_capped(
+    data: ContextInput,
+    kit: BrandKit | None,
+    *,
+    attribution: Attribution,
+    tenant_id: UUID,
+    brand_id: UUID,
+    user_id: UUID,
+    request_key: str,
+    ledger: ContextLedger,
+    client_factory: ClientFactory | None = None,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> ContextProposal:
+    """`enhance_context` behind the business's daily cap and the brand's monthly dollar cap.
+
+    The press RESERVES its worst case (`reservation_usd`) in ONE `creative_usage_events` row
+    (`uuid5(tenant:request_key)`, under the business's lock) BEFORE the model is called, and
+    settles it to what was billed, or voids it when nothing was. A repeated `request_key`, the
+    day's 30th press or a brand without budget left raises `ContextRefused` and the model is
+    NOT called. A call that may have been billed but never answered (a dropped connection)
+    keeps its reservation. The client never retries (`max_retries=0`)."""
+    key = (request_key or "").strip()
+    if not key or len(key) > REQUEST_KEY_MAX:
+        raise ValueError("request_key must be 1 to 100 characters")
+    if len(data.text.strip()) < MIN_INPUT_CHARS:
+        raise ValueError("the context is too short to enhance")
+    if client_factory is None:
+        from qualify_api.creative.character_line_ai import no_retry_client  # noqa: PLC0415
+
+        client_factory = no_retry_client
+    event_id = usage_event_id(tenant_id, key)
+    try:
+        ledger.reserve(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            subject_key=uuid5(SUBJECT_KEY, str(tenant_id)),
+            event_id=event_id,
+            bound_usd=reservation_usd(data, kit),
+            now=clock(),
+        )
+    except CapReached as cap:
+        raise ContextRefused(_CAP_CODES[cap.kind], cap.raw) from cap
+    meter = Meter(CONTEXT_MODEL)
+    try:
+        proposal = enhance_context(
+            data, kit, attribution=attribution, client_factory=client_factory, meter=meter
+        )
+    except BaseException as exc:
+        if meter.turns:  # answered, so billed (a refusal, a truncation, an unusable answer)
+            _settle(ledger, tenant_id, brand_id, event_id, meter)
+        elif _maybe_billed(exc):
+            # may have been billed: the reservation stays at its bound (an overcount)
+            logger.warning("context enhancement maybe billed: %s", type(exc).__name__)
+        else:
+            _give_back(ledger, tenant_id, brand_id, event_id)
+        raise
+    _settle(ledger, tenant_id, brand_id, event_id, meter)
+    logger.info(
+        "context enhancement booked: tenant=%s user=%s event=%s", tenant_id, user_id, event_id
+    )
+    return proposal
+
+
+def _settle(
+    ledger: ContextLedger, tenant_id: UUID, brand_id: UUID, event_id: UUID, meter: Meter
+) -> None:
+    stats = meter.stats()
+    if not (stats.input_tokens or stats.output_tokens):
+        return  # nothing measured: the reservation stays at its bound
+    try:
+        ledger.settle(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            event_id=event_id,
+            cost_usd=Decimal(str(stats.cost_usd)).quantize(Decimal("0.000001")),
+            input_tokens=stats.input_tokens,
+            output_tokens=stats.output_tokens,
+            cache_read_tokens=stats.cache_read_tokens,
+            cache_creation_tokens=stats.cache_creation_tokens,
+            model_id=stats.model_id,
+        )
+    except Exception as exc:  # noqa: BLE001 — the row stays at its bound (an overcount)
+        logger.error("context enhancement settle failed: %s", type(exc).__name__)
+
+
+def _give_back(ledger: ContextLedger, tenant_id: UUID, brand_id: UUID, event_id: UUID) -> None:
+    try:
+        ledger.release(tenant_id=tenant_id, brand_id=brand_id, event_id=event_id)
+    except Exception as exc:  # noqa: BLE001 — an overcount, never an undercount
+        logger.error("context enhancement release failed: %s", type(exc).__name__)
+
+
+def postgres_context_ledger() -> Any:
+    """The ledger over `creative_usage_events`: 30 a day a business, no cap per text."""
+    from qualify_api.creative.suggestion_ledger import PostgresSuggestionLedger  # noqa: PLC0415
+
+    return PostgresSuggestionLedger(
+        unit=USAGE_UNIT,
+        released_unit=RELEASED_UNIT,
+        lock_space=LOCK_SPACE,
+        subject_lock_space=SUBJECT_LOCK_SPACE,
+        subject_cap=_NO_SUBJECT_CAP,
+        business_cap=BUSINESS_DAILY_ENHANCEMENTS,
+        model_id=CONTEXT_MODEL.model_id,
     )

@@ -55,6 +55,11 @@ Rules (backlog WA-14/WA-15, plan §5.3):
 - Unknown input re-renders the current node prefixed with a short help line, at most
   `MAX_UNKNOWN_ATTEMPTS` times in a row; the next one hands off (to
   `entry.fallback_node` when declared, otherwise with a built-in message).
+- `flow` (m-25362556, «Formulario de pedido») emits `SendFlow` — the handler turns it
+  into the business's published WhatsApp Flow with a `flow_token` bound to the tenant
+  and the thread — and waits there. It has no edge: the form's answer is handled
+  outside the engine (m-25362555: order recorded, chat to a person). Typed text at it
+  is unknown input (`FLOW_HELP_LINE`, the form again).
 - `handoff` sends its message, emits `Handoff(reason, summary)` with the structured
   order and collected fields, and sets `paused=True`.
 
@@ -122,6 +127,7 @@ from qualify_api.whatsapp.menus.schema import (
     YES_ID,
     ButtonsNode,
     CollectNode,
+    FlowNode,
     HandoffNode,
     ListNode,
     MenuDefinition,
@@ -147,6 +153,7 @@ ENGINE_VERSION: Final = "wa-menu-engine-0.1.0"
 
 MAX_UNKNOWN_ATTEMPTS: Final = 2
 HELP_LINE: Final = "No entendí tu respuesta. Elige una de las opciones:"
+FLOW_HELP_LINE: Final = "Perdona, no entendí. Para hacer tu pedido, toca el botón de abajo:"
 UNKNOWN_INPUT_REASON: Final = "unknown_input"
 UNKNOWN_HANDOFF_MESSAGE: Final = "Te paso con una persona del equipo para ayudarte."
 
@@ -413,7 +420,20 @@ class SendPaymentCard:
     brand_id: str = ""
 
 
-OutboundAction = SendText | SendButtons | SendList | SendPaymentCard | Handoff | SetContext
+@dataclass(frozen=True)
+class SendFlow:
+    """The order form (m-25362556). Pure: which Flow, and the signed `flow_token`, are
+    the handler's (`flows.find_order_flow`, `flow_token.sign_flow_token`)."""
+
+    body: str
+    cta: str
+    header: str | None = None
+    footer: str | None = None
+
+
+OutboundAction = (
+    SendText | SendButtons | SendList | SendPaymentCard | SendFlow | Handoff | SetContext
+)
 
 
 @dataclass(frozen=True)
@@ -1159,6 +1179,15 @@ def render_node(
                 actions.append(SendButtons(body=prompt, buttons=(Button(PICKUP_ID, PICKUP_LABEL),)))
             else:
                 actions.append(SendText(prompt))
+        elif isinstance(node, FlowNode):
+            actions.append(
+                SendFlow(
+                    body=_with_help(node.body, help_line),
+                    cta=node.cta,
+                    header=node.header,
+                    footer=node.footer,
+                )
+            )
         elif isinstance(node, HandoffNode):
             message = node.message
             collected = context.get(CTX_COLLECTED)
@@ -1622,7 +1651,8 @@ def _handle_at_node(
         return render_node(definition, node.next, replace(state, context=context), catalog)
 
     # `text` and `handoff` never remain current (render_node leaves `None`), so an
-    # inbound at one of them is a stale state: fall through to the idle rule.
+    # inbound at one of them is a stale state: fall through to the idle rule. At a `flow`
+    # node only the form's answer moves on, and it never reaches the engine: unknown.
     return None
 
 
@@ -1645,7 +1675,10 @@ def _unknown(
             ],
             paused,
         )
-    help_line = node.error_message if isinstance(node, CollectNode) else HELP_LINE
+    if isinstance(node, CollectNode):
+        help_line = node.error_message
+    else:
+        help_line = FLOW_HELP_LINE if isinstance(node, FlowNode) else HELP_LINE
     assert state.node_id is not None
     result = render_node(
         definition,
@@ -2109,6 +2142,7 @@ __all__ = [
     "CTX_ORDER_CONFIRMED",
     "CTX_PRODUCTS_PAGE",
     "ENGINE_VERSION",
+    "FLOW_HELP_LINE",
     "HELP_LINE",
     "MAX_UNKNOWN_ATTEMPTS",
     "MORE_ROW_PREFIX",
@@ -2121,6 +2155,7 @@ __all__ = [
     "PAYMENT_OTHER_ID",
     "PAYMENT_ROW_PREFIX",
     "PaymentOption",
+    "SendFlow",
     "SendPaymentCard",
     "currency_words",
     "is_menu_entry",

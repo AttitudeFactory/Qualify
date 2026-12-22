@@ -34,6 +34,7 @@ PAGE_DESCRIPTIONS: dict[str, str] = {
     "/brand/start": "Empieza a preparar la identidad de tu negocio en Qualify.",
     "/brand": "Prepara la identidad, los colores y el tono de tu negocio en Qualify.",
     "/brand/kit": "Actualiza la identidad, los colores y el tono de tu negocio en Qualify.",
+    "/brand/kit/estilo": "Mira cómo se vería tu marca y elige el estilo de tus imágenes.",
     "/brand/manual": "Completa la información y la identidad de tu negocio paso a paso en Qualify.",
     "/brand/connect": "Usa el perfil de tu negocio para preparar su identidad en Qualify.",
     "/brand/connect/setup": "Prepara la cuenta social de tu negocio para continuar en Qualify.",

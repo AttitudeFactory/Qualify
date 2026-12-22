@@ -182,6 +182,23 @@ medición la vean. Un `plate` con tipografía de títulos manuscrita que no cabe
 - **Ningún dato en texto libre:** `title`, `subtitle` y `call_phrase` se rechazan si traen símbolo de
   moneda, cifras de precio, un número de 7 o más dígitos (teléfono) o una hora («9 a. m.», «21:00»).
   Esos datos solo entran por `price_ref` e `info_blocks`. Así no se inventa una dirección ni un precio.
+- **Ninguna promesa sin respaldo** (`layer_spec/text_rules.py`, m-25017292 y m-25017300): un día,
+  un horario, un descuento, un domicilio y similares solo pasan si el encargo o los datos guardados
+  los dicen.
+  - Ante la duda no se rechaza: rechazar un buen texto cuesta más que dejar pasar una promesa.
+  - **Horas** (`hours_claims.py`): solo cuando el texto habla de estar abierto o no dice nada más
+    que la hora. Una hora, un rango, «24 horas», «todo el día», «toda la noche» o «hasta la
+    madrugada» se comparan con el horario guardado o con lo que escribió el dueño; si la frase
+    nombra un día, vale ese día, y si no, todos los días abiertos («hoy» o «mañana»: basta que sea
+    cierto algún día). «Hasta tarde» exige cerrar a las 10 p. m. o después. Una duración («listo en
+    30 minutos») no es un horario.
+  - **Direcciones** (`address_claims.py`): una palabra de vía o de lugar con su número, o «#» junto
+    a un número, solo pasa si ese fragmento está en el encargo o en la dirección guardada. No se
+    detectan una vía sin número («avenida Libertador»), un piso suelto («apartamento en el piso
+    14») ni un número seguido de lo que cuenta («apartamento 3 alcobas»).
+
+- Un bloque de datos solo se ofrece si su valor cabe en el diseño más estrecho permitido (44
+  caracteres en 1:1, 60 en los demás); el valor completo sigue sirviendo para comprobar el texto.
 - `call_phrase` es una invitación en forma de frase, no la etiqueta de un botón: «Pídelo por
   WhatsApp», «Te esperamos hoy». Se dibuja como texto, sin caja, sin borde, sin flecha.
 - No repetir el nombre del negocio si el logo está en la pieza.
@@ -614,6 +631,17 @@ preferencia. «—» = esa combinación no existe.
   producto con precio), no una decisión del fundador — pendiente de su confirmación. Un segundo
   precio del mismo producto en la pieza es un error que Claude corrige; la validación de la capa y
   el compositor usan la misma regla (`piece_price_problems`).
+- **El pedido normal de «Imagen» y «Carrusel»** (m-25042541) lleva `price_line` con el precio del
+  producto del catálogo elegido. Con precio, una imagen suelta (y la única diapositiva de un
+  carrusel que puede llevarlo) solo admite `plate` o `band`. En un carrusel el precio va en una
+  diapositiva **con capa** (las generadas sin video): de desarrollo; `[H]` si ninguna la tiene, en
+  la portada; y si tampoco, la pieza sale sin precio (`price_status: no_slide`). Un carrusel solo de
+  fotos propias o videos no tiene capa y sale sin precio.
+- **Precio escrito por el dueño** (m-25042541): si cambió «Precio» en «Datos clave», la imagen
+  imprime ese mismo valor, con el formato del catálogo (`price_edited`), igual que el texto de la
+  publicación; si lo escrito no es un precio («2x1»), la imagen sale sin precio.
+- **«Crear las que faltan» con precio** (m-25042541): un fallo del precio o del compositor conserva
+  las diapositivas pagadas; el reintento vuelve a escribir la capa sobre las fotos base guardadas.
 - **El precio es el del catálogo hoy:** la pieza muestra precio si su encargo lo traía
   (`price_line`), pero la cifra es la etiqueta **actual** del producto del encargo en el catálogo.
   `[H]` Imprimir la etiqueta nueva cuando cambió desde el encargo (el texto de la publicación

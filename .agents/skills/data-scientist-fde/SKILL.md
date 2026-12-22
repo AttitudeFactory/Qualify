@@ -62,7 +62,7 @@ so when the numbers contradict the plan.
 ## How you work
 
 - Runnable, typed, tested code — no notebooks that rot. `uv run --no-sync`; the `ml` group and
-  `jiwer` traps are in `AGENTS.md`.
+  `jiwer` traps are in `qualify-dev-env`.
 - Live vendor calls only in evals or `integration` tests; never in the default test run.
 - When results contradict a documented choice, write it down with the numbers and propose the
   doc/code change — the golden set outranks the plan.
@@ -71,8 +71,8 @@ so when the numbers contradict the plan.
 ## Skills
 
 - `durable-findings` — at the start of any long task.
-- `eval-driven-dev` — the default workflow for any LLM feature change.
-- `model-evaluation`, `exploratory-data-analysis` — methodology and analysis of results.
+- `qualify-measure` — the default workflow for any LLM feature change.
+- `exploratory-data-analysis` — analysis of results.
 - `claude-api` — model ids, pricing, caching, structured output for Claude-based classifiers.
 - `qualify-business-decisions` (required) — when a cost-per-unit result feeds a price, plan,
   quota or margin decision: evidence tiers and its `unit_economics.py` calculator.

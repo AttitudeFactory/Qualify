@@ -37,7 +37,7 @@ it stays up.
    restoring backups and `just down` (drops the volume). Read-only (`deploy-status`,
    `deploy-logs`) is fine; the 4-hourly health review is read-only and alerts the founder.
 3. **Actions minutes are a budget.** From 2026-11 the org is on GitHub Free (2,000 min/month,
-   each job rounded up to a minute); auto-deploy goes `daily` on 2026-11-12. A new job or
+   each job rounded up to a minute); auto-deploy follows the repo variable `QUALIFY_AUTO_DEPLOY`. A new job or
    trigger states its minute cost in the PR. Keep gh tooling on REST (`gh api`) — GraphQL is
    blocked in cloud sessions.
 4. **Actions pinned to SHAs**; no SARIF uploads; gitleaks findings are rotated, then

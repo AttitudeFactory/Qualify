@@ -23,7 +23,7 @@ import io
 import logging
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -116,8 +116,34 @@ class CatalogError(ValueError):
     carries a library's exception text (NAV-11, m-24849129)."""
 
 
+class StockChanged(CatalogError):
+    """The stored stock is not the one the owner was editing (an order was confirmed
+    meanwhile, m-25379654): nothing was saved. `stock` is the count now."""
+
+    def __init__(self, name: str, stock: int | None) -> None:
+        now = {None: "no llevas la cuenta", 1: "es 1"}.get(stock, f"son {stock}")
+        super().__init__(
+            f"Tus disponibles de {name} cambiaron mientras editabas: ahora {now}. "
+            "Revisa el número y guarda otra vez."
+        )
+        self.stock = stock
+
+
+class MediaInUse(CatalogError):
+    """«Quitar» refused: a publication still uses the photo or video (m-25017286, ADR 49
+    §2.6). `args[0]` is the owner's sentence; `holders` are those publications
+    (`creative.media_refs.MediaHolder`), so the screen can link them or offer to discard an
+    unapproved one (6a)."""
+
+    def __init__(self, text: str, holders: Sequence[Any] = (), *, video: bool = False) -> None:
+        super().__init__(text)
+        self.holders = tuple(holders)
+        self.video = video
+
+
 #: What the owner reads for each refusal (qualify-copy-es; NAV-11, m-24849129).
 NAME_REQUIRED_TEXT = "El producto necesita un nombre."
+STOCK_NEGATIVE_TEXT = "Escribe un número igual o mayor que cero."
 MEDIA_FULL_TEXT = (
     f"Cada producto puede tener hasta {MAX_MEDIA_PER_PRODUCT} fotos o videos. "
     "Quita alguno para subir otro."
@@ -169,6 +195,7 @@ class ProductRecord:
     is_active: bool
     position: int
     media: tuple[MediaRecord, ...] = field(default=())
+    stock_qty: int | None = None
 
     @property
     def price_label(self) -> str:
@@ -234,8 +261,12 @@ class CatalogService:
         store: MediaStore,
         video: VideoNormalizer | None = None,
         gallery: BusinessMediaService | None = None,
+        on_new_photo: Callable[[UUID, UUID, UUID], object] | None = None,
     ) -> None:
+        """`on_new_photo(tenant_id, brand_id, media_id)` is told of every product photo once
+        it is saved (its cutout, m-25042551): it must never raise."""
         self._store = store
+        self._on_new_photo = on_new_photo
         self._video = video
         self._gallery = gallery
 
@@ -374,7 +405,9 @@ class CatalogService:
         description: str = "",
         category: str = "",
         tags: tuple[str, ...] = (),
+        is_active: bool = True,
     ) -> UUID:
+        """`is_active=False`: nobody sees it until `update_product(is_active=True)`."""
         clean = name.strip()
         if not clean:
             raise CatalogError(NAME_REQUIRED_TEXT)
@@ -408,6 +441,7 @@ class CatalogService:
                 category=category.strip(),
                 tags=[t.strip() for t in tags if t.strip()],
                 position=int(position or -1) + 1,
+                is_active=is_active,
                 created_by=user_id,
             )
             session.add(row)
@@ -426,11 +460,21 @@ class CatalogService:
         category: str | None = None,
         tags: tuple[str, ...] | None = None,
         is_active: bool | None = None,
+        stock_change: tuple[int | None, int | None] | None = None,
     ) -> None:
+        """`stock_change` is (the stock that was on screen, the new one), `None` = not
+        tracked: it is saved only over the first, else `StockChanged` and nothing is."""
         with tenant_session(tenant_id) as session:
-            row = session.get(BrandProduct, product_id)
+            row = session.get(BrandProduct, product_id, with_for_update=stock_change is not None)
             if row is None:
                 raise UnknownProduct(str(product_id))
+            if stock_change is not None:
+                shown, stock = stock_change
+                if stock is not None and stock < 0:
+                    raise CatalogError(STOCK_NEGATIVE_TEXT)
+                if row.stock_qty != shown:
+                    raise StockChanged(row.name, row.stock_qty)
+                row.stock_qty = stock
             if name is not None:
                 if not name.strip():
                     raise CatalogError(NAME_REQUIRED_TEXT)
@@ -550,7 +594,10 @@ class CatalogService:
             )
             session.add(media)
             session.flush()
-            return _media_record(media)
+            record = _media_record(media)
+        if self._on_new_photo is not None and media_type == MEDIA_TYPE_IMAGE:
+            self._on_new_photo(tenant_id, brand_id, record.id)
+        return record
 
     def set_primary(self, *, tenant_id: UUID, product_id: UUID, media_id: UUID) -> None:
         with tenant_session(tenant_id) as session:
@@ -583,11 +630,30 @@ class CatalogService:
                 by_id[mid].is_primary = mid == first_photo
 
     def remove_media(self, *, tenant_id: UUID, product_id: UUID, media_id: UUID) -> None:
-        """Removes the ROW; the object stays (provenance of pieces already rendered)."""
+        """Removes the ROW; the object stays (provenance of pieces already rendered).
+        Refused with `MediaInUse` while a «Usar mi foto» piece or the brand's style holds the
+        photo (m-25017286, m-25192165: the 0200 trigger is the rule; the row is locked first, so
+        the check and the delete see the same references)."""
+        from qualify_api.creative import media_refs  # noqa: PLC0415
+
         with tenant_session(tenant_id) as session:
-            row = session.get(ProductMedia, media_id)
+            row = session.get(ProductMedia, media_id, with_for_update=True)
             if row is None or row.product_id != product_id:
                 raise UnknownProduct(f"media {media_id} of product {product_id}")
+            found = media_refs.holders(
+                session, tenant_id=tenant_id, kind=media_refs.PRODUCT, media_id=media_id
+            )
+            style = media_refs.held_by_style(
+                session, tenant_id=tenant_id, kind=media_refs.PRODUCT, media_id=media_id
+            )
+            if found or style:
+                raise MediaInUse(
+                    media_refs.in_use_text(
+                        found, video=row.media_type == MEDIA_TYPE_VIDEO, style=style
+                    ),
+                    found,
+                    video=row.media_type == MEDIA_TYPE_VIDEO,
+                )
             was_primary = row.is_primary
             session.delete(row)
             session.flush()
@@ -1005,4 +1071,5 @@ def _record(p: BrandProduct, media: list[ProductMedia]) -> ProductRecord:
         is_active=p.is_active,
         position=p.position,
         media=tuple(_media_record(m) for m in media),
+        stock_qty=p.stock_qty,
     )

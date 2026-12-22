@@ -248,7 +248,8 @@ def test_parts_only_missing_a_description_are_not_said_unseen(count: int, foot: 
 # -- the generation queue is off (m-24993023) ---------------------------------------------
 
 QUEUE_OFF = (
-    "Por ahora no podemos crear videos por partes. No se usó nada de tu mes. Inténtalo más tarde."
+    "Ahora no podemos crear con IA. Inténtalo más tarde; mientras, puedes armar tu video "
+    "con tus fotos y videos."
 )
 
 

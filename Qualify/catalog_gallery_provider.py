@@ -40,7 +40,7 @@ from qualify_api.catalog.business_media_staging import (
     discard_staged,
     stage_chunks,
 )
-from qualify_api.catalog.service import CatalogError
+from qualify_api.catalog.service import CatalogError, MediaInUse
 from qualify_api.creative.composition import media_root
 from qualify_api.planner.composition import tenant_timezone
 
@@ -60,6 +60,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "CatalogError",
+    "MediaInUse",
     "GallerySnapshot",
     "add_staged",
     "check_upload",

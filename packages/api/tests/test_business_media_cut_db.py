@@ -718,3 +718,68 @@ def test_what_the_owner_writes_while_the_cut_encodes_reaches_the_parts(world: Wo
         )
         assert part.title == f"Después (parte {index + 1})"
         assert part.description == "nueva" and part.tags == ("nuevo",)
+
+
+# -- a video a publication uses (m-25017286, ADR 49 §2.6, 6d) ------------------------------
+
+
+def _piece_using(w: World, media_id: UUID) -> UUID:
+    """An unapproved «Usar mi foto» piece holding `media_id` (`piece_media_refs`)."""
+    from qualify_api.creative import media_refs  # noqa: PLC0415
+    from qualify_api.creative import models as creative  # noqa: PLC0415
+
+    with tenant_session(w.tenant) as session:
+        brief = creative.ContentBrief(
+            tenant_id=w.tenant,
+            brand_id=w.brand,
+            objective="sale",
+            topic="Mi local",
+            platform="instagram",
+            format="feed_4_5",
+            intent="organic",
+            content_type="promotion",
+            image_route="from_upload",
+            media={},
+        )
+        session.add(brief)
+        session.flush()
+        draft = creative.ContentDraft(
+            tenant_id=w.tenant,
+            brief_id=brief.id,
+            brand_id=w.brand,
+            status="generated",
+            pipeline_version="test",
+            title="Mi local",
+        )
+        session.add(draft)
+        session.flush()
+        media_refs.reference(
+            session, tenant_id=w.tenant, brand_id=w.brand, draft_id=draft.id, ref=f"n:{media_id}"
+        )
+        return draft.id
+
+
+def test_cutting_a_video_in_use_keeps_the_original_and_adds_the_parts(world: World) -> None:
+    w = world
+    video = _video(w)
+    last = _upload(w, "b.jpg", _jpeg((200, 20, 30))).media
+    draft = _piece_using(w, video)
+    original = set(w.r2.folder(w.tenant, video))
+    try:
+        job = w.service.start_cut(tenant_id=w.tenant, media_id=video, spans=SPANS)
+
+        [outcome] = _pass(w)
+
+        assert outcome.status == "done"  # the cut never fails on the lock
+        parts = [cut_part_media_id(job.id, 0), cut_part_media_id(job.id, 1)]
+        assert _live_ids(w) == [video, *parts, last.id]  # the parts right after it
+        row = _row(w, video)
+        assert row is not None and row.deleted_at is None
+        assert w.r2.folder(w.tenant, video) == original  # its files untouched
+        assert _job(w, job.id).result["original_kept"] is True
+        _assert_no_orphans(w)
+    finally:
+        with tenant_session(w.tenant) as session:
+            session.execute(
+                text("UPDATE content_drafts SET status = 'rejected' WHERE id = :d"), {"d": draft}
+            )

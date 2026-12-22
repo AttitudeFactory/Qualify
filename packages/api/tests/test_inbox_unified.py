@@ -31,6 +31,7 @@ from qualify_api.inbox.unified import (
     inbox_counts,
     list_inbox,
 )
+from qualify_api.whatsapp.repository import HAS_MESSAGE_SQL
 from qualify_api.whatsapp.window import WINDOW
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
@@ -197,6 +198,8 @@ def test_the_new_filters_read_only_the_thread_and_correlated_subqueries() -> Non
     # The Instagram list's own «all unsent» predicate, verbatim, hides those chats.
     for f in ("todos", "cerrados"):
         assert NOT_ONLY_UNSENT_SQL in _filter_sql(f), f
+        # m-25362558: the WhatsApp screen's own «has a message» predicate, verbatim.
+        assert f"(t.channel <> 'whatsapp' OR {HAS_MESSAGE_SQL})" in _filter_sql(f), f
     assert "ps.context->'_payment'->>'status' = 'review'" in payment
     expired = " ".join(_filter_sql("ventana_vencida").split())
     assert "t.channel IN ('dm')" in expired and "t.status = 'open'" in expired

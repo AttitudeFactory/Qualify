@@ -28,6 +28,8 @@ from typing import Any
 
 from qualify_api.creative import clip_avatar as server
 from qualify_api.creative.video_pipeline.ai_parts import AI_CHILDREN_MAX
+from qualify_api.creative.voice_access import default_public_voice
+from qualify_creative.adapters.byteplus_speech import PUBLIC_SPANISH_VOICES, PUBLIC_VOICE_IDS
 from qualify_creative.schemas import LOCAL_TOTAL_MIN_S
 
 from . import editor_preview_contract as contract
@@ -64,8 +66,9 @@ ADD_LABEL_SOON = f"Avatar · {SOON}"
 
 #: The ticket's exact words (m-25112921, acceptance criteria).
 SCRIPT_LABEL = "Escribe lo que dirá tu avatar"
-#: Before «Crear», instead of the server's `TOO_LONG_TEXT` (which «Crear» still shows when
-#: the server refuses with `too_long`).
+#: What `step_problem` says of a text past 30 s, instead of the server's `TOO_LONG_TEXT`. No
+#: screen calls it today (only a test does): the panel and «Crear» say `long_line` and
+#: `long_line_of`.
 TOO_LONG_LINE = (
     "El guion es muy largo: tu avatar puede hablar hasta "
     f"{server.AVATAR_BLOCK_MAX_SECONDS} segundos."
@@ -81,6 +84,14 @@ VOICE_LABEL = "Elige la voz"
 #: `voice_id` None: the platform's own voice.
 VOICE_DEFAULT_ID = ""
 VOICE_DEFAULT_NAME = "Voz recomendada"
+#: The select's value for the recommended voice (an item cannot be ""): the screen's only.
+VOICE_PICK_DEFAULT = "recommended"
+VOICE_FIELD_ID = "q-avatar-voice"
+VOICE_HELP = (
+    "Si tu avatar es hombre, elige una voz de hombre. La escucharás cuando el avatar esté creado."
+)
+#: `(gender, group heading)`, in the order the select lists them.
+VOICE_GENDERS = (("female", "Mujer"), ("male", "Hombre"))
 #: The script's example (a placeholder, never sent).
 SCRIPT_EXAMPLE = "Ej.: ¡Hola! Hoy hay 2×1 en combos. Escríbenos y pide el tuyo."
 #: Under an avatar's panel: it plays at its own pace, it is not cut.
@@ -109,11 +120,11 @@ def put_line(n: int) -> str:
 
 
 def block_use_line(seconds: int) -> str:
-    """The ticket's line for ONE avatar, in its tab and its panel: «Este bloque usa 18
-    segundos de tu cupo de video» (its estimate, `script_seconds`)."""
+    """The ticket's line for ONE avatar, in its panel: «Este bloque usa unos 18 segundos
+    de tu cupo de video» (its estimate, `script_seconds`: the voice made may differ)."""
     count = int(seconds)
-    unit = "segundo" if count == 1 else "segundos"
-    return f"Este bloque usa {count} {unit} de tu cupo de video."
+    amount = "1 segundo" if count == 1 else f"unos {count} segundos"
+    return f"Este bloque usa {amount} de tu cupo de video."
 
 
 #: The server's ceilings, read from it (never by hand).
@@ -183,10 +194,48 @@ def own_seconds(segments: Sequence[contract.SourceSegment]) -> float:
     return sum(s.output_seconds for s in segments if not is_placeholder(s.key))
 
 
+def voice_of(entry: Mapping[str, str]) -> str:
+    """The avatar's own public voice ("" = the recommended one, also for an entry without a
+    voice or with one that is no longer listed)."""
+    voice = str(entry.get("voice") or "")
+    return voice if voice in PUBLIC_VOICE_IDS else VOICE_DEFAULT_ID
+
+
+def _with_gender(name: str, gender: str) -> str:
+    """«Name (mujer)» / «Name (hombre)», from the voice's own data."""
+    return f"{name} ({dict(VOICE_GENDERS)[gender].lower()})"
+
+
+def recommended_voice_label() -> str:
+    """«Voz recomendada · Nombre (mujer)»: the voice the server reads with when none is sent
+    (`default_public_voice`)."""
+    voice_id = default_public_voice()
+    voice = next(v for v in PUBLIC_SPANISH_VOICES if v["id"] == voice_id)
+    return f"{VOICE_DEFAULT_NAME} · {_with_gender(voice['name'], voice['gender'])}"
+
+
+def voice_groups(
+    voices: Sequence[Mapping[str, str]],
+) -> list[tuple[str, list[dict[str, str]]]]:
+    """The public voices (`creative_provider.public_voices`) under «Mujer» and «Hombre»,
+    each naming its gender: the closed select shows only the chosen option's words."""
+    return [
+        (
+            label,
+            [
+                {**v, "name": _with_gender(v["name"], v["gender"])}
+                for v in voices
+                if v["gender"] == gender
+            ],
+        )
+        for gender, label in VOICE_GENDERS
+    ]
+
+
 def request_fields(entry: Mapping[str, str]) -> dict[str, Any]:
     """The entry as `AvatarBlockRequest`'s fields (only what its kind takes)."""
     kind = str(entry.get("kind") or PRESENTER)
-    voice = str(entry.get("voice") or "")
+    voice = voice_of(entry)
     fields: dict[str, Any] = {
         "kind": kind,
         "script": str(entry.get("script") or "").strip(),
@@ -367,13 +416,11 @@ def entry_problem(
     entry: Mapping[str, str], *, enabled: Mapping[str, bool], brand_ready: bool
 ) -> str:
     """What one written avatar still needs ("" = nothing): its kind off (the server's
-    `switched_off` words), too long (`too_long`), its presenter undescribed, its
-    character missing or its rights unconfirmed, the brand's avatar not ready."""
+    `switched_off` words), its presenter undescribed, its character missing or its rights
+    unconfirmed, the brand's avatar not ready. A text past 30 s is `text_problem`'s."""
     kind = str(entry.get("kind") or PRESENTER)
     if not enabled.get(kind):
         return server.FIRST_CREATE_SWITCHED_OFF_TEXT
-    if too_long(str(entry.get("script") or "")):
-        return TOO_LONG_LINE
     if kind == PRESENTER:
         return "" if str(entry.get("prompt") or "").strip() else PROMPT_MISSING
     # PR A: an animated avatar is always the brand's (no upload of its own yet), so the
@@ -509,14 +556,24 @@ POLLING_STATES = frozenset({"waiting_blocks", "assembling"})
 POLL_SECONDS = 3.0
 ATTENTION = "Necesita tu atención"
 RETRY = "Intentar de nuevo"
-RETRY_CONFIRM_YES = "Sí, intentar"
-RETRY_CONFIRM_NO = "Cancelar"
+#: The server's own words say «toca «Quitar avatar»» (`KIND_CHANGE_TEXT`): the button matches.
 REMOVE = "Quitar avatar"
+#: Beside «Quitar avatar», on its row, as the cost is beside «Intentar de nuevo».
+REMOVE_NOTE = "Gratis. Armamos tu video con lo demás."
+#: Accessible names (the visible words are the same, `aria-label` adds which avatar).
+RETRY_ARIA = "Intentar de nuevo: {name}"
+REMOVE_ARIA = "Quitar avatar: {name}"
+#: When an avatar fails while «Por aprobar» is open (announced, toast and the browser's
+#: notification, once per failure).
+LANDED_BLOCK_FAILED = (
+    "Uno de tus avatares no se pudo crear. Entra a Por aprobar para intentarlo de nuevo o quitarlo."
+)
 #: While an action runs on that avatar.
 BUSY = "Un momento…"
 #: Said once the action went through (the card reads again right after).
 RETRIED_LINE = "Estamos creando tu avatar de nuevo."
-REMOVED_LINE = "Quitaste el avatar. Armamos tu video con lo demás."
+# (`REMOVED_LINE` below is the editor's own, with `{n}`: another name, never the same one)
+WAIT_REMOVED_LINE = "Quitaste el avatar. Armamos tu video con lo demás."
 #: When the Clip leaves the wait while «Por aprobar» is open (toast + the browser's
 #: notification, as a piece of the generator).
 LANDED_READY = "Tu video con avatar está listo. Revísalo en Por aprobar."
@@ -572,18 +629,17 @@ def wait_until_line(when: datetime | None) -> str:
     )
 
 
-def retry_note(cap: int) -> str:
-    """Under «Intentar de nuevo» (P1: each try counts for today's cap, the server's)."""
-    return f"Intentarlo de nuevo cuenta como uno de tus {int(cap)} avatares de hoy."
+def retry_cost(cap: int) -> str:
+    """Beside «Intentar de nuevo», on the same row (D5: no confirmation window, the cost is
+    said before the tap): «Usa 1 de tus 3 avatares de hoy». `cap` is the server's."""
+    return f"Usa 1 de tus {_avatars(int(cap))} de hoy"
 
 
-def retry_confirm(cap: int) -> str:
-    """«Intentar de nuevo» spends one of today's avatars (P2), so it asks first."""
-    return f"¿Lo intentamos de nuevo? Usa 1 de tus {int(cap)} avatares de hoy."
-
-
-#: The same question with the server's daily cap (3 today, `AVATAR_DAILY_CAP`).
-RETRY_CONFIRM = retry_confirm(server.AVATAR_DAILY_CAP)
+#: The owner's own words for what the server refuses with no text of its own.
+NOT_ENOUGH_CREATIONS_TEXT = (
+    "Ya no te quedan creaciones este mes para crear este avatar. No se usó nada de tu mes. "
+    "Quítalo y armamos tu video con lo demás."
+)
 
 
 def retry_spent(cap: int) -> str:
@@ -637,9 +693,57 @@ def wait_card(wait: Any, *, wait_until: datetime | None = None) -> dict[str, str
     }
 
 
-def action_refusal_text(exc: BaseException) -> str:
-    """«Intentar de nuevo» / «Quitar avatar» refused: the server's words (`owner_message`,
-    `block_not_failed`, `clip_not_waiting`, `kind_change`, the cap…), else a plain line."""
+#: The queue is off, said on THIS card: the Clip already waits for an avatar, so the server's
+#: `QUEUE_OFF_TEXT` («arma tu video con tus fotos y videos») would send the owner the wrong way.
+QUEUE_OFF_AVATAR_TEXT = (
+    "Ahora no podemos crear avatares. Inténtalo más tarde, o quita el avatar y armamos tu "
+    "video con lo demás."
+)
+
+
+#: The text of each refusal of `retry_block`, by the server's stable `code`; every text is
+#: the server's own (`clip_avatar`) except the queue's, which this card words itself.
+def _refusal_texts() -> dict[str, str]:
+    return {
+        "queue_off": QUEUE_OFF_AVATAR_TEXT,
+        "too_long": server.TOO_LONG_TEXT,
+        "kind_change": server.KIND_CHANGE_TEXT,
+        # what `retry_block` itself raises: it offers «Quitar» as the way out
+        "switched_off": server.FIRST_CREATE_SWITCHED_OFF_TEXT,
+        "block_not_failed": server.BLOCK_NOT_FAILED_TEXT,
+        "clip_not_waiting": server.CLIP_NOT_WAITING_TEXT,
+    }
+
+
+def queue_off_text() -> str:
+    """Why «Intentar de nuevo» is off while the generation queue is off (the server's)."""
+    return _refusal_texts()["queue_off"]
+
+
+def retry_off_reason(*, day_left: int, queue_on: bool, cap: int) -> str:
+    """Why «Intentar de nuevo» is off ("" = it is on): the generation queue is off, or
+    today's avatars are spent. An off button never calls the server."""
+    if not queue_on:
+        return queue_off_text()
+    if day_left == 0:
+        return retry_spent(cap)
+    return ""
+
+
+def action_refusal_text(exc: BaseException, cap: int = server.AVATAR_DAILY_CAP) -> str:
+    """«Intentar de nuevo» / «Quitar avatar» refused: the text of its `code` (`queue_off`,
+    `too_long`, `kind_change`, `switched_off`, `block_not_failed`…), else the server's own
+    `owner_message`, else a plain line. Not enough creations has its own, and the day's cap
+    says what the row already says (`retry_spent`): the server's own words promise «tu
+    video queda guardado», which is false for a video waiting on this avatar."""
+    if type(exc).__name__ == "NotEnoughCreations":
+        return NOT_ENOUGH_CREATIONS_TEXT
+    code = str(getattr(exc, "code", "") or "")
+    if code == server.AVATAR_DAILY_CAP_CODE:
+        return retry_spent(cap)
+    known = _refusal_texts().get(code)
+    if known:
+        return known
     words = getattr(exc, "owner_message", "")
     if isinstance(words, str) and words.strip():
         return words
@@ -661,6 +765,9 @@ ACTION_FAILED = "No pudimos hacerlo ahora. Inténtalo de nuevo en un momento."
 SECONDS_MIN = 1
 SECONDS_MAX = MAX_SECONDS
 SECONDS_DEFAULT = 5
+#: The entry's mark ("1") once the owner sizes the block by hand: its text stops moving its
+#: time. The screen's only (`request_fields` never sends it).
+BY_HAND = "by_hand"
 #: The server's reading speed (`creations.CHARS_PER_SECOND`: 1 s for each 15 characters).
 CHARS_PER_SECOND = int(server.CHARS_PER_SECOND)
 NAME = "Avatar {n}"
@@ -674,6 +781,13 @@ SECONDS_LABEL = "Tiempo para que hable"
 SECONDS_HELP = "De 1 a 30 s. También puedes arrastrar sus barras en la línea de tiempo."
 #: Beside the fit line: how much of that time the text takes (its estimate).
 USED_LINE = "Llevas unos {e} s de {s} s."
+USED_LINE_ONE = "Llevas {e} s de {s} s."  # one second is not «unos»
+#: Under the text while the time follows it, without and with a text.
+FOLLOWS_EMPTY_LINE = "El tiempo se ajusta solo a lo que escribas."
+FOLLOWS_LINE = "Tu texto dura unos {e} s. El tiempo se ajusta solo."
+FOLLOWS_LINE_ONE = "Tu texto dura {e} s. El tiempo se ajusta solo."
+#: In place of `SECONDS_HELP` once the owner sized the block.
+BY_HAND_HELP = "Tú elegiste este tiempo: ya no cambia con el texto."
 #: The button of the long-text warning: the time becomes what the text lasts.
 GIVE_LABEL = "Darle {e} s"
 #: The brand's avatar speaks (no checkbox: with an animated avatar it is the only way here).
@@ -733,8 +847,23 @@ def start_seconds(script: str) -> int:
     return clamp_seconds(estimate(script)) if str(script or "").strip() else SECONDS_DEFAULT
 
 
+def follows_text(entry: Mapping[str, Any]) -> bool:
+    """Whether the text still moves the block's time (the owner has not sized it by hand). An
+    entry without the mark follows only while it has no text: one saved before the mark
+    keeps the time it has."""
+    mark = entry.get(BY_HAND)
+    if mark is None:
+        return not str(entry.get("script") or "").strip()
+    return not mark
+
+
 def seconds_of(entry: Mapping[str, Any]) -> int:
-    """The block's seconds on the track (the screen's; the server never sees them)."""
+    """The block's seconds on the track (the screen's; the server never sees them). While
+    the block is marked as following its text they are read from the text (`start_seconds`:
+    up to 30 s, whatever room the video has — its own length says the 60 s), never from the
+    stored ones."""
+    if entry.get(BY_HAND) == "":
+        return start_seconds(str(entry.get("script") or ""))
     return clamp_seconds(entry.get("seconds"), default=start_seconds(str(entry.get("script"))))
 
 
@@ -749,7 +878,9 @@ def fit_line(seconds: int) -> str:
 
 def long_line(seconds: int) -> str:
     """When the text lasts more than the block: «Tu texto dura unos 11 s. Acórtalo o estira
-    el bloque.»"""
+    el bloque.»; past the 30 s no block can give, there is no more time to offer."""
+    if seconds > SECONDS_MAX:
+        return f"Tu texto dura unos {int(seconds)} s y no cabe más tiempo. Acórtalo."
     return f"Tu texto dura unos {int(seconds)} s. Acórtalo o estira el bloque."
 
 
@@ -764,10 +895,31 @@ def block_seconds(entry: Mapping[str, Any]) -> int:
 
 def long_line_of(number: int, seconds: int) -> str:
     """The long-text reason of «Crear», naming the avatar."""
-    return (
-        f"El texto del avatar {int(number)} dura unos {int(seconds)} s. "
-        "Acórtalo o estira el bloque."
-    )
+    words = f"El texto del avatar {int(number)} dura unos {int(seconds)} s"
+    if seconds > SECONDS_MAX:
+        return f"{words} y no cabe más tiempo. Acórtalo."
+    return f"{words}. Acórtalo o estira el bloque."
+
+
+def panel_lines(entry: Mapping[str, Any]) -> dict[str, str]:
+    """The panel's words about the text and its time: `fit` and `used` under the field, and
+    `help` under the time. Past 30 s the field has only its warning (`long_line`)."""
+    script = str(entry.get("script") or "")
+    need = estimate(script)
+    seconds = seconds_of(entry)
+    follows = follows_text(entry)
+    fit = used = ""
+    if script.strip() and need > SECONDS_MAX:
+        pass
+    elif not follows:
+        fit = fit_line(seconds)
+        line = USED_LINE_ONE if need == 1 else USED_LINE
+        used = line.format(e=need, s=seconds) if script.strip() else ""
+    elif script.strip():
+        fit = (FOLLOWS_LINE_ONE if need == 1 else FOLLOWS_LINE).format(e=need)
+    else:
+        fit = FOLLOWS_EMPTY_LINE
+    return {"fit": fit, "used": used, "help": SECONDS_HELP if follows else BY_HAND_HELP}
 
 
 def text_problem(entry: Mapping[str, Any], number: int = 0) -> str:
@@ -848,6 +1000,7 @@ def new_entry(entries: Sequence[Mapping[str, Any]], kind: str) -> dict[str, str]
         "image_key": "",
         "rights": "",
         "seconds": str(SECONDS_DEFAULT),
+        BY_HAND: "",
     }
 
 

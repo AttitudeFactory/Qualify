@@ -25,6 +25,7 @@ import io
 import logging
 import mimetypes
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,7 @@ from qualify_api.creative.brand_kit_store import (
 from qualify_api.referentes.discovery_seed import NICHE_LABELS
 from sqlalchemy.exc import SQLAlchemyError
 
+from . import brand_style_auto
 from .auth_state import AuthState, brand_tenant_id, reload_business_logo
 from .brand_minimal_vm import MINIMAL_FLOW as _MINIMAL_FLOW
 from .connections_provider import acting_user_id
@@ -647,6 +649,7 @@ async def _adopt_uploaded(state: Any, tenant_id: UUID, uploaded: dict[str, str])
     wizard.logo_versions = {
         version: uploaded.get(key, key) for version, key in wizard.logo_versions.items()
     }
+    wizard.photo_logo_key = uploaded.get(wizard.photo_logo_key, wizard.photo_logo_key)
     wizard.brand_extras = [
         {**extra, "key": uploaded.get(extra["key"], extra["key"])} for extra in wizard.brand_extras
     ]
@@ -723,12 +726,19 @@ async def save_progress(state: Any, flow: str) -> None:
             wizard._progress_saving = False
 
 
-async def save_brand_kit(state: Any, flow: str | None = None, *, with_perks: bool = False) -> bool:
+async def save_brand_kit(
+    state: Any,
+    flow: str | None = None,
+    *,
+    with_perks: bool = False,
+    on_styles: Callable[[], None] | None = None,
+) -> bool:
     """Save everything from a background handler's `state`; True on success. The outcome
     lands in `CreativeState.kit_notice` / `kit_error`, and `kit_saving` drives the
     buttons' spinner. A wizard passes its `flow`: the kit is then marked finished
     (`progress.completed`, § 2026-10-02). `with_perks`: «Lo que ofrece tu negocio» is
-    written too (its own section in `/brand/kit`); every other save leaves it alone."""
+    written too (its own section in `/brand/kit`); every other save leaves it alone.
+    `on_styles`: called when this save started the first round of styles (m-25042552)."""
     from .creative_state import CreativeState
 
     async with state:
@@ -739,7 +749,7 @@ async def save_brand_kit(state: Any, flow: str | None = None, *, with_perks: boo
         creative.kit_error = ""
         creative.kit_notice = ""
     try:
-        saved, ids = await _write_kit(state, flow, with_perks)
+        saved, ids = await _write_kit(state, flow, with_perks, on_styles=on_styles)
     except BaseException:
         # an unexpected error or a cancellation must not leave «Guardar» spinning
         async with state:
@@ -762,7 +772,13 @@ async def save_brand_kit(state: Any, flow: str | None = None, *, with_perks: boo
     return True
 
 
-async def _write_kit(state: Any, flow: str | None, with_perks: bool) -> tuple[bool, Any]:
+async def _write_kit(
+    state: Any,
+    flow: str | None,
+    with_perks: bool,
+    *,
+    on_styles: Callable[[], None] | None = None,
+) -> tuple[bool, Any]:
     """The write of `save_brand_kit` once it holds the flag (`kit_saving`, cleared at the
     end of the write, before the logo reload): (saved, the session's ids)."""
     from .creative_state import CreativeState
@@ -778,12 +794,17 @@ async def _write_kit(state: Any, flow: str | None, with_perks: bool) -> tuple[bo
                 await _progress_document(state, flow, completed=True) if flow is not None else None
             )
             snapshot = await snapshot_states(state, progress, with_perks=with_perks)
+        logo_before = await asyncio.to_thread(brand_style_auto.logo_before_save, *ids[:2])
         try:
             uploaded = await asyncio.to_thread(
                 persist_brand_kit, *ids, snapshot, upload_dir=rx.get_upload_dir()
             )
             async with state:
                 await _adopt_uploaded(state, ids[0], uploaded)
+            # m-25042552: a new logo may be what the first round of styles was waiting for
+            if await asyncio.to_thread(brand_style_auto.after_logo_save, *ids[:2], logo_before):
+                if on_styles is not None:
+                    on_styles()
         except FilesNotSaved:
             error = _FILES_FAILED
         except Exception as exc:  # the kit itself (validation, database)

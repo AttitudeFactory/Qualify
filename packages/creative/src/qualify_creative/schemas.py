@@ -1948,6 +1948,32 @@ def _scenes_apart(scenes: tuple[CharacterSceneItem, ...]) -> tuple[CharacterScen
     return scenes
 
 
+class TrimBefore(BaseModel):
+    """The interval a part's file kept before its owner's trim (`params.part`), to put back
+    if the Clip's new version does not come out; None = that end was not set."""
+
+    model_config = ConfigDict(frozen=True)
+
+    asset_id: UUID
+    start_s: float | None = None
+    end_s: float | None = None
+
+
+class OwnerRebuild(BaseModel):
+    """m-25388633, server-owned: a change its owner made to a made Clip. ONE revision (the
+    one it starts) keeps the text of the version shown instead of writing a new one."""
+
+    model_config = ConfigDict(frozen=True)
+
+    revision: int = Field(ge=1)
+    #: A trim, a rearrangement or a placed block: if the new version does not come out, the
+    #: brief and the intervals go back to what there was just before the change
+    #: (`previous_brief_id`, `trims`).
+    restore_on_failure: bool = False
+    previous_brief_id: UUID | None = None
+    trims: tuple[TrimBefore, ...] = ()
+
+
 class MediaInputs(BaseModel):
     """What the operator hands the generator besides the words — per `ContentKind`,
     every image optional unless the kind cannot work without it. Keys are the upload
@@ -2017,10 +2043,22 @@ class MediaInputs(BaseModel):
     #: asked for — Seedream renders it with those photos as references (2026-10-07).
     ad_mode: AdImageMode | None = None
     scene_prompt: str = Field(default="", max_length=SCENE_PROMPT_MAX)
+    #: «Usar mi foto» (`AdImageMode.OWN_PHOTO`, m-25017286): server-owned — the reference
+    #: (`p:<product_media id>` / `n:<business_media id>`) of the catalog or Galería photo in
+    #: `product_keys[0]`, resolved by `ContentService.create_draft` and locked there
+    #: (`piece_media_refs`, ADR 49 §2.6). None when that file is the piece's own copy (an
+    #: upload): nothing to lock.
+    own_photo_ref: str | None = Field(
+        default=None,
+        pattern=r"^[np]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    )
     #: The price the composition PRINTS (a pill on the advertising image, the template's
-    #: `price_line`) — ticket 24803289: always the catalog's label, set by the caller,
+    #: `price_line`) — ticket 24803289: in the catalog's format, set by the caller,
     #: never a model's words. "" prints nothing.
     price_line: str = Field(default="", max_length=PRICE_LINE_MAX)
+    #: m-25042541: `price_line` is what the owner typed in «Datos clave» for this piece,
+    #: not the catalog's price: it is printed as it is, never replaced by the catalog's.
+    price_edited: bool = False
     #: Template kind: the recipe the operator picked when they overrode the router's
     #: suggestion (plan-mvp-plantillas-remotion.md §3). Empty = let the router choose.
     template_id: str | None = None
@@ -2120,6 +2158,18 @@ class MediaInputs(BaseModel):
     #: derived one keeps pointing to the owner's. `create_draft` clears it. None on every
     #: brief the owner sent and on every one stored before it.
     derived_from_brief_id: UUID | None = None
+    #: m-25388633, server-owned (`OwnerRebuild`): never the caller's (`new_draft_inputs`
+    #: clears it). None on every brief «Crear» stores.
+    owner_rebuild: OwnerRebuild | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_unset_owner_rebuild(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A brief without the mark dumps exactly as one stored before the field."""
+        data = handler(self)
+        if isinstance(data, dict) and self.owner_rebuild is None:
+            data.pop("owner_rebuild", None)
+        return data
+
     #: m-24820842 (founder, 2026-11-02): a reel replica may put the Brand Kit's approved
     #: CTAs on the text surfaces the original reel ALREADY shows (never new ones). Off by
     #: default; read only by the edit-clip prompt compiler 1 (`prompt_compiler_version`).
@@ -2548,6 +2598,8 @@ class ContentBrief(BaseModel):
                 raise ValueError("an animated avatar needs its source: ai or image")
         if media.carousel and self.kind is not ContentKind.STATIC_FLYER:
             raise ValueError("only a flyer can be a carousel")
+        if media.own_photo_ref and media.ad_mode is not AdImageMode.OWN_PHOTO:
+            raise ValueError("a photo reference is for «Usar mi foto»")
         if self.kind is not ContentKind.STATIC_FLYER:
             if media.ad_mode is not None:
                 raise ValueError("an ad mode is for the advertising image")
@@ -2555,6 +2607,12 @@ class ContentBrief(BaseModel):
             # angle's), which becomes its first photo; any other kind has no scene
             if media.scene_prompt.strip() and self.kind is not ContentKind.TEMPLATE:
                 raise ValueError("a scene is for the advertising image or a template")
+        elif media.ad_mode is AdImageMode.OWN_PHOTO:
+            # m-25017286: one photo, used as it is — nothing for an image model to combine
+            if len(media.product_keys) != 1:
+                raise ValueError("«Usar mi foto» uses exactly one photo")
+            if media.background_key or media.carousel:
+                raise ValueError("«Usar mi foto» takes no background and is one image")
         elif media.ad_mode is not None:
             if media.ad_mode.needs_product and not media.product_keys:
                 raise ValueError(f"an ad image built from {media.ad_mode} needs a product photo")
@@ -2759,7 +2817,12 @@ class ContentBrief(BaseModel):
             return False
         # an advertising image with a mode is GENERATED by Seedream since 2026-10-07: its
         # photograph is AI imagery even though the product in it is the operator's
-        generated_ad = self.kind is ContentKind.STATIC_FLYER and self.media.ad_mode is not None
+        # — except «Usar mi foto» (m-25017286): the owner's photo with text on it
+        generated_ad = (
+            self.kind is ContentKind.STATIC_FLYER
+            and self.media.ad_mode is not None
+            and self.media.ad_mode.generates
+        )
         # a carousel's generated and animated slides are Seedream / Seedance imagery
         generated_slides = any(slide.source.is_generated for slide in self.media.slides)
         return (
