@@ -19,8 +19,9 @@ completo probado en local a ancho de teléfono.
 |---|---|---|---|
 | 2026-12-22 | RECORTE-004: 18 llamadas a Seedream 5.0 pro (m-25192168) | 0,81 | 0,81 |
 | 2026-12-22 | SISVIS-003: 3 rondas de Claude Opus 5.5 y lecturas de ScrapeCreators (m-25195545) | 0,74 | 1,55 |
+| 2026-12-22 | RECORTE-005: 12 fotos, Seedream 0,675 y contornos de Claude 0,119 (m-25042551) | 0,79 | 2,34 |
 
-Presupuesto previsto: RECORTE-004 US$1 (gastó 0,81) · SISVIS-003 US$1,50 (gastó 0,74) · RECORTE-005 US$1,20 · m-25042550 US$1 · m-25042555 US$2 ·
+Presupuesto previsto: RECORTE-004 US$1 (gastó 0,81) · SISVIS-003 US$1,50 (gastó 0,74) · RECORTE-005 US$1,20 (gastó 0,79) · m-25042550 US$1 · m-25042555 US$2 ·
 primera ronda del encendido ~US$2 (producción, 2026-12-22: 13 negocios, 5 con logo; 20 fotos de
 producto, que no se recortan solas). Total previsto ~US$7,75.
 
@@ -29,12 +30,12 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | hecho: las cuatro funcionan; un defecto con ticket (el motivo de un «Aprobar» fallido no se ve en el teléfono), espera cupo de constructor |
 | 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto; fallo de CI corregido (`a4dcbe94`); espera CI y revisión corta |
-| 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | construido (`feat/m-25042547-regresion`), en revisión (sonnet); memoria máxima 514 MB de 1536; 8 pares iguales salvo el precio y el texto pequeño un poco más delgado |
+| 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | PR #1007 abierto, revisado; espera CI (imágenes de arm64 contra x64) |
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | revisado (opus): 4 correcciones antes del PR (doble registro con dos pestañas, sesión cerrada a media carga, tests, «Listo» falso); espera la prueba en navegador. No encender antes de m-25192166: la tarjeta promete algo que aún no ocurre |
 | 2 | Cargar Bianki | hilo principal | autorizado; espera #1000 y m-25042547 en producción y una simulación limpia allá |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | revisado (opus): reenganchar la migración 0205 a la cabeza de main, anotar la llamada pagada si falla la base de datos, probar las conexiones, no recortar productos eliminados; espera cupo de constructor |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | construida (`feat/m-25042551-aprobar-recorte`); en revisión (opus), falta el navegador |
-| 3 | RECORTE-005, confirmar la regla nueva (tope US$1,20) | data-scientist-fde (opus) | en curso |
+| 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12); rama `docs/m-25042551-recorte-005`, falta revisión |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
 | 3 | m-25042550 Claude elige la receta y escribe los textos | creative-engineer (opus) | corregido (`feat/m-25042550-elige-receta`, `9fc184ea`); segunda revisión (opus) antes de medir (~US$0,90, tope US$1 sumando las dos partes) |
 | 3 | m-25195545 SISVIS-003, propuestas con fotos de redes | data-scientist-fde (opus) | PR #1003, corregido (`bdb20bd8`); espera CI y su turno |
@@ -60,3 +61,4 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 - m-25195545: ¿cuáles de las 12 propuestas publicarías? Hojas en `eval-out/sisvis-003/` (local).
 - **Decidido 2026-12-22:** se carga el estilo de Bianki con el texto pequeño un poco más delgado («Sí, cárgalo así»).
 - Bianki: las piezas publicadas dicen 4 a 11 p. m.; las notas del spike dicen que su sitio pone hasta las 12 a. m. ¿Cuál es el horario correcto?
+- Recorte: la regla falló dos mediciones seguidas con fotos nuevas (RECORTE-004 y 005). ¿Se enciende el sistema sin recorte automático? Recomendación: sí. Las piezas usan la foto completa dentro de su marco, el recorte solo se hace si el dueño lo pide y siempre lo aprueba, y se quita el contorno de respaldo. Por defecto, mientras no responda: se construye así.
