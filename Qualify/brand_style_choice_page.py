@@ -544,7 +544,7 @@ def _whole(
     """A photo, never cropped: what is outside the frame is what the owner has to see."""
     return media_thumb(
         src,
-        has=(key != "") & (S.photo_error != vm.PHOTO_UNREADABLE),
+        has=key != "",
         width="100%",
         height=height,
         fit="contain",
@@ -601,7 +601,10 @@ def _check_body(picture: rx.Component, under: rx.Component, again: str) -> rx.Co
     return rx.vstack(
         _line(vm.CHECK_TEXT),
         _step_note(S.photo_error),
-        rx.box(picture, width="100%", max_width="32rem"),
+        # without a picture to look at, «usar otra» is what the owner has to find
+        rx.cond(
+            S.photo_error != vm.PHOTO_UNREADABLE, rx.box(picture, width="100%", max_width="32rem")
+        ),
         under,
         _list(vm.CHECKS, "check"),
         rx.button(
