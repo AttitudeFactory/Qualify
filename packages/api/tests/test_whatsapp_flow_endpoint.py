@@ -267,10 +267,10 @@ def test_opening_or_going_back_shows_the_products_with_prices(
     assert endpoint.ask({"action": action, "flow_token": token}) == {
         "screen": "PRODUCTO",
         "data": {
-            "mensaje": "Elige tu producto.",
+            "mensaje": "Elige un producto. Si quieres más de uno, escríbenos por el chat.",
             "productos": [
-                {"id": "p-arepa", "title": "Arepa — $ 6.000", "description": "Arepa"},
-                {"id": "p-jugo", "title": "Jugo", "description": "Jugo"},
+                {"id": "p-arepa", "title": "Arepa — $ 6.000", "description": "$ 6.000 COP"},
+                {"id": "p-jugo", "title": "Jugo"},
             ],
         },
     }
@@ -299,7 +299,7 @@ def test_the_quantity_stops_at_the_stock(endpoint: Endpoint, token: str) -> None
     assert endpoint.ask(_choose(token, "p-arepa")) == {
         "screen": "CANTIDAD",
         "data": {
-            "resumen": "Arepa — $ 6.000 COP",
+            "resumen": "Arepa — $ 6.000 COP c/u",
             "precio": "6000.00",
             "moneda": "COP",
             "cantidades": [{"id": str(n), "title": str(n)} for n in (1, 2, 3)],
@@ -311,7 +311,11 @@ def test_the_quantity_stops_at_the_stock(endpoint: Endpoint, token: str) -> None
 
 @pytest.mark.parametrize(
     ("currency", "summary"),
-    [("ARS", "Arepa — 6000 ARS"), ("", "Arepa — 6000"), ("USD", "Arepa — $ 6000 USD")],
+    [
+        ("ARS", "Arepa — 6000 ARS c/u"),
+        ("", "Arepa — 6000 c/u"),
+        ("USD", "Arepa — $ 6000 USD c/u"),
+    ],
 )
 def test_the_summary_names_the_currency_once(
     endpoint: Endpoint, token: str, monkeypatch: pytest.MonkeyPatch, currency: str, summary: str
@@ -366,14 +370,22 @@ def test_the_order_carries_the_price_the_customer_saw(endpoint: Endpoint, token:
 @pytest.mark.parametrize(
     ("stock", "data", "message"),
     [
-        (2, {"cantidad": "3"}, "De «Arepa» solo quedan 2. Vuelve atrás y cambia la cantidad."),
-        (1, {"cantidad": "3"}, "De «Arepa» solo queda 1. Vuelve atrás y cambia la cantidad."),
-        (None, {"cantidad": "201"}, "Vuelve atrás y elige la cantidad."),
-        (None, {"cantidad": "0"}, "Vuelve atrás y elige la cantidad."),
-        (None, {"cantidad": "-1"}, "Vuelve atrás y elige la cantidad."),
-        (None, {"cantidad": "dos"}, "Vuelve atrás y elige la cantidad."),
-        (None, {"cantidad": None}, "Vuelve atrás y elige la cantidad."),
-        (None, {"producto": "x"}, "Ese producto ya no está disponible. Vuelve atrás y elige otro."),
+        (
+            2,
+            {"cantidad": "3"},
+            "De «Arepa» solo quedan 2. Vuelve hasta «Cantidad» y elige 2 o menos.",
+        ),
+        (1, {"cantidad": "3"}, "De «Arepa» solo queda 1. Vuelve hasta «Cantidad» y elige 1."),
+        (None, {"cantidad": "201"}, "Vuelve hasta «Cantidad» y elige cuántos quieres."),
+        (None, {"cantidad": "0"}, "Vuelve hasta «Cantidad» y elige cuántos quieres."),
+        (None, {"cantidad": "-1"}, "Vuelve hasta «Cantidad» y elige cuántos quieres."),
+        (None, {"cantidad": "dos"}, "Vuelve hasta «Cantidad» y elige cuántos quieres."),
+        (None, {"cantidad": None}, "Vuelve hasta «Cantidad» y elige cuántos quieres."),
+        (
+            None,
+            {"producto": "x"},
+            "Ese producto ya no está disponible. Vuelve hasta «Tu producto» y elige otro.",
+        ),
     ],
 )
 def test_the_last_step_checks_product_and_quantity_again(
@@ -404,9 +416,22 @@ def test_more_products_than_a_dropdown_holds(
     assert data["mensaje"].startswith("Te mostramos 200 de 230 productos.")
     assert data["productos"][0]["title"] == "Combo famili… — $ 1.234.567,50"
     assert len(data["productos"][0]["title"]) == 30
-    assert data["productos"][0]["description"] == name
+    assert data["productos"][0]["description"] == f"{name} — $ 1.234.567,50 COP"
     quantity = endpoint.ask(_choose(token, "p0"))["data"]
-    assert quantity["resumen"] == f"{name} — $ 1.234.567,50 COP"
+    assert quantity["resumen"] == f"{name} — $ 1.234.567,50 COP c/u"
+
+
+def test_the_description_never_cuts_the_price(
+    endpoint: Endpoint, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sell(
+        monkeypatch,
+        OfferedProduct("p0", "Arepa " * 100, Decimal("5"), "USD", None),
+        OfferedProduct("p1", "Jugo", Decimal("5"), "USD", None),
+    )
+    rows = endpoint.ask({"action": "INIT", "flow_token": token})["data"]["productos"]
+    assert len(rows[0]["description"]) == 300 and rows[0]["description"].endswith(" — $ 5 USD")
+    assert rows[1]["description"] == "$ 5 USD"
 
 
 def test_an_unknown_long_currency_never_breaks_the_title_limit(

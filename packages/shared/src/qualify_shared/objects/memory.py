@@ -44,6 +44,10 @@ class MemoryObjectStore:
         self.content_types[key] = content_type
         self.puts.append(key)
 
+    def copy(self, source_key: str, destination_key: str) -> None:
+        data = self._get(source_key)
+        self.put(destination_key, io.BytesIO(data), self.content_types.get(source_key, ""))
+
     def _get(self, key: str) -> bytes:
         try:
             return self.objects[key]
