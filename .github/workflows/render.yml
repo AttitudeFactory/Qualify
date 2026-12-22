@@ -12,12 +12,14 @@ on:
       - 'packages/render/**'
       - 'packages/creative/src/qualify_creative/brand_system/recipe_library.*'
       - '.github/workflows/render.yml'
+      - '.github/scripts/check-release-layers.sh'
   push:
     branches: ["main"]
     paths:
       - 'packages/render/**'
       - 'packages/creative/src/qualify_creative/brand_system/recipe_library.*'
       - '.github/workflows/render.yml'
+      - '.github/scripts/check-release-layers.sh'
   workflow_dispatch:
 
 concurrency:
@@ -65,11 +67,24 @@ jobs:
           tags: qualify-render:ci
           cache-from: type=gha,scope=render
           cache-to: type=gha,scope=render,mode=max
-      # The production limits (docker-compose.prod.yml) and an invented business: no client data.
-      - name: brand_still draws the same pixels
+      - name: Layers — a template change adds little to the server's disk (m-25381468)
+        run: .github/scripts/check-release-layers.sh qualify-render:ci 'remotion browser ensure' 200
+      # One container for both checks, with the production limits (docker-compose.prod.yml).
+      - name: Smoke — the service boots as `node` and reports its bundle ready
         run: |
           docker run -d --name render --memory 1536m -p 127.0.0.1:3200:3200 -e RENDER_CONCURRENCY=1 qualify-render:ci
-          node packages/render/scripts/brand-still-regression.mjs || { docker logs --tail 50 render; exit 1; }
+          for _ in $(seq 1 30); do
+            if docker exec render node -e "fetch('http://127.0.0.1:3200/health').then(r=>r.json()).then(j=>process.exit(j.ok&&j.bundleReady?0:1)).catch(()=>process.exit(1))"; then
+              docker logs render
+              docker exec render sh -c 'touch /data/renders/x /data/assets/x && ! touch /app/x && [ "$(id -un)" = node ]'
+              echo "render: healthy, runs as node, writes under /data and not under /app"; exit 0
+            fi
+            sleep 2
+          done
+          docker logs render; exit 1
+      # An invented business: no client data.
+      - name: brand_still draws the same pixels
+        run: node packages/render/scripts/brand-still-regression.mjs || { docker logs --tail 50 render; exit 1; }
       - name: brand_still keeps texts off the logo and the product
         run: node packages/render/scripts/brand-still-layout.mjs || { docker logs --tail 50 render; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

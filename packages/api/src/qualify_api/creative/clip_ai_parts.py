@@ -124,6 +124,7 @@ from qualify_api.creative.video_pipeline.ai_parts import (
     ai_part_slots,
     references_for_parts,
 )
+from qualify_api.planner.publishable import video_seconds_of
 
 logger = logging.getLogger(__name__)
 
@@ -456,11 +457,12 @@ class PostgresAiPartsStore:
         if row is None:
             return None
         params = row.params if isinstance(row.params, Mapping) else {}
-        seconds = params.get("duration_seconds")
-        if not isinstance(seconds, int | float) or isinstance(seconds, bool) or seconds <= 0:
+        # Seedance answers the length as text ("5") and the row keeps it that way
+        seconds = video_seconds_of(params.get("duration_seconds"))
+        if seconds is None:
             return None
         return AiPartVideo(
-            asset_id=row.id, object_key=str(row.object_key), seconds=float(seconds), params=params
+            asset_id=row.id, object_key=str(row.object_key), seconds=seconds, params=params
         )
 
     def set_part_trim(
