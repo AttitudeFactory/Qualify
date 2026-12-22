@@ -282,12 +282,16 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .brand_avatar_panel import BrandAvatarState
     from .brand_documents import BrandDocumentState
     from .brand_kit_editor import BrandEditState
+    from .brand_logo_card import LogoCardState
     from .brand_minimal import BrandMinimalState
     from .brand_proposal import BrandProposalState
+    from .brand_style_choice_state import StyleChoiceState
+    from .brand_style_state import BrandStyleState
     from .campaign_state import CampaignState
     from .canva_state import CanvaState
     from .catalog_choose_state import CatalogChooseState
     from .catalog_cut_state import CatalogCutState
+    from .catalog_cutout_state import CatalogCutoutState
     from .catalog_gallery_state import CatalogGalleryState
     from .catalog_group_state import CatalogGroupState
     from .catalog_order_state import CatalogOrderState
@@ -414,8 +418,12 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         BrandConnectState,
         # m-24848529: the five steps' cursor and example phrase
         BrandMinimalState,
+        LogoCardState,
         # m-24852199: the Alta's proposed Brand Kit under review (tenant data)
         BrandProposalState,
+        BrandStyleState,
+        # m-25042557: the brand's proposed styles
+        StyleChoiceState,
         # The wizard's staged brief / brandboard and their pending proposals (request
         # 2026-09-25) — tenant files and tenant kit values.
         BrandDocumentState,
@@ -456,6 +464,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         CatalogGalleryState,
         # m-24955924 «Corta tu video en partes»: the open video and its timeline
         CatalogCutState,
+        # m-25042551: the business's cutouts and the photo on screen
+        CatalogCutoutState,
         # m-24955926 «Elegir para una publicación»: the media on screen and the choice
         CatalogChooseState,
         # m-24955928 «Crear» with Galería media: the chosen media and the request key

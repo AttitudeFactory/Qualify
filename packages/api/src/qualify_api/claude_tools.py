@@ -187,9 +187,9 @@ def cost_breakdown(
 # --------------------------------------------------------------------------------------
 
 #: The price sheet `PRICES` / `CACHE_READ_PRICES` mirror (`qualify_creative/pricing_data/
-#: v11.json`, the Anthropic entries; a test pins that they agree). Recorded on every row as
+#: v13.json`, the Anthropic entries; a test pins that they agree). Recorded on every row as
 #: its provenance, so a `cost_usd` stays reproducible after Anthropic reprices.
-PRICING_TABLE_VERSION = "v11"
+PRICING_TABLE_VERSION = "v13"
 
 _logger = logging.getLogger(__name__)
 

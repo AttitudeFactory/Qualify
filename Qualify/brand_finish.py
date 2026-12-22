@@ -647,6 +647,7 @@ async def _adopt_uploaded(state: Any, tenant_id: UUID, uploaded: dict[str, str])
     wizard.logo_versions = {
         version: uploaded.get(key, key) for version, key in wizard.logo_versions.items()
     }
+    wizard.photo_logo_key = uploaded.get(wizard.photo_logo_key, wizard.photo_logo_key)
     wizard.brand_extras = [
         {**extra, "key": uploaded.get(extra["key"], extra["key"])} for extra in wizard.brand_extras
     ]

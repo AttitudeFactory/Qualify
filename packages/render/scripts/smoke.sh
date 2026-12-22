@@ -100,5 +100,12 @@ curl -fsS "$BASE/jobs/$J4" | json outputs.overlay.report.lines
 curl -fsS -o "$OUT/video_text_overlay.png" "$BASE/jobs/$J4/outputs/overlay"
 file "$OUT/video_text_overlay.png" | tee /dev/stderr | grep -q "RGBA" || { echo "expected a transparent PNG"; exit 1; }
 
+echo "== brand_still (m-25042547): 422 on a style that breaks the exported schema"
+curl -sS -o /dev/null -w "%{http_code}" -X POST "$BASE/estimate" -H 'content-type: application/json' \
+  -d "{\"templateId\":\"brand_still\",\"version\":1,\"props\":{\"system\":{\"schema_version\":0},\"recipe\":\"hours\",\"content\":{}}}" | grep -q 422 \
+  && echo "broken style → 422" || { echo "expected 422"; exit 1; }
+# The full render needs the bundled faces (fonts.bundle.json); until they ship, a valid style
+# fails with dependency_failed «font not bundled» — see CONTRACT «brand_still».
+
 ls -la "$OUT"
 echo "== OK"

@@ -105,7 +105,7 @@ def test_a_paid_call_leaves_exactly_one_booking_with_its_business_and_function(
     assert (row.cache_read_tokens, row.cache_creation_tokens) == (3_000, 500)
     # every token at its own rate: 1000x0.10 + 3000x0.01 + 500x0.125 + 200x0.50, per MTok
     assert row.cost_usd == Decimal("0.0002925") and row.priced
-    assert row.pricing_table_version == "v11"
+    assert row.pricing_table_version == "v13"
     assert row.idempotency_key == "anthropic:msg_01abc"  # a retried write is dropped
 
 
@@ -259,7 +259,7 @@ def test_the_ledger_sink_writes_one_row_through_the_tenant_door(
             "cache_creation_tokens": 0,
             "cost_usd": Decimal("0.000002"),
             "metadata": {"model_revision": "rev", "prompt_version": "p1"},
-            "pricing_table_version": "v11",
+            "pricing_table_version": "v13",
             "idempotency_key": "anthropic:msg_x",
         }
     ]
@@ -370,6 +370,7 @@ _NO_BUSINESS_ALLOWED = {
     "packages/api/src/qualify_api/evals/awareness_levels.py": "eval (m-25026482)",
     "packages/api/src/qualify_api/evals/legibility_claude.py": "eval",
     "packages/api/src/qualify_api/intent/eval.py": "eval",
+    "packages/api/evals/estilo_fotos_redes/run.py": "eval (m-25195545)",
     "packages/api/evals/hashtag_ai/run_eval.py": "eval",
     "packages/api/evals/hashtag_caption/run_eval.py": "eval (m-25032581)",
     "packages/api/evals/mejorar_texto/run_experiment.py": "eval",
@@ -401,11 +402,16 @@ _DIRECT_CALLS = re.compile(
 #: Where a direct call is allowed: (file, enclosing class or function, or None = whole
 #: file). `claude_tools` IS the interceptor; the reel analysis' `_Recording` is the
 #: client handed TO `create_turn` (its calls are still booked); `anthropic_copy` is the
-#: generator's copy adapter, not yet routed through it (ticket m-24976796).
+#: generator's copy adapter, not yet routed through it (ticket m-24976796). The textos_clip
+#: eval's `MeteredBaseline` is only a measuring proxy around the client handed to that
+#: (already allowed) copy adapter, which is the one that makes the call; the eval keeps its
+#: own spend ceiling (`--max-usd`), and that spend is measurement, not a business's, so it is
+#: not booked in the product ledger.
 _DIRECT_ALLOWED: dict[str, str | None] = {
     "packages/api/src/qualify_api/claude_tools.py": None,
     "packages/api/src/qualify_api/referentes/reel_analysis_ai.py": "_Recording",
     "packages/creative/src/qualify_creative/adapters/anthropic_copy.py": None,
+    "packages/api/evals/textos_clip/run_once.py": "MeteredBaseline",
 }
 
 

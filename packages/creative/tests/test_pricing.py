@@ -140,20 +140,20 @@ def test_v8_preserves_v7_entries() -> None:
     assert v8["entries"] == v7["entries"]
 
 
-def test_v11_keeps_every_v10_row_and_adds_the_two_claude_models() -> None:
+def test_v13_keeps_every_v12_row_and_adds_the_two_claude_models() -> None:
     data = Path(__file__).resolve().parents[1] / "src" / "qualify_creative" / "pricing_data"
-    v10 = json.loads((data / "v10.json").read_text(encoding="utf-8"))["entries"]
-    v11 = json.loads((data / "v11.json").read_text(encoding="utf-8"))
-    assert v11["version"] == "v11"
-    assert set(v11["entries"]) - set(v10) == {"claude-sonnet-5-6", "claude-opus-5-6"}
-    assert {model_id: v11["entries"][model_id] for model_id in v10} == v10
-    assert v11["entries"]["claude-sonnet-5-6"] == {
+    v12 = json.loads((data / "v12.json").read_text(encoding="utf-8"))["entries"]
+    v13 = json.loads((data / "v13.json").read_text(encoding="utf-8"))
+    assert v13["version"] == "v13"
+    assert set(v13["entries"]) - set(v12) == {"claude-sonnet-5-6", "claude-opus-5-6"}
+    assert {model_id: v13["entries"][model_id] for model_id in v12} == v12
+    assert v13["entries"]["claude-sonnet-5-6"] == {
         "per_mtok_in": "2.00",
         "per_mtok_out": "10.00",
         "per_mtok_cache_read": "0.10",
         "per_mtok_cache_write": "2.50",
     }
-    assert v11["entries"]["claude-opus-5-6"] == {
+    assert v13["entries"]["claude-opus-5-6"] == {
         "per_mtok_in": "4.00",
         "per_mtok_out": "20.00",
         "per_mtok_cache_read": "0.20",

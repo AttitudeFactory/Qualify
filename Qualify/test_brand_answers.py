@@ -600,3 +600,31 @@ async def test_the_checklist_title_follows_the_answers(
     assert state.missing_title == "Te falta 1 cosa que solo tú sabes"
     state.step = vm.Q_DISTINCT
     assert state.counter_text == "1 de 3"  # T17 stays fixed
+
+
+@pytest.mark.parametrize(
+    ("kinds", "brief", "progress", "confirmed"),
+    [
+        ((), {}, {}, False),
+        ((), {"style": "sencillo"}, {}, False),
+        (("extra",), {}, {}, False),
+        (("logo_version",), {}, {}, True),
+        ((), {}, {"logo_from_profile": True}, True),
+    ],
+)
+def test_the_done_logo_line_needs_a_confirmed_logo(
+    kinds: tuple[str, ...], brief: dict, progress: dict, confirmed: bool
+) -> None:
+    """«Tu logo y tus colores (hecho)» sits on this path, which opens with a logo only."""
+    facts = minimal_vm.facts_from_saved(
+        positioning="",
+        audience="",
+        palette="#be123c",
+        do_examples="",
+        connect={},
+        profile={},
+        logo_brief=brief,
+        file_kinds=kinds,
+        progress=progress,
+    )
+    assert facts.logo_confirmed is confirmed

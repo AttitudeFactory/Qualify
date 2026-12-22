@@ -254,7 +254,7 @@ Se niega a propósito con estas claves, y dice qué hacer en su lugar:
 | `QUALIFY_DEV_FERNET_KEY` | rotarla deja indescifrables todas las credenciales OAuth guardadas | no se rota así |
 | `COMPOSE_*`, `QUALIFY_IMAGE_PREFIX`, `QUALIFY_IMAGE_TAG` | cambian la forma del stack, no son un secreto | editar `.env.prod` y `just deploy` |
 
-Los interruptores `QUALIFY_IMAGE_LAYER` y `QUALIFY_IMAGE_LAYER_TENANTS` son ajustes normales de la
+Los interruptores `QUALIFY_IMAGE_LAYER`, `QUALIFY_IMAGE_LAYER_TENANTS` y `QUALIFY_BRAND_STYLE` son ajustes normales de la
 app (no eligen imagen) y sí pasan por `env-push`.
 
 ### Preparar claves sin reiniciar (`just env-stage`)

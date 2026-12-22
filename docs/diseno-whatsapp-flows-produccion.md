@@ -78,7 +78,7 @@ Qué hace, en orden:
 
 Columnas nuevas en `whatsapp_flows` (una migración): `spec` jsonb, `spec_hash` text,
 `spec_version` int, `replaced_by_flow_id` uuid (FK compuesta al mismo tenant), `endpoint_mode`
-(`none` | `live`). Índice único parcial `(phone_number_row_id, spec_hash) WHERE status <> 'DEPRECATED'`
+(`none` | `live`). Índice único parcial `(phone_number_row_id, waba_id, spec_hash) WHERE status <> 'DEPRECATED'`
 para que la idempotencia la garantice la base, no el código.
 
 **Qué ve el dueño:** nada técnico. En «Formulario de pedido» del menú aparece «Tu formulario está
@@ -133,12 +133,43 @@ traduce a «No pudimos preparar tu formulario: el título del paso 2 es muy larg
 («Pedir ayuda 1:1») cuando no. **Los límites numéricos de componentes no están verificados en
 vivo**: se fijan en la historia F-7 (m-25379648) contra la WABA de prueba (ADR 25: Meta se verifica en vivo).
 
+Límites que aplica `flow_builder.py` (documentación leída el 2026-12-21; la medición en vivo
+sigue pendiente):
+
+| Límite | Valor | Fuente | Estado |
+|---|---|---|---|
+| Componentes por pantalla (incluye el botón) | 50 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `TextInput` / `TextArea` | 20 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `RadioButtonsGroup` | 30 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Título de una opción | 30 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Opciones por lista | 20 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Etiqueta de `DatePicker` | 40 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Texto de `OptIn` | 120 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| `OptIn` por pantalla | 5 | [Components](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/components) | sin verificar en vivo |
+| Título de pantalla | 30 | Tope propio: la documentación no fija uno | sin verificar en vivo |
+
+La traducción vive en `whatsapp/flow_errors.py`. Meta no documenta un código `error` para un
+texto demasiado largo: se reconoce por el mensaje y la ruta (`pointers[].path`), supuesto que la
+prueba en vivo debe confirmar.
+
 ### 2.4 Versionado
 
 Guardar en Qualify = un borrador local (no toca Meta). «Publicar mi formulario» = compilar → crear
 Flow en Meta → subir → publicar → marcar el anterior como reemplazado (§1, pasos 6-7). La vista
 previa usa `mode: draft` mandado al teléfono del dueño, que Meta permite para un `DRAFT`. Aprobación
 humana: nada se publica sin que el dueño pulse «Publicar» (asistido, nunca autónomo).
+
+**Cómo quedó (F-6, m-25379649, `whatsapp/order_form.py`).** El borrador vive en
+`whatsapp_flow_drafts` (uno por número, con `revision`: dos pestañas no se pisan). «Probar en mi
+teléfono» sube el borrador como `DRAFT` y da un enlace `wa.me` con un código de un solo uso que
+vence a los 15 minutos (`whatsapp_flow_tests`); el dueño manda ese mensaje y el webhook contesta
+**solo a ese chat**. Si el código venció, ya se usó o no existe, contesta «Este código ya venció o
+ya se usó. Vuelve a Qualify y toca «Probar en mi teléfono» otra vez.» y el menú no interviene. El
+`flow_token` de la prueba va firmado como prueba: su respuesta nunca es un
+pedido, tampoco si ese mismo Flow se publica después. Un formulario probado y nunca publicado
+queda en Meta como `DRAFT` (uno por versión distinta; probar la misma no crea otro): ningún
+cliente puede recibirlo y hoy nada lo borra. Que un `DRAFT` se pueda mandar a cualquier teléfono
+con `mode: draft` sale de la documentación: **sin verificar en vivo**.
 
 ## 3. Flows con endpoint: precios y stock en vivo
 
@@ -169,6 +200,9 @@ humana: nada se publica sin que el dueño pulse «Publicar» (asistido, nunca au
 para varios números; cómo se ve en el teléfono un `timeout_error`; si el ping llega cifrado con la
 clave de cada número cuando varios Flows comparten URL; con qué frecuencia Meta hace el ping. La
 documentación es la base, la captura viva decide.
+
+Pasos para la prueba (las cuatro siguen pendientes):
+[`guia-prueba-viva-flows-endpoint.md`](guia-prueba-viva-flows-endpoint.md).
 
 ### 3.2 Dónde vive el endpoint
 
@@ -211,6 +245,53 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 **Firma adicional:** el JSON del Flow se genera en 7.3 con `data_api_version` 4.0 para recibir
 `flow_token_signature` y verificarlo también (defensa en profundidad; el nuestro ya es HMAC).
 
+**Construido en E-3 (m-25362560):** `whatsapp/flow_endpoint.py`, cuyo docstring es el contrato de
+pantallas contra el que E-4 compila el Flow en vivo: `PRODUCTO` (lista) → `CANTIDAD` (hasta el
+stock) → las pantallas del formulario del dueño. Con más de 200 productos (tope de Meta por lista)
+se muestran los primeros 200 en el orden de la Galería y se avisa. Si la base no responde al leer la
+clave no hay cómo cifrar un mensaje: se responde 421 y Meta reintenta. **Sin verificar en vivo**
+(E-0): las fixtures reales, el nombre del dato con el token dentro de `flow_token_signature` y el
+health check de Meta.
+
+**Construido en E-4 (m-25379653):**
+
+- **Compilador.** `flow_builder.compile_live_spec` arma el Flow en vivo con ese contrato (JSON 7.3,
+  `data_api_version` 4.0, `routing_model`). La última pantalla muestra el resumen (producto con
+  precio y cantidad) justo antes de «Enviar pedido»: ocupa 3 de los 50 componentes de Meta, y si no
+  cabe el comando se niega antes de llamar a Meta. Si el formulario solo pide producto y cantidad, se
+  añade la pantalla «Confirma tu pedido». Una pantalla del dueño que perdió el producto o la cantidad
+  se titula «Datos de tu pedido». Una prueba maneja el JSON compilado con las
+  respuestas reales del endpoint, desde que se abre hasta que el pedido se lee.
+- **Cómo se activa.** Solo el operador, por número:
+  `just wa-flow-create --tenant <uuid> [--phone <id>] --live [--publish] [--dry-run]`. Apagado por
+  defecto; nada más lo enciende. Usa las preguntas del formulario fijo **publicado** (sin él, se
+  niega), sube antes la clave del número y toma la dirección del endpoint de `QUALIFY_PUBLIC_URL`
+  (tiene que ser https). Sin `--publish` queda en `DRAFT`. Volver a correrlo no crea nada nuevo; si
+  cambia la dirección, crea otro Flow, porque uno publicado no se puede modificar.
+  **No usar `--live --publish` con un cliente antes de E-7 (m-25379656)**: el comando no lo comprueba.
+  Con `--publish` se niega, sin llamar a Meta, si el número no tiene marca o no hay ningún producto a
+  la venta. Si la Galería se vacía después, el formulario dice «Por ahora no hay productos
+  disponibles».
+- **Si el dueño publica otras preguntas** con el modo en vivo activo, sus clientes reciben de
+  inmediato el formulario fijo nuevo y el modo en vivo queda en pausa: `find_order_flow` solo manda
+  el en vivo cuando su spec es idéntica a la del fijo vigente. Queda `whatsapp.flows.live_paused` en
+  el log; el operador vuelve a correr el comando para reactivarlo. Si el dueño publica otra vez las
+  mismas preguntas, el modo en vivo se reanuda solo. El aviso al operador es de E-6.
+- **Con el en vivo `THROTTLED`** (10 mensajes por hora; los demás fallan y el cliente no recibe nada)
+  se manda el fijo si está `PUBLISHED`; el en vivo limitado solo se usa si el fijo tampoco está sano.
+- **Pendiente para E-6:** con el fijo `BLOCKED` y el en vivo funcionando, el aviso del editor del menú
+  (`Qualify/whatsapp_menu_state.py`, `order_form_notice`) dice que el formulario está bloqueado, y no
+  es cierto: los clientes reciben el en vivo.
+- **Convivencia.** Cada modo reemplaza y depreca solo los suyos. El editor del dueño y las
+  plantillas ven solo los fijos: el botón de una plantilla abre con `navigate`, que en un Flow en
+  vivo no pediría los productos.
+- **No hay comando para apagarlo.** Para volver al fijo hay que deprecar el Flow en vivo en Meta (el
+  webhook actualiza el estado); quien ya tenga ese formulario en su chat no podrá abrirlo.
+- **Sin verificar en vivo** (E-0): que Meta acepte el JSON y `data_api_version` 4.0 (la referencia de
+  Flow JSON todavía dice que el valor actual es `3.0`; la guía del endpoint pide 4.0 para la firma del
+  token), que crear el Flow por API deje conectada la app, las referencias globales `data` y `form`
+  entre pantallas, y el recorrido completo en la WABA de prueba.
+
 ### 3.4 Claves
 
 - **Un par RSA 2048 por número** (lo que recomienda Meta), generado por Qualify al activar el
@@ -222,6 +303,18 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 - Rotación: generar par nuevo → subir → guardar; la vieja queda 24 h para peticiones en vuelo
   (Meta reintenta con la nueva tras un 421). Las alertas `public-key-*` del webhook `flows` hoy
   solo se loguean: pasan a disparar la re-subida automática (idempotente) y un aviso al operador.
+- **Construido en E-2 (m-25379652):** `whatsapp/flow_keys.py` + migración 0204. El orden real es
+  generar → **guardar** → subir → activar: si el proceso se cae entre medio, Meta nunca queda con una
+  clave que Qualify no tiene, y la siguiente llamada termina la subida pendiente. Las alertas las
+  procesa el worker del webhook, una subida por evento; como la alerta nombra el Flow y no el número,
+  se re-sube la clave de todos los números de esa WABA que tengan una, negocio por negocio cuando
+  varios la comparten. Una clave privada vencida se borra en el siguiente `ensure_key` o `rotate_key`
+  de ese número, así que puede vivir más de 24 h (ya sin usarse) hasta entonces: **a revisar en E-7**.
+  **Al re-registrar un número hay que rotar** (`rotate_key`): Meta exige subir la clave otra vez y
+  `ensure_key` no vuelve a subir una que ya consta como subida. El aviso al operador queda
+  para E-6. **Sin verificar en vivo** (E-0): la forma del `GET` (el ejemplo de Meta no es JSON válido)
+  y los nombres del error en el webhook, que la documentación escribe de tres maneras
+  (`PUBLIC_KEY_MISSING`, `public-key-missing`, `public-key-signiture-verification`); se aceptan todas.
 
 ### 3.5 Stock y precios
 
@@ -245,8 +338,8 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 ### 3.6 Si el endpoint falla
 
 - Cada negocio con modo en vivo **mantiene publicado también su formulario sin endpoint** (el
-  de §1). `find_order_flow` prefiere el `live` y cae al `none` cuando el `live` está `BLOCKED`
-  (hoy ya salta los `BLOCKED`; se añade el orden por `endpoint_mode`). El cliente siempre puede
+  de §1). `find_order_flow` prefiere el `live` y cae al `none` cuando el `live` está `BLOCKED`,
+  está `THROTTLED` y el fijo no, o sus preguntas ya no son las del fijo (E-4, §3.3). El cliente siempre puede
   pedir; sin stock, como hoy.
 - Las alertas `ENDPOINT_*` dejan de ser solo log: se guardan y, al cruzar el 10 %, avisan al
   operador por el canal de devops de Lark (`DEVOPS_WEBHOOK_URL`, ya existe) y al dueño con el aviso

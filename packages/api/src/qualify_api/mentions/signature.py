@@ -36,4 +36,5 @@ def verify_signature(*, body: bytes, signature_header: str | None, app_secret: s
         return False
     provided = signature_header[len(_SIGNATURE_PREFIX) :]
     expected = hmac.new(app_secret.encode("utf-8"), body, sha256).hexdigest()
-    return hmac.compare_digest(provided, expected)
+    # As bytes: `compare_digest` raises on a non-ASCII `str`, and the header is the caller's.
+    return hmac.compare_digest(provided.encode(), expected.encode())

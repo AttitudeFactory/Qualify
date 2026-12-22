@@ -21,7 +21,12 @@ from .campaign_state import CampaignState
 from .clip_wait_ui import clip_wait_box, clip_wait_watcher
 from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
-from .creative_state import GENERATION_STAGES, CreativeState, _scroll_field_into_view
+from .creative_state import (
+    ACTION_ERROR_ID,
+    GENERATION_STAGES,
+    CreativeState,
+    _scroll_field_into_view,
+)
 from .creative_vm import (
     AI_LABEL_HINT,
     BEST_IDEA_HINT,
@@ -2019,6 +2024,159 @@ def _edit_actions() -> rx.Component:
     )
 
 
+def _image_text_field(
+    label: str,
+    value: rx.Var,
+    on_change: rx.EventHandler,
+    max_length: rx.Var,
+    placeholder: str = "",
+) -> rx.Component:
+    return rx.vstack(
+        rx.hstack(
+            rx.text(label, size="1", weight="medium"),
+            rx.spacer(),
+            rx.text(
+                value.length().to_string() + "/" + max_length.to_string(),
+                size="1",
+                color=T.TEXT_FAINT,
+            ),
+            width="100%",
+        ),
+        rx.input(
+            value=value,
+            on_change=on_change,
+            max_length=max_length,
+            placeholder=placeholder,
+            aria_label=label,
+            width="100%",
+            min_height=T.TAP,
+        ),
+        spacing="1",
+        width="100%",
+    )
+
+
+def _image_text_form() -> rx.Component:
+    form = CreativeState.image_text_form
+    return rx.vstack(
+        rx.cond(
+            form.price_note != "",
+            rx.text(form.price_note, size="1", color=T.TEXT_MUTED),
+        ),
+        rx.cond(
+            form.one_of,
+            rx.text(
+                "En este diseño cabe el subtítulo o la invitación a comprar, no los dos.",
+                size="1",
+                weight="medium",
+            ),
+        ),
+        rx.cond(
+            form.has_title,
+            _image_text_field(
+                "Título",
+                CreativeState.image_text_title,
+                CreativeState.set_image_text_title,
+                form.title_max,
+            ),
+        ),
+        rx.cond(
+            form.has_subtitle,
+            _image_text_field(
+                "Subtítulo",
+                CreativeState.image_text_subtitle,
+                CreativeState.set_image_text_subtitle,
+                form.subtitle_max,
+            ),
+        ),
+        rx.cond(
+            form.has_call_phrase,
+            _image_text_field(
+                "Invitación a comprar",
+                CreativeState.image_text_call,
+                CreativeState.set_image_text_call,
+                form.call_phrase_max,
+                placeholder="Ej.: Pídelo hoy por WhatsApp",
+            ),
+        ),
+        rx.text(
+            rx.cond(
+                CreativeState.draft.status == "approved",
+                "Al guardar, vuelve a «Por aprobar» para que la revises.",
+                "La foto se queda igual. Cambiar el texto no usa creaciones.",
+            ),
+            size="1",
+            color=T.TEXT_MUTED,
+        ),
+        rx.cond(
+            CreativeState.image_text_error != "",
+            _error_callout(CreativeState.image_text_error),
+        ),
+        rx.flex(
+            rx.button(
+                "Cancelar",
+                variant="soft",
+                color_scheme="gray",
+                on_click=CreativeState.cancel_image_text,
+                disabled=CreativeState.image_text_saving,
+                min_height=T.TAP,
+            ),
+            rx.button(
+                "Guardar texto",
+                on_click=CreativeState.save_image_text,
+                loading=CreativeState.image_text_saving,
+                min_height=T.TAP,
+            ),
+            gap="0.75rem",
+            justify="end",
+            width="100%",
+        ),
+        spacing="3",
+        width="100%",
+    )
+
+
+def _image_text_editor() -> rx.Component:
+    """m-25017288: the words on the image, right under it. Offered only for the images that
+    can be made again over their own photo."""
+    draft = CreativeState.draft
+    return rx.cond(
+        draft.image_texts.length() > 0,
+        rx.box(
+            rx.cond(
+                CreativeState.image_text_position >= 0,
+                _image_text_form(),
+                rx.vstack(
+                    rx.foreach(
+                        draft.image_texts,
+                        lambda slide: rx.button(
+                            rx.icon("type", size=15),
+                            slide.button_label,
+                            variant="soft",
+                            on_click=CreativeState.start_image_text(slide.position),
+                            disabled=CreativeState.edit_mode,
+                            min_height=T.TAP,
+                            width="100%",
+                        ),
+                    ),
+                    rx.cond(
+                        CreativeState.edit_mode,
+                        rx.text(
+                            "Termina de editar el texto de la publicación primero",
+                            size="1",
+                            color=T.TEXT_MUTED,
+                        ),
+                    ),
+                    spacing="2",
+                    width="100%",
+                ),
+            ),
+            margin_top="0.75rem",
+            width="100%",
+        ),
+    )
+
+
 def _field_head(
     icon: str,
     title: str,
@@ -2837,6 +2995,7 @@ def _review_panel() -> rx.Component:
             rx.box(
                 rx.box(
                     _media_column(),
+                    _image_text_editor(),
                     # founder 2026-11-26: a historia's «Abrir en Instagram» (Android) or how
                     # to finish it from «Descargar» (iPhone), right under its picture
                     story_page_phone_actions(draft.draft_id),
@@ -3706,7 +3865,12 @@ def draft_detail_index() -> rx.Component:
                 align="center",
             ),
             rx.cond(CreativeState.detail_error != "", _error_callout(CreativeState.detail_error)),
-            rx.cond(CreativeState.action_error != "", _error_callout(CreativeState.action_error)),
+            rx.cond(
+                CreativeState.action_error != "",
+                # m-25381945: a failed action moves the focus here; `role="alert"` stays
+                # for when the focus is left in a field
+                callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),
+            ),
             rx.cond(
                 CreativeState.detail_loading,
                 skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD),

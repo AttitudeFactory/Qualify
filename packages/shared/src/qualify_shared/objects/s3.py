@@ -48,6 +48,19 @@ def storage_read_errors() -> Iterator[None]:
         raise ObjectReadUnavailable(f"storage read unavailable ({type(exc).__name__})") from exc
 
 
+class ObjectWriteUnavailable(OSError):
+    """An opted-in write failed in the storage transport, without vendor payload text."""
+
+
+@contextmanager
+def storage_write_errors() -> Iterator[None]:
+    """`storage_read_errors` for a write: only a caller that opts in sees the typed error."""
+    try:
+        yield
+    except (BotoCoreError, ClientError) as exc:
+        raise ObjectWriteUnavailable(f"storage write unavailable ({type(exc).__name__})") from exc
+
+
 def _raise_not_found_or_reraise(exc: ClientError, key: str) -> None:
     code = exc.response.get("Error", {}).get("Code")
     if code in _NOT_FOUND_CODES:
@@ -112,6 +125,19 @@ class R2ObjectStore:
             Body=fileobj,
             ContentType=content_type,
         )
+
+    def copy(self, source_key: str, destination_key: str) -> None:
+        """Server-side `CopyObject` within the bucket; the default metadata directive
+        keeps the source's content type and metadata. One request covers objects up to
+        5 GB, far above what `ObjectGate` lets in, so no multipart copy."""
+        try:
+            self._client.copy_object(
+                Bucket=self._settings.bucket,
+                Key=destination_key,
+                CopySource={"Bucket": self._settings.bucket, "Key": source_key},
+            )
+        except ClientError as exc:
+            _raise_not_found_or_reraise(exc, source_key)
 
     def open(self, key: str) -> IO[bytes]:
         # `response["Body"]` is a boto3 `StreamingBody` — it inherits `io.IOBase.seek()`

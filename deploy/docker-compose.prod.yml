@@ -15,7 +15,7 @@
 # internet.
 #
 # Always on: caddy, api, reflex, postgres, redis, webhook-worker (QUA-147: settles recorded
-# Meta webhooks; read-only toward Meta, never publishes), whatsapp-worker (WA-08: sends
+# Meta webhooks; never publishes; its one write to Meta is a Flow public key), whatsapp-worker (WA-08: sends
 # what was explicitly enqueued in `whatsapp_outbox`, nothing else) and conversations-worker
 # (QUA-226: sends what a person approved in `conversation_outbox` and polls Instagram Direct),
 # calendar-worker (QUA-111: publishes, at its time, what a person approved and scheduled
@@ -361,7 +361,8 @@ services:
   # QUA-147 Meta webhook intake processor. Settles what `POST /api/mentions/webhook`
   # recorded: mentions -> tenant resolution + ingest (one read-only Graph call each);
   # every other field, comments included, is kept as `unsupported`. Deliberately NOT
-  # behind a profile: it never publishes, replies or writes to Meta, and without it every
+  # behind a profile: it never publishes or replies (its only write to Meta is uploading a
+  # number's Flow public key again when Meta alerts it is missing), and without it every
   # mention the receiver records stays `pending` forever. Also runs the 29-day retention
   # purge once at start and every 24 h. Several instances at once are safe
   # (FOR UPDATE SKIP LOCKED), but one is enough.

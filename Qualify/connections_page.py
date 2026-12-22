@@ -993,9 +993,12 @@ def support_drawer() -> rx.Component:
         on_open_change=ConnectionsState.set_support_open,
         title="Pedir ayuda 1:1",
         icon="life-buoy",
-        description=(
+        description=rx.cond(
+            ConnectionsState.support_about_style,
+            "Una persona del equipo de Qualify te contacta y revisa contigo el estilo de tu "
+            "marca. Sin costo.",
             "Una persona del equipo de Qualify te contacta y deja la conexión lista "
-            "contigo. Sin costo."
+            "contigo. Sin costo.",
         ),
         footer=rx.hstack(
             rx.button(

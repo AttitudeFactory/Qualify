@@ -63,7 +63,9 @@ def signature_ok(encrypt_key: str, headers: Mapping[str, str], body: bytes) -> b
     nonce = headers.get("x-lark-request-nonce", "")
     if not (sent and timestamp and nonce):
         return False
-    return hmac.compare_digest(sent, signature(encrypt_key, timestamp, nonce, body))
+    # As bytes: `compare_digest` raises on a non-ASCII `str`, and the header is the caller's.
+    expected = signature(encrypt_key, timestamp, nonce, body)
+    return hmac.compare_digest(sent.encode(), expected.encode())
 
 
 class LarkClient:

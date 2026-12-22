@@ -150,9 +150,13 @@ menu step, ZERO outbox rows. Its `response_json` (a string) is parsed defensivel
 order is recorded only when the `flow_token` inside verifies (`flow_token.verify_flow_token`)
 AND names the tenant resolved from `phone_number_id` and the thread of the sender
 (`orders.record_flow_order`, keyed on the `wamid`; the thread is handed to a person exactly
-as a cart does, reason `FLOW_HANDOFF_REASON`). Anything else — a foreign or tampered token,
-malformed JSON, a form with no product — stores the message and nothing more. The message
-text is the readable order (`orders.flow_order_text`), never the raw JSON.
+as a cart does, reason `FLOW_HANDOFF_REASON`). The response is read with the spec of the
+Flow the token names (`flow_spec_loader`, production `flows.load_flow_spec`, m-25379646),
+never the latest one. A trusted response that is not an order (no product, a stored spec
+broken) records none, shows its answers as text and goes to a person all the same.
+Anything else — a foreign or tampered token, malformed JSON — stores the message and
+nothing more. The message text is the readable order (`orders.flow_order_text`), never
+the raw JSON.
 
 **The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
 it becomes ONE `automation` outbox row, an interactive `flow` message naming the number's
@@ -162,6 +166,14 @@ this thread — exactly what the completion branch above verifies. With no senda
 (deprecated or blocked since the menu was published) or no signing secret, the customer is
 told `FLOW_UNAVAILABLE_MESSAGE` and the chat goes to a person (`CTX_HANDOFF`, reason
 `FLOW_UNAVAILABLE_REASON`, automation paused) — never a silent step.
+
+**«Probar en mi teléfono» (m-25379649).** A text that is exactly the editor's test request
+with a live code of THIS number (`flow_trial.requested_code`, `repo.claim_flow_test`) is
+never menu input: the chat that sent it gets the form being tested, a DRAFT one in
+`mode: draft`, as ONE `automation` row. Any other code (expired, used, unknown) is not menu
+input either: the chat is told to ask for a new one (`TEST_EXPIRED`). Nothing else in this
+module can send a DRAFT Flow. The form's token is a TEST token, so its
+answer records no order and pauses nothing: the tester is only told it arrived.
 
 No `mark_read` here: the sender (WA-08) marks the inbound read when it answers.
 
@@ -207,10 +219,18 @@ from qualify_api.whatsapp.client import (
     build_media_body,
     build_text_body,
 )
+from qualify_api.whatsapp.flow_builder import FlowSpecError, FormSpec, parse_spec
 from qualify_api.whatsapp.flow_token import (
+    FlowTokenClaims,
     FlowTokenUnavailable,
     sign_flow_token,
     verify_flow_token,
+)
+from qualify_api.whatsapp.flow_trial import (
+    TEST_EXPIRED,
+    TEST_RECEIVED,
+    build_test_message,
+    requested_code,
 )
 from qualify_api.whatsapp.flows import OrderFlowRef
 from qualify_api.whatsapp.menus.engine import (
@@ -258,6 +278,7 @@ from qualify_api.whatsapp.orders import (
     cart_product_ids,
     flow_order_from_response,
     flow_order_text,
+    flow_raw_text,
     parse_flow_response,
     record_cart_order,
     record_confirmed_order,
@@ -345,6 +366,9 @@ CatalogLoader = Callable[[UUID], Sequence[CatalogItem]]  # by `phone_row_id`
 PaymentLoader = Callable[[UUID], Sequence[PaymentOption]]  # by `phone_row_id`
 # By `phone_row_id`; production: `flows.load_order_flow_for_phone` (m-25362556).
 FlowLoader = Callable[[UUID], OrderFlowRef | None]
+# By token `tenant_id` and `flow_id` → that Flow's stored `(spec, spec_hash)`, `None` when
+# there is no such row; production: `flows.load_flow_spec` (m-25379646).
+FlowSpecLoader = Callable[[UUID, UUID], "tuple[Any, str | None] | None"]
 # By `phone_row_id` and product ids → products keyed by canonical UUID text.
 CartProductLoader = Callable[[UUID, Collection[UUID]], Mapping[str, CartProduct]]
 Clock = Callable[[], datetime]
@@ -387,6 +411,12 @@ def no_cart_products(
 def no_flow(phone_row_id: UUID) -> OrderFlowRef | None:
     """The offline default: no number has an order Flow (production passes
     `whatsapp.flows.load_order_flow_for_phone`, m-25362556)."""
+    return None
+
+
+def no_flow_spec(tenant_id: UUID, flow_id: UUID) -> tuple[Any, str | None] | None:
+    """The offline default: every Flow is read with the default spec (production passes
+    `whatsapp.flows.load_flow_spec`)."""
     return None
 
 
@@ -468,9 +498,11 @@ def message_text(message: WAMessage) -> str | None:
         reply = message.interactive.reply
         if reply is not None:
             return reply.title
-        flow = _flow_reply_order(message)
-        if flow is not None:
-            return flow_order_text(flow)
+        data = _flow_reply_data(message)
+        if data is not None:
+            # No spec in hand here (the last attempt loads nothing): every answer as
+            # it came, never a guess with another form.
+            return flow_raw_text(data)
     media = message.media
     if media is not None and media.caption:
         return media.caption
@@ -485,9 +517,47 @@ def _flow_reply_data(message: WAMessage) -> dict[str, Any] | None:
     return parse_flow_response(interactive.nfm_reply.response_json)
 
 
-def _flow_reply_order(message: WAMessage) -> FlowOrder | None:
-    data = _flow_reply_data(message)
-    return flow_order_from_response(data) if data is not None else None
+def _flow_reply_text(
+    order: FlowOrder | None, data: Mapping[str, Any], spec: FormSpec | None
+) -> str | None:
+    return flow_order_text(order) if order is not None else flow_raw_text(data, spec)
+
+
+@dataclass(frozen=True)
+class FlowReply:
+    """A completed Flow, read with the spec of the Flow its token names."""
+
+    text: str | None
+    order: FlowOrder | None = None
+    #: Set only when the token verifies AND names this tenant.
+    claims: FlowTokenClaims | None = None
+
+
+def read_flow_reply(
+    data: Mapping[str, Any], *, tenant_id: UUID, spec_loader: FlowSpecLoader
+) -> FlowReply:
+    claims = verify_flow_token(data.get("flow_token"))
+    if claims is not None and claims.tenant_id != tenant_id:
+        claims = None
+    stored = spec_loader(claims.tenant_id, claims.flow_id) if claims is not None else None
+    spec: FormSpec | None = None
+    broken = False
+    if stored is not None and stored[0] is not None:
+        try:
+            spec = parse_spec(stored[0], limits=False)
+        except FlowSpecError as exc:
+            # A spec we cannot read: never guess with another one; a person reads it.
+            logger.error(
+                "whatsapp webhook: tenant=%s flow=%s stored spec invalid code=%s",
+                tenant_id,
+                claims.flow_id,
+                exc.code,
+            )
+            broken = True
+    order = None if broken else flow_order_from_response(data, spec)
+    if order is not None and spec is not None and stored is not None and stored[1]:
+        order = replace(order, spec_hash=stored[1])  # as stored with the Flow
+    return FlowReply(_flow_reply_text(order, data, spec), order, claims)
 
 
 @dataclass(frozen=True)
@@ -642,6 +712,7 @@ def whatsapp_messages_handler(
     payment_loader: PaymentLoader = no_payments,
     cart_product_loader: CartProductLoader = no_cart_products,
     flow_loader: FlowLoader = no_flow,
+    flow_spec_loader: FlowSpecLoader = no_flow_spec,
     clock: Clock = _utcnow,
     attribute_ad: Callable[..., bool] | None = None,
     opt_outs: OptOutRepository | None = None,
@@ -837,7 +908,68 @@ def whatsapp_messages_handler(
             mode="published",
             header=action.header,
             footer=action.footer,
+            live=flow.live,
         )
+
+    def _flow_test(
+        tx: WhatsAppInboxRepository,
+        ctx: _ChangeContext,
+        *,
+        thread_id: UUID,
+        message: WAMessage,
+    ) -> bool:
+        """m-25379649: answer the owner's test request with the form being tested, or with
+        `TEST_EXPIRED` when its code is not live. False when the message is not a test
+        request: the menu handles it."""
+        code = requested_code(message_text(message)) if message.type == "text" else None
+        if code is None:
+            return False
+        flow = tx.claim_flow_test(
+            tenant_id=ctx.tenant_id,
+            phone_number_row_id=ctx.phone_row_id,
+            code=code,
+            thread_id=thread_id,
+            at=clock(),
+        )
+        if flow is None:
+            tx.enqueue_outbox(
+                tenant_id=ctx.tenant_id,
+                connection_id=ctx.connection_id,
+                thread_id=thread_id,
+                kind=OUTBOX_KIND_AUTOMATION,
+                payload=build_text_body(message.from_, TEST_EXPIRED, False),
+            )
+            logger.info(
+                "whatsapp webhook: tenant=%s thread=%s wamid=%s form test code not live",
+                ctx.tenant_id,
+                thread_id,
+                message.id,
+            )
+            return True
+        try:
+            payload, attachment = build_test_message(
+                flow, tenant_id=ctx.tenant_id, thread_id=thread_id, to=message.from_, code=code
+            )
+        except FlowTokenUnavailable:
+            # The code is spent with no row queued: the editor shows the test as failed.
+            logger.error("whatsapp webhook: tenant=%s flow token secret missing", ctx.tenant_id)
+            return True
+        tx.enqueue_outbox(
+            tenant_id=ctx.tenant_id,
+            connection_id=ctx.connection_id,
+            thread_id=thread_id,
+            kind=OUTBOX_KIND_AUTOMATION,
+            payload=payload,
+            attachment=attachment,
+        )
+        logger.info(
+            "whatsapp webhook: tenant=%s thread=%s form test sent flow=%s status=%s",
+            ctx.tenant_id,
+            thread_id,
+            flow.flow_id,
+            flow.status,
+        )
+        return True
 
     def _cart(
         tx: WhatsAppInboxRepository,
@@ -940,18 +1072,30 @@ def whatsapp_messages_handler(
         *,
         thread_id: UUID,
         message: WAMessage,
+        reply: FlowReply | None,
     ) -> None:
         """m-25362555: a completed Flow becomes the current order and the thread goes to
-        a person — only when its signed token names this tenant and this thread."""
-        data = _flow_reply_data(message)
-        order = flow_order_from_response(data) if data is not None else None
-        claims = verify_flow_token(data.get("flow_token")) if data is not None else None
-        if (
-            order is None
-            or claims is None
-            or claims.tenant_id != ctx.tenant_id
-            or claims.thread_id != thread_id
-        ):
+        a person — only when its signed token names this tenant and this thread. One that
+        cannot be read as an order goes to the person too (m-25379646)."""
+        order = reply.order if reply is not None else None
+        claims = reply.claims if reply is not None else None
+        if claims is not None and claims.test:
+            if claims.thread_id == thread_id:
+                tx.enqueue_outbox(
+                    tenant_id=ctx.tenant_id,
+                    connection_id=ctx.connection_id,
+                    thread_id=thread_id,
+                    kind=OUTBOX_KIND_AUTOMATION,
+                    payload=build_text_body(message.from_, TEST_RECEIVED, False),
+                )
+            logger.info(
+                "whatsapp webhook: tenant=%s thread=%s wamid=%s form test answered, no order",
+                ctx.tenant_id,
+                thread_id,
+                message.id,
+            )
+            return
+        if claims is None or claims.thread_id != thread_id:
             logger.warning(
                 "whatsapp webhook: tenant=%s thread=%s wamid=%s flow reply stored, no order "
                 "(readable=%s token_valid=%s)",
@@ -959,14 +1103,14 @@ def whatsapp_messages_handler(
                 thread_id,
                 message.id,
                 order is not None,
-                claims is not None and claims.tenant_id == ctx.tenant_id,
+                claims is not None,
             )
             return
         stored = tx.get_thread_state(thread_id)
         context = dict(stored.context) if stored is not None else {}
         now = clock()
         had_order = isinstance(context.get(CTX_ORDER_RECORD), Mapping)
-        written = record_flow_order(
+        written = order is not None and record_flow_order(
             context,
             order,
             confirmed_at=epoch_to_datetime(message.timestamp) or now,
@@ -1104,7 +1248,15 @@ def whatsapp_messages_handler(
         message: WAMessage,
         names: Mapping[str, str],
     ) -> UUID:
-        upsert, inserted = _store_message(tx, ctx, message, names)
+        data = _flow_reply_data(message)
+        reply = (
+            read_flow_reply(data, tenant_id=ctx.tenant_id, spec_loader=flow_spec_loader)
+            if data is not None
+            else None
+        )
+        upsert, inserted = _store_message(
+            tx, ctx, message, names, text=reply.text if reply else message_text(message)
+        )
         if message.type == ORDER_MESSAGE_TYPE:
             # m-25018684: a cart is never menu input. A replay only repairs a first
             # run that died before its save (`orders.cart_needs_repair`).
@@ -1114,7 +1266,7 @@ def whatsapp_messages_handler(
             # m-25362555: a Flow reply is never menu input. One transaction now, so a
             # replay (the message already stored) has nothing left to repair.
             if inserted:
-                _flow(tx, ctx, thread_id=upsert.thread_id, message=message)
+                _flow(tx, ctx, thread_id=upsert.thread_id, message=message, reply=reply)
             return upsert.thread_id
         if not inserted:
             logger.debug(
@@ -1123,6 +1275,8 @@ def whatsapp_messages_handler(
                 upsert.thread_id,
                 message.id,
             )
+            return upsert.thread_id
+        if _flow_test(tx, ctx, thread_id=upsert.thread_id, message=message):
             return upsert.thread_id
         if opt_outs is not None and _is_opt_out(message):
             _revoke(ctx, message)
@@ -1154,7 +1308,7 @@ def whatsapp_messages_handler(
           it from a menu keyword needs the published menu (`_may_be_a_payment_proof`),
           a loader this path must not call; the chat is still «Por responder» through
           the pause, and a person reads the text."""
-        upsert, inserted = _store_message(tx, ctx, message, names)
+        upsert, inserted = _store_message(tx, ctx, message, names, text=message_text(message))
         if not inserted:
             return upsert.thread_id
         stored = tx.get_thread_state(upsert.thread_id)
@@ -1197,6 +1351,8 @@ def whatsapp_messages_handler(
         ctx: _ChangeContext,
         message: WAMessage,
         names: Mapping[str, str],
+        *,
+        text: str | None,
     ) -> tuple[ThreadUpsert, bool]:
         """Upsert the thread, take the conversation's lock, insert the message by
         `wamid`. Returns the upsert and whether the message is new."""
@@ -1218,7 +1374,7 @@ def whatsapp_messages_handler(
             external_message_id=message.id,
             author_external_id=message.from_,
             author_username=names.get(message.from_),
-            text=message_text(message),
+            text=text,
             posted_at=posted_at,
             shape_version=SHAPE_VERSION,
             media_type=media.media_type,
@@ -1310,6 +1466,10 @@ __all__ = [
     "FLOW_UNAVAILABLE_MESSAGE",
     "FLOW_UNAVAILABLE_REASON",
     "FlowLoader",
+    "FlowReply",
+    "FlowSpecLoader",
+    "no_flow_spec",
+    "read_flow_reply",
     "MenuLoader",
     "PhoneResolver",
     "PublishedMenu",

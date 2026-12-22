@@ -223,7 +223,7 @@ def test_estimate_cost_usd_counts_input_and_prices_allowance() -> None:
     adapter, seen_keys = make_adapter(messages)
 
     estimate = adapter.estimate_cost_usd(
-        make_request(), JsonPricingTable("v11"), api_key="sk-count-key"
+        make_request(), JsonPricingTable("v13"), api_key="sk-count-key"
     )
 
     assert estimate == Decimal("0.44")

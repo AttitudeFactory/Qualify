@@ -201,7 +201,9 @@ def test_the_five_steps_say_which_are_answered() -> None:
     facts = vm.KitFacts(socials_answered=True, rubro="Shawarma", positioning="x", audience="y")
     assert vm.step_completes(facts) == [True, True, False, False, False]
     assert guard_step(5, vm.step_completes(facts)) == 3
-    assert vm.logo_answered("perfil", has_files=False, brief="", from_profile="perfil")
+    # the profile card alone answers nothing: only the confirmed picture, a file
+    assert not vm.logo_answered("perfil", has_files=False, brief="", from_profile="perfil")
+    assert vm.logo_answered("perfil", has_files=True, brief="", from_profile="perfil")
     assert vm.logo_answered("si", has_files=True, brief="", from_profile="perfil")
     assert not vm.logo_answered("si", has_files=False, brief="algo", from_profile="perfil")
     assert vm.logo_answered("no", has_files=False, brief="moderno", from_profile="perfil")

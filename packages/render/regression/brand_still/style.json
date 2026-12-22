@@ -1,0 +1,450 @@
+{
+ "schema_version": 0,
+ "id": "vivero-luna-prueba",
+ "version": 1,
+ "parent_version": null,
+ "brand": "Vivero Luna",
+ "name": "Regresión de brand_still",
+ "style_family": "invernadero",
+ "rationale": "Negocio inventado: solo sirve para notar un cambio de dibujo.",
+ "provenance": {
+  "source": "transcribed",
+  "model": null,
+  "prompt_version": null,
+  "created_at": "2026-12-22T00:00:00-05:00",
+  "notes": "Inventado para la prueba de regresión."
+ },
+ "colors": {
+  "background": "#0b4f3a",
+  "background_alt": "#12694e",
+  "background_edge": "#073527",
+  "surface": "#fdf6e3",
+  "on_surface": "#073527",
+  "ink": "#fdf6e3",
+  "accent": "#ffb4a2",
+  "on_accent": "#3a0f2a",
+  "shadow": "#052a1f",
+  "shadow_deep": "#021711",
+  "pop": "#c9e265"
+ },
+ "typography": {
+  "display": {
+   "family": "Unbounded",
+   "weight": 800,
+   "letter_spacing_em": -0.04,
+   "line_height": 1.0,
+   "uppercase": true
+  },
+  "body": {
+   "family": "Archivo",
+   "weight": 600,
+   "letter_spacing_em": 0,
+   "line_height": 1.36,
+   "uppercase": false
+  },
+  "label": {
+   "family": "Archivo",
+   "weight": 900,
+   "letter_spacing_em": 0.08,
+   "line_height": 1.0,
+   "uppercase": true
+  }
+ },
+ "background": {
+  "base": "radial",
+  "layers": [
+   {
+    "kind": "rays",
+    "color": "#0a4634",
+    "opacity": 0.6,
+    "scale": 1,
+    "angle_deg": 5,
+    "center": [
+     0.6,
+     0.4
+    ]
+   },
+   {
+    "kind": "rings",
+    "color": "accent",
+    "opacity": 0.12,
+    "scale": 1,
+    "center": [
+     0.6,
+     0.4
+    ]
+   }
+  ]
+ },
+ "shapes": {
+  "radius_px": 28,
+  "tilt_deg": -4,
+  "shadow": "hard",
+  "shadow_offset_px": 7,
+  "stroke_px": 0
+ },
+ "components": {
+  "body": {
+   "strong_color": "accent",
+   "strong_uppercase": true,
+   "chip_fill": "surface",
+   "chip_ink": "background"
+  },
+  "tag": {
+   "variant": "tilted_block",
+   "fill": "accent",
+   "ink": "on_accent"
+  },
+  "headline": {
+   "variant": "two_tone_stacked",
+   "split": "first_word",
+   "first_color": "ink",
+   "second_color": "accent",
+   "shadow": true
+  },
+  "price": {
+   "variant": "flag",
+   "fill": "accent",
+   "ink": "on_accent",
+   "show_code": true
+  },
+  "stamp": {
+   "variant": "circle_ring",
+   "fill": "surface",
+   "ink": "background",
+   "ring": "accent"
+  },
+  "ticker": {
+   "enabled": true,
+   "fill": "accent",
+   "ink": "on_accent",
+   "separator": "✦"
+  },
+  "product_frame": {
+   "variant": "cutout_glow",
+   "ring": "surface",
+   "glow": "accent"
+  },
+  "info_card": {
+   "variant": "chip",
+   "fill": "surface",
+   "ink": "on_surface"
+  },
+  "logo": {
+   "variant": "plain",
+   "badge": "surface"
+  },
+  "sparkle": {
+   "enabled": true,
+   "glyph": "✦",
+   "color": "#ffffff"
+  }
+ },
+ "tone": {
+  "voice": "Tranquilo y claro.",
+  "exclamations": false
+ },
+ "recipes": {
+  "product_hero": {
+   "format": "4:5",
+   "background": {
+    "base": "radial",
+    "layers": []
+   },
+   "blocks": [
+    {
+     "type": "photo",
+     "box": [
+      0,
+      0,
+      1,
+      0.6
+     ],
+     "z": 1,
+     "slot": "place_photo",
+     "focus": [
+      0.5,
+      0
+     ],
+     "zoom": 1.0,
+     "veil": [
+      {
+       "color": "background",
+       "alpha": 0.2,
+       "at": 0
+      },
+      {
+       "color": "background",
+       "alpha": 1,
+       "at": 66
+      }
+     ]
+    },
+    {
+     "type": "logo",
+     "box": [
+      0.06,
+      0.05,
+      0.2,
+      0.1
+     ],
+     "z": 8,
+     "slot": "brand.logo"
+    },
+    {
+     "type": "glow",
+     "box": [
+      0.42,
+      0.1,
+      0.56,
+      0.5
+     ],
+     "z": 2,
+     "colors": [
+      "accent"
+     ]
+    },
+    {
+     "type": "product",
+     "box": [
+      0.44,
+      0.1,
+      0.52,
+      0.48
+     ],
+     "z": 4,
+     "slot": "product"
+    },
+    {
+     "type": "sparkle",
+     "box": [
+      0.4,
+      0.14,
+      0.06,
+      0.05
+     ],
+     "z": 7,
+     "colors": [
+      "#ffffff",
+      "pop"
+     ]
+    },
+    {
+     "type": "stamp",
+     "box": [
+      0.08,
+      0.24,
+      0.24,
+      0.192
+     ],
+     "z": 6,
+     "rotate_deg": -7,
+     "slot": "product.stamp"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.06,
+      0.5,
+      0.88,
+      0.42
+     ],
+     "z": 6,
+     "items": [
+      {
+       "type": "tag",
+       "text": "Recién llegada",
+       "size": 28
+      },
+      {
+       "type": "headline",
+       "slot": "product.title",
+       "size": 96,
+       "space_before": 20
+      },
+      {
+       "type": "body",
+       "slot": "product.description",
+       "size": 34,
+       "space_before": 16
+      },
+      {
+       "type": "price",
+       "slot": "product.price",
+       "size": 84,
+       "space_before": 28,
+       "shape": "pennant"
+      }
+     ]
+    },
+    {
+     "type": "ticker",
+     "box": [
+      0,
+      0.945,
+      1,
+      0.055
+     ],
+     "z": 9,
+     "slot": "ticker"
+    }
+   ]
+  },
+  "hours": {
+   "format": "9:16",
+   "background": null,
+   "blocks": [
+    {
+     "type": "logo",
+     "box": [
+      0.38,
+      0.06,
+      0.24,
+      0.1
+     ],
+     "z": 8,
+     "slot": "brand.logo"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0,
+      0.2,
+      1,
+      0.18
+     ],
+     "z": 5,
+     "align": "center",
+     "items": [
+      {
+       "type": "tag",
+       "text": "Te esperamos",
+       "size": 30
+      },
+      {
+       "type": "headline",
+       "slot": "hours.title",
+       "size": 104,
+       "space_before": 30
+      }
+     ]
+    },
+    {
+     "type": "sun",
+     "box": [
+      0.18,
+      0.42,
+      0.64,
+      0.36
+     ],
+     "z": 2,
+     "colors": [
+      "accent",
+      "pop",
+      "#c9e26580"
+     ]
+    },
+    {
+     "type": "icon_feature",
+     "box": [
+      0.24,
+      0.44,
+      0.52,
+      0.3
+     ],
+     "z": 4,
+     "icon": "clock"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0,
+      0.74,
+      1,
+      0.2
+     ],
+     "z": 6,
+     "align": "center",
+     "items": [
+      {
+       "type": "flag",
+       "slot": "hours.range",
+       "size": 80,
+       "shape": "double"
+      },
+      {
+       "type": "body",
+       "slot": "hours.address",
+       "size": 38,
+       "space_before": 40,
+       "line_height": 1.3
+      }
+     ]
+    },
+    {
+     "type": "ticker",
+     "box": [
+      0,
+      0.95,
+      1,
+      0.05
+     ],
+     "z": 9,
+     "slot": "ticker"
+    }
+   ]
+  },
+  "payments": {
+   "format": "1:1",
+   "background": null,
+   "blocks": [
+    {
+     "type": "text_stack",
+     "box": [
+      0,
+      0.06,
+      1,
+      0.26
+     ],
+     "z": 5,
+     "align": "center",
+     "items": [
+      {
+       "type": "tag",
+       "text": "Paga como prefieras",
+       "size": 28
+      },
+      {
+       "type": "headline",
+       "slot": "payments_title",
+       "size": 80,
+       "space_before": 24
+      }
+     ]
+    },
+    {
+     "type": "info_list",
+     "box": [
+      0.06,
+      0.34,
+      0.88,
+      0.56
+     ],
+     "z": 5,
+     "slot": "payments"
+    },
+    {
+     "type": "ticker",
+     "box": [
+      0,
+      0.93,
+      1,
+      0.07
+     ],
+     "z": 9,
+     "slot": "ticker"
+    }
+   ]
+  }
+ }
+}

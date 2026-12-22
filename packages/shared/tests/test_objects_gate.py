@@ -249,6 +249,9 @@ def test_gate_exposes_no_presign_method() -> None:
         # objects with their dates, and an existence check before a write-once copy.
         "list_connection_media",
         "has_object",
+        # m-25388360: a server-side copy inside one tenant (editing an approved Clip makes
+        # a new piece with its own files) — never an overwrite.
+        "copy_object",
     }
     assert not any("presign" in name or "sign" in name for name in surface)
 

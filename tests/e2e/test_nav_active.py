@@ -168,8 +168,17 @@ def test_the_phone_bar_marks_its_cell_or_more(
         bar.locator(f'a[href="{route}"]').click()
         expect(page).to_have_url(_url(app_server, route), timeout=60_000)
         _expect_bottom_lit(page, label)
+        if route == "/create":
+            # A step-by-step screen: its foot takes the bar's place (design-system §4.5),
+            # so the owner leaves it first; the hidden bar still marks «Crear».
+            expect(bar).to_be_hidden()
+            expect(page.locator(".q-step-slot")).to_be_visible()
+            page.go_back()
+            expect(bar).to_be_visible()
     page.goto(f"{app_server}/brand/kit")
     _expect_bottom_lit(page, "Más")
+    # Back right after a page load can land on /login with a live session: a real defect
+    # (m-25384399), about 1 run in 10. The failure is left visible on purpose, no retry.
     page.go_back()
     _expect_bottom_lit(page, "Tu semana")
 
@@ -203,6 +212,9 @@ def test_phone_menu_can_scroll_to_logout(
     page.locator(".q-bottom-more").click()
     menu = page.locator("#q-sidebar")
     expect(menu).to_have_class(re.compile(r"q-mobile-open"))
+    # Opening moves the focus to «Cerrar el menú» a moment later (`FOCUS_DRAWER_CLOSE`),
+    # which scrolls the drawer to the top: scroll after it, as a finger would.
+    expect(menu.locator(".q-rail-close")).to_be_focused()
     # Model the old 100vh extending beneath mobile browser chrome. The dynamic
     # viewport rule must override the component's desktop height declaration.
     menu.evaluate("el => { el.style.height = 'calc(100vh + 100px)'; }")

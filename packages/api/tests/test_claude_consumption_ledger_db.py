@@ -72,7 +72,7 @@ def test_a_booked_call_is_one_row_of_its_business_with_full_provenance(
         assert (row.input_tokens, row.output_tokens) == (1_000, 200)
         assert (row.cache_read_tokens, row.cache_creation_tokens) == (3_000, 500)
         assert row.cost_usd == Decimal("0.000293")  # Numeric(12, 6)
-        assert row.pricing_table_version == "v11"
+        assert row.pricing_table_version == "v13"
         assert row.extra_metadata == {
             "model_revision": "claude-haiku-5-5-20261008",
             "prompt_version": "wa-suggest-1",

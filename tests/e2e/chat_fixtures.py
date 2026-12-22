@@ -688,7 +688,7 @@ def seed_products_and_offer(tenant_id: uuid.UUID, user_id: uuid.UUID) -> None:
                 objective="consideration",
                 topic=SHOP_OFFER_TITLE,
                 platform="instagram",
-                format="post",
+                format="feed_4_5",
                 intent="organic",
                 content_type="promotion",
                 image_route="template_only",

@@ -100,7 +100,7 @@ LAYER_MODEL = ModelConfig("claude-sonnet-5-6", effort="low")
 #: image is offered only the layouts that print a price (m-25042541) — v4, v5 not measured
 LAYER_PROMPT_VERSION = "capa-v5"
 #: The pipeline that writes `piece_layers` rows (`piece_layers.pipeline_version`).
-LAYER_PIPELINE_VERSION = "image-pipeline-layer-v1"
+LAYER_PIPELINE_VERSION = "image-pipeline-layer-v2"
 LAYER_TOOL = "escribir_capa"
 FEATURE = "capa-de-texto"
 #: What one piece may spend on its layer calls, repair and regeneration included [H].
@@ -189,8 +189,13 @@ class BusinessFacts:
         text = getattr(self, kind.value)
         return " ".join(text.split()) if text and text.strip() else None
 
-    def available(self) -> list[InfoKind]:
-        return [kind for kind in InfoKind if self.value(kind)]
+    def available(self, limit: int | None = None) -> list[InfoKind]:
+        """The saved kinds; with `limit`, only those a block of that many characters holds."""
+        return [
+            kind
+            for kind in InfoKind
+            if (value := self.value(kind)) and (limit is None or len(value) <= limit)
+        ]
 
 
 @dataclass(frozen=True)
@@ -504,7 +509,7 @@ def effective_request(request: LayerRequest) -> LayerRequest:
     """A «Información de tu negocio» piece with no saved data could never be valid
     (`info_card` needs at least one block, and none could be offered): it is written as
     «Otra idea» instead, and logged."""
-    if request.piece_type == BUSINESS_INFO and not request.facts.available():
+    if request.piece_type == BUSINESS_INFO and not _offered_kinds(request):
         logger.info("business_info without saved data: written as free_idea")
         return replace(request, piece_type=FREE_IDEA)
     return request
@@ -530,6 +535,17 @@ def _allowed_layouts(request: LayerRequest) -> list[str]:
     return [layout for layout in catalog()["layouts"] if layout in wanted]
 
 
+def _offered_kinds(request: LayerRequest) -> list[InfoKind]:
+    """The data blocks the piece may be offered: those whose value fits the smallest limit
+    among its layouts (a longer one would fail the layer). Claim checks read every value."""
+    limits = [
+        layout["info_value"][request.format][0]
+        for layout_id in _allowed_layouts(request)
+        if request.format in (layout := catalog()["layouts"][layout_id]).get("info_value", {})
+    ]
+    return request.facts.available(min(limits, default=None))
+
+
 def _ideal(limit: int) -> int:
     """The length to write to: two thirds of the slot's maximum."""
     return max(8, (limit * 2) // 3)
@@ -553,7 +569,7 @@ def _limits_text(request: LayerRequest) -> str:
     it has (ideal length and maximum), whether it takes data blocks and a price, and its own
     rule, so a field a layout does not take reads «vacío» (CAPA-002's repairs)."""
     fmt = request.format
-    kinds = {k.value for k in request.facts.available()}
+    kinds = {k.value for k in _offered_kinds(request)}
     priced = any(p.has_price for p in request.products)
     lines = []
     for layout_id in _allowed_layouts(request):
@@ -604,7 +620,7 @@ def _coverage_text(request: LayerRequest) -> str:
     text = f"Es una sola imagen. Diseños posibles, del preferido al último: {', '.join(allowed)}."
     if request.piece_type == BUSINESS_INFO:
         text += " Es «Información de tu negocio»: info_card con los datos guardados."
-    elif request.piece_type == FREE_IDEA and request.facts.available():
+    elif request.piece_type == FREE_IDEA and _offered_kinds(request):
         text += (
             " Si la publicación trata de los datos guardados del negocio, info_card; si es un "
             "aviso sin producto que mostrar, brand_fill."
@@ -613,7 +629,7 @@ def _coverage_text(request: LayerRequest) -> str:
 
 
 def _facts_text(request: LayerRequest) -> str:
-    kinds = request.facts.available()
+    kinds = _offered_kinds(request)
     labels = catalog()["info_blocks"]
     data = (
         "\n".join(f"- {k.value}: «{labels[k.value]['label']}»" for k in kinds)
@@ -701,14 +717,17 @@ _CLAIM_NAMES = {
     "delivery": "delivery",
     "promotion": "a promotion",
     "novelty": "a novelty",
+    "times": "a time or opening hours",
+    "address": "an address",
 }
 
 
 def unsupported_claims(text: str, request: LayerRequest) -> list[str]:
     """What `text` promises — a day, every day, opening hours, a closure, a discount,
-    something free, delivery, a promotion, a novelty — that the piece's context does not
-    state with the same type (days: the same days): «De qué trata la publicación» (topic and
-    scene), the approved hook and invitation, the saved business data. A product name is
+    something free, delivery, a promotion, a novelty, a time, an address — that the piece's
+    context does not state with the same type (days: the same days): «De qué trata la
+    publicación» (topic and scene), the approved hook and invitation, the saved business
+    data. A product name is
     never a claim nor support for one: «Tu Combo Domingo» is no schedule, and a product named
     «Combo Domingo» does not let «Este domingo te esperamos» pass."""
     claims = claims_in(text, product_names=[p.name for p in request.products])
@@ -913,7 +932,7 @@ def write_layers(
     takes_blocks = any(
         catalog()["layouts"][layout].get("info_blocks") for layout in _allowed_layouts(request)
     )
-    kinds = [k.value for k in request.facts.available()] if takes_blocks else []
+    kinds = [k.value for k in _offered_kinds(request)] if takes_blocks else []
     priced = [str(p.product_id) for p in request.products if p.has_price]
     tool = layer_tool(kinds, priced)
     content: list[dict[str, Any]] = []

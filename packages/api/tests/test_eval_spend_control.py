@@ -114,7 +114,7 @@ def test_production_defaults_select_pro_with_the_pinned_pricing() -> None:
     from qualify_api.creative.composition import PRICING_VERSION
 
     # The eval keeps v6; production uses the new immutable table and Pro default.
-    assert PRICING_VERSION == "v11"
+    assert PRICING_VERSION == "v13"
     assert DEFAULT_SEEDREAM_MODEL == PRO
 
 

@@ -25,7 +25,7 @@ atribuir a este modelo.
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |
 | Modelo | `claude-sonnet-5-6`, con razonamiento; el esfuerzo lo fija cada uso |
-| Precio | US$2 de entrada / US$10 de salida por millón; escritura de caché (5 min) US$2,50, lectura US$0,10. Leído el 2026-12-21 en [platform.claude.com/docs/en/about-claude/pricing](https://platform.claude.com/docs/en/about-claude/pricing). `claude_tools.PRICES`, `CACHE_READ_PRICES` y tabla `v11` |
+| Precio | US$2 de entrada / US$10 de salida por millón; escritura de caché (5 min) US$2,50, lectura US$0,10. Leído el 2026-12-21 en [platform.claude.com/docs/en/about-claude/pricing](https://platform.claude.com/docs/en/about-claude/pricing). `claude_tools.PRICES`, `CACHE_READ_PRICES` y tabla `v13` |
 | Datos | Los de cada uso (textos públicos de la cuenta, datos que escribió el dueño, identidad de marca, fotos y documentos que sube). Lo que se publica o envía lo aprueba una persona |
 
 ## Usos

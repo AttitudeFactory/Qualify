@@ -3,8 +3,6 @@
   "sources": {
     "claude-haiku-5-5": "platform.claude.com/docs/en/about-claude/pricing (read 2026-10-25, m-24852539): $0.10 in / $0.50 out, $0.01 cache-read. Added for the consumption ledger (m-24823681).",
     "claude-haiku-4-5": "Same pricing page (read 2026-10-25): $1 in / $5 out, $0.10 cache-read. Added for the consumption ledger (m-24823681).",
-    "claude-sonnet-5-6": "platform.claude.com/docs/en/about-claude/pricing (read 2026-12-21): $2 in / $10 out, $0.10 cache-read, $2.50 5-minute cache-write. v11 = v10 plus claude-sonnet-5-6 and claude-opus-5-6.",
-    "claude-opus-5-6": "platform.claude.com/docs/en/about-claude/pricing (read 2026-12-21): $4 in / $20 out, $0.20 cache-read, $5 5-minute cache-write. The generator's copy model since 2026-12-21; a policy decline is re-run on claude-opus-5-5, claude-opus-5 or claude-opus-4-8, and the served model is what gets priced.",
     "claude-sonnet-5-5": "skill claude-api 2026-10-06: $2 in / $10 out. A copy-model candidate in the Langfuse experiments (2026-10-13). Cache-read $0.10 read on the live pricing page 2026-10-25 (the cached skill said $0.20; the page wins).",
     "claude-sonnet-5": "Same live pricing page (read 2026-10-25): $2 in / $10 out, $0.20 cache-read. Added for the consumption ledger (m-24823681).",
     "claude-opus-5-5": "skill claude-api 2026-10-06 (per-MTok list prices): $4 in / $20 out. Replaces claude-opus-5 as the generator's copy model (2026-10-13). Cache-read $0.20 read on the live pricing page 2026-10-25.",
@@ -35,6 +33,7 @@
     "dola-seedream-5-0-pro-260628": "docs.byteplus.com/en/docs/modelark/model-pricing (Last updated: October 23, 2026; read 2026-10-23; pricing cutoff rechecked 2026-11-10 against current official pages, which disagree between 2.36 and 2.61 million pixels; v8 quotes conservatively at 2.36 million), online inference, Seedream 5.0 pro. Single-image generation: up to 2.36 million pixels (1.5K or lower) USD 0.045 = per_image_1k; more than 2.36 million pixels (2K) USD 0.09 = per_image_2k. Input images (5.0 pro only): first image free, from the second USD 0.003 = per_extra_reference_image. Layer decomposition (pro only): USD 0.0225 up to 2.36 MP / 0.045 above = per_layer_1k / per_layer_2k; each layer, the base image (z_index 0) included, is billed separately at its actual pixel tier, and if any layer fails the whole request fails. Billing is based only on successfully generated images. API: docs.byteplus.com/en/docs/modelark/image-generation-api (Last updated: October 17, 2026): size 1K, 1.5K or 2K; layer_decomposition needs exactly one input image. Added for the m-24849234 eval, which selects v6 explicitly; deliberately NO per_piece unit; production v8 uses size-tier and billable-reference quotes through seedream_image_cost.",
     "dola-seedream-5-0-flash-260915": "Same pricing page (read 2026-10-23): Seedream 5.0 flash USD 0.018 per generated image at every size, input images free. Layer decomposition is offered by the API but left unpriced here on purpose (not read on the sheet): a quote for it must fail.",
     "kawaii-sticker-character": "m-25017372 (founder 2026-11-12, bench STICKERS-KAWAII-001 in docs/modelos-generativos/pruebas.md): v9 = v8 plus `per_sticker_character` on dola-seedream-5-0-pro-260628 = USD 0.045, the quote of ONE «tierno» product character: one image at 1K (<= 2.36 MP, per_image_1k 0.045) from ONE product photo (the first input image is free), no layer decomposition. Measured live: 7 calls, usage.generated_images = 1 each, US$0.045 each. The real cost of each call is still priced from its response with seedream_image_cost (pieces x per_image_1k); a test pins that both agree. The founder confirmed 2026-11-12 (ModelArk > Data Collaboration) that Seedream 5.0 pro does NOT cede data, so the bare model id is allowed for client photos.",
+    "product-cutout": "m-25042551 (ADR 52 2.8, bench RECORTE-003): v11 = v10 plus `per_product_cutout` on dola-seedream-5-0-pro-260628 = USD 0.045, the quote of ONE attempt at cutting out a product photo: one image at 1K (<= 2.36 MP, per_image_1k 0.045) from ONE photo (the first input image is free). The second attempt, with the other key colour, is quoted again on its own row. The real cost is priced from the response with seedream_image_cost; a test pins that both agree. Our cost: it never takes a creation. The second way (Claude outline) is priced by the tokens of claude-sonnet-5-5.",
     "local_video": "EF-06 (m-25026574, decision D3 of the effects epic, 2026-11-14): «Tu video, con efectos» is made in the creative worker from the owner's own videos and photos (prepare, fast motion, still photos, join) with no vendor call — USD 0.00 per second of output. v10 = v9 plus this entry; the day the local render costs something it is a new table."
   },
   "entries": {
@@ -49,18 +48,6 @@
       "per_mtok_out": "5.00",
       "per_mtok_cache_read": "0.10",
       "per_mtok_cache_write": "1.25"
-    },
-    "claude-sonnet-5-6": {
-      "per_mtok_in": "2.00",
-      "per_mtok_out": "10.00",
-      "per_mtok_cache_read": "0.10",
-      "per_mtok_cache_write": "2.50"
-    },
-    "claude-opus-5-6": {
-      "per_mtok_in": "4.00",
-      "per_mtok_out": "20.00",
-      "per_mtok_cache_read": "0.20",
-      "per_mtok_cache_write": "5.00"
     },
     "claude-sonnet-5-5": {
       "per_mtok_in": "2.00",
@@ -180,7 +167,8 @@
       "per_extra_reference_image": "0.003",
       "per_layer_1k": "0.0225",
       "per_layer_2k": "0.045",
-      "per_sticker_character": "0.045"
+      "per_sticker_character": "0.045",
+      "per_product_cutout": "0.045"
     },
     "dola-seedream-5-0-flash-260915": {
       "per_piece": "0.018",

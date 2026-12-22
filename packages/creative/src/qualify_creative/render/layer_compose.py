@@ -36,7 +36,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from typing import Any, Literal
 
@@ -249,6 +249,19 @@ def build_layer_props(
     }
 
 
+#: how many failed jobs of the same still `renew_failed` steps over before giving up
+_MAX_RENEWALS = 20
+
+
+def _failed_before(job: Any, port: str) -> bool:
+    """A record of an earlier run that did not finish (the service keeps it 24 h): a job just
+    submitted is never answered as failed. A refusal is not one: the layer itself is at fault."""
+    if job.status not in (JobStatus.FAILED, JobStatus.CANCELLED):
+        return False
+    state = job.outputs.get(port)
+    return not (state and (state.refusal or state.failure_reason == "invalid_parameters"))
+
+
 def compose_layer(
     client: RemotionRenderClient,
     request: LayerComposeRequest,
@@ -256,6 +269,7 @@ def compose_layer(
     read_media: MediaReader,
     store: StillStore | None = None,
     timeout_seconds: float = 180.0,
+    renew_failed: bool = False,
 ) -> ComposedStill:
     """Upload the base and the logo, submit the one-port job, wait, download the PNG, and
     hand back the still with the layout actually rendered. A failed render raises
@@ -268,18 +282,26 @@ def compose_layer(
     resolved title face the layer stage was given (``BrandKit.typeface``: the heading face,
     else the body one). The render applies the catalog's ``script_title`` limit by that
     family; send another one and Python accepts a script ``plate`` title the render refuses
-    (or the other way round)."""
+    (or the other way round).
+
+    ``renew_failed``: for a caller that keeps no attempt count — when the service answers with
+    an earlier failed or cancelled job of this still, submit it under the next attempt. A
+    running or completed one is still taken as it is."""
     photo_ref = _upload(client, request.base_key, read_media) if request.base_key else None
     logo_ref = _upload(client, request.logo_key, read_media) if request.logo_key else None
-    job_id = request.job_id()
-    props = build_layer_props(request, photo_ref=photo_ref, logo_ref=logo_ref)
-    job = client.render(
-        job_id=job_id,
-        template_id=TEMPLATE_ID,
-        version=TEMPLATE_VERSION,
-        props=props,
-        outputs=[request.port],
-    )
+    last_attempt = request.attempt + (_MAX_RENEWALS if renew_failed else 0)
+    while True:
+        job_id = request.job_id()
+        job = client.render(
+            job_id=job_id,
+            template_id=TEMPLATE_ID,
+            version=TEMPLATE_VERSION,
+            props=build_layer_props(request, photo_ref=photo_ref, logo_ref=logo_ref),
+            outputs=[request.port],
+        )
+        if request.attempt >= last_attempt or not _failed_before(job, request.port):
+            break
+        request = replace(request, attempt=request.attempt + 1)
     if not job.status.terminal:
         job = client.wait(job_id, timeout_seconds=timeout_seconds)
     state = job.outputs.get(request.port)

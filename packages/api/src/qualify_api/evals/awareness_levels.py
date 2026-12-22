@@ -60,7 +60,7 @@ from qualify_api.claude_tools import (
 #: The commit before the change (main at a6667370): what «baseline» means here.
 BASELINE_REF = "a6667370"
 #: The versioned price sheet every cost here is computed with.
-PRICING_VERSION = "v11"
+PRICING_VERSION = "v13"
 JUDGE_CONFIG = ModelConfig("claude-haiku-5-5", "low")
 JUDGE_TOOL = "calificar_ideas"
 JUDGE_MAX_TOKENS = 6000

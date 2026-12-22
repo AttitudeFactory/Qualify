@@ -111,7 +111,7 @@ _OWNER_CONNECT_KEYS = (
     "account_kind",
     "has_maps",
 )
-#: Progress flags only an owner's choice sets («No tengo redes», «Usar mi foto de perfil»).
+#: Progress flags only an owner's choice sets («No tengo redes», «Sí, es mi logo»).
 _OWNER_PROGRESS_FLAGS = ("started_without_socials", "logo_from_profile")
 #: The logo brief's answers (the avatar's reserved key is not the owner's).
 _OWNER_BRIEF_KEYS = ("style", "feeling", "references")
@@ -318,14 +318,12 @@ def approved_connect(
     progress = _progress(connect) or {}
     progress.setdefault("flow", RESUME_FLOW)
     progress["completed"] = False
-    if (
-        palette_colours(proposal)
-        and proposal.get("profile", {}).get("use_profile_logo") is not False
-    ):
-        # the picture's colours are the palette: the picture is the logo, as
-        # «Usar mi foto de perfil» does in the wizard
+    profile = proposal.get("profile", {})
+    used = profile.get("use_profile_logo")
+    if used is not False and (profile.get("pic_key") or palette_colours(proposal)):
+        progress["profile_pic_is_real"] = True  # it can still be asked about
+    if used is True:  # the owner said it is their logo (m-25195038), never assumed
         progress["logo_from_profile"] = True
-        progress["profile_pic_is_real"] = True
     out[PROGRESS_KEY] = progress
     out[PREFILL_KEY] = decided(connect[PREFILL_KEY], STATE_APPROVED, user_id, now)
     return out
@@ -470,7 +468,10 @@ def _decide(
             row.connect = approved_connect(connect, proposal, user_id, now)
             row.profile = approved_profile(tenant_id, brand_id, proposal["profile"])
             colours = palette_colours(proposal)
-            if colours:
+            # the owner's own picks, or the picture they said is their logo (m-25195038)
+            confirmed = proposal["profile"].get("use_profile_logo") is True
+            owner_picked = (proposal["palette"] or {}).get("logo_source") == "owner"
+            if colours and (confirmed or owner_picked):
                 _set_palette(session, tenant_id, brand_id, kit, colours)
         else:
             row.connect = {
