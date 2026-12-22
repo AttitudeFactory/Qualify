@@ -483,6 +483,13 @@ class BrandStyleRounds:
             newest=last.id if last is not None else None,
         )
 
+    def failed_photos(self, tenant_id: UUID, brand_id: UUID) -> frozenset[str]:
+        """The photos (`media_id`) of every round that failed for its photo: never proposed to
+        the owner again."""
+        with self._repo.on_brand(tenant_id, brand_id) as tx:
+            failed = [r for r in tx.rounds if r.problem == PROBLEM_PHOTO]
+        return frozenset(p.media_id for r in failed for p in samples.request_photos(r.inputs))
+
     def _require_on(self, tenant_id: UUID) -> None:
         if not self._enabled(tenant_id):
             raise StylesOff()

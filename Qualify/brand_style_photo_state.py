@@ -91,8 +91,9 @@ class StylePhotoSteps(rx.State, mixin=True):
     _confirmed: str = ""
     #: the product created for it, out of the catalogue until it has its photo
     _made: str = ""
-    #: the picked photo once it is in the catalogue: trying again does not add it twice
-    _draft_media: str = ""
+    #: the picked photo once it is in the catalogue, by product: trying again, or going to
+    #: another product and back, does not add it twice
+    _draft_media: dict[str, str] = {}
     #: one per upload: a late one never answers for another
     _upload: int = 0
     _photo_tries: int = 0
@@ -163,7 +164,8 @@ class StylePhotoSteps(rx.State, mixin=True):
         self._forget_draft()
 
     def _forget_draft(self) -> None:
-        self.draft = self._confirmed = self._made = self._draft_media = ""
+        self.draft = self._confirmed = self._made = ""
+        self._draft_media = {}
 
     def _clear_steps(self) -> None:
         """Over, or another business: nothing of the photo stays."""
@@ -189,7 +191,7 @@ class StylePhotoSteps(rx.State, mixin=True):
         self.photo, self.products = needs.photo, needs.products
         self.whatsapp, self.currency = needs.whatsapp, needs.currency
         if not self.is_new_product and self.product_choice not in {p.id for p in needs.products}:
-            self.product_choice = self._draft_media = ""
+            self.product_choice = ""
 
     async def _read_needs(self, tenant_id: UUID, *, renew: bool = False, first: str = "") -> bool:
         """False when they could not be read, or the business is another one now."""
@@ -428,9 +430,7 @@ class StylePhotoSteps(rx.State, mixin=True):
     def set_product_choice(self, value: str) -> None:
         if self.busy or (value != vm.NEW and value not in {p.id for p in self.products}):
             return
-        if value != self.product_choice:
-            self.product_choice = value
-            self._made = self._draft_media = ""
+        self.product_choice = value  # what was saved for a new one stays for when it is chosen
         self._say_nothing()
 
     @rx.event
@@ -489,7 +489,11 @@ class StylePhotoSteps(rx.State, mixin=True):
             self.busy, self.notice = True, ""
             new = self.is_new_product
             product_id = self._made if new else self.product_choice
-            media_id, draft, currency = self._draft_media, self.draft, self.currency
+            media_id, draft, currency = (
+                self._draft_media.get(product_id, ""),
+                self.draft,
+                self.currency,
+            )
         problem = ""
         try:
             if not product_id:
@@ -513,7 +517,7 @@ class StylePhotoSteps(rx.State, mixin=True):
                 async with self:
                     if self._tenant != str(tenant_id):
                         return
-                    self._draft_media = media_id
+                    self._draft_media = {**self._draft_media, product_id: media_id}
             if new:
                 await asyncio.to_thread(
                     provider.show_product,
@@ -543,7 +547,9 @@ class StylePhotoSteps(rx.State, mixin=True):
                 self.busy, self.form_error = False, problem
                 if problem == vm.PRODUCT_GONE:
                     self.products = [p for p in self.products if p.id != product_id]
-                    self.product_choice = self._made = self._draft_media = ""
+                    self.product_choice = ""
+                    if product_id == self._made:
+                        self._made = ""
             return
         for event in await self._ask(tenant_id, login, seen, photo=(media_id, "")):
             yield event

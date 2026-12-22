@@ -67,7 +67,7 @@ def load_screen(tenant_id: UUID, *, card: bool = False) -> vm.Screen:
 def read_needs(tenant_id: UUID, *, renew: bool = False, first: str = "") -> vm.Needs:
     """The photo to ask about, the products to choose from and what a new one implies. `renew`:
     with new addresses, when the browser could not load the photo. `first`: the photo that is
-    being asked about, before any other while it is there."""
+    being asked about, before any other while it is there. Never one a round failed for."""
     from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
     from qualify_api.connections.models import SocialConnection  # noqa: PLC0415
     from sqlalchemy import select  # noqa: PLC0415
@@ -99,6 +99,7 @@ def _catalog_photo(
     """The photo a round would put first, if the owner says yes: one already cut out, then one
     with a price, in the catalogue's order. One saved without its size goes last."""
     usable = {str(i) for i in samples.still_usable(material, (p.media_id for p in material.photos))}
+    usable -= BrandStyleRounds().failed_photos(tenant_id, brand_id)
     ranked = sorted(
         (p for p in material.photos if p.media_id in usable),
         key=lambda p: (p.media_id != first, p.width is None, p.cut is None, not p.price),

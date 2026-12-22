@@ -536,27 +536,41 @@ def _list(title: str, items: tuple[str, ...]) -> tuple[rx.Component, rx.Componen
     )
 
 
+def _room(most: str, least: str, rest: str) -> rx.Var[str]:
+    """How high the photo is: what the window leaves once everything the owner reads before
+    saying yes (`rest`, plus the notice when there is one) is above the foot."""
+
+    def height(taken: str) -> str:
+        left = f"calc(100dvh - {taken} - env(safe-area-inset-bottom, 0px))"
+        return f"max({least}, min({most}, {left}))"
+
+    return rx.cond(S.photo_error != "", height(f"{rest} - 5.25rem"), height(rest))
+
+
 def _whole(
-    src: rx.Var, key: rx.Var[str], alt: str | rx.Var[str], *, height: str = "min(45vh, 24rem)"
+    src: rx.Var, key: rx.Var[str], alt: str | rx.Var[str], *, height: rx.Var[str] | None = None
 ) -> rx.Component:
     """A photo, never cropped: what is outside the frame is what the owner has to see."""
-    return media_thumb(
+    if height is None:
+        height = _room("24rem", "8.75rem", "33.5rem")
+    picture = media_thumb(
         src,
         has=key != "",
         width="100%",
-        height=height,
+        height="100%",
         fit="contain",
         alt=alt,
         on_load=S.photo_loaded(key),
         on_error=S.photo_failed(key),
     )
+    return rx.box(picture, width="100%", height=height)
 
 
 def _catalog_picture() -> rx.Component:
     """The photo as a round would use it: with an approved cutout, a round draws with that one
     and with the whole photo, so both are looked at."""
     photo = S.photo
-    side = "min(30vh, 16rem)"  # two in a row on a phone: narrower, so lower
+    side = _room("min(30vh, 16rem)", "7rem", "35.25rem")  # two in a row: narrower, so lower
 
     def labelled(label: str, picture: rx.Component) -> rx.Component:
         return rx.vstack(
@@ -591,8 +605,8 @@ def _catalog_picture() -> rx.Component:
     )
 
 
-def _step_note(text: rx.Var[str], tone: str = "warn") -> rx.Component:
-    return rx.box(rx.cond(text != "", callout(text, tone)), role="alert", width="100%")
+def _step_note(text: rx.Var[str], tone: str = "warn", **props: Any) -> rx.Component:
+    return rx.box(rx.cond(text != "", callout(text, tone)), role="alert", width="100%", **props)
 
 
 def _check_body(
@@ -600,8 +614,13 @@ def _check_body(
 ) -> rx.Component:
     opened = S.photo_error != vm.PHOTO_UNREADABLE
     return rx.vstack(
-        _line(said),
-        _step_note(S.photo_error),
+        # the notice's box is always there (it is read when it changes), without a gap of its own
+        rx.vstack(
+            _line(said),
+            _step_note(S.photo_error, padding_top=rx.cond(S.photo_error != "", "0.75rem", "0")),
+            spacing="0",
+            width="100%",
+        ),
         # without a picture to look at, «usar otra» is what the owner has to find
         rx.cond(opened, rx.box(picture, width="100%", max_width="32rem")),
         under,
@@ -618,7 +637,7 @@ def _check_body(
             width=rx.breakpoints(initial="100%", sm="auto"),
             **_BIG,
         ),
-        spacing="4",
+        spacing="3",
         width="100%",
         align_items="start",
     )
@@ -752,7 +771,14 @@ def _steps() -> rx.Component:
     later = rx.redirect(vm.HOME_ROUTE)
 
     def foot(label: str | None, on_primary: Any = None, **props: Any) -> rx.Component:
-        return step_foot(label, step=S.step_no, on_primary=on_primary, on_later=later, **props)
+        return step_foot(
+            label,
+            step=S.step_no,
+            on_primary=on_primary,
+            on_later=later,
+            class_name="q-step-foot--even",
+            **props,
+        )
 
     return step_frame(
         _step_note(S.notice, "error"),

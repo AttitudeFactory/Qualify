@@ -291,6 +291,33 @@ def test_a_retry_never_draws_what_the_owner_has_not_seen(
     assert now.media_id == other.media_id and now.cut_id
 
 
+def test_a_photo_a_round_failed_for_is_never_proposed_again(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not even when the photo chosen instead leaves the catalogue before the next try."""
+    monkeypatch.setattr(provider, "cut_view_path", lambda *_key: "/r2seasonal/cut")
+    bad, other = samples.read_material(TENANT, brand).photos[:2]
+    assert provider.read_needs(TENANT).photo.media_id == bad.media_id
+    seen = ""
+    for photo, reason in ((bad, rounds.PHOTO_TOO_SMALL), (other, rounds.NOT_STARTED)):
+        provider.ask_round(TENANT, seen=seen, auth_user_id="", photo=(photo.media_id, ""))
+        seen = provider.load_screen(TENANT).seen
+        rounds_db.REPO.settle(
+            TENANT, UUID(seen), status="failed", reason=reason, at=datetime.now(UTC)
+        )
+        # the newest round failed for something else: the other photo is still a good one
+        assert provider.read_needs(TENANT, first=bad.media_id).photo.media_id == other.media_id
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text("UPDATE brand_products SET is_active = false WHERE id = :p"),
+            {"p": other.product_id},
+        )
+    with pytest.raises(rounds.PhotoRefused):
+        provider.ask_round(TENANT, seen=seen, auth_user_id="", photo=(other.media_id, ""))
+    needs = provider.read_needs(TENANT)
+    assert needs.photo.media_id == "" and len(needs.products) == 1
+
+
 def test_a_picked_photo_becomes_a_product_and_the_main_photo_of_the_round(
     brand: UUID, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

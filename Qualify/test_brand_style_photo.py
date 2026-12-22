@@ -341,6 +341,32 @@ async def test_trying_again_uses_the_product_that_was_created(world: _Photos) ->
     assert len({call[3] for call in world.asked}) == 1 and world.state.preparing
 
 
+@pytest.mark.parametrize("between", [False, True], ids=["new again", "another and back"])
+async def test_the_new_product_that_was_not_saved_is_used_when_it_is_chosen_again(
+    world: _Photos, between: bool
+) -> None:
+    world.needs = vm.Needs(products=[_PRODUCT])
+    await world.to_product()
+    world.do("set_new_name", "Shawarma mixto")
+    world.show_failure = RuntimeError("database")
+    await world.prepare()
+    made = str(UUID(int=1))
+    assert world.saved[1:] == [("photo", made)] and world.state.form_error
+    if between:
+        world.do("set_product_choice", _PRODUCT.id)
+        world.failure = RuntimeError("database")
+        await world.prepare()
+        assert world.saved[2:] == [("photo", _PRODUCT.id)]  # its own copy, not the other's
+        assert world.asked[-1][3] == (str(UUID(int=903)), "")
+    world.do("set_product_choice", vm.NEW)
+    world.show_failure = world.failure = None
+    await world.prepare()
+    assert [one[0] for one in world.saved].count("product") == 1
+    assert [one for one in world.saved if one == ("photo", made)] == [("photo", made)]
+    assert world.saved[-1][:2] == ("shown", made)
+    assert world.asked[-1][3] == (str(UUID(int=902)), "") and world.state.preparing
+
+
 async def test_a_product_of_the_owner_gets_the_photo(world: _Photos) -> None:
     world.needs = vm.Needs(products=[_PRODUCT], whatsapp=True)
     await world.to_product()
@@ -465,6 +491,16 @@ async def test_after_a_round_failed_for_its_photo_another_is_asked_for(world: _P
     world.needs = vm.Needs(photo=_PHOTO)
     await world.run("load")
     assert world.step == vm.STEP_PICK and world.state.photo_note
+
+
+async def test_a_failed_photo_that_changed_is_not_the_one_shown(world: _Photos) -> None:
+    world.options = _options(_proposals(), failed=_round("failed", reason=rounds.PROBLEM_PHOTO))
+    await world.run("load")
+    world.do("open_ask")
+    world.failure = rounds.PhotoChanged(_PHOTO.media_id)
+    await world.ask()
+    assert world.step == vm.STEP_PICK
+    assert world.state.photo_error == "" and world.state.photo_note  # what was wrong with it
 
 
 async def test_with_options_the_photo_is_asked_for_over_them(world: _Photos) -> None:

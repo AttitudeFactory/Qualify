@@ -674,7 +674,10 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 # back to «¿Se ve bien tu producto?», whatever was tapped. A picked photo is in
                 # the catalogue with its product by now: nothing of it is asked for, or saved, twice
                 self._clear_steps()
-                self.checking, self.photo_error = True, photo_problem
+                self.checking = True
+                # what is said of a photo that is not offered again is not said of another
+                same = changed in ("", self.photo.media_id)
+                self.photo_error = photo_problem if same else ""
                 if self.kind == vm.OPTIONS:
                     self.asking = True
                 elif self.kind not in vm.ASKS_PHOTO:

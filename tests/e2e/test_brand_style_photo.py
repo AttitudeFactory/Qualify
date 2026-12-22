@@ -63,6 +63,44 @@ def test_yes_to_the_photo_of_the_catalogue(app_server: str, signed_up_page, widt
     assert count_rounds(tenant) == 1 and saved(tenant, "product_media_cutouts") == 0
 
 
+#: what the owner reads before saying yes, against the foot, and the foot's side margins
+_ABOVE = """() => {
+    const box = (e) => e.getBoundingClientRect();
+    const foot = document.querySelector('.q-step-foot');
+    const body = document.querySelector('.q-step-body');
+    const yes = box(foot.querySelector('.q-step-primary'));
+    const pictures = [...body.querySelectorAll('img')];
+    return {
+        foot: box(foot).top,
+        head: box(document.querySelector('.q-step-head')).bottom,
+        points: [...body.querySelectorAll('li')].map((e) => box(e).bottom),
+        pictures: pictures.map((e) => [box(e).top, box(e).bottom, getComputedStyle(e).objectFit]),
+        margins: [yes.left - box(foot).left, box(foot).right - yes.right],
+    };
+}"""
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["one photo", "two images"])
+def test_what_to_check_is_read_above_the_button(app_server: str, signed_up_page, cut: bool) -> None:  # noqa: ANN001
+    page = signed_up_page
+    tenant = _open(app_server, page, 375)
+    if cut:
+        show_photos(tenant, OBJECTS_DIR, cut=True)
+        page.reload()
+    expect(page.get_by_role("button", name="Sí, preparar mis opciones")).to_be_enabled()
+    for width, height, points in ((375, 812, 3), (360, 640, 1)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(400)
+        at = page.evaluate(_ABOVE)
+        assert len(at["points"]) == 3 and at["points"][points - 1] <= at["foot"]
+        assert len(at["pictures"]) == (2 if cut else 1)
+        for top, bottom, fit in at["pictures"]:
+            assert at["head"] <= top and bottom <= at["foot"]
+            assert fit == "contain" and bottom - top >= 100
+        assert abs(at["margins"][0] - at["margins"][1]) <= 1
+        assert page.evaluate(_SIDEWAYS) <= 0
+
+
 def test_a_photo_cut_out_meanwhile_is_shown_before_it_is_used(
     app_server: str, signed_up_page
 ) -> None:  # noqa: ANN001
