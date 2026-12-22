@@ -27,6 +27,7 @@ from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
 from qualify_api.webhooks.repository import STATUS_PROCESSED, ClaimedEvent
 from qualify_api.whatsapp.client import BusinessPublicKey, WhatsAppApiError
+from qualify_api.whatsapp.flow_alerts import FlowAlerts
 from qualify_api.whatsapp.flow_keys import (
     FlowKeyBusy,
     FlowKeyNotFound,
@@ -454,6 +455,7 @@ async def test_an_alert_on_a_shared_waba_covers_each_tenant_and_a_retry_only_the
         repo=PostgresFlowStatusRepository(),
         waba_tenants=tenants_of_waba,
         reupload_keys=service.reupload_for_alert,
+        alerts=FlowAlerts(channel=lambda: None),
     )
     event = ClaimedEvent(
         id=uuid4(),

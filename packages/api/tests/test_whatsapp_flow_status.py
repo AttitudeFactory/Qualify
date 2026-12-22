@@ -60,6 +60,21 @@ class _Keys:
         return 1
 
 
+class _Alerts:
+    """`FlowAlerts` with nothing to tell; the real one is covered in test_whatsapp_flow_alerts*."""
+
+    def __init__(self, delivered: bool | None = None) -> None:
+        self.delivered = delivered
+        self.told: list[bool | None] = []
+
+    def record(self, event: ClaimedEvent, update: Any) -> Any:
+        return None if self.delivered is None else object()
+
+    def tell_team(self, alert: Any, *, key_uploaded: bool | None) -> bool:
+        self.told.append(key_uploaded)
+        return bool(self.delivered)
+
+
 def _event(fixture: str, *, value: dict[str, Any] | None = None) -> ClaimedEvent:
     body = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
     (entry,) = body["entry"]
@@ -88,7 +103,11 @@ def _resolved(waba_id: str) -> PhoneResolution:
 async def test_throttled_then_blocked_and_a_replay_changes_nothing() -> None:
     repo = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"})
     handler = flow_status_handler(
-        resolve=_resolved, repo=repo, waba_tenants=lambda _: [TENANT], reupload_keys=_Keys()
+        resolve=_resolved,
+        repo=repo,
+        waba_tenants=lambda _: [TENANT],
+        reupload_keys=_Keys(),
+        alerts=_Alerts(),
     )
     throttled = _event("whatsapp_flows_status_throttled_doc.json")
 
@@ -104,7 +123,11 @@ async def test_throttled_then_blocked_and_a_replay_changes_nothing() -> None:
 async def test_a_late_creation_event_never_rolls_back_to_draft() -> None:
     repo = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"})
     handler = flow_status_handler(
-        resolve=_resolved, repo=repo, waba_tenants=lambda _: [TENANT], reupload_keys=_Keys()
+        resolve=_resolved,
+        repo=repo,
+        waba_tenants=lambda _: [TENANT],
+        reupload_keys=_Keys(),
+        alerts=_Alerts(),
     )
     created = {"event": "FLOW_STATUS_CHANGE", "flow_id": FLOW_ID, "new_status": "DRAFT"}
     event = _event("whatsapp_flows_status_throttled_doc.json", value=created)
@@ -137,7 +160,11 @@ def _alert(*error_types: str, **overrides: Any) -> ClaimedEvent:
 async def test_other_alerts_are_processed_and_change_nothing(event: ClaimedEvent) -> None:
     repo, keys = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"}), _Keys()
     handler = flow_status_handler(
-        resolve=_resolved, repo=repo, waba_tenants=lambda _: [TENANT], reupload_keys=keys
+        resolve=_resolved,
+        repo=repo,
+        waba_tenants=lambda _: [TENANT],
+        reupload_keys=keys,
+        alerts=_Alerts(),
     )
     assert (await handler(event)).status == STATUS_PROCESSED
     assert (repo.calls, keys.calls) == (0, [])
@@ -156,7 +183,11 @@ async def test_other_alerts_are_processed_and_change_nothing(event: ClaimedEvent
 async def test_a_public_key_alert_uploads_the_key_again_once(event: ClaimedEvent) -> None:
     repo, keys = _Repo({(TENANT, WABA, FLOW_ID): "PUBLISHED"}), _Keys()
     handler = flow_status_handler(
-        resolve=_resolved, repo=repo, waba_tenants=lambda _: [TENANT], reupload_keys=keys
+        resolve=_resolved,
+        repo=repo,
+        waba_tenants=lambda _: [TENANT],
+        reupload_keys=keys,
+        alerts=_Alerts(),
     )
     assert (await handler(event)).status == STATUS_PROCESSED
     assert keys.calls == [(TENANT, WABA, event.id)]
@@ -168,10 +199,34 @@ async def test_a_failed_reupload_is_left_for_the_queue_to_retry() -> None:
         raise RuntimeError("meta down")
 
     handler = flow_status_handler(
-        resolve=_resolved, repo=_Repo({}), waba_tenants=lambda _: [TENANT], reupload_keys=down
+        resolve=_resolved,
+        repo=_Repo({}),
+        waba_tenants=lambda _: [TENANT],
+        reupload_keys=down,
+        alerts=_Alerts(),
     )
     with pytest.raises(RuntimeError, match="meta down"):
         await handler(_event(KEY_ALERT))
+
+
+@pytest.mark.parametrize("delivered", [True, False])
+async def test_the_team_hears_whether_the_key_went_up_and_a_lost_notice_is_retried(
+    delivered: bool,
+) -> None:
+    alerts, keys = _Alerts(delivered), _Keys()
+    handler = flow_status_handler(
+        resolve=_resolved,
+        repo=_Repo({}),
+        waba_tenants=lambda _: [TENANT],
+        reupload_keys=keys,
+        alerts=alerts,
+    )
+    if delivered:
+        assert (await handler(_event(KEY_ALERT))).status == STATUS_PROCESSED
+    else:
+        with pytest.raises(RuntimeError, match="did not take the alert"):
+            await handler(_event(KEY_ALERT))
+    assert (alerts.told, len(keys.calls)) == ([True], 1)
 
 
 @pytest.mark.parametrize(
@@ -189,6 +244,7 @@ async def test_unresolved_waba_writes_nothing(outcome, expected) -> None:
         repo=repo,
         waba_tenants=lambda _: [],
         reupload_keys=keys,
+        alerts=_Alerts(),
     )
     assert (await handler(_event("whatsapp_flows_status_blocked_doc.json"))).status == expected
     assert (await handler(_event(KEY_ALERT))).status == STATUS_ORPHAN
@@ -197,7 +253,11 @@ async def test_unresolved_waba_writes_nothing(outcome, expected) -> None:
 
 async def test_off_contract_is_dead_and_other_fields_unsupported() -> None:
     handler = flow_status_handler(
-        resolve=_resolved, repo=_Repo({}), waba_tenants=lambda _: [TENANT], reupload_keys=_Keys()
+        resolve=_resolved,
+        repo=_Repo({}),
+        waba_tenants=lambda _: [TENANT],
+        reupload_keys=_Keys(),
+        alerts=_Alerts(),
     )
     dead = await handler(_event("whatsapp_flows_status_blocked_doc.json", value={"x": 1}))
     assert (dead.status, dead.error) == (STATUS_DEAD, "contract_violation")
