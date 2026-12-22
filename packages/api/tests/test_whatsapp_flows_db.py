@@ -35,6 +35,7 @@ from qualify_api.whatsapp.flows import (
     RecentSend,
     has_order_flow,
     list_order_flows,
+    load_flow_spec,
     load_order_flow_for_phone,
 )
 from qualify_api.whatsapp.models import WhatsAppOutboxItem, WhatsAppPhoneNumber
@@ -620,6 +621,16 @@ def test_replaced_by_cannot_point_at_another_tenant(seeded) -> None:
                 ),
                 {"other": theirs.id, "id": mine.id},
             )
+
+
+def test_the_spec_of_a_flow_is_read_only_as_its_tenant(seeded) -> None:
+    spec = {"spec_version": 1, "screens": []}
+    record = PostgresFlowRepository().save(
+        _flow(TENANT, seeded["waba_a"], spec=spec, spec_hash="h" * 64, spec_version=1)
+    )
+
+    assert load_flow_spec(TENANT, record.id) == (spec, "h" * 64)
+    assert load_flow_spec(OTHER_TENANT, record.id) is None
 
 
 def test_take_over_marks_the_previous_form_and_lookup_prefers_the_new_one(seeded) -> None:

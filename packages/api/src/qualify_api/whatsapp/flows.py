@@ -947,6 +947,17 @@ def has_order_flow(tenant_id: UUID, phone_number_row_id: UUID) -> bool:
         return find_order_flow(session, phone_number_row_id=phone_number_row_id) is not None
 
 
+def load_flow_spec(tenant_id: UUID, flow_id: UUID) -> tuple[Any, str | None] | None:
+    """The production `flow_spec_loader` of the WA-07 handler (m-25379646): the stored
+    `(spec, spec_hash)` of the Flow a signed `flow_token` names, whatever its status, read
+    as the token's tenant (RLS)."""
+    with tenant_session(tenant_id) as session:
+        row = session.execute(
+            select(WhatsAppFlow.spec, WhatsAppFlow.spec_hash).where(WhatsAppFlow.id == flow_id)
+        ).first()
+    return None if row is None else (row.spec, row.spec_hash)
+
+
 def load_order_flow_for_phone(phone_number_row_id: UUID) -> OrderFlowRef | None:
     """The production `flow_loader` of the WA-07 handler, as `qualify_webhook_worker`
     (the column grants of migration 0198)."""
