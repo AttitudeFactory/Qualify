@@ -1,5 +1,5 @@
 """«Usar mi foto» references the owner's photo, and the photo cannot go while a piece uses it
-(m-25017286, ADR 49 §2.6, migration 0198).
+(m-25017286, ADR 49 §2.6, migration 0200).
 
 - `resolve_own_photo` — the reference (`p:<product_media id>` / `n:<business_media id>`, the
   `gallery_piece.py` format) of the photo a piece was asked to use, from its file key: a
@@ -11,9 +11,9 @@
   yet approved already holds its photo, 6a). It locks the medium row `FOR KEY SHARE` (the
   key does) and refuses a medium that is gone or tombstoned (`OwnPhotoGone`).
 - `holders` / `held_by_style` / `in_use_text` — who holds a medium (publications, or the
-  brand's style since 0199), as `media_ref_holders` (the one rule, in the database) says,
+  brand's style since 0201), as `media_ref_holders` (the one rule, in the database) says,
   and the sentence the owner reads when «Quitar» is refused.
-- `is_in_use_refusal` — whether a database error is the 0198 trigger's refusal.
+- `is_in_use_refusal` — whether a database error is the 0200 trigger's refusal.
 
 Everything runs through `tenant_session`: another business's medium matches nothing.
 """
@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 from qualify_api.creative import models as orm
 from qualify_api.creative.brand_references import BrandReferenceError
 
-#: The constraint name the 0198 trigger raises with (SQLSTATE 23001).
+#: The constraint name the 0200 trigger raises with (SQLSTATE 23001).
 IN_USE_CONSTRAINT = "piece_media_refs_in_use"
 #: `media_ref_holders` kinds.
 BUSINESS = "business"
@@ -236,7 +236,7 @@ def in_use_text(found: Sequence[MediaHolder], *, video: bool = False, style: boo
 
 
 def is_in_use_refusal(exc: BaseException) -> bool:
-    """Whether `exc` (a SQLAlchemy `DBAPIError` or the driver's error) is the 0198
+    """Whether `exc` (a SQLAlchemy `DBAPIError` or the driver's error) is the 0200
     trigger's refusal."""
     orig = getattr(exc, "orig", exc)
     diag = getattr(orig, "diag", None)

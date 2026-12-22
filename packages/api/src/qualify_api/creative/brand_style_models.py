@@ -1,5 +1,5 @@
 """ORM models of the brand's style (ADR 52 §2.1, §2.4). DDL, keys, RLS and grants are
-migration 0199's; these mirror the columns for typed access through `tenant_session`."""
+migration 0201's; these mirror the columns for typed access through `tenant_session`."""
 
 from __future__ import annotations
 

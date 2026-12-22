@@ -1,7 +1,7 @@
 """The brand's style: immutable versions, rounds, favorites, active pointer and log (m-25192165)
 
-Revision ID: 0199
-Revises: 0198
+Revision ID: 0201
+Revises: 0200
 Create Date: 2026-12-21
 
 ADR 52 §2.1 and §2.4 (`docs/adr-52-estilo-de-marca-versionado.md`). Six tables, each with
@@ -23,12 +23,12 @@ point at another brand's version, and `brand_id` → `brands (id, tenant_id)` is
   media keys are `(id, tenant_id, brand_id)` (the UNIQUE they need is added to both media
   tables), so a style can never lock another brand's photo, not even of the same business.
 
-**The delete lock** (ADR 52 §2.4) is the one of 0198: `media_ref_holders` gains a
+**The delete lock** (ADR 52 §2.4) is the one of 0200: `media_ref_holders` gains a
 `brand_style` branch and the triggers stay as they are. A version holds its media while it is
 the brand's active one or a favorite (`brand_style_version_holds_media`), read when asked, so
 a released version frees the medium at once and no job has to delete references. The third
 case of the ADR, a version pinned by a piece, does not exist yet: m-25192166 adds
-`piece_layers.style_version_id` and must add it to that function. As in 0198, the media keys
+`piece_layers.style_version_id` and must add it to that function. As in 0200, the media keys
 are `ON DELETE CASCADE` (the triggers are the last line), not the ADR's `RESTRICT`.
 
 **Deleting a brand** cascades to its `business_media` before it reaches the style tables, so
@@ -39,7 +39,7 @@ refused whoever asks, as for a piece's photo.
 Grants: `qualify_admin` SELECT on the six; `qualify_app` as each table says above. Nothing for
 the workers: a queue job's subject is read tenant-side.
 
-Downgrade restores the 0198 `media_ref_holders` and drops the six tables and the two UNIQUE
+Downgrade restores the 0200 `media_ref_holders` and drops the six tables and the two UNIQUE
 constraints.
 """
 
@@ -47,8 +47,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0199"
-down_revision = "0198"
+revision = "0201"
+down_revision = "0200"
 branch_labels = None
 depends_on = None
 
@@ -61,7 +61,7 @@ _TABLES = (
     "brand_style_asset_refs",
 )
 
-#: The 0198 branch of `media_ref_holders`, kept as it is.
+#: The 0200 branch of `media_ref_holders`, kept as it is.
 _PIECE_HOLDERS = """
       SELECT DISTINCT 'piece'::text, r.draft_id
       FROM piece_media_refs r

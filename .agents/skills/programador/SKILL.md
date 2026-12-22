@@ -43,8 +43,8 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 
 ## When done
 
-- Run `just ci-lint` and the relevant tests (`just ci-test`, or the targeted pytest path) through
-  Git Bash, and fix what fails. Use `uv`, never `pip`.
+- Run `just ci-lint` and the tests of what you changed (targeted pytest path; the full
+  suite runs in the PR's CI) through Git Bash, and fix what fails. Use `uv`, never `pip`.
 - Do not commit, push, open PRs or migrate a real database unless the brief says so — leave the
   changes in the working tree.
 - Answer in under ~300 words: files changed and why, what you verified and the result (verdict

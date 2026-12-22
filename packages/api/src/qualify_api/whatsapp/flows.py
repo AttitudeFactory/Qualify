@@ -4,8 +4,13 @@
 Schema: migration 0196 / `models.WhatsAppFlow`. Meta is called FIRST and the row saved
 after, like `templates.py`. `FlowService` creates, uploads the JSON of, publishes,
 deprecates and sends a Flow without an endpoint (the Flow answers inside WhatsApp; its
-completion webhook is m-25362555). Nothing wires it into a screen or a route yet:
-m-25362556 does.
+completion webhook is m-25362555).
+
+m-25362556: a menu's «Formulario de pedido» step (`menus.schema.FlowNode`) sends the
+business's order Flow. `find_order_flow` is the ONE lookup of which Flow that is — the
+editor (`has_order_flow`), the publish guard (`menus.repository`) and the webhook handler
+(`load_order_flow_for_phone`) all go through it, so m-25362557 (skip a BLOCKED Flow)
+changes the rule in one place: `SENDABLE_FLOW_STATUSES`.
 
 shortcut: nothing reads a Flow back from Meta, so if Meta accepts a call and its answer or
 our save is lost, the row lags (a DRAFT that Meta already published, a JSON older than the
@@ -22,19 +27,23 @@ from typing import Any, Final, Protocol
 from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select, text, update
+from qualify_shared.db.webhook import webhook_worker_session
+from sqlalchemy import Select, and_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp.chats import ChatService, PreparedSend, ThreadRef
 from qualify_api.whatsapp.client import build_flow_body
 from qualify_api.whatsapp.flow_token import sign_flow_token
-from qualify_api.whatsapp.models import FLOW_STATUSES, WhatsAppFlow
+from qualify_api.whatsapp.models import FLOW_STATUSES, WhatsAppFlow, WhatsAppPhoneNumber
 from qualify_api.whatsapp.templates import ClientFactory, NoWhatsAppNumber, WabaRef
 
 logger = logging.getLogger(__name__)
 
 FLOW_PIPELINE_VERSION: Final = "wa-flow-1"
+#: The statuses a menu sends (Meta still delivers a THROTTLED Flow, up to 10 an hour).
+SENDABLE_FLOW_STATUSES: Final = ("PUBLISHED", "THROTTLED")
 
 
 @dataclass(frozen=True)
@@ -354,3 +363,94 @@ class FlowService:
         return self._chats.send_prepared(
             tenant_id, thread_id, user_id, prepare, request_key=request_key
         )
+
+
+# ======================================================================================
+# The menu's order form (m-25362556)
+# ======================================================================================
+
+
+@dataclass(frozen=True)
+class OrderFlowRef:
+    """The Flow a menu's «Formulario de pedido» step sends: our row id (what the signed
+    `flow_token` names) and Meta's id (what the message names)."""
+
+    id: UUID
+    tenant_id: UUID
+    meta_flow_id: str
+
+
+def _order_flows(
+    *columns: Any, phone_number_row_id: UUID, statuses: tuple[str, ...]
+) -> Select[Any]:
+    """The number's business-and-WABA Flows in `statuses`, newest first: THE join every
+    order-form lookup uses (`find_order_flow`, `list_order_flows`)."""
+    return (
+        select(*columns)
+        .join(
+            WhatsAppPhoneNumber,
+            and_(
+                WhatsAppPhoneNumber.tenant_id == WhatsAppFlow.tenant_id,
+                WhatsAppPhoneNumber.waba_id == WhatsAppFlow.waba_id,
+            ),
+        )
+        .where(
+            WhatsAppPhoneNumber.id == phone_number_row_id,
+            WhatsAppFlow.status.in_(statuses),
+        )
+        .order_by(WhatsAppFlow.updated_at.desc(), WhatsAppFlow.id)
+    )
+
+
+def find_order_flow(session: Session, *, phone_number_row_id: UUID) -> OrderFlowRef | None:
+    """The sendable Flow of the number's business and WABA, else None. Runs on the caller's
+    session: under `tenant_session` RLS bounds both tables; under `webhook_worker_session`
+    (BYPASSRLS) the join on the number's own `tenant_id` is what scopes it.
+
+    shortcut: the step does not name a Flow — the most recently updated sendable one wins;
+    add a `flow_id` to `FlowNode` when a business keeps more than one order form."""
+    row = session.execute(
+        _order_flows(
+            WhatsAppFlow.id,
+            WhatsAppFlow.tenant_id,
+            WhatsAppFlow.meta_flow_id,
+            phone_number_row_id=phone_number_row_id,
+            statuses=SENDABLE_FLOW_STATUSES,
+        ).limit(1)
+    ).first()
+    if row is None:
+        return None
+    return OrderFlowRef(id=row.id, tenant_id=row.tenant_id, meta_flow_id=row.meta_flow_id)
+
+
+#: What the editors show the owner (m-25362557): the sendable Flows and a blocked one.
+LISTED_ORDER_FLOW_STATUSES: Final = (*SENDABLE_FLOW_STATUSES, "BLOCKED")
+
+
+def list_order_flows(tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]:
+    """For the screens: the number's order forms in `LISTED_ORDER_FLOW_STATUSES`, newest
+    first — the same join and order as `find_order_flow`, so its pick is the first
+    sendable one here."""
+    with tenant_session(tenant_id) as session:
+        rows = session.scalars(
+            _order_flows(
+                WhatsAppFlow,
+                phone_number_row_id=phone_number_row_id,
+                statuses=LISTED_ORDER_FLOW_STATUSES,
+            )
+        ).all()
+        return [_record(row) for row in rows]
+
+
+def has_order_flow(tenant_id: UUID, phone_number_row_id: UUID) -> bool:
+    """For the menu editor: can this number's menu use «Formulario de pedido»? When False,
+    publishing a menu with that step raises `menus.MenuNeedsOrderFlow`."""
+    with tenant_session(tenant_id) as session:
+        return find_order_flow(session, phone_number_row_id=phone_number_row_id) is not None
+
+
+def load_order_flow_for_phone(phone_number_row_id: UUID) -> OrderFlowRef | None:
+    """The production `flow_loader` of the WA-07 handler, as `qualify_webhook_worker`
+    (the column grants of migration 0198)."""
+    with webhook_worker_session() as session:
+        return find_order_flow(session, phone_number_row_id=phone_number_row_id)

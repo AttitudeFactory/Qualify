@@ -1,6 +1,6 @@
-"""`db`-marked tests of the brand's style tables (m-25192165, ADR 52 §2.1 and §2.4, 0199)
+"""`db`-marked tests of the brand's style tables (m-25192165, ADR 52 §2.1 and §2.4, 0201)
 against the compose Postgres: tenant and brand isolation, immutable versions, an append-only
-log, one pointer per brand that stays coherent under concurrency, and the media lock of 0198
+log, one pointer per brand that stays coherent under concurrency, and the media lock of 0200
 extended to the style's assets. Every test makes its own brands."""
 
 from __future__ import annotations

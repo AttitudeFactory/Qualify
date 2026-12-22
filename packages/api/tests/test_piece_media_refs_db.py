@@ -1,4 +1,4 @@
-"""`db`-marked tests of the «Usar mi foto» delete lock (m-25017286, ADR 49 §2.6, 0198)
+"""`db`-marked tests of the «Usar mi foto» delete lock (m-25017286, ADR 49 §2.6, 0200)
 against the compose Postgres: a piece's reference keeps its Galería or catalog photo from
 being removed — also an unapproved draft (6a) — until the piece is deleted, purged, or
 published more than 30 days ago with nothing scheduled (6c); another business neither sees

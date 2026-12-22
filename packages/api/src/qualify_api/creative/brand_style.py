@@ -1,4 +1,4 @@
-"""The brand's style: its writes and reads (ADR 52 §2.1, §2.3, §2.4; migration 0199).
+"""The brand's style: its writes and reads (ADR 52 §2.1, §2.3, §2.4; migration 0201).
 
 - `save_version` — stores a style only after running the validator on it and checking that the
   render report passes and is about this very document. The same document against the same

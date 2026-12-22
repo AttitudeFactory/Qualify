@@ -5,14 +5,19 @@ those slides — no Claude call, no vendor call for a finished slide."""
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.enums import ContentKind, FailureReason, SlideSource
 from qualify_creative.schemas import CarouselSlide, MediaInputs
 
+from qualify_api.creative import models as orm
+from qualify_api.creative import service as service_module
+from qualify_api.creative.creations import CHARGED, REFUNDED, InMemoryCreationsLedger
 from qualify_api.creative.fsm import DRAFTING, FAILED, GENERATED, InvalidTransition
 from qualify_api.creative.media import KEPT_FROM_REVISION, MediaOutcome, MediaWrite
 from qualify_api.creative.service import (
@@ -21,10 +26,12 @@ from qualify_api.creative.service import (
     FailedAttempt,
     GalleryResume,
     NothingToFinish,
+    PostgresContentRepository,
     VariantWrite,
 )
 
 from .test_content_service import (
+    BRAND_ID,
     TENANT_ID,
     USER_ID,
     FakeRouter,
@@ -56,6 +63,13 @@ def _slide(position: int, provider: str = "seedream", media_type: str = "image")
 
 SLIDE_1, SLIDE_2, SLIDE_3 = _slide(0), _slide(1), _slide(2)
 CUT = "Diapositiva 3: El generador de imágenes tardó demasiado y cortó la conexión."
+
+
+class _Rows(list):
+    """What `session.scalars` answers: iterable, with `.all()`."""
+
+    def all(self) -> list[Any]:
+        return list(self)
 
 
 class VersionedRepository(InMemoryRepository):
@@ -313,3 +327,101 @@ def test_an_unreadable_failed_attempt_is_not_cached_as_nothing_kept() -> None:
     third = service.get_draft(tenant_id=TENANT_ID, draft_id=draft_id)
     assert third is not None and third.kept_slides == 2
     assert len(reads) == 2  # the good answer is cached, the failed read was not
+
+
+def test_a_retry_with_nothing_missing_nets_one_gallery_and_no_more() -> None:
+    """m-25042541: the price fails after every slide. The failure gives the creations back
+    and the retry takes the same ones (founder, 2026-11-04): the owner pays one gallery,
+    never the kept slides twice."""
+    all_slides = (SLIDE_1, SLIDE_2, SLIDE_3)
+    media = ScriptedMedia(
+        MediaOutcome(media=all_slides, failure=FailureReason.PRICE_DOES_NOT_FIT.value),
+        MediaOutcome(media=all_slides),
+    )
+    repo = VersionedRepository()
+    service, repo, _dispatcher = make_service(
+        router=FakeRouter([ok_outcome(copy_dict("Smash doble"))]),
+        kit=make_kit(),
+        voice=make_voice(),
+        repo=repo,
+        media=media,
+    )
+    ledger = InMemoryCreationsLedger()
+    service._creations = ledger
+    draft_id = service.create_draft(
+        tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=_gallery_brief(), user_id=USER_ID
+    )
+    service.run_generation(tenant_id=TENANT_ID, draft_id=draft_id)
+
+    failed = repo.drafts[draft_id]
+    assert failed.status == FAILED and not failed.failure_detail  # nothing is «missing»
+    assert [row.status for row in ledger.rows.values()] == [REFUNDED]
+
+    service.finish_gallery(tenant_id=TENANT_ID, draft_id=draft_id, user_id=USER_ID)
+    service.run_generation(tenant_id=TENANT_ID, draft_id=draft_id)
+
+    assert repo.drafts[draft_id].status == GENERATED
+    assert sorted(media.calls[1]["kept_slides"]) == [0, 1, 2]
+    first, retry = (ledger.rows[(draft_id, revision)] for revision in (1, 2))
+    assert (first.status, retry.status) == (REFUNDED, CHARGED)
+    assert first.price == retry.price
+
+
+def test_the_failed_attempt_restores_each_kept_still_s_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25042541: without it the retry's layer is stored with no `base_asset_id`."""
+    version = SimpleNamespace(id=uuid4(), status="failed", revision=1)
+    asset = SimpleNamespace(
+        **{
+            name: getattr(SLIDE_1, name)
+            for name in (
+                "position",
+                "media_type",
+                "media_url",
+                "object_key",
+                "width",
+                "height",
+                "aspect_ratio",
+                "model_id",
+                "provider",
+                "params",
+                "content_type",
+                "rendered_prompt",
+            )
+        }
+    )
+    base = SimpleNamespace(
+        position=0,
+        object_key="t/x/generated/d/r1/base/slide-1.jpg",
+        sha256="a" * 64,
+        content_type="image/jpeg",
+        width=1280,
+        height=1600,
+        rendered_prompt="una smash",
+        model_id="seedream-5-0-lite-260128",
+        provider="seedream",
+        prompt_compiler_version=6,
+    )
+    rows = {orm.ImageAsset: [asset], orm.PieceBasePhoto: [base], orm.CopyVariant: []}
+
+    def scalars(statement: Any) -> Any:
+        found = rows[statement.column_descriptions[0]["entity"]]
+        return _Rows(found)
+
+    @contextmanager
+    def session(*_: Any, **__: Any) -> Any:
+        yield SimpleNamespace(scalar=lambda _: version, scalars=scalars)
+
+    monkeypatch.setattr(service_module, "tenant_session", session)
+    attempt = PostgresContentRepository().failed_attempt(
+        tenant_id=TENANT_ID, draft_id=uuid4(), revision=1
+    )
+    assert attempt is not None
+    (slide,) = attempt.slides
+    assert slide.base is not None
+    assert (slide.base.key, slide.base.sha256, slide.base.prompt_compiler_version) == (
+        base.object_key,
+        base.sha256,
+        6,
+    )

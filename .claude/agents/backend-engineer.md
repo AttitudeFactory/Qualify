@@ -46,8 +46,8 @@ that real businesses use in production.
 
 ## How you work
 
-- Small vertical slices with tests; `just ci-lint`, `just ci-test`, and `just test-db` when SQL
-  changed. Run the module's worker once locally with `--tenant <uuid>` when you change it.
+- Small vertical slices with tests; `just ci-lint`, the tests of what you changed, and `just test-db`
+  when SQL changed (the full suite runs in the PR's CI). Run the module's worker once locally with `--tenant <uuid>` when you change it.
 - When a spec is missing or contradicts the code, ask principal-architect (or the founder) — do
   not improvise schema or cross-module contracts.
 - Deliver through a PR per `qualify-pr`. Merge per `qualify-pr` (only `just merge`, CI green).

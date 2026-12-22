@@ -11,9 +11,11 @@ avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one fail
   server reads them): no avatar can exist, so nothing is read — the watcher is not mounted
   (`avatar_on`), `watch` returns before any read, `clip_avatar_day` and `clip_waits` are
   never called and nothing is polled.
-- «Intentar de nuevo» spends one of today's avatars, so it asks first (P2): `ask_retry`
-  opens the question, only «Sí, intentar» (`confirm_retry`) charges, «Cancelar»
-  (`cancel_retry`) does nothing and gives the focus back to the button.
+- «Intentar de nuevo» spends one of today's avatars. No confirmation window (Deivid, D5):
+  the button says its cost beside it («Usa 1 de tus 3 avatares de hoy»). With today's cap
+  spent or the generation queue off it is `aria-disabled`, says why on screen, and a tap
+  never reaches the server (`retry_off`). `busy_block` is the in-flight guard: two taps
+  charge once.
 - **Stop rule** (§1.2): it reads every `POLL_SECONDS` (3 s) while some card is
   `waiting_blocks` or `assembling`; `block_failed` (only the owner's tap or the 72 h change
   it), `ready` and `failed` stop it. Also stopped past `POLL_MAX_SECONDS`, after
@@ -41,6 +43,7 @@ from .creative_provider import (
     acting_user_id,
     clip_avatar_day,
     clip_avatar_kinds,
+    clip_queue_on,
     clip_waits,
     remove_clip_avatar,
     retry_clip_avatar,
@@ -58,9 +61,13 @@ POLL_MAX_FAILURES = 5
 POLL_MAX_UNREAD = 5
 #: The cards of «Por aprobar» that may be a Clip waiting for its avatars.
 _WAITING_CARD = "drafting"
-#: The ids the focus goes to: «Intentar de nuevo» of each avatar, and «Sí, intentar».
+#: The ids of each avatar's «Intentar de nuevo» and of the line that says why it is off
+#: or what it costs (`aria-describedby`).
 RETRY_ID_PREFIX = "q-retry-"
-CONFIRM_YES_ID = "q-retry-confirm-yes"
+RETRY_NOTE_ID_PREFIX = "q-retry-note-"
+REMOVE_NOTE_ID_PREFIX = "q-remove-note-"
+#: The states a Clip arrives at that the screen says (a notice + the browser's).
+LANDED_STATES = ("ready", "failed", "block_failed")
 
 
 def waiting_ids(posts: list[Any]) -> list[str]:
@@ -73,13 +80,24 @@ def waiting_ids(posts: list[Any]) -> list[str]:
 
 
 def landed(before: dict[str, str], after: dict[str, str]) -> list[str]:
-    """The Clips that were waiting (`waiting_blocks` / `assembling`) and now are `ready`
-    or `failed` — said once."""
+    """The Clips that were waiting (`waiting_blocks` / `assembling`) and now are `ready`,
+    `failed` or `block_failed` (an avatar failed: it needs the owner) — said once, when it
+    changes: the next read finds the Clip already out of the wait."""
     return [
         clip
         for clip, state in after.items()
-        if state in ("ready", "failed") and before.get(clip) in clip_avatar_vm.POLLING_STATES
+        if state in LANDED_STATES and before.get(clip) in clip_avatar_vm.POLLING_STATES
     ]
+
+
+async def _say(state: Any, text: str) -> None:
+    """Write the polite live region (`state` is the background task's own handle): emptied
+    first, in its own update, so the same words twice are announced twice."""
+    async with state:
+        state.announcement = ""
+    await asyncio.sleep(0.05)
+    async with state:
+        state.announcement = text
 
 
 class ClipWaitState(rx.State):
@@ -95,8 +113,11 @@ class ClipWaitState(rx.State):
     #: counts as one (P1) and is off once none is left. -1 = not read.
     day_left: int = -1
     day_cap: int = clip_avatar_vm.server.AVATAR_DAILY_CAP
-    #: The avatar whose «Intentar de nuevo» is asking «¿Lo intentamos de nuevo?» ("" = none).
-    confirm_block: str = ""
+    #: The generation queue's switch (`queue_on_or_off`): off, `retry_block` refuses.
+    queue_on: bool = True
+    #: The last refusal of an action, by avatar: shown in its row (besides the toast) until
+    #: the owner acts on that avatar again or it leaves the card.
+    refusals: dict[str, str] = {}
     #: One loop per client: a new `watch` (or `leave`) writes a new token — a uuid, never
     #: a counter that a fresh state would start again at the same number.
     _token: str = ""
@@ -134,6 +155,8 @@ class ClipWaitState(rx.State):
             *(b for b in self.blocks if b["clip_id"] in kept),
             *(dict(b) for item in fresh.values() for b in item["blocks"]),
         ]
+        shown = {b["block_id"] for b in self.blocks}
+        self.refusals = {k: v for k, v in self.refusals.items() if k in shown}
         return done
 
     def _polling(self) -> bool:
@@ -148,17 +171,18 @@ class ClipWaitState(rx.State):
         return any(clip_avatar_kinds().values())
 
     @rx.var
-    def retry_confirm(self) -> str:
-        """«¿Lo intentamos de nuevo? Usa 1 de tus 3 avatares de hoy.» (the real cap)."""
-        return clip_avatar_vm.retry_confirm(self.day_cap)
+    def retry_off(self) -> str:
+        """Why «Intentar de nuevo» is off ("" = on): the queue is off or today's avatars
+        are spent. Off, a tap never reaches the server."""
+        return clip_avatar_vm.retry_off_reason(
+            day_left=self.day_left, queue_on=self.queue_on, cap=self.day_cap
+        )
 
     @rx.var
     def retry_note(self) -> str:
-        """Under «Intentar de nuevo»: it counts for today's cap — or, none left, why the
-        button is off and what the owner can do."""
-        if self.day_left == 0:
-            return clip_avatar_vm.retry_spent(self.day_cap)
-        return clip_avatar_vm.retry_note(self.day_cap)
+        """Beside «Intentar de nuevo», on its row: what it costs («Usa 1 de tus 3 avatares
+        de hoy», the server's cap) — or, when it is off, why."""
+        return self.retry_off or clip_avatar_vm.retry_cost(self.day_cap)
 
     @rx.event(background=True)
     async def watch(self):
@@ -172,8 +196,9 @@ class ClipWaitState(rx.State):
             return
         if ids:
             day = await asyncio.to_thread(clip_avatar_day, tenant_id)
-            if day is not None:
-                async with self:
+            async with self:
+                self.queue_on = clip_queue_on()
+                if day is not None:
                     self.day_left, self.day_cap = max(day[1] - day[0], 0), day[1]
         started = time.monotonic()
         failures = 0
@@ -199,9 +224,11 @@ class ClipWaitState(rx.State):
                     done = [self._states.get(clip, "") for clip in self._show(read)]
                 polling = self._polling()
             for state in done:
+                if state == "block_failed":
+                    await _say(self, clip_avatar_vm.LANDED_BLOCK_FAILED)
                 for event in _landed_events(state):
                     yield event
-            if done:
+            if any(state != "block_failed" for state in done):
                 from .gallery_state import GalleryState  # noqa: PLC0415
 
                 yield GalleryState.reload
@@ -227,9 +254,11 @@ class ClipWaitState(rx.State):
             # only what the card on screen offers (the server checks again)
             if row is None or row["retry" if retry else "remove"] != "1":
                 return
-            if retry and self.day_left == 0:
-                return  # today's cap is spent: the button is off and says why
-            self.busy_block = block_id
+            if retry and self.retry_off:
+                return  # the button is off (cap spent / queue off) and says why: no call
+            self.busy_block = block_id  # the in-flight guard: a second tap finds it set
+            self.refusals = {k: v for k, v in self.refusals.items() if k != block_id}
+            cap = self.day_cap
             auth = await self.get_state(AuthState)
             tenant_id = tenant_uuid(auth.session_tenant_id)
         try:
@@ -244,48 +273,42 @@ class ClipWaitState(rx.State):
             logger.warning(
                 "clip avatar action refused: %s", getattr(exc, "code", type(exc).__name__)
             )
+            words = clip_avatar_vm.action_refusal_text(exc, cap)
             async with self:
                 self.busy_block = ""
-                self.announcement = clip_avatar_vm.action_refusal_text(exc)
-            yield rx.toast.warning(clip_avatar_vm.action_refusal_text(exc))
+                if getattr(exc, "code", "") == clip_avatar_vm.server.AVATAR_DAILY_CAP_CODE:
+                    # the day's avatars are spent: the button is off now and its note says
+                    # so (`retry_spent`) — the same words are not kept in the row twice
+                    self.day_left = 0
+                else:
+                    self.refusals = {**self.refusals, block_id: words}
+            await _say(self, words)
+            yield rx.toast.warning(words)
             yield ClipWaitState.watch
             return
+        await _say(self, clip_avatar_vm.RETRIED_LINE if retry else clip_avatar_vm.WAIT_REMOVED_LINE)
         async with self:
             self.busy_block = ""
-            self.announcement = (
-                clip_avatar_vm.RETRIED_LINE if retry else clip_avatar_vm.REMOVED_LINE
-            )
+            # the card offers neither button again until the next read says otherwise:
+            # a late second tap finds nothing to do (and never charges twice)
+            self.blocks = [
+                {**b, "retry": "", "remove": ""} if b["block_id"] == block_id else b
+                for b in self.blocks
+            ]
+            if retry:
+                self.day_left = max(self.day_left - 1, 0) if self.day_left > 0 else self.day_left
         yield ClipWaitState.watch
 
-    @rx.event
-    def ask_retry(self, block_id: str):
-        """«Intentar de nuevo» only asks (P2): nothing is charged until «Sí, intentar»."""
-        if self.day_left == 0 or self.busy_block:
-            return
-        self.confirm_block = block_id
-        return rx.call_script(clip_avatar_vm.focus_id(CONFIRM_YES_ID))
-
-    @rx.event
-    def cancel_retry(self):
-        """«Cancelar»: nothing happens; the focus goes back to «Intentar de nuevo»."""
-        block_id, self.confirm_block = self.confirm_block, ""
-        if block_id:
-            return rx.call_script(clip_avatar_vm.focus_id(f"{RETRY_ID_PREFIX}{block_id}"))
-
     @rx.event(background=True)
-    async def confirm_retry(self, clip_id: str, block_id: str):
-        """«Sí, intentar»: the same avatar made again (it counts for today's cap). Only
-        what `ask_retry` opened goes through."""
-        async with self:
-            if self.confirm_block != block_id:
-                return
-            self.confirm_block = ""
+    async def retry(self, clip_id: str, block_id: str):
+        """«Intentar de nuevo»: the same avatar made again (it counts for today's cap). No
+        confirmation window (D5); off (cap spent / queue off), it does nothing."""
         async for event in self._act(clip_id, block_id, retry=True):
             yield event
 
     @rx.event(background=True)
     async def remove(self, clip_id: str, block_id: str):
-        """«Quitar avatar»: the video is made with the rest; nothing is charged for it."""
+        """«Quitar»: the video is made with the rest; nothing is charged for it."""
         async for event in self._act(clip_id, block_id, retry=False):
             yield event
 
@@ -296,7 +319,10 @@ def _landed_events(state: str) -> list[Any]:
     notification when the tab is behind (only if the owner allowed it)."""
     from .creative_state import _notify_js  # noqa: PLC0415
 
-    ready = state == "ready"
-    text = clip_avatar_vm.LANDED_READY if ready else clip_avatar_vm.LANDED_FAILED
-    toast = rx.toast.success if ready else rx.toast.error
+    if state == "block_failed":
+        text, toast = clip_avatar_vm.LANDED_BLOCK_FAILED, rx.toast.warning
+    elif state == "ready":
+        text, toast = clip_avatar_vm.LANDED_READY, rx.toast.success
+    else:
+        text, toast = clip_avatar_vm.LANDED_FAILED, rx.toast.error
     return [toast(text, duration=8000), rx.call_script(_notify_js("Qualify", text))]
