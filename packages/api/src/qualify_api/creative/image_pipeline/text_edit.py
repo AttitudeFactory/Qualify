@@ -21,7 +21,8 @@ creation, and Pillow only converts the PNG.
   not passed. An approval must carry what the owner saw (`images_seen`).
 - **Not here:** a published piece (D3 makes a new version; whether publishing it again
   consumes a creation is open), a Reel (a video), a piece without a stored base (ADR 49 §8.5),
-  a change of layout.
+  a change of layout, a slide drawn with the brand's style (`_Slide.styled`: `layer_still`
+  must never redraw it; m-25192166 draws it with its pinned version).
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.image_pipeline.compose_run import (
-    COMPOSE_PIPELINE,
+    COMPOSERS,
     RenderUnavailable,
     _kind,
     compose_brand,
@@ -233,6 +234,8 @@ class _Slide:
     prompt_version: str
     base_key: str
     base_sha256: str
+    #: drawn with the brand's style: its words cannot be changed here yet
+    styled: bool = False
 
 
 @dataclass(frozen=True)
@@ -259,7 +262,7 @@ def images_seen(media: Iterable[Any]) -> str:
     rows = sorted(
         (item.position, item.object_key or "")
         for item in media
-        if (item.params or {}).get("composer") == COMPOSE_PIPELINE
+        if (item.params or {}).get("composer") in COMPOSERS
     )
     if not rows:
         return ""
@@ -304,11 +307,14 @@ def _slides(session: Session, draft: orm.ContentDraft) -> dict[int, _Slide]:
     out: dict[int, _Slide] = {}
     for asset in assets:
         params = dict(asset.params or {})
-        if asset.media_type != "image" or params.get("composer") != COMPOSE_PIPELINE:
+        if asset.media_type != "image" or params.get("composer") not in COMPOSERS:
             continue
         leaf = leaf_of(session, version_id=version.id, position=asset.position)
-        if leaf is None or leaf.layout_version != LAYOUT_VERSION:
+        if leaf is None:
             continue
+        styled = leaf.style_version_id is not None
+        if not styled and leaf.layout_version != LAYOUT_VERSION:
+            continue  # `LAYOUT_VERSION` is `layer_still`'s catalog, not a style's
         sha = str(params.get("base_sha256") or "")
         if leaf.base_asset_id is not None:
             base = session.get(orm.PieceBasePhoto, leaf.base_asset_id)
@@ -332,6 +338,7 @@ def _slides(session: Session, draft: orm.ContentDraft) -> dict[int, _Slide]:
             prompt_version=leaf.prompt_version or str(params.get("layer_prompt_version") or ""),
             base_key=key,
             base_sha256=sha,
+            styled=styled,
         )
     return out
 
@@ -388,7 +395,7 @@ def text_slides(brands: BrandService, *, tenant_id: UUID, draft_id: UUID) -> tup
         draft = session.get(orm.ContentDraft, draft_id)
         if _refusal(draft, _events(session, draft_id)) is not None:
             return ()
-        found = _slides(session, draft)
+        found = {p: slide for p, slide in _slides(session, draft).items() if not slide.styled}
     if not found:
         return ()
     kit = brands.kit(tenant_id=tenant_id, brand_id=next(iter(found.values())).brand_id)
@@ -837,7 +844,7 @@ def edit_text(
         if why := _refusal(draft, _events(session, draft_id)):
             raise TextEditRefused(why)
         slide = _slides(session, draft).get(position)
-    if slide is None:
+    if slide is None or slide.styled:
         raise TextEditRefused(NOT_NOW_TEXT)
     kit = brands.kit(tenant_id=tenant_id, brand_id=slide.brand_id)
     brief = brief_of(slide.brief_id)

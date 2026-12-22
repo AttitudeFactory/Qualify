@@ -212,6 +212,25 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    biblioteca (`layout`) y las reglas de dibujo en el documento (`legibility`); **un estilo portado
    no lleva ninguna** y se dibuja igual que antes. Las propuestas nuevas usan `LIBRARY_VERSION`; la
    v1 sigue cargando para las versiones guardadas con ella.
+   El **contorno** de un título (`outline_second`) solo se dibuja desde 120 px de letra ya achicada y
+   con contraste 7:1 contra el peor tono del fondo; por debajo, la segunda línea se rellena con
+   `second_color`. Es un solo umbral para el dibujo y para el control, fijado dibujando títulos de 70
+   a 150 px con contrastes de 3 a 11 y mirándolos en ancho de teléfono. El validador pide 4,5 a ese
+   color. También se rellena, con cualquier tamaño, la letra hecha de piezas encimadas (las variables,
+   como Unbounded o Fredoka): su contorno deja rayas dentro.
+   **Ningún texto toca a otro:** el dibujo separa etiqueta, líneas del título, franja, precio y nota
+   por su tinta real, con tildes, eñes y rabos («Ñoquis» no puede leerse «Noquis»), y el control mide
+   cada texto contra todos los demás y rechaza cualquier cruce. Un destello que toque un texto o el
+   logo no se dibuja.
+   **Lo que no cabe se sabe antes de pagar:** cada receta de producto declara el precio y el sello
+   más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
+   precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
+   nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, la nota y el
+   usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
+   responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
+   cuántos caracteres caben. **Tienen que consultarlo antes de cualquier llamada pagada:
+   m-25042550, m-25042555 y m-25192166**. Las rondas de propuestas (m-25042555) ya lo hacen antes
+   de pagar la revisión con Haiku y de dibujar; las otras dos, todavía no.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 
@@ -240,6 +259,13 @@ comprueba que cada `asset://` existe antes de validar.
 
 *(Enmienda m-25192165, firmada por el fundador el 2026-12-21)* Sin conciliador: el candado se lee
 al preguntar. En vez de `RESTRICT`, manda el disparador de borrado (FK a los medios en `CASCADE`).
+
+*(Adenda m-25192166, 2026-12-22, nuestra)* La migración 0208 suma el tercer caso a
+`brand_style_version_holds_media`: la versión que fijó una pieza. «Que existe» se lee como «que
+todavía necesita sus archivos» (`piece_holds_media`, la misma regla de la foto y del recorte de la
+pieza): un borrador, una aprobada o una programada siempre; una publicada, 30 días; una descartada,
+nunca. Una pieza no se borra nunca, así que leerlo al pie de la letra dejaría la foto bloqueada
+para siempre.
 
 ### 2.5 Fuentes: lista cerrada, empaquetadas en la imagen de render
 
@@ -298,6 +324,28 @@ el producto de una pieza no puede cambiar ni volver al disco sin que nadie lo pi
 Por eso las piezas aprobadas o programadas **no cambian** cuando el dueño cambia o vuelve de
 estilo. *(nuestro)* Es nuestra lectura de la arquitectura firmada para la pregunta 6; el fundador
 no la respondió aparte.
+
+#### Adenda (2026-12-22, m-25192166, paso 1 de 3): cómo queda guardado
+
+Construido con el interruptor apagado: todavía nada dibuja con un estilo.
+
+- **Columnas (migración 0208).** `style_version_id`, con FK por negocio **y marca**;
+  `recipe_variant_id`, la variante de la biblioteca (`product_hero.side`) o el nombre de la receta
+  en un estilo `ported_v0`; `recipe_library_version`, nula en `ported_v0`, que no tiene biblioteca.
+  `cutout_id` ya existía (0205). `layout_id` guarda el nombre de la receta (`product_hero`): su
+  regla no admite puntos.
+- **Reglas de la base:** hay receta si y solo si hay estilo; biblioteca y recorte, solo con estilo.
+- **Una pieza con estilo nunca se guarda sin él.** Si falta, no es de la marca o su biblioteca no es
+  la de la versión, `record_layers` falla y no se guarda nada de la pieza. En una de `layer_still`
+  sigue como antes: se guarda sin su capa.
+- **Una capa derivada copia** la versión, la biblioteca y el recorte de la que edita; si trae otros,
+  se rechaza. Solo la receta puede cambiar.
+- **Leer la versión fijada:** `brand_style.style_version`, esté o no en uso.
+- **Aprobar:** `brand_still` cuenta igual que `layer_still` (`COMPOSERS`): si la imagen cambió
+  después de verla, no se aprueba. Lo que se publica es el archivo aprobado, sin volver a dibujarlo
+  (test).
+- **Editar sus textos todavía no se ofrece:** hasta que se dibuje con la versión fijada, la edición
+  se rechaza en vez de rehacer la imagen con `layer_still`.
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 
@@ -457,7 +505,7 @@ producción.
 - **Dónde está.** Reglas y lecturas: `creative/brand_style_rounds.py`. Trabajo pagado:
   `creative/brand_style_round_ai.py` (`kind = brand_style_round`, en el mismo pool de Seedream que los
   contornos). Datos y muestras: `brand_style_samples.py`. Palabras: `brand_style_texts.py`. Petición:
-  `qualify_creative/brand_system/proposals.py`. Migración 0208. La tabla de precios es la **v12**, con
+  `qualify_creative/brand_system/proposals.py`. Migración 0209. La tabla de precios es la **v12**, con
   `per_brand_style_round_max` = US$0,50 en `claude-opus-5-5`.
 - **Una llamada por ronda y nunca dos.** La marca de tiempo se escribe antes de llamar y la respuesta
   va a R2 antes de leerla o de anotar su costo. Tras una caída, o un error de la base, se sigue con la
@@ -484,6 +532,12 @@ producción.
 - **Tope en dólares de una marca.** Cinco rondas pagadas en toda su vida, de US$0,50 como máximo:
   **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
   hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.
+- **Lo que no cabe se descarta gratis** (`fit_candidate`), antes de Haiku y del dibujo: un precio que
+  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. Un nombre
+  que ninguna receta toma en esa letra se dibuja cortado en una palabra. A Opus ya se le pagó: antes no
+  hay diseño que medir. No mide descripciones (se cortan al espacio de la receta y las mira el control
+  del dibujo), horarios (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista
+  cerrada).
 - **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
   descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.
@@ -491,11 +545,11 @@ producción.
   está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
   haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo («Apto para
   celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión de
-  m-25042550 (`style_check.check_texts`), una llamada por candidata: Haiku solo marca qué afirma cada
-  texto y el código busca la prueba en lo que el dueño guardó, nunca en un texto de Claude. Si algo no
+  m-25042550 (`style_check.check_texts`), una llamada por candidata: Haiku solo parte cada texto en
+  frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un texto de Claude. Si algo no
   tiene prueba, o Haiku no contesta, la candidata no se muestra; tampoco si nuestras reglas ven una
   afirmación y la revisión no marca ninguna. Del nombre, que no se dibuja, nuestras reglas solo cuentan
-  las ofertas. Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota
+  las ofertas, y lo que Haiku llama invitación no se vuelve a leer (`undrawn`). Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota
   antes de pedirla, así que nunca se pide dos veces.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista

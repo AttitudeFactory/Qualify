@@ -43,7 +43,7 @@ from qualify_creative.brand_system.ported_v0 import (
 from qualify_creative.text_colors import contrast
 
 #: Stored with every style version that passed.
-VALIDATOR_VERSION = "brand-style-2"
+VALIDATOR_VERSION = "brand-style-3"
 SMALL_TEXT_CONTRAST = 4.5
 #: Headlines, price and banners: large display type.
 TITLE_CONTRAST = 3.0
@@ -311,6 +311,9 @@ def _item_pairs(system: BrandVisualSystem, item: StackItem, brand: BrandContext)
         yield "headline", headline.first_color, None, title
         if headline.variant == "highlight_second":
             yield "headline second line", parts.tag.ink, headline.second_color, title
+        elif headline.variant == "outline_second":
+            # a contour is a thin line: it needs what small text does, whatever its size
+            yield "headline outline", headline.second_color, None, small
         elif headline.variant != "single_color":
             yield "headline second line", headline.second_color, None, title
     elif item.type in ("body", "note"):

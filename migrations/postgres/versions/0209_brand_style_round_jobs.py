@@ -1,7 +1,7 @@
 """brand_style_round_jobs: the AI rounds of brand styles run in the queue (m-25042555)
 
-Revision ID: 0208
-Revises: 0207
+Revision ID: 0209
+Revises: 0208
 Create Date: 2026-12-22
 
 Ticket m-25042555 (epic m-25042540, ADR 52 §2.1, §2.3, §2.10): one round asks Claude once for
@@ -28,8 +28,8 @@ per round. The CHECKs of kind and subject are rewritten with the full list on to
 
 from alembic import op
 
-revision = "0208"
-down_revision = "0207"
+revision = "0209"
+down_revision = "0208"
 branch_labels = None
 depends_on = None
 
@@ -104,7 +104,7 @@ def downgrade() -> None:
         -- scoped to this check: every tenant's rows, then RLS back on for the rest
         PERFORM set_config('row_security', 'off', true);
         IF EXISTS (SELECT 1 FROM {_TABLE}) THEN
-            RAISE EXCEPTION 'downgrade 0208 refused: brand style rounds exist '
+            RAISE EXCEPTION 'downgrade 0209 refused: brand style rounds exist '
                             '(paid-call provenance would be lost)'
                 USING ERRCODE = '23514';
         END IF;

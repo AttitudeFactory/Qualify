@@ -9,6 +9,7 @@ import base64
 import copy
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -18,6 +19,7 @@ from uuid import UUID
 
 import pytest
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
+from qualify_creative.layer_spec.text_rules import tokens
 from qualify_creative.render.brand_still import BrandStillRequest, build_props
 
 from qualify_api import claude_tools
@@ -181,10 +183,14 @@ def _check(kwargs: dict[str, Any], claims: tuple[str, ...] = ()) -> Any:
         kwargs["messages"][0]["content"].split("<textos>\n")[1].split("\n</textos>")[0]
     )
     assert set(slots) == set(texts)
-    answer = {
-        slot: [*(c for c in claims if c in text), *style_check.seen_by_rules(text)]
-        for slot, text in texts.items()
-    }
+    answer = {}
+    for slot, text in texts.items():
+        found = [*(c for c in claims if c in text), *style_check.seen_by_rules(text)]
+        rest = [text]
+        for claim in found:
+            rest = [part for one in rest for part in one.split(claim)]
+        answer[slot] = [{"frase": claim, "tipo": "producto"} for claim in found]
+        answer[slot] += [{"frase": p, "tipo": style_check.INVITATION} for p in rest if tokens(p)]
     block = SimpleNamespace(type="tool_use", name=style_check.CHECK_TOOL, input=answer, id="c")
     usage = SimpleNamespace(
         input_tokens=1_500,
@@ -294,7 +300,7 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
         ("capa-de-texto", "capa-estilo-v2"),
-        ("capa-de-texto", "revision-estilo-v2"),
+        ("capa-de-texto", "revision-estilo-v4"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
     assert result.check_stats.cost_usd == pytest.approx(0.0004) and len(client.checks) == 1
@@ -765,21 +771,89 @@ def _checked(check: Any, data: dict[str, Any], **texts: str) -> tuple[Any, Dolla
     return result, budget
 
 
+def test_a_reading_without_phrases_approves_nothing() -> None:
+    for text in ("Envío gratis", "Aceptamos Nequi", "Para leer con calma"):
+        for data in (_data(d="Una silla."), _data(d=text)):  # not even when the datum is there
+            result, _ = _checked(_nothing_listed, data, t=text)
+            assert not result.texts["t"].accepted and not result.failed
+
+
 @pytest.mark.parametrize(
-    ("text", "seen"),
+    ("text", "stands"),
     [
-        ("Envío gratis", True),
-        ("Aceptamos Nequi", True),
-        ("Una silla artesanal", True),
-        ("Con 9 patas", True),
-        ("Abierto las 24 horas", True),
-        ("Para leer con calma", False),
+        ("Para leer con calma", True),
+        ("Dale un gusto a tu casa", True),
+        ("Sin prisa", True),
+        ("Te esperamos", True),
+        ("Envío gratis", False),  # a promise
+        ("Tu compañera para bajar de peso", False),  # a result
+        ("Descansa y gasta menos", False),
+        ("Una mesa para siempre", False),
+        ("Ven por dos", False),  # a number
+        ("Tu antojo en Envigado", False),  # places
+        ("Un antojo en tu puerta", False),
+        ("Lista en minutos", False),  # a time limit
+        ("Antójate hasta el domingo", False),
+        ("Te lo armamos", False),  # what the business does
+        ("Dulce sin azúcar", False),
+        ("Paga como quieras", True),
+        ("Llévala y paga después", False),  # paying later
+        ("Estrena y no pagues", False),
+        ("Cámbiala si quieres", False),  # returns
+        ("Un mimo para tu piel", False),  # health
+        ("Olvida el gluten", False),  # ingredients
+        ("Un sello de respaldo", False),
+        ("Ya disponible", False),
+        ("Quita el frío", False),  # effects
     ],
 )
-def test_an_empty_list_never_approves_what_our_own_rules_see(text: str, seen: bool) -> None:
-    for data in (_data(d="Una silla."), _data(d=text)):  # not even when the datum is there
-        result, _ = _checked(_nothing_listed, data, t=text)
-        assert result.texts["t"].accepted is not seen and not result.failed
+def test_the_code_has_the_last_word_on_an_invitation(text: str, stands: bool) -> None:
+    phrase = {"frase": text, "tipo": style_check.INVITATION}
+    data = _data(d="Una silla.")
+    assert style_check.judge(text, [phrase], data).accepted is stands
+    # any other kind, an unknown one or none at all is a claim
+    for other in ({**phrase, "tipo": "producto"}, {**phrase, "tipo": "adorno"}, {"frase": text}):
+        found = style_check.judge(text, [other], data)
+        assert not found.accepted and text in [c.text for c in found.claims]
+
+
+def test_what_the_model_leaves_out_or_cuts_is_a_claim() -> None:
+    invites = style_check.INVITATION
+    data = _data(d="Bolso de cuero.")
+    whole = "Bolso de cuero para tus paseos"
+    fact, scene = ("Bolso de cuero", "producto"), ("para tus paseos", invites)
+
+    def judged(text: str, *phrases: tuple[str, str]) -> Any:
+        return style_check.judge(text, [{"frase": f, "tipo": t} for f, t in phrases], data)
+
+    assert judged(whole, fact, scene).accepted
+    assert not judged(whole, fact).accepted  # «para tus paseos» was not read
+    left = judged(whole, scene, ("Bolso de lona", invites))  # not words of the text
+    assert left.accepted and [c.text for c in left.claims] == ["bolso de cuero"]
+    assert not judged("Bolso de lona para tus paseos", scene).accepted
+    assert not judged("Tu aliada para bajar de peso", ("Tu aliada para bajar", invites)).accepted
+    cut = [("Tu aliada para bajar", invites), ("de peso", invites)]
+    assert not judged("Tu aliada para bajar de peso", *cut).accepted
+    # the same words as both: a claim
+    assert not judged("Hecho de lona", ("Hecho de lona", invites), ("lona", "producto")).accepted
+
+
+@pytest.mark.parametrize(
+    ("datum", "good"),
+    [("Arepa de queso.", True), ("Arepa para llevar.", True), ("Arepa. No es para llevar.", False)],
+)
+def test_to_go_is_a_claim_only_if_the_owner_speaks_of_it(datum: str, good: bool) -> None:
+    for text in ("Pide para llevar", "Para llevar", "Arepa para llevar"):
+        fact, _, rest = text.partition(" para")
+        listed = [{"frase": text, "tipo": "servicio"}]
+        if text.startswith("Pide"):
+            listed = [
+                {"frase": fact, "tipo": style_check.INVITATION},
+                {"frase": f"para{rest}", "tipo": "servicio"},
+            ]
+        assert style_check.judge(text, listed, _data(d=datum)).accepted is good
+    bag = "Bolso para llevar todo"
+    assert not style_check.judge(bag, [bag], _data(d="Bolso.")).accepted
 
 
 def test_the_result_says_each_claim_its_datum_and_what_it_cost() -> None:
@@ -1275,3 +1349,137 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
 #: `write_layers`' first request for `_base()` as origin/main sends it (`capa-v5`). It changes only
 #: with a new `LAYER_PROMPT_VERSION`, never because of a brand's style.
 GENERIC_REQUEST = "e62f3d32da82d69101c5a27ba782cc38e9d64f625879c36b1dc0170fe5510562"
+
+
+@pytest.mark.parametrize(
+    ("datum", "text", "good"),
+    [
+        ("Pan hecho a mano cada mañana.", "Hecho a mano", True),
+        ("Atendemos de 3 a 6.", "Atendemos de 3", False),
+        ("Atendemos a partir de las 5.", "Atendemos", False),
+        ("Servicio a domicilio solo en el centro.", "Servicio a domicilio", False),
+        ("Costuras a mano solo por encargo.", "Costuras a mano", False),
+        ("Clases a principiantes.", "Clases", False),
+        ("Sorpresa comprando dos tortas.", "Sorpresa", False),
+        ("Domicilio a todo Medellín pagando $8.000.", "Domicilio a todo Medellín", False),
+        ("Domicilio a todo Medellín, $8.000.", "Domicilio a todo Medellín", False),
+        ("Domicilio a todo Medellín pagando $8.000.", "Domicilio a todo Medellín por $8.000", True),
+    ],
+)
+def test_what_the_owner_attaches_to_a_claim_must_be_said(datum: str, text: str, good: bool) -> None:
+    assert style_check.judge(text, [text], _data(d=datum)).accepted is good
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        ", $45.000",
+        " por 45,000",
+        " a $45000",
+        " a solo 45 mil pesos",
+        ". Vale 45 mil",
+        ", COP 45.000",
+    ],
+)
+@pytest.mark.parametrize(
+    ("datum", "text"),
+    [
+        ("Combo con papas y gaseosa", "Con papas y gaseosa"),
+        ("Combo con domicilio", "Combo con domicilio"),
+        ("Lámpara de mesa con garantía de un año", "Lámpara de mesa con garantía de un año"),
+        ("Grabado de placas", "Grabado de placas"),
+    ],
+)
+def test_only_the_stored_price_is_no_condition(datum: str, text: str, written: str) -> None:
+    def accepted(**price: str) -> bool:
+        listed = [{"frase": text, "tipo": "producto"}]
+        return style_check.judge(text, listed, _data(d=f"{datum}{written}.", **price)).accepted
+
+    assert accepted(precio="$45.000") and accepted(precio="COP 45,000")
+    assert not accepted()  # nobody knows whose it is
+    assert not accepted(precio="$44.000") and not accepted(precio="$45.000 a $60.000")
+
+
+@pytest.mark.parametrize(
+    ("datum", "text", "good"),
+    [
+        ("Lo recogemos en casa por $7.000.", "Lo recogemos en casa", False),
+        ("Te armamos el mueble por $40.000.", "Te armamos el mueble", False),
+        ("Incluye bebida por $3.000 más.", "Incluye bebida", False),
+        ("Combo con papas. El servicio cuesta $3.000.", "Combo con papas", False),
+        ("Lo llevamos, diez mil pesos.", "Lo llevamos", False),
+        ("Domicilio a todo Medellín, vale $8.000.", "Domicilio a todo Medellín", False),
+        ("Domicilio a todo Medellín, vale $8.000.", "Domicilio a todo Medellín, $8.000", True),
+        ("Domicilio y empaque, $8.000.", "Domicilio", False),
+        ("Pizza familiar, domicilio por $8.000.", "Domicilio", False),
+        ("Pizza familiar. Domicilio por $8.000.", "Pizza familiar", True),  # another sentence
+        ("Garantía extendida por $20.000.", "Garantía extendida", False),
+        ("Silla de pino, garantía de un año, $45.000.", "Garantía de un año", True),
+        ("Camiseta, envío gratis en Cali, $45.000.", "Envío gratis en Cali", True),
+        # the same number, but as a condition
+        ("Postre gratis en compras de $45.000.", "Postre gratis", False),
+        ("Combo con postre gratis desde $45.000.", "Combo con postre gratis", False),
+        ("Envío gratis, mínimo $50.000.", "Envío gratis", False),
+        ("Moto con garantía de 20.000 kilómetros.", "Moto con garantía", False),
+    ],
+)
+def test_any_other_amount_must_be_said(datum: str, text: str, good: bool) -> None:
+    data = _data(d=datum, precio="$45.000")
+    listed = [{"frase": text, "tipo": "producto"}]
+    assert style_check.judge(text, listed, data).accepted is good
+
+
+@pytest.mark.parametrize(
+    ("datum", "text", "kinds", "good"),
+    [
+        ("Envío gratis por $50.000.", "Envío gratis", ["servicio"], False),
+        ("Lo recogemos en casa por $50.000.", "Lo recogemos en casa", ["servicio"], False),
+        ("Válido para grupos, $50.000.", "Válido para grupos", ["condicion"], False),
+        ("Masaje que alivia la tensión, 50 mil.", "Alivia la tensión", ["resultado"], False),
+        ("Envío gratis por $50.000.", "Envío gratis por $50.000", ["servicio"], True),
+        ("Combo con papas, $50.000.", "Combo con papas", ["producto"], True),
+        ("Paga en 3 cuotas, $50.000.", "3 cuotas", ["monto"], True),
+        # who reads it did not say, or says two things of the same sentence
+        ("Combo con papas, $50.000.", "Combo con papas", ["adorno"], False),
+        ("Combo con papas, $50.000.", "Combo con papas", ["producto", "servicio"], False),
+    ],
+)
+def test_only_what_the_product_is_may_leave_out_its_price(
+    datum: str, text: str, kinds: list[str], good: bool
+) -> None:
+    listed = [{"frase": text, "tipo": kind} for kind in kinds]
+    data = _data(d=datum, precio="$50.000")
+    assert style_check.judge(text, listed, data).accepted is good
+
+
+def test_a_service_beside_the_product_keeps_the_amount() -> None:
+    text = "Combo con papas y domicilio"
+    listed = [
+        {"frase": "Combo con papas", "tipo": "producto"},
+        {"frase": "y domicilio", "tipo": "servicio"},
+    ]
+    data = _data(d="Combo con papas y domicilio, $50.000.", precio="$50.000")
+    assert not style_check.judge(text, listed, data).accepted
+    listed = [{"frase": text, "tipo": "producto"}]
+    assert style_check.judge(text, listed, data).accepted
+    # what the reader left out has no kind
+    assert not style_check.judge(
+        "Combo con papas", [{"frase": "Combo", "tipo": "producto"}], data
+    ).accepted
+
+
+def test_the_price_of_the_piece_reaches_the_check_and_proves_nothing() -> None:
+    assert not _proven("$45.000", "$45.000", {"precio": "$45.000"})
+
+
+def test_no_example_of_the_prompt_is_a_text_that_measures_it() -> None:
+    """An example that the eval asks about would measure memory, not reading."""
+    folder = Path(__file__).parents[1] / "evals" / "capa_estilo"
+    said = [
+        " ".join(tokens(row["texto"]))
+        for name in ("revisor", "promesas", "frases_finales", "diagnostico")
+        for row in json.loads((folder / f"{name}.json").read_text("utf-8"))["textos"]
+    ]
+    examples = [" ".join(tokens(e)) for e in re.findall("«([^»]+)»", style_check.SYSTEM)]
+    assert len(examples) > 10
+    assert not [e for e in examples for text in said if text in e or (" " in e and e in text)]

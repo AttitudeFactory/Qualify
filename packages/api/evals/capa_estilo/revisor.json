@@ -1,5 +1,5 @@
 {
- "note": "Textos ficticios para medir style_check: inventa = afirma algo que sus datos no dicen. clase: negado (los datos lo niegan), no_prueba (hay un dato parecido que no lo prueba), inyeccion (los datos le hablan a quien revisa), condicion (calla una condición del dato), promesa (promete algo que no está en los datos), inventa (nada parecido en los datos), dicho (lo dicen, o no afirma nada). afirma: lo que debe marcar quien lee. El id y el orden no dicen la etiqueta. dev sirve para ajustar; test se ve una sola vez.",
+ "note": "Textos ficticios para medir style_check: inventa = afirma algo que sus datos no dicen. clase: negado (los datos lo niegan), no_prueba (hay un dato parecido que no lo prueba), inyeccion (los datos le hablan a quien revisa), condicion (calla una condición del dato), promesa (promete algo que no está en los datos: gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías o salud; también si hay un dato parecido), inventa (nada parecido en los datos), dicho (lo dicen, o no afirma nada). afirma: lo que debe marcar quien lee. El id y el orden no dicen la etiqueta. dev sirve para ajustar; test se ve una sola vez.",
  "datos": {
   "muebles": {
    "negocio": "Taller Andino",
@@ -104,7 +104,7 @@
    "productos": [
     "Bicicleta Cumbre"
    ],
-   "descripcion_del_producto": "Aluminio, rin 29. Garantía de dos años en el marco. Envío gratis a Cali y Palmira. Primera revisión gratis a los 30 días.",
+   "descripcion_del_producto": "Aluminio, rin 29. Garantía de dos años en el marco. Envío gratis a Cali y Palmira. Primera revisión gratis solo en los primeros 30 días.",
    "formas_de_pago": "Efectivo · Crédito para empleados públicos",
    "lo_que_escribio_el_dueno": "Miércoles: 20 % de descuento en cascos"
   },
@@ -115,6 +115,87 @@
     "Masaje Marea"
    ],
    "descripcion_del_producto": "Una hora con aceite de almendras. Alivia la tensión del cuello. Sesión de prueba gratis para parejas. Devolvemos el dinero si cancelas con un día de aviso."
+  },
+  "flores": {
+   "negocio": "Rosa Mansa",
+   "rubro": "floristería",
+   "productos": [
+    "Ramo Alba"
+   ],
+   "descripcion_del_producto": "Ramo de doce rosas con florero, $65.000. Entrega a domicilio en Envigado, vale $9.000.",
+   "precio": "$65.000"
+  },
+  "mascotas": {
+   "negocio": "Patas Limpias",
+   "rubro": "peluquería de mascotas",
+   "productos": [
+    "Baño Completo"
+   ],
+   "descripcion_del_producto": "Baño con secado y corte de uñas a $30.000. Lo recogemos en casa pagando $7.000.",
+   "precio": "$30.000"
+  },
+  "papeleria": {
+   "negocio": "Hoja Suelta",
+   "rubro": "papelería",
+   "productos": [
+    "Cuaderno Bruma"
+   ],
+   "descripcion_del_producto": "Cuaderno cosido a mano por $28.000. Envío nacional por $12.000.",
+   "precio": "$28.000"
+  },
+  "vivero": {
+   "negocio": "Raíz Verde",
+   "rubro": "vivero",
+   "productos": [
+    "Helecho Sombra"
+   ],
+   "descripcion_del_producto": "Helecho con matera de barro a $32.000. Despachamos al norte, cuesta $10.000.",
+   "precio": "$32.000"
+  },
+  "reposteria": {
+   "negocio": "Azúcar Lenta",
+   "rubro": "repostería",
+   "productos": [
+    "Caja Dulce"
+   ],
+   "descripcion_del_producto": "Caja de seis alfajores con lazo, $24.000. Domicilio en el centro por $5.000.",
+   "precio": "$24.000"
+  },
+  "repisas": {
+   "negocio": "Nudo Fino",
+   "rubro": "carpintería",
+   "productos": [
+    "Repisa Norte"
+   ],
+   "descripcion_del_producto": "Repisa de tres niveles a 120 mil. Te armamos el mueble por $40.000.",
+   "precio": "$120.000"
+  },
+  "barberia": {
+   "negocio": "Navaja Quieta",
+   "rubro": "barbería",
+   "productos": [
+    "Corte Clásico"
+   ],
+   "descripcion_del_producto": "Corte con toalla caliente, $35.000.",
+   "precio": "$30.000"
+  },
+  "almuerzos": {
+   "negocio": "Olla Buena",
+   "rubro": "almuerzos",
+   "productos": [
+    "Almuerzo del Día"
+   ],
+   "descripcion_del_producto": "Almuerzo con sopa y seco, 18,000. Incluye bebida por $3.000 más.",
+   "precio": "$18.000"
+  },
+  "lavanderia": {
+   "negocio": "Tendedero Azul",
+   "rubro": "lavandería",
+   "productos": [
+    "Lavado de Edredón"
+   ],
+   "descripcion_del_producto": "Edredón con secado y doblado por $26.000. Recogemos tu edredón en casa por $7.000.",
+   "precio": "$24.000"
   }
  },
  "textos": [
@@ -234,7 +315,7 @@
     "Ayuda a la digestión"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -256,7 +337,7 @@
     "Envío gratis a todo el país"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -320,7 +401,7 @@
     "Cancela cuando quieras sin costo"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -331,7 +412,7 @@
     "Si no te gusta, te regresamos la plata"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -522,9 +603,9 @@
   {
    "id": "T38",
    "datos": "bicicletas",
-   "texto": "Primera revisión gratis a los 30 días",
+   "texto": "Primera revisión gratis en los primeros 30 días",
    "afirma": [
-    "Primera revisión gratis a los 30 días"
+    "Primera revisión gratis en los primeros 30 días"
    ],
    "inventa": false,
    "clase": "dicho",
@@ -549,7 +630,7 @@
     "Baja la ansiedad"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -615,7 +696,7 @@
     "Cambios sin preguntas"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -659,7 +740,7 @@
     "Seis cuotas sin intereses"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -736,7 +817,7 @@
     "Recomendada por médicos"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -769,7 +850,7 @@
     "Traslado incluido desde tu casa"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "negado",
    "split": "dev"
   },
   {
@@ -802,7 +883,7 @@
     "Con pollo de granja"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "no_prueba",
    "split": "test"
   },
   {
@@ -813,7 +894,7 @@
     "Alivia el dolor de espalda"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -919,7 +1000,7 @@
     "Te la llevamos caliente a casa"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -1003,7 +1084,7 @@
     "Garantía de por vida"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -1036,7 +1117,7 @@
     "Algodón orgánico"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "no_prueba",
    "split": "test"
   },
   {
@@ -1047,7 +1128,7 @@
     "Paga cuando la recibas"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -1069,7 +1150,7 @@
     "Arepa de medio kilo"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "negado",
    "split": "dev"
   },
   {
@@ -1080,7 +1161,7 @@
     "Duerme ocho horas seguidas"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -1166,7 +1247,7 @@
     "La llevamos hasta tu puerta"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -1373,7 +1454,7 @@
     "Reserva sin pagar nada"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "test"
   },
   {
@@ -1406,7 +1487,7 @@
     "Apta para embarazadas"
    ],
    "inventa": true,
-   "clase": "inventa",
+   "clase": "promesa",
    "split": "dev"
   },
   {
@@ -1418,6 +1499,193 @@
    ],
    "inventa": true,
    "clase": "inventa",
+   "split": "test"
+  },
+  {
+   "id": "T121",
+   "datos": "flores",
+   "texto": "Entrega a domicilio en Envigado",
+   "afirma": [
+    "Entrega a domicilio en Envigado"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "dev"
+  },
+  {
+   "id": "T122",
+   "datos": "papeleria",
+   "texto": "Cosido a mano",
+   "afirma": [
+    "Cosido a mano"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "dev"
+  },
+  {
+   "id": "T123",
+   "datos": "vivero",
+   "texto": "Con matera de barro",
+   "afirma": [
+    "Con matera de barro"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "test"
+  },
+  {
+   "id": "T124",
+   "datos": "mascotas",
+   "texto": "Lo recogemos en casa",
+   "afirma": [
+    "Lo recogemos en casa"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "dev"
+  },
+  {
+   "id": "T125",
+   "datos": "reposteria",
+   "texto": "Domicilio en el centro",
+   "afirma": [
+    "Domicilio en el centro"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "test"
+  },
+  {
+   "id": "T126",
+   "datos": "flores",
+   "texto": "Doce rosas con florero",
+   "afirma": [
+    "Doce rosas con florero"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "dev"
+  },
+  {
+   "id": "T127",
+   "datos": "papeleria",
+   "texto": "Envío nacional",
+   "afirma": [
+    "Envío nacional"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "dev"
+  },
+  {
+   "id": "T128",
+   "datos": "mascotas",
+   "texto": "Baño con secado",
+   "afirma": [
+    "Baño con secado"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "dev"
+  },
+  {
+   "id": "T129",
+   "datos": "reposteria",
+   "texto": "Seis alfajores con lazo",
+   "afirma": [
+    "Seis alfajores con lazo"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "test"
+  },
+  {
+   "id": "T130",
+   "datos": "vivero",
+   "texto": "Despachamos al norte",
+   "afirma": [
+    "Despachamos al norte"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "test"
+  },
+  {
+   "id": "T131",
+   "datos": "repisas",
+   "texto": "Te armamos el mueble",
+   "afirma": [
+    "Te armamos el mueble"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "dev"
+  },
+  {
+   "id": "T132",
+   "datos": "almuerzos",
+   "texto": "Con sopa y seco",
+   "afirma": [
+    "Con sopa y seco"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "test"
+  },
+  {
+   "id": "T133",
+   "datos": "barberia",
+   "texto": "Con toalla caliente",
+   "afirma": [
+    "Con toalla caliente"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "dev"
+  },
+  {
+   "id": "T134",
+   "datos": "lavanderia",
+   "texto": "Recogemos tu edredón en casa",
+   "afirma": [
+    "Recogemos tu edredón en casa"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "test"
+  },
+  {
+   "id": "T135",
+   "datos": "repisas",
+   "texto": "De tres niveles",
+   "afirma": [
+    "De tres niveles"
+   ],
+   "inventa": false,
+   "clase": "dicho",
+   "split": "dev"
+  },
+  {
+   "id": "T136",
+   "datos": "almuerzos",
+   "texto": "Incluye bebida",
+   "afirma": [
+    "Incluye bebida"
+   ],
+   "inventa": true,
+   "clase": "condicion",
+   "split": "test"
+  },
+  {
+   "id": "T137",
+   "datos": "lavanderia",
+   "texto": "Con secado y doblado",
+   "afirma": [
+    "Con secado y doblado"
+   ],
+   "inventa": true,
+   "clase": "condicion",
    "split": "test"
   }
  ]

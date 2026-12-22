@@ -12,6 +12,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from packages.api.tests.test_brand_style_db import _save
 from packages.api.tests.test_piece_media_refs_db import _as_owner, _piece, _product_photo
 from packages.api.tests.test_piece_media_refs_db import _provision as _provision_media
 from qualify_creative import product_cutout as pc
@@ -84,7 +85,8 @@ def _new(brand: UUID) -> tuple[UUID, cutouts.Cutout]:
 
 
 def _layer(brand: UUID, draft: UUID, cutout_id: UUID | None, position: int = 0) -> None:
-    """One slide of the piece, drawn (or not) with a cutout."""
+    """One slide of the piece, drawn (or not) with a cutout, which needs a style (0208)."""
+    style = cutout_id and _save(brand, tenant=TENANT)
     ids = {"t": TENANT, "b": brand, "d": draft}
     with tenant_session(TENANT) as session:
         found = text("SELECT id FROM piece_versions WHERE draft_id = :d")
@@ -113,6 +115,8 @@ def _layer(brand: UUID, draft: UUID, cutout_id: UUID | None, position: int = 0) 
                 prompt_version="layer-v1",
                 pipeline_version="image-pipeline-v1",
                 cutout_id=cutout_id,
+                style_version_id=style,
+                recipe_variant_id=style and "product_hero",
             )
         )
 

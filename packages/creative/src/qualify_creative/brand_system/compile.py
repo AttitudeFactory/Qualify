@@ -42,12 +42,12 @@ def _background(choice: BackgroundChoice) -> dict:
     return {"base": "radial", "layers": [{**layer, "kind": variant}]}
 
 
-def _fill_tags(node: object, tag: str) -> object:
+def fill_tags(node: object, tag: str) -> object:
     """A fresh copy of a library recipe with ``{{tag}}`` replaced."""
     if isinstance(node, dict):
-        return {k: (tag if v == "{{tag}}" else _fill_tags(v, tag)) for k, v in node.items()}
+        return {k: (tag if v == "{{tag}}" else fill_tags(v, tag)) for k, v in node.items()}
     if isinstance(node, list):
-        return [_fill_tags(x, tag) for x in node]
+        return [fill_tags(x, tag) for x in node]
     return node
 
 
@@ -71,7 +71,7 @@ def compile_to_v0(
         variant = library.variant(variant_id)
         if variant is None:
             raise ValueError(f"unknown variant {variant_id!r} in library v{library_version}")
-        recipes[piece] = _fill_tags(variant.recipe, proposal.tone.tags.get(piece, ""))
+        recipes[piece] = fill_tags(variant.recipe, proposal.tone.tags.get(piece, ""))
     components = proposal.components.model_dump()
     components["ticker"]["separator"] = "✦"
     components["sparkle"]["glyph"] = "✦"

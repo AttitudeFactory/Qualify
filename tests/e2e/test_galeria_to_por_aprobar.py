@@ -150,16 +150,16 @@ def _sign_up(app_server: str, context, name: str) -> tuple[object, uuid.UUID, uu
 
 
 def _product_with_photo(tenant_id: uuid.UUID, brand_id: uuid.UUID, photo: Path) -> str:
-    """«Arepa de queso» with one photo (product media live on the app's local upload
-    volume, never R2 — CM-9 has not moved them yet)."""
+    """«Arepa de queso» with one photo, stored as the app stores it since CM-9
+    (m-24957283): in R2 — here the run's fake bucket, set for this write so it can never
+    reach the real one."""
     from qualify_api.catalog.service import CatalogService
     from qualify_api.creative.composition import media_root
-    from qualify_api.creative.media import LocalMediaStore
+    from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
 
     root = media_root()  # relative to the app's working directory, the repo root
-    service = CatalogService(
-        store=LocalMediaStore(root if root.is_absolute() else REPO_ROOT / root)
-    )
+    local = LocalMediaStore(root if root.is_absolute() else REPO_ROOT / root)
+    service = CatalogService(store=R2ReadingMediaStore(local))
     product_id = service.create_product(
         tenant_id=tenant_id,
         brand_id=brand_id,
@@ -168,9 +168,14 @@ def _product_with_photo(tenant_id: uuid.UUID, brand_id: uuid.UUID, photo: Path) 
         description="",
         category="",
     )
-    service.add_media(
-        tenant_id=tenant_id, product_id=product_id, data=photo.read_bytes(), filename="arepa.jpg"
-    )
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("QUALIFY_OBJECT_STORE_DIR", str(OBJECTS_DIR))
+        service.add_media(
+            tenant_id=tenant_id,
+            product_id=product_id,
+            data=photo.read_bytes(),
+            filename="arepa.jpg",
+        )
     return "Arepa de queso"
 
 
@@ -331,9 +336,19 @@ def test_from_galeria_to_por_aprobar(app_server: str, browser, tmp_path: Path, d
     page.get_by_role("button", name="Guardar partes").click()
     expect(page.get_by_text(re.compile(r"^Vamos a guardar 2 partes\."))).to_be_visible()
     page.get_by_role("button", name="Guardar", exact=True).click()
-    expect(page.get_by_text("Cortando tu video…").first).to_be_visible(timeout=60_000)
+    # m-24976806: the drawer stays open on the wait, saying what happens and how to leave
+    waiting = page.get_by_role("dialog", name="Tu video se está cortando")
+    expect(waiting.get_by_text("Cortando tu video en 2 partes…")).to_be_visible(timeout=60_000)
+    expect(waiting.get_by_text("Paso 1 de 3: Esperando su turno…")).to_be_visible()
+    expect(
+        waiting.get_by_text("Puedes salir; tus partes aparecerán en tu Galería.")
+    ).to_be_visible()
+    expect(waiting.get_by_role("button", name="Seguir en Galería")).to_be_visible()
     _media_worker(tenant)
-    expect(page.get_by_text("Listo: tu video quedó en 2 partes.")).to_be_visible(timeout=60_000)
+    done = page.get_by_role("dialog")
+    expect(done.get_by_text("Listo: tu video quedó en 2 partes.")).to_be_visible(timeout=60_000)
+    done.get_by_role("button", name="Entendido").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
     videos = {i: ms for i, t, ms in _live_media(tenant) if t == "video"}
     assert len(videos) == 2 and original not in videos
     folders = _gallery_folders(tenant)
@@ -355,6 +370,9 @@ def test_from_galeria_to_por_aprobar(app_server: str, browser, tmp_path: Path, d
     expect(page.get_by_role("switch")).to_have_count(0)  # no video: no sound question
     page.get_by_role("button", name="Cambiar lo que elegiste").click()
     expect(page.get_by_text("1 elegida")).to_be_visible(timeout=60_000)
+    # off the grid: the pointer left by «Cambiar» can rest on a card's bottom edge, where
+    # the 2 px hover lift takes the card from under it, again and again
+    page.mouse.move(0, 0)
     page.get_by_role("checkbox", name=f"Video de {round(videos[part_1] / 1000)} segundos").click()
     page.get_by_role("checkbox", name=f"Foto de {product}").click()
     expect(page.get_by_text("3 elegidas")).to_be_visible()
@@ -419,7 +437,7 @@ def test_from_galeria_to_por_aprobar(app_server: str, browser, tmp_path: Path, d
     page.goto(f"{app_server}/drafts")
     expect(page.get_by_role("button", name="Por revisar 1")).to_be_visible(timeout=60_000)
     expect(page.get_by_text("La publicación no está aprobada.")).to_be_visible()
-    page.get_by_role("button", name="Revisar", exact=True).click()
+    page.get_by_role("link", name="Revisar", exact=True).click()
     expect(page).to_have_url(re.compile(rf"/drafts/{draft_id}"), timeout=60_000)
     expect(page.get_by_text("Ven a visitarnos").first).to_be_visible(timeout=60_000)
     width = page.evaluate("document.documentElement.scrollWidth")

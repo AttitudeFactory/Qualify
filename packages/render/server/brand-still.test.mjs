@@ -225,11 +225,11 @@ test('the warning of a character the face lacks names it, its code and the famil
 });
 
 // what a drawn piece looks like (m-25382003): the measured layout and its colour arithmetic
-const {parseHex, luminance, contrastOf, veilAt, worstContrast, backingFor, inPolygon} = await import('../src/templates/brand_still/tone.ts');
+const {parseHex, luminance, contrastOf, veilAt, worstContrast, backingFor, inPolygon, canvasTones, leastContrast, overWhiteAndBlack} = await import('../src/templates/brand_still/tone.ts');
 
 test('report: the measured layout is handed over as is; a style without the rules has none', () => {
   const about = {piece: 'story', engineRevision: 3, fontSource: 'bundled', format: '9:16'};
-  const layout = {logo: [60, 280, 150, 150], product: null, photo: null, smallest_text_px: 36, texts: []};
+  const layout = {logo: [60, 280, 150, 150], product: null, photo: null, smallest_text_px: 36, texts: [], overlaps: [], ornaments: []};
   assert.deepEqual(reportFromEvents([{kind: 'layout', layout}], about).layout, layout);
   assert.equal(reportFromEvents([], about).layout, null);
 });
@@ -244,6 +244,8 @@ test('report: a character the face lacks is named apart, for the owner', () => {
 test('422: the drawing rules are optional, bounded and closed', () => {
   const withRules = (legibility) => validateProps(manifest, props({system: {...clone(sample), legibility}}), ['feed']);
   assert.deepEqual(withRules({min_text_px: 30, logo_backing: true, contain_cutout: true, balance_title: true}), []);
+  assert.deepEqual(withRules({contain_logo: true, flat_dark_text: true, outline_min_px: 120, outline_min_contrast: 7}), []);
+  assert.notDeepEqual(withRules({outline_min_contrast: 30}), []);
   assert.deepEqual(withRules(null), []);
   assert.notDeepEqual(withRules({min_text_px: 200}), []);
   assert.notDeepEqual(withRules({tiny: true}), []);
@@ -267,6 +269,17 @@ test('contrast over a photo counts the worst photo, not this one', () => {
   assert.equal(worstContrast(white, {rgb: [0, 0, 0], alpha: 0}), 1); // a white photo hides white text
   assert.ok(worstContrast(white, {rgb: [40, 0, 40], alpha: 0.5}) < 4.5);
   assert.ok(worstContrast(white, {rgb: [40, 0, 40], alpha: 0.92}) > 4.5);
+});
+
+test('a text on the canvas is judged on its least favourable tone, pattern and photo included', () => {
+  const [navy, blue, white] = [[10, 20, 60], [40, 90, 200], [255, 255, 255]];
+  assert.deepEqual(canvasTones([navy], [{rgb: white, alpha: 0.5}]), [navy, [132.5, 137.5, 157.5]]);
+  assert.equal(canvasTones([navy, blue], [{rgb: white, alpha: 0.2}, {rgb: white, alpha: 0.1}]).length, 8);
+  const alone = leastContrast(white, [navy]);
+  assert.ok(leastContrast(white, [navy, blue]) < alone);
+  assert.ok(leastContrast(white, canvasTones([navy], [{rgb: white, alpha: 0.5}])) < 4.5);
+  assert.deepEqual(overWhiteAndBlack({rgb: navy, alpha: 1}), [navy, navy]);
+  assert.deepEqual(overWhiteAndBlack({rgb: navy, alpha: 0}), [[0, 0, 0], white]);
 });
 
 test('a payment logo gets the first colour it can be read on', () => {
