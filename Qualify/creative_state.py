@@ -20600,9 +20600,7 @@ class CreativeState(rx.State):
                     # still the draft on screen? then its detail is refreshed; otherwise
                     # the poll only waits for the end to say so
                     on_screen = self._poll_on_screen(polling_id)
-                    current = on_screen and not (
-                        self.draft and self.draft.viewing_previous_version
-                    )
+                    current = on_screen and not (self.draft and self.draft.viewing_previous_version)
                     if on_screen:
                         self.poll_elapsed_label = f"{int(time.monotonic() - started)} s"
                     if vm is not None:
