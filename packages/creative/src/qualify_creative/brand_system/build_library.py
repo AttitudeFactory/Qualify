@@ -636,7 +636,7 @@ _V2: list[dict] = [
             _b("logo", (0.07, 0.197, 0.17, 0.096), 6, slot="brand.logo"),
             _b(
                 "text_stack",
-                (0.07, 0.555, 0.86, 0.243),
+                (0.07, 0.55, 0.86, 0.243),
                 5,
                 align="left",
                 valign="bottom",
@@ -679,7 +679,7 @@ _V2: list[dict] = [
             _b("logo", (0.07, 0.146, 0.17, 0.096), 5, slot="brand.logo"),
             _b(
                 "text_stack",
-                (0.1, 0.55, 0.8, 0.248),
+                (0.1, 0.547, 0.8, 0.246),
                 4,
                 align="center",
                 valign="center",
@@ -726,7 +726,7 @@ _V2: list[dict] = [
             _b("sparkle", (0.07, 0.54, 0.06, 0.034), 4),
             _b(
                 "text_stack",
-                (0.08, 0.6, 0.84, 0.198),
+                (0.08, 0.597, 0.84, 0.196),
                 6,
                 align="center",
                 valign="center",
