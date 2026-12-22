@@ -34,7 +34,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) y programador (sonnet) | en producción apagado (#1010, `9d52da62`), ticket en Done. No encender antes de m-25192166 |
 | 2 | Cargar Bianki | hilo principal | hecho 2026-12-22 01:45: simulación limpia, versión `0bac2511` portada y activa, sin imágenes nuevas; interruptor apagado |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus); correcciones: programador (sonnet) | en producción apagado (#1012, `70b9099b`, migración 0205) |
-| 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | `dffa01ee`: ajustes de código y UX aplicados, probada a 375 y 1280 px y apagada; última pasada del revisor (opus) y UX fija un solo nombre para «recorte / quitar el fondo»; luego textos y PR |
+| 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | `dffa01ee`: ajustes aplicados y probada a 375 y 1280 px, también apagada. Falta aplicar la tabla de textos «foto sin fondo» (`eval-out/specs/m-25042551-b-textos.md`), más «Quitar foto» y «Ver cómo va»; última pasada del revisor (opus) en curso; luego PR |
 | 3 | RECORTE-005 | data-scientist-fde (opus) | hecho: la regla no se confirma (6 de 12 bien; ningún producto cambiado; el contorno de respaldo falló en las 12). Rama con main unido `e5340a68`; 7 de sus pruebas fallan con el código final del recorte (no llega a llamar a Seedream; revisar si es el interruptor apagado). En cola: arreglar las pruebas y abrir el PR. No frena el encendido |
 | 3 | m-25192168 RECORTE-004 | data-scientist-fde (opus) | en main y desplegado (#1008), ticket en Done |
 | 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | `77f83cd6`: tercera revisión (opus) no deja medir todavía (`eval-out/specs/m-25042550-revision-3.md`): el tope vive en cada carpeta, la prueba final se puede repetir, una cita real que no apoya la afirmación pasa, los textos de Claude se usan como prueba de sí mismos, «24 horas» de otra cosa abre el local todo el día. Primera en la cola. Decidido: libro de gasto único fuera de las carpetas (`~/.qualify-evals/`), si falta no se gasta |
@@ -51,7 +51,7 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042550 (tercera revisión), m-25382003, m-25017300 (`lock_timeout`). Siguen: 1. textos de m-25042551 (b) · 1a. m-25042555 (segunda revisión), después de m-25042550 · 1b. pruebas de RECORTE-005 y el paso de inicio de sesión de `tests/e2e/conftest.py` (desactualizado; hace falta para el recorrido final) · 2. m-25382506 (formatos que faltan)
+En curso: m-25042550 (tercera revisión), m-25382003, m-25017300 (`lock_timeout`). Siguen: 1. textos de m-25042551 (b), tabla lista · 1a. m-25042555 (segunda revisión), después de m-25042550 · 1b. pruebas de RECORTE-005 y el paso de inicio de sesión de `tests/e2e/conftest.py` (desactualizado; hace falta para el recorrido final) · 2. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
