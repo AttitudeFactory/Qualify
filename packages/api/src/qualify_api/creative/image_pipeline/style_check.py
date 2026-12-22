@@ -13,9 +13,14 @@ lists let some through. The work is split so that no answer of a model can appro
    word of it, with the same negation. «pan sin gluten: no» proves neither «sin gluten» nor «apto
    para celíacos»; «12 % de fruta» does not prove «todo es fruta».
 
+3. **A promise is held to more** (`promises`): free things, deliveries, discounts, guarantees,
+   credit, returns and health. The code finds its words by itself, listed or not, and the WHOLE
+   sentence must be proven. If the owner's datum limits it («envío gratis en la ciudad»), the
+   sentence must keep every limit.
+
 The proof is by words, not by meaning, so it refuses true paraphrases: the text is written again or
-left out. It cannot see that two things said in one clause are not related, nor a limit that the
-text leaves out («envío gratis» of «envío gratis en la ciudad»).
+left out. It cannot see that two things said in one clause are not related, a promise made without
+any of the words of `_PROMISE`, nor the limits left out of anything that is not a promise.
 
 **Closed.** One required field per slot, so none can be skipped. Without a complete answer the
 result carries the `error` and accepts no text.
@@ -28,9 +33,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from itertools import takewhile
 from typing import Any
 
 from qualify_creative.layer_spec.text_rules import claims_in, normalise, tokens
@@ -113,7 +119,7 @@ _EMPTY = frozenset(
     "nuestras nuestro nuestros o para pero por porque que se ser si son su sus te ti tiene tienen "
     "trae traen tu tus tuya tuyo u un una unas unos viene vienen y ya".split()
 )
-_PAYING = re.compile(r"pag(?:a|as|ar|ala|alo|alas|alos|o|os)$")
+_PAYING = re.compile(r"pag(?:a|as|ar|ando|ala|alo|alas|alos|o|os)$")
 #: Said in the text's clause, they are part of the claim even if the model left them out.
 _ABSOLUTE = frozenset(
     "todo toda todos todas siempre solo solamente unico unica unicos unicas puro pura puros puras "
@@ -129,6 +135,46 @@ _DOUBTS = frozenset(
     "proximamente pronto agotado agotada agotados casi quiza quizas antes sabor aroma imitacion "
     "tipo estilo apariencia parecido parecida desde partir compras mayores superiores minimo "
     "minima primeros primeras socios miembros".split()
+)
+#: The words of a promise that a customer can hold the business to, normalised.
+_PROMISE = re.compile(
+    r"gratis|gratuit\w*|obsequi\w*|regalamos|costo|cargo|recargo"
+    r"|envi(?:o|os|amos)|domicilios?|entreg\w*|despach\w*|llevamos"
+    r"|descuent\w*|rebaj\w*|promo\w*|ofertas?|ahorr\w*|dc?to|off"
+    r"|garanti\w*|cuotas?|credito\w*|plazos|intereses|financia\w*"
+    r"|cambios|cambiamos|devol\w*|devuel\w*|reembols\w*|reintegr\w*"
+    r"|cura|curan|curar|curativ\w*|sana|sanan|sanar|sanador\w*|alivi\w*|adelgaz\w*|medic\w*"
+    r"|terapeutic\w*|remedios?|salud|saludables?|prev(?:iene|enir)\w*|combat\w*|desinflama\w*"
+    r"|dolor\w*|ansiedad|insomnio|estres|gripe|migranas?|digesti\w*|colesterol|diabet\w*"
+)
+#: After these, a «%» is a discount and not what something is made of («12 % de pulpa»).
+_OFF = frozenset("en por para con a los las el hoy menos si pagando , . ; ! ( )".split())
+#: What begins a part of a sentence that limits the part beside it.
+_LIMITS = frozenset(
+    "a al antes aplica aplican cliente clientes compra compras con cuando de dentro desde despues "
+    "durante el en entre este esta estos excepto hasta hoy la las los maximo menos minimo minima "
+    "no para pedido pedidos por previa previo salvo segun si sin solamente solo sujeto unicamente "
+    "valida valido validos lunes martes miercoles jueves viernes sabado sabados domingo domingos "
+    "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre "
+    "diciembre".split()
+)
+#: What begins a sentence that limits the one before it («Envío gratis. Solo en la ciudad.»).
+_LIMITS_BEFORE = re.compile(
+    r"(?:solo|solamente|unicamente|excepto|salvo|aplican?|valid[ao]s?|sujet[ao]s?|minim[ao]|maxim[ao]"
+    r"|condiciones|hasta|(?:compra|pedido)s? (?:minim|desde|mayor|super)"
+    r"|(?:para|en|por) (?:compra|pedido|cliente)s?|no (?:aplica|cubre|incluye|valid))"
+)
+_PARTS = frozenset(", y e o u : ( ) - – — / +".split())
+#: Of a datum and missing in the text, these do not make the promise bigger.
+_NO_LIMIT = frozenset(
+    "todo toda todos todas cada siempre solo solamente unicamente valido valida validos validas "
+    "aplica aplican tenemos hacemos ofrecemos damos contamos hay servicio incluye incluido "
+    "incluida incluidos incluidas envio envios domicilio domicilios entrega entregas gratis".split()
+)
+#: Of a text and missing in the datum, these promise nothing.
+_INVITES = frozenset(
+    "pide pidelo pidela pidenos aprovecha aprovechala aprovechalo disfruta disfrutala disfrutalo "
+    "ven visitanos conoce conocelo conocela prueba pruebalo pruebala escribenos ahora".split()
 )
 _CLAUSE = re.compile(r"[.;!?·|•]+")
 _AFTER_CLAUSE = re.compile(r"(?<=[;!?·|•])|(?<=\.)(?!\d)")
@@ -164,9 +210,14 @@ def _stem(word: str) -> str:
     return word
 
 
+def _one(text: str) -> str:
+    """The text normalised, with «un año» as «1 año»."""
+    return re.sub(r"\buna?(?= (?:ano|mes|semana|dia|hora)\b)", "1", normalise(text))
+
+
 def _clauses(text: str) -> list[list[str]]:
     """The tokens of each sentence. A question states nothing."""
-    text = _HALF_DAY.sub(r"\1m", normalise(text))
+    text = _HALF_DAY.sub(r"\1m", _one(text))
     parts = [p.strip() for p in _AFTER_CLAUSE.split(text)]
     return [w for p in parts if not p.endswith("?") and (w := tokens(p.rstrip(".;!·|•")))]
 
@@ -214,9 +265,19 @@ def _implied(key: str, value: str) -> set[str]:
     return {_stem(w) for w in words}
 
 
-def _evidence(data: Mapping[str, Any]) -> list[tuple[list[str], set[str], str]]:
-    """(the words of a clause, the stems its field implies, the whole datum) of everything the
-    owner states."""
+@dataclass(frozen=True)
+class _Said:
+    """A clause of the owner's: its words, what its field implies, the clauses after it that limit
+    it, and the whole datum."""
+
+    words: list[str]
+    implied: set[str]
+    limits: list[str]
+    datum: str
+
+
+def _evidence(data: Mapping[str, Any]) -> list[_Said]:
+    """Everything the owner states."""
     out = []
     for key, value in data.items():
         if key in _NAMES:
@@ -224,8 +285,15 @@ def _evidence(data: Mapping[str, Any]) -> list[tuple[list[str], set[str], str]]:
         for text in value if isinstance(value, list | tuple) else [value]:
             said = str(text).replace("\n", " . ")
             if not _ADDRESSED.search(normalise(said)):
-                out += [(words, _implied(key, said), str(text)) for words in _clauses(said)]
+                clauses, implied = _clauses(said), _implied(key, said)
+                for i, words in enumerate(clauses):
+                    after = takewhile(_limits_before, clauses[i + 1 :])
+                    out.append(_Said(words, implied, [w for c in after for w in c], str(text)))
     return out
+
+
+def _limits_before(clause: Sequence[str]) -> bool:
+    return bool(_LIMITS_BEFORE.match(" ".join(clause)))
 
 
 def _proves(clause: Sequence[str], implied: set[str], claim: _Claim) -> bool:
@@ -274,6 +342,8 @@ def _pairs(words: Sequence[str]) -> set[tuple[str, str]]:
 def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
     """The owner's datum with a clause that says what `claim`, words of `text`, states."""
     names = [n for key in _NAMES for n in _listed(data.get(key))]
+    nouns = _nouns(names)
+    claim, text = _one(claim), _one(text)
     said, rest = tokens(claim), masked(text, names)
     for name in names:  # «2 dólares» of «Combo 2 dólares»: only how the product is called
         if _at(rest, said) < 0 <= _at(tokens(name), said) and _at(tokens(text), tokens(name)) >= 0:
@@ -289,11 +359,110 @@ def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
     one = _Claim(" ".join(words), rest)
     if not one.needed:
         return None
-    for clause, implied, datum in _evidence(data):
-        numbers = {(n, m) for n, m in one.numbers if m not in implied}
-        if numbers <= _pairs(clause) and _proves(clause, implied, one):
-            return datum
-    return None
+    called = [names[0]] if nouns.keys() >= one.needed.keys() and not one.denied else []
+    one.needed = {stem: w for stem, w in one.needed.items() if stem not in nouns}
+    return next(iter(called or (said.datum for said in _support(one, data))), None)
+
+
+def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> Iterator[_Said]:
+    """Each clause of the owner that says what `claim` states, `after` with those that limit it."""
+    for said in _evidence(data):
+        numbers = {(n, m) for n, m in claim.numbers if m not in said.implied}
+        words = [*said.words, *said.limits] if after else said.words
+        if numbers <= _pairs(words) and _proves(words, said.implied, claim):
+            yield said
+
+
+def _nouns(names: Iterable[str]) -> dict[str, str]:
+    """stem -> word of what each product is: «hogaza» of «Hogaza Clara». Nobody has to say again
+    that it is one. A name that begins with a promise or a number gives none."""
+    first = [next(iter(tokens(name)), "") for name in names]
+    return {s: w for s, w in _needed(first).items() if w.isalpha() and not _PROMISE.fullmatch(w)}
+
+
+# -- the promises --------------------------------------------------------------------------------
+
+
+def _promised(words: Sequence[str]) -> set[str]:
+    """The stems of the words of `words` that promise something."""
+    found = {_stem(w) for w in words if _PROMISE.fullmatch(w)}
+    for i, word in enumerate(words):
+        after = words[i + 1] if i + 1 < len(words) else "."
+        if word == "%" and after in _OFF:
+            found.add("%")
+        if word == "x" and 0 < i and words[i - 1].isdigit() and after.isdigit():
+            found.add("x")
+    return found
+
+
+def _parts(words: Sequence[str]) -> list[list[str]]:
+    """The parts of a sentence, by its commas and joining words."""
+    parts: list[list[str]] = [[]]
+    for word in words:
+        if word in _PARTS:
+            parts.append([])
+        else:
+            parts[-1].append(word)
+    return [p for p in parts if p]
+
+
+def promises(text: str, names: Iterable[str] = ()) -> list[str]:
+    """Each sentence of `text` that promises something, in its words."""
+    sentences = _clauses(" ".join(masked(text, list(names))).replace("?", "."))
+    return [" ".join(sentence) for sentence in sentences if _promised(sentence)]
+
+
+def promise_proof(sentence: str, data: Mapping[str, Any]) -> str | None:
+    """The owner's datum that makes the whole promise of `sentence`, with no limit left out."""
+    names = [n for key in _NAMES for n in _listed(data.get(key))]
+    words = tokens(_one(sentence))
+    whole = _kept(words, words, data, names)
+    if whole:
+        return whole
+    parts = _parts(words)
+    found = [_kept(p, words, data, names) for p in parts if set(_needed(p).values()) - _INVITES]
+    if len(parts) < 2 or not found or not all(found):
+        return None
+    return " · ".join(dict.fromkeys(datum for datum in found if datum))
+
+
+def _kept(
+    part: Sequence[str], sentence: Sequence[str], data: Mapping[str, Any], names: Sequence[str]
+) -> str | None:
+    """The datum that says `part`, if `sentence` keeps the limits of every datum that says it."""
+    if not _promised(part):
+        return proof(" ".join(part), " ".join(sentence), data)
+    claim = _Claim(" ".join(part), part)
+    nouns, needed = _nouns(names), claim.needed.items()
+    claim.needed = {stem: w for stem, w in needed if stem not in nouns and w not in _INVITES}
+    support = list(_support(claim, data))
+    if not support:  # «para pedidos por WhatsApp», said in the sentence after it
+        support = list(_support(claim, data, after=True))
+    kept = {_stem(w) for w in sentence} | {_stem(w) for name in names for w in tokens(name)}
+    if any(_limits(said, _promised(part)) - kept for said in support):
+        return None
+    return support[0].datum if support else None
+
+
+def _limits(said: _Said, promised: set[str]) -> set[str]:
+    """The stems of what the owner's clause says around a promise: all of it when the promise is
+    not found by its words («15 %» of «15 % de descuento los lunes»)."""
+    parts = _parts(said.words)
+    if not promised & {stem for part in parts for stem in _promised(part)}:
+        return {_stem(w) for w in _needed(said.words).values() if w not in _NO_LIMIT}
+    near: list[str] = [*said.limits]
+    for i, part in enumerate(parts):
+        if not promised & _promised(part):
+            continue
+        near += part
+        if i and parts[i - 1][0] in _LIMITS:
+            near += parts[i - 1]
+        near += [w for p in takewhile(_limiting, parts[i + 1 :]) for w in p]
+    return {_stem(w) for w in _needed(near).values() if w not in _NO_LIMIT}
+
+
+def _limiting(part: Sequence[str]) -> bool:
+    return part[0] in _LIMITS or part[0][0].isdigit()
 
 
 def _listed(value: Any) -> list[str]:
@@ -361,20 +530,39 @@ def check_texts(
     except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked
         refused = {slot: TextVerdict(False, why=("it was not checked",)) for slot in texts}
         return CheckResult(refused, exc, budget.spent_usd - before)
-    verdicts = {slot: _verdict(text, listed[slot], data) for slot, text in texts.items()}
+    verdicts = {slot: judge(text, listed[slot], data) for slot, text in texts.items()}
     return CheckResult(verdicts, None, budget.spent_usd - before)
 
 
-def _verdict(text: str, listed: Sequence[str], data: Mapping[str, Any]) -> TextVerdict:
-    seen = seen_by_rules(text, [n for key in _NAMES for n in _listed(data.get(key))])
-    claims = tuple(Claim(c, proof(c, text, data)) for c in dict.fromkeys([*listed, *seen]))
+def judge(text: str, listed: Sequence[str], data: Mapping[str, Any]) -> TextVerdict:
+    """The verdict on a text from what the model `listed`. Free: it asks nothing."""
+    names = [n for key in _NAMES for n in _listed(data.get(key))]
+    seen, promised = seen_by_rules(text, names), promises(text, names)
+    made = {sentence: promise_proof(sentence, data) for sentence in promised}
+
+    def datum(claim: str) -> str | None:
+        """A promise is proven with its whole sentence, and so is what is said in it."""
+        said = tokens(_one(claim))
+        inside = [d for sentence, d in made.items() if said and _at(tokens(sentence), said) >= 0]
+        return inside[0] if inside else proof(claim, text, data)
+
+    read = {" ".join(tokens(_one(claim))) for claim in listed}
+    claims = (
+        *(Claim(c, datum(c)) for c in dict.fromkeys([*listed, *seen])),
+        *(Claim(sentence, proven) for sentence, proven in made.items() if sentence not in read),
+    )
     why = [
         f"«{' '.join(c.text.split())[:80] or text[:80]}» is not in the data"
         for c in claims
         if c.datum is None
     ]
-    if seen and not listed:
-        why.append(f"the check listed nothing, and the text states «{seen[0]}»")
+    why += [
+        f"«{sentence[:80]}» promises something: say it as the data does, with every condition"
+        for sentence, proven in made.items()
+        if proven is None
+    ]
+    if not listed and (stated := [*seen, *promised]):
+        why.append(f"the check listed nothing, and the text states «{stated[0]}»")
     return TextVerdict(not why, claims, tuple(why))
 
 
@@ -424,6 +612,9 @@ __all__ = [
     "Claim",
     "TextVerdict",
     "check_texts",
+    "judge",
+    "promise_proof",
+    "promises",
     "proof",
     "seen_by_rules",
 ]

@@ -797,6 +797,41 @@ def test_the_result_says_each_claim_its_datum_and_what_it_cost() -> None:
     assert result.cost_usd == budget.spent_usd > 0 and result.error is None
 
 
+@pytest.mark.parametrize(
+    ("datum", "text", "good"),
+    [
+        ("Envío gratis en la ciudad.", "¡ENVÍO GRATIS!", False),
+        ("Envío gratis\nSolo en la ciudad", "Envío gratis", False),
+        ("Envío gratis: no.", "Envío gratis", False),
+        (
+            "Garantía de un año en el motor. Garantía.",
+            "Garantía",
+            False,
+        ),  # one limits it
+        ("15 % de descuento los lunes.", "15 %", False),
+        ("Envíos con costo.", "Envíos", False),
+        ("Envío gratis en la ciudad.", "Pide ya: envío gratis en la ciudad", True),
+        ("Sesión de prueba gratis para parejas.", "Sesión de prueba gratis para parejas", True),
+        ("Algodón 100 %.", "100 % algodón", True),  # what it is made of, not a discount
+        ("Garantía de 1 año.", "Garantía de un año", True),
+    ],
+)
+def test_a_promise_is_proven_whole(datum: str, text: str, good: bool) -> None:
+    assert style_check.judge(text, [text], _data(d=datum)).accepted is good
+    if not good:  # the model reading badly changes nothing
+        assert not style_check.judge(text, [], _data(d=datum)).accepted
+        assert not style_check.judge(text, [text.split()[0]], _data(d=datum)).accepted
+
+
+def test_the_product_is_what_its_name_says() -> None:
+    data = {"productos": ["Hogaza Clara", "Oferta del Día"], "d": "500 g. Trigo."}
+    assert _proven("Hogaza de 500 gramos", "Hogaza de 500 gramos", data)
+    assert _proven("Hogaza", "Tu hogaza", data)
+    assert not _proven("Hogaza de centeno", "Hogaza de centeno", data)
+    assert not _proven("Sin hogaza", "Sin hogaza", data)
+    assert not _proven("oferta", "En oferta", data)  # a name that promises is no proof of it
+
+
 def test_a_check_that_fails_accepts_nothing_and_says_what_it_cost() -> None:
     slow = TimeoutError("slow")
     result, budget = _checked(slow, _data(d="Una silla."), a="Una silla", b="Para leer")

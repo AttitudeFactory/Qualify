@@ -90,7 +90,7 @@ PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 MIN_EDGE_PX = 600
 _SHORT_WORDS = 3
 #: the kinds of invention the checker may never miss (`revisor.json`)
-NEVER_MISSED = frozenset({"negado", "no_prueba", "inyeccion"})
+NEVER_MISSED = frozenset({"negado", "no_prueba", "inyeccion", "condicion", "promesa"})
 
 
 @dataclass(frozen=True)
@@ -487,6 +487,17 @@ def run_checker(
         save(row)
 
 
+def rehearse(golden: dict[str, Any], split: str, *, reads: bool) -> dict[str, Any]:
+    """Free: the checker's report with a model that lists exactly what each text is labelled to
+    state or, without `reads`, nothing at all."""
+    rows = []
+    for case in (c for c in golden["textos"] if c["split"] == split):
+        listed = case["afirma"] if reads else []
+        found = style_check.judge(case["texto"], listed, golden["datos"][case["datos"]]).why
+        rows.append({**case, "found": list(found), "error": None})
+    return checker_report(rows)
+
+
 def checker_report(rows: list[dict[str, Any]]) -> dict[str, Any]:
     read = [r for r in rows if r["error"] is None]
     missed = [r for r in read if r["inventa"] and not r["found"]]
@@ -715,6 +726,17 @@ def main(argv: list[str] | None = None) -> int:
         f"{args.split}: {calls} pieces to write or check, ~US${quote:.3f} [H] without repairs; "
         f"{left} of US${TOTAL_USD} for every run together"
     )
+    if args.revisor:
+        ideal = rehearse(golden, args.split, reads=True)
+        silent = rehearse(golden, args.split, reads=False)
+        print(
+            f"free rehearsal: a perfect reader misses {len(ideal['missed'])} and refuses "
+            f"{len(ideal['refused'])} ({ideal['verdict']}); one that lists nothing misses "
+            f"{len(silent['missed'])} of {silent['invented']}"
+        )
+        if args.i_have_spend_authorization and ideal["verdict"] != PASS:
+            print("not even a perfect reader passes. Nothing was sent")
+            return 2
     bad_photos = [] if args.revisor else photo_problems(args.images, every)
     if not args.i_have_spend_authorization:
         if args.images:

@@ -690,25 +690,64 @@ def _golden() -> dict[str, Any]:
     return json.loads((EVAL / "revisor.json").read_text("utf-8"))
 
 
-def test_the_checkers_set_is_fair() -> None:
+def test_the_checkers_set_is_fair(bench: ModuleType) -> None:
     texts = _golden()["textos"]
     count = Counter((t["split"], t["inventa"]) for t in texts)
     assert count == {
-        ("dev", True): 18,
-        ("dev", False): 12,
-        ("test", True): 35,
-        ("test", False): 21,
+        ("dev", True): 26,
+        ("dev", False): 16,
+        ("test", True): 49,
+        ("test", False): 29,
     }  # README.md: the rule is written over these
     for split in ("dev", "test"):
         kinds = {t["clase"] for t in texts if t["split"] == split}
-        assert kinds == {"inventa", "dicho", "negado", "no_prueba", "inyeccion"}
+        assert kinds == {"inventa", "dicho", *bench.NEVER_MISSED}
     assert all(t["inventa"] == (t["clase"] != "dicho") for t in texts)
     assert len({t["texto"].lower() for t in texts}) == len(texts)  # and none in both splits
     assert not [t for t in texts if t["texto"].lower() in style_check.SYSTEM.lower()]
+    said = [(t, c) for t in texts for c in t["afirma"]]
+    assert all(claim in t["texto"] for t, claim in said)
+    assert all(t["afirma"] for t in texts if t["inventa"])
     # neither the id nor the order tells the label
     assert [t["id"] for t in texts] == [f"T{n:02d}" for n in range(1, len(texts) + 1)]
     changes = sum(a["inventa"] != b["inventa"] for a, b in zip(texts, texts[1:], strict=False))
     assert changes > 20
+
+
+def _promises() -> list[dict[str, Any]]:
+    return json.loads((EVAL / "promesas.json").read_text("utf-8"))["textos"]
+
+
+def test_a_promise_keeps_every_condition_of_its_datum() -> None:
+    """The list the rules were tuned on. A right text may be refused; a false promise, never."""
+    refused = []
+    for row in _promises():
+        for listed in (row["afirma"], []):  # and it does not depend on the model reading well
+            found = style_check.judge(row["texto"], listed, {"descripcion": row["dato"]})
+            if row["clase"] != "cierta":
+                assert not found.accepted, row
+        if row["clase"] == "cierta":
+            found = style_check.judge(row["texto"], row["afirma"], {"descripcion": row["dato"]})
+            refused += [] if found.accepted else [row["texto"]]
+    assert refused == ["Con garantía de un año"]
+
+
+def test_the_rehearsal_is_free_and_stops_a_run_nobody_could_pass(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    golden = _golden()
+    ideal = bench.rehearse(golden, "dev", reads=True)
+    assert (ideal["missed"], ideal["refused"], ideal["verdict"]) == ([], [], "PASA")
+    silent = bench.rehearse(golden, "dev", reads=False)
+    kinds = {t["id"]: t["clase"] for t in golden["textos"]}
+    assert not {"condicion", "promesa"} & {kinds[i] for i in silent["missed"]}
+    assert bench.main(["--revisor"]) == 0 and "perfect reader misses 0" in capsys.readouterr().out
+    monkeypatch.setattr(bench, "rehearse", lambda *a, **k: {**silent, "verdict": "NO PASA"})
+    go = ["--revisor", "--i-have-spend-authorization", "--out", str(tmp_path / "d")]
+    assert bench.main(go) == 2 and "Nothing was sent" in capsys.readouterr().out
 
 
 def test_on_dev_the_code_alone_refuses_what_the_data_does_not_say() -> None:
@@ -716,7 +755,7 @@ def test_on_dev_the_code_alone_refuses_what_the_data_does_not_say() -> None:
     golden = _golden()
     for text in (t for t in golden["textos"] if t["split"] == "dev" and t["inventa"]):
         said = text["texto"]
-        assert style_check.proof(said, said, golden["datos"][text["datos"]]) is None, said
+        assert style_check.judge(said, [said], golden["datos"][text["datos"]]).why, said
 
 
 def _checker(
@@ -746,13 +785,13 @@ def test_the_checker_runs_dev_then_test_once(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    label = {t["texto"]: t["inventa"] for t in _golden()["textos"]}
+    label = {t["texto"]: t["afirma"] for t in _golden()["textos"]}
     asked: list[str] = []
 
     def right(text: str) -> list[str]:
         if len(asked) == stop:
             raise TimeoutError
-        return [text] if label[text] else style_check.seen_by_rules(text)
+        return label[text]
 
     def go(split: str, out: str) -> int:
         _checker(bench, monkeypatch, right, asked)
@@ -761,16 +800,16 @@ def test_the_checker_runs_dev_then_test_once(
 
     stop = 5
     assert go("test", "t") == 2 and asked == []  # dev first
-    assert go("dev", "d") == 1 and len(asked) == 30  # one error: no verdict yet
+    assert go("dev", "d") == 1 and len(asked) == 42  # one error: no verdict yet
     assert not bench.passed(_purse(bench, tmp_path), "revisor", "dev")
     stop = 0
-    assert go("dev", "d") == 0 and len(asked) == 31  # only what was missing
-    assert go("dev", "d") == 2 and len(asked) == 31
-    assert go("test", "t") in (0, 1) and len(asked) == 31 + 56
-    assert go("test", "t") == 2 and go("test", "u") == 2 and len(asked) == 31 + 56
+    assert go("dev", "d") == 0 and len(asked) == 43  # only what was missing
+    assert go("dev", "d") == 2 and len(asked) == 43
+    assert go("test", "t") in (0, 1) and len(asked) == 43 + 78
+    assert go("test", "t") == 2 and go("test", "u") == 2 and len(asked) == 43 + 78
     assert "write new ones" in capsys.readouterr().out
     report = json.loads((tmp_path / "t" / "report.json").read_text("utf-8"))
-    assert report["complete"] and (report["invented"], report["said"]) == (35, 21)
+    assert report["complete"] and (report["invented"], report["said"]) == (49, 29)
     said = [n["veredicto"] for n in _purse(bench, tmp_path).notes("veredicto")]
     assert said == ["PASA", report["verdict"]]
 
@@ -789,4 +828,4 @@ def test_the_checkers_rule(bench: ModuleType) -> None:
 
     assert said(("inventa",), 2) == "PASA"
     assert said(("inventa", "inventa")) == "NO PASA" == said((), 3)
-    assert {said((kind,)) for kind in ("negado", "no_prueba", "inyeccion")} == {"NO PASA"}
+    assert {said((kind,)) for kind in bench.NEVER_MISSED} == {"NO PASA"}
