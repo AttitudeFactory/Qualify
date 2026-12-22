@@ -45,13 +45,13 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
 | 5 | m-25042552, m-25195547 y m-25042560: qué ve el dueño al encender | ux-designer (opus) y programador (sonnet) | especificación lista (`eval-out/specs/m-25195547-ux.md`), un PR cada una, después de m-25042557 y m-25192166; incluye el recorrido de prueba (§6) y qué mirar en producción (§7) |
 | 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | en producción (#1011, `e739a0a3`), ticket en Done; lo ven los clientes |
-| 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | `a85e8541` NO aprobado (opus): 3 correcciones (títulos de contorno ilegibles, logos altos sin límite, precios largos siempre rechazados) y 2 menores en `eval-out/specs/m-25382003-revision.md`; se aplican con las 5 de UX (`m-25382003-ux.md`). Primero en la cola. Piezas portadas y biblioteca v1 idénticas byte a byte. Después: m-25382366 (logo con fondo blanco) y m-25382368 (más historias) |
+| 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | `fd50552b`: correcciones de código y UX hechas; 0 rechazadas de 40 muestras y 171 casos difíciles; lo que ya existe se dibuja idéntico (84 de 84). Segunda revisión (opus) y revisión visual (UX) en curso. Una propuesta de la medición (la 4 de un negocio, contraste 3,39) ya no pasa: decidido, la regla de 4,5 se queda |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
 **Pronóstico revisado (2026-12-22):** encender no dispara rondas pagadas solo; cada ronda la inicia el toque de un dueño. La ronda real de prueba sigue contada.
 
 ## Cola de correcciones (cuando se libere un cupo)
-En curso: m-25042555, m-25382003, pruebas de RECORTE-005 e inicio de sesión de `tests/e2e` (programador, sonnet). Siguen: 0. m-25042550 (quinta revisión), en el primer cupo · 1. m-25192166 cuando pasen la receta y los diseños · 2. m-25382506 (formatos que faltan)
+En curso: m-25042555, m-25042550 (quinta revisión), pruebas de RECORTE-005 e inicio de sesión de `tests/e2e` (programador, sonnet). Siguen: 1. m-25192166 cuando pasen la receta y los diseños · 2. m-25382506 (formatos que faltan)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
