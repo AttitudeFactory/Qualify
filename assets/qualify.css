@@ -753,8 +753,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     overscroll-behavior-y: contain;
     z-index: 60;
     transform: translateX(-100%);
-    transition: transform var(--q-dur) var(--q-ease);
-    box-shadow: var(--q-elev-overlay);
+    /* The shadow leaves with the slide, never at once when the menu closes. */
+    transition:
+      transform var(--q-dur) var(--q-ease),
+      box-shadow var(--q-dur) var(--q-ease);
   }
   /* m-24976899: the drawer has no collapsed mode — the top row is always the full
      one, with «Cerrar el menú» where «Contraer» sits on a desktop. */
@@ -779,6 +781,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     /* Existing opaque island material behind the glass: page text cannot bleed
        through the phone's «Más» menu. Desktop islands keep their current material. */
     background: var(--color-panel-solid);
+    /* Only when open: on the closed drawer the shadow reaches 60 px into the screen. */
+    box-shadow: var(--q-elev-overlay);
   }
 }
 
