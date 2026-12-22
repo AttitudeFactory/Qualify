@@ -27,14 +27,14 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 | Paso | Ticket | Quién (modelo) | Estado |
 |---|---|---|---|
 | 1 | Probar en local #979 #981 #983 #976 | general-purpose (sonnet) | en curso |
-| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; segunda revisión aprobada; corrigiendo lo de UX (confirmar también el negocio) antes del PR |
+| 2 | m-25042546 comando de carga y excepción de contraste | programador (sonnet) | revisado (opus), sin bloqueos; PR AttitudeFactory/Qualify#1000 abierto, revisiones aprobadas; espera CI |
 | 2 | m-25042547 (c) comparación de Bianki y memoria | creative-engineer (opus) | en curso |
-| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); espera cupo de constructor y el interruptor de m-25042551 |
+| 2 | m-25042545 volver a un estilo anterior | ux-designer (opus) → programador | UX lista (`eval-out/specs/`, local); en construcción (`feat/m-25042545-volver-estilo`) |
 | 2 | Cargar Bianki | hilo principal | espera la comparación |
 | 3 | m-25042551 (a) recorte, tabla, precio e interruptor | creative-engineer (opus) | en curso |
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | UX lista (`eval-out/specs/`, local); espera (a) |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
-| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | en curso; después, medición |
+| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); en revisión (opus); después, medición (US$1) |
 | 3 | m-25195545 medición SISVIS-003 (tope US$1,50) | data-scientist-fde (opus) | en curso |
 | 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
@@ -50,5 +50,5 @@ producto, que no se recortan solas). Total previsto ~US$7,50.
 - m-25042551: sin botón «Usar todos»: cada recorte se aprueba junto a su original, como firmaste.
 - m-25017300: ¿guardar la dirección en Qualify también cambia la del perfil de WhatsApp? Se construye que no: se muestra la diferencia (el perfil es público en Meta).
 - m-25017300: una sola dirección por negocio, por ahora.
-- **Docker en la Mac está lleno (0 bytes libres, 2026-12-22).** Hay ~21 GB de caché de compilación, compartida por todos los proyectos; borrarla no toca contenedores, imágenes ni datos, pero la próxima compilación de cada proyecto tarda más. Autorizado por ti el 2026-12-22; borrado en curso.
+- Resuelto 2026-12-22: Docker se llenó y se colgó; con tu permiso se reinició y se borró la caché de compilación (22,7 GB según Docker). Quedaron 8,8 GB libres dentro de Docker.
 - m-25042546: las imágenes del estilo (patrones de fondo) quedan en la Galería del negocio y los selectores las ofrecen como fotos. Se construye así, con el título «Imagen del estilo de tu marca». ¿Las ocultamos de los selectores de fotos? Recomendación: sí, en una historia aparte.
