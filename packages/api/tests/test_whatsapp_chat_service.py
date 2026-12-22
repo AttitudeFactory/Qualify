@@ -263,14 +263,12 @@ def test_inbound_location_names_its_kind_but_has_no_media(
     assert message.has_media is False
 
 
-def test_thread_without_messages_has_no_preview(
+def test_thread_without_messages_is_not_listed(
     repo: MemoryChatRepository, service: ChatService
 ) -> None:
+    # m-25362558: a chat created for a Flow-button campaign send that has not gone out.
     _thread(repo, inbound_at=None)
-    [summary] = service.list_threads(TENANT)
-    assert summary.last_message_preview is None
-    assert summary.contact_name is None
-    assert summary.window.open is False
+    assert service.list_threads(TENANT) == []
 
 
 def test_unknown_status_filter_is_refused(service: ChatService) -> None:

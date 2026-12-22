@@ -134,6 +134,7 @@ from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
     KEPT_FROM_REVISION,
     RESUMED_VIDEO_FAILED_TEXT,
+    BasePhoto,
     FinalOutcome,
     MediaProducer,
     MediaUsage,
@@ -1962,6 +1963,27 @@ class PostgresContentRepository:
                 .where(orm.ImageAsset.version_id == version.id)
                 .order_by(*_MEDIA_ORDER)
             ).all()
+            # m-25042541: a kept still keeps its base, so the retry writes it to the new
+            # version and its layer points at it (a later re-compose starts from it)
+            bases = {
+                row.position: BasePhoto(
+                    key=row.object_key,
+                    sha256=row.sha256,
+                    content_type=row.content_type,
+                    model_id=row.model_id,
+                    provider=row.provider,
+                    rendered_prompt=row.rendered_prompt,
+                    prompt_compiler_version=row.prompt_compiler_version,
+                    width=row.width,
+                    height=row.height,
+                )
+                for row in session.scalars(
+                    select(orm.PieceBasePhoto).where(
+                        orm.PieceBasePhoto.version_id == version.id,
+                        orm.PieceBasePhoto.state == "stored",
+                    )
+                )
+            }
             slides = tuple(
                 write
                 for write in (
@@ -1984,6 +2006,7 @@ class PostgresContentRepository:
                         # only paid gallery slides are kept, and every one is AI imagery
                         ai_generated=True,
                         rendered_prompt=row.rendered_prompt,
+                        base=bases.get(row.position),
                     )
                     for row in assets
                     if row.object_key

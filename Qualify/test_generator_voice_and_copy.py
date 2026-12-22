@@ -2066,7 +2066,9 @@ async def test_mejorar_shows_three_cards_keeps_the_original_and_restores_it(
 
     seen: dict[str, object] = {}
 
-    def fake(tenant_id: object, brand_id: object, **form: object) -> object:
+    def fake(
+        tenant_id: object, brand_id: object, user_id: object, request_key: str, **form: object
+    ) -> object:
         seen.update(form)
         return _proposal(*_THREE, added=("2x1",))
 
@@ -2124,7 +2126,9 @@ async def test_otra_version_asks_from_the_original_with_the_versions_already_sho
         _proposal("Desde lo editado", "Editado dos", "Editado tres"),
     ]
 
-    def fake(tenant_id: object, brand_id: object, **form: object) -> object:
+    def fake(
+        tenant_id: object, brand_id: object, user_id: object, request_key: str, **form: object
+    ) -> object:
         calls.append(dict(form))
         return answers[len(calls) - 1]
 
@@ -2169,7 +2173,9 @@ async def test_a_failed_otra_version_keeps_the_field_and_the_cards(
 
     answers: list[object] = [_proposal(*_THREE)]
 
-    def fake(tenant_id: object, brand_id: object, **form: object) -> object:
+    def fake(
+        tenant_id: object, brand_id: object, user_id: object, request_key: str, **form: object
+    ) -> object:
         if not answers:
             raise RuntimeError("network down")
         return answers.pop(0)
@@ -2231,6 +2237,55 @@ def _proposal_scene(*texts: str) -> object:
             for (key, _), text in zip(SCENE_APPROACHES, texts, strict=True)
         )
     )
+
+
+async def test_mejorar_passes_the_user_and_a_key_a_tap_and_shows_the_cap_texts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25367365: the state sends the acting user and one fresh `request_key` per tap; a
+    refusal of the cap shows its words and leaves the owner's text; a repeated tap shows
+    nothing new."""
+    from uuid import uuid4
+
+    from qualify_api.creative import context_ai
+
+    from . import creative_state as module
+
+    user = uuid4()
+    outcomes: list[object] = [
+        context_ai.ContextRefused(context_ai.DAILY_CAP),
+        context_ai.ContextRefused(context_ai.BUDGET_CAP),
+        context_ai.ContextRefused(context_ai.REPEATED),
+    ]
+    sent: list[tuple[object, str]] = []
+
+    def fake(
+        tenant_id: object, brand_id: object, user_id: object, request_key: str, **form: object
+    ) -> object:
+        sent.append((user_id, request_key))
+        raise outcomes[len(sent) - 1]  # type: ignore[misc]
+
+    async def ids(self: CreativeState) -> tuple[UUID, UUID, UUID]:
+        return _TENANT_ID, _BRAND_ID, user
+
+    monkeypatch.setattr(module, "enhance_generator_context", fake)
+    monkeypatch.setattr(CreativeState, "_session_ids", ids)
+    state = CreativeState()
+    state.choose_category("clip")
+    state.brief_topic = "smash doble con papas"
+    await CreativeState.enhance_context.fn(_Proxy(state))
+    assert state.context_enhance_error == context_ai.REFUSAL_TEXT[context_ai.DAILY_CAP]
+    assert "30 mejoras" in state.context_enhance_error and not state.context_enhancing
+    await CreativeState.enhance_context.fn(_Proxy(state))
+    assert state.context_enhance_error == context_ai.REFUSAL_TEXT[context_ai.BUDGET_CAP]
+    assert not state.context_enhancing
+    state.context_enhance_error = ""
+    await CreativeState.enhance_context.fn(_Proxy(state))
+    assert state.context_enhance_error == ""  # a repeated tap shows nothing new
+    assert not state.context_enhancing  # and gives the button back
+    assert state.brief_topic == "smash doble con papas" and not state.context_versions
+    assert {u for u, _ in sent} == {user}
+    assert len({key for _, key in sent}) == 3 and all(key for _, key in sent)
 
 
 @pytest.mark.parametrize("category,manual_max", [("image", 600), ("clip", 1200)])
@@ -2548,7 +2603,9 @@ async def test_no_surviving_version_keeps_the_text_and_remembers_the_rejected(
     calls: list[dict[str, object]] = []
     rejected = ("Se ve el precio $22.000.", "Un cartel al fondo.")
 
-    def fake(tenant_id: object, brand_id: object, **form: object) -> object:
+    def fake(
+        tenant_id: object, brand_id: object, user_id: object, request_key: str, **form: object
+    ) -> object:
         calls.append(dict(form))
         if len(calls) == 1:
             raise ContextNoUsableVersion("no usable version proposed", rejected)
@@ -2584,7 +2641,9 @@ async def test_dropped_versions_of_a_shown_press_are_never_asked_for_again(
 
     calls: list[dict[str, object]] = []
 
-    def fake(tenant_id: object, brand_id: object, **form: object) -> object:
+    def fake(
+        tenant_id: object, brand_id: object, user_id: object, request_key: str, **form: object
+    ) -> object:
         calls.append(dict(form))
         return ContextProposal(
             versions=(

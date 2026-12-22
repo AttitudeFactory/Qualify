@@ -72,6 +72,7 @@ the caller, not a platform error, so it is deliberately NOT a `WhatsAppApiError`
 
 from __future__ import annotations
 
+import copy
 import json
 import unicodedata
 from collections.abc import Sequence
@@ -138,6 +139,9 @@ PROFILE_PICTURE_TYPES: Final = ("image/jpeg", "image/png")
 # Templates (templates/overview, read 2026-10-14): lowercase alphanumerics and
 # underscores, ≤512 characters; the same name may exist once per language.
 MAX_TEMPLATE_NAME_CHARS: Final = 512
+# m-25362558: a template's FLOW button (templates/flows page: `text` max 25 characters).
+MAX_FLOW_BUTTON_TEXT_CHARS: Final = 25
+FLOW_ACTION_NAVIGATE: Final = "navigate"
 TEMPLATE_CATEGORIES: Final = ("marketing", "utility", "authentication")
 # Fields requested on list. `quality_score`/`rejected_reason` are WhatsAppMessageTemplate
 # node fields not shown in the overview's examples — parsed defensively (see the parser).
@@ -1927,12 +1931,80 @@ def build_template_create_body(
         raise ValueError(f"template category must be one of {TEMPLATE_CATEGORIES}")
     if not isinstance(components, list) or not components:
         raise ValueError("a template needs at least one component (its BODY)")
+    template_flow_buttons(components)  # validates every FLOW button
     return {
         "name": name,
         "language": language,
         "category": category.upper(),
         "components": components,
     }
+
+
+def template_flow_buttons(components: list[dict[str, Any]]) -> list[tuple[int, str]]:
+    """m-25362558: `(index, flow_id)` of every FLOW button of a template's `BUTTONS`
+    component — `index` is the button's position, the one a send's `button` component
+    names. Raises `ValueError` for a FLOW button that is not `{type:'FLOW', text ≤25,
+    flow_id, navigate_screen, flow_action:'navigate'}` (only a published Flow by id and
+    the `navigate` action are supported here; `flow_json`/`flow_name` are refused)."""
+    found: list[tuple[int, str]] = []
+    for component in components:
+        if not isinstance(component, dict) or str(component.get("type", "")).upper() != ("BUTTONS"):
+            continue
+        buttons = component.get("buttons")
+        for index, button in enumerate(buttons if isinstance(buttons, list) else []):
+            if not isinstance(button, dict) or str(button.get("type", "")).upper() != "FLOW":
+                continue
+            text = button.get("text")
+            flow_id = button.get("flow_id")
+            screen = button.get("navigate_screen")
+            if not isinstance(text, str):
+                raise ValueError("flow button text must be a string")
+            _require_len(text, name="flow button text", max_chars=MAX_FLOW_BUTTON_TEXT_CHARS)
+            if not isinstance(flow_id, str) or not flow_id:
+                raise ValueError("flow button needs the flow_id of a published Flow")
+            if not isinstance(screen, str) or not screen:
+                raise ValueError("flow button needs a navigate_screen")
+            if button.get("flow_action") != FLOW_ACTION_NAVIGATE:
+                raise ValueError("flow button flow_action must be 'navigate'")
+            if "flow_json" in button or "flow_name" in button:
+                raise ValueError("flow button must name its Flow by flow_id only")
+            found.append((index, flow_id))
+    return found
+
+
+def build_template_flow_button(index: int, flow_token: str) -> dict[str, Any]:
+    """m-25362558: the send-time `button` component of a template's FLOW button —
+    `{type:'button', sub_type:'flow', index, parameters:[{type:'action',
+    action:{flow_token}}]}` (templates/flows page). `index` goes as a string, like Meta's
+    examples."""
+    if index < 0:
+        raise ValueError("button index must not be negative")
+    if not flow_token:
+        raise ValueError("flow_token must not be empty")
+    return {
+        "type": "button",
+        "sub_type": "flow",
+        "index": str(index),
+        "parameters": [{"type": "action", "action": {"flow_token": flow_token}}],
+    }
+
+
+#: m-25362558: what a queued campaign row carries until the sender signs the real token.
+FLOW_TOKEN_PENDING: Final = "pending"
+
+
+def fill_template_flow_token(payload: dict[str, Any], flow_token: str) -> dict[str, Any]:
+    """A copy of a template `/messages` body whose every FLOW `button` component carries
+    `flow_token` (the sender signs it right before the send)."""
+    if not flow_token:
+        raise ValueError("flow_token must not be empty")
+    filled = copy.deepcopy(payload)
+    for component in filled.get("template", {}).get("components", []) or []:
+        if isinstance(component, dict) and component.get("sub_type") == "flow":
+            for parameter in component.get("parameters", []):
+                if isinstance(parameter, dict) and parameter.get("type") == "action":
+                    parameter.setdefault("action", {})["flow_token"] = flow_token
+    return filled
 
 
 def _parse_template_create(payload: dict[str, Any]) -> TemplateCreateResult:

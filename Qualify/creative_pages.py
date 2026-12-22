@@ -18,6 +18,7 @@ from qualify_creative.ad_destination import AD_CTA_LABELS
 from . import contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
+from .clip_wait_ui import clip_wait_box, clip_wait_watcher
 from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
 from .creative_state import GENERATION_STAGES, CreativeState, _scroll_field_into_view
@@ -1176,6 +1177,9 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                     spacing="1",
                 ),
             ),
+            # m-25112921: a Clip with avatars — how they go, «Intentar de nuevo» / «Quitar»
+            # (nothing for any other card)
+            clip_wait_box(post.post_id),
             class_name="q-gcard-body",
         ),
         actions,
@@ -1502,6 +1506,7 @@ def drafts_index() -> rx.Component:
         _padded(
             list_tabs(GalleryState.posts_tab_label, SeasonalState.pending_tab_label),
             _pending_posts(),
+            clip_wait_watcher(),  # m-25112921: the Clips waiting for their avatars
             list_panel(VIEW_STICKERS, drafts_section()),
             _gallery_reject_dialog(),
         ),

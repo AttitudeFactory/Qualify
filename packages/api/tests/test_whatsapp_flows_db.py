@@ -1,5 +1,5 @@
-"""Migration 0196 (m-25362553): `whatsapp_flows` — grants per real role, RLS, the checks and
-`PostgresFlowRepository` through the production doors. Same method as
+"""Migrations 0196 (m-25362553) and 0198 (m-25362556): `whatsapp_flows` — grants per real
+role, RLS, the checks and `PostgresFlowRepository` through the production doors. Same method as
 `test_whatsapp_marketing_schema_db.py`. Every Flow gets fresh ids, so a database that keeps
 data between runs does not collide.
 """
@@ -22,7 +22,14 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
-from qualify_api.whatsapp.flows import FlowRecord, PostgresFlowRepository
+from qualify_api.whatsapp.flow_status import PostgresFlowStatusRepository
+from qualify_api.whatsapp.flows import (
+    FlowRecord,
+    PostgresFlowRepository,
+    has_order_flow,
+    list_order_flows,
+    load_order_flow_for_phone,
+)
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
 
 pytestmark = pytest.mark.db
@@ -96,9 +103,22 @@ def test_admin_reads_only(engines) -> None:
     )
 
 
-@pytest.mark.parametrize("role", ["worker", "credential"])
-def test_worker_and_credential_are_denied_everything(engines, role: str) -> None:
+def test_credential_is_denied_everything(engines) -> None:
+    role = "credential"
     assert _attempt(engines[role], "SELECT 1 FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(engines[role], "SELECT name FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(engines[role], _INSERT) == "denied"
+    assert _attempt(engines[role], "UPDATE whatsapp_flows SET name = name WHERE false") == (
+        "denied"
+    )
+
+
+def test_worker_reads_only_the_lookup_columns(engines) -> None:
+    """0198: the order-form lookup's columns; never the JSON, the name or a write."""
+    role = "worker"
+    sql = "SELECT id, tenant_id, waba_id, meta_flow_id, status, updated_at FROM whatsapp_flows"
+    assert _attempt(engines[role], sql + " LIMIT 1") == "ok"
+    assert _attempt(engines[role], "SELECT flow_json FROM whatsapp_flows LIMIT 1") == "denied"
     assert _attempt(engines[role], "SELECT name FROM whatsapp_flows LIMIT 1") == "denied"
     assert _attempt(engines[role], _INSERT) == "denied"
     assert _attempt(engines[role], "UPDATE whatsapp_flows SET name = name WHERE false") == (
@@ -135,8 +155,24 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         ("qualify_app", "UPDATE"),
         ("qualify_admin", "SELECT"),
     }
-    # Every column privilege is the expansion of a table-level one: no column-only grant.
-    assert {row for row in column_level if row[:2] not in table_level} == set()
+    # Every column privilege is the expansion of a table-level one, except the worker's
+    # order-Flow read (0198) and status path (0199).
+    assert {row for row in column_level if row[:2] not in table_level} == {
+        *(
+            ("qualify_webhook_worker", "SELECT", column)
+            for column in (
+                "id",
+                "tenant_id",
+                "waba_id",
+                "meta_flow_id",
+                "status",
+                "updated_at",
+                "json_version",
+            )
+        ),
+        ("qualify_webhook_worker", "UPDATE", "status"),
+        ("qualify_webhook_worker", "UPDATE", "updated_at"),
+    }
 
 
 def test_rls_is_enabled_forced_and_the_policy_is_the_house_one(engines) -> None:
@@ -372,9 +408,141 @@ def test_the_checks_refuse_what_they_name(seeded, overrides: dict, constraint: s
     assert constraint in str(exc.value.orig)
 
 
+def test_worker_sees_and_moves_only_the_status_path(engines) -> None:
+    worker = engines["worker"]
+    assert _attempt(worker, "SELECT id, status, json_version FROM whatsapp_flows LIMIT 1") == "ok"
+    assert _attempt(worker, "SELECT name FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(worker, "SELECT flow_json FROM whatsapp_flows LIMIT 1") == "denied"
+    assert _attempt(worker, _INSERT) == "denied"
+    assert _attempt(worker, "UPDATE whatsapp_flows SET name = 'x' WHERE false") == "denied"
+
+
+def test_worker_transition_is_guarded_and_idempotent(seeded) -> None:
+    status_repo = PostgresFlowStatusRepository()
+    flow = repo.save(_flow(TENANT, seeded["waba_a"], json_version="7.3", flow_json=_FLOW_JSON))
+    repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    keys = {"tenant_id": TENANT, "waba_id": seeded["waba_a"], "meta_flow_id": flow.meta_flow_id}
+
+    assert status_repo.transition(**keys, new_status="THROTTLED") is True
+    assert status_repo.transition(**keys, new_status="THROTTLED") is False  # replay
+    assert status_repo.transition(**keys, new_status="DRAFT") is False  # never back to DRAFT
+    assert repo.get(tenant_id=TENANT, flow_id=flow.id).status == "THROTTLED"
+    # Another tenant's resolution never reaches the row.
+    assert status_repo.transition(**{**keys, "tenant_id": OTHER_TENANT}, new_status="BLOCKED") is (
+        False
+    )
+    # A draft without JSON is left alone instead of tripping the 0196 CHECK.
+    draft = repo.save(_flow(TENANT, seeded["waba_a"]))
+    assert (
+        status_repo.transition(**{**keys, "meta_flow_id": draft.meta_flow_id}, new_status="BLOCKED")
+        is False
+    )
+
+
 def test_set_status_without_json_is_refused_by_the_check(seeded) -> None:
     draft = repo.save(_flow(TENANT, seeded["waba_a"]))
     with pytest.raises(IntegrityError) as exc:
         repo.set_status(tenant_id=TENANT, flow_id=draft.id, status="PUBLISHED")
     assert "ck_wa_flow_published_json" in str(exc.value.orig)
     assert repo.get(tenant_id=TENANT, flow_id=draft.id) == draft
+
+
+# --- the menu's order form (m-25362556) -----------------------------------------------------
+
+
+def test_order_flow_is_the_numbers_sendable_flow_for_both_doors(seeded) -> None:
+    phone_a = seeded["phone_a"]
+    assert not has_order_flow(TENANT, phone_a)
+    assert load_order_flow_for_phone(phone_a) is None
+    draft = repo.save(_flow(TENANT, seeded["waba_a"], flow_json=_FLOW_JSON, json_version="7.3"))
+    assert not has_order_flow(TENANT, phone_a)  # a DRAFT is not sendable
+    repo.set_status(tenant_id=TENANT, flow_id=draft.id, status="PUBLISHED")
+    assert has_order_flow(TENANT, phone_a)
+    found = load_order_flow_for_phone(phone_a)  # as qualify_webhook_worker
+    assert found is not None
+    assert (found.id, found.tenant_id, found.meta_flow_id) == (
+        draft.id,
+        TENANT,
+        draft.meta_flow_id,
+    )
+    repo.set_status(tenant_id=TENANT, flow_id=draft.id, status="BLOCKED")
+    assert load_order_flow_for_phone(phone_a) is None
+
+
+def test_order_flow_of_another_tenant_or_waba_is_never_found(seeded) -> None:
+    other = repo.save(
+        _flow(OTHER_TENANT, seeded["waba_b"], flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    repo.set_status(tenant_id=OTHER_TENANT, flow_id=other.id, status="PUBLISHED")
+    elsewhere = repo.save(
+        _flow(TENANT, f"waba-{uuid4()}", flow_json=_FLOW_JSON, json_version="7.3")
+    )
+    repo.set_status(tenant_id=TENANT, flow_id=elsewhere.id, status="PUBLISHED")
+    assert load_order_flow_for_phone(seeded["phone_a"]) is None  # a fresh WABA per test
+    assert not has_order_flow(TENANT, seeded["phone_b"])  # RLS: B's number is invisible to A
+
+
+def test_publishing_a_menu_with_the_order_form_needs_a_published_flow(seeded) -> None:
+    from qualify_api.whatsapp.menus import MenuNeedsOrderFlow, PostgresMenuRepository
+
+    definition = {
+        "nodes": {"pedido": {"kind": "flow", "body": "Llena tu pedido.", "cta": "Hacer pedido"}},
+        "start_node": "pedido",
+    }
+    menus = PostgresMenuRepository()
+    menu = menus.create_menu(
+        tenant_id=TENANT, phone_number_row_id=seeded["phone_a"], name=f"m-{uuid4()}"
+    )
+    version = menus.save_version(tenant_id=TENANT, menu_id=menu.id, definition=definition)
+    with pytest.raises(MenuNeedsOrderFlow):
+        menus.publish_version(
+            tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None
+        )
+    assert menus.get_menu(tenant_id=TENANT, menu_id=menu.id).published_version_id is None
+
+    flow = repo.save(_flow(TENANT, seeded["waba_a"], flow_json=_FLOW_JSON, json_version="7.3"))
+    repo.set_status(tenant_id=TENANT, flow_id=flow.id, status="PUBLISHED")
+    published = menus.publish_version(
+        tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None
+    )
+    assert published.published_version_id == version.id
+
+
+def _published(tenant_id: UUID, waba: str, status: str, **overrides) -> FlowRecord:
+    flow = repo.save(_flow(tenant_id, waba, flow_json=_FLOW_JSON, json_version="7.3", **overrides))
+    if status != "DRAFT":
+        repo.set_status(tenant_id=tenant_id, flow_id=flow.id, status=status)
+    return flow
+
+
+def test_listed_order_flows_are_the_numbers_shown_ones_newest_first(seeded) -> None:
+    """m-25362556/57: what the editors list — the number's WABA only, sendable or blocked
+    (never a DRAFT or DEPRECATED), newest first, so `find_order_flow`'s pick leads."""
+    waba = seeded["waba_a"]
+    _published(TENANT, waba, "DRAFT")
+    _published(TENANT, waba, "DEPRECATED")
+    blocked = _published(TENANT, waba, "BLOCKED")
+    published = _published(TENANT, waba, "PUBLISHED")
+    throttled = _published(TENANT, waba, "THROTTLED")
+    listed = list_order_flows(TENANT, seeded["phone_a"])
+    assert [f.id for f in listed] == [throttled.id, published.id, blocked.id]
+    assert listed[0].flow_json == _FLOW_JSON
+    assert load_order_flow_for_phone(seeded["phone_a"]).id == throttled.id  # same rule
+
+
+def test_listed_order_flows_follow_the_number_not_its_connection(seeded) -> None:
+    """Two numbers of one tenant on different WABAs: each lists only its own WABA's forms;
+    another tenant's number and forms are invisible (RLS)."""
+    with admin_session() as session:
+        app = PlatformApp(app_id=f"app-{uuid4()}", secret_ref="ref", api_version="v21.0")
+        session.add(app)
+        session.flush()
+        app_id = app.id
+    waba_c = f"waba-{uuid4()}"
+    phone_c = _seed_number(TENANT, app_id, seeded["user_a"], waba_c)
+    mine = _published(TENANT, seeded["waba_a"], "PUBLISHED")
+    other_waba = _published(TENANT, waba_c, "PUBLISHED")
+    _published(OTHER_TENANT, seeded["waba_b"], "PUBLISHED")
+    assert [f.id for f in list_order_flows(TENANT, seeded["phone_a"])] == [mine.id]
+    assert [f.id for f in list_order_flows(TENANT, phone_c)] == [other_waba.id]
+    assert list_order_flows(TENANT, seeded["phone_b"]) == []

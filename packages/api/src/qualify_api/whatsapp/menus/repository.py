@@ -27,6 +27,10 @@ Invariants that live HERE because they are properties of the write itself:
   other published menu on the same number and points the menu at the version — one
   transaction, so the number never has zero or two live menus mid-way, and
   `uq_wa_menu_phone_published` is never violated.
+- **No order form, no publish (m-25362556).** A version with a «Formulario de pedido»
+  step (`MenuDefinition.uses_order_flow`) is refused with `MenuNeedsOrderFlow`, writing
+  nothing, while the number's business has no sendable Flow (`flows.find_order_flow`, in
+  the same transaction).
 - **A paused menu is not loaded.** `load_published_menu_for_phone` returns `None` for a
   number whose live menu `is_paused`; the handler then stays silent, which is what
   "pause" means to the person who took the counter.
@@ -53,6 +57,7 @@ from qualify_shared.db.webhook import webhook_worker_session
 from sqlalchemy import Select, func, select, update
 
 from qualify_api.tenancy.acting import require_acting_member
+from qualify_api.whatsapp.flows import find_order_flow
 from qualify_api.whatsapp.menus.engine import ENGINE_VERSION
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.models import WhatsAppMenu, WhatsAppMenuVersion
@@ -68,6 +73,19 @@ class MenuNotFound(LookupError):
 
 class MenuVersionNotFound(LookupError):
     """No version with that id belonging to that menu."""
+
+
+class MenuNeedsOrderFlow(Exception):
+    """The version has a «Formulario de pedido» step and the business has no published
+    WhatsApp Flow yet; `message` is the text the editor shows."""
+
+    message = (
+        "Para publicar este menú necesitas tu formulario de pedido. Escríbenos y te lo "
+        "dejamos listo, o quita el paso «Formulario de pedido»."
+    )
+
+    def __init__(self, version_id: str) -> None:
+        super().__init__(version_id)
 
 
 class MenuIsAnswering(Exception):
@@ -177,7 +195,10 @@ class MemoryMenuRepository:
     """Same contract, dicts underneath. Tenant scoping is by filter (the production door
     scopes by RLS); the one-live-menu-per-number and immutable-version rules are kept."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, order_flow: Callable[[UUID], bool] | None = None) -> None:
+        # By `phone_number_row_id`: whether the number's business has a sendable Flow
+        # (the Postgres repository asks `flows.find_order_flow`). Default: none has one.
+        self._order_flow = order_flow or (lambda _phone_row_id: False)
         self._menus: dict[UUID, MenuRecord] = {}
         self._versions: dict[UUID, MenuVersionRecord] = {}
 
@@ -287,6 +308,8 @@ class MemoryMenuRepository:
         version = self._versions.get(version_id)
         if version is None or version.menu_id != menu_id:
             raise MenuVersionNotFound(str(version_id))
+        if version.definition.uses_order_flow() and not self._order_flow(menu.phone_number_row_id):
+            raise MenuNeedsOrderFlow(str(version_id))
         at = _now(now)
         if version.published_at is None:
             self._versions[version_id] = replace(
@@ -520,6 +543,11 @@ class PostgresMenuRepository:
             ).one_or_none()
             if version is None:
                 raise MenuVersionNotFound(str(version_id))
+            if (
+                MenuDefinition.model_validate(version.definition).uses_order_flow()
+                and find_order_flow(session, phone_number_row_id=menu.phone_number_row_id) is None
+            ):
+                raise MenuNeedsOrderFlow(str(version_id))
             if version.published_at is None:
                 # The only UPDATE `qualify_app` holds on versions: these two columns.
                 version.published_at = at

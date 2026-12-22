@@ -84,6 +84,7 @@ from qualify_api.whatsapp.client import (
     TemplateInfo,
     WhatsAppClient,
     build_template_create_body,
+    template_flow_buttons,
 )
 from qualify_api.whatsapp.models import (
     TEMPLATE_CATEGORIES,
@@ -171,6 +172,37 @@ class TemplateNotFound(TemplateError):
 
 class NoWhatsAppNumber(TemplateError):
     """The connection has no `whatsapp_phone_numbers` row — no WABA to talk to."""
+
+
+class FlowButtonNotPublished(TemplateError):
+    """m-25362558: a FLOW button names a Flow that is not a published Flow of this
+    tenant on the number's WABA. Carries the Meta flow id."""
+
+
+#: Flow statuses a template button may point at and a send may sign a token for
+#: (THROTTLED still delivers, like `FlowService.send`).
+SENDABLE_FLOW_STATUSES: Final = frozenset({"PUBLISHED", "THROTTLED"})
+
+
+class FlowListing(Protocol):
+    """`flows.PostgresFlowRepository` (read side): the tenant's Flows of a WABA."""
+
+    def list(self, *, tenant_id: UUID, waba_id: str | None = None) -> list[Any]: ...
+
+
+def published_flows(flows: FlowListing, *, tenant_id: UUID, waba_id: str) -> dict[str, Any]:
+    """Meta flow id → `FlowRecord` for the tenant's sendable Flows of this WABA."""
+    return {
+        f.meta_flow_id: f
+        for f in flows.list(tenant_id=tenant_id, waba_id=waba_id)
+        if f.status in SENDABLE_FLOW_STATUSES
+    }
+
+
+def default_flow_listing() -> FlowListing:
+    from qualify_api.whatsapp.flows import PostgresFlowRepository  # noqa: PLC0415 (cycle)
+
+    return PostgresFlowRepository()
 
 
 def rejected_reason_from(update: WATemplateStatusUpdate) -> str | None:
@@ -627,9 +659,15 @@ class ClientFactory(Protocol):
 
 
 class TemplateService:
-    def __init__(self, repository: TemplateRepository, clients: ClientFactory) -> None:
+    def __init__(
+        self,
+        repository: TemplateRepository,
+        clients: ClientFactory,
+        flows: FlowListing | None = None,
+    ) -> None:
         self._repo = repository
         self._clients = clients
+        self._flows = flows
 
     def _waba(self, tenant_id: UUID, connection_id: UUID) -> WabaRef:
         ref = self._repo.waba_for_connection(tenant_id=tenant_id, connection_id=connection_id)
@@ -665,6 +703,14 @@ class TemplateService:
         require_acting_member(tenant_id)
         build_template_create_body(name, language, category, components)
         ref = self._waba(tenant_id, connection_id)
+        flow_buttons = template_flow_buttons(components)
+        if flow_buttons:
+            published = published_flows(
+                self._flows or default_flow_listing(), tenant_id=tenant_id, waba_id=ref.waba_id
+            )
+            for _, meta_flow_id in flow_buttons:
+                if meta_flow_id not in published:
+                    raise FlowButtonNotPublished(meta_flow_id)
         if self._repo.find(tenant_id=tenant_id, waba_id=ref.waba_id, name=name, language=language):
             raise TemplateAlreadyExists(name)
         client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
@@ -822,12 +868,15 @@ def production_template_handler() -> Handler:
 
 __all__ = [
     "MAX_REJECTED_REASON_CHARS",
+    "SENDABLE_FLOW_STATUSES",
     "SENDABLE_TEMPLATE_STATUSES",
     "STATUS_APPROVED",
     "STATUS_DELETED",
     "TEMPLATE_QUALITY_HANDLER_KEY",
     "TEMPLATE_STATUS_HANDLER_KEY",
     "ClientFactory",
+    "FlowButtonNotPublished",
+    "FlowListing",
     "MemoryTemplateRepository",
     "NoWhatsAppNumber",
     "PostgresTemplateRepository",
@@ -841,8 +890,10 @@ __all__ = [
     "TemplateService",
     "TemplateWebhookRepository",
     "WabaRef",
+    "default_flow_listing",
     "is_sendable",
     "production_template_handler",
+    "published_flows",
     "rejected_reason_from",
     "template_status_handler",
 ]

@@ -136,6 +136,10 @@ principal (no son de esta épica).
 - Cambios de prompt o modelo medidos y documentados en `docs/modelos-generativos/`
   (`qualify-measure`).
 - Meegle: Herwin como Reporter y Assignee; se reasigna al tomarla.
+- *(nuestro: propuesta sin aprobar)* **`QUALIFY_BRAND_STYLE` apagado** no solo apaga `brand_still`
+  (lo único que le asigna ADR 52 §2.6): también deja sin efecto m-25042551 (recorte pagado al subir
+  cada foto), m-25042552 (lanzaría una ronda a cada negocio con logo), m-25042557 («¿Cómo se vería
+  tu marca?») y m-25195547 (bloquea crear).
 
 ## Recorte de historias (2026-11-30)
 
@@ -185,7 +189,8 @@ una medición chica y aparte.
 
 P = prioridad, T = tamaño. «Bloqueado por» está cargado en Meegle. ADR 52 está firmado
 (2026-12-01): el camino de `brand_still` ya no espera al fundador. **[F]** = todavía necesita una
-decisión del fundador.
+decisión del fundador. *(nuestro)* Las dependencias marcadas así salen de este documento y del
+ADR 52; no se han comprobado ni cargado en Meegle.
 
 ### Fase 0 — Spike (medido)
 
@@ -198,10 +203,13 @@ decisión del fundador.
 | Ticket | Historia | Dueño | P/T | Bloqueado por |
 |---|---|---|---|---|
 | m-25042544 | Esquema v1, biblioteca de recetas, lista de fuentes, validador y control de render | creative | P1/M | — |
-| m-25192165 | Tablas: versiones inmutables, rondas, favoritas, puntero activo y bitácora (RLS) | backend | P1/M | 25042544 |
+| m-25192165 | Tablas: versiones inmutables, rondas, favoritas, puntero activo y bitácora (RLS) | backend | P1/M | 25042544, 25017286 *(nuestro)* |
 | m-25042545 | Volver a un estilo anterior con un toque (la pantalla) | reflex-ui (+backend) | P1/M | 25192165 |
 | m-25042546 | Bianki usa el estilo que ya tiene (comando de carga, versión `ported`, banderín de precio; sin «REF» hasta 25195544) | creative | P1/S | 25192165, 25042547 |
 | m-25195544 | **Nueva (F2).** Segundo precio de referencia por producto, como el dueño lo escribió | backend + reflex-ui | P2/S | — |
+
+*(nuestro)* m-25042546 es de la Fase 1 pero se construye **después** de m-25042547 (Fase 2), de la
+que depende.
 
 ### Fase 2 — `brand_still` en producción, la capa lo elige, y el producto recortado
 
@@ -209,7 +217,7 @@ decisión del fundador.
 |---|---|---|---|---|
 | m-25042547 | Llevar `brand_still` a producción (contrato, `asset://`, 422, `engine_revision`, fuentes, componente de precio propio, regresión de Bianki, memoria). Absorbe m-25042548 | creative | P1/L | 25042544 |
 | m-25042550 | Claude elige la receta y escribe dentro de sus huecos (medida). Antes de encender m-25192166 | creative (medición datasci) | P1/M | 25042544, 25042547 |
-| m-25192166 | La capa elige `brand_still` + la pieza fija su versión y su recorte; **encendido para todos a la vez, con verificación previa** (F10) | creative (+backend) | P1/M | 25192165, 25042547, 25042550 |
+| m-25192166 | La capa elige `brand_still` + la pieza fija su versión y su recorte; **encendido para todos a la vez, con verificación previa** (F10) | creative (+backend) | P1/M | 25192165, 25042547, 25042550, 25042551 (su migración) *(nuestro)* |
 | m-25042551 | El producto sale recortado sobre el disco (sin consumir creaciones, F8) | creative (+backend, +reflex-ui) | P1/L | 25042547 (para verse en la receta); cerrar: 25192168 |
 | m-25192168 | Medición: confirmar con 10 fotos nuevas la regla de clave y el recorte de sombras | datasci | P1/S | — |
 | m-25042541 | El precio del catálogo aparece en la imagen del pedido normal (`layer_still`) | creative (+ui texto) | P1/S | — |
@@ -220,7 +228,7 @@ decisión del fundador.
 |---|---|---|---|---|
 | m-25195038 | Logo propuesto desde la foto de perfil de la red y colores sacados de él (el dueño acepta o cambia) | creative + reflex-ui | P1/M | — |
 | m-25195545 | **Nueva (F3).** Medición: propuestas con fotos de las redes en vez del catálogo **[F]** (tope de gasto) | datasci | P1/S | tope del fundador |
-| m-25042552 | Con el logo cargado se disparan solas las propuestas (primera ronda gratis) | backend + reflex-ui | P1/S | 25192165, 25042544 |
+| m-25042552 | Con el logo cargado se disparan solas las propuestas (primera ronda gratis) | backend + reflex-ui | P1/S | 25192165, 25042544; *(nuestro)* 25042555, 25195038 y, para las muestras sin catálogo, 25195545 |
 | m-25042555 | La IA propone cuatro estilos (Opus 5.5, guardia US$0,50, dos rondas extra gratis, después 1 creación) | creative (medición datasci) | P1/L | 25192165, 25042544, 25042547 |
 | m-25042557 | «¿Cómo se vería tu marca?»: veo las propuestas sobre mi contenido y elijo una; las favoritas se quedan | reflex-ui | P1/L | 25042552, 25042555 |
 | m-25195547 | **Nueva (F4).** Antes de la primera imagen, carrusel, historia o plantilla, el dueño elige su estilo | reflex-ui + creative | P1/M | 25042557, 25192166 |
@@ -256,17 +264,41 @@ decisión del fundador.
 1. **m-25042544** (esquema v1, validador y control de render): ya no espera nada y todo el camino
    de `brand_still` depende de ella.
 2. **m-25042547** (`brand_still` en producción, con el componente de precio propio) y, en paralelo,
-   **m-25192165** (tablas).
-3. m-25042545, m-25042546 (sin «REF» hasta m-25195544), m-25042550 → **m-25192166** (verificación
-   previa y encendido para todos a la vez).
-4. Fase 3: m-25195038 y m-25042552 → m-25042555 → m-25042557 → m-25195547 y m-25042560. Las muestras
-   con fotos de las redes esperan m-25195545 (y su tope).
+   **m-25192165** (tablas), que *(nuestro)* espera además a m-25017286.
+3. m-25042545, m-25042546 (*(nuestro)* después de m-25042547; sin «REF» hasta m-25195544),
+   m-25042550 → **m-25192166** (*(nuestro)* también después de la migración de m-25042551;
+   verificación previa y encendido para todos a la vez).
+4. Fase 3: *(nuestro)* m-25195038 y m-25042555 → m-25042552 → m-25042557 → m-25195547 y
+   m-25042560. Las muestras con fotos de las redes esperan m-25195545 (y su tope).
 5. Fase 4 sobre m-25192166; Fase 5 al final.
 
-**En paralelo, sin depender de nada:** m-25192168 (medición de sombras, ~US$0,45), m-25042551
-(trabajo de recorte y pantalla de aprobación; se ve en la receta con m-25042547), m-25195544 (segundo
+**En paralelo, sin depender de nada:** m-25192168 (medición de sombras, ~US$0,45),
+m-25195544 (segundo
 precio) y m-25195038 (logo desde la red). m-25042541 (precio en `layer_still`) sigue abierta: arregla
 un fallo de producción de hoy en el camino que solo quedará para negocios sin propuestas.
+m-25042551 (recorte y pantalla de aprobación; se ve en la receta con m-25042547) puede prepararse ya,
+pero su migración va después de la de m-25192165 *(nuestro)*.
+
+### Lo que comparten varias historias *(nuestro: propuesta, no decisión del fundador)*
+
+- **Migraciones en una sola cadena:** m-25017286 → m-25192165 → m-25042551 → m-25042555 →
+  m-25192166.
+- **Candado de borrado de medios:** m-25017286 crea `piece_media_refs` y los disparadores de lápida
+  (ADR 49 §2.6); m-25192165 los amplía a `brand_style_asset_refs` (ADR 52 §2.4). `product_media` no
+  tiene hoy `deleted_at` (quitar una foto de producto borra la fila), así que ahí el disparador no
+  tiene todavía dónde engancharse: m-25017286 tiene que resolverlo.
+- **`piece_layers.cutout_id`** (ADR 52 §2.7): la columna y su FK las crea la migración de
+  m-25042551, junto con `product_media_cutouts`; la escribe m-25192166.
+- **`creative_jobs`:** `product_cutout` es de m-25042551 y `brand_style_round` de m-25042555. Cada
+  migración reescribe los `CHECK` de tipo y de sujeto con la lista completa, así que la de
+  m-25042555 se escribe **sobre** la de m-25042551. Si las dos parten de la misma cabeza, la
+  segunda quita el tipo de la primera y la comprobación del número de migración no lo ve.
+- **Tabla de precios:** m-25042551 crea la v11 (`per_product_cutout`) y m-25042555 la v12
+  (`brand_style_round`, con su tope), para no editar una versión ya fusionada. Diferencia con ADR 52
+  §6: allí las dos entradas van juntas en la v11.
+- **Candado de una foto con recorte fijado** (ADR 52 §2.8): lo pone la migración de m-25042551, que
+  crea el recorte y la columna que lo fija.
+- **`QUALIFY_BRAND_STYLE`:** lo crea el primer PR que lo necesite (hoy, m-25042551), apagado.
 
 ## Historias (detalle)
 
@@ -291,6 +323,7 @@ miedo.
 sepa cuál uso y desde cuándo, para volver atrás sin perder nada.
 - Cinco tablas con `tenant_id` + `brand_id` + RLS en la misma migración (ADR 52 §2.1). Versiones
   inmutables (sin `UPDATE`, disparador, `UNIQUE` por `doc_sha256`).
+- *(nuestro)* También `brand_style_asset_refs` (ADR 52 §2.4), sumada al candado de m-25017286.
 - Puntero activo escrito solo con una fila de la bitácora en la misma transacción y la fila
   bloqueada; la bitácora solo crece; volver atrás = activación nueva `rollback`; `request_key`
   `UNIQUE` (idempotente). Favoritas independientes de la ronda.
@@ -341,8 +374,9 @@ Bianki, quiero que una «Imagen» de mi producto salga con mi estilo y que al ed
 estilo por sorpresa.
 - Un solo punto de bifurcación en `creative/image_pipeline/`; sin estilo activo, `layer_still`
   exactamente como hoy (test). Interruptor `QUALIFY_BRAND_STYLE` (`off` · lista de negocios solo para pruebas · `on`), apagado por defecto.
-- `piece_layers` gana `style_version_id`, `recipe_variant_id`, `recipe_library_version`; recomponer
-  usa la versión fijada, nunca la activa (test). Cola, reintento, costo y B5 iguales en los dos
+- `piece_layers` gana `style_version_id`, `recipe_variant_id`, `recipe_library_version` y escribe
+  `cutout_id` (*(nuestro)* la columna llega con m-25042551); recomponer usa la versión y el recorte
+  fijados, nunca los activos (test). Cola, reintento, costo y B5 iguales en los dos
   caminos. Nada se recompone en masa.
 
 **m-25042541 — Precio en la imagen.** Como dueño del local de comida, quiero que la imagen de mi

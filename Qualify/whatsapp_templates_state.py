@@ -22,6 +22,7 @@ Every Postgres or Graph call runs in a background event (same rule as `WhatsAppS
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from uuid import UUID
@@ -31,6 +32,7 @@ import reflex as rx
 from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.templates import (
+    FlowButtonNotPublished,
     NoWhatsAppNumber,
     TemplateAlreadyExists,
     TemplateNotFound,
@@ -42,6 +44,7 @@ from .nav_url import close_flow_script, flow_param
 from .tenant import tenant_uuid
 from .whatsapp_state import WhatsAppState
 from .whatsapp_templates_provider import (
+    connection_order_forms,
     create_template,
     delete_template,
     list_templates,
@@ -49,23 +52,30 @@ from .whatsapp_templates_provider import (
 )
 from .whatsapp_templates_vm import (
     BUTTON_KIND_KEYS,
+    BUTTONS_FLOW,
     BUTTONS_NONE,
     CATEGORY_MARKETING,
+    DEFAULT_FLOW_BUTTON_TEXT,
     DEFAULT_LANGUAGE,
+    FLOW_BUTTON_NOT_PUBLISHED,
     GUIDED_CATEGORIES,
     GUIDED_CATEGORY_KEYS,
     LANGUAGE_KEYS,
     MAX_BODY_CHARS,
+    MAX_BUTTON_CHARS,
     STEP_KIND,
     STEP_REVIEW,
     STEPS,
     SUBMITTED_MESSAGE,
+    OrderFormVM,
     TemplateForm,
     TemplateVM,
     auto_label,
     display_name,
     insert_name,
     language_label,
+    order_form_notice,
+    pickable_forms,
     preview_body,
     preview_buttons,
     sync_report_message,
@@ -93,7 +103,7 @@ _CREATED = SUBMITTED_MESSAGE
 _DELETED = "Mensaje eliminado en Meta (con todos sus idiomas)."
 _INVALID = "Revisa el mensaje: Meta no lo aceptaría así. Vuelve al paso 2 y corrígelo."
 
-_TEXT_FIELDS = frozenset({"label", "header", "body", "footer", "url_text", "url"})
+_TEXT_FIELDS = frozenset({"label", "header", "body", "footer", "url_text", "url", "flow_text"})
 _CATEGORY_TITLE: dict[str, str] = {key: label for key, label, _h in GUIDED_CATEGORIES}
 _INFRA_ERRORS = (httpx.HTTPError, SQLAlchemyError)
 
@@ -113,6 +123,8 @@ def _failure_notice(exc: Exception, *, loading: bool = False) -> tuple[str, str]
         return _ALREADY_EXISTS, "warn"
     if isinstance(exc, TemplateNotFound):
         return _GONE, "warn"
+    if isinstance(exc, FlowButtonNotPublished):
+        return FLOW_BUTTON_NOT_PUBLISHED, "warn"
     return (_LOAD_FAILED if loading else _ACTION_FAILED), "error"
 
 
@@ -146,8 +158,11 @@ class WhatsAppTemplatesState(rx.State):
     form_quick_3: str = ""
     form_url_text: str = ""
     form_url: str = ""
+    form_flow_text: str = DEFAULT_FLOW_BUTTON_TEXT
+    form_flow_id: str = ""  # Meta's id of the picked order form
     form_error: str = ""
     form_error_tone: str = "warn"
+    order_forms: list[OrderFormVM] = []  # the number's order forms (WhatsApp Flows)
     form_resumed: bool = False  # reopened with a saved draft: «Seguimos donde lo dejaste.»
     submitting: bool = False
 
@@ -172,6 +187,11 @@ class WhatsAppTemplatesState(rx.State):
             quick_replies=(self.form_quick_1, self.form_quick_2, self.form_quick_3),
             url_text=self.form_url_text,
             url=self.form_url,
+            flow_text=self.form_flow_text,
+            flow_id=self.form_flow_id,
+            flow_screen=next(
+                (f.first_screen for f in self.flow_choices if f.flow_id == self.form_flow_id), ""
+            ),
         )
 
     @rx.var
@@ -232,6 +252,24 @@ class WhatsAppTemplatesState(rx.State):
         return preview_buttons(self._form())
 
     @rx.var
+    def flow_choices(self) -> list[OrderFormVM]:
+        return pickable_forms(self.order_forms)
+
+    @rx.var
+    def flow_text_count(self) -> str:
+        return f"{len(self.form_flow_text.strip())}/{MAX_BUTTON_CHARS}"
+
+    @rx.var
+    def flow_text_too_long(self) -> bool:
+        return len(self.form_flow_text.strip()) > MAX_BUTTON_CHARS
+
+    @rx.var
+    def flow_notice(self) -> str:
+        """The picked form's warning (THROTTLED), else the one a menu would send's."""
+        picked = next((f for f in self.order_forms if f.flow_id == self.form_flow_id), None)
+        return picked.notice if picked else order_form_notice(self.order_forms)
+
+    @rx.var
     def body_count(self) -> str:
         return f"{len(self.form_body.strip())}/{MAX_BODY_CHARS}"
 
@@ -263,6 +301,7 @@ class WhatsAppTemplatesState(rx.State):
                 return
             if self.loaded_for != connection_id:
                 self.templates = []
+                self.order_forms = []
                 self.loaded_for = ""
                 self.banner = ""
                 self._reset_form()  # a draft belongs to the number it was written for
@@ -273,6 +312,11 @@ class WhatsAppTemplatesState(rx.State):
                 self.loading_for = ""
                 self.load_error = _NO_SESSION
             return
+        try:
+            forms = await asyncio.to_thread(connection_order_forms, tenant_id, UUID(connection_id))
+        except _INFRA_ERRORS as exc:  # the list still loads; only the form button is missing
+            logger.error("whatsapp order forms load failed: %s", type(exc).__name__)
+            forms = []
         try:
             templates = await list_templates(tenant_id, UUID(connection_id))
         except (NoWhatsAppNumber, *_INFRA_ERRORS) as exc:
@@ -292,6 +336,7 @@ class WhatsAppTemplatesState(rx.State):
             if current != connection_id:
                 return
             self.templates = templates
+            self.order_forms = forms
             self.loaded_for = connection_id
             if flow_param(self.router.url.query_parameters, "mensaje-aprobado", len(STEPS)):
                 self.restore_flow()
@@ -390,6 +435,8 @@ class WhatsAppTemplatesState(rx.State):
         self.form_quick_1 = self.form_quick_2 = self.form_quick_3 = ""
         self.form_url_text = ""
         self.form_url = ""
+        self.form_flow_text = DEFAULT_FLOW_BUTTON_TEXT
+        self.form_flow_id = ""
         self.form_error = ""
 
     def _has_draft(self) -> bool:
@@ -529,6 +576,14 @@ class WhatsAppTemplatesState(rx.State):
     def set_button_kind(self, kind: str | list[str]) -> None:
         if isinstance(kind, str) and kind in BUTTON_KIND_KEYS:
             self.form_button_kind = kind
+            if kind == BUTTONS_FLOW and not self.form_flow_id and self.flow_choices:
+                self.form_flow_id = self.flow_choices[0].flow_id  # one decision less
+
+    @rx.event
+    def set_flow_id(self, flow_id: str) -> None:
+        if any(f.flow_id == flow_id for f in self.flow_choices):
+            self.form_flow_id = flow_id
+            self.form_error = ""
 
     @rx.event
     def set_field(self, field: str, value: str) -> None:
@@ -581,6 +636,7 @@ class WhatsAppTemplatesState(rx.State):
             NoWhatsAppNumber,
             CredentialNotFound,
             TemplateAlreadyExists,
+            FlowButtonNotPublished,
             *_INFRA_ERRORS,
         ) as exc:
             if isinstance(exc, _INFRA_ERRORS):
