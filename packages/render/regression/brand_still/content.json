@@ -1,0 +1,80 @@
+{
+ "product_hero": {
+  "brand": {
+   "logo": "asset://logo"
+  },
+  "place_photo": "asset://invernadero",
+  "product": {
+   "photo": "asset://planta",
+   "cutout": true,
+   "title": "Helecho | grande",
+   "description": "Maceta de [[40 cm]] · **sombra** · riego cada ocho días · año y piñón",
+   "price": {
+    "amount": "48.000",
+    "symbol": "$",
+    "code": "COP"
+   },
+   "stamp": {
+    "big": "40",
+    "small": "centímetros"
+   }
+  },
+  "ticker": [
+   "Plantas de interior",
+   "Macetas ★ tierra",
+   "Domicilios"
+  ]
+ },
+ "hours": {
+  "brand": {
+   "logo": "asset://logo"
+  },
+  "hours": {
+   "title": "Horario | del vivero",
+   "range": "8 AM <<a>> 5 PM",
+   "address": "**Calle Inventada 12**\nAl lado del __parque__"
+  },
+  "ticker": [
+   "Plantas de interior",
+   "Macetas ★ tierra",
+   "Domicilios"
+  ]
+ },
+ "payments": {
+  "payments_title": "Formas de pago",
+  "payments": [
+   {
+    "title": "En el local",
+    "items": [
+     {
+      "label": "Efectivo"
+     },
+     {
+      "label": "Tarjetas",
+      "sub": "débito y crédito"
+     }
+    ]
+   },
+   {
+    "title": "A distancia",
+    "items": [
+     {
+      "label": "Transferencia"
+     },
+     {
+      "label": "Marca de prueba",
+      "logo": "asset://logo"
+     },
+     {
+      "label": "Enlace de pago"
+     }
+    ]
+   }
+  ],
+  "ticker": [
+   "Plantas de interior",
+   "Macetas ★ tierra",
+   "Domicilios"
+  ]
+ }
+}
