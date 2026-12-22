@@ -159,6 +159,16 @@ Flow en Meta → subir → publicar → marcar el anterior como reemplazado (§1
 previa usa `mode: draft` mandado al teléfono del dueño, que Meta permite para un `DRAFT`. Aprobación
 humana: nada se publica sin que el dueño pulse «Publicar» (asistido, nunca autónomo).
 
+**Cómo quedó (F-6, m-25379649, `whatsapp/order_form.py`).** El borrador vive en
+`whatsapp_flow_drafts` (uno por número, con `revision`: dos pestañas no se pisan). «Probar en mi
+teléfono» sube el borrador como `DRAFT` y da un enlace `wa.me` con un código de un solo uso que
+vence a los 15 minutos (`whatsapp_flow_tests`); el dueño manda ese mensaje y el webhook contesta
+**solo a ese chat**. El `flow_token` de la prueba va firmado como prueba: su respuesta nunca es un
+pedido, tampoco si ese mismo Flow se publica después. Un formulario probado y nunca publicado
+queda en Meta como `DRAFT` (uno por versión distinta; probar la misma no crea otro): ningún
+cliente puede recibirlo y hoy nada lo borra. Que un `DRAFT` se pueda mandar a cualquier teléfono
+con `mode: draft` sale de la documentación: **sin verificar en vivo**.
+
 ## 3. Flows con endpoint: precios y stock en vivo
 
 ### 3.1 Lo que exige Meta (verificado en la documentación el 2026-12-21)

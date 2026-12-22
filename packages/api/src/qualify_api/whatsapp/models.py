@@ -562,6 +562,84 @@ class WhatsAppFlow(Base):
     )
 
 
+class WhatsAppFlowDraft(Base):
+    """The order form the owner is editing, one per number (0205, m-25379649). Never sent to
+    Meta from here; `revision` goes up by one per save."""
+
+    __tablename__ = "whatsapp_flow_drafts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["phone_number_row_id", "tenant_id"],
+            ["whatsapp_phone_numbers.id", "whatsapp_phone_numbers.tenant_id"],
+            name="fk_wa_flow_draft_phone_tenant",
+        ),
+        CheckConstraint("jsonb_typeof(draft) = 'object'", name="ck_wa_flow_draft_object"),
+        CheckConstraint("revision > 0", name="ck_wa_flow_draft_revision"),
+        Index("ix_whatsapp_flow_drafts_tenant", "tenant_id"),
+    )
+
+    phone_number_row_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False
+    )
+    draft: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    updated_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_now("now()"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_now("now()"), nullable=False
+    )
+
+
+class WhatsAppFlowTest(Base):
+    """A number's current «Probar en mi teléfono» (0205, m-25379649): the single-use `code`
+    the owner's message carries and, once the webhook spent it, the chat that sent it."""
+
+    __tablename__ = "whatsapp_flow_tests"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["phone_number_row_id", "tenant_id"],
+            ["whatsapp_phone_numbers.id", "whatsapp_phone_numbers.tenant_id"],
+            name="fk_wa_flow_test_phone_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["flow_id", "tenant_id"],
+            ["whatsapp_flows.id", "whatsapp_flows.tenant_id"],
+            name="fk_wa_flow_test_flow_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["thread_id", "tenant_id"],
+            ["threads.id", "threads.tenant_id"],
+            name="fk_wa_flow_test_thread_tenant",
+        ),
+        CheckConstraint("length(code) >= 10", name="ck_wa_flow_test_code_length"),
+        CheckConstraint(
+            "(used_at IS NULL) = (thread_id IS NULL)", name="ck_wa_flow_test_used_pair"
+        ),
+        Index("ix_whatsapp_flow_tests_tenant", "tenant_id"),
+    )
+
+    phone_number_row_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False
+    )
+    flow_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    code: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    thread_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    created_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_now("now()"), nullable=False
+    )
+
+
 class WhatsAppOptIn(Base):
     """One consent to receive a tenant's WhatsApp messages (0060, WA-19).
 

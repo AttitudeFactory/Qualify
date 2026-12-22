@@ -294,6 +294,20 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         ("qualify_webhook_worker", "whatsapp_flows", c, "SELECT")
         for c in ("spec", "spec_hash", "spec_version", "replaced_at")
     } | {
+        # 0205 (m-25379649): the owner's form test, spent by the message with its code.
+        ("qualify_webhook_worker", "whatsapp_flow_tests", c, "SELECT")
+        for c in (
+            "phone_number_row_id",
+            "tenant_id",
+            "flow_id",
+            "code",
+            "expires_at",
+            "used_at",
+        )
+    } | {
+        ("qualify_webhook_worker", "whatsapp_flow_tests", c, "UPDATE")
+        for c in ("used_at", "thread_id")
+    } | {
         ("qualify_webhook_worker", "whatsapp_opt_ins", c, "SELECT")
         for c in ("id", "tenant_id", "phone_e164", "revoked_at")
     } | {
