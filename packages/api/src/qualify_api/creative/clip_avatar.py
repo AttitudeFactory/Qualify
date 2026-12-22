@@ -84,7 +84,9 @@ from qualify_creative.schemas import (
     ClipAvatarSlot,
     ContentBrief,
     MediaInputs,
+    OwnerRebuild,
     SourceSegment,
+    TrimBefore,
 )
 
 from qualify_api.creative.heavy_video import LocalVideoWait
@@ -2831,13 +2833,22 @@ class ClipAvatarService:
         return self._new_version(tenant_id, user_id, clip, fresh)
 
     def _new_version(
-        self, tenant_id: UUID, user_id: UUID, clip: ClipRow, brief: ContentBrief
+        self,
+        tenant_id: UUID,
+        user_id: UUID,
+        clip: ClipRow,
+        brief: ContentBrief,
+        *,
+        trims: tuple[TrimBefore, ...] = (),
     ) -> UUID:
         """The Clip's next version from `brief`, as «Pedir otra versión» makes one (the
         local cap, the charge row of 0, the revision, `drafting`, the dispatch after the
         commit) — without scoring it as a rejection of the version the owner sees. With the
         generation queue off it is refused first (`queue_off`): the Clip would be built in a
-        thread of the screen's process."""
+        thread of the screen's process.
+
+        m-25388633: the new version keeps the text shown, and one that does not come out
+        gives back the brief and the parts' intervals (`trims`) of the version shown."""
         _refuse_without_queue()
         from qualify_api.creative.fsm import (  # noqa: PLC0415
             GENERATED,
@@ -2852,6 +2863,7 @@ class ClipAvatarService:
         )
 
         content, repo = self._content, self._content.repository
+        brief = with_owner_rebuild(brief, clip.revision + 1, restore_on_failure=True, trims=trims)
         status = clip.status
         if status == GENERATED:
             status = apply_transition(status, DraftTrigger.REJECT)
@@ -2929,6 +2941,21 @@ class ClipAvatarService:
 #: A Clip a block can be added to: shown to the owner, its copy written (a block carries
 #: its Clip's text, `ContentService._inherited_copy`) and not approved yet.
 _CLIP_READY = frozenset({"generated", "rejected"})
+
+
+def with_owner_rebuild(
+    brief: ContentBrief,
+    revision: int,
+    *,
+    restore_on_failure: bool = False,
+    trims: tuple[TrimBefore, ...] = (),
+) -> ContentBrief:
+    """m-25388633: `brief` marked so that `revision` of its made Clip keeps the text of
+    the version shown (`OwnerRebuild`). Pure."""
+    mark = OwnerRebuild(revision=revision, restore_on_failure=restore_on_failure, trims=trims)
+    return brief.model_copy(
+        update={"media": brief.media.model_copy(update={"owner_rebuild": mark})}
+    )
 
 
 def clip_block_charges(

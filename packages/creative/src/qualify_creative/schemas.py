@@ -1948,6 +1948,30 @@ def _scenes_apart(scenes: tuple[CharacterSceneItem, ...]) -> tuple[CharacterScen
     return scenes
 
 
+class TrimBefore(BaseModel):
+    """The interval a part's file kept before its owner's trim (`params.part`), to put back
+    if the Clip's new version does not come out; None = that end was not set."""
+
+    model_config = ConfigDict(frozen=True)
+
+    asset_id: UUID
+    start_s: float | None = None
+    end_s: float | None = None
+
+
+class OwnerRebuild(BaseModel):
+    """m-25388633, server-owned: a change its owner made to a made Clip. ONE revision (the
+    one it starts) keeps the text of the version shown instead of writing a new one."""
+
+    model_config = ConfigDict(frozen=True)
+
+    revision: int = Field(ge=1)
+    #: A trim, a rearrangement or a placed block: if the new version does not come out, the
+    #: brief (and `trims`) go back to those of the version shown.
+    restore_on_failure: bool = False
+    trims: tuple[TrimBefore, ...] = ()
+
+
 class MediaInputs(BaseModel):
     """What the operator hands the generator besides the words — per `ContentKind`,
     every image optional unless the kind cannot work without it. Keys are the upload
@@ -2132,6 +2156,18 @@ class MediaInputs(BaseModel):
     #: derived one keeps pointing to the owner's. `create_draft` clears it. None on every
     #: brief the owner sent and on every one stored before it.
     derived_from_brief_id: UUID | None = None
+    #: m-25388633, server-owned (`OwnerRebuild`): never the caller's (`new_draft_inputs`
+    #: clears it). None on every brief «Crear» stores.
+    owner_rebuild: OwnerRebuild | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_unset_owner_rebuild(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A brief without the mark dumps exactly as one stored before the field."""
+        data = handler(self)
+        if isinstance(data, dict) and self.owner_rebuild is None:
+            data.pop("owner_rebuild", None)
+        return data
+
     #: m-24820842 (founder, 2026-11-02): a reel replica may put the Brand Kit's approved
     #: CTAs on the text surfaces the original reel ALREADY shows (never new ones). Off by
     #: default; read only by the edit-clip prompt compiler 1 (`prompt_compiler_version`).

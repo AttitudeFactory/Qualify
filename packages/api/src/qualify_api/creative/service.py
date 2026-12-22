@@ -85,6 +85,7 @@ from qualify_creative.schemas import (
     ContentBrief,
     CopyPayload,
     HardFailure,
+    OwnerRebuild,
 )
 from qualify_shared import observability
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
@@ -763,6 +764,12 @@ class ContentRepository(Protocol):
     def bump_revision(
         self, *, tenant_id: UUID, draft_id: UUID, pipeline_version: str | None = None
     ) -> int: ...
+
+    def restore_shown_brief(self, *, tenant_id: UUID, draft_id: UUID, revision: int) -> bool:
+        """m-25388633: after `revision` kept the previous version, give the draft back the
+        brief of the version it shows. False (nothing written) when the draft moved past
+        `revision` or that revision did come out. Optional: read through `getattr`."""
+        ...
 
     def update_post(
         self,
@@ -1864,6 +1871,22 @@ class PostgresContentRepository:
                 draft.pipeline_version = pipeline_version
             return draft.revision
 
+    def restore_shown_brief(self, *, tenant_id: UUID, draft_id: UUID, revision: int) -> bool:
+        with tenant_session(tenant_id) as session:
+            draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+            if (
+                draft is None
+                or draft.revision != revision
+                or draft.status != GENERATED
+                or draft.active_version_id is None
+            ):
+                return False
+            shown = session.get(orm.PieceVersion, draft.active_version_id)
+            if shown is None or shown.revision == revision or shown.brief_id is None:
+                return False
+            draft.brief_id = shown.brief_id
+            return True
+
     def update_post(
         self,
         *,
@@ -2801,6 +2824,8 @@ class ContentService:
                         "brand_application_version": 0,
                         # m-25119867: server-owned provenance, never the caller's
                         "derived_from_brief_id": None,
+                        # m-25388633: server-owned too
+                        "owner_rebuild": None,
                         "prompt_compiler_version": 0,
                         "script_word_budget": None,
                         "script_rewrites": 0,
@@ -4351,6 +4376,9 @@ class ContentService:
         elif kept is not None:
             # the copy the kept slides were made with — never written (nor paid) again
             stage = (list(kept.variants), [], Decimal(0), kept.copy_passed)
+        elif (own_text := self._kept_text(tenant_id, draft, brief)) is not None:
+            # m-25388633: its owner changed the video of a made Clip — the text shown stays
+            stage = own_text
         elif draft.parent_draft_id is not None or draft.try_key is not None:
             # VE-08: a part of a video by parts asks Claude nothing — it carries one of
             # its parent's texts (cost 0), which its approval with the parent selects
@@ -4572,6 +4600,48 @@ class ContentService:
             model_revision=chosen.model_revision,
         )
         return [write], [], Decimal(0), True
+
+    def _kept_text(
+        self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
+    ) -> tuple[list[VariantWrite], list[UsageWrite], Decimal, bool] | None:
+        """m-25388633: the texts of the version shown, each as it reads now, for the ONE
+        revision its owner's change marked (`media.owner_rebuild`). The selected one (else
+        the first that passed) goes first: the video prints it. No vendor call, no usage
+        row, cost 0. None: not such a revision, or no text to keep."""
+        mark = brief.media.owner_rebuild
+        if (
+            mark is None
+            or mark.revision != draft.revision
+            or draft.parent_draft_id is not None
+            or draft.try_key is not None
+        ):
+            return None
+
+        def passed(variant: VariantRecord) -> bool:
+            # an edit is only ever stored when it passes the hard rules
+            return variant.edited_copy is not None or bool((variant.fidelity or {}).get("passed"))
+
+        variants = self._repo.variants_for(tenant_id=tenant_id, draft_id=draft.id)
+        chosen = next((v for v in variants if v.id == draft.selected_variant_id), None) or next(
+            (v for v in variants if passed(v)), None
+        )
+        if chosen is None:
+            return None
+        writes = []
+        for variant in (chosen, *(v for v in variants if v.id != chosen.id)):
+            fidelity = {**(variant.fidelity or {}), "inherited_from": str(variant.id)}
+            if passed(variant):
+                fidelity.update(passed=True, hard_failures=[])
+            writes.append(
+                VariantWrite(
+                    ordinal=variant.ordinal,
+                    copy={**dict(variant.copy), **dict(variant.edited_copy or {})},
+                    fidelity=fidelity,
+                    model_id=variant.model_id,
+                    model_revision=variant.model_revision,
+                )
+            )
+        return writes, [], Decimal(0), True
 
     def _copy_stage(
         self,
@@ -5010,20 +5080,52 @@ class ContentService:
         draft is `generated` again with a note saying the new version did not come out."""
         reason = detail.rstrip(". ") if detail else "algo falló al generarla"
         note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior."
-        self._finish_generation(
-            draft,
-            tenant_id=tenant_id,
-            draft_id=draft.id,
-            brand_id=draft.brand_id,
-            new_status=apply_transition(DRAFTING, DraftTrigger.GENERATE_OK),
-            failure_reason=None,
-            variants=(),
-            usage=tuple(usage),
-            spent_usd=spent,
-            failure_detail=note[:500],
-            template_run=template_run,
-        )
+        # m-25388633: a trim, rearrangement or placed block that did not come out is undone
+        # in the same transaction, so asking it again builds it again
+        brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
+        mark = None if brief is None else brief.media.owner_rebuild
+        if mark is not None and not (mark.restore_on_failure and mark.revision == draft.revision):
+            mark = None
+        unit: Any = nullcontext()
+        if mark is not None and isinstance(self._repo, PostgresContentRepository):
+            unit = tenant_unit_of_work(tenant_id)
+        with unit:
+            self._finish_generation(
+                draft,
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                brand_id=draft.brand_id,
+                new_status=apply_transition(DRAFTING, DraftTrigger.GENERATE_OK),
+                failure_reason=None,
+                variants=(),
+                usage=tuple(usage),
+                spent_usd=spent,
+                failure_detail=note[:500],
+                template_run=template_run,
+            )
+            if mark is not None:
+                self._undo_owner_rebuild(tenant_id, draft, mark)
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
+
+    def _undo_owner_rebuild(self, tenant_id: UUID, draft: DraftRecord, mark: OwnerRebuild) -> None:
+        """The brief and the parts' kept intervals back to those of the version shown."""
+        restore = getattr(self._repo, "restore_shown_brief", None)
+        if restore is None or not restore(
+            tenant_id=tenant_id, draft_id=draft.id, revision=draft.revision
+        ):
+            return
+        if not mark.trims:
+            return
+        from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore  # noqa: PLC0415
+
+        store = self._clip_ai_parts_store or PostgresAiPartsStore()
+        for trim in mark.trims:
+            store.restore_part_trim(
+                tenant_id=tenant_id,
+                asset_id=trim.asset_id,
+                start_s=trim.start_s,
+                end_s=trim.end_s,
+            )
 
     @staticmethod
     def _trace_spend(

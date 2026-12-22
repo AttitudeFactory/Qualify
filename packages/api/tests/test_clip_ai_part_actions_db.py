@@ -18,10 +18,22 @@ from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import models as orm
 from qualify_api.creative.video_pipeline.ai_parts import CLIP_AI_PARTS_SWITCH
 
+from .test_clip_ai_parts import (
+    assemble_at_the_sources_size,
+    assembly_files,
+    no_normalize_jobs,
+)
 from .test_clip_ai_parts_db import _clip, _count, _create
 from .test_clip_ai_parts_db import _world as _parts_world
+from .test_clip_keeps_text import _Producer
 
 pytestmark = pytest.mark.db
+
+__all__ = [  # fixtures used by name
+    "assemble_at_the_sources_size",
+    "assembly_files",
+    "no_normalize_jobs",
+]
 
 
 def _world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -283,3 +295,86 @@ def test_set_part_trim_writes_only_the_trim_in_the_asset_and_never_across_busine
     other = _world(monkeypatch)["tenant"]
     store.set_part_trim(tenant_id=other, asset_id=asset, start_s=0.0, end_s=1.0)
     assert _asset_of(tenant, part)[1] == after
+
+
+def test_a_trim_keeps_the_text_and_one_that_does_not_come_out_is_undone(
+    monkeypatch: pytest.MonkeyPatch,
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    """m-25388633 against Postgres: the trim's Clip version keeps the owner's text with no
+    usage row; a version that does not come out gives back, in one write, the brief and the
+    part's interval of the one shown — never across businesses (RLS)."""
+    world = _world(monkeypatch)
+    tenant, user, content = world["tenant"], world["user"], world["content"]
+    producer = _Producer(tenant)
+    content._media = producer  # noqa: SLF001
+    made = _create(world)
+    part = made.part_ids[0]
+    _made(tenant, part)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("""
+            UPDATE image_assets SET params = jsonb_set(params, '{part,made_seconds}', '5.0')
+            WHERE draft_id = :p
+        """),
+            {"p": part},
+        )
+    repo = content.repository
+
+    def run() -> Any:
+        content.run_generation(tenant_id=tenant, draft_id=made.clip_id)
+        with tenant_session(tenant) as session:
+            session.execute(
+                text("UPDATE creative_jobs SET status = 'succeeded' WHERE draft_id = :c"),
+                {"c": made.clip_id},
+            )
+        return repo.get_draft(tenant_id=tenant, draft_id=made.clip_id)
+
+    assert run().status == "generated"
+    (variant,) = repo.variants_for(tenant_id=tenant, draft_id=made.clip_id)
+    repo.set_edited_copy(
+        tenant_id=tenant,
+        variant_id=variant.id,
+        edited_copy={**variant.copy, "caption": "Texto del dueño"},
+    )
+    shown = repo.get_draft(tenant_id=tenant, draft_id=made.clip_id).brief_id
+    asset, before = _asset_of(tenant, part)
+    usage = "SELECT count(*) FROM creative_usage_events WHERE draft_id = :d"
+    used = _count(tenant, usage, d=made.clip_id)
+    trim = {
+        "tenant_id": tenant,
+        "user_id": user,
+        "clip_id": made.clip_id,
+        "part_id": part,
+        "start_s": 0.0,
+        "end_s": 2.0,
+    }
+
+    producer.fails = True
+    world["actions"].trim_part(**trim)
+    assert _asset_of(tenant, part)[1]["part"]["trim_end_s"] == 2.0
+    failed = run()
+    assert (failed.status, failed.brief_id) == ("generated", shown)
+    assert _asset_of(tenant, part)[1] == before
+
+    producer.fails = False
+    asked = world["actions"].trim_part(**trim)
+    assert asked != shown
+    other = _world(monkeypatch)["tenant"]
+    assert not repo.restore_shown_brief(
+        tenant_id=other,
+        draft_id=made.clip_id,
+        revision=repo.get_draft(tenant_id=tenant, draft_id=made.clip_id).revision,
+    )
+    cap.PostgresAiPartsStore().restore_part_trim(
+        tenant_id=other, asset_id=asset, start_s=None, end_s=None
+    )
+    assert _asset_of(tenant, part)[1]["part"]["trim_end_s"] == 2.0
+    done = run()
+    assert (done.status, done.brief_id) == ("generated", asked)
+    (kept,) = repo.variants_for(tenant_id=tenant, draft_id=made.clip_id)
+    assert kept.copy["caption"] == "Texto del dueño"
+    assert kept.fidelity["inherited_from"] == str(variant.id)
+    assert _count(tenant, usage, d=made.clip_id) == used
