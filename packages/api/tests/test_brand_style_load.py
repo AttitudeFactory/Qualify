@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -295,18 +296,57 @@ def test_a_dsn_that_overrides_the_target_is_refused(
         brand_style_load.read_target()
 
 
-def test_the_dry_run_prints_the_confirmation_to_copy(tmp_path: Path, offline: None) -> None:
-    lines: list[str] = []
-    brand_style_load.load_style(
+def test_the_dry_run_says_what_would_happen_and_how_to_apply(
+    tmp_path: Path, offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(brand_style_load, "_brand_facts", lambda *_: ("La Tía's", CONTEXT))
+    monkeypatch.setattr(brand_style_load, "_check_gallery_room", lambda *_: 2)
+    folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": png()})
+    result = brand_style_load.load_style(
         tenant_id=uuid4(),
         brand_id=uuid4(),
-        folder=make_folder(tmp_path, sample_doc()),
+        folder=folder,
         source="s",
         loaded_by="p",
         apply=False,
         render_client=FakeRender(),
-        media_service=_no_media_service,
-        announce=lines.append,
+        media_service=object,
+        announce=lambda _: None,
     )
-    expected = brand_style_load.read_target().confirmation
-    assert f"to apply, add: --apply --confirm-target {expected}" in lines
+    shown = brand_style_load._report(result, apply=False)
+    assert (
+        "Se agregarán 2 imágenes a la Galería de La Tía's; el cliente las verá y no se podrán "
+        "borrar del almacenamiento por 90 días"
+    ) in shown
+    assert "images saved" not in shown
+    target = brand_style_load.read_target().confirmation
+    words = shlex.split(shown.splitlines()[-1])
+    assert words == [
+        "--apply",
+        "--confirm-target",
+        target,
+        "--confirm-business",
+        "La Tía's/Panadería Inventada",
+    ]
+
+
+@pytest.mark.parametrize("named", [None, "Negocio/Otra marca", "negocio/Panadería Inventada"])
+def test_apply_needs_the_business_and_brand_names(
+    tmp_path: Path, offline: None, named: str | None
+) -> None:
+    render = FakeRender()
+    with pytest.raises(brand_style_load.LoadRefused, match="needs --confirm-business"):
+        brand_style_load.load_style(
+            tenant_id=uuid4(),
+            brand_id=uuid4(),
+            folder=make_folder(tmp_path, sample_doc()),
+            source="s",
+            loaded_by="p",
+            apply=True,
+            confirm_target=brand_style_load.read_target().confirmation,
+            confirm_business=named,
+            render_client=render,
+            media_service=_no_media_service,
+            announce=lambda _: None,
+        )
+    assert render.jobs == []

@@ -307,7 +307,7 @@ historia de Alembic. El mismo comando sirve para el camino de «estilos cargados
 equipo» si la Fase 3 se aparca.
 
 *(Cómo se corre, m-25042546)* `just brand-style-load --tenant <uuid> --brand <uuid> --folder
-<carpeta> --source <de dónde viene> --loaded-by <quién> [--out <carpeta>] [--apply --confirm-target <host-bd>/<bd>/<bucket>]`. En vez de
+<carpeta> --source <de dónde viene> --loaded-by <quién> [--out <carpeta>] [--apply --confirm-target <host-bd>/<bd>/<bucket> --confirm-business "<negocio>/<marca>"]`. En vez de
 `--file` recibe una carpeta que nunca entra al repositorio: `style.json` (las imágenes como
 `asset://<nombre>`), `content.json` (`{receta: datos}` con los que se hace el control de render) y
 `assets/<nombre>.png|jpg|webp`. Sin `--apply` es un ensayo: valida, dibuja cada receta en el
@@ -330,8 +330,11 @@ docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env \
 ```
 
 Eso es el ensayo. Muestra la base de datos, el bucket, el entorno, el negocio, la marca y el hash
-del documento. Para escribir se agrega `--apply --confirm-target postgres/qualify/<bucket>`, con el
-mismo valor que mostró el ensayo. La carpeta debe poder leerla el usuario del contenedor (uid
+del documento. Para escribir se agrega `--apply --confirm-target postgres/qualify/<bucket> --confirm-business "<negocio>/<marca>"`, con los
+mismos valores que mostró el ensayo (los nombres deben coincidir exactamente con los de la base de
+datos). El ensayo dice cuántas imágenes se agregarían a la Galería del negocio; quedan con el título
+«Imagen del estilo de tu marca». Si falla a medias, dice cuáles quedaron guardadas; no se activa nada
+y repetirlo no las duplica. La carpeta debe poder leerla el usuario del contenedor (uid
 10001); para `--out` hace falta otro montaje en el que ese usuario pueda escribir
 (`-v <salida>:/out`, `--out /out`). `--apply` se rechaza con una base de datos local y el bucket de
 producción.

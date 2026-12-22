@@ -56,6 +56,12 @@ def _brand(tenant_id: UUID) -> UUID:
         return brand.id
 
 
+def _named(tenant_id: UUID, brand_id: UUID) -> str:
+    with admin_session() as session:
+        brand = session.get(Brand, brand_id)
+        return f"{session.get(Tenant, tenant_id).name}/{brand.name}"
+
+
 def _load(
     brand_id: UUID,
     folder: Path,
@@ -73,6 +79,7 @@ def _load(
         loaded_by="pruebas",
         apply=apply,
         confirm_target=brand_style_load.read_target().confirmation,
+        confirm_business=_named(tenant, brand_id),
         announce=lambda _: None,
         render_client=render or FakeRender(),
         media_service=lambda: BusinessMediaService(gate=gate, staging_root=Path("/unused")),
@@ -124,6 +131,11 @@ def test_loading_twice_gives_one_version_and_one_activation(tmp_path: Path) -> N
             text("SELECT kind FROM brand_style_activations WHERE brand_id = :b"), {"b": brand}
         ).scalar_one()
     assert image == f"asset://{media}"
+    with tenant_session(TENANT_A) as session:
+        title = session.execute(
+            text("SELECT title FROM business_media WHERE id = :m"), {"m": media}
+        ).scalar_one()
+    assert title == "Imagen del estilo de tu marca"
     assert (origin, kind) == ("ported", "admin_load")
     assert report["load"]["source"] == "carpeta de prueba"
     assert report["load"]["loaded_by"] == "pruebas"
@@ -173,3 +185,22 @@ def test_a_bucket_failure_is_one_sentence_and_leaves_no_style(tmp_path: Path) ->
     with pytest.raises(brand_style_load.LoadRefused, match="^storage: could not save"):
         _load(brand, folder, Unreachable())
     assert set(_counts(brand).values()) == {0}
+
+
+def test_a_failure_after_the_images_says_which_were_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(**_: object) -> None:
+        raise RuntimeError("secret detail")
+
+    brand = _brand(TENANT_A)
+    folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": png()})
+    with monkeypatch.context() as patch:
+        patch.setattr(brand_style, "activate", broken)
+        with pytest.raises(brand_style_load.LoadRefused) as refused:
+            _load(brand, folder, FakeGate())
+    message = str(refused.value)
+    assert "Already saved in the Galería: trama.png; nothing was activated" in message
+    assert "does not duplicate" in message and "secret detail" not in message
+    assert _load(brand, folder, FakeGate()).active
+    assert _counts(brand)["business_media"] == 1

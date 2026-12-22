@@ -488,16 +488,17 @@ class BusinessMediaService:
         return AddOutcome(name, media=media, duplicate=duplicate)
 
     def add_business_photo(
-        self, *, tenant_id: UUID, brand_id: UUID, data: bytes, filename: str
+        self, *, tenant_id: UUID, brand_id: UUID, data: bytes, filename: str, title: str = ""
     ) -> BusinessMediaRecord:
-        """A photo already in memory (the short path, like product photos). Raises
-        `CatalogError` for an unreadable photo or a full Galería."""
+        """A photo already in memory (the short path, like product photos). `title` names a
+        new row only: a photo already there keeps what it has. Raises `CatalogError` for an
+        unreadable photo or a full Galería."""
         return self._add_photo(
-            tenant_id=tenant_id, brand_id=brand_id, data=data, filename=filename
+            tenant_id=tenant_id, brand_id=brand_id, data=data, filename=filename, title=title
         )[0]
 
     def _add_photo(
-        self, *, tenant_id: UUID, brand_id: UUID, data: bytes, filename: str
+        self, *, tenant_id: UUID, brand_id: UUID, data: bytes, filename: str, title: str = ""
     ) -> tuple[BusinessMediaRecord, bool]:
         if len(data) > MAX_PHOTO_BYTES:
             raise CatalogError(PHOTO_TOO_HEAVY_TEXT)
@@ -545,6 +546,7 @@ class BusinessMediaService:
                         has_audio=False,
                         position=_next_position(session, brand_id),
                         filename=filename[:200],
+                        title=title,
                         upload_sha256=digest,
                         pipeline_version=INGEST_PIPELINE_VERSION,
                     )

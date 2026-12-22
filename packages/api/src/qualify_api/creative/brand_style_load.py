@@ -10,7 +10,8 @@ document's hash). A dry run unless `--apply`: it runs the validator, checks the 
 and the room in the Galería, draws every recipe on the render service (`hours` only when it has
 data) with the style's images as the Galería would store them, and writes nothing.
 
-Applying needs `--confirm-target <db-host>/<db-name>/<bucket>` as printed and is refused for a
+Applying needs `--confirm-target <db-host>/<db-name>/<bucket>` and `--confirm-business
+"<business name>/<brand name>"` as the dry run prints them, and is refused for a
 local database on the production bucket (nothing there can be deleted for 90 days). It saves the
 images the style names as the brand's Galería media, stores the version and activates it
 (`admin_load`). The same folder again finds the same media and version and moves nothing.
@@ -28,6 +29,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -71,6 +73,8 @@ from qualify_api.creative.brand_kit_store import BrandKitStore
 from qualify_api.tenancy.models import Brand, Tenant
 
 PIPELINE_VERSION = "brand-style-load-1"
+#: What the owner reads on the Galería photos a load adds.
+MEDIA_TITLE = "Imagen del estilo de tu marca"
 #: Shared by production and every developer's `.env`; a lock keeps its files for 90 days.
 PRODUCTION_BUCKET = "qualify-artifacts"
 _LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}
@@ -161,6 +165,11 @@ class LoadResult:
     #: this version had already been loaded and activated: nothing moved
     already_loaded: bool = False
     active: bool = False
+    #: the business's name, how many images the Galería does not hold yet, and the flags
+    #: (shell-quoted) that would apply this load
+    business: str = ""
+    new_images: int = 0
+    apply_flags: str = ""
 
 
 def read_folder(folder: Path) -> StyleFolder:
@@ -212,8 +221,8 @@ def _as_stored(asset: Asset) -> Asset:
 
 def _check_gallery_room(
     service: BusinessMediaService, tenant_id: UUID, brand_id: UUID, images: list[Asset]
-) -> None:
-    """Before writing: every image the Galería does not hold yet must fit."""
+) -> int:
+    """Before writing: every image the Galería does not hold yet must fit. Returns how many."""
     digests = {hashlib.sha256(a.data).hexdigest() for a in images}
     with tenant_session(tenant_id) as session:
         held = set(
@@ -232,6 +241,7 @@ def _check_gallery_room(
             f"the Galería has room for {places} of the {new} new images "
             f"(limit {MAX_BUSINESS_MEDIA}): remove some first"
         )
+    return new
 
 
 def _brand_facts(tenant_id: UUID, brand_id: UUID) -> tuple[str, BrandContext]:
@@ -326,6 +336,7 @@ def load_style(
     media_service: Callable[[], BusinessMediaService],
     out: Path | None = None,
     confirm_target: str | None = None,
+    confirm_business: str | None = None,
     announce: Callable[[str], None] = print,
 ) -> LoadResult:
     """Raises `LoadRefused` or `brand_style.StyleRefused`; the pointer only moves once
@@ -343,16 +354,21 @@ def load_style(
     announce(f"style.json sha256: {style.source_sha256}")
     if not target.bucket:
         raise LoadRefused("storage: the QUALIFY_R2_* settings are missing or incomplete")
-    if not apply:
-        announce(f"to apply, add: --apply --confirm-target {target.confirmation}")
-    else:
+    named = f"{business}/{brand.business_name}"
+    apply_flags = (
+        f"--apply --confirm-target {shlex.quote(target.confirmation)} "
+        f"--confirm-business {shlex.quote(named)}"
+    )
+    if apply:
         if confirm_target != target.confirmation:
-            raise LoadRefused(f"--apply needs --confirm-target {target.confirmation}")
+            raise LoadRefused(f"--apply needs --confirm-target {shlex.quote(target.confirmation)}")
         if target.local_database and target.bucket == PRODUCTION_BUCKET:
             raise LoadRefused(
                 "a local database with the production bucket: files there cannot be deleted "
                 "for 90 days"
             )
+        if confirm_business != named:
+            raise LoadRefused(f"--apply needs --confirm-business {shlex.quote(named)}")
     # before drawing anything: the validator refuses a font file, a URL or a missing image
     _, problems = validate_ported_v0(
         style.doc, replace(brand, image_ids=set(style.assets)), hand_ported=True
@@ -361,13 +377,15 @@ def load_style(
         raise brand_style.StyleRefused(problems)
     images = tuple(sorted(asset_ids(style.doc)))
     stored = {name: _as_stored(style.assets[name]) for name in images}
-    service = None
+    service, new_images = None, 0
     if images:
         try:
             service = media_service()
         except (R2ConfigurationError, BotoCoreError, ValueError) as exc:
             raise LoadRefused(f"storage: cannot be set up ({type(exc).__name__})") from exc
-        _check_gallery_room(service, tenant_id, brand_id, [style.assets[name] for name in images])
+        new_images = _check_gallery_room(
+            service, tenant_id, brand_id, [style.assets[name] for name in images]
+        )
     # the render control sees the style's images as production will draw them
     drawn_folder = replace(style, assets={**style.assets, **stored})
     version = brand_style.NewStyleVersion(
@@ -384,47 +402,68 @@ def load_style(
     warnings = tuple(contrast_warnings(system, version.brand))
     drawn = tuple(version.render.priced)
     if not apply:
-        return LoadResult(sha, images, drawn, warnings)
+        return LoadResult(
+            sha,
+            images,
+            drawn,
+            warnings,
+            business=business,
+            new_images=new_images,
+            apply_flags=apply_flags,
+        )
 
-    ids: dict[str, str] = {}
-    if service is not None:
-        for name in images:
-            asset = style.assets[name]
-            try:
-                media = service.add_business_photo(
-                    tenant_id=tenant_id,
-                    brand_id=brand_id,
-                    data=asset.data,
-                    filename=asset.filename,
-                )
-            except CatalogError as exc:
-                raise LoadRefused(f"{asset.filename}: {exc.args[0]}") from exc
-            except (BotoCoreError, ClientError, OSError) as exc:
-                raise LoadRefused(
-                    f"storage: could not save {asset.filename} ({describe_failure(exc)})"
-                ) from exc
-            ids[name] = str(media.id)
-    # the render drew this document; only the names of its images change
-    doc = rewrite_assets(style.doc, {n: f"asset://{i}" for n, i in ids.items()})
-    version = replace(
-        version,
-        doc=doc,
-        brand=replace(brand, image_ids=set(ids.values())),
-        render=replace(version.render, doc_sha256=brand_style.doc_sha256(doc)),
-    )
-    version_id = brand_style.save_version(tenant_id=tenant_id, brand_id=brand_id, version=version)
-    already = any(
-        line.version_id == version_id and line.kind == "admin_load"
-        for line in brand_style.style_history(tenant_id=tenant_id, brand_id=brand_id)
-    )
-    brand_style.activate(
-        tenant_id=tenant_id,
-        brand_id=brand_id,
-        version_id=version_id,
-        kind="admin_load",
-        request_key=f"admin-load:{brand_id}:{version_id}",
-        actor_user_id=None,
-    )
+    saved: list[str] = []
+    try:
+        ids: dict[str, str] = {}
+        if service is not None:
+            for name in images:
+                asset = style.assets[name]
+                try:
+                    media = service.add_business_photo(
+                        tenant_id=tenant_id,
+                        brand_id=brand_id,
+                        data=asset.data,
+                        filename=asset.filename,
+                        title=MEDIA_TITLE,
+                    )
+                except CatalogError as exc:
+                    raise LoadRefused(f"{asset.filename}: {exc.args[0]}") from exc
+                except (BotoCoreError, ClientError, OSError) as exc:
+                    raise LoadRefused(
+                        f"storage: could not save {asset.filename} ({describe_failure(exc)})"
+                    ) from exc
+                ids[name] = str(media.id)
+                saved.append(asset.filename)
+        # the render drew this document; only the names of its images change
+        doc = rewrite_assets(style.doc, {n: f"asset://{i}" for n, i in ids.items()})
+        version = replace(
+            version,
+            doc=doc,
+            brand=replace(brand, image_ids=set(ids.values())),
+            render=replace(version.render, doc_sha256=brand_style.doc_sha256(doc)),
+        )
+        version_id = brand_style.save_version(
+            tenant_id=tenant_id, brand_id=brand_id, version=version
+        )
+        already = any(
+            line.version_id == version_id and line.kind == "admin_load"
+            for line in brand_style.style_history(tenant_id=tenant_id, brand_id=brand_id)
+        )
+        brand_style.activate(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            version_id=version_id,
+            kind="admin_load",
+            request_key=f"admin-load:{brand_id}:{version_id}",
+            actor_user_id=None,
+        )
+    except Exception as exc:
+        # our refusals read as they are; anything else only by its type (no SQL, no keys)
+        reason = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+        raise LoadRefused(
+            f"{reason}. Already saved in the Galería: {', '.join(saved) or 'none'}; nothing was "
+            "activated; running it again does not duplicate them"
+        ) from exc
     current = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
     return LoadResult(
         version.render.doc_sha256,
@@ -434,16 +473,35 @@ def load_style(
         version_id=version_id,
         already_loaded=already,
         active=current is not None and current.version_id == version_id,
+        business=business,
+        new_images=new_images,
+    )
+
+
+def _would_add(count: int, business: str) -> str:
+    if not count:
+        return f"No se agregarán imágenes a la Galería de {business}."
+    if count == 1:
+        return (
+            f"Se agregará 1 imagen a la Galería de {business}; el cliente la verá y no se "
+            "podrá borrar del almacenamiento por 90 días."
+        )
+    return (
+        f"Se agregarán {count} imágenes a la Galería de {business}; el cliente las verá y no se "
+        "podrán borrar del almacenamiento por 90 días."
     )
 
 
 def _report(result: LoadResult, *, apply: bool) -> str:
     lines = [f"warning: {w}" for w in result.warnings]
     lines.append(f"recipes drawn: {', '.join(result.drawn)}")
-    lines.append(f"images saved as brand media: {', '.join(result.images) or 'none'}")
     if not apply:
-        lines.append("DRY RUN: the style passes; nothing was written. Add --apply to load it.")
-    elif result.already_loaded:
+        lines.append(_would_add(result.new_images, result.business))
+        lines.append("DRY RUN: the style passes; nothing was written. To load it, add:")
+        lines.append(f"  {result.apply_flags}")
+        return "\n".join(lines)
+    lines.append(f"images saved as brand media: {', '.join(result.images) or 'none'}")
+    if result.already_loaded:
         state = "it is the active one" if result.active else "another one is active now"
         lines.append(f"version {result.version_id} was already loaded ({state}); nothing moved")
     else:
@@ -462,6 +520,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="write (default: dry run)")
     parser.add_argument(
         "--confirm-target", help="with --apply: <db-host>/<db-name>/<bucket>, as printed"
+    )
+    parser.add_argument(
+        "--confirm-business", help='with --apply: "<business name>/<brand name>", as printed'
     )
     args = parser.parse_args(argv)
 
@@ -485,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
             media_service=production_business_media_service,
             out=args.out,
             confirm_target=args.confirm_target,
+            confirm_business=args.confirm_business,
             announce=lambda line: print(line, flush=True),
         )
     except (LoadRefused, brand_style.StyleRefused, brand_style.StyleAssetGone) as exc:
