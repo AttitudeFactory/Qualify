@@ -12,7 +12,8 @@ WABA's `flows` field; the same field carries health alerts (`CLIENT_ERROR_RATE`,
   only write (migration 0199 grants `qualify_webhook_worker` UPDATE on `status, updated_at`
   only). A Flow save never changes a stored status (m-25362553); this does, guarded:
   only to `PUBLISHED`/`THROTTLED`/`BLOCKED`/`DEPRECATED` (a late «created as DRAFT» event
-  never rolls a Flow back), never out of `DEPRECATED` (Meta's terminal state), never a
+  never rolls a Flow back), never older than the last one applied (`status_event_at`, 0212,
+  Meta's `entry[].time`), never out of `DEPRECATED` (Meta's terminal state), never a
   DRAFT without uploaded JSON (the 0196 CHECK), and only when the status differs — so the
   same event twice transitions once.
 - **The owner's notice is the stored status.** No notice table exists in the app; like a
@@ -26,10 +27,6 @@ WABA's `flows` field; the same field carries health alerts (`CLIENT_ERROR_RATE`,
   (`flow_keys.FlowKeyService.reupload_for_alert`, m-25379652). This runs in the intake
   worker, never in Meta's webhook request; a failure retries with the queue's backoff.
   Unlike a status change, it covers EVERY tenant with a number on the WABA, each on its own.
-
-shortcut: no ordering guard — the event carries no per-Flow sequence, so the last event
-processed wins (Meta retries for days); a `GET /{FLOW_ID}` re-read is the repair if a
-reordered retry ever leaves the mirror stale.
 """
 
 from __future__ import annotations
@@ -38,7 +35,8 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING, Final, Protocol
+from datetime import datetime
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -51,7 +49,7 @@ from qualify_shared.social.wa_shapes import (
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from qualify_api.webhooks.processor import Handler, Outcome, handler_key
+from qualify_api.webhooks.processor import Handler, Outcome, _sent_at, handler_key
 from qualify_api.webhooks.repository import (
     STATUS_AMBIGUOUS,
     STATUS_DEAD,
@@ -70,13 +68,19 @@ logger = logging.getLogger(__name__)
 FLOW_STATUS_HANDLER_KEY: Final = handler_key(OBJECT_WHATSAPP_BUSINESS_ACCOUNT, FIELD_FLOWS)
 EVENT_STATUS_CHANGE: Final = "FLOW_STATUS_CHANGE"
 
+#: In total: httpx limits each phase of the request, not their sum, and other customers' messages
+#: wait for this worker.
+TELL_TEAM_SECONDS: Final = 10.0
+#: What happened with the alert's own business's public key.
+KeyResult = Literal["uploaded", "failed", "missing"]
+
 # What a webhook may move a Flow to; DRAFT only ever comes from creation.
 WEBHOOK_TARGET_STATUSES: Final = frozenset({"PUBLISHED", "THROTTLED", "BLOCKED", "DEPRECATED"})
 
 _NOTICES: Final = {
     "THROTTLED": (
-        "WhatsApp limitó tu formulario «{name}»: por ahora solo se puede enviar "
-        "a 10 clientes por hora. Sigue funcionando, pero más lento. No tienes que hacer nada."
+        "WhatsApp limitó tu formulario «{name}»: por ahora solo les llega a 10 clientes por "
+        "hora; a los demás no les llega. Revisa tus chats y toma ahí los pedidos que falten."
     ),
     "BLOCKED": (
         "WhatsApp bloqueó tu formulario «{name}»: tus clientes ya no pueden abrirlo. "
@@ -99,20 +103,35 @@ class FlowStatusRepository(Protocol):
     the WABA resolution. Returns whether the status actually changed."""
 
     def transition(
-        self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str, new_status: str
+        self,
+        *,
+        tenant_id: UUID,
+        waba_id: str,
+        meta_flow_id: str,
+        new_status: str,
+        sent_at: datetime | None,
     ) -> bool: ...
 
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 # Reads only the columns 0198 + 0199 grant the worker SELECT on.
+# The event's time is kept even when the status is already the same.
 _TRANSITION = text(
     """
-    UPDATE whatsapp_flows SET status = :new_status, updated_at = now()
-     WHERE tenant_id = :tenant_id AND waba_id = :waba_id AND meta_flow_id = :meta_flow_id
-       AND status <> :new_status AND status <> 'DEPRECATED'
-       AND json_version IS NOT NULL
-    RETURNING id
+    WITH flow AS (
+        SELECT id, status FROM whatsapp_flows
+         WHERE tenant_id = :tenant_id AND waba_id = :waba_id AND meta_flow_id = :meta_flow_id
+           AND status <> 'DEPRECATED' AND json_version IS NOT NULL
+           AND (status_event_at IS NULL OR CAST(:sent_at AS timestamptz) IS NULL
+                OR status_event_at <= :sent_at)
+           FOR UPDATE)
+    UPDATE whatsapp_flows f
+       SET status = :new_status,
+           status_event_at = COALESCE(:sent_at, f.status_event_at),
+           updated_at = CASE WHEN flow.status <> :new_status THEN now() ELSE f.updated_at END
+      FROM flow WHERE f.id = flow.id
+    RETURNING flow.status <> :new_status AS changed
     """
 )
 
@@ -124,7 +143,13 @@ class PostgresFlowStatusRepository:
         self._session = session_factory
 
     def transition(
-        self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str, new_status: str
+        self,
+        *,
+        tenant_id: UUID,
+        waba_id: str,
+        meta_flow_id: str,
+        new_status: str,
+        sent_at: datetime | None,
     ) -> bool:
         if new_status not in WEBHOOK_TARGET_STATUSES:
             return False
@@ -133,9 +158,10 @@ class PostgresFlowStatusRepository:
             "waba_id": waba_id,
             "meta_flow_id": meta_flow_id,
             "new_status": new_status,
+            "sent_at": sent_at,
         }
         with self._session() as session:
-            return bool(session.execute(_TRANSITION, params).all())
+            return bool(session.scalar(_TRANSITION, params))
 
 
 WabaResolver = Callable[[str], PhoneResolution]
@@ -203,6 +229,7 @@ def flow_status_handler(
             waba_id=event.entry_id,
             meta_flow_id=update.flow_id,
             new_status=update.new_status,
+            sent_at=_sent_at(event.entry_time),
         )
         logger.info(
             "whatsapp flows webhook: tenant=%s flow_id=%s %s->%s changed=%s",
@@ -223,6 +250,7 @@ def flow_status_handler(
         about_key = update.public_key_alert()
         tenants = await asyncio.to_thread(waba_tenants, event.entry_id) if about_key else []
         failure: Exception | None = None
+        key_result: KeyResult | None = "missing" if about_key else None
         for tenant_id in tenants:
             try:
                 count = await reupload_keys(
@@ -230,17 +258,26 @@ def flow_status_handler(
                 )
             except Exception as exc:  # noqa: BLE001 - re-raised below, after the other tenants
                 failure = failure or exc
+                if alert is not None and alert.tenant_id == tenant_id:
+                    key_result = "failed"
                 continue
+            if alert is not None and alert.tenant_id == tenant_id and count:
+                key_result = "uploaded"
             logger.warning(
-                "whatsapp flows webhook: event=%s tenant=%s public keys uploaded again=%d",
+                "whatsapp flows webhook: event=%s tenant=%s public keys uploaded for it=%d",
                 event.id,
                 tenant_id,
                 count,
             )
-        if alert is not None and not await asyncio.to_thread(
-            alerts.tell_team, alert, key_uploaded=failure is None if about_key else None
-        ):
-            failure = failure or RuntimeError("the team's channel did not take the alert")
+        if alert is not None:
+            try:
+                told = await asyncio.wait_for(
+                    asyncio.to_thread(alerts.tell_team, alert, key=key_result), TELL_TEAM_SECONDS
+                )
+            except TimeoutError:  # the thread may still finish, and marks the alert if it does
+                told = False
+            if not told:
+                failure = failure or RuntimeError("the team's channel did not take the alert")
         if failure is not None:
             # The queue retries; what this event already uploaded or sent is skipped.
             raise failure

@@ -313,12 +313,14 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
     } | {
         # 0212 (m-25379655): Meta's alerts about a Flow's endpoint.
         ("qualify_webhook_worker", "whatsapp_flow_alerts", c, "SELECT")
-        for c in (*_FLOW_ALERT_KEYS, "id", "operator_notified_at")
+        for c in (*_FLOW_ALERT_KEYS, "id", "threshold", "occurred_at", "operator_notified_at")
     } | {
         ("qualify_webhook_worker", "whatsapp_flow_alerts", c, "INSERT")
         for c in (*_FLOW_ALERT_KEYS, "threshold", "value", "occurred_at")
     } | {
         ("qualify_webhook_worker", "whatsapp_flow_alerts", "operator_notified_at", "UPDATE"),
+        ("qualify_webhook_worker", "whatsapp_flows", "status_event_at", "SELECT"),
+        ("qualify_webhook_worker", "whatsapp_flows", "status_event_at", "UPDATE"),
     } | {
         ("qualify_webhook_worker", "whatsapp_opt_ins", c, "SELECT")
         for c in ("id", "tenant_id", "phone_e164", "revoked_at")

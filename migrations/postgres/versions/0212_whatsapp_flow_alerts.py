@@ -11,8 +11,11 @@ alert, or an alert about the number's public key. Written by
 
 `source_event_id` is the `meta_webhook_events` row it came from, UNIQUE so a retried event is
 stored once (no FK: events are purged at 29 days). `severity` 0 = stored only, 1 = notify,
-2 = worse. `active` false = Meta says the metric recovered. `operator_notified_at` is set when
-the team's channel accepted the message.
+2 = worse. `active` false = Meta says the metric went back past `threshold`.
+`operator_notified_at` is set when the team's channel accepted the message.
+
+`whatsapp_flows.status_event_at` is Meta's time of the last `FLOW_STATUS_CHANGE` applied, so a
+late redelivery of an older one never moves the status back. NULL = accept the next one.
 
 RLS ENABLE + FORCE with the house NULLIF policy (R7). `qualify_webhook_worker` inserts, reads
 and marks a row notified; `qualify_app` and `qualify_admin` only read. No customer data.
@@ -36,11 +39,18 @@ _WORKER_INSERTS = (
 )
 _WORKER_READS = (
     "id, tenant_id, flow_id, source_event_id, alert_type, active, public_key, severity, "
-    "operator_notified_at"
+    "threshold, occurred_at, operator_notified_at"
 )
 
 
 def upgrade() -> None:
+    op.add_column(
+        "whatsapp_flows", sa.Column("status_event_at", sa.DateTime(timezone=True), nullable=True)
+    )
+    op.execute(
+        "GRANT SELECT (status_event_at), UPDATE (status_event_at) ON whatsapp_flows "
+        "TO qualify_webhook_worker;"
+    )
     op.create_table(
         _TABLE,
         sa.Column(
@@ -94,3 +104,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table(_TABLE)
+    op.drop_column("whatsapp_flows", "status_event_at")  # takes its grants with it

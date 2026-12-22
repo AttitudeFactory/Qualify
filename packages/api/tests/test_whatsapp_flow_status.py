@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import time
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,6 +20,7 @@ from qualify_api.webhooks.repository import (
     STATUS_UNSUPPORTED,
     ClaimedEvent,
 )
+from qualify_api.whatsapp import flow_status
 from qualify_api.whatsapp.flow_status import (
     WEBHOOK_TARGET_STATUSES,
     flow_status_handler,
@@ -38,7 +42,7 @@ class _Repo:
         self.calls = 0
 
     def transition(
-        self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str, new_status: str
+        self, *, tenant_id: UUID, waba_id: str, meta_flow_id: str, new_status: str, sent_at: Any
     ) -> bool:
         self.calls += 1
         key = (tenant_id, waba_id, meta_flow_id)
@@ -65,13 +69,13 @@ class _Alerts:
 
     def __init__(self, delivered: bool | None = None) -> None:
         self.delivered = delivered
-        self.told: list[bool | None] = []
+        self.told: list[str | None] = []
 
     def record(self, event: ClaimedEvent, update: Any) -> Any:
-        return None if self.delivered is None else object()
+        return None if self.delivered is None else SimpleNamespace(tenant_id=TENANT)
 
-    def tell_team(self, alert: Any, *, key_uploaded: bool | None) -> bool:
-        self.told.append(key_uploaded)
+    def tell_team(self, alert: Any, *, key: str | None) -> bool:
+        self.told.append(key)
         return bool(self.delivered)
 
 
@@ -226,7 +230,58 @@ async def test_the_team_hears_whether_the_key_went_up_and_a_lost_notice_is_retri
     else:
         with pytest.raises(RuntimeError, match="did not take the alert"):
             await handler(_event(KEY_ALERT))
-    assert (alerts.told, len(keys.calls)) == ([True], 1)
+    assert (alerts.told, len(keys.calls)) == (["uploaded"], 1)
+
+
+OTHER = UUID("a0000000-0000-4000-8000-000025362558")
+
+
+@pytest.mark.parametrize(
+    ("numbers", "failing", "expected"),
+    [
+        ({OTHER: 1, TENANT: 1}, OTHER, "uploaded"),  # another business's failure is not ours
+        ({OTHER: 1, TENANT: 1}, TENANT, "failed"),
+        ({OTHER: 1, TENANT: 0}, None, "missing"),  # nor is its upload
+        ({}, None, "missing"),  # no connected number
+    ],
+)
+async def test_the_key_result_is_the_alerts_own_business(
+    numbers: dict[UUID, int], failing: UUID | None, expected: str
+) -> None:
+    async def reupload(*, tenant_id: UUID, **_: Any) -> int:
+        if tenant_id == failing:
+            raise RuntimeError("meta down")
+        return numbers[tenant_id]
+
+    alerts = _Alerts(True)
+    handler = flow_status_handler(
+        resolve=_resolved,
+        repo=_Repo({}),
+        waba_tenants=lambda _: list(numbers),
+        reupload_keys=reupload,
+        alerts=alerts,
+    )
+    with pytest.raises(RuntimeError, match="meta down") if failing else nullcontext():
+        await handler(_event(KEY_ALERT))
+    assert alerts.told == [expected]
+
+
+async def test_a_slow_channel_is_cut_and_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Slow(_Alerts):
+        def tell_team(self, alert: Any, *, key: str | None) -> bool:
+            time.sleep(0.3)
+            return True
+
+    monkeypatch.setattr(flow_status, "TELL_TEAM_SECONDS", 0.05)
+    handler = flow_status_handler(
+        resolve=_resolved,
+        repo=_Repo({}),
+        waba_tenants=lambda _: [],
+        reupload_keys=_Keys(),
+        alerts=Slow(True),
+    )
+    with pytest.raises(RuntimeError, match="did not take the alert"):
+        await handler(_alert(event="ENDPOINT_AVAILABILITY", errors=None))
 
 
 @pytest.mark.parametrize(

@@ -356,14 +356,21 @@ health check de Meta.
 
   - **Operador:** `support.webhook.production_channel` (`QUALIFY_DEVOPS_WEBHOOK_URL`; si falta,
     `QUALIFY_SUPPORT_WEBHOOK_URL`; sin ninguna, solo log). Un mismo Flow y tipo de alerta no se repite
-    en 6 h salvo que empeore. Se envía después de guardar, fuera de la transacción; si Lark falla,
-    la cola del webhook reintenta (6 intentos en unas 15 h) y la alerta ya quedó guardada.
+    en 6 h salvo que empeore; si entre medio bajó del nivel que avisa (10 %, 5 s, o disponibilidad
+    de nuevo sobre 90 %), es un incidente nuevo y avisa otra vez. Se envía después de guardar, fuera
+    de la transacción, con 10 s de tope; si Lark falla, no se intenta con otra alerta por 30 s, la
+    cola del webhook reintenta (6 intentos en unas 15 h) y la alerta ya quedó guardada. Si se
+    recuperó antes de poder avisar, no se avisa. El negocio va con su id: el rol del webhook no lee
+    nombres.
   - **Dueño:** no es un mensaje, es la línea del paso «Formulario de pedido» del editor del menú. El
     texto de «limitado» habla de 10 clientes por hora y a esta altura no es cierto, así que lleva uno
-    propio. Se quita cuando Meta avisa que se recuperó, o a las 24 h si ese aviso no llega.
+    propio, que gana al de «limitado» (el de bloqueado gana a los dos). Se quita cuando Meta avisa
+    que bajó de ese umbral o de uno menor (bajar de 50 % no quita el de 10 %), o a las 24 h si ese
+    aviso no llega.
   - **La cola descartaba el segundo incidente:** un evento `flows` no trae fecha y se comparaba solo por
     su contenido, así que otra caída (o bloqueo) con los mismos números en 29 días se ignoraba. Ahora
-    su huella incluye `entry[].time`.
+    su huella incluye `entry[].time`. Como un reenvío viejo con otra fecha ya no se descarta ahí, un
+    cambio de estado anterior al último aplicado se ignora (`whatsapp_flows.status_event_at`, 0212).
   - `CLIENT_ERROR_RATE` sin error de clave sigue siendo solo log. **Sin verificar en vivo** (E-0): los
     nombres y unidades (`error_rate` y `availability` en %, `p90_latency` y su `threshold` en ms),
     `alert_state` `DEACTIVATED` al recuperarse y `entry[].time`. Una alerta sin número legible avisa.

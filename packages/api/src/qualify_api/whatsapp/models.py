@@ -556,6 +556,8 @@ class WhatsAppFlow(Base):
     spec: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     spec_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     spec_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Meta's time of the last webhook status applied (0212); only the webhook worker writes it.
+    status_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     replaced_by_flow_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     endpoint_mode: Mapped[str] = mapped_column(

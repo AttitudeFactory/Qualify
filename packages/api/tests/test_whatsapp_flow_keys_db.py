@@ -415,7 +415,7 @@ async def test_an_alert_uploads_the_same_key_again_once_per_event(
     key = await service.ensure_key(**_ids(number))
     alert = {"tenant_id": number.tenant, "waba_id": number.waba, "event_id": uuid4()}
     assert await service.reupload_for_alert(**alert) == 1
-    assert await service.reupload_for_alert(**alert) == 0  # the queue retried it
+    assert await service.reupload_for_alert(**alert) == 1  # retried: nothing new goes up
     assert meta.uploads == [(number.connection, key.public_key_pem)] * 2
     assert len(_rows(engines, number)) == 1
     assert await service.reupload_for_alert(**{**alert, "event_id": uuid4()}) == 1
@@ -437,7 +437,7 @@ async def test_an_alert_covers_the_wabas_keyed_numbers_and_a_retry_only_the_miss
 
     meta.fail_before.clear()
     meta.uploads.clear()
-    assert await service.reupload_for_alert(**alert) == 1
+    assert await service.reupload_for_alert(**alert) == 2  # one now, one in the first try
     assert [connection for connection, _ in meta.uploads] == [number.connection]
 
 
