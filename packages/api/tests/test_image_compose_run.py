@@ -50,6 +50,7 @@ from qualify_api.creative.image_pipeline.layer_run import (
     LAYER_STEPS,
     REWRITE_SUFFIX,
     LayerOutcome,
+    SavedProduct,
     resolve_piece_price,
 )
 from qualify_api.creative.media import BasePhoto, LayerWrite, _MediaFailed, _Saver
@@ -732,8 +733,8 @@ def test_review2_the_layer_validation_and_the_compositor_share_one_rule() -> Non
             "$22.000",
         ),
         (
-            (("Silla Roble", "$22.000"), ("Silla Nogal", "$22.000")),
-            "$22.000",
+            (("Silla Roble", "$22.000"), ("Silla Nogal", "$90.000"), ("Silla Oslo", "$15.000")),
+            "$30.000",
             "Silla",
             "ambiguous",
             "",
@@ -757,6 +758,93 @@ def test_review1_the_catalog_decides_the_price_never_the_stale_line(
     elif len(found) > 1:
         assert len(offered) == len(found)  # nobody knows which
     assert price.provenance()["catalog_price_label"] == label
+
+
+SAME, OTHER = "$22.000", "$90.000"
+
+
+@pytest.mark.parametrize(
+    ("found", "line", "edited", "status", "label"),
+    [
+        # the three of the review: the price is true of any of them
+        ((("Silla", SAME), ("Silla", SAME)), SAME, False, "matches", SAME),
+        ((("Silla", SAME), ("Silla", OTHER)), "$20.000", True, "edited", "$20.000"),
+        ((("Silla Roble", SAME), ("Silla Nogal", SAME)), SAME, False, "matches", SAME),
+        # the same with a brief from before the price changed, or that leaves a third one out
+        ((("Silla", SAME), ("Silla", SAME)), "$20.000", False, "changed", SAME),
+        ((("Silla X", OTHER), ("Silla Y", SAME), ("Silla Z", SAME)), SAME, False, "matches", SAME),
+        # typed: it says nothing of which one it is, not even when it is the price of one
+        ((("Silla Roble", OTHER), ("Silla Nogal", SAME)), SAME, True, "edited", SAME),
+        ((("Silla Roble", OTHER), ("Silla Nogal", "")), "$20.000", True, "edited", "$20.000"),
+    ],
+)
+def test_a_price_true_of_every_candidate_stays_with_the_name_the_owner_chose(
+    found: tuple[tuple[str, str], ...], line: str, edited: bool, status: str, label: str
+) -> None:
+    products = tuple(SavedProduct(uuid4(), n, bool(p), p, "COP") for n, p in found)
+    offered, price = resolve_piece_price(
+        products, price_line=line, product_ref=" Silla ", edited=edited
+    )
+    assert (price.status, price.label, price.shared) == (status, label, True)
+    [shown] = offered
+    assert (shown.name, shown.has_price, shown.price_text) == ("Silla", True, label)
+    assert str(shown.product_id) == price.product_id
+
+
+@pytest.mark.parametrize("prices", [(SAME, OTHER), (SAME, SAME), ("", "")])
+def test_a_price_that_is_not_that_of_every_candidate_is_not_printed(
+    prices: tuple[str, str],
+) -> None:
+    """The same figure in two currencies is not the same price."""
+    products = tuple(
+        SavedProduct(uuid4(), f"Silla {n}", bool(p), p, currency)
+        for n, p, currency in zip("AB", prices, ("COP", "UYU"), strict=True)
+    )
+    for line in (SAME, "$1"):
+        if prices == (SAME, OTHER) and line == SAME:
+            continue  # the brief's price tells them apart
+        offered, price = resolve_piece_price(products, price_line=line, product_ref="Silla")
+        assert (price.status, price.label, price.shared) == ("ambiguous", "", False)
+        assert [p.has_price for p in offered] == [False, False]
+
+
+def test_several_candidates_without_a_price_are_not_named() -> None:
+    products = tuple(CatalogProduct(uuid4(), f"Silla {n}", False) for n in "AB")
+    offered, price = resolve_piece_price(products, price_line=SAME, product_ref="Silla")
+    assert (price.status, price.label) == ("no_price_today", "") and offered == products
+
+
+def test_a_typed_price_is_printed_though_the_catalog_has_none() -> None:
+    mine = CatalogProduct(uuid4(), "Silla", has_price=False, price_text="")
+    offered, price = resolve_piece_price((mine,), price_line=SAME, product_ref="Silla", edited=True)
+    assert (price.status, price.label, price.shared) == ("edited", SAME, False)
+    assert [(p.has_price, p.price_text) for p in offered] == [(True, SAME)]
+
+
+@pytest.mark.parametrize(
+    ("found", "ref", "line", "edited", "was"),
+    [
+        ((("Silla", SAME),), "Silla", SAME, False, (0, SAME)),
+        ((("Silla", OTHER),), "Silla", SAME, False, (0, OTHER)),
+        ((("Silla", OTHER),), "Silla", SAME, True, (0, SAME)),
+        ((("Silla Roble XL", OTHER),), "Silla Roble", SAME, False, (0, OTHER)),
+        ((("Silla", OTHER), ("Silla", SAME)), "Silla", SAME, False, (1, SAME)),
+        ((("Silla", SAME), ("Silla", SAME)), "Silla", SAME, False, (0, SAME)),
+        ((("Silla", SAME), ("Silla", SAME)), "Silla", "$1", False, (0, SAME)),
+        ((("Silla", OTHER), ("Silla", SAME)), "Silla", "$1", True, (0, "$1")),
+        ((("Silla", OTHER), ("Silla", SAME)), "Silla", SAME, True, (1, SAME)),
+        ((("Silla Roble", SAME), ("Silla Nogal", SAME)), "Silla", SAME, False, (0, SAME)),
+        ((("Silla Roble", OTHER), ("Silla Nogal", SAME)), "Silla", SAME, False, (1, SAME)),
+    ],
+)
+def test_a_piece_made_before_with_a_right_price_still_has_it(
+    found: tuple[tuple[str, str], ...], ref: str, line: str, edited: bool, was: tuple[int, str]
+) -> None:
+    """`was`: the product and the label that `resolve_piece_price` gave in main at `fdc11933`, by
+    whose id a drawing already paid prints its price when it is replayed."""
+    products = tuple(CatalogProduct(uuid4(), n, bool(p), p) for n, p in found)
+    _, price = resolve_piece_price(products, price_line=line, product_ref=ref, edited=edited)
+    assert (price.product_id, price.label) == (str(products[was[0]].product_id), was[1])
 
 
 @pytest.mark.parametrize(("line", "status"), [("", "hidden"), ("$12.000", "no_price_today")])

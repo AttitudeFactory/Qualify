@@ -264,8 +264,17 @@ _NOT_QUITE = re.compile(
     r"|apariencia|parecid[ao]s?|efecto|generic[ao]s?|compatibles?|alternativ[ao]s?|acrilic[ao]s?"
     r"|plastic[ao]s?|poliester|cuerina|ecocuero|ecologic[ao]s?|pu|pvc|vegan[ao]s?|vegetal(?:es)?"
     r"|vegetarian[ao]s?|descafeinad[ao]s?|mezclas?|mezclad[ao]s?|usad[ao]s?|segunda"
-    r"|reacondicionad[ao]s?|remanufacturad[ao]s?"
+    r"|reacondicionad[ao]s?|remanufacturad[ao]s?|golfi|gold?field|golfilled|covergold|rodinad[ao]s?"
+    r"|[zc]irc(?:onia|onio|on)s?|mdf|melaminas?|melaminic[ao]s?|aglomerad[ao]s?|sinterizad[ao]s?"
+    r"|polipiel|tipo|analog[ao]s?|contratipos?"
 )
+#: The same, said with several words: the last stem of the beginning goes before the end.
+_NOT_QUITE_SAID = re.compile(
+    r"\bplat aleman[ao]s?\b|\bsabor a\b|\ben polvo\b|\btriple a\b|\bg ?5\b|\b1 ?[.:] ?1$"
+)
+#: What already says that it stands for something else may say for what: «Queso vegano tipo gouda».
+_SUBSTITUTE = re.compile(r"vegan|vegetal|vegetarian|sintetic|artificial|imitacion")
+_FOR_WHAT = frozenset({"tipo", "sabor"})
 #: The product's stored price, as the piece prints it. It proves nothing: it only says which amount
 #: of the owner's text is not a condition.
 PRICE = "precio"
@@ -656,7 +665,11 @@ def _is_a_line(begin: list[str], rests: list[list[str]], sector: Iterable[str]) 
 def _is_not_quite(begin: Sequence[str], rest: Sequence[str]) -> bool:
     """Whether what follows the beginning of a name says that the thing is not that, not all of it,
     or only for some: «laminada», «y poliéster», «sin leche», «12 %», «para perros»."""
+    if any(map(_SUBSTITUTE.match, begin)):
+        rest = [word for word in rest if word not in _FOR_WHAT]
     if rest and rest[0] in _PARTS - {",", "(", ")", ":", "-", "–", "—"}:
+        return True
+    if _NOT_QUITE_SAID.search(" ".join([begin[-1], *rest])):
         return True
     for word, after in zip_longest(rest, rest[1:], fillvalue=""):
         if word == "%" or _NOT_QUITE.fullmatch(word):
@@ -996,6 +1009,11 @@ def judge(
     text, phrases = _without_to_go(text, _phrases(listed), data)
     seen, promised = seen_by_rules(text, names), promises(text, names)
     stated = _claimed(text, phrases, names, drawn=drawn)
+    lines = [
+        (tokens(_one(claim)), name)
+        for claim, _ in stated
+        if (name := _shared_line(claim, products))
+    ]
     priced = {key: value for key, value in data.items() if key != PRICE}
 
     def known(said: Sequence[str]) -> Mapping[str, Any]:
@@ -1013,7 +1031,9 @@ def judge(
         inside = [d for sentence, d in made.items() if said and _at(tokens(sentence), said) >= 0]
         if inside:
             return inside[0]
-        return proof(claim, text, known(said)) or _shared_line(claim, products)
+        # what the rules see in a line («vegano») is said by the same products
+        shared = (name for line, name in lines if said and _at(line, said) >= 0)
+        return proof(claim, text, known(said)) or next(shared, None)
 
     read = {" ".join(tokens(_one(claim))) for claim, _ in stated}
     claims = (

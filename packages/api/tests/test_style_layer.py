@@ -890,6 +890,10 @@ YOGURT = ["Helado de yogur 8 oz", "Helado de yogur 12 oz"]
         ("Cadena de oro", ["Cadena de oro 18k 45 cm", "Cadena de oro 18k 60 cm"], "Joyas"),
         ("Café de olla", ["Café de olla 1 taza claro", "Café de olla 1 taza oscuro"], "Café"),
         ("Cadena de plata", ["Cadena de plata", "Cadena de plata laminada"], "Joyas"),  # whole
+        # the product itself is that
+        ("Queso vegano", ["Queso vegano 200 g", "Queso vegano 400 g"], "Tienda"),
+        ("Queso vegano", ["Queso vegano tipo gouda", "Queso vegano con ajo"], "Quesos veganos"),
+        ("Arroz integral", ["Arroz integral 1.1 kg", "Arroz integral 5 kg"], "Granos"),
     ],
 )
 def test_a_line_of_the_business_is_not_a_cut_name(text: str, names: list[str], sector: str) -> None:
@@ -914,6 +918,20 @@ def test_a_line_of_the_business_is_not_a_cut_name(text: str, names: list[str], s
         ("Pan de yuca", ["Pan de yuca grande", "Pan de yuca sin yuca"], "Pan"),
         ("Jugo de mora", ["Jugo de mora grande", "Jugo de mora 12 % fruta"], "Jugos"),
         ("Champú de avena", ["Champú de avena suave", "Champú de avena para perros"], "Aseo"),
+        *(
+            ("Anillo de plata", ["Anillo de plata 925", f"Anillo de plata {end}"], "Joyas")
+            for end in ("golfi", "golfield", "covergold", "rodinado", "con zirconia", "alemana")
+        ),
+        *(
+            ("Mesa de roble", ["Mesa de roble grande", f"Mesa de roble {end}"], "Muebles")
+            for end in ("MDF", "melamina", "aglomerado", "sinterizado", "polipiel", "tipo nogal")
+        ),
+        *(
+            ("Tenis Nike", ["Tenis Nike 90 blancos", f"Tenis Nike 90 {end}"], "Tenis Nike")
+            for end in ("análogo", "contratipo", "1.1", "triple A", "AAA", "G5")
+        ),
+        ("Leche de coco", ["Leche de coco 1 litro", "Leche de coco en polvo"], "Víveres"),
+        ("Bebida de mora", ["Bebida de mora fría", "Bebida de mora sabor a uva"], "Bebidas"),
         # what all of them add is hidden, though it is in no list
         ("Silla de roble", ["Silla de roble opaca alta", "Silla de roble opaca baja"], "Muebles"),
         # the sector says something narrower

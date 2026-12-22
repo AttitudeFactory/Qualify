@@ -111,7 +111,8 @@ producto, y si ninguna sirve la pieza va a la capa genérica sin pagar nada. Nun
 título no tiene que nombrar el producto, pero si lo nombra es entero. Un combo de dos productos nombra los dos, o no
 es un combo, y no lleva precio: el precio de una pieza es el de un solo producto. Por lo mismo, si lo que pidió el
 dueño («Silla») sirve para varios productos y ni el nombre ni el precio dicen cuál es, la pieza no nombra ninguno ni
-muestra precio, y no se ofrece ninguna receta.
+muestra precio, y no se ofrece ninguna receta. El precio sí se queda si lo escribió el dueño o si todos los que quedan
+cuestan lo mismo, en la misma moneda: va con el nombre que él eligió («Silla»), nunca con el de uno de ellos.
 
 **Una línea del negocio no es un nombre cortado.** En la cinta y las etiquetas de un estilo vale «Helados de yogur» si
 varios productos empiezan así o si el rubro lo dice. No vale si esconde qué es alguno de ellos («Cadena de oro» cuando

@@ -722,12 +722,67 @@ def test_the_title_is_that_of_the_product_whose_price_is_drawn(
     assert "Silla Nogal" in asked and "Silla Roble" not in asked
 
 
+PINE = replace(OAK, product_id=UUID(int=6), name="Silla Pino", price_text="$22.000")
+
+
+@pytest.mark.parametrize(
+    ("products", "line", "edited"),
+    [
+        ((CHAIR, PINE), "$22.000", False),
+        ((replace(CHAIR, name="Silla"), replace(PINE, name="Silla")), "$22.000", False),
+        ((CHAIR, OAK), "$25.000", True),
+    ],
+)
+def test_a_price_true_of_several_products_is_drawn_with_the_name_the_owner_chose(
+    monkeypatch: pytest.MonkeyPatch,
+    products: tuple[CatalogProduct, ...],
+    line: str,
+    edited: bool,
+) -> None:
+    brief = _any_chair(price_line=line, price_edited=edited)
+    of_one = {"product__description": "", "product__stamp": {"grande": "", "chico": ""}}
+    answer = _response({**copy.deepcopy(HERO), **of_one})
+    scene = Scene(monkeypatch, answer, answer, products=products, brief=brief)
+    [write] = scene.make().media
+    drawn = scene.still.requests[0].content["product"]
+    assert write.params["composer"] == "brand_still"
+    assert drawn["price"]["amount"] == line.strip("$")
+    if products[0].name != "Silla":
+        assert drawn["title"] == "Silla"  # «Silla Nogal» of the model is one of them
+    # neither the names of the candidates nor what the owner wrote of one of them
+    asked = str(scene.claude.client.requests[0])
+    assert not any(name in asked for name in ("Nogal", "Pino", "Roble", "respaldo curvo"))
+
+    # and in today's piece
+    today = Scene(monkeypatch, products=products, brief=brief, context=Context(None))
+    assert _missed(today.make()) is None
+    [sent] = today.layer.requests
+    assert sent.price_line == line and [p.name for p in sent.products] == ["Silla"]
+    assert today.composer.requests[0].price_text == line
+
+
+def test_the_name_the_owner_chose_never_hides_what_a_candidate_is(monkeypatch) -> None:
+    golds = tuple(
+        CatalogProduct(UUID(int=i), f"Cadena de oro {end}", True, "$22.000")
+        for i, end in enumerate(("18k", "laminada"), start=7)
+    )
+    brief = flyer().model_copy(update={"product_ref": "Cadena de oro"})
+    scene = Scene(monkeypatch, products=golds, brief=brief)
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.NO_RECIPE
+    assert scene.claude.requests == [] and scene.composer.requests[0].price_text == "$22.000"
+
+
 @pytest.mark.parametrize("line", ["$15.000", ""])
 def test_a_reference_to_several_products_names_and_prices_none(
     monkeypatch: pytest.MonkeyPatch, line: str
 ) -> None:
     scene = Scene(monkeypatch, products=(CHAIR, OAK), brief=_any_chair(price_line=line))
+    asked: list[Any] = []
+    facts = scene.context.facts
+    scene.context.facts = lambda *args: (asked.append(args[-1]), facts(*args))[1]
     outcome = scene.make()
+    assert asked == [None]  # the description of none
     assert _generic(outcome) and _missed(outcome) == style_run.NO_RECIPE
     assert scene.claude.requests == []
     # today's piece is not told their names either: it would pick one

@@ -84,6 +84,7 @@ def load_catalog_products(
     the piece is about is `layer_run.resolve_piece_price`'s to say."""
     from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
     from qualify_api.catalog.read import _match, price_label  # noqa: PLC0415
+    from qualify_api.creative.image_pipeline.layer_run import SavedProduct  # noqa: PLC0415
 
     if not product_ref or not product_ref.strip():
         return ()
@@ -97,11 +98,12 @@ def load_catalog_products(
         )
         matches = _match(rows, product_ref.strip())
         return tuple(
-            CatalogProduct(
+            SavedProduct(
                 product_id=p.id,
                 name=p.name,
                 has_price=bool(label := price_label(p.price_amount, p.price_currency or "")),
                 price_text=label,
+                currency=p.price_currency or "",
             )
             for p in matches
         )
