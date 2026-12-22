@@ -267,3 +267,11 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 | Costo esperado [H] | ~1.500 tokens de entrada y ~500 de salida: **US$0,0004 por revisión**, dos como mucho por pieza |
 | Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
 | Medición pendiente | `just eval-capa-estilo --revisor`: 60 textos ficticios, US$0,024 [H]. Regla escrita antes: en test, 1 invento no visto y 2 rechazos de más como mucho |
+
+## Uso en las propuestas de estilo de la marca (m-25042555) — sin medir
+
+La misma revisión (`style_check`, `revision-estilo-v1`) lee el nombre, las etiquetas y la cinta de cada estilo que propone
+Claude Opus 5.5, contra lo que el dueño escribió. Función de consumo `brand-style-check`, una llamada por candidata, sin
+reintentos salvo servicio ocupado, tope US$0,01 cada una dentro de los US$0,50 de la ronda. Una candidata con una
+afirmación sin prueba, o que no se pudo revisar, no se muestra. Costo [H]: ~US$0,002 por ronda. Se mide con
+`just eval-estilo-propuestas`.

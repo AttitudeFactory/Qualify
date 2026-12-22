@@ -4,26 +4,32 @@
 
 One job, three steps of the runner:
 
-- `submit` — ONE Claude call for the whole round. Before it: the switch again, the logo and
-  the photos read and measured, the quote against the round's hard guard (US$0.50) and the
-  brand's monthly budget, and the render being up. The answer goes to R2 before anything reads it;
-- `poll` — one candidate per poll, so the job's lease is renewed between them: the validator,
-  the words (`brand_style_texts`), the drawing of its three samples and the render gate. The one
+- `submit` — ONE Claude call for the whole round. Before it: the switch again, every image a
+  sample may draw (logo, photos, cutouts) opened and measured, the quote against the round's hard
+  guard (US$0.50) and the brand's monthly budget, and the render being up. The answer goes to R2
+  before anything reads it or books it;
+- `poll` — one step of one candidate per poll, so the job's lease is renewed between them. First
+  the validator, the words (`brand_style_texts`) and one Haiku check of what they claim
+  (`style_check`, m-25042550); then the drawing of its three samples and the render gate. The one
   that passes is stored as an `ai_proposal` version, never activated; the rest is written down
-  with its reasons;
+  with its reasons. A candidate whose words could not be checked is not shown;
 - `finish` — at least one candidate stored: `ready`, with as many as there are. None: `failed`.
   A second call is never made to complete a round.
 
 **Never paid twice.** `vendor_request_started_at` is written BEFORE the call. A later claim that
 finds it goes on from the stored answer and the candidates already settled; with no answer
-stored, the quote is booked as our cost and the round fails. Only an answer that says nothing was
-created clears the stamp: the service being busy waits up to `BUSY_WINDOW`, any other refusal
-fails the round at no cost.
+stored, the quote is booked as our cost and the round fails (`UNCERTAIN`): that is what a deploy
+in the middle of the call leaves, minutes later, and the round can be asked for again. Only an
+answer that says nothing was created clears the stamp: the service being busy waits up to
+`BUSY_WINDOW`, any other refusal fails the round at no cost. A check is held in the ledger before
+it is asked for, so it is never asked for twice either.
 
 **The money.** `claude_tools.messages_create` books every answered call in the consumption
 ledger; a call whose answer was lost is booked here with its quote. Both also go to
-`creative_usage_events` (`paid_by=platform`) and the brand's monthly spend, once per round. No
-creation is taken.
+`creative_usage_events` (`paid_by=platform`) and the brand's monthly spend, once per call. A
+database error while booking leaves the job claimed: the next claim books it from the stored
+answer. The round's guard covers the call and its checks (`CHECK_CAP_USD` each). No creation is
+taken.
 
 **The render being down** never discards a candidate: the poll fails and is tried again for
 `DRAW_WINDOW` after the call; then the round ends with what it has."""
@@ -36,7 +42,7 @@ import json
 import logging
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any, Final, NoReturn, Protocol
@@ -74,11 +80,15 @@ from qualify_creative.render.client import RenderServiceError
 
 from qualify_api.claude_tools import (
     Attribution,
+    ClaudeConsumption,
     ClientFactory,
+    DollarMeter,
+    Meter,
     ModelConfig,
     api_key_from_env,
     billed_usd,
     default_client,
+    ledger_sink,
     messages_create,
     request_bytes,
     worst_turn_usd,
@@ -98,11 +108,17 @@ from qualify_api.creative.brand_style_samples import (
     StyleInputs,
     described,
     has_price,
+    request_cuts,
     request_photos,
     sample_content,
 )
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.brand_style_texts import tone_problems
+from qualify_api.creative.brand_style_texts import name_problems, tone_problems
+from qualify_api.creative.image_pipeline.style_check import (
+    CHECK_MODEL,
+    CHECK_PROMPT_VERSION,
+    unsupported,
+)
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND
 from qualify_api.creative.logo_palette import extract_palette
 from qualify_api.creative.product_sticker_ai import (
@@ -113,12 +129,14 @@ from qualify_api.creative.product_sticker_ai import (
     PriceGuardRefused,
     SubmissionAborted,
 )
-from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, TaskPoll
+from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, RetryLater, TaskPoll
 
 logger = logging.getLogger("qualify_api.creative.brand_style_round_ai")
 
 FEATURE: Final = "brand-style-round"
 USAGE_UNIT: Final = "brand_style_round"
+CHECK_FEATURE: Final = "brand-style-check"
+CHECK_USAGE_UNIT: Final = "brand_style_check"
 ANTHROPIC: Final = "anthropic"
 TASK_PREFIX: Final = "brand-style-round:"
 _USAGE_NAMESPACE: Final = UUID("5e0f2c86-7a41-4b19-8d53-25042555b1e7")
@@ -132,6 +150,11 @@ MIN_OUTPUT_TOKENS: Final = 14_000
 #: Under the runner's lease (5 min): the call is synchronous and nothing renews it meanwhile.
 CALL_TIMEOUT_SECONDS: Final = 240.0
 _FRAMING_TOKENS: Final = 1_000
+#: The most the check of one candidate may bill (~US$0.0004 [H]): kept apart from the guard.
+CHECK_CAP_USD: Final = Decimal("0.01")
+CHECK_TIMEOUT_SECONDS: Final = 60.0
+#: A busy service made nothing: the check is asked for again after each of these.
+CHECK_WAITS: Final = (5.0, 15.0)
 LOGO_SIDE: Final = 600
 PHOTO_SIDE: Final = 1000
 
@@ -173,8 +196,16 @@ class RoundLedger(Protocol):
         *,
         cost_usd: Decimal,
         occurred_at: datetime,
-        usage: Mapping[str, int] | None,
-    ) -> bool: ...
+        answer: Mapping[str, Any] | None,
+    ) -> bool:
+        """The round's call, once; `answer` is None when it was lost."""
+
+    def hold_check(self, one: StyleRound, n: int, *, occurred_at: datetime) -> bool:
+        """Books the check of a candidate at `CHECK_CAP_USD` before it is asked for; False when
+        it already was."""
+
+    def settle_check(self, one: StyleRound, n: int, check: Mapping[str, Any]) -> None:
+        """Changes the held cost for the real one (`Verdict`). May be repeated."""
 
 
 Drawer = Callable[[BrandStillRequest, Callable[[str], tuple[bytes, str]]], ComposedBrandStill]
@@ -189,7 +220,8 @@ class RoundAssets:
     """The images of a round, read from R2 and checked before paying."""
 
     logo: PreparedLogo
-    photos: Mapping[str, bytes]
+    #: every image of the catalog a sample may draw, by photo or cutout id
+    images: Mapping[str, bytes]
 
 
 @dataclass(frozen=True)
@@ -222,7 +254,7 @@ def round_messages(
 ) -> tuple[list[dict[str, Any]], int]:
     """The request and how many pixels its images carry."""
     jpegs = [small_jpeg(assets.logo.data, LOGO_SIDE)]
-    jpegs += [small_jpeg(assets.photos[p.media_id], PHOTO_SIDE) for p in request_photos(inputs)]
+    jpegs += [small_jpeg(assets.images[p.media_id], PHOTO_SIDE) for p in request_photos(inputs)]
     data = described(
         inputs,
         palette=_palette(inputs, assets.logo),
@@ -276,9 +308,22 @@ def _nothing_created(exc: Exception) -> bool:
     return status is not None and (400 <= status < 500 or status == 529)
 
 
+def round_attribution(one: StyleRound) -> Attribution:
+    return Attribution(
+        tenant_id=one.tenant_id,
+        feature=FEATURE,
+        brand_id=one.brand_id,
+        prompt_version=one.prompt_version,
+    )
+
+
 def usage_event_id(round_id: UUID) -> UUID:
     """The `creative_usage_events.id` of a round's call: one round, one booking."""
     return uuid5(_USAGE_NAMESPACE, f"brand-style-round:{round_id}")
+
+
+def check_event_id(round_id: UUID, n: int) -> UUID:
+    return uuid5(_USAGE_NAMESPACE, f"brand-style-check:{round_id}:{n}")
 
 
 def _usage(response: Any) -> dict[str, int]:
@@ -339,6 +384,7 @@ def check_candidate(raw: Any, inputs: StyleInputs, *, logo: str, library_version
     if proposal is None:
         raise CandidateRefused(problems)
     problems = tone_problems(raw["tone"], inputs.owner_data(), inputs.support())
+    problems += name_problems(raw["name"], inputs.support())
     if logo == LOGO_OPAQUE and raw["components"]["logo"]["variant"] == "plain":
         problems.append("logo: an opaque logo drawn without its badge")
     if inputs.hero.cut is None and raw["components"]["product_frame"]["variant"] in CUTOUT_FRAMES:
@@ -346,6 +392,80 @@ def check_candidate(raw: Any, inputs: StyleInputs, *, logo: str, library_version
     if problems:
         raise CandidateRefused(problems)
     return proposal
+
+
+def candidate_words(raw: Mapping[str, Any]) -> dict[str, str]:
+    """What the owner or a customer reads of a candidate that the model wrote."""
+    tone = raw["tone"]
+    words = {"nombre": raw["name"]}
+    words |= {f"etiqueta_{piece}": text for piece, text in (tone.get("tags") or {}).items()}
+    words |= {f"cinta_{i}": text for i, text in enumerate(tone.get("ticker") or [], 1)}
+    return words
+
+
+def known_facts(inputs: StyleInputs) -> dict[str, Any]:
+    """What the business said about itself: the only proof of a claim."""
+    return {
+        "negocio": inputs.business_name,
+        "a_que_se_dedica": inputs.sector,
+        "lugar": [p for p in (inputs.place, inputs.city, inputs.country) if p],
+        "productos": inputs.product_names,
+        "lo_que_escribio_el_dueno": inputs.owner_words,
+    }
+
+
+def check_words(
+    raw: Mapping[str, Any],
+    one: StyleRound,
+    *,
+    client: Any,
+    sleep: Callable[[float], None],
+    budget: Callable[[Decimal], DollarMeter] = DollarMeter,
+) -> dict[str, Any]:
+    """The verdict on a candidate's words, as it is stored: `claims` by text, or None with the
+    `error` when there was no complete answer. Never raises."""
+    attribution = Attribution(tenant_id=one.tenant_id, feature=CHECK_FEATURE, brand_id=one.brand_id)
+    for wait in (*CHECK_WAITS, None):
+        meter, spending = Meter(CHECK_MODEL), budget(CHECK_CAP_USD)
+        claims: dict[str, list[str]] | None = None
+        error, free = None, False
+        try:
+            claims = unsupported(
+                candidate_words(raw),
+                known_facts(one.inputs),
+                client=client,
+                attribution=attribution,
+                budget=spending,
+                meter=meter,
+            )
+        except Exception as exc:  # noqa: BLE001 — whatever it was, the words were not checked
+            error, free = (
+                f"{type(exc).__name__} {_status_of(exc) or ''}".strip(),
+                _nothing_created(exc),
+            )
+            if wait is not None and _is_busy(exc):
+                sleep(wait)
+                continue
+        return {
+            "claims": claims,
+            "error": error,
+            "answered": meter.turns > 0,
+            "cost_usd": str(Decimal(0) if free else spending.spent_usd),
+            "input_tokens": meter.input_tokens,
+            "output_tokens": meter.output_tokens,
+            "model": meter.revision or CHECK_MODEL.model_id,
+            "prompt_version": CHECK_PROMPT_VERSION,
+        }
+    raise AssertionError("unreachable")
+
+
+#: The verdict of a check that was started and left nothing behind.
+LOST_CHECK: Final[Mapping[str, Any]] = {
+    "claims": None,
+    "error": "its answer was lost",
+    "answered": False,
+    "cost_usd": str(CHECK_CAP_USD),
+}
 
 
 def draw_candidate(
@@ -413,6 +533,14 @@ def _still(
     raise RenderServiceError("timeout", 504, f"{piece}: every try was cancelled")
 
 
+def _require_no_claims(verdict: Mapping[str, Any]) -> None:
+    if verdict["claims"] is None:
+        raise CandidateRefused([f"claims: not checked: {verdict['error']}"])
+    found = [f"claims: {slot}: {why}" for slot, whys in verdict["claims"].items() for why in whys]
+    if found:
+        raise CandidateRefused(found)
+
+
 # --- the executor -------------------------------------------------------------------------
 
 
@@ -427,6 +555,7 @@ class BrandStyleRoundExecutor:
         ledger: RoundLedger,
         budget: Callable[[UUID, UUID], Budget | None],
         claude_client: ClientFactory,
+        check_client: ClientFactory,
         draw: Drawer,
         render_ready: Callable[[], bool] = lambda: True,
         save_version: SaveVersion = brand_style.save_version,
@@ -444,6 +573,7 @@ class BrandStyleRoundExecutor:
         self._ledger = ledger
         self._budget = budget
         self._claude_client = claude_client
+        self._check_client = check_client
         self._draw = draw
         self._render_ready = render_ready
         self._save_version = save_version
@@ -467,6 +597,7 @@ class BrandStyleRoundExecutor:
             raise SwitchedOff(str(one.id))
         assets = self._assets(one)
         library = self._library_version
+        checks = CHECK_CAP_USD * one.requested_n
         try:
             messages, pixels = round_messages(
                 one.inputs, assets, wanted=one.requested_n, library_version=library
@@ -474,14 +605,15 @@ class BrandStyleRoundExecutor:
         except ImageUnreadable as exc:
             self._refuse(one, rounds.PHOTO_UNREADABLE, exc)
         try:
-            call = quote(messages, pixels, rounds.round_cap_usd())
+            call = quote(messages, pixels, rounds.round_cap_usd() - checks)
         except PriceGuardRefused:
             self._fail(one, rounds.OVER_ROUND_CAP)
             raise
+        worst = call.quote_usd + checks
         budget = self._budget(one.tenant_id, one.brand_id)
-        if budget is not None and budget.hard_stop and call.quote_usd > budget.remaining_usd:
+        if budget is not None and budget.hard_stop and worst > budget.remaining_usd:
             self._fail(one, rounds.BUDGET_CAP)
-            raise PriceGuardRefused(f"{call.quote_usd} over {budget.remaining_usd}")
+            raise PriceGuardRefused(f"{worst} over {budget.remaining_usd}")
         automatic = one.trigger == rounds.TRIGGER_AUTOMATIC
         if automatic and self._has_style(one.tenant_id, one.brand_id):
             self._fail(one, rounds.ALREADY_STYLED)
@@ -500,12 +632,7 @@ class BrandStyleRoundExecutor:
             response = messages_create(
                 client,
                 ROUND_MODEL,
-                attribution=Attribution(
-                    tenant_id=one.tenant_id,
-                    feature=FEATURE,
-                    brand_id=one.brand_id,
-                    prompt_version=one.prompt_version,
-                ),
+                attribution=round_attribution(one),
                 model=ROUND_MODEL.model_id,
                 max_tokens=call.max_tokens,
                 output_config={"effort": ROUND_MODEL.effort},
@@ -516,8 +643,8 @@ class BrandStyleRoundExecutor:
             self._call_failed(one, call.quote_usd, exc)
             raise
         answer = {**kept_answer(response), "library_version": library}
-        self._book(one, answer_cost_usd(answer), answer["usage"])
         self._keep(one, answer)
+        self._charge_or_retry(one, answer)
         return self._task_id(one)
 
     def _call_failed(self, one: StyleRound, quoted: Decimal, exc: Exception) -> None:
@@ -530,7 +657,7 @@ class BrandStyleRoundExecutor:
             not created_nothing,
         )
         if not created_nothing:
-            self._lost(one, quoted)
+            self._lost(replace(one, quoted_usd=quoted))
             return
         self._repo.clear_request(one.tenant_id, one.id)
         if _is_busy(exc) and self._may_wait(one):
@@ -541,37 +668,46 @@ class BrandStyleRoundExecutor:
         return self._clock() - one.created_at < BUSY_WINDOW
 
     def _keep(self, one: StyleRound, answer: Mapping[str, Any]) -> None:
-        key = self._raw_key(one)
-        data = json.dumps(answer, ensure_ascii=False).encode("utf-8")
-        cost = answer_cost_usd(answer)
+        """The paid answer, stored before anything else that can fail. Without it the round
+        cannot go on: it is booked with what it cost and it fails."""
         try:
-            self._put(one.tenant_id, key, data, "application/json")
+            self._put_json(one, self._raw_key(one), answer)
         except Exception:
-            self._repo.note_paid(one.tenant_id, one.id, cost_usd=cost, raw_response_key=None)
+            self._charge(one, answer, kept=False)
             self._fail(one, rounds.UNCERTAIN)
             raise
+
+    def _charge(self, one: StyleRound, answer: Mapping[str, Any] | None, *, kept: bool) -> None:
+        """What the call cost, in the ledgers and on the round: its answer's tokens, or its
+        quote when there is no answer. Repeating it changes nothing."""
+        cost = one.quoted_usd if answer is None else answer_cost_usd(answer)
+        self._ledger.record(one, cost_usd=cost, occurred_at=self._clock(), answer=answer)
+        key = self._raw_key(one) if kept else None
         self._repo.note_paid(one.tenant_id, one.id, cost_usd=cost, raw_response_key=key)
+
+    def _charge_or_retry(self, one: StyleRound, answer: Mapping[str, Any]) -> None:
+        """The answer is stored: a database error waits for the next claim, never loses it."""
+        try:
+            self._charge(one, answer, kept=True)
+        except Exception as exc:
+            logger.exception("brand_style_round_ai.not_booked round=%s", one.id)
+            raise RetryLater(str(one.id)) from exc
 
     def _resume(self, one: StyleRound) -> str:
         """An earlier claim started the paid call. Its answer is used if it was kept;
         otherwise it may have been billed: it is booked, and never asked for again."""
         answer = self._answer(one)
         if answer is not None:
-            cost = answer_cost_usd(answer)
-            self._book(one, cost, answer["usage"])  # once per round: else a no-op
-            self._repo.note_paid(
-                one.tenant_id, one.id, cost_usd=cost, raw_response_key=self._raw_key(one)
-            )
+            self._charge_or_retry(one, answer)
             return self._task_id(one)
         started = one.vendor_request_started_at
         if started is not None and self._clock() - started < CALL_WINDOW:
             raise VendorBusy(429, None, "another worker may be waiting", BUSY_RETRY_SECONDS)
-        self._lost(one, one.quoted_usd)
+        self._lost(one)
         raise SubmissionAborted(str(one.id))
 
-    def _lost(self, one: StyleRound, quoted: Decimal) -> None:
-        self._book(one, quoted, None)
-        self._repo.note_paid(one.tenant_id, one.id, cost_usd=quoted, raw_response_key=None)
+    def _lost(self, one: StyleRound) -> None:
+        self._charge(one, None, kept=False)
         self._fail(one, rounds.UNCERTAIN)
 
     # -- the candidates --------------------------------------------------------------------
@@ -592,11 +728,17 @@ class BrandStyleRoundExecutor:
         return TaskPoll(status="running", next_poll_seconds=0.0)
 
     def _candidate(self, one: StyleRound, n: int, raw: Any, *, library_version: int) -> None:
+        checked = Decimal(0)
         try:
             assets = self._assets(one)
             proposal = check_candidate(
                 raw, one.inputs, logo=assets.logo.shape, library_version=library_version
             )
+            verdict = self._verdict(one, n, raw)
+            if verdict is None:
+                return  # asked in this poll: the next one draws it
+            checked = Decimal(verdict["cost_usd"])
+            _require_no_claims(verdict)
             drawn = draw_candidate(
                 raw,
                 proposal,
@@ -608,11 +750,13 @@ class BrandStyleRoundExecutor:
                 library_version=library_version,
                 prompt_version=one.prompt_version,
                 draw=self._draw,
-                read_asset=self._asset_reader(one, assets),
+                read_asset=self._asset_reader(assets),
             )
             version_id = self._save(one, drawn, library_version)
         except CandidateRefused as exc:
-            self._repo.note_discarded(one.tenant_id, one.id, DiscardedStyle(n, tuple(exc.reasons)))
+            self._repo.note_discarded(
+                one.tenant_id, one.id, DiscardedStyle(n, tuple(exc.reasons), checked)
+            )
             logger.info(
                 "brand_style_round_ai.discarded round=%s n=%d reasons=%d",
                 one.id,
@@ -629,7 +773,22 @@ class BrandStyleRoundExecutor:
             )
             for piece, png in drawn.stills.items()
         }
-        self._repo.note_accepted(one.tenant_id, one.id, AcceptedStyle(n, version_id, kept))
+        self._repo.note_accepted(one.tenant_id, one.id, AcceptedStyle(n, version_id, kept, checked))
+
+    def _verdict(self, one: StyleRound, n: int, raw: Mapping[str, Any]) -> dict[str, Any] | None:
+        """What the check said of this candidate's words; None when it was asked for just now.
+        A check that was started and left no verdict is not asked for again."""
+        key = f"{_folder(one)}/{n}-check.json"
+        kept = self._json(one.tenant_id, key)
+        if kept is None:
+            if self._ledger.hold_check(one, n, occurred_at=self._clock()):
+                client = self._check_client(self._claude_key())
+                verdict = check_words(raw, one, client=client, sleep=self._sleep)
+                self._put_json(one, key, verdict)
+                return None
+            kept = dict(LOST_CHECK)
+        self._ledger.settle_check(one, n, kept)
+        return kept
 
     def _save(self, one: StyleRound, drawn: DrawnStyle, library_version: int) -> UUID:
         """The stored version. The same document in an earlier round, or twice in this one, is
@@ -675,6 +834,7 @@ class BrandStyleRoundExecutor:
         if one is None:
             return  # settled meanwhile: nothing to do
         if status != SUCCEEDED or vendor_task_id is None:
+            self._charge_if_paid(one)
             self._fail(one, rounds.UNCERTAIN if one.paid else rounds.NOT_STARTED)
             return
         self._settle(one)
@@ -683,7 +843,14 @@ class BrandStyleRoundExecutor:
         """The runner ran out of finish attempts: the round never stays open."""
         one = self._open_round(job)
         if one is not None:
+            self._charge_if_paid(one)
             self._settle(one)
+
+    def _charge_if_paid(self, one: StyleRound) -> None:
+        """A round never ends with a call that nobody booked."""
+        if one.paid and not one.cost_usd:
+            answer = self._answer(one)
+            self._charge(one, answer, kept=answer is not None)
 
     def _settle(self, one: StyleRound) -> None:
         for n in range(1, one.requested_n + 1):
@@ -717,12 +884,10 @@ class BrandStyleRoundExecutor:
         )
         logger.warning("brand_style_round_ai.failed round=%s reason=%s", one.id, reason)
 
-    def _book(self, one: StyleRound, cost: Decimal, usage: Mapping[str, int] | None) -> None:
-        self._ledger.record(one, cost_usd=cost, occurred_at=self._clock(), usage=usage)
-
     def _assets(self, one: StyleRound) -> RoundAssets:
-        """The logo and the photos, readable and large enough. A missing one fails the round
-        while nothing was paid; after paying, its candidates cannot be drawn."""
+        """The logo, the photos and the cutouts, opened, and the photos large enough. A missing
+        one fails the round while nothing was paid; after paying, its candidates cannot be
+        drawn."""
         inputs = one.inputs
         data = self._read(one.tenant_id, inputs.logo_key)
         try:
@@ -730,7 +895,7 @@ class BrandStyleRoundExecutor:
         except ImageUnreadable as exc:
             self._refuse(one, rounds.LOGO_UNREADABLE, exc)
         least = REVIEWED_PHOTO_SIDE if one.trigger == rounds.TRIGGER_AUTOMATIC else MIN_PHOTO_SIDE
-        photos: dict[str, bytes] = {}
+        images: dict[str, bytes] = {}
         for photo in request_photos(inputs):
             data = self._read(one.tenant_id, photo.object_key) or b""
             try:
@@ -739,8 +904,15 @@ class BrandStyleRoundExecutor:
                 self._refuse(one, rounds.PHOTO_UNREADABLE, exc)
             if min(size) < least:
                 self._refuse(one, rounds.PHOTO_TOO_SMALL, ValueError(f"{size}"))
-            photos[photo.media_id] = data
-        return RoundAssets(logo, photos)
+            images[photo.media_id] = data
+        for cut in request_cuts(inputs):
+            data = self._read(one.tenant_id, cut.object_key) or b""
+            try:
+                small_jpeg(data, 64)  # the whole file is read: a cut one does not open
+            except ImageUnreadable as exc:
+                self._refuse(one, rounds.PHOTO_UNREADABLE, exc)
+            images[cut.cutout_id] = data
+        return RoundAssets(logo, images)
 
     def _refuse(self, one: StyleRound, reason: str, cause: Exception) -> NoReturn:
         if one.paid:
@@ -748,17 +920,12 @@ class BrandStyleRoundExecutor:
         self._fail(one, reason)
         raise ValueError(reason) from cause
 
-    def _asset_reader(
-        self, one: StyleRound, assets: RoundAssets
-    ) -> Callable[[str], tuple[bytes, str]]:
-        cuts = {p.cut.cutout_id: p.cut for p in one.inputs.photos.values() if p.cut is not None}
-
+    @staticmethod
+    def _asset_reader(assets: RoundAssets) -> Callable[[str], tuple[bytes, str]]:
         def read(asset_id: str) -> tuple[bytes, str]:
             if asset_id == LOGO_ASSET:
                 return assets.logo.data, assets.logo.content_type
-            data = assets.photos.get(asset_id)
-            if data is None:
-                data = self._read(one.tenant_id, cuts[asset_id].object_key) or b""
+            data = assets.images[asset_id]
             kind = image_type(data)
             # a format the browser may not read (HEIC): drawn from its JPEG
             return (data, kind) if kind else (small_jpeg(data, 2160), "image/jpeg")
@@ -766,8 +933,15 @@ class BrandStyleRoundExecutor:
         return read
 
     def _answer(self, one: StyleRound) -> dict[str, Any] | None:
-        raw = self._read(one.tenant_id, self._raw_key(one), limit=MAX_RAW_BYTES)
+        return self._json(one.tenant_id, self._raw_key(one))
+
+    def _json(self, tenant_id: UUID, key: str) -> dict[str, Any] | None:
+        raw = self._read(tenant_id, key, limit=MAX_RAW_BYTES)
         return json.loads(raw) if raw is not None else None
+
+    def _put_json(self, one: StyleRound, key: str, value: Mapping[str, Any]) -> None:
+        data = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        self._put(one.tenant_id, key, data, "application/json")
 
     def _read(
         self, tenant_id: UUID, object_key: str, *, limit: int = MAX_PHOTO_BYTES
@@ -836,8 +1010,9 @@ def sample_key(one: StyleRound, n: int, piece: str) -> str:
 class PostgresRoundLedger:
     """`creative_usage_events` (draft-less) and the brand's `budget_spent_usd` in ONE
     `tenant_session`, once per round: the monthly dollar cap counts the rounds. With no
-    `usage` (the answer was lost) the consumption ledger gets the quote too: the interceptor
-    only books what was answered."""
+    `answer` the consumption ledger gets the quote too: the interceptor only books what was
+    answered. An answered call is written there again under the interceptor's own key, in case
+    the database refused it then."""
 
     def record(
         self,
@@ -845,28 +1020,146 @@ class PostgresRoundLedger:
         *,
         cost_usd: Decimal,
         occurred_at: datetime,
-        usage: Mapping[str, int] | None,
+        answer: Mapping[str, Any] | None,
+    ) -> bool:
+        booked = self._event(
+            one,
+            usage_event_id(one.id),
+            unit=USAGE_UNIT,
+            model_id=one.model_id,
+            tokens=answer["usage"] if answer is not None else {},
+            cost_usd=cost_usd,
+            occurred_at=occurred_at,
+        )
+        if answer is None:
+            self._ledger_row(
+                one,
+                feature=FEATURE,
+                model_id=one.model_id,
+                cost_usd=cost_usd,
+                prompt_version=one.prompt_version,
+                key=f"brand-style-round:{one.id}",
+            )
+        elif answer.get("id"):
+            usage = answer["usage"]
+            ledger_sink(
+                ClaudeConsumption(
+                    attribution=round_attribution(one),
+                    model_id=one.model_id,
+                    model_revision=answer.get("model"),
+                    input_tokens=usage["input_tokens"],
+                    output_tokens=usage["output_tokens"],
+                    cache_read_tokens=usage["cache_read_input_tokens"],
+                    cache_creation_tokens=usage["cache_creation_input_tokens"],
+                    cost_usd=cost_usd,
+                    priced=True,
+                    response_id=answer["id"],
+                )
+            )
+        return booked
+
+    def hold_check(self, one: StyleRound, n: int, *, occurred_at: datetime) -> bool:
+        return self._event(
+            one,
+            check_event_id(one.id, n),
+            unit=CHECK_USAGE_UNIT,
+            model_id=CHECK_MODEL.model_id,
+            tokens={},
+            cost_usd=CHECK_CAP_USD,
+            occurred_at=occurred_at,
+        )
+
+    def settle_check(self, one: StyleRound, n: int, check: Mapping[str, Any]) -> None:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+        from qualify_api.creative import models as orm  # noqa: PLC0415
+
+        cost = Decimal(check["cost_usd"]).quantize(Decimal("0.000001"))
+        with tenant_session(one.tenant_id) as session:
+            event = session.get(
+                orm.CreativeUsageEvent, check_event_id(one.id, n), with_for_update=True
+            )
+            if event is not None:
+                self._spend(session, one, cost - Decimal(event.cost_usd))
+                event.cost_usd = cost
+                event.input_tokens = check.get("input_tokens", 0)
+                event.output_tokens = check.get("output_tokens", 0)
+        if cost and not check["answered"]:
+            self._ledger_row(
+                one,
+                feature=CHECK_FEATURE,
+                model_id=CHECK_MODEL.model_id,
+                cost_usd=cost,
+                prompt_version=CHECK_PROMPT_VERSION,
+                key=f"brand-style-check:{one.id}:{n}",
+            )
+
+    @staticmethod
+    def _ledger_row(
+        one: StyleRound,
+        *,
+        feature: str,
+        model_id: str,
+        cost_usd: Decimal,
+        prompt_version: str,
+        key: str,
+    ) -> None:
+        from qualify_api.consumption import record_now  # noqa: PLC0415
+
+        record_now(
+            tenant_id=one.tenant_id,
+            brand_id=one.brand_id,
+            operation=feature,
+            provider=ANTHROPIC,
+            model_id=model_id,
+            cost_usd=cost_usd,
+            metadata={"answer_lost": True, "prompt_version": prompt_version},
+            pricing_table_version=one.pricing_table_version,
+            idempotency_key=key,
+        )
+
+    @staticmethod
+    def _spend(session: Any, one: StyleRound, cost_usd: Decimal) -> None:
+        from sqlalchemy import select  # noqa: PLC0415
+
+        from qualify_api.creative import models as orm  # noqa: PLC0415
+
+        config = session.scalar(
+            select(orm.CreativeEngineConfig)
+            .where(orm.CreativeEngineConfig.brand_id == one.brand_id)
+            .with_for_update()
+        )
+        if config is not None:
+            config.budget_spent_usd = Decimal(config.budget_spent_usd) + cost_usd
+
+    def _event(
+        self,
+        one: StyleRound,
+        event_id: UUID,
+        *,
+        unit: str,
+        model_id: str,
+        tokens: Mapping[str, int],
+        cost_usd: Decimal,
+        occurred_at: datetime,
     ) -> bool:
         from qualify_creative.enums import PaidBy  # noqa: PLC0415
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
-        from sqlalchemy import select  # noqa: PLC0415
         from sqlalchemy.dialects.postgresql import insert  # noqa: PLC0415
 
-        from qualify_api.consumption import record_now  # noqa: PLC0415
         from qualify_api.creative import models as orm  # noqa: PLC0415
 
-        tokens = usage or {}
         with tenant_session(one.tenant_id) as session:
             booked = session.scalar(
                 insert(orm.CreativeUsageEvent)
                 .values(
-                    id=usage_event_id(one.id),
+                    id=event_id,
                     tenant_id=one.tenant_id,
                     brand_id=one.brand_id,
                     draft_id=None,
                     provider=ANTHROPIC,
-                    model_id=one.model_id,
-                    unit=USAGE_UNIT,
+                    model_id=model_id,
+                    unit=unit,
                     input_tokens=tokens.get("input_tokens", 0),
                     output_tokens=tokens.get("output_tokens", 0),
                     cache_read_tokens=tokens.get("cache_read_input_tokens", 0),
@@ -882,31 +1175,17 @@ class PostgresRoundLedger:
             )
             if booked is None:
                 return False
-            config = session.scalar(
-                select(orm.CreativeEngineConfig)
-                .where(orm.CreativeEngineConfig.brand_id == one.brand_id)
-                .with_for_update()
-            )
-            if config is not None:
-                config.budget_spent_usd = Decimal(config.budget_spent_usd) + cost_usd
-        if usage is None:
-            record_now(
-                tenant_id=one.tenant_id,
-                brand_id=one.brand_id,
-                operation=FEATURE,
-                provider=ANTHROPIC,
-                model_id=one.model_id,
-                cost_usd=cost_usd,
-                metadata={"answer_lost": True, "prompt_version": one.prompt_version},
-                pricing_table_version=one.pricing_table_version,
-                idempotency_key=f"brand-style-round:{one.id}",
-            )
+            self._spend(session, one, cost_usd)
         return True
 
 
 def _claude(api_key: str) -> Any:
     """One try, bounded: a retry inside the SDK would be a second paid call we cannot see."""
     return default_client(api_key).with_options(max_retries=0, timeout=CALL_TIMEOUT_SECONDS)
+
+
+def _check_claude(api_key: str) -> Any:
+    return default_client(api_key).with_options(max_retries=0, timeout=CHECK_TIMEOUT_SECONDS)
 
 
 def render_drawer(render_url: str) -> Drawer:
@@ -954,6 +1233,7 @@ def production_round_executor() -> BrandStyleRoundExecutor:
         ledger=PostgresRoundLedger(),
         budget=PostgresCharacterReads().budget,
         claude_client=_claude,
+        check_client=_check_claude,
         draw=render_drawer(render_url),
         render_ready=_render_ready(render_url),
     )

@@ -32,7 +32,7 @@ from qualify_api.creative import brand_style_samples as samples
 from qualify_api.creative.brand_style_samples import Material, PhotoCut, SamplePhoto
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND, SEEDREAM_PRO_POOL
 from qualify_api.creative.product_sticker_ai import Budget, PriceGuardRefused, SubmissionAborted
-from qualify_api.creative.worker.executor import SUCCEEDED, JobContext
+from qualify_api.creative.worker.executor import SUCCEEDED, JobContext, RetryLater
 
 TENANT, BRAND, USER = uuid4(), uuid4(), uuid4()
 NOW = datetime(2026, 12, 22, 15, 0, tzinfo=UTC)
@@ -150,6 +150,54 @@ class Claude:
         )
 
 
+class Checker:
+    """The Haiku check: finds nothing, except the claims of `finds` (text -> the owner's datum)."""
+
+    def __init__(self) -> None:
+        self.finds: dict[str, str] = {}
+        self.calls: list[dict[str, str]] = []
+        self.facts: dict[str, Any] = {}
+        #: raised by the next calls, one each
+        self.errors: list[BaseException] = []
+        self.stop_reason = "tool_use"
+
+    @property
+    def messages(self) -> Checker:
+        return self
+
+    def create(self, **kwargs: Any) -> Any:
+        facts, texts = (
+            json.loads(part.split("\n</")[0])
+            for part in kwargs["messages"][0]["content"].split("os>\n")[1::2]
+        )
+        self.calls.append(texts)
+        self.facts = facts
+        if self.errors:
+            raise self.errors.pop(0)
+        claims = {
+            slot: [{"frase": text, "dato": self.finds[text]}] if text in self.finds else []
+            for slot, text in texts.items()
+        }
+        tool = SimpleNamespace(type="tool_use", name="revisar_textos", input=claims, id="t")
+        return SimpleNamespace(
+            id=f"chk-{len(self.calls)}",
+            model="claude-haiku-5-5",
+            stop_reason=self.stop_reason,
+            content=[tool],
+            usage=SimpleNamespace(
+                input_tokens=1000,
+                output_tokens=600,
+                cache_read_input_tokens=0,
+                cache_creation_input_tokens=0,
+            ),
+        )
+
+
+#: 1,000 x US$0.10 + 600 x US$0.50 a million
+CHECK_USD = Decimal("0.0004")
+CALL_USD = Decimal("0.228000")
+
+
 class ApiError(Exception):
     def __init__(self, status: int | None) -> None:
         super().__init__("no")
@@ -182,12 +230,28 @@ class Objects:
 @dataclass
 class Ledger:
     booked: dict[UUID, tuple[Decimal, bool]] = field(default_factory=dict)
+    checks: dict[tuple[UUID, int], tuple[Decimal, bool]] = field(default_factory=dict)
+    #: how many of the next writes the database refuses
+    down: int = 0
 
-    def record(self, one: br.StyleRound, *, cost_usd: Decimal, usage: Any, **_: Any) -> bool:
+    def record(self, one: br.StyleRound, *, cost_usd: Decimal, answer: Any, **_: Any) -> bool:
+        if self.down:
+            self.down -= 1
+            raise OSError("the database is down")
         if one.id in self.booked:
             return False
-        self.booked[one.id] = (cost_usd, usage is not None)
+        self.booked[one.id] = (cost_usd, answer is not None)
         return True
+
+    def hold_check(self, one: br.StyleRound, n: int, **_: Any) -> bool:
+        if (one.id, n) in self.checks:
+            return False
+        self.checks[one.id, n] = (ai.CHECK_CAP_USD, False)
+        return True
+
+    def settle_check(self, one: br.StyleRound, n: int, check: Any) -> None:
+        assert (one.id, n) in self.checks
+        self.checks[one.id, n] = (Decimal(check["cost_usd"]), check["answered"])
 
 
 def measured(piece: str, *, scale: float = 1, price: bool = True, **title: Any) -> PieceReport:
@@ -247,9 +311,10 @@ class World:
             read_material=lambda _t, _b: self.material,
             enabled=lambda _t: self.on,
             has_style=lambda _t, _b: self.styled,
+            book_lost=lambda one: self.ledger.record(one, cost_usd=one.quoted_usd, answer=None),
             clock=lambda: self.now,
         )
-        self.claude, self.objects = Claude(), Objects()
+        self.claude, self.objects, self.checker = Claude(), Objects(), Checker()
         self.ledger, self.render = Ledger(), Render()
         self.docs: dict[str, UUID] = {}
         self.saved: list[brand_style.NewStyleVersion] = []
@@ -262,6 +327,7 @@ class World:
             ledger=self.ledger,
             budget=lambda _t, _b: self.budget,
             claude_client=lambda _key: self.claude,
+            check_client=lambda _key: self.checker,
             draw=self.render,
             render_ready=lambda: self.render_up,
             save_version=self.save,
@@ -284,10 +350,15 @@ class World:
         return self.docs[sha]
 
     def ask(self, key: str = "tap-1", *photos: SamplePhoto) -> br.StyleRound:
-        ids = [UUID(p.media_id) for p in photos]
+        """With the photos the owner confirms: all of them unless told."""
+        ids = [UUID(p.media_id) for p in photos or self.material.photos]
         return self.service.request_more(
             TENANT, BRAND, request_key=key, user_id=USER, photo_ids=ids
         )
+
+    def more(self, key: str) -> br.StyleRound:
+        """A tap that says nothing about the photos."""
+        return self.service.request_more(TENANT, BRAND, request_key=key, user_id=USER)
 
     def add_photo(self, **changes: Any) -> SamplePhoto:
         added = photo("Galletas", **changes)
@@ -325,6 +396,11 @@ class World:
             raise
         self.draw(job, task)
         return self.repo.rounds[round_id]
+
+    def settle_one(self, job: JobContext, task: str) -> None:
+        """The polls of one candidate: its words, then its drawing."""
+        self.executor.poll(job, task)
+        self.executor.poll(job, task)
 
     def draw(self, job: JobContext, task: str) -> None:
         while not (poll := self.executor.poll(job, task)).terminal:
@@ -388,17 +464,22 @@ def test_more_options_keep_the_photos_somebody_looked_at(world: World) -> None:
     cake = world.material.photos[1]
     world.ask("a", cake)
     world.work()
-    assert set(_used(world.ask("b"))) == {cake.media_id}
+    assert set(_used(world.more("b"))) == {cake.media_id}
     world.work()
     world.material = replace(world.material, photos=world.material.photos[:1])  # it was removed
-    assert set(_used(world.ask("c"))) == {world.material.photos[0].media_id}
+    with pytest.raises(br.MissingMinimum) as refused:  # the other one was never looked at
+        world.more("c")
+    assert refused.value.missing == ("photo",) and refused.value.choose_photo
+    assert "que elijas la foto de un producto" in refused.value.message
+    clean = world.add_photo(cut=PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/c.png"))
+    assert set(_used(world.more("c"))) == {clean.media_id}
 
 
 def test_more_options_after_the_automatic_round_keep_its_reviewed_photos(world: World) -> None:
     cake = world.material.photos[1]
     world.service.request_automatic(TENANT, BRAND, reviewed_photos=[UUID(cake.media_id)])
     world.work()
-    assert set(_used(world.ask("b"))) == {cake.media_id}
+    assert set(_used(world.more("b"))) == {cake.media_id}
 
 
 # --- who may ask --------------------------------------------------------------------------
@@ -427,7 +508,7 @@ def test_the_default_switch_is_the_one_of_the_epic(monkeypatch: pytest.MonkeyPat
         ({"logo_key": ""}, ("logo",), "falta: tu logo."),
         ({"photos": []}, ("photo",), "falta: una foto de un producto."),
         ({"logo_key": "", "photos": []}, ("logo", "photo"), "tu logo y una foto de un producto."),
-        ({"photos": [photo(width=500, height=2000)]}, ("photo",), "una foto de un producto."),
+        ({"photos": [photo(width=500, height=2000)]}, ("photo",), "la foto de un producto."),
     ],
 )
 def test_the_minimum_is_named_and_nothing_is_queued(
@@ -435,7 +516,7 @@ def test_the_minimum_is_named_and_nothing_is_queued(
 ) -> None:
     world.material = replace(world.material, **changes)
     with pytest.raises(br.MissingMinimum) as refused:
-        world.ask()
+        (world.more if "photos" in changes else world.ask)("tap-1")
     assert refused.value.missing == missing and says in refused.value.message
     assert not world.repo.rounds and not world.claude.calls
 
@@ -458,14 +539,31 @@ def test_an_approved_cutout_counts_as_looked_at(world: World) -> None:
     assert world.service.request_automatic(TENANT, BRAND).inputs.hero.cut == cut
 
 
-def test_an_automatic_round_that_was_paid_is_never_repeated(world: World) -> None:
+def test_an_automatic_round_that_was_answered_is_never_repeated(world: World) -> None:
     seen = [UUID(p.media_id) for p in world.material.photos]
     first = world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen)
-    world.claude.answer = ApiError(None)
-    with pytest.raises(ApiError):
-        world.work()
+    world.claude.answer = "Lo siento."
+    assert world.work().fail_reason == br.NONE_VALID
     assert world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen).id == first.id
     assert len(world.claude.calls) == 1
+
+
+def test_an_automatic_round_whose_answer_was_lost_opens_again_once(world: World) -> None:
+    seen = [UUID(p.media_id) for p in world.material.photos]
+    ids = []
+    world.claude.answer = ApiError(None)  # a deploy, a timeout: it may have been billed
+    for _ in range(2):
+        ids.append(world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen).id)
+        with pytest.raises(ApiError):
+            world.work()
+    assert world.service.request_automatic(TENANT, BRAND, reviewed_photos=seen).id == ids[1]
+    assert ids[0] != ids[1] and len(world.claude.calls) == 2
+    options = world.service.options(TENANT, BRAND)
+    assert options.failed is not None and options.rounds_left == 3 and not options.paused
+    assert "Pídelas otra vez" in options.failed.problem_text
+    world.claude.answer = [proposal(n) for n in range(1, 5)]
+    world.more("the owner asks")
+    assert world.work().status == "ready"
 
 
 def test_an_automatic_round_that_never_paid_opens_again_three_times(world: World) -> None:
@@ -550,13 +648,15 @@ def test_a_round_is_one_metered_call_and_four_stored_styles(world: World) -> Non
     assert call["model"] == "claude-opus-5-5" and call["output_config"] == {"effort": "high"}
     kinds = [b["type"] for b in call["messages"][0]["content"]]
     assert kinds == ["image", "image", "image", "text"]  # the logo and each photo once
-    (booked,) = claude_consumption
+    booked, *checks = claude_consumption
+    assert [c.attribution.feature for c in checks] == [ai.CHECK_FEATURE] * 4
     assert booked.attribution.tenant_id == TENANT and booked.attribution.brand_id == BRAND
     assert booked.attribution.feature == ai.FEATURE
     # 7,000 x US$4 + 10,000 x US$20 a million
     assert world.ledger.booked == {asked.id: (Decimal("0.228000"), True)}
-    assert done.cost_usd == Decimal("0.228000") and done.cost_usd < done.quoted_usd
-    assert done.quoted_usd <= br.round_cap_usd() == Decimal("0.50")
+    assert done.cost_usd == CALL_USD + 4 * CHECK_USD and done.cost_usd < done.quoted_usd
+    assert done.quoted_usd + 4 * ai.CHECK_CAP_USD <= br.round_cap_usd() == Decimal("0.50")
+    assert set(world.ledger.checks.values()) == {(CHECK_USD, True)}
     options = world.service.options(TENANT, BRAND)
     assert [p.n for p in options.proposals] == [1, 2, 3, 4] and options.preparing is None
     for shown in options.proposals:
@@ -617,6 +717,7 @@ def test_the_switch_and_the_budget_are_asked_again_before_paying(world: World) -
         ("logo", b"not an image", br.LOGO_UNREADABLE),
         ("logo", None, br.LOGO_UNREADABLE),
         ("photo", b"not an image", br.PHOTO_UNREADABLE),
+        ("photo", None, br.PHOTO_UNREADABLE),
         ("photo", picture(400), br.PHOTO_TOO_SMALL),
     ],
 )
@@ -682,18 +783,112 @@ def test_a_refused_request_is_free_and_a_lost_answer_is_booked(world: World) -> 
     assert world.ledger.booked == {lost.id: (after.quoted_usd, False)}
 
 
+def test_a_server_error_may_have_been_billed(world: World) -> None:
+    assert not any(ai._nothing_created(ApiError(status)) for status in (None, 500, 502, 503, 504))
+    assert all(ai._nothing_created(ApiError(status)) for status in (400, 413, 429, 529))
+    one = world.ask()
+    world.claude.answer = ApiError(500)
+    with pytest.raises(ApiError):
+        world.work()
+    after = world.repo.rounds[one.id]
+    assert after.fail_reason == br.UNCERTAIN and after.cost_usd == after.quoted_usd > 0
+    assert world.ledger.booked == {one.id: (after.quoted_usd, False)}
+
+
+@pytest.mark.parametrize(
+    ("make", "seconds"),
+    [(ai._claude, ai.CALL_TIMEOUT_SECONDS), (ai._check_claude, ai.CHECK_TIMEOUT_SECONDS)],
+)
+def test_the_sdk_never_tries_again_by_itself(make: Any, seconds: float) -> None:
+    client = make("test-key")
+    assert client.max_retries == 0 and client.timeout == seconds
+
+
 # --- a crash ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("where", ["ledger", "round"])
+def test_a_database_error_after_paying_never_loses_the_answer(world: World, where: str) -> None:
+    one = world.ask()
+    job = world.job(one.id)
+    noted = world.repo.note_paid
+    if where == "ledger":
+        world.ledger.down = 1
+    else:
+        world.repo.note_paid = lambda *_a, **_k: 1 / 0  # type: ignore[method-assign]
+    with pytest.raises(RetryLater):  # the runner leaves the job claimed for the next claim
+        world.executor.submit(job)
+    world.repo.note_paid = noted  # type: ignore[method-assign]
+    assert world.repo.rounds[one.id].is_open
+    world.draw(job, world.executor.submit(job))
+    done = world.repo.rounds[one.id]
+    assert done.status == "ready" and len(done.accepted) == 4 and len(world.claude.calls) == 1
+    assert world.ledger.booked == {one.id: (CALL_USD, True)}
+    assert done.cost_usd == CALL_USD + 4 * CHECK_USD
+
+
+def test_a_database_that_never_comes_back_still_books_the_paid_call(world: World) -> None:
+    one = world.ask()
+    job = world.job(one.id)
+    world.ledger.down = 2
+    with pytest.raises(RetryLater):
+        world.executor.submit(job)
+    with pytest.raises(OSError):  # the runner's last try: it leaves the job for another claim
+        world.executor.finish(job, None, "failed")
+    assert world.repo.rounds[one.id].is_open
+    world.executor.finish(job, None, "failed")
+    after = world.repo.rounds[one.id]
+    assert (after.fail_reason, after.cost_usd) == (br.UNCERTAIN, CALL_USD)
+    assert world.ledger.booked == {one.id: (CALL_USD, True)}
+
+
+def test_an_answer_that_cannot_be_read_is_booked_at_its_quote(world: World) -> None:
+    one = world.ask()
+    world.claude.create = lambda **_k: SimpleNamespace(  # type: ignore[method-assign]
+        id="m", model="m", stop_reason="end_turn", content=[], usage=None
+    )
+    with pytest.raises(AttributeError):
+        world.work()
+    after = world.repo.rounds[one.id]
+    assert after.fail_reason == br.UNCERTAIN and after.cost_usd == after.quoted_usd
+    assert world.ledger.booked == {one.id: (after.quoted_usd, False)}
+
+
+@pytest.mark.parametrize("paid", [False, True])
+def test_a_job_that_is_over_releases_its_round(world: World, paid: bool) -> None:
+    one = world.ask()
+    if paid:
+        world.repo.start_request(TENANT, one.id, at=world.now, quoted_usd=Decimal("0.44"))
+    assert world.service.options(TENANT, BRAND).preparing is not None
+    world.repo.over.add(one.id)  # cancelled, or the worker could not settle it
+    options = world.service.options(TENANT, BRAND)
+    assert options.preparing is None and options.failed is not None and options.rounds_left == 3
+    assert options.failed.fail_reason == (br.UNCERTAIN if paid else br.NOT_STARTED)
+    assert world.ledger.booked == ({one.id: (Decimal("0.44"), False)} if paid else {})
+    assert options.failed.cost_usd == (Decimal("0.44") if paid else 0)
+    assert world.ask("again").id != one.id
+
+
+def test_a_released_round_keeps_the_styles_it_already_has(world: World) -> None:
+    one = world.ask()
+    job = world.job(one.id)
+    world.settle_one(job, world.executor.submit(job))
+    world.repo.over.add(one.id)
+    options = world.service.options(TENANT, BRAND)
+    assert len(options.proposals) == 1 and options.failed is None and options.rounds_left == 2
+    assert world.ledger.booked == {one.id: (CALL_USD, True)}
 
 
 def test_a_crash_after_the_answer_was_kept_does_not_pay_again(world: World) -> None:
     one = world.ask()
     job = world.job(one.id)
     task = world.executor.submit(job)
-    world.executor.poll(job, task)  # one candidate settled, then the worker dies
+    world.settle_one(job, task)  # one candidate settled, then the worker dies
     assert world.executor.submit(job) == task  # claimed again before its task was written
     world.draw(job, task)
     done = world.repo.rounds[one.id]
     assert len(world.claude.calls) == 1 and len(done.accepted) == 4
+    assert len(world.checker.calls) == 4 and done.cost_usd == CALL_USD + 4 * CHECK_USD
     assert len(world.render.requests) == 12  # nothing drawn twice
     assert len(world.ledger.booked) == 1
 
@@ -718,7 +913,7 @@ def test_a_crash_between_storing_a_version_and_noting_it(world: World) -> None:
     task = world.executor.submit(job)
     noted, world.repo.note_accepted = world.repo.note_accepted, lambda *_a: 1 / 0
     with pytest.raises(ZeroDivisionError):
-        world.executor.poll(job, task)
+        world.settle_one(job, task)
     world.repo.note_accepted = noted
     world.draw(job, task)
     assert len(world.repo.rounds[one.id].accepted) == 4 == len(world.docs)
@@ -733,8 +928,111 @@ def test_r2_is_tried_again_and_never_written_over(world: World) -> None:
     with pytest.raises(OSError):
         world.work()
     after = world.repo.rounds[lost.id]
-    assert after.fail_reason == br.UNCERTAIN and after.cost_usd == Decimal("0.228000")
-    assert world.ledger.booked[lost.id] == (Decimal("0.228000"), True)
+    assert after.fail_reason == br.UNCERTAIN and after.cost_usd == CALL_USD
+    assert world.ledger.booked[lost.id] == (CALL_USD, True)
+
+
+# --- what the words claim -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("changes", "words", "slot"),
+    [
+        ({"tone__ticker": ["Todo es fruta"]}, "Todo es fruta", "cinta_1"),
+        ({"tone__tags__story": "Apto para celíacos"}, "Apto para celíacos", "etiqueta_story"),
+        ({"tone__ticker": ["Compra uno, lleva otro"]}, "Compra uno, lleva otro", "cinta_1"),
+        ({"name": "Bajo en calorías"}, "Bajo en calorías", "nombre"),
+    ],
+)
+def test_a_claim_the_owner_did_not_make_drops_the_candidate(
+    world: World, changes: dict[str, Any], words: str, slot: str
+) -> None:
+    world.claude.answer = [proposal(1), proposal(2, **changes), proposal(3), proposal(4)]
+    world.checker.finds = {words: "", "Estilo 3": "Pan suave relleno de queso"}  # 3 is proven
+    world.ask()
+    done = world.work()
+    assert [a.n for a in done.accepted] == [1, 3, 4]
+    (dropped,) = done.discarded
+    assert dropped.reasons == (f"claims: {slot}: «{words}» is not in the data",)
+    assert dropped.check_usd == CHECK_USD and done.cost_usd == CALL_USD + 4 * CHECK_USD
+    assert not any(r.style_version_id.endswith(":2") for r in world.render.requests)
+
+
+def test_a_name_that_offers_something_is_dropped_without_paying_a_check(world: World) -> None:
+    world.claude.answer = [proposal(1, name="Envío gratis 2x1"), proposal(2, name="Domingo azul")]
+    world.ask()
+    done = world.work()
+    assert [a.n for a in done.accepted] == [2] and len(world.checker.calls) == 1
+    assert done.discarded[0].reasons[0].startswith("copy: name")
+
+
+def test_the_check_reads_every_text_beside_what_the_owner_said(world: World) -> None:
+    world.ask()
+    world.work()
+    assert world.checker.calls[0] == {
+        "nombre": "Estilo 1",
+        "etiqueta_product_hero": "Date un gusto",
+        "etiqueta_story": "Ven a probar",
+        "cinta_1": "Pide el tuyo",
+    }
+    assert world.checker.facts["lo_que_escribio_el_dueno"] == world.material.owner_words
+    assert world.checker.facts["productos"] == ["Pan de queso", "Torta de zanahoria"]
+
+
+@pytest.mark.parametrize(
+    ("error", "cost"), [(None, CHECK_USD), (ApiError(500), None), (ApiError(400), Decimal(0))]
+)
+def test_a_candidate_that_could_not_be_checked_is_not_shown(
+    world: World, error: Exception | None, cost: Decimal | None
+) -> None:
+    world.claude.answer = [proposal(1)]
+    if error is None:
+        world.checker.stop_reason = "max_tokens"  # answered, and incomplete
+    else:
+        world.checker.errors = [error]
+    one = world.ask()
+    done = world.work()
+    assert done.status == "failed" and not world.render.requests
+    assert len(world.checker.calls) == 1  # never asked for twice
+    assert done.discarded[0].reasons[0].startswith("claims: not checked")
+    spent, answered = world.ledger.checks[one.id, 1]
+    assert answered is (error is None)
+    assert spent == cost if cost is not None else 0 < spent <= ai.CHECK_CAP_USD
+    assert done.cost_usd == CALL_USD + spent
+
+
+def test_a_busy_check_is_asked_for_again_and_costs_nothing_meanwhile(world: World) -> None:
+    world.claude.answer = [proposal(1)]
+    world.checker.errors = [ApiError(529), ApiError(429)]
+    one = world.ask()
+    assert world.work().status == "ready" and len(world.checker.calls) == 3
+    assert world.ledger.checks == {(one.id, 1): (CHECK_USD, True)}
+
+
+def test_a_check_cut_in_the_middle_is_never_asked_for_again(world: World) -> None:
+    world.claude.answer = [proposal(1), proposal(2)]
+    world.checker.errors = [KeyboardInterrupt()]  # the worker dies waiting for it
+    one = world.ask()
+    job = world.job(one.id)
+    task = world.executor.submit(job)
+    with pytest.raises(KeyboardInterrupt):
+        world.executor.poll(job, task)
+    world.draw(job, task)
+    done = world.repo.rounds[one.id]
+    assert [a.n for a in done.accepted] == [2] and len(world.checker.calls) == 2
+    assert done.discarded[0].reasons == ("claims: not checked: its answer was lost",)
+    assert world.ledger.checks[one.id, 1] == (ai.CHECK_CAP_USD, False)
+
+
+def test_the_checks_fit_under_the_guard_whatever_the_owner_wrote(world: World) -> None:
+    world.material = replace(
+        world.material,
+        owner_words=["ñ" * samples._DESCRIPTION_MAX] * samples._WORDS_MAX,
+        product_names=[f"{n:03}" + "ñ" * (samples._NAME_MAX - 3) for n in range(200)],
+    )
+    one = world.ask()
+    assert world.work().status == "ready"
+    assert len(world.checker.calls) == 4 and world.ledger.checks[one.id, 1][1]
 
 
 # --- the candidates -----------------------------------------------------------------------
@@ -892,6 +1190,7 @@ def test_the_render_being_down_waits_and_never_blames_the_candidate(world: World
     one = world.ask()
     job = world.job(one.id)
     task = world.executor.submit(job)
+    world.executor.poll(job, task)  # its words
     for _ in range(3):
         with pytest.raises(RenderServiceError):
             world.executor.poll(job, task)
@@ -899,6 +1198,7 @@ def test_the_render_being_down_waits_and_never_blames_the_candidate(world: World
     down[0] = False
     world.draw(job, task)
     assert len(world.repo.rounds[one.id].accepted) == 4 and len(world.claude.calls) == 1
+    assert len(world.checker.calls) == 4  # once each, however many times it was drawn
 
 
 def test_a_try_that_ran_out_of_time_gets_a_new_job(world: World) -> None:
@@ -915,6 +1215,7 @@ def test_a_try_that_ran_out_of_time_gets_a_new_job(world: World) -> None:
     one = world.ask()
     job = world.job(one.id)
     task = world.executor.submit(job)
+    world.executor.poll(job, task)  # its words
     for _ in range(5):
         with pytest.raises(RenderTimeout):
             world.executor.poll(job, task)
@@ -926,12 +1227,44 @@ def test_after_an_hour_the_round_ends_with_what_it_has(world: World) -> None:
     one = world.ask()
     job = world.job(one.id)
     task = world.executor.submit(job)
-    world.executor.poll(job, task)
+    world.settle_one(job, task)
     world.now += ai.DRAW_WINDOW + timedelta(seconds=1)
     world.draw(job, task)
     done = world.repo.rounds[one.id]
     assert done.status == "ready" and [a.n for a in done.accepted] == [1]
     assert {d.reasons for d in done.discarded} == {("render: it was not drawn in time",)}
+
+
+@pytest.mark.parametrize("data", [None, b"not an image", picture(300, clear=True)[:900]])
+def test_a_cutout_that_does_not_open_ends_the_round_before_paying(
+    world: World, data: bytes | None
+) -> None:
+    cut = PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/cut.png")
+    added = world.add_photo(cut=cut)
+    if data is not None:
+        world.objects.files[cut.object_key] = data
+    one = world.ask("a", added)
+    with pytest.raises(ValueError, match=br.PHOTO_UNREADABLE):
+        world.work()
+    after = world.repo.rounds[one.id]
+    assert after.status == "failed" and after.problem == br.PROBLEM_PHOTO
+    assert not world.claude.calls and not world.ledger.booked
+
+
+def test_a_cutout_lost_after_paying_ends_the_round_at_once(world: World) -> None:
+    cut = PhotoCut(cutout_id=str(uuid4()), object_key=f"t/{TENANT}/cut.png")
+    added = world.add_photo(cut=cut)
+    world.objects.files[cut.object_key] = picture(300, clear=True)
+    cutouts = {"components__product_frame": {"variant": "cutout_glow"}}
+    world.claude.answer = [proposal(n, **cutouts) for n in range(1, 5)]
+    one = world.ask("a", added)
+    job = world.job(one.id)
+    task = world.executor.submit(job)
+    del world.objects.files[cut.object_key]
+    for _ in range(4):
+        assert not world.executor.poll(job, task).terminal  # an answer, never an error
+    world.draw(job, task)
+    assert world.repo.rounds[one.id].fail_reason == br.NONE_VALID
 
 
 def test_a_photo_removed_after_paying_ends_the_round(world: World) -> None:
@@ -948,7 +1281,7 @@ def test_a_photo_removed_after_paying_ends_the_round(world: World) -> None:
 def test_giving_up_never_leaves_a_round_open(world: World) -> None:
     one = world.ask()
     job = world.job(one.id)
-    world.executor.poll(job, world.executor.submit(job))
+    world.settle_one(job, world.executor.submit(job))
     world.executor.give_up(job)
     assert world.repo.rounds[one.id].status == "ready"
     assert world.executor.poll(job, "x").status == SUCCEEDED  # settled: nothing moves
@@ -989,16 +1322,24 @@ def test_the_product_with_a_cutout_and_then_the_one_with_a_price_go_first() -> N
     cut = PhotoCut(cutout_id=str(uuid4()), object_key="k")
     no_price, plain, clean = photo("A", price=""), photo("B"), photo("C", price="", cut=cut)
     chosen = samples.choose_inputs(
-        Material("N", logo_key="k", photos=[no_price, plain, clean]), automatic=False
+        Material("N", logo_key="k", photos=[no_price, plain, clean]),
+        automatic=False,
+        reviewed=[UUID(no_price.media_id), UUID(plain.media_id)],
     )
     assert (chosen.hero.name, chosen.alt.name) == ("C", "B")
-    alone = samples.choose_inputs(Material("N", logo_key="k", photos=[plain]), automatic=False)
+    alone = samples.choose_inputs(
+        Material("N", logo_key="k", photos=[plain]),
+        automatic=False,
+        confirmed=[UUID(plain.media_id)],
+    )
     assert alone.hero == alone.alt == alone.story
 
 
 def test_the_story_takes_the_tallest_photo() -> None:
     tall, wide = photo("T", height=2000), photo("W")
     chosen = samples.choose_inputs(
-        Material("N", logo_key="k", photos=[wide, tall]), automatic=False
+        Material("N", logo_key="k", photos=[wide, tall]),
+        automatic=False,
+        confirmed=[UUID(wide.media_id), UUID(tall.media_id)],
     )
     assert chosen.story == tall

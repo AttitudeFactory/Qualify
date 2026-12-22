@@ -12,7 +12,11 @@ the business never said. Here every phrase goes through:
 - `product_claims`, here: what it is made of, how and when it is made, what it does not have,
   that it is new. It passes only when the owner's own words say it.
 
-Tables never cover every way to invent something: the measurement's human column is what counts.
+A style's name is not drawn, but the owner reads it: `name_problems` refuses the ones that promise
+money or delivery.
+
+Tables never cover every way to invent something («Apto para celíacos»): what passes here goes to
+`style_check` (Haiku) with the name, and the measurement's human column is what counts.
 """
 
 from __future__ import annotations
@@ -140,6 +144,19 @@ def phrase_problems(text: str, owner: OwnerData, support: ContextSupport) -> lis
         for kind, words in support.unsupported(claims_in(text, product_names=owner.names))
     ]
     return problems + product_claims(text, owner.brief)
+
+
+#: «Domingo de feria» is a name; «Envío gratis» is an offer.
+_OFFERS = frozenset({"delivery", "free", "promotion", "discount"})
+
+
+def name_problems(name: str, support: ContextSupport) -> list[str]:
+    """Why a style cannot be called `name`."""
+    return [
+        f"copy: name: «{words}» ({kind}) is not in the owner's data"
+        for kind, words in support.unsupported(claims_in(name, product_names=()))
+        if kind in _OFFERS
+    ]
 
 
 def tone_problems(

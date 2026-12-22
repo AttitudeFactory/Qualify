@@ -10,11 +10,11 @@ round (`brand_style_rounds.inputs`), and the content each sample piece draws wit
   the owner's: name, description, price and place. A name or a description too long for the
   candidate's own box is cut at a word; a price is drawn whole or the candidate is discarded.
 
-**Which photos count** (ADR 52 F3 with its 2026-12-22 amendment). A photo the owner loaded only
-has to show the product: at least `MIN_PHOTO_SIDE` on its short side. The automatic round asks
-for more, because nobody asked for it and it costs money: `REVIEWED_PHOTO_SIDE` and somebody's
-eyes on it — its cutout was approved by the owner, or the caller passes it as reviewed. Code
-does not recognise a text or a face over the product (not measured).
+**Which photos count** (ADR 52 F3 with its 2026-12-22 amendment). Only a photo somebody looked
+at, in every round: the owner confirmed it, its cutout was approved, or the caller passes it as
+reviewed. Being in the catalog is not enough: code does not recognise a text or a face over the
+product (not measured). It measures at least `MIN_PHOTO_SIDE` on its short side; the automatic
+round, which nobody asked for, wants `REVIEWED_PHOTO_SIDE`.
 """
 
 from __future__ import annotations
@@ -187,13 +187,13 @@ def _big_enough(photo: SamplePhoto, side: int) -> bool:
 def eligible_photos(
     material: Material, *, automatic: bool, reviewed: Collection[UUID] = ()
 ) -> list[SamplePhoto]:
-    if not automatic:
-        return [p for p in material.photos if _big_enough(p, MIN_PHOTO_SIDE)]
+    """The photos a round may use when the owner confirmed none for it."""
+    side = REVIEWED_PHOTO_SIDE if automatic else MIN_PHOTO_SIDE
     seen = {str(media_id) for media_id in reviewed}
     return [
         p
         for p in material.photos
-        if _big_enough(p, REVIEWED_PHOTO_SIDE) and (p.cut is not None or p.media_id in seen)
+        if _big_enough(p, side) and (p.cut is not None or p.media_id in seen)
     ]
 
 
@@ -204,6 +204,12 @@ def missing_in(
     if not eligible_photos(material, automatic=automatic, reviewed=reviewed):
         missing.append(MISSING_PHOTO)
     return tuple(missing)
+
+
+def still_usable(material: Material, media_ids: Iterable[str]) -> list[UUID]:
+    """The ones of `media_ids` that are still photos of active products, and large enough."""
+    usable = {p.media_id for p in material.photos if _big_enough(p, MIN_PHOTO_SIDE)}
+    return [UUID(media_id) for media_id in media_ids if media_id in usable]
 
 
 def confirmed_photos(material: Material, ids: Sequence[UUID]) -> list[SamplePhoto]:
@@ -298,6 +304,12 @@ def described(inputs: StyleInputs, *, palette: Sequence[str], logo_note: str) ->
 def request_photos(inputs: StyleInputs) -> list[SamplePhoto]:
     """The photos of the request in the order `described` numbers them."""
     return list({p.media_id: p for p in inputs.photos.values()}.values())
+
+
+def request_cuts(inputs: StyleInputs) -> list[PhotoCut]:
+    """The cutouts a sample may draw as an image of its own (an outline masks its photo)."""
+    cuts = [p.cut for p in (inputs.hero, inputs.alt) if p.cut is not None]
+    return list({c.cutout_id: c for c in cuts if c.outline is None}.values())
 
 
 # --- what a piece draws -------------------------------------------------------------------

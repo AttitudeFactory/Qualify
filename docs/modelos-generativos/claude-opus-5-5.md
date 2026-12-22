@@ -17,7 +17,8 @@
 - **Datos que recibe:** nombre, rubro, país, colores, logo y hasta tres fotos del catálogo con su
   nombre y descripción. No recibe precios ni teléfonos.
 - **Costo [H]:** ~US$0,24 por ronda, por lo medido en SISVIS-003 con una petición casi igual
-  (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`). Costo nuestro.
+  (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`), que incluye US$0,04 apartados para revisar los
+  textos con Haiku 5.5. Costo nuestro.
 - **Falta medir** esta petición: `just eval-estilo-propuestas`, con la regla del veredicto ya escrita en
   `packages/api/evals/estilo_propuestas/README.md`. No hay evidencia de calidad de esta versión.
 

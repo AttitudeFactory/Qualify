@@ -14,7 +14,8 @@ worker are derived from the job's queue columns, without a new column:
 - `standard` — any other `immediate` job: previews, regenerations, presenters, carousel
   scenes.
 - `scheduled` — `nightly`: finals of approved previews, sent in their first night (the
-  enqueuer sets `not_before` to the business's 00:00).
+  enqueuer sets `not_before` to the business's 00:00); and the automatic rounds of brand
+  styles, at any hour (m-25042555).
 
 The enqueuer (m-24852166) sets `lane` and `priority`; this module only reads them.
 

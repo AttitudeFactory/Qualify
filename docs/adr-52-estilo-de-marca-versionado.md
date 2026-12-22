@@ -459,20 +459,37 @@ producción.
   `qualify_creative/brand_system/proposals.py`. Migración 0206. La tabla de precios es la **v12**, con
   `per_brand_style_round_max` = US$0,50 en `claude-opus-5-5`.
 - **Una llamada por ronda y nunca dos.** La marca de tiempo se escribe antes de llamar y la respuesta
-  va a R2 antes de leerla. Tras una caída se sigue con la respuesta guardada; si no quedó guardada, se
-  anota la cotización como costo nuestro y la ronda falla. Solo se reintenta lo que con seguridad no se
-  cobró: servicio ocupado o render caído, hasta 30 minutos.
+  va a R2 antes de leerla o de anotar su costo. Tras una caída, o un error de la base, se sigue con la
+  respuesta guardada y se anota una sola vez. Solo se reintenta lo que con seguridad no se cobró:
+  servicio ocupado o render caído, hasta 30 minutos.
+- **Un despliegue en medio de la llamada la pierde.** La llamada tarda ~100 s y Docker deja 10 s al
+  worker: queda por decidir con el fundador (`stop_grace_period`). La ronda se cierra sola unos 5 o 6
+  minutos después (`uncertain`), se anota la cotización, el dueño lee que se interrumpió y puede pedirla
+  de nuevo sin gastar una de las tres. Una ronda automática perdida así se abre **una vez más**; si
+  también se pierde, solo la pide el dueño. Quien la dispara (m-25042552) tiene que volver a pedirla.
+- **Antes de pagar** se abren el logo, las fotos y los recortes que se van a dibujar. Si falta uno, la
+  ronda termina ahí, sin costo.
+- **Un trabajo cancelado o muerto** no deja la marca bloqueada: la siguiente lectura o petición cierra
+  su ronda, con lo que ya tenga guardado.
+- **Cola.** Las rondas automáticas van en el carril más bajo (`nightly`): lo que pide un dueño se toma
+  antes. Las que ya empezaron ocupan sus cupos hasta terminar (hasta 7 de 10 si nadie esperaba).
 - **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
   descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.
 - **Palabras.** SISVIS-003 dejó pasar «Cien por ciento fruta». Una etiqueta o una cinta que diga de qué
   está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
-  haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo.
+  haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo («Apto para
+  celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión con Haiku
+  de m-25042550 (`style_check`), una llamada por candidata. Si encuentra algo que el dueño no dijo, o no
+  contesta, la candidata no se muestra. Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de
+  los US$0,50 y se anota antes de pedirla, así que nunca se pide dos veces.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
   `reviewed_photos` de quien la pide. El código no detecta textos ni caras sobre el producto.
   Si el dueño confirma fotos (`photo_ids`), la primera es la principal y no se usa ninguna otra; las
-  rondas siguientes repiten las ya miradas mientras sigan en productos activos.
+  rondas siguientes repiten las ya miradas mientras sigan en productos activos. Sin ninguna, solo
+  sirven las que tienen recorte aprobado; si tampoco hay, se le pide que elija una
+  (`MissingMinimum.choose_photo`). Una foto que nadie miró no se usa nunca.
 - **Biblioteca.** Cada propuesta se compila con `LIBRARY_VERSION` y guarda esa versión. El control
   sobre la pieza dibujada (§2.3) descarta la candidata antes de que el dueño la vea.
 - **Con estilo activo no hay ronda automática**: se niega al pedirla y otra vez antes de pagar.

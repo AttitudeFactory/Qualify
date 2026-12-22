@@ -6,6 +6,7 @@ stubs of the offline tests."""
 from __future__ import annotations
 
 import threading
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -34,6 +35,10 @@ pytestmark = pytest.mark.db
 
 TENANT = UUID("a0000000-0000-4000-8000-000025042555")
 OTHER = UUID("b0000000-0000-4000-8000-000025042555")
+#: the call and the four checks
+COST = offline.CALL_USD + 4 * offline.CHECK_USD
+#: a brand's monthly spend is kept in cents
+CENTS = Decimal("0.23")
 REPO = br.PostgresRoundRepository()
 
 
@@ -133,7 +138,11 @@ def _service(on: bool = True) -> br.BrandStyleRounds:
 
 
 def _ask(brand: UUID, key: str | None = None) -> br.StyleRound:
-    return _service().request_more(TENANT, brand, request_key=key or str(uuid4()), user_id=None)
+    """With every photo of the business confirmed."""
+    photos = [UUID(p.media_id) for p in samples.read_material(TENANT, brand).photos]
+    return _service().request_more(
+        TENANT, brand, request_key=key or str(uuid4()), user_id=None, photo_ids=photos
+    )
 
 
 def test_only_the_photos_of_the_brands_active_products_can_be_confirmed(brand: UUID) -> None:
@@ -158,6 +167,7 @@ class Stand:
 
     def __init__(self) -> None:
         self.claude, self.render = offline.Claude(), offline.Render()
+        self.checker = offline.Checker()
         self.objects = offline.Objects()
         self.claude.answer = [self._fresh(n) for n in range(1, 5)]
         self.executor = ai.BrandStyleRoundExecutor(
@@ -166,6 +176,7 @@ class Stand:
             ledger=ai.PostgresRoundLedger(),
             budget=lambda _t, _b: None,
             claude_client=lambda _key: self.claude,
+            check_client=lambda _key: self.checker,
             draw=self.render,
             claude_key=lambda: "test",
             enabled=lambda _t: True,
@@ -214,6 +225,8 @@ def _no_jobs_left() -> None:
             ),
             {"t": TENANT},
         )
+    later = datetime.now(UTC) + timedelta(hours=1)
+    PostgresQueueStore().recover(now=later, tenant_ids=(TENANT,))  # and no slot held
 
 
 def test_what_a_round_reads_of_a_business(brand: UUID) -> None:
@@ -237,7 +250,7 @@ def test_a_round_goes_through_the_real_worker(brand: UUID) -> None:
     stand, asked = Stand(), _ask(brand)
     done = stand.work(asked)
     assert (done.status, len(done.accepted), done.discarded) == ("ready", 4, ())
-    assert done.finished_at is not None and done.cost_usd == Decimal("0.228000")
+    assert done.finished_at is not None and done.cost_usd == COST
     where = {"r": asked.id}
     stored = "SELECT count(*) FROM brand_style_versions WHERE round_id = :r"
     assert _count(f"{stored} AND origin = 'ai_proposal' AND model_id = 'claude-opus-5-5'", **where)
@@ -306,12 +319,168 @@ def test_a_crash_keeps_what_was_settled(brand: UUID) -> None:
         brand_style_round_id=asked.id,
     )
     task = stand.executor.submit(job)
+    stand.executor.poll(job, task)  # its words
     stand.executor.poll(job, task)
     half = REPO.get(TENANT, asked.id)
     assert half is not None and [a.n for a in half.accepted] == [1] and half.is_open
     REPO.note_accepted(TENANT, asked.id, half.accepted[0])  # noted twice: written once
     done = stand.work(asked)
     assert [a.n for a in done.accepted] == [1, 2, 3, 4] and len(stand.claude.calls) == 1
+    assert len(stand.checker.calls) == 4 and done.cost_usd == COST
+
+
+def _config(brand: UUID) -> None:
+    with tenant_session(TENANT) as session:
+        session.add(
+            orm.CreativeEngineConfig(
+                tenant_id=TENANT, brand_id=brand, monthly_budget_cap_usd=Decimal(20)
+            )
+        )
+
+
+def _spent(brand: UUID) -> Decimal:
+    with tenant_session(TENANT) as session:
+        return session.scalar(
+            select(orm.CreativeEngineConfig.budget_spent_usd).where(
+                orm.CreativeEngineConfig.brand_id == brand
+            )
+        )
+
+
+def test_the_checks_are_booked_once_at_what_they_cost(brand: UUID) -> None:
+    _config(brand)
+    done = Stand().work(_ask(brand))
+    assert _spent(brand) == CENTS and done.cost_usd == COST
+    events = "SELECT count(*) FROM creative_usage_events WHERE brand_id = :b AND unit = :u"
+    assert _count(events, b=brand, u="brand_style_check") == 4
+    assert _count(events, b=brand, u="brand_style_round") == 1
+    ledger = ai.PostgresRoundLedger()
+    assert not ledger.hold_check(done, 1, occurred_at=done.created_at)
+    lost = f"brand-style-check:{done.id}:1"
+    rows = "SELECT count(*) FROM consumption_ledger WHERE idempotency_key = :k"
+    assert _count(rows, k=lost) == 0  # the interceptor books the answered ones
+    for _ in range(2):
+        ledger.settle_check(done, 1, ai.LOST_CHECK)
+    assert _spent(brand) == CENTS + ai.CHECK_CAP_USD
+    assert _count(rows, k=lost) == 1
+
+
+def test_a_database_error_after_paying_is_booked_once_by_the_next_claim(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _config(brand)
+    stand, asked = Stand(), _ask(brand)
+    with monkeypatch.context() as broken:
+        broken.setattr(ai.PostgresRoundLedger, "record", lambda *_a, **_k: 1 / 0)
+        left = stand.work(asked)
+    assert left.is_open and left.cost_usd == 0 == _spent(brand) and len(stand.claude.calls) == 1
+    ran_out = datetime.now(UTC) + timedelta(hours=1)
+    PostgresQueueStore().recover(now=ran_out, tenant_ids=(TENANT,))
+    done = stand.work(asked)
+    assert done.status == "ready" and len(stand.claude.calls) == 1
+    assert _spent(brand) == CENTS and done.cost_usd == COST
+
+
+def test_a_cancelled_job_releases_its_round(brand: UUID) -> None:
+    one = _ask(brand)
+    assert REPO.dead(TENANT, brand) == []
+    job = "SELECT id FROM creative_jobs WHERE brand_style_round_id = :r"
+    with tenant_session(TENANT) as session:
+        job_id = session.execute(text(job), {"r": one.id}).scalar_one()
+        assert job_queue.cancel_job(session, job_id)
+    assert REPO.dead(OTHER, brand) == []
+    options = _service().options(TENANT, brand)
+    assert options.preparing is None and options.failed is not None
+    assert (options.failed.fail_reason, options.rounds_left) == (br.NOT_STARTED, 3)
+    assert _ask(brand).id != one.id
+
+
+def test_a_dead_job_of_a_paid_round_books_its_quote_once(brand: UUID) -> None:
+    _config(brand)
+    one = _ask(brand)
+    REPO.start_request(TENANT, one.id, at=one.created_at, quoted_usd=Decimal("0.44"))
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text("UPDATE creative_jobs SET status = 'failed' WHERE brand_style_round_id = :r"),
+            {"r": one.id},
+        )
+    for _ in range(2):
+        failed = _service().options(TENANT, brand).failed
+    assert failed is not None and failed.fail_reason == br.UNCERTAIN
+    assert failed.cost_usd == Decimal("0.44") == _spent(brand)
+
+
+def test_what_an_owner_asked_for_goes_before_an_automatic_round(brand: UUID) -> None:
+    photos = [UUID(p.media_id) for p in samples.read_material(TENANT, brand).photos]
+    automatic = _service().request_automatic(TENANT, brand, reviewed_photos=photos)
+    other = _brand()
+    _product(other, "Galletas", 0)
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text(
+                "INSERT INTO brand_kits (tenant_id, brand_id, tone_axes, logo_asset_key) "
+                "VALUES (:t, :b, '{}'::jsonb, 'k')"
+            ),
+            {"t": TENANT, "b": other},
+        )
+    asked = _ask(other)
+    store, pool = PostgresQueueStore(), job_queue.SEEDREAM_PRO_POOL
+    first = store.claim_fair(
+        vendor_model=pool,
+        size=4,
+        worker_id="w",
+        lease=timedelta(minutes=5),
+        now=datetime.now(UTC),
+        tenant_ids=(TENANT,),
+    )
+    assert first is not None
+    row = store.load(first)
+    assert row is not None and row.brand_style_round_id == asked.id != automatic.id
+    lane = "SELECT count(*) FROM creative_jobs WHERE brand_style_round_id = :r AND lane = :l"
+    assert _count(lane, r=automatic.id, l="nightly") == 1 == _count(lane, r=asked.id, l="immediate")
+
+
+CUTOUT_STATUSES = ("pending", "ready", "failed", "rejected", "retired", "approved")
+
+
+def _cutout(brand: UUID, media: UUID, status: str) -> None:
+    """The photo's only cutout, in this status."""
+    cutout = uuid4()
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text(
+                "INSERT INTO product_media_cutouts (id, tenant_id, brand_id, source_media_id, "
+                "source_object_key, version, method, key_color, trigger, status, object_key, "
+                "model_id, prompt_version, pipeline_version, pricing_table_version, quoted_usd, "
+                "request_key, approved_at) VALUES (:id, :t, :b, :m, 'k', 1, 'seedream_key', "
+                "'green', 'owner', :s, :key, 'm', 'p', 'p', 'v11', 0, :rk, "
+                "CASE WHEN :s = 'approved' THEN now() END)"
+            ),
+            {
+                "id": cutout,
+                "t": TENANT,
+                "b": brand,
+                "m": media,
+                "s": status,
+                "key": f"seasonal/{TENANT}/{brand}/recortes/{cutout}-1.webp",
+                "rk": str(cutout),
+            },
+        )
+
+
+@pytest.mark.parametrize("status", CUTOUT_STATUSES)
+def test_only_an_approved_cutout_counts(brand: UUID, status: str) -> None:
+    media = UUID(samples.read_material(TENANT, brand).photos[0].media_id)
+    _cutout(brand, media, status)
+    approved = status == "approved"
+    assert (samples.read_material(TENANT, brand).photos[0].cut is not None) is approved
+    if approved:
+        one = _service().request_more(TENANT, brand, request_key=str(uuid4()), user_id=None)
+        assert {p.media_id for p in one.inputs.photos.values()} == {str(media)}
+        return
+    with pytest.raises(br.MissingMinimum) as refused:
+        _service().request_more(TENANT, brand, request_key=str(uuid4()), user_id=None)
+    assert refused.value.choose_photo
 
 
 def test_two_requests_at_once_give_one_round(brand: UUID) -> None:
@@ -372,7 +541,7 @@ def test_the_money_is_booked_once(brand: UUID) -> None:
             )
         )
     one, ledger = _ask(brand), ai.PostgresRoundLedger()
-    lost = {"cost_usd": Decimal("0.44"), "occurred_at": one.created_at, "usage": None}
+    lost = {"cost_usd": Decimal("0.44"), "occurred_at": one.created_at, "answer": None}
     assert ledger.record(one, **lost) is True
     assert ledger.record(one, **lost) is False
     with tenant_session(TENANT) as session:

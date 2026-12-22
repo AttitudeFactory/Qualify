@@ -478,10 +478,12 @@ def enqueue_brand_style_round_job(
     round_id: UUID,
     pricing_version: str,
     pipeline_version: str,
+    automatic: bool = False,
 ) -> Enqueued:
     """Queue the ONE job of a round of brand styles (m-25042555), inside the transaction that
     inserts the round — once: `uq_creative_jobs_brand_style_round` makes a second call return
-    the existing job."""
+    the existing job. An `automatic` round, which nobody is waiting for, goes in the queue's
+    lowest lane: everything an owner asked for is claimed first."""
     params = {"tenant_id": tenant_id, "round": round_id}
     created = session.execute(
         text(
@@ -503,7 +505,7 @@ def enqueue_brand_style_round_job(
             "kind": KIND_BRAND_STYLE_ROUND,
             "revision": SEASONAL_JOB_REVISION,
             "vendor_model": SEEDREAM_PRO_POOL,
-            "lane": LANE_IMMEDIATE,
+            "lane": LANE_NIGHTLY if automatic else LANE_IMMEDIATE,
             "pricing_version": pricing_version,
             "pipeline_version": pipeline_version,
         },
