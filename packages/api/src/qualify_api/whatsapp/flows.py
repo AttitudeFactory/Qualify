@@ -23,7 +23,7 @@ uploaded one). The `flows` status webhook (m-25362557) is what corrects the stat
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -651,12 +651,16 @@ class FlowService:
         templates: TemplateListing,
         publish: bool = False,
         dry_run: bool = False,
+        recheck: Callable[[], None] | None = None,
     ) -> OrderFlowResult:
         """The number's order form for `spec`, at Meta and mirrored (design §1). Safe to
         re-run: one Flow per number and spec hash. Without `publish` it stays a DRAFT; with
         it, the form takes over and the previous ones are marked replaced (never deprecated
-        here). A Flow with `validation_errors` or a status that cannot be sent is returned
-        unpublished for the caller to report. `dry_run` reads the database only."""
+        here); so does a form our table held as DRAFT and Meta already publishes, finishing a
+        publish whose answer was lost. `recheck` runs under the lock, before anything
+        changes; it raises to stop a run that waited too long. A Flow with `validation_errors` or a
+        status that cannot be sent is returned unpublished for the caller to report.
+        `dry_run` reads the database only."""
         require_acting_member(tenant_id)
         ref = self._waba(tenant_id, connection_id)
         phone = ref.phone_number_row_id
@@ -693,9 +697,12 @@ class FlowService:
             return outcome(record, "existing" if record else "would_create")
 
         with self._repo.order_flow_lock(tenant_id=tenant_id, phone_number_row_id=phone):
+            if recheck is not None:
+                recheck()
             client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
             flow_json = compile_spec(spec)
             record, action = current(), "existing"
+            known_live = record is not None and record.status != "DRAFT"
             if record is None:
                 record, action = await self._create_order_flow(
                     client, tenant_id=tenant_id, ref=ref, spec=spec, flow_json=flow_json
@@ -737,7 +744,7 @@ class FlowService:
                     record = await self.publish(
                         tenant_id=tenant_id, connection_id=connection_id, flow_id=record.id
                     )
-            if publish and record.status in SENDABLE_FLOW_STATUSES:
+            if (publish or not known_live) and record.status in SENDABLE_FLOW_STATUSES:
                 self._repo.take_over(
                     tenant_id=tenant_id, flow_id=record.id, phone_number_row_id=phone
                 )
