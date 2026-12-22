@@ -74,8 +74,8 @@ jobs:
           for _ in $(seq 1 30); do
             if docker exec render node -e "fetch('http://127.0.0.1:3200/health').then(r=>r.json()).then(j=>process.exit(j.ok&&j.bundleReady?0:1)).catch(()=>process.exit(1))"; then
               docker logs render
-              docker exec render sh -c 'touch /data/renders/x /data/assets/x /app/x && [ "$(id -un)" = node ]'
-              echo "render: healthy, runs as node, its directories are writable"; exit 0
+              docker exec render sh -c 'touch /data/renders/x /data/assets/x && ! touch /app/x && [ "$(id -un)" = node ]'
+              echo "render: healthy, runs as node, writes under /data and not under /app"; exit 0
             fi
             sleep 2
           done

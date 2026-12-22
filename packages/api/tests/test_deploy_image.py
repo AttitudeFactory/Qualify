@@ -81,6 +81,8 @@ def test_render_image_does_not_store_its_files_twice() -> None:
     # m-25381468: `chown -R /app` duplicated 1.45 GB and webpack's cache added 676 MB.
     steps = _steps(RENDER_DOCKERFILE)
     assert not any(re.search(r"chown (-R|--recursive)\b", step) for step in steps)
+    # The service runs as `node` but only writes under /data: /app stays root's.
+    assert not any(re.search(r"--chown|chown [^&;]*\s/app\b", step) for step in steps)
     bundle = [step for step in steps if "remotion bundle" in step]
     assert len(bundle) == 1 and "--bundle-cache=false" in bundle[0]
 
