@@ -33,7 +33,7 @@
 # (skipped by `rollback`) -> `up -d` (only if migrate exited 0) -> /opt/qualify/current ->
 # render healthy (when on) -> health checks. A failure BEFORE `up` (pull, bundle, migrate) exits
 # non-zero with the running stack and `current` untouched, and discards what it brought (the
-# requested sha's images, its staging and release dirs). After `up` the new release is
+# images it pulled, its staging and release dirs). After `up` the new release is
 # live and `current` points at it — so `dc` commands match what runs — and a failed health
 # check exits non-zero: recover by deploying (or rolling back to) the previous sha.
 set -euo pipefail
@@ -135,12 +135,13 @@ fi
 prune_leftovers
 echo "    disk: $(disk_usage)"
 
-# Nothing to download (a rollback to the previous release) needs no free space.
-local_images=true
+# The images this run will download. None (a rollback to the previous release) needs no free
+# space; on a failure they, and only they, are discarded.
+missing=()
 for image in "${images[@]}"; do
-  docker image inspect "$IMAGE_PREFIX$image:$sha" >/dev/null 2>&1 || local_images=false
+  docker image inspect "$IMAGE_PREFIX$image:$sha" >/dev/null 2>&1 || missing+=("$image")
 done
-if ! $local_images; then
+if ((${#missing[@]})); then
   min_free_gb=$(env_value QUALIFY_DEPLOY_MIN_FREE_GB)
   [[ $min_free_gb =~ ^[0-9]+$ ]] || min_free_gb=$MIN_FREE_GB
   free_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}') || free_kb=""
@@ -152,9 +153,9 @@ if ! $local_images; then
       "backups); the minimum is QUALIFY_DEPLOY_MIN_FREE_GB in $ENV_FILE"
 fi
 
-# A failure before `up` leaves no weight behind: the requested sha's images (unless it is the
-# running one; `rm` without -f spares whatever a container uses), the staging dir, and a
-# release dir made by this run — it never went live, and by mtime it would take the place of
+# A failure before `up` leaves no weight behind: the images this run pulled (unless the sha is
+# the running one; `rm` without -f spares whatever a container uses; images already on disk may
+# be the rollback copy and stay), the staging dir, and a release dir made by this run — it never went live, and by mtime it would take the place of
 # the previous release among the KEEP_IMAGES of a later deploy.
 staging=""
 new_release=""
@@ -165,7 +166,8 @@ discard_failed() {
   [[ $sha != "$running" ]] || return 0
   [[ -z $new_release ]] || rm -rf "$new_release"
   local image
-  for image in "${images[@]}"; do
+  # The `+` form: bash 3.2 calls an empty array unbound under `set -u`.
+  for image in ${missing[@]+"${missing[@]}"}; do
     docker image rm "$IMAGE_PREFIX$image:$sha" >/dev/null 2>&1
   done
 }

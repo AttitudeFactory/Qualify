@@ -291,6 +291,30 @@ def test_a_failure_before_up_discards_what_it_brought(server: Server, fail: str)
     assert (server.root / "current").resolve().name == RUNNING
 
 
+def test_a_failed_deploy_of_the_previous_sha_keeps_the_local_rollback_copy(
+    server: Server,
+) -> None:
+    before = sorted(ref for ref in server.images() if ref.endswith((OLD, RUNNING)))
+
+    result = server.run(OLD, fail="migrate")
+
+    assert result.code != 0
+    assert sorted(ref for ref in server.images() if ref.endswith((OLD, RUNNING))) == before
+    assert (server.releases / OLD).exists()
+
+
+@pytest.mark.parametrize("fail", ["qualify-deploy", "migrate"])
+def test_a_half_pulled_set_loses_only_what_this_run_pulled(server: Server, fail: str) -> None:
+    server.add_images(NEW, repos=("qualify-app",))
+
+    result = server.run(fail=fail)
+
+    assert result.code != 0
+    assert [ref for ref in server.images() if ref.endswith(NEW)] == [f"{PREFIX}qualify-app:{NEW}"]
+    assert f"docker image rm {PREFIX}qualify-web:{NEW}" in result.calls
+    assert f"docker image rm {PREFIX}qualify-app:{NEW}" not in result.calls
+
+
 def test_a_failed_deploy_does_not_cost_the_next_one_its_previous_release(server: Server) -> None:
     assert server.run("e" * 40, fail="migrate").code != 0
 
