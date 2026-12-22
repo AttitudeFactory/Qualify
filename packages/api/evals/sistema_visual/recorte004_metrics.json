@@ -1,0 +1,434 @@
+{
+ "prueba": "RECORTE-004",
+ "fecha": "2026-12-22",
+ "reglas": "docs/modelos-generativos/pruebas.md#recorte-004",
+ "juez": "uno (data-scientist-fde)",
+ "gasto_usd": "0.81",
+ "llamadas": 18,
+ "fotos": {
+  "N01": {
+   "verde_en_el_centro": 0.0,
+   "clave_regla": "verde",
+   "primero": {
+    "clave": "verde",
+    "segundos": 27.2,
+    "halo_clave": 0.0,
+    "residuo": 0.0,
+    "residuo_sin_sombra": 0.0004,
+    "sombra_quitada": 0.0053,
+    "background": [
+     5,
+     227,
+     59
+    ],
+    "coverage": 0.3904,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "control": {
+    "clave": "magenta",
+    "segundos": 32.7,
+    "halo_clave": 0.0,
+    "residuo": -0.0326,
+    "residuo_sin_sombra": -0.0239,
+    "sombra_quitada": 0.0046,
+    "background": [
+     249,
+     27,
+     204
+    ],
+    "coverage": 0.4888,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": false,
+    "fallas": "borde",
+    "gravedad": "leve",
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N02": {
+   "verde_en_el_centro": 0.0,
+   "clave_regla": "verde",
+   "primero": {
+    "clave": "verde",
+    "segundos": 29.1,
+    "halo_clave": 0.0,
+    "residuo": 0.0006,
+    "residuo_sin_sombra": 0.0012,
+    "sombra_quitada": 0.0036,
+    "background": [
+     2,
+     233,
+     28
+    ],
+    "coverage": 0.5002,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "control": {
+    "clave": "magenta",
+    "segundos": 29.0,
+    "halo_clave": 0.0,
+    "residuo": -0.0493,
+    "residuo_sin_sombra": -0.0495,
+    "sombra_quitada": 0.0022,
+    "background": [
+     253,
+     33,
+     253
+    ],
+    "coverage": 0.5314,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": false,
+    "fallas": "borde",
+    "gravedad": "leve",
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N03": {
+   "verde_en_el_centro": 0.0,
+   "clave_regla": "verde",
+   "primero": {
+    "clave": "verde",
+    "segundos": 23.1,
+    "halo_clave": 0.0,
+    "residuo": 0.0,
+    "residuo_sin_sombra": 0.0001,
+    "sombra_quitada": 0.0066,
+    "background": [
+     4,
+     229,
+     62
+    ],
+    "coverage": 0.1895,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "control": {
+    "clave": "magenta",
+    "segundos": 30.0,
+    "halo_clave": 0.0,
+    "residuo": 0.002,
+    "residuo_sin_sombra": 0.0033,
+    "sombra_quitada": 0.0082,
+    "background": [
+     253,
+     35,
+     243
+    ],
+    "coverage": 0.1848,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": false,
+    "fallas": "borde",
+    "gravedad": "notoria",
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N04": {
+   "verde_en_el_centro": 0.0,
+   "clave_regla": "verde",
+   "primero": {
+    "clave": "verde",
+    "segundos": 25.1,
+    "halo_clave": 0.0,
+    "residuo": 0.0001,
+    "residuo_sin_sombra": 0.0001,
+    "sombra_quitada": 0.0031,
+    "background": [
+     5,
+     228,
+     70
+    ],
+    "coverage": 0.1181,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "control": {
+    "clave": "magenta",
+    "segundos": 27.1,
+    "halo_clave": 0.0,
+    "residuo": 0.0147,
+    "residuo_sin_sombra": 0.057,
+    "sombra_quitada": 0.0098,
+    "background": [
+     253,
+     34,
+     239
+    ],
+    "coverage": 0.1302,
+    "salta": true,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": false,
+    "fallas": "borde",
+    "gravedad": "leve",
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N05": {
+   "verde_en_el_centro": 0.0,
+   "clave_regla": "verde",
+   "primero": {
+    "clave": "verde",
+    "segundos": 31.0,
+    "halo_clave": 0.0,
+    "residuo": 0.036,
+    "residuo_sin_sombra": 0.0357,
+    "sombra_quitada": 0.0032,
+    "background": [
+     2,
+     233,
+     37
+    ],
+    "coverage": 0.4907,
+    "salta": true,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "segundo": {
+    "clave": "magenta",
+    "segundos": 28.9,
+    "halo_clave": 0.0242,
+    "residuo": 0.2396,
+    "residuo_sin_sombra": 0.2396,
+    "sombra_quitada": 0.0,
+    "background": [
+     185,
+     140,
+     202
+    ],
+    "coverage": 0.6215,
+    "salta": true,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": false,
+    "fallas": "fondo+borde+comido",
+    "gravedad": "notoria",
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N06": {
+   "verde_en_el_centro": 0.0554,
+   "clave_regla": "magenta",
+   "primero": {
+    "clave": "magenta",
+    "segundos": 29.8,
+    "halo_clave": 0.0,
+    "residuo": -0.0173,
+    "residuo_sin_sombra": 0.0415,
+    "sombra_quitada": 0.0466,
+    "background": [
+     252,
+     47,
+     214
+    ],
+    "coverage": 0.362,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "control": {
+    "clave": "verde",
+    "segundos": 27.0,
+    "halo_clave": 0.0,
+    "residuo": -0.0539,
+    "residuo_sin_sombra": -0.0544,
+    "sombra_quitada": 0.0034,
+    "background": [
+     9,
+     232,
+     62
+    ],
+    "coverage": 0.4819,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": false,
+    "fallas": "borde",
+    "gravedad": "notoria",
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N07": {
+   "verde_en_el_centro": 0.0,
+   "clave_regla": "verde",
+   "primero": {
+    "clave": "verde",
+    "segundos": 22.8,
+    "halo_clave": 0.0,
+    "residuo": 0.5287,
+    "residuo_sin_sombra": 0.5217,
+    "sombra_quitada": 0.0063,
+    "background": [
+     1,
+     231,
+     29
+    ],
+    "coverage": 0.2728,
+    "salta": true,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "segundo": {
+    "clave": "magenta",
+    "segundos": 29.6,
+    "halo_clave": 0.0,
+    "residuo": 0.4411,
+    "residuo_sin_sombra": 0.4563,
+    "sombra_quitada": 0.0088,
+    "background": [
+     253,
+     26,
+     241
+    ],
+    "coverage": 0.2756,
+    "salta": true,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": false,
+    "fallas": "fondo+comido",
+    "gravedad": "notoria",
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N08": {
+   "verde_en_el_centro": 0.0,
+   "clave_regla": "verde",
+   "primero": {
+    "clave": "verde",
+    "segundos": 26.9,
+    "halo_clave": 0.0,
+    "residuo": 0.0067,
+    "residuo_sin_sombra": 0.007,
+    "sombra_quitada": 0.0032,
+    "background": [
+     4,
+     228,
+     37
+    ],
+    "coverage": 0.4267,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "control": {
+    "clave": "magenta",
+    "segundos": 26.3,
+    "halo_clave": 0.0,
+    "residuo": 0.0,
+    "residuo_sin_sombra": 0.0007,
+    "sombra_quitada": 0.0051,
+    "background": [
+     254,
+     17,
+     243
+    ],
+    "coverage": 0.4948,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": false,
+    "fallas": "fondo",
+    "gravedad": "notoria",
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N09": {
+   "verde_en_el_centro": 0.1206,
+   "clave_regla": "magenta",
+   "primero": {
+    "clave": "magenta",
+    "segundos": 22.9,
+    "halo_clave": 0.0,
+    "residuo": 0.0,
+    "residuo_sin_sombra": 0.0,
+    "sombra_quitada": 0.0003,
+    "background": [
+     253,
+     39,
+     252
+    ],
+    "coverage": 0.1472,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": true,
+    "fallas": null,
+    "gravedad": null,
+    "producto_cambiado_por_seedream": false
+   }
+  },
+  "N10": {
+   "verde_en_el_centro": 0.1577,
+   "clave_regla": "magenta",
+   "primero": {
+    "clave": "magenta",
+    "segundos": 20.4,
+    "halo_clave": 0.0,
+    "residuo": 0.0002,
+    "residuo_sin_sombra": 0.0003,
+    "sombra_quitada": 0.0006,
+    "background": [
+     252,
+     32,
+     246
+    ],
+    "coverage": 0.1519,
+    "salta": false,
+    "model": "dola-seedream-5-0-pro-260628",
+    "prompt_version": "recorte-foto-v2",
+    "pipeline_version": "recorte-key-1+sombra"
+   },
+   "veredicto": {
+    "pasa": true,
+    "fallas": null,
+    "gravedad": null,
+    "producto_cambiado_por_seedream": false
+   }
+  }
+ }
+}
