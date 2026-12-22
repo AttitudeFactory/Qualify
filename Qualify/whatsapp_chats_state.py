@@ -622,6 +622,7 @@ class WhatsAppChatsState(rx.State):
     _stock_checks: Any = None
     #: «Confirmar pedido» was refused: said next to the button (and on top of the chat).
     confirm_error: str = ""
+    _confirm_error_order: str | None = None
     #: m-25192038: «Pedido listo» already went out for this order → the button resends.
     order_ready_sent: bool = False
     # m-25018684: the archived orders and the wamids of the carts still on record.
@@ -889,6 +890,10 @@ class WhatsAppChatsState(rx.State):
             has_payment=self._payment_raw is not None or self._payment_unread,
             stock=self._stock_checks,
         )
+        # A refusal is about one order: gone once that order is replaced or confirmed.
+        same = self._order_raw and self._order_raw.source_message_id == self._confirm_error_order
+        if not (same and self.order.confirm_key):
+            self.confirm_error = ""
         self.payment = build_payment(
             self._payment_raw, now=now, zone=zone, agents={a.user_id: a for a in self.agents}
         )
@@ -2833,6 +2838,7 @@ class WhatsAppChatsState(rx.State):
 
     def _refuse_confirm(self) -> None:
         self.confirm_error = CONFIRM_ORDER_CHANGED
+        self._confirm_error_order = self._order_raw.source_message_id if self._order_raw else None
         self._set_banner(CONFIRM_ORDER_CHANGED, "warn")
 
     async def _act(

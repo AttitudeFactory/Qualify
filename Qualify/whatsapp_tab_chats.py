@@ -659,8 +659,6 @@ def _payment_confirm_dialog() -> rx.Component:
 def _confirm_order_block() -> rx.Component:
     """m-25379654: what will happen to the stock, then the owner's tap. Sends nothing."""
     order = S.order
-    # The chat's banner already announces it (`live=False`); here it is read by the button.
-    refused = rx.cond(S.confirm_error != "", callout(S.confirm_error, "warn", live=False))
     return rx.cond(
         order.confirm_key != "",
         rx.vstack(
@@ -674,7 +672,8 @@ def _confirm_order_block() -> rx.Component:
                 size="3",
                 min_height=T.TAP,
             ),
-            refused,
+            # The chat's banner already announces it (`live=False`).
+            rx.cond(S.confirm_error != "", callout(S.confirm_error, "warn", live=False)),
             spacing="2",
             width="100%",
             align_items="start",
@@ -682,7 +681,6 @@ def _confirm_order_block() -> rx.Component:
         rx.cond(
             order.owner_confirmed_label != "",
             rx.text(order.owner_confirmed_label, size="2", color=T.tone_color("ok", 11)),
-            refused,
         ),
     )
 

@@ -25,6 +25,7 @@ Pins:
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -1324,6 +1325,30 @@ async def test_a_stock_that_moved_while_editing_keeps_what_was_typed_and_says_th
     monkeypatch.setattr(catalog_state_module, "update_product", saves)
     await _drain(CatalogState.save_product.fn(state))
     assert updated[0]["stock_change"] == (now, 20)
+
+
+async def test_a_refused_stock_leaves_the_editor_of_another_product_alone(monkeypatch) -> None:
+    from qualify_api.catalog.service import StockChanged
+
+    first = _product(stock_qty="9")
+    state = _editor(monkeypatch, [], first)
+    second = dataclasses.replace(first, product_id=str(UUID(int=2)), name="Jugo", stock_qty="4")
+    state.products = [first, second]
+
+    def moved(*_: Any, **__: Any) -> None:
+        state.select_product(second.product_id)  # opened while the save runs,
+        state.discard_and_leave()  # by «Salir sin guardar»
+        state.set_edit_stock("5")
+        raise StockChanged("Arepa", 7)
+
+    monkeypatch.setattr(catalog_state_module, "update_product", moved)
+    state.set_edit_stock("20")
+    events = await _drain(CatalogState.save_product.fn(state))
+
+    assert state.selected_id == second.product_id
+    assert (state.edit_stock, state._stock_shown, state.edit_stock_error) == ("5", "4", "")
+    assert [p.stock_qty for p in state.products] == ["7", "4"]
+    assert "Tus disponibles de Arepa cambiaron" in str(events)
 
 
 async def test_a_stock_that_is_not_a_whole_number_is_refused(monkeypatch) -> None:

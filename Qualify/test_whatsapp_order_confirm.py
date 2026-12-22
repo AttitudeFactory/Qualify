@@ -253,6 +253,28 @@ async def test_a_card_that_changed_is_not_confirmed(gw: FakeGateway) -> None:
     )
     assert state.acting == ""
 
+    state._render_conversation()  # a refresh that still finds this order waiting
+    assert state.confirm_error == CONFIRM_ORDER_CHANGED
+
     gw.fail = None
     await _tap(state, state.order.confirm_key)
+    assert state.confirm_error == ""
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        {"source_message_id": "wamid.new"},  # another order took its place
+        {"owner_confirmed": {"at": NOW.isoformat()}},  # someone else confirmed it
+        {"source": None, "confirmable": None},
+    ],
+)
+async def test_the_refusal_goes_with_its_order(gw: FakeGateway, after: dict[str, Any]) -> None:
+    state = _state()
+    gw.fail = OrderChanged()
+    await _tap(state, state.order.confirm_key)
+    assert state.confirm_error == CONFIRM_ORDER_CHANGED
+    state._order_raw = _order(**after)
+    state._stock_checks = {"wamid.new": TRACKED}
+    state._render_conversation()
     assert state.confirm_error == ""
