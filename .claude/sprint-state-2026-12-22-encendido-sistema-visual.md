@@ -43,12 +43,12 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
 | 5 | m-25042557 elegir el estilo | ux-designer y reflex-ui-engineer (opus) | especificación lista (`eval-out/specs/m-25042557-ux.md`), dos PR; B1–B4 pedidos al generador; antes de encender: los dos PR, m-25042552, m-25192166 y B1–B4 |
-| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | corregido `c40aeb0a`, probado en navegador a 375 px; segunda revisión de código y UX en curso |
+| 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | `c40aeb0a` aprobado en código; faltan 3 ajustes antes del PR: devolver `role="alert"` (`creative_pages.py:3875`), `ClipAvatarRefused.owner_message` e `InvalidTransition` en `approve_selected` |
 | 3 | m-25382003 diseños sin cruces (títulos sobre logo o foto) | creative-engineer (opus) | construido `a85e8541`: 12 propuestas sin cruces, piezas portadas con 0 píxeles de diferencia; revisión de código y UX (opus) en curso; duda abierta: títulos solo de contorno ; UX pide 5 ajustes (`eval-out/specs/m-25382003-ux.md`), se aplican con los de código. Después: m-25382366 (logo con fondo blanco, ideal antes de encender) y m-25382368 (más historias) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
 ## Cola de correcciones (cuando se libere un cupo)
-1. m-25042551 (b), después de (a) · 2. m-25382003, al llegar su revisión de código
+1. m-25381945 (3 ajustes cortos) · 2. m-25382003, al llegar su revisión de código · 3. m-25042551 (b), después de (a)
 
 ## Preguntas para el fundador
 - m-25042545: al volver a otro estilo, ¿lo ya aprobado y programado conserva el estilo con que se hizo? (ADR 52, pregunta 6). Recomendación: sí; se construye así y el aviso lo dice.
