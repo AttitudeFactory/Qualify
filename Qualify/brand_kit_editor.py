@@ -39,6 +39,7 @@ from . import brand_rubro_vm as rubro_vm
 from .ad_enhancements_ui import ad_enhancement_permissions
 from .brand_avatar_panel import brand_avatar_card
 from .brand_logo_card import LogoCardState, editor_logo_card
+from .brand_style_choice_state import StyleChoiceState
 from .brand_style_choice_ui import style_choice_card
 from .brand_style_ui import brand_style_section
 from .catalog_vm import (
@@ -756,6 +757,8 @@ class BrandEditState(rx.State):
                 stay = self._release(visit)
         for spec in [brand_documents.notify("Sección guardada.", "ok"), *specs] if saved else stay:
             yield spec
+        if saved:  # m-25042552: the card of the styles may have something else to say
+            yield StyleChoiceState.load_card
 
     async def _write_section(
         self, form_data: dict[str, Any], visit: str

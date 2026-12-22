@@ -299,6 +299,8 @@ class StyleOptions:
     paused: bool
     #: the brand's newest round, whatever came of it: what `request_more(seen=…)` compares
     newest: UUID | None = None
+    #: the logo of the round of the newest proposals, or of the one being prepared without any
+    logo_key: str = ""
 
 
 # --- storage ------------------------------------------------------------------------------
@@ -476,13 +478,16 @@ class BrandStyleRounds:
             rounds = list(tx.rounds)
         last = rounds[-1] if rounds else None
         preparing = next((r for r in rounds if r.is_open), None)
+        proposals = tuple(self._repo.proposals(tenant_id, brand_id))
+        shown = proposals[0].round_id if proposals else preparing.id if preparing else None
         return StyleOptions(
-            proposals=tuple(self._repo.proposals(tenant_id, brand_id)),
+            proposals=proposals,
             preparing=preparing,
             failed=last if last is not None and last.problem else None,
             rounds_left=rounds_left(rounds),
             paused=preparing is None and is_paused(rounds),
             newest=last.id if last is not None else None,
+            logo_key=next((r.inputs.logo_key for r in rounds if r.id == shown), ""),
         )
 
     def failed_photos(self, tenant_id: UUID, brand_id: UUID) -> frozenset[str]:

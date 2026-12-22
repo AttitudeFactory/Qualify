@@ -28,6 +28,7 @@ import reflex as rx
 from . import catalog_cutout_provider as provider
 from . import catalog_cutout_vm as vm
 from .auth_state import AuthState
+from .brand_style_choice_vm import STARTED_BY_PHOTO
 from .catalog_cutout_vm import CutoutVM
 from .creative_provider import acting_user_id, default_brand_id
 from .process_token import PROCESS
@@ -40,6 +41,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _TOAST_MS = 5000
+#: Long enough to read where the options will be.
+_STARTED_MS = 8000
 _HISTORY_BACK = "window.history.back()"
 #: How often, and how long at most, the drawer reads again while something is cut.
 _POLL_S = 3.0
@@ -746,6 +749,9 @@ class CatalogCutoutState(rx.State):
             except Exception as exc:  # noqa: BLE001 — never stuck saving
                 logger.error("cutout decision failed: %s", type(exc).__name__)
                 error = vm.SAVE_FAILED
+        started = False
+        if label == vm.USE and result is not None:
+            started = await asyncio.to_thread(provider.start_style_round, tenant_id, brand_id)
         if not error:
             await self._reload(tenant_id, brand_id)
         watch, queue, stale = False, False, False
@@ -772,6 +778,8 @@ class CatalogCutoutState(rx.State):
                     watch = True
                 else:
                     self.ended = vm.END_APPROVED if label == vm.USE else vm.END_WHOLE
+        if started:
+            yield rx.toast.success(STARTED_BY_PHOTO, duration=_STARTED_MS)
         if stale:
             if error:  # the owner left believing it was saved
                 yield rx.toast.error(vm.SAVE_FAILED, duration=_TOAST_MS)

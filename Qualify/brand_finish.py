@@ -44,6 +44,7 @@ from qualify_api.creative.brand_kit_store import (
 from qualify_api.referentes.discovery_seed import NICHE_LABELS
 from sqlalchemy.exc import SQLAlchemyError
 
+from . import brand_style_auto
 from .auth_state import AuthState, brand_tenant_id, reload_business_logo
 from .brand_minimal_vm import MINIMAL_FLOW as _MINIMAL_FLOW
 from .connections_provider import acting_user_id
@@ -779,12 +780,15 @@ async def _write_kit(state: Any, flow: str | None, with_perks: bool) -> tuple[bo
                 await _progress_document(state, flow, completed=True) if flow is not None else None
             )
             snapshot = await snapshot_states(state, progress, with_perks=with_perks)
+        logo_before = await asyncio.to_thread(brand_style_auto.logo_before_save, *ids[:2])
         try:
             uploaded = await asyncio.to_thread(
                 persist_brand_kit, *ids, snapshot, upload_dir=rx.get_upload_dir()
             )
             async with state:
                 await _adopt_uploaded(state, ids[0], uploaded)
+            # m-25042552: a new logo may be what the first round of styles was waiting for
+            await asyncio.to_thread(brand_style_auto.after_logo_save, *ids[:2], logo_before)
         except FilesNotSaved:
             error = _FILES_FAILED
         except Exception as exc:  # the kit itself (validation, database)

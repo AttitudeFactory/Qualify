@@ -77,6 +77,9 @@ def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.S
         missing=missing,
         link=lambda key: issue_view_path(tenant_id, key, "image"),
     )
+    if not card and not active_id and options.logo_key:
+        logo = samples.read_material(tenant_id, brand_id).logo_key
+        screen = replace(screen, logo_changed=bool(logo) and logo != options.logo_key)
     if card or not (screen.kind in vm.ASKS_PHOTO or screen.kind == vm.NO_LOGO):
         return screen
     return replace(screen, needs=read_needs(tenant_id, first=first))

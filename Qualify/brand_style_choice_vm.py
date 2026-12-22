@@ -88,6 +88,14 @@ SUBTITLE_ONE: Final = (
     "Preparamos esta opción con tu logo, tus colores y tus fotos. Tócala para verla en grande."
 )
 LOAD_FAILED: Final = "No pudimos cargar tus opciones. Inténtalo de nuevo."
+#: m-25042552: the logo changed while there are options nobody chose from.
+LOGO_CHANGED: Final = (
+    "Preparamos estas opciones con tu logo anterior. Tus imágenes saldrán con el nuevo."
+)
+#: m-25042552: said when approving a cutout started the first round.
+STARTED_BY_PHOTO: Final = (
+    "Con esta foto estamos preparando opciones para tu marca. Las encuentras en Inicio."
+)
 
 WAIT_TITLE: Final = "Estamos preparando tus opciones"
 WAIT_DETAIL: Final = "Tarda unos dos minutos. Puedes salir: las encuentras aquí y en Inicio."
@@ -348,6 +356,8 @@ class Screen:
     left_note: str = ""
     #: the brand's newest round when this was read, or "" before the first
     seen: str = ""
+    #: the options on screen were prepared with another logo than today's
+    logo_changed: bool = False
     #: read for the page only, and only when it asks for what is missing
     needs: Needs | None = None
 
