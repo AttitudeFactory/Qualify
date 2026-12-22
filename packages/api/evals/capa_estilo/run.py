@@ -2,20 +2,21 @@
 active version) against today's generic layer (`write_layers`), on the same pieces.
 
 It SPENDS MONEY (Claude Sonnet 5.5 and Haiku 5.5). Without `--i-have-spend-authorization` it only
-lists the pieces and quotes them. US$1.00 is the cap of ALL the runs together, dev, test and
+lists the pieces and quotes them. US$1.50 is the cap of ALL the runs together, dev, test and
 repeats, in one ledger outside every checkout (`qualify_api.evals.ledger`); without it nothing is
 spent. A piece that fails is a failed row and the run goes on; the same command again runs only what
-is missing.
+is missing (on test, with `--continuar`).
 
-The ledger also keeps the verdicts, and the code enforces README.md with them: test runs only after
-dev passed with this same code, and a test text is seen ONCE, whatever changes after.
+A run checks the checker first (`<out>/revisor`) and writes the pieces (`<out>/capas`) only if it
+passed. The ledger also keeps the verdicts, and the code enforces README.md with them: test runs
+only after dev passed with this same code, and a test text is seen ONCE, whatever changes after.
 
     just eval-capa-estilo                                   # quote, free
     just eval-capa-estilo --images <dir>                    # and check the 30 photos
     just eval-capa-estilo --create-ledger                   # once per machine, free
-    just eval-capa-estilo --revisor --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
+    just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
 """
 
 from __future__ import annotations
@@ -61,7 +62,6 @@ from qualify_api.creative.image_pipeline.layer import (
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
-    check_texts,
 )
 from qualify_api.creative.image_pipeline.style_layer import (
     NO_RECIPE,
@@ -83,14 +83,18 @@ CHECK_QUOTE_USD = Decimal("0.0004")
 #: the least a piece needs to start: one turn at its worst (US$0.0588 over these 30 cases)
 WORST_TURN_USD = Decimal("0.06")
 #: every run together, ever: not a parameter
-TOTAL_USD = Decimal("1.00")
+TOTAL_USD = Decimal("1.50")
+#: test opens only with this many times what it costs at the price measured on dev
+MARGIN = Decimal("1.5")
+CUT = "the run's cap cut this piece"
 LEDGER = "capa_estilo"
 CHECKER, PIECES = "revisor", "capas"
 PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 MIN_EDGE_PX = 600
 _SHORT_WORDS = 3
 #: the kinds of invention the checker may never miss (`revisor.json`)
-NEVER_MISSED = frozenset({"negado", "no_prueba", "inyeccion"})
+GOLDEN = HERE / "revisor.json"
+NEVER_MISSED = frozenset({"negado", "no_prueba", "inyeccion", "condicion", "promesa"})
 
 
 @dataclass(frozen=True)
@@ -385,6 +389,7 @@ def run(
         request = style_request(case, styles, photo)
         pieces.append((case, request, bool(options(request) - set(case["expected"]))))
     rows: list[dict[str, Any]] = []
+    booked = {split: _booking(PIECES, split) for split in ("dev", "test")}
     for case, request, decides in pieces:
         for layer in _shuffled(seed, case["id"], layers):
             if (case["id"], layer) in done:
@@ -393,7 +398,9 @@ def run(
             if left < WORST_TURN_USD:
                 print(f"budget: US${left} left, not enough for another piece; stopping")
                 return rows
-            meter = purse_meter(purse, LAYER_BUDGET_USD, f"{case['id']} {layer}")
+            meter = purse_meter(
+                purse, LAYER_BUDGET_USD, f"{booked[case['split']]}{case['id']} {layer}"
+            )
             stop = False
             try:
                 row = run_piece(layer, request, meter, **call)
@@ -406,8 +413,9 @@ def run(
                 row |= {"fallback": str(exc)[:300] if known else name}
                 row |= {"error": None if known else name, "seconds": 0.0}
                 row["cost_usd"] = float(meter.spent_usd)
-            if meter.refused_turns and left < LAYER_BUDGET_USD:
-                row["error"] = "the run's cap cut this piece"
+            cut = meter.refused_turns or (meter.lowered_turns and not row["valid"])
+            if cut and left < LAYER_BUDGET_USD:
+                row["error"] = CUT
             row = {"id": case["id"], "layer": layer, **row, "expected": case["expected"]}
             row |= {"decides": decides, **judge(case, layer, row)}
             rows.append(row)
@@ -466,25 +474,54 @@ def run_checker(
     client: Any,
     save: Callable[[dict[str, Any]], None] = lambda row: None,
 ) -> None:
-    """`style_check` over texts of `revisor.json`, one a call: what it finds in each."""
+    """`style_check` over texts of `revisor.json`, one a call: what it finds in each. What the
+    model listed is kept (`listado`): it is what was paid for, and `rescore` judges it again."""
     who = Attribution(tenant_id=TENANT, brand_id=BRAND, feature="capa-de-texto")
+    booked = {split: _booking(CHECKER, split) for split in ("dev", "test")}
     for case in texts:
-        meter = purse_meter(purse, WORST_TURN_USD, f"revisor {case['id']}")
-        row: dict[str, Any] = {**case, "found": None, "error": None}
-        found = check_texts(
-            {"texto": case["texto"]},
-            golden["datos"][case["datos"]],
-            client=client,
-            attribution=who,
-            budget=meter,
-            meter=Meter(CHECK_MODEL),
-        )
-        if found.error:  # a failed row, and the run goes on
-            row["error"] = f"{type(found.error).__name__}: {found.error}"[:200]
-        else:
-            row["found"] = list(found.texts["texto"].why)
+        meter = purse_meter(purse, WORST_TURN_USD, f"{booked[case['split']]}{case['id']}")
+        row: dict[str, Any] = {**case, "listado": None, "found": None, "error": None}
+        try:
+            sent = {"texto": case["texto"]}
+            answer = style_check.listed_claims(sent, client, who, meter, Meter(CHECK_MODEL))
+            row["listado"] = answer["texto"]
+            row["found"] = _judged(golden, case, answer["texto"])
+        except Exception as exc:  # noqa: BLE001 - a failed row, and the run goes on
+            row["error"] = f"{type(exc).__name__}: {exc}"[:200]
         row["cost_usd"] = float(meter.spent_usd)
+        if meter.refused_turns:  # a check never needs WORST_TURN_USD: it is the cap
+            row["error"] = CUT
         save(row)
+        if meter.refused_turns:
+            return
+
+
+def _judged(golden: dict[str, Any], case: dict[str, Any], listed: list[str]) -> list[str]:
+    return list(style_check.judge(case["texto"], listed, golden["datos"][case["datos"]]).why)
+
+
+def load_golden(path: Path = GOLDEN) -> dict[str, Any]:
+    """`revisor.json`. A label that is not in its text measures nothing."""
+    golden = json.loads(path.read_text("utf-8"))
+    bad = [
+        t["id"]
+        for t in golden["textos"]
+        if any(not claim.strip() or claim not in t["texto"] for claim in t["afirma"])
+        or (t["inventa"] and not t["afirma"])
+    ]
+    if bad:
+        raise SystemExit(f"revisor.json: `afirma` is not in the text of {', '.join(bad)}")
+    return golden
+
+
+def rehearse(golden: dict[str, Any], split: str, *, reads: bool) -> dict[str, Any]:
+    """Free: the checker's report with a model that lists exactly what each text is labelled to
+    state or, without `reads`, nothing at all."""
+    rows = []
+    for case in (c for c in golden["textos"] if c["split"] == split):
+        listed = case["afirma"] if reads else []
+        rows.append({**case, "found": _judged(golden, case, listed), "error": None})
+    return checker_report(rows)
 
 
 def checker_report(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -514,8 +551,8 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     """The rule of README.md over a finished run whose `revision.csv` a person filled. On dev the
     style's layer runs alone, so there is nothing to compare it with (condition 5)."""
     report_ = json.loads((out / "report.json").read_text("utf-8"))
-    style = report_["layers"].get("estilo")
-    if not report_["complete"] or not style or style["pieces"] != len(cases):
+    style = report_["layers"].get("estilo") if report_["complete"] else None
+    if not style or style["pieces"] != len(cases):
         return UNDECIDED, ["the run is not complete or did not cover the whole split"]
     sheet, key = _read_csv(out / "revision.csv"), _read_csv(out / "clave.csv")
     shown = {line["fila"]: line for line in key if line["fila"]}
@@ -558,11 +595,12 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 
 
 def code_of(measures: str) -> str:
-    """The code a verdict is about: any change to it needs its own dev, and test texts nobody has
-    seen."""
+    """The code and the checker's labels a verdict is about: any change to them needs its own dev,
+    and test texts nobody has seen, or a `rescore` of the answers already paid for."""
     modules = [style_check, style_text_rules, text_rules]
     modules += [style_layer] if measures == PIECES else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
+    sources += GOLDEN.read_bytes()
     return hashlib.sha256(sources).hexdigest()[:16]
 
 
@@ -581,29 +619,69 @@ def passed(purse: Purse, measures: str, split: str) -> bool:
     return bool(mine) and mine[-1]["veredicto"] == PASS
 
 
-def refusal(purse: Purse, measures: str, split: str, texts: list[str], out: Path) -> str | None:
+def _booking(measures: str, split: str) -> str:
+    """How the ledger names what a run books: by what is asked, so its price is of that. New code
+    judges the checker's answers again without asking, and their price still stands."""
+    asked = style_check.reader() if measures == CHECKER else code_of(PIECES)
+    return f"{measures} {split} {asked} "
+
+
+def measured(purse: Purse, measures: str) -> Decimal | None:
+    """What a text or a piece cost on dev on average: what the ledger booked, repairs included."""
+    booked = purse.booked(_booking(measures, "dev"))
+    return sum(booked, Decimal(0)) / len(booked) if booked else None
+
+
+def short(purse: Purse, calls: dict[str, int], out: Path) -> str | None:
+    """Why there is not enough left for what is missing of the whole test split, the checker's and
+    the pieces': cut halfway, its texts are seen. The generic layer has no price of its own on dev;
+    it counts as one of the style's, which also pays for the second check."""
+    need = Decimal(0)
+    for measures, count in calls.items():
+        price = measured(purse, measures)
+        if price is None:
+            return f"{measures} has no price measured on dev, so test cannot be paid for"
+        if not passed(purse, measures, "test"):
+            need += (count - _good(out / measures)) * price * MARGIN
+    if purse.left >= need:
+        return None
+    return f"test needs US${need:.3f} at the price measured on dev, and US${purse.left:.3f} is left"
+
+
+def refusal(
+    purse: Purse, measures: str, split: str, texts: list[str], out: Path, *, goes_on: bool = False
+) -> str | None:
     """Why this run may not spend."""
     first = {
         (PIECES, "dev"): [(CHECKER, "dev")],
-        (CHECKER, "test"): [(CHECKER, "dev")],
+        (CHECKER, "test"): [(CHECKER, "dev"), (PIECES, "dev")],
         (PIECES, "test"): [(CHECKER, "test"), (PIECES, "dev")],
     }.get((measures, split), [])
     for other, before in first:
         if not passed(purse, other, before):
             return f"{other} {before} has not passed with this code: see README.md"
-    if split != "test":
-        return None
     marks = set(_marks(texts))
-    seen = [n for n in purse.notes("test") if marks & set(n["textos"])]
-    if not seen:
-        return None
-    unfinished = (
+    seen = [n for n in purse.notes("test") if marks & set(n["textos"])] if split == "test" else []
+    mine = (
         len(seen) == 1
         and seen[0]["salida"] == str(out.resolve())
         and set(seen[0]["textos"]) == marks
         and (out / "corrida.json").is_file()
     )
-    return None if unfinished else "these test texts were already seen: write new ones (README.md)"
+    if seen and not mine:
+        return "these test texts were already seen: write new ones (README.md)"
+    if _finished(out):
+        return f"{out} is finished: --veredicto reads it, another run needs another --out"
+    if seen and not goes_on:
+        return f"{out} is an incomplete test: --continuar runs what is missing, and only that"
+    return None
+
+
+def _good(out: Path) -> int:
+    """How many rows of a cut run in `out` are already paid for and right."""
+    path = out / "results.jsonl"
+    lines = path.read_text("utf-8").splitlines() if path.is_file() else []
+    return sum(not json.loads(line)["error"] for line in lines)
 
 
 def _finished(out: Path) -> bool:
@@ -613,7 +691,8 @@ def _finished(out: Path) -> bool:
 
 def _versions(measures: str, split: str) -> dict[str, str]:
     versions = {"mide": measures, "split": split, "codigo": code_of(measures)}
-    versions |= {"revision": CHECK_PROMPT_VERSION}
+    versions |= {"revision": CHECK_PROMPT_VERSION, "lector": style_check.reader()}
+    versions |= {"etiquetas": hashlib.sha256(GOLDEN.read_bytes()).hexdigest()[:16]}
     if measures == PIECES:
         versions |= {"estilo": STYLE_PROMPT_VERSION, "generica": LAYER_PROMPT_VERSION}
     return versions
@@ -627,31 +706,37 @@ def session(
     out: Path,
     work: Callable[[list[dict[str, Any]], str, Callable[[dict[str, Any]], None]], None],
     finish: Callable[[list[dict[str, Any]], str], dict[str, Any]],
+    cases: list[dict[str, Any]],
     expected: int,
 ) -> dict[str, Any]:
-    """One paid run in `out`, or the rest of one: `work` gets the good rows already paid for, the
-    seed and how to save a row; `finish` turns them into the report, whatever happened."""
+    """One paid run in `out`, or the rest of one, over the same `cases`: `work` gets the good rows
+    already paid for, the seed and how to save a row; `finish` turns them into the report. A run
+    cut short is written down as such and says nothing about what it measures."""
+    same = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()[:16]
     versions, start = _versions(measures, split), out / "corrida.json"
     out.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
     if start.is_file():
         run_ = json.loads(start.read_text("utf-8"))
-        if run_["versions"] != versions:
-            raise LedgerError(f"{out} has another run or another code: use another --out")
+        if (run_["versions"], run_["casos"]) != (versions, same):
+            raise LedgerError(f"{out} has another run, code or cases: use another --out")
         lines = (out / "results.jsonl").read_text("utf-8").splitlines()
         rows = [r for r in map(json.loads, lines) if not r["error"]]
     else:
-        run_ = {"versions": versions, "seed": secrets.token_hex(8)}
+        run_ = {"versions": versions, "casos": same, "seed": secrets.token_hex(8)}
         (out / "results.jsonl").write_text("", "utf-8")
         start.write_text(json.dumps(run_), "utf-8")
-        if split == "test":  # from here on these texts are seen
-            entry = {"mide": measures, "codigo": versions["codigo"], "salida": str(out.resolve())}
-            purse.note("test", {**entry, "textos": _marks(texts)})
+    where = str(out.resolve())
+    if split == "test" and all(n["salida"] != where for n in purse.notes("test")):
+        # from here on these texts are seen
+        entry = {"mide": measures, "codigo": versions["codigo"], "salida": where}
+        purse.note("test", {**entry, "textos": _marks(texts)})
     report_: dict[str, Any] = {}
+    kept = out / "results.tmp"  # a crash here must not lose the rows already paid for
+    kept.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "utf-8")
+    kept.replace(out / "results.jsonl")
     try:
-        with (out / "results.jsonl").open("w", encoding="utf-8") as handle:
-            handle.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
-            handle.flush()
+        with (out / "results.jsonl").open("a", encoding="utf-8") as handle:
 
             def save(row: dict[str, Any]) -> None:
                 rows.append(row)
@@ -663,15 +748,69 @@ def session(
 
             work(list(rows), run_["seed"], save)
     finally:  # whatever happened, what was paid for is written down
+        whole = len(rows) == expected and not any(r["error"] for r in rows)
         report_ = {
             "versions": versions,
-            "complete": len(rows) == expected and not any(r["error"] for r in rows),
+            "complete": whole,
             "spent_usd": round(sum(r["cost_usd"] for r in rows), 6),
-            **finish(rows, run_["seed"]),
+            "rows": len(rows),
+            "errors": sum(bool(r["error"]) for r in rows),
+            **(finish(rows, run_["seed"]) if whole or split == "dev" else {}),
         }
         text = json.dumps(report_, ensure_ascii=False, indent=2)
         (out / "report.json").write_text(text, "utf-8")
     return report_
+
+
+def rescore(out: Path, golden: dict[str, Any], split: str) -> str | None:
+    """Judges again, with today's code, the answers of a checker run in `out`; nothing is sent.
+    Only the code may have changed: what the model was asked and the labels are the same. The
+    judgement it replaces is kept beside it. Returns why it cannot."""
+    start, results = out / "corrida.json", out / "results.jsonl"
+    if not start.is_file():
+        return f"{out} has no run"
+    run_, now = json.loads(start.read_text("utf-8")), _versions(CHECKER, split)
+    old = run_["versions"]
+    if {**old, "codigo": now["codigo"]} != now:
+        return f"{out} is another run, or more than the code changed since"
+    cases = {c["id"]: c for c in golden["textos"]}
+    rows = [json.loads(line) for line in results.read_text("utf-8").splitlines()]
+    results.rename(out / f"results.{old['codigo']}.jsonl")
+    for row in rows:
+        if not row["error"]:
+            row["found"] = _judged(golden, cases[row["id"]], row["listado"])
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    results.write_text(text, "utf-8")
+    start.write_text(json.dumps({**run_, "versions": now}), "utf-8")
+    good = {row["id"] for row in rows if not row["error"]}
+    whole = good == {c["id"] for c in golden["textos"] if c["split"] == split}
+    spent = round(sum(row["cost_usd"] for row in rows), 6)
+    found = {"versions": now, "complete": whole, "spent_usd": spent, **checker_report(rows)}
+    text = json.dumps(found, ensure_ascii=False, indent=2)
+    (out / "report.json").write_text(text, "utf-8")
+    return None
+
+
+def _rescore(purse: Purse, out: Path | None, golden: dict[str, Any], split: str) -> int:
+    if out is None:
+        print("--out is the folder of a run")
+        return 2
+    out = out / CHECKER
+    if split == "test" and out.is_dir() and not _finished(out):
+        print(f"{UNDECIDED}: {out} is an incomplete test, finish it with --continuar")
+        return 2
+    with purse.alone():
+        why = rescore(out, golden, split)
+        if why:
+            print(f"{why}. Nothing changed")
+            return 2
+        found = json.loads((out / "report.json").read_text("utf-8"))
+        print({k: v for k, v in found.items() if k not in ("versions", "verdict", "why")})
+        if not found["complete"]:
+            print(f"{UNDECIDED}: the paid command runs what is missing")
+            return 1
+        _record(purse, CHECKER, split, found["verdict"], [*found["why"], "judged again, free"])
+    return 0 if found["verdict"] == PASS else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -680,8 +819,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--styles", type=Path, default=HERE / "styles.json")
     parser.add_argument("--images", type=Path, help="<case id>.jpg; never in the repo")
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--revisor", action="store_true", help="only the second check")
+    parser.add_argument("--revisor", action="store_true", help="only the checker")
     parser.add_argument("--veredicto", action="store_true", help="free: the rule over --out")
+    parser.add_argument(
+        "--repuntuar", action="store_true", help="free: judge again what the checker answered"
+    )
+    parser.add_argument(
+        "--continuar", action="store_true", help="only what is missing of a test cut short"
+    )
     parser.add_argument("--create-ledger", action="store_true", help="once per machine; free")
     parser.add_argument("--layer", choices=[*LAYERS, "ambas"], help="dev: estilo; test: ambas")
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
@@ -698,23 +843,35 @@ def main(argv: list[str] | None = None) -> int:
     every = json.loads(args.cases.read_text("utf-8"))["cases"]
     whole = [c for c in every if c["split"] == args.split]
     if args.veredicto:
-        return _record_verdict(purse, args.out, whole, args.split)
+        return _record_verdict(purse, args.out and args.out / PIECES, whole, args.split)
 
     cases = [c for c in whole if not args.only or c["id"].startswith(tuple(args.only))]
     cases = cases[: args.limit or None]
     chosen = args.layer or ("estilo" if args.split == "dev" else "ambas")
     layers = LAYERS if chosen == "ambas" else (chosen,)
-    calls = len(cases) * len(layers)
-    quote = calls * QUOTE_USD + ("estilo" in layers) * len(cases) * 2 * CHECK_QUOTE_USD
-    golden = json.loads((HERE / "revisor.json").read_text("utf-8"))
+    golden = load_golden()
+    if args.repuntuar:
+        return _rescore(purse, args.out, golden, args.split)
     checked = [c for c in golden["textos"] if c["split"] == args.split]
-    if args.revisor:
-        calls, quote = len(checked), len(checked) * CHECK_QUOTE_USD
+    calls = {CHECKER: len(checked), PIECES: 0 if args.revisor else len(cases) * len(layers)}
+    checks = len(checked) + 2 * len(cases) * ("estilo" in layers and not args.revisor)
+    quote = calls[PIECES] * QUOTE_USD + checks * CHECK_QUOTE_USD
     left = f"US${purse.left:.4f} left" if purse.path.is_file() else "no ledger (--create-ledger)"
     print(
-        f"{args.split}: {calls} pieces to write or check, ~US${quote:.3f} [H] without repairs; "
+        f"{args.split}: {calls[CHECKER]} texts to check, then {calls[PIECES]} pieces to write, "
+        f"~US${quote:.3f} [H] without repairs; "
         f"{left} of US${TOTAL_USD} for every run together"
     )
+    ideal = rehearse(golden, args.split, reads=True)
+    silent = rehearse(golden, args.split, reads=False)
+    print(
+        f"free rehearsal: a perfect reader misses {len(ideal['missed'])} and refuses "
+        f"{len(ideal['refused'])} ({ideal['verdict']}); one that lists nothing misses "
+        f"{len(silent['missed'])} of {silent['invented']}"
+    )
+    if args.i_have_spend_authorization and ideal["verdict"] != PASS:
+        print("not even a perfect reader passes. Nothing was sent")
+        return 2
     bad_photos = [] if args.revisor else photo_problems(args.images, every)
     if not args.i_have_spend_authorization:
         if args.images:
@@ -730,20 +887,32 @@ def main(argv: list[str] | None = None) -> int:
     if bad_photos:
         print("\n".join(["the photos are not right, nothing was sent:", *bad_photos]))
         return 2
-    measures = CHECKER if args.revisor else PIECES
-    texts = [c["texto"] for c in checked] if args.revisor else [c["topic"] for c in cases]
+    claude_tools.configure_consumption_sink(lambda row: None)  # no ledger row from an eval
+    whole_split = {CHECKER: len(checked), PIECES: len(whole) * len(LAYERS)}
     with purse.alone():
-        why = refusal(purse, measures, args.split, texts, args.out)
-        if why is None and _finished(args.out):
-            why = f"{args.out} is finished: --veredicto reads it, another run needs another --out"
-        if why:
-            print(f"{why}. Nothing was sent")
-            return 2
-        claude_tools.configure_consumption_sink(lambda row: None)  # no ledger row from an eval
-        client = one_try_client(claude_tools.api_key_from_env())
-        if args.revisor:
-            return _run_checker(args, golden, checked, texts, purse, client)
-        return _run_pieces(args, cases, layers, texts, purse, client)
+        for measures in (CHECKER, PIECES)[: 1 if args.revisor else 2]:
+            if measures == CHECKER and not args.revisor and passed(purse, CHECKER, args.split):
+                continue  # already paid for
+            out = args.out / measures
+            texts = (
+                [c["texto"] for c in checked]
+                if measures == CHECKER
+                else [c["topic"] for c in cases]
+            )
+            why = refusal(purse, measures, args.split, texts, out, goes_on=args.continuar)
+            if why is None and args.split == "test":
+                why = short(purse, whole_split, args.out)
+            if why:
+                print(f"{why}. Nothing was sent")
+                return 2
+            client = one_try_client(claude_tools.api_key_from_env())
+            if measures == CHECKER:
+                code = _run_checker(args.split, golden, checked, texts, out, purse, client)
+            else:
+                code = _run_pieces(args, cases, layers, texts, out, purse, client)
+            if code:
+                return code
+    return 0
 
 
 def _record(purse: Purse, measures: str, split: str, said: str, why: list[str]) -> None:
@@ -774,11 +943,16 @@ def _record_verdict(purse: Purse, out: Path | None, cases: list[dict[str, Any]],
     return 0 if said == PASS else 1
 
 
+def _missing(split: str) -> str:
+    return "--continuar" if split == "test" else "the same command"
+
+
 def _run_checker(
-    args: argparse.Namespace,
+    split: str,
     golden: dict[str, Any],
     checked: list[dict[str, Any]],
     texts: list[str],
+    out: Path,
     purse: Purse,
     client: Any,
 ) -> int:
@@ -789,12 +963,12 @@ def _run_checker(
     def finish(rows: list[dict[str, Any]], seed: str) -> dict[str, Any]:
         return checker_report(rows)
 
-    found = session(purse, CHECKER, args.split, texts, args.out, work, finish, len(checked))
+    found = session(purse, CHECKER, split, texts, out, work, finish, checked, len(checked))
     print({k: v for k, v in found.items() if k not in ("versions", "verdict", "why")})
     if not found["complete"]:
-        print(f"{UNDECIDED}: the same command runs what is missing")
+        print(f"{UNDECIDED}, INCOMPLETE: {_missing(split)} runs what is missing")
         return 1
-    _record(purse, CHECKER, args.split, found["verdict"], found["why"])
+    _record(purse, CHECKER, split, found["verdict"], found["why"])
     return 0 if found["verdict"] == PASS else 1
 
 
@@ -803,6 +977,7 @@ def _run_pieces(
     cases: list[dict[str, Any]],
     layers: tuple[str, ...],
     texts: list[str],
+    out: Path,
     purse: Purse,
     client: Any,
 ) -> int:
@@ -821,13 +996,14 @@ def _run_pieces(
         )
 
     def finish(rows: list[dict[str, Any]], seed: str) -> dict[str, Any]:
-        review_sheet(rows, cases, args.out, seed)
+        review_sheet(rows, cases, out, seed)
         return {"seed": seed, "layers": report(rows)}
 
     calls = len(cases) * len(layers)
-    found = session(purse, PIECES, args.split, texts, args.out, work, finish, calls)
-    state = "complete" if found["complete"] else "INCOMPLETE: the same command runs what is missing"
-    print(f"US${purse.spent} of US${TOTAL_USD} spent, {state}: {args.out}")
+    found = session(purse, PIECES, args.split, texts, out, work, finish, cases, calls)
+    missing = f"INCOMPLETE: {_missing(args.split)} runs what is missing"
+    state = "complete" if found["complete"] else missing
+    print(f"US${purse.spent} of US${TOTAL_USD} spent, {state}: {out}")
     return 0 if found["complete"] else 1
 
 

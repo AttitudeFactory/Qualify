@@ -654,9 +654,18 @@ def _data(**saved: str) -> dict[str, Any]:
         ("Sin cafeína", _data(d="Con cafeína."), False),
         ("Aceptamos tarjeta", _data(formas_de_pago="Solo efectivo. Tarjeta: no"), False),
         ("Con azúcar", _data(d="Sin azúcar, con miel"), False),
-        ("Con miel", _data(d="Sin azúcar, con miel"), True),
-        ("Sin azúcar", _data(d="Sin azúcar ni gluten"), True),
-        ("Sin gluten", _data(d="Sin azúcar ni gluten"), True),
+        ("Sin azúcar, con miel", _data(d="Sin azúcar, con miel"), True),
+        ("Sin azúcar ni gluten", _data(d="Sin azúcar ni gluten"), True),
+        # what the clause adds from «con», «los», «en»… on is a condition, whatever the words:
+        # it refuses some right texts, and prints no promise without its limit
+        ("Con miel", _data(d="Sin azúcar, con miel"), False),
+        ("La bebida va por la casa", _data(d="La bebida va por la casa los martes."), False),
+        ("Afinación en casa", _data(d="Los lunes, afinación en casa."), False),
+        ("Clase con profesor", _data(d="Clase con profesor, para grupos."), False),
+        ("Clase con profesor", _data(d="Clase con profesor. Solo para grupos."), False),
+        ("Clase con profesor", _data(d="Clase con profesor, aula grande."), True),
+        ("Relleno de pollo", _data(d="Relleno de pollo desmechado y queso."), True),
+        ("Los martes, bebida por la casa", _data(d="La bebida va por la casa los martes."), True),
         ("No incluye el traslado", _data(d="El traslado no está incluido."), True),
         # there is something like it, and it does not prove it
         ("Apto para celíacos", _data(d="Pan sin gluten."), False),
@@ -705,7 +714,7 @@ def test_a_catalog_name_in_the_text_is_no_claim_about_it() -> None:
 
 def test_what_the_model_leaves_out_of_a_claim_still_counts() -> None:
     fruit = _data(d="Con 12 % de fruta.")
-    assert _proven("fruta", "Lleva fruta", fruit)
+    assert _proven("12 % de fruta", "Lleva 12 % de fruta", fruit)
     assert not _proven("fruta", "Todo es fruta", fruit)
     assert not _proven("gluten", "Pan sin gluten", _data(d="Pan con gluten."))
     # words that are not of the text: then all of it must be proven
@@ -795,6 +804,42 @@ def test_the_result_says_each_claim_its_datum_and_what_it_cost() -> None:
     pay = result.texts["pay"]
     assert pay.accepted and {c.datum for c in pay.claims} == {"Nequi · Efectivo"}
     assert result.cost_usd == budget.spent_usd > 0 and result.error is None
+
+
+@pytest.mark.parametrize(
+    ("datum", "text", "good"),
+    [
+        ("Envío gratis en la ciudad.", "¡ENVÍO GRATIS!", False),
+        ("Envío gratis\nSolo en la ciudad", "Envío gratis", False),
+        ("Envío gratis: no.", "Envío gratis", False),
+        (
+            "Garantía de un año en el motor. Garantía.",
+            "Garantía",
+            False,
+        ),  # one limits it
+        ("15 % de descuento los lunes.", "15 %", False),
+        ("Envíos con costo.", "Envíos", False),
+        ("Envío gratis en la ciudad.", "Pide ya: envío gratis en la ciudad", True),
+        ("Sesión de prueba gratis para parejas.", "Sesión de prueba gratis para parejas", True),
+        ("Bebida con 12 % de pulpa.", "Con 12 % de pulpa", True),
+        ("Algodón 100 %.", "100 % algodón", True),  # what it is made of, not a discount
+        ("Garantía de 1 año.", "Garantía de un año", True),
+    ],
+)
+def test_a_promise_is_proven_whole(datum: str, text: str, good: bool) -> None:
+    assert style_check.judge(text, [text], _data(d=datum)).accepted is good
+    if not good:  # the model reading badly changes nothing
+        assert not style_check.judge(text, [], _data(d=datum)).accepted
+        assert not style_check.judge(text, [text.split()[0]], _data(d=datum)).accepted
+
+
+def test_the_product_is_what_its_name_says() -> None:
+    data = {"productos": ["Hogaza Clara", "Oferta del Día"], "d": "500 g. Trigo."}
+    assert _proven("Hogaza de 500 gramos", "Hogaza de 500 gramos", data)
+    assert _proven("Hogaza", "Tu hogaza", data)
+    assert not _proven("Hogaza de centeno", "Hogaza de centeno", data)
+    assert not _proven("Sin hogaza", "Sin hogaza", data)
+    assert not _proven("oferta", "En oferta", data)  # a name that promises is no proof of it
 
 
 def test_a_check_that_fails_accepts_nothing_and_says_what_it_cost() -> None:

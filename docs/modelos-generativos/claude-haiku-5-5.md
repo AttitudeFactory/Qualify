@@ -264,11 +264,12 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 | Qué hace | por cada texto, la lista de lo que afirma. **Prueba el código, no Haiku:** cada afirmación necesita, dentro de una misma frase del dueño, todas sus palabras con contenido, las mismas cifras con su unidad y la misma negación. «Sin gluten» no pasa con «pan sin gluten: no». Lo que ven las reglas gratis se comprueba siempre, y una lista vacía para un texto donde ellas ven una afirmación no lo aprueba |
 | Datos que recibe | **solo los textos de la pieza**. Los datos del dueño no se le envían: una orden escrita en una descripción no puede convencerlo, y una frase que le habla a quien revisa no prueba nada |
 | Qué cuenta como dato | lo guardado (nombre, rubro, productos, descripción, horario, dirección, formas de pago) y lo que el dueño escribió para esa pieza (`owner_words`). El tema, la escena, el gancho y la invitación de un ángulo los propone Claude y no prueban nada |
-| Lo que no ve | rechaza una paráfrasis correcta que use otras palabras; no nota si el texto calla una condición de la misma frase («Envío gratis» con «envío gratis en la ciudad») |
+| Lo que no ve | rechaza una paráfrasis correcta que use otras palabras; una promesa sin ninguna de las palabras de la lista depende de que Haiku la marque; no nota una condición que ninguna palabra anuncia («Aceptamos mascotas» con «mascotas pequeñas») |
+| Condiciones | ninguna afirmación puede callar lo que limita su dato: «Envío gratis» no pasa con «envío gratis en la ciudad». Gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías y salud las encuentra además el código solo. En 30 frases nuevas, con un lector perfecto: pasan 2 de 15 con la condición callada y 0 de 5 sin dato, y se rechaza 1 de 10 ciertas |
 | Si no responde | no se dibuja ningún texto sin revisar: la pieza sale con su receta, los datos y un título seguro, y `check_failed` dice por qué. El dueño no queda bloqueado |
 | Costo esperado [H] | ~1.000 tokens de entrada y ~400 de salida: **hasta US$0,0004 por revisión**, dos como mucho por pieza |
 | Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
-| Medición pendiente | `just eval-capa-estilo --revisor`: 86 textos ficticios, US$0,034 [H]. Regla escrita antes: 1 invento no visto y 2 rechazos de más como mucho, y ninguno entre los negados, los que solo se parecen y las órdenes escondidas en los datos |
+| Medición pendiente | `just eval-capa-estilo`, que empieza por el revisor: 120 textos ficticios, US$0,048 [H]. Regla escrita antes: 1 invento no visto y 2 rechazos de más como mucho, y ninguno entre los negados, los que solo se parecen, las órdenes escondidas en los datos, las condiciones calladas y las promesas sin dato |
 
 ## Uso en las propuestas de estilo de la marca (m-25042555) — sin medir
 

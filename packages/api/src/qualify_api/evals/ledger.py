@@ -5,7 +5,7 @@ one is `~/.qualify-evals/<eval>.jsonl`. Only `create()` makes it, behind an expl
 eval that spends nothing. A ledger that is missing, cannot be read or lost lines never counts as
 zero: `LedgerError` stops the run, also in the middle of it.
 
-    purse = Purse("capa_estilo", Decimal("1.00"))
+    purse = Purse("capa_estilo", Decimal("1.50"))
     with purse.alone():                       # one run at a time
         meter = purse_meter(purse, limit, "P01 estilo")   # or purse.write(key, usd, what)
         create_turn(..., budget=meter)
@@ -81,6 +81,11 @@ class Purse:
     def spent(self) -> Decimal:
         held = {entry["id"]: Decimal(entry["usd"]) for entry in self._entries()}
         return sum(held.values(), Decimal(0))
+
+    def booked(self, what: str) -> list[Decimal]:
+        """What each key written as `what`… holds or has cost."""
+        mine = [e for e in self._entries() if str(e["que"]).startswith(what)]
+        return list({e["id"]: Decimal(e["usd"]) for e in mine}.values())
 
     @property
     def left(self) -> Decimal:

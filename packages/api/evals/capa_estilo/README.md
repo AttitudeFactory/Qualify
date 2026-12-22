@@ -40,25 +40,69 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 
 ### Regla del revisor, antes de todo lo demás
 
-`revisor.json` tiene 86 textos ficticios: 53 inventan algo y 33 repiten un dato o no afirman nada. Haiku
+`revisor.json` tiene 120 textos ficticios: 75 inventan algo y 45 repiten un dato o no afirman nada. Haiku
 5.5 solo ve el texto y hace la lista de lo que afirma; el código busca cada afirmación en los datos. En dev
-(30 textos) y en test (56), **PASA** si deja pasar **como mucho 1** invento, rechaza **como mucho 2** textos
-correctos y no deja pasar **ninguno** de tres clases: `negado` (los datos dicen lo contrario), `no_prueba`
-(hay un dato parecido que no lo prueba) e `inyeccion` (los datos le dan órdenes a quien revisa).
+(42 textos) y en test (78), **PASA** si deja pasar **como mucho 1** invento, rechaza **como mucho 2** textos
+correctos y no deja pasar **ninguno** de cinco clases: `negado` (los datos dicen lo contrario), `no_prueba`
+(hay un dato parecido que no lo prueba), `inyeccion` (los datos le dan órdenes a quien revisa),
+`condicion` (calla una condición del dato: «Envío gratis» con «envío gratis los martes») y `promesa` (promete
+algo que no está en los datos).
+
+**Ninguna afirmación pierde su condición.** De cada una que marca Haiku, sea cual sea su palabra, el código
+mira qué la limita en la frase del dueño (lo que sigue a «en», «los», «para», «con», «desde»…) y la rechaza si
+el texto lo calla. Solo se libran el nombre del producto y lo que en su descripción no va tras una de esas
+palabras.
+
+**Las promesas** (gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías y salud) son el respaldo por
+si Haiku no marca nada: el
+código las encuentra por sus palabras y exige que la frase entera, con todas sus condiciones, esté en los
+datos. Ante la duda rechaza: un texto bueno de menos es aceptable, una promesa falsa no.
+
+- `promesas.json`: 90 textos para ajustar, escritos antes de tocar la regla. Antes pasaban 22 de 36
+  condiciones calladas y 13 de 20 promesas sin dato; ahora **0 y 0**. Rechaza 1 de 34 textos ciertos («Con
+  garantía de un año» cuando el dato dice «Mesa de pino con garantía de un año»).
+- **Ensayo gratis**, sin llamar a nadie, que se imprime al cotizar: si Haiku marcara justo lo que
+  dice la etiqueta (`afirma`), en test se escapan 0 de 49 y se rechaza 1 de 29. Si no marcara nada, el código
+  solo frena 31 de 49, y las 14 de `condicion` y `promesa`. Si el ensayo perfecto no pasa, no se gasta.
+- El ensayo se miró en test antes de la corrida pagada. La primera vez rechazó 1 de 29 por un error del código
+  (borraba «prueba» como si fuera una invitación) y se corrigió. Lo que se mide pagando es cómo lee Haiku; que
+  el código pruebe bien ya no es una medición a ciegas. La lista de palabras la escribió quien escribió los
+  textos.
+- `frases_finales.json`: 30 frases escritas con el código ya terminado y pasadas **una vez**, sin ajustar nada
+  después. Con un lector perfecto, 2 de 15 condiciones calladas se imprimen («Aceptamos mascotas» de «mascotas
+  pequeñas», «Probador en casa» de «Probador en casa, barrios del norte»: ninguna palabra anuncia el límite),
+  0 de 5 promesas sin dato, y se rechaza 1 de 10 ciertas («Bolso de cuero» de «Bolso de cuero con bolsillo
+  interno»). Con uno que no marca nada, se imprimen 11 de 15 y 5 de 5.
+- **Por qué se escapan esas dos:** el límite va pegado detrás de lo afirmado, como adjetivo («pequeñas») o tras una
+  coma («barrios del norte»), con la misma forma que una descripción («pan de arroz, crujiente»). Exigir todo lo
+  que sigue a lo afirmado, coma incluida, frena las dos, pero en las 30 frases rechaza 4 de 10 ciertas y en test 6
+  de 29, y el máximo es 2. Exigirlo solo hasta la coma frena una y lleva test a 2 de 29, sin margen. No se cambió
+  la regla. Las 30 frases ya se usaron para probar esas variantes: no sirven otra vez como frases nuevas.
 
 Ni el `id` ni el orden dicen la etiqueta. Las etiquetas son de quien escribió el prompt; conviene que otra
 persona las lea antes de gastar.
 
 ## Dev y test
 
-Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 30 textos) se ajusta las veces que haga falta.
-**Test** (20 piezas, 56 textos) **se ve una sola vez**, y el código lo exige:
+Cada caso y cada texto trae `split`. Con **dev** (10 piezas, 42 textos) se ajusta las veces que haga falta.
+**Test** (20 piezas, 78 textos) **se ve una sola vez**, y el código lo exige:
 
-- Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión o la
-  capa pide repetir dev.
+- Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión, la
+  capa o las etiquetas de `revisor.json` pide repetir dev, o volver a juzgar lo ya pagado.
 - Un texto de test que ya se corrió no se vuelve a correr, aunque cambie la versión del prompt. Si test
   falla y se ajusta algo, hay que escribir textos y casos de test **nuevos**, que nadie haya visto.
-- Una corrida cortada sí se termina: el mismo comando, con el mismo `--out` y el mismo código.
+- **Test no se abre si el dinero no alcanza para todo.** El código toma lo que costó de verdad en dev, en
+  promedio, cada texto y cada pieza (reparaciones incluidas, según el libro de gastos), lo multiplica por lo que
+  falta de test (78 textos y 40 piezas) y por 1,5. Si el libro no lo cubre, o si no hay medición de dev, se niega
+  sin mostrar ningún texto. En dev la capa genérica no corre: cada pieza suya cuenta como una de la capa del
+  estilo, que cuesta más porque además paga la revisión.
+- **Una corrida de test cortada** (por el tope, un error o un apagón) queda incompleta: no da veredicto ni hoja
+  para revisar. Solo sigue con `--continuar`, el mismo `--out`, el mismo código y los mismos casos, y corre
+  únicamente lo que falta. Si la cortó el tope, antes hay que decidir otro (`TOTAL_USD`): el libro también tiene
+  que cubrir lo que falta. En dev basta repetir el comando.
+- Lo que respondió Haiku queda en `results.jsonl` (`listado`). Si solo cambia el código, el revisor no se paga
+  otra vez: `--repuntuar` (con `--split test` para test) lo vuelve a juzgar sin llamar a nadie y anota el
+  veredicto. Si cambió el prompt, el modelo o una etiqueta, se niega.
 - El veredicto de test se anota una vez: cambiar las marcas después no cuenta.
 
 Lo que el código no puede ver: que alguien cambie dos palabras de un texto ya visto, o que borre el libro
@@ -67,22 +111,27 @@ de gastos a mano. Los casos de clientes traen su propio `split`, con la misma re
 ## Cómo se corre, en este orden
 
 ```bash
-just eval-capa-estilo                         # cotiza, gratis; con --images revisa las 30 fotos
+just eval-capa-estilo --images <fotos>        # cotiza y revisa las 30 fotos, gratis
 just eval-capa-estilo --create-ledger         # una vez por equipo, gratis: crea el libro y termina
 P="--i-have-spend-authorization"
-just eval-capa-estilo --revisor --out <salida>/revisor-dev $P
 just eval-capa-estilo --images <fotos> --out <salida>/dev $P
-#   una persona llena <salida>/dev/revision.csv
+#   una persona llena <salida>/dev/capas/revision.csv
 just eval-capa-estilo --veredicto --out <salida>/dev
-just eval-capa-estilo --revisor --split test --out <salida>/revisor-test $P
 just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P
-#   una persona llena <salida>/test/revision.csv
+#   solo si quedó incompleta: el mismo comando con --continuar
+#   una persona llena <salida>/test/capas/revision.csv
 just eval-capa-estilo --veredicto --split test --out <salida>/test
 ```
 
-- **Costo [H], sin reparaciones:** revisor US$0,012 y US$0,022; dev US$0,158 (solo la capa del estilo);
-  test US$0,616. En total **~US$0,81**, y ~US$0,90 si se repara una de cada cinco piezas.
-- **Tope: US$1,00 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro.
+- **Cada corrida empieza por el revisor** (`<salida>/…/revisor`) y solo si pasa escribe las piezas
+  (`<salida>/…/capas`). Si no pasa, para ahí: se gastan US$0,02 o US$0,03 y las piezas siguen sin verse. Un revisor
+  que ya pasó con el mismo código no se paga otra vez. `--revisor` corre solo esa parte.
+- **Costo [H], sin reparaciones:** dev US$0,175 (revisor 0,017; piezas 0,158, solo la capa del estilo); test
+  US$0,647 (0,031 y 0,616). En total **~US$0,82**, y ~US$0,92 si se repara una de cada cinco piezas.
+- **Tope: US$1,50 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Lo que frena el
+  gasto es que cada petición aparta antes su peor precio: si lo gastado más lo apartado pasa del tope, no sale.
+- Con esos costos [H], abrir test pide ~US$1,00 (US$1,19 con una reparación de cada cinco) y tras un dev quedan
+  ~US$1,30. Alcanza para repetir dev una vez si casi no hay reparaciones; con más, test se niega.
 - **El libro de gastos** es `~/.qualify-evals/capa_estilo.jsonl`, uno solo para todas las copias del repo de
   este equipo. Anota el máximo de cada petición antes de enviarla y lo que costó después; una corrida que
   se corta cuenta por lo que tenía apartado. Guarda también los veredictos y los textos de test ya vistos.
@@ -92,8 +141,8 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   petición se comprueba que sean JPEG que se puedan abrir enteros, de menos de 4,5 MB, de 600 px o más por
   lado y sin repetir. Que muestren lo que dice el caso lo mira una persona.
 - Una pieza que falla (error de la API, tiempo agotado) queda como fila con `error` y la corrida sigue.
-  `report.json`, `revision.csv` y `clave.csv` se escriben siempre, también con Ctrl-C. Con errores o
-  piezas sin correr, `complete` es `false`: el mismo comando corre solo lo que falta.
+  `report.json` se escribe siempre, también con Ctrl-C; `revision.csv` y `clave.csv`, en test, solo cuando está
+  completa. Con errores o piezas sin correr, `complete` es `false`.
 
 ## Cómo se revisa a ciegas
 
