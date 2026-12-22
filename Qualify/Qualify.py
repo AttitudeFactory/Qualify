@@ -29,6 +29,8 @@ from .brand_kit_editor import BrandEditState, brand_edit_index
 from .brand_minimal import BrandMinimalState, brand_minimal_index
 from .brand_style_choice_page import style_choice_index
 from .brand_style_choice_state import StyleChoiceState
+from .business_info_page import business_info_index
+from .business_info_state import BusinessInfoState
 from .business_switch import SWITCH_ROUTE
 from .business_vm import CHOOSE_ROUTE, CHOOSE_TAB_TITLE
 from .campaign_state import CampaignState
@@ -610,8 +612,19 @@ app.add_page(
         BrandConnectState.load_saved_details,
         # m-25029206: the rubro and its etiquetas as stored now, over a session's old copy
         BrandEditState.refresh_rubro,
+        # m-25017300: the card «Datos de tu negocio»
+        BusinessInfoState.load_card,
     ],
     title="Qualify · Tu marca",
+)
+
+# m-25017300: hours, address and payment methods, once for the business. The page's
+# history handler reads them (`BusinessInfoState.enter_history`).
+app.add_page(
+    business_info_index,
+    route="/brand/negocio",
+    on_load=[AuthState.require_login],
+    title="Qualify · Datos de tu negocio",
 )
 
 # m-25042557: the proposed styles of the brand, to compare and choose one. Behind

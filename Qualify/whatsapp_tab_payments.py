@@ -31,7 +31,11 @@ from .ui import (
 from .ui import tokens as T
 from .ui.steps import step_progress
 from .whatsapp_chats_vm import MAX_PHOTO_BYTES
-from .whatsapp_payments_state import _NO_SESSION, WhatsAppPaymentsState
+from .whatsapp_payments_state import (
+    _NO_SESSION,
+    BUSINESS_SCOPE,
+    WhatsAppPaymentsState,
+)
 from .whatsapp_payments_vm import (
     ADD,
     BACK,
@@ -607,10 +611,22 @@ def _flow() -> rx.Component:
     )
 
 
-def payments_tab(*, heading: bool = True) -> rx.Component:
+def payments_tab(
+    *,
+    heading: bool = True,
+    scope: str = "",
+    empty_title: str | rx.Var = EMPTY_TITLE,
+    empty_text: str | rx.Var = EMPTY_TEXT,
+) -> rx.Component:
     """The panel: the list (or its empty state), the flow and the delete dialog.
     m-25027373: on its own page (`/chats/ajustes/formas-de-pago`) the page header says
-    `TITLE` and `HELP`, so the panel leaves out its own (`heading=False`)."""
+    `TITLE` and `HELP`, so the panel leaves out its own (`heading=False`).
+
+    `scope=BUSINESS_SCOPE` (m-25017300, «Datos de tu negocio»): the methods of the
+    session's business, with or without a WhatsApp number — same rows and same flow."""
+    business = scope == BUSINESS_SCOPE
+    load = P.ensure_business_loaded if business else P.ensure_loaded
+    key = BUSINESS_SCOPE if business else WhatsAppState.selected_connection_id
     return rx.vstack(
         rx.box(display="none", on_mount=rx.call_script(_RANK_DRAG_JS)),
         # came from a chat's «Cambiar estos datos» (m-24971198): the way back to it
@@ -636,9 +652,15 @@ def payments_tab(*, heading: bool = True) -> rx.Component:
             if heading
             else []
         ),
-        rx.cond(
-            WhatsAppState.numbers.length() > 1,
-            rx.text(SAME_FOR_ALL, size="2", color=T.TEXT_MUTED),
+        *(
+            []
+            if business
+            else [
+                rx.cond(
+                    WhatsAppState.numbers.length() > 1,
+                    rx.text(SAME_FOR_ALL, size="2", color=T.TEXT_MUTED),
+                )
+            ]
         ),
         rx.cond(
             P.no_brand,
@@ -647,16 +669,14 @@ def payments_tab(*, heading: bool = True) -> rx.Component:
             rx.fragment(
                 rx.cond(
                     P.load_error != "",
-                    retry_callout(
-                        P.load_error, P.ensure_loaded, session_lost=P.load_error == _NO_SESSION
-                    ),
+                    retry_callout(P.load_error, load, session_lost=P.load_error == _NO_SESSION),
                     rx.fragment(),
                 ),
                 _incomplete_notice(),
                 # m-25249767: the list (or «no methods yet») only once it was read for
                 # the number on screen — before the first read lands, a skeleton.
                 rx.cond(
-                    P.loading | (P.loaded_for != WhatsAppState.selected_connection_id),
+                    P.loading | (P.loaded_for != key),
                     rx.cond(
                         P.load_error != "",
                         rx.fragment(),
@@ -669,7 +689,7 @@ def payments_tab(*, heading: bool = True) -> rx.Component:
                             P.load_error != "",
                             rx.fragment(),
                             card(
-                                empty_state("wallet", EMPTY_TITLE, EMPTY_TEXT, _add_button()),
+                                empty_state("wallet", empty_title, empty_text, _add_button()),
                                 padding="1rem",
                             ),
                         ),
@@ -682,5 +702,5 @@ def payments_tab(*, heading: bool = True) -> rx.Component:
         spacing="3",
         width="100%",
         align_items="start",
-        on_mount=P.ensure_loaded,
+        on_mount=load,
     )
