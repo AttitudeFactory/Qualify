@@ -36,14 +36,14 @@ producto, que no se recortan solas). Total previsto ~US$7,75.
 | 3 | m-25042551 (b) pantalla de aprobación | programador (sonnet) | en construcción (`feat/m-25042551-aprobar-recorte`, encadenada a (a)) |
 | 3 | RECORTE-005, confirmar la regla nueva (tope US$1,20) | data-scientist-fde (opus) | en curso |
 | 3 | m-25192168 medición RECORTE-004 | data-scientist-fde (opus) | **la regla no se confirmó** (8 de 10 con fondo o borde malos); reglas nuevas pasadas a m-25042551; falta confirmarlas con fotos no vistas (RECORTE-005) y PR de documentación |
-| 3 | m-25042550 Claude elige la receta | creative-engineer (opus) | construido (`feat/m-25042550-elige-receta`); revisado (opus): corregir datos inventados, caída a la capa genérica y la medición antes de gastar; corrigiendo |
-| 3 | m-25195545 SISVIS-003, propuestas con fotos de redes | data-scientist-fde (opus) | PR #1003 en rojo: llamada a Claude fuera del registro de gasto; en corrección |
+| 3 | m-25042550 Claude elige la receta y escribe los textos | creative-engineer (opus) | corregido (`feat/m-25042550-elige-receta`, `9fc184ea`); segunda revisión (opus) antes de medir (~US$0,90, tope US$1 sumando las dos partes) |
+| 3 | m-25195545 SISVIS-003, propuestas con fotos de redes | data-scientist-fde (opus) | PR #1003, corregido (`bdb20bd8`); espera CI y su turno |
 | 3 | m-25042555 propuestas | creative-engineer (opus) | espera SISVIS-003 y la migración 0202 |
 | 4 | m-25017300 datos del negocio | backend-engineer (opus) → programador | diseño listo (`eval-out/specs/`, local); espera cupo y migración 0202; orden: datos y generador, pantalla, WhatsApp |
 | 4 | m-25192166, m-25042552 | ver plan | pendiente |
 | 5 | m-25042557, m-25042561, m-25195547, m-25042560 | ver plan | pendiente |
 | 1 | m-25381945 el motivo de un «Aprobar» fallido no se ve en el teléfono | programador (sonnet) | espera cupo |
-| 5 | m-25382003 títulos sobre el logo o la foto, textos ilegibles en la biblioteca de estilos (P1, antes de encender) | creative-engineer (opus) | espera cupo |
+| 5 | m-25382003 títulos sobre el logo o la foto, textos ilegibles en la biblioteca de estilos (P1, antes de encender) | creative-engineer (opus) | en construcción (`feat/m-25382003-composicion-sin-cruces`, encadenada a m-25042547) |
 | 6 | Encender | hilo principal | pendiente; suma m-25382003 a las condiciones |
 
 ## Preguntas para el fundador
