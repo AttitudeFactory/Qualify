@@ -6,9 +6,10 @@
 `--live` (m-25379653) makes the LIVE form instead (products, prices and stock from our
 endpoint) with the questions of the number's published fixed form, which stays as the
 fallback. With `--publish` customers start getting it: NOT for a client before the security
-review (E-7, m-25379656). Nothing else turns it on. Run it again after the owner publishes
-other questions: until then customers get the fixed form. The endpoint's address is
-`QUALIFY_PUBLIC_URL`, https.
+review (E-7, m-25379656), and refused while the number has no brand or nothing on sale.
+Nothing else turns it on. Run it again after the owner publishes other questions: until then
+customers get the fixed form (publishing the same questions again resumes it by itself). The
+endpoint's address is `QUALIFY_PUBLIC_URL`, https.
 
 Calls Meta for real; a published Flow can be neither edited nor deleted, and a deprecated one
 cannot come back. `--deprecate-replaced` (m-25379647) deprecates the forms replaced 7 or more
@@ -34,6 +35,7 @@ from qualify_api.tenancy.models import Tenant
 from qualify_api.whatsapp.campaigns import PostgresCampaignRepository
 from qualify_api.whatsapp.client import WhatsAppApiError, WhatsAppClient
 from qualify_api.whatsapp.flow_builder import load_default_spec, parse_spec
+from qualify_api.whatsapp.flow_endpoint import sells_anything
 from qualify_api.whatsapp.flow_keys import FlowKeyBusy, production_flow_key_service
 from qualify_api.whatsapp.flows import (
     SENDABLE_FLOW_STATUSES,
@@ -214,6 +216,13 @@ def main(
         live = LiveEndpoint(signup_base_url(), ensure_key)
         if not live.base_url.startswith("https://"):
             print("set QUALIFY_PUBLIC_URL to the public https address", file=sys.stderr)
+            return EXIT_USAGE
+        if args.publish and not sells_anything(args.tenant, chosen[0][0]):
+            print(
+                "this number has no brand, or its brand has no product on sale (active and with "
+                "stock): customers would open an empty form; nothing done",
+                file=sys.stderr,
+            )
             return EXIT_USAGE
         spec = parse_spec(fixed.spec, limits=False)
     try:

@@ -266,10 +266,19 @@ health check de Meta.
   (tiene que ser https). Sin `--publish` queda en `DRAFT`. Volver a correrlo no crea nada nuevo; si
   cambia la dirección, crea otro Flow, porque uno publicado no se puede modificar.
   **No usar `--live --publish` con un cliente antes de E-7 (m-25379656)**: el comando no lo comprueba.
+  Con `--publish` se niega, sin llamar a Meta, si el número no tiene marca o no hay ningún producto a
+  la venta. Si la Galería se vacía después, el formulario dice «Por ahora no hay productos
+  disponibles».
 - **Si el dueño publica otras preguntas** con el modo en vivo activo, sus clientes reciben de
   inmediato el formulario fijo nuevo y el modo en vivo queda en pausa: `find_order_flow` solo manda
   el en vivo cuando su spec es idéntica a la del fijo vigente. Queda `whatsapp.flows.live_paused` en
-  el log; el operador vuelve a correr el comando para reactivarlo. El aviso al operador es de E-6.
+  el log; el operador vuelve a correr el comando para reactivarlo. Si el dueño publica otra vez las
+  mismas preguntas, el modo en vivo se reanuda solo. El aviso al operador es de E-6.
+- **Con el en vivo `THROTTLED`** (10 mensajes por hora; los demás fallan y el cliente no recibe nada)
+  se manda el fijo si está `PUBLISHED`; el en vivo limitado solo se usa si el fijo tampoco está sano.
+- **Pendiente para E-6:** con el fijo `BLOCKED` y el en vivo funcionando, el aviso del editor del menú
+  (`Qualify/whatsapp_menu_state.py`, `order_form_notice`) dice que el formulario está bloqueado, y no
+  es cierto: los clientes reciben el en vivo.
 - **Convivencia.** Cada modo reemplaza y depreca solo los suyos. El editor del dueño y las
   plantillas ven solo los fijos: el botón de una plantilla abre con `navigate`, que en un Flow en
   vivo no pediría los productos.
@@ -326,8 +335,8 @@ health check de Meta.
 ### 3.6 Si el endpoint falla
 
 - Cada negocio con modo en vivo **mantiene publicado también su formulario sin endpoint** (el
-  de §1). `find_order_flow` prefiere el `live` y cae al `none` cuando el `live` está `BLOCKED`
-  o sus preguntas ya no son las del fijo (E-4, §3.3). El cliente siempre puede
+  de §1). `find_order_flow` prefiere el `live` y cae al `none` cuando el `live` está `BLOCKED`,
+  está `THROTTLED` y el fijo no, o sus preguntas ya no son las del fijo (E-4, §3.3). El cliente siempre puede
   pedir; sin stock, como hoy.
 - Las alertas `ENDPOINT_*` dejan de ser solo log: se guardan y, al cruzar el 10 %, avisan al
   operador por el canal de devops de Lark (`DEVOPS_WEBHOOK_URL`, ya existe) y al dueño con el aviso

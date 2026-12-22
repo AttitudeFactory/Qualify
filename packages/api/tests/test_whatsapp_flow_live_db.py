@@ -97,7 +97,8 @@ def test_live_is_preferred_and_blocked_falls_back_to_the_fixed_form(world: LiveW
     assert world.sent() == (live.id, True)
     for status, expected in (
         ("BLOCKED", (fixed.id, False)),
-        ("THROTTLED", (live.id, True)),
+        ("THROTTLED", (fixed.id, False)),  # past 10 an hour the customer would get nothing
+        ("PUBLISHED", (live.id, True)),
         ("DEPRECATED", (fixed.id, False)),
     ):
         world.status_of(live, status)
@@ -108,6 +109,11 @@ def test_a_blocked_fixed_form_leaves_live_working(world: LiveWorld) -> None:
     fixed, live = world.fixed(), world.go_live()
     world.status_of(fixed, "BLOCKED")
     assert world.sent() == (live.id, True)
+    world.status_of(live, "THROTTLED")  # better than nothing
+    assert world.sent() == (live.id, True)
+    world.status_of(fixed, "THROTTLED")
+    assert world.sent() == (live.id, True)
+    world.status_of(fixed, "BLOCKED")
     world.status_of(live, "BLOCKED")
     assert world.sent() is None and not has_order_flow(world.tenant, world.phone)
 
@@ -129,6 +135,14 @@ def test_the_owner_publishing_other_questions_pauses_live_until_the_operator_run
     second_fixed = world.fixed()
     assert second_fixed.id != first_fixed.id
     assert world.sent() == (second_fixed.id, False)  # the new questions at once
+
+    # The same questions again: live resumes by itself.
+    back = world.save(_titled(edited.draft, "Hacer pedido"), edited.revision)
+    assert world.publish(back.revision).status == "published"
+    assert world.sent() == (first_live.id, True)
+    edited = world.save(_titled(edited.draft, "Tu pedido"), back.revision)
+    assert world.publish(edited.revision).status == "published"
+    assert world.sent() == (second_fixed.id, False)
 
     second_live = world.go_live()
     assert world.sent() == (second_live.id, True)

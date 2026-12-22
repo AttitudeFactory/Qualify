@@ -300,8 +300,13 @@ def test_publishing_other_questions_says_that_live_is_paused(
 
 
 def _live_cli(
-    world: World, monkeypatch: pytest.MonkeyPatch, fixed: list[FlowRecord], *args: str
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    fixed: list[FlowRecord],
+    *args: str,
+    on_sale: bool = True,
 ) -> int:
+    monkeypatch.setattr(flows_cli, "sells_anything", lambda *_: on_sale)
     monkeypatch.setattr(flows_cli, "list_order_flows", lambda *_: fixed)
     monkeypatch.setattr(flows_cli, "production_flow_key_service", lambda: _KeyService(world))
     return _cli(world, monkeypatch, 1, "--live", *args)
@@ -339,6 +344,19 @@ def test_cli_live_refuses_without_a_fallback_or_an_https_address(
     }[case]
     assert _live_cli(world, monkeypatch, forms, "--publish") == flows_cli.EXIT_USAGE
     assert world.meta.calls == calls
+
+
+def test_cli_live_is_not_published_with_nothing_on_sale(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("QUALIFY_PUBLIC_URL", "https://q.test")
+    world = World()
+    fixed = [world.run(publish=True).flow]
+    calls = list(world.meta.calls)
+    code = _live_cli(world, monkeypatch, fixed, "--publish", on_sale=False)
+    assert code == flows_cli.EXIT_USAGE and world.meta.calls == calls
+    assert "no product on sale" in capsys.readouterr().err
+    assert _live_cli(world, monkeypatch, fixed, on_sale=False) == 0  # a DRAFT reaches nobody
 
 
 def test_without_the_flag_nothing_live_is_made(monkeypatch: pytest.MonkeyPatch) -> None:

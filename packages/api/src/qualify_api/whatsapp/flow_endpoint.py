@@ -65,6 +65,7 @@ from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import and_, or_, select, text
+from sqlalchemy.orm import Session
 
 from qualify_api.catalog.models import BrandProduct, BrandProductCategory
 from qualify_api.catalog.order import order_catalog
@@ -184,6 +185,52 @@ def check_token(payload: Mapping[str, Any], *, tenant_id: UUID, app_secret: str)
 # --- what is on sale --------------------------------------------------------------------
 
 
+def products_on_sale(session: Session, brand_id: UUID | None) -> list[OfferedProduct]:
+    """The brand's active products with stock or without stock control, in the catalog's order.
+    A number without a brand matches nothing."""
+    products = [
+        OfferedProduct(
+            id=str(p.id),
+            name=p.name.strip(),
+            price=p.price_amount,
+            currency=p.price_currency,
+            stock=p.stock_qty,
+            category=p.category,
+            position=p.position,
+        )
+        for p in session.execute(
+            select(
+                BrandProduct.id,
+                BrandProduct.name,
+                BrandProduct.price_amount,
+                BrandProduct.price_currency,
+                BrandProduct.stock_qty,
+                BrandProduct.category,
+                BrandProduct.position,
+            ).where(
+                BrandProduct.brand_id == brand_id,
+                BrandProduct.is_active.is_(True),
+                or_(BrandProduct.stock_qty.is_(None), BrandProduct.stock_qty > 0),
+            )
+        )
+    ]
+    categories = session.scalars(
+        select(BrandProductCategory.name_key)
+        .where(BrandProductCategory.brand_id == brand_id)
+        .order_by(BrandProductCategory.position, BrandProductCategory.name_key)
+    ).all()
+    return order_catalog(products, categories)
+
+
+def sells_anything(tenant_id: UUID, phone_row_id: UUID) -> bool:
+    """For the operator's command: would the live form of this number offer a product now?"""
+    with tenant_session(tenant_id) as session:
+        brand_id = session.scalar(
+            select(WhatsAppPhoneNumber.brand_id).where(WhatsAppPhoneNumber.id == phone_row_id)
+        )
+        return bool(products_on_sale(session, brand_id))
+
+
 def load_offer(claims: FlowTokenClaims, phone_row_id: UUID) -> Offer:
     """Read as the token's tenant (RLS). `FlowTokenRejected` when the Flow is not one of the
     number's WABA or the number was disconnected."""
@@ -210,41 +257,10 @@ def load_offer(claims: FlowTokenClaims, phone_row_id: UUID) -> Offer:
         ).first()
         if row is None:
             raise FlowTokenRejected
-        # A number without a brand matches nothing.
-        products = [
-            OfferedProduct(
-                id=str(p.id),
-                name=p.name.strip(),
-                price=p.price_amount,
-                currency=p.price_currency,
-                stock=p.stock_qty,
-                category=p.category,
-                position=p.position,
-            )
-            for p in session.execute(
-                select(
-                    BrandProduct.id,
-                    BrandProduct.name,
-                    BrandProduct.price_amount,
-                    BrandProduct.price_currency,
-                    BrandProduct.stock_qty,
-                    BrandProduct.category,
-                    BrandProduct.position,
-                ).where(
-                    BrandProduct.brand_id == row.brand_id,
-                    BrandProduct.is_active.is_(True),
-                    or_(BrandProduct.stock_qty.is_(None), BrandProduct.stock_qty > 0),
-                )
-            )
-        ]
-        categories = session.scalars(
-            select(BrandProductCategory.name_key)
-            .where(BrandProductCategory.brand_id == row.brand_id)
-            .order_by(BrandProductCategory.position, BrandProductCategory.name_key)
-        ).all()
+        products = products_on_sale(session, row.brand_id)
     spec = load_default_spec() if row.spec is None else parse_spec(row.spec)
     keys = frozenset(f.key for screen in spec.screens for f in screen.fields)
-    return Offer(order_catalog(products, categories), keys)
+    return Offer(products, keys)
 
 
 # --- the screens ------------------------------------------------------------------------

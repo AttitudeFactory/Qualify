@@ -17,11 +17,12 @@ changes the rule in one place: `SENDABLE_FLOW_STATUSES`.
 **Live and fixed forms (m-25379653).** A number may have, besides its fixed form, a live one
 (`endpoint_mode='live'`: products, prices and stock from `flow_endpoint`). Only the operator
 makes one (`flows_cli --live`). Each mode replaces and deprecates its own forms.
-`find_order_flow` prefers the live form while it can be sent AND it has the very same `spec` as
-the current fixed one; otherwise customers get the fixed form. So when the owner publishes
-other questions they reach customers at once and live mode pauses until the operator runs the
-command again: a live form with old questions is never sent. Templates and the owner's
-editor use fixed forms only.
+`find_order_flow` prefers the live form while it is PUBLISHED AND has the very same `spec` as
+the current fixed one; a THROTTLED one (10 messages an hour, the rest fail) only when the fixed
+form is not PUBLISHED either. So when the owner publishes other questions they reach customers
+at once and live mode pauses until the operator runs the command again, or by itself until the
+owner publishes the same questions again: a live form with old questions is never sent.
+Templates and the owner's editor use fixed forms only.
 
 shortcut: nothing reads a Flow back from Meta, so if Meta accepts a call and its answer or
 our save is lost, the row lags (a DRAFT that Meta already published, a JSON older than the
@@ -808,7 +809,8 @@ class FlowService:
             ):
                 logger.warning(
                     "whatsapp.flows.live_paused tenant_id=%s phone_row_id=%s flow_id=%s: the "
-                    "owner published other questions; run wa-flow-create --live --publish",
+                    "owner published other questions; to resume, run wa-flow-create --live "
+                    "--publish",
                     f.tenant_id,
                     f.phone_number_row_id,
                     f.id,
@@ -983,7 +985,8 @@ def _order_flows(
 
 def find_order_flow(session: Session, *, phone_number_row_id: UUID) -> OrderFlowRef | None:
     """The sendable Flow of the number's business and WABA, else None: the live form when it
-    asks the same as the current fixed one (even a blocked one), else the fixed. Runs on the
+    asks the same as the current fixed one (even a blocked one), else the fixed. A THROTTLED
+    live form gives way to a PUBLISHED fixed one. Runs on the
     caller's session: under `tenant_session` RLS bounds both tables; under `webhook_worker_session`
     (BYPASSRLS) the join on the number's own `tenant_id` is what scopes it.
 
@@ -1004,7 +1007,8 @@ def find_order_flow(session: Session, *, phone_number_row_id: UUID) -> OrderFlow
     ).all()
     fixed = [r for r in rows if r.endpoint_mode == "none"]
     sendable = [r for r in rows if r.status in SENDABLE_FLOW_STATUSES]
-    row = next(
+    row = next((r for r in sendable if r.endpoint_mode == "none"), None)
+    live = next(
         (
             r
             for r in sendable
@@ -1014,7 +1018,9 @@ def find_order_flow(session: Session, *, phone_number_row_id: UUID) -> OrderFlow
             and r.spec == fixed[0].spec
         ),
         None,
-    ) or next((r for r in sendable if r.endpoint_mode == "none"), None)
+    )
+    if live and (live.status == "PUBLISHED" or row is None or row.status != "PUBLISHED"):
+        row = live
     if row is None:
         return None
     return OrderFlowRef(row.id, row.tenant_id, row.meta_flow_id, live=row.endpoint_mode == "live")
