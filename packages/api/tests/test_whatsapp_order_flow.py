@@ -76,7 +76,10 @@ class Repo:
             self.locked = False
 
     def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None:
+        mode = self.rows[flow_id].endpoint_mode
         for row in list(self.rows.values()):
+            if row.endpoint_mode != mode:
+                continue
             if row.id == flow_id:
                 self.rows[row.id] = replace(row, replaced_by_flow_id=None, replaced_at=None)
             elif row.status not in ("DRAFT", "DEPRECATED") and row.replaced_at is None:
@@ -92,6 +95,7 @@ class Meta:
         self.flows: list[FlowInfo] = []
         self.statuses: dict[str, str] = {}  # by id, for Flows the list omits
         self.calls: list[str] = []
+        self.endpoints: list[str | None] = []
         self.upload_errors: list[dict[str, Any]] = []
         self.fail: str | None = None
 
@@ -111,9 +115,12 @@ class Meta:
         self._call("get")
         return self.statuses.get(flow_id)
 
-    async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
+    async def create_flow(
+        self, waba_id: str, name: str, category: str, *, endpoint_uri: str | None = None
+    ) -> FlowCreateResult:
         await asyncio.sleep(0)  # let a concurrent run in
         self._call("create")
+        self.endpoints.append(endpoint_uri)
         self.flows.append(FlowInfo(str(len(self.flows) + 1), name, "DRAFT"))
         return FlowCreateResult(self.flows[-1].id)
 

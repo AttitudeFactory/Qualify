@@ -246,6 +246,14 @@ async def test_the_step_sends_the_published_flow_with_a_token_for_this_chat() ->
     assert world.repo.outbox == []
 
 
+@pytest.mark.parametrize(("live", "action"), [(False, "navigate"), (True, "data_exchange")])
+async def test_a_live_form_opens_through_its_endpoint(live: bool, action: str) -> None:
+    world = _World(OrderFlowRef(FLOW_ROW, TENANT, META_FLOW_ID, live=live))
+    row = await _at_the_form(world)
+    params = row["payload"]["interactive"]["action"]["parameters"]
+    assert params["flow_action"] == action and "flow_action_payload" not in params
+
+
 async def test_no_sendable_flow_hands_the_chat_to_a_person() -> None:
     world = _World(None)
     row = await _at_the_form(world)
