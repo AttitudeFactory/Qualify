@@ -45,6 +45,18 @@ CREATE_URL = "/create"
 BRAND_URL = "/brand"
 #: m-25042557: «¿Cómo se vería tu marca?», with the way back here.
 STYLE_OPTIONS_URL = with_query(BRAND_STYLE_PATH, volver="/")
+#: m-25042560: the message for a business that already creates and was never asked
+INVITE_TITLE = "Tus imágenes nuevas, con el estilo de tu marca"
+INVITE_TEXT = (
+    "Te preparamos opciones con tu logo y un producto tuyo, sin usar tus creaciones. Eliges "
+    "una y tus imágenes nuevas saldrán así, para que se reconozca tu negocio. Cuando estén "
+    "listas, te pediremos elegir antes de crear otra imagen."
+)
+INVITE_KEPT = "Lo que ya creaste, aprobaste o programaste queda igual."
+INVITE_SEE = "Ver cómo se vería"
+INVITE_CLOSE = "Entendido"
+NEEDS_LOGO = "Para empezar, falta tu logo."
+NEEDS_PHOTO = "Solo falta una foto de un producto."
 #: PASOS-4 (m-24852243): Tu marca left halfway is the first thing to finish (N2: Inicio
 #: shows what was left halfway). Only listed while the kit is unfinished; the caller
 #: passes the line with what is left (`brand_minimal_vm.brand_left_label`).
@@ -93,6 +105,7 @@ class HomeVM:
     week_needs_connection: bool = True
     #: Instagram is connected but the week counted nothing: a way out, not three zeros.
     week_quiet: bool = False
+    invite: InviteVM | None = None
 
     @property
     def steps_done(self) -> int:
@@ -285,19 +298,31 @@ def _week(counts: HomeCounts) -> list[WeekStatVM]:
     ]
 
 
+@dataclass(frozen=True)
+class InviteVM:
+    """The style message's line about what is missing ("" when nothing) and its button."""
+
+    line: str
+    button: str
+    href: str
+
+
 def build_home_vm(
     counts: HomeCounts,
     *,
     brand_done: bool = True,
     brand_label: str = BRAND_STEP_LABEL,
     style_options: int = 0,
+    invite: InviteVM | None = None,
 ) -> HomeVM:
     """``brand_done=False`` (Tu marca unfinished) puts «Termina tu marca» first, said
     as ``brand_label`` (what is left). ``style_options``: how many wait to be chosen."""
     week = _week(counts)
     nothing_counted = all(stat.value == 0 for stat in week)
     return HomeVM(
-        today=_today(counts, style_options),
+        # never the message and the style card of «Hoy tienes» together
+        today=_today(counts, 0 if invite else style_options),
+        invite=invite,
         first_steps=_first_steps(counts, brand_done=brand_done, brand_label=brand_label),
         week=week,
         week_needs_connection=nothing_counted and not counts.instagram_connected,

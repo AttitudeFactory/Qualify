@@ -25,6 +25,7 @@ from .brand_style_choice_vm import CatalogPhoto, OptionRow
 from .brand_style_photo_state import StylePhotoSteps
 from .brand_style_state import _session
 from .brand_style_vm import UNCONFIRMED
+from .tenant import tenant_uuid
 from .ui.route_history import visit_document
 from .ui.steps import settle_step
 
@@ -177,6 +178,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
 
     @rx.var
     def next_label(self) -> str:
+        if self.return_to == vm.WEEK_ROUTE:
+            return vm.BACK_TO_WEEK
         return vm.KEEP_CREATING if vm.keeps_creating(self.return_to) else vm.CREATE
 
     @rx.var
@@ -332,9 +335,12 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     async def load(self) -> AsyncIterator[rx.event.EventSpec | None]:
         """The page: on arrival, and «Reintentar»."""
         async with self:
-            signed_in = bool((await self.get_state(AuthState)).session_tenant_id)
+            tenant_id = tenant_uuid((await self.get_state(AuthState)).session_tenant_id)
+            signed_in = tenant_id is not None
             self.return_to = vm.return_path(self._query())
             self._close_gallery()  # left open by a page that was closed
+        if tenant_id is not None:  # m-25042560: seeing this page answers Inicio's message
+            await asyncio.to_thread(provider.close_invite, tenant_id)
         if not await self._load() and signed_in:
             yield rx.redirect(vm.BRAND_ROUTE, replace=True)
             return
@@ -670,7 +676,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     def go_on(self, to_brand: bool) -> rx.event.EventSpec:
         """The buttons of «Listo»: they take its place, so «atrás» never offers to choose
         again."""
-        keeps = vm.keeps_creating(self.return_to)
+        keeps = vm.keeps_creating(self.return_to) or self.return_to == vm.WEEK_ROUTE
         create = self.return_to if keeps else "/create"
         return rx.redirect(vm.BRAND_ROUTE if to_brand else create, replace=True)
 

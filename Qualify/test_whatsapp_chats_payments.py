@@ -46,6 +46,7 @@ from .whatsapp_chats_vm import (
     payment_confirm_title,
     payment_pill,
     pick_step_title,
+    strip_payment_part,
 )
 
 TENANT = UUID("a0000000-0000-4000-8000-000000955648")
@@ -209,6 +210,23 @@ def test_the_card_says_how_they_pay_and_who_confirmed() -> None:
     assert not done.can_confirm
     assert done.confirmed_line == "Pago recibido · lo confirmó Ana · 3:00\u00a0p.\u00a0m."
     assert payment_confirm_title("María G.") == "¿Ya te llegó el pago de María G.?"
+
+
+def test_a_chosen_method_without_its_data_says_what_is_missing() -> None:
+    """m-25389303: only a form answer leaves a method with no status."""
+    vm = build_payment(_status(None), now=NOW, zone=UTC_ZONE)
+    assert (vm.label, vm.tone) == ("Faltan los datos de pago", "warn")
+    assert vm.help_line.endswith("después toca + y elige Formas de pago.")
+    assert vm.can_confirm and vm.method_line == "Paga con: Pago móvil (en bolívares)"
+    assert strip_payment_part(vm) == ""  # the header's pill already says it
+    for other in (
+        _status("awaiting"),
+        _status(None, choice="other", method_name=None),
+        _status(None, choice="none", method_name=None),
+        _status("on_delivery", pay_on_delivery=True),
+        _status("received"),
+    ):
+        assert build_payment(other, now=NOW, zone=UTC_ZONE).help_line == ""
 
 
 # --- «Pago recibido» ------------------------------------------------------------------
