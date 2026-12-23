@@ -270,6 +270,17 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
      (`Slot.about`) y para qué es la receta (`RecipeSlots.about`): el título no anuncia una lista que
      el texto no trae, el texto no repite el título, y una razón, un ejemplo o un uso solo se
      escriben si están en los datos.
+   - **La descripción y la moneda tienen un tamaño mínimo al leerlas** (`min_body_px` 38 y
+     `min_code_px` 34, m-25042555), sea cual sea la letra: una condensada se dibuja más grande hasta que
+     se lee como una normal. El control rechaza la pieza que quede por debajo.
+   - **Las cifras de un precio nunca se tocan** (`digit_air`): el espacio entre ellas se abre lo que
+     pida cada letra. Con Fredoka se pegaban.
+   - **La descripción sube hasta el título en la historia de producto** (`rise`) y **la foto crece hasta
+     ocupar lo que sus textos dejan libre** (`fill`), salvo cuando la pieza lleva sello.
+   - **El fondo no ensucia los textos:** no se dibuja la luz del centro cuando se vería como una mancha
+     (`clean_ground`), ni los puntos detrás de un texto (`quiet_dots`).
+   - Estas últimas reglas cambiaron la v3 **antes de su primer uso**: el interruptor estaba apagado y
+     ningún estilo se había guardado con ella. Desde el primero que se guarde, no se toca.
    - Una pieza de producto solo recibe recetas que muestran el producto, y ninguna receta de dos
      productos se ofrece con la misma foto dos veces.
 

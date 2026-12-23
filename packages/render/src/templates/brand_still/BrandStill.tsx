@@ -18,12 +18,13 @@
 // never cut; the render gate in Python discards such a piece.
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
-import {caseOf, fitSize, inkOf, loadFace, measure, outsideFace, overhang, seamsIn, type LoadedFace} from './fit';
+import {caseOf, fitSize, inkOf, loadFace, measure, openSpacing, outsideFace, overhang, readsAs, seamsIn, type LoadedFace} from './fit';
 import {cutoutShape, logoBacking, measureLayout, type LayoutReport} from './layout';
 import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale} from './media';
 import {dropNeeded, inkedTexts, type Polygon} from './ink';
 import {ORNAMENTS, splitOrnaments, type Ornament} from './ornaments';
-import {canvasTones, leastContrast, luminance, overWhiteAndBlack, parseHex, veilAt, type Rgb, type VeilRow} from './tone';
+import {canvasTones, leastContrast, luminance, overWhiteAndBlack, parseHex, smudges, veilAt, type Rgb, type VeilRow} from './tone';
+import {settle} from './settle';
 import {fitWhole, inRounded, silhouetteOfPolygons, type Rect, type Silhouette} from './window';
 import type {Background, Block, BrandStillProps, BrandVisualSystem, ColorRef, Components, Content, FlagShape, StackItem} from './types';
 
@@ -75,6 +76,27 @@ const stackText = (ctx: Ctx): number => Math.ceil(minText(ctx) / MIN_STACK_SCALE
 const leastTitle = (ctx: Ctx): number => Math.ceil((ctx.sys.legibility?.min_title_px ?? 0) / MIN_STACK_SCALE);
 /** The em of a small part of a line drawn at `s` px, never under that size. */
 const partEm = (ctx: Ctx, em: number, s: number): number => Math.max(em, stackText(ctx) / s);
+/** What a size of the recipe is in `f`, px: a condensed or a small face is drawn larger until it
+ * reads as large as a plain one (`legibility.min_body_px`). */
+const readSize = (ctx: Ctx, f: LoadedFace, size: number, weight?: number): number => (ctx.sys.legibility?.min_body_px ? size / readsAs(f, 'text', weight) : size);
+/** The least size of a description in `f`, as it is drawn. */
+const leastBody = (ctx: Ctx, f: LoadedFace): number => Math.max(minText(ctx), readSize(ctx, f, ctx.sys.legibility?.min_body_px ?? 0));
+/** The em of the currency code beside, or under, an amount drawn at `s` px. */
+const codeEm = (ctx: Ctx, f: LoadedFace, em: number, s: number): number => {
+  const least = ctx.sys.legibility?.min_code_px;
+  return Math.max(partEm(ctx, em, s), least ? least / MIN_STACK_SCALE / readsAs(f, 'code', codeWeight(ctx, f)) / s : 0);
+};
+const codeWeight = (ctx: Ctx, f: LoadedFace): number | undefined => (f === ctx.faces.display ? undefined : 900);
+/** How large a text reads, for the report (`layout.reading`): its size times this. */
+const readable = (ctx: Ctx, f: LoadedFace, item: 'text' | 'code', weight?: number): Record<string, string> => {
+  const asked = item === 'code' ? ctx.sys.legibility?.min_code_px : ctx.sys.legibility?.min_body_px;
+  return asked ? {'data-reads': String(readsAs(f, item, weight)), 'data-reading': item} : {};
+};
+/** The spacing of an amount: `em`, or what its figures need not to touch (`legibility.digit_air`). */
+const amountSpacing = (ctx: Ctx, em: number, ...texts: string[]): number => {
+  const air = ctx.sys.legibility?.digit_air;
+  return air ? Math.max(em, ...texts.map((t) => openSpacing(ctx.faces.display, t, air))) : em;
+};
 
 const tilt = (ctx: Ctx): number => ctx.sys.shapes?.tilt_deg ?? -3;
 /** How far the ends of a tilted element may rise or drop, px: more and it covers its neighbours. */
@@ -135,7 +157,9 @@ const prng = (seedText: string) => {
 // ------------------------------------------------------------------ background
 const BackgroundLayers: React.FC<{ctx: Ctx; bg: Background}> = ({ctx, bg}) => {
   const c = ctx.sys.colors;
-  const base = bg.base ?? 'radial';
+  const asked = bg.base ?? 'radial';
+  // a light that reads as a smudge behind the texts is not drawn; a gradient the style chose is
+  const base = asked === 'radial' && ctx.sys.legibility?.clean_ground && smudges(parseHex(c.background), parseHex(c.background_alt)) ? 'solid' : asked;
   const baseCss =
     base === 'solid'
       ? c.background
@@ -180,13 +204,15 @@ const BackgroundLayers: React.FC<{ctx: Ctx; bg: Background}> = ({ctx, bg}) => {
                 }}
               />
             );
-          case 'dots':
-            return (
+          case 'dots': {
+            const dots = (
               <AbsoluteFill
                 key={key}
                 style={{opacity: op, backgroundImage: `radial-gradient(${col} ${7 * s}px, transparent ${7.5 * s}px)`, backgroundSize: `${44 * s}px ${44 * s}px`, transform: `rotate(${l.angle_deg ?? 0}deg) scale(1.5)`}}
               />
             );
+            return ctx.sys.legibility?.quiet_dots ? <AbsoluteFill key={key} data-pattern="dots">{dots}</AbsoluteFill> : dots;
+          }
           case 'stripes':
             return (
               <AbsoluteFill
@@ -504,11 +530,12 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
   const d = ctx.faces.display;
   const b = ctx.faces.body;
   const kind = ctx.sys.shapes?.shadow ?? 'hard';
+  const spacing = amountSpacing(ctx, -0.04, ...pieces.filter(([, k]) => k === 'big').map(([t]) => t));
   const line = pieces.map(([t, k], i) =>
     k === 'big' ? (
       <React.Fragment key={i}>{caseOf(d, t)}</React.Fragment>
     ) : k === 'code' ? (
-      <span key={i} style={{fontFamily: b.css, fontWeight: 900, fontSize: `${partEm(ctx, 0.26, size)}em`, letterSpacing: '.08em', marginLeft: '.35em', alignSelf: 'center'}}>
+      <span key={i} {...readable(ctx, b, 'code', 900)} style={{fontFamily: b.css, fontWeight: 900, fontSize: `${codeEm(ctx, b, 0.26, size)}em`, letterSpacing: '.08em', marginLeft: '.35em', alignSelf: 'center'}}>
         {t}
       </span>
     ) : (
@@ -532,13 +559,13 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
         fontSize: size,
         whiteSpace: 'nowrap',
         transform: `rotate(${tiltDeg}deg)`,
-        letterSpacing: '-.04em',
+        letterSpacing: `${spacing}em`,
         lineHeight: 'normal',
         filter: kind === 'none' ? 'none' : kind === 'soft' ? `drop-shadow(0 10px 18px ${alpha(deep(ctx), 0.4)})` : `drop-shadow(8px 8px 0 ${ctx.sys.colors.shadow})`,
       }}
     >
       {footer ? <div style={{display: 'flex', alignItems: 'baseline', gap: '.1em', lineHeight: 1.05}}>{line}</div> : line}
-      {footer ? <span style={{fontFamily: b.css, fontWeight: 900, fontSize: `${partEm(ctx, 0.26, size)}em`, letterSpacing: '.08em', lineHeight: 1.1}}>{footer}</span> : null}
+      {footer ? <span {...readable(ctx, b, 'code', 900)} style={{fontFamily: b.css, fontWeight: 900, fontSize: `${codeEm(ctx, b, 0.26, size)}em`, letterSpacing: '.08em', lineHeight: 1.1}}>{footer}</span> : null}
     </div>
   );
 };
@@ -547,9 +574,10 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
 const bannerWidth = (ctx: Ctx, shape: FlagShape, pieces: Array<[string, 'big' | 'small' | 'code']>, s: number, smallEm: number, sides = 1): number => {
   const [, pr, , pl] = FLAG_PAD[shape];
   let w = (pr + pl) * sides * s;
+  const spacing = amountSpacing(ctx, -0.04, ...pieces.filter(([, k]) => k === 'big').map(([t]) => t));
   pieces.forEach(([t, k], i) => {
-    if (k === 'big') w += measure({...ctx.faces.display, letter_spacing_em: -0.04}, caseOf(ctx.faces.display, t), s);
-    else if (k === 'code') w += measure({...ctx.faces.body, letter_spacing_em: 0.08}, t, s * partEm(ctx, 0.26, s), 900) + 0.35 * s;
+    if (k === 'big') w += measure({...ctx.faces.display, letter_spacing_em: spacing}, caseOf(ctx.faces.display, t), s);
+    else if (k === 'code') w += measure({...ctx.faces.body, letter_spacing_em: 0.08}, t, s * codeEm(ctx, ctx.faces.body, 0.26, s), 900) + 0.35 * s;
     else w += measure({...ctx.faces.body, letter_spacing_em: 0}, t, s * partEm(ctx, smallEm, s), 900) + (i > 0 ? 0.5 * partEm(ctx, smallEm, s) * s : 0);
     if (i > 0) w += 0.1 * s;
   });
@@ -609,7 +637,7 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
   /** The amount's size in a circle `across` px wide: with a least size, the symbol counts too. */
   const amountIn = (across: number): number | null => {
     if (!least) return across > 0 ? fitSize(ctx.faces.display, price.amount, across * 0.78, size, 10) : null;
-    const face = {...ctx.faces.display, letter_spacing_em: -0.04};
+    const face = {...ctx.faces.display, letter_spacing_em: amountSpacing(ctx, -0.04, price.amount)};
     return largest(size, stackText(ctx), across * 0.9, (a) => measure(face, price.amount, a) + (price.symbol ? measure(face, price.symbol, a * symbolEm(a)) : 0));
   };
   // an amount the circle would draw small takes the plain banner, which has the whole width
@@ -617,10 +645,11 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
   const sh: FlagShape = shape ?? (variant === 'flag' ? 'pennant' : 'rect');
   /** A plain price has no banner around it: all the width is for its characters. */
   const plainWidth = (s: number): number => {
-    const face = {...ctx.faces.display, letter_spacing_em: -0.03};
+    const face = {...ctx.faces.display, letter_spacing_em: amountSpacing(ctx, -0.03, price.amount)};
+    const codeAt = codeEm(ctx, ctx.faces.display, 0.26, s);
     const code = {...ctx.faces.display, letter_spacing_em: 0.08};
     const small = (t: string, em: number) => measure(face, t, s * partEm(ctx, em, s));
-    return pieces.reduce((w, [t, k]) => w + (k === 'big' ? measure(face, t, s) : k === 'small' ? small(t, 0.5) : measure(code, t, s * partEm(ctx, 0.26, s)) + 0.3 * s * partEm(ctx, 0.26, s)), 4);
+    return pieces.reduce((w, [t, k]) => w + (k === 'big' ? measure(face, t, s) : k === 'small' ? small(t, 0.5) : measure(code, t, s * codeAt) + 0.3 * s * codeAt), 4);
   };
   const at = (s: number) => (least && variant === 'plain' ? plainWidth(s) : bannerWidth(ctx, sh, pieces, s, 0.45, slim ? SLIM : 1)) + refW;
   let s = size;
@@ -680,11 +709,11 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     return (
       <div data-circle="" style={row}>
         <div style={{flex: 'none', width: d, height: d, borderRadius: '50%', background: fill, color: ink, display: 'grid', placeContent: 'center', textAlign: 'center', transform: `rotate(${tilt(ctx) * 2}deg)`, boxShadow: hardShadow(ctx, 10, 12), fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, lineHeight: 1}}>
-          <span style={{fontSize: amountSize, letterSpacing: least ? '-.04em' : undefined}}>
+          <span style={{fontSize: amountSize, letterSpacing: least ? `${amountSpacing(ctx, -0.04, price.amount)}em` : undefined}}>
             {price.symbol ? <small style={{fontSize: `${symbolEm(amountSize)}em`}}>{price.symbol}</small> : null}
             {price.amount}
           </span>
-          {price.code && p.show_code !== false ? <span style={{fontFamily: ctx.faces.label.css, fontWeight: 900, fontSize: s * partEm(ctx, 0.24, s), letterSpacing: '.1em'}}>{price.code}</span> : null}
+          {price.code && p.show_code !== false ? <span {...readable(ctx, ctx.faces.label, 'code', 900)} style={{fontFamily: ctx.faces.label.css, fontWeight: 900, fontSize: s * codeEm(ctx, ctx.faces.label, 0.24, s), letterSpacing: '.1em'}}>{price.code}</span> : null}
         </div>
         {ref}
       </div>
@@ -694,11 +723,11 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
   if (variant === 'plain') {
     return (
       <div style={refBelow ? row : {display: 'flex', alignItems: 'center', gap: 30, justifyContent: align === 'center' ? 'center' : 'flex-start'}}>
-        <span style={{fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, fontSize: s, color: fill, whiteSpace: 'nowrap', letterSpacing: '-.03em', lineHeight: 1, textShadow: hardShadow(ctx, 0, 5)}}>
+        <span style={{fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, fontSize: s, color: fill, whiteSpace: 'nowrap', letterSpacing: `${amountSpacing(ctx, -0.03, price.amount)}em`, lineHeight: 1, textShadow: hardShadow(ctx, 0, 5)}}>
           {pieces.some(([, k]) => k === 'small') ? <small style={{fontSize: `${partEm(ctx, 0.5, s)}em`}}>{price.symbol}</small> : null}
           {price.amount}
-          {footer ? <small style={{display: 'block', fontSize: `${partEm(ctx, 0.26, s)}em`, letterSpacing: '.08em'}}>{footer}</small> : null}
-          {!footer && price.code && p.show_code !== false ? <small style={{fontSize: `${partEm(ctx, 0.26, s)}em`, marginLeft: '.3em', letterSpacing: '.08em'}}>{price.code}</small> : null}
+          {footer ? <small {...readable(ctx, ctx.faces.display, 'code')} style={{display: 'block', fontSize: `${codeEm(ctx, ctx.faces.display, 0.26, s)}em`, letterSpacing: '.08em'}}>{footer}</small> : null}
+          {!footer && price.code && p.show_code !== false ? <small {...readable(ctx, ctx.faces.display, 'code')} style={{fontSize: `${codeEm(ctx, ctx.faces.display, 0.26, s)}em`, marginLeft: '.3em', letterSpacing: '.08em'}}>{price.code}</small> : null}
         </span>
         {ref}
       </div>
@@ -831,18 +860,20 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       // a long handle does not break: it gives up its open spacing before anything else
       const spacing = minText(ctx) && widestAt(stackText(ctx), NOTE_SPACING) > maxW ? TIGHT_NOTE : NOTE_SPACING;
       const widest = (at: number) => widestAt(at, spacing);
-      const written = minText(ctx) ? (largest(size, minText(ctx), maxW, widest) ?? minText(ctx)) : size;
+      const lowest = it.type === 'body' ? leastBody(ctx, f) : minText(ctx);
+      const most = it.type === 'body' ? readSize(ctx, f, size) : size;
+      const written = minText(ctx) ? (largest(most, lowest, maxW, widest) ?? lowest) : size;
       // no smaller size is left: the piece must not pass with a word over what is beside it
       if (minText(ctx) && widest(written) > maxW) ctx.emit({kind: 'scale', value: MIN_STACK_SCALE * neededScale(maxW, widest(written))});
       // a stack that shrinks leaves a text already at its least size there; the column, as it is
       // drawn before the shrink, is that much wider
-      const kept = scale < 1 && scale >= MIN_STACK_SCALE && written * scale < minText(ctx);
-      const at = kept ? (minText(ctx) * 1.001) / scale : written;
+      const kept = scale < 1 && scale >= MIN_STACK_SCALE && written * scale < lowest;
+      const at = kept ? (lowest * 1.001) / scale : written;
       const aside = kept ? (1 / scale - 1) * (align === 'center' ? 50 : align === 'right' ? 100 : 0) : 0;
       // a dark shadow around dark letters only blurs them
       const flat = (ctx.sys.shapes?.shadow ?? 'hard') === 'none' || (ctx.sys.legibility?.flat_dark_text === true && luminance(ink) < luminance(parseHex(ctx.sys.colors.background)));
       node = (
-        <p style={{...fontOf(f, at, it.type === 'note' ? 900 : undefined), ...(kept ? {width: `${100 / scale}%`} : {}), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: kept ? `0 0 0 -${aside}%` : 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
+        <p {...(it.type === 'body' ? readable(ctx, f, 'text') : {})} style={{...fontOf(f, at, it.type === 'note' ? 900 : undefined), ...(kept ? {width: `${100 / scale}%`} : {}), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: kept ? `0 0 0 -${aside}%` : 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
           <Rich ctx={ctx} text={str(raw)} />
         </p>
       );
@@ -1374,7 +1405,7 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
       const pb = (get(ctx.content, block.slot ?? 'product') as {box?: [number, number, number, number]} | undefined)?.box;
       const st = pb ? {...style, left: pb[0] * W, top: pb[1] * ctx.H, width: pb[2] * W, height: pb[3] * ctx.H} : style;
       return (
-        <div style={{...st, ...rot}}>
+        <div data-fill={block.fill ? '' : undefined} style={{...st, ...rot}}>
           <ProductBlock ctx={ctx} block={block} boxPx={pb ? {w: pb[2] * W, h: pb[3] * ctx.H} : boxPx} origin={pb ? [pb[0] * W, pb[1] * ctx.H] : [x * W, y * ctx.H]} />
         </div>
       );
@@ -1417,7 +1448,7 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
       );
     case 'text_stack':
       return (
-        <div style={{...style, ...rot}}>
+        <div data-rise={block.rise ? '' : undefined} style={{...style, ...rot}}>
           <TextStack ctx={ctx} block={block} boxPx={boxPx} />
         </div>
       );
@@ -1583,6 +1614,7 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     // a text stack that shrinks does it in this same commit: measure once it is flushed
     const el = stage.current;
     const timer = setTimeout(() => {
+      settle(el, system.legibility ?? {});
       measureLayout(el, veilsOf(system, recipe), tonesOf(system, recipe))
         .then((layout) => emit({kind: 'layout', layout}))
         // no `layout` in the report: the gate refuses the piece

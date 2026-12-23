@@ -318,6 +318,18 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   still overflow, a price `circle` is drawn as a `badge` before a title shrinks. `no_price_box`,
   `no_text_box` and `alone_box` replace the box of a block when the piece has no price, no `body` text or neither, so
   that the photo takes the room.
+- **How large a text reads, and the last touches** (library v3 too, each off without its field).
+  `legibility.min_body_px` and `min_code_px` are the least size of a description and of a currency
+  code **as they read**: the px of a plain face at 1080 px wide. `fit.ts` (`readsAs`) measures how
+  tall and how wide the letters of the face are, so a condensed one (Barlow Condensed reads as 0.86
+  of its size) is drawn larger, by the same share as every size the recipe asks for. `layout.reading`
+  reports each one (`item` `text` or `code`) and the gate refuses less. `digit_air` is the least air,
+  in em, between two figures side by side: the letter spacing of a price opens as much as the face
+  needs and no more. `clean_ground` leaves out the light in the middle of the ground when it reads as
+  a smudge (`tone.ts`, `smudges`), and `quiet_dots` the dots behind a text. Two marks of a recipe
+  block are applied on the page before measuring it (`settle.ts`): `rise` takes a stack of texts up to
+  the text over it, and `fill` lets the photo grow, whole, into the height its texts left free (up to
+  half as much again; not in a piece with a seal).
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
   `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,
@@ -329,7 +341,7 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   others, how many characters they do take. **Who has to call it BEFORE paying for anything:**
   m-25042550 (Claude picks the recipe and fills it), m-25042555 (Claude proposes styles, each with
   its recipes) and m-25192166 (the layer draws with the active style). None calls it yet.
-- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 3) is bumped with ANY change
+- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 4) is bumped with ANY change
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
   version, the recipe, digests of the document and the data, the port and the attempt.

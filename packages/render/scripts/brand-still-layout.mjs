@@ -109,6 +109,12 @@ const apart = (layout) => layout.overlaps?.length === 0 && layout.ornaments?.eve
 
 const titled = (layout) => layout.texts.every((t) => t.item !== 'headline' || t.px >= library.legibility.min_title_px);
 
+/** Descriptions and currency codes that read smaller than the library allows. */
+const {min_body_px: leastBody, min_code_px: leastCode} = library.legibility;
+const hardToRead = (layout) => (layout.reading ?? []).filter((r) => r.px < {text: leastBody, code: leastCode}[r.item]);
+/** Whether how large they read was measured at all. */
+const wasRead = (layout, ...items) => items.every((item) => layout.reading?.some((r) => r.item === item) === true);
+
 const recipeOf = (id) => layouts.find((v) => v.id === id).recipe;
 
 // every layout of the library, with a framed photo and, for the product, with a cut-out too
@@ -131,6 +137,7 @@ for (const variant of layouts) {
     expect(crossing.length === 0, `${name}: nothing on the logo or the product`, crossing);
     expect(layout.smallest_text_px >= library.legibility.min_text_px, `${name}: no text under ${library.legibility.min_text_px} px`, layout.texts);
     expect(titled(layout), `${name}: no title under ${library.legibility.min_title_px} px`, layout.texts);
+    expect(hardToRead(layout).length === 0 && (!isProduct(variant) || wasRead(layout, 'text', 'code')), `${name}: description and currency read well at phone size`, layout.reading);
     expect(report.smallest_text_scale >= library.min_text_scale, `${name}: no text block shrank too much`, report.smallest_text_scale);
     expect(!isProduct(variant) || report.price_drawn, `${name}: the price is there`, report.warnings);
     if (variant.format === '9:16') {
@@ -167,6 +174,7 @@ const refused = ({layout, ...report}, variant, priced) => [
   report.smallest_text_scale < library.min_text_scale && `shrank to ${report.smallest_text_scale}`,
   layout.smallest_text_px !== null && layout.smallest_text_px < library.legibility.min_text_px && `a text of ${layout.smallest_text_px} px`,
   !titled(layout) && 'a small title',
+  hardToRead(layout).length > 0 && `hard to read: ${JSON.stringify(hardToRead(layout))}`,
   !apart(layout) && [layout.overlaps, layout.ornaments],
   ...layout.texts.map((t) => [
     t.on_logo > limits.text_on_logo && 'on the logo',
@@ -219,6 +227,53 @@ for (const variant of layouts.filter(isProduct)) {
       expect(wrong.length === 0, `${variant.id}: a ${style} price in ${family}, with and without a description`, wrong);
     }
 }
+
+// a description and a currency read as large as in a plain face in every other one: the narrowest
+// and the smallest ones, the style's capitals included, with every style of price
+const smallFaces = [['Barlow Condensed', 500], ['Bebas Neue', 400], ['Oswald', 500], ['Caveat', 700]];
+for (const variant of layouts.filter(isProduct))
+  for (const [family, weight] of smallFaces) {
+    if (!mine()) continue;
+    const wrong = [];
+    for (const style of ['flag', 'ticket', 'badge', 'circle', 'plain']) {
+      const system = withRecipe(variant.piece, variant.recipe, (s) => {
+        for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+        s.components.price.variant = style;
+      });
+      const {report} = await draw(system, variant.piece, without(['product.price_ref']));
+      const why = refused(report, variant, true);
+      if (why.length || !wasRead(report.layout, 'text', 'code')) wrong.push({style, why, reading: report.layout.reading});
+    }
+    expect(wrong.length === 0, `${variant.id}: description and currency read well in ${family}`, wrong);
+  }
+
+// the figures of a price never touch, whatever the air of their face
+for (const [family, weight] of [['Fredoka', 700], ['Shrikhand', 400], ['Chewy', 400], ['Lobster', 400]])
+  for (const style of ['badge', 'plain', 'circle']) {
+    if (!mine()) continue;
+    const system = withRecipe('product_hero', recipeOf('product_hero.center'), (s) => {
+      Object.assign(s.typography.display, {family, weight, uppercase: false});
+      s.components.price.variant = style;
+      s.background.layers = [];
+      s.shapes.tilt_deg = 0;
+    });
+    const drawn = await draw(system, 'product_hero', {...without(['product.description', 'product.price_ref', 'product.stamp']), product: {photo: place, title: 'Helecho', price: {amount: '00.000', symbol: '', code: null}}});
+    const {width, bpp, pixels} = decodePng(await drawn.png());
+    const {box: [x, y, w, h], px} = drawn.report.layout.texts.find((t) => t.item === 'price');
+    const at = (cx, row) => [0, 1, 2].map((c) => pixels[(row * width + cx) * bpp + c]);
+    // across the middle of the figures: two strokes a nought, and the air between them
+    const row = Math.round(y + h / 2);
+    const ground = at(x + 1, row);
+    let [run, runs, seenInk] = [0, [], false];
+    for (let cx = x; cx < x + w; cx++) {
+      const ink = at(cx, row).some((v, c) => Math.abs(v - ground[c]) > 90);
+      if (ink) {
+        if (seenInk && run) runs.push(run);
+        [run, seenInk] = [0, true];
+      } else run++;
+    }
+    expect(runs.length >= 8 && Math.min(...runs) >= Math.floor(library.legibility.digit_air * px * 0.8), `the figures of a ${style} price in ${family} do not touch`, {px, runs});
+  }
 
 // a photo takes the room of a missing price or text, a short price stands out over a long
 // one, and a long name takes more lines before it shrinks
@@ -511,7 +566,7 @@ if (mine()) {
     s.components.price.variant = 'badge';
     s.components.tag.variant = 'pill';
     // no description in this recipe: the box asked for here, not the one of its missing texts
-    Object.assign(blocks.find((b) => b.type === 'product'), {box: [0.5, 0.4, 0.4, 0.3], no_price_box: null, no_text_box: null, alone_box: null});
+    Object.assign(blocks.find((b) => b.type === 'product'), {box: [0.5, 0.4, 0.4, 0.3], fill: false, no_price_box: null, no_text_box: null, alone_box: null});
     blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type === 'product' || b.type === 'logo'), {type: 'text_stack', box, z: 9, items: [item]});
   };
   for (const [name, item] of [['price', {type: 'price', slot: 'product.price', size: 90}], ['tag', {type: 'tag', text: 'Recién regados', size: 60}]]) {
@@ -524,7 +579,7 @@ if (mine()) {
   // the size of a text is the one it is drawn at, with the shrink of its stack
   const tight = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (_, blocks) => (blocks.find((b) => b.type === 'text_stack').box[3] = 0.15)), 'product_hero', content);
   const body = texts(tight, 'body');
-  expect(tight.report.smallest_text_scale < 0.8 && Math.abs(body.px - 38 * tight.report.smallest_text_scale) < 1, 'the size of a text counts the shrink of its block', {body, scale: tight.report.smallest_text_scale});
+  expect(tight.report.smallest_text_scale < 0.8 && Math.abs(body.px - 40 * tight.report.smallest_text_scale) < 1, 'the size of a text counts the shrink of its block', {body, scale: tight.report.smallest_text_scale});
   // a cut-out counts only where it is opaque: this one is empty but for its right half and its foot
   const halfPlant = await upload('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><path d="M300 0H600V600H0V570H300Z" fill="#2f9e6e"/></svg>');
   const overHalf = async (x) => texts(await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s, blocks) => {

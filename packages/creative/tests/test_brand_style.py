@@ -38,7 +38,7 @@ from qualify_creative.brand_system.validator import (
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
     "recipe_library.v2.json": "5eb6b120d58432b65fafb497c31cc6e75e542e21ea7d1504df5a9eb4148c9c7a",
-    "recipe_library.v3.json": "80262fc73e2f80dc39902c11887d391a934564cd3cefa239e508dbf34741dc85",
+    "recipe_library.v3.json": "b31d1d120b8af5c96ca309292b58b599105a999f8b38903793de617517135218",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -714,6 +714,35 @@ def test_only_v3_changes_how_a_title_and_a_price_are_drawn() -> None:
         assert "grow_to" not in drawn and "alone_box" not in drawn
 
 
+def test_only_v3_asks_how_large_a_text_reads_and_settles_a_drawn_piece() -> None:
+    """m-25042555, before the first style was saved with v3: older ones keep every pixel."""
+    new = {
+        "min_body_px": 38,
+        "min_code_px": 34,
+        "digit_air": 0.03,
+        "clean_ground": True,
+        "quiet_dots": True,
+    }
+    assert load_library(3).legibility.model_dump(include=set(new)) == new
+    for version in (1, 2):
+        library = load_library(version)
+        assert not set(new) & (library.legibility or Legibility()).model_fields_set
+        drawn = json.dumps([v.recipe for v in library.variants])
+        assert '"rise"' not in drawn and '"fill"' not in drawn
+
+
+def test_no_v3_layout_asks_for_a_description_under_the_least_one() -> None:
+    library = load_library(3)
+    sizes = {
+        (layout.id, item.get("size"))
+        for layout in (*library.variants, *library.companions)
+        for block in layout.recipe.get("blocks", [])
+        for item in block.get("items") or []
+        if item["type"] == "body" and item.get("slot") == "product.description"
+    }
+    assert len(sizes) >= 9 and all(size >= library.legibility.min_body_px for _, size in sizes)
+
+
 def test_a_companion_takes_the_longest_price_since_there_is_no_other_layout_to_go_to() -> None:
     for layout in load_library(3).companions:
         items = [i for b in layout.recipe["blocks"] for i in b.get("items") or []]
@@ -814,6 +843,15 @@ def test_nothing_drawn_is_not_a_pass() -> None:
         ),
         (_layout(smallest_text_px=22.0), "a text of 22 px < 30"),
         (_layout({"px": 41.6}), "a title of 41.6 px < 44"),
+        (
+            _layout(reading=[{"item": "text", "px": 30.1}, {"item": "code", "px": 34.0}]),
+            "a description that reads as 30.1 px < 38",
+        ),
+        (
+            _layout(reading=[{"item": "text", "px": 38.0}, {"item": "code", "px": 21.5}]),
+            "a currency that reads as 21.5 px < 34",
+        ),
+        (_layout({"item": "body"}), "how large the description reads was not measured"),
         (_layout(logo=(850, 200, 150, 150)), "the logo leaves the safe zone of a story"),
         (
             _layout({"box": (75, 1400, 700, 200)}),
@@ -887,7 +925,9 @@ def test_a_layout_nobody_measured_is_not_a_pass() -> None:
 
 
 def test_a_ported_style_and_library_v1_are_not_judged_by_the_new_limits() -> None:
-    crossed = _report("story", layout=_layout({"on_logo": 0.3}, smallest_text_px=22.0))
+    small = [{"item": "text", "px": 20.0}]
+    drawn = _layout({"on_logo": 0.3}, {"item": "body"}, smallest_text_px=22.0, reading=small)
+    crossed = _report("story", layout=drawn)
     bare = PieceReport(piece="story", price_drawn=False, smallest_text_scale=0.85)
     for version in (None, 1):
         assert check_render([crossed], {"story": False}, library_version=version) == []

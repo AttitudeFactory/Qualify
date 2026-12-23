@@ -44,6 +44,9 @@ export type LayoutReport = {
   cutout: CutoutMeasure | null;
   photo: {box: Box; clear: number} | null;
   smallest_text_px: number | null;
+  /** How large the description and the currency code read, px of a plain face; only for a style
+   * that asks for a least one (`min_body_px`, `min_code_px`). */
+  reading?: Array<{item: string; px: number}>;
   texts: TextMeasure[];
   overlaps: Overlap[];
   ornaments: OrnamentMeasure[];
@@ -332,7 +335,9 @@ export const measureLayout = async (stage: HTMLElement, veils: Record<string, Ve
     });
     photo = {box: boxOf(photoArea), clear: round(clear / Math.max(1, total))};
   }
+  const reading = [...stage.querySelectorAll<HTMLElement>('[data-reads]')].map((el) => ({item: el.dataset.reading!, px: round(parseFloat(getComputedStyle(el).fontSize) * scaleOf(el) * Number(el.dataset.reads), 1)}));
   return {
+    ...(reading.length ? {reading} : {}),
     logo: logo ? boxOf(logo.area) : null,
     product: picture ? boxOf(picture.area) : null,
     cutout: cutoutEl ? await cutoutOf(cutoutEl) : null,

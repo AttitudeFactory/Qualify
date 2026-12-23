@@ -14,6 +14,7 @@ publishes, crossings included, and only the price and the text scale are checked
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -90,12 +91,22 @@ class PhotoLayout(_Report):
     clear: float = Field(ge=0, le=1, description="Of the photo, with no text and a thin veil.")
 
 
+class ReadingLayout(_Report):
+    """How large a description (`text`) or a currency code (`code`) reads."""
+
+    item: Literal["text", "code"]
+    px: float = Field(gt=0, description="Of a plain face, at 1080 px wide.")
+
+
 class PieceLayout(_Report):
     logo: Box | None
     product: Box | None = Field(description="Product, or a photo that carries no text.")
     cutout: CutoutLayout | None
     photo: PhotoLayout | None = Field(description="Only a photo that carries texts on purpose.")
     smallest_text_px: float | None
+    reading: list[ReadingLayout] = Field(
+        default_factory=list, description="Only of a style that asks for a least one."
+    )
     texts: list[TextLayout]
     overlaps: list[OverlapLayout]
     ornaments: list[OrnamentLayout]
@@ -125,6 +136,19 @@ def _layout_reasons(report: PieceReport, library: Library, limits: LayoutLimits)
     for text in layout.texts:
         if text.item == "headline" and text.px < least_title:
             yield f"a title of {text.px:g} px < {least_title}"
+    if library.legibility:
+        read = {
+            "text": ("description", library.legibility.min_body_px),
+            "code": ("currency", library.legibility.min_code_px),
+        }
+        for reading in layout.reading:
+            name, least = read[reading.item]
+            if reading.px < least:
+                yield f"a {name} that reads as {reading.px:g} px < {least}"
+        # a text the page did not measure is not a text that passes
+        if library.legibility.min_body_px and not any(r.item == "text" for r in layout.reading):
+            if any(text.item == "body" for text in layout.texts):
+                yield "how large the description reads was not measured"
     top, bottom = limits.story_safe_y
     story = report.format == "9:16"
     if story and layout.logo and not _inside(layout.logo, top, bottom):

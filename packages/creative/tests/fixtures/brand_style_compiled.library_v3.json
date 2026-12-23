@@ -158,7 +158,12 @@
    "clean_title_shadow": true,
    "flat_dark_text": true,
    "outline_min_px": 120,
-   "outline_min_contrast": 7.0
+   "outline_min_contrast": 7.0,
+   "min_body_px": 38,
+   "min_code_px": 34,
+   "digit_air": 0.03,
+   "clean_ground": true,
+   "quiet_dots": true
   },
   "recipes": {
    "hours": {
@@ -300,6 +305,7 @@
       ],
       "z": 2,
       "slot": "product",
+      "fill": true,
       "alone_box": [
        0.1,
        0.165,
@@ -391,7 +397,7 @@
        {
         "type": "body",
         "slot": "product.description",
-        "size": 38,
+        "size": 40,
         "space_before": 18
        },
        {
@@ -894,7 +900,7 @@
        {
         "type": "body",
         "slot": "product.description",
-        "size": 38
+        "size": 40
        }
       ]
      },
@@ -1011,6 +1017,7 @@
       ],
       "z": 3,
       "slot": "product",
+      "fill": true,
       "alone_box": [
        0.06,
        0.345,
@@ -1083,11 +1090,12 @@
       "z": 6,
       "align": "left",
       "valign": "center",
+      "rise": true,
       "items": [
        {
         "type": "body",
         "slot": "product.description",
-        "size": 38,
+        "size": 40,
         "max_chars": 72
        },
        {
@@ -1584,7 +1592,7 @@
        {
         "type": "body",
         "slot": "idea.text",
-        "size": 38,
+        "size": 40,
         "space_before": 18
        }
       ]

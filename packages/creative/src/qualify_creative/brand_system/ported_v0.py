@@ -317,6 +317,14 @@ class Block(_Strict):
         description="photo: texts sit on it on purpose. The render measures their contrast and how "
         "much of the photo stays clear, instead of refusing the crossing.",
     )
+    rise: bool = Field(
+        default=False, description="text_stack: it goes up to the text over it, as drawn."
+    )
+    fill: bool = Field(
+        default=False,
+        description="product: the photo grows into the height its texts left free; not with a "
+        "stamp, which sits beside it.",
+    )
     max_chars: tuple[int, int] | None = Field(
         default=None,
         description="stamp: the longest big and small lines drawn whole with any font of the "
@@ -419,6 +427,32 @@ class Legibility(_Strict):
         ge=0,
         le=21,
         description="The same below this contrast with any tone of the background. 0 = off.",
+    )
+    min_body_px: int = Field(
+        default=0,
+        ge=0,
+        le=60,
+        description="body: no description reads smaller than a plain face at this size, at 1080 px "
+        "wide: a condensed one is drawn larger, by the same share as every size of the recipe. "
+        "0 = off.",
+    )
+    min_code_px: int = Field(
+        default=0, ge=0, le=60, description="price: the same for the currency code. 0 = off."
+    )
+    digit_air: float = Field(
+        default=0,
+        ge=0,
+        le=0.2,
+        description="price/flag: least air between the ink of two figures side by side, em: the "
+        "letter spacing opens as much as the face needs. 0 = off.",
+    )
+    clean_ground: bool = Field(
+        default=False,
+        description="background: the light of `background_alt` in the middle is not drawn when it "
+        "reads as a smudge: darker and greyer than the background, or a grey where the two meet.",
+    )
+    quiet_dots: bool = Field(
+        default=False, description="background: no dot is drawn behind a text."
     )
 
 
