@@ -46,6 +46,7 @@ class StalePieces:
     location: StaleCounts = StaleCounts()
     website: StaleCounts = StaleCounts()  # «página web»
     payment: StaleCounts = StaleCounts()  # «formas de pago»
+    contact: StaleCounts = StaleCounts()  # WhatsApp and Instagram
 
 
 def outdated_kinds(
@@ -55,21 +56,26 @@ def outdated_kinds(
     location: str | None,
     website: str | None = None,
     payment: str | None = None,
+    contact: str | frozenset[str] | None = None,
 ) -> set[str]:
-    """Which of «hours» / «location» / «website» / «payment» these layer specs print with a
-    value other than today's (a method removed since leaves another value, or none)."""
+    """Which of «hours» / «location» / «website» / «payment» / «contact» these layer specs
+    print with a value other than today's (one removed since leaves another value, or none).
+    `contact` may be every way the business is reached today."""
     today = {"hours": hours, "location": location, "website": website, "payment": payment}
+    contacts = contact if isinstance(contact, frozenset) else frozenset({contact})
     found: set[str] = set()
     for spec in specs:
         for block in spec.get("info_blocks") or ():
             kind = block.get("kind")
             if kind in today and block.get("value") != today[kind]:
                 found.add(kind)
+            if kind == "contact" and block.get("value") not in contacts:
+                found.add(kind)
     return found
 
 
 def styled_blocks(style: object, spec: Mapping[str, object]) -> list[dict[str, object]]:
-    """The hours, address and ways of paying a piece drawn with the brand's style prints,
+    """The hours, address, ways of paying and number a piece drawn with the brand's style prints,
     as info blocks: the values its recipe's fact slots hold in `spec["content"]`."""
     from qualify_creative.brand_system.ported_v0 import BrandVisualSystem  # noqa: PLC0415
     from qualify_creative.brand_system.slots import SlotKind, read_recipe  # noqa: PLC0415
@@ -79,7 +85,12 @@ def styled_blocks(style: object, spec: Mapping[str, object]) -> list[dict[str, o
     system = BrandVisualSystem.model_validate(drawable_document(style))
     blocks: list[dict[str, object]] = []
     for slot in read_recipe(system, str(spec.get("layout_id"))).slots:
-        if slot.kind not in (SlotKind.HOURS, SlotKind.LOCATION, SlotKind.PAYMENT):
+        if slot.kind not in (
+            SlotKind.HOURS,
+            SlotKind.LOCATION,
+            SlotKind.PAYMENT,
+            SlotKind.CONTACT,  # our code prints the connected number there
+        ):
             continue
         value: object = spec.get("content")
         for name in slot.path.split("."):
@@ -104,6 +115,7 @@ def _styled_stale(
     hours: str | None,
     location: str | None,
     payment: str | None,
+    contact: str | None,
 ) -> dict[UUID, set[str]]:
     """(draft, style version, spec) → the drafts whose style prints an old datum. A layer
     whose style cannot be read says nothing."""
@@ -133,6 +145,7 @@ def _styled_stale(
             hours=_as_drawn(hours),
             location=_as_drawn(location),
             payment=_as_drawn(payment),
+            contact=_as_drawn(contact),
         )
         if kinds:
             found.setdefault(draft_id, set()).update(kinds)
@@ -153,7 +166,10 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
     from qualify_api.creative import models as orm  # noqa: PLC0415
     from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE  # noqa: PLC0415
     from qualify_api.creative.data_templates import payment_rows, payments_value  # noqa: PLC0415
-    from qualify_api.creative.layer_store import load_business_facts  # noqa: PLC0415
+    from qualify_api.creative.layer_store import (  # noqa: PLC0415
+        load_business_facts,
+        load_public_contacts,
+    )
     from qualify_api.creative.pieces import orm_top_level_piece  # noqa: PLC0415
     from qualify_api.planner.models import CalendarEvent  # noqa: PLC0415
     from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
@@ -208,8 +224,15 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                 styled.append((draft_id, style_id, spec))
         # «Formas de pago» lists every method in its own words; other pieces, the short line
         listed = payments_value(payment_rows(active_payment_methods(tenant_id, brand_id), home))
+        saved = load_public_contacts(tenant_id, brand_id)
+        reached = frozenset(
+            [number for _, number in saved.phones] + [f"@{user}" for _, user in saved.accounts]
+        )
         stale: dict[UUID, set[str]] = {}
-        for found, payment in ((specs, facts.payment), (templated, listed)):
+        for found, payment, contact in (
+            (specs, facts.payment, facts.contact),
+            (templated, listed, reached),
+        ):
             for draft_id, theirs in found.items():
                 kinds = outdated_kinds(
                     theirs,
@@ -217,6 +240,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                     location=facts.location,
                     website=facts.website,
                     payment=payment,
+                    contact=contact,
                 )
                 if kinds:
                     stale.setdefault(draft_id, set()).update(kinds)
@@ -227,6 +251,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
             hours=facts.hours,
             location=facts.location,
             payment=facts.payment,
+            contact=facts.contact,
         ).items():
             stale.setdefault(draft_id, set()).update(kinds)
         events: dict[UUID, set[str]] = {}
@@ -237,7 +262,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                 )
             ):
                 events.setdefault(post_id, set()).add(status)
-    kinds_counted = ("hours", "location", "website", "payment")
+    kinds_counted = ("hours", "location", "website", "payment", "contact")
     counts = {kind: {"week": 0, "pending": 0, "approved": 0} for kind in kinds_counted}
     for draft_id, kinds in stale.items():
         where = bucket(statuses[draft_id], events.get(draft_id, set()))

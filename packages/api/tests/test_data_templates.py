@@ -554,6 +554,56 @@ def test_the_name_a_refusal_quotes_never_shows_in_a_log() -> None:
     assert "«Nequi 3001234567»" in refused.text and "3001234567" not in repr(refused)
 
 
+def test_only_what_exists_is_said_each_on_one_piece() -> None:
+    rows = templates.contact_rows("", "mi.negocio", "minegocio.com/Menu")
+    assert [(r.label, r.lines) for r in rows] == [
+        ("Instagram", ("@mi.negocio",)),
+        ("Página web", ("minegocio.com/Menu",)),
+    ]
+    content = templates.rows_content(Template.CONTACT, rows, None)["contact"]
+    assert content["time1"] == "__minegocio.com/Menu__" and content["title"] == "Contacto"
+    assert templates.contact_rows("", "", "") == ()
+    blocks = templates.contact_blocks("+57 300", "", "minegocio.com")
+    assert [(b["kind"], b["value"]) for b in blocks] == [
+        ("contact", "+57 300"),
+        ("website", "minegocio.com"),
+    ]
+    one = templates.contact_rows("", "a__b", "")
+    assert templates.rows_content(Template.CONTACT, one, None)["contact"]["time0"] == "@a__b"
+
+
+@pytest.mark.parametrize(
+    ("value", "printable"),
+    [
+        ("minegocio.com/a_b__c*d", True),
+        ("@a__b", True),
+        ("x.com/**a**", False),
+        ("@a__b__", False),
+        ("x.com/[[a]]", False),
+        ("x.com/a|b", False),
+    ],
+)
+def test_a_value_the_render_would_read_as_markup_is_not_printed(
+    value: str, printable: bool
+) -> None:
+    assert templates.printable_value(value) is printable
+
+
+@pytest.mark.parametrize(("height", "problem"), [(100, None), (160, "too_long")])
+def test_a_contact_that_takes_two_lines_is_refused(height: int, problem: str | None) -> None:
+    rows = templates.contact_rows("+57 300", "", "")
+    document = templates.styled_document(
+        drawable_document(_style()), Template.CONTACT, "4:5", rows=rows
+    )
+    report = _report(None, 500)
+    assert report.layout is not None
+    body = report.layout.texts[0].model_copy(
+        update={"item": "body", "px": 60, "box": (200, 800, 600, height)}
+    )
+    report.layout.texts = [body]
+    assert templates.layout_problem(report, "4:5", document["recipes"]["contact"]) == problem
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -644,3 +694,86 @@ def test_payment_names_hold_their_line_while_they_fit() -> None:
     tied = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
     loose = templates.rows_content(Template.PAYMENTS, rows, None, tied=False)["payments"]
     assert tied["time0"] == "__Banco de ejemplo__" and loose["time0"] == "Banco de ejemplo"
+
+
+def test_the_number_an_ai_piece_prints_is_read_for_the_old_data_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_creative.brand_system import slots  # noqa: PLC0415
+
+    from qualify_api.business_info.stale import outdated_kinds, styled_blocks  # noqa: PLC0415
+
+    slot = SimpleNamespace(kind=slots.SlotKind.CONTACT, path="contact.number")
+    monkeypatch.setattr(slots, "read_recipe", lambda *_: SimpleNamespace(slots=[slot]))
+    [block] = styled_blocks(_style(), {"content": {"contact": {"number": "+57 300"}}})
+    assert block == {"kind": "contact", "value": "+57 300"}
+    specs = [{"info_blocks": [block]}]
+    same = outdated_kinds(specs, hours=None, location=None, contact="+57 300")
+    assert not same
+    assert outdated_kinds(specs, hours=None, location=None, contact="+57 301") == {"contact"}
+
+
+@pytest.mark.parametrize(
+    ("display", "internal", "printed"),
+    [
+        ("+57 300 123 4567", "1089", "+57 300 123 4567"),
+        ("+598 (99) 123-456", "1089", "+598 (99) 123-456"),
+        ("106540352242922", "106540352242922", ""),
+        ("+106540352242922", "106540352242922", ""),
+        ("3001234567", "1089", ""),
+        ("+57 123", "1089", ""),
+        ("+1234567890123456", "1089", ""),
+    ],
+)
+def test_only_a_value_shaped_like_a_phone_is_printed(
+    display: str, internal: str, printed: str
+) -> None:
+    assert templates.phone_number(display, internal) == printed
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_each_way_to_reach_has_its_own_stack_and_size(fmt: str) -> None:
+    rows = templates.contact_rows("+57 300 123 4567", "negocio", "minegocio.com")
+    document = templates.styled_document(
+        drawable_document(_style()), Template.CONTACT, fmt, rows=rows
+    )
+    [recipe] = document["recipes"].values()
+    stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
+    assert [(b["items"][0]["size"], b["items"][1]["size"]) for b in stacks] == [
+        (36, 56),
+        (36, 36),
+        (36, 36),
+    ]
+    assert not any("grow_to" in b["items"][0] for b in stacks)
+    tops = [b["box"][1] for b in stacks]
+    assert tops == sorted(tops) and len(set(tops)) == 3
+
+
+def test_contact_leaves_the_same_air_above_each_datum() -> None:
+    rows = templates.contact_rows("+57 300 123 4567", "mi.negocio", "minegocio.com")
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.CONTACT, "4:5", rows=rows)
+    [recipe] = document["recipes"].values()
+    boxes = [
+        b["box"] for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))
+    ]
+
+    def text_(item: str, x: float, y: float, h: float) -> SimpleNamespace:
+        return SimpleNamespace(item=item, box=(x, y, 200.0, h), px=40.0, cut=0)
+
+    name = text_("note", 440.0, 500.0, 40.0)  # ends at 540
+    data = [text_("body", b[0] * 1080 + 10, b[1] * 1350 + 5 * n, 80.0) for n, b in enumerate(boxes)]
+    report = SimpleNamespace(layout=SimpleNamespace(texts=[name, *data]))
+
+    moved = templates.even_gaps(document, report, "4:5")
+
+    [after] = moved["recipes"].values()
+    tops = [
+        data[n].box[1] + (block["box"][1] - boxes[n][1]) * 1350
+        for n, block in enumerate(
+            b for b in after["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))
+        )
+    ]
+    gaps = [tops[0] - 540, tops[1] - tops[0] - 80, tops[2] - tops[1] - 80]
+    assert max(gaps) - min(gaps) < 1 and gaps[0] > 0
+    assert tops[2] + 80 == pytest.approx(data[2].box[1] + 80, abs=1)  # the block ends where it did

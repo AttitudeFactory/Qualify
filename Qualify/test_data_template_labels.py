@@ -11,7 +11,12 @@ from Qualify.planner_vm import content_type_label
 
 @pytest.mark.parametrize(
     ("template", "label"),
-    [("location", "Ubicación"), ("hours", "Horarios"), ("payments", "Formas de pago")],
+    [
+        ("location", "Ubicación"),
+        ("hours", "Horarios"),
+        ("payments", "Formas de pago"),
+        ("contact", "Contacto"),
+    ],
 )
 def test_the_label_is_the_template_the_file_records(template: str, label: str) -> None:
     images = [SimpleNamespace(params={"data_template": {"template": template}})]

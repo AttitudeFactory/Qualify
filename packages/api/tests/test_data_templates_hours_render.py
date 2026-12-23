@@ -75,6 +75,12 @@ PAYMENTS = {
     "ten_alike": [_method(f"Transferencia banco{n}", "COP") for n in range(10)],
     "on_delivery": [_method("Efectivo al recibir", later=True), _method("Efectivo", later=True)],
 }
+#: «Contacto»: WhatsApp, Instagram and web, alone, all, and the longest that can be saved.
+CONTACTS = {
+    "phone": ("+57 300 123 4567", "", ""),
+    "all": ("+57 300 123 4567", "negocio.de_ejemplo", "minegocio.com/menu"),
+    "long": ("+598 99 123 456", "a" * 30, "minegocio.com/" + "carta" * 6),
+}
 MARK = (
     b'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="360">'
     b'<rect width="120" height="360" fill="#e7b96a"/></svg>'
@@ -97,6 +103,8 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
     client = RemotionRenderClient(url, timeout_seconds=300)
     if week in PAYMENTS:
         template, rows = Template.PAYMENTS, templates.payment_rows(PAYMENTS[week])
+    elif week in CONTACTS:
+        template, rows = Template.CONTACT, templates.contact_rows(*CONTACTS[week])
     else:
         template, rows = Template.HOURS, templates.hours_rows(WEEKS[week])
     ref = ASSET_PREFIX + hashlib.sha256(MARK).hexdigest()
@@ -127,9 +135,26 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
         )
         return (still, document, draw), problem, templates.name_wraps(still.piece_report)
 
-    _, (still, document, draw), problem = templates.fit_rows("Negocio de ejemplo", attempt, rows)
+    if template is Template.CONTACT:
+        _, (still, document, draw), problem = templates.fit_drawing(
+            "Negocio de ejemplo",
+            lambda fit: attempt(fit, True),
+            start=templates.Fit(grow_to=templates.CONTACT_SIZES[0], glued=False),
+            sizes=templates.CONTACT_SIZES,
+            smaller_on=("too_wide", "too_long"),
+        )
+    else:
+        _, (still, document, draw), problem = templates.fit_rows(
+            "Negocio de ejemplo", attempt, rows
+        )
     if problem:
         return problem
+    if template is Template.CONTACT:
+        if even := templates.even_gaps(document, still.piece_report, fmt):
+            again = draw(even)
+            recipe = even["recipes"][template.value]
+            assert templates.layout_problem(again.piece_report, fmt, recipe) is None
+            document, still = even, again
     moved = templates.centred(document, still.piece_report, fmt)
     for_air = templates.spread(document) if template is Template.PAYMENTS else None
     moved = moved or for_air
@@ -170,3 +195,15 @@ def test_a_week_past_midnight_is_drawn(style: str, fmt: str) -> None:
 @pytest.mark.parametrize("style", STYLES)
 def test_the_ways_of_paying_are_drawn(style: str, face: str, methods: str, fmt: str) -> None:
     assert _draw(style, methods, fmt, face, False) == ""
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+@pytest.mark.parametrize("contact", CONTACTS)
+@pytest.mark.parametrize("face", ["Archivo", "Unbounded", "Pacifico", "Caveat"])
+@pytest.mark.parametrize("style", STYLES)
+def test_the_ways_to_reach_the_business_are_drawn(
+    style: str, face: str, contact: str, fmt: str
+) -> None:
+    # the longest address may not fit a wide face whole: it says so, never a cut
+    accepted = ("", "too_long") if contact == "long" else ("",)
+    assert _draw(style, contact, fmt, face, False) in accepted

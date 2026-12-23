@@ -60,10 +60,10 @@ from qualify_api.creative.brand_names import DbBrandNames
 from qualify_api.creative.brand_service import BrandKitService
 from qualify_api.creative.brand_style import StyleVersion, active_style
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.data_templates import Template, Unavailable
+from qualify_api.creative.data_templates import ContactChoice, Template, Unavailable
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_document
-from qualify_api.creative.layer_store import add_template_layer
+from qualify_api.creative.layer_store import add_template_layer, load_public_contacts
 from qualify_api.creative.media import LayerWrite
 from qualify_api.tenancy.locale import read_business_locale
 from qualify_api.whatsapp.payments import active_payment_methods
@@ -97,6 +97,7 @@ class _Data:
     #: the rows it was read from (`params.data_template.sources`)
     sources: Mapping[str, Any]
     address: str = ""
+    choice: Mapping[str, Any] | None = None
     rows: tuple[templates.Row, ...] = ()
 
 
@@ -114,8 +115,10 @@ class _Refused(Exception):
         self.code = code
 
 
-def piece_request_key(brand_id: UUID, template: Template, fmt: str, request_key: UUID) -> UUID:
-    return uuid5(_NAMESPACE, f"{brand_id}|{template.value}|{fmt}|{request_key}")
+def piece_request_key(
+    brand_id: UUID, template: Template, fmt: str, request_key: UUID, choice: str = ""
+) -> UUID:
+    return uuid5(_NAMESPACE, f"{brand_id}|{template.value}|{fmt}|{request_key}{choice}")
 
 
 def make_template(
@@ -128,6 +131,7 @@ def make_template(
     request_key: UUID,
     gate: ObjectGate,
     render: RemotionRenderClient,
+    contact: ContactChoice | None = None,
 ) -> TemplatePiece | Unavailable:
     """One publication of `template` in `fmt` («4:5» or «9:16»), or why not. It raises for
     what is not the owner's to fix (a brand that is not the tenant's, the store down)."""
@@ -135,7 +139,9 @@ def make_template(
         raise ValueError(f"a template is made in {templates.FORMATS}, not {fmt!r}")
     if not brand_style_enabled(tenant_id):
         return Unavailable("off")
-    key = piece_request_key(brand_id, template, fmt, request_key)
+    choice = contact or ContactChoice()
+    chosen = f"|{choice.as_params()}" if template is Template.CONTACT else ""
+    key = piece_request_key(brand_id, template, fmt, request_key, chosen)
     with tenant_session(tenant_id) as session:
         existing = session.scalar(
             select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == key)
@@ -146,7 +152,7 @@ def make_template(
     style = active_style(tenant_id=tenant_id, brand_id=brand_id)
     if style is None:  # offered only with the brand's style: nothing is drawn nor stored
         return Unavailable("no_style")
-    data = _data(tenant_id, brand_id, template)
+    data = _data(tenant_id, brand_id, template, choice)
     if isinstance(data, Unavailable):
         return data
     # from the click alone: a repeated or crashed call draws into the same place
@@ -159,6 +165,11 @@ def make_template(
         # those words are the address's
         if template is Template.HOURS:
             code = {"too_long": "hours_too_long", "missing_characters": "not_drawn"}.get(code, code)
+        if template is Template.CONTACT:
+            web = any(block["kind"] == "website" for block in data.blocks)
+            code = {
+                "too_long": "contact_too_long" if web else "not_drawn",
+            }.get(code, code)
         if template is Template.PAYMENTS:
             code = {
                 "too_long": "payments_too_long",
@@ -180,6 +191,8 @@ def make_template(
             "recipes_version": templates.RECIPES_VERSION,
             "data_sha256": templates.data_sha256(template, data.hashed),
             "sources": dict(data.sources),
+            # what the owner chose, so that a remake prints the same
+            **({"choice": data.choice} if data.choice else {}),
         },
     }
     return _write_piece(
@@ -196,7 +209,9 @@ def make_template(
     )
 
 
-def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavailable:
+def _data(
+    tenant_id: UUID, brand_id: UUID, template: Template, choice: ContactChoice
+) -> _Data | Unavailable:
     """Only what the business saved: no number's address, nothing guessed."""
     if template is Template.PAYMENTS:
         return _payments(tenant_id, brand_id)
@@ -204,6 +219,8 @@ def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavai
         tenant_id=tenant_id, brand_id=brand_id
     )
     sources = {"brand_business_info": str(brand_id)}
+    if template is Template.CONTACT:
+        return _contact(tenant_id, brand_id, info.website or "", choice)
     if template is Template.LOCATION:
         if not templates.readable(_plain(info.address or "")):
             return Unavailable("no_address")
@@ -227,6 +244,45 @@ def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavai
 def _home_currency(tenant_id: UUID) -> str:
     locale = read_business_locale(tenant_id)
     return locale.currency if locale else ""
+
+
+def _contact(
+    tenant_id: UUID, brand_id: UUID, website: str, choice: ContactChoice
+) -> _Data | Unavailable:
+    """Only what the owner chose, and only if it is still theirs to show."""
+    saved = load_public_contacts(tenant_id, brand_id)
+    if not (saved.phones or saved.accounts or website):
+        return Unavailable("no_contact")
+    if not choice:
+        return Unavailable("contact_choose")
+    phones, accounts = dict(saved.phones), dict(saved.accounts)
+    phone = phones.get(str(choice.whatsapp), "") if choice.whatsapp else ""
+    user = accounts.get(str(choice.instagram), "") if choice.instagram else ""
+    if (
+        (choice.whatsapp and not phone)
+        or (choice.instagram and not user)
+        or (choice.website and not website)
+    ):
+        return Unavailable("contact_gone")
+    web = website if choice.website else ""
+    rows = templates.contact_rows(phone, user, web)
+    if not all(templates.printable_value(line) for row in rows for line in row.lines):
+        kind = "website" if not templates.printable_value(web) else "instagram"
+        return Unavailable(f"contact_symbol_{kind}")
+    blocks = templates.contact_blocks(phone, user, web)
+    sources = {"brand_business_info": str(brand_id)} if web else {}
+    if phone:
+        sources["whatsapp_phone_numbers"] = str(choice.whatsapp)
+    if user:
+        sources["social_connections"] = str(choice.instagram)
+    return _Data(
+        Template.CONTACT,
+        blocks,
+        {block["label"]: block["value"] for block in blocks},
+        sources,
+        choice=choice.as_params(),
+        rows=rows,
+    )
 
 
 def _payments(tenant_id: UUID, brand_id: UUID) -> _Data | Unavailable:
@@ -319,6 +375,14 @@ def _draw_styled(
     template = data.template
     brand_look = drawable_document(style)
     address = _plain(data.address)
+    if template is Template.CONTACT:  # a web address keeps its case
+        brand_look = {
+            **brand_look,
+            "typography": {
+                **brand_look["typography"],
+                "body": {**brand_look["typography"]["body"], "uppercase": False},
+            },
+        }
     document = templates.styled_document(brand_look, template, fmt, rows=data.rows)
     files: dict[str, tuple[str, str, bytes]] = {}  # asset id -> (role, store key, bytes)
     for asset, key in DbStyleContext().files(tenant_id, brand_id, asset_ids(document)).items():
@@ -372,7 +436,15 @@ def _draw_styled(
             printed = content[template.value]
             printed["address"] = printed["address"].replace(templates.NO_BREAK_DASH, "-")
             still = draw(look, content)
-        if still.report.get("missing_characters"):
+        if missing := still.report.get("missing_characters"):
+            if template is Template.CONTACT:  # which datum holds the sign
+                sign = next(
+                    (block for block in data.blocks if any(c in block["value"] for c in missing)),
+                    None,
+                )
+                if sign and sign["label"] != "WhatsApp":
+                    kind = "website" if sign["kind"] == "website" else "instagram"
+                    raise _Refused(f"contact_symbol_{kind}")
             # the name's signs cost only the name
             return (still, content, look), "missing_characters", bool(fit.name)
         problem = templates.layout_problem(still.piece_report, fmt, look["recipes"][template.value])
@@ -380,7 +452,15 @@ def _draw_styled(
 
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
-    if data.rows:
+    if template is Template.CONTACT:  # its stacks grow each to its own ceiling
+        fit, (still, content, look), problem = templates.fit_drawing(
+            name,
+            attempt,
+            start=templates.Fit(grow_to=templates.CONTACT_SIZES[0], glued=False),
+            sizes=templates.CONTACT_SIZES,
+            smaller_on=("too_wide", "too_long"),
+        )
+    elif data.rows:
         fit, (still, content, look), problem = templates.fit_rows(name, attempt, data.rows)
     else:
         fit, (still, content, look), problem = templates.fit_drawing(
@@ -392,6 +472,11 @@ def _draw_styled(
     if data.rows:
         # one more drawing each, kept only if nothing is wrong with it nor got smaller
         for adjust in (
+            lambda: (
+                templates.even_gaps(look, still.piece_report, fmt)
+                if template is Template.CONTACT
+                else None
+            ),
             lambda: templates.centred(look, still.piece_report, fmt),
             lambda: templates.spread(look) if template is Template.PAYMENTS else None,
         ):
