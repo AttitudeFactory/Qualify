@@ -44,8 +44,17 @@ LOGOS = {"3:1": (360, 120), "1:1": (240, 240), "1:2": (150, 300), "1:3": (120, 3
 ADDRESS = "Calle 10 # 5-20, Centro"
 
 
-def _draw(style: str, logo: str, fmt: str, address: str, face: tuple[str, bool] | None) -> str:
-    """What the template's own fitting ends with: a problem's code, or «»."""
+def _draw(
+    style: str,
+    logo: str,
+    fmt: str,
+    address: str,
+    face: tuple[str, bool] | None,
+    *,
+    body: bool = False,
+) -> str:
+    """What the template's own fitting ends with: a problem's code, or «». `face` is the title's,
+    and with `body` also the address's."""
     url = os.environ.get("QUALIFY_RENDER_URL")
     if not url:
         pytest.skip("QUALIFY_RENDER_URL is not set")
@@ -61,6 +70,8 @@ def _draw(style: str, logo: str, fmt: str, address: str, face: tuple[str, bool] 
         look["typography"]["display"].update(
             family=family, uppercase=upper, weight=max(FACES[family].weights)
         )
+        if body:
+            look["typography"]["body"].update(family=family, weight=min(FACES[family].weights))
     library = None if style == "ported" else int(style[-1])
     client = RemotionRenderClient(url, timeout_seconds=300)
 
@@ -76,6 +87,7 @@ def _draw(style: str, logo: str, fmt: str, address: str, face: tuple[str, bool] 
                 ASSET_PREFIX + hashlib.sha256(mark).hexdigest(),
                 fit.name,
                 glued=fit.glued,
+                tied=fit.tied,
             ),
         )
         still = compose_brand_still(
@@ -84,7 +96,9 @@ def _draw(style: str, logo: str, fmt: str, address: str, face: tuple[str, bool] 
         report = still.piece_report
         return report, templates.layout_problem(report, fmt), templates.name_wraps(report)
 
-    _, report, problem = templates.fit_drawing("Negocio de ejemplo", attempt)
+    _, report, problem = templates.fit_drawing(
+        "Negocio de ejemplo", attempt, lambda fit: templates.ties(address, fit)
+    )
     if problem:
         return problem
     return "; ".join(
@@ -112,3 +126,15 @@ def test_no_logo_covers_anything(style: str, face: str, logo: str, fmt: str) -> 
 @pytest.mark.parametrize("style", STYLES)
 def test_a_word_longer_than_the_canvas_is_refused(style: str, fmt: str) -> None:
     assert _draw(style, "1:1", fmt, "A" * 65, None) == "too_long"
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+@pytest.mark.parametrize("face", ["Syne", "Unbounded"])
+@pytest.mark.parametrize("address", ["Apartamento 1203 - 1204", "Avenida Circunvalar # 100A - 205"])
+def test_holding_a_number_together_never_refuses_it(address: str, face: str, fmt: str) -> None:
+    assert _draw("library_v3", "1:1", fmt, address, (face, False), body=True) == ""
+
+
+def test_a_long_word_that_fitted_still_does() -> None:
+    address = "Urbanizaciónlosalmendrosdelnorte"
+    assert _draw("library_v3", "1:1", "4:5", address, ("Sour Gummy", False), body=True) == ""

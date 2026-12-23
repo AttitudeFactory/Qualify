@@ -252,8 +252,6 @@ def _draw_styled(
 ) -> _Drawn:
     template = Template.LOCATION
     brand_look = drawable_document(style)
-    if templates.word_too_wide(brand_look, _plain(address), fmt):
-        raise _Refused("too_long")
     document = templates.styled_document(brand_look, template, fmt)
     files: dict[str, tuple[str, str, bytes]] = {}  # asset id -> (role, store key, bytes)
     for asset, key in DbStyleContext().files(tenant_id, brand_id, asset_ids(document)).items():
@@ -286,7 +284,9 @@ def _draw_styled(
         fit: templates.Fit,
     ) -> tuple[tuple[ComposedBrandStill, dict[str, Any]], str | None, bool]:
         look = templates.styled_document(brand_look, template, fmt, fit)
-        content = templates.location_content(_plain(address), logo_ref, fit.name, glued=fit.glued)
+        content = templates.location_content(
+            _plain(address), logo_ref, fit.name, glued=fit.glued, tied=fit.tied
+        )
         still = draw(look, content)
         if templates.NO_BREAK_DASH in still.report.get("missing_characters", ()):
             # a face without that dash: the plain one, rather than no publication
@@ -301,7 +301,9 @@ def _draw_styled(
 
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
-    fit, (still, content), problem = templates.fit_drawing(name, attempt)
+    fit, (still, content), problem = templates.fit_drawing(
+        name, attempt, lambda fit: templates.ties(_plain(address), fit)
+    )
     if problem:
         logger.warning("template drawing refused: %s", problem)
         raise _Refused(problem)

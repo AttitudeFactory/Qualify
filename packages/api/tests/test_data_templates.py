@@ -11,7 +11,7 @@ from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.brand_system.slots import SlotKind, read_recipe
 
-from qualify_api.creative import data_template_cli, data_template_piece
+from qualify_api.creative import data_template_cli
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative.data_templates import REFUSALS, Template
 from qualify_api.creative.image_pipeline.style_layer import drawable_document
@@ -272,22 +272,33 @@ def test_a_number_sign_and_a_spaced_range_stay_on_one_line(address: str, held: s
     assert held in joined.replace("\u00a0", "_").replace("\u2011", "-") and read == address
 
 
-@pytest.mark.parametrize("fmt", templates.FORMATS)
-def test_a_word_too_wide_at_the_least_size_is_known_without_drawing(fmt: str) -> None:
-    style = drawable_document(_style())
-    assert templates.word_too_wide(style, f"Calle {'M' * 40}", fmt)
-    assert not templates.word_too_wide(style, "Carrera 7 N° 12 - 34, Centro Norte", fmt)
-    # a slash is a place to break
-    assert not templates.word_too_wide(style, "/".join(["Norte"] * 12), fmt)
+@pytest.mark.parametrize(
+    "address", ["Apartamento 1203 - 1204", "Carrera 7 N° 12-34", "Local 4 # 100A - 205"]
+)
+@pytest.mark.parametrize("problem", ["too_long", "too_wide", "not_drawn"])
+def test_an_address_accepted_without_tying_is_never_refused(address: str, problem: str) -> None:
+    tried: list[templates.Fit] = []
+
+    def draw(fit: templates.Fit) -> tuple[None, str | None, bool]:
+        tried.append(fit)
+        return None, problem if fit.tied else None, False
+
+    fit, _, refused = templates.fit_drawing("", draw, lambda f: templates.ties(address, f))
+    # the same letters, only without the tie: one more drawing
+    assert refused is None and tried == [templates.Fit(), templates.Fit(tied=False)]
+    assert fit == templates.Fit(tied=False)
 
 
-def test_that_address_is_refused_before_the_render_is_asked(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    look = drawable_document(_style())
-    monkeypatch.setattr(data_template_piece, "drawable_document", lambda _style: look)
-    with pytest.raises(data_template_piece._Refused) as refused:
-        data_template_piece._draw_styled(
-            uuid4(), uuid4(), uuid4(), "M" * 40, "4:5", None, None, None, None
-        )
-    assert refused.value.code == "too_long"
+def test_each_size_is_tried_tied_and_then_loose_and_the_largest_wins() -> None:
+    def draw(fit: templates.Fit) -> tuple[None, str | None, bool]:
+        return None, None if fit.grow_to == 80 and not fit.tied else "too_wide", False
+
+    fit, _, refused = templates.fit_drawing("", draw, lambda _: True)
+    assert refused is None and (fit.grow_to, fit.tied) == (80, False)
+
+
+def test_an_address_the_tie_does_not_change_is_never_drawn_twice() -> None:
+    address = "Calle 10 # 5-20, Centro"
+    assert not templates.ties(address, templates.Fit())
+    assert templates.no_break(address) == templates.no_break(address, tied=False)
+    assert templates.ties("Apartamento 1203 - 1204", templates.Fit(glued=False))

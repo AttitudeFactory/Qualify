@@ -19,7 +19,6 @@ from functools import cache
 from importlib import resources
 from typing import Any
 
-from qualify_creative.brand_system.content_fit import width_of
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.layer_spec import (
     LAYOUT_VERSION,
@@ -66,26 +65,29 @@ _PLAIN_SIGNS = frozenset("\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u2022\u20ac
 #: Words of an address that never part from the number or letter that follows them.
 _PAIRED = frozenset(
     "apartamento apto av avenida bloque bodega calle carrera casa cl cra diagonal etapa int "
-    "interior kilómetro km local manzana mz oficina of piso torre transversal # "
-    "n° nº n.° n.º no".split()
+    "interior kilómetro km local manzana mz oficina of piso torre transversal #".split()
 )
+#: The words for «number», held to it while the piece takes it (`no_break`'s `tied`).
+_NUMBER_WORDS = frozenset("n° nº n.° n.º no".split())
 _NBSP = "\u00a0"
 NO_BREAK_DASH = "\u2011"
 
 
-def no_break(address: str, *, glued: bool = False) -> str:
+def no_break(address: str, *, glued: bool = False, tied: bool = True) -> str:
     """The address with «local 214», «piso 2», «# 5-20», «etapa III» held on one line. What
     is read never changes: a space becomes a no-break one, and the dash of a house number
     («5-20») a dash that does not break. A line never starts with «#»; `glued` also holds the
-    parts of a short address between commas, so it breaks at a comma."""
+    parts of a short address between commas, so it breaks at a comma. `tied` also holds «N° 12»
+    and «15 - 20»: a preference, given up before an address is refused (`fit_drawing`)."""
     words = address.split(" ")
+    pairing = _PAIRED | _NUMBER_WORDS if tied else _PAIRED
     out = words[0]
     for before, word in zip(words, words[1:]):
         within = glued and len(address) <= _SHORT and "," in address
         paired = (within and not before.endswith(",")) or word.startswith("#")
         paired = (
             paired
-            or before.lower().strip(".,;") in _PAIRED
+            or before.lower().strip(".,;") in pairing
             and (
                 before == "#"
                 or any(c.isdigit() for c in word)
@@ -93,32 +95,13 @@ def no_break(address: str, *, glued: bool = False) -> str:
             )
         )
         out += (_NBSP if paired else " ") + word
-    # «15 - 20» is one number: no line starts or ends at its dash
-    out = re.sub(
-        r"(\d[A-Za-z]?)([ \u00a0]*)-([ \u00a0]*)(?=\d)",
-        lambda m: m[1] + _NBSP * len(m[2]) + NO_BREAK_DASH + _NBSP * len(m[3]),
-        out,
-    )
+    if tied:  # «15 - 20» is one number: no line starts or ends at its dash
+        out = re.sub(
+            r"(\d[A-Za-z]?)([ \u00a0]*)-([ \u00a0]*)(?=\d)",
+            lambda m: m[1] + _NBSP * len(m[2]) + NO_BREAK_DASH + _NBSP * len(m[3]),
+            out,
+        )
     return re.sub(r"(?<=\w)-(?=\w)", NO_BREAK_DASH, out)
-
-
-def word_too_wide(document: Mapping[str, Any], address: str, fmt: str) -> bool:
-    """Whether a part of the address that cannot break is wider than its box at the recipe's
-    size, the least an address is shown at: no drawing would do. `False` for a face that is not
-    in the closed list: only the render knows it."""
-    face = document["typography"]["body"]
-    width = width_of(face, face["weight"])
-    if width is None:
-        return False
-    # the letters draw a little closer than their widths add up to (`content_fit`)
-    room = _box(fmt, "body")[2] * 1.02
-    size = _base_size(fmt)
-    # the table of widths knows neither of the two that `no_break` writes
-    held = no_break(address).replace(NO_BREAK_DASH, "-")
-    return any(
-        width(part.replace(_NBSP, " "), size) > room
-        for part in re.split(r"[ /?|\u2013\u2014]+", held)
-    )
 
 
 def readable(address: str) -> bool:
@@ -237,6 +220,8 @@ class Fit:
     grow_to: int = 100
     #: hold each comma part of a short datum on its line, so it breaks at the comma
     glued: bool = True
+    #: hold «N° 12» and «15 - 20» too (`no_break`)
+    tied: bool = True
 
 
 #: Tried in order; the last one is the least a title is read at.
@@ -248,21 +233,29 @@ _SHORT = 40
 
 
 def fit_drawing[Drawn](
-    name: str, draw: Callable[[Fit], tuple[Drawn, str | None, bool]]
+    name: str,
+    draw: Callable[[Fit], tuple[Drawn, str | None, bool]],
+    differs: Callable[[Fit], bool] = lambda _: False,
 ) -> tuple[Fit, Drawn, str | None]:
     """Draw until nothing is wrong or there is nothing left to give. `draw` answers the
-    drawing, its `layout_problem` and whether the name wrapped."""
+    drawing, its `layout_problem` and whether the name wrapped; `differs`, whether `tied`
+    changes the text. Where it does, a size that fails is tried again without it before any
+    other change, so it never costs a piece nor a letter size."""
     fit = Fit(name=name)
     while True:
         drawn, problem, wrapped = draw(fit)
         if wrapped and fit.name:
             fit = Fit()
+        elif problem and problem != "missing_characters" and fit.tied and differs(fit):
+            fit = replace(fit, tied=False)
         elif problem == "too_wide" and fit.grow_to != GROW_SIZES[-1]:
-            fit = replace(fit, grow_to=GROW_SIZES[GROW_SIZES.index(fit.grow_to) + 1])
+            fit = replace(fit, grow_to=GROW_SIZES[GROW_SIZES.index(fit.grow_to) + 1], tied=True)
         elif problem == "too_wide" and fit.glued:
-            fit = replace(fit, grow_to=GROW_SIZES[0], glued=False)
+            fit = replace(fit, grow_to=GROW_SIZES[0], glued=False, tied=True)
         elif problem == "not_drawn" and fit.title_size != TITLE_SIZES[-1]:
-            fit = replace(fit, title_size=TITLE_SIZES[TITLE_SIZES.index(fit.title_size) + 1])
+            fit = replace(
+                fit, title_size=TITLE_SIZES[TITLE_SIZES.index(fit.title_size) + 1], tied=True
+            )
         elif problem in ("too_long", "not_drawn", "too_wide") and fit.name:
             fit = Fit()
         else:
@@ -290,16 +283,22 @@ def styled_document(
 
 
 def location_content(
-    address: str, logo: str | None, name: str = "", *, glued: bool = True
+    address: str, logo: str | None, name: str = "", *, glued: bool = True, tied: bool = True
 ) -> dict[str, Any]:
     """The slot data of «Ubicación» for the system recipe; `name` is the business's."""
     content: dict[str, Any] = {"brand": {"logo": logo}} if logo else {}
     content[Template.LOCATION.value] = {
         "title": TITLES[Template.LOCATION],
         **({"place": name} if name else {}),
-        "address": no_break(address, glued=glued),
+        "address": no_break(address, glued=glued, tied=tied),
     }
     return content
+
+
+def ties(address: str, fit: Fit) -> bool:
+    """Whether `tied` changes what `fit` would print."""
+    loose = no_break(address, glued=fit.glued, tied=False)
+    return no_break(address, glued=fit.glued) != loose
 
 
 def info_blocks(address: str) -> list[dict[str, str]]:
