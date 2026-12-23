@@ -45,17 +45,21 @@ export const silhouetteOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: 
 };
 
 /** What a logo draws, in shares of its file: the box of it, and the smallest circle around it, its
- * radius in widths of the file. */
-export type LogoInk = {bounds: [x: number, y: number, w: number, h: number]; aspect: number; circle: {x: number; y: number; r: number}};
-/** How far a tone may be from the ground of an opaque file and still be its empty margin. */
+ * radius in widths of the file. `ground` = the flat colour an opaque file has around it. */
+export type LogoInk = {bounds: [x: number, y: number, w: number, h: number]; aspect: number; circle: {x: number; y: number; r: number}; ground: [number, number, number] | null};
+/** How far a tone may be from the corners of an opaque file and still be its empty margin. */
 const SAME_TONE = 14;
-/** The ink of a logo without the empty margin of its file. An opaque file has one only when its
- * corners are the colour it will sit on (`ground`): any other ground is seen, so it is drawn. */
-export const logoInkOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: number; h: number; aspect: number}, ground: [number, number, number] | null): LogoInk | null => {
-  const like = (i: number) => ground !== null && ground.every((tone, c) => Math.abs(tone - data[i * 4 + c]!) <= SAME_TONE);
-  const corners = [0, w - 1, (h - 1) * w, h * w - 1];
-  const blends = corners.every((i) => data[i * 4 + 3]! > SOLID_ALPHA && like(i));
-  const points = pointsOf(w, h, (x, y) => data[(y * w + x) * 4 + 3]! > SOLID_ALPHA && !(blends && like(y * w + x)));
+/** The ink of a logo without the empty margin of its file: what is see-through and, on a badge,
+ * which takes that colour, the flat ground of an opaque one. Straight on the canvas that ground is
+ * seen, so there it is part of the drawing. */
+export const logoInkOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: number; h: number; aspect: number}, badged: boolean): LogoInk | null => {
+  const solid = (i: number) => data[i * 4 + 3]! > SOLID_ALPHA;
+  const like = (i: number) => [0, 1, 2].every((c) => Math.abs(data[c]! - data[i * 4 + c]!) <= SAME_TONE);
+  const inked = (test: (i: number) => boolean) => pointsOf(w, h, (x, y) => test(y * w + x));
+  const flat = badged && [0, w - 1, (h - 1) * w, h * w - 1].every((i) => solid(i) && like(i));
+  const trimmed = flat ? inked((i) => solid(i) && !like(i)) : [];
+  const points = trimmed.length ? trimmed : inked(solid);
+  const ground: LogoInk['ground'] = trimmed.length ? [data[0]!, data[1]!, data[2]!] : null;
   if (!points.length) return null;
   const [x0, y0, bw, bh] = boundsOf(points);
   // Badoiu and Clarkson: each step moves the centre towards the farthest point, less every time
@@ -67,7 +71,7 @@ export const logoInkOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: num
     [cx, cy] = [cx + (x - cx) / (i + 1), cy + (y * tall - cy) / (i + 1)];
   }
   const [x, y] = farthest();
-  return {bounds: [x0 / w, y0 / h, bw / w, bh / h], aspect: (aspect * bw * h) / (w * bh), circle: {x: cx / w, y: cy / tall / h, r: Math.hypot(x - cx, y * tall - cy) / w}};
+  return {bounds: [x0 / w, y0 / h, bw / w, bh / h], aspect: (aspect * bw * h) / (w * bh), circle: {x: cx / w, y: cy / tall / h, r: Math.hypot(x - cx, y * tall - cy) / w}, ground};
 };
 
 export const inPolygon = (x: number, y: number, poly: Array<[number, number]>): boolean => {

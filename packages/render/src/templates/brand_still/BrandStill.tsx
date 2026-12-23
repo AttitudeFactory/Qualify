@@ -1412,7 +1412,7 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
           const cast = badge ? undefined : `drop-shadow(0 6px 10px ${alpha(deep(ctx), 0.5)})`;
           const file = (short * LOGO_IN_CIRCLE) / 2 / ink.circle.r; // its width in the circle
           const tall = file / aspect;
-          const back: React.CSSProperties = {position: 'relative', overflow: 'hidden', background: color(ctx, lg.badge, 'surface'), boxShadow: hardShadow(ctx, 0, 10)};
+          const back: React.CSSProperties = {position: 'relative', overflow: 'hidden', background: ink.ground ? `rgb(${ink.ground.join(' ')})` : color(ctx, lg.badge, 'surface'), boxShadow: hardShadow(ctx, 0, 10)};
           return (
             <div style={{...style, ...rot, display: 'grid', alignItems: 'center', justifyItems: side}}>
               {!badge ? (
@@ -1634,8 +1634,7 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
         setAspects(Object.fromEntries(sizes));
         if (system.legibility?.contain_cutout) setSilhouettes(await silhouettesOf(rec0?.blocks ?? [], content));
         const mark = str(get(content, 'brand.logo'));
-        const lg = system.components?.logo;
-        if (system.legibility?.logo_ink && mark && (rec0?.blocks ?? []).some((b) => b.type === 'logo')) setInk(await logoInk(asset(mark), lg?.variant === 'on_badge' ? parseHex(roleHex(system, lg.badge ?? 'surface')) : null));
+        if (system.legibility?.logo_ink && mark && (rec0?.blocks ?? []).some((b) => b.type === 'logo')) setInk(await logoInk(asset(mark), system.components?.logo?.variant === 'on_badge'));
         if (system.legibility?.logo_backing) setBackings(await tileBackings(system, rec0?.blocks ?? [], content));
         setImagesReady(true);
       })

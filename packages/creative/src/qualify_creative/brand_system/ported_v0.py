@@ -463,7 +463,8 @@ class Legibility(_Strict):
     logo_ink: bool = Field(
         default=False,
         description="logo: it is measured by what it draws, without the empty margin of its file, "
-        "and fills its box, or the circle of its badge, up to a margin of ours.",
+        "and fills its box, or the circle of its badge, up to a margin of ours. The badge takes "
+        "the flat ground an opaque file has around it.",
     )
     clean_price: bool = Field(
         default=False,

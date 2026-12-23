@@ -332,8 +332,8 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   half as much again; not in a piece with a seal). A stack with `valign: center` under that photo goes
   down to the ribbon, or to the foot of the canvas without one, only as far as the photo grows.
 - **Logo, price and frame, tidied** (library v3, each off without its field, m-25042555).
-  `legibility.logo_ink` measures the logo by what it draws, without the empty margin of its file (see-through, or an
-  opaque one of the very colour of its badge): it fills its box, or 88 % of its round badge, from
+  `legibility.logo_ink` measures the logo by what it draws, without the empty margin of its file (see-through, or the
+  flat ground of an opaque one on its badge, which then takes that colour): it fills its box, or 88 % of its round badge, from
   the smallest circle around it (`window.ts`, `logoInkOf`). The file itself is never changed, and
   its shape (`wide_logo_box`) is that of its ink. `clean_price` leaves out the dashes of a `ticket`,
   which lay flat under the tilted card and showed as crumbs at its corners, and keeps the amount

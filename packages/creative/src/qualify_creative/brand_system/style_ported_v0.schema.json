@@ -1083,7 +1083,7 @@
         },
         "logo_ink": {
           "default": false,
-          "description": "logo: it is measured by what it draws, without the empty margin of its file, and fills its box, or the circle of its badge, up to a margin of ours.",
+          "description": "logo: it is measured by what it draws, without the empty margin of its file, and fills its box, or the circle of its badge, up to a margin of ours. The badge takes the flat ground an opaque file has around it.",
           "title": "Logo Ink",
           "type": "boolean"
         },

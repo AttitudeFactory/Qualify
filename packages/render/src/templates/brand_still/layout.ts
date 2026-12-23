@@ -92,8 +92,8 @@ export const logoBacking = async (src: string, candidates: string[]): Promise<st
 /** The outer edge of a cut-out; null when it has nothing opaque. */
 export const cutoutShape = async (src: string): Promise<Silhouette | null> => silhouetteOf(await pixelsOf(src, 160));
 
-/** What a logo draws (`logo_ink`); null when it cannot be told from its ground. */
-export const logoInk = async (src: string, ground: Rgb | null): Promise<LogoInk | null> => logoInkOf(await pixelsOf(src, 240), ground);
+/** What a logo draws (`logo_ink`), on its badge or straight on the canvas; null when it is empty. */
+export const logoInk = async (src: string, badged: boolean): Promise<LogoInk | null> => logoInkOf(await pixelsOf(src, 240), badged);
 
 // ------------------------------------------------------------------ the page
 const round = (n: number, digits = 4): number => Number(n.toFixed(digits));

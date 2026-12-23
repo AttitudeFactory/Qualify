@@ -671,7 +671,7 @@ if (mine()) {
   const red = '<rect x="Xpx" y="Ypx" width="300" height="200" fill="#e5484d"/>';
   const files = {
     'with a see-through margin': `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700">${red.replace('X', 150).replace('Y', 400)}</svg>`,
-    'with a margin like its badge': `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700"><rect width="900" height="700" fill="${document.colors.surface}"/>${red.replace('X', 420).replace('Y', 60)}</svg>`,
+    'opaque with a flat ground': `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700"><rect width="900" height="700" fill="#d9f2e3"/>${red.replace('X', 420).replace('Y', 60)}</svg>`,
   };
   for (const [name, svg] of Object.entries(files)) {
     const image = await upload(svg.replaceAll('px"', '"'));
