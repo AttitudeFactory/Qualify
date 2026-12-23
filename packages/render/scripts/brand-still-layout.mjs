@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {decodePng} from './png-compare.mjs';
 
@@ -47,8 +48,8 @@ for (let i = 0; ; i++) {
   await sleep(1000);
 }
 
-const upload = async (svg) => {
-  const res = await call('/assets', {method: 'POST', headers: {'content-type': 'image/svg+xml'}, body: svg});
+const upload = async (image, type = 'image/svg+xml') => {
+  const res = await call('/assets', {method: 'POST', headers: {'content-type': type}, body: image});
   return `asset://${(await res.json()).assetId}`;
 };
 const [logo, plant, place] = await Promise.all(['logo', 'planta', 'invernadero'].map((n) => upload(fs.readFileSync(path.join(pictures, `${n}.svg`), 'utf8'))));
@@ -694,6 +695,35 @@ if (mine()) {
   }
 }
 
+// a logo made of few pixels is not drawn at more than twice its size
+if (mine()) {
+  const chunk = (name, data) => {
+    const said = Buffer.concat([Buffer.from(name), data]);
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(zlib.crc32(said));
+    return Buffer.concat([size, said, sum]);
+  };
+  const png = (side) => {
+    const head = Buffer.from([0, 0, 0, side, 0, 0, 0, side, 8, 2, 0, 0, 0]);
+    const line = Buffer.from([0, ...Array(side).fill([0xe5, 0x48, 0x4d]).flat()]);
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(side).fill(line)))), chunk('IEND', Buffer.alloc(0))]);
+  };
+  for (const [side, least, most, onBadge] of [[30, 58, 61, 56], [200, 100, 400, 80]]) {
+    const image = await upload(png(side), 'image/png');
+    const of = (variant) => draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s) => Object.assign(s.components.logo, {variant, badge: 'surface'})), 'product_hero', {...content, brand: {logo: image}});
+    const {logo: plain} = (await of('plain')).report.layout;
+    expect(plain[2] >= least && plain[2] <= most, `a logo of ${side} px is not enlarged more than twice`, plain);
+    const badged = await of('on_badge');
+    const {width, bpp, pixels} = decodePng(await badged.png());
+    const [x, y, w, h] = badged.report.layout.logo;
+    const reds = [];
+    for (let py = y; py < y + h; py++) for (let px = x; px < x + w; px++) if ([0xe5, 0x48, 0x4d].every((v, c) => Math.abs(v - pixels[(py * width + px) * bpp + c]) < 20)) reds.push(px);
+    const [from, to] = reds.reduce(([a, b], px) => [Math.min(a, px), Math.max(b, px)], [Infinity, 0]);
+    expect(to - from >= onBadge && to - from <= Math.min(most, w) && Math.abs((from + to) / 2 - x - w / 2) < 3, `nor on its badge, where it stays in the middle (${side} px)`, {from, to, badge: badged.report.layout.logo});
+  }
+}
+
 // a tilted ticket has nothing under its corners; the amount of a circle keeps air to its edge
 for (const [family, weight] of [['Poppins', 900], ['Unbounded', 900], ['Barlow Condensed', 700], ['Shrikhand', 400]]) {
   if (!mine()) continue;
@@ -747,6 +777,23 @@ for (const [name, photo] of Object.entries({'3:2': await shape(1200, 800), '16:9
       expect(on.length === 0, `no star on the frame of a ${name} photo with ${says}`, on);
     }
 }
+
+// around such a photo, the longest seal, price and text of the widest faces fit as beside any other
+for (const [family, weight] of [['Syne', 800], ['Unbounded', 900]])
+  for (const [name, photo] of Object.entries({'3:2': await shape(1200, 800), '16:9': await shape(1600, 900), '5:2': await shape(1500, 600)})) {
+    if (!mine()) continue;
+    const variant = layouts.find((v) => v.id === 'product_hero.side');
+    const system = withRecipe('product_hero', variant.recipe, (s) => {
+      for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+      s.components.price.variant = 'badge';
+    });
+    const said = {title: 'Helecho', photo, description: 'Riego cada ocho días, sombra y tierra fresca, con su maceta', price: {amount: '9.999.999', symbol: 'Bs. ', code: 'VES'}, price_ref: 'US$ 999,99'};
+    for (const [says, stamp] of Object.entries({'a long seal': {big: '300 ml', small: 'mermeladas'}, 'no seal': undefined})) {
+      const {report} = await draw(system, 'product_hero', {...content, product: {...said, stamp}});
+      const why = refused(report, variant, true);
+      expect(!why.length, `a ${name} photo with the longest texts of ${family} and ${says} passes`, {why, scale: report.smallest_text_scale, texts: report.layout.texts});
+    }
+  }
 
 if (failures.length) {
   console.error(`\n${failures.join('\n')}`);

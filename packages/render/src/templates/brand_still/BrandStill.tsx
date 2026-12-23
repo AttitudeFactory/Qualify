@@ -42,7 +42,7 @@ export const FORMATS = {'4:5': {width: 1080, height: 1350}, '1:1': {width: 1080,
 
 // ------------------------------------------------------------------ helpers
 type Faces = {display: LoadedFace; body: LoadedFace; label: LoadedFace};
-type Ctx = {sys: BrandVisualSystem; comp: Components; faces: Faces; H: number; content: Content; emit: (ev: Event) => void; backings: Record<string, string | null>; aspects: Record<string, number>; tones: Rgb[]; logoShape: 'wide' | 'tall' | null; logoInk: LogoInk | null; silhouettes: Record<string, Silhouette | null>; blocks: Block[]};
+type Ctx = {sys: BrandVisualSystem; comp: Components; faces: Faces; H: number; content: Content; emit: (ev: Event) => void; backings: Record<string, string | null>; aspects: Record<string, number>; tones: Rgb[]; logoShape: 'wide' | 'tall' | null; logoInk: LogoInk | null; silhouettes: Record<string, Silhouette | null>; blocks: Block[]; narrow: (() => void) | null};
 
 /** Media is `asset://<id>`, which the server resolved to its own URL before Chromium opened. */
 export const asset = (src: string): string => {
@@ -840,6 +840,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
         return;
       }
     }
+    if (el && scale === 1 && ctx.narrow && block.wide_photo_box && el.scrollHeight * MIN_STACK_SCALE > boxPx.h) return ctx.narrow();
     if (el && scale === 1 && el.scrollHeight > boxPx.h + 1) {
       ctx.emit({kind: 'scale', value: boxPx.h / el.scrollHeight});
       setScale(boxPx.h / el.scrollHeight);
@@ -1209,6 +1210,20 @@ const sealWidth = (ctx: Ctx, {big, small}: Seal, d: number): number => {
   return Math.max(d, Math.min(needed, (d * WIDEST_SEAL * 0.86) / sealRoom(ctx)));
 };
 
+/** The share of a landscape photo that the corners of its seal may take; the ink of a round seal,
+ * which the report measures, is about two thirds of it. */
+const SEAL_ON_PHOTO = 0.1;
+/** Whether the seal, which grows to the left for a long word, covers too much of the photo. */
+const coversPhoto = (ctx: Ctx, {box: [px, py, pw, ph]}: Block, aspect: number, stamp: Block): boolean => {
+  const [x, y, w, h] = stamp.box;
+  const [seal, d] = [sealOf(ctx, stamp), Math.min(w * W, h * ctx.H)];
+  if (!seal) return false;
+  const wide = Math.min(pw * W, ph * ctx.H * aspect);
+  const [right, bottom] = [(px + pw / 2) * W + wide / 2, (py + ph / 2) * ctx.H + wide / aspect / 2];
+  const over = Math.max(0, right - ((x + w) * W - sealWidth(ctx, seal, d))) * Math.max(0, bottom - y * ctx.H);
+  return over > (SEAL_ON_PHOTO * wide * wide) / aspect;
+};
+
 const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}}> = ({ctx, block, boxPx}) => {
   const st = ctx.comp.stamp ?? {};
   const v = st.variant ?? 'circle_ring';
@@ -1408,9 +1423,9 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
         const side = x + w / 2 < 0.4 ? 'start' : x + w / 2 > 0.6 ? 'end' : 'center';
         const ink = ctx.logoInk;
         if (ink) {
-          const wide = Math.min(room.w, room.h * ink.aspect);
+          const wide = Math.min(room.w, room.h * ink.aspect, ink.most * ink.bounds[2]);
           const cast = badge ? undefined : `drop-shadow(0 6px 10px ${alpha(deep(ctx), 0.5)})`;
-          const file = (short * LOGO_IN_CIRCLE) / 2 / ink.circle.r; // its width in the circle
+          const file = Math.min((short * LOGO_IN_CIRCLE) / 2 / ink.circle.r, ink.most); // its width in the circle
           const tall = file / aspect;
           const back: React.CSSProperties = {position: 'relative', overflow: 'hidden', background: ink.ground ? `rgb(${ink.ground.join(' ')})` : color(ctx, lg.badge, 'surface'), boxShadow: hardShadow(ctx, 0, 10)};
           return (
@@ -1527,12 +1542,13 @@ const COLUMN_PRICE: [number, number] = [9, 10];
 
 /** From this aspect a photo seen whole beside its texts leaves the foot of the piece empty. */
 const WIDE_PHOTO = 1.25;
-/** Whether the piece shows its product in such a photo. */
-const hasWidePhoto = (system: BrandVisualSystem, blocks: Block[], content: Content, aspects: Record<string, number>): boolean => {
+/** The aspect of such a photo, when the piece shows its product in one. */
+const widePhotoOf = (system: BrandVisualSystem, blocks: Block[], content: Content, aspects: Record<string, number>): number | null => {
   const slot = blocks.find((b) => b.type === 'product' && b.wide_photo_box);
   const raw = slot && get(content, slot.slot ?? MEDIA_SLOT.product);
   const photo = typeof raw === 'string' ? {photo: raw} : (raw as Photo | undefined);
-  return Boolean(system.legibility?.whole_photo && photo?.photo && !photo.cutout && (aspects[asset(photo.photo)] ?? 0) >= WIDE_PHOTO);
+  const aspect = system.legibility?.whole_photo && photo?.photo && !photo.cutout ? (aspects[asset(photo.photo)] ?? 0) : 0;
+  return aspect >= WIDE_PHOTO ? aspect : null;
 };
 
 /** The recipe with the room of a price or a description that the piece does not have given to the rest. */
@@ -1612,6 +1628,8 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
   const [aspects, setAspects] = useState<Record<string, number>>({});
   const [ink, setInk] = useState<LogoInk | null>(null);
   const [silhouettes, setSilhouettes] = useState<Record<string, Silhouette | null>>({});
+  /** Whether the texts and the seal still fit around a photo in its `wide_photo_box`. */
+  const [roomy, setRoomy] = useState(true);
   const [imagesHandle] = useState(() => delayRender(`brand_still images ${system.id}`, {timeoutInMilliseconds: 40_000}));
   useLayoutEffect(() => {
     // only what THIS recipe draws: a missing photo of another piece's slot is not this piece's
@@ -1684,15 +1702,23 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     return () => clearTimeout(timer);
   }, [faces, imagesReady, handle, imagesHandle, system, recipe]);
   if (!faces || !imagesReady) return <AbsoluteFill style={{background: system.colors.background}} />;
-  const blocks = placed(rec.blocks, content, hasWidePhoto(system, rec.blocks, content, aspects));
-  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null, logoInk: ink, silhouettes, blocks};
+  const widePhoto = roomy ? widePhotoOf(system, rec.blocks, content, aspects) : null;
+  const blocks = placed(rec.blocks, content, widePhoto !== null);
+  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null, logoInk: ink, silhouettes, blocks, narrow: widePhoto ? () => setRoomy(false) : null};
+  const [shown, stamp] = [blocks.find((b) => b.type === 'product'), blocks.find((b) => b.type === 'stamp')];
+  // a seal that covers too much of that photo, or a stack that does not fit over it (`narrow`):
+  // the piece is drawn as with any other photo, beside its texts
+  if (widePhoto && shown && stamp && coversPhoto(ctx, shown, widePhoto, stamp)) {
+    ctx.blocks = placed(rec.blocks, content, false);
+    ctx.narrow = null;
+  }
   const logo = str(get(content, 'brand.logo'));
   if (logo && system.legibility?.contain_logo) ctx.logoShape = logoShape(ink?.aspect ?? aspects[asset(logo)]);
   const bg = rec.background ?? system.background;
   return (
     <AbsoluteFill ref={stage} style={{overflow: 'hidden', background: system.colors.background, color: system.colors.ink, fontFamily: faces.body.css, fontWeight: faces.body.weight}}>
       <BackgroundLayers ctx={ctx} bg={bg} />
-      {blocks.map((b, i) => (
+      {ctx.blocks.map((b, i) => (
         <BlockView key={i} ctx={ctx} block={b} index={i + 1} />
       ))}
     </AbsoluteFill>

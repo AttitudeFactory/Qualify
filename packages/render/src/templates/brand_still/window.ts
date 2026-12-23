@@ -45,14 +45,15 @@ export const silhouetteOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: 
 };
 
 /** What a logo draws, in shares of its file: the box of it, and the smallest circle around it, its
- * radius in widths of the file. `ground` = the flat colour an opaque file has around it. */
-export type LogoInk = {bounds: [x: number, y: number, w: number, h: number]; aspect: number; circle: {x: number; y: number; r: number}; ground: [number, number, number] | null};
+ * radius in widths of the file. `ground` = the flat colour an opaque file has around it; `most` = the
+ * widest the whole file is drawn, px. */
+export type LogoInk = {bounds: [x: number, y: number, w: number, h: number]; aspect: number; circle: {x: number; y: number; r: number}; ground: [number, number, number] | null; most: number};
 /** How far a tone may be from the corners of an opaque file and still be its empty margin. */
 const SAME_TONE = 14;
 /** The ink of a logo without the empty margin of its file: what is see-through and, on a badge,
  * which takes that colour, the flat ground of an opaque one. Straight on the canvas that ground is
  * seen, so there it is part of the drawing. */
-export const logoInkOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: number; h: number; aspect: number}, badged: boolean): LogoInk | null => {
+export const logoInkOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: number; h: number; aspect: number}, badged: boolean, most = Infinity): LogoInk | null => {
   const solid = (i: number) => data[i * 4 + 3]! > SOLID_ALPHA;
   const like = (i: number) => [0, 1, 2].every((c) => Math.abs(data[c]! - data[i * 4 + c]!) <= SAME_TONE);
   const inked = (test: (i: number) => boolean) => pointsOf(w, h, (x, y) => test(y * w + x));
@@ -71,7 +72,7 @@ export const logoInkOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: num
     [cx, cy] = [cx + (x - cx) / (i + 1), cy + (y * tall - cy) / (i + 1)];
   }
   const [x, y] = farthest();
-  return {bounds: [x0 / w, y0 / h, bw / w, bh / h], aspect: (aspect * bw * h) / (w * bh), circle: {x: cx / w, y: cy / tall / h, r: Math.hypot(x - cx, y * tall - cy) / w}, ground};
+  return {bounds: [x0 / w, y0 / h, bw / w, bh / h], aspect: (aspect * bw * h) / (w * bh), circle: {x: cx / w, y: cy / tall / h, r: Math.hypot(x - cx, y * tall - cy) / w}, ground, most};
 };
 
 export const inPolygon = (x: number, y: number, poly: Array<[number, number]>): boolean => {
