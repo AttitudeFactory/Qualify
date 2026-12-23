@@ -439,3 +439,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **11:38 · Detalles del recorrido:** m-25397510 (aviso de error que no se va) y m-25397511 (botón cortado al programar varias) en `a1a3346b263d1070c`, rama `fix/m-25397510-avisos-y-programar-varias`; la cita de la descripción va con los arreglos del ensayo (`a854e8631fe6e6fbb`). Horario y dirección: por diseño no salen en piezas con foto de producto ni en los estilos propuestos; salen en las piezas de datos (m-25042561).
 
 **11:42 · PR 1075 abierto** («Horarios», `28b36faa`), espera CI. **«Formas de pago» construida** (`8658338c`): código en `a85517667c72fb9d1`, UX en `a4d5c2063adf8dc24`. **«Contacto»** empezada (`a090cbfa4b1df3ee7`). **Arreglos del ensayo** en `53ddc1d8`: tercera revisión en `a21cb2ccb993c4e21`.
+
+**«Formas de pago», UX: con cambios** (`…/m-25042561-pagos-ux.md`): no repetir «al recibir», rechazo que dice dónde corregir, monedas con su nombre. Se envían a `a090cbfa4b1df3ee7` junto con la revisión de código de `a85517667c72fb9d1`. **m-25397510 y m-25397511** corregidos (`faaaff5b`): código en `a935b06ac26f2d24a`, navegador en `a9244efe25626b40e`.
