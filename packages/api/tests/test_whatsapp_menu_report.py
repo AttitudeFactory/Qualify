@@ -209,7 +209,7 @@ def test_a_live_form_needs_something_to_sell() -> None:
 def test_an_answer_with_methods_to_pick_does_not_end_the_conversation() -> None:
     old = build_starter_menu(StarterFacts()).model_dump(mode="json")
     new = build_starter_menu(StarterFacts()).model_dump(mode="json")
-    new["nodes"]["pagos"]["offers_payment_data"] = True
+    del old["nodes"]["pagos"]["offers_payment_data"]
     ends = "Respuestas que terminan la conversación: "
 
     def line(definition: Any, *methods: tuple[bool, bool]) -> str:
