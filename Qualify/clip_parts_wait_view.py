@@ -24,7 +24,7 @@ from .part_progress_state import BUSY_LABEL
 from .part_progress_vm import REMOVE_CONFIRM_NO, REMOVE_CONFIRM_YES
 from .r2_media import BACKEND_BASE
 from .ui import tokens as T
-from .ui.primitives import callout, card, signal_pill
+from .ui.primitives import callout, card, signal_pill, tone_badge
 
 S = ClipPartsWaitState
 _COST_ID = "q-clip-parts-cost-"
@@ -52,6 +52,22 @@ def shown_here() -> rx.Var:
     return S.shown & (S.draft_id == CreativeState.draft.draft_id)
 
 
+def clip_parts_badge(status: rx.Component, making: rx.Component) -> rx.Component:
+    """The state pill of a Clip's detail. While it lists its AI parts: «Espera tu decisión»
+    with a part to decide about (what the status line says), else `making`. `status`: the
+    piece's own pill, for everything else."""
+    listed = CreativeState.draft.is_drafting & shown_here()
+    return rx.cond(
+        listed,
+        rx.cond(
+            S.deciding,
+            tone_badge(vm.DECIDE_BADGE, "warn", icon="triangle-alert", size="2"),
+            making,
+        ),
+        status,
+    )
+
+
 def _button(button: rx.Var, row: rx.Var) -> rx.Component:
     """One of the server's actions. A button that spends on the tap has its cost beside it
     and, with no vista previa left, stays focusable but off."""
@@ -75,7 +91,8 @@ def _button(button: rx.Var, row: rx.Var) -> rx.Component:
         button.spends,
         rx.vstack(
             made,
-            rx.text(S.cost_line, id=cost_id, size="2"),
+            # the text never widens its button's column (`.q-clip-parts__cost`)
+            rx.text(S.cost_line, id=cost_id, size="2", class_name="q-clip-parts__cost"),
             spacing="1",
             align_items="start",
             max_width="100%",
@@ -108,7 +125,7 @@ def _question(row: rx.Var) -> rx.Component:
                 min_height="44px",
                 on_click=S.cancel_remove,
             ),
-            gap="2",
+            spacing="2",
             wrap="wrap",
         ),
         role="group",
@@ -299,7 +316,7 @@ def _row(row: rx.Var) -> rx.Component:
                 signal_pill(row.word, row.tone),
                 justify="between",
                 align="center",
-                gap="2",
+                spacing="2",
                 wrap="wrap",
                 width="100%",
             ),
@@ -322,7 +339,7 @@ def _row(row: rx.Var) -> rx.Component:
                 (row.buttons.length() > 0) & ~asking & ~opened,
                 rx.flex(
                     rx.foreach(row.buttons, lambda b: _button(b, row)),
-                    gap="2",
+                    spacing="2",
                     wrap="wrap",
                     align="start",
                     width="100%",
@@ -396,4 +413,4 @@ def clip_parts_wait_section(otherwise: rx.Component) -> rx.Component:
     )
 
 
-__all__ = ["clip_parts_wait_section", "shown_here"]
+__all__ = ["clip_parts_badge", "clip_parts_wait_section", "shown_here"]

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
 
+from qualify_api.creative.clip_ai_part_actions import PART_FAILED_TEXT
 from qualify_api.creative.part_actions import PART_SAME_PHOTOS_TEXT
 
 from . import clip_avatar_vm, part_editor_vm, part_review_vm
@@ -57,6 +58,14 @@ ANNOUNCE: Final = {
     FAILED: "La parte con IA {n} no salió.",
 }
 ALL_CREATED: Final = "Las {n} partes con IA están creadas."
+
+#: A failed part the server has no concrete reason for (`PART_FAILED_TEXT`).
+NO_REASON_TEXT: Final = "Esta parte no salió. Elige qué hacer con ella."
+#: The detail's pill while a part waits for the owner.
+DECIDE_BADGE: Final = "Espera tu decisión"
+#: No part listed (the only one was removed): what is left, with and without an avatar.
+ASSEMBLING: Final = "Estamos armando tu video."
+NEEDS_AVATAR: Final = "Falta un avatar para armar tu video."
 
 DECIDE_ONE: Final = "Falta que decidas qué hacer con una parte con IA"
 DECIDE_MANY: Final = "Falta que decidas qué hacer con {k} partes con IA"
@@ -192,6 +201,8 @@ def rows(parts: Sequence[Any]) -> list[PartRow]:
             state = QUEUED
         if state == FAILED:
             culprit, detail = n, part.owner_text or ""
+            if detail == PART_FAILED_TEXT:  # no concrete reason: this screen's own words
+                detail = NO_REASON_TEXT
         buttons = [_button(a, n) for a in part.actions if _offered(a, part)]
         confirm = note = ""
         if at + 1 < len(kept) and follows[at + 1]:
@@ -244,11 +255,18 @@ def waits_for_owner(shown: Sequence[PartRow], *, avatar_pending: bool) -> bool:
     return not making(shown) and (avatar_pending or any(row.state == FAILED for row in shown))
 
 
+def to_decide(shown: Sequence[PartRow]) -> int:
+    """How many parts wait for the owner's choice."""
+    return sum(1 for row in shown if row.state == FAILED)
+
+
 def status_line(shown: Sequence[PartRow], *, avatar_pending: bool = False) -> str:
+    """With no part listed (the only one was removed) only the video is left to put
+    together."""
     total = len(shown)
     if not total:
-        return ""
-    failed = sum(1 for row in shown if row.state == FAILED)
+        return NEEDS_AVATAR if avatar_pending else ASSEMBLING
+    failed = to_decide(shown)
     if failed:
         return DECIDE_ONE if failed == 1 else DECIDE_MANY.format(k=failed)
     done = sum(1 for row in shown if row.state == READY)

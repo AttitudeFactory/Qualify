@@ -123,6 +123,11 @@ class ClipPartsWaitState(rx.State):
         return ""
 
     @rx.var
+    def deciding(self) -> bool:
+        """A part waits for the owner: the status line and the detail's pill say so."""
+        return vm.to_decide(self.rows) > 0
+
+    @rx.var
     def free_remove(self) -> str:
         """Under the deadline, once: taking a part out costs nothing."""
         offers = any(b.action == vm.REMOVE for row in self.rows for b in row.buttons)

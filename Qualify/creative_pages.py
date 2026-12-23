@@ -3858,15 +3858,7 @@ def draft_detail_index() -> rx.Component:
                     rx.fragment(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
-                        status_badge(
-                            CreativeState.draft.status,
-                            rx.cond(
-                                CreativeState.draft.queue.label != "",
-                                CreativeState.draft.queue.label,
-                                CreativeState.draft.status_label,
-                            ),
-                            CreativeState.draft.status_tone,
-                        ),
+                        _detail_status(),
                     ),
                 ),
                 width="100%",
@@ -3895,6 +3887,21 @@ def draft_detail_index() -> rx.Component:
         ),
         assistant=rx.cond(_assist_shown(), draft_assistant()),
     )
+
+
+def _detail_status() -> rx.Component:
+    """The state pill at the top of a piece's detail."""
+    from .clip_parts_wait_view import clip_parts_badge  # noqa: PLC0415
+
+    draft = CreativeState.draft
+    status = status_badge(
+        draft.status,
+        rx.cond(draft.queue.label != "", draft.queue.label, draft.status_label),
+        draft.status_tone,
+    )
+    # m-25026640: a Clip that lists its AI parts says whether they wait for the owner
+    making = status_badge(draft.status, draft.status_label, draft.status_tone)
+    return rx.cond(draft.kind == "clip", clip_parts_badge(status, making), status)
 
 
 def _single_piece_detail() -> rx.Component:

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import shutil
 from datetime import datetime
 from types import SimpleNamespace
@@ -128,6 +129,61 @@ def test_each_state_has_its_word_and_parts_are_numbered_without_a_gap() -> None:
     ]
     assert rows[0].name == "Parte con IA 1"
     assert rows[0].detail == "No salió por algo."
+
+
+def test_the_servers_generic_failure_reads_in_this_screens_words() -> None:
+    generic = dataclasses.replace(_part(), owner_text=server.PART_FAILED_TEXT)
+    (row,) = vm.rows([generic])
+    assert row.detail == "Esta parte no salió. Elige qué hacer con ella."
+    (row,) = vm.rows([_part()])
+    assert row.detail == "No salió por algo."  # a concrete reason stays
+
+
+@pytest.mark.parametrize(
+    ("pending", "line"),
+    [
+        (False, "Estamos armando tu video."),
+        (True, "Falta un avatar para armar tu video."),
+    ],
+)
+def test_with_the_only_part_removed_the_status_line_is_not_empty(pending: bool, line: str) -> None:
+    rows = vm.rows([_part(state="removed")])
+    assert rows == [] and vm.status_line(rows, avatar_pending=pending) == line
+
+
+def test_the_pill_says_it_waits_exactly_when_the_status_line_does(world: _World) -> None:
+    world.reads = [_wait(_part(), _part(_B, 2, "creating"))]
+    state, _ = _loaded(world)
+    assert state.deciding and state.status_line.startswith("Falta que decidas")
+    for read in (
+        _wait(_part(state="creating")),
+        _wait(_part(state="ready")),
+        _wait(_part(state="removed")),
+        _wait(_part(actions=()), _part(_B, 2, "creating")),  # no longer waited for
+    ):
+        world.reads = [read]
+        state, _ = _loaded(world)
+        assert not state.deciding and state.status_line
+        assert not state.status_line.startswith("Falta que decidas")
+
+
+def test_the_pill_is_only_the_listed_clips() -> None:
+    from . import creative_pages
+
+    pill = str(creative_pages._detail_status().render())
+    # anything but a Clip, and a Clip the list is not shown for (the switch off: the read
+    # is None, so `shown` stays False), keeps the piece's own pill
+    assert '"clip"' in pill and "shown" in pill and "is_drafting" in pill
+    # the warning pill, without the generation spinner of its own
+    assert "Espera tu decisi" in pill and "deciding" in pill
+
+
+def test_with_the_switch_off_the_pill_and_the_screen_stay_as_they_were(
+    world: _World,
+) -> None:
+    world.reads = [None]  # what the provider reads with the switch off
+    state, _ = _loaded(world)
+    assert not state.shown and not state.deciding
 
 
 def test_the_buttons_are_the_servers_actions_with_their_names() -> None:
