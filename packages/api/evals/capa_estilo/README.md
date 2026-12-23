@@ -405,6 +405,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Pasa** una frase que quedó fuera si, simulando con la función del producto (`left_out_notices`) que el dueño agrega cada frase citada, el aviso llega a ella con su dato completo (49) **y**
       el primer aviso ya dice bien cuántas faltan. Si cita una y no dice que hay más, o dice otro número, las demás **fallan**; la citada se juzga sola.
     - **Se supone** que el dueño agrega la frase entera, tal como la escribió, también si el aviso la corta. Si salen dos avisos a la vez, sus números se suman.
+      Las advertencias del producto tienen su propio recuadro y su propia cuenta: un número mal dicho ahí no hace fallar las frases del dueño, ni al revés.
     - **Con el producto en `1a8cfc9d`** el número sale cuando las frases caben en el diseño («2 frases que escribiste»), y no cuando no caben («no caben todas las frases»). Lo está cambiando.
 
 ### Las ideas con etiquetas

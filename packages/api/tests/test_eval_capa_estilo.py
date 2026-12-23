@@ -2337,6 +2337,36 @@ def test_the_first_notice_says_how_many_are_missing(
     assert bench.ideas.is_told(both[1], found) is reached
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [  # the wording asked of the product for decision 50
+        "En este diseño no caben {n} frases que escribiste. La primera: «Hay 5 mesas».",
+        "No pusimos en la imagen {n} frases tuyas. La primera: «Hay 5 mesas».",
+        "No pusimos en la imagen {n} frases que escribiste. La primera: «Hay 5 mesas».",
+        "A la imagen le faltan {n} advertencias de tu producto. La primera: «Hay 5 mesas».",
+    ],
+)
+def test_the_number_is_read_in_every_wording(bench: ModuleType, asked: str) -> None:
+    for n in (2, 3, 12):
+        assert bench._how_many(asked.format(n=n)) == n
+
+
+def test_the_warnings_of_the_product_have_their_own_box(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layer = bench.style_layer
+    typed = _missing("Aceptamos tarjetas.", "Cerramos los domingos.")
+    monkeypatch.setattr(layer, "left_out", lambda *_: typed)
+    warnings = ["Contiene leche.", "Contiene nuez."]
+    monkeypatch.setattr(layer, "product_warnings_left_out", lambda *_: warnings)
+    monkeypatch.setattr(layer, "product_doubts_left_out", lambda *_: [])
+    piece = SimpleNamespace(recipe="idea", content={}, labels={}, why_dropped={})
+    found = bench.read_notices(None, piece, {})
+    # whatever the box of the product says, the sentences of the owner are read by their own
+    assert all(bench.ideas.is_told(one["text"], found) for one in typed)
+    assert bench.ideas.is_told(warnings[0], found)
+
+
 def test_a_notice_that_the_owner_cannot_clear_stops_there(
     bench: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

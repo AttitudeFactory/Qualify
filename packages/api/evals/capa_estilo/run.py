@@ -485,10 +485,18 @@ def notices_of(result: Any) -> list[str]:
 
 
 def read_notices(request: StyleLayerRequest, result: Any, no_room: Collection[str]) -> list[str]:
-    """What the owner reads of the sentences left out of a styled piece, word for word. As
-    `style_run._params` keeps them."""
+    """What the owner reads of the sentences left out of a styled piece and, in a box of their own,
+    of the product's warnings, word for word. As `style_run._params` keeps them."""
+    said = (request, result.content, result.labels)
     kept = style_layer.left_out(request, result.recipe, result.content, result.labels, no_room)
-    return notices_one_by_one(kept)
+    warnings = [
+        *style_layer.product_warnings_left_out(*said),
+        *style_layer.product_doubts_left_out(*said),
+    ]
+    removed = bool(style_run.left_for_a_warning({**result.why_dropped, **no_room}))
+    more = {"fits": False, "product": True, "removed": removed}
+    of_the_product = [{"text": text, **more} for text in warnings]
+    return notices_one_by_one(of_the_product) + notices_one_by_one(kept)
 
 
 def notices_one_by_one(kept: Sequence[dict[str, Any]]) -> list[str]:
