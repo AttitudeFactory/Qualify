@@ -44,7 +44,6 @@ from qualify_api.creative.image_pipeline.style_notices import (
     AGAIN_TEXT,
     NAME_REASONS,
     NOTHING_TO_TELL_TEXT,
-    WARNING_LEFT_OUT_TEXT,
     kept_step,
 )
 from qualify_api.creative.media import MediaOutcome, MediaUsage, TextStyle
@@ -672,6 +671,11 @@ def test_a_name_that_cannot_be_drawn_is_not_blamed_on_the_type_of_piece(
 
 # -- an idea: what the owner typed for it ----------------------------------------------------
 
+#: what to do about the warning is in its own notice, beside this one
+SHORTER = (
+    "Esta publicación salió sin el estilo de tu marca: tu advertencia no cabe completa en ese "
+    "diseño y no quisimos cortarla. Puedes crear otra con la advertencia más corta."
+)
 LASTS = "La madera dura años."
 TIP = "Mide el espacio antes de comprar la mesa."
 WARNS = "No pongas la madera al sol porque se abre y pierde el color."
@@ -744,7 +748,8 @@ def test_the_labels_of_many_sentences_never_go_over_the_cap(monkeypatch) -> None
         # one of the models gave no labels: another try may read them
         (WARNS, lambda _text, who: a_label() if who == "writer" else {}, "texts_refused"),
         (f"{WARNS[:-1]}, {'y también se mancha con el agua, ' * 4}siempre.", None, None),
-        ("No la dejes al sol después de las 5 pm.", None, None),  # an hour has no place there
+        ("No la dejes al sol si pagaste $5.000.", None, None),  # a price has no place there
+        ("No la dejes al sol después de las 5 pm.", None, None),  # nor has an hour
         ("Que se vea elegante.", _all("app"), "nothing_to_tell"),
     ],
 )
@@ -755,7 +760,7 @@ def test_why_an_idea_goes_to_today_s_design(monkeypatch, topic: str, labels: Any
     said = {
         # not «así»: the notices tell the warning that its image does not say
         "texts_refused": AGAIN_TEXT.replace("Puedes usarla así o ", "Puedes "),
-        "warning_left_out": WARNING_LEFT_OUT_TEXT,
+        "warning_left_out": SHORTER,
         "nothing_to_tell": NOTHING_TO_TELL_TEXT,
     }[code]
     assert _shown_to_the_owner(outcome) == [said]
@@ -774,7 +779,7 @@ def _shown_to_the_owner(outcome: Any) -> list[str]:
         (
             f"{WARNS[:-1]}, {'y también se mancha con el agua, ' * 4}siempre.",
             ("advertencia", "la madera"),
-            WARNING_LEFT_OUT_TEXT,
+            SHORTER,
         ),
         ("Que se vea elegante.", ("app",), NOTHING_TO_TELL_TEXT),
     ],

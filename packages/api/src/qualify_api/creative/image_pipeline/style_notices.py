@@ -24,13 +24,13 @@ WARNINGS_PARAM = "layer_warnings"
 #: that is not there, and whether other texts were `removed` because of it (m-25042550); its text is
 #: "" when the description that may have it could not be read. Of what they typed: `warning`, one
 #: that nobody can print for how it is written; `mixed`, a scene with something else, and what is
-#: not the scene in it ("": nobody knows). Of a piece without the style (`todays`, `style_missed`):
-#: only its warnings, and with `unread` any sentence that no model read.
+#: not the scene in it ("": nobody knows); `perhaps`, a warning for one model and an order to us or
+#: something private for the other. Of a piece without the style (`todays`, `style_missed`): the
+#: same, only of what is for a customer, and with `unread` any sentence that no model read.
 LEFT_OUT_PARAM = "layer_left_out"
 #: The most characters of it that the notice quotes. Of a warning, a scene with something else and
 #: a sentence in lines, a longer one loses its scene and never the rest (`_quote_of`).
-QUOTE_MAX = 60
-QUOTE_WHOLE_MAX = 140
+QUOTE_MAX = 140
 #: `piece_versions.failure_reason` of a new version that did not come out: this + the code.
 STYLE_CAUSE = "brand_style:"
 
@@ -152,13 +152,31 @@ def _gone_file(detail: str) -> str:
     return {LOGO_FILE: _LOGO, CUTOUT_FILE: _CUTOUT}.get(what, _PHOTO)
 
 
+#: The end of a reason, and the same when the warning is told apart (`left_out_notices`): that
+#: notice says what to do about it, and it is not «así» that they may use the piece.
+_BESIDE_ITS_WARNING = (
+    (" Puedes usarla así.", ""),
+    ("Puedes usarla así o ", "Puedes "),
+    (
+        "Revisa que la publicación la diga antes de usarla. También puedes crear otra con la "
+        "advertencia más corta.",
+        "Puedes crear otra con la advertencia más corta.",
+    ),
+    (
+        "Revisa que la publicación la diga antes de usarla, o crea otra con la advertencia en una "
+        "frase aparte.",
+        "Puedes crear otra con la advertencia en una frase aparte.",
+    ),
+)
+
+
 def fallback_text(params: Mapping[str, Any] | None) -> str:
-    """The notice of one file's params, "" when it has the style or never had to. When its image
-    does not say a warning, which is told apart (`left_out_notices`), it is not «así» that they may
-    use it."""
+    """The notice of one file's params, "" when it has the style or never had to."""
     text = _fallback_text(params)
-    if (params or {}).get(LEFT_OUT_PARAM):
-        text = text.replace(" Puedes usarla así.", "").replace("Puedes usarla así o ", "Puedes ")
+    missing = (params or {}).get(LEFT_OUT_PARAM) or ()
+    if any(entry.get(kind) for entry in missing for kind in ("warning", "product")):
+        for end, beside in _BESIDE_ITS_WARNING:
+            text = text.replace(end, beside)
     return text
 
 
@@ -210,7 +228,7 @@ def _quote_of(entry: Mapping[str, Any]) -> str:
         return _quote(text)
     whole, fact = _on_one_line(text), _on_one_line(str(entry.get("mixed") or ""))
     before, found, after = whole.partition(fact) if fact else ("", "", "")
-    if len(whole) <= QUOTE_WHOLE_MAX or not found:
+    if len(whole) <= QUOTE_MAX or not found:
         return whole
     mark = "… · " if before.rstrip().endswith("·") else "…, "
     return (mark if before else "") + fact + ("…" if after else "")
@@ -236,14 +254,16 @@ def caption_texts(payload: Mapping[str, Any] | None) -> tuple[str, ...]:
 
 
 def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple[str, ...]:
-    """What neither the piece's images nor its text (`caption`) say, in three boxes at most: the
-    warnings (those that the owner typed and then the product's), what else they typed, the
-    sentences with a fact first, and what is in lines that nobody knows how to join. Each quotes
-    its first one and says how many there are: once it is added, the next one is quoted. None when
-    all of it is there. A piece without the brand's style has its own notice, and here only the
-    warnings that its image does not say (`style_missed`), whatever the reason."""
+    """What neither the piece's images nor its text (`caption`) say, each thing in its own box with
+    its own step: the warnings (those that the owner typed and then the product's), that nobody
+    knows what the product's description warns of, what only the owner knows whether it warns, what
+    else they typed, the sentences with a fact first, and what is in lines that nobody knows how to
+    join. Each quotes its first one and says how many there are: once it is added, the next one is
+    quoted. When another box quotes something too, the last one goes on from it («Tampoco…»). None
+    when all of it is there. A piece without the brand's style has its own notice, and here only
+    what `style_missed` found, whatever the reason."""
     media = list(media)
-    caption, without = list(caption), bool(style_notice(media))
+    caption, without = list(caption), style_notice(media)
     quoted = {((x.params or {}).get(STYLE_FALLBACK_PARAM) or {}).get("text") for x in media}
     quoted.discard("")  # not the entry of a description that could not be read
     missing: dict[str, Mapping[str, Any]] = {}
@@ -253,22 +273,53 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
                 continue
             if not is_told(entry, caption):  # they already added it there
                 missing.setdefault(entry["text"], entry)
-    unread = [entry for entry in missing.values() if entry.get("unread")]
+    # what may be a warning and only they know. Every sentence in lines is told as one of those
+    unread = [
+        entry
+        for entry in missing.values()
+        if entry.get("unread") or (entry.get("perhaps") and not is_in_doubt(entry["text"]))
+    ]
     every = [entry for entry in missing.values() if entry not in unread]
-    warnings = [entry for entry in every if entry.get("warning")]
+    warnings = [entry for entry in every if entry.get("warning") and not entry.get("perhaps")]
     warnings += [entry for entry in every if entry.get("product")]
     typed = [entry for entry in every if entry not in warnings]
     lines = [entry for entry in typed if is_in_doubt(entry["text"])]
     typed = [entry for entry in typed if entry not in lines]
     typed.sort(key=lambda entry: not (entry.get("mixed") or says_more(entry["text"])))
     lines.sort(key=lambda entry: bool(entry.get("order")))  # it is not for the image
+    known = [entry for entry in warnings if entry["text"]]
+    warned = _warnings_left_out(known, why=without[0] if without else "")
+    also = sum(map(bool, (known, unread, typed, lines))) > 1
     said = (
-        _warnings_left_out(warnings),
-        _not_read(unread),
-        _typed_left_out(typed),
-        _typed_in_lines(lines),
+        warned,
+        _product_in_doubt([e for e in warnings if not e["text"]], told=_REMOVED in warned),
+        _not_read(unread, also=also and not typed and not lines),
+        _typed_left_out(typed, also=also and not lines),
+        _typed_in_lines(lines, also=also),
     )
     return tuple(filter(None, said))
+
+
+#: What the style left out so that a warning is never beside a text that may deny it.
+_REMOVED = "Por eso quitamos otras frases. "
+
+
+def _also_left_out(many: int, quote: str) -> str:
+    """How the last box starts when one before it says that something is not in the image."""
+    if many > 1:
+        return f"Tampoco pusimos en la imagen {many} frases más. La primera: «{quote}»."
+    return f"Tampoco pusimos en la imagen esto: «{quote}»."
+
+
+def _of_this(text: str) -> str:
+    """What follows «esta frase», after «esto»."""
+    for said, then in (
+        ("unirla", "unirlo"),
+        ("escríbela", "escríbelo"),
+        ("La leímos", "Lo leímos"),
+    ):
+        text = text.replace(said, then)
+    return text
 
 
 #: What the owner can do about it, and the same where only `review` leads to those buttons.
@@ -316,6 +367,12 @@ _NOT_READ_STEP = (
 
 #: The same for one product.
 _NOT_READ_ONE = "No pudimos leer la descripción de tu producto: puede tener una advertencia."
+#: The same when they were read and nothing tells which product is that of the piece: the catalog
+#: has more than one whose name starts as the brief's does (`style_run._products_of`).
+_WHICH_ONE = (
+    "Tienes varios productos con un nombre parecido. Revisa si la descripción del que va en esta "
+    "publicación tiene una advertencia."
+)
 _IF_IT_WARNS = (
     "Si es una advertencia, agrégala al texto de la publicación con «Editar texto».",
     "Si es una advertencia, toca «{review}» y agrégala al texto de la publicación con «Editar "
@@ -326,13 +383,28 @@ _IF_ANY_WARNS = (
     "Si alguna es una advertencia, toca «{review}» y agrégala al texto de la publicación con "
     "«Editar texto».",
 )
+#: The same of a sentence that may be only for us, as one of the two models says.
+_IF_IT_IS_FOR_THEM = (
+    "Si es una advertencia para tus clientes, agrégala al texto de la publicación con «Editar "
+    "texto»; si no, déjalo así.",
+    "Si es una advertencia para tus clientes, toca «{review}» y agrégala al texto de la "
+    "publicación con «Editar texto»; si no, déjalo así.",
+)
+_IF_ANY_IS_FOR_THEM = (
+    "Si alguna es una advertencia para tus clientes, agrégala al texto de la publicación con "
+    "«Editar texto»; si no, déjalo así.",
+    "Si alguna es una advertencia para tus clientes, toca «{review}» y agrégala al texto de la "
+    "publicación con «Editar texto»; si no, déjalo así.",
+)
 #: the most characters of the sentences that nobody read in their notice; the first goes whole
 _NOT_READ_MAX = 300
 
 
-def _not_read(missing: list[Mapping[str, Any]]) -> str:
-    """The sentences of theirs that no model read, for the style was left before: any of them may
-    be a warning, and only they know. The ones that deny, limit or give a fact go first."""
+def _not_read(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
+    """The sentences of theirs that no model read, for the style was left before, or that one read
+    as a warning and the other as only for us: any of them may be a warning, and only they know. The
+    ones that deny, limit or give a fact go first. When all are of the product's description, it
+    says so."""
     if not missing:
         return ""
     quotes = [
@@ -346,45 +418,59 @@ def _not_read(missing: list[Mapping[str, Any]]) -> str:
         for i, quote in enumerate(quotes)
         if not i or len("".join(quotes[: i + 1])) <= _NOT_READ_MAX
     ]
-    where = "lo que escribiste"
-    if any(entry.get("product") for entry in missing):
-        where = "la descripción de tu producto"
-        if any(entry.get("warning") for entry in missing):
-            where = "lo que escribiste o la descripción de tu producto"
     said = ", ".join(f"«{quote}»" for quote in shown)
     rest = len(quotes) - len(shown)
     more = f" y {rest} {'frase' if rest == 1 else 'frases'} más" if rest else ""
+    if any(entry.get("perhaps") for entry in missing):
+        step = _IF_IT_IS_FOR_THEM if len(quotes) == 1 else _IF_ANY_IS_FOR_THEM
+        removed = _REMOVED if any(e.get("removed") for e in missing) else ""
+        what = "esta frase tuya" if len(quotes) == 1 else "estas frases tuyas"
+        start = f"No pusimos en la imagen {what}"
+        if also:  # here they are all quoted
+            what = "esto" if len(quotes) == 1 else f"{len(quotes)} frases más"
+            start = f"Tampoco pusimos en la imagen {what}"
+        return f"{start}: {said}{more}. {removed}{step[0]}"
     step = _IF_IT_WARNS if len(quotes) == 1 else _IF_ANY_WARNS
-    return (
-        f"No pudimos revisar si {where} tiene una advertencia. La imagen no dice: {said}{more}. "
-        f"{step[0]}"
-    )
+    start = "La imagen no dice"
+    if all(entry.get("product") for entry in missing):  # they did not type any of it here
+        start = "De la descripción de tu producto, la imagen no dice"
+    return f"No pudimos revisar si falta una advertencia. {start}: {said}{more}. {step[0]}"
 
 
 #: before the step of a notice with more than one: only the first is quoted
 _THEN_THE_NEXT = "Cuando la agregues, verás la siguiente. "
 
 
-def _warnings_left_out(missing: list[Mapping[str, Any]]) -> str:
-    """The first warning that is nowhere. The sentences of the product in lines that nobody knows
-    how to join are here too, whether they warn or not."""
+def _product_in_doubt(missing: list[Mapping[str, Any]], *, told: bool) -> str:
+    """That the product's description may have a warning that nobody read, or that nothing tells
+    which product it is. `told`: the box before already says that other sentences were removed."""
     if not missing:
         return ""
-    first, known = missing[0], [entry for entry in missing if entry["text"]]
-    removed = "Por eso quitamos otras frases. " if first.get("removed") else ""
     not_read = _NOT_READ_ONE if any(entry.get("todays") for entry in missing) else _NOT_READ
-    if not first["text"]:
-        return f"{not_read} {removed}{_NOT_READ_STEP[0]}"
+    if any(entry.get("which") for entry in missing):
+        not_read = _WHICH_ONE
+    removed = _REMOVED if missing[0].get("removed") and not told else ""
+    return f"{not_read} {removed}{_NOT_READ_STEP[0]}"
+
+
+def _warnings_left_out(missing: list[Mapping[str, Any]], *, why: str = "") -> str:
+    """The first warning that is nowhere. The sentences of the product in lines that nobody knows
+    how to join are here too, whether they warn or not. `why`: the cause of a piece without the
+    style, whose notice goes before this one and may already say that it is with the scene."""
+    if not missing:
+        return ""
+    first = missing[0]
+    removed = _REMOVED if first.get("removed") else ""
     mine, lines = bool(first.get("warning")), is_in_doubt(first["text"])
-    if len(known) > 1:
+    if len(missing) > 1:
         what = "advertencias"
-        if any(e.get("product") and is_in_doubt(e["text"]) for e in known):
+        if any(e.get("product") and is_in_doubt(e["text"]) for e in missing):
             what = "frases"
         whose = "" if mine else " de tu producto"
-        if all(entry.get("warning") for entry in known):
+        if all(entry.get("warning") for entry in missing):
             whose = " tuyas"
         said = (
-            f"A la imagen le faltan {len(known)} {what}{whose}. La primera: «{_quote_of(first)}»."
+            f"A la imagen le faltan {len(missing)} {what}{whose}. La primera: «{_quote_of(first)}»."
         )
     elif mine:
         said = f"No pusimos en la imagen esta advertencia tuya: «{_quote_of(first)}»."
@@ -394,15 +480,14 @@ def _warnings_left_out(missing: list[Mapping[str, Any]]) -> str:
         said = f"No pusimos en la imagen la advertencia de tu producto: «{_quote_of(first)}»."
     else:
         said = f"La advertencia de tu producto no cabe en esta imagen: «{_quote_of(first)}»."
-    if len(known) < len(missing):  # that of a description that could not be read
-        removed = f"{removed}{not_read} "
-    then = _THEN_THE_NEXT if len(known) > 1 else ""
+    then = _THEN_THE_NEXT if len(missing) > 1 else ""
     if lines and mine:
         step = _LINES_IN_THE_IMAGE if first["fits"] else _LINES_IN_THE_CAPTION
         return f"{said} {_UNJOINED} {removed}{then}{step[0]}"
     if lines:
         return f"{said} {_UNJOINED} {then}{_LINES_STEP[0]}"
-    if first.get("todays") and "mixed" not in first:
+    told = why == f"{STYLE_CAUSE}warning_in_scene"
+    if told or (first.get("todays") and "mixed" not in first):
         return f"{said} {removed}{then}{_APART_STEP[0]}"
     if mine:
         return (
@@ -412,10 +497,11 @@ def _warnings_left_out(missing: list[Mapping[str, Any]]) -> str:
     return f"{said} Tus clientes no la verán ahí. {removed}{then}{_WARNING_STEP[0]}"
 
 
-def _typed_left_out(missing: list[Mapping[str, Any]]) -> str:
+def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
     if not missing:
         return ""
     many, fit = len(missing), [entry["fits"] for entry in missing]
+    todays = any(entry.get("todays") for entry in missing)  # it was not for room
     said = _quote_of(missing[0])
     where = (
         "con «Cambiar el texto de la imagen»"
@@ -423,16 +509,16 @@ def _typed_left_out(missing: list[Mapping[str, Any]]) -> str:
         else "al texto de la publicación con «Editar texto»"
     )
     if many > 1:
-        what = "No pusimos en la imagen" if any(fit) else "En este diseño no caben"
-        return (
-            f"{what} {many} frases que escribiste. La primera: «{said}». {_THEN_THE_NEXT}Si es "
-            f"para tus clientes, agrégala {where}."
-        )
-    what = "No pusimos en la imagen" if all(fit) else "En este diseño no cabe"
-    return f"{what} esto que escribiste: «{said}». Si es para tus clientes, agrégalo {where}."
+        what = "No pusimos en la imagen" if any(fit) or todays else "En este diseño no caben"
+        start = f"{what} {many} frases que escribiste. La primera: «{said}»."
+        start = _also_left_out(many, said) if also else start
+        return f"{start} {_THEN_THE_NEXT}Si es para tus clientes, agrégala {where}."
+    what = "No pusimos en la imagen" if all(fit) or todays else "En este diseño no cabe"
+    start = _also_left_out(many, said) if also else f"{what} esto que escribiste: «{said}»."
+    return f"{start} Si es para tus clientes, agrégalo {where}."
 
 
-def _typed_in_lines(missing: list[Mapping[str, Any]]) -> str:
+def _typed_in_lines(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
     """The first sentence of theirs in lines that nobody knows how to join: then, the next one. An
     order to us is not for the image."""
     if not missing:
@@ -441,13 +527,13 @@ def _typed_in_lines(missing: list[Mapping[str, Any]]) -> str:
     said = f"No pusimos en la imagen esta frase tuya: «{_quote_of(first)}»."
     if many > 1:
         said = f"No pusimos en la imagen {many} frases tuyas. La primera: «{_quote_of(first)}»."
-    if first.get("order"):
-        return (
-            f"{said} La leímos como un pedido para nosotros. Revisa que la publicación lo cumpla."
-        )
+    if also:
+        said = _also_left_out(many, _quote_of(first))
     step = _LINES_IN_THE_IMAGE if first["fits"] else _LINES_IN_THE_CAPTION
-    then = _THEN_THE_NEXT if many > 1 else ""
-    return f"{said} {_UNJOINED} {then}{step[0]}"
+    then = f"{_UNJOINED} {_THEN_THE_NEXT if many > 1 else ''}{step[0]}"
+    if first.get("order"):
+        then = "La leímos como un pedido para nosotros. Revisa que la publicación lo cumpla."
+    return f"{said} {_of_this(then) if also and many == 1 else then}"
 
 
 #: What the notices of a styled piece tell the owner to do, and what goes before it on a screen
@@ -478,11 +564,15 @@ _STEPS = (
     _WARNING_STEP,
     _IF_IT_WARNS,
     _IF_ANY_WARNS,
+    _IF_IT_IS_FOR_THEM,
+    _IF_ANY_IS_FOR_THEM,
     _NOT_READ_STEP,
     _LINES_STEP,
     _APART_STEP,
     _LINES_IN_THE_IMAGE,
     _LINES_IN_THE_CAPTION,
+    tuple(map(_of_this, _LINES_IN_THE_IMAGE)),
+    tuple(map(_of_this, _LINES_IN_THE_CAPTION)),
 )
 
 

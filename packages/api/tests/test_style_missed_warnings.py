@@ -17,6 +17,7 @@ from qualify_creative.render.brand_still import BrandStillRefused
 
 from qualify_api.creative.image_pipeline import style_layer, style_run
 from qualify_api.creative.image_pipeline.compose_run import RenderWait
+from qualify_api.creative.image_pipeline.layer import CatalogProduct
 from qualify_api.creative.image_pipeline.style_notices import (
     LEFT_OUT_PARAM,
     before_the_review,
@@ -38,6 +39,7 @@ from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are
     _my_photo,
     _style,
     _typed,
+    flyer,
     idea_scene,
     no_generation,
     on,
@@ -303,8 +305,8 @@ def test_only_the_sentences_that_nobody_read_are_a_doubt(monkeypatch) -> None:
     _square(before, monkeypatch)
     [doubt] = _notes(before.make())
     assert doubt == (
-        "No pudimos revisar si lo que escribiste o la descripción de tu producto tiene una "
-        "advertencia. La imagen no dice: «No la dejes al sol», «No usar en menores de 2 años», "
+        "No pudimos revisar si falta una advertencia. La imagen no dice: «No la dejes al "
+        "sol», «No usar en menores de 2 años», "
         "«Con respaldo curvo». Si alguna es una advertencia, agrégala al texto de la publicación "
         "con «Editar texto»."
     )
@@ -314,6 +316,85 @@ def test_only_the_sentences_that_nobody_read_are_a_doubt(monkeypatch) -> None:
     assert crear.endswith(
         "Si alguna es una advertencia, toca «Revisar y aprobar» y agrégala al texto de la "
         "publicación con «Editar texto»."
+    )
+
+
+def test_what_nobody_read_of_the_description_is_not_told_as_typed() -> None:
+    def told(*entries: dict[str, Any]) -> str:
+        unread = [{"fits": False, "todays": True, "unread": True, **one} for one in entries]
+        [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: unread})])
+        return note
+
+    family = {"text": "Para compartir en familia", "product": True}
+    home = {"text": "Hecho en casa", "product": True}
+    typed = {"text": "Trae tu taza", "warning": True}
+    assert told(family, home) == (
+        "No pudimos revisar si falta una advertencia. De la descripción de tu producto, la imagen "
+        "no dice: «Para compartir en familia», «Hecho en casa». Si alguna es una advertencia, "
+        "agrégala al texto de la publicación con «Editar texto»."
+    )
+    assert "De la descripción de tu producto, la imagen no dice: «Hecho en casa»." in told(home)
+    for mixed in (told(family, typed), told(typed)):
+        assert "advertencia. La imagen no dice: «" in mixed and "descripción" not in mixed
+
+
+BABY = CatalogProduct(UUID(int=6), "Silla bebé", has_price=True, price_text="$90.000")
+
+
+@pytest.mark.parametrize(("line", "known"), [("$22.000", True), ("$15.000", False), ("", False)])
+def test_only_the_product_of_the_piece_is_quoted(monkeypatch, line: str, known: bool) -> None:
+    """«Silla», and the price tells that it is «Silla Nogal»: nothing of «Silla bebé»."""
+    brief = flyer(ContentFormat.FEED_1_1, price_line=line)
+    scene = Scene(
+        monkeypatch,
+        brief=brief.model_copy(update={"product_ref": "Silla"}),
+        products=(CHAIR, BABY),
+    )
+    of_each = {CHAIR.product_id: PLAIN, BABY.product_id: "Solo hasta 15 kilos."}
+    scene.context.descriptions = lambda _tenant, _brand, ids: {i: of_each[i] for i in ids}
+    outcome = scene.make()
+    assert _missed(outcome) == "no_recipe"
+    [note] = _notes(outcome)
+    assert "15 kilos" not in note and ("respaldo curvo" in note) is known
+    assert known or note == (
+        "Tienes varios productos con un nombre parecido. Revisa si la descripción del que va en "
+        "esta publicación tiene una advertencia. Si la tiene, agrégala al texto de la "
+        "publicación con «Editar texto»."
+    )
+    scene.context.descriptions = lambda *_args: {}
+    [unread] = _notes(scene.make())
+    assert unread.startswith("No pudimos leer la descripción de tu producto: puede tener")
+
+
+@pytest.mark.parametrize(
+    ("code", "alone", "beside"),
+    [
+        (
+            "warning_left_out",
+            "Revisa que la publicación la diga antes de usarla. También puedes crear otra con la "
+            "advertencia más corta.",
+            "y no quisimos cortarla. Puedes crear otra con la advertencia más corta.",
+        ),
+        (
+            "warning_in_scene",
+            "Revisa que la publicación la diga antes de usarla, o crea otra con la advertencia en "
+            "una frase aparte.",
+            "y no pudimos separarla. Puedes crear otra con la advertencia en una frase aparte.",
+        ),
+    ],
+)
+def test_the_reason_and_the_warning_say_each_thing_once(code: str, alone: str, beside: str) -> None:
+    why = {"brand_style_fallback": {"code": code, "detail": "", "text": ""}}
+    entry = {"text": COOKIES, "mixed": "contienen maní", "fits": False, "warning": True}
+    entry |= {"todays": True}
+    said = SimpleNamespace(media=[SimpleNamespace(params=why)])
+    assert _why(said).endswith(alone) and _notes(said) == ()
+    missing = SimpleNamespace(media=[SimpleNamespace(params=why | {LEFT_OUT_PARAM: [entry]})])
+    assert _why(missing).endswith(beside)
+    [note] = _notes(missing)
+    assert ("no pudimos separarla" in note) is (code != "warning_in_scene")
+    assert f"«{COOKIES}»" in note and note.endswith(
+        "Agrégala al texto de la publicación con «Editar texto»."
     )
 
 
@@ -394,6 +475,29 @@ PEANUT = {"text": "Una mesa con galletas, contienen maní", "mixed": "contienen 
         (NUTS, "Sin trazas de nuez"),
         ({"text": "Contienen maní."}, "¿Contienen maní? No"),
         ({"text": "Contienen maní."}, "Contienen maní? Jamás."),
+        *(
+            (entry, f"{fact}{end}")
+            for entry, fact in (
+                (NUTS, "Con trazas de nuez"),
+                (PEANUT, "Contienen maní"),
+                ({"text": "Contienen maní."}, "Contienen maní"),
+            )
+            for end in (
+                ": falso",
+                ", falso.",
+                ": es falso",
+                ": mentira",
+                " (mentira)",
+                ", no es cierto",
+                ", eso no es verdad",
+                ", ya no",
+                " ya no.",
+                ": no",
+            )
+        ),
+        (NUTS, "Es falso: con trazas de nuez"),
+        ({"text": "Contienen maní."}, "Mentira: contienen maní"),
+        ({"text": "Contienen maní."}, "Ya no contienen maní"),
     ],
 )
 def test_a_denial_on_any_side_of_it_keeps_the_notice(entry: Any, caption: str) -> None:
@@ -415,6 +519,8 @@ def test_a_denial_on_any_side_of_it_keeps_the_notice(entry: Any, caption: str) -
             "Miel clara. No apta para menores de un año.",
         ),
         ({"text": "Contienen maní."}, "¡CONTIENEN MANÍ!"),
+        ({"text": "Contienen maní."}, "Ojo: contienen maní, no las dejes al sol"),
+        ({"text": "Ya no usar después de abierta."}, "Miel. Ya no usar después de abierta."),
     ],
 )
 def test_said_plainly_it_goes(entry: Any, caption: str) -> None:

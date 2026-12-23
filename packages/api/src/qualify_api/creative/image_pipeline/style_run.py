@@ -546,6 +546,20 @@ def _descriptions(
     return tuple(found[i] for i in ids if found.get(i)), any(i not in found for i in ids)
 
 
+def _products_of(
+    brief: ContentBrief, found: Sequence[CatalogProduct]
+) -> tuple[tuple[CatalogProduct, ...], layer_run.PiecePrice, tuple[CatalogProduct, ...]]:
+    """The product of the piece and its price (`resolve_piece_price`), and all those that it may be
+    when nothing tells which."""
+    products, price = layer_run.resolve_piece_price(
+        found,
+        price_line=brief.media.price_line,
+        product_ref=brief.product_ref,
+        edited=brief.media.price_edited,
+    )
+    return products, price, tuple(found) if price.shared or len(products) > 1 else ()
+
+
 def _prepare(
     producer: MediaProducer,
     context: Any,
@@ -563,12 +577,7 @@ def _prepare(
     system = BrandVisualSystem.model_validate(document)
     _writer, _claim, layer_context = layer_run._seams(producer)
     facts, found = layer_context(tenant_id, brief.brand_id, brief.product_ref)
-    products, price = layer_run.resolve_piece_price(
-        found,
-        price_line=media.price_line,
-        product_ref=brief.product_ref,
-        edited=media.price_edited,
-    )
+    products, price, several = _products_of(brief, found)
     product_id = products[0].product_id if len(products) == 1 else None
     saved = context.facts(tenant_id, brief.brand_id, product_id)
     if price.shared:  # the description is that of one of several products
@@ -578,7 +587,6 @@ def _prepare(
         if cut:
             raise _Fallback(NAME_NOT_A_TITLE, f"«{products[0].name}» hides what «{cut}» is")
     # which one it is, nobody knows: a warning of any of them is of this piece
-    several = found if price.shared or len(products) > 1 else ()
     alike, unread = _descriptions(context, tenant_id, brief.brand_id, several)
     logo = _stored_file(producer, logo_key, LOGO_FILE) if logo_key else None
     ids = asset_ids(document)
