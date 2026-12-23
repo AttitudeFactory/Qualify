@@ -403,3 +403,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **10:00 · UX final de los avisos: sí** (`…/m-25042550-ux-final.md`); tres textos más cortos aceptados, van en el mismo commit de `a854e8631fe6e6fbb`.
 
 **10:07 · PR 1073 abierto** (m-25392157, `9bb6a716`, sin migración): navegador con sí tras corregir una regla de estilo que no se aplicaba. Espera CI.
+
+**10:15 · PR 1074 abierto** (m-25042550, `99697049`; última mirada del revisor con sí en `a959963e`): espera CI, incluidas las cuatro partes del dibujo. **SEGUNDO RECORRIDO COMPLETO en marcha** (`a9244efe25626b40e`): main + 1074 + 1073, nueve pasos a 375 px, con modelos simulados; capturas en su `eval-out/recorrido-2/`.
