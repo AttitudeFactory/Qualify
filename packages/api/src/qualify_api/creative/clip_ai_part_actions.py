@@ -66,6 +66,7 @@ through the repository and `tenant_session` (RLS).
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -95,11 +96,13 @@ from qualify_api.creative.clip_ai_parts import (
     ClipAiPartsRefused,
     ClipAiPartsService,
     PartState,
+    dependent_follower,
     entry_in_mode,
     entry_slots,
     has_ai_part_blocks,
     owner_deadline,
     part_state,
+    removal_blocked,
     virtual_brief,
     without_tracks,
 )
@@ -644,9 +647,7 @@ class ClipAiPartActions(ClipAiPartsService):
             actions: tuple[str, ...] = ()
             if waiting and state == "failed" and (waited is None or row.slot in waited):
                 actions = (*_failed_actions(row), "change_mode")
-                follower = next((r for r in rows if r.slot > row.slot and not r.removed), None)
-                if not (follower and follower.mode == "extend" and follower.status == DRAFTING):
-                    # «Quitar» is refused while the «Sigue a la anterior» after it is made
+                if not removal_blocked(rows, row.slot):
                     actions = (*actions, "remove")
             elif made and state in ("ready", "failed") and row.id in played:
                 # a version made again that did not come out leaves the part failed with
@@ -915,8 +916,9 @@ class ClipAiPartActions(ClipAiPartsService):
     def remove_part(self, *, tenant_id: UUID, user_id: UUID, clip_id: UUID, part_id: UUID) -> bool:
         """«Quitar» a FAILED part of a waiting Clip: marked removed, never deleted, nothing
         charged; the Clip goes on without its block (and is assembled as soon as nothing
-        else is missing). A «Sigue a la anterior» right after it becomes «Nueva» — refused
-        while that one is being made (`PART_NEXT_BEING_MADE_TEXT`). True when this call
+        else is missing). A «Sigue a la anterior» that continues it becomes «Nueva» (one
+        only waiting for it is woken) — refused once the provider was asked for that one
+        (`PART_NEXT_BEING_MADE_TEXT`). True when this call
         removed it, False when it was removed already (idempotent). Refused with nothing
         written: the Clip no longer waits, the part did not fail, or the video would be
         left with nothing to show (or would break a rule of its recipe)."""
@@ -942,24 +944,25 @@ class ClipAiPartActions(ClipAiPartsService):
             raise ClipAiPartsRefused("last_block", LAST_BLOCK_TEXT)
         # the recipe it will be assembled from, checked as «Crear» checked it
         refuse_unbuilt_recipe(virtual_brief(kept, tenant_id), tenant_id=tenant_id)
-        follower = next(
-            (r for r in seen.rows if r.slot > seen.row.slot and not r.removed),
-            None,
-        )
-        if follower is not None and follower.mode != "extend":
-            follower = None
-        if follower is not None and follower.status == DRAFTING:
+        follower = dependent_follower(seen.rows, seen.row.slot)
+        if removal_blocked(seen.rows, seen.row.slot):
             raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
+        waiting = follower is not None and follower.status == DRAFTING
         repo = self._content.repository
         done: list[bool] = []
 
         def write() -> list[UUID]:
+            # before any draft lock: the worker takes a run's row, then its draft's
+            if waiting:
+                self._take_run(tenant_id, follower)
             if not self._fence(tenant_id, seen):
                 done.append(False)
                 return []
             if follower is not None:
-                self._fence_row(tenant_id, follower)
+                self._fence_row(tenant_id, seen.clip.id, follower)
                 self._as_new(tenant_id, user_id, follower.id)
+                if waiting:
+                    self._refreeze_as_new(tenant_id, follower)
             marked = bool(
                 repo.mark_part_removed(tenant_id=tenant_id, draft_id=part_id, user_id=user_id)
             )
@@ -1991,23 +1994,75 @@ class ClipAiPartActions(ClipAiPartsService):
             raise ClipAiPartsRefused("clip_moved", CLIP_MOVED_TEXT, raw="part")
         return True
 
-    def _fence_row(self, tenant_id: UUID, row: AiPartRow) -> None:
-        """Lock another part's row (the follower of a removed one) and refuse when it is
-        being made now."""
-        if not self._is_postgres():
-            current = self._content.repository.get_draft(tenant_id=tenant_id, draft_id=row.id)
-            status = None if current is None else current.status
-        else:
+    def _fence_row(self, tenant_id: UUID, clip_id: UUID, row: AiPartRow) -> None:
+        """Lock another part's row (the follower of a removed one), read it again and
+        refuse when the provider was asked for it, or it was started again meanwhile."""
+        if self._is_postgres():
             from qualify_shared.db.session import tenant_session  # noqa: PLC0415
             from sqlalchemy import text  # noqa: PLC0415
 
             with tenant_session(tenant_id) as session:
-                status = session.execute(
-                    text("SELECT status FROM content_drafts WHERE id = :p FOR UPDATE"),
-                    {"p": row.id},
-                ).scalar()
-        if status == DRAFTING:
+                session.execute(
+                    text("SELECT 1 FROM content_drafts WHERE id = :p FOR UPDATE"), {"p": row.id}
+                )
+        rows = self._parts.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        now = next((r for r in rows if r.id == row.id), None)
+        if now is None or now.status != DRAFTING:
+            return
+        if now.asked or row.status != DRAFTING or now.revision != row.revision:
             raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
+
+    def _take_run(self, tenant_id: UUID, row: AiPartRow) -> None:
+        """m-25389771: take the preparation run of a part that waits from any worker
+        holding it (its next write fails on the lost lease, so it cannot capture a request
+        of the old brief) and wake it. Holds the run's row until the commit; a refusal
+        later rolls all of it back."""
+        if not self._is_postgres():
+            return
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("""
+                INSERT INTO creative_pipeline_runs AS r
+                    (tenant_id, draft_id, revision, phase, pipeline_version)
+                SELECT tenant_id, id, revision, 'generation', pipeline_version
+                FROM content_drafts WHERE id = :p
+                ON CONFLICT (tenant_id, draft_id, revision, phase)
+                DO UPDATE SET dirty_version = r.dirty_version + 1,
+                    lease_token = NULL, lease_until = NULL
+            """),
+                {"p": row.id},
+            )
+
+    def _refreeze_as_new(self, tenant_id: UUID, row: AiPartRow) -> None:
+        """m-25389771: a part that waited already froze its inputs (step -1), and the
+        worker replays those: the frozen brief becomes «Nueva» too. Only for a part the
+        provider was never asked for."""
+        if not self._is_postgres():
+            return
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        where = """
+            WHERE draft_id = :p AND revision = :r AND phase = 'generation' AND step = -1
+        """
+        params = {"p": row.id, "r": row.revision}
+        with tenant_session(tenant_id) as session:
+            request = session.execute(
+                text("SELECT request FROM creative_pipeline_steps" + where), params
+            ).scalar()
+            if request is None:
+                return
+            frozen = ContentBrief.model_validate(
+                request["brief"], context={"preserve_stored_logo_mode": True}
+            )
+            request = {**request, "brief": _new_part_brief(frozen).model_dump(mode="json")}
+            session.execute(
+                text("UPDATE creative_pipeline_steps SET request = CAST(:q AS jsonb)" + where),
+                {**params, "q": json.dumps(request)},
+            )
 
     def _restart_part(
         self,
@@ -2082,22 +2137,30 @@ class ClipAiPartActions(ClipAiPartsService):
         )
         if old is None or old.media.part is None:
             raise UnknownDraft(str(part_id))
-        fresh = ContentBrief.model_validate(
-            {
-                **old.model_dump(),
-                "media": {
-                    **old.media.model_dump(),
-                    "part": {
-                        **old.media.part.model_dump(),
-                        "mode": "reference",
-                        "extend_own": None,
-                    },
-                    "clip_reference_mode": CLIP_MODE_OF_PART["reference"],
-                    "clip_video_keys": (),
-                },
-            }
+        repo.replace_brief(
+            tenant_id=tenant_id, draft_id=part_id, user_id=user_id, brief=_new_part_brief(old)
         )
-        repo.replace_brief(tenant_id=tenant_id, draft_id=part_id, user_id=user_id, brief=fresh)
+
+
+def _new_part_brief(old: ContentBrief) -> ContentBrief:
+    """A part's brief made «Nueva»: it continues nothing. Pure."""
+    assert old.media.part is not None
+    return ContentBrief.model_validate(
+        {
+            **old.model_dump(),
+            "media": {
+                **old.media.model_dump(),
+                "part": {
+                    **old.media.part.model_dump(),
+                    "mode": "reference",
+                    "extend_own": None,
+                    "follows_try": None,
+                },
+                "clip_reference_mode": CLIP_MODE_OF_PART["reference"],
+                "clip_video_keys": (),
+            },
+        }
+    )
 
 
 def trim_problem(start_s: float, end_s: float, usable: float) -> tuple[str, str] | None:
