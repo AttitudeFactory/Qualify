@@ -5502,7 +5502,11 @@ def _campaign_view() -> rx.Component:
     offers. It is applied once Generar created the piece, and the Planificador groups it
     with its campaign."""
     picker = rx.select.root(
-        rx.select.trigger(placeholder="Sin campaña", aria_label="Campaña de la publicación"),
+        rx.select.trigger(
+            placeholder="Sin campaña",
+            aria_label="Campaña de la publicación",
+            max_width="100%",  # a long campaign name ends in «…»
+        ),
         rx.select.content(
             rx.select.item("Sin campaña", value=NO_CAMPAIGN),
             rx.cond(CreativeState.gen_campaigns.length() > 0, rx.select.separator()),

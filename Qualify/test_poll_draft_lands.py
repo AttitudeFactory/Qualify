@@ -7,6 +7,7 @@ which is a failure to announce, not a new version ready."""
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -39,7 +40,7 @@ async def _land(
     monkeypatch.setattr(
         creative_state_module,
         "_generation_done_events",
-        lambda outcome, source="generator": said.append(outcome) or [],
+        lambda outcome, source="generator", **kwargs: said.append(outcome) or [],
     )
     events = await _drain(CreativeState.poll_draft.fn(state))
     return state, events, said
@@ -59,3 +60,48 @@ async def test_a_new_version_that_did_not_come_out_is_not_announced_as_ready(
     note = f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior."
     _, _, said = await _land(monkeypatch, failure_detail=note)
     assert said == ["failed"]
+
+
+@pytest.mark.parametrize(
+    ("path", "said_above"),
+    [
+        (f"/drafts/{PARENT}", True),
+        (f"/drafts/{PARENT}/", True),
+        (f"/drafts/{UUID(int=999)}", False),  # another publication's page
+        (f"/drafts/{PARENT}/promote", False),
+        ("/drafts", False),
+        ("/create", False),
+    ],
+)
+async def test_the_failed_notice_points_up_only_on_that_publications_page(
+    monkeypatch: pytest.MonkeyPatch, path: str, said_above: bool
+) -> None:
+    note = f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior."
+    router = SimpleNamespace(url=SimpleNamespace(path=path, query_parameters={}))
+    monkeypatch.setattr(CreativeState, "router", router, raising=False)
+    said = await _land_toasts(monkeypatch, failure_detail=note)
+    above = "Arriba te contamos qué pasó"
+    assert (above in said) is said_above
+    assert ("El detalle está en Por aprobar" in said) is not said_above
+
+
+async def _land_toasts(monkeypatch: pytest.MonkeyPatch, *, failure_detail: str) -> str:
+    """The text of the toast the poll raises when the piece lands (not the browser's)."""
+    real = creative_state_module._generation_done_events
+    toasts: list[str] = []
+
+    def done(*args: Any, **kwargs: Any) -> list[Any]:
+        toasts.append(str(real(*args, **kwargs)[0]))
+        return []
+
+    state = _creative(monkeypatch, PARENT)
+    state._polling_draft_id = str(PARENT)
+    monkeypatch.setattr(creative_state_module, "_POLL_DELAYS", (0.0,))
+    monkeypatch.setattr(
+        creative_state_module,
+        "draft_detail",
+        lambda tenant, draft: replace(_parent("generated"), failure_detail=failure_detail),
+    )
+    monkeypatch.setattr(creative_state_module, "_generation_done_events", done)
+    await _drain(CreativeState.poll_draft.fn(state))
+    return toasts[0]

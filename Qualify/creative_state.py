@@ -941,6 +941,8 @@ _GEN_READY_TOAST = "Tu publicación está lista. Revísala en Crear publicación
 _GEN_FAILED_TOAST = "No se pudo crear la publicación. El detalle está en Crear publicación."
 _DRAFT_READY_TOAST = "Tu nueva versión está lista. Revísala en Por aprobar."
 _DRAFT_FAILED_TOAST = "No se pudo crear la nueva versión. El detalle está en Por aprobar."
+#: The same, when the owner is on that publication's page and it already says why.
+_DRAFT_FAILED_HERE_TOAST = "No se pudo crear la nueva versión. Arriba te contamos qué pasó."
 _ASK_NOTIFICATIONS_JS = (
     "if (window.Notification && Notification.permission === 'default') "
     "{ Notification.requestPermission(); }"
@@ -963,10 +965,13 @@ def _new_version_outcome(vm: DraftVM) -> str:
     return "failed" if vm.is_failed or kept else "ready"
 
 
-def _generation_done_events(outcome: str, source: str = "generator") -> list[rx.event.EventSpec]:
+def _generation_done_events(
+    outcome: str, source: str = "generator", *, detail_above: bool = False
+) -> list[rx.event.EventSpec]:
     """What the app says when a piece lands: `outcome` is "ready" or "failed"; `source`
     is "generator" (a piece from /create) or "draft" (a draft regenerated in Borradores,
-    § pendientes-generador-contenido.md §5)."""
+    § pendientes-generador-contenido.md §5). `detail_above`: the page on screen already
+    says why the draft failed (m-25392157)."""
     texts = {
         ("generator", "ready"): _GEN_READY_TOAST,
         ("generator", "failed"): _GEN_FAILED_TOAST,
@@ -975,8 +980,10 @@ def _generation_done_events(outcome: str, source: str = "generator") -> list[rx.
     }
     text = texts[(source, outcome)]
     toast = rx.toast.success if outcome == "ready" else rx.toast.error
+    here = detail_above and (source, outcome) == ("draft", "failed")
     return [
-        toast(text, duration=8000),
+        toast(_DRAFT_FAILED_HERE_TOAST if here else text, duration=8000),
+        # the browser's notice is read from another tab: it keeps naming the place
         rx.call_script(_notify_js("Qualify", text)),
         # m-24973458: the menu's «Crear publicación» ring drops now, not on its next read
         GenerationState.refresh,
@@ -20721,6 +20728,7 @@ class CreativeState(StyleGate, rx.State):
                     logger.error("draft poll failed: %s", type(exc).__name__)
                     continue  # transient; the budget above still bounds the loop
                 outcome = ""
+                detail_above = False
                 async with self:
                     # still the draft on screen? then its detail is refreshed; otherwise
                     # the poll only waits for the end to say so
@@ -20733,6 +20741,12 @@ class CreativeState(StyleGate, rx.State):
                             self._apply_detail(vm)
                         if not vm.is_drafting:
                             outcome = _new_version_outcome(vm)
+                            # its own page (not the gallery, not «Promocionar»), showing why
+                            detail_above = (
+                                current
+                                and self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
+                                and bool(vm.failure if vm.is_failed else vm.failure_detail)
+                            )
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
@@ -20746,7 +20760,9 @@ class CreativeState(StyleGate, rx.State):
                         )
                     elif on_screen and vm is not None and vm.can_finish_gallery:
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
-                    for event in _generation_done_events(outcome, source="draft"):
+                    for event in _generation_done_events(
+                        outcome, source="draft", detail_above=detail_above
+                    ):
                         yield event
                     return
         finally:
