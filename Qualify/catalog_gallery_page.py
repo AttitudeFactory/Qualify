@@ -619,7 +619,8 @@ def style_image_grid(images: rx.Var[list[StyleImageVM]]) -> rx.Component:
         role="list",
         aria_label=STYLE_GROUP_LABEL,
         display="grid",
-        grid_template_columns="repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr))",
+        # never one column: at 320 px two of 7.5rem miss by under 2 px
+        grid_template_columns="repeat(auto-fill, minmax(min(7.5rem, calc(50% - 0.3rem)), 1fr))",
         gap="0.6rem",
         list_style="none",
         padding="0",
