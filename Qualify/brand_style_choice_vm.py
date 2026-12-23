@@ -117,8 +117,12 @@ WAIT_SLOW_TEXT: Final = "Está tardando más de lo normal. Puedes salir y volver
 REFRESH: Final = "Actualizar"
 ELSEWHERE: Final = "Seguir con otra cosa"
 READY_ANNOUNCED: Final = "Tus opciones de estilo están listas."
+#: The same away from the page, to a brand with a loaded style: nothing else there names them.
+OWN_READY: Final = f"{READY_ANNOUNCED} Míralas en Tu marca."
 
 IN_USE: Final = "En uso"
+#: Over the newest ones, when there are others below.
+NEWEST_TITLE: Final = "Las más nuevas"
 LIKED_TITLE: Final = "Las que te gustaron"
 LIKE: Final = "Me gusta"
 LIKE_FAILED: Final = "No pudimos guardar tu «Me gusta». Inténtalo de nuevo."
@@ -225,8 +229,8 @@ OWN_NOTE: Final = "Tardan unos dos minutos y no usan tus creaciones."
 OWN_LOGO_TEXT: Final = "Sube tu logo y te preparamos otras opciones."
 #: While they are prepared, and when it failed.
 OWN_KEPT: Final = "Tu estilo de ahora sigue en uso."
-#: Above the options.
-OWN_IN_USE: Final = "Tu estilo de ahora sigue en uso hasta que elijas otra."
+#: Above the options, when the one in use is not among those on view.
+IN_USE_ELSEWHERE: Final = "Tu estilo de ahora sigue en uso hasta que elijas otra."
 #: Inicio says nothing of them to a brand that has a style.
 OWN_WAIT_DETAIL: Final = f"Tarda unos dos minutos. Puedes salir: las encuentras aquí. {OWN_KEPT}"
 GO_TO_BRAND: Final = "Ir a Tu marca"

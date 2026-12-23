@@ -485,7 +485,7 @@ async def test_a_loaded_style_is_told_outside_crear_and_once(
     await asyncio.sleep(0.05)
     assert world.reads == reads  # it waits without reading
     path["now"] = "/"
-    assert vm.READY_ANNOUNCED in str(await watching) and world.state.announced == ""
+    assert vm.OWN_READY in str(await watching) and world.state.announced == ""
     assert await world.run("load_card") == [] == await world.run("watch_round")
 
 
@@ -504,9 +504,78 @@ async def test_what_was_held_is_not_told_after_the_owner_saw_the_options(
     path["now"] = vm.ROUTE
     await world.run("load")
     assert await watching == []
-    world.do("leave")
+    path["now"] = "/"  # also by a page loaded whole, where `leave` does not run
+    assert await world.run("load_card") == []
+
+
+async def test_what_arrived_on_its_own_page_is_not_told_again_elsewhere(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = {"now": vm.ROUTE}
+    monkeypatch.setattr(StyleChoiceState, "_path", lambda _self: path["now"])
+    world.own, world.active = True, str(uuid4())
+    world.options = _options(preparing=_round("running"))
+    await world.run("load")
+    world.options = _options(_proposals())
+    await world.run("tick")
+    assert world.state.announced == vm.READY_ANNOUNCED  # read out there
+    path["now"] = "/"  # by a page loaded whole: `leave` does not run
+    assert await world.run("load_card") == []
+
+
+async def _arrives_in_crear(world: _World, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    path = {"now": vm.CREATE_RETURN_PATH}
+    monkeypatch.setattr(StyleChoiceState, "_path", lambda _self: path["now"])
+    monkeypatch.setattr(state_module, "WATCH_EVERY_S", 0.01)
+    world.active = world.active or str(uuid4())
+    world.options = _options(preparing=_round("running"))
+    await world.run("load_card")
+    world.options = _options(_proposals())
+    return path
+
+
+async def test_what_is_held_waits_an_hour_and_then_for_the_next_page(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert state_module.HOLD_S == 60 * 60
+    world.own = True
+    path = await _arrives_in_crear(world, monkeypatch)
+    monkeypatch.setattr(state_module, "HOLD_S", 0.05)
+    assert await asyncio.wait_for(world.run("watch_round"), 2) == []
+    assert world.state.announced == vm.READY_ANNOUNCED  # not lost
+    path["now"] = "/"
+    assert "watch_round" in str(await world.run("load_card"))
+    monkeypatch.setattr(state_module, "HOLD_S", 60)
+    assert vm.OWN_READY in str(await world.run("watch_round"))
+
+
+async def test_only_a_brand_with_a_loaded_style_waits_to_be_told(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One that chose among the options is told at once, in «Crear» too, and not again."""
+    path = await _arrives_in_crear(world, monkeypatch)
+    said = str(await asyncio.wait_for(world.run("watch_round"), 2))
+    assert vm.READY_ANNOUNCED in said and vm.OWN_READY not in said
     path["now"] = "/"
     assert await world.run("load_card") == []
+
+
+@pytest.mark.parametrize("where", ["newest", "liked", "earlier", "waiting", "loaded", "none"])
+async def test_the_page_says_a_style_goes_on_when_it_is_not_on_view(
+    world: _World, where: str
+) -> None:
+    new, old = _proposals(), _proposals(favorite=(2,))
+    in_use = {"newest": new[0], "liked": old[1], "earlier": old[0], "waiting": old[0]}.get(where)
+    world.options = _over(new, old, rounds_left=int(where == "waiting"))
+    world.own = where == "loaded"
+    world.active = str(in_use.version_id) if in_use else str(uuid4()) if world.own else ""
+    await world.run("load")
+    assert world.state.in_use_elsewhere == (where in ("earlier", "waiting", "loaded"))
+    assert world.state.has_more
+    if where == "none":
+        world.options = _options(new)
+        await world.run("load")
+        assert not world.state.has_more  # one list needs no title of its own
 
 
 @pytest.mark.parametrize(
@@ -1172,8 +1241,8 @@ async def test_away_from_the_page_the_owner_is_told_when_they_are_ready(
             world.options = _options(_proposals())
 
     world.on_read = finish
-    said = await world.run("watch_round")
-    assert vm.READY_ANNOUNCED in str(said) and world.state.announced == ""
+    said = str(await world.run("watch_round"))
+    assert vm.READY_ANNOUNCED in said and vm.OWN_READY not in said and world.state.announced == ""
     assert world.state.create_text == vm.CREATE_NOTICES[vm.OPTIONS][0]
     assert await world.run("watch_round") == []  # once
 
@@ -1274,6 +1343,13 @@ def test_what_is_said_of_the_earlier_ones() -> None:
     assert json.dumps(vm.NONE_LEFT_EARLIER) in page and json.dumps(vm.NONE_LEFT_TEXT) in page
     assert page.index("earlier_title") < page.index(json.dumps(vm.NONE_LEFT_EARLIER))
     assert "dejan de verse" not in vm.ASK_BODY
+
+
+def test_the_style_in_use_is_named_above_the_options_that_do_not_show_it() -> None:
+    page = str(style_choice_index())
+    before, after = page.split(json.dumps(vm.IN_USE_ELSEWHERE), 1)
+    assert "in_use_elsewhere" in before[-900:]
+    assert json.dumps(vm.NEWEST_TITLE) in after
 
 
 def test_the_pictures_come_from_the_backend() -> None:

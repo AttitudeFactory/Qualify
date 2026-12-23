@@ -117,6 +117,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     #: one per reading: only the newest one is shown
     _reading: int = 0
     _since: float = 0.0
+    #: the options that arrived were on screen in their own page, or announced elsewhere
+    _told: bool = False
     #: one per `watch_round`: only the newest one goes on
     _watch: int = 0
     #: one per visit: what is saved after leaving does not change the next one
@@ -180,6 +182,18 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     @rx.var
     def has_earlier(self) -> bool:
         return bool(self.earlier)
+
+    @rx.var
+    def has_more(self) -> bool:
+        """Other lists follow the newest options."""
+        return bool(self.liked or self.earlier)
+
+    @rx.var
+    def in_use_elsewhere(self) -> bool:
+        """The style in use is not among the options on view: a loaded one, or one of the
+        earlier ones, listed in its fold or not at all."""
+        shown = {r.id for r in [*self.options, *self.liked]}
+        return self.active_id != "" and self.active_id not in shown
 
     @rx.var
     def earlier_title(self) -> str:
@@ -254,7 +268,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self.photo_note = self.footer = self.left_note = self.wait = self.announced = ""
         self.notice = self.seen = self._tenant = ""
         self.options, self.liked, self.earlier, self.chosen = [], [], [], OptionRow()
-        self.logo_changed = self.own = False
+        self.logo_changed = self.own = self._told = False
         self.loading = self.preparing = self.busy = self.done = False
         self._since, self._wanted, self._links, self._failures = 0.0, {}, {}, {}
         self._close_all()
@@ -290,9 +304,10 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self._since, self.preparing = screen.preparing_since, screen.preparing_since > 0
         self.wait = vm.waiting(self._since, time.time()) if self.preparing else ""
         if arrived:
-            self.announced = vm.READY_ANNOUNCED
+            self.announced, self._told = vm.READY_ANNOUNCED, False
         elif self.preparing:
             self.announced = ""
+        self._told = self._told or self._on_page()
         self.load_error = ""
         self._had_no_logo = self._had_no_logo or screen.kind == vm.NO_LOGO
         if screen.kind not in (vm.OPTIONS, vm.NO_LOGO, *vm.ASKS_PHOTO):
@@ -402,8 +417,9 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         return self._path() == vm.ROUTE
 
     def _held(self) -> bool:
-        """The options of a brand with a loaded style arrived and nobody told the owner yet."""
-        return self.own and self.announced == vm.READY_ANNOUNCED
+        """The options of a brand with a loaded style arrived; its owner neither saw them nor
+        was told."""
+        return self.own and self.announced == vm.READY_ANNOUNCED and not self._told
 
     @rx.event(background=True)
     async def watch_round(self) -> AsyncIterator[rx.event.EventSpec | None]:
@@ -440,10 +456,11 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 if self.preparing or (self._held() and self._path() == vm.CREATE_RETURN_PATH):
                     continue
                 ready = self.announced == vm.READY_ANNOUNCED and not self._on_page()
+                message = vm.OWN_READY if self.own else vm.READY_ANNOUNCED
                 if ready:
                     self.announced = ""  # said here
             if ready:
-                yield rx.toast.success(vm.READY_ANNOUNCED, duration=8000)
+                yield rx.toast.success(message, duration=8000)
             return
 
     @rx.event(background=True)

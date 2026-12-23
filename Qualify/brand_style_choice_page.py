@@ -165,7 +165,7 @@ def _option(row: rx.Var) -> rx.Component:
     )
 
 
-def _grid(rows: rx.Var, label: str) -> rx.Component:
+def _grid(rows: rx.Var, label: str | rx.Var[str]) -> rx.Component:
     # a real list; `card_grid` lays the options out, two columns on a phone, folded too
     return rx.el.ul(
         card_grid(rx.foreach(rows, _option), min_col="min(9rem, 45%)", display="grid"),
@@ -271,8 +271,13 @@ def _options() -> rx.Component:
         rx.cond(S.extra != "", _extra_failed()),
         rx.cond(S.count_note != "", rx.text(S.count_note, size="2", color=T.TEXT_STRONG)),
         _logo_changed(),
-        rx.cond(S.own, callout(vm.OWN_IN_USE, "info")),
-        _grid(S.options, vm.TITLE),
+        rx.cond(S.in_use_elsewhere, callout(vm.IN_USE_ELSEWHERE, "info")),
+        rx.vstack(
+            rx.cond(S.has_more, rx.heading(vm.NEWEST_TITLE, size="3", as_="h2")),
+            _grid(S.options, rx.cond(S.has_more, vm.NEWEST_TITLE, vm.TITLE)),
+            spacing="3",
+            width="100%",
+        ),
         rx.cond(
             S.has_liked,
             rx.vstack(
@@ -461,7 +466,7 @@ def _own() -> rx.Component:
     return empty_state(
         "circle-check",
         vm.OWN_TITLE,
-        vm.OWN_TEXT,
+        rx.text.span(vm.OWN_TEXT, color=T.TEXT_STRONG),
         rx.vstack(
             _actions(
                 _button(vm.MORE_LABEL, S.want_options),
