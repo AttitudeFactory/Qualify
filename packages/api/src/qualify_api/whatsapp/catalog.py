@@ -28,16 +28,21 @@ the catalog of the brand the WhatsApp number belongs to. Two halves:
   product). One query for every line; an id of another brand or tenant is simply not
   found, so it never links.
 
-Only the columns 0059 grants are selected — a `SELECT *` would be denied by design.
+- `load_order_payable(tenant_id, phone_number_row_id, order)` — whether a form order can
+  still be charged as shown (m-25389303); the one read here through `tenant_session`.
+
+On the worker's door only the columns 0059 grants are selected (a `SELECT *` is denied).
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Protocol
 from uuid import UUID
 
+from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
 from sqlalchemy import select
 
@@ -51,7 +56,7 @@ from qualify_api.catalog.order import (
 )
 from qualify_api.whatsapp.menus.engine import CatalogItem
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber
-from qualify_api.whatsapp.orders import CartProduct
+from qualify_api.whatsapp.orders import CartProduct, OrderSummary
 
 
 class CatalogRow(Protocol):
@@ -149,6 +154,58 @@ def load_catalog_for_phone(phone_number_row_id: UUID) -> tuple[CatalogItem, ...]
         return to_catalog_items(rows, tuple(order))
 
 
+class SoldRow(Protocol):
+    price_amount: Decimal | None
+    price_currency: str | None
+    stock_qty: int | None
+
+
+def still_payable(order: OrderSummary, sold: Mapping[str, SoldRow]) -> bool:
+    """m-25389303: every line is a Galería product at the price the customer saw, still
+    that price now, with stock for it (NULL = not tracked). `sold` is by product id."""
+    wanted: Counter[str] = Counter()
+    for line in order.lines:
+        row = sold.get(line.product_id)
+        if (
+            row is None
+            or not line.linked
+            or line.price_mismatch
+            or line.unit_price is None
+            or _price(row.price_amount) != line.unit_price
+            or ((row.price_currency or "").strip().upper() or None) != line.currency
+        ):
+            return False
+        wanted[line.product_id] += line.qty
+    return order.total > 0 and all(
+        sold[i].stock_qty is None or sold[i].stock_qty >= qty for i, qty in wanted.items()
+    )
+
+
+def load_order_payable(tenant_id: UUID, phone_number_row_id: UUID, order: OrderSummary) -> bool:
+    """`still_payable` against the receiving brand now. `tenant_session` (RLS), not the
+    worker's door: that one has no grant on `stock_qty`."""
+    ids = [UUID(line.product_id) for line in order.lines if line.linked]
+    if not ids:
+        return False
+    with tenant_session(tenant_id) as session:
+        brand_id = session.scalar(
+            select(WhatsAppPhoneNumber.brand_id).where(
+                WhatsAppPhoneNumber.id == phone_number_row_id
+            )
+        )
+        if brand_id is None:
+            return False
+        rows = session.execute(
+            select(
+                BrandProduct.id,
+                BrandProduct.price_amount,
+                BrandProduct.price_currency,
+                BrandProduct.stock_qty,
+            ).where(BrandProduct.brand_id == brand_id, BrandProduct.id.in_(ids))
+        ).all()
+    return still_payable(order, {str(row.id): row for row in rows})
+
+
 def to_cart_products(rows: Iterable[CatalogRow]) -> dict[str, CartProduct]:
     """Rows → `orders.CartProduct` keyed by the product id as canonical UUID text."""
     return {
@@ -199,6 +256,8 @@ __all__ = [
     "FALLBACK_CATEGORY",
     "CatalogRow",
     "load_cart_products_for_phone",
+    "load_order_payable",
+    "still_payable",
     "load_catalog_for_phone",
     "to_cart_products",
     "to_catalog_items",

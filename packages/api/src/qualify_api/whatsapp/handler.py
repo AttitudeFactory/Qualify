@@ -146,7 +146,7 @@ for the OLD order finds no «Esperando el pago» to move, so it lands as a plain
 person reads (the archive keeps that order's payment as it stood).
 
 **A completed Flow (m-25362555).** `interactive.type = "nfm_reply"` is never menu input: no
-menu step, ZERO outbox rows. Its `response_json` (a string) is parsed defensively; the
+menu step. Its `response_json` (a string) is parsed defensively; the
 order is recorded only when the `flow_token` inside verifies (`flow_token.verify_flow_token`)
 AND names the tenant resolved from `phone_number_id` and the thread of the sender
 (`orders.record_flow_order`, keyed on the `wamid`; the thread is handed to a person exactly
@@ -157,6 +157,17 @@ broken) records none, shows its answers as text and goes to a person all the sam
 Anything else — a foreign or tampered token, malformed JSON — stores the message and
 nothing more. The message text is the readable order (`orders.flow_order_text`), never
 the raw JSON.
+
+**Paying a form order (m-25389303).** When the order was recorded and the business has
+active payment methods, one `automation` row asks how to pay (the chat stays paused and
+«Por responder»; no menu is needed), and `_payment_pending` names the order. The button
+ids carry a hash of that order's `wamid`, so an old question never answers a newer order.
+A tap on one is handled before the pause and the menu, and sends at most one row: the
+method's card (with the total only while `order_payable` says Galería still sells the
+order as shown; a method paid before delivery gets no card otherwise, just a note that a
+person will confirm the total) or, for «Otra forma», a note. `_payment` is written by one
+guarded statement (`record_tap_payment`), so a person's record written meanwhile wins. A
+stale tap, a method turned off or anything typed instead is only stored.
 
 **The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
 it becomes ONE `automation` outbox row, an interactive `flow` message naming the number's
@@ -184,6 +195,7 @@ never a message body, never a contact name.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -241,6 +253,9 @@ from qualify_api.whatsapp.menus.engine import (
     CTX_PAYMENT,
     CTX_PAYMENT_HANDOFF,
     ENGINE_VERSION,
+    PAYMENT_CHOICE_METHOD,
+    PAYMENT_CHOICE_OTHER,
+    PAYMENT_QUESTION,
     CatalogItem,
     Handoff,
     OutboundAction,
@@ -255,6 +270,8 @@ from qualify_api.whatsapp.menus.engine import (
     expire_stale_order,
     inbound_from_message,
     is_menu_entry,
+    payment_card,
+    payment_question,
     step,
     touch_order,
 )
@@ -274,12 +291,17 @@ from qualify_api.whatsapp.orders import (
     SOURCE_FLOW,
     CartProduct,
     FlowOrder,
+    OrderSummary,
     cart_needs_repair,
     cart_product_ids,
     flow_order_from_response,
     flow_order_text,
     flow_raw_text,
+    order_total_label,
+    order_totals,
     parse_flow_response,
+    payment_belongs_to,
+    read_order,
     record_cart_order,
     record_confirmed_order,
     record_flow_order,
@@ -318,6 +340,16 @@ CART_HANDOFF_REASON: Final = "catalog_cart"
 #: m-25362555: the inbound `interactive.type` of a completed Flow, and the `_handoff` reason.
 FLOW_REPLY_TYPE: Final = "nfm_reply"
 FLOW_HANDOFF_REASON: Final = "flow_order"
+#: m-25389303: the thread-context key of the open «how do you want to pay?» question, the
+#: prefix of its button ids, and what the customer reads.
+CTX_PAYMENT_PENDING: Final = "_payment_pending"
+FLOW_PAY_PREFIX: Final = "fpay:"
+FLOW_PAYMENT_QUESTION: Final = "Recibimos tu pedido. ¿Cómo quieres pagar?"
+FLOW_PAYMENT_CONFIRM_MESSAGE: Final = (
+    "Listo, anotamos que quieres pagar con {name}. Una persona del equipo te confirma el "
+    "total y te manda los datos para pagar."
+)
+FLOW_PAYMENT_OTHER_MESSAGE: Final = "Listo. Una persona del equipo te escribe para acordar el pago."
 #: m-25362556: the menu reached its order form and no Flow can be sent.
 FLOW_UNAVAILABLE_REASON: Final = "flow_unavailable"
 FLOW_UNAVAILABLE_MESSAGE: Final = (
@@ -366,6 +398,8 @@ CatalogLoader = Callable[[UUID], Sequence[CatalogItem]]  # by `phone_row_id`
 PaymentLoader = Callable[[UUID], Sequence[PaymentOption]]  # by `phone_row_id`
 # By `phone_row_id`; production: `flows.load_order_flow_for_phone` (m-25362556).
 FlowLoader = Callable[[UUID], OrderFlowRef | None]
+# By `tenant_id`, `phone_row_id` and the order; production: `catalog.load_order_payable`.
+OrderPayable = Callable[[UUID, UUID, OrderSummary], bool]
 # By token `tenant_id` and `flow_id` → that Flow's stored `(spec, spec_hash)`, `None` when
 # there is no such row; production: `flows.load_flow_spec` (m-25379646).
 FlowSpecLoader = Callable[[UUID, UUID], "tuple[Any, str | None] | None"]
@@ -418,6 +452,12 @@ def no_flow_spec(tenant_id: UUID, flow_id: UUID) -> tuple[Any, str | None] | Non
     """The offline default: every Flow is read with the default spec (production passes
     `whatsapp.flows.load_flow_spec`)."""
     return None
+
+
+def never_payable(tenant_id: UUID, phone_row_id: UUID, order: OrderSummary) -> bool:
+    """The offline default: no order's total is confirmed (production passes
+    `whatsapp.catalog.load_order_payable`, m-25389303)."""
+    return False
 
 
 def no_payments(phone_row_id: UUID) -> Sequence[PaymentOption]:
@@ -656,6 +696,11 @@ def payment_card_outbox(
     }
 
 
+def flow_payment_prefix(order_message_id: str) -> str:
+    """The id prefix of one order's payment question (short: a list row id holds 200)."""
+    return f"{FLOW_PAY_PREFIX}{hashlib.sha256(order_message_id.encode()).hexdigest()[:16]}:"
+
+
 # --- the handler -----------------------------------------------------------------------
 
 
@@ -670,6 +715,7 @@ class _ChangeContext:
         catalog_loader: CatalogLoader,
         payment_loader: PaymentLoader = no_payments,
         flow_loader: FlowLoader = no_flow,
+        order_payable: OrderPayable = never_payable,
     ) -> None:
         assert resolution.tenant_id is not None
         assert resolution.connection_id is not None
@@ -684,6 +730,10 @@ class _ChangeContext:
         self._catalog: Sequence[CatalogItem] | None = None
         self._payments = _LazyOptions(lambda: payment_loader(self.phone_row_id))
         self._flow_loader = flow_loader
+        self._order_payable = order_payable
+
+    def order_payable(self, order: OrderSummary) -> bool:
+        return self._order_payable(self.tenant_id, self.phone_row_id, order)
 
     def order_flow(self) -> OrderFlowRef | None:
         return self._flow_loader(self.phone_row_id)
@@ -713,6 +763,7 @@ def whatsapp_messages_handler(
     cart_product_loader: CartProductLoader = no_cart_products,
     flow_loader: FlowLoader = no_flow,
     flow_spec_loader: FlowSpecLoader = no_flow_spec,
+    order_payable: OrderPayable = never_payable,
     clock: Clock = _utcnow,
     attribute_ad: Callable[..., bool] | None = None,
     opt_outs: OptOutRepository | None = None,
@@ -759,7 +810,12 @@ def whatsapp_messages_handler(
                         "review_message_id": message.id,
                         "review_at": at.isoformat(),
                     }
-        if stored is not None and stored.paused_at is not None:
+        reply = message.interactive.reply if message.interactive is not None else None
+        tapped = reply is not None and reply.id.startswith(FLOW_PAY_PREFIX)
+        if tapped:
+            # m-25389303: the form order's payment answer — before the pause and the menu.
+            _payment_tap(tx, ctx, thread_id=thread_id, message=message, stored=stored)
+        if tapped or (stored is not None and stored.paused_at is not None):
             # A person has the chat; the customer still writes: the cart stays alive.
             tx.touch_order_activity(tenant_id=ctx.tenant_id, thread_id=thread_id, at=clock())
             return
@@ -886,6 +942,102 @@ def whatsapp_messages_handler(
             len(payloads),
             result.handed_off,
         )
+
+    def _payment_tap(
+        tx: WhatsAppInboxRepository,
+        ctx: _ChangeContext,
+        *,
+        thread_id: UUID,
+        message: WAMessage,
+        stored: StoredThreadState | None,
+    ) -> None:
+        """m-25389303: answer a tap on a form order's payment question. Silent unless
+        the question is the current order's, unanswered, and the method still offered."""
+        context = stored.context if stored is not None else {}
+        order = read_order(context)
+        pending = context.get(CTX_PAYMENT_PENDING)
+        reply_id = message.interactive.reply.id
+        if (
+            order is None
+            or order.source_message_id is None
+            or not isinstance(pending, Mapping)
+            or pending.get("source_message_id") != order.source_message_id
+            or not reply_id.startswith(flow_payment_prefix(order.source_message_id))
+            or payment_belongs_to(context.get(CTX_PAYMENT_RECORD), context[CTX_ORDER_RECORD])
+        ):
+            return
+        picked = reply_id.removeprefix(flow_payment_prefix(order.source_message_id))
+        option = next((o for o in ctx.payment_methods() if o.id == picked), None)
+        if option is None and picked != PAYMENT_CHOICE_OTHER:
+            return
+        choice: dict[str, Any] = {"choice": PAYMENT_CHOICE_OTHER}
+        if option is not None:
+            choice = {
+                "choice": PAYMENT_CHOICE_METHOD,
+                "method_id": option.id,
+                "name": option.name,
+                "currency": option.currency,
+                "pay_on_delivery": option.pay_on_delivery,
+            }
+        record = payment_record(
+            choice, order_message_id=order.source_message_id, at=clock(), source=SOURCE_FLOW
+        )
+        attachment: dict[str, Any] | None = None
+        if option is None:
+            payload = build_text_body(message.from_, FLOW_PAYMENT_OTHER_MESSAGE, False)
+        else:
+            payable = ctx.order_payable(order)
+            if payable or option.pay_on_delivery:
+                card = payment_card(option, totals=order_totals(order) if payable else None)
+                payload, attachment = payment_card_outbox(card, to=message.from_)
+            else:
+                # Nothing to pay yet: no data sent, so nothing is «awaiting».
+                record["status"] = None
+                text = FLOW_PAYMENT_CONFIRM_MESSAGE.format(name=option.name)
+                payload = build_text_body(message.from_, text, False)
+        if not tx.record_tap_payment(
+            tenant_id=ctx.tenant_id,
+            thread_id=thread_id,
+            order_message_id=order.source_message_id,
+            record=record,
+        ):
+            return
+        tx.enqueue_outbox(
+            tenant_id=ctx.tenant_id,
+            connection_id=ctx.connection_id,
+            thread_id=thread_id,
+            kind=OUTBOX_KIND_AUTOMATION,
+            payload=payload,
+            attachment=attachment,
+        )
+        logger.info(
+            "whatsapp webhook: tenant=%s thread=%s wamid=%s form payment answered sends=1",
+            ctx.tenant_id,
+            thread_id,
+            message.id,
+        )
+
+    def _payment_ask(ctx: _ChangeContext, order: OrderSummary, *, to: str) -> dict[str, Any] | None:
+        """m-25389303: «how do you want to pay?», or None with no active method. An extra
+        on top of the order: its failure is logged and never costs the order."""
+        try:
+            options = ctx.payment_methods()
+            if not options or order.source_message_id is None:
+                return None
+            body = (
+                PAYMENT_QUESTION.format(total=order_total_label(order))
+                if ctx.order_payable(order)
+                else FLOW_PAYMENT_QUESTION
+            )
+            prefix = flow_payment_prefix(order.source_message_id)
+            return outbox_payload(payment_question(body, options, prefix=prefix), to=to)
+        except Exception as exc:  # the loaders read on their own connection
+            logger.error(
+                "whatsapp webhook: tenant=%s payment question skipped error=%s",
+                ctx.tenant_id,
+                type(exc).__name__,
+            )
+            return None
 
     def _flow_outbox(
         ctx: _ChangeContext, action: SendFlow, *, thread_id: UUID, to: str
@@ -1075,8 +1227,9 @@ def whatsapp_messages_handler(
         reply: FlowReply | None,
     ) -> None:
         """m-25362555: a completed Flow becomes the current order and the thread goes to
-        a person — only when its signed token names this tenant and this thread. One that
-        cannot be read as an order goes to the person too (m-25379646)."""
+        a person (m-25389303: with the payment question on top) — only when its signed token names
+        this tenant and this thread. One that cannot be read as an order goes to the person too
+        (m-25379646)."""
         order = reply.order if reply is not None else None
         claims = reply.claims if reply is not None else None
         if claims is not None and claims.test:
@@ -1140,6 +1293,10 @@ def whatsapp_messages_handler(
         }
         for key in (*_CART_KEYS, CTX_ATTEMPTS):
             context.pop(key, None)
+        summary = read_order(context) if written else None
+        question = _payment_ask(ctx, summary, to=message.from_) if summary is not None else None
+        if question is not None:
+            context[CTX_PAYMENT_PENDING] = {"source_message_id": message.id, "at": now.isoformat()}
         tx.save_thread_state(
             thread_id=thread_id,
             tenant_id=ctx.tenant_id,
@@ -1153,15 +1310,24 @@ def whatsapp_messages_handler(
             preserve_payment=not written,
             archive_payment=written,
         )
+        if question is not None:
+            tx.enqueue_outbox(
+                tenant_id=ctx.tenant_id,
+                connection_id=ctx.connection_id,
+                thread_id=thread_id,
+                kind=OUTBOX_KIND_AUTOMATION,
+                payload=question,
+            )
         logger.info(
             "whatsapp webhook: tenant=%s thread=%s wamid=%s flow order recorded=%s linked=%s "
-            "archived=%s sends=0 handed_off=True",
+            "archived=%s sends=%d handed_off=True",
             ctx.tenant_id,
             thread_id,
             message.id,
             written,
             product is not None,
             written and had_order,
+            int(question is not None),
         )
 
     def _may_be_a_payment_proof(ctx: _ChangeContext, message: WAMessage, *, first: bool) -> bool:
@@ -1441,6 +1607,7 @@ def whatsapp_messages_handler(
             catalog_loader=catalog_loader,
             payment_loader=payment_loader,
             flow_loader=flow_loader,
+            order_payable=order_payable,
         )
         _inbound(ctx, value, event)
         _receipts(ctx, value.statuses)
@@ -1462,6 +1629,7 @@ __all__ = [
     "AUTOMATION_FAILED_EVENT",
     "CART_HANDOFF_REASON",
     "CTX_ATTEMPTS",
+    "CTX_PAYMENT_PENDING",
     "FLOW_HANDOFF_REASON",
     "FLOW_REPLY_TYPE",
     "CampaignReceiptSink",
@@ -1477,6 +1645,12 @@ __all__ = [
     "FlowReply",
     "FlowSpecLoader",
     "no_flow_spec",
+    "OrderPayable",
+    "never_payable",
+    "flow_payment_prefix",
+    "FLOW_PAYMENT_CONFIRM_MESSAGE",
+    "FLOW_PAYMENT_OTHER_MESSAGE",
+    "FLOW_PAYMENT_QUESTION",
     "read_flow_reply",
     "MenuLoader",
     "PhoneResolver",

@@ -738,6 +738,33 @@ def test_the_picker_sends_the_same_card_and_pauses_the_automation() -> None:
     assert (payment.status, payment.method_name) == ("awaiting", "Pago móvil")
 
 
+def test_the_picker_moves_a_form_orders_choice_to_awaiting_without_a_zero_total() -> None:
+    """m-25389303: the customer chose a method but no data went out (no price on the
+    order): the person's card prints no «Total: 0» and starts the wait."""
+    pago = _method()
+    picker = Picker([pago])
+    state = picker.chat.repo.states[picker.chat.thread_id]
+    state.context["_order"] = {
+        "items": [{"product_id": "Arepa", "name": "Arepa", "qty": 1, "linked": False}],
+        "total": "0",
+        "source": "flow",
+        "source_message_id": "wamid.order",
+    }
+    state.context[CTX_PAYMENT_RECORD] = {
+        "choice": "method",
+        "name": pago.name,
+        "status": None,
+        "order_message_id": "wamid.order",
+    }
+
+    picker.service.send_payment_method(TENANT, picker.chat.thread_id, USER, pago.id)
+
+    (row,) = picker.chat.outbox.rows.values()
+    assert "Total" not in row.payload["image"]["caption"]
+    record = state.context[CTX_PAYMENT_RECORD]
+    assert (record["status"], record["order_message_id"]) == ("awaiting", "wamid.order")
+
+
 def test_the_picker_card_without_an_order_has_no_total_and_marks_nothing() -> None:
     efectivo = _method(name="Efectivo", qr_media_key=None, instructions="", pay_on_delivery=True)
     picker = Picker([efectivo])

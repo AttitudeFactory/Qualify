@@ -12,22 +12,27 @@ Seeding: tenant/user/app/brand via `admin_session`, the rest through `tenant_ses
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 
+from qualify_api.catalog.models import BrandProduct
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.inbox.models import Thread
 from qualify_api.tenancy.models import Brand, Tenant, User
+from qualify_api.whatsapp.catalog import load_order_payable
 from qualify_api.whatsapp.models import (
     BrandPaymentMethod,
     WhatsAppOutboxItem,
     WhatsAppPhoneNumber,
     WhatsAppThreadState,
 )
+from qualify_api.whatsapp.orders import OrderLine, OrderSummary
 from qualify_api.whatsapp.payment_status import PostgresPaymentStatusStore
 from qualify_api.whatsapp.payments import load_payment_options_for_phone
 from qualify_api.whatsapp.repository import PostgresWhatsAppInboxRepository
@@ -188,6 +193,49 @@ def test_review_moves_only_awaiting_and_only_once(seeded) -> None:
     assert context["_payment"]["status"] == "review"
     assert context["_payment"]["review_message_id"] == "wamid.1"
     assert context["_order"] == {"total": "18", "currency": "USD"}  # untouched
+
+
+def test_a_tap_writes_once_and_a_persons_record_wins(seeded) -> None:
+    repo = PostgresWhatsAppInboxRepository()
+    with tenant_session(TENANT) as session:
+        session.get(WhatsAppThreadState, seeded["thread"]).context = {
+            "_order": {"source_message_id": "wamid.o"},
+            "_payment_pending": {"source_message_id": "wamid.o"},
+        }
+    args = {"thread_id": seeded["thread"], "record": {"order_message_id": "wamid.o"}}
+    assert not repo.record_tap_payment(tenant_id=OTHER, order_message_id="wamid.o", **args)
+    assert not repo.record_tap_payment(tenant_id=TENANT, order_message_id="wamid.x", **args)
+    assert repo.record_tap_payment(tenant_id=TENANT, order_message_id="wamid.o", **args)
+    assert not repo.record_tap_payment(tenant_id=TENANT, order_message_id="wamid.o", **args)
+    context = _context(seeded["thread"])
+    assert context["_payment"] == {"order_message_id": "wamid.o"}
+    assert "_payment_pending" not in context
+
+
+def test_a_form_order_is_payable_only_from_this_brands_stock_and_price(seeded) -> None:
+    with tenant_session(TENANT) as session:
+        product = BrandProduct(
+            tenant_id=TENANT,
+            brand_id=seeded["brand"],
+            name="Arepa",
+            slug=f"arepa-{uuid4().hex[:8]}",
+            price_amount=Decimal("6000"),
+            price_currency="COP",
+            stock_qty=2,
+        )
+        session.add(product)
+        session.flush()
+        product_id = str(product.id)
+    order = OrderSummary(
+        lines=(OrderLine(product_id, "Arepa", 2, Decimal("6000"), "COP"),),
+        total=Decimal("12000"),
+        currency="COP",
+    )
+    assert load_order_payable(TENANT, seeded["phone_row"], order)
+    assert not load_order_payable(OTHER, seeded["phone_row"], order)
+    assert not load_order_payable(TENANT, uuid4(), order)
+    more = replace(order, lines=(replace(order.lines[0], qty=3),))
+    assert not load_order_payable(TENANT, seeded["phone_row"], more)
 
 
 def test_received_is_recorded_once_and_never_across_tenants(seeded) -> None:

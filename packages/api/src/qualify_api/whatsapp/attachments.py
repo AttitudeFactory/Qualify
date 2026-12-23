@@ -991,7 +991,9 @@ class ChatAttachmentService:
         # currency («COP 58.000 + USD 7») and «Te confirmamos el monto en …» — never a sum,
         # never a conversion (Bianki, 2026-11-30).
         caption = payment_card_caption(
-            as_option(method), totals=order_totals(order) if order is not None else None
+            as_option(method),
+            # A fixed form's order has no price: no «Total: 0» (m-25389303).
+            totals=order_totals(order) if order is not None and order.has_prices else None,
         )
         return caption, order
 

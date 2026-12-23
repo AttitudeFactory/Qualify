@@ -154,8 +154,8 @@ _DEFAULT_FIELD = "respuesta"
 DEFAULT_FLOW_CTA = "Hacer pedido"
 #: The «Formulario de pedido» step's one line: what happens after it (it has no «Después»).
 FLOW_STEP_ENDS = (
-    "Aquí termina el menú: tu cliente llena el formulario, el pedido te llega al chat y "
-    "una persona sigue la conversación."
+    "Aquí termina el menú: tu cliente llena el formulario y el pedido te llega al chat. Si "
+    "tienes formas de pago, le preguntamos cómo quiere pagar. Después sigue una persona."
 )
 
 # What a question stores, in the owner's words (m-24848536: no «Se guarda como» with an

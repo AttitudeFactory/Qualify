@@ -84,6 +84,23 @@ Va después de la dirección (o después de «Confirmar» si el menú no la pide
   **Calla:** nada automático ni recordatorios; queda «Esperando el pago». Forma apagada a mitad: se
   pregunta de nuevo con las que siguen ofrecidas; si no queda ninguna, traspaso.
 
+### 3.1 Después del formulario de pedido (m-25389303)
+
+El pedido se registra y el chat pasa a una persona como siempre («Por responder»). Si el negocio
+tiene formas de pago activas, además se pregunta cómo quiere pagar:
+
+- **Pregunta.** «¿Cómo quieres pagar? Total: $18» cuando el producto es de la Galería, conserva el
+  precio y alcanza el stock; si no, «Recibimos tu pedido. ¿Cómo quieres pagar?». Botones o lista
+  como en §3.
+- **Al elegir:** con total confirmado, la tarjeta con QR («Esperando el pago»; al recibir, «Paga al
+  recibir»). Al recibir sin total confirmado: la tarjeta sin total. En otro caso no se manda QR ni
+  datos: «Listo, anotamos que quieres pagar con {nombre}. Una persona del equipo te confirma el total
+  y te manda los datos para pagar.» El dueño lo ve en el pedido y al enviar «Formas de pago» queda
+  «Esperando el pago».
+- **«Otra forma»:** «Listo. Una persona del equipo te escribe para acordar el pago.»
+- **Escribe otra cosa o calla:** lo atiende la persona; no se repregunta. Un botón de un pedido
+  anterior, o de un pedido que ya tiene pago anotado, no hace nada.
+
 ## 4. Lo que ve el dueño en Chats
 
 - **Estados** (`signal_pill`, texto + tono, en la fila de la lista y en la cabecera junto a «Respondes
