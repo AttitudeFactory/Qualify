@@ -765,12 +765,16 @@ def test_the_draft_screen_reads_the_composition_warnings_of_the_draft(monkeypatc
     )
     vm = creative_provider._detail_to_vm(uuid4(), detail)
     assert vm.warnings == ("El precio no cabe completo.",)
-    assert vm.note == ""
-    left = {**cover.params, "layer_left_out": [{"text": "Los martes hay 2x1.", "fits": True}]}
+    assert vm.notes == ()
+    warning = {"text": "Lleva maní.", "fits": False, "product": True, "removed": False}
+    typed = {"text": "Los martes hay 2x1.", "fits": True}
+    left = {**cover.params, "layer_left_out": [typed, warning]}
     cover = replace(cover, params=left)
     vm = creative_provider._detail_to_vm(uuid4(), replace(detail, image=cover, media=(cover,)))
     assert vm.warnings == ("El precio no cabe completo.",)
-    assert "«Los martes hay 2x1»" in vm.note  # m-25192166: apart, and after them
+    # m-25192166: apart, and after them; m-25042550: the product's warning first, in its own box
+    warned, theirs = vm.notes
+    assert "«Lleva maní»" in warned and "«Los martes hay 2x1»" in theirs
 
 
 def test_both_pages_say_after_the_warnings_what_the_image_does_not() -> None:
@@ -778,11 +782,11 @@ def test_both_pages_say_after_the_warnings_what_the_image_does_not() -> None:
     from .creative_pages import draft_detail_index
 
     drawn = str(draft_detail_index())
-    note = drawn.index('draft_rx_state_?.["note"]')
+    note = drawn.index('draft_rx_state_?.["notes"]')
     assert note > drawn.index('draft_rx_state_?.["warnings"]')
     # «Crear» says the same, naming first the button that leads to the review
     drawn = str(_result_view())
-    assert drawn.index("gen_note_rx_state_") > drawn.index("gen_notices_rx_state_")
+    assert drawn.index("gen_notes_rx_state_") > drawn.index("gen_notices_rx_state_")
 
 
 def test_the_draft_page_shows_each_composition_warning_as_a_warn_callout() -> None:

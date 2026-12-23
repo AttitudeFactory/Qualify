@@ -3686,10 +3686,10 @@ class CreativeState(StyleGate, rx.State):
         return [_on_create(warning) for warning in warnings]
 
     @rx.var
-    def gen_note(self) -> str:
-        """`DraftVM.note` in the same way."""
-        note = self.gen_draft.note if self.gen_draft is not None else ""
-        return _on_create(note)
+    def gen_notes(self) -> list[str]:
+        """`DraftVM.notes` in the same way."""
+        notes = self.gen_draft.notes if self.gen_draft is not None else ()
+        return [_on_create(note) for note in notes]
 
     @rx.var
     def gen_is_ready(self) -> bool:

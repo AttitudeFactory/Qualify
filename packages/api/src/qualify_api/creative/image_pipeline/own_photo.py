@@ -34,10 +34,12 @@ from qualify_api.creative.image_pipeline.base import BaseScene
 from qualify_api.creative.image_pipeline.compose_run import (
     ComposedSlide,
     compose_slides,
+    printed_texts,
     require_price_drawn,
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import run_layer_stage
+from qualify_api.creative.image_pipeline.style_missed import missed_params
 from qualify_api.creative.image_pipeline.style_run import (
     StyleSpend,
     draw_with_style,
@@ -186,7 +188,16 @@ def own_photo_image(
                 base_media_ref=media.own_photo_ref,
             )
         ]
-    missed = styled.fallback.params() if styled and styled.fallback else {}
+    missed = missed_params(
+        producer,
+        tenant_id=tenant_id,
+        brief=brief,
+        plan=plan,
+        styled=styled or None,
+        spend=spend,
+        printed=printed_texts(drawn.layer.spec, drawn.params),
+        owner_photo=True,
+    )
     return [_image(brief, key, drawn, missed)]
 
 

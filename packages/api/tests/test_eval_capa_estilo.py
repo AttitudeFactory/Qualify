@@ -45,7 +45,23 @@ def cases() -> list[dict[str, Any]]:
     return json.loads((EVAL / "cases.json").read_text("utf-8"))["cases"]
 
 
-def _client(piece: dict[str, Any], calls: list[Any], output: int = 300) -> Any:
+def _label(kind: str = "cliente", **more: Any) -> dict[str, Any]:
+    return {"tipo": kind, "depende": False, "palabras": ""} | more
+
+
+def _labelled(kwargs: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
+    """The same label for every sentence of the owner's that a call asks about."""
+    asked = kwargs["tools"][0]["input_schema"]["properties"].get(style_check.UNITS_FIELD)
+    if asked is None:
+        return {}
+    uses = "usa" in next(iter(asked["properties"].values()))["properties"]
+    label = given | ({"usa": True} if uses else {})
+    return {style_check.UNITS_FIELD: {key: label for key in asked["properties"]}}
+
+
+def _client(
+    piece: dict[str, Any], calls: list[Any], output: int = 300, label: dict[str, Any] | None = None
+) -> Any:
     usage = SimpleNamespace(
         input_tokens=4_000,
         output_tokens=output,
@@ -55,9 +71,8 @@ def _client(piece: dict[str, Any], calls: list[Any], output: int = 300) -> Any:
 
     def create(**kwargs: Any) -> Any:
         calls.append(kwargs)
-        block = SimpleNamespace(
-            type="tool_use", name="escribir_receta", id="t", input={"pieza": piece}
-        )
+        answer = {"pieza": piece} | _labelled(kwargs, label or _label())
+        block = SimpleNamespace(type="tool_use", name="escribir_receta", id="t", input=answer)
         return SimpleNamespace(
             id="m", usage=usage, model="claude-sonnet-5-5", stop_reason="tool_use", content=[block]
         )
@@ -130,9 +145,11 @@ HERO = {
 }
 
 
-def _layer_client(piece: dict[str, Any], calls: list[Any], output: int = 300) -> Any:
+def _layer_client(
+    piece: dict[str, Any], calls: list[Any], output: int = 300, label: dict[str, Any] | None = None
+) -> Any:
     """The writer's answer, and a second check for which every text only invites."""
-    writer = _client(piece, calls, output)
+    writer = _client(piece, calls, output, label)
 
     def create(**kwargs: Any) -> Any:
         tool = kwargs["tools"][0]
@@ -144,6 +161,7 @@ def _layer_client(piece: dict[str, Any], calls: list[Any], output: int = 300) ->
             slot: [{"frase": text, "tipo": style_check.INVITATION}]
             for slot, text in json.loads(sent).items()
         }
+        none |= _labelled(kwargs, label or _label())
         response.content = [SimpleNamespace(type="tool_use", name=tool["name"], id="c", input=none)]
         response.model = "claude-haiku-5-5"
         return response

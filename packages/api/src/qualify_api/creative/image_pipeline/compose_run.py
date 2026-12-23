@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from uuid import UUID
 
 from qualify_creative.enums import FailureReason
+from qualify_creative.layer_spec.schema import catalog
 from qualify_creative.photo.normalize import to_meta_jpeg
 from qualify_creative.render.client import RenderServiceError, RenderTimeout
 from qualify_creative.render.layer_compose import (
@@ -403,6 +404,18 @@ def compose_params(
         # where the printed price came from: the catalog today, against the brief (ADR 49)
         **(price or {}),
     }
+
+
+def printed_texts(spec: Mapping[str, Any], params: Mapping[str, Any]) -> list[str]:
+    """The texts that a composed slide has: not one that its layout has no room for."""
+    dropped = set(params.get("compose_dropped_slots") or ())
+    layout = str(params.get("compose_layout_rendered") or spec.get("layout_id"))
+    slots = catalog()["layouts"].get(layout, {}).get("slots", {})
+    return [
+        str(spec[name])
+        for name in ("title", "subtitle", "call_phrase")
+        if spec.get(name) and name not in dropped and (slots.get(name) or {}).get(spec["format"])
+    ]
 
 
 # -- one slide ----------------------------------------------------------------------------

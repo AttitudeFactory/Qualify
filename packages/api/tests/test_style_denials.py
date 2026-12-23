@@ -168,15 +168,16 @@ def test_what_a_text_claims_goes_with_every_warning(
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
-def test_with_no_room_nothing_is_claimed_and_the_rest_stays(fmt: str) -> None:
+def test_with_no_room_only_the_closed_list_is_said(fmt: str) -> None:
     request, piece = _sold("Galleta de avena", f"Muy crujiente. {LONG}", fmt)
     for wrote, stays in (
         ("Muy crujiente.", False),
-        ("Que no falte en tu mesa.", True),
-        ("Muebles", True),  # only the trade, as `_request` has it
+        ("Que no falte en tu mesa.", False),  # no model is believed there
+        ("Muebles", False),  # nor for the trade
+        ("Escríbenos", True),
     ):
         request, piece = _sold("Galleta de avena", f"Muy crujiente. {LONG}", fmt, description=wrote)
-        claims = () if wrote.startswith("Que") else (wrote.rstrip("."),)
+        claims = () if wrote.startswith(("Que", "Esc")) else (wrote.rstrip("."),)
         result, _ = _run(
             request, piece, labels=_says(Puede=WARNS), check=lambda k, c=claims: _check(k, c)
         )

@@ -52,7 +52,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
@@ -88,23 +88,38 @@ from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.image_pipeline import compose_run, layer_run, style_layer
 from qualify_api.creative.image_pipeline.base import BaseScene, _image_type
 from qualify_api.creative.image_pipeline.compose_run import ComposedSlide, RenderUnavailable
-from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput, layer_enabled
+from qualify_api.creative.image_pipeline.layer import (
+    CatalogProduct,
+    LayerRequest,
+    SlideInput,
+    layer_enabled,
+)
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
 from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
+    NO_FIXED_TEXTS,
+    NOT_BESIDE_A_WARNING,
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
     StyleLayerResult,
     carried_warnings,
+    changed_in,
     data_behind,
     drawable_document,
     fitting,
+    in_lines,
+    lacks_a_warning,
     leaves_out_a_warning,
+    left_for_a_warning,
     left_out,
     offers,
+    product_doubts_left_out,
+    product_warnings_left_out,
     refilled,
     still_stands,
+    without_a_warning,
+    without_fixed_texts,
     write_style_texts,
 )
 from qualify_api.creative.image_pipeline.style_notices import (
@@ -119,7 +134,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     kept_reason,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK
-from qualify_api.creative.image_pipeline.style_units import NOTHING
+from qualify_api.creative.image_pipeline.style_units import IN_LINES, MIXED, NOTHING
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
 from qualify_api.creative.topic_source import topic_words
@@ -154,6 +169,9 @@ DOES_NOT_FIT = "does_not_fit"  # its price or data are too long for the design
 FILE_MISSING = "file_missing"  # a photo of the style, or the brand's logo, cannot be read
 STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot be read
 TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
+NO_TITLE_LEFT = "no title can be drawn without the warning"
+WARNING_IN_SCENE = "warning_in_scene"  # it is in the sentence of a scene, and says nothing alone
+SENTENCE_IN_LINES = "sentence_in_lines"  # it is not known how its lines go on one
 WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
 NOTHING_TO_TELL = "nothing_to_tell"  # nothing they typed is for a customer to read
 NAME_AND_WARNING = "name_and_warning"  # the product's name and its warning do not fit together
@@ -175,6 +193,8 @@ _SITE = re.compile(rf"https?:|www\.|{_LINK.pattern}", re.IGNORECASE)
 _LEFT_FOR_GOOD = {
     style_layer.WARNING_LEFT_OUT: WARNING_LEFT_OUT,
     style_layer.NAME_WARNED: NAME_AND_WARNING,
+    MIXED: WARNING_IN_SCENE,
+    IN_LINES: SENTENCE_IN_LINES,
     NOTHING: NOTHING_TO_TELL,
 }
 
@@ -189,10 +209,13 @@ class StyleFallback:
     code: str
     detail: str = ""
     style_version_id: UUID | None = None
+    #: the sentence of the owner's that it is about, for them to read it
+    text: str = ""
 
     def as_json(self) -> dict[str, str]:
         version = {"style_version_id": str(self.style_version_id)} if self.style_version_id else {}
-        return {"code": self.code, "detail": self.detail[:500], **version}
+        said = {"text": self.text} if self.text else {}
+        return {"code": self.code, "detail": self.detail[:500], **version, **said}
 
     def params(self) -> dict[str, Any]:
         """What the piece's first file carries."""
@@ -217,9 +240,9 @@ class StyleSpend:
 class _Fallback(Exception):
     """Leaves the style's path; never seen outside this module."""
 
-    def __init__(self, code: str, detail: str = "") -> None:
+    def __init__(self, code: str, detail: str = "", text: str = "") -> None:
         super().__init__(f"{code}: {detail}")
-        self.code, self.detail = code, detail
+        self.code, self.detail, self.text = code, detail, text
 
 
 @dataclass(frozen=True)
@@ -449,7 +472,9 @@ def _kept(
     said = {NO_RECIPE: NO_DESIGN_TEXT, DOES_NOT_FIT: NO_DESIGN_TEXT, **NAME_REASONS}
     raise _MediaFailed(
         FailureReason.RENDER_ERROR.value,
-        said.get(fallback.code) or kept_reason(fallback.code, fallback.detail) or STYLE_FAILED_TEXT,
+        said.get(fallback.code)
+        or kept_reason(fallback.code, fallback.detail, fallback.text)
+        or STYLE_FAILED_TEXT,
         raw=f"brand style {fallback.code}: {fallback.detail}",
         cause=kept_cause(fallback.code, fallback.detail),
     )
@@ -457,7 +482,12 @@ def _kept(
 
 def _fallback_from(saved: Mapping[str, str]) -> StyleFallback:
     version = saved.get("style_version_id")
-    return StyleFallback(saved["code"], saved.get("detail", ""), UUID(version) if version else None)
+    return StyleFallback(
+        saved["code"],
+        saved.get("detail", ""),
+        UUID(version) if version else None,
+        saved.get("text", ""),
+    )
 
 
 def _as_fallback(
@@ -471,7 +501,8 @@ def _as_fallback(
         detail = type(exc).__name__
         logger.warning("draft %s: the brand's style failed", draft_id, exc_info=True)
     logger.warning("draft %s: made without the brand's style (%s: %s)", draft_id, code, detail)
-    return StyleFallback(code, detail, version.version_id if version else None)
+    text = getattr(exc, "text", "") if isinstance(exc, _Fallback) else ""
+    return StyleFallback(code, detail, version.version_id if version else None, text)
 
 
 def _no_offer(code: str, refused: Mapping[str, str], names: str) -> _Fallback:
@@ -498,6 +529,37 @@ def _stored_file(producer: MediaProducer, key: str, what: str) -> _File:
     return _File(data, _image_type(data)[0], key)
 
 
+def _descriptions(
+    context: Any, tenant_id: UUID, brand_id: UUID, products: Sequence[CatalogProduct]
+) -> tuple[tuple[str, ...], bool]:
+    """What the owner says of each of some products, and whether that of one could not be read."""
+    if not products:
+        return (), False
+    ids = [product.product_id for product in products]
+    try:
+        found = context.descriptions(tenant_id, brand_id, ids)
+    except QUEUE_SIGNALS:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the piece goes on without what it may not say
+        logger.warning("the products' descriptions were not read: %s", type(exc).__name__)
+        return (), True
+    return tuple(found[i] for i in ids if found.get(i)), any(i not in found for i in ids)
+
+
+def _products_of(
+    brief: ContentBrief, found: Sequence[CatalogProduct]
+) -> tuple[tuple[CatalogProduct, ...], layer_run.PiecePrice, tuple[CatalogProduct, ...]]:
+    """The product of the piece and its price (`resolve_piece_price`), and all those that it may be
+    when nothing tells which."""
+    products, price = layer_run.resolve_piece_price(
+        found,
+        price_line=brief.media.price_line,
+        product_ref=brief.product_ref,
+        edited=brief.media.price_edited,
+    )
+    return products, price, tuple(found) if price.shared or len(products) > 1 else ()
+
+
 def _prepare(
     producer: MediaProducer,
     context: Any,
@@ -515,12 +577,7 @@ def _prepare(
     system = BrandVisualSystem.model_validate(document)
     _writer, _claim, layer_context = layer_run._seams(producer)
     facts, found = layer_context(tenant_id, brief.brand_id, brief.product_ref)
-    products, price = layer_run.resolve_piece_price(
-        found,
-        price_line=media.price_line,
-        product_ref=brief.product_ref,
-        edited=media.price_edited,
-    )
+    products, price, several = _products_of(brief, found)
     product_id = products[0].product_id if len(products) == 1 else None
     saved = context.facts(tenant_id, brief.brand_id, product_id)
     if price.shared:  # the description is that of one of several products
@@ -529,6 +586,8 @@ def _prepare(
         cut = cut_name(products[0].name, names, [saved.sector])
         if cut:
             raise _Fallback(NAME_NOT_A_TITLE, f"«{products[0].name}» hides what «{cut}» is")
+    # which one it is, nobody knows: a warning of any of them is of this piece
+    alike, unread = _descriptions(context, tenant_id, brief.brand_id, several)
     logo = _stored_file(producer, logo_key, LOGO_FILE) if logo_key else None
     ids = asset_ids(document)
     keys = context.files(tenant_id, brief.brand_id, ids) if ids else {}
@@ -567,6 +626,10 @@ def _prepare(
         product_description=saved.product_description,
         owner_words=typed,
         unsure_words=unsure,
+        # «Describe la escena»; over the owner's own photo they write what the piece says
+        scene_words=not owner_photo,
+        alike=alike,
+        alike_unread=unread,
         currency_code=saved.currency_code,
         product=product if media.product_keys else None,
         photo=ASSET_PREFIX + _PHOTO,
@@ -688,6 +751,8 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
         texts, content = _texts(drawing, steps, note)
         content, problems, no_room = _fitted(plan, texts, content)
         if problems:
+            if problems == [NO_TITLE_LEFT]:  # no other words would do, so none are asked for
+                raise _Fallback(WARNING_LEFT_OUT, NO_TITLE_LEFT)
             why = _Fallback(_no_room_code(plan, texts, no_room), "; ".join(problems))
         else:
             result, layer = _render(drawing, texts, content)
@@ -725,7 +790,8 @@ def _texts(
             drawing.scene = _again(drawing.regenerate, drawing.scene)
         if not answer["recipe"]:
             reason = answer["fallback_reason"] or ""
-            raise _Fallback(_LEFT_FOR_GOOD.get(reason, TEXTS_REFUSED), reason)
+            code = _LEFT_FOR_GOOD.get(reason, TEXTS_REFUSED)
+            raise _Fallback(code, reason, in_lines(plan.request) if reason == IN_LINES else "")
         content = None
         if answer["shown_sha256"] == shown.sha256:
             content = refilled(
@@ -830,6 +896,9 @@ def _fitted(
     text left out was. A tip that another text finishes needs that text."""
     assert plan.request is not None
     recipe = texts["recipe"]
+    written, content = _only_neutral(plan, texts, texts["written"], content)
+    if written is None:
+        return content, [NO_TITLE_LEFT], {}
     no_room: dict[str, str] = {}
     problems = content_problems(plan.document, recipe, content)
     slots = read_recipe(BrandVisualSystem.model_validate(plan.document), recipe).written
@@ -841,12 +910,49 @@ def _fitted(
         if len(left) < len(problems):
             no_room[slot.path] = "; ".join(p for p in problems if p not in left)[:300]
             content, problems = shorter, left
-    written = {p: t for p, t in texts["written"].items() if p not in no_room}
-    if no_room and not still_stands(
-        plan.request, recipe, written, texts["phrases"], texts.get("labels")
-    ):
-        problems = problems or list(no_room.values())  # what is left leans on what did not fit
-    return content, problems, no_room
+    if problems or not no_room:
+        return content, problems, no_room
+    written = {p: t for p, t in written.items() if p not in no_room}
+    labels = texts.get("labels")
+    # a warning of the product's may be what did not fit
+    left, content = _only_neutral(plan, texts, written, content)
+    if left is None:
+        return content, [NO_TITLE_LEFT], no_room
+    if not still_stands(plan.request, recipe, left, texts["phrases"], labels):
+        if product_warnings_left_out(plan.request, content, labels):
+            return content, [NO_TITLE_LEFT], no_room  # the name says what its warning does
+        return content, list(no_room.values()), no_room  # what is left leans on what did not fit
+    for path in [p for p in left if left[p] != written.get(p)]:
+        if content_problems(plan.document, recipe, content):
+            content = _without(content, path)
+    return content, content_problems(plan.document, recipe, content), no_room
+
+
+def _only_neutral(
+    plan: StylePlan, texts: Mapping[str, Any], written: Mapping[str, Any], content: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """The texts of a piece and its content, with only what may be said when a warning is not whole
+    in it (`without_a_warning`); None instead of the texts when no title is left."""
+    assert plan.request is not None
+    left = without_a_warning(
+        plan.request, texts["recipe"], written, texts["phrases"], texts.get("labels")
+    )
+    if left is None or left == written:
+        return left, content
+    for path in written:
+        if path not in left:
+            content = _without(content, path)
+    for path, value in left.items():
+        if value != written.get(path):
+            content = _with(content, path, value)
+    return left, content
+
+
+def _with(content: Mapping[str, Any], path: str, value: Any) -> dict[str, Any]:
+    first, _, rest = path.partition(".")
+    out = dict(content)
+    out[first] = _with(out.get(first) or {}, rest, value) if rest else value
+    return out
 
 
 def _no_room_code(plan: StylePlan, texts: Mapping[str, Any], no_room: Mapping[str, str]) -> str:
@@ -901,6 +1007,13 @@ def _render(
         "content": drawn,
         "files": {file.sha256: {"key": file.key, "role": name} for name, file in used.items()},
     }
+    recipe, document = texts["recipe"], plan.document
+    assert plan.request is not None
+    if read_recipe(BrandVisualSystem.model_validate(document), recipe).fixed_texts and (
+        lacks_a_warning(plan.request, recipe, content, texts.get("labels"))
+    ):  # nobody read them beside the warning that is not there
+        spec[NO_FIXED_TEXTS] = True
+        document = without_fixed_texts(document, recipe)
     layer = LayerWrite(
         spec=spec,
         spec_sha256=hashlib.sha256(canonical_json(spec).encode()).hexdigest(),
@@ -918,7 +1031,7 @@ def _render(
         draft_id=str(drawing.draft_id),
         style_version_id=str(version.version_id),
         recipe=texts["recipe"],
-        document=plan.document,
+        document=document,
         content=drawn,
     )
     by_ref = {file.sha256: file for file in used.values()} | dict(plan.style_files)
@@ -1031,7 +1144,26 @@ def _params(
     written = {p: t for p, t in texts["written"].items() if p not in no_room}
     recipe, labels = texts["recipe"], texts.get("labels")
     warnings = carried_warnings(plan.request, recipe, written, labels)
-    missing = left_out(plan.request, recipe, layer.spec["content"], labels, no_room)
+    content = layer.spec["content"]
+    missing = left_out(plan.request, recipe, content, labels, no_room)
+    dropped = {
+        **(texts.get("dropped") or {}),
+        **dict.fromkeys(changed_in(written, content), NOT_BESIDE_A_WARNING),
+        **no_room,
+    }
+    removed = left_for_a_warning(dropped) or NO_FIXED_TEXTS in layer.spec
+    doubts = product_doubts_left_out(plan.request, content, labels)
+    if any(one.get("warning") for one in missing):  # it takes them all out: it is what is told
+        removed, doubts = removed or bool(doubts), []
+    missing = [
+        {**one, "removed": removed or "removed" in one} if one.get("warning") else one
+        for one in missing
+    ]
+    missing += [
+        {"text": text, "fits": False, "product": True, "removed": removed}
+        for text in product_warnings_left_out(plan.request, content, labels)
+    ]
+    missing += [{"text": text, "fits": False, "product": True, "removed": False} for text in doubts]
     return {
         "printed": {"title": True, "price": bool(price and price.label)},
         "composer": compose_run.STYLE_COMPOSE_PIPELINE,
@@ -1049,7 +1181,7 @@ def _params(
         "layer_safe_title": texts["safe_title"],
         "layer_check_failed": texts["check_failed"],
         # why each text that was left out was: it broke a rule, repeated, or had no room
-        "layer_dropped": {**(texts.get("dropped") or {}), **no_room},
+        "layer_dropped": dropped,
         "base_sha256": result["base_sha256"],
         **(price.provenance() if price else {}),
         **({WARNINGS_PARAM: warnings} if warnings else {}),
