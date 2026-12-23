@@ -389,3 +389,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **09:30 · Página web:** revisión de código y de textos con sí; tres arreglos menores en `ae7c95c40edd54b8d` (que la huella de las piezas no cambie, más enlaces de redes, caracteres invisibles). PR redactado (`coord/pr-25396352.md`).
 
 **09:30 · «Ubicación» EN PRODUCCIÓN** (`89bb7890`, migración 0213 aplicada, sitio 200, diez procesos sin errores, disco 54 %); el ticket sigue en curso. **PR 1072 abierto** (m-25396352, `3e94c4d6`, migración 0214, 1.572 pruebas): espera CI.
+
+**09:38 · Navegador de `614085d3`:** pasan los cinco casos (de tres frases a ninguna, advertencia mezclada, renglones, recuadro compartido, «Crear»). Un fallo: la descripción del producto salía como «esto que escribiste»; en `a854e8631fe6e6fbb` (no se cuenta ni se cita). El selector de campaña que se sale a 320 px ya tenía ticket: **m-25392157 en marcha** con un programador (sonnet), rama `fix/m-25392157-revisar-en-telefono`.
