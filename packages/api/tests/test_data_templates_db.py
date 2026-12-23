@@ -761,3 +761,27 @@ def test_a_sign_the_face_lacks_names_the_category_or_the_product(
     assert isinstance(refused, Unavailable)
     assert (refused.code, refused.name) == (code, quoted)
     assert "dirección" not in refused.text.lower() and f"«{quoted}»" in refused.text
+
+
+def test_other_categories_with_the_same_click_are_another_menu(
+    world, drawn  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    _dish(w, "Arepa", "1000", "Platos")
+    _dish(w, "Agua", "500", "Bebidas")
+    key = uuid4()
+
+    def menu(*categories: str) -> TemplatePiece:
+        made = _make(w, store, template=Template.MENU, key=key, categories=categories)
+        assert isinstance(made, TemplatePiece)
+        return made
+
+    whole, drinks = menu(), menu("Bebidas")
+    assert len({whole.draft_id, drinks.draft_id, menu("Platos").draft_id}) == 3
+    assert menu("bebidas", "Bebidas") == TemplatePiece(drinks.draft_id, created=False)
+    with tenant_session(w.tenant) as session:
+        stored = session.scalars(
+            text("SELECT params FROM image_assets WHERE draft_id = :id"), {"id": drinks.draft_id}
+        ).one()
+    assert stored["data_template"]["choice"] == {"categories": ["bebidas"]}

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -123,6 +124,7 @@ class _Menu:
     ids: tuple[str, ...]
     title: str
     described: tuple[bool, ...]
+    choice: Mapping[str, Any] | None = None  # the categories the owner picked
 
 
 @dataclass(frozen=True)
@@ -177,6 +179,9 @@ def make_template(
         return Unavailable("off")
     choice = contact or ContactChoice()
     chosen = f"|{choice.as_params()}" if template is Template.CONTACT else ""
+    wanted = sorted({category_key(name) for name in categories})
+    if template is Template.MENU and wanted:
+        chosen = f"|{json.dumps(wanted)}"
     key = piece_request_key(brand_id, template, fmt, request_key, chosen)
     with tenant_session(tenant_id) as session:
         existing = _made(session, key)
@@ -306,7 +311,9 @@ def _menu(tenant_id: UUID, brand_id: UUID, categories: Sequence[str]) -> _Menu |
     if not _sells_food(tenant_id, brand_id):
         title = templates.PRODUCTS_TITLE
     ids = tuple(row[0] for row in products)
-    return _Menu(dishes, ids, title, tuple(row[5] for row in products))
+    described = tuple(row[5] for row in products)
+    choice = {"categories": sorted(wanted)} if wanted else None
+    return _Menu(dishes, ids, title, described, choice)
 
 
 def _sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
@@ -379,6 +386,7 @@ def _menu_data(menu: _Menu, pages: Sequence[Sequence[templates.Row]], size: int)
                 title=menu.title,
                 size=size,
                 described=any(menu.described[start:end]),
+                choice=menu.choice,
             )
         )
         start = end
