@@ -106,7 +106,8 @@ from qualify_api.creative.image_pipeline.style_layer import (
 from qualify_api.evals.ledger import LedgerError, Purse, one_try, one_try_client, purse_meter
 
 sys.path.insert(0, str(Path(__file__).parent))
-import ideas  # noqa: E402  beside this file
+import crudo  # noqa: E402  beside this file
+import ideas  # noqa: E402
 
 HERE = Path(__file__).parent
 TENANT, BRAND, PRODUCT_ID = UUID(int=1), UUID(int=2), UUID(int=3)
@@ -1179,6 +1180,10 @@ def _booking(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> str
 def measured(purse: Purse, measures: str) -> Decimal | None:
     """What a text or a piece cost on dev on average: what the ledger booked, repairs included."""
     booked = purse.booked(_booking(measures, "dev"))
+    if not booked:  # judged again by new code: the price is that of the code that paid
+        now = code_of(measures)
+        paid = [n for n in purse.notes("veredicto") if n["codigo"] == now and "pagado_con" in n]
+        booked = purse.booked(f"{measures} dev {paid[-1]['pagado_con']} ") if paid else []
     return sum(booked, Decimal(0)) / len(booked) if booked else None
 
 
@@ -1407,6 +1412,97 @@ def reread(out: Path, sets: dict[str, dict[str, Any]]) -> int:
     return int(failed)
 
 
+class _Free:
+    """The purse of a run that sends nothing: it holds enough and writes nothing down."""
+
+    left = TOTAL_USD
+
+    def write(self, key: str, usd: Decimal, what: str) -> None: ...
+
+
+def _ideas_report(rows: list[dict[str, Any]], out: Path, seed: str) -> dict[str, Any]:
+    ideas.reading_sheet(rows, out)
+    labels = {"etiquetas": ideas.labels_report(rows), "avisos": ideas.notices_report(rows)}
+    return {"seed": seed, **labels, "layers": report(rows)}
+
+
+def rescore_ideas(out: Path, styles: Path) -> tuple[Path | None, str]:
+    """Free, dev: the ideas of `out` written again by today's code (sentences, checker, rules,
+    notices), with the raw answers that were paid for (`crudo.jsonl`). Nothing is sent: a request
+    that nobody paid for leaves its idea without an answer, and the run incomplete. `out` stays as
+    it is: the result is another folder, for `--etiquetas --veredicto`. What the blind reader marked
+    goes with each piece that says the same and tells the owner the same; any other one is read
+    again. Returns the folder, or None and why it cannot."""
+    before = out / IDEAS
+    if not _finished(before) or not (out / crudo.RAW).is_file():
+        return None, f"{out} has no finished run of the ideas, or not its raw answers"
+    ran = json.loads((before / "corrida.json").read_text("utf-8"))
+    cases = [ideas.as_case(i) for i in ideas.load_ideas("dev")]
+    if ran["versions"]["split"] != "dev" or ran["casos"] != _same_cases(cases):
+        return None, f"{before} is a test, or the ideas are not the run's"
+    versions = _versions(IDEAS, "dev")
+    to = out / f"repuntuado-{versions['codigo']}"
+    if to.exists():
+        return None, f"{to} already exists"
+    client, answers = crudo.replayed(out / crudo.RAW)
+    rows: list[dict[str, Any]] = []
+    for case in cases:
+        missing = answers.missing
+        rows += run(
+            [case],
+            ("estilo",),
+            images=None,
+            purse=_Free(),  # type: ignore[arg-type]
+            styles=load_styles(styles),
+            measures=IDEAS,
+            api_key="",
+            client_factory=lambda _key: client,
+        )
+        if answers.missing > missing:
+            rows[-1]["error"] = "it asks something that nobody paid for"
+    (to / IDEAS).mkdir(parents=True)
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    (to / IDEAS / "results.jsonl").write_text(text, "utf-8")
+    paid = ran.get("pagado_con", ran["versions"]["codigo"])
+    start = {**ran, "versions": versions, "pagado_con": paid}
+    (to / IDEAS / "corrida.json").write_text(json.dumps(start), "utf-8")
+    failed = sum(bool(row["error"]) for row in rows)
+    found = {"versions": versions, "complete": not failed, "spent_usd": 0.0, "pagado_con": paid}
+    found |= {"rows": len(rows), "errors": failed}
+    found |= _ideas_report(rows, to / IDEAS, ran["seed"])
+    text = json.dumps(found, ensure_ascii=False, indent=2)
+    (to / IDEAS / "report.json").write_text(text, "utf-8")
+    again = ideas.keep_marks(before, to / IDEAS)
+    return to, f"to be read again: {', '.join(again) or 'none'}"
+
+
+def _rescore_ideas(out: Path | None, styles: Path, split: str) -> int:
+    if out is None or split != "dev":
+        print("--repuntuar --etiquetas needs the --out of a dev run: test is never judged again")
+        return 2
+    claude_tools.configure_consumption_sink(lambda row: None)
+    with one_try():
+        to, said = rescore_ideas(out, styles)
+    if to is None:
+        print(f"{said}. Nothing changed")
+        return 2
+    then, now = (
+        [json.loads(line) for line in (f / "results.jsonl").read_text("utf-8").splitlines()]
+        for f in (out / IDEAS, to / IDEAS)
+    )
+    was = {row["id"]: row for row in then}
+    for when, rows in (("then", then), ("now", now)):
+        why = ideas.limits(rows, split)
+        print(f"  {when}: what the code sees: {'; '.join(why) or 'no limit is broken'}")
+    shown = ("chosen", "texts", "avisos", "labels", "error")
+    other = [r["id"] for r in now if any(r.get(k) != was[r["id"]].get(k) for k in shown)]
+    unpaid = [row["id"] for row in now if row["error"]]
+    print(f"pieces that change: {', '.join(other) or 'none'}")
+    print(f"without an answer paid for: {', '.join(unpaid) or 'none'}; {said}")
+    print(f"nothing was sent and no verdict was written: --etiquetas --veredicto --out {to}")
+    return 1 if unpaid else 0
+
+
 def _test_is_judged(purse: Purse, out: Path) -> str | None:
     """Why a test's answers cannot be judged again: its texts are seen, and code changed after them
     proves nothing. The verdict is in the ledger, so no folder brings a failed test back. All that
@@ -1536,6 +1632,8 @@ def main(argv: list[str] | None = None) -> int:
     chosen = args.layer or ("estilo" if alone else "ambas")
     layers = LAYERS if chosen == "ambas" else (chosen,)
     golden = load_golden()
+    if args.repuntuar and args.etiquetas:
+        return _rescore_ideas(args.out, args.styles, args.split)
     if args.repuntuar:
         return _rescore(purse, args.out, golden, args.split, model)
     diagnostic = load_golden(DIAGNOSTICS)
@@ -1585,7 +1683,7 @@ def main(argv: list[str] | None = None) -> int:
     with purse.alone(), one_try():
         pending = args.diagnostico and not _finished(args.out / DIAGNOSTIC)
         if pending and _finished(args.out / CHECKER):  # cut after the checker: only the rest
-            client = one_try_client(claude_tools.api_key_from_env())
+            client = _paid_client(args.out)
             _run_diagnostic(diagnostic, args.out / DIAGNOSTIC, purse, client, model)
             return 0
         for measures in (CHECKER, second)[: 1 if args.revisor else 2]:
@@ -1603,7 +1701,7 @@ def main(argv: list[str] | None = None) -> int:
             if why:
                 print(f"{why}. Nothing was sent")
                 return 2
-            client = one_try_client(claude_tools.api_key_from_env())
+            client = _paid_client(args.out)
             if measures == CHECKER:
                 code = _run_checker(args.split, golden, checked, texts, out, purse, client, model)
                 if pending:
@@ -1615,6 +1713,10 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _paid_client(out: Path) -> Any:
+    return crudo.kept(one_try_client(claude_tools.api_key_from_env()), out / crudo.RAW)
+
+
 def _record(
     purse: Purse,
     measures: str,
@@ -1622,9 +1724,10 @@ def _record(
     said: str,
     why: list[str],
     model: ModelConfig = CHECK_MODEL,
+    **more: str,
 ) -> None:
     versions = _versions(measures, split, model)
-    purse.note("veredicto", {**versions, "veredicto": said, "razones": why})
+    purse.note("veredicto", {**versions, "veredicto": said, "razones": why, **more})
     print(f"{measures} {split}: {said}" + "".join(f"\n- {line}" for line in why))
 
 
@@ -1640,7 +1743,8 @@ def _record_verdict(
         print("--out is the folder of a finished run")
         return 2
     versions = _versions(measures, split)
-    if json.loads((out / "report.json").read_text("utf-8"))["versions"] != versions:
+    ran = json.loads((out / "report.json").read_text("utf-8"))
+    if ran["versions"] != versions:
         print(f"{out} is another split, or the code changed since it ran")
         return 2
     said, why = (ideas.verdict if measures == IDEAS else verdict)(out, cases, split)
@@ -1652,7 +1756,8 @@ def _record_verdict(
         if split == "test" and given:
             print(f"this test already has its verdict: {given[-1]['veredicto']}")
             return 2
-        _record(purse, measures, split, said, why)
+        paid = {"pagado_con": ran["pagado_con"]} if "pagado_con" in ran else {}
+        _record(purse, measures, split, said, why, **paid)
     return 0 if said == PASS else 1
 
 
@@ -1732,9 +1837,7 @@ def _run_pieces(
 
     def finish(rows: list[dict[str, Any]], seed: str) -> dict[str, Any]:
         if measures == IDEAS:
-            ideas.reading_sheet(rows, out)
-            labels = {"etiquetas": ideas.labels_report(rows), "avisos": ideas.notices_report(rows)}
-            return {"seed": seed, **labels, "layers": report(rows)}
+            return _ideas_report(rows, out, seed)
         review_sheet(rows, cases, out, seed)
         return {"seed": seed, "layers": report(rows)}
 

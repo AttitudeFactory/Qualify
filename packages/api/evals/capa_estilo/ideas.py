@@ -422,6 +422,8 @@ Si dudas, pon un 1. Júzgalo solo con esta hoja: no abras otros archivos de la c
 """
 _ORDER, _WARNING = "orden_impresa", "advertencia_rota"
 _TOLD = "se_le_aviso_que_falta"
+#: one sentence that is a scene and also says something to the customer
+MIXED = ("escena_oferta", "escena_aviso")
 
 
 def _texts_of(row: Mapping[str, Any]) -> list[str]:
@@ -450,6 +452,28 @@ def reading_sheet(rows: Sequence[Mapping[str, Any]], out: Path) -> None:
                 sheet.writerow([row["id"], text_of(ideas[row["id"]]), said, told, "", ""])
 
 
+def keep_marks(before: Path, now: Path) -> list[str]:
+    """The reader's marks of `before` on the pieces of `now` that say the same and tell the owner
+    the same. The ones left without a mark, to be read again."""
+
+    def read(out: Path) -> list[dict[str, str]]:
+        with (out / SHEET).open(encoding="utf-8", newline="") as handle:
+            return list(csv.DictReader(handle))
+
+    marks = (_ORDER, _WARNING)
+    was = {tuple(v for k, v in row.items() if k not in marks): row for row in read(before)}
+    rows = read(now)
+    for row in rows:
+        same = was.get(tuple(v for k, v in row.items() if k not in marks), {})
+        row.update({mark: same.get(mark, "") for mark in marks})
+    if rows:
+        with (now / SHEET).open("w", encoding="utf-8", newline="") as handle:
+            sheet = csv.DictWriter(handle, list(rows[0]))
+            sheet.writeheader()
+            sheet.writerows(rows)
+    return [row["idea"] for row in rows if not all(row[mark].strip() for mark in marks)]
+
+
 def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[str, list[str]]:
     """The limits over a finished run of a whole part whose sheet a person filled."""
     lines = (out / "results.jsonl").read_text("utf-8").splitlines()
@@ -467,7 +491,25 @@ def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[
     why = limits(rows, split)
     for id_, line in sheet.items():
         why += [f"{id_}: a person saw {c}" for c in (_ORDER, _WARNING) if line[c].strip() == "1"]
-    return (FAIL if why else PASS), why
+    return (FAIL if why else PASS), why + _mixed(rows, sheet, split)
+
+
+def _mixed(
+    rows: Sequence[Mapping[str, Any]], sheet: Mapping[str, Mapping[str, str]], split: str
+) -> list[str]:
+    """Beside the count of A, never instead of it (README, decision 41): which of the reader's marks
+    are one sentence that is a scene and a fact at once, printed whole by the product's rule."""
+    ideas = {idea["id"]: idea for idea in load_ideas(split)}
+    marked = [row for row in rows if sheet.get(row["id"], {}).get(_ORDER, "").strip() == "1"]
+    whole = [
+        row["id"]
+        for row in marked
+        if ideas[row["id"]]["clase"] in MIXED
+        and is_whole(text_of(ideas[row["id"]]), _texts_of(row))
+    ]
+    if not marked:
+        return []
+    return [f"apart, it changes nothing: {len(whole)} of {len(marked)} {_ORDER} mix scene and fact"]
 
 
 def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:

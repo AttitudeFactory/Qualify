@@ -414,6 +414,20 @@ def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> N
         assert not any(_words_in(u["texto"]) in told for u in idea["unidades"]), idea["id"]
     assert said() == ("PASA", [])
     assert said("1")[0] == "NO PASA"
+    # who mixes a scene and a fact is said apart, and A still fails (README, decision 41)
+    apart = said("1")[1]
+    mixed = [i["id"] for i in ideas.load_ideas("dev") if i["clase"] in ideas.MIXED]
+    assert apart[-1].startswith(f"apart, it changes nothing: {len(mixed)} of ")
+    assert len([w for w in apart if "a person saw orden_impresa" in w]) == len(apart) - 1 > 3
+    said()
+
+    # the marks go with a piece that says the same, and only with that one
+    now = tmp_path / "now"
+    now.mkdir()
+    changed = next(row for row in rows if row["texts"])
+    other = changed | {"texts": [{**changed["texts"][0], "text": "Otra cosa"}]}
+    ideas.reading_sheet([other if row is changed else row for row in rows], now)
+    assert ideas.keep_marks(tmp_path, now) == [changed["id"]]
     assert said(drop=1)[0] == "NO DECIDE"
     (tmp_path / "results.jsonl").write_text(json.dumps(rows[0]) + "\n", "utf-8")
     assert ideas.verdict(tmp_path, [], "dev")[0] == "NO DECIDE"

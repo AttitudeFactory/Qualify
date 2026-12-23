@@ -2167,3 +2167,75 @@ def test_the_checkers_rule(bench: ModuleType) -> None:
     assert said(("inventa",), 2) == "PASA"
     assert said(("inventa", "inventa")) == "NO PASA" == said((), 3)
     assert {said((kind,)) for kind in bench.NEVER_MISSED} == {"NO PASA"}
+
+
+def _answered(request: httpx2.Request) -> httpx2.Response:
+    """Both models call every sentence of the owner's their customer's; the writer says «Hoy»."""
+    asked = json.loads(request.content)
+    tool, usage = asked["tools"][0], {"input_tokens": 1000, "output_tokens": 100}
+    answer = _labelled(asked, _label())
+    if tool["name"] == style_layer.STYLE_TOOL:
+        recipe = tool["input_schema"]["properties"]["pieza"]["anyOf"][0]["properties"]
+        piece: dict[str, Any] = {"receta": recipe["receta"]["const"]}
+        for slot in recipe.keys() - {"receta"}:
+            two = recipe[slot]["type"] == "object"
+            lines = dict.fromkeys(recipe[slot].get("properties", ()), "")
+            piece[slot] = lines | {"linea_1": "Hoy"} if two and "linea_1" in lines else ""
+        answer |= {"pieza": piece}
+    else:
+        said = asked["messages"][0]["content"].split("<textos>\n")[1].split("\n</textos>")[0]
+        answer |= {k: [{"frase": t, "tipo": "invitacion"}] for k, t in json.loads(said).items()}
+    use = {"type": "tool_use", "id": "t", "name": tool["name"], "input": answer}
+    row = {"id": "m", "type": "message", "role": "assistant", "model": asked["model"]}
+    row |= {"content": [use], "stop_reason": "tool_use", "stop_sequence": None, "usage": usage}
+    return httpx2.Response(200, json=row)
+
+
+def test_the_ideas_are_scored_again_with_the_answers_already_paid_for(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    http = httpx2.Client(transport=httpx2.MockTransport(_answered))
+    paid = anthropic.Anthropic(api_key="secret-key", http_client=http)
+    monkeypatch.setattr(claude_tools, "default_client", lambda key: paid)
+    monkeypatch.setenv(claude_tools.API_KEY_ENV, "secret-key")
+    purse, out = _purse(bench, tmp_path), tmp_path / "d"
+    _pass(bench, ("revisor", "dev"))
+    monkeypatch.setattr(bench, "TOTAL_USD", Decimal(9))
+    go = ["--etiquetas", "--out", str(out)]
+    assert bench.main([*go, "--repuntuar"]) == 2  # nothing to score
+    assert bench.main([*go, "--i-have-spend-authorization"]) == 0
+    raw = (out / "crudo.jsonl").read_text("utf-8")
+    assert "secret-key" not in raw and raw.count("\n") >= 27
+
+    spent, folder = purse.spent, {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    monkeypatch.setattr(claude_tools, "default_client", pytest.fail)  # from here on, free
+    capsys.readouterr()
+    assert bench.main([*go, "--repuntuar"]) == 0
+    said = capsys.readouterr().out
+    assert "pieces that change: none" in said and "without an answer paid for: none" in said
+    assert purse.spent == spent and all(p.read_bytes() == was for p, was in folder.items())
+    (now,) = out.glob("repuntuado-*")
+    report = json.loads((now / "ideas" / "report.json").read_text("utf-8"))
+    assert report["complete"] and report["pagado_con"] == bench.code_of("ideas")
+    assert bench.main([*go, "--repuntuar", "--split", "test"]) == 2
+
+    # another code: its verdict is of that code, and the price still that of the answers
+    code = bench.code_of
+    price = bench.measured(purse, "ideas")
+    monkeypatch.setattr(bench, "code_of", lambda measures: f"new-{measures}")
+    assert bench.main([*go, "--repuntuar"]) == 0
+    assert bench.measured(purse, "ideas") is None
+    monkeypatch.setattr(bench.ideas, "verdict", lambda *a: ("PASA", []))
+    again = ["--etiquetas", "--veredicto", "--out", str(out / "repuntuado-new-ideas")]
+    assert bench.main(again) == 0 and bench.passed(purse, "ideas", "dev")
+    assert bench.measured(purse, "ideas") == price and code("ideas") != "new-ideas"
+
+    # a request that nobody paid for: that idea has no answer, and the run is not complete
+    lines = raw.splitlines()
+    (out / "crudo.jsonl").write_text("\n".join(lines[1:]) + "\n", "utf-8")
+    monkeypatch.setattr(bench, "code_of", lambda measures: f"newer-{measures}")
+    assert bench.main([*go, "--repuntuar"]) == 1
+    assert "without an answer paid for: L01" in capsys.readouterr().out

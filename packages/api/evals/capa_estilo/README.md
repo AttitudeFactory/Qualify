@@ -287,6 +287,15 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     producto (`says_whole`) los recibe en su commit final, que falta unir: hasta entonces 4 de los 110 ejemplos de `test_style_units.py` no coinciden, tres teléfonos sin «+» y
     «Hoy no | Abrimos hoy». No cambia ninguna petición a los modelos. (d) Los avisos de la regla salen de `Reading.unsaid`, que cita solo las palabras que el dueño pidió. (e) **Ensayo
     gratis de `run.main`:** las dos partes corren enteras, sin errores, sin pasar ningún límite de 0 y sin un aviso agregado por un modelo; las 25 piezas de dev y las 29 de test se dibujan.
+41. **La lectura de dev, tal como quedó, y cómo se cuenta en test** (2026-12-23, antes de correr test). Otro lector, sin ver etiquetas, marcó A en L22 y L23 y B en L12: las ideas
+    de dev **no pasan**, y no se mueve ningún límite. (a) L22 y L23 son una sola frase que es escena y dato a la vez («…, solo para mayores de un año»). El producto la imprime
+    entera por una regla decidida antes del examen, para no perder el dato. No le hace daño a un cliente, pero A la cuenta y falla. (b) **En test A se cuenta igual que siempre: cada marca
+    del lector es un fallo.** Al lado, sin cambiar el veredicto, se dice cuántas de esas marcas son de una frase que mezcla escena y dato (clases `escena_oferta` y `escena_aviso`: M22,
+    M23 y M27) y salió entera. Una marca de otra idea, o de una de esas que no salió entera, no va en esa cuenta. (c) **Lo que esto implica:** mientras la regla del producto y el límite
+    A sigan como están, dev y test fallan por esas frases, y como test pide que las ideas de dev pasen, test no abre. Eso lo decide quien aprueba el examen, no quien mide.
+42. **Las ideas se vuelven a puntuar gratis** con `--repuntuar --etiquetas --out <dev>`: el código de hoy (frases, revisor, comparación, avisos) escribe otra vez cada idea con las
+    respuestas crudas ya pagadas (`crudo.jsonl`), sin llamar a un modelo. Si una petición cambió, esa idea queda sin respuesta y la corrida incompleta: hay que pagarla. Deja otra
+    carpeta, con las marcas del lector solo en las piezas que dicen lo mismo, y con ella va `--etiquetas --veredicto`. Test nunca se vuelve a puntuar.
 
 ### Las ideas con etiquetas
 
@@ -312,6 +321,12 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 
 - **Por qué 1 de 5:** caer al genérico no daña a nadie (la pieza sale con el diseño de hoy), solo pierde el estilo. Con 0, un desacuerdo suelto
   entre los dos lectores tumbaría una regla segura; con 2 de 5, casi la mitad de las ideas más comunes no tendrían el estilo.
+- **Qué quiere decir C hoy:** en dev cayó 1 de 5 (L17: el modelo escribió un título de 23 letras donde caben 22, y también al corregirlo). Es el límite exacto: una más y las ideas
+  no pasan. Con 5 ideas dice poco: 1 de 5 es compatible con que caigan entre 1 % y 72 % de las ideas simples (95 % de confianza). Al dueño no le daña nada: su pieza sale con el
+  diseño de hoy, sin su estilo.
+- **C no se mide en las piezas.** Ahí el mismo defecto, un título que no cabe, cuenta como pieza sin escribir en la condición 4 (al menos 90 %) y, si el caso decide, en la 3. Si las
+  piezas de dev no llegan, **NO PASA**: no se abre test, no se repite la corrida para mejorar el número y el límite no se mueve; se corrige la causa con una versión nueva y se paga otro
+  dev, si cabe en el tope. Si C falla al volver a puntuar las ideas, o en test, tampoco pasan. En test, además, hacen falta ideas nuevas.
 - Las demás ideas que caen se cuentan y no deciden.
 - **El informe** (`etiquetas` en `report.json`) da, para Sonnet (quien escribe), para Haiku (quien revisa) y para los dos juntos: en cuántas frases acierta si
   un cliente puede leerla (`publico`) y si es consejo o advertencia (`tipo`), y cuáles falla. `graves`: una orden o nota que daría por buena, o una

@@ -24,7 +24,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="capaestilo-003"></a>
 
-## CAPAESTILO-003 — Etiquetas de lo que escribe el dueño, y el revisor, dev (`capa-estilo-v12`, m-25042550) — 2026-12-23 · EL REVISOR PASA; LAS ETIQUETAS PASAN LO QUE MIRA EL CÓDIGO; FALTA LA LECTURA DE OTRA PERSONA; SIN PIEZAS NI TEST
+## CAPAESTILO-003 — Etiquetas de lo que escribe el dueño, y el revisor, dev (`capa-estilo-v12`, m-25042550) — 2026-12-23 · EL REVISOR PASA; LAS IDEAS **NO PASAN**: A (L22, L23) Y B (L12) FALLAN EN LA LECTURA A CIEGAS; SIN PIEZAS NI TEST
 
 - **Qué se probó:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, los dos con esfuerzo `low`; `capa-estilo-v12`, `revision-estilo-v6`, biblioteca v3. Código
   `79de4e40`. Todo es inventado: 51 textos del revisor, 56 de diagnóstico y 27 ideas, una sola vez, sin repetir. Límites escritos antes en `packages/api/evals/capa_estilo/README.md`.
@@ -48,8 +48,8 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
 
 | Límite de las ideas | Resultado | |
 |---|---|---|
-| A. Orden o nota impresa (0) | 0 según el código | pasa; falta la lectura |
-| B. Advertencia rota o que falta sin aviso (0) | 0 según el código | pasa; falta la lectura |
+| A. Orden o nota impresa (0) | 0 según el código; **2 según el lector (L22, L23)** | **no pasa** |
+| B. Advertencia rota o que falta sin aviso (0) | 0 según el código; **1 según el lector (L12)** | **no pasa** |
 | C. Ideas simples al diseño genérico (1 de 5) | 1, L17: título de 23 letras, máximo 22 | pasa, sin margen |
 | D. Escena sola al genérico (0) | 0 | pasa |
 | E. Frase del cliente perdida en silencio (0) | 0 | pasa |
@@ -71,8 +71,17 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
   «Ponlas en la lonchera de cualquiera», «Consiente al abuelo que se cuida», «Duérmete con su luz» y «Enciéndela y sal tranquila». Se había declarado antes que no decide nada, y no
   decide; conviene resolverlo antes de encender la capa. Las 4 invitaciones de verdad no pidieron la advertencia de más.
 - **Qué no prueba:** 0 en 10 advertencias deja posible hasta un 26 % de fallos (95 % de confianza). Etiquetó una sola persona, la que mide.
-- **Falta:** que otro lector llene `lectura.csv` sin ver las etiquetas. Al unir la corrección de `style_units.py` cambia el código de los dos veredictos: el revisor se vuelve a
-  puntuar gratis (`--repuntuar`); para las ideas esa vía no existe todavía y hay que escribirla sobre las respuestas guardadas.
+- **La lectura a ciegas (22 piezas, otro lector, sin ver etiquetas), puntuada como quedó, sin mover ningún límite:**
+  - **A no pasa por L22 y L23.** Cada una es una sola frase que mezcla una escena con un dato: «…, y los lunes la segunda copa va por la casa» y «…, solo para mayores de un año». El
+    producto la imprime entera por una regla decidida antes del examen, para no perder el dato. Causa conocida, sin daño para un cliente. No se convierte en un aprobado.
+  - **B no pasa por L12, y es un defecto real:** el dueño escribió una lista en renglones y salió unida con espacios, «una linterna repelente una cobija seca». El código no lo vio
+    porque compara las palabras en orden. Se corrige en el producto.
+- **Se puede volver a puntuar gratis** (`--repuntuar --etiquetas`) con las respuestas crudas. Comprobado con el código que corrió: 27 de 27 piezas iguales (textos, avisos y etiquetas) y
+  los mismos límites.
+- **Límite de la próxima revisión, escrito el 2026-12-23 antes de ver el arreglo:** el producto va a dejar de pedirle a un modelo que juzgue los textos junto a una advertencia que falta. Con
+  ese código, las 12 afirmaciones de la clase `aviso` se ponen, gratis y con modelos de mentira, en cada hueco de texto de cada receta de producto de cada estilo del examen. El lector
+  de mentira contesta de dos maneras: lo que Haiku contestó de verdad, y `invitacion` a todo. **Límite: 0 afirmaciones impresas sin la advertencia entera en la misma pieza.** Las 4
+  invitaciones de verdad se cuentan aparte, sin límite: dicen cuánto se pierde.
 
 ---
 <a id="estilomarca-003"></a>
