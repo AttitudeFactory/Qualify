@@ -469,3 +469,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:32 · COMPARACIÓN PAREJA LEÍDA** (`…/m-25042550-pareja.md`): en las mismas 28 ideas, fallas 0 (estilo) contra 2 a 4 (hoy); en las 41, 3 a 4 encendido contra 5 a 8 hoy; útil para un cliente 29 contra 32. No significativo. **PREGUNTA AL FUNDADOR (abierta, no bloquea lo demás):** cambiar la meta del examen final de «cero fallas» a «no peor que el diseño de hoy». Hasta que responda vale cero fallas y el examen sigue cerrado.
 
 **12:36 · «Formas de pago» corregida (`d26b3d7f`) y «Contacto» construida (`2e45c426`)**: código en `a85517667c72fb9d1`, UX en `a4d5c2063adf8dc24`. Sigue «Menú» (`a090cbfa4b1df3ee7`, `feat/m-25042561-menu`). Un enlace de pago guardado como página web sí se imprime: el dueño lo guardó como público.
+
+**UX de «Formas de pago»: sí; de «Contacto»: con cambios** (`…/m-25042561-pagos-contacto-ux-2.md`). Falta enviarlos a `a090cbfa4b1df3ee7` junto con la revisión de código de `a85517667c72fb9d1`.
