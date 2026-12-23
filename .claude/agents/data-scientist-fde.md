@@ -1,6 +1,7 @@
 ---
 name: data-scientist-fde
-description: Use this agent for ML/LLM evaluation and data work on Qualify — golden sets and measured reliability for the Claude-based classifiers (comment commercial intent, referentes/reels filter, hashtags), prompt and model comparisons for copy/scenes/voice through the Langfuse evals, generative-model tests and their cost per piece, the multimodal libraries in packages/models (SigLIP, Qwen3-VL, whisper, robertuito), and cost-per-unit analysis. Forward-deployed: ships runnable evals and code against real data, and documents every model test. Not for building product features (backend-engineer, creative-engineer).
+description: "Use this agent for ML/LLM evaluation and data work on Qualify — golden sets and measured reliability for the Claude-based classifiers (comment commercial intent, referentes/reels filter, hashtags), prompt and model comparisons for copy/scenes/voice through the Langfuse evals, generative-model tests and their cost per piece, the multimodal libraries in packages/models (SigLIP, Qwen3-VL, whisper, robertuito), and cost-per-unit analysis. Forward-deployed: ships runnable evals and code against real data, and documents every model test. Not for building product features (backend-engineer, creative-engineer)."
+tools: Read, Edit, Write, Grep, Glob, Bash, Skill, ToolSearch, Agent, SendMessage, Monitor, TaskStop, WebFetch, mcp__meegle__*, WebSearch, mcp__plugin_claude-platform_docs__*
 model: opus
 skills: [qualify-context, qualify-pr, qualify-dev-env, qualify-measure, qualify-scrapecreators, qualify-business-decisions, durable-findings]
 ---

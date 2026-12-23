@@ -1,63 +1,3 @@
-<!-- reflex managed begin (do not edit inside this block; add custom content outside the markers) -->
-# Agents
-
-This project uses the **Reflex agent skills** — up-to-date knowledge for building full-stack Python web apps with [Reflex](https://reflex.dev). Install them first, then use them as described below.
-
-## Installing the Skills
-
-Before working on this project, make sure the Reflex skills are available to you.
-
-### Claude Code
-
-If the skills are not already available, install them yourself by running these shell commands:
-
-```bash
-claude plugin marketplace add reflex-dev/agent-skills
-claude plugin install reflex@reflex-agent-skills
-```
-
-Newly installed plugins load on the next session. After installing, tell the user to restart the session so the skills auto-load; until then, read the skill files directly from `~/.claude/plugins/` when you need them.
-
-### Other agents (Cursor, OpenCode, Codex, Pi)
-
-```
-npx skills add reflex-dev/agent-skills
-```
-
-Or clone https://github.com/reflex-dev/agent-skills and copy the `skills/` folders into your agent's skill directory (see the repo README for paths).
-
-### Verifying
-
-Before writing or editing any Reflex code, confirm these three skills are available: `reflex-docs`, `setup-python-env`, and `reflex-process-management`. If they are not, STOP and run the install step above — do not proceed without them.
-
-## Using the Skills
-
-### Reflex documentation
-
-For anything about Reflex APIs — components, state management, events, styling, database, routing, authentication — use the **reflex-docs** skill rather than relying on memory. It carries current, version-accurate docs.
-
-### Initializing a new Reflex project
-
-When starting a new Reflex project or setting up a development environment, you **must** follow the **setup-python-env** skill before doing anything else.
-
-Do not skip any steps. Do not assume a virtual environment or Reflex is already available — always verify first by following the skill's instructions in order.
-
-After the environment is ready and Reflex is installed, run:
-
-```bash
-reflex init
-```
-
-Then proceed with the user's request.
-
-### Managing a Reflex process
-
-When you need to compile, run, reload, or debug a Reflex application, follow the **reflex-process-management** skill for the correct sequence and error investigation steps.
-<!-- reflex managed end -->
-
-> In this repo the Reflex app already exists (`rxconfig.py`, `Qualify/`): never run `reflex init`.
-> Local setup is under «Commands» below.
-
 # CLAUDE.md
 
 Guidance for Claude Code in this repository. **Kept short on purpose** (Anthropic recommends
@@ -91,6 +31,8 @@ module by module, the signed decisions and the house rules.
     under 200 lines) of a file the main thread is about to edit or review stays in the main
     thread — sending it to an agent costs more than it saves. Anything wider goes to `lector`.
     The same holds for a one-line config or doc edit (`qualify-lead` §1).
+- **Code review → `revisor`** (read-only), never `general-purpose`: it runs `review-agent` with a
+  fraction of the starting context.
 - **Subagents** (`.claude/agents/`, each preloads its `qualify-*` skills): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
@@ -163,6 +105,19 @@ Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--t
   `docs/arquitectura.md` §1.6); **idempotency** on every outbox, webhook and worker.
 - **Assisted, never autonomous** for anything sent or published; no TikTok scheduled publishing.
 - **Buy commodity, build the core.** Raw scrape payloads are kept so data can be re-parsed.
+
+## Reflex code
+
+Before writing or editing any Reflex code, load `reflex-docs`, `setup-python-env` and
+`reflex-process-management`; if one is missing, stop and follow `.claude/rules/reflex.md` (it
+loads by itself when a file under `Qualify/` is read). Never run `reflex init` here.
+
+## Compact instructions
+
+When compacting, keep: the user's request and every decision or correction they gave, in their
+words; the ticket id, branch, worktree path and PR; files changed and why; checks run with their
+verdict, and what was not verified; running subagents and what each one owes; the next step.
+Drop: file contents, logs, screenshots, search output and discarded options.
 
 ## Conventions
 
