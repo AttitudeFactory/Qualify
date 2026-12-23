@@ -703,3 +703,4 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 
 **19:15 · #1094 EN PRODUCCIÓN** (`8c0d8ee7`, diez servicios sin errores ni reinicios, sitio 200, disco 53 %). m-25398007 a Done.
 - m-25398026: UX SÍ, sin nada obligatorio. Se aplica su sugerencia 1 (botón «Crear una nueva» hacia `/create?producto=<id>` en vez de la frase de Galería). Sugerencia 2 pendiente: ofrecer «otra versión» en una por aprobar gasta una creación.
+- m-25398026, código: PR SÍ. Se corrige que un precio compartido por varios productos no se compare. Aceptado: un producto quitado, inactivo o sin precio sí avisa; un precio escrito a mano igual al de Galería cuenta como el de Galería. Se añade una prueba de carrusel con láminas conservadas.
