@@ -78,6 +78,7 @@ from .catalog_gallery_vm import (
     CutCardVM,
     GalleryItemVM,
     OutcomeRow,
+    StyleImageVM,
     add_tags,
     count_videos,
     counter,
@@ -87,6 +88,7 @@ from .catalog_gallery_vm import (
     outcome_messages,
     rejection_text,
     remove_title,
+    style_group_title,
     upload_text,
     visible_items,
 )
@@ -132,6 +134,8 @@ class CatalogGalleryState(rx.State):
     """The section: its tiles, the running upload, the «Quitar» confirmation."""
 
     items: list[GalleryItemVM] = []
+    #: m-25389266: the images of a brand style, shown in their own group.
+    style_items: list[StyleImageVM] = []
     loaded: bool = False
     #: The business has a brand and a session: the section shows (else CatalogState
     #: already says what is missing).
@@ -210,6 +214,14 @@ class CatalogGalleryState(rx.State):
     def has_choosable(self) -> bool:
         """CM-5: some medium is ready to be chosen for a publication."""
         return any(i.selectable for i in self.items)
+
+    @rx.var
+    def style_title(self) -> str:
+        return style_group_title(len(self.style_items))
+
+    @rx.var
+    def has_style_group(self) -> bool:
+        return self.available and not self.load_error and len(self.style_items) > 0
 
     @rx.var
     def shown_items(self) -> list[GalleryItemVM]:
@@ -351,6 +363,7 @@ class CatalogGalleryState(rx.State):
 
     def _apply(self, snapshot: GallerySnapshot) -> None:
         self.items = list(snapshot.items)
+        self.style_items = list(snapshot.style_items)
         if snapshot.waiting < MAX_WAITING_VIDEOS and self.upload_error == VIDEOS_WAITING_NOTICE:
             self.upload_error = ""  # a video finished: the next one may go up now
         self.waiting = snapshot.waiting

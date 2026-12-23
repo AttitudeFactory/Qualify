@@ -766,7 +766,13 @@ Eso es el ensayo. Muestra la base de datos, el bucket, el entorno, el negocio, l
 del documento. Para escribir se agrega `--apply --confirm-target postgres/qualify/<bucket> --confirm-business "<negocio>/<marca>"`, con los
 mismos valores que mostró el ensayo (los nombres deben coincidir exactamente con los de la base de
 datos). El ensayo dice cuántas imágenes se agregarían a la Galería del negocio; quedan con el título
-«Imagen del estilo de tu marca». Si falla a medias, dice cuáles quedaron guardadas; no se activa nada
+«Imagen del estilo de tu marca». El dueño no las ve entre sus fotos ni puede elegirlas: están en un
+grupo aparte de la Galería, y las del estilo en uso, en «Tu marca» (m-25389266). No cuentan en los 60
+medios de la Galería: con la Galería llena el estilo se carga igual, y el dueño sigue teniendo sus 60
+(decisión del fundador, 2026-12-23). Una foto que el dueño ya tenía con los mismos datos sigue siendo
+suya y sigue contando. Ese título es lo
+único que las distingue: **no hay que cambiarlo**, y antes de publicar el cambio hay que revisar que
+cada negocio con estilo cargado lo conserve. Si falla a medias, dice cuáles quedaron guardadas; no se activa nada
 y repetirlo no las duplica. La carpeta debe poder leerla el usuario del contenedor (uid
 10001); para `--out` hace falta otro montaje en el que ese usuario pueda escribir
 (`-v <salida>:/out`, `--out /out`). `--apply` se rechaza con una base de datos local y el bucket de
