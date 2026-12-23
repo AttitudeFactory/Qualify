@@ -39,6 +39,7 @@ from qualify_creative.render.brand_still import (
     ASSET_PREFIX,
     BrandStillRefused,
     BrandStillRequest,
+    ComposedBrandStill,
     asset_ids,
     canonical_json,
     compose_brand_still,
@@ -51,7 +52,7 @@ from qualify_creative.render.layer_compose import (
 )
 from qualify_creative.schemas import BrandKit, CopyPayload
 from qualify_shared.db.session import tenant_session
-from qualify_shared.objects.gate import ObjectGate
+from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
 from sqlalchemy import select, text
 
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
@@ -134,9 +135,11 @@ def make_template(
     info = BusinessInfoService(PostgresBusinessInfoRepository()).get(
         tenant_id=tenant_id, brand_id=brand_id
     )
-    if not info.address:  # only the saved one: no number's address, nothing guessed
+    # only the saved one: no number's address, nothing guessed
+    if not templates.readable(_plain(info.address or "")):
         return Unavailable("no_address")
-    draft_id = uuid4()
+    # from the click alone: a repeated or crashed call draws into the same place
+    draft_id = uuid5(_NAMESPACE, f"draft|{key}")
     kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
     style = active_style(tenant_id=tenant_id, brand_id=brand_id)
     try:
@@ -151,16 +154,15 @@ def make_template(
     except _Refused as refusal:
         return Unavailable(refusal.code)
 
-    object_key = (
-        f"t/{tenant_id}/generated/{draft_id}/template/{drawn.layer.spec_sha256[:16]}/"
-        f"{template.value}.jpg"
-    )
-    gate.put_media(tenant_id, object_key, io.BytesIO(drawn.jpeg), JPEG)
+    # the render's job id is a digest of everything drawn: one drawing, one key
+    digest = hashlib.sha256(str(drawn.drawing["job_id"]).encode()).hexdigest()[:16]
+    object_key = f"t/{tenant_id}/generated/{draft_id}/template/{digest}/{template.value}.jpg"
+    stored = _store_once(gate, tenant_id, object_key, drawn.jpeg)
     params = {
         **drawn.drawing,
         "source": templates.SOURCE,
         "pipeline_version": templates.PIPELINE_VERSION,
-        "sha256": hashlib.sha256(drawn.jpeg).hexdigest(),
+        "sha256": hashlib.sha256(stored).hexdigest(),
         "data_template": {
             "template": template.value,
             "recipes_version": templates.RECIPES_VERSION,
@@ -185,6 +187,23 @@ def make_template(
 def _read(gate: ObjectGate, tenant_id: UUID, key: str) -> bytes:
     with gate.open_object(tenant_id, key) as stream:
         return stream.read()
+
+
+def _store_once(gate: ObjectGate, tenant_id: UUID, key: str, data: bytes) -> bytes:
+    """What is stored at `key`: `data` written now, or what an earlier or simultaneous call
+    wrote there. Nothing is overwritten nor deleted (the bucket is locked)."""
+    try:
+        return _read(gate, tenant_id, key)
+    except ObjectNotFound:
+        pass
+    try:
+        gate.put_media(tenant_id, key, io.BytesIO(data), JPEG)
+    except Exception as exc:
+        try:
+            return _read(gate, tenant_id, key)
+        except ObjectNotFound:
+            raise exc from None
+    return data
 
 
 def _logo(gate: ObjectGate, tenant_id: UUID, kit: BrandKit | None) -> tuple[str, bytes] | None:
@@ -242,7 +261,49 @@ def _draw_styled(
         digest = hashlib.sha256(logo[1]).hexdigest()
         files[digest] = ("logo", *logo)
         logo_ref = ASSET_PREFIX + digest
-    content = templates.location_content(_plain(address), logo_ref)
+
+    def read_asset(asset_id: str) -> tuple[bytes, str]:
+        data = files[asset_id][2]
+        return data, _content_type(data)
+
+    def draw(content: Mapping[str, Any]) -> ComposedBrandStill:
+        request = BrandStillRequest(
+            tenant_id=str(tenant_id),
+            draft_id=str(draft_id),
+            style_version_id=str(style.version_id),
+            recipe=template.value,
+            document=document,
+            content=dict(content),
+        )
+        return _attempt(
+            lambda: compose_brand_still(render, request, read_asset=read_asset, renew_failed=True)
+        )
+
+    name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
+    # a name that does not fit whole is left out, never cut: then it is drawn again without it
+    for place in (name, "") if name else ("",):
+        content = templates.location_content(_plain(address), logo_ref, place)
+        still = draw(content)
+        if templates.NO_BREAK_DASH in still.report.get("missing_characters", ()):
+            # a face without that dash: the plain one, rather than no publication
+            printed = content[template.value]
+            printed["address"] = printed["address"].replace(templates.NO_BREAK_DASH, "-")
+            still = draw(content)
+        if still.report.get("missing_characters"):
+            problem = "missing_characters"
+        else:
+            problem = templates.layout_problem(still.piece_report, fmt)
+        if not problem and not (place and templates.name_wraps(still.piece_report)):
+            break
+    if problem:
+        logger.warning("template drawing refused: %s", problem)
+        raise _Refused(problem)
+    reasons = check_render(
+        [still.piece_report], {template.value: False}, library_version=style.library_version
+    )
+    if reasons:
+        logger.warning("template drawing refused: %s", "; ".join(reasons)[:500])
+        raise _Refused("too_long")
     spec = {
         "layout_id": template.value,
         "format": fmt,
@@ -261,30 +322,6 @@ def _draw_styled(
         recipe_variant_id=template.value,
         recipe_library_version=style.library_version,
     )
-    request = BrandStillRequest(
-        tenant_id=str(tenant_id),
-        draft_id=str(draft_id),
-        style_version_id=str(style.version_id),
-        recipe=template.value,
-        document=document,
-        content=content,
-    )
-
-    def read_asset(asset_id: str) -> tuple[bytes, str]:
-        data = files[asset_id][2]
-        return data, _content_type(data)
-
-    still = _attempt(
-        lambda: compose_brand_still(render, request, read_asset=read_asset, renew_failed=True)
-    )
-    if still.report.get("missing_characters"):
-        raise _Refused("missing_characters")
-    reasons = check_render(
-        [still.piece_report], {template.value: False}, library_version=style.library_version
-    )
-    if reasons:
-        logger.warning("template drawing refused: %s", "; ".join(reasons)[:500])
-        raise _Refused("too_long")
     return _Drawn(
         to_meta_jpeg(still.png),
         layer,
@@ -302,6 +339,8 @@ def _draw_info_card(
     gate: ObjectGate,
     render: RemotionRenderClient,
 ) -> _Drawn:
+    if not templates.plain_characters(address):
+        raise _Refused("missing_characters")
     try:
         spec = templates.info_card_spec(address, fmt)
     except ValueError as exc:  # pydantic's too: the value does not fit the layout

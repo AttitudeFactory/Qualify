@@ -408,3 +408,20 @@ def test_a_view_only_piece_page_says_the_picture_is_instagrams() -> None:
     assert view_only.view_only_note == VIEW_ONLY_NOTE
     original = build_draft_vm(**{**_DETAIL_ARGS, "kind": OWN_MEDIA_KIND}, reuse_type="recurrente")
     assert original.view_only_note == ""
+
+
+def test_a_data_template_piece_is_approved_but_never_asked_again() -> None:
+    piece = build_draft_vm(
+        draft_id="d1",
+        status="generated",
+        failure_reason=None,
+        variants=(),
+        image_url=None,
+        total_cost_usd=None,
+        voice_profile_version=None,
+        model_ids=(),
+        requires_ai_disclosure=False,
+        created_label="",
+        data_template=True,
+    )
+    assert piece.can_approve and piece.can_reject and not piece.can_regenerate

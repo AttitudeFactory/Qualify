@@ -18,6 +18,7 @@ from sqlalchemy import select, text
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
 from qualify_api.business_info.stale import StaleCounts, StalePieces, stale_pieces
 from qualify_api.creative import data_template_piece as making
+from qualify_api.creative import data_templates as templates
 from qualify_api.creative import models as orm
 from qualify_api.creative.data_template_piece import TemplatePiece, make_template
 from qualify_api.creative.data_templates import Template, Unavailable
@@ -51,7 +52,8 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[object]]:
 
     def styled(_client: object, request: object, **_: object) -> _Still:
         requests.append(request)
-        return _Still(png=_png(), job_id="job-1", report={}, piece_report=None)
+        report = SimpleNamespace(smallest_text_scale=1.0, layout=None)
+        return _Still(png=_png(), job_id="job-1", report={}, piece_report=report)
 
     def plain(_client: object, request: object, **_: object) -> _Still:
         requests.append(request)
@@ -61,6 +63,8 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[object]]:
     monkeypatch.setattr(making, "compose_brand_still", styled)
     monkeypatch.setattr(making, "compose_layer", plain)
     monkeypatch.setattr(making, "check_render", lambda *_, **__: [])
+    monkeypatch.setattr(templates, "layout_problem", lambda *_: None)
+    monkeypatch.setattr(templates, "name_wraps", lambda *_: False)
     yield requests
 
 
@@ -137,6 +141,46 @@ def test_without_a_style_it_waits_for_approval_once_and_costs_nothing(world, dra
     assert _count(w, "creation_charges") == 0 and _count(w, "consumption_ledger") == 0
 
 
+@pytest.mark.parametrize(
+    ("address", "code"), [("|| --", "no_address"), ("Calle \u2192 5", "missing_characters")]
+)
+def test_an_address_that_cannot_be_printed_is_refused(
+    world,  # noqa: F811
+    drawn,
+    address: str,
+    code: str,
+) -> None:
+    w, store = world["a"], MemoryObjectStore()
+    _address(w, address)
+    assert _make(w, store) == Unavailable(code)
+    assert not drawn and not store.objects and _count(w, "content_drafts") == 0
+
+
+@pytest.mark.parametrize("styled", [False, True])
+def test_a_call_that_crashed_before_the_row_leaves_no_second_file(
+    world,  # noqa: F811
+    drawn,
+    monkeypatch,
+    styled: bool,
+) -> None:
+    w, store, key = world["a"], MemoryObjectStore(), uuid4()
+    _address(w, ADDRESS)
+    if styled:
+        _use(w, _version(w))
+    write = making._write_piece
+
+    def crash(**_: object) -> TemplatePiece:
+        raise ConnectionError("the database is gone")
+
+    monkeypatch.setattr(making, "_write_piece", crash)
+    with pytest.raises(ConnectionError):
+        _make(w, store, key=key)
+    monkeypatch.setattr(making, "_write_piece", write)
+    made = _make(w, store, key=key)
+    assert isinstance(made, TemplatePiece) and made.created
+    assert list(store.objects) == store.puts and len(store.puts) == 1
+
+
 def test_an_address_the_card_cannot_hold_is_refused_not_cut(world, drawn) -> None:  # noqa: F811
     w, store = world["a"], MemoryObjectStore()
     _address(w, "Carrera " + "larga " * 12)
@@ -153,6 +197,45 @@ def test_a_render_that_fails_the_gate_writes_nothing(world, drawn, monkeypatch) 
     assert not store.objects and _count(w, "content_drafts") == 0
 
 
+def test_a_face_without_the_no_break_dash_gets_the_plain_one(
+    world,  # noqa: F811
+    drawn,
+    monkeypatch,
+) -> None:
+    w, store = world["a"], MemoryObjectStore()
+    _address(w, ADDRESS)
+    _use(w, _version(w))
+    draw = making.compose_brand_still
+
+    def without_dash(client: object, request: object, **kwargs: object) -> object:
+        still = draw(client, request, **kwargs)
+        if templates.NO_BREAK_DASH in request.content["location"]["address"]:
+            still.report = {"missing_characters": [templates.NO_BREAK_DASH]}
+        return still
+
+    monkeypatch.setattr(making, "compose_brand_still", without_dash)
+    made = _make(w, store)
+    assert isinstance(made, TemplatePiece) and len(drawn) == 2
+    [layer] = _layers(w, made.draft_id)
+    assert "5-20" in layer.spec["content"]["location"]["address"]
+
+
+def test_a_name_that_does_not_fit_is_left_out_whole(
+    world,  # noqa: F811
+    drawn,
+    monkeypatch,
+) -> None:
+    w, store = world["a"], MemoryObjectStore()
+    _address(w, ADDRESS)
+    _use(w, _version(w))
+    monkeypatch.setattr(templates, "name_wraps", lambda *_: True)
+    made = _make(w, store)
+    assert isinstance(made, TemplatePiece)
+    assert ["place" in r.content["location"] for r in drawn] == [True, False]
+    [layer] = _layers(w, made.draft_id)
+    assert "place" not in layer.spec["content"]["location"]
+
+
 def test_with_a_style_the_layer_pins_it_and_the_old_address_is_noticed(world, drawn) -> None:  # noqa: F811
     w, store = world["a"], MemoryObjectStore()
     _address(w, ADDRESS)
@@ -163,7 +246,9 @@ def test_with_a_style_the_layer_pins_it_and_the_old_address_is_noticed(world, dr
     [layer] = _layers(w, made.draft_id)
     assert layer.style_version_id == version and layer.source == "template"
     [request] = drawn
-    assert request.content == {"location": {"title": "Dónde estamos", "address": ADDRESS}}
+    printed = request.content["location"]
+    assert printed["title"] == "Dónde estamos" and printed["place"]
+    assert printed["address"].replace("\u2011", "-").replace("\u00a0", " ") == ADDRESS
     assert list(request.document["recipes"]) == ["location"]
 
     assert stale_pieces(w.tenant, w.brand) == StalePieces()
@@ -189,6 +274,7 @@ def test_it_is_approved_like_any_piece_and_never_regenerated(world, drawn) -> No
             regenerate=True,
         )
     assert service.get_draft(tenant_id=w.tenant, draft_id=made.draft_id).status == GENERATED
+    assert _count(w, "creation_charges") == 0
     failures = service.edit_variant(
         tenant_id=w.tenant,
         variant_id=variant.id,
