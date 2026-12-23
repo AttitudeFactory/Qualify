@@ -662,17 +662,18 @@ eval-hashtags *args:
 eval-hashtags-caption *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/hashtag_caption/run_eval.py --env-file .env {{args}}
 
-# m-25367364 «Mejorar con IA» los textos del video: 24 casos ficticios. `--check-cases` es
+# m-25367364 «Mejorar con IA» los textos del video: 39 casos ficticios. `--check-cases` es
 # gratis y sin red; `--count-tokens` usa el contador gratuito de Anthropic; `--live-once` gasta
 # dinero real (una llamada, <= US$0,02) y solo corre con el OK escrito del dueño.
 eval-textos-clip *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env {{args}}
 
-# m-25367364 TEXTOS-CLIP-001: todos los casos (+ los reales de private/) con Haiku y, si se pide,
-# la base de captions con Opus. GASTA dinero real: `--max-usd` es obligatorio (p. ej.
-# `just eval-textos-clip-all --max-usd 0.30 --baseline-captions 10`); solo con el OK escrito.
+# m-25367364 TEXTOS-CLIP-003: todos los casos (+ los de --private-cases) con Haiku y, si se pide,
+# la base de captions con Opus. GASTA dinero real: `--max-usd` es obligatorio; solo con el OK
+# escrito. P. ej. `just eval-textos-clip-all --max-usd 0.20 --tag v3 --private-cases
+# packages/api/evals/textos_clip/private/real_cases_v2.json`.
 eval-textos-clip-all *args:
-    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env --live-all --private-cases packages/api/evals/textos_clip/private/real_cases.json {{args}}
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env --live-all {{args}}
 
 # Fase 6 (plan §7): referentes (real labelled accounts), Brand Kit documents (fictional),
 # ad-image scenes (Seedream, images go to the review queue) and local Whisper (needs `ml`).
