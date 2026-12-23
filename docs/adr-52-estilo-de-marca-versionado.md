@@ -562,7 +562,8 @@ lo que sigue es *(nuestro)*.
   tetero» es un riesgo junto a una miel que no es para bebés. Las demás frases suyas, también las de la
   descripción del producto, quedan fuera, contadas y citadas en los avisos. Vuelven cuando escribe la
   advertencia de forma que quepa en la imagen; que ya esté en el texto de la publicación no cambia la
-  imagen. Sin producto ni tema de la escena no hay título: sale el diseño de siempre, sin pagar otro
+  imagen. Con producto, el título es siempre su nombre, nunca el tema: «Un bebé con miel» no puede ser el
+  de una miel que no es para bebés. Sin producto ni tema de la escena no hay título: sale el diseño de siempre, sin pagar otro
   turno (`warning_in_scene`, `sentence_in_lines`), igual que si falta una etiqueta. **La primera llamada sí se paga** cuando la frase está mezclada: ella trae las etiquetas. Una
   advertencia sola que un modelo leyó como encargo o privada sigue como antes.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las

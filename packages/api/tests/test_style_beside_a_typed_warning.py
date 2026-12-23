@@ -28,6 +28,7 @@ from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are
     no_generation,
     on,
 )
+from .test_style_beside_a_warning import _story
 from .test_style_layer import _run, _style, a_label
 from .test_style_units import _drawn, _idea
 from .test_style_warnings import FORMATS, _sold
@@ -157,3 +158,46 @@ def _random_piece(rnd: random.Random) -> str | None:
                 rest = rest.replace(warning, "")
             assert not rest.strip() or text.casefold() in allowed, (text, typed)
     return result.recipe
+
+
+BABY = "Un bebé con miel en la mesa, no apta para menores de un año"
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("title", ["Un bebé|con miel", "Un bebé|", "Miel Clara|", "Escríbenos|"])
+def test_the_title_of_a_product_is_its_name_and_never_the_theme(title: str, fmt: str) -> None:
+    request, piece = _sold("Miel Clara", "", fmt, title=title, kicker="Un bebé con miel")
+    request = replace(request, owner_words=(BABY,), scene_words=True)
+    result, client = _run(request, piece, labels=_baby)
+    assert result.fallback_reason is None and len(client.requests) == 1
+    assert result.content["product"]["title"].replace("|", " ").strip() == "Miel Clara"
+    assert "bebé" not in json.dumps(result.content, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("title", ["Un bebé|con miel", "Escríbenos|", "Ven a verla|con calma"])
+def test_a_title_that_is_not_of_the_product_s_recipe_is_its_name_too(title: str) -> None:
+    request, piece = _story("Miel Clara", title)
+    request = replace(request, owner_words=(BABY,), scene_words=True, product_description="")
+    result, client = _run(request, piece, labels=_baby)
+    assert result.recipe == "story" and len(client.requests) == 1
+    assert result.content["story"]["title"].replace("|", " ").strip() == "Miel Clara"
+
+
+def test_a_product_whose_name_cannot_be_written_has_no_theme_either() -> None:
+    request, piece = _story("Miel Clara", "Un bebé|con miel")
+    [product] = request.base.products
+    nameless = replace(request.base, products=(replace(product, name="<>"),))
+    request = replace(request, base=nameless, owner_words=(BABY,), scene_words=True)
+    result, _ = _run(replace(request, product_description=""), piece, piece, labels=_baby)
+    assert "bebé" not in json.dumps(result.content, ensure_ascii=False)
+
+
+def test_without_a_product_the_theme_stays() -> None:
+    request, piece = _idea(BABY, "Un bebé|con miel")
+    result, _ = _run(replace(request, scene_words=True), piece, labels=_baby)
+    assert result.content["idea"]["title"].replace("|", " ") == "Un bebé con miel"
+
+
+def _baby(text: str, _who: str) -> dict[str, Any]:
+    scene = text.startswith("Un bebé")
+    return a_label("escena", "Un bebé con miel") if scene else a_label("advertencia")

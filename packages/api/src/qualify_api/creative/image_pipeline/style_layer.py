@@ -1018,6 +1018,8 @@ class _Rules:
             contact=bool(facts.contact),
         )
         self.names = names
+        #: it is of a product, even of one whose name cannot be written
+        self.sells = bool(base.products)
         self.brand, self.sector = _plain(base.brand_name), request.sector
         #: the request as `unsupported_claims` reads it: with the owner's words («incluye envío»
         #: of the description) and none of the model's
@@ -1078,7 +1080,7 @@ class _Rules:
         price and the business's data are no texts: the server fills them."""
         reading = self.reading or Reading()
         ours = [*self.names, self.whole_name(), *_SAFE_TITLES.values()]
-        ours += [] if self.names else reading.themes()
+        ours += [] if self.sells else reading.themes()
         # a ribbon is read as one text
         parts = [text] if reading.is_warning(text) else sentences_in(text)
         return tokens(text) in map(tokens, filter(None, ours)) or all(
@@ -1482,7 +1484,7 @@ def _worth_a_turn(answer: _Answer, rules: _Rules) -> bool:
     that nobody can print: the program has its own (`_own_titles`)."""
     broken = [answer.problems[p] for p in answer.offer.headlines if p in answer.problems]
     free = rules.reading is not None and rules.reading.unplaced()
-    return any(not (free and why == [WARNED]) for why in broken)
+    return any(not (free and (rules.sells or why == [WARNED])) for why in broken)
 
 
 def _leaves_out_a_warning(offer: Offer, written: Mapping[str, Any], rules: _Rules) -> bool:
@@ -1533,7 +1535,7 @@ def _own_titles(
     nobody can print, with no product, the theme of the scene."""
     yield from _name_titles(request, offer, slot, rules)
     reading = rules.reading
-    if rules.names or reading is None or not reading.unplaced():
+    if rules.sells or reading is None or not reading.unplaced():
         return
     themes = [_safe_title(offer, rules), *(_capital(name) for name in reading.themes())]
     for text in [title.replace("|", " ") for title in themes if title]:
@@ -1590,9 +1592,13 @@ def _beside_no_warning(
         elif slot.kind is SlotKind.HEADLINE:
             text = _joined(slot, value)
             ours = [_SAFE_TITLES.get(offer.recipe, ""), rules.whole_name()]
-            # with no product, the theme of the scene
-            safe = reading.unplaced() and text not in claiming and near.get(path) != WARNED
-            if not (safe or stays(path, text) or tokens(text) in [tokens(t) for t in ours if t]):
+            named = tokens(text) in [tokens(t) for t in ours if t]
+            if reading.unplaced():  # of a product, only its name; without one, also the theme
+                closed = text not in claiming and near.get(path) != WARNED
+                good = named or (closed and not rules.sells)
+            else:
+                good = named or stays(path, text)
+            if not good:
                 value = next(_own_titles(request, offer, slot, rules), None)
                 if value is None:
                     return None
@@ -2294,10 +2300,14 @@ def _write(
         everything = [s.path for s in unread.offer.slots.written if unread.texts[s.path]]
         last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, ["not checked"]))
     title, slots = _safe_title(last.offer, rules), last.offer.slots.of(SlotKind.HEADLINE)
-    if rules.reading is not None and rules.reading.unplaced():
+    alone = bool(rules.reading and rules.reading.unplaced())
+    if alone:
         title = None  # the theme of the scene may be what it warns of
     # what is wrong with every title is the warning that the piece does not have: the name goes
-    warned = not title and any(WARNED in last.problems.get(slot.path, ()) for slot in slots)
+    named = alone and rules.sells  # whatever is wrong with it
+    warned = not title and (
+        named or any(WARNED in last.problems.get(slot.path, ()) for slot in slots)
+    )
     if warned:
         title = next((t for s in slots for t in _own_titles(request, last.offer, s, rules)), None)
     if title and _accept(result, request, last, rules, title):
