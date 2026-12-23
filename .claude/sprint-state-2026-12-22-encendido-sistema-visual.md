@@ -413,3 +413,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **10:25 · PR 1073 fusionado** (`3c52919e`, m-25392157), CI en verde, disco 53 %, sin piezas en curso; desplegando. Sigue el 1074 cuando termine este despliegue y su CI.
 
 **10:28 · Examen listo para el siguiente paso** (`8dd971bb`, nada pagado): L25 anotada como tercer límite roto. **AUTORIZADO, un solo pago de hasta US$0,28** cuando la rama de los cinco arreglos tenga revisión con sí: diez ideas nuevas de ensayo (escritas antes de ver los arreglos) y la comparación con el diseño de hoy. Estimado total al encender: unos US$9,60 de 15.
+
+**10:33 · #1073 EN PRODUCCIÓN** (`3c52919e`, sitio 200, diez servicios sin errores, disco 53 %); m-25392157 a Done. **#1074: falló 1 de 3.019 pruebas con base de datos**, de tiempo y ajena al PR (`test_whatsapp_flow_endpoint_db.py`, 2,69 s con límite 2,5; el servicio tardó 1,5): repetida solo esa parte (intento 2 de la corrida 51340756135).
