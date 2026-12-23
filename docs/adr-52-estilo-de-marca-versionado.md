@@ -594,6 +594,17 @@ lo que sigue es *(nuestro)*.
   motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
+- **La imagen de siempre no promete lo que solo dice la escena** (m-25042550, `style_fallen`). Quien escribe
+  los textos de hoy no sabe qué leyeron los dos modelos, y de «Un helado sin azúcar en una copa, junto a una ventana»
+  sacó el título «Helado sin azúcar». Cuando una pieza pierde el estilo, el código mira sus textos: ninguno niega («sin»,
+  «no») algo que solo niega una frase que no es claramente para el cliente. Si pasa, **una** llamada más, dentro de los
+  US$0,12 de la pieza (paso `-103`, un turno, sin segundo arreglo); si falla, si repite lo mismo o si no queda dinero, el texto
+  sale y el título es del programa. Lo que se reescribe después porque el dibujo no cupo pasa por la misma regla, sin otra
+  llamada. **Límites:** no ve una promesa que no niega nada («helado artesanal»), y si ningún modelo leyó
+  las frases, no mira nada. Una pieza que nunca iba a llevar estilo no pasa por aquí.
+- **El título del programa** (`program_title`, un solo lugar para las palabras): el nombre del producto como está guardado y
+  nunca cortado; «Les contamos» si no hay producto, si no cabe o si ya está al lado; el nombre del negocio
+  solo si «Les contamos» no cabe. Queda anotado en la pieza (`layer_program_title`, y en la versión de la capa) para poder contarlo.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
   advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
   de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia

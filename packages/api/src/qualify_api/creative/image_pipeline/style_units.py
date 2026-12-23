@@ -518,7 +518,7 @@ class Group:
     quotes: Mapping[str, str] = field(default_factory=dict)
     #: a part whose clauses the two models read differently -> the ones that both say are for the
     #: customer, and the others but the scene. The whole sentence is quoted all the same
-    apart: Mapping[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
+    apart: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
 
     def is_an_instruction(self, part: str) -> bool:
         """Whether a part is quoted, whole, only because an order or a scene with a «no» is never
@@ -1172,7 +1172,7 @@ def _of_a_sentence(
         asked_of_us=(whole,) if denied and all(g.ours for g in every) else (),
         perhaps=(whole,) if warned and doubted else (),
         quotes={whole: alone} if alone else {},
-        apart={} if warned or private or limits(whole) else _read_apart(whole, every),
+        apart={} if warned or private else _read_apart(whole, every),
     )
     scene = [i for i, g in enumerate(every) if g.scene]
     ours = [i for i, g in enumerate(every) if g.readable]
@@ -1204,18 +1204,18 @@ def _of_a_sentence(
     return [replace(theme, parts=()), closed]
 
 
-def _read_apart(whole: str, every: Sequence[Group]) -> dict[str, tuple[str, tuple[str, ...]]]:
-    """`Group.apart` of a sentence: nothing when both models agree on every clause, on none, or when
-    what they agree on is not together. Nor is it asked of one that denies or limits, which may
-    reach from a clause to another («No abrimos el lunes, ni el martes»)."""
+def _read_apart(
+    whole: str, every: Sequence[Group]
+) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+    """`Group.apart` of a sentence, each run of clauses in one."""
     runs: list[tuple[str, int, int]] = []
     for group, (begin, end) in zip(every, clauses_in(whole), strict=True):
         kind = "ours" if group.readable else "scene" if group.scene else "rest"
         if runs and runs[-1][0] == kind:
             begin = runs.pop()[1]
         runs.append((kind, begin, end))
-    ours, rest = ([whole[a:b] for of, a, b in runs if of == kind] for kind in ("ours", "rest"))
-    return {whole: (ours[0], tuple(rest))} if len(ours) == 1 and rest else {}
+    ours, rest = (tuple(whole[a:b] for of, a, b in runs if of == k) for k in ("ours", "rest"))
+    return {whole: (ours, rest)} if ours else {}
 
 
 def _warning_alone(whole: str, clauses: Sequence[tuple[Group, bool]]) -> str:

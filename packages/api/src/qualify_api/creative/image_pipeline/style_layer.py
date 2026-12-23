@@ -167,7 +167,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     stated_words,
     talks_to_the_reader,
 )
-from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt
+from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt, limits
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     about_visiting,
@@ -2062,8 +2062,10 @@ def _told_of(group: Group, part: str) -> dict[str, Any]:
     if part in group.quotes:
         return {"text": group.quotes[part]}
     mixed = {"mixed": next((f for f in group.facts if f in part), "")} if group.mixed else {}
-    agreed, rest = group.apart.get(part, ("", ()))
-    return {"text": part, **mixed, **({"agreed": agreed, "rest": list(rest)} if rest else {})}
+    agreed, rest = group.apart.get(part, ((), ()))
+    # what denies or limits may reach from a clause to another («No abrimos el lunes, ni hoy»)
+    known = len(agreed) == 1 and rest and not limits(part)
+    return {"text": part, **mixed, **({"agreed": agreed[0], "rest": list(rest)} if known else {})}
 
 
 def warnings_unsaid(

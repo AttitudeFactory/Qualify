@@ -39,6 +39,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import run_layer_stage
+from qualify_api.creative.image_pipeline.style_fallen import without_the_scene
 from qualify_api.creative.image_pipeline.style_missed import missed_params
 from qualify_api.creative.image_pipeline.style_run import (
     StyleSpend,
@@ -151,6 +152,16 @@ def own_photo_image(
         usage=usage,
         owner_photo=True,
         spent_usd=spend.usd,
+    )
+    outcome = without_the_scene(
+        producer,
+        outcome,
+        tenant_id=tenant_id,
+        brief=brief,
+        plan=plan,
+        styled=styled or None,
+        spend=spend,
+        owner_photo=True,
     )
     if 0 not in outcome.layers:
         raise _MediaFailed(FailureReason.PROVIDER_ERROR.value, NO_TEXT_ON_PHOTO_TEXT)

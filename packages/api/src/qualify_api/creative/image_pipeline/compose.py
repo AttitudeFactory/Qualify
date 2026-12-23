@@ -62,6 +62,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import LayerOutcome, run_layer_stage
+from qualify_api.creative.image_pipeline.style_fallen import without_the_scene
 from qualify_api.creative.image_pipeline.style_missed import missed_params
 from qualify_api.creative.image_pipeline.style_run import (
     StyleSpend,
@@ -216,6 +217,15 @@ def ad_image(
         price_line=media.price_line,
         usage=usage,  # m-25042157: the layer calls are part of the piece's cost
         spent_usd=spend.usd,
+    )
+    outcome = without_the_scene(
+        producer,
+        outcome,
+        tenant_id=tenant_id,
+        brief=brief,
+        plan=plan,
+        styled=styled or None,
+        spend=spend,
     )
     based = [outcome.scenes[index] for index in range(len(based))]
     layers = outcome.layers

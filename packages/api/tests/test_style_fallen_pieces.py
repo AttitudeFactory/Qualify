@@ -5,11 +5,25 @@ that falls only for its title."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from qualify_creative.layer_spec import LayerSpec
 
+from qualify_api.claude_tools import BudgetExhausted
+from qualify_api.creative.image_pipeline import style_run
+from qualify_api.creative.image_pipeline.layer import LAYER_BUDGET_USD, LayerError
+from qualify_api.creative.image_pipeline.program_title import (
+    PROGRAM_TITLE,
+    PROGRAM_TITLE_PARAM,
+    PROGRAM_TITLE_SUFFIX,
+    program_titles,
+)
+from qualify_api.creative.image_pipeline.style_check import stated_words
+from qualify_api.creative.image_pipeline.style_fallen import denied_words
 from qualify_api.creative.image_pipeline.style_layer import (
     OwnerWords,
     warnings_unsaid,
@@ -25,6 +39,17 @@ from qualify_api.creative.image_pipeline.style_notices import (
 )
 from qualify_api.creative.image_pipeline.style_units import not_told
 
+from .test_image_layer import _request, _response, _slide
+from .test_image_layer import _run as _run_layer
+from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
+    JsonCheckpoints,
+    Priced,
+    _generic,
+    _missed,
+    idea_scene,
+    no_generation,
+    on,
+)
 from .test_style_layer import a_label
 from .test_style_lost_sentences import OFFER, TABLE, _all, _by, _written
 
@@ -154,3 +179,177 @@ def test_another_reason_is_never_changed() -> None:
     left = _left(MIXED, APART, ["Ven a vernos"])
     first, *_ = _notices(left, code="texts_refused")
     assert "esta vez no pudimos usarlo" in first
+
+
+# -- a claim that today's design takes from the scene --------------------------------------------
+
+SUGAR = "Un helado sin azúcar servido en copa, junto a una ventana con lluvia."
+CLAIM = "Helado sin azúcar"
+
+
+def _sugar(text: str, who: str) -> dict[str, Any]:
+    """What the paid round read: the reader takes the first clause for the customer's."""
+    reads = who != "writer" and text.startswith("Un helado")
+    return a_label("cliente") if reads else a_label("escena", "lluvia" if "lluvia" in text else "")
+
+
+class Says(Priced):
+    """Today's writer with these texts in each call; an exception is raised instead."""
+
+    def __init__(self, *answers: Any, spend: Decimal = Decimal("0.007")) -> None:
+        super().__init__(spend=spend)
+        self.answers = list(answers)
+
+    def __call__(self, request: Any, *, budget: Any) -> Any:
+        answer = self.answers[len(self.requests)]
+        result = super().__call__(request, budget=budget)
+        if isinstance(answer, Exception):
+            raise answer
+        specs = {
+            p: LayerSpec.model_validate({**s.model_dump(mode="json"), **answer})
+            for p, s in result.specs.items()
+        }
+        return replace(result, specs=specs)
+
+
+def _fallen(monkeypatch: Any, *answers: Any, topic: str = SUGAR, label: Any = _sugar) -> Any:
+    title = {"linea_1": "Helado", "linea_2": "sin azúcar"}  # the style refuses it too
+    scene = idea_scene(monkeypatch, topic, label, answers=2, idea__title=title)
+    scene.layer = Says(*answers)
+    scene.producer._layer_writer = scene.layer
+    return scene
+
+
+def _texts(outcome: Any) -> tuple[Any, ...]:
+    [write] = outcome.media
+    return tuple(write.layer.spec[slot] for slot in ("title", "subtitle", "call_phrase"))
+
+
+def test_a_title_taken_from_the_scene_is_written_again_once(monkeypatch) -> None:
+    scene = _fallen(monkeypatch, {"title": CLAIM}, {"title": "Un rato con lluvia"})
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome)
+    assert _texts(outcome) == ("Un rato con lluvia", None, None)
+    first, again = scene.layer.requests
+    assert not (first.once or first.rewrite_note) and again.once
+    assert f"title: «{CLAIM}»" in again.rewrite_note
+    assert replace(again, once=False, rewrite_note="") == first
+    [write] = outcome.media
+    assert write.layer.prompt_version == "capa-v5+reescritura"
+    assert PROGRAM_TITLE_PARAM not in write.params
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        {"title": "Tu helado, sin azúcar"},
+        {"title": CLAIM, "subtitle": "Un helado sin nada de azúcar"},
+        RuntimeError("no answer"),
+        BudgetExhausted("no money left"),
+    ],
+)
+def test_then_the_title_is_the_program_s(monkeypatch, second: Any) -> None:
+    first = {"title": CLAIM, "subtitle": "Para la lluvia"}
+    scene = _fallen(monkeypatch, first, second)
+    outcome = scene.make()
+    title, subtitle, _ = _texts(outcome)
+    assert title == PROGRAM_TITLE and "azúcar" not in str(subtitle)
+    assert len(scene.layer.requests) == 2  # never a third one
+    [write] = outcome.media
+    assert write.params[PROGRAM_TITLE_PARAM] is True
+    assert write.layer.prompt_version.endswith(PROGRAM_TITLE_SUFFIX)
+    assert write.layer.spec_sha256 == LayerSpec.model_validate(write.layer.spec).spec_sha256()
+
+
+def test_a_subtitle_taken_from_the_scene_is_left_out_and_the_title_stays(monkeypatch) -> None:
+    wrong = {"title": "Un rato con lluvia", "subtitle": "Con un helado sin azúcar"}
+    outcome = _fallen(monkeypatch, wrong, wrong).make()
+    assert _texts(outcome) == ("Un rato con lluvia", None, None)
+    assert PROGRAM_TITLE_PARAM not in outcome.media[0].params
+
+
+def test_the_call_stays_inside_the_cap_of_the_style(monkeypatch) -> None:
+    scene = _fallen(monkeypatch, {"title": CLAIM}, {"title": "Un rato con lluvia"})
+    scene.make()
+    today, again = scene.layer.budgets
+    assert (today.limit_usd, again.limit_usd) == (LAYER_BUDGET_USD, style_run.STYLE_BUDGET_USD)
+    # it begins from all that the piece had spent, and what it took is the piece's
+    assert again.spent_usd == today.spent_usd >= 2 * scene.layer.spend
+
+
+def test_a_restart_pays_for_nothing_again(monkeypatch) -> None:
+    rows = JsonCheckpoints()
+    scene = _fallen(monkeypatch, {"title": CLAIM}, {"title": "Un rato con lluvia"})
+    first, second = scene.in_queue(rows), scene.in_queue(rows)
+    assert len(scene.layer.requests) == 2 and -103 in rows.rows
+    assert _texts(first) == _texts(second) == ("Un rato con lluvia", None, None)
+
+
+@pytest.mark.parametrize(
+    ("topic", "label"),
+    [
+        # both say that it is for the customer
+        ("Este helado va sin azúcar.", _all("cliente")),
+        # a warning is always said
+        ("Este helado va sin azúcar.", _all("advertencia", "Este helado")),
+        # one that asks to write it
+        ("Escribe sin azúcar en grande.", _all("app", "sin azúcar")),
+    ],
+)
+def test_what_is_for_the_customer_is_never_asked_again(monkeypatch, topic: str, label: Any) -> None:
+    scene = _fallen(monkeypatch, {"title": CLAIM}, topic=topic, label=label)
+    outcome = scene.make()
+    assert len(scene.layer.requests) <= 1
+    if _generic(outcome):
+        assert _texts(outcome)[0] == CLAIM
+
+
+def test_a_piece_that_was_never_to_have_a_style_is_the_same(monkeypatch) -> None:
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    scene = _fallen(monkeypatch, {"title": CLAIM})
+    outcome = scene.make()
+    assert _texts(outcome)[0] == CLAIM and len(scene.layer.requests) == 1
+    assert scene.layer.requests[0].once is False
+    assert outcome.media[0].layer.prompt_version == "capa-v5"
+    assert PROGRAM_TITLE_PARAM not in outcome.media[0].params
+
+
+def test_what_the_drawing_asks_to_write_again_passes_the_same_rule(monkeypatch) -> None:
+    """The compositor's own rewrite is as before, and what it brings is checked with no call."""
+    good, bad = {"title": "Un rato con lluvia"}, {"title": CLAIM}
+    scene = _fallen(monkeypatch, bad, good, bad)
+    scene.composer.script = {0: ["refuse"]}
+    outcome = scene.make()
+    assert _texts(outcome)[0] == PROGRAM_TITLE and len(scene.layer.requests) == 3
+
+
+def test_the_product_s_name_is_the_first_title() -> None:
+    assert list(program_titles("Silla  Nogal", "Casa Roble", [])) == [
+        "Silla Nogal",
+        PROGRAM_TITLE,
+        "Casa Roble",
+    ]
+    assert next(program_titles("Silla Nogal", "", ["Tu silla nogal, en casa"])) == PROGRAM_TITLE
+    assert list(program_titles("", "", [])) == [PROGRAM_TITLE]
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        ("Un helado sin azúcar en copa", "azúcar"),
+        ("Sin azúcar ni lactosa", "azúcar lactosa"),
+        ("No lleva maní, y es de la casa", "lleva maní"),
+        ("Un helado con azúcar", ""),
+    ],
+)
+def test_what_a_text_denies(text: str, words: str) -> None:
+    assert denied_words(text) == stated_words(words)
+
+
+def test_one_more_call_is_one_turn(monkeypatch) -> None:
+    """A broken answer is not repaired there, and no answer is not asked for again."""
+    monkeypatch.setattr("qualify_api.claude_tools._consumption_sink", lambda row: None)
+    result, client = _run_layer(_request(once=True), _response([_slide(titulo="x" * 200)]))
+    assert result.repairs == 0
+    with pytest.raises(LayerError):
+        _run_layer(_request(once=True), _response(None))

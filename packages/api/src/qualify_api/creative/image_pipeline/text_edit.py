@@ -91,6 +91,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
     printed_texts,
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
+from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_PARAM
 from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
 from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM, WARNINGS_PARAM
 from qualify_api.creative.image_pipeline.style_units import not_told
@@ -748,6 +749,8 @@ def _compose(
     }
     price = {k: slide.params[k] for k in _PRICE_KEYS if k in slide.params}
     params = {**slide.params, **compose_params(result, layer, price), "layer_source": OWNER_EDIT}
+    if layer.spec.get("title") != slide.spec.get("title"):
+        params.pop(PROGRAM_TITLE_PARAM, None)  # now it is the owner's
     # a warning that this image did not say, once it does (`style_missed`)
     said = printed_texts(layer.spec, params)
     left = (not_told(one, said) for one in params.pop(LEFT_OUT_PARAM, None) or ())
