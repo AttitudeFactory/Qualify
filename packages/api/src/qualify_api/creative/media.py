@@ -2540,14 +2540,15 @@ _VENDOR_WORDS = re.compile(
 _ERROR_CLASS = re.compile(r"\b(?:\w+Error|\w*Exception)\b")
 
 
-def owner_failure_detail(stored: str | None) -> str:
+def owner_failure_detail(stored: str | None, *, keep_budget: bool = False) -> str:
     """A stored `failure_detail` as the owner may read it: old wording becomes today's, and
-    "" when the reason's own label says it better or the text carries a technical word."""
+    "" when the reason's own label says it better or the text carries a technical word.
+    `keep_budget`: the screen has no reason label, so the budget's words are all it has."""
     text = stored or ""
     for old, new in _OLD_FAILURE_TEXTS:
         # without the last period: also inside a kept-version or a kept-slides note
         text = text.replace(old.rstrip("."), new.rstrip("."))
-    if text in (GENERIC_FAILURE_TEXT, BUDGET_TEXT):
+    if text == GENERIC_FAILURE_TEXT or (text == BUDGET_TEXT and not keep_budget):
         return ""
     if _VENDOR_WORDS.search(text) or _ERROR_CLASS.search(text):
         if text.startswith(KEPT_PREVIOUS_PREFIX):

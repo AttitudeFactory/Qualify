@@ -873,6 +873,25 @@ def test_a_stored_video_error_reaches_the_screen_in_todays_words(
     assert video.note == media.NO_TEMPLATE_TEXT
 
 
+@pytest.mark.parametrize(
+    "stored", ["Se alcanzó el límite de gasto del negocio.", media.BUDGET_TEXT]
+)
+def test_a_video_final_stopped_by_the_budget_says_why(
+    monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    """m-25389576: the final has no reason label to fall back on, so the budget's words
+    stay — else it reads as a failure that trying again would fix."""
+    from uuid import uuid4
+
+    from . import creative_provider
+
+    params = {"draft": {"status": "failed", "error": stored}}
+    service = SimpleNamespace(video_drafts_state=lambda **_: ("approved", (params,)))
+    monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
+    video = creative_provider.final_video_state(uuid4(), uuid4())
+    assert video is not None and video.note == media.BUDGET_TEXT
+
+
 def test_the_draft_page_shows_each_composition_warning_as_a_warn_callout() -> None:
     """Ticket 24803289: /drafts/{id} renders `draft.warnings` — one `warn` callout each
     (design-system tone, never a raw colour) — so a price left out of the piece is seen

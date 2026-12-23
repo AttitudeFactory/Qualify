@@ -1963,7 +1963,7 @@ def _video_draft_facts(
     """`draft_mode.draft_summary` as the screen may show it: a stored error can carry a text
     of an earlier release (the ones the screen matches on pass unchanged)."""
     state, cost, error = draft_summary(params, approved=approved)
-    return state, cost, owner_failure_detail(error)
+    return state, cost, owner_failure_detail(error, keep_budget=True)
 
 
 def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
