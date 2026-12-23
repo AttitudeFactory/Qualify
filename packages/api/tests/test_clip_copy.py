@@ -443,3 +443,18 @@ def test_the_finals_measured_sound_is_left_behind() -> None:
     copy = _plan(_family(clip=replace(clip, params={**clip.params, "sound": sound})))
     assert "sound" not in copy.clip.params
     assert CLIP_FINAL not in {file.source for file in copy.files}
+
+
+def test_what_can_never_be_copied_is_said_before_what_has_to_be_waited_for() -> None:
+    family = _family()
+    part = family.parts[0]
+    unfinished = replace(part, params={**part.params, "draft": {"status": "draft"}})
+    clip = family.clip
+    brief = clip.brief.model_copy(
+        update={"media": clip.brief.media.model_copy(update={"clip_reference_mode": "edit"})}
+    )
+    assert _refused(replace(family, parts=(unfinished,))) == cc.CopyRefusal.PART_FINAL_NOT_READY
+    assert (
+        _refused(replace(family, clip=replace(clip, brief=brief), parts=(unfinished,)))
+        == cc.CopyRefusal.NOT_LOCAL_CLIP
+    )

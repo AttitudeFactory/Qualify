@@ -1447,6 +1447,7 @@ def _child_brief(
         parts_request=None,  # the owner's ask (m-24921081), the parent's alone
         video_recipe=None,  # ED-15: the whole video's recipe, the parent's alone
         owner_rebuild=None,  # m-25388633: the Clip's own change, never a part's
+        copied_from=None,  # m-25388360: a new part is a copy of nothing
         part=part,
         duration_seconds=part.generation_seconds,
         clip_reference_mode=CLIP_MODE_OF_PART[plan.mode],

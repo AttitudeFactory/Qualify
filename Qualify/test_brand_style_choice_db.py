@@ -10,6 +10,7 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -34,9 +35,9 @@ from sqlalchemy import text
 from packages.api.tests import test_brand_style_db as styles
 from packages.api.tests import test_brand_style_rounds_db as rounds_db
 
+from . import brand_style_auto, brand_style_provider, catalog_gallery_provider, catalog_provider
 from . import brand_style_choice_provider as provider
 from . import brand_style_choice_vm as vm
-from . import brand_style_provider, catalog_gallery_provider, catalog_provider
 
 pytestmark = pytest.mark.db
 
@@ -111,7 +112,7 @@ def test_choosing_is_one_activation_whatever_is_tapped(brand: UUID) -> None:
     _choose(other, known=chosen)
     assert provider.load_screen(TENANT).active_id == other
     current, previous = brand_style_provider.load_styles(TENANT)
-    assert current["proposed"] == "1" and [row["id"] for row in previous] == [chosen]
+    assert current["id"] == other and [row["id"] for row in previous] == [chosen]
 
 
 def test_a_tab_left_open_never_opens_a_second_round(brand: UUID) -> None:
@@ -499,24 +500,90 @@ def test_what_is_missing_is_what_a_request_would_be_refused_for(brand: UUID) -> 
     assert (shown.kind == vm.NO_PHOTO) == refused and shown.kind in (vm.NO_PHOTO, vm.START)
 
 
-def test_a_brand_with_its_own_style_never_gets_a_round(
-    brand: UUID, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _loaded(brand: UUID) -> str:
+    """The brand uses a style that was loaded by hand."""
     own = brand_style.save_version(
         tenant_id=TENANT, brand_id=brand, version=styles._new(styles._doc())
     )
     styles._activate(brand, own, tenant=TENANT)
+    return str(own)
 
-    def never(*_args: Any) -> Any:
-        raise AssertionError("its options are never read")
 
-    monkeypatch.setattr(rounds.BrandStyleRounds, "options", never)
-    assert provider.load_screen(TENANT).kind == vm.OWN
+def _active(brand: UUID) -> Any:
+    return brand_style.active_style(tenant_id=TENANT, brand_id=brand)
+
+
+def test_a_loaded_style_gets_options_only_when_the_owner_asks(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own, before = _loaded(brand), _jobs()
+    monkeypatch.setattr(brand_style_auto, "_finished", lambda *_args: True)
+    shown = provider.load_screen(TENANT)
+    assert shown.own and shown.kind in vm.NOTHING_ASKED and shown.active_id == own
+    assert provider.load_screen(TENANT, card=True).own
+    # neither a new logo nor an approved cutout starts anything
+    assert not brand_style_auto.after_logo_save(TENANT, brand, "")
+    assert not brand_style_auto.after_cutout_approved(TENANT, brand)
     assert provider.options_ready(TENANT) == 0
+    assert _count("brand_style_rounds", brand) == 0 and _jobs() == before
+
+    photo = provider.read_needs(TENANT).photo
+    provider.ask_round(
+        TENANT, seen=shown.seen, auth_user_id="", photo=(photo.media_id, photo.cut_id)
+    )
+    assert _count("brand_style_rounds", brand) == 1
+    preparing = provider.load_screen(TENANT)
+    assert (
+        preparing.kind == vm.PREPARING and preparing.own and str(_active(brand).version_id) == own
+    )
+
+
+def test_going_back_to_a_loaded_style_brings_it_back_exactly(brand: UUID) -> None:
+    own = _loaded(brand)
+    before = _active(brand)
+    _round(brand)
+    shown = provider.load_screen(TENANT)
+    assert shown.own and shown.kind == vm.OPTIONS and len(shown.options) == 4
+    assert _active(brand).version_id == before.version_id  # until the owner says so
     with pytest.raises(provider.StyleChanged):
-        provider.ask_round(TENANT, seen="", auth_user_id="")
-    assert _count("brand_style_rounds", brand) == 0
-    assert "proposed" not in brand_style_provider.load_styles(TENANT)[0]
+        _choose(shown.options[0].id)
+    _choose(shown.options[0].id, known=own)
+    assert not provider.load_screen(TENANT).own
+    current, previous = brand_style_provider.load_styles(TENANT)
+    assert current["id"] == shown.options[0].id and [row["id"] for row in previous] == [own]
+
+    brand_style_provider.go_back(TENANT, UUID(own), request_key=uuid4().hex, auth_user_id="")
+    after = _active(brand)
+    assert after.schema_version == "ported_v0" and after.library_version is None
+    assert replace(after, since=before.since) == before
+    again = provider.load_screen(TENANT)
+    assert again.own and [r.id for r in again.options] == [r.id for r in shown.options]
+
+
+def test_without_rounds_the_earlier_ones_can_be_chosen(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _round(brand)
+    provider.set_favorite(TENANT, first.accepted[0].version_id, favorite=True, auth_user_id="")
+    second = _round(brand)
+    assert provider.load_screen(TENANT).earlier == []
+    _round(brand)
+    ready = provider.options_ready(TENANT)
+    shown = provider.load_screen(TENANT)
+    assert shown.footer == vm.NONE_LEFT and len(shown.liked) == 1
+    kept = [str(a.version_id) for a in (*second.accepted, *first.accepted[1:])]
+    assert [r.id for r in shown.earlier] == kept and ready == 5  # Crear's number is the same
+    # one that is marked stays where it was, and only for the owner who saw it there
+    provider.set_favorite(TENANT, UUID(kept[0]), favorite=True, auth_user_id="")
+    places = dict.fromkeys(kept, False)
+    assert [r.id for r in provider.load_screen(TENANT, places=places).earlier] == kept
+    assert kept[0] in {r.id for r in provider.load_screen(TENANT).liked}
+    _choose(kept[-1])
+    assert str(_active(brand).version_id) == kept[-1]
+    # another business, even by the brand's name and with its options as known
+    monkeypatch.setattr(provider, "default_brand_id", lambda tenant: brand)
+    theirs = provider.load_screen(rounds_db.OTHER, places=places)
+    assert theirs.options == theirs.liked == theirs.earlier == [] and not theirs.own
 
 
 def test_another_business_sees_and_chooses_nothing_of_this_one(
