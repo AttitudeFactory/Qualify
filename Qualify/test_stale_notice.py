@@ -18,6 +18,7 @@ from .planner_vm import notice_when
 from .stale_notice import (
     StaleNoticeState,
     WeekRow,
+    approved_text,
     new_href,
     review_notice,
     review_text,
@@ -127,3 +128,44 @@ def test_the_components_say_their_words() -> None:
     page = str(week_notice()) + str(review_notice())
     for words in ("Ver cuáles", "Ocultar", "Ver publicación", "Crear una nueva"):
         assert json.dumps(words)[1:-1] in page, words
+
+
+def test_an_approved_or_scheduled_piece_says_what_can_still_be_done() -> None:
+    assert approved_text(_piece("hours", where="approved")) == (
+        "La imagen muestra tu horario anterior. Si la publicas, sale así. Puedes crear una "
+        "nueva con los datos de hoy y descartar esta."
+    )
+    assert approved_text(_piece("hours", where="week")) == (
+        "La imagen muestra tu horario anterior. Está programada y va a salir así. Puedes "
+        "crear una nueva con los datos de hoy y cancelar esta en Tu semana."
+    )
+    ai = _piece("hours", "payment", where="week", from_data=False)
+    assert approved_text(ai) == (
+        "La imagen muestra datos que ya cambiaste. Está programada y va a salir así."
+    )
+
+
+def test_the_review_warns_until_the_piece_goes_out() -> None:
+    page = str(review_notice())
+    shown = page.split("piece_approved_text")[0]
+    for status in ("generated", "approved", "staged"):
+        assert f'=== "{status}"' in shown, status
+    assert "published" not in page
+
+
+@pytest.mark.parametrize("where", ["approved", "week", None])
+async def test_the_state_keeps_the_later_words_only_for_an_old_piece(
+    monkeypatch: pytest.MonkeyPatch, where: str | None
+) -> None:
+    async def tenant(_self: Any) -> UUID:
+        return _T
+
+    piece = _piece("hours", where=where) if where else None  # None: published or not old
+    monkeypatch.setattr(StaleNoticeState, "_tenant", tenant)
+    monkeypatch.setattr(module, "piece_of", lambda _t, _d: piece)
+    monkeypatch.setattr(StaleNoticeState, "draft_id", str(uuid4()), raising=False)
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    state = StaleNoticeState(_reflex_internal_init=True)
+    await StaleNoticeState.load_piece.fn(state)
+    assert state.piece_approved_text == (approved_text(piece) if piece else "")
+    assert bool(state.piece_text) is bool(piece)

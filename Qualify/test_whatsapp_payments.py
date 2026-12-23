@@ -816,3 +816,13 @@ def test_the_refusal_in_the_callout_keeps_the_id_the_name_field_names() -> None:
     own = field.split('id:"q-pay-name-error"')[0].rsplit("pyAnd(", 1)[1]
     assert own.startswith("!(") and refusal in own
     assert refusal in footer.split('id:"q-pay-name-error"')[0]
+
+
+def test_the_refusal_brings_the_name_field_into_view_and_focuses_it(fake) -> None:
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name("mpago.la/abc")
+    event = str(state.next_step())
+    assert "q-pay-name" in event and "scrollIntoView" in event and "focus" in event
+    state.set_f_name("")
+    assert state.next_step() is None

@@ -122,6 +122,15 @@ def _read(path: str) -> bytes:
 BUSINESS_SCOPE = "negocio"
 
 
+#: Two frames: the refusal is painted, and the body has its final height.
+_SHOW_NAME_JS = (
+    "window.requestAnimationFrame(() => window.requestAnimationFrame(() => {"
+    "const f = document.getElementById('q-pay-name'); if (!f) return;"
+    "f.focus({preventScroll: true}); f.scrollIntoView({block: 'center'});"
+    "}));"
+)
+
+
 class WhatsAppPaymentsState(rx.State):
     """The list, its writes and the add/edit flow."""
 
@@ -724,6 +733,9 @@ class WhatsAppPaymentsState(rx.State):
         problem = self._step_problem(self.step)
         if problem:
             self.f_error = problem
+            # its long refusal grows the foot over the field on a phone
+            if problem == PaymentNameUnprintable.message:
+                return rx.call_script(_SHOW_NAME_JS)
             return None
         self.f_error = ""
         self.step = min(STEPS, self.step + 1)
