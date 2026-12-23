@@ -57,10 +57,12 @@ from qualify_api.creative.image_pipeline.base import (
 from qualify_api.creative.image_pipeline.compose_run import (
     ComposedSlide,
     compose_slides,
+    printed_texts,
     require_price_drawn,
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import LayerOutcome, run_layer_stage
+from qualify_api.creative.image_pipeline.style_missed import missed_params
 from qualify_api.creative.image_pipeline.style_run import (
     StyleSpend,
     draw_with_style,
@@ -280,6 +282,18 @@ def ad_image(
                 layer=layers.get(0),
             )
         ]
+    first = composed.get(0)
+    # what is on the image, the only one of a piece that was to have the brand's style
+    printed = printed_texts(first.layer.spec, first.params) if first else [copy.hook]
+    missed = missed_params(
+        producer,
+        tenant_id=tenant_id,
+        brief=brief,
+        plan=plan,
+        styled=styled or None,
+        spend=spend,
+        printed=printed,
+    )
     out: list[MediaWrite] = []
     for position, png in enumerate(slides):
         drawn = composed.get(position)
@@ -321,7 +335,7 @@ def ad_image(
                     ),
                     **_base_params(bases[position] if position < len(bases) else None),
                     **(drawn.params if drawn else {}),
-                    **(styled.fallback.params() if styled and styled.fallback else {}),
+                    **(missed if position == 0 else {}),
                 },
             )
         )

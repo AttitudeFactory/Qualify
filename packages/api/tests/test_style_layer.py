@@ -2099,9 +2099,10 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
                 users.append(path.name)
     # m-25192166: the one fork, behind its switch; and the owner's own words on an image already
     # made with a style, held to the same rules but never written by Claude
-    assert set(users) == {"style_run.py", "style_text_edit.py"}
-    [edit] = SRC.rglob("style_text_edit.py")
-    assert style_layer.write_style_texts.__name__ not in edit.read_text("utf-8")
+    assert set(users) == {"style_run.py", "style_text_edit.py", "style_missed.py"}
+    for name in ("style_text_edit.py", "style_missed.py"):
+        [reads] = SRC.rglob(name)
+        assert style_layer.write_style_texts.__name__ not in reads.read_text("utf-8")
 
 
 #: `write_layers`' first request for `_base()` (`capa-v5` on `claude-sonnet-5-6`; only the model id

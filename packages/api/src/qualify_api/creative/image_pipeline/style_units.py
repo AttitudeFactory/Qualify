@@ -355,27 +355,55 @@ def says_whole(sentence: str, texts: Iterable[str]) -> bool:
     return False
 
 
+#: an answer that takes back what goes before it
+_NO = frozenset("no nunca jamas tampoco nada ninguna ninguno falso mentira".split())
+
+
 def is_told(entry: Mapping[str, Any], texts: Iterable[str]) -> bool:
     """Whether some texts have what the owner reads that is missing (`style_notices`): the whole
     sentence, or of a scene with something else, when the code knows which part is not the scene,
-    all of that part («Con trazas de nuez»), with nothing before it that denies or limits."""
+    all of that part («Con trazas de nuez»), when nothing beside it denies it (`_affirms`)."""
     texts, text = list(texts), str(entry["text"])
     if not text:
         return False
     fact = str(entry.get("mixed") or "")
-    return says_whole(text, texts) or (
-        bool(fact) and any(_affirms(fact, one) for said in texts for one in sentences_in(said))
+    return any(
+        (says_whole(text, [said]) and not _taken_back(text, said))
+        or (bool(fact) and _affirms(fact, said))
+        for said in texts
     )
 
 
-def _affirms(fact: str, sentence: str) -> bool:
-    if not says_whole(fact, [sentence]):
-        return False
-    said, there = [t for t in tokens(fact) if t != "."], tokens(sentence)
-    found = [i for i in range(len(there)) if there[i : i + len(said)] == said]
-    # written in another way that `ACCEPTED` allows, nobody knows where it begins
-    before = [" ".join(there[:i]) for i in found] or [sentence]
-    return not any(map(limits, before))
+def _taken_back(text: str, said: str) -> bool:
+    """Whether every sentence that has another one whole only asks it or then denies it:
+    «¿Contienen maní? No»."""
+    there = sentences_in(said)
+    has = [i for i, one in enumerate(there) if says_whole(text, [one])]
+    return bool(has) and all(
+        "?" in there[i] or any(map(_answers_no, there[i + 1 : i + 2])) for i in has
+    )
+
+
+def _answers_no(sentence: str) -> bool:
+    words = _words(sentence)
+    return len(words) <= 3 and bool(_NO.intersection(words[:1]))
+
+
+def _affirms(fact: str, text: str) -> bool:
+    """Whether a text has a fact whole, with nothing in its sentence that asks, denies or limits,
+    nor a next one that answers no. In doubt it does not: the notice stays."""
+    there = sentences_in(text)
+    said = [t for t in tokens(fact) if t != "."]
+    for i, one in enumerate(there):
+        if not says_whole(fact, [one]) or "?" in one or any(map(_answers_no, there[i + 1 : i + 2])):
+            continue
+        words = tokens(one)
+        found = [at for at in range(len(words)) if words[at : at + len(said)] == said]
+        # written in another way that `ACCEPTED` allows, nobody knows where it begins
+        around = [" ".join([*words[:at], "·", *words[at + len(said) :]]) for at in found]
+        if not any(map(limits, around or [one])):
+            return True
+    return False
 
 
 def _same(text: str) -> str:

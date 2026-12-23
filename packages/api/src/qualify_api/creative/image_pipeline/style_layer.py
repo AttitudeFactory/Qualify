@@ -85,7 +85,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -293,6 +293,22 @@ class StyleLayerRequest:
     #: server values by slot path, for what has no field above: `combo.side`, `place_photo`,
     #: `hours.days`, `brand.signature`, `product.price_ref`… Never text written by a model.
     extra: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class OwnerWords:
+    """Of a request, only what the owner wrote, for a piece that may never have had one."""
+
+    owner_words: tuple[str, ...] = ()
+    unsure_words: tuple[str, ...] = ()
+    product_description: str = ""
+    alike: tuple[str, ...] = ()
+    scene_words: bool = False
+    alike_unread: bool = False
+
+    @classmethod
+    def of(cls, request: StyleLayerRequest) -> OwnerWords:
+        return cls(**{one.name: getattr(request, one.name) for one in fields(cls)})
 
 
 @dataclass(frozen=True)
@@ -839,7 +855,7 @@ def _unmarked(text: str) -> str:
     return "\n".join(map(without_markup, lines_in(text)))
 
 
-def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
+def _units(request: StyleLayerRequest | OwnerWords) -> tuple[Unit, ...]:
     """What the owner wrote in numbered sentences: what they typed for this piece and the
     description of what they sell."""
     typed = [text for text in request.owner_words if not _gives_orders(text)]
@@ -861,7 +877,7 @@ def in_lines(request: StyleLayerRequest) -> str:
     return next((u.text for u in _units(request) if u.typed and is_in_doubt(u.text)), "")
 
 
-def _alike_unread(request: StyleLayerRequest) -> bool:
+def _alike_unread(request: StyleLayerRequest | OwnerWords) -> bool:
     return request.alike_unread or any(map(_gives_orders, request.alike))
 
 
@@ -1794,7 +1810,16 @@ def _rules_with(
     """The rules of a piece written earlier, with its saved labels. A label is of one sentence as
     it was: a new one in the description has none (`UNLABELLED`), and with a new one of what the
     owner typed nothing is read."""
-    units, rules, saved = _units(request), _Rules(request, system), labels or {}
+    rules = _Rules(request, system)
+    return rules.labelled(_read_again(request, labels, rules.names))
+
+
+def _read_again(
+    request: StyleLayerRequest | OwnerWords,
+    labels: Mapping[str, Any] | None,
+    known: Iterable[str] = (),
+) -> Reading:
+    units, saved = _units(request), labels or {}
     at = {digest: i for i, digest in enumerate(saved.get("units") or [])}
     places = [at.get(_digest(unit)) for unit in units]
 
@@ -1804,7 +1829,7 @@ def _rules_with(
     writer, reader = [now(one) for one in saved.get("writer") or []], now(saved.get("reader"))
     if any(unit.typed and i is None for unit, i in zip(units, places, strict=True)):
         reader = None
-    return rules.labelled(read_units(units, writer, reader, rules.names))
+    return read_units(units, writer, reader, known)
 
 
 def _still_true(
@@ -1876,8 +1901,9 @@ def left_out(
 ) -> list[dict[str, Any]]:
     """The sentences that the owner typed and the drawn `content` does not have, whole or in its
     own words, that they are told about, and whether each has room in the design beside what is
-    already theirs. Also those of the product's description that a missing warning of theirs keeps
-    out. `no_room`: the slots whose text did not fit in the drawing."""
+    already theirs. Those of the product's description that a missing warning of theirs keeps out
+    are not among them: they are only `removed` for it. `no_room`: the slots whose text did not fit
+    in the drawing."""
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
     reading = _rules_with(request, system, labels).reading
@@ -1889,21 +1915,54 @@ def left_out(
         if slot.path not in no_room:
             text = str(_at(content, slot.path) or "")
             room = max(room, slot.maximum - (len(text) + 1 if reading.copied_in(text) else 0))
+    removed = {"removed": True} if reading.described_beside_no_warning(strings_in(content)) else {}
     # sentences that others go with need the room of all of them
-    typed = [
+    return [
         {"text": part, "fits": len(" ".join(quoted)) <= room}
         | ({"order": True} if g.order and is_in_doubt(part) else {})
-        | ({"warning": True} if g.unplaced else {})
+        | ({"warning": True, **removed} if g.unplaced else {})
         | ({"mixed": next((f for f in g.facts if f in part), "")} if g.mixed else {})
         for i, quoted in reading.unsaid(strings_in(content)).items()
         for g in [reading.groups[i]]
         for part in quoted
     ]
-    described = reading.described_beside_no_warning(strings_in(content))
-    known = {one["text"] for one in typed}
-    return typed + [
-        {"text": part, "fits": len(part) <= room} for part in described if part not in known
-    ]
+
+
+def warnings_unsaid(
+    words: OwnerWords, labels: Sequence[Mapping[str, Any]], printed: Sequence[str]
+) -> list[dict[str, Any]]:
+    """The warnings, typed or of the product, that an image drawn without the style does not have
+    whole in one of its texts. `labels`: those of every answer of the piece: one that says that it
+    warns is enough. Until both models read it, any other sentence may be one too (`unread`)."""
+    read = [one for one in labels if any(one.get("writer") or ()) or one.get("reader")]
+    readings = [_read_again(words, one) for one in read] or [_read_again(words, None)]
+    by_both = any(not reading.unread for reading in readings)
+    found: dict[str, dict[str, Any]] = {}
+
+    def add(text: str, typed: bool, unread: bool, mixed: Mapping[str, str]) -> None:
+        kind = {"unread": True} if unread else {}
+        kind |= {"warning": True} if typed else {"product": True}
+        one = {"text": text, "fits": False, "todays": True, **kind, **mixed}
+        if not is_told(one, printed) and (text not in found or "unread" in found[text]):
+            found[text] = one
+
+    for g in (g for reading in readings for g in reading.groups):
+        warns = bool(read) and g.warns
+        if not warns and by_both:
+            continue
+        for part in g.parts:
+            fact = {"mixed": next((f for f in g.facts if f in part), "")} if g.mixed else {}
+            add(part, g.typed, not warns, fact)
+    # no model is shown a text with an order to it in it
+    for typed, texts in (
+        (True, (*words.owner_words, *words.unsure_words)),
+        (False, (words.product_description, *words.alike)),
+    ):
+        for text in filter(_gives_orders, texts):
+            for part in sentences_in(text):
+                add(part, typed, True, {})
+    unreadable = {"text": "", "fits": False, "product": True, "todays": True}
+    return [*found.values(), *([unreadable] if words.alike_unread else [])]
 
 
 def product_warnings_left_out(
@@ -2187,15 +2246,18 @@ def _write(
             by_writer.append(labels)
         return found
 
-    def checked(answer: _Answer) -> _Answer:
+    def checked(answer: _Answer, *, broken: bool = False) -> _Answer:
         """The answer with the owner's own sentences where they go, and what `style_check` finds in
         the texts that passed the free rules. A text is read once: a repair pays only for what it
-        changed. The owner's sentences are labelled in the first of those calls."""
+        changed. The owner's sentences are labelled in the first of those calls. `broken`: the texts
+        that broke a free rule go too, only for those labels."""
         nonlocal by_reader
         slots = {_key(s): s for s in answer.offer.slots.written}
         drawn = {**answer.texts, **answer.ribbons}
         texts = {k: _joined(s, drawn[s.path]) for k, s in slots.items()}
-        texts = {k: t for k, t in texts.items() if t and slots[k].path not in answer.problems}
+        texts = {
+            k: t for k, t in texts.items() if t and (broken or slots[k].path not in answer.problems)
+        }
         new = {k: t for k, t in texts.items() if t not in result.phrases}
         # `style_check.check_texts` in its two steps: the phrases are kept to judge them later
         if new:
@@ -2280,6 +2342,10 @@ def _write(
             if isinstance(judged, _Answer):
                 unread = judged
                 answers.insert(0, checked(judged))
+        if unread is not None and units and not checks.turns:
+            # nothing was fit to be checked, twice: what the owner wrote still has to be read, for
+            # the title that the server writes goes beside it, or their warning is told
+            answers[0] = checked(unread, broken=True)
     except Exception as exc:  # refused, cut, no budget, or the API failed (400, 429, 5xx, timeout)
         logger.warning("style layer: %s", _failure(exc))
         failed = _failure(exc)
@@ -2313,7 +2379,7 @@ def _write(
     if title and _accept(result, request, last, rules, title):
         return None
     untitled = warned or any(a.untitled for a in (*answers, last))
-    if untitled or _no_place_for_the_warning(offered, rules):
+    if alone or untitled or _no_place_for_the_warning(offered, rules):
         return (rules.reading and rules.reading.unplaced()) or WARNING_LEFT_OUT
     broken = "; ".join(f"{p}: {', '.join(why)}" for p, why in last.problems.items())
     return failed or f"the title is not valid after one repair ({broken})"
@@ -2324,6 +2390,7 @@ __all__ = [
     "STYLE_PROMPT_VERSION",
     "STYLE_TOOL",
     "Offer",
+    "OwnerWords",
     "StyleLayerRequest",
     "StyleLayerResult",
     "changed_in",
@@ -2339,6 +2406,7 @@ __all__ = [
     "product_warnings_left_out",
     "still_stands",
     "style_tool",
+    "warnings_unsaid",
     "without_a_warning",
     "without_fixed_texts",
     "write_style_texts",

@@ -65,7 +65,10 @@ def test_nothing_open_is_printed_beside_it(
     drawn = json.dumps(result.content, ensure_ascii=False)
     assert name in drawn.replace("|", " ") and unsafe[:-1] not in drawn
     left = left_out(request, result.recipe, result.content, result.labels)
-    assert {one["text"].removesuffix(".") for one in left} == {unsafe[:-1], warning}
+    # of the description, only that it is out
+    quoted = {unsafe[:-1], warning} if where == "typed" else {warning}
+    assert {one["text"].removesuffix(".") for one in left} == quoted
+    assert [one.get("removed", False) for one in left if "warning" in one] == [where != "typed"]
 
 
 @pytest.mark.parametrize(("name", "warning", "unsafe"), UNSAFE)
@@ -81,15 +84,26 @@ def test_with_its_warning_on_the_piece_all_comes_back(name: str, warning: str, u
 
 
 def test_the_owner_reads_the_warning_first_and_every_sentence_that_went_out(monkeypatch) -> None:
-    typed = f"Es de roble. {HONEY}"
+    first, second = _notices(monkeypatch, f"Es de roble. Dura años. {HONEY}")
+    assert "esta advertencia tuya" in first and "Por eso quitamos otras frases." in first
+    assert "2 frases que escribiste. La primera: «Dura años»" in second
+
+
+@pytest.mark.parametrize("described", ["Endulza el tetero. Asiento ancho.", "Asiento\nancho"])
+def test_the_description_of_the_product_is_not_quoted_as_typed(monkeypatch, described) -> None:
+    [only] = _notices(monkeypatch, HONEY, described)
+    assert "No apta para menores / de un año" in only and "Por eso quitamos otras frases." in only
+    first, second = _notices(monkeypatch, f"Es de roble. {HONEY}", described)
+    assert first == only and "esto que escribiste: «Es de roble»" in second
+
+
+def _notices(monkeypatch, typed: str, described: str = "Endulza el tetero.") -> tuple[str, ...]:
     scene = Scene(monkeypatch, context=Context(_style(library_version=3)), brief=_typed(typed))
-    scene.context.description = "Endulza el tetero. Asiento ancho."
+    scene.context.description = described
     scene.claude.client.labels = _label
     outcome = scene.make()
     assert _missed(outcome) is None, outcome.media[0].params
-    first, second = left_out_notices(outcome.media)
-    assert "esta advertencia tuya" in first and "Por eso quitamos otras frases." in first
-    assert "3 frases que escribiste" in second
+    return left_out_notices(outcome.media)
 
 
 # -- whatever the owner and the models say ---------------------------------------------------------
