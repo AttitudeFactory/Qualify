@@ -384,6 +384,8 @@ def _tip_piece(
         phrases={said: [{"frase": said, "tipo": style_check.KINDS[0]}]},
         written=written,
         content=content_of(written),
+        program_title=False,
+        program_words=[],
         labels={
             "units": [style_layer._digest(unit) for unit in style_layer._units(request)],
             "writer": [[label | {"usa": True}]],
