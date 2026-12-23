@@ -26,8 +26,11 @@ WARNINGS_PARAM = "layer_warnings"
 #: that nobody can print for how it is written; `mixed`, a scene with something else, and what is
 #: not the scene in it ("": nobody knows); `perhaps`, a warning for one model and an order to us or
 #: something private for the other; `for_us`, one that the models took for an order or a scene and
-#: is quoted only for its «no». Of a piece without the style (`todays`, `style_missed`): the
-#: same, only of what is for a customer, and with `unread` any sentence that no model read.
+#: is quoted only for its «no»; `agreed` and `rest`, what both models say is for the customer of a
+#: sentence that they read differently, and the others of its clauses, with `image`, the sentence of
+#: the image that has the first when it does (`style_units.not_told`). Of a piece without the style
+#: (`todays`, `style_missed`): the same, only of what is for a customer, and with `unread` any
+#: sentence that no model read.
 LEFT_OUT_PARAM = "layer_left_out"
 #: The most characters of it that the notice quotes. Of a warning, a scene with something else and
 #: a sentence in lines, a longer one loses its scene and never the rest (`_quote_of`).
@@ -98,6 +101,11 @@ NOTHING_TO_TELL_TEXT = (
     f"{_WITHOUT}: no encontramos en lo que escribiste nada para contarles a tus clientes. Revisa "
     "la publicación antes de usarla. La próxima vez escribe una idea, un consejo o una novedad "
     "para ellos."
+)
+#: The same when it is told beside it what of theirs the image does not have: something was found.
+WHICH_PART_TEXT = (
+    f"{_WITHOUT}: no supimos qué parte de lo que escribiste es para tus clientes. Revisa la "
+    "publicación antes de usarla."
 )
 _NAME_AND_WARNING = (
     "el nombre del producto habla de lo mismo que su advertencia y no caben juntos en ese diseño"
@@ -178,7 +186,9 @@ def fallback_text(params: Mapping[str, Any] | None) -> str:
     if any(entry.get(kind) for entry in missing for kind in ("warning", "product")):
         for end, beside in _BESIDE_ITS_WARNING:
             text = text.replace(end, beside)
-    return text
+    # one that is told only for its «no» is for us, as both models say
+    mine = (e for e in missing if e.get("text") and not (e.get("product") or e.get("for_us")))
+    return WHICH_PART_TEXT if text == NOTHING_TO_TELL_TEXT and any(mine) else text
 
 
 def _fallback_text(params: Mapping[str, Any] | None) -> str:
@@ -257,9 +267,10 @@ def caption_texts(payload: Mapping[str, Any] | None) -> tuple[str, ...]:
 def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple[str, ...]:
     """What neither the piece's images nor its text (`caption`) say, each thing in its own box with
     its own step: the warnings (those that the owner typed and then the product's), that nobody
-    knows what the product's description warns of, what only the owner knows whether it warns, what
-    else they typed, the sentences with a fact first, what is in lines that nobody knows how to
-    join, and what we took for an instruction to us. That last one quotes all of them, since nobody
+    knows what the product's description warns of, what only the owner knows whether it warns, each
+    sentence that the image has in part, what else they typed, the sentences with a fact first, what
+    is in lines that nobody knows how to join, and what we took for an instruction to us. That last
+    one quotes all of them, since nobody
     adds an instruction; each of the others quotes its first one and says how many there are: once
     it is added, the next one is quoted. When another box quotes something too, the last of those
     goes on from it («Tampoco…»). None when all of it is there. A piece without the brand's style
@@ -287,6 +298,8 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
     typed = [entry for entry in every if entry not in warnings]
     orders = [e for e in typed if e.get("for_us") and not is_in_doubt(e["text"])]
     typed = [entry for entry in typed if entry not in orders]
+    partly = [entry for entry in typed if entry.get("image")]
+    typed = [entry for entry in typed if entry not in partly]
     lines = [entry for entry in typed if is_in_doubt(entry["text"])]
     typed = [entry for entry in typed if entry not in lines]
     typed.sort(key=lambda entry: not (entry.get("mixed") or says_more(entry["text"])))
@@ -298,6 +311,7 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
         warned,
         _product_in_doubt([e for e in warnings if not e["text"]], told=_REMOVED in warned),
         _not_read(unread, also=also and not typed and not lines),
+        *map(_said_in_part, partly),
         _typed_left_out(typed, also=also and not lines),
         _typed_in_lines(lines, also=also),
         _taken_for_us(orders),
@@ -520,6 +534,14 @@ def _taken_for_us(missing: list[Mapping[str, Any]]) -> str:
         start, which = "Tomamos estas frases como indicaciones para nosotros", "Si alguna es"
     step = f"{which} para tus clientes, agrégala {_where(missing)}."
     return f"{start}: {_all_quoted(missing)}. {step}"
+
+
+def _said_in_part(entry: Mapping[str, Any]) -> str:
+    """A sentence of theirs of which the image has a part, whole: nobody knows if the rest is for
+    the customer."""
+    step = f"Si el resto es para tus clientes, agrégalo {_where([entry])}."
+    said = _on_one_line(str(entry["text"]))
+    return f"Escribiste: «{said}». La imagen solo dice: «{_on_one_line(entry['image'])}». {step}"
 
 
 def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:

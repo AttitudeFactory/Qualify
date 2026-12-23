@@ -387,14 +387,19 @@ _NOT_SO = re.compile(r"\b(?:fals[oa]|mentira|ya no|no es (?:cierto|verdad))\b")
 def is_told(entry: Mapping[str, Any], texts: Iterable[str]) -> bool:
     """Whether some texts have what the owner reads that is missing (`style_notices`): the whole
     sentence, or of a scene with something else, when the code knows which part is not the scene,
-    all of that part («Con trazas de nuez»), when nothing beside it denies it (`_affirms`)."""
+    all of that part («Con trazas de nuez»), when nothing beside it denies it (`_affirms`). Of one
+    whose clauses the two models read apart (`Group.apart`), what both say is for the customer and
+    then all the rest of it, wherever each one is."""
     texts, text = list(texts), str(entry["text"])
     if not text:
         return False
-    fact = str(entry.get("mixed") or "")
+    fact, rest = str(entry.get("mixed") or ""), entry.get("rest") or ()
+    if rest and all(any(_affirms(one, said) for said in texts) for one in rest):
+        if entry.get("image") or _affirmed_in(str(entry["agreed"]), texts):
+            return True
     return any(
         (says_whole(text, [said]) and not _taken_back(text, said))
-        or (bool(fact) and _affirms(fact, said))
+        or (bool(fact) and bool(_affirms(fact, said)))
         for said in texts
     )
 
@@ -427,17 +432,33 @@ def _answers_no(sentence: str) -> bool:
     return len(words) <= 3 and bool(_NO.intersection(words[:1]))
 
 
-def _affirms(fact: str, text: str) -> bool:
-    """Whether a text has a fact whole, with nothing in its sentence that asks, denies or limits,
-    nor a next one that answers no. In doubt it does not: the notice stays."""
+def not_told(entry: Mapping[str, Any], texts: Iterable[str]) -> dict[str, Any] | None:
+    """An entry of what the owner typed as an image leaves it: None when its texts have it, and
+    with `image`, the sentence there that has the part of it that both models agree on."""
+    texts = list(texts)
+    one = {key: value for key, value in entry.items() if key != "image"}
+    if is_told(one, texts):
+        return None
+    said = _affirmed_in(str(one["agreed"]), texts) if one.get("rest") else ""
+    return one | ({"image": said} if said else {})
+
+
+def _affirmed_in(fact: str, texts: Iterable[str]) -> str:
+    """The sentence of some texts that has a fact (`_affirms`); "" without one."""
+    return next((said for text in texts if (said := _affirms(fact, text))), "")
+
+
+def _affirms(fact: str, text: str) -> str:
+    """The sentence of a text that has a fact whole, with nothing in it that asks, denies or limits,
+    nor a next one that answers no; "" without one. In doubt there is none: the notice stays."""
     there = sentences_in(text)
     for i, one in enumerate(there):
         if not says_whole(fact, [one]) or "?" in one or any(map(_answers_no, there[i + 1 : i + 2])):
             continue
         around = [" · ".join(x) for x in _beside(fact, one)]
         if not any(limits(x) or _NOT_SO.search(x) for x in around):
-            return True
-    return False
+            return one
+    return ""
 
 
 def _same(text: str) -> str:
@@ -495,6 +516,9 @@ class Group:
     #: one of its parts -> the clause of it that warns, when the rest is private: it is all that the
     #: owner is told to publish
     quotes: Mapping[str, str] = field(default_factory=dict)
+    #: a part whose clauses the two models read differently -> the ones that both say are for the
+    #: customer, and the others but the scene. The whole sentence is quoted all the same
+    apart: Mapping[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
 
     def is_an_instruction(self, part: str) -> bool:
         """Whether a part is quoted, whole, only because an order or a scene with a «no» is never
@@ -1148,6 +1172,7 @@ def _of_a_sentence(
         asked_of_us=(whole,) if denied and all(g.ours for g in every) else (),
         perhaps=(whole,) if warned and doubted else (),
         quotes={whole: alone} if alone else {},
+        apart={} if warned or private or limits(whole) else _read_apart(whole, every),
     )
     scene = [i for i, g in enumerate(every) if g.scene]
     ours = [i for i, g in enumerate(every) if g.readable]
@@ -1177,6 +1202,20 @@ def _of_a_sentence(
             return [theme, alone]  # what comes next may depend on it, never on the scene
     closed = replace(one, readable=False, says=(), subject=frozenset())
     return [replace(theme, parts=()), closed]
+
+
+def _read_apart(whole: str, every: Sequence[Group]) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """`Group.apart` of a sentence: nothing when both models agree on every clause, on none, or when
+    what they agree on is not together. Nor is it asked of one that denies or limits, which may
+    reach from a clause to another («No abrimos el lunes, ni el martes»)."""
+    runs: list[tuple[str, int, int]] = []
+    for group, (begin, end) in zip(every, clauses_in(whole), strict=True):
+        kind = "ours" if group.readable else "scene" if group.scene else "rest"
+        if runs and runs[-1][0] == kind:
+            begin = runs.pop()[1]
+        runs.append((kind, begin, end))
+    ours, rest = ([whole[a:b] for of, a, b in runs if of == kind] for kind in ("ours", "rest"))
+    return {whole: (ours[0], tuple(rest))} if len(ours) == 1 and rest else {}
 
 
 def _warning_alone(whole: str, clauses: Sequence[tuple[Group, bool]]) -> str:
@@ -1226,6 +1265,7 @@ def _together(first: Group, then: Group) -> Group:
         asked_of_us=(*first.asked_of_us, *then.asked_of_us),
         perhaps=(*first.perhaps, *then.perhaps),
         quotes={**first.quotes, **then.quotes},
+        apart={**first.apart, **then.apart},
     )
 
 
@@ -1239,6 +1279,7 @@ __all__ = [
     "Group",
     "Reading",
     "is_told",
+    "not_told",
     "read_units",
     "says_more",
     "says_whole",

@@ -203,6 +203,7 @@ from qualify_api.creative.image_pipeline.style_units import (
     Group,
     Reading,
     is_told,
+    not_told,
     read_units,
     says_whole,
 )
@@ -2054,13 +2055,15 @@ def left_out(
     ]
 
 
-def _told_of(group: Group, part: str) -> dict[str, str]:
+def _told_of(group: Group, part: str) -> dict[str, Any]:
     """What the owner reads of a sentence: all of it, and what is not the scene in one with
-    something else ("": nobody knows); only its warning when the rest is private."""
+    something else ("": nobody knows); only its warning when the rest is private. Of one that the
+    two models read differently, also `Group.apart`."""
     if part in group.quotes:
         return {"text": group.quotes[part]}
     mixed = {"mixed": next((f for f in group.facts if f in part), "")} if group.mixed else {}
-    return {"text": part, **mixed}
+    agreed, rest = group.apart.get(part, ("", ()))
+    return {"text": part, **mixed, **({"agreed": agreed, "rest": list(rest)} if rest else {})}
 
 
 def warnings_unsaid(
@@ -2102,8 +2105,8 @@ def warnings_unsaid(
         for part in g.parts if g.typed and not g.warns else ():
             if part in g.ours:
                 continue
-            one = {**_told_of(g, part), "fits": False, "todays": True}
-            if part not in found and not is_told(one, printed):
+            one = not_told({**_told_of(g, part), "fits": False, "todays": True}, printed)
+            if part not in found and one:
                 found[part] = one
     for reading in (reading for reading in readings if not reading.unread):
         for g, part in reading.denied(printed):
@@ -2206,7 +2209,7 @@ def still_missing(
 ) -> list[dict[str, Any]]:
     """What a changed image still does not say of what it had left out."""
     printed = strings_in(content)
-    return [dict(one) for one in missing or () if not is_told(one, printed)]
+    return [left for one in missing or () if (left := not_told(one, printed))]
 
 
 def carried_warnings(

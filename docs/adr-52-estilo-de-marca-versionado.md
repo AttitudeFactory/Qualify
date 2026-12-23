@@ -585,6 +585,13 @@ lo que sigue es *(nuestro)*.
   Si los dos leyeron la advertencia y otra parte de la frase es privada («Contiene maní, el proveedor nos lo
   cambió»), el aviso es firme y cita solo la advertencia (`Group.quotes`); si no se puede separar, va el
   condicional.
+  **Si los dos modelos coinciden en una parte de la frase y no en el resto** («Una mesa…, y los lunes la
+  segunda copa va por la casa», donde solo uno llama escena a la mesa) y la imagen dice esa parte, el aviso cita la frase
+  entera y además lo que la imagen dice: «Escribiste: «…». La imagen solo dice: «…». Si el resto es para tus
+  clientes, agrégalo…» (`Group.apart`, `not_told`). Se va con el resto o con la frase entera en la publicación. Una frase que
+  niega o limita no se parte así. Si los dos coinciden también en la escena y la imagen dice el dato, no hay aviso:
+  la regla 48 del examen lo pide y aquí se incumple a propósito, porque al dueño no le falta nada. Cuando un aviso cita algo suyo, el
+  motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las

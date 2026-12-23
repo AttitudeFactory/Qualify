@@ -93,7 +93,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
 from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM, WARNINGS_PARAM
-from qualify_api.creative.image_pipeline.style_units import is_told
+from qualify_api.creative.image_pipeline.style_units import not_told
 from qualify_api.creative.layer_store import (
     OWNER_EDIT,
     TEMPLATE_SOURCE,
@@ -750,7 +750,8 @@ def _compose(
     params = {**slide.params, **compose_params(result, layer, price), "layer_source": OWNER_EDIT}
     # a warning that this image did not say, once it does (`style_missed`)
     said = printed_texts(layer.spec, params)
-    if missing := [x for x in params.pop(LEFT_OUT_PARAM, None) or () if not is_told(x, said)]:
+    left = (not_told(one, said) for one in params.pop(LEFT_OUT_PARAM, None) or ())
+    if missing := [one for one in left if one]:
         params[LEFT_OUT_PARAM] = missing
     return key, params
 
