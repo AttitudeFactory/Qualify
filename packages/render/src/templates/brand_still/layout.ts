@@ -7,7 +7,7 @@
 // tilted card or a clipped banner counts as drawn, not as its declared box.
 import {groundOf, inkedTexts, lettersOf, overlapOf, type Inked} from './ink';
 import {drawnText} from './media';
-import {SOLID_ALPHA, inPolygon, silhouetteOf, type Silhouette} from './window';
+import {SOLID_ALPHA, inPolygon, logoInkOf, silhouetteOf, type LogoInk, type Silhouette} from './window';
 import {backingFor, leastContrast, veilAt, worstContrast, type Rgb, type VeilRow} from './tone';
 
 export type Box = [x: number, y: number, w: number, h: number];
@@ -91,6 +91,9 @@ export const logoBacking = async (src: string, candidates: string[]): Promise<st
 
 /** The outer edge of a cut-out; null when it has nothing opaque. */
 export const cutoutShape = async (src: string): Promise<Silhouette | null> => silhouetteOf(await pixelsOf(src, 160));
+
+/** What a logo draws (`logo_ink`); null when it cannot be told from its ground. */
+export const logoInk = async (src: string, ground: Rgb | null): Promise<LogoInk | null> => logoInkOf(await pixelsOf(src, 240), ground);
 
 // ------------------------------------------------------------------ the page
 const round = (n: number, digits = 4): number => Number(n.toFixed(digits));
@@ -181,11 +184,13 @@ const filled = async (el: HTMLElement): Promise<(x: number, y: number) => boolea
  * An ornament that touches a text or the logo is not drawn: the texts settle at a different place
  * with each content, so only the page knows. Its size and place are the recipe's.
  */
-export const hideCrowdedOrnaments = (stage: HTMLElement): OrnamentMeasure[] => {
+export const hideCrowdedOrnaments = (stage: HTMLElement, cleanFrame = false): OrnamentMeasure[] => {
   const taken = [...stage.querySelectorAll<HTMLElement>('[data-part="text"], [data-part="logo"]')].flatMap((el) => {
     if (el.dataset.part === 'logo') return [{name: 'logo', area: el.getBoundingClientRect() as Area}];
     return runsOf(el).flatMap((r) => [r.area, ...(r.ground ? [r.ground.getBoundingClientRect()] : [])]).map((area) => ({name: el.dataset.item ?? 'text', area}));
   });
+  // `clean_frame`: a star half on the frame of a photo looks like a mistake
+  if (cleanFrame) taken.push(...[...stage.querySelectorAll<HTMLElement>('[data-part="product"]:not([data-cutout])')].map((el) => ({name: 'frame', area: el.getBoundingClientRect() as Area})));
   return [...stage.querySelectorAll<HTMLElement>('[data-part="ornament"]')].flatMap((el) => {
     const r = el.getBoundingClientRect();
     const halo = {left: r.left - HALO, top: r.top - HALO, right: r.right + HALO, bottom: r.bottom + HALO};
@@ -234,9 +239,9 @@ export const overlapsOf = (texts: Inked[]): Overlap[] =>
 
 /** `veils[i]` = the veil of the recipe's block `i`, for the photos marked `data-over`;
  * `tones` = what the canvas can have behind a text. */
-export const measureLayout = async (stage: HTMLElement, veils: Record<string, VeilRow[]>, tones: Rgb[]): Promise<LayoutReport> => {
+export const measureLayout = async (stage: HTMLElement, veils: Record<string, VeilRow[]>, tones: Rgb[], cleanFrame = false): Promise<LayoutReport> => {
   await Promise.all([...stage.querySelectorAll('img')].map((img) => img.decode()));
-  const ornaments = hideCrowdedOrnaments(stage);
+  const ornaments = hideCrowdedOrnaments(stage, cleanFrame);
   const all = (part: string) => [...stage.querySelectorAll<HTMLElement>(`[data-part="${part}"]`)];
   const frame = stage.getBoundingClientRect();
   const parts: Part[] = all('text').flatMap((el) => {

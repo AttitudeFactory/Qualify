@@ -331,6 +331,17 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   the text over it, and `fill` lets the photo grow, whole, into the height its texts left free (up to
   half as much again; not in a piece with a seal). A stack with `valign: center` under that photo goes
   down to the ribbon, or to the foot of the canvas without one, only as far as the photo grows.
+- **Logo, price and frame, tidied** (library v3, each off without its field, m-25042555).
+  `legibility.logo_ink` measures the logo by what it draws, without the empty margin of its file (see-through, or an
+  opaque one of the very colour of its badge): it fills its box, or 88 % of its round badge, from
+  the smallest circle around it (`window.ts`, `logoInkOf`). The file itself is never changed, and
+  its shape (`wide_logo_box`) is that of its ink. `clean_price` leaves out the dashes of a `ticket`,
+  which lay flat under the tilted card and showed as crumbs at its corners, and keeps the amount
+  of a `circle` 7 % of the diameter away from its edge: the circle grows for it, and when it cannot
+  the price takes its `badge`. `clean_frame` draws no `sparkle` on the frame of a photo.
+  `wide_photo_box` replaces the box of a block when the product comes in a photo 1.25 times wider than
+  tall, seen whole, with a price or a text: beside its texts it left the foot of the piece empty,
+  so the texts go over it and it fills down to the ribbon or the foot.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
   `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,

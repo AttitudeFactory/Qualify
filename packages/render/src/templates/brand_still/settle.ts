@@ -18,6 +18,10 @@ const FILL_AIR = 44;
 const FILL_SIDE = 64;
 /** A photo never grows more than this: it was not taken to be seen larger. */
 const MOST = 1.5;
+/** The one with the foot of the piece for itself starts small: what its box says is only the least. */
+const MOST_AT_FOOT = 2;
+/** How far under a seal the corner of that photo goes, in widths of the seal. */
+const UNDER_SEAL = 0.35;
 /** Growing less than this is not seen. */
 const LEAST = 1.03;
 
@@ -56,26 +60,33 @@ const footOf = (stage: HTMLElement, middle: number): {el: HTMLElement; room: num
  * a seal keeps it where the recipe put both. */
 const fill = (stage: HTMLElement): void =>
   stage.querySelectorAll<HTMLElement>('[data-fill]').forEach((el) => {
-    if (stage.querySelector('[data-item="stamp"]')) return;
-    const own = areaOf([...el.querySelectorAll('*')]);
+    const atFoot = el.dataset.fill === 'foot';
+    const seal = areaOf([...stage.querySelectorAll('[data-item="stamp"]')]);
+    if (seal && !atFoot) return;
+    // in a box much wider than the photo, only the photo says how much room there is
+    const own = areaOf([...el.querySelectorAll(atFoot ? '[data-part="product"]' : '*')]);
     if (!own) return;
     const canvas = stage.getBoundingClientRect();
     const box = el.getBoundingClientRect();
     const middle = (own.top + own.bottom) / 2;
     const foot = footOf(stage, middle);
-    const texts = [...stage.querySelectorAll<HTMLElement>('[data-part="text"], [data-part="logo"]')].flatMap((t) => {
+    const texts = [...stage.querySelectorAll<HTMLElement>('[data-part="text"]:not([data-item="stamp"]), [data-part="logo"]')].flatMap((t) => {
       const a = areaOf([t]);
       return !a ? [] : foot?.el.contains(t) ? {...a, top: a.top + foot.room, bottom: a.bottom + foot.room} : a;
     });
     const above = texts.filter((a) => a.bottom <= middle).map((a) => a.bottom + FILL_AIR);
     const below = texts.filter((a) => a.top >= middle).map((a) => a.top - FILL_AIR);
     const top = Math.min(own.top, Math.max(canvas.top + FILL_SIDE, ...above));
-    // with no text under it the photo ends where the recipe says: the safe zone of a story
-    const bottom = Math.max(own.bottom, below.length ? Math.min(...below) : box.bottom);
+    // with no text under it the photo ends where the recipe says, the safe zone of a story, or near
+    // the foot of the canvas when its recipe has it under every text
+    const last = atFoot ? Math.max(box.bottom, canvas.bottom - FILL_SIDE) : box.bottom;
+    const bottom = Math.max(own.bottom, below.length ? Math.min(...below) : last);
     const centre = (own.left + own.right) / 2;
-    const beside = [...[...stage.querySelectorAll('[data-part="ornament"]')].flatMap((o) => areaOf([o]) ?? []), ...texts].filter((a) => a.top < bottom && a.bottom > top && !across(a, own));
-    const side = Math.min(centre - canvas.left - FILL_SIDE, canvas.right - FILL_SIDE - centre, ...beside.map((a) => (a.left > centre ? a.left - centre : centre - a.right) - FILL_AIR / 2));
-    const k = Math.min(MOST, (bottom - top) / (own.bottom - own.top), side / (own.right - centre));
+    // `clean_frame` leaves out the star that the photo at the foot reaches: a larger photo is worth more
+    const stars = atFoot ? [] : [...stage.querySelectorAll('[data-part="ornament"]')].flatMap((o) => areaOf([o]) ?? []);
+    const beside = [...stars, ...texts].filter((a) => a.top < bottom && a.bottom > top && !across(a, own));
+    const side = Math.min(centre - canvas.left - FILL_SIDE, canvas.right - FILL_SIDE - centre, ...beside.map((a) => (a.left > centre ? a.left - centre : centre - a.right) - FILL_AIR / 2), seal ? seal.left + UNDER_SEAL * (seal.right - seal.left) - centre : Infinity);
+    const k = Math.min(atFoot ? MOST_AT_FOOT : MOST, (bottom - top) / (own.bottom - own.top), side / (own.right - centre));
     if (k < LEAST) return;
     // it is scaled about the middle of its box
     const [cx, cy] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];

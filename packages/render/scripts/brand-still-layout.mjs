@@ -662,6 +662,85 @@ if (mine()) {
   expect(readable(await ruled.png()) > 0.9, 'a light payment logo gets a ground it is seen on', null);
 }
 
+// what a logo draws fills its badge without touching the edge, whatever the margin of its file
+if (mine()) {
+  const near = (hex) => {
+    const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return (data, i) => rgb.every((v, c) => Math.abs(v - data[i + c]) < 40);
+  };
+  const red = '<rect x="Xpx" y="Ypx" width="300" height="200" fill="#e5484d"/>';
+  const files = {
+    'with a see-through margin': `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700">${red.replace('X', 150).replace('Y', 400)}</svg>`,
+    'with a margin like its badge': `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700"><rect width="900" height="700" fill="${document.colors.surface}"/>${red.replace('X', 420).replace('Y', 60)}</svg>`,
+  };
+  for (const [name, svg] of Object.entries(files)) {
+    const image = await upload(svg.replaceAll('px"', '"'));
+    const drawn = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s) => Object.assign(s.components.logo, {variant: 'on_badge', badge: 'surface'})), 'product_hero', {...content, brand: {logo: image}});
+    const {width, bpp, pixels} = decodePng(await drawn.png());
+    const [x, y, w, h] = drawn.report.layout.logo;
+    const isRed = near('#e5484d');
+    let far = 0;
+    for (let py = y; py < y + h; py++) for (let px = x; px < x + w; px++) if (isRed(pixels, (py * width + px) * bpp)) far = Math.max(far, Math.hypot(px + 0.5 - x - w / 2, py + 0.5 - y - h / 2) / (w / 2));
+    expect(far > 0.82 && far < 0.93, `a logo ${name} fills its badge and leaves its edge free`, {far, logo: drawn.report.layout.logo});
+    const plain = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s) => (s.components.logo.variant = 'plain')), 'product_hero', {...content, brand: {logo: image}});
+    if (name.includes('see-through')) expect(Math.abs(plain.report.layout.logo[2] / plain.report.layout.logo[3] - 1.5) < 0.03 && plain.report.layout.logo[2] >= 150, `a plain logo ${name} takes its box`, plain.report.layout.logo);
+  }
+}
+
+// a tilted ticket has nothing under its corners; the amount of a circle keeps air to its edge
+for (const [family, weight] of [['Poppins', 900], ['Unbounded', 900], ['Barlow Condensed', 700], ['Shrikhand', 400]]) {
+  if (!mine()) continue;
+  const priced = (variant, amount, change = () => {}) => draw(withRecipe('product_hero', recipeOf('product_hero.side'), (s, blocks) => {
+    Object.assign(s.typography.display, {family, weight, uppercase: false});
+    Object.assign(s.components.price, {variant, fill: 'accent', ink: 'on_accent'});
+    Object.assign(s.colors, {accent: '#ffe14d', on_accent: '#0000ff'});
+    s.shapes.tilt_deg = -4;
+    change(s, blocks);
+  }), 'product_hero', {...without(['product.description', 'product.price_ref', 'product.stamp']), product: {photo: plant, cutout: true, title: 'Helecho', price: {amount, symbol: '$', code: 'COP'}}});
+  /** How far the blue of the price goes from its middle, in widths, or how much there is at its corners. */
+  const blues = async (drawn, atCorners) => {
+    const {width, bpp, pixels} = decodePng(await drawn.png());
+    const [x, y, w, h] = drawn.report.layout.texts.find((t) => t.item === 'price').box;
+    let [most, there] = [0, 0];
+    for (let py = y; py < y + h; py++)
+      for (let px = x; px < x + w; px++) {
+        const i = (py * width + px) * bpp;
+        if (!(pixels[i + 2] > 170 && pixels[i] < 90 && pixels[i + 1] < 90)) continue;
+        most = Math.max(most, Math.hypot(px + 0.5 - x - w / 2, py + 0.5 - y - h / 2) / w);
+        if (Math.min(px - x, x + w - px) < 40 && Math.min(py - y, y + h - py) < 40) there++;
+      }
+    return atCorners ? there : most;
+  };
+  const [clean, before] = [await blues(await priced('ticket', '48.000'), true), await blues(await priced('ticket', '48.000', (s) => (s.legibility.clean_price = false)), true)];
+  // a figure may reach a corner too: what counts is what the dashes added
+  expect(before - clean > (family === 'Barlow Condensed' ? -1 : 15), `a tilted ticket of ${family} shows no dashes at its corners`, {clean, before});
+  for (const amount of ['7', '14,00', '48.000']) {
+    const drawn = await priced('circle', amount);
+    const {box} = drawn.report.layout.texts.find((t) => t.item === 'price');
+    const round = Math.abs(box[2] - box[3]) <= 2;
+    const far = round ? await blues(drawn, false) : 0;
+    expect(drawn.report.price_drawn !== false && far < 0.46, `a price of ${amount} in a circle of ${family} keeps its air`, {far, box});
+    if (amount === '7') expect(round, `a short price of ${family} is drawn in its circle`, box);
+  }
+}
+
+// a landscape photo takes the room of its piece, and no star is drawn on its frame
+for (const [name, photo] of Object.entries({'3:2': await shape(1200, 800), '16:9': await shape(1600, 900), '4:3': await shape(1200, 900)})) {
+  if (!mine()) continue;
+  const variant = layouts.find((v) => v.id === 'product_hero.side');
+  const {description, kicker, price} = content.product;
+  for (const [says, product] of Object.entries({all: {description, kicker, price}, 'no price': {description}, 'no text': {price}, 'two prices': {description, price, price_ref: 'US$ 12,50'}, 'a seal': {description, price, stamp: content.product.stamp}}))
+    for (const phrases of [ticker, []]) {
+      const {report} = await draw(withRecipe('product_hero', variant.recipe, (s) => (s.shapes.tilt_deg = 0)), 'product_hero', {...content, ticker: phrases, product: {title: 'Helecho|de Boston', photo, ...product}});
+      const {layout} = report;
+      const [x, y, w, h] = layout.product;
+      const why = refused(report, variant, Boolean(product.price));
+      expect(!why.length && w * h >= 1.2 * 572 * (572 / (photo && Number(name.split(':')[0]) / Number(name.split(':')[1]))) && 1350 - y - h <= 0.19 * 1350, `a ${name} photo with ${says}${phrases.length ? '' : ' and no ribbon'} takes its room`, {why, product: layout.product, texts: layout.texts.map((t) => [t.item, t.box])});
+      const on = layout.ornaments.filter(({box: [a, b, c, d]}) => a < x + w && x < a + c && b < y + h && y < b + d);
+      expect(on.length === 0, `no star on the frame of a ${name} photo with ${says}`, on);
+    }
+}
+
 if (failures.length) {
   console.error(`\n${failures.join('\n')}`);
   process.exit(1);

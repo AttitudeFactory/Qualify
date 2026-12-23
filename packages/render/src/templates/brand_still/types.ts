@@ -77,6 +77,7 @@ export type Block = {
   alone_box?: [number, number, number, number] | null;
   no_price_box?: [number, number, number, number] | null;
   no_text_box?: [number, number, number, number] | null;
+  wide_photo_box?: [number, number, number, number] | null;
   align?: 'left' | 'center' | 'right';
   valign?: 'top' | 'center' | 'bottom';
   rotate_deg?: number;
@@ -158,6 +159,9 @@ export type BrandVisualSystem = {
     digit_air?: number;
     clean_ground?: boolean;
     quiet_dots?: boolean;
+    logo_ink?: boolean;
+    clean_price?: boolean;
+    clean_frame?: boolean;
   } | null;
   recipes: Record<string, Recipe>;
 };

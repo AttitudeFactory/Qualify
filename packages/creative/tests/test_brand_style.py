@@ -38,7 +38,7 @@ from qualify_creative.brand_system.validator import (
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
     "recipe_library.v2.json": "5eb6b120d58432b65fafb497c31cc6e75e542e21ea7d1504df5a9eb4148c9c7a",
-    "recipe_library.v3.json": "a67759d9bcd33849a340589e925286980042d1cf9683bdad781abc9b712101a8",
+    "recipe_library.v3.json": "bd50b45c9063d606184484532d17dcadde7a5185e966ef81955cd208d93bb940",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -934,3 +934,27 @@ def test_a_ported_style_and_library_v1_are_not_judged_by_the_new_limits() -> Non
         assert check_render([bare], {"story": False}, library_version=version) == []
     shrunk = PieceReport(piece="story", price_drawn=False, smallest_text_scale=0.8)
     assert check_render([shrunk], {"story": False}, library_version=None)
+
+
+def test_a_landscape_photo_has_its_own_room_beside_no_text() -> None:
+    """Beside its texts a 3:2 photo was 572 px wide and the foot of the piece empty (m-25042555)."""
+    library = load_library(3)
+    (side,) = (v for v in library.variants if v.id == "product_hero.side")
+    blocks = side.recipe["blocks"]
+    at = {id(b): b.get("wide_photo_box") or b["box"] for b in blocks}
+    (product,) = (b for b in blocks if b["type"] == "product")
+    _, _, w, h = box = at[id(product)]
+    assert min(w * 1080, h * 1350 * 3 / 2) > 1.05 * 572
+    title = next(b for b in blocks if b["type"] == "text_stack")
+    for block in blocks:
+        if block["type"] in ("text_stack", "logo", "ticker"):
+            assert _apart(box, at[id(block)]), block["type"]
+            assert block["type"] != "ticker" or _apart(at[id(title)], at[id(block)])
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_older_library_keeps_every_pixel_of_its_logo_price_and_photo(version: int) -> None:
+    text = load_library(version).model_dump_json(exclude_unset=True)
+    for field in ("logo_ink", "clean_price", "clean_frame", "wide_photo_box"):
+        assert field not in text
+    assert load_library(3).legibility and load_library(3).legibility.logo_ink

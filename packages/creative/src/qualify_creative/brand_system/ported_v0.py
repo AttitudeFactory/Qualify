@@ -292,6 +292,12 @@ class Block(_Strict):
         default=None,
         description="The box with a price and no description; one too long for it keeps its own.",
     )
+    wide_photo_box: tuple[float, float, float, float] | None = Field(
+        default=None,
+        description="The box when the product comes in a photo much wider than tall, seen whole, "
+        "with a price or a description: these leave the side of the photo and go over it. Here the "
+        "photo fills, the text rises and a second price sits beside the first.",
+    )
     align: Literal["left", "center", "right"] = "left"
     valign: Literal["top", "center", "bottom"] = "top"
     rotate_deg: float = Field(default=0.0, ge=-30, le=30)
@@ -453,6 +459,19 @@ class Legibility(_Strict):
     )
     quiet_dots: bool = Field(
         default=False, description="background: no dot is drawn behind a text."
+    )
+    logo_ink: bool = Field(
+        default=False,
+        description="logo: it is measured by what it draws, without the empty margin of its file, "
+        "and fills its box, or the circle of its badge, up to a margin of ours.",
+    )
+    clean_price: bool = Field(
+        default=False,
+        description="price: a tilted ticket shows no dashes under its corners, and an amount keeps "
+        "air to the edge of its circle.",
+    )
+    clean_frame: bool = Field(
+        default=False, description="sparkle: none is drawn on the frame of the product's photo."
     )
 
 
