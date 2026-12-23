@@ -397,7 +397,7 @@ def even_columns(
 
 
 #: The most one piece is drawn. A piece that reaches it has nothing left worth trying.
-MAX_DRAWINGS = 24
+MAX_DRAWINGS = 30
 
 
 def keeps_sizes(before: PieceReport, after: PieceReport) -> bool:
