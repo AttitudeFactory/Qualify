@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -20,6 +22,10 @@ from qualify_api.business_info import (
     clean_website,
 )
 from qualify_api.business_info.stale import outdated_kinds
+from qualify_api.creative.image_pipeline.layer import BusinessFacts
+from qualify_api.creative.image_pipeline.style_layer import data_behind
+
+from .test_style_layer import _request
 
 TENANT, BRAND, USER = uuid4(), uuid4(), uuid4()
 _SIXTY = "a" * 56 + ".com"
@@ -40,6 +46,8 @@ _SIXTY = "a" * 56 + ".com"
         ("tienda.minegocio.com.co", "tienda.minegocio.com.co"),
         ("mi-negocio.shop", "mi-negocio.shop"),
         ("miinstagram.com", "miinstagram.com"),
+        ("tim.me", "tim.me"),
+        ("minegocio.com/Menú-Ñoño", "minegocio.com/Menú-Ñoño"),
         ("minegocio.com/instagram.com", "minegocio.com/instagram.com"),
         ("https://" + _SIXTY + "/", _SIXTY),
     ],
@@ -76,6 +84,25 @@ def test_accepted_as_people_write_it(written: str, kept: str) -> None:
         ("minegocio.com/a\x00b", WebsiteInvalid),
         ("mine\u200bgocio.com", WebsiteInvalid),
         ("minegocio.com/\u3164", WebsiteInvalid),
+        ("minegocio.com/\u2800", WebsiteInvalid),
+        ("minegocio.com/a\ufe0f", WebsiteInvalid),
+        ("minegocio.com/a\U000e0100", WebsiteInvalid),
+        ("minegocio.com/a\U000e01ef", WebsiteInvalid),
+        ("minegocio.com/a\U000e0041", WebsiteInvalid),
+        ("minegocio.com/a\u00a0b", WebsiteInvalid),
+        ("minegocio.com/a\u2028b", WebsiteInvalid),
+        ("minegocio.com/a\u2029b", WebsiteInvalid),
+        ("minegocio.com/a\u200db", WebsiteInvalid),
+        ("minegocio.com/a\ue000", WebsiteInvalid),
+        ("minegocio.com/a\u0378", WebsiteInvalid),
+        ("wa.link/abc", WebsiteIsWhatsApp),
+        ("x.wa.link/abc", WebsiteIsWhatsApp),
+        ("instagr.am/minegocio", WebsiteIsInstagram),
+        ("ig.me/m/minegocio", WebsiteIsInstagram),
+        ("www.ig.me/x", WebsiteIsInstagram),
+        ("m.me/minegocio", WebsiteIsFacebook),
+        ("fb.watch/abc", WebsiteIsFacebook),
+        ("www.fb.watch/abc", WebsiteIsFacebook),
         ("a" + _SIXTY, WebsiteTooLong),
         ("instagram.com/minegocio", WebsiteIsInstagram),
         ("https://www.Instagram.com/minegocio/", WebsiteIsInstagram),
@@ -133,3 +160,21 @@ def test_only_a_piece_that_printed_a_website_gets_old(
     blocks = [{"kind": "website", "value": printed}] if printed else []
     spec = {"info_blocks": blocks}
     assert outdated_kinds([spec], hours=None, location=None, website=today) == stale
+
+
+def test_a_saved_website_leaves_the_styled_fingerprint_as_it_was() -> None:
+    old = {
+        "location": "Calle 1",
+        "hours": "Lun a dom",
+        "payment": None,
+        "products": None,
+        "contact": None,
+    }
+    request = _request()
+
+    def digest(facts: object) -> str:
+        return data_behind(replace(request, base=replace(request.base, facts=facts)))
+
+    before = digest(SimpleNamespace(**old))  # the facts as they were before the website
+    assert digest(BusinessFacts(**old)) == before
+    assert digest(BusinessFacts(**old, website="minegocio.com")) == before

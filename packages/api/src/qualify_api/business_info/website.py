@@ -23,11 +23,14 @@ _LETTER = "a-zß-öø-ÿ"
 _LABEL = re.compile(rf"(?!-)[{_LETTER}0-9-]+(?<!-)")
 _TOP_LEVEL = re.compile(rf"[{_LETTER}]{{2,}}")
 #: Blank or invisible characters that Unicode does not class as space or control.
-_UNSEEN = re.compile("[\u034f\u115f\u1160\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]")
+_UNSEEN = re.compile(
+    "[\u034f\u115f\u1160\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
+    "\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
+)
 _NOT_A_WEBSITE = (
-    (("instagram.com",), WebsiteIsInstagram),
-    (("wa.me", "whatsapp.com"), WebsiteIsWhatsApp),
-    (("facebook.com", "fb.com", "fb.me"), WebsiteIsFacebook),
+    (("instagram.com", "instagr.am", "ig.me"), WebsiteIsInstagram),
+    (("wa.me", "wa.link", "whatsapp.com"), WebsiteIsWhatsApp),
+    (("facebook.com", "fb.com", "fb.me", "m.me", "fb.watch"), WebsiteIsFacebook),
 )
 
 
