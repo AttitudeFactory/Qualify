@@ -689,7 +689,6 @@ def test_two_columns_of_payments_stand_56_px_apart(fmt: str) -> None:
     assert 56 <= gap(wider) * 1080 < 57
 
 
-
 def test_payment_names_hold_their_line_while_they_fit() -> None:
     rows = templates.payment_rows([_method("Banco de ejemplo")])
     tied = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
@@ -748,3 +747,33 @@ def test_each_way_to_reach_has_its_own_stack_and_size(fmt: str) -> None:
     assert not any("grow_to" in b["items"][0] for b in stacks)
     tops = [b["box"][1] for b in stacks]
     assert tops == sorted(tops) and len(set(tops)) == 3
+
+
+def test_contact_leaves_the_same_air_above_each_datum() -> None:
+    rows = templates.contact_rows("+57 300 123 4567", "mi.negocio", "minegocio.com")
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.CONTACT, "4:5", rows=rows)
+    [recipe] = document["recipes"].values()
+    boxes = [
+        b["box"] for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))
+    ]
+
+    def text_(item: str, x: float, y: float, h: float) -> SimpleNamespace:
+        return SimpleNamespace(item=item, box=(x, y, 200.0, h), px=40.0, cut=0)
+
+    name = text_("note", 440.0, 500.0, 40.0)  # ends at 540
+    data = [text_("body", b[0] * 1080 + 10, b[1] * 1350 + 5 * n, 80.0) for n, b in enumerate(boxes)]
+    report = SimpleNamespace(layout=SimpleNamespace(texts=[name, *data]))
+
+    moved = templates.even_gaps(document, report, "4:5")
+
+    [after] = moved["recipes"].values()
+    tops = [
+        data[n].box[1] + (block["box"][1] - boxes[n][1]) * 1350
+        for n, block in enumerate(
+            b for b in after["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))
+        )
+    ]
+    gaps = [tops[0] - 540, tops[1] - tops[0] - 80, tops[2] - tops[1] - 80]
+    assert max(gaps) - min(gaps) < 1 and gaps[0] > 0
+    assert tops[2] + 80 == pytest.approx(data[2].box[1] + 80, abs=1)  # the block ends where it did

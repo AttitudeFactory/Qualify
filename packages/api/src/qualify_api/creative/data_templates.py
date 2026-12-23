@@ -645,6 +645,35 @@ def spread(document: Mapping[str, Any]) -> dict[str, Any] | None:
     return {**document, "recipes": {name: recipe}}
 
 
+def even_gaps(document: Mapping[str, Any], report: PieceReport, fmt: str) -> dict[str, Any] | None:
+    """«Contacto» with the same air above each datum, the first one's to the business's name
+    included: the stacks move within what they already take. `None` with one datum."""
+    [(name, recipe)] = document["recipes"].items()
+    recipe = json.loads(json.dumps(recipe))
+    stacks = _blocks_with(recipe, "body")
+    if report.layout is None or len(stacks) < 2:
+        return None
+    _, held = _by_column(report.layout.texts, fmt, recipe)
+    if not all(held):
+        return None
+    spans = [
+        (min(t.box[1] for t in texts), max(t.box[1] + t.box[3] for t in texts)) for texts in held
+    ]
+    above = [t.box[1] + t.box[3] for t in report.layout.texts if t.item == "note"]
+    start = max(above) if above else spans[0][1]  # without the name, the first datum stays
+    moving = list(zip(stacks, spans, strict=True))[0 if above else 1 :]
+    gap = (spans[-1][1] - start - sum(bottom - top for _, (top, bottom) in moving)) / len(moving)
+    if gap <= 0:
+        return None
+    height = _CANVAS[fmt][1]
+    for block, (top, bottom) in moving:
+        x, y, w, h = block["box"]
+        y += (start + gap - top) / height
+        block["box"] = [x, round(y, 4), w, round(min(h, 1.0 - y), 4)]
+        start += gap + bottom - top
+    return {**document, "recipes": {name: recipe}}
+
+
 def layout_problem(
     report: PieceReport, fmt: str, recipe: Mapping[str, Any] | None = None
 ) -> str | None:

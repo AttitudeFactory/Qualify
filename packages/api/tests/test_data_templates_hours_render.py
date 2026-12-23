@@ -149,6 +149,12 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
         )
     if problem:
         return problem
+    if template is Template.CONTACT:
+        if even := templates.even_gaps(document, still.piece_report, fmt):
+            again = draw(even)
+            recipe = even["recipes"][template.value]
+            assert templates.layout_problem(again.piece_report, fmt, recipe) is None
+            document, still = even, again
     moved = templates.centred(document, still.piece_report, fmt)
     for_air = templates.spread(document) if template is Template.PAYMENTS else None
     moved = moved or for_air

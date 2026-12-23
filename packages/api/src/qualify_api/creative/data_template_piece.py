@@ -472,6 +472,11 @@ def _draw_styled(
     if data.rows:
         # one more drawing each, kept only if nothing is wrong with it nor got smaller
         for adjust in (
+            lambda: (
+                templates.even_gaps(look, still.piece_report, fmt)
+                if template is Template.CONTACT
+                else None
+            ),
             lambda: templates.centred(look, still.piece_report, fmt),
             lambda: templates.spread(look) if template is Template.PAYMENTS else None,
         ):
