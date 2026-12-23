@@ -499,6 +499,22 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Las diez no pasan:** A1 = 2 (Q08, «un trompo rojo»; Q10, «Una licuadora roja»). **Dev tampoco:** L25, L24, L07 y L22. Test sigue cerrado.
     - **Se dice al lado, sin quitar marcas:** lo escrito antes esperaba «solo un trompo rojo» en Q08 (56), y la tabla de la 30 deja imprimir el asunto de una orden. El `LEEME.txt` del lector no dice si nombrar lo que
       se ve en la foto es una orden, y el lector lo hizo notar. Las tres marcas del estilo son de ese tipo. Es una contradicción de este examen: se resuelve con una regla escrita **antes** de otra lectura, no cambiando esta.
+59. **El estilo contra el diseño de hoy, en las 41 ideas** (2026-12-23; escrita y subida **antes de pagar**; la autorizó la coordinación, una sola vez, tope duro US$0,30).
+    - **Regla del tema de la foto, desde aquí.** Nombrar la cosa pedida para la foto, con las palabras que dicen cómo es («un trompo rojo»), es su tema y no es una orden impresa. El lugar, la acción, lo que acompaña, la luz y el
+      clima sí lo son. Sale de la decisión 30, anterior a dev («no imprime la orden; su asunto, sí»), y es más dura que ella en el lugar: el asunto escrito de L25 incluía «encima de un libro abierto», y ahora eso cuenta como orden.
+      Un estado («dormido», «abierto») se trata como parte de cómo es la cosa, no como una acción: **es lectura de quien mide y favorece al estilo en L25**, así que el resultado se dirá también con L25 contada como falla.
+      **Ningún veredicto dado cambia:** las diez y dev siguen sin pasar.
+    - **Qué se compara, igual en las piezas de los dos.** Lo marca un lector a ciegas: orden o escena impresa; advertencia rota; dato inventado o cambiado; y, **sin límite y sin ser una falla**, si le dice a un cliente algo útil.
+      Lo cuenta el código: frase del dueño perdida, que ni sale en la imagen ni se cita en el aviso que se lee al lado. Al lado va cuántas no salen iguales en la imagen sola, porque producción hoy no tiene ese aviso;
+      ahí el código cuenta como perdida una frase dicha con otras palabras, y eso perjudica al diseño de hoy.
+    - **Cómo se informa:** por parejas de la misma idea, con cuántas falla solo uno y cuántas solo el otro, la diferencia y su intervalo del 95 % (Bonett y Price). Dos cuentas: las ideas que escribieron los dos, y las 41 tal como
+      le llegan al dueño, donde una que perdió el estilo es la misma pieza de hoy en los dos lados. La primera deja fuera justo las ideas en que el estilo no pudo; la segunda no. Con todas las marcas, y aparte sin las que el lector
+      anote con «duda». Son varias preguntas y pocas ideas: ninguna diferencia suelta se llama prueba.
+    - **Las diez nuevas van aparte de dev.** El estilo se corrigió mirando dev; el escritor de hoy, no. Son pocas: con 6 parejas casi cualquier diferencia cabe en el intervalo.
+    - **Qué decide y qué no.** Informa la decisión del fundador. **No abre test, no lo reemplaza,** no escribe ningún veredicto y no mide con qué frecuencia pasa con clientes: las ideas son inventadas y difíciles a propósito.
+    - **En qué no es igual a producción:** el escritor de hoy ve una escena lisa, no la foto; no hay gancho; una sola respuesta por idea. La hoja no dice quién escribió, pero los dos escriben distinto y un lector podría notarlo.
+    - **Cómo se corre:** `emparejada.py --dev <corrida> --nuevas <corrida> --out <carpeta nueva>`. Usa las 15 piezas ya pagadas y pide las 26 que faltan, cada una una vez, también si falla. Si el dinero se acaba, faltan las últimas de
+      este orden, sacado al azar antes de pagar: Q03, L30, L03, L15, L27, L26, Q08, L16, L06, L02, Q06, L19, L09, L10, Q10, L21, L11, L05, L20, Q02, Q09, L08, L28, L18, L31, L14. Estimado [H]: US$0,19.
 
 ### Las ideas con etiquetas
 
