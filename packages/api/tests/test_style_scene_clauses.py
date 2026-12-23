@@ -210,6 +210,25 @@ def test_what_follows_a_fact_only_describes_when_it_names_another_thing(after: s
     assert stands_alone("Una sala", "abrimos a las 5", after) is (after != "en el centro")
 
 
+@pytest.mark.parametrize(
+    ("before", "clause"),
+    [
+        ("Solo en la terraza", "abrimos hasta las 10"),
+        ("Ni una mesa vacía", "abrimos hasta las 10"),
+        ("Cuando llueve", "abrimos hasta las 10"),
+        ("Para una fiesta", "enviamos a todo el país"),
+        ("Hoy en la barra", "domicilio gratis"),
+        ("Una torta", "abrimos para ella"),
+        ("Una torta", "te esperamos con otra"),
+        ("Una torta", "enviamos la misma a todo el país"),
+        ("Una torta", "los lunes abrimos también"),
+    ],
+)
+def test_what_goes_before_may_say_when_or_of_what_a_fact_is(before: str, clause: str) -> None:
+    assert not stands_alone(before, clause, "")
+    assert stands_alone("Una torta", "abrimos hasta las 10", "")
+
+
 # -- on the piece ------------------------------------------------------------------------------
 
 

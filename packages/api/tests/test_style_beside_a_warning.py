@@ -294,6 +294,30 @@ def test_the_piece_keeps_the_product_s_warning_that_it_does_not_have(
     assert "layer_left_out" not in _scene(monkeypatch, _hero_with()).make().media[0].params
 
 
+@pytest.mark.parametrize(
+    ("sentence", "stays"),
+    [("Va en tu mesa.", False), ("Va en tu sala.", True), ("Es firme.", False)],
+)
+def test_a_sentence_that_needs_the_missing_warning_does_not_stay(
+    monkeypatch, sentence: str, stays: bool
+) -> None:
+    """Also one of the description, copied whole, that uses its words or claims something: beside
+    the warning it was right, and the drawing had no room for it."""
+    monkeypatch.setattr(
+        style_run,
+        "content_problems",
+        lambda _document, _recipe, content: (
+            ["the text is too tall"] if SHORT in content["product"].get("description", "") else []
+        ),
+    )
+    scene = _scene(monkeypatch, _hero_with(ticker=[sentence[:-1]]), described=f"{sentence} {SHORT}")
+    scene.claude.client.check = _as_read("Es firme", "propiedad")
+    outcome = scene.make()
+    assert SHORT in str(outcome.media[0].params["layer_left_out"])
+    ribbon = outcome.media[0].layer.spec["content"]["ticker"]
+    assert ribbon == [sentence[:-1] if stays else "Escríbenos"]
+
+
 def test_a_warning_takes_the_place_of_an_invitation_too() -> None:
     """So the notice is true: it is only told of one that does not fit."""
     whole = SOLD["Loción Nube"][1]
