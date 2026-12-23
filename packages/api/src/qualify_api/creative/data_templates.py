@@ -38,12 +38,14 @@ class Template(StrEnum):
     LOCATION = "location"
     HOURS = "hours"
     PAYMENTS = "payments"
+    CONTACT = "contact"
 
 
 TITLES = {
     Template.LOCATION: "Dónde estamos",
     Template.HOURS: "Nuestro horario",
     Template.PAYMENTS: "Formas de pago",
+    Template.CONTACT: "Contáctanos",
 }
 
 #: Why a template cannot be made, in the owner's words (`qualify-copy-es`).
@@ -67,6 +69,12 @@ REFUSALS = {
     "«Datos de tu negocio» las que más usas y vuelve a crearla.",
     "payments_symbol": "El nombre de una forma de pago tiene un símbolo que tu tipo de letra "
     "no puede mostrar. Quítalo en «Datos de tu negocio» y vuelve a crearla.",
+    "no_contact": "Conecta tu WhatsApp o tu Instagram en «Tus redes», o agrega tu página web en "
+    "«Datos de tu negocio», para crear esta publicación.",
+    "contact_too_long": "Tu página web es muy larga para esta publicación. Revisa en «Datos de "
+    "tu negocio» que esté bien escrita. Si lo está, compártela en el texto de una publicación.",
+    "contact_symbol": "Tu página web o tu usuario de Instagram tiene un símbolo que no se "
+    "puede mostrar en la imagen. Compártelo en el texto de una publicación.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
 }
 
@@ -220,6 +228,39 @@ def too_many_rows(rows: Sequence[Row]) -> bool:
     return len(rows) > 2 * _COLUMN_ROWS
 
 
+#: What the render reads as markup: a value holding one of these would not print as saved.
+_MARKUP = re.compile(r"\[\[.+\]\]|\*\*.+\*\*|__.+__|[<>|]")
+
+
+def printable_value(value: str) -> bool:
+    return not _MARKUP.search(value)
+
+
+def contact_rows(phone: str, instagram: str, website: str) -> tuple[Row, ...]:
+    """Only what exists, each as saved; the website is kept short already (`clean_website`)."""
+    saved = (
+        ("WhatsApp", phone),
+        ("Instagram", f"@{instagram}" if instagram else ""),
+        ("Página web", website),
+    )
+    return tuple(Row(label, (value,)) for label, value in saved if value)
+
+
+def contact_blocks(phone: str, instagram: str, website: str) -> list[dict[str, str]]:
+    """The same as info blocks, one per datum (`business_info.stale`). «website» is no
+    `InfoKind`: the AI's layers offer the model every one of those."""
+    blocks = [
+        {"kind": InfoKind.CONTACT.value, "label": "WhatsApp", "value": phone},
+        {
+            "kind": InfoKind.CONTACT.value,
+            "label": "Instagram",
+            "value": f"@{instagram}" if instagram else "",
+        },
+        {"kind": "website", "label": "Página web", "value": website},
+    ]
+    return [block for block in blocks if block["value"]]
+
+
 def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
@@ -259,9 +300,10 @@ def _recipe(
     recipe = json.loads(json.dumps(_recipes()[name][fmt]))
     if not split:
         return recipe
+    icons = {Template.PAYMENTS: "card", Template.CONTACT: "chat"}
     for block in recipe["blocks"]:
-        if block["type"] == "icon_feature" and template is Template.PAYMENTS:
-            block["icon"] = "card"
+        if block["type"] == "icon_feature" and template in icons:
+            block["icon"] = icons[template]
         for item in block.get("items", ()):
             if item.get("slot", "").startswith(f"{Template.HOURS.value}."):
                 item["slot"] = item["slot"].replace(Template.HOURS.value, template.value, 1)
@@ -327,6 +369,8 @@ def rows_content(
     }
     for n, row in enumerate(row for column in columns(rows) for row in column):
         days, hours = _held(row.label), "\n".join(row.lines)
+        if template is Template.CONTACT and "__" not in hours:
+            hours = f"__{hours}__"  # a number, a user or an address never breaks in two
         if not tied:
             # «a. m.» and «p. m.» are one word: those never part
             days, hours = (re.sub(rf"(?<![ap]\.){_NBSP}", " ", x) for x in (days, hours))
@@ -465,6 +509,13 @@ def layout_problem(
         return "too_long"
     if shrunk:
         return "not_drawn"
+    contact = any(
+        item.get("slot", "").startswith(f"{Template.CONTACT.value}.")
+        for block in recipe["blocks"]
+        for item in block.get("items", ())
+    )
+    if contact and any(t.box[3] > 1.6 * t.px for t in datum):
+        return "too_long"  # each of its values reads on one line or not at all
     for text in layout.texts:
         x, y, w, h = text.box
         if text.cut > 0 or x < 0 or y < 0 or x + w > width or y + h > height:

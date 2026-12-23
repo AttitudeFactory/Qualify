@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -86,6 +87,52 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
         contact=getattr(line, "display_phone_number", None) if line is not None else None,
         payment=" · ".join(m for m in methods if m) or None,
         website=info.website or None,
+    )
+
+
+@dataclass(frozen=True)
+class PublicContacts:
+    """How a customer reaches the business, as saved: "" where there is nothing."""
+
+    phone: str = ""
+    phone_id: str = ""
+    instagram: str = ""
+    connection_id: str = ""
+
+
+def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
+    """The brand's connected WhatsApp number and Instagram user (m-25042561)."""
+    from qualify_api.connections.models import SocialConnection  # noqa: PLC0415
+    from qualify_api.whatsapp.models import WhatsAppPhoneNumber  # noqa: PLC0415
+
+    connected = (
+        SocialConnection.status.in_(("active", "degraded")),
+        SocialConnection.purge_started_at.is_(None),
+    )
+    with tenant_session(tenant_id) as session:
+        line = session.execute(
+            select(WhatsAppPhoneNumber.id, WhatsAppPhoneNumber.display_phone_number)
+            .join(SocialConnection, SocialConnection.id == WhatsAppPhoneNumber.connection_id)
+            .where(WhatsAppPhoneNumber.brand_id == brand_id, *connected)
+            .order_by(WhatsAppPhoneNumber.created_at)
+            .limit(1)
+        ).first()
+        account = session.execute(
+            select(SocialConnection.id, SocialConnection.external_username)
+            .where(
+                SocialConnection.brand_id == brand_id,
+                SocialConnection.platform == "instagram",
+                SocialConnection.external_username.is_not(None),
+                *connected,
+            )
+            .order_by(SocialConnection.connected_at.desc())
+            .limit(1)
+        ).first()
+    return PublicContacts(
+        phone=(line.display_phone_number or "").strip() if line else "",
+        phone_id=str(line.id) if line else "",
+        instagram=(account.external_username or "").strip().lstrip("@") if account else "",
+        connection_id=str(account.id) if account else "",
     )
 
 

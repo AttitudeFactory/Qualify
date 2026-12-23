@@ -555,3 +555,53 @@ def test_payments_take_the_layout_of_rows_with_their_own_slots(fmt: str) -> None
 def test_the_name_a_refusal_quotes_never_shows_in_a_log() -> None:
     refused = templates.Unavailable("payment_name", name="Nequi 3001234567")
     assert "«Nequi 3001234567»" in refused.text and "3001234567" not in repr(refused)
+
+
+def test_only_what_exists_is_said_each_on_one_piece() -> None:
+    rows = templates.contact_rows("", "mi.negocio", "minegocio.com/Menu")
+    assert [(r.label, r.lines) for r in rows] == [
+        ("Instagram", ("@mi.negocio",)),
+        ("Página web", ("minegocio.com/Menu",)),
+    ]
+    content = templates.rows_content(Template.CONTACT, rows, None)["contact"]
+    assert content["time1"] == "__minegocio.com/Menu__" and content["title"] == "Contáctanos"
+    assert templates.contact_rows("", "", "") == ()
+    blocks = templates.contact_blocks("+57 300", "", "minegocio.com")
+    assert [(b["kind"], b["value"]) for b in blocks] == [
+        ("contact", "+57 300"),
+        ("website", "minegocio.com"),
+    ]
+    one = templates.contact_rows("", "a__b", "")
+    assert templates.rows_content(Template.CONTACT, one, None)["contact"]["time0"] == "@a__b"
+
+
+@pytest.mark.parametrize(
+    ("value", "printable"),
+    [
+        ("minegocio.com/a_b__c*d", True),
+        ("@a__b", True),
+        ("x.com/**a**", False),
+        ("@a__b__", False),
+        ("x.com/[[a]]", False),
+        ("x.com/a|b", False),
+    ],
+)
+def test_a_value_the_render_would_read_as_markup_is_not_printed(
+    value: str, printable: bool
+) -> None:
+    assert templates.printable_value(value) is printable
+
+
+@pytest.mark.parametrize(("height", "problem"), [(50, None), (120, "too_long")])
+def test_a_contact_that_takes_two_lines_is_refused(height: int, problem: str | None) -> None:
+    rows = templates.contact_rows("+57 300", "", "")
+    document = templates.styled_document(
+        drawable_document(_style()), Template.CONTACT, "4:5", rows=rows
+    )
+    report = _report(None, 500)
+    assert report.layout is not None
+    body = report.layout.texts[0].model_copy(
+        update={"item": "body", "px": 60, "box": (200, 800, 600, height)}
+    )
+    report.layout.texts = [body]
+    assert templates.layout_problem(report, "4:5", document["recipes"]["contact"]) == problem

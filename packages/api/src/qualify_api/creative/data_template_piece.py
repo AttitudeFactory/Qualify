@@ -63,7 +63,7 @@ from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.data_templates import Template, Unavailable
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_document
-from qualify_api.creative.layer_store import add_template_layer
+from qualify_api.creative.layer_store import add_template_layer, load_public_contacts
 from qualify_api.creative.media import LayerWrite
 from qualify_api.tenancy.locale import read_business_locale
 from qualify_api.whatsapp.payments import active_payment_methods
@@ -159,6 +159,12 @@ def make_template(
         # those words are the address's
         if template is Template.HOURS:
             code = {"too_long": "hours_too_long", "missing_characters": "not_drawn"}.get(code, code)
+        if template is Template.CONTACT:
+            web = any(block["kind"] == "website" for block in data.blocks)
+            code = {
+                "too_long": "contact_too_long" if web else "not_drawn",
+                "missing_characters": "contact_symbol",
+            }.get(code, code)
         if template is Template.PAYMENTS:
             code = {
                 "too_long": "payments_too_long",
@@ -204,6 +210,8 @@ def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavai
         tenant_id=tenant_id, brand_id=brand_id
     )
     sources = {"brand_business_info": str(brand_id)}
+    if template is Template.CONTACT:
+        return _contact(tenant_id, brand_id, info.website or "", sources)
     if template is Template.LOCATION:
         if not templates.readable(_plain(info.address or "")):
             return Unavailable("no_address")
@@ -222,6 +230,29 @@ def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavai
     rows = templates.hours_rows(info.shifts, twenty_four_hour=uy)
     hashed = {"hours": text_, "rows": repr(rows)}
     return _Data(template, templates.hours_blocks(text_), hashed, sources, rows=rows)
+
+
+def _contact(
+    tenant_id: UUID, brand_id: UUID, website: str, sources: Mapping[str, str]
+) -> _Data | Unavailable:
+    saved = load_public_contacts(tenant_id, brand_id)
+    rows = templates.contact_rows(saved.phone, saved.instagram, website)
+    if not rows:
+        return Unavailable("no_contact")
+    if not all(templates.printable_value(line) for row in rows for line in row.lines):
+        return Unavailable("contact_symbol")
+    blocks = templates.contact_blocks(saved.phone, saved.instagram, website)
+    ids = {
+        "whatsapp_phone_numbers": saved.phone_id,
+        "social_connections": saved.connection_id,
+    }
+    return _Data(
+        Template.CONTACT,
+        blocks,
+        {block["label"]: block["value"] for block in blocks},
+        {**(sources if website else {}), **{key: value for key, value in ids.items() if value}},
+        rows=rows,
+    )
 
 
 def _payments(tenant_id: UUID, brand_id: UUID) -> _Data | Unavailable:
@@ -315,6 +346,14 @@ def _draw_styled(
     template = data.template
     brand_look = drawable_document(style)
     address = _plain(data.address)
+    if template is Template.CONTACT:  # a web address keeps its case
+        brand_look = {
+            **brand_look,
+            "typography": {
+                **brand_look["typography"],
+                "body": {**brand_look["typography"]["body"], "uppercase": False},
+            },
+        }
     document = templates.styled_document(brand_look, template, fmt, rows=data.rows)
     files: dict[str, tuple[str, str, bytes]] = {}  # asset id -> (role, store key, bytes)
     for asset, key in DbStyleContext().files(tenant_id, brand_id, asset_ids(document)).items():
