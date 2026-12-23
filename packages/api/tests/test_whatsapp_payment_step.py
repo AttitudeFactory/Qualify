@@ -766,25 +766,22 @@ def test_the_picker_moves_a_form_orders_choice_to_awaiting_without_a_zero_total(
     assert (record["status"], record["order_message_id"]) == ("awaiting", "wamid.order")
 
 
-@pytest.mark.parametrize(
-    "recorded_mismatch, price_now, total",
-    [
-        (False, "9", True),
-        (True, "9", False),  # flagged when the order was recorded
-        (False, "10", False),  # changed in Galería since
-        (False, None, False),  # deleted from Galería
-    ],
-)
-def test_the_picker_card_omits_a_total_that_no_longer_holds(
-    recorded_mismatch: bool, price_now: str | None, total: bool
-) -> None:
+def _picker_total_sent(
+    source: str | None,
+    *,
+    recorded_mismatch: bool = False,
+    price_now: str | None = "9",
+    currency_now: str = "USD",
+    confirmed: bool = False,
+) -> bool:
+    """Whether the card a person sends prints the order's total (USD 9 × 2)."""
     pago = _method()
     picker = Picker([pago])
     product_id = uuid4()
     if price_now is not None:
-        row = ProductRow(product_id, BRAND, "Arepa", "", Decimal(price_now), "USD", "", 0)
+        row = ProductRow(product_id, BRAND, "Arepa", "", Decimal(price_now), currency_now, "", 0)
         picker.reads.product_rows[product_id] = (TENANT, row)
-    picker.chat.repo.states[picker.chat.thread_id].context["_order"] = {
+    order: dict[str, Any] = {
         "items": [
             {
                 "product_id": str(product_id),
@@ -797,14 +794,54 @@ def test_the_picker_card_omits_a_total_that_no_longer_holds(
         ],
         "total": "18",
         "currency": "USD",
-        "source": "flow",
         "source_message_id": "wamid.order",
     }
+    if source is not None:  # a menu record has no `source`
+        order["source"] = source
+    if confirmed:
+        order["owner_confirmed"] = {"at": NOW.isoformat()}
+    picker.chat.repo.states[picker.chat.thread_id].context["_order"] = order
 
     picker.service.send_payment_method(TENANT, picker.chat.thread_id, USER, pago.id)
 
-    (row,) = picker.chat.outbox.rows.values()
-    assert ("Total: USD 18" in row.payload["image"]["caption"]) is total
+    (sent,) = picker.chat.outbox.rows.values()
+    return "Total: USD 18" in sent.payload["image"]["caption"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"currency_now": ""},
+        {"recorded_mismatch": True},
+        {"price_now": None},  # removed from Galería
+        {"price_now": "10"},
+    ],
+)
+@pytest.mark.parametrize("source", [None, "cart"])
+def test_the_picker_card_keeps_a_menu_or_cart_orders_total(
+    source: str | None, case: dict[str, Any]
+) -> None:
+    assert _picker_total_sent(source, **case)
+
+
+def test_the_picker_card_keeps_a_confirmed_form_orders_total() -> None:
+    assert _picker_total_sent("flow", price_now="10", recorded_mismatch=True, confirmed=True)
+
+
+@pytest.mark.parametrize(
+    "recorded_mismatch, price_now, total",
+    [
+        (False, "9", True),
+        (True, "9", False),  # flagged when the order was recorded
+        (False, "10", False),  # changed in Galería since
+        (False, None, False),  # deleted from Galería
+    ],
+)
+def test_the_picker_card_omits_a_total_that_no_longer_holds(
+    recorded_mismatch: bool, price_now: str | None, total: bool
+) -> None:
+    sent = _picker_total_sent("flow", recorded_mismatch=recorded_mismatch, price_now=price_now)
+    assert sent is total
 
 
 def test_the_picker_card_without_an_order_has_no_total_and_marks_nothing() -> None:

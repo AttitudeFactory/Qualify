@@ -982,8 +982,11 @@ class ChatAttachmentService:
         return method
 
     def _price_moved(self, tenant_id: UUID, order: Any) -> bool:
-        """A line flagged when recorded, or a Galería product that is now gone or priced
-        differently. A cart's own price stands when Galería has none set (`orders`)."""
+        """Only an unconfirmed form order (m-25389303): a line flagged when recorded, or a
+        Galería product now gone or priced differently. A menu or cart order, and one the
+        owner confirmed, keep the price they were sold at."""
+        if not order.is_flow or order.owner_confirmed_at is not None:
+            return False
         for line in order.lines:
             if line.price_mismatch:
                 return True
@@ -996,8 +999,6 @@ class ChatAttachmentService:
             row = self._reads.product(tenant_id, product_id)
             if row is None or not row.is_active:
                 return True
-            if row.price_amount is None and order.is_cart:
-                continue
             now = (row.price_amount, (row.price_currency or "").strip().upper() or None)
             if now != (line.unit_price, line.currency):
                 return True
@@ -1014,8 +1015,8 @@ class ChatAttachmentService:
         # never a conversion (Bianki, 2026-11-30).
         caption = payment_card_caption(
             as_option(method),
-            # A fixed form's order has no price: no «Total: 0»; a price that is no
-            # longer Galería's is for the person to say (m-25389303).
+            # An order with no price: no «Total: 0»; an unconfirmed form order whose
+            # price is no longer Galería's is for the person to say (m-25389303).
             totals=(
                 order_totals(order)
                 if order is not None

@@ -100,8 +100,9 @@ tiene formas de pago activas, además se pregunta cómo quiere pagar:
   y te manda los datos para pagar.» El dueño ve en el pedido «Faltan los datos de pago» y «Tu
   cliente espera el total y los datos para pagar. Escríbele el total; después toca + y elige Formas
   de pago.», con «Pago recibido» como acción secundaria y sin «No lo encuentro». Al enviar «Formas de
-  pago» queda «Esperando el pago». Esa tarjeta omite el total si el precio del pedido ya no es el de
-  la Galería.
+  pago» queda «Esperando el pago». Esa tarjeta omite el total solo en un pedido
+  del formulario que el dueño no ha confirmado y cuyo precio ya no es el de la Galería; los pedidos
+  del menú y del carrito lo conservan.
 - **«Otra forma»:** «Listo. Una persona del equipo te escribe para acordar el pago.»
 - **Escribe otra cosa o calla:** lo atiende la persona; no se repregunta. Un botón de un pedido
   anterior, o de un pedido que ya tiene pago anotado, no hace nada. Tocar una forma de pago que el
