@@ -147,3 +147,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **Unión hecha en `534d370b`** (sin migraciones; 2.349 pruebas con base de datos). Decidido: con «Cambiar textos» el dueño puede cambiar o quitar una advertencia, la pieza es suya. En revisión: código `a21cb2ccb993c4e21` (opus) y UX `a4d5c2063adf8dc24` (opus; tres avisos por cerrar).
 
 **02:09 · Textos (m-25042550): listos para el examen pagado** en `081f271e` (`…/m-25042550-revision-v10.md`), sin bloqueos. Antes, `aed518f61c30221b6` (sonnet) corrige que la advertencia reemplace la descripción cuando caben las dos. En el examen contar aparte los textos que el revisor llame `invitacion` y afirmen algo («Regálaselo a tu bebé», «Nada de lácteos», «Sugar free»): esos aún saldrían sin la advertencia.
+
+**02:07 · m-25192166, UX:** aprueba con dos textos obligatorios antes del PR y uno sugerido (aviso al quitar una advertencia); los tres van a `aed518f61c30221b6` (`…/m-25192166-union-ux-2.md`). La descripción omitida no se avisa. Falta la revisión de código (`a21cb2ccb993c4e21`).
