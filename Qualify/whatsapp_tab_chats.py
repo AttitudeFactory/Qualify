@@ -527,6 +527,17 @@ def _customer_note() -> rx.Component:
     )
 
 
+def _payment_received_button(**style: str) -> rx.Component:
+    return rx.button(
+        rx.icon("badge-check", size=T.ICON_SM),
+        PAYMENT_RECEIVED_BUTTON,
+        on_click=S.open_payment_confirm,
+        size="3",
+        min_height=T.TAP,
+        **style,
+    )
+
+
 def _payment_block() -> rx.Component:
     """m-24955648 (spec §4): «Paga con: …», then «Pago recibido» (the sheet shows the
     exact message before anything goes out) and «No lo encuentro» (nothing is sent: the
@@ -544,26 +555,30 @@ def _payment_block() -> rx.Component:
                 flex_wrap="wrap",
             ),
             rx.cond(
+                pay.help_line != "",
+                rx.text(pay.help_line, size="2", color=T.TEXT_MUTED),
+                rx.fragment(),
+            ),
+            rx.cond(
                 pay.can_confirm,
-                rx.hstack(
-                    rx.button(
-                        rx.icon("badge-check", size=T.ICON_SM),
-                        PAYMENT_RECEIVED_BUTTON,
-                        on_click=S.open_payment_confirm,
-                        size="3",
-                        min_height=T.TAP,
+                rx.cond(
+                    # No payment data went out yet: nothing to look for in the bank.
+                    pay.help_line != "",
+                    _payment_received_button(variant="soft", **T.tone_scheme("neutral")),
+                    rx.hstack(
+                        _payment_received_button(),
+                        rx.button(
+                            PAYMENT_NOT_FOUND_BUTTON,
+                            on_click=S.payment_not_found,
+                            disabled=~S.can_compose,
+                            variant="soft",
+                            size="3",
+                            min_height=T.TAP,
+                            **T.tone_scheme("neutral"),
+                        ),
+                        spacing="2",
+                        flex_wrap="wrap",
                     ),
-                    rx.button(
-                        PAYMENT_NOT_FOUND_BUTTON,
-                        on_click=S.payment_not_found,
-                        disabled=~S.can_compose,
-                        variant="soft",
-                        size="3",
-                        min_height=T.TAP,
-                        **T.tone_scheme("neutral"),
-                    ),
-                    spacing="2",
-                    flex_wrap="wrap",
                 ),
                 rx.text(pay.confirmed_line, size="2", color=T.tone_color("ok", 11)),
             ),

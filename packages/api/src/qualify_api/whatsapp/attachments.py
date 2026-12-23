@@ -981,6 +981,29 @@ class ChatAttachmentService:
             raise PaymentMethodNotFound(str(method_id))
         return method
 
+    def _price_moved(self, tenant_id: UUID, order: Any) -> bool:
+        """Only an unconfirmed form order (m-25389303): a line flagged when recorded, or a
+        Galería product now gone or priced differently. A menu or cart order, and one the
+        owner confirmed, keep the price they were sold at."""
+        if not order.is_flow or order.owner_confirmed_at is not None:
+            return False
+        for line in order.lines:
+            if line.price_mismatch:
+                return True
+            if not line.linked or line.unit_price is None:
+                continue
+            try:
+                product_id = UUID(line.product_id)
+            except ValueError:
+                continue
+            row = self._reads.product(tenant_id, product_id)
+            if row is None or not row.is_active:
+                return True
+            now = (row.price_amount, (row.price_currency or "").strip().upper() or None)
+            if now != (line.unit_price, line.currency):
+                return True
+        return False
+
     def _payment_caption(self, tenant_id: UUID, thread_id: UUID, method: Any) -> tuple[str, Any]:
         from qualify_api.whatsapp.menus.engine import payment_card_caption  # noqa: PLC0415
         from qualify_api.whatsapp.orders import order_totals, read_order  # noqa: PLC0415
@@ -991,7 +1014,16 @@ class ChatAttachmentService:
         # currency («COP 58.000 + USD 7») and «Te confirmamos el monto en …» — never a sum,
         # never a conversion (Bianki, 2026-11-30).
         caption = payment_card_caption(
-            as_option(method), totals=order_totals(order) if order is not None else None
+            as_option(method),
+            # An order with no price: no «Total: 0»; an unconfirmed form order whose
+            # price is no longer Galería's is for the person to say (m-25389303).
+            totals=(
+                order_totals(order)
+                if order is not None
+                and order.has_prices
+                and not self._price_moved(tenant_id, order)
+                else None
+            ),
         )
         return caption, order
 

@@ -12,25 +12,42 @@ Seeding: tenant/user/app/brand via `admin_session`, the rest through `tenant_ses
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from packages.api.tests.test_whatsapp_flow_payment import Shop
+from packages.api.tests.test_whatsapp_flow_reply import FLOW, LIVE, WA_ID, WAMID, _value
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
+from sqlalchemy import select, text
 
+from qualify_api.catalog.models import BrandProduct
 from qualify_api.connections.models import PlatformApp, SocialConnection
-from qualify_api.inbox.models import Thread
+from qualify_api.inbox.awaiting import awaiting_reply_sql
+from qualify_api.inbox.models import Message, Thread
 from qualify_api.tenancy.models import Brand, Tenant, User
+from qualify_api.whatsapp.catalog import load_order_payable
+from qualify_api.whatsapp.flow_token import SECRET_ENV, sign_flow_token
+from qualify_api.whatsapp.handler import (
+    FLOW_PAYMENT_QUESTION,
+    flow_payment_prefix,
+    whatsapp_messages_handler,
+)
+from qualify_api.whatsapp.menus.engine import PaymentOption
 from qualify_api.whatsapp.models import (
     BrandPaymentMethod,
     WhatsAppOutboxItem,
     WhatsAppPhoneNumber,
     WhatsAppThreadState,
 )
+from qualify_api.whatsapp.orders import CartProduct, OrderLine, OrderSummary
 from qualify_api.whatsapp.payment_status import PostgresPaymentStatusStore
 from qualify_api.whatsapp.payments import load_payment_options_for_phone
 from qualify_api.whatsapp.repository import PostgresWhatsAppInboxRepository
+from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
 
 pytestmark = pytest.mark.db
 
@@ -137,6 +154,11 @@ def _context(thread_id: UUID) -> dict:
         return dict(session.get(WhatsAppThreadState, thread_id).context)
 
 
+def _paused_at(thread_id: UUID) -> datetime | None:
+    with tenant_session(TENANT) as session:
+        return session.get(WhatsAppThreadState, thread_id).automation_paused_at
+
+
 def test_the_worker_reads_the_active_methods_in_order(seeded) -> None:
     options = load_payment_options_for_phone(seeded["phone_row"])
     assert [(o.name, o.pay_on_delivery) for o in options] == [
@@ -188,6 +210,184 @@ def test_review_moves_only_awaiting_and_only_once(seeded) -> None:
     assert context["_payment"]["status"] == "review"
     assert context["_payment"]["review_message_id"] == "wamid.1"
     assert context["_order"] == {"total": "18", "currency": "USD"}  # untouched
+
+
+def test_a_tap_writes_once_and_a_persons_record_wins(seeded) -> None:
+    repo = PostgresWhatsAppInboxRepository()
+    with tenant_session(TENANT) as session:
+        session.get(WhatsAppThreadState, seeded["thread"]).context = {
+            "_order": {"source_message_id": "wamid.o"},
+            "_payment_pending": {"source_message_id": "wamid.o"},
+        }
+    args = {
+        "thread_id": seeded["thread"],
+        "record": {"order_message_id": "wamid.o"},
+        "handoff": {"reason": "flow_order"},
+        "at": NOW,
+    }
+    assert not repo.record_tap_payment(tenant_id=OTHER, order_message_id="wamid.o", **args)
+    assert not repo.record_tap_payment(tenant_id=TENANT, order_message_id="wamid.x", **args)
+    assert repo.record_tap_payment(tenant_id=TENANT, order_message_id="wamid.o", **args)
+    assert not repo.record_tap_payment(tenant_id=TENANT, order_message_id="wamid.o", **args)
+    context = _context(seeded["thread"])
+    assert context["_payment"] == {"order_message_id": "wamid.o"}
+    assert "_payment_pending" not in context
+    # It was not paused: paused with its handoff, so it waits in «Por responder».
+    assert context["_handoff"] == {"reason": "flow_order"}
+    assert _paused_at(seeded["thread"]) == NOW
+    later = NOW + timedelta(minutes=1)
+    with tenant_session(TENANT) as session:
+        for direction, at, wamid in (("inbound", NOW, "in"), ("outbound", later, "out")):
+            session.add(
+                Message(
+                    tenant_id=TENANT,
+                    thread_id=seeded["thread"],
+                    connection_id=seeded["connection"],
+                    external_message_id=f"wamid.{wamid}.{uuid4()}",
+                    direction=direction,
+                    posted_at=at,
+                    shape_version="test",
+                )
+            )
+        session.flush()
+        # The automatic reply: an outbound with a `kind = 'automation'` outbox row.
+        reply = session.scalar(
+            select(Message.external_message_id).where(
+                Message.thread_id == seeded["thread"], Message.direction == "outbound"
+            )
+        )
+        session.add(
+            WhatsAppOutboxItem(
+                tenant_id=TENANT,
+                connection_id=seeded["connection"],
+                thread_id=seeded["thread"],
+                kind="automation",
+                payload={"type": "text"},
+                status="sent",
+                wamid=reply,
+                created_at=later,
+            )
+        )
+        session.flush()
+        waits = session.execute(
+            text(f"SELECT {awaiting_reply_sql('t')} FROM threads t WHERE t.id = :id"),
+            {"id": seeded["thread"]},
+        ).scalar_one()
+    assert waits
+
+
+def test_a_tap_keeps_a_paused_chats_pause_and_handoff(seeded) -> None:
+    before = NOW - timedelta(hours=1)
+    with tenant_session(TENANT) as session:
+        state = session.get(WhatsAppThreadState, seeded["thread"])
+        state.context = {
+            "_order": {"source_message_id": "wamid.o"},
+            "_payment_pending": {"source_message_id": "wamid.o"},
+            "_handoff": {"reason": "takeover"},
+        }
+        state.automation_paused_at = before
+    assert PostgresWhatsAppInboxRepository().record_tap_payment(
+        tenant_id=TENANT,
+        thread_id=seeded["thread"],
+        order_message_id="wamid.o",
+        record={"order_message_id": "wamid.o"},
+        handoff={"reason": "flow_order"},
+        at=NOW,
+    )
+    assert _context(seeded["thread"])["_handoff"] == {"reason": "takeover"}
+    assert _paused_at(seeded["thread"]) == before
+
+
+def test_a_form_order_is_payable_only_from_this_brands_stock_and_price(seeded) -> None:
+    with tenant_session(TENANT) as session:
+        product = BrandProduct(
+            tenant_id=TENANT,
+            brand_id=seeded["brand"],
+            name="Arepa",
+            slug=f"arepa-{uuid4().hex[:8]}",
+            price_amount=Decimal("6000"),
+            price_currency="COP",
+            stock_qty=2,
+        )
+        session.add(product)
+        session.flush()
+        product_id = str(product.id)
+    order = OrderSummary(
+        lines=(OrderLine(product_id, "Arepa", 2, Decimal("6000"), "COP"),),
+        total=Decimal("12000"),
+        currency="COP",
+    )
+    assert load_order_payable(TENANT, seeded["phone_row"], order)
+    assert not load_order_payable(OTHER, seeded["phone_row"], order)
+    assert not load_order_payable(TENANT, uuid4(), order)
+    more = replace(order, lines=(replace(order.lines[0], qty=3),))
+    assert not load_order_payable(TENANT, seeded["phone_row"], more)
+    with tenant_session(TENANT) as session:  # deleted in Galería: the row stays
+        session.get(BrandProduct, UUID(product_id)).is_active = False
+    assert not load_order_payable(TENANT, seeded["phone_row"], order)
+
+
+async def test_a_deleted_product_gets_no_total_and_no_payment_data(
+    seeded, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The question and the tap, against the real Galería read."""
+    monkeypatch.setenv(SECRET_ENV, "x" * 48)
+    with tenant_session(TENANT) as session:
+        product = BrandProduct(
+            tenant_id=TENANT,
+            brand_id=seeded["brand"],
+            name="Arepa",
+            slug=f"arepa-{uuid4().hex[:8]}",
+            price_amount=Decimal("6000"),
+            price_currency="COP",
+        )
+        session.add(product)
+        session.flush()
+        product_id = str(product.id)
+    shop = Shop(PaymentOption(id="m1", name="Pago móvil", instructions="Banco X"))
+    shop.products[product_id] = CartProduct(product_id, "Arepa", Decimal("6000"), "COP")
+    shop.handle = whatsapp_messages_handler(
+        resolve=lambda pn: PhoneResolution(
+            outcome=PhoneResolutionOutcome.RESOLVED,
+            tenant_id=TENANT,
+            connection_id=seeded["connection"],
+            phone_row_id=seeded["phone_row"],
+        ),
+        repo=shop.repo,
+        cart_product_loader=lambda row, ids: shop.products,
+        payment_loader=lambda row: tuple(shop.methods),
+        order_payable=load_order_payable,
+        clock=lambda: NOW,
+    )
+    value = _value()
+    value["messages"][0] = {
+        "from": WA_ID,
+        "id": "wamid.first",
+        "timestamp": "1750096300",
+        "type": "text",
+        "text": {"body": "hola"},
+    }
+    await shop.deliver(value)
+    thread_id = next(iter(shop.repo.threads.values()))["id"]
+    with tenant_session(TENANT) as session:
+        session.get(BrandProduct, UUID(product_id)).is_active = False
+
+    token = sign_flow_token(tenant_id=TENANT, flow_id=FLOW, thread_id=thread_id)
+    await shop.deliver(_value(token=token, response=LIVE | {"product_id": product_id}))
+    reply = {"id": flow_payment_prefix(WAMID) + "m1", "title": "x"}
+    value = _value()
+    value["messages"][0] = {
+        "from": WA_ID,
+        "id": "wamid.tap",
+        "timestamp": "1750096500",
+        "type": "interactive",
+        "interactive": {"type": "button_reply", "button_reply": reply},
+    }
+    await shop.deliver(value)
+
+    question, answer = (row["payload"] for row in shop.repo.outbox)
+    assert question["interactive"]["body"]["text"] == FLOW_PAYMENT_QUESTION
+    assert answer["type"] == "text" and "confirma el total" in answer["text"]["body"]
 
 
 def test_received_is_recorded_once_and_never_across_tenants(seeded) -> None:

@@ -373,8 +373,9 @@ class FlowNode(_InteractiveNode):
     """«Formulario de pedido» (m-25362556): sends the business's published WhatsApp Flow
     (`flows.find_order_flow`) as an interactive `flow` message — `body`, and `cta` on the
     button that opens the form. Terminal: it has no edge, because the form's answer
-    (`nfm_reply`) never reaches the engine — the handler records it as the order and hands
-    the chat to a person (m-25362555). While it waits, the customer's typed text counts as
+    (`nfm_reply`) never reaches the engine — the handler records it as the order, hands the
+    chat to a person (m-25362555) and, with active payment methods, asks how to pay
+    (m-25389303). While it waits, the customer's typed text counts as
     unknown input (the form is sent again with a help line), and global entries still
     route. A menu with this node is not published while the business has no published
     Flow (`MenuNeedsOrderFlow`)."""

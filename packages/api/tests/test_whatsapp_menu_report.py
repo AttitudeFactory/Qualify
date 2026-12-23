@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from qualify_api.whatsapp.menus.report import NumberFacts, build_report
 
 _SUMMARY = {
@@ -79,8 +81,23 @@ def test_order_by_form_through_a_command() -> None:
     assert "Cómo pide un cliente: formulario\n" in out
     assert "Formulario de pedido publicado: sí, en vivo" in out
     assert "Pasos a los que nadie llega: ninguno" in out
-    assert "Paso de pago después del pedido: no" in out
+    assert "Paso de pago después del pedido: sí" in out
     assert out.endswith("No falta nada.")
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"paused": True},
+        {"connected": False},
+        {"methods": ()},
+        {"form": None},
+        {"form_has_products": False},
+    ],
+)
+def test_the_form_asks_no_payment_when_it_cannot(facts: dict[str, Any]) -> None:
+    base = {"form": "en vivo", "methods": ((True, False),)}
+    assert "Paso de pago después del pedido: no" in _report(TRAVEL, **base | facts)
 
 
 def test_both_ways_and_nothing_missing() -> None:
