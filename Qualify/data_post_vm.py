@@ -6,7 +6,7 @@ functions the image is drawn with.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import NamedTuple
@@ -259,9 +259,16 @@ def _single(candidates: Sequence[tuple[str, str]]) -> str:
     return candidates[0][0] if len(candidates) == 1 else ""
 
 
-def reconcile(choice: Choice, before: Snapshot | None, now: Snapshot) -> Choice:
+#: The data of «Contacto» the owner answers about, as `Choice` names them.
+CONTACT_KINDS = ("whatsapp", "instagram", "website")
+
+
+def reconcile(
+    choice: Choice, before: Snapshot | None, now: Snapshot, answered: Collection[str] = ()
+) -> Choice:
     """The choice after reading again: everything marked on a first read; later, what the
-    owner chose stays, and only what changed meanwhile takes its default."""
+    owner chose stays. What they have not answered takes its default when it changes; what
+    they have is never marked for them: what is no longer there is left without answer."""
     categories = categories_of(now.products)
     if before is None:
         return Choice(
@@ -271,12 +278,33 @@ def reconcile(choice: Choice, before: Snapshot | None, now: Snapshot) -> Choice:
             bool(now.website),
         )
     known = categories_of(before.products)
+
+    def network(kind: str, value: str, old: Sequence, new: Sequence) -> str:
+        if kind in answered:
+            return value if value == NONE or value in dict(new) else ""
+        return value if old == new else _single(new)
+
+    if before.website == now.website:
+        website = choice.website
+    else:
+        website = bool(now.website) and "website" not in answered
     return Choice(
         tuple(c for c in categories if c in choice.categories or c not in known),
-        choice.whatsapp if before.phones == now.phones else _single(now.phones),
-        choice.instagram if before.accounts == now.accounts else _single(now.accounts),
-        choice.website if before.website == now.website else bool(now.website),
+        network("whatsapp", choice.whatsapp, before.phones, now.phones),
+        network("instagram", choice.instagram, before.accounts, now.accounts),
+        website,
     )
+
+
+def taken_away(before: Choice, after: Choice, answered: Collection[str]) -> list[str]:
+    """What the owner had marked and no longer is."""
+    return [
+        kind
+        for kind in CONTACT_KINDS
+        if kind in answered
+        and getattr(before, kind) not in ("", NONE, False)
+        and getattr(after, kind) in ("", False)
+    ]
 
 
 def contact_choice(choice: Choice, snap: Snapshot) -> ContactChoice:
@@ -290,11 +318,14 @@ def contact_choice(choice: Choice, snap: Snapshot) -> ContactChoice:
     )
 
 
-def contact_reason(choice: Choice, snap: Snapshot) -> str:
-    """Why «Siguiente» waits ("" = it does not)."""
-    if len(snap.phones) > 1 and not choice.whatsapp:
+def contact_reason(choice: Choice, snap: Snapshot, pending: Collection[str] = ()) -> str:
+    """Why «Siguiente» waits ("" = it does not). `pending`: what was taken away and the owner
+    has not answered again."""
+    if not choice.whatsapp and (len(snap.phones) > 1 or (snap.phones and "whatsapp" in pending)):
         return CHOOSE_NUMBER
-    if len(snap.accounts) > 1 and not choice.instagram:
+    if not choice.instagram and (
+        len(snap.accounts) > 1 or (snap.accounts and "instagram" in pending)
+    ):
         return CHOOSE_ACCOUNT
     return "" if contact_choice(choice, snap) else MARK_ONE
 

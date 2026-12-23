@@ -89,6 +89,8 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> _Fake:
         return fake.tenant
 
     monkeypatch.setattr(DataPostState, "_tenant", tenant)
+    monkeypatch.setattr(DataPostState, "_held_tenant", tenant)
+    monkeypatch.setattr(module, "brand_of", lambda tenant: tenant)
     return fake
 
 
@@ -360,3 +362,103 @@ def test_the_page_in_its_literal_words() -> None:
         "Revisar la historia 1",
     ):
         assert json.dumps(words)[1:-1] in page, words  # the page escapes non-ASCII
+
+
+# -- the owner's answer ----------------------------------------------------------------------
+
+
+async def test_a_chosen_number_that_goes_away_is_never_replaced(fake: _Fake) -> None:
+    both = ((_PHONE, "+57 300 1"), (_SECOND, "+57 311 2"))
+    fake.snaps[_T] = _snap(phones=both)
+    state = _new()
+    await _enter(state, "/contacto")
+    DataPostState.pick_whatsapp.fn(state, _PHONE)
+    DataPostState.next_step.fn(state)
+    fake.snaps[_T] = _snap(phones=both[1:])
+    fake.result = Unavailable("contact_gone")
+    await _create(state)
+    assert state.step == 1 and state.whatsapp == ""
+    assert state.reason == "Elige qué número mostrar."
+    assert DataPostState.next_step.fn(state) is None
+    await _create(state)
+    assert len(fake.made) == 1
+    await _enter(state, "/contacto?paso=2", "reload")
+    assert state.step == 1 and state.whatsapp == ""
+    DataPostState.pick_whatsapp.fn(state, _SECOND)
+    assert state.reason == ""
+
+
+async def test_none_stays_none(fake: _Fake) -> None:
+    fake.snaps[_T] = _snap(phones=((_PHONE, "+57 300 1"), (_SECOND, "+57 311 2")))
+    state = _new()
+    await _enter(state, "/contacto")
+    DataPostState.pick_whatsapp.fn(state, vm.NONE)
+    fake.snaps[_T] = _snap(phones=((_SECOND, "+57 311 2"),))
+    await _enter(state, "/contacto", "reload")
+    assert state.whatsapp == vm.NONE and state.reason == ""
+
+
+async def test_retry_opens_the_first_step_of_the_datum_on_screen(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "/contacto")
+    DataPostState.next_step.fn(state)
+    snap = fake.snaps.pop(_T)
+    with pytest.raises(KeyError):
+        fake.load(_T)
+    await _enter(state, "/menu")
+    assert state.load_error == vm.LOAD_FAILED
+    fake.snaps[_T] = snap
+    await _run(DataPostState.retry_load.fn(state))
+    assert state.datum == "menu" and state.step == 1 and state.loaded
+
+
+# -- a result that arrives late ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("logged_out", [True, False])
+@pytest.mark.parametrize("failed", [True, False])
+async def test_a_late_publication_never_reaches_another_session(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, logged_out: bool, failed: bool
+) -> None:
+    fake.snaps[_OTHER] = _snap(address="Carrera 9")
+    state = _new()
+    await _enter(state, "/horario")
+
+    async def moved_while_drawing(call: Any, *args: Any) -> Any:
+        if call != fake.create:
+            return call(*args)
+        fake.tenant = _OTHER
+        if logged_out:
+            state.reset()
+            monkeypatch.setattr(module.asyncio, "to_thread", _now)
+            await _enter(state, "/horario", "next")
+        if failed:
+            return Unavailable("no_hours")
+        return TemplatePiece(uuid4(), created=True)
+
+    monkeypatch.setattr(module.asyncio, "to_thread", moved_while_drawing)
+    events = await _create(state)
+    assert "/drafts/" not in str(events) and state.error_code == "" and state.stories == []
+
+
+@pytest.mark.parametrize("call", ["load", "load_stale"])
+async def test_a_late_read_is_dropped(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    stale = StalePieces(hours=StaleCounts(week=1))
+    state = _new()
+
+    def late(_tenant: UUID) -> Any:
+        fake.tenant = _OTHER
+        return fake.snaps[_T] if call == "load" else stale
+
+    monkeypatch.setattr(module, call, late)
+    await _enter(state)
+    if call == "load":
+        assert not state.loaded and state.rows == []
+    else:
+        assert state.rows[0].stale.text == ""
+
+
+async def _now(call: Any, *args: Any) -> Any:
+    return call(*args)

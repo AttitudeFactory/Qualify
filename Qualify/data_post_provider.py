@@ -56,6 +56,10 @@ def _sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
     )
 
 
+def brand_of(tenant_id: UUID) -> UUID | None:
+    return default_brand_id(tenant_id)
+
+
 def load(tenant_id: UUID) -> vm.Snapshot:
     brand_id = _brand(tenant_id)
     if active_style(tenant_id=tenant_id, brand_id=brand_id) is None:
