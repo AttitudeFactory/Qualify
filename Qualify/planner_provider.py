@@ -163,6 +163,11 @@ class WeekData:
     season_notice: SeasonNoticeVM = field(default_factory=SeasonNoticeVM)
 
 
+def _about(post: PostSummary) -> str | None:
+    """What the publication is about: its data template, or its brief's content type."""
+    return f"data_template.{post.data_template}" if post.data_template else post.content_type
+
+
 def planner_error_message(exc: Exception) -> str:
     """Operator-facing Spanish for every refusal — what happened and what to do."""
     if isinstance(exc, PostNotSchedulable) and exc.reason:
@@ -599,7 +604,7 @@ def _card_input(
         ),
         category=post.category if post is not None else None,
         item_count=post.asset_count if post is not None else 0,
-        content_type=post.content_type if post is not None else None,
+        content_type=_about(post) if post is not None else None,
         approval=post.approval.value if post is not None else None,
         detail_href=post.detail_href if post is not None else "",
         tags=tuple(_tag_vm(t) for t in planned.tags),
@@ -1115,7 +1120,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         ),
         # m-25019224: an own upload has no content type that means anything to the owner
         content_type_label=(
-            content_type_label(post.content_type)
+            content_type_label(_about(post))
             if post is not None and post.content_kind != OWN_MEDIA_KIND
             else ""
         ),

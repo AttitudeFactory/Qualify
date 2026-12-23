@@ -1,63 +1,3 @@
-<!-- reflex managed begin (do not edit inside this block; add custom content outside the markers) -->
-# Agents
-
-This project uses the **Reflex agent skills** — up-to-date knowledge for building full-stack Python web apps with [Reflex](https://reflex.dev). Install them first, then use them as described below.
-
-## Installing the Skills
-
-Before working on this project, make sure the Reflex skills are available to you.
-
-### Claude Code
-
-If the skills are not already available, install them yourself by running these shell commands:
-
-```bash
-claude plugin marketplace add reflex-dev/agent-skills
-claude plugin install reflex@reflex-agent-skills
-```
-
-Newly installed plugins load on the next session. After installing, tell the user to restart the session so the skills auto-load; until then, read the skill files directly from `~/.claude/plugins/` when you need them.
-
-### Other agents (Cursor, OpenCode, Codex, Pi)
-
-```
-npx skills add reflex-dev/agent-skills
-```
-
-Or clone https://github.com/reflex-dev/agent-skills and copy the `skills/` folders into your agent's skill directory (see the repo README for paths).
-
-### Verifying
-
-Before writing or editing any Reflex code, confirm these three skills are available: `reflex-docs`, `setup-python-env`, and `reflex-process-management`. If they are not, STOP and run the install step above — do not proceed without them.
-
-## Using the Skills
-
-### Reflex documentation
-
-For anything about Reflex APIs — components, state management, events, styling, database, routing, authentication — use the **reflex-docs** skill rather than relying on memory. It carries current, version-accurate docs.
-
-### Initializing a new Reflex project
-
-When starting a new Reflex project or setting up a development environment, you **must** follow the **setup-python-env** skill before doing anything else.
-
-Do not skip any steps. Do not assume a virtual environment or Reflex is already available — always verify first by following the skill's instructions in order.
-
-After the environment is ready and Reflex is installed, run:
-
-```bash
-reflex init
-```
-
-Then proceed with the user's request.
-
-### Managing a Reflex process
-
-When you need to compile, run, reload, or debug a Reflex application, follow the **reflex-process-management** skill for the correct sequence and error investigation steps.
-<!-- reflex managed end -->
-
-> In this repo the Reflex app already exists (`rxconfig.py`, `Qualify/`): never run `reflex init`.
-> Local setup is under «Commands» below.
-
 # CLAUDE.md
 
 Guidance for Claude Code in this repository. **Kept short on purpose** (Anthropic recommends
@@ -91,12 +31,13 @@ module by module, the signed decisions and the house rules.
     under 200 lines) of a file the main thread is about to edit or review stays in the main
     thread — sending it to an agent costs more than it saves. Anything wider goes to `lector`.
     The same holds for a one-line config or doc edit (`qualify-lead` §1).
+- **Code review → `revisor`** (read-only), never `general-purpose`: it runs `review-agent` with a
+  fraction of the starting context.
 - **Subagents** (`.claude/agents/`, each preloads its `qualify-*` skills): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
   research, mockups, and the mandatory local suggestions-only review before opening any PR
-  that is not documentation-only, see `qualify-docs-pr`).
-  Ownership map: `docs/equipo-agentes.md`.
+  that is not documentation-only, see `qualify-docs-pr`). Ownership map: `docs/equipo-agentes.md`.
 - **Squads** are skills the founder triggers: `/qualify-team-dev`, `/qualify-team-po`,
   `/qualify-team-research`. Agent teams (experimental) are off.
 - **Every change ships as a PR with its Meegle ticket; agents may merge it with `just merge <pr>`
@@ -132,7 +73,7 @@ module by module, the signed decisions and the house rules.
 |---|---|
 | `Qualify/` | Reflex app (the screens clients use); design system in `Qualify/ui/`, rules in `docs/design-system.md` |
 | `packages/api/` | `qualify_api` — the modular-monolith backend (connections, publishing, planner, inbox, intent, conversations, whatsapp, creative, catalog, auth, meegle…) |
-| `packages/shared/` | The only sanctioned DB doors (`tenant_session`, `admin_session`, `credential_session`, `webhook_session`, `webhook_worker_session`) + R2 |
+| `packages/shared/` | The only sanctioned DB doors, nine (table in `.claude/rules/arquitectura.md`) + R2 |
 | `packages/creative/`, `packages/render/` | Generation providers and pricing; the Remotion render service (the repo's one Node runtime) |
 | `packages/models/`, `packages/scraper/` | Multimodal model wrappers and scrapers — libraries/spikes, not a running pipeline |
 | `migrations/postgres/` | Alembic — the whole schema, with RLS |
@@ -149,20 +90,35 @@ just test-db    # tests that need the compose Postgres/Redis
 just merge <pr> # the merge gate — refuses unless CI is green and migrations sit on main's head
 ```
 
-Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--tenant <uuid>`.
+Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--tenant <uuid>`;
+`consumption-*`, `webhook-*` and `reel-analysis-*` have no such flag and are not limited to one tenant.
 
 ## Hard rules
 
-- **Tenant isolation:** every table has `tenant_id` + RLS with the
-  `NULLIF(current_setting('app.tenant_id', true), '')::uuid` policy; DB access only through
-  the `qualify_shared.db` doors.
-- **One Postgres** for transactional and analytical data (ADR 31); no new datastore, runtime or
-  vendor without an options table and the founder's decision.
-- **Provenance** on every derived row (source id + model/prompt/pipeline version); a row the
-  owner approves one by one before it is saved counts as manual input (exception of 2026-11-04,
-  `docs/arquitectura.md` §1.6); **idempotency** on every outbox, webhook and worker.
-- **Assisted, never autonomous** for anything sent or published; no TikTok scheduled publishing.
+Rules for every developer, person or agent: **`docs/reglas-desarrollo.md`**. Detail for `packages/` and
+`migrations/`: `.claude/rules/arquitectura.md` (loads when a file there is read; open it first to plan).
+
+- **Tenant isolation:** every table about a business has `tenant_id` + RLS (`qualify-migration`);
+  a global table says why in its migration; DB access only through the `qualify_shared.db` doors.
+- **A capability is a service in `qualify_api` first**; screen, HTTP route and CLI are thin adapters.
+- **One Postgres** (ADR 31); no new datastore, runtime or vendor without an options table and the founder's decision.
+- **Provenance** on every derived row (source id + model/prompt/pipeline version), except one the owner
+  approves one by one before it is saved (`docs/arquitectura.md` §1.6); **idempotency** on every outbox, webhook and worker.
+- **Assisted, never autonomous** for anything sent or published: a person approves what a model writes
+  (ADR 21c); no TikTok scheduled publishing.
 - **Buy commodity, build the core.** Raw scrape payloads are kept so data can be re-parsed.
+
+## Reflex code
+
+Before editing Reflex code, load `reflex-docs`, `setup-python-env` and `reflex-process-management`;
+if one is missing, stop and follow `.claude/rules/reflex.md`. Never run `reflex init` here.
+
+## Compact instructions
+
+When compacting, keep: the user's request and every decision or correction they gave, in their
+words; the ticket id, branch, worktree path and PR; files changed and why; checks run with their
+verdict, and what was not verified; running subagents and what each one owes; the next step.
+Drop: file contents, logs, screenshots, search output and discarded options.
 
 ## Conventions
 
@@ -175,9 +131,8 @@ Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--t
 
 ## graphify
 
-A knowledge graph of the repo (god nodes, communities, cross-file relationships) lives at
-graphify-out/. **CI builds it from `main`** (`code-graph.yml`, 3×/day) and a SessionStart
-hook syncs it to every clone and links it into each worktree.
+A knowledge graph of the repo lives at graphify-out/. **CI builds it from `main`** (`code-graph.yml`,
+3×/day) and a SessionStart hook syncs it to every clone and links it into each worktree.
 
 Rules:
 - For codebase questions, first run `graphify query "<question>"`. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.

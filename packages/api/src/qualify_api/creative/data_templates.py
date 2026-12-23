@@ -12,12 +12,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cache
 from importlib import resources
-from typing import Any
+from typing import Any, Protocol
+from uuid import UUID
 
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.layer_spec import InfoKind, catalog
@@ -35,9 +37,16 @@ FORMATS = ("4:5", "9:16")
 class Template(StrEnum):
     LOCATION = "location"
     HOURS = "hours"
+    PAYMENTS = "payments"
+    CONTACT = "contact"
 
 
-TITLES = {Template.LOCATION: "Dónde estamos", Template.HOURS: "Nuestro horario"}
+TITLES = {
+    Template.LOCATION: "Dónde estamos",
+    Template.HOURS: "Nuestro horario",
+    Template.PAYMENTS: "Formas de pago",
+    Template.CONTACT: "Contacto",
+}
 
 #: Why a template cannot be made, in the owner's words (`qualify-copy-es`).
 REFUSALS = {
@@ -53,6 +62,26 @@ REFUSALS = {
     "hours_too_long": "Tu horario tiene muchos turnos distintos y no cabe en una publicación. "
     "Revisa en «Datos de tu negocio» que esté bien escrito. Si lo está, compártelo en el texto "
     "de una publicación.",
+    "no_payments": "Agrega una forma de pago en «Datos de tu negocio» para crear esta publicación.",
+    "payment_name": "El nombre «{name}» parece tener un número, un correo o un enlace, y lo "
+    "vería todo el mundo. En «Datos de tu negocio» deja solo el nombre, por ejemplo «Nequi», y "
+    "vuelve a crearla.",
+    "payments_too_long": "Tus formas de pago no caben en una sola imagen. Escríbelas en el "
+    "texto de una publicación.",
+    "payments_symbol": "El nombre de una forma de pago tiene un símbolo que tu tipo de letra "
+    "no puede mostrar. Quítalo en «Datos de tu negocio» y vuelve a crearla.",
+    "no_contact": "Conecta tu WhatsApp o tu Instagram en «Tus redes», o agrega tu página web en "
+    "«Datos de tu negocio», para crear esta publicación.",
+    "contact_choose": "Elige qué datos quieres mostrar en la publicación: tu WhatsApp, tu "
+    "Instagram o tu página web.",
+    "contact_gone": "Uno de los datos que elegiste ya no está disponible. Revisa tus datos y "
+    "vuelve a crear la publicación.",
+    "contact_too_long": "Tu página web es muy larga para esta publicación. Revisa en «Datos de "
+    "tu negocio» que esté bien escrita. Si lo está, compártela en el texto de una publicación.",
+    "contact_symbol_website": "Tu página web tiene un símbolo que tu tipo de letra no puede "
+    "mostrar. Compártela en el texto de una publicación.",
+    "contact_symbol_instagram": "Tu usuario de Instagram tiene un símbolo que tu tipo de letra "
+    "no puede mostrar. Compártelo en el texto de una publicación.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
 }
 
@@ -120,9 +149,14 @@ CLOSED = "Cerrado"
 
 
 @dataclass(frozen=True)
-class HoursRow:
-    days: str  # «Lunes a viernes»
-    hours: tuple[str, ...]  # one range each, or «Cerrado»
+class Row:
+    """A group of the piece: «Lunes a viernes» and its ranges, or a currency and the ways of
+    paying in it."""
+
+    label: str
+    lines: tuple[str, ...]
+    #: whether its lines may go on in a second column
+    splits: bool = field(default=False, compare=False)
 
 
 def _held(text: str) -> str:
@@ -130,7 +164,7 @@ def _held(text: str) -> str:
     return text.replace(" a ", f"{_NBSP}a{_NBSP}").replace(" y ", f" y{_NBSP}")
 
 
-def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tuple[HoursRow, ...]:
+def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tuple[Row, ...]:
     """The saved week: the days with the same hours together, then the closed ones (the days
     the owner left unmarked, which the screen told them count as closed). No hours, no rows."""
     groups = hours_groups(shifts)
@@ -146,41 +180,254 @@ def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tu
                 for t in (opens, closes)
             )
             ranges.append(_capital(f"{start}{_NBSP}a{_NBSP}{end}"))
-        rows.append(HoursRow(_capital(days_text(group.days)), tuple(ranges)))
+        rows.append(Row(_capital(days_text(group.days)), tuple(ranges)))
     closed = [d for d in range(1, 8) if not any(d in g.days for g in groups)]
     if rows and closed:
-        rows.append(HoursRow(_capital(days_text(closed)), (CLOSED,)))
+        rows.append(Row(_capital(days_text(closed)), (CLOSED,)))
     return tuple(rows)
+
+
+#: No currency set, when other methods have one.
+OTHER_METHODS = "También aceptamos"
+PAY_ON_DELIVERY = "al recibir"
+#: A column's stack holds 8 items, a label and its lines each group.
+_COLUMN_ROWS = 4
+#: What a payment link, an e-mail or a key looks like, whatever its domain: a dot with no
+#: spaces joining two words, one of them of two or more («S.A.» and «C.A.» are not).
+_DOTTED = re.compile(r"[^\W_]{2}\.[^\W_]|[^\W_]\.[^\W_]{2}")
+_ALL_HOURS = re.compile(r"(?<!\w)24/7(?!\w)")
+#: «Visa/Mastercard»: a bar between two words of letters.
+_BETWEEN_WORDS = re.compile(r"[^\W\d_] */ *(?=[^\W\d_])")
+#: What passes for a dot or an «@»: other scripts' stops, «(at)», «[.]», a dot spaced out.
+_STOPS = re.compile(r"[\u3002\uff61\u2024\ufe52]|[\[(] *\. *[\])]|(?<=\w)[·∙⋅•](?=\w)")
+_AT = re.compile(r"[\[({] *at *[\])}]", re.IGNORECASE)
+_SPACED_DOT = re.compile(r"\s+\.\s*")
+_SPOKEN_NUMBERS = frozenset(
+    "cero uno un una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce "
+    "quince dieciseis diecisiete dieciocho diecinueve veinte veintiun veintiuno veintidos "
+    "veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve treinta "
+    "cuarenta cincuenta sesenta setenta ochenta noventa cien ciento mil".split()
+)
+_SPOKEN_IN_A_ROW = 4
+
+
+class Method(Protocol):
+    name: str
+    currency: str
+    pay_on_delivery: bool
+
+
+def printable_name(name: str) -> bool:
+    """Whether a method's name, as it would be printed, holds no account, phone, payment key
+    nor link: judged by its shape. Refused whole, never cut."""
+    plain = unicodedata.normalize("NFKC", name)
+    plain = "".join(c for c in plain if unicodedata.category(c) != "Cf")
+    plain = _SPACED_DOT.sub(".", _AT.sub("@", _STOPS.sub(".", plain)))
+    bare = "".join(
+        c for c in unicodedata.normalize("NFD", plain.casefold()) if not unicodedata.combining(c)
+    )
+    if not any(c.isalnum() for c in plain) or "@" in plain or _DOTTED.search(plain):
+        return False
+    slashed = _ALL_HOURS.sub("", bare)
+    if "/" in slashed and (
+        len(_BETWEEN_WORDS.findall(slashed)) != slashed.count("/")
+        or "." in slashed
+        or any(c.isnumeric() for c in slashed)
+    ):
+        return False
+    if sum(unicodedata.numeric(c, None) is not None for c in plain) >= 6:
+        return False
+    run = 0
+    for word in re.findall(r"[a-z]+", bare):
+        if word == "arroba":
+            return False
+        if word != "y":  # «treinta y uno»
+            run = run + 1 if word in _SPOKEN_NUMBERS else 0
+        if run >= _SPOKEN_IN_A_ROW:
+            return False
+    return True
+
+
+#: The currencies a heading names; any other value is no currency.
+_HEADINGS = {
+    "COP": "En pesos",
+    "UYU": "En pesos",
+    "USD": "En dólares",
+    "VES": "En bolívares",
+    "EUR": "En euros",
+    "USDT": "En USDT",
+}
+#: With both kinds of pesos, each by its full name.
+_BOTH_PESOS = {"COP": "En pesos colombianos", "UYU": "En pesos uruguayos"}
+_SAYS_WHEN = re.compile(r"al recibir|contra ?entrega", re.IGNORECASE)
+
+
+def payment_rows(methods: Sequence[Method], home: str = "") -> tuple[Row, ...]:
+    """The methods the business offers, in its order, one group per currency; those without
+    one last. Only the name, the currency and «al recibir». With no other currency than the
+    business's own (`home`) it is one list, with no heading."""
+    groups: dict[str, list[str]] = {}
+    listed: list[str] = []
+    for method in methods:
+        name = method.name
+        if method.pay_on_delivery and not _SAYS_WHEN.search(name):
+            name = f"{name} {PAY_ON_DELIVERY.replace(' ', _NBSP)}"
+        listed.append(name)
+        groups.setdefault(method.currency if method.currency in _HEADINGS else "", []).append(name)
+    if listed and groups.keys() <= {home, ""}:
+        return (Row("", tuple(listed), splits=True),)
+    rest = groups.pop("", None)
+    both = _BOTH_PESOS.keys() <= groups.keys()
+    headings = {**_HEADINGS, **(_BOTH_PESOS if both else {})}
+    rows = [Row(headings[code], tuple(lines), splits=True) for code, lines in groups.items()]
+    if rest:
+        rows.append(Row(OTHER_METHODS if rows else "", tuple(rest), splits=True))
+    return tuple(rows)
+
+
+def payments_value(rows: Sequence[Row]) -> str | None:
+    """What the piece prints, as one comparable value (`business_info.stale`)."""
+    text = " / ".join(f"{row.label}: {', '.join(row.lines)}" for row in rows)
+    return text.replace(_NBSP, " ") or None
+
+
+#: What the render reads as markup: a value holding one of these would not print as saved.
+_MARKUP = re.compile(r"\[\[.+\]\]|\*\*.+\*\*|__.+__|[<>|]")
+
+
+def printable_value(value: str) -> bool:
+    return not _MARKUP.search(value)
+
+
+@dataclass(frozen=True)
+class ContactChoice:
+    """What the owner chose to show in one «Contacto»: nothing is printed for being connected."""
+
+    #: the WhatsApp number's row, and the Instagram connection
+    whatsapp: UUID | None = None
+    instagram: UUID | None = None
+    website: bool = False
+
+    def __bool__(self) -> bool:
+        return bool(self.whatsapp or self.instagram or self.website)
+
+    def as_params(self) -> dict[str, Any]:
+        return {
+            "whatsapp": str(self.whatsapp) if self.whatsapp else None,
+            "instagram": str(self.instagram) if self.instagram else None,
+            "website": self.website,
+        }
+
+
+def phone_number(display: str, internal_id: str) -> str:
+    """The number as saved if it reads as one (country code, 8 to 15 digits) and is not the
+    connection's internal id, which is stored there when Meta sends none; else ""."""
+    text = display.strip()
+    digits = re.sub(r"\D", "", text)
+    if not re.fullmatch(r"\+[\d ()\-]+", text) or not 8 <= len(digits) <= 15:
+        return ""
+    return "" if digits == re.sub(r"\D", "", internal_id) else text
+
+
+def contact_rows(phone: str, instagram: str, website: str) -> tuple[Row, ...]:
+    """Only what exists, each as saved; the website is kept short already (`clean_website`)."""
+    saved = (
+        ("WhatsApp", phone),
+        ("Instagram", f"@{instagram}" if instagram else ""),
+        ("Página web", website),
+    )
+    return tuple(Row(label, (value,)) for label, value in saved if value)
+
+
+def contact_blocks(phone: str, instagram: str, website: str) -> list[dict[str, str]]:
+    """The same as info blocks, one per datum (`business_info.stale`). «website» is no
+    `InfoKind`: the AI's layers offer the model every one of those."""
+    blocks = [
+        {"kind": InfoKind.CONTACT.value, "label": "WhatsApp", "value": phone},
+        {
+            "kind": InfoKind.CONTACT.value,
+            "label": "Instagram",
+            "value": f"@{instagram}" if instagram else "",
+        },
+        {"kind": "website", "label": "Página web", "value": website},
+    ]
+    return [block for block in blocks if block["value"]]
 
 
 def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _lines(rows: Sequence[HoursRow]) -> int:
-    return sum(1 + len(row.hours) for row in rows)
+def _lines(rows: Sequence[Row]) -> int:
+    return sum(1 + len(row.lines) for row in rows)
 
 
-def columns(rows: Sequence[HoursRow], *, two: bool = False) -> tuple[tuple[HoursRow, ...], ...]:
+def _splittable(rows: Sequence[Row]) -> bool:
+    return len(rows) == 1 and rows[0].splits and len(rows[0].lines) > 1
+
+
+def columns(rows: Sequence[Row], *, two: bool = False) -> tuple[tuple[Row, ...], ...]:
     """One column, or the two whose longer one is the shortest, in the same order. `two`
     splits a short week too."""
-    if (_lines(rows) <= _ONE_COLUMN_LINES and not two) or len(rows) < 2:
+    fits = _lines(rows) <= _ONE_COLUMN_LINES and len(rows) <= _COLUMN_ROWS
+    if fits and not two:
         return (tuple(rows),)
-    at = min(range(1, len(rows)), key=lambda n: (max(_lines(rows[:n]), _lines(rows[n:])), -n))
+    if len(rows) < 2:
+        if not _splittable(rows):
+            return (tuple(rows),)
+        [row] = rows  # one long list goes on in the second column
+        half = (len(row.lines) + 1) // 2
+        return (
+            (Row(row.label, row.lines[:half], splits=True),),
+            (Row("", row.lines[half:], splits=True),),
+        )
+    cuts = range(max(1, len(rows) - _COLUMN_ROWS), min(len(rows), _COLUMN_ROWS + 1))
+    at = min(cuts, key=lambda n: (max(_lines(rows[:n]), _lines(rows[n:])), -n))
     return (tuple(rows[:at]), tuple(rows[at:]))
+
+
+#: Sizes of «Contacto», px: the label of each datum, and its value's (least, most). The number
+#: is read first; a value is never smaller than its label.
+_CONTACT_LABEL = 36
+_CONTACT_VALUE = {"WhatsApp": (56, 96)}
+_CONTACT_OTHER = (36, 72)
+#: The ceilings tried, from the most.
+CONTACT_SIZES = (96, 80, 72, 60, 52, 46, 1)
+
+
+def _by_datum(recipe: dict[str, Any], rows: Sequence[Row]) -> dict[str, Any]:
+    """The recipe with a stack per datum, sharing the room of the one it has for them: each
+    grows and shrinks on its own, so a long web page never makes the number small."""
+    [stack] = _blocks_with(recipe, "body")
+    label, value = stack["items"]
+    x, y, w, h = stack["box"]
+    stacks = []
+    for n, row in enumerate(rows):
+        least, most = _CONTACT_VALUE.get(row.label, _CONTACT_OTHER)
+        slot = f"{Template.CONTACT.value}."
+        first = {k: v for k, v in label.items() if k != "grow_to"}
+        first.update(slot=f"{slot}days{n}", size=_CONTACT_LABEL, space_before=0)
+        datum = {**value, "slot": f"{slot}time{n}", "size": least, "grow_to": most}
+        box = [x, round(y + n * h / len(rows), 4), w, round(h / len(rows), 4)]
+        stacks.append({**stack, "box": box, "items": [first, datum]})
+    at = recipe["blocks"].index(stack)
+    recipe["blocks"][at : at + 1] = stacks
+    return recipe
 
 
 def _recipe(
     template: Template,
     fmt: str,
-    rows: Sequence[HoursRow],
+    rows: Sequence[Row],
     two: bool = False,
     dense: bool = False,
 ) -> dict[str, Any]:
     """The system recipe of this data, at its own sizes: for the hours, a column's pair of
     items (days, hours) once per group of days."""
-    name = template.value
-    split = columns(rows, two=two or dense) if template is Template.HOURS else ()
+    contact = template is Template.CONTACT
+    split = (tuple(rows),) if contact else columns(rows, two=two or dense) if rows else ()
+    # «Formas de pago» is the same layout of rows as the hours, with its own icon and slots
+    name = Template.HOURS.value if rows else template.value
     if len(split) == 1 and len(rows) == 1:
         name = "hours_clock"  # the clock only where one group of days leaves it room
     elif len(split) == 2:
@@ -189,6 +436,15 @@ def _recipe(
     recipe = json.loads(json.dumps(_recipes()[name][fmt]))
     if not split:
         return recipe
+    icons = {Template.PAYMENTS: "card", Template.CONTACT: "chat"}
+    for block in recipe["blocks"]:
+        if block["type"] == "icon_feature" and template in icons:
+            block["icon"] = icons[template]
+        for item in block.get("items", ()):
+            if item.get("slot", "").startswith(f"{Template.HOURS.value}."):
+                item["slot"] = item["slot"].replace(Template.HOURS.value, template.value, 1)
+    if contact:
+        return _by_datum(recipe, rows)
     stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
     n = 0
     for block, column in zip(stacks, split, strict=True):
@@ -196,23 +452,24 @@ def _recipe(
         block["items"] = []
         for row in column:
             first = {"space_before": 0} if not block["items"] else {}
-            block["items"].append({**days, "slot": f"hours.days{n}", **first})
-            block["items"].append({**hours, "slot": f"hours.time{n}"})
+            block["items"].append({**days, "slot": f"{template.value}.days{n}", **first})
+            value = {**hours, "slot": f"{template.value}.time{n}"}
+            block["items"].append(value)
             n += 1
     return recipe
 
 
-def fit_hours[Drawn](
+def fit_rows[Drawn](
     name: str,
     draw: Callable[[Fit, bool], tuple[Drawn, str | None, bool]],
-    rows: Sequence[HoursRow],
+    rows: Sequence[Row],
 ) -> tuple[Fit, Drawn, str | None]:
     """`fit_drawing` for the hours, giving up only what would otherwise refuse the piece:
     first the no-break spaces; then one column for two, for the faces that draw large; and
     last the airy recipe for the dense one."""
     natural = columns(rows)
     levels = [(False, False)]
-    if len(rows) > 1:
+    if len(rows) > 1 or _splittable(rows):
         if len(natural) == 1:
             levels.append((True, False))
         if max(map(_lines, natural)) <= _COLUMN_LINES or len(natural) == 1:
@@ -234,23 +491,34 @@ def fit_hours[Drawn](
     return fit, drawn, problem
 
 
-def hours_content(
-    rows: Sequence[HoursRow], logo: str | None, name: str = "", *, tied: bool = True
+def rows_content(
+    template: Template,
+    rows: Sequence[Row],
+    logo: str | None,
+    name: str = "",
+    *,
+    tied: bool = True,
 ) -> dict[str, Any]:
-    """The slot data of «Horarios». `tied` holds «7 a. m.», each range and «lunes a viernes»
-    on one line."""
+    """The slot data of a template made of rows. `tied` holds «7 a. m.», each range and
+    «lunes a viernes» on one line."""
     content: dict[str, Any] = {"brand": {"logo": logo}} if logo else {}
     week: dict[str, str] = {
-        "title": TITLES[Template.HOURS],
+        "title": TITLES[template],
         **({"place": name} if name else {}),
     }
     for n, row in enumerate(row for column in columns(rows) for row in column):
-        days, hours = _held(row.days), "\n".join(row.hours)
+        days, hours = _held(row.label), "\n".join(row.lines)
+        if template is Template.CONTACT and "__" not in hours:
+            hours = f"__{hours}__"  # a number, a user or an address never breaks in two
+        if template is Template.PAYMENTS and tied:  # each name on its line, while it fits
+            hours = "\n".join(f"__{line}__" for line in row.lines)
         if not tied:
             # «a. m.» and «p. m.» are one word: those never part
             days, hours = (re.sub(rf"(?<![ap]\.){_NBSP}", " ", x) for x in (days, hours))
-        week[f"days{n}"], week[f"time{n}"] = f"**{days}**", hours
-    content[Template.HOURS.value] = week
+        if days:  # a single group with no currency has no heading
+            week[f"days{n}"] = f"**{days}**"
+        week[f"time{n}"] = hours
+    content[template.value] = week
     return content
 
 
@@ -280,8 +548,13 @@ def _by_column(
     for text in texts:
         if text.item == "body":
             middle = text.box[0] + text.box[2] / 2
+            level = text.box[1] + text.box[3] / 2
             column = min(
-                range(len(rooms)), key=lambda n: abs(rooms[n][0] + rooms[n][2] / 2 - middle)
+                range(len(rooms)),
+                key=lambda n: (
+                    abs(rooms[n][0] + rooms[n][2] / 2 - middle)
+                    + abs(rooms[n][1] + rooms[n][3] / 2 - level)
+                ),
             )
             held[column].append(text)
     return rooms, held
@@ -352,6 +625,55 @@ def centred(document: Mapping[str, Any], report: PieceReport, fmt: str) -> dict[
     return {**document, "recipes": {name: recipe}}
 
 
+#: How much each column gives up on its inner side, of the canvas's width: it leaves 56 px
+#: between the two.
+_AIR = 0.016
+
+
+def spread(document: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The same drawing with more air between its two columns. `None` with one column.
+    Whoever draws it keeps it only if no letter got smaller."""
+    [(name, recipe)] = document["recipes"].items()
+    recipe = json.loads(json.dumps(recipe))
+    stacks = _blocks_with(recipe, "body")
+    if len(stacks) != 2:
+        return None
+    left, right = sorted(stacks, key=lambda block: block["box"][0])
+    left["box"][2] = round(left["box"][2] - _AIR, 4)
+    right["box"][0] = round(right["box"][0] + _AIR, 4)
+    right["box"][2] = round(right["box"][2] - _AIR, 4)
+    return {**document, "recipes": {name: recipe}}
+
+
+def even_gaps(document: Mapping[str, Any], report: PieceReport, fmt: str) -> dict[str, Any] | None:
+    """«Contacto» with the same air above each datum, the first one's to the business's name
+    included: the stacks move within what they already take. `None` with one datum."""
+    [(name, recipe)] = document["recipes"].items()
+    recipe = json.loads(json.dumps(recipe))
+    stacks = _blocks_with(recipe, "body")
+    if report.layout is None or len(stacks) < 2:
+        return None
+    _, held = _by_column(report.layout.texts, fmt, recipe)
+    if not all(held):
+        return None
+    spans = [
+        (min(t.box[1] for t in texts), max(t.box[1] + t.box[3] for t in texts)) for texts in held
+    ]
+    above = [t.box[1] + t.box[3] for t in report.layout.texts if t.item == "note"]
+    start = max(above) if above else spans[0][1]  # without the name, the first datum stays
+    moving = list(zip(stacks, spans, strict=True))[0 if above else 1 :]
+    gap = (spans[-1][1] - start - sum(bottom - top for _, (top, bottom) in moving)) / len(moving)
+    if gap <= 0:
+        return None
+    height = _CANVAS[fmt][1]
+    for block, (top, bottom) in moving:
+        x, y, w, h = block["box"]
+        y += (start + gap - top) / height
+        block["box"] = [x, round(y, 4), w, round(min(h, 1.0 - y), 4)]
+        start += gap + bottom - top
+    return {**document, "recipes": {name: recipe}}
+
+
 def layout_problem(
     report: PieceReport, fmt: str, recipe: Mapping[str, Any] | None = None
 ) -> str | None:
@@ -380,8 +702,15 @@ def layout_problem(
     )
     if any(t.cut > 0 or t.px < least - 0.5 for t in datum) or (shrunk and full):
         return "too_long"
-    if shrunk:
-        return "not_drawn"
+    contact = any(
+        item.get("slot", "").startswith(f"{Template.CONTACT.value}.")
+        for block in recipe["blocks"]
+        for item in block.get("items", ())
+    )
+    if shrunk:  # «Contacto»'s small stacks shrink from a ceiling too high for the face
+        return "too_long" if contact else "not_drawn"
+    if contact and any(t.box[3] > 2 * t.px for t in datum):
+        return "too_long"  # each of its values reads on one line or not at all
     for text in layout.texts:
         x, y, w, h = text.box
         if text.cut > 0 or x < 0 or y < 0 or x + w > width or y + h > height:
@@ -417,10 +746,12 @@ class Unavailable:
     """Nothing was made. `code` is stable, `text` is what the owner reads."""
 
     code: str
+    #: what the text names; out of `repr`, so it never reaches a log
+    name: str = field(default="", repr=False)
 
     @property
     def text(self) -> str:
-        return REFUSALS[self.code]
+        return REFUSALS[self.code].format(name=self.name)
 
 
 @cache
@@ -509,7 +840,7 @@ def styled_document(
     template: Template,
     fmt: str,
     fit: Fit = Fit(),
-    rows: Sequence[HoursRow] = (),
+    rows: Sequence[Row] = (),
 ) -> dict[str, Any]:
     """The brand's drawable document with the template's recipe as its only one: the style
     keeps its look, and nothing of its own recipes or fixed phrases reaches the piece.
@@ -552,6 +883,12 @@ def info_blocks(address: str) -> list[dict[str, str]]:
     (`business_info.stale`) compares."""
     label = catalog()["info_blocks"][InfoKind.LOCATION.value]["label"]
     return [{"kind": InfoKind.LOCATION.value, "label": label, "value": address}]
+
+
+def payment_blocks(value: str) -> list[dict[str, str]]:
+    """The same for the ways of paying, as `payments_value` writes them."""
+    label = catalog()["info_blocks"][InfoKind.PAYMENT.value]["label"]
+    return [{"kind": InfoKind.PAYMENT.value, "label": label, "value": value}]
 
 
 def hours_blocks(hours: str) -> list[dict[str, str]]:

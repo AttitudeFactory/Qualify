@@ -388,10 +388,20 @@ def category_label(category: str | None, item_count: int = 0) -> str:
     return _CATEGORY_LABEL.get(category, category.replace("_", " ").capitalize())
 
 
+#: m-25042561: a publication drawn from saved data is named by its template.
+DATA_TEMPLATE_LABELS: dict[str, str] = {
+    "data_template.location": "Ubicación",
+    "data_template.hours": "Horarios",
+    "data_template.payments": "Formas de pago",
+    "data_template.contact": "Contacto",
+}
+
+
 def content_type_label(content_type: str | None) -> str:
     """The content type in the owner's words (`creative_vm.CONTENT_TYPE_LABELS`); "" for
     none or one without a Spanish word — never the raw value («product»)."""
-    return CONTENT_TYPE_LABELS.get(content_type or "", "")
+    value = content_type or ""
+    return CONTENT_TYPE_LABELS.get(value) or DATA_TEMPLATE_LABELS.get(value, "")
 
 
 def week_label(monday: date) -> str:

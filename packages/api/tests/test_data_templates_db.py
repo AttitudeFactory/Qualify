@@ -21,14 +21,22 @@ from sqlalchemy import select, text
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
 from qualify_api.business_info.hours import Shift
 from qualify_api.business_info.stale import StaleCounts, StalePieces, stale_pieces
+from qualify_api.connections.models import SocialConnection
 from qualify_api.creative import data_template_piece as making
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative import models as orm
 from qualify_api.creative.data_template_piece import TemplatePiece, make_template
-from qualify_api.creative.data_templates import REFUSALS, Template, Unavailable
+from qualify_api.creative.data_templates import (
+    REFUSALS,
+    ContactChoice,
+    Template,
+    Unavailable,
+)
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.service import TemplatePieceLocked
+from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
 
+from .test_business_info_stale_db import _connection
 from .test_creative_media_byteplus import MemoryStore
 from .test_piece_style_db import _layers, _use, _version
 from .test_text_edit import Composer
@@ -96,6 +104,7 @@ def _make(
     fmt: str = "4:5",
     key: UUID | None = None,
     template: Template = Template.LOCATION,
+    contact: ContactChoice | None = None,
 ) -> TemplatePiece | Unavailable:
     return make_template(
         tenant_id=w.tenant,
@@ -106,6 +115,7 @@ def _make(
         request_key=key or uuid4(),
         gate=ObjectGate(store),
         render=None,  # type: ignore[arg-type] - the composers are faked
+        contact=contact,
     )
 
 
@@ -409,3 +419,164 @@ def test_one_piece_is_never_drawn_more_than_the_limit(world, drawn, monkeypatch)
     monkeypatch.setattr(templates, "MAX_DRAWINGS", 3)
     assert _make(w, store, template=Template.HOURS) == Unavailable("hours_too_long")
     assert len(drawn) <= 3 and not store.objects
+
+
+def _pays(w: Business, name: str, *, active: bool = True, position: int = 0) -> UUID:
+    with tenant_session(w.tenant) as session:
+        row = BrandPaymentMethod(
+            tenant_id=w.tenant,
+            brand_id=w.brand,
+            name=name,
+            name_key=name.casefold(),
+            currency="COP",
+            instructions="Cuenta 123456789",
+            active=active,
+            position=position,
+        )
+        session.add(row)
+        session.flush()
+        return row.id
+
+
+def test_the_ways_of_paying_print_names_only_and_a_removed_one_is_noticed(
+    world,  # noqa: F811
+    drawn,
+) -> None:
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    assert _make(w, store, template=Template.PAYMENTS) == Unavailable("no_payments")
+    nequi = _pays(w, "Nequi")
+    for n in range(5):
+        _pays(w, f"Banco {n}", position=n + 1)
+    _pays(w, "Guardada", active=False, position=9)
+    made = _make(w, store, template=Template.PAYMENTS)
+    assert isinstance(made, TemplatePiece) and made.created
+    [request] = drawn
+    printed = str(request.content["payments"])
+    assert "Banco 4" in printed and "Guardada" not in printed and "123456789" not in printed
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    with tenant_session(w.tenant) as session:
+        session.delete(session.get(BrandPaymentMethod, nequi))
+    assert stale_pieces(w.tenant, w.brand) == StalePieces(payment=StaleCounts(pending=1))
+
+
+def test_a_name_with_an_account_refuses_the_piece_and_another_s_are_never_read(
+    world,  # noqa: F811
+    drawn,
+    caplog,
+) -> None:
+    a, b, store = world["a"], world["b"], MemoryObjectStore()
+    _styled(a)
+    _styled(b)
+    _pays(a, "Nequi 3001234567")
+    refused = _make(a, store, template=Template.PAYMENTS)
+    assert refused == Unavailable("payment_name", name="Nequi 3001234567")
+    assert "3001234567" not in caplog.text
+    assert _make(b, store, template=Template.PAYMENTS) == Unavailable("no_payments")
+    assert not drawn and not store.objects and _count(a, "content_drafts") == 0
+
+
+def _instagram(w: Business, number_connection: UUID) -> None:
+    with tenant_session(w.tenant) as session:
+        app = session.get(SocialConnection, number_connection).platform_app_id
+        session.add(
+            SocialConnection(
+                tenant_id=w.tenant,
+                brand_id=w.brand,
+                platform_app_id=app,
+                platform="instagram",
+                account_type="business",
+                external_account_id=f"ig-{uuid4()}",
+                external_username="mi.negocio",
+                linked_page_id="1",
+                granted_scopes=[],
+                status="active",
+                access_posture="development",
+                current_credential_version=1,
+                connected_by_user_id=w.user,
+            )
+        )
+
+
+def _number(w: Business, connection: UUID) -> None:
+    with tenant_session(w.tenant) as session:
+        session.add(
+            WhatsAppPhoneNumber(
+                connection_id=connection,
+                tenant_id=w.tenant,
+                brand_id=w.brand,
+                phone_number_id=str(connection.int)[:20],
+                waba_id=f"waba-{connection}",
+                display_phone_number="+57 300 000 0000",
+            )
+        )
+
+
+def test_the_contact_prints_what_was_chosen_and_a_change_is_noticed(world, drawn) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    web = ContactChoice(website=True)
+    assert _make(w, store, template=Template.CONTACT, contact=web) == Unavailable("no_contact")
+    info = BusinessInfoService(PostgresBusinessInfoRepository())
+    info.save_website(
+        tenant_id=w.tenant, brand_id=w.brand, website="https://MiNegocio.com/", user_id=w.user
+    )
+    assert _make(w, store, template=Template.CONTACT) == Unavailable("contact_choose")
+    assert not drawn and not store.objects
+    made = _make(w, store, template=Template.CONTACT, contact=web)
+    assert isinstance(made, TemplatePiece) and made.created
+    [request] = drawn
+    assert request.content["contact"]["time0"] == "__minegocio.com__"
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    info.save_website(tenant_id=w.tenant, brand_id=w.brand, website="otro.com", user_id=w.user)
+    assert stale_pieces(w.tenant, w.brand) == StalePieces(website=StaleCounts(pending=1))
+
+
+def _number_id(w: Business) -> UUID:
+    with tenant_session(w.tenant) as session:
+        return session.scalar(select(WhatsAppPhoneNumber.id))
+
+
+def _account_id(w: Business) -> UUID:
+    with tenant_session(w.tenant) as session:
+        return session.scalar(
+            select(SocialConnection.id).where(SocialConnection.external_username == "mi.negocio")
+        )
+
+
+def test_only_the_chosen_number_and_account_go_and_leaving_is_noticed(world, drawn) -> None:  # noqa: F811
+    w, other, store = world["a"], world["b"], MemoryObjectStore()
+    _styled(w)
+    _styled(other)
+    connection = _connection(w.tenant, w.brand, w.user)
+    _number(w, connection)
+    _instagram(w, connection)
+    number, account, key = _number_id(w), _account_id(w), uuid4()
+    only = ContactChoice(whatsapp=number)
+    made = _make(w, store, template=Template.CONTACT, contact=only, key=key)
+    assert isinstance(made, TemplatePiece) and made.created
+    [request] = drawn
+    printed = request.content["contact"]
+    assert "+57 300 000 0000" in printed["time0"] and "time1" not in printed
+    assert _make(w, store, template=Template.CONTACT, contact=only, key=key) == TemplatePiece(
+        made.draft_id, created=False
+    )
+    # the same click with another choice is another publication, and keeps its choice
+    both = ContactChoice(whatsapp=number, instagram=account)
+    second = _make(w, store, template=Template.CONTACT, contact=both, key=key)
+    assert isinstance(second, TemplatePiece) and second.draft_id != made.draft_id
+    with tenant_session(w.tenant) as session:
+        params = session.scalar(
+            text("SELECT params FROM image_assets WHERE draft_id = :id"), {"id": second.draft_id}
+        )
+    assert params["data_template"]["choice"] == both.as_params()
+    # another business's choice finds nothing of this one
+    assert _make(other, store, template=Template.CONTACT, contact=both) == Unavailable("no_contact")
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    with tenant_session(w.tenant) as session:
+        session.execute(
+            text("UPDATE social_connections SET status = 'revoked' WHERE id = :id"),
+            {"id": connection},
+        )
+    assert stale_pieces(w.tenant, w.brand).contact == StaleCounts(pending=2)
+    assert _make(w, store, template=Template.CONTACT, contact=only) == Unavailable("contact_gone")

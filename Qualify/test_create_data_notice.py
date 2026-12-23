@@ -152,8 +152,9 @@ def test_the_old_datum_notice() -> None:
 
 def test_what_a_layer_prints_and_where_the_piece_is() -> None:
     spec = {"info_blocks": [{"kind": "hours", "value": "a"}, {"kind": "payment", "value": "x"}]}
-    assert outdated_kinds([spec], hours="a", location=None) == set()
-    assert outdated_kinds([spec], hours=None, location=None) == {"hours"}
+    assert outdated_kinds([spec], hours="a", location=None, payment="x") == set()
+    assert outdated_kinds([spec], hours=None, location=None, payment="x") == {"hours"}
+    assert outdated_kinds([spec], hours="a", location=None) == {"payment"}  # all removed
     assert bucket("approved", {"published", "scheduled"}) == "week"
     assert bucket("approved", {"published"}) == ""
     assert bucket("approved", {"cancelled", "failed"}) == "approved"
