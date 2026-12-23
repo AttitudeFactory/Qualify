@@ -20,8 +20,11 @@ WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding
 OFFLINE = WORKFLOW["jobs"]["offline"]["strategy"]["matrix"]["shard"]
 DB = WORKFLOW["jobs"]["db"]["strategy"]["matrix"]["shard"]
 SHARDS = len(OFFLINE)
-#: (matrix, the weight its deal uses, the weights themselves)
-MODES = [(OFFLINE, "seconds", "SECONDS"), (DB, "db_seconds", "DB_SECONDS")]
+#: (matrix, the files it deals, the weight its deal uses, the weights themselves)
+MODES = [
+    (OFFLINE, "test_files", "seconds", "SECONDS"),
+    (DB, "db_test_files", "db_seconds", "DB_SECONDS"),
+]
 
 
 @pytest.fixture
@@ -30,49 +33,53 @@ def ci_shards(monkeypatch: pytest.MonkeyPatch) -> Any:
     return importlib.import_module("ci_shards")
 
 
-@pytest.mark.parametrize(("matrix", "weight", "weights"), MODES, ids=["offline", "db"])
+@pytest.mark.parametrize(("matrix", "source", "weight", "weights"), MODES, ids=["offline", "db"])
 def test_every_test_file_lands_in_exactly_one_shard(
-    ci_shards: Any, matrix: list[int], weight: str, weights: str
+    ci_shards: Any, matrix: list[int], source: str, weight: str, weights: str
 ) -> None:
-    files = ci_shards.test_files()
+    files = getattr(ci_shards, source)()
+    # This file writes the marker too (below), so both deals hold it.
     assert Path(__file__).relative_to(ci_shards.REPO_ROOT).as_posix() in files
     shards = ci_shards.deal(files, len(matrix), getattr(ci_shards, weight))
     dealt = [path for shard in shards for path in shard]
     assert sorted(dealt) == sorted(files) and len(set(files)) == len(files)
 
 
-@pytest.mark.parametrize(("matrix", "weight", "weights"), MODES, ids=["offline", "db"])
+@pytest.mark.parametrize(("matrix", "source", "weight", "weights"), MODES, ids=["offline", "db"])
 def test_the_deal_does_not_depend_on_the_order_of_the_files(
-    ci_shards: Any, matrix: list[int], weight: str, weights: str
+    ci_shards: Any, matrix: list[int], source: str, weight: str, weights: str
 ) -> None:
-    files, by = ci_shards.test_files(), getattr(ci_shards, weight)
+    files, by = getattr(ci_shards, source)(), getattr(ci_shards, weight)
     shards = [set(shard) for shard in ci_shards.deal(files, len(matrix), by)]
     assert shards == [set(shard) for shard in ci_shards.deal(files[::-1], len(matrix), by)]
 
 
-@pytest.mark.parametrize(("matrix", "weight", "weights"), MODES, ids=["offline", "db"])
+@pytest.mark.parametrize(("matrix", "source", "weight", "weights"), MODES, ids=["offline", "db"])
 def test_each_shard_keeps_the_order_of_the_unsharded_run(
-    ci_shards: Any, matrix: list[int], weight: str, weights: str
+    ci_shards: Any, matrix: list[int], source: str, weight: str, weights: str
 ) -> None:
-    files = ci_shards.test_files()
+    files = getattr(ci_shards, source)()
     for shard in ci_shards.deal(files, len(matrix), getattr(ci_shards, weight)):
         assert shard == [path for path in files if path in set(shard)]
 
 
-@pytest.mark.parametrize(("matrix", "weight", "weights"), MODES, ids=["offline", "db"])
+@pytest.mark.parametrize(("matrix", "source", "weight", "weights"), MODES, ids=["offline", "db"])
 def test_no_shard_is_longer_than_the_slowest_file_or_a_fair_share(
-    ci_shards: Any, matrix: list[int], weight: str, weights: str
+    ci_shards: Any, matrix: list[int], source: str, weight: str, weights: str
 ) -> None:
-    files, by = ci_shards.test_files(), getattr(ci_shards, weight)
+    files, by = getattr(ci_shards, source)(), getattr(ci_shards, weight)
     totals = [sum(by(path) for path in shard) for shard in ci_shards.deal(files, len(matrix), by)]
     fair = 1.1 * sum(totals) / len(matrix)
-    assert max(totals) <= max(*getattr(ci_shards, weights).values(), fair)
+    slowest = ci_shards.COLLECT_SECONDS + max(getattr(ci_shards, weights).values())
+    assert max(totals) <= max(slowest, fair)
 
 
-@pytest.mark.parametrize("weights", ["SECONDS", "DB_SECONDS"])
-def test_every_weighted_file_exists(ci_shards: Any, weights: str) -> None:
+@pytest.mark.parametrize(
+    ("source", "weights"), [("test_files", "SECONDS"), ("db_test_files", "DB_SECONDS")]
+)
+def test_every_weighted_file_exists(ci_shards: Any, source: str, weights: str) -> None:
     """A renamed slow file would silently fall back to the default weight."""
-    assert set(getattr(ci_shards, weights)) <= set(ci_shards.test_files())
+    assert set(getattr(ci_shards, weights)) <= set(getattr(ci_shards, source)())
 
 
 @pytest.mark.parametrize(("mode", "matrix"), [([], OFFLINE), (["--db"], DB)], ids=["offline", "db"])
@@ -86,7 +93,62 @@ def test_the_command_deals_with_the_weights_of_its_mode(
         check=True,
     )
     by = ci_shards.db_seconds if mode else ci_shards.seconds
-    assert done.stdout.split() == ci_shards.deal(ci_shards.test_files(), len(matrix), by)[0]
+    files = ci_shards.db_test_files() if mode else ci_shards.test_files()
+    assert done.stdout.split() == ci_shards.deal(files, len(matrix), by)[0]
+
+
+@pytest.mark.parametrize("mode", [[], ["--db"]], ids=["offline", "db"])
+def test_an_empty_shard_is_an_error_not_an_empty_list(mode: list[str]) -> None:
+    """`pytest @shard.txt` with no paths would collect the whole suite."""
+    done = subprocess.run(
+        [sys.executable, str(SCRIPTS / "ci_shards.py"), *mode, "9999/9999"],
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 1 and not done.stdout
+    assert "no test files" in done.stderr
+
+
+#: One file per way of writing the marker; `test_no.py` has none of them.
+DB_SPELLINGS = {
+    "test_decorator.py": "@pytest.mark.db\ndef test_a(): pass\n",
+    "test_module.py": "pytestmark = pytest.mark.db\ndef test_a(): pass\n",
+    "test_list.py": "pytestmark = [pytest.mark.asyncio, pytest.mark.db]\ndef test_a(): pass\n",
+    "test_param.py": (
+        "@pytest.mark.parametrize('n', [pytest.param(1, marks=pytest.mark.db), 2])\n"
+        "def test_a(n): pass\n"
+    ),
+    "test_from.py": "from pytest import mark\n@mark.db\ndef test_a(): pass\n",
+    "test_class.py": "@pytest.mark.db\nclass TestA:\n    def test_a(self): pass\n",
+    "test_no.py": "@pytest.mark.dbx\ndef test_a(): pass\n",
+}
+
+
+def test_every_way_of_writing_the_db_marker_is_found(ci_shards: Any, tmp_path: Path) -> None:
+    """Held against pytest itself: the files with a selected `db` test are the ones dealt."""
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.pytest.ini_options]\ntestpaths = ['.']\nmarkers = ['db', 'dbx', 'asyncio']\n"
+    )
+    for name, body in DB_SPELLINGS.items():
+        (tmp_path / name).write_text(f"import pytest\n{body}")
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "db"]
+    done = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True)
+    selected = {line.split("::")[0] for line in done.stdout.splitlines() if "::" in line}
+    assert selected == set(DB_SPELLINGS) - {"test_no.py"}
+    assert set(ci_shards.db_test_files(tmp_path)) == selected
+
+
+def test_no_conftest_hands_out_the_db_marker(ci_shards: Any) -> None:
+    """`db_test_files` reads test files only: a marker added from a conftest would be missed."""
+    root = ci_shards.REPO_ROOT
+    folders = {Path(path).parent for path in ci_shards.test_files()}
+    above = {parent for folder in folders for parent in (folder, *folder.parents)}
+    conftests = [root / folder / "conftest.py" for folder in above]
+    found = [path for path in conftests if path.is_file()]
+    assert root / "conftest.py" in found
+    for path in found:
+        text = path.read_text(encoding="utf-8")
+        assert not ci_shards.DB_MARK.search(text), path
 
 
 def test_the_db_tests_are_counted_before_the_marker_expression(tmp_path: Path) -> None:

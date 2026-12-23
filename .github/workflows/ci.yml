@@ -14,7 +14,8 @@
 #   - `offline`: the offline suite in 8 shards (`.github/scripts/ci_shards.py`), coverage on.
 #   - `db`: the `db` tests in 3 shards, each with its own Postgres + Redis (some tests search
 #     across every business: never two processes on one database); each one also runs the
-#     migration reversibility gate.
+#     migration reversibility gate. They are dealt only the files that can hold a `db` test
+#     (by name or by writing `mark.db`), so they do not import the rest of the suite.
 #   - `test`: green only if every job above is, AND each matrix's shards ran exactly as many
 #     tests as `lint` counted: a file no shard took is a red check, not a silent gap.
 #     Coverage report.

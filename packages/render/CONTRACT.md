@@ -298,7 +298,7 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   its own letters does not) and `ornaments` = the ones drawn, with what they touch: the gate
   refuses any of both. The limits live in `recipe_library.vN.json` (`layout`)
   and Python judges. `scripts/brand-still-layout.mjs` draws every layout of the library in the
-  built image (CI; `scripts/brand-still-layout.mjs URL 3/20` draws one part) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
+  built image (CI, on PRs and manual runs, not on a push to main; `scripts/brand-still-layout.mjs URL 3/20` draws one part) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
   stamp in the widest faces, prices of 6 to 16 characters and long hours in every banner shape, tall,
   wide and square cut-outs in every frame, 9:16, 4:5 and 16:9 photos in every frame, a ribbon of one phrase, and accents, tails and an outline in every face, then breaks some on purpose.
 - **A cut-out product is seen whole** under `legibility.contain_cutout`: the template places it by its
