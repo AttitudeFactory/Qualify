@@ -334,14 +334,17 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
 - **Logo, price and frame, tidied** (library v3, each off without its field, m-25042555).
   `legibility.logo_ink` measures the logo by what it draws, without the empty margin of its file (see-through, or the
   flat ground of an opaque one on its badge, which then takes that colour): it fills its box, or 88 % of its round badge, from
-  the smallest circle around it (`window.ts`, `logoInkOf`). The file itself is never changed, and
+  the smallest circle around it (`window.ts`, `logoInkOf`). A logo made of pixels is never drawn at more
+  than twice its own size: a tiny one stays smaller, in the middle of its badge. The file itself is never changed, and
   its shape (`wide_logo_box`) is that of its ink. `clean_price` leaves out the dashes of a `ticket`,
   which lay flat under the tilted card and showed as crumbs at its corners, and keeps the amount
   of a `circle` 7 % of the diameter away from its edge: the circle grows for it, and when it cannot
   the price takes its `badge`. `clean_frame` draws no `sparkle` on the frame of a photo.
   `wide_photo_box` replaces the box of a block when the product comes in a photo 1.25 times wider than
   tall, seen whole, with a price or a text: beside its texts it left the foot of the piece empty,
-  so the texts go over it and it fills down to the ribbon or the foot.
+  so the texts go over it and it fills down to the ribbon or the foot. When a stack does not fit over
+  it (under `min_text_scale`) or a seal of long words would cover more than a corner of it, the
+  piece keeps its own boxes, as with any other photo.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
   `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,

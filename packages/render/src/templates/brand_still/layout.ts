@@ -60,7 +60,7 @@ const HALO = 14;
 export const CLEAR_VEIL = 0.35;
 
 // ------------------------------------------------------------------ images
-type Pixels = {data: Uint8ClampedArray; w: number; h: number; aspect: number};
+type Pixels = {data: Uint8ClampedArray; w: number; h: number; aspect: number; natural: number};
 /** The image's pixels at most `side` px wide or high (the service serves assets with CORS). */
 const pixelsOf = async (src: string, side: number): Promise<Pixels> => {
   const img = new Image();
@@ -76,7 +76,7 @@ const pixelsOf = async (src: string, side: number): Promise<Pixels> => {
   const draw = canvas.getContext('2d', {willReadFrequently: true});
   if (!draw) throw new Error('no 2d canvas');
   draw.drawImage(img, 0, 0, w, h);
-  return {data: draw.getImageData(0, 0, w, h).data, w, h, aspect};
+  return {data: draw.getImageData(0, 0, w, h).data, w, h, aspect, natural: img.naturalWidth};
 };
 
 /** The colour to put behind a logo, or null when it brings its own ground (no transparent edge). */
@@ -92,8 +92,14 @@ export const logoBacking = async (src: string, candidates: string[]): Promise<st
 /** The outer edge of a cut-out; null when it has nothing opaque. */
 export const cutoutShape = async (src: string): Promise<Silhouette | null> => silhouetteOf(await pixelsOf(src, 160));
 
+/** How many times its own size a logo made of pixels may be drawn: larger, it looks soft. */
+const MOST_ENLARGED = 2;
 /** What a logo draws (`logo_ink`), on its badge or straight on the canvas; null when it is empty. */
-export const logoInk = async (src: string, badged: boolean): Promise<LogoInk | null> => logoInkOf(await pixelsOf(src, 240), badged);
+export const logoInk = async (src: string, badged: boolean): Promise<LogoInk | null> => {
+  const pixels = await pixelsOf(src, 240);
+  const type = (await fetch(src)).headers.get('content-type') ?? '';
+  return logoInkOf(pixels, badged, type.includes('svg') ? Infinity : pixels.natural * MOST_ENLARGED);
+};
 
 // ------------------------------------------------------------------ the page
 const round = (n: number, digits = 4): number => Number(n.toFixed(digits));

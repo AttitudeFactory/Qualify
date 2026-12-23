@@ -1222,7 +1222,7 @@ _V3_COMPANIONS: list[dict] = [
                 items=[_i("body", slot="product.description", size=40)],
             ),
             _seal(
-                (0.1, 0.54, 0.19, 0.19),
+                (0.1, 0.536, 0.19, 0.19),
                 -8,
                 alone_box=[0.05, 0.69, 0.19, 0.19],
                 **_either([0.1, 0.7, 0.19, 0.19]),

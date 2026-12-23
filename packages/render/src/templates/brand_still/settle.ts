@@ -1,6 +1,7 @@
 // The last touches of a piece of the recipe library v3, on the page (m-25042555): only there is it
 // known how much of its box a text took. Each one is asked for by the recipe or by the style's
 // `legibility`; a style without them is not touched.
+import {dropNeeded, inkedTexts} from './ink';
 import {drawnText} from './media';
 
 type Area = {left: number; top: number; right: number; bottom: number};
@@ -12,6 +13,8 @@ const across = (a: Area, b: Area): boolean => a.left < b.right && b.left < a.rig
 
 /** Air between a title and the description that goes up to it, px. */
 const RISE_AIR = 40;
+/** The least one between their ink: a tail of a script face hangs far under its line, px. */
+const INK_AIR = 16;
 /** Air between a photo that grows and the texts above and below it, px. */
 const FILL_AIR = 44;
 /** What a photo that grows leaves free at each side of the canvas, and beside an ornament or a text, px. */
@@ -35,7 +38,10 @@ const rise = (stage: HTMLElement): void =>
       .flatMap((other) => areaOf([other]) ?? [])
       .filter((a) => a.bottom <= own.top);
     if (!over.length) return;
-    const up = own.top - Math.max(...over.map((a) => a.bottom)) - RISE_AIR;
+    const wanted = own.top - Math.max(...over.map((a) => a.bottom)) - RISE_AIR;
+    const inks = (mine: boolean) => inkedTexts(stage).filter((t) => el.contains(t.el) === mine && (mine || t.el.getBoundingClientRect().bottom <= own.top)).flatMap((t) => t.shapes);
+    const raised = inks(true).map((shape) => shape.map(([x, y]): [number, number] => [x, y - wanted]));
+    const up = wanted > 0 ? wanted - dropNeeded(inks(false), raised, INK_AIR) : 0;
     if (up > 0) el.style.translate = `0 ${-up}px`;
   });
 
