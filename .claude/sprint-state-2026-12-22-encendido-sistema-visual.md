@@ -233,3 +233,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **05:10 · Revisión final de la unión `86a39f0c`: examen SÍ, PR SÍ** (apagado, sin migraciones; `…/m-25192166-union-generador-revision.md`). `aed518f61c30221b6` corrige tres detalles y suma main; después PR de m-25192166 + m-25042550. El primer paso pagado (etiquetas y revisor) puede empezar en cuanto `adc5ce35a3cf824e3` entregue el ensayo: esos detalles no cambian ninguna petición a los modelos.
 
 **05:12 · #1067 EN PRODUCCIÓN** (`bfa38a32`, diez servicios, sitio 200, disco 54 %; sin errores nuevos). m-25042555 a Done. Vía libre para la siguiente fusión.
+
+**05:16 · PR #1068 ABIERTO** (`feat/m-25192166-piezas-con-estilo`, `fa5b29ac`; descripción en `coord/pr-25192166-3.md`). En marcha: CI, revisión corta (`a21cb2ccb993c4e21`), navegador con interruptor encendido y apagado (`a9244efe25626b40e`), ensayo del examen sobre `fa5b29ac` (`adc5ce35a3cf824e3`). Con todo en verde: `just merge 1068`, desplegar, m-25192166 a Done.
