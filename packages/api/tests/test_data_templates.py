@@ -791,3 +791,11 @@ def test_each_way_to_reach_has_its_own_stack_and_size(fmt: str) -> None:
     assert not any("grow_to" in b["items"][0] for b in stacks)
     tops = [b["box"][1] for b in stacks]
     assert tops == sorted(tops) and len(set(tops)) == 3
+
+
+def test_the_menu_that_leaves_out_a_description_tells_the_owner() -> None:
+    plain = SimpleNamespace(params={"data_template": {"template": "menu"}})
+    left = SimpleNamespace(params={"data_template": {"descriptions_left_out": True}})
+    assert templates.menu_notices([plain, SimpleNamespace(params=None)]) == ()
+    assert templates.menu_notices([plain, left]) == (templates.MENU_NOTICE,)
+    assert templates.MENU_NOTICE.startswith("La imagen muestra solo nombres y precios.")

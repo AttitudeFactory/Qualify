@@ -176,7 +176,7 @@ def _menu_today(tenant_id: UUID, brand_id: UUID, home: str) -> frozenset[str]:
 
     dishes = [
         Dish(section, _plain(name), price_label(price, currency or home))
-        for _, name, price, currency, section in load_menu(tenant_id, brand_id)
+        for _, name, price, currency, section, _ in load_menu(tenant_id, brand_id)
     ]
     return frozenset(block["value"] for block in menu_blocks(dishes))
 

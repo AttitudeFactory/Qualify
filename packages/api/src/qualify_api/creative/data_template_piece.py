@@ -109,6 +109,9 @@ class _Data:
     #: «1 de 3», on a page of a menu that has several
     marker: str = ""
     title: str = ""  # "": the template's own
+    size: int = 0  # the menu's lines, the same on every page
+    #: a product on it has a description, which the image leaves out
+    described: bool = False
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,7 @@ class _Menu:
     dishes: tuple[templates.Dish, ...]
     ids: tuple[str, ...]
     title: str
+    described: tuple[bool, ...]
 
 
 @dataclass(frozen=True)
@@ -261,6 +265,7 @@ def _stored_slide(
             # what the owner chose, so that a remake prints the same
             **({"choice": data.choice} if data.choice else {}),
             **({"title": data.title} if data.title else {}),
+            **({"descriptions_left_out": True} if data.described else {}),
         },
     }
     return _Slide(object_key, params, drawn.layer)
@@ -284,12 +289,13 @@ def _menu(tenant_id: UUID, brand_id: UUID, categories: Sequence[str]) -> _Menu |
         return Unavailable("menu_currency", name=", ".join(other[:3]) + more)
     dishes = tuple(
         templates.Dish(section, _plain(name), price_label(price, currency or home))
-        for _, name, price, currency, section in products
+        for _, name, price, currency, section, _ in products
     )
     title = templates.TITLES[Template.MENU]
     if not _sells_food(tenant_id, brand_id):
         title = templates.PRODUCTS_TITLE
-    return _Menu(dishes, tuple(row[0] for row in products), title)
+    ids = tuple(row[0] for row in products)
+    return _Menu(dishes, ids, title, tuple(row[5] for row in products))
 
 
 def _sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
@@ -308,40 +314,58 @@ def _sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
 def _menu_drawn(
     menu: _Menu, draw: Callable[[_Data], _Drawn], drawings: list[int]
 ) -> list[tuple[_Data, _Drawn]] | Unavailable:
-    """Every page drawn, with fewer lines each until they all fit; none is left out."""
+    """Every page drawn, with fewer lines each until they all fit; none is left out. Then
+    with larger letters, if every page takes them."""
+    least = templates.MENU_SIZES[0]
     for capacity in templates.MENU_CAPACITIES:
         pages = templates.menu_pages(menu.dishes, capacity)
         if len(pages) > templates.MAX_PAGES:
             return Unavailable("menu_too_long")
-        done: list[tuple[_Data, _Drawn]] = []
-        start = 0
+        data = _menu_data(menu, pages, least)
         try:
-            for n, rows in enumerate(pages):
-                count = sum(len(row.lines) for row in rows)
-                dishes = menu.dishes[start : start + count]
-                start += count
-                blocks = templates.menu_blocks(dishes)
-                page = _Data(
-                    Template.MENU,
-                    blocks,
-                    {f"{i}": block["value"] for i, block in enumerate(blocks)},
-                    {"brand_products": list(menu.ids[start - count : start])},
-                    rows=rows,
-                    marker=f"{n + 1} de {len(pages)}" if len(pages) > 1 else "",
-                    title=menu.title,
-                )
-                done.append((page, draw(page)))
+            done = [(page, draw(page)) for page in data]
         except _Refused as refusal:
             if refusal.code != "too_long":
                 raise
             if drawings[0] >= templates.MAX_DRAWINGS:
                 return Unavailable("menu_too_long")
             if capacity == templates.MENU_CAPACITIES[-1]:
-                longest = max((dish.name for dish in dishes), key=len)
+                longest = max((dish.name for dish in menu.dishes), key=len)
                 return Unavailable("menu_name", name=longest)
-        else:
-            return done
+            continue
+        for size in templates.MENU_SIZES[1:]:
+            if drawings[0] + len(pages) > templates.MAX_DRAWINGS:
+                break
+            try:
+                done = [(page, draw(page)) for page in _menu_data(menu, pages, size)]
+            except _Refused:  # the drawing in hand is good: it is the piece
+                break
+        return done
     raise AssertionError("unreachable")
+
+
+def _menu_data(menu: _Menu, pages: Sequence[Sequence[templates.Row]], size: int) -> list[_Data]:
+    """What each page prints."""
+    data: list[_Data] = []
+    start = 0
+    for n, rows in enumerate(pages):
+        end = start + sum(len(row.lines) for row in rows)
+        blocks = templates.menu_blocks(menu.dishes[start:end])
+        data.append(
+            _Data(
+                Template.MENU,
+                blocks,
+                {f"{i}": block["value"] for i, block in enumerate(blocks)},
+                {"brand_products": list(menu.ids[start:end])},
+                rows=tuple(rows),
+                marker=f"{n + 1} de {len(pages)}" if len(pages) > 1 else "",
+                title=menu.title,
+                size=size,
+                described=any(menu.described[start:end]),
+            )
+        )
+        start = end
+    return data
 
 
 def _data(
@@ -600,14 +624,12 @@ def _draw_styled(
 
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
-    if template is Template.MENU:
-        sizes = (1,) if data.marker else templates.MENU_SIZES  # the pages read alike
+    if template is Template.MENU:  # one size, never grown: its pages read alike
         fit, (still, content, look), problem = templates.fit_drawing(
             name,
             attempt,
-            start=templates.Fit(grow_to=sizes[0], glued=False),
-            sizes=sizes,
-            smaller_on=("too_wide", "too_long"),
+            start=templates.Fit(grow_to=1, glued=False, size=data.size),
+            sizes=(1,),
         )
     elif template is Template.CONTACT:  # its stacks grow each to its own ceiling
         fit, (still, content, look), problem = templates.fit_drawing(

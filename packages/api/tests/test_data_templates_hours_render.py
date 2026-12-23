@@ -148,7 +148,7 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
         _, (still, document, draw), problem = templates.fit_drawing(
             "Negocio de ejemplo",
             lambda fit: attempt(fit, True),
-            start=templates.Fit(grow_to=1, glued=False),
+            start=templates.Fit(grow_to=1, glued=False, size=templates.MENU_SIZES[0]),
             sizes=(1,),
         )
         return problem or "; ".join(

@@ -141,9 +141,12 @@ def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
     )
 
 
-def load_menu(tenant_id: UUID, brand_id: UUID) -> list[tuple[str, str, Decimal | None, str, str]]:
+def load_menu(
+    tenant_id: UUID, brand_id: UUID
+) -> list[tuple[str, str, Decimal | None, str, str, bool]]:
     """Every product the brand offers today, in the catalog's order: (id, name, price,
-    currency, section). Inactive and sold-out ones are not offered (m-25042561)."""
+    currency, section, has a description). Inactive and sold-out ones are not offered
+    (m-25042561)."""
     from qualify_api.catalog.models import BrandProduct, BrandProductCategory  # noqa: PLC0415
     from qualify_api.catalog.order import (  # noqa: PLC0415
         canonical_labels,
@@ -161,6 +164,7 @@ def load_menu(tenant_id: UUID, brand_id: UUID) -> list[tuple[str, str, Decimal |
                 BrandProduct.price_currency,
                 BrandProduct.category,
                 BrandProduct.position,
+                BrandProduct.description,
             ).where(
                 BrandProduct.brand_id == brand_id,
                 BrandProduct.is_active.is_(True),
@@ -181,6 +185,7 @@ def load_menu(tenant_id: UUID, brand_id: UUID) -> list[tuple[str, str, Decimal |
             row.price_amount,
             (row.price_currency or "").strip().upper(),
             category_label(labels[category_key(row.category)]),
+            bool((row.description or "").strip()),
         )
         for row in ordered
     ]

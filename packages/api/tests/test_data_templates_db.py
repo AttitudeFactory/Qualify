@@ -622,8 +622,7 @@ def test_the_menu_prints_what_is_offered_and_a_change_of_price_is_noticed(world,
     _dish(other, "Ajeno", "1")
     made = _make(w, store, template=Template.MENU)
     assert isinstance(made, TemplatePiece) and made.created and not made.more
-    [request] = drawn
-    printed = _printed(request)
+    printed = _printed(drawn[-1])
     assert "Shawarma · $18.000" in printed and "Agua" in printed and "Agua · $" not in printed
     for absent in ("Oculto", "Agotado", "Ajeno", "nunca"):
         assert absent not in printed
@@ -645,7 +644,7 @@ def test_a_long_menu_is_one_carousel_or_one_story_per_page(world, drawn, fmt) ->
         _dish(w, f"Plato {n:02d}", "1000")
     made = _make(w, store, template=Template.MENU, fmt=fmt, key=key)
     assert isinstance(made, TemplatePiece)
-    assert len(drawn) == 3 and len(made.more) == (0 if fmt == "4:5" else 2)
+    assert len(drawn) == 9 and len(made.more) == (0 if fmt == "4:5" else 2)
     with tenant_session(w.tenant) as session:
         positions = session.execute(
             text("SELECT draft_id, position FROM image_assets ORDER BY position")
@@ -654,11 +653,11 @@ def test_a_long_menu_is_one_carousel_or_one_story_per_page(world, drawn, fmt) ->
     assert len(positions) == layers == 3
     assert [p.position for p in positions] == ([0, 1, 2] if fmt == "4:5" else [0, 0, 0])
     assert len({p.draft_id for p in positions}) == (1 if fmt == "4:5" else 3)
-    markers = [r.content["menu"]["place"] for r in drawn]
+    markers = [r.content["menu"]["place"] for r in drawn[-3:]]
     assert [m.rsplit(" · ", 1)[-1] for m in markers] == ["1 de 3", "2 de 3", "3 de 3"]
     again = _make(w, store, template=Template.MENU, fmt=fmt, key=key)
     assert again == TemplatePiece(made.draft_id, created=False, more=made.more)
-    assert len(drawn) == 3
+    assert len(drawn) == 9
 
 
 def test_a_menu_that_cannot_be_whole_is_not_made(world, drawn) -> None:  # noqa: F811
@@ -694,3 +693,17 @@ def test_the_title_says_menu_only_for_a_food_business(
     assert drawn[0].content["menu"]["title"] == title
     with tenant_session(w.tenant) as session:
         assert session.get(orm.ContentDraft, made.draft_id).title == title
+
+
+def test_every_page_of_a_menu_takes_the_same_letter(world, drawn) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    for n in range(30):
+        _dish(w, f"Plato {n:02d}", "1000")
+    assert isinstance(_make(w, store, template=Template.MENU), TemplatePiece)
+    sizes = [r.document["recipes"]["hours"]["blocks"][-1]["items"][-1]["size"] for r in drawn]
+    assert len(drawn) == 9 and sizes == [40] * 3 + [48] * 3 + [56] * 3
+    with tenant_session(w.tenant) as session:
+        params = session.scalars(text("SELECT params FROM image_assets")).all()
+    # they all carry a description («nunca se imprime»)
+    assert all(p["data_template"]["descriptions_left_out"] for p in params)

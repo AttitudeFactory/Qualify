@@ -104,6 +104,7 @@ from qualify_api.creative.creations import (
     NotEnoughCreations,
 )
 from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
+from qualify_api.creative.data_templates import menu_notices
 from qualify_api.creative.dispatch import (
     TaskDispatcher,
     claim_waiting_drafts,
@@ -530,7 +531,7 @@ class DraftDetail:
             variants[0] if variants else None,
         )
         copy = chosen and (chosen.edited_copy or chosen.copy)
-        return left_out_notices(self.media, caption_texts(copy))
+        return (*menu_notices(self.media), *left_out_notices(self.media, caption_texts(copy)))
 
 
 @dataclass(frozen=True)

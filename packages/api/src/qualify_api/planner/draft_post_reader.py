@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from qualify_api.creative import fsm as draft_fsm
 from qualify_api.creative import models as creative
-from qualify_api.creative.data_templates import PRODUCTS_TITLE
+from qualify_api.creative.data_templates import PRODUCTS_TITLE, menu_notices
 from qualify_api.creative.draft_mode import draft_pending, draft_state
 from qualify_api.creative.final_review import final_confirmed
 from qualify_api.creative.pieces import orm_top_level_piece
@@ -395,7 +395,7 @@ def _style_notes(
     left = ()
     if not (published or draft.status == draft_fsm.PUBLISHED):
         copy = variant and (variant.edited_copy or variant.copy)
-        left = left_out_notices(images, caption_texts(copy))
+        left = (*menu_notices(images), *left_out_notices(images, caption_texts(copy)))
     return (*filter(None, said), *left)
 
 

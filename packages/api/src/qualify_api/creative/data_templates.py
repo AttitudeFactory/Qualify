@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cache
@@ -49,6 +49,21 @@ TITLES = {
     Template.CONTACT: "Contacto",
     Template.MENU: "Nuestro menú",
 }
+#: What the owner reads beside a menu that leaves out descriptions, where a warning may be.
+MENU_NOTICE = (
+    "La imagen muestra solo nombres y precios. Si un producto tiene una advertencia, "
+    "agrégala al texto de la publicación con «Editar texto»."
+)
+
+
+def menu_notices(media: Iterable[Any]) -> tuple[str, ...]:
+    """The menu's notice, when a product on any of its images has a description."""
+    for item in media:
+        if ((item.params or {}).get("data_template") or {}).get("descriptions_left_out"):
+            return (MENU_NOTICE,)
+    return ()
+
+
 #: The menu's title for a business that does not sell food, or that did not say.
 PRODUCTS_TITLE = "Nuestros productos"
 
@@ -311,9 +326,8 @@ MAX_PAGES = 10
 MENU_CAPACITIES = (12, 9, 6, 3)
 #: About the characters of one line of a menu at its size.
 _MENU_LINE = 36
-_MENU_SIZE = 40
-#: A menu of one page grows as far as this; with several, every page keeps the least.
-MENU_SIZES = (64, 52, 46, 1)
+#: The sizes of a menu's lines: the least, then larger ones that every page must take alike.
+MENU_SIZES = (40, 48, 56)
 
 
 @dataclass(frozen=True)
@@ -500,10 +514,12 @@ def _recipe(
     rows: Sequence[Row],
     two: bool = False,
     dense: bool = False,
+    size: int = 0,
 ) -> dict[str, Any]:
     """The system recipe of this data, at its own sizes: for the hours, a column's pair of
     items (days, hours) once per group of days."""
     menu = template is Template.MENU  # one column, one size: its pages read alike
+    size = size or MENU_SIZES[0]
     contact = template is Template.CONTACT
     split = (tuple(rows),) if menu or contact else columns(rows, two=two or dense) if rows else ()
     # «Formas de pago» is the same layout of rows as the hours, with its own icon and slots
@@ -535,8 +551,8 @@ def _recipe(
             block["items"].append({**days, "slot": f"{template.value}.days{n}", **first})
             value = {**hours, "slot": f"{template.value}.time{n}"}
             if menu:
-                value["size"] = days["size"] = _MENU_SIZE
-                value["grow_to"] = days["grow_to"] = MENU_SIZES[0]
+                value["size"] = days["size"] = size
+                value["grow_to"] = days["grow_to"] = size
             block["items"].append(value)
             n += 1
     return recipe
@@ -832,6 +848,7 @@ class Fit:
     two: bool = False
     #: and those in the dense recipe
     dense: bool = False
+    size: int = 0  # the menu's lines
 
 
 #: Tried in order; the last one is the least a title is read at.
@@ -910,7 +927,7 @@ def styled_document(
     lets the address grow and the drawing be measured."""
     rules = dict(style_document.get("legibility") or {})
     rules.update(contain_logo=True, balance_title=True, min_text_px=rules.get("min_text_px") or 30)
-    recipe = _recipe(template, fmt, rows, fit.two, fit.dense)
+    recipe = _recipe(template, fmt, rows, fit.two, fit.dense, fit.size)
     for item in (i for block in recipe["blocks"] for i in block.get("items", ())):
         if item["type"] == "headline":
             item["size"] = fit.title_size
