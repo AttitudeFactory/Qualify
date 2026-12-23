@@ -21,7 +21,7 @@ substantially changed code. Existing exceptions are debt: do not retrofit them, 
 ## Database
 
 - Open the database only through a door in `packages/shared/src/qualify_shared/db/`. Never build an
-  `Engine` or `Session` elsewhere (`test_session_sanctity.py`, which does not scan `Qualify/`).
+  `Engine` or `Session` elsewhere (`test_session_sanctity.py`, which scans only `api`, `shared` and `scraper`).
 - Use the narrowest door that works:
 
 | Door | Use it for |

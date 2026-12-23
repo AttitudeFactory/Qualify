@@ -90,7 +90,8 @@ just test-db    # tests that need the compose Postgres/Redis
 just merge <pr> # the merge gate — refuses unless CI is green and migrations sit on main's head
 ```
 
-Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--tenant <uuid>`.
+Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--tenant <uuid>`;
+`consumption-*`, `webhook-*` and `reel-analysis-*` have no such flag and act on every tenant.
 
 ## Hard rules
 
@@ -102,7 +103,7 @@ Rules for every developer, person or agent: **`docs/reglas-desarrollo.md`**. Det
 - **A capability is a service in `qualify_api` first**; screen, HTTP route and CLI are thin adapters.
 - **One Postgres** (ADR 31); no new datastore, runtime or vendor without an options table and the founder's decision.
 - **Provenance** on every derived row (source id + model/prompt/pipeline version), except one the owner
-  approves one by one (`docs/arquitectura.md` §1.6); **idempotency** on every outbox, webhook and worker.
+  approves one by one before it is saved (`docs/arquitectura.md` §1.6); **idempotency** on every outbox, webhook and worker.
 - **Assisted, never autonomous** for anything sent or published: a person approves what a model writes
   (ADR 21c); no TikTok scheduled publishing.
 - **Buy commodity, build the core.** Raw scrape payloads are kept so data can be re-parsed.

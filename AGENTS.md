@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular monolith) built as a Python 3.12+ uv workspace. Cross-client roles and skills live in `.agents/skills/`; load `qualify-context` and the relevant workflow skill before nontrivial work. Claude Code retains its original `CLAUDE.md`, `.claude/agents/` and `.claude/skills/` unchanged. Docs in `docs/` are Spanish prose and describe intent — trust the filesystem and config over docs.
+Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular monolith) built as a Python 3.12+ uv workspace. Cross-client roles and skills live in `.agents/skills/` (`.claude/skills/` is the single source: where a skill is in both and differs, follow that one); load `qualify-context` and the relevant workflow skill before nontrivial work. Claude Code retains its original `CLAUDE.md`, `.claude/agents/` and `.claude/skills/` unchanged. Docs in `docs/` are Spanish prose and describe intent — trust the filesystem and config over docs.
 
 ## Structure
 
@@ -31,7 +31,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 
 ## Danger: workers act for real
 
-`just calendar-tick`, `whatsapp-tick`, `creative-tick`, `conversations-tick`, `webhook-tick` and their `*-worker` variants **publish, send and spend real money** (Meta posts, WhatsApp messages, BytePlus billed renders). Scope is mandatory: locally always `--tenant <uuid>`, never `--all-tenants`. Purge/backfill recipes are dry-run unless `--execute`. `just eval-*` experiments spend real Claude/BytePlus credits and are never part of CI.
+`just calendar-tick`, `whatsapp-tick`, `creative-tick`, `conversations-tick`, `webhook-tick` and their `*-worker` variants **publish, send and spend real money** (Meta posts, WhatsApp messages, BytePlus billed renders). Scope is mandatory: locally always `--tenant <uuid>`, never `--all-tenants`. `consumption-*`, `webhook-*` and `reel-analysis-*` have no tenant flag and act on every business: do not run them locally without reading what they touch. Purge/backfill recipes are dry-run unless `--execute`. `just eval-*` experiments spend real Claude/BytePlus credits and are never part of CI.
 
 ## Conventions
 

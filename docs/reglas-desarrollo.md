@@ -6,6 +6,10 @@ Para toda persona o agente que escribe código en este repositorio, con cualquie
 
 Si un documento y el código no coinciden, manda el código. Avisa de la diferencia o corrígela en el mismo PR.
 
+**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env`; para entrar en local sin claves de Supabase, activa ahí `QUALIFY_AUTH_FAKE=1` (nunca en producción). Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Trampas conocidas: `qualify-dev-env`.
+
+**Qué es una skill.** Los nombres como `qualify-pr` son guías de procedimiento en `.claude/skills/<nombre>/SKILL.md`. Si no usas una herramienta de IA, ábrelas como cualquier documento.
+
 ## 1. Arquitectura actual
 
 Qualify es **un monolito en Python con módulos, un solo Postgres y procesos en segundo plano**.
@@ -43,12 +47,12 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 ## 2. Reglas de código
 
 1. **Escribe primero el servicio.** La pantalla, la ruta y el comando solo traducen y lo llaman. Así la misma regla se prueba una vez y sirve en todas partes.
-2. **Aísla cada negocio.** Toda tabla sobre un negocio lleva `tenant_id` y RLS en la misma migración. Una tabla global explica el motivo en su migración. Abre la base solo con las puertas de `qualify_shared.db`; por defecto, `tenant_session`.
+2. **Aísla cada negocio.** Toda tabla sobre un negocio lleva `tenant_id` y RLS (Postgres filtra las filas de cada negocio) en la misma migración. Una tabla global explica el motivo en su migración. Abre la base solo con las puertas de `qualify_shared.db`; por defecto, `tenant_session`.
 3. **Llama a otro módulo por su servicio**, nunca por sus tablas ni por un nombre con `_` inicial. No agregues importaciones circulares.
 4. **Nunca edites una migración que ya está en `main`.** Escribe otra, y que se pueda revertir. Procedimiento: `qualify-migration`.
 5. **Haz que repetir no duplique.** Envíos, cobros, webhooks y workers se reintentan: usa una clave única en la base.
-6. **Guarda el origen de cada dato derivado:** id de la fuente y versión del modelo, prompt o proceso.
-7. **Pide aprobación humana** para lo que un modelo redacta y se envía o publica (ADR 21c).
+6. **Guarda el origen de cada dato derivado:** id de la fuente y versión del modelo, prompt o proceso. Única excepción: [`arquitectura.md`](arquitectura.md) §1.6. Conserva la respuesta original de lo que se extrae de redes, para poder procesarla otra vez.
+7. **Pide aprobación humana** para lo que un modelo redacta y se envía o publica (ADR 21c). No se programan publicaciones en TikTok (ADR 21d).
 8. **Reserva el gasto antes de una llamada pagada** y sácala de la petición del usuario.
 9. **Prueba cada cambio de comportamiento.** Las pruebas normales corren sin internet. Marca `db` las que usan Postgres o Redis e `integration` las que salen a la red.
 10. **Pon tipos en todas las firmas** y deja `just ci-lint` limpio.
@@ -56,24 +60,22 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 12. **Respeta los idiomas:** código, commits y skills en inglés; `docs/` y `README.md` en español; textos para clientes en español claro (`qualify-copy-es`).
 13. **No agregues base de datos, servicio, lenguaje ni proveedor** sin una tabla de opciones y la decisión del fundador.
 
-> **Cuidado: los workers actúan de verdad.** Las recetas `*-tick` y `*-worker` publican, envían mensajes o gastan dinero. En local usa siempre `--tenant <uuid>`, nunca `--all-tenants`. `just down` borra la base local.
+> **Cuidado: los workers actúan de verdad.** Las recetas `*-tick` y `*-worker` publican, envían mensajes o gastan dinero. En local usa siempre `--tenant <uuid>`, nunca `--all-tenants`. `consumption-*`, `webhook-*` y `reel-analysis-*` no tienen esa opción y actúan sobre todos los negocios: no los corras en local sin leer antes qué tocan. `just down` borra la base local.
 
 ## 3. Cómo trabajamos hoy
-
-Primer día: copia `.env.example` a `.env`, corre `uv sync` y luego `just dev`. Trampas conocidas: `qualify-dev-env`.
 
 1. **Ticket.** Sin ticket de Meegle no hay PR. Formato: [`formato-tickets-meegle.md`](formato-tickets-meegle.md).
 2. **Rama** `<tipo>/m-<id>-<slug>` desde `origin/main` al día. Nadie sube directo a `main`.
 3. **Cambio**, con sus pruebas y los documentos que quedan desactualizados.
 4. **Comprobación local:** `just ci-lint` y las pruebas de lo que tocaste. Si cambió SQL, también `just test-db`. La suite completa corre en el CI del PR.
-5. **Dos revisiones antes de abrir el PR:** código (`review-agent`) y experiencia (`ux-designer`). Las hace alguien distinto del autor. Son obligatorias aunque `just merge` no las compruebe; anota el resultado en el PR.
+5. **Dos revisiones antes de abrir el PR:** código (`review-agent`) y experiencia (`ux-designer`). Las hace alguien distinto del autor. Son obligatorias aunque `just merge` no las compruebe; anota el resultado en el PR. Si no usas agentes, pídelas a otra persona del equipo con las guías `review-agent` y `qualify-ux`.
 6. **PR** con el id del ticket en la rama, en el título y como `Resolves m-<id>`. Dice qué cambia, por qué, cómo comprobarlo y qué hay que preparar antes del merge.
-7. **Merge** con `just merge <pr>`, CI en verde y ticket actualizado. Espera si queda algo por preparar: según `QUALIFY_AUTO_DEPLOY`, un merge puede desplegar.
+7. **Merge** con `just merge <pr>`, CI en verde y ticket actualizado. Trata todo merge como un despliegue: si queda algo por preparar, espera.
 8. **Despliegue** por los caminos documentados y comprobación con `just deploy-status qualify-prod`.
 
 Un PR que solo cambia documentos sigue un camino corto: `qualify-docs-pr`.
 
-| Los agentes ya hacen | Solo decide o autoriza una persona |
+| Los agentes ya hacen | Solo decide o autoriza el fundador, salvo donde se indica |
 |---|---|
 | Leer, planear, escribir código y pruebas | Qué se construye, prioridad, precio y alcance |
 | Revisar código y experiencia | Firmar un ADR; sumar un proveedor, servicio o base de datos |
@@ -81,7 +83,7 @@ Un PR que solo cambia documentos sigue un camino corto: `qualify-docs-pr`.
 | Hacer merge con CI en verde | Secretos nuevos o cambiados en producción |
 | Desplegar por el camino documentado y verificar | Volver a una versión anterior, restaurar un respaldo, borrar datos, tocar el proxy compartido o reiniciar fuera de un despliegue |
 
-Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `qualify-lead` (a qué agente se le pide cada cosa) y [`equipo-agentes.md`](equipo-agentes.md) (quién cuida cada ruta). Las skills están en `.claude/skills/` para Claude Code y en `.agents/skills/` para las demás herramientas; si una skill `qualify-*` difiere, vale la de `.claude/skills/`.
+Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `qualify-lead` (a qué agente se le pide cada cosa) y [`equipo-agentes.md`](equipo-agentes.md) (quién cuida cada ruta). Las skills están en `.claude/skills/` para Claude Code y en `.agents/skills/` para las demás herramientas; `.claude/skills/` es la fuente única: si una skill está en las dos y difiere, vale esa.
 
 ## 4. Hacia un equipo agéntico
 
@@ -102,10 +104,10 @@ Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `
 
 Cada «hoy» se comprobó en el repositorio el 2026-12-23. El fundador aprobó los pasos que llevan ticket; los demás son **propuestas**.
 
-| Hoy | Siguiente paso (propuesto) | Cómo sabremos que está hecho |
+| Hoy | Siguiente paso | Cómo sabremos que está hecho |
 |---|---|---|
 | Ninguna prueba vigila los límites entre módulos y ya hay importaciones circulares | **Aprobado, m-25397973.** Prueba con la lista de ciclos actuales, que solo puede encogerse | Un PR con un ciclo nuevo falla en CI |
-| `test_session_sanctity.py` no revisa `Qualify/`, y varios de sus módulos abren la base | **Aprobado, m-25397974.** Incluir `Qualify/` con la lista de excepciones actuales | Una pantalla nueva que abre la base falla en CI |
+| `test_session_sanctity.py` solo revisa `packages/api`, `shared` y `scraper`, no `Qualify/`, y varios de sus módulos abren la base | **Aprobado, m-25397974.** Incluir `Qualify/` con la lista de excepciones actuales | Una pantalla nueva que abre la base falla en CI |
 | Las skills existen dos veces: 15 de las 34 comunes difieren y `qualify-docs-pr` falta en `.agents/skills/` | **Aprobado, m-25397975.** `.claude/skills/` es la fuente única; la otra copia se genera | Una comprobación en CI falla si las copias difieren |
 | `infra/agents/sync.py` solo genera los adaptadores de Codex y ningún flujo de CI lo corre | Cubrir también OpenCode y correr `--check` en CI | Cambiar un rol sin regenerar falla en CI |
 | `CLAUDE.md` y `AGENTS.md` repiten reglas a mano | Dejar en cada uno lo propio de la herramienta y enlazar lo común | Cada regla común está escrita en un solo lugar |
