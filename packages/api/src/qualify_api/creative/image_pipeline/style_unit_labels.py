@@ -17,6 +17,8 @@ ADVICE, WARNING = "consejo", "advertencia"
 FOR_CUSTOMERS = ("cliente", ADVICE, WARNING)
 FOR_US, PRIVATE = "app", "privado"
 KINDS = (*FOR_CUSTOMERS, FOR_US, PRIVATE)
+#: of a sentence that came after the labels: it may be a warning, and nobody said it can be read
+UNLABELLED = {"tipo": "", "depende": False, "palabras": "", "usa": False}
 #: More sentences than these are one with the last: it is labelled by the worst thing it says.
 MAX_UNITS = 12
 
@@ -44,8 +46,11 @@ helechos», «los helechos». En las demás, vacío."""
 _BULLET = re.compile(r"^\s*(?:[-–—•*·]|\d{1,2}[.)])\s+")
 _END = re.compile(r"[.!?…][\"»”)]*\s+(?=[\"«“¿¡(]*[A-ZÁÉÍÓÚÑÜ0-9])")
 _CLOSED = re.compile(r"[.!?…][\"»”)]*$")
-#: what the template reads as markup
-_MARKUP = re.compile(r"[<>\[\]|]|\*\*|__")
+#: what the template reads as markup. «<5 °C» is a measure: without its sign it would say something
+#: else, so it stays, and no text with it is printed
+_MARKUP = re.compile(r"[<>](?!\s*\d)|[\[\]{}|]|\*\*|__")
+#: «Te esperamos <3»
+_HEART = re.compile(r"\s*<3+(?=\s*(?:$|[.!?…)](?!\d)))")
 
 
 @dataclass(frozen=True)
@@ -55,6 +60,11 @@ class Unit:
     text: str
     #: they typed it for this piece; otherwise it is of the product's description
     typed: bool
+
+
+def without_markup(line: str) -> str:
+    """A line without the signs that nothing drawn can have."""
+    return " ".join(_MARKUP.sub(" ", _HEART.sub("", line)).split())
 
 
 def _sentences(line: str) -> list[str]:
@@ -81,7 +91,7 @@ def sentences_in(text: str) -> list[str]:
     out: list[str] = []
     listed = False  # the last one already has items: its heading was before
     for raw in text.splitlines():
-        line = " ".join(_MARKUP.sub(" ", _BULLET.sub("", raw)).split())
+        line = without_markup(_BULLET.sub("", raw))
         if not line:
             continue
         said = [line] if _BULLET.match(raw) else _sentences(line)
@@ -161,6 +171,7 @@ __all__ = [
     "KINDS",
     "MAX_UNITS",
     "PRIVATE",
+    "UNLABELLED",
     "UNIT_RULES",
     "WARNING",
     "Unit",
@@ -169,4 +180,5 @@ __all__ = [
     "sentences_in",
     "units_of",
     "units_schema",
+    "without_markup",
 ]

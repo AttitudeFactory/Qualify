@@ -50,7 +50,10 @@ why.
 label each of their sentences, on its own: for a customer, an advice, a warning, an order to us or
 private. Only what both let through may be printed; advice and warnings go whole, put there by the
 code (`_with_copies`), and an idea whose warning does not fit, or whose labels are not complete, is
-left to the generic layer. A product's piece goes on without that part of its description.
+left to the generic layer, like one that looks like an order to a model (`_no_units`). A product's
+piece goes on without that part of its description, unless it says any word of a warning: then the
+warning is beside it, whole (`_with_warnings`), or the text goes out, or the generic layer draws
+the product when it is its name that has the word.
 
 **What proves a claim** is what the owner saved (catalog, business data) or typed for this piece
 (`owner_words`). The topic, scene, hook and invitation of a proposed angle are Claude's
@@ -170,13 +173,14 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     with_its_word,
 )
 from qualify_api.creative.image_pipeline.style_unit_labels import (
-    PRIVATE,
     UNIT_RULES,
+    UNLABELLED,
     Unit,
     key_of,
     labels_in,
     units_of,
     units_schema,
+    without_markup,
 )
 from qualify_api.creative.image_pipeline.style_units import Reading, read_units
 
@@ -745,13 +749,34 @@ def _recipe_text(offer: Offer) -> str:
     return "\n".join(lines)
 
 
+_NO_UNITS = "what the owner typed cannot be read in sentences, or looks like an order to a model"
+
+
+def _gives_orders(text: str) -> bool:
+    """Whether a text of the owner's looks like an order to a model. A sign alone is not one
+    («Te esperamos <3»): it travels escaped and is not printed."""
+    return talks_to_the_reader(re.sub(r"[<>{}]", " ", text))
+
+
+def _no_units(request: StyleLayerRequest) -> bool:
+    """Whether something that the owner typed cannot be read in sentences. Nobody would label it,
+    so what it says could be lost or turned around without a word: today's design tells it."""
+    return any(
+        text.strip() and (_gives_orders(text) or not units_of([text], ""))
+        for text in request.owner_words
+    )
+
+
+def _unmarked(text: str) -> str:
+    return "\n".join(map(without_markup, text.splitlines()))
+
+
 def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
     """What the owner wrote in numbered sentences: what they typed for this piece and the
-    description of what they sell. A text that gives orders to a model has none, and proves
-    nothing."""
-    typed = [text for text in request.owner_words if not talks_to_the_reader(text)]
-    description = request.product_description
-    return units_of(typed, "" if talks_to_the_reader(description) else description)
+    description of what they sell."""
+    typed = [text for text in request.owner_words if not _gives_orders(text)]
+    saved = request.product_description
+    return units_of(typed, "" if _gives_orders(saved) else saved)
 
 
 def _numbered(units: Sequence[Unit], *, typed: bool) -> dict[str, str]:
@@ -764,10 +789,10 @@ def _data(request: StyleLayerRequest, system: BrandVisualSystem) -> str:
         "negocio": base.brand_name,
         "rubro": request.sector,
         "tema": base.topic,
-        "lo_que_escribio_el_dueno": _numbered(units, typed=True) or list(request.owner_words),
+        "lo_que_escribio_el_dueno": _numbered(units, typed=True),
         "escena_de_la_foto": base.scene,
         "productos": _clean_names(request),
-        "descripcion_del_producto": _numbered(units, typed=False) or request.product_description,
+        "descripcion_del_producto": _numbered(units, typed=False),
         "gancho_del_texto": base.hook,
         "invitacion_del_texto": base.cta,
         "tono_de_la_marca": base.tone,
@@ -885,7 +910,8 @@ class _Rules:
         names = _clean_names(request)
         facts = base.facts
         #: what the owner says about the piece; nothing of a value with an order in it
-        typed, described = [t for t in request.owner_words if t], request.product_description
+        typed = [_unmarked(t) for t in request.owner_words if t and not _gives_orders(t)]
+        described = _unmarked(request.product_description)
         if reading:
             typed = [t for t in [reading.said(typed=True, copies=copies)] if t]
             described = reading.said(typed=False, copies=copies)
@@ -894,6 +920,8 @@ class _Rules:
         self.is_idea = base.piece_type == FREE_IDEA
         #: the owner wrote what this piece is about
         self.typed = any(unit.typed for unit in _units(request))
+        #: something they wrote has no units: no text of ours can answer for it
+        self.no_units = _no_units(request)
         self.owner = OwnerData.of(
             told,
             names=names,
@@ -1024,8 +1052,40 @@ def _with_copies(offer: Offer, texts: Mapping[str, Any], rules: _Rules) -> dict[
         free = [s for s in fits if not texts[s.path] or wrong.get(s.path)]
         fits = free or (fits if rules.typed else [])
         if fits:
-            return {**texts, max(fits, key=lambda s: s.maximum).path: whole}
+            texts = {**texts, max(fits, key=lambda s: s.maximum).path: whole}
+            break
+    return _with_warnings(offer, texts, rules)
+
+
+def _with_warnings(offer: Offer, texts: Mapping[str, Any], rules: _Rules) -> dict[str, Any]:
+    """The texts with the product's warnings that they touch, whole. For the title a warning takes
+    the place of a text of ours; for one that can be left out, only a place that nobody needs."""
+    reading, shown = rules.reading, _SAFE_TITLES.get(offer.recipe, "")
+    assert reading is not None
+    said = {s.path: _joined(s, texts[s.path]) for s in offer.slots.written if texts[s.path]}
+    titles = {path: text for path, text in said.items() if path in offer.headlines}
+    for needing in (said, titles):
+        whole = reading.copy_of(reading.warnings_beside(needing.values(), said.values()))
+        if not whole:
+            continue
+        wrong = reading.problems({**said, "": whole}, shown)
+        standing = {path: text for path, text in needing.items() if not wrong.get(path)}
+        named = [text for path, text in standing.items() if path in titles]
+        for_the_title = reading.warnings_beside(named, said.values())
+        free = {s for s in offer.slots.written if s.path not in said or wrong.get(s.path)}
+        for slot in sorted(_room(offer, whole, rules), key=lambda s: s not in free):
+            others = [text for path, text in standing.items() if path != slot.path]
+            if not reading.warnings_beside(others, said.values()):
+                continue  # what needed it would go out to make room for it
+            if slot in free or for_the_title:
+                return {**texts, slot.path: whole}
     return dict(texts)
+
+
+def _room(offer: Offer, whole: str, rules: _Rules) -> list[Slot]:
+    """The places where the owner's own words can go, the longest first."""
+    bodies = sorted(offer.slots.of(SlotKind.BODY), key=lambda s: -s.maximum)
+    return [slot for slot in bodies if not rules.slot(slot, whole)]
 
 
 def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
@@ -1082,7 +1142,7 @@ def _saved_description(
 ) -> str | None:
     """The owner's own description of what they sell, word for word, if it can go in `slot`. It
     passes the rules of any text; no model reads it, since every sentence is taken as a claim."""
-    text = _plain(request.product_description)
+    text = " ".join(_unmarked(request.product_description).split())
     if rules.reading is None or not rules.reading.can_print_the_description():
         return None
     if not text or len(rules.names) != 1 or rules.of_copies.slot(slot, text):
@@ -1196,8 +1256,14 @@ def _leaves_out_a_warning(offer: Offer, written: Mapping[str, Any], rules: _Rule
 def _untold(offer: Offer, rules: _Rules) -> str | None:
     """Why no text can tell what the owner typed. A recipe that shows the business's data says
     something without their words."""
+    if rules.no_units:
+        return _NO_UNITS
     if rules.reading is None:
         return None
+    if offer.titles and (which := rules.reading.warnings_beside(rules.names, ())):
+        whole = rules.reading.copy_of(which)
+        if whole is None or not _room(offer, whole, rules):
+            return "the product's name uses words of its warning, which cannot go on the piece"
     return rules.reading.refusal(needs=offer.recipe not in _ESSENTIAL)
 
 
@@ -1285,28 +1351,22 @@ def _labels(
     }
 
 
-#: a sentence of the description that nobody has labelled: it is not printed and proves nothing
-_NEVER_LABELLED = {"tipo": PRIVATE, "depende": False, "palabras": "", "usa": False}
-
-
 def _rules_with(
     request: StyleLayerRequest, system: BrandVisualSystem, labels: Mapping[str, Any] | None
 ) -> _Rules:
     """The rules of a piece written earlier, with its saved labels. A label is of one sentence as
-    it was: a new one in the description has none, and with a new one of what the owner typed
-    nothing is read."""
+    it was: a new one in the description has none (`UNLABELLED`), and with a new one of what the
+    owner typed nothing is read."""
     units, rules, saved = _units(request), _Rules(request, system), labels or {}
-    writer, reader = saved.get("writer") or [], saved.get("reader")
     at = {digest: i for i, digest in enumerate(saved.get("units") or [])}
     places = [at.get(_digest(unit)) for unit in units]
-    if reader and None not in writer:
-        if any(unit.typed and i is None for unit, i in zip(units, places, strict=True)):
-            reader = None
-        else:
-            writer, reader = (
-                [[_NEVER_LABELLED if i is None else one[i] for i in places] for one in writer],
-                [_NEVER_LABELLED if i is None else reader[i] for i in places],
-            )
+
+    def now(given: Sequence[Any] | None) -> list[Any] | None:
+        return given and [UNLABELLED if i is None else given[i] for i in places]
+
+    writer, reader = [now(one) for one in saved.get("writer") or []], now(saved.get("reader"))
+    if any(unit.typed and i is None for unit, i in zip(units, places, strict=True)):
+        reader = None
     return rules.labelled(read_units(units, writer, reader, rules.names))
 
 
@@ -1447,6 +1507,8 @@ def _write(
         why = "; ".join(f"{recipe}: {reason}" for recipe, reason in refused.items())
         return f"no recipe for this piece ({why})"
 
+    if _no_units(request):
+        return _NO_UNITS
     slide = base.slides[0]
     sees_photo = slide.photo is not None and len(slide.photo) <= MAX_IMAGE_BYTES
     asks_letters = sees_photo and not slide.owner_photo
