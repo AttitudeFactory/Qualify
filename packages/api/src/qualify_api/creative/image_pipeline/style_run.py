@@ -1200,6 +1200,7 @@ def _params(
         "layer_dropped": dropped,
         "base_sha256": result["base_sha256"],
         **(price.provenance() if price else {}),
+        **(price.product_param() if price else {}),
         **({WARNINGS_PARAM: warnings} if warnings else {}),
         **({LEFT_OUT_PARAM: missing} if missing else {}),
     }

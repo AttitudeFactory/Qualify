@@ -174,6 +174,12 @@ class SavedProduct(CatalogProduct):
     currency: str = ""
 
 
+#: The product whose catalog price a styled image prints (its layer spec names none).
+PRICE_PRODUCT_PARAM = "price_product_id"
+#: "yes" when the price is of one of several products: whose it is cannot be told later.
+PRICE_SHARED_PARAM = "price_shared"
+
+
 @dataclass(frozen=True)
 class PiecePrice:
     """m-25040499: the price this piece prints, decided ONCE from the catalog (ADR 49:
@@ -195,7 +201,16 @@ class PiecePrice:
             "price_status": self.status,
             "brief_price_line": self.brief_line,
             "catalog_price_label": self.label,
+            # always written: a kept slide's params must not keep an earlier mark
+            PRICE_SHARED_PARAM: "yes" if self.shared else "",
         }
+
+    def product_param(self) -> dict[str, str]:
+        """Which product the printed price is of; nothing when none is printed or when it
+        is one of several products (`shared`)."""
+        if not (self.label and self.product_id) or self.shared:
+            return {}
+        return {PRICE_PRODUCT_PARAM: self.product_id}
 
 
 def resolve_piece_price(

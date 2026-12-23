@@ -194,7 +194,9 @@ def test_the_brand_s_forbidden_words_hold_on_the_image_too() -> None:
 def test_it_is_composed_over_the_same_photo_with_the_price_already_printed() -> None:
     composer = Composer()
     producer = Producer(composer)
-    made_of = slide(spec(price_ref={"product_id": str(uuid4())}), own_photo_key="kept")
+    made_of = slide(
+        spec(price_ref={"product_id": str(uuid4())}), own_photo_key="kept", price_shared="yes"
+    )
     key, params = compose(producer, made_of, {"title": "Hoy sí hay"})
     [request] = composer.requests
     assert request.price_text == PRICE  # what the caption says, not the catalog of today
@@ -202,6 +204,7 @@ def test_it_is_composed_over_the_same_photo_with_the_price_already_printed() -> 
     assert key in producer._store.files and BASE_KEY in producer._store.files
     assert params["catalog_price_label"] == PRICE and params["printed"]["price"] is True
     assert params["layer_source"] == "owner_edit" and params["own_photo_key"] == "kept"
+    assert params["price_shared"] == "yes"
 
 
 def test_a_warning_the_image_lacked_leaves_its_notice_once_it_says_it() -> None:

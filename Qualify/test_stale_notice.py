@@ -19,6 +19,7 @@ from .planner_vm import notice_when
 from .stale_notice import (
     StaleNoticeState,
     WeekRow,
+    approved_href,
     approved_notice,
     approved_text,
     new_href,
@@ -33,9 +34,14 @@ _T = UUID("a0000000-0000-4000-8000-000000000001")
 
 
 def _piece(
-    *kinds: str, where: str = "week", from_data: bool = True, at: datetime | None = None
+    *kinds: str,
+    where: str = "week",
+    from_data: bool = True,
+    at: datetime | None = None,
+    photos: int = 0,
+    product: UUID | None = None,
 ) -> StalePiece:
-    return StalePiece(uuid4(), frozenset(kinds), where, from_data, at)
+    return StalePiece(uuid4(), frozenset(kinds), where, from_data, at, product, photos)
 
 
 def test_each_piece_counts_once_and_both_questions_use_one_rule(
@@ -179,3 +185,91 @@ async def test_the_state_keeps_the_later_words_only_for_an_old_piece(
     await StaleNoticeState.load_piece.fn(state)
     assert state.piece_approved_text == (approved_text(piece) if piece else "")
     assert bool(state.piece_text) is bool(piece)
+
+
+def test_an_old_price_is_named_in_the_week_and_the_review() -> None:
+    piece = _piece("price", from_data=False, photos=1, product=_T)
+    assert review_text(piece) == (
+        "La imagen muestra un precio que ya no es el de hoy. Si la apruebas, sale así."
+    )
+    assert new_href(piece) == ""
+    [row] = week_rows([piece], ZoneInfo("America/Bogota"))
+    assert row.text == "El precio de un producto"
+
+
+@pytest.mark.parametrize(
+    ("where", "then", "instead", "otherwise"),
+    [
+        (
+            "week",
+            "Está programada y va a salir así.",
+            "cancelar esta en Tu semana",
+            "cancélala en Tu semana",
+        ),
+        (
+            "approved",
+            "Si la publicas, sale así.",
+            "descartar esta en Aprobados",
+            "descártala en Aprobados",
+        ),
+    ],
+)
+def test_once_approved_an_old_price_leads_to_today_s(
+    where: str, then: str, instead: str, otherwise: str
+) -> None:
+    start = f"La imagen muestra un precio que ya no es el de hoy. {then}"
+    piece = _piece("price", where=where, from_data=False, photos=2, product=_T)
+    assert approved_text(piece) == (
+        f"{start} Puedes crear una nueva con el precio de hoy y {instead}."
+    )
+    assert approved_href(piece) == f"/create?producto={_T}"
+    # removed or no price today, no photo, or several data
+    for other in (
+        _piece("price", where=where, from_data=False),
+        _piece("price", where=where, from_data=False, product=_T),
+    ):
+        assert approved_text(other) == f"{start} Si no la quieres así, {otherwise}."
+        assert approved_href(other) == ""
+    several = _piece("price", "hours", where=where, from_data=False, photos=2, product=_T)
+    assert approved_text(several).endswith(f"Si no la quieres así, {otherwise}.")
+    assert approved_href(several) == ""
+
+
+@pytest.mark.parametrize(
+    ("params", "spec", "styled", "found"),
+    [
+        ({"price_product_id": str(_T)}, {}, True, True),
+        ({}, {}, True, False),  # made before the image kept its product
+        ({}, {"price_ref": {"product_id": str(_T)}}, False, True),
+        ({"price_product_id": str(_T)}, {}, False, False),  # its price was taken off
+        ({"price_product_id": "nada"}, {}, True, False),
+        ({"price_product_id": str(_T), "price_status": "edited"}, {}, True, False),
+        ({"price_product_id": str(_T), "catalog_price_label": ""}, {}, True, False),
+        ({"price_shared": "yes"}, {"price_ref": {"product_id": str(_T)}}, False, False),
+        ({"price_shared": ""}, {"price_ref": {"product_id": str(_T)}}, False, True),
+    ],
+)
+def test_which_price_an_image_prints(
+    params: dict[str, str], spec: dict[str, Any], styled: bool, found: bool
+) -> None:
+    params = {"catalog_price_label": "$22.000", "price_status": "matches", **params}
+    printed = stale.printed_price(params, spec, styled=styled)
+    assert printed == ((_T, "$22.000") if found else None)
+
+
+async def test_only_the_approved_notice_gets_the_price_s_button(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def tenant(_self: Any) -> UUID:
+        return _T
+
+    piece = _piece("price", from_data=False, photos=1, product=_T)
+    monkeypatch.setattr(StaleNoticeState, "_tenant", tenant)
+    monkeypatch.setattr(module, "piece_of", lambda _t, _d: piece)
+    monkeypatch.setattr(StaleNoticeState, "draft_id", str(uuid4()), raising=False)
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    state = StaleNoticeState(_reflex_internal_init=True)
+    await StaleNoticeState.load_piece.fn(state)
+    assert state.piece_href == "" and state.piece_approved_href == f"/create?producto={_T}"
+    assert "piece_approved_href" not in str(review_notice())
+    assert "piece_approved_href" in str(approved_notice())

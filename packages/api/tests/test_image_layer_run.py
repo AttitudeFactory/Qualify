@@ -25,6 +25,7 @@ from qualify_creative.render.layer_compose import (
 )
 from qualify_creative.schemas import CarouselSlide
 
+from qualify_api.business_info.stale import printed_price
 from qualify_api.claude_tools import DollarMeter
 from qualify_api.creative import pipeline
 from qualify_api.creative.brand_references import BrandReferencesSet
@@ -672,6 +673,52 @@ def test_the_retry_of_a_priced_gallery_layers_the_kept_slides_and_draws_the_pric
     assert [s.position for s in writer.requests[0].slides] == [0, 1]
     assert [r.price_text for r in composer.requests] == ["$18.000", ""]
     assert all(write.layer is not None for write in outcome.media)
+
+
+@pytest.mark.parametrize("kept_positions", [(0, 1), (0,), (1,)])
+def test_the_old_price_notice_reads_a_kept_slide_with_its_new_layer_and_label(
+    monkeypatch: pytest.MonkeyPatch, kept_positions: tuple[int, ...]
+) -> None:
+    """m-25398026: the price changed before «Crear las que faltan». The new version's slides,
+    kept or made, say today's price and whose it is."""
+    producer, brief, _ = _priced_setup(monkeypatch)
+    context = producer._layer_context
+    _wire(producer, Writer(), [])
+    producer._layer_context = context
+    failed = _produce(producer, brief)
+    _wire(producer, PriceWriter(), [])
+    dearer = replace(PRICED, price_text="$19.000")
+    producer._layer_context = lambda tenant, brand, ref: (BusinessFacts(), (dearer,))
+    kept = {
+        m.position: replace(
+            m,
+            base=None,
+            layer=None,
+            # what an earlier drawing left in the file does not outlive the new one
+            params={**m.params, KEPT_FROM_REVISION: 1, "catalog_price_label": "$18.000"},
+        )
+        for m in failed.media
+        if m.position in kept_positions
+    }
+    outcome = producer.produce(
+        tenant_id=TENANT_ID,
+        draft_id=uuid4(),
+        brief=brief,
+        kit=_kit(),
+        copy=COPY,
+        budget=BUDGET,
+        brand_references=BrandReferencesSet(block_version=9),
+        revision=2,
+        kept_slides=kept,
+    )
+    read = [printed_price(write.params, write.layer.spec, styled=False) for write in outcome.media]
+    assert read == [(PRICED.product_id, "$19.000"), None]
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_the_provenance_says_when_the_price_is_of_several_products(shared: bool) -> None:
+    price = layer_run.PiecePrice("matches", "$18.000", "$18.000", str(PRICED.product_id), shared)
+    assert price.provenance()["price_shared"] == ("yes" if shared else "")
 
 
 def test_an_unreadable_catalog_never_ships_a_priced_piece_without_its_price(

@@ -103,6 +103,7 @@ from .catalog_vm import (
     STEP_PHOTO,
     ProductMediaVM,
     ProductVM,
+    can_create_with_product,
 )
 from .catalog_whatsapp_page import (
     bulk_block,
@@ -916,7 +917,7 @@ def _create_with_product_button(product: rx.Var[ProductVM]) -> rx.Component:
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.vstack(
         rx.cond(
-            product.photo_count > 0,
+            can_create_with_product(product.photo_count),
             rx.link(
                 rx.button(
                     icon,
