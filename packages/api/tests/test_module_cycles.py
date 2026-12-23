@@ -2,71 +2,109 @@
 
 A module is a top-level entry of ``qualify_api`` (a package directory or a single ``.py`` file).
 Every import between modules counts: absolute, relative and inside functions. Imports under
-``if TYPE_CHECKING:`` are ignored because they never run. Today's cycles are debt, listed below;
-both lists can only shrink.
+``if TYPE_CHECKING:`` are ignored because they never run.
 
-Two checks: (1) no mutual pair (A imports B and B imports A) beyond ``_KNOWN_PAIRS``; (2) once
-the edges of those pairs (both directions) and ``_KNOWN_CYCLE_EDGES`` are removed, no cycle of
-any length is left. Limit of (2): a new longer cycle that runs through a removed edge is not
-seen. A pure AST test: it imports no application code.
+The edge A -> B (A imports B) is cyclic when B also reaches A, that is, both are in the same
+strongly connected component. Every cyclic edge must be in ``_KNOWN_CYCLIC_IMPORTS``: an import
+that closes a cycle of any length is itself a cyclic edge. A pure AST test: it imports no
+application code.
 """
 
 from __future__ import annotations
 
 import ast
-from graphlib import CycleError, TopologicalSorter
+import textwrap
 from pathlib import Path
 
 import pytest
 
 _SRC = Path(__file__).resolve().parents[1] / "src" / "qualify_api"
 
-# Mutual pairs that already existed (m-25397973). Remove a line when its cycle is gone; never add.
-_KNOWN_PAIRS: list[tuple[str, str]] = [
-    ("ads", "connections"),
-    ("ads", "intent"),
-    ("ads", "webhooks"),
-    ("ads", "whatsapp"),
-    ("auth", "mail"),
-    ("auth", "meegle"),
-    ("auth", "tenancy"),
-    ("business_info", "creative"),
-    ("catalog", "creative"),
-    ("catalog", "planner"),
-    ("config", "connections"),
-    ("connections", "pinterest"),
-    ("consumption", "meegle"),
-    ("conversations", "followups"),
-    ("conversations", "inbox"),
-    ("conversations", "webhooks"),
-    ("creative", "mail"),
-    ("creative", "planner"),
-    ("creative", "referentes"),
-    ("creative", "whatsapp"),
-    ("creators", "referentes"),
-    ("followups", "intent"),
-    ("hashtags", "referentes"),
-    ("http", "mail"),
-    ("http", "pinterest"),
-    ("inbox", "whatsapp"),
-    ("mail", "meegle"),
-    ("mail", "webhooks"),
-    ("meegle", "webhooks"),
-    ("planner", "publishing"),
-    ("webhooks", "whatsapp"),
-]
+Edges = dict[tuple[str, str], list[str]]
+Known = dict[str, tuple[str, ...]]
 
-# Imports (importer, imported) that close longer cycles with no mutual pair in them. Without the
-# pairs above, connections/purge.py -> webhooks still leads back to connections through other
-# modules (webhooks -> mentions -> connections, for one). This single edge is the smallest set
-# that leaves the rest acyclic. Same rule: it can only shrink.
-_KNOWN_CYCLE_EDGES: list[tuple[str, str]] = [
-    ("connections", "webhooks"),
-]
+# Imports that were already part of a cycle (m-25397973). It can only shrink: remove an
+# entry when its cycle is gone; never add one.
+# fmt: off
+_KNOWN_CYCLIC_IMPORTS: Known = {
+    "ads": (
+        "catalog", "config", "connections", "creative", "intent", "referentes", "tenancy",
+        "webhooks", "whatsapp",
+    ),
+    "assisted": ("catalog", "connections", "tenancy"),
+    "auth": ("mail", "meegle", "tenancy"),
+    "business_info": ("creative", "planner", "tenancy", "whatsapp"),
+    "catalog": ("creative", "planner", "tenancy"),
+    "claude_tools": ("consumption",),
+    "comment_analysis": (
+        "ads", "connections", "followups", "intent", "mentions", "planner", "sentiment",
+    ),
+    "config": ("connections",),
+    "connections": ("ads", "config", "pinterest", "tenancy", "webhooks"),
+    "consumption": ("meegle", "tenancy"),
+    "conversations": (
+        "ads", "assisted", "claude_tools", "config", "connections", "followups", "inbox",
+        "mentions", "publishing", "tenancy", "webhooks", "whatsapp",
+    ),
+    "creative": (
+        "auth", "business_info", "catalog", "claude_tools", "config", "connections", "consumption",
+        "hashtags", "inbox", "mail", "pinterest", "planner", "plans", "publishing", "referentes",
+        "stock", "support", "tenancy", "vendors", "whatsapp",
+    ),
+    "creators": ("referentes", "tenancy", "vendors"),
+    "followups": (
+        "claude_tools", "config", "connections", "conversations", "inbox", "intent", "replies",
+        "sentiment", "tenancy",
+    ),
+    "hashtags": ("claude_tools", "creators", "referentes", "tenancy", "vendors"),
+    "http": (
+        "assisted", "catalog", "config", "connections", "creative", "inbox", "larkbot", "leads",
+        "mail", "meegle", "mentions", "pinterest", "publishing", "replies", "sentiment", "webhooks",
+        "whatsapp",
+    ),
+    "inbox": (
+        "assisted", "config", "connections", "conversations", "publishing", "tenancy", "whatsapp",
+    ),
+    "intent": ("ads", "claude_tools", "connections", "followups", "inbox", "sentiment", "tenancy"),
+    "larkbot": ("claude_tools", "config", "meegle"),
+    "leads": ("config", "tenancy"),
+    "mail": ("auth", "config", "creative", "http", "meegle", "publishing", "webhooks"),
+    "meegle": (
+        "auth", "claude_tools", "consumption", "creative", "hashtags", "mail", "plans", "tenancy",
+        "vendors", "webhooks",
+    ),
+    "mentions": ("config", "connections", "sentiment", "tenancy"),
+    "pinterest": ("config", "connections", "http"),
+    "planner": (
+        "ads", "catalog", "config", "connections", "creative", "inbox", "plans", "publishing",
+        "referentes", "stock", "support", "tenancy",
+    ),
+    "plans": ("support", "tenancy", "whatsapp"),
+    "publishing": ("config", "connections", "planner", "tenancy"),
+    "referentes": (
+        "catalog", "claude_tools", "creative", "creators", "hashtags", "tenancy", "vendors",
+    ),
+    "replies": (
+        "assisted", "claude_tools", "config", "connections", "conversations", "inbox", "intent",
+        "sentiment", "tenancy",
+    ),
+    "sentiment": ("connections", "inbox", "tenancy"),
+    "stock": ("tenancy",),
+    "support": ("config", "tenancy"),
+    "tenancy": ("auth",),
+    "vendors": ("consumption", "support"),
+    "webhooks": (
+        "ads", "comment_analysis", "conversations", "mail", "meegle", "mentions", "sentiment",
+        "whatsapp",
+    ),
+    "whatsapp": (
+        "ads", "auth", "catalog", "claude_tools", "config", "connections", "creative", "inbox",
+        "leads", "mentions", "publishing", "support", "tenancy", "webhooks",
+    ),
+}
+# fmt: on
 
 _RULE = "See docs/reglas-desarrollo.md §2 rule 3."
-
-Edges = dict[tuple[str, str], list[str]]
 
 
 def _imported_names(node: ast.AST, package: list[str]) -> list[list[str]]:
@@ -117,76 +155,95 @@ def _module_edges(root: Path) -> Edges:
     return edges
 
 
-def _reaches(edges: set[tuple[str, str]], start: str, goal: str) -> bool:
-    seen: set[str] = set()
-    pending = [start]
-    while pending:
-        current = pending.pop()
-        for source, target in edges:
-            if source == current and target not in seen:
-                seen.add(target)
-                pending.append(target)
-    return goal in seen
-
-
-def _new_cycles(
-    edges: Edges, pairs: list[tuple[str, str]], cycle_edges: list[tuple[str, str]]
-) -> list[str]:
-    known = set(pairs)
-    failures = [
-        f"New import cycle between '{a}' and '{b}'.\n"
-        f"  {a} -> {b}: {', '.join(edges[a, b][:3])}\n"
-        f"  {b} -> {a}: {', '.join(edges[b, a][:3])}"
-        for a, b in sorted(edges)
-        if a < b and (b, a) in edges and (a, b) not in known
-    ]
-    skipped = {*pairs, *((b, a) for a, b in pairs), *cycle_edges}
-    graph: dict[str, list[str]] = {}
+def _path(edges: Edges, start: str, goal: str) -> list[str] | None:
+    """Shortest chain of imports from ``start`` to ``goal``, or None."""
+    imports: dict[str, list[str]] = {}
     for source, target in sorted(edges):
-        # Mutual pairs are reported above (or known): here only longer cycles remain.
-        if (source, target) not in skipped and (target, source) not in edges:
-            graph.setdefault(source, []).append(target)
-    try:
-        TopologicalSorter(graph).prepare()
-    except CycleError as error:
-        cycle: list[str] = error.args[1][::-1]  # reversed: each one imports the next
-        steps = "\n".join(
-            f"  {a} -> {b}: {', '.join(edges[a, b][:3])}" for a, b in zip(cycle, cycle[1:])
+        imports.setdefault(source, []).append(target)
+    paths = {start: [start]}
+    pending = [start]
+    for current in pending:  # grows while iterating: breadth first
+        for target in imports.get(current, []):
+            if target not in paths:
+                paths[target] = [*paths[current], target]
+                pending.append(target)
+    return paths.get(goal)
+
+
+def _cyclic_edges(edges: Edges) -> dict[tuple[str, str], list[str]]:
+    """Each cyclic edge (A, B) with the shortest path back from B to A."""
+    back = {(a, b): _path(edges, b, a) for a, b in sorted(edges)}
+    return {edge: path for edge, path in back.items() if path}
+
+
+def _step(edges: Edges, source: str, target: str) -> str:
+    return f"  {source} -> {target}: {', '.join(edges[source, target][:3])}"
+
+
+def _new_cycles(edges: Edges, known: Known) -> list[str]:
+    """One message per component that has unlisted cyclic edges, with one cycle as proof."""
+    groups: dict[frozenset[str], dict[tuple[str, str], list[str]]] = {}
+    for (a, b), back in _cyclic_edges(edges).items():
+        if b not in known.get(a, ()):
+            component = frozenset(
+                m
+                for m in {name for edge in edges for name in edge}
+                if m == a or (_path(edges, a, m) and _path(edges, m, a))
+            )
+            groups.setdefault(component, {})[a, b] = back
+    failures = []
+    for unlisted in groups.values():
+        (a, b), back = min(unlisted.items(), key=lambda item: (len(item[1]), item[0]))
+        cycle = [a, *back]
+        failures.append(
+            "New import cycle. Imports that are now part of a cycle and were not before:\n"
+            + "\n".join(_step(edges, *edge) for edge in unlisted)
+            + f"\nOne of those cycles, {' -> '.join(cycle)}:\n"
+            + "\n".join(_step(edges, x, y) for x, y in zip(cycle, cycle[1:]))
         )
-        failures.append(f"New import cycle: {' -> '.join(cycle)}.\n{steps}")
     return failures
 
 
-def _stale_exceptions(
-    edges: Edges, pairs: list[tuple[str, str]], cycle_edges: list[tuple[str, str]]
-) -> list[str]:
-    stale = [
-        f"'{a}' and '{b}' are no longer a cycle: remove the pair from _KNOWN_PAIRS."
-        for a, b in pairs
-        if (a, b) not in edges or (b, a) not in edges
+def _render(known: Known) -> str:
+    """``known`` as the source of ``_KNOWN_CYCLIC_IMPORTS``, within line length 100."""
+    lines = ["_KNOWN_CYCLIC_IMPORTS: Known = {"]
+    for module, targets in sorted(known.items()):
+        names = ", ".join(f'"{target}"' for target in sorted(targets))
+        comma = "," if len(targets) == 1 else ""
+        line = f'    "{module}": ({names}{comma}),'
+        if len(line) <= 100:
+            lines.append(line)
+            continue
+        wrapped = textwrap.wrap(f"{names},", 92, break_on_hyphens=False)
+        lines += [f'    "{module}": (', *(f"        {part}" for part in wrapped), "    ),"]
+    return "\n".join([*lines, "}"])
+
+
+def _stale_edges(edges: Edges, known: Known) -> list[str]:
+    """Listed edges that are gone or no longer cyclic, and the literal without them."""
+    cyclic = set(_cyclic_edges(edges))
+    stale = [(a, b) for a, targets in known.items() for b in targets if (a, b) not in cyclic]
+    if not stale:
+        return []
+    kept = {a: tuple(b for b in targets if (a, b) in cyclic) for a, targets in known.items()}
+    return [
+        "No longer a cycle: " + ", ".join(f"{a} -> {b}" for a, b in stale) + ".\n"
+        "Replace the literal with this one:\n\n"
+        + _render({a: targets for a, targets in kept.items() if targets})
     ]
-    skipped = {*pairs, *((b, a) for a, b in pairs), *cycle_edges}
-    rest = set(edges) - skipped
-    stale += [
-        f"'{a}' -> '{b}' no longer closes a cycle: remove it from _KNOWN_CYCLE_EDGES."
-        for a, b in cycle_edges
-        if (a, b) not in edges or not _reaches(rest, b, a)
-    ]
-    return stale
 
 
 _EDGES = _module_edges(_SRC)
 
 
 def test_no_new_module_cycle() -> None:
-    failures = _new_cycles(_EDGES, _KNOWN_PAIRS, _KNOWN_CYCLE_EDGES)
-    assert not failures, "\n".join([*failures, _RULE])
+    failures = _new_cycles(_EDGES, _KNOWN_CYCLIC_IMPORTS)
+    assert not failures, "\n\n".join([*failures, _RULE])
 
 
-def test_the_exception_lists_only_shrink() -> None:
-    stale = _stale_exceptions(_EDGES, _KNOWN_PAIRS, _KNOWN_CYCLE_EDGES)
+def test_the_known_list_only_shrinks() -> None:
+    stale = _stale_edges(_EDGES, _KNOWN_CYCLIC_IMPORTS)
     assert not stale, "\n".join(stale)
-    assert _KNOWN_PAIRS == sorted({tuple(sorted(pair)) for pair in _KNOWN_PAIRS})
 
 
 def _package(tmp_path: Path, files: dict[str, str]) -> Edges:
@@ -214,10 +271,9 @@ def test_detects_every_import_form(tmp_path: Path, statement: str) -> None:
         tmp_path,
         {"a/service.py": "from qualify_api.b import service\n", "b/service.py": statement},
     )
-    [failure] = _new_cycles(edges, [], [])
-    assert "'a' and 'b'" in failure
-    assert "qualify_api/a/service.py:1" in failure
-    assert "qualify_api/b/service.py:" in failure
+    [failure] = _new_cycles(edges, {})
+    assert "a -> b: qualify_api/a/service.py:1" in failure
+    assert "b -> a: qualify_api/b/service.py:" in failure
 
 
 @pytest.mark.parametrize("guard", ["TYPE_CHECKING", "typing.TYPE_CHECKING"])
@@ -229,24 +285,47 @@ def test_type_checking_imports_are_ignored(tmp_path: Path, guard: str) -> None:
     assert set(edges) == {("a", "b")}
 
 
-def test_detects_a_three_module_cycle(tmp_path: Path) -> None:
-    edges = _package(
+def _imports(tmp_path: Path, **modules: str) -> Edges:
+    """A package of one-file modules; each value names the modules it imports."""
+    return _package(
         tmp_path,
         {
-            "a.py": "from qualify_api import b\n",
-            "b.py": "from qualify_api import c\n",
-            "c/__init__.py": "from .. import a\n",
+            f"{name}.py": "".join(f"from qualify_api import {t}\n" for t in targets.split())
+            for name, targets in modules.items()
         },
     )
-    [failure] = _new_cycles(edges, [], [])
-    for step in ("a -> b: qualify_api/a.py:1", "b -> c: ", "c -> a: qualify_api/c/__init__.py:1"):
+
+
+def test_detects_a_three_module_cycle(tmp_path: Path) -> None:
+    edges = _imports(tmp_path, a="b", b="c", c="a")
+    [failure] = _new_cycles(edges, {})
+    for step in ("a -> b: qualify_api/a.py:1", "b -> c: ", "c -> a: qualify_api/c.py:1"):
         assert step in failure
-    assert not _new_cycles(edges, [], [("c", "a")])
-    assert not _stale_exceptions(edges, [], [("c", "a")])
+    assert not _new_cycles(edges, {"a": ("b",), "b": ("c",), "c": ("a",)})
 
 
-def test_reports_stale_exceptions(tmp_path: Path) -> None:
-    edges = _package(tmp_path, {"a.py": "from qualify_api import b\n", "b.py": ""})
-    pair, edge = _stale_exceptions(edges, [("a", "b")], [("a", "b")])
-    assert "remove the pair" in pair
-    assert "_KNOWN_CYCLE_EDGES" in edge
+def test_a_new_edge_inside_a_known_component_fails(tmp_path: Path) -> None:
+    edges = _imports(tmp_path, a="b c", b="c", c="a")
+    [failure] = _new_cycles(edges, {"a": ("b",), "b": ("c",), "c": ("a",)})
+    assert "not before:\n  a -> c: qualify_api/a.py:2\nOne of those cycles, a -> c -> a" in failure
+
+
+def test_an_edge_closing_a_long_cycle_through_known_edges_fails(tmp_path: Path) -> None:
+    # a <-> b and c <-> d are known; b -> c exists one way, so d -> a closes a long cycle.
+    edges = _imports(tmp_path, a="b", b="a c", c="d", d="c a")
+    [failure] = _new_cycles(edges, {"a": ("b",), "b": ("a",), "c": ("d",), "d": ("c",)})
+    assert "  b -> c: " in failure
+    assert "  d -> a: " in failure
+
+
+def test_an_edge_that_closes_no_cycle_passes(tmp_path: Path) -> None:
+    edges = _imports(tmp_path, a="b c", b="a", c="")
+    assert not _new_cycles(edges, {"a": ("b",), "b": ("a",)})
+
+
+def test_a_stale_edge_fails_and_prints_the_new_literal(tmp_path: Path) -> None:
+    edges = _imports(tmp_path, a="b c", b="a", c="")
+    known = {"a": ("b", "c"), "b": ("a",), "c": ("a",)}
+    [failure] = _stale_edges(edges, known)
+    assert "a -> c, c -> a" in failure
+    assert failure.endswith(_render({"a": ("b",), "b": ("a",)}))
