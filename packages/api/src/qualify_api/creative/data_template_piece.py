@@ -21,6 +21,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import product
+from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
@@ -208,6 +209,7 @@ def make_template(
         else templates.MAX_DRAWINGS
     )
     header: list[templates.Fit] = []  # the name and title a menu's first page settled
+    deadline = monotonic() + templates.MENU_DEADLINE_SECONDS if isinstance(data, _Menu) else None
 
     def drawn_as(page: _Data) -> _Drawn:
         return _draw_styled(
@@ -223,6 +225,7 @@ def make_template(
             drawings,
             limit,
             header,
+            deadline,
         )
 
     try:
@@ -571,6 +574,7 @@ def _draw_styled(
     drawings: list[int],
     limit: int,
     header: list[templates.Fit],
+    deadline: float | None,
 ) -> _Drawn:
     template = data.template
     brand_look = drawable_document(style)
@@ -600,8 +604,14 @@ def _draw_styled(
 
     def draw(document: Mapping[str, Any], content: Mapping[str, Any]) -> ComposedBrandStill:
         if drawings[0] >= limit:  # for the whole piece, every page
-            # a menu's pages may well fit: that it could not be drawn is what is true
-            raise _Refused("not_drawn" if template is Template.MENU else "too_long")
+            # a menu would spend them the same way again: only fewer products changes that
+            raise _Refused("menu_too_long" if template is Template.MENU else "too_long")
+        client, wait = render, {}
+        if deadline is not None:
+            left = deadline - monotonic()
+            if left <= 0:  # the render is busy or slow: another try may well do it
+                raise _Refused("not_drawn")
+            client, wait = render.bounded(left), {"timeout_seconds": left}
         drawings[0] += 1
         request = BrandStillRequest(
             tenant_id=str(tenant_id),
@@ -612,7 +622,9 @@ def _draw_styled(
             content=dict(content),
         )
         return _attempt(
-            lambda: compose_brand_still(render, request, read_asset=read_asset, renew_failed=True)
+            lambda: compose_brand_still(
+                client, request, read_asset=read_asset, renew_failed=True, **wait
+            )
         )
 
     def attempt(

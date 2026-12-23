@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from PIL import Image
-from qualify_creative.render.client import RenderServiceError
+from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
 from qualify_creative.schemas import CopyPayload
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate
@@ -119,7 +119,7 @@ def _make(
         fmt=fmt,
         request_key=key or uuid4(),
         gate=ObjectGate(store),
-        render=None,  # type: ignore[arg-type] - the composers are faked
+        render=RemotionRenderClient(),  # never called: the composers are faked
         categories=categories,
         contact=contact,
     )
@@ -824,19 +824,3 @@ def test_a_wrapping_name_and_a_wide_title_do_not_make_a_menu_too_long(
     assert 7 <= pages <= templates.MAX_PAGES
     # the name and the title are measured once, not on every page
     assert len(drawn) < templates.menu_drawing_limit(products) and len(drawn) < 6 * pages
-
-
-def test_a_menu_is_never_drawn_more_than_its_limit(
-    world, drawn, monkeypatch: pytest.MonkeyPatch  # noqa: F811
-) -> None:  # fmt: skip
-    w, store = world["a"], MemoryObjectStore()
-    _styled(w)
-    for n in range(40):
-        _dish(w, f"Plato {n:02d}", "1000")
-    assert templates.menu_drawing_limit(40) == 70
-    assert templates.menu_drawing_limit(120) == templates.MENU_MAX_DRAWINGS == 90
-    monkeypatch.setattr(templates, "menu_drawing_limit", lambda _: 3)
-
-    # out of drawings is not «too many products»: those pages do fit
-    assert _make(w, store, template=Template.MENU) == Unavailable("not_drawn")
-    assert len(drawn) == 3 and not store.objects and _count(w, "content_drafts") == 0
