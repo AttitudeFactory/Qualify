@@ -14,6 +14,8 @@ from .business_info_state import (
     ADDRESS_ID,
     HOURS_ERROR_ID,
     REFERENCE_ID,
+    WEBSITE_ERROR_ID,
+    WEBSITE_ID,
     BusinessInfoState,
 )
 from .catalog_vm import RETURN_LABEL
@@ -212,6 +214,20 @@ def _payments_card() -> rx.Component:
     )
 
 
+def _website_card() -> rx.Component:
+    return _summary_card(
+        "globe",
+        vm.WEBSITE_CARD_TITLE,
+        vm.VIEW_WEBSITE,
+        rx.cond(
+            S.website != "",
+            rx.text(S.website, size="2", overflow_wrap="anywhere"),
+            _muted(vm.NO_WEBSITE),
+        ),
+        rx.cond(S.website != "", vm.CHANGE_WEBSITE, vm.ADD_WEBSITE),
+    )
+
+
 def _back_link(label: Any, **props: Any) -> rx.Component:
     """«‹ …» as one 44 px control."""
     return rx.button(
@@ -260,9 +276,11 @@ def _summary() -> rx.Component:
                     _payments_card(),
                     _stale(S.payments_stale),
                     _stale(S.contact_stale),
-                    _stale(S.website_stale),
                     _stale(S.menu_stale),
                     _changed(vm.VIEW_PAYMENTS),
+                    rx.cond(S.website_on, _website_card()),
+                    _stale(S.website_stale),
+                    _changed(vm.VIEW_WEBSITE),
                     spacing="3",
                     width="100%",
                     max_width="34rem",
@@ -731,6 +749,75 @@ def _address() -> rx.Component:
     )
 
 
+# -- the website ---------------------------------------------------------------------------
+
+
+def _website() -> rx.Component:
+    return rx.fragment(
+        page_header(vm.WEBSITE_TITLE, kicker=_back_link(vm.TITLE, on_click=S.back)),
+        page_body(
+            rx.vstack(
+                rx.vstack(
+                    rx.el.label(vm.WEBSITE_LABEL, html_for=WEBSITE_ID, font_weight="500"),
+                    rx.input(
+                        id=WEBSITE_ID,
+                        value=S.form_website,
+                        on_change=S.set_form_website,
+                        placeholder=vm.WEBSITE_PLACEHOLDER,
+                        max_length=vm.MAX_WEBSITE_INPUT,
+                        type="text",
+                        input_mode="url",
+                        custom_attrs={
+                            "autoCapitalize": "none",
+                            "autoCorrect": "off",
+                            "spellCheck": "false",
+                        },
+                        size="3",
+                        min_height=T.TAP,
+                        width="100%",
+                    ),
+                    _muted(vm.WEBSITE_HELP),
+                    spacing="1",
+                    width="100%",
+                    align_items="stretch",
+                ),
+                rx.cond(
+                    S.website_error != "",
+                    rx.box(
+                        callout(S.website_error, "error"),
+                        id=WEBSITE_ERROR_ID,
+                        tab_index=-1,
+                        width="100%",
+                    ),
+                ),
+                rx.button(
+                    rx.cond(S.returns_to_post, vm.SAVE_AND_RETURN, vm.SAVE_WEBSITE),
+                    on_click=S.submit_website,
+                    loading=S.saving,
+                    type="button",
+                    width="100%",
+                    **_BIG,
+                ),
+                rx.cond(
+                    S.website != "",
+                    rx.button(
+                        vm.REMOVE_WEBSITE,
+                        variant="ghost",
+                        color_scheme="red",
+                        type="button",
+                        on_click=S.ask_remove(vm.VIEW_WEBSITE),
+                        **_BIG,
+                    ),
+                ),
+                spacing="3",
+                width="100%",
+                max_width="34rem",
+                align_items="stretch",
+            ),
+        ),
+    )
+
+
 # -- payments and dialogs ------------------------------------------------------------------
 
 
@@ -807,12 +894,18 @@ def business_info_index() -> rx.Component:
                 (vm.VIEW_HOURS, _hours()),
                 (vm.VIEW_ADDRESS, _address()),
                 (vm.VIEW_PAYMENTS, _payments()),
+                (vm.VIEW_WEBSITE, _website()),
                 _summary(),
             ),
         ),
         unsaved_dialog(
             "¿Salir sin guardar?",
-            rx.cond(S.view == vm.VIEW_HOURS, vm.DISCARD_HOURS, vm.DISCARD_ADDRESS),
+            rx.match(
+                S.view,
+                (vm.VIEW_HOURS, vm.DISCARD_HOURS),
+                (vm.VIEW_WEBSITE, vm.DISCARD_WEBSITE),
+                vm.DISCARD_ADDRESS,
+            ),
             stay="Seguir editando",
             discard="Descartar cambios",
             save="Guardar y salir",
@@ -832,6 +925,12 @@ def business_info_index() -> rx.Component:
             vm.REMOVE_ADDRESS_TITLE,
             S.remove_address_body,
             vm.REMOVE_ADDRESS_CONFIRM,
+        ),
+        _remove_dialog(
+            vm.VIEW_WEBSITE,
+            vm.REMOVE_WEBSITE_TITLE,
+            vm.REMOVE_WEBSITE_BODY,
+            vm.REMOVE_WEBSITE_CONFIRM,
         ),
     )
 
