@@ -36,8 +36,9 @@
   pedir ni pagar la revisión de una que nadie dibuja; avisa que la receta `story` también se dibuja, y da el espacio de la
   foto en ella y en un producto sin precio ni descripción. `v5` nunca se corrió.
 - **Costo de una ronda de cuatro, con el razonamiento incluido:** lo normal, US$0,25–0,26 (Opus, ~6.800 tokens de entrada y
-  ~11.300 de salida, más ~US$0,0015 de cuatro revisiones con Haiku 5.5). Lo máximo, US$0,467: US$0,46 de Opus y US$0,0018 por
-  revisión. La guardia aparta US$0,50.
+  ~11.300 de salida, más ~US$0,0015 de cuatro revisiones con Haiku 5.5). Lo máximo que se aparta
+  son US$0,50 exactos, el tope: hasta US$0,46 de Opus y US$0,01 por cada una de las cuatro revisiones. Una ronda que
+  aparta justo el tope sí empieza.
 - **Costo [H]:** ~US$0,24 por ronda, por lo medido en SISVIS-003 con una petición casi igual
   (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`), que incluye US$0,04 apartados para revisar los
   textos con Haiku 5.5. Costo nuestro.

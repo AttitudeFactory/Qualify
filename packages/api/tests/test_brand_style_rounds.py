@@ -922,6 +922,32 @@ def test_the_budget_must_hold_the_checks_too(world: World) -> None:
     assert world.work().status == "ready"
 
 
+def test_a_round_that_reserves_its_whole_cap_still_starts(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With enough input the call is quoted at all the checks leave: US$0.46 + US$0.04."""
+    cap, build = br.round_cap_usd(), ai.round_messages
+    left = cap - 4 * ai.CHECK_CAP_USD
+
+    def heavy(*args: Any, **kwargs: Any) -> tuple[list[dict[str, Any]], int]:
+        messages, _ = build(*args, **kwargs)
+        sizes = (12_000_000 + 750 * more for more in range(5))
+        return messages, next(n for n in sizes if ai.quote(messages, n, left).quote_usd == left)
+
+    monkeypatch.setattr(ai, "round_messages", heavy)
+    world.budget = Budget(remaining_usd=cap - Decimal("0.000001"))
+    short = world.ask("a")
+    with pytest.raises(PriceGuardRefused):
+        world.work()
+    assert world.repo.rounds[short.id].fail_reason == br.BUDGET_CAP and not world.claude.calls
+    world.budget = Budget(remaining_usd=cap)
+    world.ask("b")
+    done = world.work()
+    assert (done.status, len(done.accepted)) == ("ready", 4)
+    assert done.quoted_usd + 4 * ai.CHECK_CAP_USD == cap == Decimal("0.50")
+    assert world.claude.calls[0]["max_tokens"] < ai.MAX_OUTPUT_TOKENS
+
+
 # --- the call -----------------------------------------------------------------------------
 
 
@@ -1878,20 +1904,25 @@ def test_a_style_is_not_kept_with_a_piece_nobody_drew(world: World) -> None:
     version = world.saved[0]
     assert brand_style.check_version(version)
 
-    def refusal(pieces: set[str]) -> list[str]:
-        gate = version.render
-        priced = {p: gate.priced.get(p, False) for p in pieces}
+    def drawn(pieces: set[str], **changes: Any) -> brand_style.NewStyleVersion:
+        priced = {p: version.render.priced.get(p, False) for p in pieces}
         reports = [measured(p) for p in pieces]
+        gate = replace(version.render, priced=priced, reports=reports)
+        return replace(version, render=gate, **changes)
+
+    def refusal(pieces: set[str]) -> list[str]:
         with pytest.raises(brand_style.StyleRefused) as refused:
-            brand_style.check_version(
-                replace(version, render=replace(gate, priced=priced, reports=reports))
-            )
+            brand_style.check_version(drawn(pieces))
         return refused.value.reasons
 
-    heroes = {"product_hero", "product_alt"}
-    assert refusal({*heroes, "product_story"}) == ["render: story: not drawn"]
-    assert refusal({"product_hero", "story"}) == ["render: product_alt: not drawn"]
-    assert refusal({*heroes, "story", "combo"}) == ["render: combo: not a piece of this document"]
+    shown = {"product_hero", "product_alt", "product_story"}
+    assert refusal(shown) == ["render: story: not drawn"]
+    assert refusal({*shown, "story"} - {"product_alt"}) == ["render: product_alt: not drawn"]
+    assert refusal({*shown, "story", "combo"}) == ["render: combo: not a piece of this document"]
+    # the library adds this one, so the document does not name it: only the generator must draw it
+    chosen = {"product_hero", "product_alt", "story"}
+    assert refusal(chosen) == ["render: product_story: not drawn"]
+    assert brand_style.check_version(drawn(chosen, origin="adjustment"))
 
 
 def test_a_name_only_one_family_holds_everywhere_is_drawn_whole_in_that_one(world: World) -> None:

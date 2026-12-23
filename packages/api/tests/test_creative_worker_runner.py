@@ -833,15 +833,18 @@ def test_a_piece_stopped_midway_is_released_not_done_and_is_no_error(
     assert "stopped_midway" in caplog.text and "preparation_failed" not in caplog.text
 
 
-def test_the_cli_gives_the_preparation_the_worker_s_stop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """m-25382874: without it, a pass keeps starting paid runs after SIGTERM."""
+def test_the_cli_gives_the_worker_s_stop_to_all_that_pays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25382874: without it, a pass keeps starting paid runs after SIGTERM. The executors
+    need it too (m-25042555): a round of styles waits for its answer."""
     from qualify_api.creative import composition
     from qualify_api.creative.worker import __main__ as cli
     from qualify_api.creative.worker import pipeline as worker_pipeline
 
     given: dict[str, Any] = {}
     monkeypatch.delenv(q.POOLS_ENV, raising=False)
-    monkeypatch.setattr(cli, "production_executors", dict)
+    monkeypatch.setattr(
+        cli, "production_executors", lambda stop: given.update(executors=stop) or {}
+    )
     monkeypatch.setattr(composition, "production_content_service", object)
     monkeypatch.setattr(
         worker_pipeline,
@@ -856,6 +859,7 @@ def test_the_cli_gives_the_preparation_the_worker_s_stop(monkeypatch: pytest.Mon
         install_signals=False,
     )
     assert given["preparation"] is given["worker"]
+    assert given["executors"] is given["worker"]
 
 
 def test_the_cli_requires_a_scope() -> None:
