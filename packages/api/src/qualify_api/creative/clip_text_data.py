@@ -420,10 +420,12 @@ class _Reading:
     # -- deals
 
     def _paid(self, taken: _Number, verbs: frozenset[str]) -> _Number | None:
-        """The number after one of `verbs`, a few words after `taken`."""
+        """The number after one of `verbs` («paga solo 2» too), a few words after `taken`."""
         for number in self.numbers:
             if number.start <= taken.end + 5 and number.start > taken.end:
-                if self.at(number.start - 1) in verbs:
+                before = number.start - 1
+                before -= self.at(before) in ("solo", "solamente")
+                if self.at(before) in verbs:
                     return number
         return None
 

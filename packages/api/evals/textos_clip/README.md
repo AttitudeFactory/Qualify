@@ -10,7 +10,7 @@ modelo `claude-haiku-5-5` con esfuerzo bajo.
 just eval-textos-clip --check-cases                   # gratis, sin red: valida los casos
 just eval-textos-clip --count-tokens                  # gratis: contador de Anthropic
 just eval-textos-clip --live-once --case guion-01     # PAGA (<= US$0,02): solo con OK escrito
-just eval-textos-clip-all --max-usd 0.10 --tag v3 \
+just eval-textos-clip-all --max-usd 0.20 --tag v3 \
   --private-cases packages/api/evals/textos_clip/private/real_cases_v2.json   # PAGA, con tope
 ```
 
@@ -74,7 +74,8 @@ escribió ninguno, «De qué trata». Umbral: en guion y descripción, ninguna v
 en pantalla, ningún precio ni promoción (fechas y horarios perdidos se cuentan aparte,
 `on_screen_dates_and_hours_lost`, sin bloquear). Es `null` si no se comprobó ningún dato y falla
 si un caso con datos queda sin versiones; `owner_data_enough` pide al menos 3 versiones
-comprobadas por tipo de texto y de dato. Cada pérdida queda con su caso y su dato en
+comprobadas por tipo de texto y de dato: es un umbral (`thresholds_met`) solo en los inventados;
+en los reales va como dato informativo, fuera de `thresholds_met`. Cada pérdida queda con su caso y su dato en
 `owner_data_losses` (lo real, solo en `private/`): léelas para separar un fallo del modelo de
 uno del lector. `--rescore` conserva la cabecera (casos, modelo y prompts) de lo que produjo las
 respuestas y anota `rescored_with_cases`.

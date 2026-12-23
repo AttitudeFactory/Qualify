@@ -33,6 +33,8 @@ SAME = [
     ("Lleva 3 y paga 2", "Te llevas tres y pagas dos"),
     ("Lleva 3 y paga 2", "Compra 3 y paga 2"),
     ("Lleva 3 y paga 2", "Compre tres y pague dos"),
+    ("Lleva 3 y paga 2", "Llévate 3 y paga solo 2"),
+    ("Lleva 3 y paga 2", "Lleva tres y paga solamente dos"),
     ("Compra 2 y lleva 3", "Lleva tres y paga dos"),
     ("Mitad de precio", "Con 50% de descuento"),
     ("Domicilio sin costo", "Domicilio gratis"),

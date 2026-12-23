@@ -1154,3 +1154,15 @@ def test_a_rescore_keeps_the_header_of_what_made_the_answers(runner: Any, tmp_pa
     again = json.loads((tmp_path / "results_fixed-again.json").read_text(encoding="utf-8"))
     assert again["version"] == "textos-clip-casos-v2" and again["prompt_versions"] == old
     assert again["rescored_with_cases"] == data["version"]
+
+
+@pytest.mark.parametrize("origin", ["fixed", "real"])
+def test_the_minimum_of_owner_data_is_a_threshold_only_for_the_made_up_cases(
+    runner: Any, origin: str
+) -> None:
+    th = runner.load_cases()["thresholds"]
+    got = runner.aggregate([_row(origin, "caption")], th)["haiku"][origin]["caption"]
+    where, elsewhere = (got["thresholds_met"], got)
+    if origin == "real":
+        where, elsewhere = elsewhere, where
+    assert where["owner_data_enough"] is False and "owner_data_enough" not in elsewhere

@@ -662,7 +662,7 @@ eval-textos-clip *args:
 
 # m-25367364 TEXTOS-CLIP-003: todos los casos (+ los de --private-cases) con Haiku y, si se pide,
 # la base de captions con Opus. GASTA dinero real: `--max-usd` es obligatorio; solo con el OK
-# escrito. P. ej. `just eval-textos-clip-all --max-usd 0.10 --tag v3 --private-cases
+# escrito. P. ej. `just eval-textos-clip-all --max-usd 0.20 --tag v3 --private-cases
 # packages/api/evals/textos_clip/private/real_cases_v2.json`.
 eval-textos-clip-all *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env --live-all {{args}}

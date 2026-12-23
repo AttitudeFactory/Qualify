@@ -1209,10 +1209,14 @@ def aggregate(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[st
             for target in ct.ClipTextTarget:
                 if metrics := block.get(target.value):
                     checked = metrics["owner_data_checked_by_kind"]
-                    metrics["thresholds_met"]["owner_data_enough"] = all(
+                    enough = all(
                         checked.get(k.value, 0) >= thresholds["owner_data_min_checked"]
                         for k in ct.OwnerDatumKind
                     )
+                    # a threshold only over the cases written to cover it: for the real ones
+                    # it is just information
+                    where = metrics["thresholds_met"] if origin == "fixed" else metrics
+                    where["owner_data_enough"] = enough
             for split in ("dev", "test"):
                 of_split = [r for r in subset if r.get("split") == split]
                 if of_split:
