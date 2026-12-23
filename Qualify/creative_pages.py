@@ -40,7 +40,6 @@ from .creative_vm import (
     RECREATE_LABEL,
     REGENERATE_LABEL,
     SOURCE_REEL_HINT,
-    TO_APPROVE_TITLE,
     VIDEO_DRAFT,
     VIDEO_EXPIRED,
     CopyVariantVM,
@@ -1511,7 +1510,7 @@ def drafts_index() -> rx.Component:
     from .seasonal_ui import drafts_section  # noqa: PLC0415
 
     return _screen(
-        TO_APPROVE_TITLE,
+        "Por aprobar",
         "Lo que espera tu visto bueno: nada sale sin que tú lo apruebes.",
         _padded(
             list_tabs(GalleryState.posts_tab_label, SeasonalState.pending_tab_label),
