@@ -14,6 +14,18 @@ export const mediaUrls = (...nodes: unknown[]): string[] => {
   return [...out].sort();
 };
 
+/** A text, or every text of some data, whose lines never begin with « · »: the space before the dot
+ * does not break, so it stays with what it parts from the next thing. */
+export const withKeptDots = <T>(data: T): T => {
+  if (typeof data === 'string') return data.replace(/ (?=·(?:[ |]|$))/g, '\u00a0') as T;
+  if (Array.isArray(data)) return data.map(withKeptDots) as T;
+  if (data && typeof data === 'object') return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, withKeptDots(v)])) as T;
+  return data;
+};
+
+/** What a text may be cut between: a space that does not break is inside its word. */
+export const wordsOf = (text: string): string[] => text.trim().split(/[^\S\u00a0]+/);
+
 /** A CSS family name per brand font file: a stable hash of the URL, so two files never collide. */
 export const brandFamily = (family: string, url: string): string => {
   let h = 0x811c9dc5;

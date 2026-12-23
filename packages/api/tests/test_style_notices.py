@@ -89,9 +89,18 @@ def test_a_piece_whose_warning_is_not_there_asks_to_check_it() -> None:
     ) == notices.fallback_text(_params(style_run.WARNING_LEFT_OUT))
     assert start + (
         "una frase tuya está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo "
-        "que dice. Revisa que la publicación la diga bien antes de usarla, o crea otra con "
-        "ella en uno solo, con comas o puntos."
+        "que dice. Revisa la publicación antes de usarla, o crea otra con esa frase en un solo "
+        "renglón."
     ) == notices.fallback_text(_params(style_run.SENTENCE_IN_LINES))
+    quoted = _params(style_run.SENTENCE_IN_LINES)
+    quoted[notices.STYLE_FALLBACK_PARAM]["text"] = "Hoy no\nabrimos"
+    assert notices.fallback_text(quoted).startswith(
+        start + "tu frase «Hoy no / abrimos» está escrita en varios renglones y no sabemos cómo"
+    )
+    assert notices.kept_reason(style_run.SENTENCE_IN_LINES, "", "Hoy no\nabrimos") == (
+        "tu frase «Hoy no / abrimos» está escrita en varios renglones y no sabemos cómo unirla sin "
+        "cambiar lo que dice"
+    )
     for code in (style_run.NOTHING_TO_TELL, style_run.NAME_AND_WARNING):
         text = notices.fallback_text(_params(code))
         assert ". Revisa la publicación antes de usarla. " in text and "Revísala" not in text
@@ -278,8 +287,13 @@ def _left(*entries: tuple[str, bool]) -> dict[str, Any]:
         ),
         (
             [("Los martes hay 2x1.", True), ("Solo adultos.", False)],
-            "En este diseño no caben todas las frases que escribiste. Falta: «Solo adultos». Si es "
-            "para tus clientes, agrégalo al texto de la publicación con «Editar texto».",
+            "No pusimos en la imagen 2 frases que escribiste. La primera: «Los martes hay 2x1». Si "
+            "son para tus clientes, agrégalas al texto de la publicación con «Editar texto».",
+        ),
+        (
+            [("Una mesa de madera.", False), ("Los martes hay 2x1.", False)],  # a fact goes first
+            "En este diseño no caben 2 frases que escribiste. La primera: «Los martes hay 2x1». Si "
+            "son para tus clientes, agrégalas al texto de la publicación con «Editar texto».",
         ),
     ],
 )
@@ -376,7 +390,7 @@ def test_the_owner_reads_that_the_product_s_warning_is_missing() -> None:
     plain = _note(_detail(_warning(WARNING, removed=False)))
     assert plain == TOLD.replace("Por eso quitamos otras frases. ", "")
     long = _note(_detail(_warning(f"{WARNING[:-1]}, {'como dice la etiqueta, ' * 5}nunca.")))
-    assert "«No usar en menores de 2 años, como dice la etiqueta, como…»" in long
+    assert f"«{WARNING[:-1]}, {'como dice la etiqueta, ' * 5}nunca»" in long  # never cut
 
 
 def test_the_warning_goes_first_and_in_its_own_notice() -> None:
@@ -392,44 +406,40 @@ def test_the_warning_goes_first_and_in_its_own_notice() -> None:
     assert _style_notes(draft, images) == (TOLD, theirs)  # type: ignore[arg-type]
 
 
-UNJOINED = "Está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo que dice."
+UNJOINED = "Está en varios renglones y al unirla podría decir otra cosa."
 
 
 @pytest.mark.parametrize(
-    ("fits", "step", "on_crear"),
+    ("fits", "where"),
     [
-        (
-            True,
-            "Escríbela en uno solo, con comas o puntos, con «Cambiar el texto de la imagen».",
-            "Toca «Revisar y aprobar» y escríbela en uno solo, con comas o puntos, con «Cambiar el "
-            "texto de la imagen».",
-        ),
-        (
-            False,
-            "Escríbela en uno solo, con comas o puntos, en el texto de la publicación, con «Editar "
-            "texto».",
-            "Toca «Revisar y aprobar» y escríbela en uno solo, con comas o puntos, en el texto de "
-            "la publicación, con «Editar texto».",
-        ),
+        (True, "con «Cambiar el texto de la imagen»."),
+        (False, "en el texto de la publicación, con «Editar texto»."),
     ],
 )
-def test_a_sentence_in_lines_says_how_to_solve_it(fits: bool, step: str, on_crear: str) -> None:
+def test_a_sentence_in_lines_says_how_to_solve_it(fits: bool, where: str) -> None:
     note = _note(_detail(_left(("Hoy no\nabrimos", fits))))
-    said = f"No pusimos en la imagen esta frase que escribiste: «Hoy no / abrimos». {UNJOINED} "
-    assert note == said + step and _before(note) == said + on_crear
+    said = f"No pusimos en la imagen esta frase tuya: «Hoy no / abrimos». {UNJOINED} "
+    step = f"escríbela en uno solo, con comas o puntos, {where}"
+    assert note == f"{said}Si es para tus clientes, {step}"
+    assert _before(note) == f"{said}Si es para tus clientes, toca «Revisar y aprobar» y {step}"
 
 
 @pytest.mark.parametrize("removed", [True, False])
 def test_that_of_the_product_is_edited_in_galeria(removed: bool) -> None:
     note = _note(_detail(_warning("No contiene gluten\nLeche entera", removed=removed)))
     said = (
-        "No pusimos en la imagen esta parte de la descripción de tu producto: «No contiene gluten "
-        "/ Leche entera». Tus clientes no la verán ahí. "
-        f"{'Por eso quitamos otras frases. ' if removed else ''}{UNJOINED} Escríbela en uno solo, "
-        "con comas o puntos, en la descripción del producto, en Galería"
+        "No pusimos en la imagen esta frase de tu producto: «No contiene gluten / Leche entera». "
+        f"{UNJOINED} Escríbela en uno solo, con comas o puntos, en su descripción, en Galería"
     )
     assert note == f"{said}, y pide otra versión."
     assert _before(note) == f"{said}. Después toca «Revisar y aprobar» y pide otra versión."
+
+
+def test_a_long_one_in_lines_is_quoted_whole() -> None:
+    text = "No contiene gluten\nLeche entera, huevo, maní y otros " + "ingredientes, " * 9
+    for media in (_left((text, True)), _warning(text)):
+        quote = _note(_detail(media)).split("«")[1].split("»")[0]
+        assert quote == text.strip().replace("\n", " / ") and len(quote) > notices.QUOTE_WHOLE_MAX
 
 
 def test_each_kind_of_notice_has_its_box_and_the_product_s_goes_first() -> None:
@@ -559,3 +569,121 @@ def test_on_crear_no_notice_names_a_button_that_is_not_there(text: str, said: st
 def test_on_crear_the_other_notices_are_as_they_are() -> None:
     for text in (notices.NO_DESIGN_TEXT, notices.WARNING_LEFT_OUT_TEXT, ""):
         assert _before(text) == text
+
+
+TABLES = "Una mesa con manteles de lino" + ", unas flores en agua" * 6
+OFFER = "los lunes la segunda copa va por la casa"
+
+
+@pytest.mark.parametrize(
+    ("text", "fact", "quoted"),
+    [
+        (f"Una mesa, {OFFER}.", OFFER, f"Una mesa, {OFFER}"),  # it fits
+        (f"{TABLES}, y {OFFER}.", OFFER, f"…, {OFFER}"),
+        (f"{TABLES} · {OFFER}.", OFFER, f"… · {OFFER}"),
+        (f"{OFFER}, {TABLES}.", OFFER, f"{OFFER}…"),
+        (f"{TABLES} y {OFFER}.", "", f"{TABLES} y {OFFER}"),  # nobody knows which part it is
+        (f"Una mesa, {OFFER * 4}.", OFFER * 4, f"…, {OFFER * 4}"),
+    ],
+)
+@pytest.mark.parametrize("warning", [False, True])
+def test_the_quote_of_a_scene_never_loses_the_fact(text, fact, quoted, warning) -> None:
+    entry = {"text": text, "fits": True, "mixed": fact} | ({"warning": True} if warning else {})
+    media = [SimpleNamespace(params={notices.LEFT_OUT_PARAM: [entry]})]
+    [said] = notices.left_out_notices(media)
+    assert said.split("«")[1].split("»")[0] == quoted
+    assert "diseño de siempre" not in said and "sin el estilo" not in said
+    here = notices.before_the_review(said, "Revisar", "Otra versión", "Crear", "Por aprobar")
+    assert here != said and "toca «Revisar»" in here.replace("Toca", "toca")
+
+
+def test_a_warning_typed_for_the_piece_goes_before_every_other_notice() -> None:
+    typed = {"text": "Una mesa con pan, con trazas de nuez", "fits": True, "warning": True}
+    typed |= {"mixed": "con trazas de nuez", "removed": True}
+    product = {"text": WARNING, "fits": False, "product": True, "removed": True}
+    other = {"text": "Los martes hay 2x1.", "fits": True}
+    params = {notices.LEFT_OUT_PARAM: [other, typed]}
+    first, second = notices.left_out_notices([SimpleNamespace(params=params)])
+    assert first == (
+        "No pusimos en la imagen esta advertencia tuya: «Una mesa con pan, con trazas de nuez». "
+        "Está en la misma frase que lo que se ve en la foto y no pudimos separarla. Por eso "
+        "quitamos otras frases. Agrégala al texto de la publicación con «Editar texto»."
+    )
+    assert "2x1" in second
+    params[notices.LEFT_OUT_PARAM].append(product)  # with the product's, after it
+    first, second = notices.left_out_notices([SimpleNamespace(params=params)])
+    assert first.startswith("A la imagen le faltan 2 advertencias. La primera: «Una mesa con pan,")
+    said = notices.left_out_notices([SimpleNamespace(params=params)], [typed["text"]])
+    assert said == (TOLD, second)
+
+
+MIXED_WARNING = {"warning": True, "mixed": "con trazas de nuez", "removed": True, "fits": True}
+OF_THE_PRODUCT = {"product": True, "fits": False, "removed": True}
+
+
+@pytest.mark.parametrize(
+    ("texts", "more", "said"),
+    [
+        (
+            ["Los martes hay 2x1.", "Abrimos el lunes.", "Vale $20.000."],
+            {"fits": False},
+            "En este diseño no caben {n} frases que escribiste. La primera: «{q}».",
+        ),
+        (
+            ["Contiene maní.", "Contiene soya.", "No usar en menores de 2 años."],
+            OF_THE_PRODUCT,
+            "A la imagen le faltan {n} advertencias de tu producto. La primera: «{q}».",
+        ),
+        (
+            ["Hoy no\nabrimos.", "Pan sin\ngluten.", "Nunca\nmaní."],
+            OF_THE_PRODUCT,
+            "A la imagen le faltan {n} frases de tu producto. La primera: «{q}».",
+        ),
+        (
+            ["Hoy no\nabrimos.", "Pan sin\ngluten.", "Nunca\nmaní."],
+            {"fits": True},
+            "No pusimos en la imagen {n} frases tuyas. La primera: «{q}».",
+        ),
+        (
+            [f"Una mesa {i}, con trazas de nuez." for i in "abc"],
+            MIXED_WARNING,
+            "A la imagen le faltan {n} advertencias tuyas. La primera: «{q}».",
+        ),
+    ],
+)
+def test_the_owner_always_knows_how_many_are_left(texts, more, said) -> None:
+    """Each one that they add to the caption brings the next, until there is none."""
+    media, caption = (
+        [SimpleNamespace(params={"layer_left_out": [{"text": t} | more for t in texts]})],
+        [],
+    )
+    for left in range(len(texts), 0, -1):
+        quote = texts[len(texts) - left].removesuffix(".").replace("\n", " / ")
+        [notice] = notices.left_out_notices(media, caption)
+        if left > 1:
+            assert notice.startswith(said.format(n=left, q=quote))
+        assert f"«{quote}»" in notice and ("La primera" in notice) is (left > 1)
+        here = notices.before_the_review(notice, "Revisar", "Otra versión", "Crear", "Por aprobar")
+        assert "toca «Revisar»" in here.replace("Toca", "toca")
+        caption.append(texts[len(texts) - left])
+    assert notices.left_out_notices(media, caption) == ()
+
+
+def test_there_are_three_boxes_at_most_and_none_is_skipped() -> None:
+    entries = [
+        {"text": "Una mesa de madera.", "fits": True},
+        {"text": "Los martes hay 2x1.", "fits": True},
+        {"text": "Pan sin\ngluten.", "fits": True},
+        {"text": "Contiene maní."} | OF_THE_PRODUCT,
+        {"text": "Una mesa con pan, con trazas de nuez."} | MIXED_WARNING,
+    ]
+    media, caption, seen = [SimpleNamespace(params={"layer_left_out": entries})] * 2, [], []
+    first = notices.left_out_notices(media)[0]
+    assert first.startswith("A la imagen le faltan 2 advertencias. La primera: «Una mesa con pan")
+    while found := notices.left_out_notices(media, caption):
+        assert len(found) <= 3
+        quoted = found[0].split("«")[1].split("»")[0]
+        [text] = [e["text"] for e in entries if e["text"].replace("\n", " / ") == f"{quoted}."]
+        seen.append(text)
+        caption.append(text)
+    assert seen == [entries[i]["text"] for i in (4, 3, 1, 0, 2)]

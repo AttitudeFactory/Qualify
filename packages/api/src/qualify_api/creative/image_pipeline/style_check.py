@@ -82,6 +82,7 @@ from qualify_api.claude_tools import (
     strict_tool,
     tool_uses,
 )
+from qualify_api.creative.image_pipeline.style_line_breaks import IS_OVER
 from qualify_api.creative.image_pipeline.style_text_rules import (
     count_and_unit,
     hours_facts,
@@ -1074,9 +1075,12 @@ def _proper(text: str) -> set[str]:
 
 
 def _phrases(listed: Iterable[Any]) -> list[tuple[str, str]]:
-    """Each phrase the model gave, with its kind: "" if it gave none."""
+    """Each phrase the model gave, with its kind: "" if it gave none. One read across a « · » is
+    two: that dot parts two things, and each is proven alone."""
     read = [p if isinstance(p, Mapping) else {"frase": p} for p in listed]
-    return [(str(p["frase"]), str(p.get("tipo") or "")) for p in read]
+    return [
+        (part, str(p.get("tipo") or "")) for p in read for part in str(p["frase"]).split(IS_OVER)
+    ]
 
 
 def _without_to_go(

@@ -358,19 +358,19 @@ def test_with_no_title_left_the_owner_reads_the_notice_of_the_warning(monkeypatc
     [
         (
             "Para el paseo lleva:\nun sombrero\nbloqueador\nuna toalla grande",
-            "Para el paseo lleva: un sombrero, bloqueador, una toalla grande",
+            "Para el paseo lleva: un sombrero · bloqueador · una toalla grande",
         ),
         (
             "Lleva:\nun sombrero,\nagua;\nuna toalla\ny fruta",
-            "Lleva: un sombrero, agua; una toalla, y fruta",
+            "Lleva: un sombrero, agua; una toalla · y fruta",
         ),
-        ("Trae\n- una silla\n- agua (fría)\n- fruta", "Trae, una silla, agua (fría), fruta"),
+        ("Trae\n- una silla\n- agua (fría)\n- fruta", "Trae · una silla · agua (fría) · fruta"),
         ("Hacemos tortas para\ncumpleaños", "Hacemos tortas para cumpleaños"),
-        ("Pide «Pan»\nCafé (fresco)\nLeche", "Pide «Pan», Café (fresco), Leche"),
-        ("pan\nleche", "pan, leche"),
+        ("Pide «Pan»\nCafé (fresco)\nLeche", "Pide «Pan» · Café (fresco) · Leche"),
+        ("pan\nleche", "pan · leche"),
     ],
 )
-def test_a_line_break_is_a_comma_or_a_space_after_a_mark(typed: str, said: str) -> None:
+def test_a_line_break_is_a_dot_or_a_space_after_a_mark(typed: str, said: str) -> None:
     assert sentences_in(typed) == [said]
     assert style_layer.says_whole(typed, [said]) and style_layer.says_whole(said, [typed])
 
@@ -381,7 +381,13 @@ def test_a_sentence_that_ends_in_its_line_stays_apart() -> None:
 
 def test_a_break_beside_a_no_is_said_by_whichever_the_owner_chose() -> None:
     says = style_layer.says_whole
-    for chosen in ("Hoy no abrimos", "Hoy no, abrimos", "Hoy no. Abrimos", "Hoy no: abrimos"):
+    for chosen in (
+        "Hoy no abrimos",
+        "Hoy no · abrimos",
+        "Hoy no, abrimos",
+        "Hoy no. Abrimos",
+        "Hoy no: abrimos",
+    ):
         assert says("Hoy no\nabrimos", [chosen])
     assert not says("Hoy no\nabrimos", ["Hoy abrimos"]) and not says("Hoy no\nabrimos", ["Hoy no"])
     assert not says("Hoy no, abrimos", ["Hoy no abrimos"])
@@ -390,9 +396,9 @@ def test_a_break_beside_a_no_is_said_by_whichever_the_owner_chose() -> None:
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
-def test_a_list_goes_on_the_piece_with_its_commas_when_it_fits(fmt: str) -> None:
+def test_a_list_goes_on_the_piece_with_its_dots_when_it_fits(fmt: str) -> None:
     typed = "Trae siempre:\nun sombrero\nbloqueador"
-    said = "Trae siempre: un sombrero, bloqueador."
+    said = "Trae siempre: un sombrero · bloqueador."
     request, piece = _sold("Silla", "", fmt, description="")
     request = replace(request, owner_words=(typed,))
     result, client = _run(request, piece, labels=lambda *_: a_label("consejo", usa=True))
@@ -421,4 +427,20 @@ def test_the_saved_description_of_a_combo_keeps_its_things_apart() -> None:
     result, _ = _run(request, _response(_hero()))
     rules = style_layer._rules_with(request, system, result.labels)
     saved = style_layer._saved_description(request, slot, rules, {})
-    assert saved == "Trae: un sombrero, bloqueador"
+    assert saved == "Trae: un sombrero · bloqueador"
+
+
+@pytest.mark.parametrize("described", ["Tela suave.", "No es para bebés."])
+def test_a_typed_warning_in_lines_leaves_its_product_in_the_style(described: str) -> None:
+    """The product says something by itself, and its own warning still goes on the piece."""
+
+    def label(text: str, _who: str) -> dict[str, Any]:
+        return a_label("advertencia" if "\n" in text or "bebés" in text else "cliente")
+
+    typed = "Tampoco\nla uses al sol. Es apta para todos."
+    request = _request(owner_words=(typed,), product_description=described)
+    result, client = _run(request, _response(_hero()), labels=label)
+    assert result.fallback_reason is None and len(client.requests) == 1
+    drawn = json.dumps(result.content, ensure_ascii=False)
+    assert "Silla Nogal" in drawn and "sol" not in drawn and "apta" not in drawn
+    assert (described in drawn) is ("bebés" in described)

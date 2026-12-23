@@ -485,39 +485,43 @@ def notices_of(result: Any) -> list[str]:
 
 
 def read_notices(request: StyleLayerRequest, result: Any, no_room: Collection[str]) -> list[str]:
-    """What the owner reads of the sentences left out of a styled piece and, in a box of their own,
-    of the product's warnings, word for word. As `style_run._params` keeps them."""
+    """What the owner reads of the sentences left out of a styled piece and of the product's
+    warnings, word for word. As `style_run._params` keeps them."""
     said = (request, result.content, result.labels)
     kept = style_layer.left_out(request, result.recipe, result.content, result.labels, no_room)
-    warnings = [
+    removed = bool(style_run.left_for_a_warning({**result.why_dropped, **no_room}))
+    kept = [{**one, "removed": removed} if one.get("warning") else one for one in kept]
+    of_the_product = [
         *style_layer.product_warnings_left_out(*said),
         *style_layer.product_doubts_left_out(*said),
     ]
-    removed = bool(style_run.left_for_a_warning({**result.why_dropped, **no_room}))
     more = {"fits": False, "product": True, "removed": removed}
-    of_the_product = [{"text": text, **more} for text in warnings]
-    return notices_one_by_one(of_the_product) + notices_one_by_one(kept)
+    return notices_one_by_one([*kept, *({"text": text, **more} for text in of_the_product)])
 
 
 def notices_one_by_one(kept: Sequence[dict[str, Any]]) -> list[str]:
-    """The notices of the product, which cut a long sentence and quote one of several: the first
-    ones and, only if they say how many are missing, those that come as the owner adds each quoted
-    sentence to the publication's text (README, decision 50)."""
+    """The notices of the product, which quote the first sentence of each box: the first ones and,
+    only if they say how many are missing, those that come as the owner adds each quoted sentence
+    to the publication's text (README, decision 50)."""
     media = [SimpleNamespace(params={style_notices.LEFT_OUT_PARAM: list(kept)})]
-    pending, added, read = [entry["text"] for entry in kept], [], []
+    # one with no text is of a description that could not be read: there is nothing to quote
+    pending = {entry["text"]: entry for entry in reversed(kept) if entry["text"]}
+    missing, added, read = len(pending), [], []
     while notices := style_notices.left_out_notices(media, ["\n".join(added)]):
-        if not read and sum(map(_how_many, notices)) != len(kept):
-            return list(notices)
-        read += [notice for notice in notices if notice not in read]
         quoted = []
         for notice in notices:
-            mine = (t for t in pending if f"«{style_notices._quote(t)}»" in notice)
-            if (text := next(mine, None)) is not None:
-                pending.remove(text)
-                quoted.append(text)
-        if not quoted:  # it says again what they already added
+            of = (t for t, e in pending.items() if f"«{style_notices._quote_of(e)}»" in notice)
+            quoted += [next(of, None)]
+        if not read:
+            told = sum(_how_many(n) for n, text in zip(notices, quoted, strict=True) if text)
+            if told != missing:
+                return list(notices)
+        read += [notice for notice in notices if notice not in read]
+        if not any(quoted):  # it says again what they already added
             break
-        added += quoted
+        for text in filter(None, dict.fromkeys(quoted)):
+            del pending[text]
+            added.append(text)
     return read
 
 
@@ -540,10 +544,12 @@ def _how_many(notice: str) -> int:
     return 1 + bool(_ONE_MORE.search(said))
 
 
-def generic_notice(reason: str | None) -> str:
+def generic_notice(reason: str | None, request: StyleLayerRequest | None = None) -> str:
     """What the owner reads on a piece that the layer left to the generic design, word for word."""
     code = style_run._LEFT_FOR_GOOD.get(reason or "", "")
-    return style_notices.fallback_text({style_notices.STYLE_FALLBACK_PARAM: {"code": code}})
+    said = style_layer.in_lines(request) if request and reason == style_units.IN_LINES else ""
+    missed = {"code": code, **({"text": said} if said else {})}
+    return style_notices.fallback_text({style_notices.STYLE_FALLBACK_PARAM: missed})
 
 
 def run_piece(
@@ -591,7 +597,7 @@ def _run_piece(
             "offered": list(result.offered),
             "avisos": notices_of(result) if recipe else [],
             "aviso_leido": read_notices(request, result, left_out) if recipe else [],
-            "aviso_generico": "" if recipe else generic_notice(reason),
+            "aviso_generico": "" if recipe else generic_notice(reason, request),
             "labels": result.labels,  # of the owner's sentences, by each model
             "letters": result.invented_text,
             "price": bool((result.content.get("product") or {}).get("price"))
@@ -1209,7 +1215,8 @@ def code_of(measures: str) -> str:
     modules = [style_check, style_text_rules, text_rules, style_units, style_unit_labels]
     modules += [style_line_breaks, style_scene_clauses]
     writes = measures in (PIECES, IDEAS)
-    modules += [style_layer, topic_source] if writes else []
+    # what the owner reads is judged too (README, decision 49)
+    modules += [style_layer, topic_source, style_notices] if writes else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
     sources += GOLDEN.read_bytes()
     if measures == IDEAS:

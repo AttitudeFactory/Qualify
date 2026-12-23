@@ -2351,20 +2351,24 @@ def test_the_number_is_read_in_every_wording(bench: ModuleType, asked: str) -> N
         assert bench._how_many(asked.format(n=n)) == n
 
 
-def test_the_warnings_of_the_product_have_their_own_box(
+def test_all_the_warnings_share_a_box_and_a_count(
     bench: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    layer = bench.style_layer
-    typed = _missing("Aceptamos tarjetas.", "Cerramos los domingos.")
+    layer, told = bench.style_layer, bench.ideas.is_told
+    typed = _missing("Aceptamos tarjetas.", "Cerramos los domingos.", "No lo uses mojado.")
+    typed[2]["warning"] = True
     monkeypatch.setattr(layer, "left_out", lambda *_: typed)
     warnings = ["Contiene leche.", "Contiene nuez."]
     monkeypatch.setattr(layer, "product_warnings_left_out", lambda *_: warnings)
     monkeypatch.setattr(layer, "product_doubts_left_out", lambda *_: [])
     piece = SimpleNamespace(recipe="idea", content={}, labels={}, why_dropped={})
     found = bench.read_notices(None, piece, {})
-    # whatever the box of the product says, the sentences of the owner are read by their own
-    assert all(bench.ideas.is_told(one["text"], found) for one in typed)
-    assert bench.ideas.is_told(warnings[0], found)
+    assert "3 advertencias" in found[0] and "No lo uses mojado" in found[0]  # the owner's, first
+    assert all(told(text, found) for text in [*(one["text"] for one in typed), *warnings])
+    # the same sentence typed and in the description is one
+    monkeypatch.setattr(layer, "product_warnings_left_out", lambda *_: [typed[2]["text"]])
+    found = bench.read_notices(None, piece, {})
+    assert all(told(one["text"], found) for one in typed)
 
 
 def test_a_notice_that_the_owner_cannot_clear_stops_there(

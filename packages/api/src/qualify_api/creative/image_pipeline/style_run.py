@@ -108,6 +108,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     data_behind,
     drawable_document,
     fitting,
+    in_lines,
     lacks_a_warning,
     leaves_out_a_warning,
     left_for_a_warning,
@@ -208,10 +209,13 @@ class StyleFallback:
     code: str
     detail: str = ""
     style_version_id: UUID | None = None
+    #: the sentence of the owner's that it is about, for them to read it
+    text: str = ""
 
     def as_json(self) -> dict[str, str]:
         version = {"style_version_id": str(self.style_version_id)} if self.style_version_id else {}
-        return {"code": self.code, "detail": self.detail[:500], **version}
+        said = {"text": self.text} if self.text else {}
+        return {"code": self.code, "detail": self.detail[:500], **version, **said}
 
     def params(self) -> dict[str, Any]:
         """What the piece's first file carries."""
@@ -236,9 +240,9 @@ class StyleSpend:
 class _Fallback(Exception):
     """Leaves the style's path; never seen outside this module."""
 
-    def __init__(self, code: str, detail: str = "") -> None:
+    def __init__(self, code: str, detail: str = "", text: str = "") -> None:
         super().__init__(f"{code}: {detail}")
-        self.code, self.detail = code, detail
+        self.code, self.detail, self.text = code, detail, text
 
 
 @dataclass(frozen=True)
@@ -468,7 +472,9 @@ def _kept(
     said = {NO_RECIPE: NO_DESIGN_TEXT, DOES_NOT_FIT: NO_DESIGN_TEXT, **NAME_REASONS}
     raise _MediaFailed(
         FailureReason.RENDER_ERROR.value,
-        said.get(fallback.code) or kept_reason(fallback.code, fallback.detail) or STYLE_FAILED_TEXT,
+        said.get(fallback.code)
+        or kept_reason(fallback.code, fallback.detail, fallback.text)
+        or STYLE_FAILED_TEXT,
         raw=f"brand style {fallback.code}: {fallback.detail}",
         cause=kept_cause(fallback.code, fallback.detail),
     )
@@ -476,7 +482,12 @@ def _kept(
 
 def _fallback_from(saved: Mapping[str, str]) -> StyleFallback:
     version = saved.get("style_version_id")
-    return StyleFallback(saved["code"], saved.get("detail", ""), UUID(version) if version else None)
+    return StyleFallback(
+        saved["code"],
+        saved.get("detail", ""),
+        UUID(version) if version else None,
+        saved.get("text", ""),
+    )
 
 
 def _as_fallback(
@@ -490,7 +501,8 @@ def _as_fallback(
         detail = type(exc).__name__
         logger.warning("draft %s: the brand's style failed", draft_id, exc_info=True)
     logger.warning("draft %s: made without the brand's style (%s: %s)", draft_id, code, detail)
-    return StyleFallback(code, detail, version.version_id if version else None)
+    text = getattr(exc, "text", "") if isinstance(exc, _Fallback) else ""
+    return StyleFallback(code, detail, version.version_id if version else None, text)
 
 
 def _no_offer(code: str, refused: Mapping[str, str], names: str) -> _Fallback:
@@ -770,7 +782,8 @@ def _texts(
             drawing.scene = _again(drawing.regenerate, drawing.scene)
         if not answer["recipe"]:
             reason = answer["fallback_reason"] or ""
-            raise _Fallback(_LEFT_FOR_GOOD.get(reason, TEXTS_REFUSED), reason)
+            code = _LEFT_FOR_GOOD.get(reason, TEXTS_REFUSED)
+            raise _Fallback(code, reason, in_lines(plan.request) if reason == IN_LINES else "")
         content = None
         if answer["shown_sha256"] == shown.sha256:
             content = refilled(
@@ -1131,6 +1144,7 @@ def _params(
         **no_room,
     }
     removed = left_for_a_warning(dropped) or NO_FIXED_TEXTS in layer.spec
+    missing = [{**one, "removed": removed} if one.get("warning") else one for one in missing]
     missing += [
         {"text": text, "fits": False, "product": True, "removed": removed}
         for text in product_warnings_left_out(plan.request, content, labels)

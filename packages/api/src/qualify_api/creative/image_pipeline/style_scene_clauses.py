@@ -15,7 +15,9 @@ import re
 
 from qualify_creative.layer_spec.text_rules import tokens
 
-_CUT = re.compile(r"\s*[,;]\s+(?:[ye]\s+)?")
+from qualify_api.creative.image_pipeline.style_line_breaks import DOT
+
+_CUT = re.compile(rf"(?:\s*[,;]|\s+{DOT})\s+(?:[ye]\s+)?")
 _OPEN, _CLOSE = "«“(¡¿", "»”)!?"
 
 _DAYS = frozenset("lunes martes miercoles jueves viernes sabado sabados domingo domingos".split())
@@ -38,6 +40,8 @@ _LIMITS = (
         "todas gratis precio hora horas noches tardes mananas mediodia semanas meses ano anos "
         "edad mayor mayores menor menores adulto adultos adulta adultas nino ninos nina ninas "
         "bebe bebes festivo festivos feriado feriados navidad verano invierno otono primavera "
+        "amanecer atardecer atardeceres anochecer madrugada madrugadas medianoche ocaso vacaciones "
+        "temporada temporadas fines findes "
         "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre "
         "diciembre dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce "
         "quince veinte treinta cuarenta cincuenta cien ciento mil media medio docena par primer "
@@ -82,8 +86,8 @@ _PLACES = frozenset("a al de del en todo toda como".split())
 
 
 def clauses_in(sentence: str) -> list[tuple[int, int]]:
-    """Where each clause of a sentence begins and ends: a comma or a semicolon parts them, with the
-    «y» that follows it. Never inside a quote or brackets."""
+    """Where each clause of a sentence begins and ends: a comma, a semicolon or the dot of a
+    line break parts them, with the «y» that follows it. Never inside a quote or brackets."""
     out, begin = [], 0
     for cut in _CUT.finditer(sentence):
         before = sentence[: cut.start()]

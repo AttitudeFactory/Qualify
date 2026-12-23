@@ -1,11 +1,14 @@
 """What a line break of the owner's is, when what they typed goes on one line (m-25042550).
 
-«Gluten no⏎contiene leche» and «No contiene gluten⏎Leche entera, huevo y maní» say something else
-on one line, and nobody can tell by code where each «no» ends. So there is one rule, with no
-exceptions: a block is the lines with no closing mark between them, and one with a line break and a
-word that denies or limits, anywhere in it, is never joined. It is not printed, it is one sentence
-for the models, and the owner reads it in the notice with its line breaks. Any other block is
-joined: with a comma, or with a space after a word that ends no sentence."""
+«Cero gluten⏎Leche entera, huevo y maní» says something else with a comma, and no list of words
+tells when. So a line break is printed as « · », whatever the words: the things stay apart, and
+nothing that one denies reaches the next. Only after a word that ends no sentence, or a mark of the
+owner's own, is it a space. The program never writes a comma of its own.
+
+A second defence, for «Gluten no⏎contiene leche», where the lines are not two things: a block is the
+lines with no closing mark between them, and one with a line break and a word that denies or limits
+(`_LIMITS`), anywhere in it, is not printed. It is one sentence for the models, and the owner reads
+it in the notice with its line breaks."""
 
 from __future__ import annotations
 
@@ -16,16 +19,21 @@ from typing import NamedTuple
 from qualify_creative.layer_spec.text_rules import normalise
 
 #: the line goes on; what comes next is another thing; nobody knows
-GOES_ON, IS_OVER, IN_DOUBT = " ", ", ", "\n"
+GOES_ON, IS_OVER, IN_DOUBT = " ", " · ", "\n"
+#: what parts two lines, as it is printed: only the program writes it (`style_layer`)
+DOT = IS_OVER.strip()
 
 #: The emoji and signs that deny.
-DENYING = frozenset("❌✖✗✘❎🚫⛔🙅🔞📵🚭🚱🚳🚯")
+DENYING = frozenset("❌✖✕✗✘❎🚫⛔🙅🔞📵🚭🚱🚳🚯")
 _SIGNS = DENYING | frozenset("✅✔☑")
 #: The words that deny or limit, whole and without accents: «sí» and «si» are both here.
 _LIMITS = re.compile(
     r"no|si|ni|sin|sol[oa]|solamente|unicamente|nunca|jamas|tampoco|nada|nadie|ningun(?:[oa]s?)?"
-    r"|excepto|salvo|menos|libres?|apt[oa]s?|prohibid[oa]s?|evit\w+"
+    r"|excepto|salvo|menos|libres?|apt[oa]s?|prohibid[oa]s?|evit\w+|cero|contraindicad[oa]s?"
+    r"|agotad[oa]s?|cerrad[oa]s?|exclu[iy]\w*|care[cz]\w+|free"
 )
+#: «0% gluten», «× gluten»; in «2 × 1» it is no sign
+_NONE = re.compile(r"(?<![\d.,])0\s*%|×(?!\s*\d)")
 #: No sentence ends in these. With their accents: «él» and «tú» can end one.
 _WRAPPED = frozenset(
     "con de del a al en por para y e o u que el la los las un una su sus tu tus hasta desde entre "
@@ -37,7 +45,8 @@ _QUOTES = r"[\"»”)]*$"
 #: a sentence ends; those of «Hoy no...» do not say so
 _ENDS = re.compile(rf"(?<![.…])[.!?]{_QUOTES}")
 _CLOSES = re.compile(rf"(?:(?<![.…])[.!?]|[:;]){_QUOTES}")
-_MARKED = re.compile(rf"[.!?…:;,]{_QUOTES}")
+#: a dot or a dash of the owner's parts two things too
+_MARKED = re.compile(rf"(?:[.!?…:;,]{_QUOTES}|[·•–—-]$)")
 
 
 class Line(NamedTuple):
@@ -53,13 +62,14 @@ def ends_a_sentence(line: str) -> bool:
 
 
 def is_marked(line: str) -> bool:
-    """Whether a line has its own mark at the end, so that no comma goes after it."""
+    """Whether a line has its own mark at the end, so that no dot goes after it."""
     return bool(_MARKED.search(line))
 
 
 def _limits(lines: Sequence[Line]) -> bool:
     return any(
         _SIGNS.intersection(line.text)
+        or _NONE.search(line.text)
         or any(_LIMITS.fullmatch(normalise(w)) for w in _WORD.findall(line.text) if "º" not in w)
         for line in lines
     )
@@ -100,6 +110,7 @@ def is_in_doubt(sentence: str) -> bool:
 
 __all__ = [
     "DENYING",
+    "DOT",
     "GOES_ON",
     "IN_DOUBT",
     "IS_OVER",

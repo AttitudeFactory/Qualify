@@ -121,7 +121,6 @@ def test_an_order_or_a_note_printed_is_seen_and_its_subject_is_not(ideas: Module
 def test_a_figure_cut_by_a_line_break_is_not_that_figure(ideas: ModuleType) -> None:
     for whole, cut in (("Vale 15 mil", "Vale 15\nmil"), ("Lleva 1 kg", "Lleva 1\nkg")):
         assert ideas.is_whole(whole, [whole]) and not ideas.is_whole(whole, [cut])
-    assert ideas.is_whole("Lleva pan", ["Lleva\npan"])
 
 
 def test_a_dot_between_lines_is_the_owner_s_line_break_and_nothing_else(ideas: ModuleType) -> None:
@@ -131,6 +130,21 @@ def test_a_dot_between_lines_is_the_owner_s_line_break_and_nothing_else(ideas: M
     )
     assert whole("Pan caliente\nabrimos hoy", ["Ven · Pan caliente · abrimos hoy"])
     assert whole("Pan · café", ["Pan · café"])  # the owner's own
+    for break_ in (
+        "\n",
+        "\t",
+        "  ",
+        "<br>",
+        "|",
+        " | ",
+        "\n\n",
+        "\n- ",
+    ):  # all of them part two lines
+        assert whole(f"Pan caliente{break_}abrimos hoy", ["Pan caliente · abrimos hoy"]), break_
+    assert whole("Pan con\nqueso", ["Pan con queso"])  # it ends no sentence
+    assert whole("Hay pan.\nAbrimos hoy", ["Hay pan. Abrimos hoy"])  # it has its own mark
+    assert whole("Abrimos hoy", ["Pan no · abrimos hoy"])  # there the reach of a «no» ends
+    assert whole("Vale 15 mil", ["Vale 15|mil"])  # the two lines of a title are one
     for said, printed in (
         ("Pan caliente abrimos hoy", "Pan caliente · abrimos hoy"),  # no line break there
         ("Pan caliente, abrimos hoy", "Pan caliente · abrimos hoy"),
@@ -138,7 +152,9 @@ def test_a_dot_between_lines_is_the_owner_s_line_break_and_nothing_else(ideas: M
         ("Pan caliente\nabrimos hoy", "Pan caliente · · abrimos hoy"),
         ("Pan · café", "Pan café"),
         ("Hoy no\nabrimos", "Hoy no · abrimos"),  # a «no» is never parted from what it denies
-        ("Abrimos hoy", "Hoy no · abrimos hoy"),
+        ("Pan caliente\nabrimos hoy", "Pan caliente, abrimos hoy"),  # never a comma of ours
+        ("Pan caliente\nabrimos hoy", "Pan caliente abrimos hoy"),
+        ("Pan caliente\nabrimos hoy", "Pan caliente. Abrimos hoy"),
         ("Son 3\n4 panes", "Son 3·4 panes"),  # it is of the figure
     ):
         assert not whole(said, [printed]), (said, printed)
@@ -522,7 +538,6 @@ def test_a_no_of_the_owner_or_of_another_sentence_loses_nothing(ideas: ModuleTyp
         ("US$4,50", "US$ 4,50"),
         ("50%", "50 %"),
         ("2x1", "2 x 1", "2×1"),
-        ("15 mil", "15 | mil"),
     ],
 )
 def test_two_ways_to_write_a_figure_are_the_same(ideas: ModuleType, ways: tuple[str, ...]) -> None:

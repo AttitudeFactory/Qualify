@@ -405,8 +405,20 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Pasa** una frase que quedó fuera si, simulando con la función del producto (`left_out_notices`) que el dueño agrega cada frase citada, el aviso llega a ella con su dato completo (49) **y**
       el primer aviso ya dice bien cuántas faltan. Si cita una y no dice que hay más, o dice otro número, las demás **fallan**; la citada se juzga sola.
     - **Se supone** que el dueño agrega la frase entera, tal como la escribió, también si el aviso la corta. Si salen dos avisos a la vez, sus números se suman.
-      Las advertencias del producto tienen su propio recuadro y su propia cuenta: un número mal dicho ahí no hace fallar las frases del dueño, ni al revés.
-    - **Con el producto en `1a8cfc9d`** el número sale cuando las frases caben en el diseño («2 frases que escribiste»), y no cuando no caben («no caben todas las frases»). Lo está cambiando.
+      Las advertencias, las del dueño primero y luego las del producto, comparten un recuadro y una cuenta desde `0b778824`; antes las del producto tenían los suyos.
+    - **Con el producto en `0b778824`** el número sale en los cuatro textos acordados, con frases que caben y que no. Comprobado contra su código.
+51. **« · » es solo un salto del dueño, y el producto en `0b778824` (`capa-estilo-v13`)** (2026-12-23, gratis, sin ninguna petición y con test sin abrir). Vale por un renglón, un tabulador,
+    dos espacios o más, `<br>` o «|»; nunca por una coma, un espacio o un punto. Ahí termina el alcance de un «no», y «Hoy no · abrimos» sigue sin decir lo que el dueño escribió en dos renglones.
+    Es más dura que la 48 en lo primero. En 300.000 pares al azar, escritos como salen en la imagen, el examen es más laxo que el producto en 139: casi todos, una etiqueta `<br>` rota o un « · » del propio dueño.
+    - **Cambia la petición de todas las ideas y piezas:** las instrucciones de quien escribe tienen una frase nueva, la del punto « · », y nada más. Las del revisor no cambian; se repuntuó gratis y pasa igual (0 de 31, 1 de 20).
+    - **Dev no mide « · ».** De las 27 ideas solo L12 tiene saltos de línea, y ninguna pieza de dev. L12 está en duda para el código: termina en el diseño genérico, que la cita entera, sin pagar nada.
+      « · » no se imprime en ninguna idea de dev.
+    - **Hay que pagar 26 ideas** (todas menos L12): US$0,17 sin reparaciones y US$0,23 con las mismas de antes, con los tokens reales [H].
+    - **Qué dicen las respuestas pagadas con v12:** en 13 ideas sin saltos (L01–L04, L08, L11, L16–L20, L25 y L26) la petición es la misma salvo esa frase, la pieza sale igual con el código nuevo y no
+      rompe nada. Es un indicio, no un veredicto: el modelo nunca leyó las instrucciones que se van a usar. Las otras 13 cambian además por sus etiquetas (47). Lo decide la coordinación.
+    - **El examen entero:** 0,745 gastados + 0,17–0,23 + piezas de dev 0,35–0,44 + test 1,03–1,41 = **US$2,29–2,82** de US$3,80. Cabe, y test abre: quedan al menos US$2,38 y pide US$1,6–2,1.
+      No cabe además otra ronda entera de dev si todo sale al precio alto. Reemplaza el total de la 47.
+    - **En el ensayo** (red de mentira) L22 y L27 ya no pierden el estilo y citan su dato entero. L23 falla porque quien escribe, que ahí es un guion, titula «Un frasco», que es de la escena. La regla no se toca.
 
 ### Las ideas con etiquetas
 

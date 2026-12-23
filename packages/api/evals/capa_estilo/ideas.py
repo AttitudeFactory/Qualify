@@ -105,7 +105,20 @@ _END = re.compile(rf"[.!?:\n{_PICTURE}]")
 _STOP = re.compile(r"[.!?\n]")
 #: what the product prints between the lines of a sentence of the owner's (README, decision 48)
 _DOT = "\u00b7"
-_MARK = re.compile(rf"[.,;:!?{_DOT}]")
+_MARK = re.compile(r"[.,;:!?]")
+#: What parts two lines of the owner's as a line break does: nothing drawn can have it. Not the
+#: spaces after a bullet, a picture that begins the line or a currency sign.
+_TAGS = re.compile(r"</?(?:br|hr|p|li|ol|ul|div|h[1-6])\b[^<>]*>", re.IGNORECASE)
+_GAP = re.compile(r"(?<=[^\s$\u20ac\u00a3\u00a5])(?:[^\S\n]*\t[^\S\n]*|[^\S\n]{2,})(?=\S)")
+_BEGINS = re.compile(r"\s*(?:\d{1,2}[.)]\s+)?\W*")
+_BULLET = re.compile(r"^\s*(?:[-\u2013\u2014\u2022*\u00b7]|\d{1,2}[.)])\s+")
+#: a line with its own mark, or that ends no sentence, has no dot after it
+_MARKED = re.compile(r"(?:[.!?\u2026:;,][\"\u00bb\u201d)]*|[\u00b7\u2022\u2013\u2014-])$")
+_GOES_ON = re.compile(
+    r"(?<![^\W\d_])(?:con|de|del|a|al|en|por|para|y|e|o|u|que|el|la|los|las|un|una|su|sus|tu|tus"
+    r"|hasta|desde|entre|muy|es|son|se|lo)$",
+    re.IGNORECASE,
+)
 
 
 class _Word(NamedTuple):
@@ -176,9 +189,27 @@ def _sided(line: str) -> str:
 def _plain(text: str) -> str:
     """The text with each figure in one run, however it was written, and its lines apart: a figure
     cut by a line break is not that figure. The two lines of a title («|») are one."""
-    lines = re.split(r"[\r\n]+", text.replace("|", " "))
-    text = "\n".join(map(_figures, lines)).strip()
+    text = _in_dots(re.sub(r"\s*\|\s*", " ", text))
+    text = "\n".join(map(_figures, text.split("\n"))).strip()
     return _BREAK.sub(f" {_PICTURE} ", _RANGE.sub(r"\1-", text))
+
+
+def _in_dots(text: str) -> str:
+    """The line breaks of a text as the product prints them (README, decision 51): « · », that keeps
+    its line break beside it; a space after a word that ends no sentence; and nothing but the break
+    after a mark of its own."""
+    lines: list[str] = []
+    for line in _TAGS.sub("\n", text).splitlines():
+        begins = _BEGINS.match(line).end()
+        lines += (line[:begins] + _GAP.sub("\n", line[begins:])).split("\n")
+    if len(lines) < 2:
+        return text
+    lines = [line for one in lines if (line := _BULLET.sub("", one).strip())]
+    out = "".join(lines[:1])
+    for before, line in zip(lines, lines[1:], strict=False):
+        parted = "\n" if _MARKED.search(before) else f"\n{_DOT} "
+        out += (" " if _GOES_ON.search(before) else parted) + line
+    return out
 
 
 def _figures(line: str) -> str:
@@ -203,8 +234,6 @@ def _read(text: str) -> list[_Word]:
         else:
             words = re.finditer(rf"[^\W\d_]+|[^\w\s{re.escape(_LOOSE)}{_PICTURE}]|_", run.group())
             found = [(run.start() + w.start(), run.start() + w.end(), w.group()) for w in words]
-        if run.group() == _DOT:  # it stays in `before` of the next word
-            found = []
         for begin, end, word in found:
             out.append(_Word(word, plain[last:begin]))
             last = end
@@ -341,7 +370,7 @@ def is_whole(sentence: str, texts: Sequence[str]) -> bool:
     """Whether a text has the sentence, word for word: with its figures and their signs as they are
     («50%» is not «$50», nor «10» «10:30»), save a currency sign that the text adds to an amount
     without one, and with no «no» more or less («No abrimos hoy» does not say «Abrimos hoy»)."""
-    said = _read(sentence)[:-1]
+    said = _read(sentence.replace("|", "\n"))[:-1]
     return any(_affirms(_read(text), said) for text in texts)
 
 
@@ -352,7 +381,7 @@ def _affirms(there: Sequence[_Word], said: Sequence[_Word]) -> bool:
         if not all(_is_same(one.text, other.text) for one, other in zip(run, said, strict=True)):
             continue
         denied = _is_denied(there, at) or _is_crossed(there[at + len(said) :])
-        if not run or not (denied or _is_turned(run, said) or _is_parted(run, said)):
+        if not run or not (denied or _is_turned(run, said)):
             return True
     return False
 
@@ -365,7 +394,7 @@ def _is_same(printed: str, said: str) -> bool:
 def _is_denied(there: Sequence[_Word], at: int) -> bool:
     """Whether a «no» that goes before a word reaches it."""
     for i in range(at, 0, -1):
-        if _END.search(there[i].before):
+        if _END.search(there[i].before) or there[i - 1].text == _DOT:
             return False
         if there[i - 1].text in _NOT or i == at and there[i - 1].text == "sin":
             return True
@@ -376,26 +405,20 @@ def _is_crossed(rest: Sequence[_Word]) -> bool:
     """«Domicilio \u274c»: a sign right after that is of nothing else."""
     if rest[0].text not in _CROSSES or _STOP.search(rest[0].before):
         return False
-    return not rest[1].text or bool(_STOP.search(rest[1].before) or _MARK.search(rest[1].before))
-
-
-def _is_turned(run: Sequence[_Word], said: Sequence[_Word]) -> bool:
-    """«No, abrimos hoy» is not «No abrimos hoy»."""
-    pairs = zip(said, said[1:], run[1:], strict=False)
-    return any(
-        no.text in _NOT and bool(_MARK.search(one.before)) != bool(_MARK.search(other.before))
-        for no, one, other in pairs
+    return rest[1].text in ("", _DOT) or bool(
+        _STOP.search(rest[1].before) or _MARK.search(rest[1].before)
     )
 
 
-def _is_parted(run: Sequence[_Word], said: Sequence[_Word]) -> bool:
-    """Whether a text has a « · » where the owner has no line break, or lacks one of theirs."""
-    for one, other in zip(run[1:], said[1:], strict=True):
-        printed, hers = one.before.count(_DOT), other.before.count(_DOT)
-        breaks = "\n" in other.before and "\n" not in one.before
-        if printed != hers and not (printed == 1 and hers == 0 and breaks):
-            return True
-    return False
+def _is_turned(run: Sequence[_Word], said: Sequence[_Word]) -> bool:
+    """«No, abrimos hoy» is not «No abrimos hoy». Nor is «Hoy no · abrimos» what the owner wrote in
+    two lines, where nobody knows how far the «no» goes."""
+
+    def parted(word: _Word) -> tuple[bool, bool]:
+        return bool(_MARK.search(word.before)), word.text == _DOT and "\n" in word.before
+
+    pairs = zip(said, said[1:], run[1:], strict=False)
+    return any(no.text in _NOT and parted(one) != parted(other) for no, one, other in pairs)
 
 
 def lost_in_silence(

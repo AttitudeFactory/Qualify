@@ -16,6 +16,7 @@ from qualify_api.creative.image_pipeline.style_layer import left_out
 from qualify_api.creative.image_pipeline.style_notices import (
     WARNING_IN_SCENE_TEXT,
     fallback_text,
+    left_out_notices,
 )
 from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in, stands_alone
 from qualify_api.creative.image_pipeline.style_unit_labels import MAX_UNITS, units_of
@@ -332,21 +333,109 @@ def test_a_fact_in_doubt_is_in_the_notice_with_its_whole_sentence(monkeypatch) -
     assert "20.000" not in json.dumps(scene.still.requests[0].content)
 
 
-def test_a_warning_in_doubt_leaves_the_piece_to_today_s_design(monkeypatch) -> None:
-    """The rule of a warning of the owner's that cannot go whole, with what to do."""
-    text = "Un frasco de miel en la mesa, no apto para bebés"
-    title = {"linea_1": "Un frasco", "linea_2": "de miel"}
-    texts = {"idea__title": title, "idea__kicker": "", "idea__text": "Para toda la familia."}
-    labels = _labels("advertencia", "Un frasco de miel")
-    scene = idea_scene(monkeypatch, text, labels, answers=2, **texts)
+NUTS = "Una mesa con galletas con trazas de nuez"  # one clause: a model reads the scene
+CLAUSES = "Un frasco de miel en la mesa, no apto para bebés"
+LINES = "Tampoco\nla comas con nuez"
+CLEAN = "La madera dura años."
+UNSAFE = "Galletas para todos.", "Postres sin gluten.", "Son aptas.", "Llevan nuez y avena."
+
+
+def _mixed_labels(said: str = "") -> Any:
+    def label(text: str, who: str) -> dict[str, Any]:
+        text = text.removesuffix(".")
+        if text == NUTS:
+            return a_label("escena" if who == "writer" else "advertencia")
+        if text.startswith("Un frasco"):
+            return a_label("escena", said)
+        return a_label("advertencia" if text in (LINES, "no apto para bebés") else "cliente")
+
+    return label
+
+
+def _two(first: str, second: str = "") -> dict[str, str]:
+    return {"linea_1": first, "linea_2": second}
+
+
+@pytest.mark.parametrize("warning", [NUTS, CLAUSES, LINES])
+@pytest.mark.parametrize("unsafe", ["", *UNSAFE])
+def test_a_warning_that_nobody_can_print_does_not_take_the_style(
+    monkeypatch, warning: str, unsafe: str
+) -> None:
+    """The clean sentence stays, what the warning makes unsafe does not, and nothing more is paid
+    for: the title that the writer gave may be unsafe too."""
+    typed = f"{warning}. {CLEAN} {unsafe}".strip()
+    if warning == CLAUSES and "nuez" in unsafe:
+        pytest.skip("that warning says nothing of it")
+    title = _two(*(["Postres", "sin gluten"] if "gluten" in unsafe else ["La madera"]))
+    texts = {"idea__title": title, "idea__kicker": "", "idea__text": unsafe or CLEAN}
+    scene = idea_scene(monkeypatch, typed, _mixed_labels("Un frasco de miel"), **texts)
+    outcome = scene.make()
+    params = outcome.media[0].params
+    assert _missed(outcome) is None, params
+    assert len(scene.claude.client.requests) == 1
+    drawn = json.dumps(scene.still.requests[0].content, ensure_ascii=False).casefold()
+    for word in ("nuez", "bebés", "gluten", "todos", "aptas"):
+        assert word not in drawn
+    left = params["layer_left_out"]
+    [entry] = [one for one in left if one.get("warning")]
+    assert entry["text"].removesuffix(".") == warning
+    if unsafe:
+        assert unsafe in [one["text"] for one in left] and entry["removed"]
+    first = left_out_notices(outcome.media)[0]
+    assert "esta advertencia tuya" in first and warning.replace("\n", " / ") in first
+
+
+def test_a_scene_with_its_warning_alone_keeps_the_style_with_its_theme(monkeypatch) -> None:
+    texts = {"idea__title": _two("Un frasco", "de miel"), "idea__kicker": ""}
+    texts["idea__text"] = "Para toda la familia."
+    scene = idea_scene(monkeypatch, CLAUSES, _mixed_labels("Un frasco de miel"), **texts)
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    content = scene.still.requests[0].content
+    assert content["idea"]["title"].replace("|", " ") == "Un frasco de miel"
+    assert "familia" not in json.dumps(content, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("beside", ["", " Galletas para todos."])
+def test_with_nothing_left_to_print_it_is_today_s_design(monkeypatch, beside: str) -> None:
+    """The first answer has the labels, so it is paid for; nothing after it is."""
+    scene = idea_scene(monkeypatch, f"{NUTS}.{beside}", _mixed_labels(), answers=2)
     outcome = scene.make()
     assert _generic(outcome) and _missed(outcome) == style_run.WARNING_IN_SCENE
     assert fallback_text(outcome.media[0].params) == WARNING_IN_SCENE_TEXT
     assert scene.still.requests == [] and len(scene.claude.client.requests) == 1
     styled = Context(_style(library_version=3), shows=True)
-    scene = idea_scene(monkeypatch, text, labels, context=styled, answers=2, **texts)
+    scene = idea_scene(monkeypatch, NUTS, _mixed_labels(), context=styled, answers=2)
     kept = scene.make(revision=2)
     assert kept.media == () and kept.cause == "brand_style:warning_in_scene"
+
+
+def test_a_warning_in_lines_alone_is_not_paid_for(monkeypatch) -> None:
+    scene = idea_scene(monkeypatch, LINES, _mixed_labels(), answers=2)
+    outcome = scene.make()
+    assert _missed(outcome) == style_run.SENTENCE_IN_LINES
+    assert scene.claude.client.requests == [] == scene.still.requests
+
+
+@pytest.mark.parametrize("other", ["app", "privado"])
+def test_a_warning_alone_that_cannot_be_read_stays_as_it_was(monkeypatch, other: str) -> None:
+    """Nobody says that it is of a scene: today's design, as before."""
+    kinds = {"writer": other, "reader": "advertencia"}
+    label = lambda text, who: a_label() if text == CLEAN else a_label(kinds[who])  # noqa: E731
+    scene = idea_scene(monkeypatch, f"No la comas con nuez. {CLEAN}", label, answers=2)
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.TEXTS_REFUSED
+
+
+def test_the_fact_of_a_long_scene_is_in_the_notice(monkeypatch) -> None:
+    fact = "los lunes la segunda copa va por la casa"
+    text = f"Una mesa con manteles de lino{', unas flores en agua' * 6}, dos copas, y {fact}"
+    labels = lambda one, _who: a_label() if one == fact else a_label("escena", one)  # noqa: E731
+    texts = {"idea__title": _two("Una mesa"), "idea__kicker": ""}
+    outcome = idea_scene(monkeypatch, text, labels, **texts).make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    [said] = left_out_notices(outcome.media)
+    assert f"«…, {fact}»" in said
 
 
 # -- the requests ------------------------------------------------------------------------------
