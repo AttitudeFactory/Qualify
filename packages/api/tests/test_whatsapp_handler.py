@@ -516,7 +516,7 @@ async def test_the_production_loader_shape_is_accepted_as_is() -> None:
     )
 
 
-async def test_a_menu_version_change_resets_the_cursor_but_keeps_the_context() -> None:
+async def test_a_menu_version_change_keeps_the_order_and_shows_it_for_review() -> None:
     repo = MemoryWhatsAppInboxRepository()
     thread_id = repo.upsert_thread(
         tenant_id=TENANT, connection_id=CONNECTION, wa_id=WA_ID, inbound_at=NOW
@@ -540,7 +540,7 @@ async def test_a_menu_version_change_resets_the_cursor_but_keeps_the_context() -
 
     _, state = repo.states[thread_id]
     assert state.menu_version_id == MENU_VERSION
-    assert state.node_id == "inicio"  # idle re-entry at the start node, not `info`
+    assert state.node_id == "resumen"  # not `info`: the open order comes first (m-25396782)
     assert state.context["order"] == [{"product_id": "p1", "name": "X", "qty": 1}]
 
 

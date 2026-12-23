@@ -1,6 +1,7 @@
 """What today's piece carries when it was to have the brand's style and does not (m-25042550): why,
-and every warning, of the owner's or of the product, that its image does not say. The one place that
-decides it, after the image is drawn and whatever left the style: no exit answers for it.
+every warning, of the owner's or of the product, and every other sentence that they typed for the
+customer that its image does not say. The one place that decides it, after the image is drawn and
+whatever left the style: no exit answers for it.
 """
 
 from __future__ import annotations
@@ -47,11 +48,24 @@ def missed_params(
     `printed`: the texts that its image has."""
     if styled is None or styled.fallback is None:
         return {}
-    request = plan and plan.request
-    words = OwnerWords.of(request) if request else _words(producer, tenant_id, brief, owner_photo)
+    words = words_of(producer, tenant_id, brief, plan, owner_photo)
     labels = [found for answer in spend.answers.values() if (found := answer.get("labels"))]
     missing = warnings_unsaid(words, labels, list(printed))
     return styled.fallback.params() | ({LEFT_OUT_PARAM: missing} if missing else {})
+
+
+def words_of(
+    producer: MediaProducer,
+    tenant_id: UUID,
+    brief: ContentBrief,
+    plan: StylePlan | None,
+    owner_photo: bool,
+) -> OwnerWords:
+    """What the two models read, also in a pass that only takes up again a piece that had already
+    lost the style: that one brings no request."""
+    if plan and plan.request:
+        return OwnerWords.of(plan.request)
+    return _words(producer, tenant_id, brief, owner_photo)
 
 
 def _words(
@@ -80,4 +94,4 @@ def _words(
     )
 
 
-__all__ = ["missed_params"]
+__all__ = ["missed_params", "words_of"]

@@ -95,6 +95,7 @@ from qualify_api.creative.image_pipeline.layer import (
     layer_enabled,
 )
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
+from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_PARAM
 from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
@@ -109,6 +110,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     drawable_document,
     fitting,
     in_lines,
+    keeps_back,
     lacks_a_warning,
     leaves_out_a_warning,
     left_for_a_warning,
@@ -118,6 +120,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     product_warnings_left_out,
     refilled,
     still_stands,
+    tells_all,
     without_a_warning,
     without_fixed_texts,
     write_style_texts,
@@ -867,6 +870,8 @@ def _write(drawing: _Drawing, step: int, note: str, shown: _File) -> Mapping[str
             "shown_sha256": shown.sha256,
             "dropped": result.why_dropped,
             "safe_title": result.safe_title,
+            **({"program_title": True} if result.program_title else {}),
+            **({"program_words": result.program_words} if result.program_words else {}),
             "check_failed": result.check_failed,
             "fallback_reason": reason,
             "model_id": result.model_id,
@@ -912,6 +917,16 @@ def _fitted(
             content, problems = shorter, left
     if problems or not no_room:
         return content, problems, no_room
+    if texts.get("program_title") and not tells_all(plan.request, content, texts.get("labels")):
+        return content, list(no_room.values()), no_room  # it goes only with all that they wrote
+    ours = [p for p in texts.get("program_words") or () if p in written and p not in no_room]
+    if ours and keeps_back(plan.request, content, texts.get("labels")):
+        for path in ours:  # so does a sentence of theirs that the program put
+            no_room[path], content = (
+                "it goes only with all that they wrote",
+                _without(content, path),
+            )
+        problems = content_problems(plan.document, recipe, content)
     written = {p: t for p, t in written.items() if p not in no_room}
     labels = texts.get("labels")
     # a warning of the product's may be what did not fit
@@ -1179,6 +1194,7 @@ def _params(
         "layer_model_id": layer.model_id,
         "layer_prompt_version": layer.prompt_version,
         "layer_safe_title": texts["safe_title"],
+        **({PROGRAM_TITLE_PARAM: True} if texts.get("program_title") else {}),
         "layer_check_failed": texts["check_failed"],
         # why each text that was left out was: it broke a rule, repeated, or had no room
         "layer_dropped": dropped,
