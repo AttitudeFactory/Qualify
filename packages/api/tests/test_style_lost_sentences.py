@@ -33,7 +33,11 @@ from qualify_api.creative.image_pipeline.style_notices import (
     style_notice,
 )
 from qualify_api.creative.image_pipeline.style_scene_clauses import stands_alone
-from qualify_api.creative.image_pipeline.style_units import read_units, without_its_place
+from qualify_api.creative.image_pipeline.style_units import (
+    _to_write,
+    read_units,
+    without_its_place,
+)
 
 from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
     _generic,
@@ -1071,3 +1075,135 @@ def test_what_the_owner_says_to_a_customer_is_not_an_order() -> None:
     for said in ("Queremos que se lea más en casa", "Escribe tu nombre y participa"):
         request, result, _client = _written(said, f"{said}.", _all("cliente"))
         assert result.written["idea.text"] == f"{said}."
+
+
+# -- an order to write is cut only at its first words ----------------------------------------------
+
+#: the only words that may be taken from the sentence of the owner's, written here again on purpose
+OPENINGS = {
+    *(
+        f"que {verb}{photo}"
+        for verb in ("se lea", "se lean", "diga", "digan", "ponga", "pongan")
+        for photo in ("", " en la foto", " en la imagen", " en la fotografía")
+    ),
+    *(
+        f"que en la {photo} {verb}"
+        for verb in ("se lea", "se lean", "diga", "digan", "ponga", "pongan")
+        for photo in ("foto", "imagen", "fotografía")
+    ),
+    *(
+        f"{verb}{photo}"
+        for verb in ("escribe", "pon", "ponle")
+        for photo in ("", " en la foto", " en la imagen", " en la fotografía")
+    ),
+}
+
+
+def _only_words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())
+
+
+@pytest.mark.parametrize("kind", ["cliente", "advertencia"])
+@pytest.mark.parametrize(
+    ("order", "said", "cut"),
+    [
+        ("Que diga {}", "Solo para socios: Copa gratis", "Copa gratis"),
+        ("Que diga {}", "No apto para niños: Contiene alcohol", "Contiene alcohol"),
+        ("Que se lea {}", "Lunes: Hay sopa", "Hay sopa"),
+        ("Que en la foto se lea: {}", "Lunes: Hay sopa", "Hay sopa"),
+        ("Escribe en la imagen: {}", "Solo para socios: Copa gratis", "Copa gratis"),
+    ],
+)
+def test_what_goes_before_a_colon_of_theirs_is_never_cut(
+    order: str, said: str, cut: str, kind: str, monkeypatch
+) -> None:
+    topic = order.format(said)
+    for text in (cut, said, topic):
+        request, result, _client = _written(topic, f"{text}.", _all(kind))
+        left = left_out(request, result.recipe, result.content, result.labels)
+        printed = result.written.get("idea.text")
+        assert printed == f"{said}." or [one["text"] for one in left] == [said], (text, printed)
+        assert printed in (None, f"{said}.", f"{cut}.")
+    [note] = _notes(_lost(monkeypatch, topic, _all(kind)))
+    assert f"«{said}»" in note
+
+
+@pytest.mark.parametrize("kind", ["cliente", "advertencia"])
+def test_the_order_is_never_printed_with_its_words(kind: str) -> None:
+    topic = 'Que diga "Hay sopa"'
+    request, result, _client = _written(topic, f"{topic}.", _all(kind))
+    left = left_out(request, result.recipe, result.content, result.labels)
+    if kind == "advertencia":
+        assert result.written["idea.text"] == "Hay sopa." and not left
+    else:
+        assert "idea.text" not in result.written and [one["text"] for one in left] == ["Hay sopa"]
+    _request, result, _client = _written(topic, "Hay sopa.", _all(kind))
+    assert result.written["idea.text"] == "Hay sopa."
+
+
+BEGIN = (
+    *("Que se lea", "Que se lean", "Que diga", "Que ponga", "Que en la foto se lea", "Pon"),
+    *("Que diga en la imagen", "Escribe", "Escribe en la foto", "Ponle en la imagen", "¡Que diga"),
+    *(
+        "Que en el letrero diga",
+        "Que se lea en grande",
+        "Que se lean estas palabras",
+        "❌ Que diga",
+    ),
+)
+PIECES = (
+    *("Solo para socios", "No apto para niños", "Lunes", "Hay sopa", "Copa gratis", "en la foto"),
+    *("Hasta el 14 de febrero", "Con compra mínima de 2", "A las 8:00", "sin gluten", "ponga"),
+    *("«Copa gratis»", '"Hoy no hay pan"', "“Los martes”", "En la imagen", "Escribe", "🚫", "❌"),
+)
+
+
+def _an_order(rnd: random.Random) -> str:
+    joints = (": ", ": ", " ", " · ", ", ")
+    said = rnd.choice(PIECES)
+    for _ in range(rnd.randint(0, 3)):
+        said += rnd.choice(joints) + rnd.choice(PIECES)
+    if rnd.random() < 0.2:
+        said = rnd.choice(("«{}»", '"{}"', "“{}”")).format(said)
+    return rnd.choice(BEGIN) + rnd.choice((" ", " ", ": ", ":", " : ")) + said
+
+
+def test_the_words_taken_and_the_words_kept_are_the_sentence() -> None:
+    cut = whole = 0
+    for seed in range(20_000):
+        topic = _an_order(random.Random(f"order {seed}"))
+        said = _to_write(topic)
+        if not said:
+            whole += said == ""
+            continue
+        cut += 1
+        assert said in topic, topic
+        at = topic.rindex(said)
+        taken, after = topic[:at], topic[at + len(said) :]
+        assert _only_words(taken) + _only_words(said) == _only_words(topic), (topic, said)
+        assert " ".join(_only_words(taken)) in OPENINGS, (topic, said)
+        # and of the signs only the colon and the quotes: a «❌» says «no»
+        assert not re.sub(r"[\w\s:.«»“”\"]", "", taken + after), (topic, said)
+    assert cut > 1000 and whole > 1000
+
+
+def test_no_order_with_a_colon_is_lost_in_silence() -> None:
+    printed = quoted = 0
+    for seed in range(300):
+        rnd = random.Random(f"colon {seed}")
+        topic = _an_order(rnd)
+        said = _to_write(topic) or topic
+        kind = rnd.choice(("cliente", "advertencia"))
+        text = rnd.choice((topic, said, said.rpartition(": ")[2], "Ven a vernos"))
+        request, result, _client = _written(topic, f"{text}.", _all(kind))
+        if result.recipe:
+            told = left_out(request, result.recipe, result.content, result.labels)
+        else:
+            told = warnings_unsaid(OwnerWords.of(request), [result.labels], [])
+        texts = [str(x).replace("|", " ") for x in result.written.values()] if result.recipe else []
+        want = _only_words(said)
+        whole = [_only_words(one) for one in (*texts, *(str(x["text"]) for x in told))]
+        assert any(want == one[: len(want)] for one in whole), (topic, kind, texts, told)
+        quoted += bool(told)
+        printed += not told
+    assert printed and quoted

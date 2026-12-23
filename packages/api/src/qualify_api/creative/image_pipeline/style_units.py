@@ -137,13 +137,21 @@ _AN_ORDER = re.compile(
     r"^\W*(?:que|sin)\b|\b(?:no|nunca|ni|tampoco) (?:se |le |lo |la )?"
     r"(?:salgan?|aparezcan?|vean?|muestr\w+|pon(?:gan?|gas|gamos))\b"
 )
-#: how an order to write begins, that nobody says to a customer («Que en la foto se lea …»), and the
-#: words to write when nothing else goes with them: after a colon, between quotes, or a sentence
-#: with its capital
+#: how an order to write begins, that nobody says to a customer («Que en la foto se lea …»)
 _BE_WRITTEN = re.compile(
     r"\W*que (?:(?:en|sobre) (?:la|el) \w+ )?(?:se lean?|digan?|pongan?)\b", re.IGNORECASE
 )
-_TO_WRITE = re.compile(r"(?:[^:«“\"]*:)?\s*(?:[«“\"]([^»”\"]+)[»”\"]\W*|([^«“\"]+))")
+#: The only words that are ever taken from such a sentence, at its very start, to print the rest:
+#: the verb, the photo and a colon right after them. A colon further on is of the words to write
+#: («Solo para socios: Copa gratis»). «Escribe» and «Pon» are also said to a customer, so they are
+#: an order only with the photo or the colon.
+_ON_IT = r"en la (?:foto|fotografía|imagen)"
+_OPENING = re.compile(
+    rf"(?:[Qq]ue (?:{_ON_IT} (?:se lean?|digan?|pongan?)|(?:se lean?|digan?|pongan?)(?: {_ON_IT})?)"
+    rf"|(?:[Ee]scribe|[Pp]on(?:le)?)(?: {_ON_IT}\b|(?=\s*:)))(?:\s*:\s*|\s+|(?=[«“\"]))"
+)
+#: words between quotes with nothing else
+_QUOTED = re.compile(r"[«“\"]([^«»“”\"]+)[»”\"][\s.]*")
 
 UNREAD = "the owner's sentences were not labelled by both models"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
@@ -872,6 +880,10 @@ class Reading:
         asked = [x for g in self.groups for x in g.says if not g.scene]
         shown_as = {x: _bare(thing_shown(g.text, x)) for g in self.groups for x in g.says}
         for slot, text in texts.items():
+            # the order, and not its words
+            if not self.is_copy(text) and _to_write(text.replace("|", " ")) is not None:
+                out[slot] = _ONLY_FOR_US
+                continue
             # first of all: a warning's words are of nobody else, whoever has them too
             every, said = text in claiming, stated_words(text)
             warned = [g for g in self.groups if g.warns and _same(g.text) not in told]
@@ -996,14 +1008,17 @@ def _beginnings(plain: str) -> list[str]:
 
 def _to_write(part: str) -> str | None:
     """The words that a sentence asks to write, when a model took it for one for the customer («Que
-    se lea No apto para niños»); "" when they cannot be told apart for sure («Que se lea bien el
-    precio»), and None when it asks for none."""
-    order = _BE_WRITTEN.match(part)
-    if not order:
-        return None
-    words = _TO_WRITE.fullmatch(part[order.end() :].strip())
-    said = next(filter(None, words.groups()), "").strip() if words else ""
-    return said if said[:1].isupper() else ""
+    se lea No apto para niños»): all that goes after its `_OPENING`, inner colons included. "" when
+    they cannot be told apart for sure («Que se lea bien el precio»), and None when it asks for
+    none."""
+    opening = _OPENING.match(part)
+    if not opening:
+        return "" if _BE_WRITTEN.match(part) else None
+    said = part[opening.end() :].strip()
+    if quoted := _QUOTED.fullmatch(said):
+        said = quoted[1].strip()
+    sure = said[:1].isupper() and not re.search(r"[«»“”\"]", said)
+    return said if sure and not re.match(_ON_IT, said, re.IGNORECASE) else ""
 
 
 def _without_the_order(group: Group) -> Group:
