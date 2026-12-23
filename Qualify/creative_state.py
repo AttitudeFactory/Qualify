@@ -52,7 +52,8 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
-from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
+from qualify_api.creative.image_pipeline.style_notices import before_the_review
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen, lost_warning_field
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -227,6 +228,7 @@ from .creative_provider import (
     voice_options,
 )
 from .creative_vm import (
+    ANOTHER_VERSION_TITLE,
     APPROVE_VERSION_LABEL,
     AUDIENCE_NONE,
     AUDIENCE_SUMMARY_LABEL,
@@ -245,7 +247,9 @@ from .creative_vm import (
     KIND_LABELS,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
+    REGENERATE_LABEL,
     SHORT_ADVICE_SIMPLER,
+    TO_APPROVE_TITLE,
     VIDEO_DRAFT,
     VIDEO_TOO_LONG,
     VIDEO_TYPE_LABELS,
@@ -952,6 +956,13 @@ def _notify_js(title: str, body: str) -> str:
     )
 
 
+def _new_version_outcome(vm: DraftVM) -> str:
+    """How asking for another version of a piece ended. The one before staying in its place is
+    not a new version that is ready: the page says why (m-25192166)."""
+    kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
+    return "failed" if vm.is_failed or kept else "ready"
+
+
 def _generation_done_events(outcome: str, source: str = "generator") -> list[rx.event.EventSpec]:
     """What the app says when a piece lands: `outcome` is "ready" or "failed"; `source`
     is "generator" (a piece from /create) or "draft" (a draft regenerated in Borradores,
@@ -1547,6 +1558,16 @@ async def _mint_sound_srcs(
             logger.warning("piece sound path not issued: %s", type(exc).__name__)
             out[key] = ""
     return out
+
+
+#: The foot's primary on the result; the notices of that step name it.
+REVIEW_LABEL = "Revisar y aprobar"
+
+
+def _on_create(notice: str) -> str:
+    """A notice of the piece, in the words of the last step of «Crear»."""
+    another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
+    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE)
 
 
 class CreativeState(StyleGate, rx.State):
@@ -3506,7 +3527,7 @@ class CreativeState(StyleGate, rx.State):
         (result). UI-6: a video by parts says «Crear las n partes». Uncached: it reads
         the backend-only plan."""
         if self.generator_view == "result":
-            return "Revisar y aprobar"
+            return REVIEW_LABEL
         if self.gen_is_last_view:
             if self.is_submitting:
                 return CREATING_LABEL
@@ -3646,6 +3667,18 @@ class CreativeState(StyleGate, rx.State):
     @rx.var
     def gen_is_failed(self) -> bool:
         return self.gen_draft is not None and self.gen_draft.is_failed
+
+    @rx.var
+    def gen_notices(self) -> list[str]:
+        """The warnings of the piece as this screen says them: it has no button to change it."""
+        warnings = self.gen_draft.warnings if self.gen_draft is not None else ()
+        return [_on_create(warning) for warning in warnings]
+
+    @rx.var
+    def gen_note(self) -> str:
+        """`DraftVM.note` in the same way."""
+        note = self.gen_draft.note if self.gen_draft is not None else ""
+        return _on_create(note)
 
     @rx.var
     def gen_is_ready(self) -> bool:
@@ -18048,6 +18081,7 @@ class CreativeState(StyleGate, rx.State):
     def clear_carried_text(self) -> None:
         """«Borrarlo»: the last piece's text leaves the field (and its «Deshacer»)."""
         self._set_context_text("")
+        self._scene_source, self._round_source = {}, {}  # and who wrote it
         self._forget_context_versions()
         self.carried_text_kind = ""
 
@@ -18797,6 +18831,12 @@ class CreativeState(StyleGate, rx.State):
     #: sends them as versions not to repeat (each retry is a paid call).
     _context_rejected: list[str] = []
     _context_rejected_for: str = ""
+    #: m-25192166: where the text of the flyer's scene comes from once a card was chosen:
+    #: what the owner had typed (`typed`), what was of both (`unsure`) and what the AI wrote
+    #: (`proposed`). Empty: every word is the owner's. It stays with the text when the cards
+    #: go; `_round_source` is that of the original the cards were written from.
+    _scene_source: dict[str, list[str]] = {}
+    _round_source: dict[str, list[str]] = {}
     #: Which run owns `context_enhancing`, and since when (backend only).
     _context_enhance_token: str = ""
     _context_enhance_started: float = 0.0
@@ -18824,6 +18864,22 @@ class CreativeState(StyleGate, rx.State):
         self.context_enhancing = False
         self._context_enhance_token = ""
         return True
+
+    def _scene_owned(self) -> dict[str, list[str]]:
+        """Who wrote what the field says now. `_scene_source` only tells whose words are whose:
+        what the owner took out of the field is of no publication."""
+        source, text = self._scene_source, self.ad_scene_prompt.strip()
+        if not source:
+            return {"typed": [text] if text else [], "unsure": [], "proposed": []}
+        from qualify_api.creative.topic_source import owned  # noqa: PLC0415
+
+        typed, unsure = owned(text, **source)
+        return {"typed": list(typed), "unsure": list(unsure), "proposed": source["proposed"]}
+
+    def _original_source(self) -> dict[str, list[str]]:
+        """Where the original of the cards on screen comes from."""
+        typed = [self.context_before_enhance]
+        return self._round_source or {"typed": typed, "unsure": [], "proposed": []}
 
     def _set_context_text(self, text: str) -> None:
         """The context field of the chosen kind: the flyer's scene, else the topic."""
@@ -18995,6 +19051,8 @@ class CreativeState(StyleGate, rx.State):
                     return
                 # the foreground only; the background layer is never part of the original
                 self.context_before_enhance = text
+                if not same_round:
+                    self._round_source = self._scene_owned()
                 self.context_versions = [
                     {"label": _CONTEXT_APPROACH_LABELS.get(v.approach, ""), "text": v.text}
                     for v in versions
@@ -19021,7 +19079,11 @@ class CreativeState(StyleGate, rx.State):
         it went); the original stays restorable."""
         if self.context_enhancing or not 0 <= index < len(self.context_versions):
             return None
-        self._set_context_text(self.context_versions[index].get("text", ""))
+        text = self.context_versions[index].get("text", "")
+        self._set_context_text(text)
+        if self.brief_kind == "static_flyer":
+            before = self._original_source()
+            self._scene_source = {**before, "proposed": [text, *before["proposed"]]}
         self.context_choice = index
         self.context_enhance_error = ""
         return _scroll_field_into_view(CONTEXT_FIELD_ID)
@@ -19032,6 +19094,9 @@ class CreativeState(StyleGate, rx.State):
         stay, so another one can still be chosen."""
         if self.context_before_enhance:
             self._set_context_text(self.context_before_enhance)
+            if self.brief_kind == "static_flyer":
+                before = self._original_source()
+                self._scene_source = before if before["proposed"] else {}
         self.context_choice = -1
         self.context_enhance_error = ""
 
@@ -19713,6 +19778,8 @@ class CreativeState(StyleGate, rx.State):
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()
+            owner = self._scene_owned()  # m-25192166: who wrote it, word for word
+            media["topic_typed"], media["topic_unsure"] = owner["typed"], owner["unsure"]
             if media["ad_mode"] == "own_photo":
                 # the owner's photo as it is: no background, no other image (m-25017286)
                 media["background_key"] = None
@@ -19800,6 +19867,7 @@ class CreativeState(StyleGate, rx.State):
         self.avatar_prompt = ""
         self.human_avatar_prompt = ""
         self.ad_scene_prompt = ""
+        self._scene_source, self._round_source = {}, {}
         self.ad_own_photo = False
         self._forget_context_versions()  # the scene's cards go with the scene
         self.avatar_image_key = ""
@@ -20296,9 +20364,8 @@ class CreativeState(StyleGate, rx.State):
 
     #: the image being changed (its position), -1 = the form is closed
     image_text_position: int = -1
-    image_text_title: str = ""
-    image_text_subtitle: str = ""
-    image_text_call: str = ""
+    #: what the owner is writing, by the field's name
+    image_text_values: dict[str, str] = {}
     image_text_saving: bool = False
     image_text_error: str = ""
     _image_text_layer: str = ""
@@ -20312,6 +20379,13 @@ class CreativeState(StyleGate, rx.State):
             ImageTextSlideVM(position=-1, button_label="", layer_id=""),
         )
 
+    @rx.var
+    def image_text_warning_field(self) -> str:
+        """The field under which to say that a warning was changed, "" when none was."""
+        form = self.image_text_form
+        values = {f.name: self.image_text_values.get(f.name, f.value) for f in form.fields}
+        return lost_warning_field(form.warnings, values)
+
     @rx.event
     def start_image_text(self, position: int) -> None:
         if self.draft is None or self.edit_mode or self.image_text_saving:
@@ -20321,22 +20395,14 @@ class CreativeState(StyleGate, rx.State):
             return
         self.image_text_position = slide.position
         self._image_text_layer = slide.layer_id
-        self.image_text_title = slide.title
-        self.image_text_subtitle = slide.subtitle
-        self.image_text_call = slide.call_phrase
+        self.image_text_values = {field.name: field.value for field in slide.fields}
         self.image_text_error = ""
 
     @rx.event
-    def set_image_text_title(self, value: str) -> None:
-        self.image_text_title = value
-
-    @rx.event
-    def set_image_text_subtitle(self, value: str) -> None:
-        self.image_text_subtitle = value
-
-    @rx.event
-    def set_image_text_call(self, value: str) -> None:
-        self.image_text_call = value
+    def set_image_text(self, name: str, value: str) -> None:
+        if name in self.image_text_values:
+            self.image_text_values[name] = value
+            self.image_text_error = ""
 
     @rx.event
     def cancel_image_text(self) -> None:
@@ -20355,12 +20421,7 @@ class CreativeState(StyleGate, rx.State):
             self.image_text_saving = True
             self.image_text_error = ""
             draft_id, layer_id = self._route_draft_id(), self._image_text_layer
-            typed = (
-                ("title", form.has_title, self.image_text_title),
-                ("subtitle", form.has_subtitle, self.image_text_subtitle),
-                ("call_phrase", form.has_call_phrase, self.image_text_call),
-            )
-            texts = {name: value for name, offered, value in typed if offered}
+            texts = {f.name: self.image_text_values.get(f.name, f.value) for f in form.fields}
         error, notice = "", ""
         try:
             ids = await self._session_ids()
@@ -20599,6 +20660,16 @@ class CreativeState(StyleGate, rx.State):
                 self.draft_history_word = word
                 self.draft_history_help = help_text
 
+    async def _waits_for_parts(self, polling_id: str) -> bool:
+        """m-25026640: the piece is a Clip whose AI parts the screen lists. It may wait days
+        for its owner's choice, so its taking long is not a time-out."""
+        if self.draft is None or self.draft.kind != "clip":
+            return False
+        from .clip_parts_wait_state import ClipPartsWaitState  # noqa: PLC0415 — imports us
+
+        waits = await self.get_state(ClipPartsWaitState)
+        return bool(getattr(waits, "shown", False)) and waits.draft_id == polling_id
+
     @rx.event(background=True)
     async def poll_draft(self) -> AsyncIterator[rx.event.EventSpec]:
         """Poll while DRAFTING. Backs off 1s → 2s → 4s, caps at 5s, gives up at 5 min
@@ -20631,7 +20702,9 @@ class CreativeState(StyleGate, rx.State):
                     started = time.monotonic()
                 if elapsed >= _POLL_BUDGET_SECONDS and not queued:
                     async with self:
-                        if self._poll_on_screen(polling_id):
+                        if self._poll_on_screen(polling_id) and not await self._waits_for_parts(
+                            polling_id
+                        ):
                             self.poll_timed_out = True
                             self.detail_error = _POLL_TIMEOUT
                     return
@@ -20655,10 +20728,7 @@ class CreativeState(StyleGate, rx.State):
                         if current:
                             self._apply_detail(vm)
                         if not vm.is_drafting:
-                            # a new version that did not come out leaves the previous one
-                            # `generated`, told only by its note
-                            kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
-                            outcome = "failed" if vm.is_failed or kept else "ready"
+                            outcome = _new_version_outcome(vm)
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return

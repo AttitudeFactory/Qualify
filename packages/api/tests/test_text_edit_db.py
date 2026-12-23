@@ -202,7 +202,7 @@ def _state(w: Business, draft: UUID) -> SimpleNamespace:
             key=asset.object_key,
             params=dict(asset.params),
             layers=[
-                (x.id, x.parent_layer_id, x.source, x.version_id, x.created_by, x.spec["title"])
+                (x.id, x.parent_layer_id, x.source, x.version_id, x.created_by, x.spec.get("title"))
                 for x in layers
             ],
             events=events,

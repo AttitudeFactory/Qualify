@@ -18,13 +18,14 @@
 // never cut; the render gate in Python discards such a piece.
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
-import {caseOf, fitSize, inkOf, loadFace, measure, outsideFace, overhang, seamsIn, type LoadedFace} from './fit';
-import {cutoutShape, logoBacking, measureLayout, type LayoutReport} from './layout';
+import {caseOf, fitSize, inkOf, loadFace, measure, openSpacing, outsideFace, overhang, readsAs, seamsIn, type LoadedFace} from './fit';
+import {cutoutShape, logoBacking, logoInk, measureLayout, type LayoutReport} from './layout';
 import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale} from './media';
 import {dropNeeded, inkedTexts, type Polygon} from './ink';
 import {ORNAMENTS, splitOrnaments, type Ornament} from './ornaments';
-import {canvasTones, leastContrast, luminance, overWhiteAndBlack, parseHex, veilAt, type Rgb, type VeilRow} from './tone';
-import {fitWhole, inRounded, silhouetteOfPolygons, type Rect, type Silhouette} from './window';
+import {canvasTones, leastContrast, luminance, overWhiteAndBlack, parseHex, smudges, veilAt, type Rgb, type VeilRow} from './tone';
+import {settle} from './settle';
+import {fitWhole, inRounded, silhouetteOfPolygons, type LogoInk, type Rect, type Silhouette} from './window';
 import type {Background, Block, BrandStillProps, BrandVisualSystem, ColorRef, Components, Content, FlagShape, StackItem} from './types';
 
 export const EVENT_PREFIX = 'BRANDSTILL_EVENT ';
@@ -41,7 +42,7 @@ export const FORMATS = {'4:5': {width: 1080, height: 1350}, '1:1': {width: 1080,
 
 // ------------------------------------------------------------------ helpers
 type Faces = {display: LoadedFace; body: LoadedFace; label: LoadedFace};
-type Ctx = {sys: BrandVisualSystem; comp: Components; faces: Faces; H: number; content: Content; emit: (ev: Event) => void; backings: Record<string, string | null>; aspects: Record<string, number>; tones: Rgb[]; logoShape: 'wide' | 'tall' | null; silhouettes: Record<string, Silhouette | null>; blocks: Block[]};
+type Ctx = {sys: BrandVisualSystem; comp: Components; faces: Faces; H: number; content: Content; emit: (ev: Event) => void; backings: Record<string, string | null>; aspects: Record<string, number>; tones: Rgb[]; logoShape: 'wide' | 'tall' | null; logoInk: LogoInk | null; silhouettes: Record<string, Silhouette | null>; blocks: Block[]; narrow: (() => void) | null};
 
 /** Media is `asset://<id>`, which the server resolved to its own URL before Chromium opened. */
 export const asset = (src: string): string => {
@@ -75,6 +76,27 @@ const stackText = (ctx: Ctx): number => Math.ceil(minText(ctx) / MIN_STACK_SCALE
 const leastTitle = (ctx: Ctx): number => Math.ceil((ctx.sys.legibility?.min_title_px ?? 0) / MIN_STACK_SCALE);
 /** The em of a small part of a line drawn at `s` px, never under that size. */
 const partEm = (ctx: Ctx, em: number, s: number): number => Math.max(em, stackText(ctx) / s);
+/** What a size of the recipe is in `f`, px: a condensed or a small face is drawn larger until it
+ * reads as large as a plain one (`legibility.min_body_px`). */
+const readSize = (ctx: Ctx, f: LoadedFace, size: number, weight?: number): number => (ctx.sys.legibility?.min_body_px ? size / readsAs(f, 'text', weight) : size);
+/** The least size of a description in `f`, as it is drawn. */
+const leastBody = (ctx: Ctx, f: LoadedFace): number => Math.max(minText(ctx), readSize(ctx, f, ctx.sys.legibility?.min_body_px ?? 0));
+/** The em of the currency code beside, or under, an amount drawn at `s` px. */
+const codeEm = (ctx: Ctx, f: LoadedFace, em: number, s: number): number => {
+  const least = ctx.sys.legibility?.min_code_px;
+  return Math.max(partEm(ctx, em, s), least ? least / MIN_STACK_SCALE / readsAs(f, 'code', codeWeight(ctx, f)) / s : 0);
+};
+const codeWeight = (ctx: Ctx, f: LoadedFace): number | undefined => (f === ctx.faces.display ? undefined : 900);
+/** How large a text reads, for the report (`layout.reading`): its size times this. */
+const readable = (ctx: Ctx, f: LoadedFace, item: 'text' | 'code', weight?: number): Record<string, string> => {
+  const asked = item === 'code' ? ctx.sys.legibility?.min_code_px : ctx.sys.legibility?.min_body_px;
+  return asked ? {'data-reads': String(readsAs(f, item, weight)), 'data-reading': item} : {};
+};
+/** The spacing of an amount: `em`, or what its figures need not to touch (`legibility.digit_air`). */
+const amountSpacing = (ctx: Ctx, em: number, ...texts: string[]): number => {
+  const air = ctx.sys.legibility?.digit_air;
+  return air ? Math.max(em, ...texts.map((t) => openSpacing(ctx.faces.display, t, air))) : em;
+};
 
 const tilt = (ctx: Ctx): number => ctx.sys.shapes?.tilt_deg ?? -3;
 /** How far the ends of a tilted element may rise or drop, px: more and it covers its neighbours. */
@@ -135,7 +157,9 @@ const prng = (seedText: string) => {
 // ------------------------------------------------------------------ background
 const BackgroundLayers: React.FC<{ctx: Ctx; bg: Background}> = ({ctx, bg}) => {
   const c = ctx.sys.colors;
-  const base = bg.base ?? 'radial';
+  const asked = bg.base ?? 'radial';
+  // a light that reads as a smudge behind the texts is not drawn; a gradient the style chose is
+  const base = asked === 'radial' && ctx.sys.legibility?.clean_ground && smudges(parseHex(c.background), parseHex(c.background_alt)) ? 'solid' : asked;
   const baseCss =
     base === 'solid'
       ? c.background
@@ -180,13 +204,15 @@ const BackgroundLayers: React.FC<{ctx: Ctx; bg: Background}> = ({ctx, bg}) => {
                 }}
               />
             );
-          case 'dots':
-            return (
+          case 'dots': {
+            const dots = (
               <AbsoluteFill
                 key={key}
                 style={{opacity: op, backgroundImage: `radial-gradient(${col} ${7 * s}px, transparent ${7.5 * s}px)`, backgroundSize: `${44 * s}px ${44 * s}px`, transform: `rotate(${l.angle_deg ?? 0}deg) scale(1.5)`}}
               />
             );
+            return ctx.sys.legibility?.quiet_dots ? <AbsoluteFill key={key} data-pattern="dots">{dots}</AbsoluteFill> : dots;
+          }
           case 'stripes':
             return (
               <AbsoluteFill
@@ -504,11 +530,12 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
   const d = ctx.faces.display;
   const b = ctx.faces.body;
   const kind = ctx.sys.shapes?.shadow ?? 'hard';
+  const spacing = amountSpacing(ctx, -0.04, ...pieces.filter(([, k]) => k === 'big').map(([t]) => t));
   const line = pieces.map(([t, k], i) =>
     k === 'big' ? (
       <React.Fragment key={i}>{caseOf(d, t)}</React.Fragment>
     ) : k === 'code' ? (
-      <span key={i} style={{fontFamily: b.css, fontWeight: 900, fontSize: `${partEm(ctx, 0.26, size)}em`, letterSpacing: '.08em', marginLeft: '.35em', alignSelf: 'center'}}>
+      <span key={i} {...readable(ctx, b, 'code', 900)} style={{fontFamily: b.css, fontWeight: 900, fontSize: `${codeEm(ctx, b, 0.26, size)}em`, letterSpacing: '.08em', marginLeft: '.35em', alignSelf: 'center'}}>
         {t}
       </span>
     ) : (
@@ -532,13 +559,13 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
         fontSize: size,
         whiteSpace: 'nowrap',
         transform: `rotate(${tiltDeg}deg)`,
-        letterSpacing: '-.04em',
+        letterSpacing: `${spacing}em`,
         lineHeight: 'normal',
         filter: kind === 'none' ? 'none' : kind === 'soft' ? `drop-shadow(0 10px 18px ${alpha(deep(ctx), 0.4)})` : `drop-shadow(8px 8px 0 ${ctx.sys.colors.shadow})`,
       }}
     >
       {footer ? <div style={{display: 'flex', alignItems: 'baseline', gap: '.1em', lineHeight: 1.05}}>{line}</div> : line}
-      {footer ? <span style={{fontFamily: b.css, fontWeight: 900, fontSize: `${partEm(ctx, 0.26, size)}em`, letterSpacing: '.08em', lineHeight: 1.1}}>{footer}</span> : null}
+      {footer ? <span {...readable(ctx, b, 'code', 900)} style={{fontFamily: b.css, fontWeight: 900, fontSize: `${codeEm(ctx, b, 0.26, size)}em`, letterSpacing: '.08em', lineHeight: 1.1}}>{footer}</span> : null}
     </div>
   );
 };
@@ -547,9 +574,10 @@ const Banner: React.FC<{ctx: Ctx; shape: FlagShape; size: number; pieces: Array<
 const bannerWidth = (ctx: Ctx, shape: FlagShape, pieces: Array<[string, 'big' | 'small' | 'code']>, s: number, smallEm: number, sides = 1): number => {
   const [, pr, , pl] = FLAG_PAD[shape];
   let w = (pr + pl) * sides * s;
+  const spacing = amountSpacing(ctx, -0.04, ...pieces.filter(([, k]) => k === 'big').map(([t]) => t));
   pieces.forEach(([t, k], i) => {
-    if (k === 'big') w += measure({...ctx.faces.display, letter_spacing_em: -0.04}, caseOf(ctx.faces.display, t), s);
-    else if (k === 'code') w += measure({...ctx.faces.body, letter_spacing_em: 0.08}, t, s * partEm(ctx, 0.26, s), 900) + 0.35 * s;
+    if (k === 'big') w += measure({...ctx.faces.display, letter_spacing_em: spacing}, caseOf(ctx.faces.display, t), s);
+    else if (k === 'code') w += measure({...ctx.faces.body, letter_spacing_em: 0.08}, t, s * codeEm(ctx, ctx.faces.body, 0.26, s), 900) + 0.35 * s;
     else w += measure({...ctx.faces.body, letter_spacing_em: 0}, t, s * partEm(ctx, smallEm, s), 900) + (i > 0 ? 0.5 * partEm(ctx, smallEm, s) * s : 0);
     if (i > 0) w += 0.1 * s;
   });
@@ -577,6 +605,10 @@ const largest = (from: number, to: number, maxW: number, width: (s: number) => n
 
 /** A price circle's widest diameter, in sizes of its price. */
 const WIDEST_CIRCLE = 3.2;
+/** Under `clean_price`, the least air between an amount and the edge of its circle, in diameters. */
+const CIRCLE_AIR = 0.07;
+/** How far the ink of a line of figures goes from its middle, in sizes. */
+const HALF_FIGURE = 0.37;
 /** A circle keeps its price only while the amount has at least this share of its size. */
 const CIRCLE_SHARE = 0.75;
 /** Below this share of its size a price gives its code a line of its own. */
@@ -609,18 +641,23 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
   /** The amount's size in a circle `across` px wide: with a least size, the symbol counts too. */
   const amountIn = (across: number): number | null => {
     if (!least) return across > 0 ? fitSize(ctx.faces.display, price.amount, across * 0.78, size, 10) : null;
-    const face = {...ctx.faces.display, letter_spacing_em: -0.04};
-    return largest(size, stackText(ctx), across * 0.9, (a) => measure(face, price.amount, a) + (price.symbol ? measure(face, price.symbol, a * symbolEm(a)) : 0));
+    const face = {...ctx.faces.display, letter_spacing_em: amountSpacing(ctx, -0.04, price.amount)};
+    const wide = (a: number) => measure(face, price.amount, a) + (price.symbol ? measure(face, price.symbol, a * symbolEm(a)) : 0);
+    if (!ctx.sys.legibility?.clean_price) return largest(size, stackText(ctx), across * 0.9, wide);
+    // the code under it moves the amount up, where the circle is narrower: its corners say what fits
+    const under = price.code && p.show_code !== false ? (size * codeEm(ctx, ctx.faces.label, 0.24, size)) / 2 : 0;
+    return largest(size, stackText(ctx), across * (0.5 - CIRCLE_AIR), (a) => Math.hypot(wide(a) / 2, under + a * HALF_FIGURE));
   };
   // an amount the circle would draw small takes the plain banner, which has the whole width
   if (least && variant === 'circle' && (!round || (amountIn(Math.min(room, size * WIDEST_CIRCLE)) ?? 0) < base * CIRCLE_SHARE)) variant = 'badge';
   const sh: FlagShape = shape ?? (variant === 'flag' ? 'pennant' : 'rect');
   /** A plain price has no banner around it: all the width is for its characters. */
   const plainWidth = (s: number): number => {
-    const face = {...ctx.faces.display, letter_spacing_em: -0.03};
+    const face = {...ctx.faces.display, letter_spacing_em: amountSpacing(ctx, -0.03, price.amount)};
+    const codeAt = codeEm(ctx, ctx.faces.display, 0.26, s);
     const code = {...ctx.faces.display, letter_spacing_em: 0.08};
     const small = (t: string, em: number) => measure(face, t, s * partEm(ctx, em, s));
-    return pieces.reduce((w, [t, k]) => w + (k === 'big' ? measure(face, t, s) : k === 'small' ? small(t, 0.5) : measure(code, t, s * partEm(ctx, 0.26, s)) + 0.3 * s * partEm(ctx, 0.26, s)), 4);
+    return pieces.reduce((w, [t, k]) => w + (k === 'big' ? measure(face, t, s) : k === 'small' ? small(t, 0.5) : measure(code, t, s * codeAt) + 0.3 * s * codeAt), 4);
   };
   const at = (s: number) => (least && variant === 'plain' ? plainWidth(s) : bannerWidth(ctx, sh, pieces, s, 0.45, slim ? SLIM : 1)) + refW;
   let s = size;
@@ -680,11 +717,11 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
     return (
       <div data-circle="" style={row}>
         <div style={{flex: 'none', width: d, height: d, borderRadius: '50%', background: fill, color: ink, display: 'grid', placeContent: 'center', textAlign: 'center', transform: `rotate(${tilt(ctx) * 2}deg)`, boxShadow: hardShadow(ctx, 10, 12), fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, lineHeight: 1}}>
-          <span style={{fontSize: amountSize, letterSpacing: least ? '-.04em' : undefined}}>
+          <span style={{fontSize: amountSize, letterSpacing: least ? `${amountSpacing(ctx, -0.04, price.amount)}em` : undefined}}>
             {price.symbol ? <small style={{fontSize: `${symbolEm(amountSize)}em`}}>{price.symbol}</small> : null}
             {price.amount}
           </span>
-          {price.code && p.show_code !== false ? <span style={{fontFamily: ctx.faces.label.css, fontWeight: 900, fontSize: s * partEm(ctx, 0.24, s), letterSpacing: '.1em'}}>{price.code}</span> : null}
+          {price.code && p.show_code !== false ? <span {...readable(ctx, ctx.faces.label, 'code', 900)} style={{fontFamily: ctx.faces.label.css, fontWeight: 900, fontSize: s * codeEm(ctx, ctx.faces.label, 0.24, s), letterSpacing: '.1em'}}>{price.code}</span> : null}
         </div>
         {ref}
       </div>
@@ -694,18 +731,19 @@ const PriceItem: React.FC<{ctx: Ctx; price: Price; size: number; maxW: number; s
   if (variant === 'plain') {
     return (
       <div style={refBelow ? row : {display: 'flex', alignItems: 'center', gap: 30, justifyContent: align === 'center' ? 'center' : 'flex-start'}}>
-        <span style={{fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, fontSize: s, color: fill, whiteSpace: 'nowrap', letterSpacing: '-.03em', lineHeight: 1, textShadow: hardShadow(ctx, 0, 5)}}>
+        <span style={{fontFamily: ctx.faces.display.css, fontWeight: ctx.faces.display.weight, fontSize: s, color: fill, whiteSpace: 'nowrap', letterSpacing: `${amountSpacing(ctx, -0.03, price.amount)}em`, lineHeight: 1, textShadow: hardShadow(ctx, 0, 5)}}>
           {pieces.some(([, k]) => k === 'small') ? <small style={{fontSize: `${partEm(ctx, 0.5, s)}em`}}>{price.symbol}</small> : null}
           {price.amount}
-          {footer ? <small style={{display: 'block', fontSize: `${partEm(ctx, 0.26, s)}em`, letterSpacing: '.08em'}}>{footer}</small> : null}
-          {!footer && price.code && p.show_code !== false ? <small style={{fontSize: `${partEm(ctx, 0.26, s)}em`, marginLeft: '.3em', letterSpacing: '.08em'}}>{price.code}</small> : null}
+          {footer ? <small {...readable(ctx, ctx.faces.display, 'code')} style={{display: 'block', fontSize: `${codeEm(ctx, ctx.faces.display, 0.26, s)}em`, letterSpacing: '.08em'}}>{footer}</small> : null}
+          {!footer && price.code && p.show_code !== false ? <small {...readable(ctx, ctx.faces.display, 'code')} style={{fontSize: `${codeEm(ctx, ctx.faces.display, 0.26, s)}em`, marginLeft: '.3em', letterSpacing: '.08em'}}>{price.code}</small> : null}
         </span>
         {ref}
       </div>
     );
   }
   const bannerShape: FlagShape = variant === 'flag' ? sh : 'rect';
-  const ticket = variant === 'ticket';
+  // the dashes lie flat under a card that is tilted: only bits of them were seen, at its corners
+  const ticket = variant === 'ticket' && !ctx.sys.legibility?.clean_price;
   return (
     <div style={row}>
       <div style={ticket ? {outline: `4px dashed ${ink}`, outlineOffset: -14, display: 'inline-flex', borderRadius: (ctx.sys.shapes?.radius_px ?? 0) * 0.6} : {display: 'inline-flex'}}>
@@ -802,6 +840,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
         return;
       }
     }
+    if (el && scale === 1 && ctx.narrow && block.wide_photo_box && el.scrollHeight * MIN_STACK_SCALE > boxPx.h) return ctx.narrow();
     if (el && scale === 1 && el.scrollHeight > boxPx.h + 1) {
       ctx.emit({kind: 'scale', value: boxPx.h / el.scrollHeight});
       setScale(boxPx.h / el.scrollHeight);
@@ -831,18 +870,20 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       // a long handle does not break: it gives up its open spacing before anything else
       const spacing = minText(ctx) && widestAt(stackText(ctx), NOTE_SPACING) > maxW ? TIGHT_NOTE : NOTE_SPACING;
       const widest = (at: number) => widestAt(at, spacing);
-      const written = minText(ctx) ? (largest(size, minText(ctx), maxW, widest) ?? minText(ctx)) : size;
+      const lowest = it.type === 'body' ? leastBody(ctx, f) : minText(ctx);
+      const most = it.type === 'body' ? readSize(ctx, f, size) : size;
+      const written = minText(ctx) ? (largest(most, lowest, maxW, widest) ?? lowest) : size;
       // no smaller size is left: the piece must not pass with a word over what is beside it
       if (minText(ctx) && widest(written) > maxW) ctx.emit({kind: 'scale', value: MIN_STACK_SCALE * neededScale(maxW, widest(written))});
       // a stack that shrinks leaves a text already at its least size there; the column, as it is
       // drawn before the shrink, is that much wider
-      const kept = scale < 1 && scale >= MIN_STACK_SCALE && written * scale < minText(ctx);
-      const at = kept ? (minText(ctx) * 1.001) / scale : written;
+      const kept = scale < 1 && scale >= MIN_STACK_SCALE && written * scale < lowest;
+      const at = kept ? (lowest * 1.001) / scale : written;
       const aside = kept ? (1 / scale - 1) * (align === 'center' ? 50 : align === 'right' ? 100 : 0) : 0;
       // a dark shadow around dark letters only blurs them
       const flat = (ctx.sys.shapes?.shadow ?? 'hard') === 'none' || (ctx.sys.legibility?.flat_dark_text === true && luminance(ink) < luminance(parseHex(ctx.sys.colors.background)));
       node = (
-        <p style={{...fontOf(f, at, it.type === 'note' ? 900 : undefined), ...(kept ? {width: `${100 / scale}%`} : {}), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: kept ? `0 0 0 -${aside}%` : 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
+        <p {...(it.type === 'body' ? readable(ctx, f, 'text') : {})} style={{...fontOf(f, at, it.type === 'note' ? 900 : undefined), ...(kept ? {width: `${100 / scale}%`} : {}), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: kept ? `0 0 0 -${aside}%` : 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
           <Rich ctx={ctx} text={str(raw)} />
         </p>
       );
@@ -1169,6 +1210,20 @@ const sealWidth = (ctx: Ctx, {big, small}: Seal, d: number): number => {
   return Math.max(d, Math.min(needed, (d * WIDEST_SEAL * 0.86) / sealRoom(ctx)));
 };
 
+/** The share of a landscape photo that the corners of its seal may take; the ink of a round seal,
+ * which the report measures, is about two thirds of it. */
+const SEAL_ON_PHOTO = 0.1;
+/** Whether the seal, which grows to the left for a long word, covers too much of the photo. */
+const coversPhoto = (ctx: Ctx, {box: [px, py, pw, ph]}: Block, aspect: number, stamp: Block): boolean => {
+  const [x, y, w, h] = stamp.box;
+  const [seal, d] = [sealOf(ctx, stamp), Math.min(w * W, h * ctx.H)];
+  if (!seal) return false;
+  const wide = Math.min(pw * W, ph * ctx.H * aspect);
+  const [right, bottom] = [(px + pw / 2) * W + wide / 2, (py + ph / 2) * ctx.H + wide / aspect / 2];
+  const over = Math.max(0, right - ((x + w) * W - sealWidth(ctx, seal, d))) * Math.max(0, bottom - y * ctx.H);
+  return over > (SEAL_ON_PHOTO * wide * wide) / aspect;
+};
+
 const StampBlock: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}}> = ({ctx, block, boxPx}) => {
   const st = ctx.comp.stamp ?? {};
   const v = st.variant ?? 'circle_ring';
@@ -1300,6 +1355,17 @@ const InfoList: React.FC<{ctx: Ctx; block: Block}> = ({ctx, block}) => {
 const WIDE_LOGO = 2.5;
 const TALL_LOGO = 0.45;
 const logoShape = (aspect: number | undefined): Ctx['logoShape'] => (!aspect ? null : aspect >= WIDE_LOGO ? 'wide' : aspect <= TALL_LOGO ? 'tall' : null);
+/** Under `logo_ink`, how much of the circle of its badge a logo takes: the rest is its air. */
+const LOGO_IN_CIRCLE = 0.88;
+/** A logo at the size of what it draws: the empty margin of its file goes past `w` by `h`. */
+const InkedLogo: React.FC<{src: string; ink: LogoInk; w: number; h: number; part?: string; filter?: string}> = ({src, ink, w, h, part, filter}) => {
+  const [x, y, bw, bh] = ink.bounds;
+  return (
+    <div data-part={part} style={{position: 'relative', width: w, height: h}}>
+      <Img src={src} style={{position: 'absolute', maxWidth: 'none', width: w / bw, height: h / bh, left: (-x * w) / bw, top: (-y * h) / bh, display: 'block', filter}} />
+    </div>
+  );
+};
 const boxFor = (ctx: Ctx, block: Block): Block['box'] => (ctx.logoShape && block[`${ctx.logoShape}_logo_box`]) || block.box;
 
 const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, block, index}) => {
@@ -1355,6 +1421,27 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
         const room = plate ? {w: boxPx.w - 2 * margin, h: boxPx.h - 2 * margin} : badge ? {w: short * 0.72, h: short * 0.72} : boxPx;
         const width = Math.min(room.w, room.h * aspect);
         const side = x + w / 2 < 0.4 ? 'start' : x + w / 2 > 0.6 ? 'end' : 'center';
+        const ink = ctx.logoInk;
+        if (ink) {
+          const wide = Math.min(room.w, room.h * ink.aspect, ink.most * ink.bounds[2]);
+          const cast = badge ? undefined : `drop-shadow(0 6px 10px ${alpha(deep(ctx), 0.5)})`;
+          const file = Math.min((short * LOGO_IN_CIRCLE) / 2 / ink.circle.r, ink.most); // its width in the circle
+          const tall = file / aspect;
+          const back: React.CSSProperties = {position: 'relative', overflow: 'hidden', background: ink.ground ? `rgb(${ink.ground.join(' ')})` : color(ctx, lg.badge, 'surface'), boxShadow: hardShadow(ctx, 0, 10)};
+          return (
+            <div style={{...style, ...rot, display: 'grid', alignItems: 'center', justifyItems: side}}>
+              {!badge ? (
+                <InkedLogo src={asset(src)} ink={ink} w={wide} h={wide / ink.aspect} part="logo" filter={cast} />
+              ) : plate ? (
+                <div data-part="logo" style={{...back, borderRadius: margin * 2, padding: margin}}><InkedLogo src={asset(src)} ink={ink} w={wide} h={wide / ink.aspect} /></div>
+              ) : (
+                <div data-part="logo" style={{...back, borderRadius: '50%', width: short, height: short}}>
+                  <Img src={asset(src)} style={{position: 'absolute', maxWidth: 'none', width: file, height: tall, left: short / 2 - ink.circle.x * file, top: short / 2 - ink.circle.y * tall}} />
+                </div>
+              )}
+            </div>
+          );
+        }
         const contained = <Img data-part={badge ? undefined : 'logo'} src={asset(src)} style={{width, height: width / aspect, display: 'block', filter: badge ? undefined : `drop-shadow(0 6px 10px ${alpha(deep(ctx), 0.5)})`}} />;
         return (
           <div style={{...style, ...rot, display: 'grid', alignItems: 'center', justifyItems: side}}>
@@ -1374,7 +1461,7 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
       const pb = (get(ctx.content, block.slot ?? 'product') as {box?: [number, number, number, number]} | undefined)?.box;
       const st = pb ? {...style, left: pb[0] * W, top: pb[1] * ctx.H, width: pb[2] * W, height: pb[3] * ctx.H} : style;
       return (
-        <div style={{...st, ...rot}}>
+        <div data-fill={block.wide_photo_box && block.fill ? 'foot' : block.fill ? '' : undefined} style={{...st, ...rot}}>
           <ProductBlock ctx={ctx} block={block} boxPx={pb ? {w: pb[2] * W, h: pb[3] * ctx.H} : boxPx} origin={pb ? [pb[0] * W, pb[1] * ctx.H] : [x * W, y * ctx.H]} />
         </div>
       );
@@ -1417,7 +1504,7 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
       );
     case 'text_stack':
       return (
-        <div style={{...style, ...rot}}>
+        <div data-rise={block.rise ? '' : undefined} data-foot={block.valign === 'center' ? '' : undefined} style={{...style, ...rot}}>
           <TextStack ctx={ctx} block={block} boxPx={boxPx} />
         </div>
       );
@@ -1453,14 +1540,31 @@ const ONE_LINE_PRICES = 22;
 /** Letters of a price, and of a second one, that every typeface draws whole in a column beside the photo. */
 const COLUMN_PRICE: [number, number] = [9, 10];
 
+/** From this aspect a photo seen whole beside its texts leaves the foot of the piece empty. */
+const WIDE_PHOTO = 1.25;
+/** The aspect of such a photo, when the piece shows its product in one. */
+const widePhotoOf = (system: BrandVisualSystem, blocks: Block[], content: Content, aspects: Record<string, number>): number | null => {
+  const slot = blocks.find((b) => b.type === 'product' && b.wide_photo_box);
+  const raw = slot && get(content, slot.slot ?? MEDIA_SLOT.product);
+  const photo = typeof raw === 'string' ? {photo: raw} : (raw as Photo | undefined);
+  const aspect = system.legibility?.whole_photo && photo?.photo && !photo.cutout ? (aspects[asset(photo.photo)] ?? 0) : 0;
+  return aspect >= WIDE_PHOTO ? aspect : null;
+};
+
 /** The recipe with the room of a price or a description that the piece does not have given to the rest. */
-const placed = (blocks: Block[], content: Content): Block[] => {
+const placed = (blocks: Block[], content: Content, widePhoto: boolean): Block[] => {
   const items = blocks.flatMap((b) => b.items ?? []);
   const says = (type: string) => items.some((it) => {
     const said = it.type === type && get(content, it.slot);
     return Boolean(said && typeof said === 'object' ? (said as Price).amount : said);
   });
   const [price, text] = [says('price'), says('body')];
+  if (widePhoto && (price || text))
+    return blocks.map((b) => {
+      if (!b.wide_photo_box) return b;
+      const items = b.items?.map((it) => ({...it, ref_below: false}));
+      return {...b, box: b.wide_photo_box, fill: b.type === 'product', rise: b.type === 'text_stack', ...(items ? {items} : {})};
+    });
   const letters = (v: unknown) => String(v ?? '').trim().length;
   // two long prices take two lines, and a long one the whole width: they keep the room of the description
   const long = blocks.some((b) => (b.items ?? []).some((it) => {
@@ -1522,7 +1626,10 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
   const [imagesReady, setImagesReady] = useState(false);
   const [backings, setBackings] = useState<Record<string, string | null>>({});
   const [aspects, setAspects] = useState<Record<string, number>>({});
+  const [ink, setInk] = useState<LogoInk | null>(null);
   const [silhouettes, setSilhouettes] = useState<Record<string, Silhouette | null>>({});
+  /** Whether the texts and the seal still fit around a photo in its `wide_photo_box`. */
+  const [roomy, setRoomy] = useState(true);
   const [imagesHandle] = useState(() => delayRender(`brand_still images ${system.id}`, {timeoutInMilliseconds: 40_000}));
   useLayoutEffect(() => {
     // only what THIS recipe draws: a missing photo of another piece's slot is not this piece's
@@ -1544,6 +1651,8 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
       .then(async (sizes) => {
         setAspects(Object.fromEntries(sizes));
         if (system.legibility?.contain_cutout) setSilhouettes(await silhouettesOf(rec0?.blocks ?? [], content));
+        const mark = str(get(content, 'brand.logo'));
+        if (system.legibility?.logo_ink && mark && (rec0?.blocks ?? []).some((b) => b.type === 'logo')) setInk(await logoInk(asset(mark), system.components?.logo?.variant === 'on_badge'));
         if (system.legibility?.logo_backing) setBackings(await tileBackings(system, rec0?.blocks ?? [], content));
         setImagesReady(true);
       })
@@ -1583,7 +1692,8 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     // a text stack that shrinks does it in this same commit: measure once it is flushed
     const el = stage.current;
     const timer = setTimeout(() => {
-      measureLayout(el, veilsOf(system, recipe), tonesOf(system, recipe))
+      settle(el, system.legibility ?? {});
+      measureLayout(el, veilsOf(system, recipe), tonesOf(system, recipe), system.legibility?.clean_frame)
         .then((layout) => emit({kind: 'layout', layout}))
         // no `layout` in the report: the gate refuses the piece
         .catch((e: unknown) => emit({kind: 'warn', message: `layout not measured: ${e instanceof Error ? e.message : String(e)}`}))
@@ -1592,15 +1702,23 @@ export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, 
     return () => clearTimeout(timer);
   }, [faces, imagesReady, handle, imagesHandle, system, recipe]);
   if (!faces || !imagesReady) return <AbsoluteFill style={{background: system.colors.background}} />;
-  const blocks = placed(rec.blocks, content);
-  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null, silhouettes, blocks};
+  const widePhoto = roomy ? widePhotoOf(system, rec.blocks, content, aspects) : null;
+  const blocks = placed(rec.blocks, content, widePhoto !== null);
+  const ctx: Ctx = {sys: system, comp: system.components ?? {}, faces, H, content, emit, backings, aspects, tones: tonesOf(system, recipe), logoShape: null, logoInk: ink, silhouettes, blocks, narrow: widePhoto ? () => setRoomy(false) : null};
+  const [shown, stamp] = [blocks.find((b) => b.type === 'product'), blocks.find((b) => b.type === 'stamp')];
+  // a seal that covers too much of that photo, or a stack that does not fit over it (`narrow`):
+  // the piece is drawn as with any other photo, beside its texts
+  if (widePhoto && shown && stamp && coversPhoto(ctx, shown, widePhoto, stamp)) {
+    ctx.blocks = placed(rec.blocks, content, false);
+    ctx.narrow = null;
+  }
   const logo = str(get(content, 'brand.logo'));
-  if (logo && system.legibility?.contain_logo) ctx.logoShape = logoShape(aspects[asset(logo)]);
+  if (logo && system.legibility?.contain_logo) ctx.logoShape = logoShape(ink?.aspect ?? aspects[asset(logo)]);
   const bg = rec.background ?? system.background;
   return (
     <AbsoluteFill ref={stage} style={{overflow: 'hidden', background: system.colors.background, color: system.colors.ink, fontFamily: faces.body.css, fontWeight: faces.body.weight}}>
       <BackgroundLayers ctx={ctx} bg={bg} />
-      {blocks.map((b, i) => (
+      {ctx.blocks.map((b, i) => (
         <BlockView key={i} ctx={ctx} block={b} index={i + 1} />
       ))}
     </AbsoluteFill>

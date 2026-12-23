@@ -533,11 +533,25 @@ def test_a_crash_before_storing_a_check_is_one_row_of_the_ledger(
         with pytest.raises(Dies):
             stand.executor.poll(_job(asked), task)
     stand.executor.poll(_job(asked), task)  # lost: held at its cap in the budget
-    assert _booked(brand, ai.CHECK_FEATURE) == [offline.CHECK_USD]
+    both = [offline.CHECK_USD - offline.READ_USD, offline.READ_USD]
+    assert sorted(_booked(brand, ai.CHECK_FEATURE)) == both
     stand.checker.errors = [offline.ApiError(500)]
     stand.executor.poll(_job(asked), task)
     stand.executor.poll(_job(asked), task)  # this one has no answer: its row is ours
-    assert len(_booked(brand, ai.CHECK_FEATURE)) == 2
+    assert len(_booked(brand, ai.CHECK_FEATURE)) == 3
+
+
+def test_a_second_question_without_an_answer_has_its_row_too(
+    brand: UUID, real_ledger: None
+) -> None:
+    stand, asked = Stand(), _ask(brand)
+    _new_ids(stand.claude)
+    _new_ids(stand.checker)
+    stand.checker.fit_errors = [offline.ApiError(500)]
+    done = stand.work(asked)
+    booked = _booked(brand, ai.CHECK_FEATURE)
+    assert len(booked) == 8 and booked.count(offline.READ_USD) == 4
+    assert done.cost_usd == offline.CALL_USD + sum(booked)
 
 
 def _round_job(brand: UUID, *, automatic: bool) -> UUID:

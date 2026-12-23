@@ -29,6 +29,7 @@ from .creative_state import (
 )
 from .creative_vm import (
     AI_LABEL_HINT,
+    ANOTHER_VERSION_TITLE,
     BEST_IDEA_HINT,
     BEST_IDEA_MARK,
     FINISH_GALLERY_MANY,
@@ -37,6 +38,7 @@ from .creative_vm import (
     HASHTAG_KIND_LABELS,
     PURGED_TEXT,
     RECREATE_LABEL,
+    REGENERATE_LABEL,
     SOURCE_REEL_HINT,
     VIDEO_DRAFT,
     VIDEO_EXPIRED,
@@ -92,6 +94,7 @@ from .ui import (
     choice_card,
     dropzone,
     empty_state,
+    form_field,
     loading_spinner,
     page_body,
     page_header,
@@ -102,6 +105,7 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+from .whatsapp_form_vm import TOO_LONG
 
 # ---------------------------------------------------------------------------
 # Shared scaffolding
@@ -1687,8 +1691,8 @@ def _media_item(item: rx.Var[MediaVM]) -> rx.Component:
     # Fluid up to 16rem: a fixed 240×427 box overflowed narrow screens and left a black
     # letterbox; the 9:16 ratio keeps a vertical video's shape at any width.
     return rx.vstack(
-        # One size per medium, filling the column: a video vertical 9:16, an image 4:5
-        # (Instagram's feed format), cropped to fill — never a small floating thumbnail.
+        # Filling the column, never a small floating thumbnail: a video vertical 9:16, an image
+        # whole, in its own shape — the owner approves what they see (m-25388171).
         rx.cond(
             item.media_type == "video",
             rx.video(
@@ -1716,10 +1720,13 @@ def _media_item(item: rx.Var[MediaVM]) -> rx.Component:
             ),
             rx.vstack(
                 rx.text(item.label, size="2", weight="bold"),
-                rx.text(
-                    rx.cond(item.media_type == "video", "Vertical 9:16", "Publicación 4:5"),
-                    size="1",
-                    color=T.TEXT_MUTED,
+                rx.cond(
+                    (item.media_type == "video") | (item.format_label != ""),
+                    rx.text(
+                        rx.cond(item.media_type == "video", "Vertical 9:16", item.format_label),
+                        size="1",
+                        color=T.TEXT_MUTED,
+                    ),
                 ),
                 spacing="0",
                 min_width="0",
@@ -2029,34 +2036,41 @@ def _edit_actions() -> rx.Component:
     )
 
 
-def _image_text_field(
-    label: str,
-    value: rx.Var,
-    on_change: rx.EventHandler,
-    max_length: rx.Var,
-    placeholder: str = "",
-) -> rx.Component:
-    return rx.vstack(
-        rx.hstack(
-            rx.text(label, size="1", weight="medium"),
-            rx.spacer(),
-            rx.text(
-                value.length().to_string() + "/" + max_length.to_string(),
-                size="1",
-                color=T.TEXT_FAINT,
-            ),
-            width="100%",
-        ),
+WARNING_CHANGED = (
+    "Cambiaste una advertencia para tus clientes. Revisa que la imagen diga lo que deben saber."
+)
+
+
+def _image_text_field(field: rx.Var) -> rx.Component:
+    value = CreativeState.image_text_values[field.name]
+    # what is already printed is not the owner's to fix until they touch it: saving keeps it
+    too_long = (value != field.value) & (value.length() > field.max_chars)
+    control = form_field(
+        field.label,
+        # no `max_length`: the browser would cut what is typed or pasted without a word
         rx.input(
             value=value,
-            on_change=on_change,
-            max_length=max_length,
-            placeholder=placeholder,
-            aria_label=label,
+            on_change=CreativeState.set_image_text(field.name),
+            placeholder=field.placeholder,
+            aria_label=field.label,
+            aria_invalid=rx.cond(too_long, "true", "false"),
+            size="3",
             width="100%",
             min_height=T.TAP,
         ),
-        spacing="1",
+        counter=value.length().to_string() + "/" + field.max_chars.to_string(),
+        error=rx.cond(too_long, TOO_LONG, ""),
+    )
+    return rx.box(
+        control,
+        # always there, so a screen reader hears the notice when it appears, and only then
+        rx.box(
+            rx.cond(
+                CreativeState.image_text_warning_field == field.name,
+                rx.box(callout(WARNING_CHANGED, "warn", size="1", live=False), margin_top="0.5rem"),
+            ),
+            aria_live="polite",
+        ),
         width="100%",
     )
 
@@ -2069,6 +2083,10 @@ def _image_text_form() -> rx.Component:
             rx.text(form.price_note, size="1", color=T.TEXT_MUTED),
         ),
         rx.cond(
+            form.facts_note != "",
+            rx.text(form.facts_note, size="1", color=T.TEXT_MUTED),
+        ),
+        rx.cond(
             form.one_of,
             rx.text(
                 "En este diseño cabe el subtítulo o la invitación a comprar, no los dos.",
@@ -2076,34 +2094,7 @@ def _image_text_form() -> rx.Component:
                 weight="medium",
             ),
         ),
-        rx.cond(
-            form.has_title,
-            _image_text_field(
-                "Título",
-                CreativeState.image_text_title,
-                CreativeState.set_image_text_title,
-                form.title_max,
-            ),
-        ),
-        rx.cond(
-            form.has_subtitle,
-            _image_text_field(
-                "Subtítulo",
-                CreativeState.image_text_subtitle,
-                CreativeState.set_image_text_subtitle,
-                form.subtitle_max,
-            ),
-        ),
-        rx.cond(
-            form.has_call_phrase,
-            _image_text_field(
-                "Invitación a comprar",
-                CreativeState.image_text_call,
-                CreativeState.set_image_text_call,
-                form.call_phrase_max,
-                placeholder="Ej.: Pídelo hoy por WhatsApp",
-            ),
-        ),
+        rx.foreach(form.fields, _image_text_field),
         rx.text(
             rx.cond(
                 CreativeState.draft.status == "approved",
@@ -2135,6 +2126,8 @@ def _image_text_form() -> rx.Component:
             gap="0.75rem",
             justify="end",
             width="100%",
+            # m-25394059: or a phone loses the first tap, with a field focused, to the bar
+            class_name="q-rv-editbar",
         ),
         spacing="3",
         width="100%",
@@ -3321,12 +3314,12 @@ def _decision_bar_or_nothing() -> rx.Component:
                 _decision_card(
                     tone="amber",
                     icon="refresh-cw",
-                    title="Pedir otra versión",
+                    title=ANOTHER_VERSION_TITLE,
                     text="Crea otra versi\u00f3n del mismo encargo. La actual queda guardada "
                     "para que puedas volver a ella.",
                     button=rx.button(
                         rx.icon("refresh-cw", size=15),
-                        "Regenerar",
+                        REGENERATE_LABEL,
                         variant="soft",
                         size="2",
                         width="100%",
@@ -3858,15 +3851,7 @@ def draft_detail_index() -> rx.Component:
                     rx.fragment(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
-                        status_badge(
-                            CreativeState.draft.status,
-                            rx.cond(
-                                CreativeState.draft.queue.label != "",
-                                CreativeState.draft.queue.label,
-                                CreativeState.draft.status_label,
-                            ),
-                            CreativeState.draft.status_tone,
-                        ),
+                        _detail_status(),
                     ),
                 ),
                 width="100%",
@@ -3897,9 +3882,25 @@ def draft_detail_index() -> rx.Component:
     )
 
 
+def _detail_status() -> rx.Component:
+    """The state pill at the top of a piece's detail."""
+    from .clip_parts_wait_view import clip_parts_badge  # noqa: PLC0415
+
+    draft = CreativeState.draft
+    status = status_badge(
+        draft.status,
+        rx.cond(draft.queue.label != "", draft.queue.label, draft.status_label),
+        draft.status_tone,
+    )
+    # m-25026640: a Clip that lists its AI parts says whether they wait for the owner
+    making = status_badge(draft.status, draft.status_label, draft.status_tone)
+    return rx.cond(draft.kind == "clip", clip_parts_badge(status, making), status)
+
+
 def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
     from .clip_made_edit_view import editing_open, made_trim_section  # noqa: PLC0415
+    from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -3930,9 +3931,15 @@ def _single_piece_detail() -> rx.Component:
             CreativeState.draft.warnings,
             lambda warning: callout(warning, "warn"),
         ),
+        rx.cond(CreativeState.draft.note != "", callout(CreativeState.draft.note, "info")),
         rx.cond(
             CreativeState.draft.is_drafting,
-            _drafting_panel(),
+            # m-25026640: a Clip waiting for its AI parts lists them instead
+            rx.cond(
+                CreativeState.draft.kind == "clip",
+                clip_parts_wait_section(_drafting_panel()),
+                _drafting_panel(),
+            ),
             rx.cond(
                 CreativeState.draft.is_failed,
                 rx.vstack(

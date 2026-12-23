@@ -67,7 +67,7 @@ assigned to another tenant's user.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final, Literal, Protocol
@@ -78,11 +78,13 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
 from qualify_api.inbox.awaiting import (
+    PAYMENT_PROOF_REASON,
     AutomationSend,
     MessageFact,
     ThreadSnapshot,
     awaiting_reply_sql,
     awaits_reply,
+    payment_proof_sql,
 )
 from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp.client import (
@@ -265,6 +267,8 @@ class ThreadRecord:
     # m-25017859: the «Por responder» rule's verdict (`inbox.awaiting`), computed in the
     # list statement — what «Sin leer» must list so it matches the menu counter.
     awaiting_reply: bool = False
+    # m-25389784: `inbox.awaiting.payment_proof_sql` — «Mandó un comprobante».
+    payment_proof: bool = False
 
 
 @dataclass(frozen=True)
@@ -316,6 +320,7 @@ class ThreadSummary:
     window: WindowView
     # m-25017859: `ThreadRecord.awaiting_reply` — the rule the menu counter counts.
     awaiting_reply: bool = False
+    payment_proof: bool = False
 
 
 def message_preview(text_value: str | None, media_kind: str | None) -> str:
@@ -349,6 +354,7 @@ def _summarize(record: ThreadRecord, now: datetime) -> ThreadSummary:
         automation_paused=record.automation_paused_at is not None,
         window=WindowView(open=window.is_open, closes_at=window.closes_at),
         awaiting_reply=record.awaiting_reply,
+        payment_proof=record.payment_proof,
     )
 
 
@@ -423,6 +429,7 @@ _LIST_THREADS = """
 SELECT t.id, t.connection_id, t.external_thread_id AS wa_id, t.status, t.assigned_agent_id,
        t.last_message_at, t.last_inbound_at,
        s.automation_paused_at,
+       {payment_proof} AS payment_proof,
        (SELECT n.author_username
           FROM messages n
          WHERE n.thread_id = t.id AND n.direction = 'inbound'
@@ -465,6 +472,7 @@ SELECT t.id, t.connection_id, t.external_thread_id AS wa_id, t.status, t.assigne
     # m-25017859: the ONE «Por responder» rule, as a column (judged at the database's
     # `now()`); like the other per-row subqueries, Postgres evaluates it after the LIMIT.
     awaiting=awaiting_reply_sql("t"),
+    payment_proof=payment_proof_sql("s"),
     filters="{filters}",
 )
 
@@ -520,6 +528,8 @@ _PAUSE = text(
     """
 )
 
+# m-25389784: both resumes drop `payment_info` (`menus.engine.CTX_PAYMENT_INFO`): once the
+# chat was in a person's hands, a photo is no longer the receipt of a card sent before.
 _RESUME_AT = text(
     """
     INSERT INTO whatsapp_thread_state (thread_id, tenant_id, menu_version_id, node_id,
@@ -533,7 +543,7 @@ _RESUME_AT = text(
            menu_version_id = EXCLUDED.menu_version_id,
            node_id = EXCLUDED.node_id,
            attempts = 0,
-           context = whatsapp_thread_state.context || EXCLUDED.context,
+           context = (whatsapp_thread_state.context - 'payment_info') || EXCLUDED.context,
            updated_at = now()
     """
 )
@@ -542,7 +552,7 @@ _RESUME = text(
     """
     UPDATE whatsapp_thread_state
        SET automation_paused_at = NULL, paused_by_user_id = NULL, node_id = NULL,
-           attempts = 0, updated_at = now()
+           attempts = 0, context = context - 'payment_info', updated_at = now()
      WHERE thread_id = :thread_id
     """
 )
@@ -601,6 +611,7 @@ class PostgresChatRepository:
                 unread_count=int(r.unread_count),
                 automation_paused_at=r.automation_paused_at,
                 awaiting_reply=bool(r.awaiting_reply),
+                payment_proof=bool(r.payment_proof),
             )
             for r in rows
         ]
@@ -743,6 +754,11 @@ class MemoryThreadState:
     menu_version_id: UUID | None = None
 
 
+def _without_payment_info(context: Mapping[str, Any]) -> dict[str, Any]:
+    """What `context - 'payment_info'` does in `_RESUME` and `_RESUME_AT`."""
+    return {k: v for k, v in context.items() if k != "payment_info"}
+
+
 class MemoryChatRepository:
     """Same contract in dicts, tenant-scoped the way RLS scopes Postgres: a row of another
     tenant is invisible, not forbidden. `add_thread` / `add_message` / `add_user` seed."""
@@ -861,6 +877,12 @@ class MemoryChatRepository:
             unread_count=unread,
             automation_paused_at=state.automation_paused_at if state else None,
             awaiting_reply=awaits_reply(self._snapshot(thread, state), datetime.now(UTC)),
+            payment_proof=(
+                state is not None
+                and state.automation_paused_at is not None
+                and state.paused_by_user_id is None
+                and (state.context.get("_handoff") or {}).get("reason") == PAYMENT_PROOF_REASON
+            ),
         )
 
     def _snapshot(self, thread: MemoryThread, state: MemoryThreadState | None) -> ThreadSnapshot:
@@ -1000,7 +1022,12 @@ class MemoryChatRepository:
         if state is None:
             return
         self.states[thread_id] = replace(
-            state, automation_paused_at=None, paused_by_user_id=None, node_id=None, attempts=0
+            state,
+            automation_paused_at=None,
+            paused_by_user_id=None,
+            node_id=None,
+            attempts=0,
+            context=_without_payment_info(state.context),
         )
 
     def resume_automation_at(self, *, tenant_id: UUID, thread_id: UUID, cursor: MenuCursor) -> None:
@@ -1014,7 +1041,7 @@ class MemoryChatRepository:
             menu_version_id=cursor.menu_version_id,
             node_id=cursor.node_id,
             attempts=0,
-            context={**state.context, **cursor.context_patch},
+            context={**_without_payment_info(state.context), **cursor.context_patch},
         )
 
 

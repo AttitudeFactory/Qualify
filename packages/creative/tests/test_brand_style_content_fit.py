@@ -130,11 +130,16 @@ def test_when_none_fits_each_reason_says_how_many_characters_do() -> None:
 
 def test_a_tag_and_a_handle_are_measured_too() -> None:
     document = _in("Syne", 800, "story")
-    story = {"kicker": "Superextraordinariamente recién horneado", "place": "@" + "m" * 30}
+    long = {"title": "Flan", "kicker": "Superextraordinariamente recién horneado"}
+    fits = fitting_recipes(_in("Syne", 800), "product_hero", {"product": long})
+    assert {r for r, why in fits.items() if "product.kicker" in "".join(why)} == {
+        "product_hero.side",
+        "product_hero.title_top",
+    }, fits
+    story = {"place": "@" + "m" * 30}
     fits = fitting_recipes(document, "story", {"story": story})
-    assert all("story.kicker" in "".join(problems) for problems in fits.values()), fits
     assert all("story.place" in "".join(problems) for problems in fits.values()), fits
-    usual = {"title": LONG, "kicker": "Recién hechas", "place": "@panaderia.inventada"}
+    usual = {"title": LONG, "place": "@panaderia.inventada"}
     assert not any(fitting_recipes(document, "story", {"story": usual}).values())
 
 
@@ -285,3 +290,64 @@ def test_a_long_price_without_a_description_keeps_the_whole_width() -> None:
         (price,) = (b for b in blocks for i in b.get("items") or [] if i["type"] == "price")
         where[amount] = price["box"][2]
     assert where == {"9.999.999": 0.375, LONGEST: 0.88, "45.000": 0.88}
+
+
+def _old_style(split: str = "first_word", **face: Any) -> dict[str, Any]:
+    """A style with no least sizes: library v1 and the ported ones."""
+    document = _in("Anton", 400)
+    document.pop("legibility")
+    recipe = next(v.recipe for v in load_library(1).variants if v.id == "product_hero.side")
+    document["recipes"] = {"product_hero": recipe}
+    document["components"]["headline"]["split"] = split
+    document["typography"]["display"].update(face)
+    return document
+
+
+def _titled(title: str) -> dict[str, Any]:
+    return {"product": {"title": title}}
+
+
+def test_an_old_style_measures_the_width_of_its_title() -> None:
+    """The template shrinks each line to 40 % of its size and the gate refuses what is wider."""
+
+    def problems(title: str, split: str = "first_word") -> list[str]:
+        return content_problems(_old_style(split), "product_hero", _titled(title))
+
+    assert problems("Torta de chocolate") == []
+    (problem,) = problems(LONGER)
+    assert problem.startswith(f"product_hero: product.title has {len(LONGER)} characters > ")
+    # its own two lines are measured as they are; without them, as the style splits it
+    assert problems("Torta de chocolate|con arequipe y fresas") == []
+    assert problems("Torta de chocolate con arequipe y fresas")
+    assert problems("Arepa rellena de queso criollo") == []
+    assert problems("Arepa rellena de queso criollo", "none")
+    # 1 % over by the sum of its letters, which draw closer together: never refused in vain
+    assert problems("Comedor|mesa redonda tapizada lino") == []
+
+
+def test_an_old_style_with_its_own_font_file_is_not_measured() -> None:
+    document = _old_style(src="t/x/font.woff2")
+    assert content_problems(document, "product_hero", _titled(LONGER)) == []
+
+
+@pytest.mark.parametrize("name", ["full_photo", "half_photo", "framed_photo"])
+def test_a_story_makes_room_for_a_tip_only_when_there_is_one(name: str) -> None:
+    """m-25042550: the owner's tip is copied whole; a story without one stays as it was."""
+    for version in (1, 2):
+        assert "story.text" not in json.dumps([v.recipe for v in load_library(version).variants])
+    recipe = next(v.recipe for v in load_library(3).variants if v.id == f"story.{name}")
+    (stack,) = [b for b in recipe["blocks"] if b.get("items")]
+    slots = [item["slot"] for item in stack["items"]]
+    assert slots[slots.index("story.title") + 1] == "story.text"
+    said = {"title": "Riego", "place": "@vivero"}
+
+    def box(story: dict[str, str]) -> list[float]:
+        (placed,) = [b for b in _placed(recipe["blocks"], {"story": story}) if b.get("items")]
+        return placed["box"]
+
+    assert box(said) == stack["box"]
+    # with a tip or without it, the last line never sits against the ribbon
+    for top, height in ((b[1], b[3]) for b in (stack["box"], stack["no_price_box"])):
+        for ribbon in (b for b in recipe["blocks"] if b["type"] == "ticker"):
+            assert (ribbon["box"][1] - top - height) * 1920 >= 44
+    assert box({**said, "text": "Riega por la mañana."}) == stack["no_price_box"] != stack["box"]

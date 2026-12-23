@@ -1,0 +1,780 @@
+"""What the owner wrote, sentence by sentence: the models understand it, the code copies it
+(m-25042550).
+
+A text of the owner's may be for the customer («Riega de noche»), an order to us («Que se vea
+elegante») or something private («Entre nosotros, nos está yendo mal»), and no pattern tells them
+apart. So:
+
+1. **The code splits** the text into numbered units (`units_of`) by its punctuation and its lines,
+   never by its words.
+2. **Two models label each unit** with the same definitions (`style_unit_labels`), and neither sees
+   what the other said: the writer (`style_layer`) and the reader of the second check
+   (`style_check`).
+3. **The code reads both** (`read_units`). A unit goes on the piece only if both say that a customer
+   may read it. A disagreement, a label that is missing or one for a unit that does not exist: not
+   printed.
+4. **Advice and warnings are copied, never written.** When either model says that it is one, it goes
+   whole and word for word, or not at all, and a text that uses its words without it is refused
+   («Sin nuez», of «puede contener trazas de nuez»). A title may name its subject with the words
+   that BOTH models gave for it.
+5. **A warning is never left out** of a piece about what the owner typed: with no room for it, or
+   with no agreement on who it is for, today's design tells the idea.
+6. **A product's warning is not contradicted.** Its description does not have to be told, but a
+   text of ours that claims something about the product (`style_check.claims_something`, passed as
+   `claiming`) needs ALL the product's warnings whole beside it, in another text or in its own
+   when that is the owner's («Apta para celíacos. Puede contener trazas de gluten.»). No word says
+   whether the two are related, so nobody asks. With no room for them the text is not written.
+   What is no claim (an invitation, the kind of product) still needs the warning whose words it
+   uses: «Compártela con los niños», of «No apta para niños». So does the product's name, and all
+   of them when it denies something («Crema sin lácteos»): when they do not fit, today's design
+   draws the product.
+
+7. **A scene names the theme and proves nothing else.** The screen asks for one («Qué se ve, dónde y
+   cómo se siente») when the piece has no photo of the owner's. When both models say that a unit is
+   one, the texts may only use the words that both copied for its subject, and those alone are the
+   safe title. One that also says something for the customer («…, 2x1 hoy») is never taken for a
+   scene: today's design tells it, so that nothing is lost.
+8. **What a model may have written proves nothing** (`Unit.sure`): only a warning of it counts, as
+   if the owner had typed it.
+
+A unit that needs the one before («Si no, …») is one with it: it is enough that one model says so.
+Of an order to us, only the words that both models copied from it («diga que abrimos hoy») may be
+said, and they pass the proofs of any other text.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from qualify_creative.layer_spec.text_rules import (
+    NEGATIONS,
+    WRITTEN,
+    claims_in,
+    normalise,
+    price_problem,
+    tokens,
+)
+
+from qualify_api.creative.image_pipeline.style_check import (
+    promises,
+    stated_words,
+    states_something,
+)
+from qualify_api.creative.image_pipeline.style_unit_labels import (
+    ADVICE,
+    FOR_CUSTOMERS,
+    FOR_US,
+    SCENE,
+    UNLABELLED,
+    WARNING,
+    Unit,
+)
+
+#: what a label says of a sentence that is, or may be, a warning
+_WARNS_OF = frozenset({WARNING, UNLABELLED["tipo"]})
+
+_ARTICLES = frozenset("el la los las un una unos unas mi mis tu tus su sus".split())
+#: what may join the words of a title without saying more
+_JOINERS = _ARTICLES | {"y", "e", "de", "del"}
+#: what joins the name of a thing to what it is of or with, and what says where it is: no quality
+#: is before them
+_ABOUT = frozenset("de del con y e".split())
+_PLACED = frozenset("en sobre junto para a al bajo entre".split())
+#: The adjectives that usually go before the thing («una deliciosa torta»): with another word after
+#: it, one of them is not taken for its name.
+_QUALITY = re.compile(
+    r"gran|grandes?|buen[oa]?s?|mal[oa]?s?|nuev[oa]s?|viej[oa]s?|antigu[oa]s?|pequen[oa]s?"
+    r"|lind[oa]s?|bonit[oa]s?|bell[oa]s?|ric[oa]s?|dulces?|fin[oa]s?|fresc[oa]s?|larg[oa]s?"
+    r"|autentic[oa]s?|verdader[oa]s?|elegantes?|impresionantes?|tradicional(?:es)?|artesanal(?:es)?"
+    r"|(?:primer|segund|tercer|ultim|unic)[oa]?s?|mejor(?:es)?|\w+(?:os[oa]|isim[oa]|ble)s?"
+)
+_POINTS = '.,;:!?¡¿«»"()'
+
+UNREAD = "the owner's sentences were not labelled by both models"
+NOTHING = "nothing of what the owner wrote is for a customer to read"
+_WARNS = "a warning of the owner's cannot go on the piece whole"
+_CUT = (
+    "it uses the words of an advice or a warning of the owner's: the program copies it whole when "
+    "you mark it in `usa`, and any other text may only name its subject with its `palabras`"
+)
+WARNED = (
+    "the product has a warning that the piece does not have whole, and this text claims something "
+    "about the product or uses the words of the warning: write an invitation that claims nothing, "
+    "or mark the warning in `usa` and leave the text empty for it"
+)
+_ONLY_FOR_US = "it says something that the owner did not write for a customer to read"
+_NOT_WHOLE = "it says in part, or in other words, what the owner asks to say: write it as they do"
+
+
+def _words(text: str) -> list[str]:
+    """Every word of a text, none left out: «no» and «con» count."""
+    return [w for w in tokens(text.replace("|", " ")) if w[0].isalnum()]
+
+
+def _at(there: Sequence[str], said: Sequence[str]) -> bool:
+    return any(list(there[i : i + len(said)]) == list(said) for i in range(len(there)))
+
+
+#: Everything that two ways of writing a sentence may differ in and still say the same, besides
+#: capitals, accents, line breaks, «|», emoji and the punctuation of `_DROPPED`: (what, one way,
+#: the other). Anything else is a difference: in doubt, the owner is told.
+ACCEPTED: tuple[tuple[str, str, str], ...] = (
+    ("the space before a measure", "1 kg", "1kg"),
+    ("the space before «mil»", "15 mil", "15mil"),
+    ("the spaces of the dash of a range", "10 - 15", "10-15"),
+    ("the spaces of «2 x 1»", "2 x 1", "2x1"),
+    ("the space before «%»", "20 %", "20%"),
+    ("the space after a currency sign", "$ 22.000", "$22.000"),
+    ("a currency sign after its only figure", "22.000$", "$22.000"),
+    ("the space after «Bs»", "Bs. 120", "Bs.120"),
+    ("«Bs» after its only figure", "120 Bs", "Bs. 120"),
+    ("«a. m.» and «am»", "8 a. m.", "8am"),
+    ("the sign of a number", "N.º 5", "Nº 5"),
+)
+#: and, one way only, a currency sign added to an amount that had none (`_prints`)
+
+#: «N.º», «No.» and «Nº» before a figure, which are no «no»
+_NUMBER_SIGN = re.compile(r"(?:№|\b[Nn]\.? ?[º°]\.?|\bNo\.)\s*(?=\d)")
+#: «a. m.» and «a.m.», with the full stop of a sentence that they also close, or without it
+_HALF_DAY_END = re.compile(r"(?<![^\W\d_])([apAP])\. ?[mM]\.(?=\s+[A-ZÁÉÍÓÚÑ¿¡]|\s*$)")
+_HALF_DAY = re.compile(r"(?<![^\W\d_])([ap])\. ?m\b\.?", re.IGNORECASE)
+#: the measures that may be written joined to their figure («1 kg», «1kg»)
+_UNITS = "kg|g|gr|mg|l|lt|ml|cl|km|m|cm|mm|oz|lb|h|min|k"
+#: What is written apart and is one figure with its neighbour: «2 x 1», a measure, «mil», «millón»,
+#: «millones», «a. m.», «p. m.», its signs (`_signed`) and a range with any dash
+_TIMES = re.compile(r"(?<=\d) ?[x×] ?(?=\d)")
+_MEASURE = re.compile(rf"(?<=\d) (?:\x01 )?(?=(?:mil|millon|millones|am|pm|{_UNITS})\b)")
+_PERCENT = re.compile(r"(?<=\d) (?=%)")
+#: the dash of a range, with a space on both sides or on neither
+_RANGE = re.compile(rf"(\d(?:[%°]|am|pm|mil|{_UNITS})?)( ?)[-‐‑‒–—―−]\2(?=(?:bs|(?:us)?[$€£¥])?\d)")
+#: any other dash between spaces is a break
+_DASH = re.compile(r" [-‐‑‒–—―−]+ ")
+#: a currency sign written apart from any figure
+_LONE_SIGN = re.compile(r"""([(¡¿"«]*)((?:us)?[$€£¥]|bs\.?)([.,;:!?)»"]*)""")
+#: one number: the only figure that a sign after it goes before («22.000 $»)
+_NUMBER = r"\d[\d.,]*(?:mil|millon|millones)?"
+#: a figure with its measure: a sign after it is not its own («1 kg $ 22.000»)
+_MEASURED = rf"{_NUMBER}(?:%|{_UNITS}|am|pm)"
+#: where the reach of a «no» ends: a mark that closes a sentence or a colon (not that of «10:30»,
+#: which is inside its figure), a line break, and a dash between spaces or an emoji
+_LINE, _BREAK = "\x01", "\x02"
+_ENDS = f".!?:{_LINE}{_BREAK}"
+#: what turns «No abrimos» into «No, abrimos»
+_MARKS = ".,;:!?"
+#: the emoji and signs that deny: they are compared, and reach like a «no»
+_DENYING = frozenset("❌✖✗✘❎🚫⛔🙅🔞📵🚭🚱🚳🚯")
+#: «🙅» with its skin tone or gender is the same sign
+_GESTURE = re.compile("(🙅)[\U0001f3fb-\U0001f3ff]?(?:\u200d[♀♂])?\ufe0f?")
+#: a quote or a prime, and the two ways each is written after a figure; several may go together
+_QUOTE = re.compile("''|′′|[\"“”″'‘’′]")
+_QUOTES = re.compile(f"(?:{_QUOTE.pattern})+")
+_DOUBLE = frozenset(["''", "′′", '"', "“", "”", "″"])
+_INCHES, _FEET = "\x03", "\x04"
+#: The only characters, besides spaces, that are not compared: the punctuation of a sentence and
+#: its quotes. Every other one that is no letter nor figure has to be there («#», «/», «+», «*»,
+#: brackets, currency signs…).
+_DROPPED = frozenset(""".,;:!?¡¿…«»"'“”‘’""") | {_LINE, _BREAK}
+#: what goes around a figure without being of it; «.5» and «,5» keep their mark
+_BEFORE_FIGURE = re.compile(r"""(?:[¡¿«»"'“”‘’!?;:]|[.,](?!\d))*""")
+_AFTER_FIGURE = re.compile(r"""[.,;:!?¡¿…«»"'“”‘’]*$""")
+
+
+def _signed(plain: str) -> str:
+    """Each sign before its figure, when there is a figure on one side of it only: between two
+    figures it stays where it is written."""
+    plain = re.sub(r"(?<![^\W\d_])bs\.?(?=\d)", "bs", plain)
+    plain = re.sub(r"(?<![\w.,])(\d[\d.,]*)bs\b", r"bs\1", plain)
+    runs = plain.split()
+    at = 0
+    while at < len(runs):
+        found = _LONE_SIGN.fullmatch(runs[at])
+        if found:
+            lead, sign, trail = found[1], found[2].removesuffix("."), found[3]
+            left = runs[at - 1] if at else ""
+            right = runs[at + 1] if at + 1 < len(runs) else ""
+            before = (
+                bool(re.search(r"\d", left))
+                and left[-1] not in ".,;:!?"
+                and not re.fullmatch(_MEASURED, left)
+            )
+            after = bool(re.match(r"[-+]?\d", right)) and not trail
+            if after and not before:
+                runs[at : at + 2] = [lead + sign + right]
+            elif before and not after and not lead:
+                number = re.fullmatch(rf"""([(¡¿"«]*)({_NUMBER})""", left)
+                if number:
+                    joined = number[1] + sign + number[2]
+                    runs[at - 1 : at + 1] = [joined, trail] if trail else [joined]
+        at += 1
+    return " ".join(runs)
+
+
+def _measures(text: str) -> str:
+    """A quote or a prime right after a figure is its measure («12"», «5'») and is compared,
+    unless it closes a quote of its kind that was opened before («"Combo 12"»)."""
+    opened: set[bool] = set()
+
+    def read(found: re.Match[str]) -> str:
+        marks = _QUOTE.findall(found[0])
+        before = text[: found.start()][-1:]
+        after = text[found.end() : found.end() + 1]
+        for i, mark in enumerate(marks):
+            double = mark in _DOUBLE
+            # only the last of several closes a quote: in «12''"» the first is a measure
+            if i == len(marks) - 1 and double in opened and before.strip():
+                opened.discard(double)
+            elif before.isdigit():
+                marks[i] = _INCHES if double else _FEET
+            elif not before.isalnum() and after.strip() and mark not in ("′", "″", "′′"):
+                opened.add(double)
+        return "".join(marks)
+
+    return _QUOTES.sub(read, text)
+
+
+def _picture(char: str) -> str:
+    """An emoji parts what is around it, and is not compared, unless it denies."""
+    if char in _DENYING:
+        return f" {char} "
+    code, kind = ord(char), unicodedata.category(char)
+    if kind == "Cf" or char in "\ufe0f\u20e3":  # what is not seen
+        return ""
+    emoji = (kind == "So" and code >= 0x2190) or (kind == "Sk" and code >= 0x1F000)
+    return f" {_BREAK} " if emoji else char
+
+
+def _printed(text: str) -> tuple[list[str], set[int], set[int], set[int]]:
+    """What a text says, piece by piece: its words, its figures (the whole run without spaces that
+    has a digit) and every other character not in `_DROPPED`; before which of them the reach of a
+    «no» ends, before which there is a mark, and before which a sentence or a line ends."""
+    # «|» parts the two lines of a title, not two sentences
+    text = _NUMBER_SIGN.sub("nro ", text.replace("|", " "))
+    text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
+    text = "".join(map(_picture, _GESTURE.sub(r"\1", _measures(text))))
+    plain = f" {_LINE} ".join(map(normalise, re.split(r"[\r\n]+", text)))
+    plain = _PERCENT.sub("", _MEASURE.sub("", _TIMES.sub("x", plain)))
+    plain = _DASH.sub(f" {_BREAK} ", _RANGE.sub(r"\1-", _signed(plain)))
+    words: list[str] = []
+    ends: set[int] = set()
+    marks: set[int] = set()
+    stops: set[int] = set()
+    for run in plain.split():
+        if any(c.isdigit() for c in run):
+            lead = _BEFORE_FIGURE.match(run)[0]
+            trail = _AFTER_FIGURE.search(run[len(lead) :])[0]
+            figure = run[len(lead) : len(run) - len(trail)]
+            if re.fullmatch(rf"{_NUMBER}[$€£¥]", figure):  # the sign always before its figure
+                figure = figure[-1] + figure[:-1]
+            found = [*lead, figure, *trail]
+        else:
+            found = re.findall(r"[^\W\d_]+|.", run)
+        for token in found:
+            if token not in _DROPPED:
+                words.append(token)
+                continue
+            if token in _ENDS:
+                ends.add(len(words))
+            if token in _MARKS:
+                marks.add(len(words))
+            if token in _ENDS and token not in (":", _BREAK):
+                stops.add(len(words))
+    return words, ends, marks, stops
+
+
+def _prints(there: str, said: str) -> bool:
+    """A currency sign may be added to an amount that had none; nothing else changes."""
+    added = re.fullmatch(r"(?:(?:us)?[$€£¥]|bs)(\d.*)", there)
+    amount = re.fullmatch(r"\d[\d.,-]*(?:mil|millon|millones)?", said)
+    return there == said or bool(added and amount) and added[1] == said
+
+
+def says_whole(sentence: str, texts: Iterable[str]) -> bool:
+    """Whether one of `texts` has what a sentence says (`_printed`), together and in order, written
+    as it is or as `ACCEPTED` allows, and with no «no» more or less: «No abrimos hoy» does not say
+    «Abrimos hoy». The exam of the layer counts the same (`is_whole`)."""
+    said, _, cut, _ = _printed(sentence)
+    denials = (NEGATIONS - {"sin"}) | _DENYING
+    for text in texts:
+        there, ends, marks, stops = _printed(text)
+        for at in range(len(there) - len(said) + 1):
+            if not all(map(_prints, there[at : at + len(said)], said)):
+                continue
+            begin = max((i for i in ends if i <= at), default=0)
+            before = there[begin:at]
+            if denials.intersection(before) or before[-1:] == ["sin"]:
+                continue
+            # «Domicilio ❌»; in «❌ Gluten ❌ Lactosa» the second one is of what follows it
+            last = at + len(said)
+            if there[last : last + 1] and there[last] in _DENYING and last not in stops:
+                if last + 1 == len(there) or last + 1 in stops | marks:
+                    continue
+            # «No, abrimos hoy» is not «No abrimos hoy»
+            if not any(
+                (i + 1 in cut) != (at + i + 1 in marks)
+                for i in range(len(said) - 1)
+                if said[i] in denials
+            ):
+                return True
+    return False
+
+
+def _same(text: str) -> str:
+    """A text without what may change in it: its first capital, its spaces, its final full stop."""
+    text = " ".join(text.replace("|", " ").split()).removesuffix(".")
+    return text[:1].casefold() + text[1:]
+
+
+def _drawn(text: str) -> str:
+    text = text[:1].upper() + text[1:]
+    return text if text[-1:] in '.!?…:;)»”"' else f"{text}."
+
+
+@dataclass(frozen=True)
+class Group:
+    """Units that go together, by the worst that either model says of them."""
+
+    parts: tuple[str, ...]
+    typed: bool
+    #: both models say, of each unit, that a customer may read it
+    readable: bool
+    #: either says that it is advice or a warning
+    copied: bool
+    warns: bool
+    used: bool
+    #: the words that both models gave: of its subject, or of what the owner asks to say
+    subject: frozenset[str] = frozenset()
+    says: tuple[str, ...] = ()
+    #: False: a model may have written it
+    sure: bool = True
+    #: both models say that it only describes the image; its theme, in words of both, is in `says`
+    scene: bool = False
+    #: both say the same of it, that it describes the image or is an order to us: with nothing in it
+    #: that a customer should know, it is left out of the piece without a word
+    for_us: bool = False
+
+    @property
+    def tells(self) -> bool:
+        """Whether it can go on the piece as it is."""
+        return self.readable and (self.sure or self.warns)
+
+    @property
+    def text(self) -> str:
+        return " ".join(map(_drawn, self.parts))
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What the two labels let the piece say."""
+
+    groups: tuple[Group, ...] = ()
+    #: words that are not only the owner's: the product's name, the trade
+    known: frozenset[str] = frozenset()
+    #: a label is missing: nothing the owner wrote is printed
+    unread: bool = False
+
+    # -- what our own texts may be proven with
+
+    def said(self, *, typed: bool, copies: bool = False) -> str:
+        """What the owner wrote that our texts may say in part, by the usual proofs. With
+        `copies`, also what may only be copied."""
+        out: list[str] = []
+        for group in self.groups:
+            if group.typed is not typed:
+                continue
+            if group.tells and (copies or not group.copied):
+                out += group.parts
+            if group.sure:
+                out += group.says
+        return " ".join([*map(_drawn, out[:-1]), *out[-1:]])
+
+    # -- the copy
+
+    def can_print_the_description(self) -> bool:
+        return all(g.readable for g in self.groups if not g.typed)
+
+    def refusal(self, *, needs: bool = True) -> str | None:
+        """Why today's design has to tell what the owner typed, whatever the texts say. `needs`
+        false: the piece already says something without their words."""
+        mine = [g for g in self.groups if g.typed]
+        if not mine:
+            return None
+        if self.unread:
+            return UNREAD
+        if any(g.warns and not g.readable for g in mine):
+            return _WARNS
+        told = any(g.readable or g.scene or g.says for g in mine)
+        return None if told or not needs else NOTHING
+
+    def subject(self) -> str:
+        """What the first scene that the owner describes is of; "" without one."""
+        return next(iter(self.subjects()), "")
+
+    def subjects(self) -> list[str]:
+        """What a title may say of the scenes that the owner describes (`_themes`), in order. Of
+        one that a model may have written, only the thing: «Collar» of «Collar de oro»."""
+        scenes = [(g.sure, _themes(x)) for g in self.groups if g.typed and g.scene for x in g.says]
+        proven = [name for sure, names in scenes if sure for name in names]
+        return [*proven, *(names[-1] for sure, names in scenes if not sure and names)]
+
+    # -- what the piece leaves out
+
+    def left_out(self, texts: Iterable[str]) -> list[int]:
+        """The groups of what the owner typed that the piece does not say (`unsaid`)."""
+        return list(self.unsaid(texts))
+
+    def unsaid(self, texts: Iterable[str]) -> dict[int, tuple[str, ...]]:
+        """The groups of what the owner typed that the piece does not say and that they have to
+        know of, each with what to quote: the sentences that are not whole in one of `texts`
+        (`says_whole`), or only the words that an order asks to print, when it tells nothing else.
+        An order or a scene, as both models say, that asks for no words and tells a customer
+        nothing is left out in silence. Of one that a model may have written, only what does
+        tell."""
+        texts = list(texts)
+        out: dict[str, tuple[int, tuple[str, ...]]] = {}
+        for i, g in enumerate(self.groups):
+            if not g.typed:
+                continue
+            asked = () if g.scene else g.says
+            quote = tuple(x for x in asked if not says_whole(x, texts))
+            whole = tuple(part for part in g.parts if not says_whole(part, texts))
+            if not (quote or whole):
+                continue
+            rest = g.text
+            for said in asked:  # what else does it tell?
+                rest = re.sub(re.escape(said), " ", rest, flags=re.IGNORECASE)
+            if g.warns or (g.sure and not g.for_us) or _says_more(rest):
+                quote = whole or quote
+            if quote:
+                out.setdefault(_same(g.text), (i, quote))
+        return dict(out.values())
+
+    def copied_in(self, text: str) -> tuple[int, ...]:
+        """The groups that a text is, whole, word for word and in the owner's order; () when it
+        has anything else."""
+        said = _same(text)
+
+        def rest(before: str, begin: int) -> tuple[int, ...]:
+            for i in range(begin, len(self.groups)):
+                if not self.groups[i].tells:
+                    continue
+                whole = f"{before} {self.groups[i].text}".strip()
+                if _same(whole) == said:
+                    return (i,)
+                if said.startswith(_same(f"{whole}.")):  # with its full stop: more has to follow
+                    if after := rest(whole, i + 1):
+                        return (i, *after)
+            return ()
+
+        return rest("", 0) if said else ()
+
+    def warned(self) -> str:
+        """The warnings that the owner typed, whole, as the piece has to have them; "" without
+        any."""
+        must = (g.text for g in self.groups if g.readable and g.warns and g.typed)
+        return " ".join(dict.fromkeys(must))
+
+    def _told(self, texts: Iterable[str]) -> set[str]:
+        """What the owner wrote that is whole in the texts. The same sentence twice is one."""
+        return {_same(self.groups[i].text) for text in texts for i in self.copied_in(text)}
+
+    def warnings_in(self, text: str) -> list[str]:
+        """The warnings that a text has whole, as the owner wrote them."""
+        return [self.groups[i].text for i in self.copied_in(text) if self.groups[i].warns]
+
+    def is_copy(self, text: str) -> bool:
+        """Whether a text is the owner's own, with an advice or a warning in it."""
+        return any(self.groups[i].copied for i in self.copied_in(text))
+
+    def is_warning(self, text: str) -> bool:
+        """Whether a text is warnings of the owner's and nothing else."""
+        which = self.copied_in(text)
+        return bool(which) and all(self.groups[i].warns for i in which)
+
+    def to_copy(self, texts: Iterable[str]) -> list[str]:
+        """The advice that the piece uses and the warnings that the owner typed, in their order,
+        and then the warnings alone, for a piece where all of it does not fit. Empty when the texts
+        already say them. A warning of the product is not among them, whatever the writer marks:
+        `warnings_beside` says which the texts need."""
+        told = self._told(texts)
+        must = [g for g in self.groups if g.readable and g.warns and g.typed]
+        used = [g for g in self.groups if g.used and (g.typed or not g.warns)]
+        want = [g for g in self.groups if g.tells and g.copied and (g in used or g in must)]
+        if all(_same(g.text) in told for g in want):
+            return []
+        out = [" ".join(dict.fromkeys(g.text for g in some)) for some in (want, must) if some]
+        return list(dict.fromkeys(out))
+
+    def leaves_out_a_warning(self, texts: Iterable[str]) -> bool:
+        """Whether a warning that the owner typed for this piece is not whole in it."""
+        told = self._told(texts)
+        return any(g.typed and g.warns and _same(g.text) not in told for g in self.groups)
+
+    @property
+    def warns_of_the_product(self) -> bool:
+        return any(g.warns and not g.typed for g in self.groups)
+
+    def warnings_beside(
+        self, texts: Iterable[str], piece: Iterable[str], claiming: Collection[str] = ()
+    ) -> tuple[int, ...]:
+        """The groups of the product's warnings that some texts need beside them: all of them
+        beside one that is `claiming`, and those whose words it uses beside any other. One that is
+        copied may need another («trazas de nuez», «trazas de soya»)."""
+        texts = list(texts)
+        told, said = self._told(piece), {w for text in texts for w in stated_words(text)}
+        every = any(text in claiming for text in texts)
+        out: set[int] = set()
+        while True:
+            more = {
+                i
+                for i, g in enumerate(self.groups)
+                if i not in out and g.warns and not g.typed and _same(g.text) not in told
+                if every or said & stated_words(g.text)
+            }
+            if not more:
+                return tuple(sorted(out))
+            out |= more
+            said |= {w for i in more for w in stated_words(self.groups[i].text)}
+
+    def copy_of(self, which: Iterable[int]) -> str | None:
+        """Some groups as the owner wrote them; None when a customer may not read one."""
+        groups = [self.groups[i] for i in sorted(set(which))]
+        if not all(g.readable for g in groups):
+            return None
+        return " ".join(dict.fromkeys(g.text for g in groups))
+
+    def described(self) -> str | None:
+        """The whole description of the product; None when a customer may not read some of it."""
+        return self.copy_of(i for i, g in enumerate(self.groups) if not g.typed)
+
+    # -- our own texts
+
+    def problems(
+        self, texts: Mapping[str, str], shown: str = "", claiming: Collection[str] = ()
+    ) -> dict[str, str]:
+        """Each text of a piece, by its slot, that uses words of what may not be said freely: why
+        it cannot stay, or "" when it copies it or names it beside the copy. `shown`: what the
+        piece is about whatever the owner wrote («Nuestro horario»). `claiming`: the texts that say
+        something of the product."""
+        told, out = self._told(texts.values()), {}
+        free = self.known | stated_words(shown)
+        for group in self.groups:
+            if group.readable and not group.copied:
+                free |= stated_words(group.text)
+            if group.scene:  # its subject is a theme: any text may name some of it
+                free |= {w for x in group.says for w in stated_words(x)}
+        asked = [x for g in self.groups for x in g.says if not g.scene]
+        for slot, text in texts.items():
+            # first of all: a warning's words are of nobody else, whoever has them too
+            every, said = text in claiming, stated_words(text)
+            warned = (g for g in self.groups if g.warns and _same(g.text) not in told)
+            if any(said & stated_words(g.text) or (every and not g.typed) for g in warned):
+                out[slot] = WARNED
+                continue
+            if self.is_copy(text):
+                out[slot] = ""
+                continue
+            stated = stated_words(text) - free
+            near = [g for g in self.groups if g.copied and stated & stated_words(g.text)]
+            if near:
+                # beside the whole sentence, what it is about
+                subject = {w for g in near if _same(g.text) in told for w in g.subject}
+                out[slot] = "" if subject and set(_words(text)) <= subject | _JOINERS else _CUT
+                continue
+            said = [x for x in asked if stated & stated_words(x)]
+            if any(not _at(_words(text), _bare(x)) for x in said):
+                out[slot] = _NOT_WHOLE
+                continue
+            stated -= {w for x in said for w in stated_words(x)}
+            closed = (g for g in self.groups if not g.readable)
+            if any(stated & stated_words(" ".join(g.parts)) for g in closed):
+                out[slot] = _ONLY_FOR_US
+        return out
+
+
+def _bare(text: str) -> list[str]:
+    """The words of a text without the articles it begins with."""
+    words = _words(text)
+    while words and words[0] in _ARTICLES:
+        words = words[1:]
+    return words
+
+
+def _themes(subject: str) -> list[str]:
+    """What the title of a scene may call it, the longest first: the thing, and what it is of or
+    with («una taza de café», «una taza»), never what the scene says of it («pan» of «pan sin
+    gluten», «músicos» of «cuatro músicos»). [] when its words do not tell which one is the thing
+    («deliciosa torta»)."""
+    raw = subject.split()
+    words = [word for (word,) in map(_words, raw)]
+    at = next((i for i, w in enumerate(words) if w not in _ARTICLES | WRITTEN), len(words))
+    if at == len(words):
+        return []
+    followed = at + 1 < len(words) and words[at + 1] not in _ABOUT | _PLACED
+    if followed and _QUALITY.fullmatch(words[at]):
+        return []
+    begin = 0 if _ARTICLES.issuperset(words[:at]) else at  # how many there are is a claim
+    ends = [at + 1]
+    while _joins(words, ends[-1]):
+        next_one = ends[-1] + 1
+        while next_one < len(words) and words[next_one] in _ARTICLES:
+            next_one += 1
+        if next_one >= len(words) or not (
+            next_one + 1 == len(words) or words[next_one + 1] in _ABOUT | _PLACED
+        ):
+            break
+        ends.append(next_one + 1)
+    names = (" ".join(raw[begin:end]).strip(_POINTS) for end in reversed(ends))
+    return [name for name in names if not _says_more(name)]
+
+
+def _joins(words: Sequence[str], at: int) -> bool:
+    return at < len(words) and words[at] in _ABOUT
+
+
+def _asked(unit: Unit, writer: Mapping[str, Any], reader: Mapping[str, Any]) -> str:
+    """The words of an order to us that both models say the piece may have; "" when they do not
+    give the same ones, or they are not the owner's."""
+    mine, theirs = _bare(writer["palabras"]), _bare(reader["palabras"])
+    if mine != theirs or not mine or not _at(_words(unit.text), mine):
+        return ""
+    return " ".join(str(writer["palabras"]).split())
+
+
+#: Words before the subject of a scene that change what it is: «torta sin gluten» is not «gluten».
+_TURNS = frozenset("sin no ni nunca casi menos excepto salvo".split())
+#: What a scene never says, and a warning does.
+_WARNING_WORDS = re.compile(r"\b(?:no|nunca|evit\w+|cuidado|alerg\w+|contien\w+|contener)\b")
+
+
+def _says_more(text: str) -> bool:
+    """Whether a sentence that describes an image also tells the customer something: an offer, a
+    figure, a day, a delivery, a warning. In doubt it does."""
+    words = " ".join(tokens(text))
+    # «un sol de verano» is no amount, and «a cinco mil pesos» is one without its articles too
+    amounts = " ".join(w for w in tokens(text) if w not in _ARTICLES)
+    return bool(
+        any(c.isdigit() for c in words)
+        or _WARNING_WORDS.search(words)
+        or claims_in(text, product_names=[]).types
+        or promises(text, [])
+        or price_problem(amounts)
+        or states_something(text, text)
+    )
+
+
+def _shared(unit: Unit, writer: str, reader: str) -> str:
+    """The longest part of the scene that both models copied as its subject, in the owner's words;
+    "" when there is none or it says something else without what goes before it."""
+    whole, theirs, raw = _words(unit.text), _words(reader), writer.split()
+    mine = [_words(word) for word in raw]
+    if any(len(word) != 1 for word in mine) or not _at(whole, _words(writer)):
+        return ""
+    if not theirs or not _at(whole, theirs):
+        return ""
+    said = [word for (word,) in mine]
+    runs = ((i, j) for i in range(len(said)) for j in range(i + 1, len(said) + 1))
+    for i, j in sorted(runs, key=lambda run: (run[0] - run[1], run[0])):
+        run = said[i:j]
+        if run[-1] in _JOINERS or not stated_words(" ".join(run)) or not _at(theirs, run):
+            continue
+        before = [whole[k - 1] for k in range(1, len(whole)) if _at(whole[k:][: len(run)], run)]
+        if _TURNS.intersection(before):
+            return ""
+        return " ".join(raw[i:j]).strip(_POINTS)
+    return ""
+
+
+def read_units(
+    units: Sequence[Unit],
+    writer: Sequence[Sequence[Mapping[str, Any]] | None],
+    reader: Sequence[Mapping[str, Any]] | None,
+    known: Iterable[str] = (),
+) -> Reading:
+    """What both models' labels let the piece say. `writer`: those of each of its answers, since a
+    second one cannot open what the first closed."""
+    words = frozenset(w for text in known for w in stated_words(text))
+    answers = [*writer, reader]
+    if not units:
+        return Reading(known=words)
+    if reader is None or not writer or any(a is None or len(a) != len(units) for a in answers):
+        # one that a model did label as a warning is one, and so may be any that nobody labelled
+        some = [a for a in answers if a is not None and len(a) == len(units)]
+        closed = []
+        for i, u in enumerate(units):
+            warns = not some or any(a[i]["tipo"] in _WARNS_OF for a in some)
+            closed.append(Group((u.text,), u.typed, False, True, warns, False, sure=u.sure))
+        return Reading(tuple(closed), words, unread=True)
+    # the same sentence written twice is one thing: the worst label of the two is of both
+    same: dict[str, list[Mapping[str, Any]]] = {}
+    for i, unit in enumerate(units):
+        same.setdefault(_same(unit.text), []).extend(a[i] for a in answers if a is not None)
+    groups: list[Group] = []
+    for i, unit in enumerate(units):
+        labels = same[_same(unit.text)]
+        kinds = {label["tipo"] for label in labels}
+        subject = frozenset.intersection(*(frozenset(_words(x["palabras"])) for x in labels))
+        copied = bool(kinds & {ADVICE, WARNING})
+        scene = kinds == {SCENE}
+        both = [(a[i], reader[i]) for a in writer if a is not None]
+        if scene:
+            asks = [_shared(unit, mine["palabras"], theirs["palabras"]) for mine, theirs in both]
+            # a sentence of one word tells no scene: «Prueba» is not the theme of a piece
+            tells = all(asks) and len(stated_words(unit.text)) > 1
+            says = tuple(_themes(min(asks, key=len))[:1]) if tells else ()
+        else:
+            asks = [_asked(unit, mine, theirs) for mine, theirs in both]
+            says = (
+                (asks[-1],) if kinds == {FOR_US} and all(a == asks[0] != "" for a in asks) else ()
+            )
+        one = Group(
+            parts=(unit.text,),
+            typed=unit.typed,
+            readable=kinds <= set(FOR_CUSTOMERS),
+            copied=copied,
+            warns=bool(kinds & _WARNS_OF),
+            used=bool(writer[-1] and writer[-1][i].get("usa")),
+            subject=subject & frozenset(_words(unit.text)) if copied else frozenset(),
+            says=says,
+            sure=unit.sure,
+            scene=scene,
+            for_us=len(kinds) == 1 and kinds <= {FOR_US, SCENE},
+        )
+        needs = any(label["depende"] for label in labels)
+        if needs and groups and groups[-1].typed is unit.typed:
+            groups[-1] = _together(groups[-1], one)
+        else:
+            groups.append(one)
+    return Reading(tuple(groups), words)
+
+
+def _together(first: Group, then: Group) -> Group:
+    """Two units that only say what they do together: the worst of each."""
+    return Group(
+        parts=(*first.parts, *then.parts),
+        typed=first.typed,
+        readable=first.readable and then.readable,
+        copied=first.copied or then.copied,
+        warns=first.warns or then.warns,
+        used=first.used or then.used,
+        subject=first.subject | then.subject,
+        says=(*first.says, *then.says) if first.scene and then.scene else (),
+        sure=first.sure and then.sure,
+        scene=first.scene and then.scene,
+        for_us=first.for_us and then.for_us,
+    )
+
+
+__all__ = [
+    "ACCEPTED",
+    "NOTHING",
+    "UNREAD",
+    "WARNED",
+    "Group",
+    "Reading",
+    "read_units",
+    "says_whole",
+]

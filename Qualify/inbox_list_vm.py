@@ -197,9 +197,11 @@ EMPTY_AWAITING_BODY: Final = "Aquí verás a quien te escriba por {channels}."
 EMPTY_ALL: Final = "Todavía no tienes chats. Aquí verás a quien te escriba por {channels}."
 EMPTY_CLOSED: Final = "No tienes chats cerrados."
 #: m-24971198's own words for an empty «Pago por revisar» (moved here from WhatsApp's
-#: retired list, m-25029799; unchanged).
+#: retired list, m-25029799); a receipt with no order
+#: is not listed here (m-25389784).
 EMPTY_PAYMENT: Final = (
-    "No hay pagos por revisar. Cuando un cliente te mande su comprobante, su chat aparece aquí."
+    "No hay pagos por revisar. Cuando un cliente te mande el comprobante de un pedido, "
+    "su chat aparece aquí."
 )
 EMPTY_EXPIRED: Final = (
     "Ningún chat de Instagram se quedó sin responder a tiempo en la última semana."
@@ -496,6 +498,7 @@ class InboxRowLike(Protocol):
     window_closes_at: datetime | None
     assigned_agent_id: Any
     window_expired_unanswered: bool
+    payment_proof: bool
 
     @property
     def is_closed(self) -> bool: ...
@@ -561,6 +564,7 @@ def as_chat_row(
     agent = (agents or {}).get(agent_id) if agent_id else None
     agent_initials = agent.initials if agent else ("?" if agent_id else "")
     agent_name = agent.name if agent else ("Otra persona" if agent_id else "")
+    waiting = bool(row.awaiting_reply) and not row.is_closed
     return build_chat_row(
         thread_id=str(row.thread_id),
         channel=channel,
@@ -568,10 +572,11 @@ def as_chat_row(
         preview=preview,
         preview_icon=icon,
         time_label=relative_time(row.last_message_at, now, zone),
-        waiting=bool(row.awaiting_reply) and not row.is_closed,
+        waiting=waiting,
         initials_from=initials_from,
         payment_review=row.payment_review,
         payment_awaiting=row.payment_awaiting,
+        payment_proof=waiting and row.payment_proof,
         reply_within_minutes=(
             minutes_left(row.window_open, row.window_closes_at, now) if row.awaiting_reply else 0
         ),

@@ -554,18 +554,17 @@ PRICE_NOT_PRINTED_TEXT = (
 #: in the default ones, and why; and subtitles asked for but not burnt in.
 BRAND_FONT_DEFAULT = "brand_font_default"
 BRAND_FONT_MISSING_TEXT = (
-    "Tu Brand Kit no tiene tipografía, así que los textos de esta pieza salieron en la "
-    "letra por defecto."
+    "Tu marca no tiene un tipo de letra elegido, así que los textos salieron con la letra de "
+    "siempre. Elígelo en «Tu marca»."
 )
 BRAND_FONT_UNUSABLE_TEXT = (
-    "No pudimos usar la tipografía «{family}» de tu Brand Kit, así que los textos de esta "
-    "pieza salieron en la letra por defecto. Sube el archivo de la fuente (TTF u OTF) en "
-    "el Brand Kit."
+    "No pudimos usar la letra «{family}» de tu marca, así que los textos salieron con la letra "
+    "de siempre. Sube el archivo de esa letra en «Tu marca»."
 )
 BRAND_COLORS_DEFAULT = "brand_colors_default"
 BRAND_COLORS_DEFAULT_TEXT = (
-    "Tu Brand Kit no tiene colores, así que los textos de esta pieza salieron en los "
-    "colores por defecto."
+    "Tu marca no tiene colores elegidos, así que los textos salieron en los colores de siempre. "
+    "Elígelos en «Tu marca»."
 )
 SUBTITLES_NOT_ADDED = "subtitles_not_added"
 SUBTITLES_NO_VOICE_TEXT = "El video no tiene voz, así que no lleva subtítulos."
@@ -589,6 +588,9 @@ class MediaOutcome:
     #: m-24852154: a vendor task outlived this run's wait. Its id is recorded
     #: (`vendor_tasks`); the piece is still in progress — neither made nor failed.
     pending: bool = False
+    #: m-25192166: why, as a code, when the previous version stays
+    #: (`piece_versions.failure_reason` of the one that did not come out)
+    cause: str = ""
 
     @property
     def spent_usd(self) -> Decimal:
@@ -1951,8 +1953,10 @@ class _MediaFailed(Exception):
         *,
         template_run: TemplateRunWrite | None = None,
         raw: str | None = None,
+        cause: str = "",
     ) -> None:
         self.template_run = template_run
+        self.cause = cause  # a code for the team, kept with the version (`MediaOutcome.cause`)
         super().__init__(detail)
         self.failure = failure
         self.detail = detail
@@ -2996,6 +3000,8 @@ class MediaProducer:
         # is one shot of a video joined later, which carries them once: nothing of the
         # Brand Kit is resolved, selected or read for it
         is_part = brief.media.part is not None
+        # m-25192166: what the brand's style already cost this piece, before anything can fail
+        style_spend = saved_spend(self, brief, usage)
         try:
             brand_refs = (
                 BrandReferencesSet()
@@ -3023,6 +3029,9 @@ class MediaProducer:
                 or (self._semantic_selection and brand_refs.block_version >= 6)
             ):
                 self._preflight_brand_references(brief, kit, brand_refs)
+            # m-25192166: the brand's style draws the logo in its own place, also for a piece
+            # that asked for it inside the scene (read only with a style on)
+            brand_logo_key = brief.media.brand_logo_key or kit.logo_asset_key
             secondary_is_default_logo = not brief.media.brand_logo_key and any(
                 ref.additional_logo and ref.asset_key == kit.logo_asset_key
                 for ref in brand_refs.refs
@@ -3045,6 +3054,7 @@ class MediaProducer:
                         ContentKind.ANIMATED_AVATAR_VIDEO,
                     } or any(slide.source is SlideSource.ANIMATED for slide in brief.media.slides):
                         self._require_fitter()
+                brand_logo_key = overlay.snapshot_key
                 brief = brief.model_copy(
                     update={
                         "media": brief.media.model_copy(
@@ -3109,7 +3119,18 @@ class MediaProducer:
             ):
                 # m-25017286 «Usar mi foto»: the owner's photo, its text, Remotion — no
                 # image model, whether Seedream is wired or not
-                media = own_photo_image(self, tenant_id, draft_id, brief, kit, copy, usage, save)
+                media = own_photo_image(
+                    self,
+                    tenant_id,
+                    draft_id,
+                    brief,
+                    kit,
+                    copy,
+                    usage,
+                    save,
+                    brand_logo_key,
+                    style_spend,
+                )
             elif brief.kind is ContentKind.STATIC_FLYER and self._generated_ad_images:
                 # ADR 49 §2.3: the image pipeline's own module
                 media = ad_image(
@@ -3124,6 +3145,8 @@ class MediaProducer:
                     save,
                     style,
                     brand_refs,
+                    brand_logo_key,
+                    style_spend,
                 )
             elif brief.kind is ContentKind.STATIC_FLYER:
                 media = self._flyer(save, brief, kit, copy, style)
@@ -3219,6 +3242,7 @@ class MediaProducer:
                 detail=_gallery_detail(exc, exc.detail) if made else exc.detail,
                 template_run=exc.template_run,
                 warnings=tuple(warnings),
+                cause=exc.cause,
             )
         except CheckpointError:
             raise
@@ -11662,3 +11686,4 @@ from qualify_api.creative.image_pipeline.base_prompt import (  # noqa: E402
 from qualify_api.creative.image_pipeline.compose import ad_image, carousel  # noqa: E402
 from qualify_api.creative.image_pipeline.layer import layer_enabled  # noqa: E402
 from qualify_api.creative.image_pipeline.own_photo import own_photo_image  # noqa: E402
+from qualify_api.creative.image_pipeline.style_run import saved_spend  # noqa: E402

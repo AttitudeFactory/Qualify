@@ -863,6 +863,7 @@ class MemoryWhatsAppInboxRepository:
             context=copy.deepcopy(state.context),
             paused_at=state.paused_at,
             attempts=state.attempts,
+            updated_at=state.updated_at,
         )
 
     def save_thread_state(

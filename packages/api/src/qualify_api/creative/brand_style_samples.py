@@ -7,7 +7,7 @@ round (`brand_style_rounds.inputs`), and the content each sample piece draws wit
   `MISSING_PHOTO`). Only photos of the catalog get here: a photo read from a social network
   never does.
 - `sample_content` — the slots of one piece for one candidate. Every word that states a fact is
-  the owner's: name, description, price and place, each one whole. A description too long for the
+  the owner's: name, description and price, each one whole. A description too long for the
   candidate's own box is left out, and so is a product whose name no recipe holds; a price is
   drawn whole or the candidate is discarded.
 
@@ -30,7 +30,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
-from qualify_creative.brand_system.proposals import CUTOUT_FRAMES
+from qualify_creative.brand_system.proposals import CUTOUT_FRAMES, TAG_OF
 from qualify_creative.brand_system.slots import read_recipe
 from qualify_creative.brand_system.validator import BrandContext
 from qualify_creative.layer_spec.text_rules import ContextSupport
@@ -45,8 +45,11 @@ MISSING_PHOTO: Final = "photo"
 MIN_PHOTO_SIDE: Final = 600
 #: The automatic round's own minimum (ADR 52 F3, amendment of 2026-12-22).
 REVIEWED_PHOTO_SIDE: Final = 1000
-#: `story.full_photo` covers 1080 px: a narrower photo looks blurred there.
+#: The story draws its photo whole, up to this many px: a narrower one may look blurred there.
 _STORY_SIDE: Final = 900
+_STORY_ROOM: Final = 907 / 749
+#: The same without a price or a description under it.
+_STORY_ROOM_ALONE: Final = 907 / 1075
 
 LOGO_ASSET: Final = "logo"
 ASSET: Final = "asset://"
@@ -114,7 +117,7 @@ class StyleInputs(_Kept):
 
     @property
     def photos(self) -> dict[str, SamplePhoto]:
-        return {"product_hero": self.hero, "product_alt": self.alt, "story": self.story}
+        return {"product_hero": self.hero, "product_alt": self.alt, "product_story": self.story}
 
     def fingerprint(self) -> str:
         """The hash of what the model receives about the business (not of what it was shown)."""
@@ -227,10 +230,22 @@ def confirmed_photos(material: Material, ids: Sequence[UUID]) -> list[SamplePhot
     return photos
 
 
-def _tallest(photos: Iterable[SamplePhoto]) -> SamplePhoto | None:
-    """The photo that fills a story best: the most vertical of the wide enough ones."""
+def is_alone(photo: SamplePhoto) -> bool:
+    """A product with nothing to write under its photo."""
+    return not (photo.price or photo.description)
+
+
+def _for_story(photos: Iterable[SamplePhoto]) -> SamplePhoto | None:
+    """The photo a story draws largest, whole: of the wide enough ones, the one whose shape is
+    closest to the room it has."""
+
+    def fills(photo: SamplePhoto) -> float:
+        room = _STORY_ROOM_ALONE if is_alone(photo) else _STORY_ROOM
+        shape = (photo.width or 1) / (photo.height or 1) / room
+        return min(shape, 1 / shape)
+
     wide = [p for p in photos if p.width and p.height and p.width >= _STORY_SIDE]
-    return max(wide, key=lambda p: (p.height or 0) / (p.width or 1), default=None)
+    return max(wide, key=fills, default=None)
 
 
 def choose_inputs(
@@ -266,7 +281,7 @@ def choose_inputs(
         palette=list(material.palette),
         hero=hero,
         alt=alt,
-        story=_tallest(photos) or hero,
+        story=_for_story(photos) or hero,
         product_names=list(material.product_names),
         owner_words=list(material.owner_words),
         seen=[dict(s) for s in material.seen],
@@ -291,8 +306,7 @@ def described(inputs: StyleInputs, *, palette: Sequence[str], logo_note: str) ->
         }
         if photo.width and photo.height:
             shown["tamano_px"] = f"{photo.width}x{photo.height}"
-        if piece != "story":
-            shown["precio"] = "sí, lo pone el motor" if photo.price else "no tiene"
+        shown["precio"] = "sí, lo pone el motor" if photo.price else "no tiene"
         pieces.append(shown)
     return {
         "nombre": inputs.business_name,
@@ -311,7 +325,7 @@ def request_photos(inputs: StyleInputs) -> list[SamplePhoto]:
 
 def request_cuts(inputs: StyleInputs) -> list[PhotoCut]:
     """The cutouts a sample may draw as an image of its own (an outline masks its photo)."""
-    cuts = [p.cut for p in (inputs.hero, inputs.alt) if p.cut is not None]
+    cuts = [p.cut for p in inputs.photos.values() if p.cut is not None]
     return list({c.cutout_id: c for c in cuts if c.outline is None}.values())
 
 
@@ -364,10 +378,15 @@ def _product_slot(photo: SamplePhoto, *, frame: str) -> dict[str, Any]:
     }
 
 
+def _photo_of(inputs: StyleInputs, piece: str) -> SamplePhoto:
+    """The story led by a photo tells of the same product as the other one."""
+    return inputs.story if piece == "story" else inputs.photos[piece]
+
+
 def stand_ins(inputs: StyleInputs, piece: str) -> list[SamplePhoto]:
     """The products of the round that may take the place of the piece's own, when no recipe holds
     its name. Only photos whose files the round already read."""
-    own = inputs.photos[piece]
+    own = _photo_of(inputs, piece)
     return [p for p in (inputs.hero, inputs.alt) if _clean(p.name) != _clean(own.name)]
 
 
@@ -380,23 +399,27 @@ def sample_content(
     photo: SamplePhoto | None = None,
 ) -> dict[str, Any]:
     """The slots of one sample piece: `doc` is the proposal, `document` what it compiles to.
-    `photo`: the product it draws; None: the one the round chose for the piece."""
-    photo, tone = photo or inputs.photos[piece], doc["tone"]
+    `photo`: the product it draws; None: the one the round chose for the piece. Another product
+    never takes the tag, which was written for the first one."""
+    tone = doc["tone"]
+    kicker = "" if photo else (tone.get("tags") or {}).get(TAG_OF[piece], "")
+    photo = photo or _photo_of(inputs, piece)
     limits = _limits(document, piece)
     brand = {"name": inputs.business_name, "logo": f"{ASSET}{LOGO_ASSET}"}
     ticker = list(tone.get("ticker") or [])
     if piece == "story":
         story = {
             "photo": f"{ASSET}{photo.media_id}",
-            "kicker": (tone.get("tags") or {}).get("story", ""),
+            "kicker": kicker,
             "title": fit_title(photo.name, limits.get("story.title", 0)),
-            "place": fit_text(inputs.place or inputs.city, _PLACE_MAX),
+            "place": _clean(inputs.place or inputs.city),
             "ticker": ticker,
         }
         return {"brand": brand, "story": story}
     frame = doc["components"]["product_frame"]["variant"]
     product = {
         **_product_slot(photo, frame=frame),
+        "kicker": kicker,
         "title": fit_title(photo.name, limits.get("product.title", 0)),
         "description": fit_text(photo.description, limits.get("product.description", 0)),
     }
@@ -413,13 +436,18 @@ def untitled(content: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def unplaced(content: Mapping[str, Any]) -> dict[str, Any]:
+    """The same story without the business's place."""
+    return {**content, "story": {**content["story"], "place": ""}}
+
+
 def has_price(content: Mapping[str, Any]) -> bool:
     return bool((content.get("product") or {}).get("price"))
 
 
 def longest_price(inputs: StyleInputs) -> str:
     """The longest price a sample may draw, as its recipe measures it; "" without prices."""
-    prices = [price_value(p.price, p.currency)["amount"] for p in (inputs.hero, inputs.alt)]
+    prices = [price_value(p.price, p.currency)["amount"] for p in inputs.photos.values()]
     return max(prices, key=len)
 
 

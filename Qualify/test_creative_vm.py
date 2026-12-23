@@ -17,8 +17,11 @@ Pins:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
+from pathlib import Path
 
+import pytest
 from qualify_creative.enums import ContentType, DraftStatus, FailureReason, ImageRoute
 from qualify_creative.schemas import ImagePolicy
 
@@ -28,12 +31,14 @@ from .creative_vm import (
     STATUS_TONES,
     build_draft_summary_vm,
     build_draft_vm,
+    build_media_vms,
     build_readiness_vm,
     build_route_options,
     build_variant_vm,
     build_voice_proposal_vm,
     failure_vm,
     format_cost_label,
+    image_format_label,
     status_label,
     status_tone,
 )
@@ -527,7 +532,6 @@ def test_editable_statuses_mirror_the_fsm() -> None:
 
 
 def test_template_outputs_are_labelled_by_port_not_as_slides() -> None:
-    from .creative_vm import build_media_vms
 
     rows = [
         ("t/d/story.png", "image", 2, {"port": "story", "template_id": "promo_producto"}),
@@ -538,6 +542,7 @@ def test_template_outputs_are_labelled_by_port_not_as_slides() -> None:
     assert labels == ["Reel (video corto) 9:16", "Publicación 4:5", "Historia 9:16"]
     # without a port the old behaviour stands: numbered slides and a plain video
     plain = build_media_vms([("a", "image", 0, {}), ("b", "image", 1, None)])
+    assert [vm.format_label for vm in plain] == ["", ""]
     assert [vm.label for vm in plain] == ["Diapositiva 1 de 2", "Diapositiva 2 de 2"]
 
 
@@ -760,6 +765,24 @@ def test_the_draft_screen_reads_the_composition_warnings_of_the_draft(monkeypatc
     )
     vm = creative_provider._detail_to_vm(uuid4(), detail)
     assert vm.warnings == ("El precio no cabe completo.",)
+    assert vm.note == ""
+    left = {**cover.params, "layer_left_out": [{"text": "Los martes hay 2x1.", "fits": True}]}
+    cover = replace(cover, params=left)
+    vm = creative_provider._detail_to_vm(uuid4(), replace(detail, image=cover, media=(cover,)))
+    assert vm.warnings == ("El precio no cabe completo.",)
+    assert "«Los martes hay 2x1»" in vm.note  # m-25192166: apart, and after them
+
+
+def test_both_pages_say_after_the_warnings_what_the_image_does_not() -> None:
+    from .content_generator import _result_view
+    from .creative_pages import draft_detail_index
+
+    drawn = str(draft_detail_index())
+    note = drawn.index('draft_rx_state_?.["note"]')
+    assert note > drawn.index('draft_rx_state_?.["warnings"]')
+    # «Crear» says the same, naming first the button that leads to the review
+    drawn = str(_result_view())
+    assert drawn.index("gen_note_rx_state_") > drawn.index("gen_notices_rx_state_")
 
 
 def test_the_draft_page_shows_each_composition_warning_as_a_warn_callout() -> None:
@@ -1289,3 +1312,44 @@ def test_tag_rule_messages_say_etiquetas() -> None:
         text = failure_label("hashtag_policy", detail)
         assert "hashtag" not in text.lower().replace("#", "") and "etiqueta" in text
     assert "hashtag" not in HARD_RULES_HINT
+
+
+def test_a_version_that_stayed_is_not_a_new_one_that_is_ready() -> None:
+    from types import SimpleNamespace
+
+    from Qualify.creative_state import _new_version_outcome
+
+    def ended(detail: str, failed: bool = False) -> str:
+        return _new_version_outcome(SimpleNamespace(failure_detail=detail, is_failed=failed))
+
+    kept = "La nueva versión no se pudo generar: esta vez no. Se mantiene la versión anterior."
+    assert ended(kept) == "failed" == ended("", failed=True)
+    assert ended("") == ended("Faltó una de las imágenes.") == "ready"
+
+
+@pytest.mark.parametrize(
+    ("size", "label"),
+    [
+        ((1080, 1350), "Publicación 4:5"),
+        ((1728, 2160), "Publicación 4:5"),
+        ((1080, 1080), "Publicación cuadrada 1:1"),
+        ((1080, 1920), "Historia 9:16"),
+        ((1920, 1080), ""),
+        ((None, None), ""),
+    ],
+)
+def test_an_image_says_the_shape_it_really_has(size: tuple, label: str) -> None:
+    """m-25388171: a story read «Publicación 4:5» in the review."""
+    formats = {0: image_format_label(*size)}
+    (image,) = build_media_vms([("a", "image", 0, {})], formats=formats)
+    assert (image.label, image.format_label) == ("Imagen", label)
+    # said once: a template's story is already called «Historia 9:16»
+    (story,) = build_media_vms([("a", "image", 0, {"port": "story"})], formats=formats)
+    assert story.format_label == ("" if label == story.label else label)
+    (video,) = build_media_vms([("a", "video", 0, {})], formats=formats)
+    assert video.format_label == ""
+
+
+def test_the_review_shows_an_image_whole() -> None:
+    css = (Path(__file__).parents[1] / "assets" / "qualify-creative.css").read_text("utf-8")
+    assert ".q-rv-media--image { aspect-ratio: auto; height: auto; }" in css

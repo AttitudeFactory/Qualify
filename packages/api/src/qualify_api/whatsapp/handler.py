@@ -171,6 +171,15 @@ Every reply to a valid tap promises a person, so the same statement pauses a cha
 owner had resumed (with `_handoff`), never changing one already paused. A
 stale tap, a method turned off or anything typed instead is only stored.
 
+**Payment data with no order (m-25389784).** In a menu whose «Formas de pago» answer has
+`offers_payment_data`, a tap on a method there (`ipay:<method id>`) makes the engine emit
+`SendPaymentCard` with no total: one row, no `_payment`, same step and cart. It leaves the
+engine's `payment_info` mark in the context, so the next photo, PDF, video or voice note —
+or a typed «ya pagué» or reference (`phrases.says_paid`) — hands the chat to a person
+(`_handoff` reason `payment_proof`) instead of «No entendí». The mark holds the last card's
+time and counts for `WINDOW` from it; giving a paused chat back to the menu drops it
+(`chats._RESUME`, `_RESUME_AT`), whoever or whatever paused it.
+
 **The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
 it becomes ONE `automation` outbox row, an interactive `flow` message naming the number's
 sendable Flow (`flow_loader`, production `flows.load_order_flow_for_phone`, read lazily,
@@ -254,10 +263,12 @@ from qualify_api.whatsapp.menus.engine import (
     CTX_ORDER_TOUCHED_AT,
     CTX_PAYMENT,
     CTX_PAYMENT_HANDOFF,
+    CTX_PAYMENT_INFO,
     ENGINE_VERSION,
     PAYMENT_CHOICE_METHOD,
     PAYMENT_CHOICE_OTHER,
     PAYMENT_ON_DELIVERY_CLOSING,
+    PROOF_MEDIA_TYPES,
     CatalogItem,
     Handoff,
     OutboundAction,
@@ -321,14 +332,11 @@ from qualify_api.whatsapp.repository import (
     WhatsAppInboxRepository,
 )
 from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
+from qualify_api.whatsapp.window import WINDOW
 
 logger = logging.getLogger("qualify_api.whatsapp.handler")
 
 WHATSAPP_MESSAGES_HANDLER_KEY: Final = handler_key(OBJECT_WHATSAPP_BUSINESS_ACCOUNT, FIELD_MESSAGES)
-
-#: Inbound message types that can carry a payment proof (a photo or PDF of the receipt).
-#: A sticker is not one: nothing in it to review.
-PROOF_MEDIA_TYPES: Final = frozenset({"image", "document", "video", "audio"})
 
 # Reserved key inside `whatsapp_thread_state.context` (see the module docstring).
 CTX_HANDOFF: Final = "_handoff"
@@ -369,6 +377,7 @@ _CART_KEYS: Final = (
     CTX_ORDER_TOUCHED_AT,
     CTX_PAYMENT,
     CTX_PAYMENT_HANDOFF,
+    CTX_PAYMENT_INFO,
 )
 #: m-25017846: the `_handoff` reason when the automation failed on the change's last
 #: attempt and the message was stored without it (see the module docs).
@@ -521,6 +530,14 @@ def menu_state_from_stored(stored: StoredThreadState | None) -> ThreadMenuState:
         paused=stored.paused_at is not None,
         attempts=attempts,
     )
+
+
+def _card_is_recent(sent_at: Any, now: datetime) -> bool:
+    """`CTX_PAYMENT_INFO` holds when the last card with a method's data was sent."""
+    try:
+        return now - datetime.fromisoformat(sent_at) < WINDOW
+    except (TypeError, ValueError):  # not a time: never a reason to hand the chat over
+        return False
 
 
 def stored_context(state: ThreadMenuState) -> dict[str, Any]:
@@ -839,6 +856,13 @@ def whatsapp_messages_handler(
             now=stepped_at,
             last_activity=stored.updated_at if stored is not None else None,
         )
+        if CTX_PAYMENT_INFO in state.context and not _card_is_recent(
+            state.context[CTX_PAYMENT_INFO], stepped_at
+        ):
+            # m-25389784: a photo sent a day after the payment data is not its receipt.
+            state = replace(
+                state, context={k: v for k, v in state.context.items() if k != CTX_PAYMENT_INFO}
+            )
         inbound = inbound_from_message(message, first_message=first)
         result = step(
             menu.definition,
@@ -850,6 +874,8 @@ def whatsapp_messages_handler(
         )
 
         context = stored_context(result.state)
+        if context.get(CTX_PAYMENT_INFO) is True:  # a card goes out in this step
+            context[CTX_PAYMENT_INFO] = stepped_at.isoformat()
         new_payment_record = False
         archived = False
         flow_unavailable = False
