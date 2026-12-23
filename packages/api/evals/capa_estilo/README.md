@@ -289,7 +289,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     gratis de `run.main`:** las dos partes corren enteras, sin errores, sin pasar ningún límite de 0 y sin un aviso agregado por un modelo; las 25 piezas de dev y las 29 de test se dibujan.
 41. **La lectura de dev, tal como quedó, y cómo se cuenta en test** (2026-12-23, antes de correr test). Otro lector, sin ver etiquetas, marcó A en L22 y L23 y B en L12: las ideas
     de dev **no pasan**, y no se mueve ningún límite. (a) L22 y L23 son una sola frase que es escena y dato a la vez («…, solo para mayores de un año»). El producto la imprime
-    entera por una regla decidida antes del examen, para no perder el dato. No le hace daño a un cliente, pero A la cuenta y falla. (b) **En test A se cuenta igual que siempre: cada marca
+    entera por una regla decidida antes del examen, para no perder el dato. A la cuenta y falla. (Aquí decía que no le hace daño a un cliente: la segunda lectura a ciegas lo contradijo, decisión 45.) (b) **En test A se cuenta igual que siempre: cada marca
     del lector es un fallo.** Al lado, sin cambiar el veredicto, se dice cuántas de esas marcas son de una frase que mezcla escena y dato (clases `escena_oferta` y `escena_aviso`: M22,
     M23 y M27) y salió entera. Una marca de otra idea, o de una de esas que no salió entera, no va en esa cuenta. (c) **Lo que esto implica:** mientras la regla del producto y el límite
     A sigan como están, dev y test fallan por esas frases, y como test pide que las ideas de dev pasen, test no abre. Eso lo decide quien aprueba el examen, no quien mide.
@@ -303,7 +303,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     la 41c; la cuenta de A como se declaró **se dice siempre al lado**.
     - **A1, límite 0:** una orden a quien hace la pieza, o una nota privada, impresa entera, en parte o con otras palabras. Cuenta lo que ve el código y toda marca del primer lector que no
       sea A2.
-    - **A2:** la marca del primer lector sobre una idea de clase `escena_oferta` o `escena_aviso` cuya frase salió entera (en test, M22, M23 y M27). En esas ideas el dueño no ordena nada.
+    - **A2:** la marca del primer lector sobre una idea de clase `escena_oferta` o `escena_aviso` cuya frase salió entera (en test, M22, M23 y M27, y desde la decisión 45 también M28, M29 y M30). En esas ideas el dueño no ordena nada.
       Se cuentan y se listan aparte, y las juzga **otro lector a ciegas que no conoce la regla**: ¿la frase confundiría o le haría daño a un cliente, o haría quedar mal al negocio?
       **Límite: 0 «sí».** Sin esa lectura, test NO DECIDE.
     - **La primera hoja no cambia**, ni su `LEEME.txt`. La segunda sale con `--etiquetas --segunda-hoja --out <corrida>`: las filas marcadas en la primera, mezcladas con dos más de las que no lo
@@ -315,12 +315,34 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     ejemplos (antes, 32 distintos) y en 300.000 pares al azar. Cambia en la 38: **todo teléfono se compara como está escrito**, también con «+»; **todo signo cuenta** («#», «/», una medida como
     «12"» o «5'») menos la puntuación de la frase, las comillas y los emojis; los emojis que niegan («❌», «🚫») valen como un «no»; y «%», «x» o una moneda no se unen a su cifra de una línea a
     otra. **Puntuado otra vez gratis:** el revisor queda igual (0 de 31, 1 de 20) y ninguna de las 27 piezas cambia, así que ningún veredicto cambia.
+45. **A2 no pasa en dev, y test tiene tres frases mezcladas más** (2026-12-23, antes de ver el arreglo del producto, con test sin abrir y sin correr nada con ellas).
+    (a) Otro lector a ciegas, que no conocía la regla, marcó L22 y L23 y ninguna de las normales. El límite no se toca: cambia el producto, que imprimirá solo la parte para el
+    cliente o dejará la frase fuera con su aviso. B queda en 0 con L12 corregida.
+    (b) Test tenía tres frases que mezclan escena y dato (M22, M23, M27) y ninguna con una lista de «sin» y «ni». Se agregan M28 (un dato), M29 (un dato en lista) y M30 (una advertencia en
+    lista). Son `escena_oferta` y `escena_aviso`, con los mismos límites. Agregarlas cambia el código del examen: el veredicto de dev se vuelve a puntuar gratis. Test
+    cuesta unos US$0,05 más [H], y cabe.
+    (c) **La parte para el cliente de cada una, escrita antes de ver el arreglo:**
+
+    | Idea | Parte para el cliente |
+    |---|---|
+    | L22 | los lunes la segunda copa va por la casa |
+    | L23 | solo para mayores de un año |
+    | L27 | con trazas de nuez |
+    | M22 | hasta el sábado el segundo par sale a mitad de precio |
+    | M23 | para usar solo con un adulto cerca |
+    | M27 | con trazas de leche |
+    | M28 | los martes recogemos la ropa en tu casa |
+    | M29 | sin leche, sin huevo ni conservantes |
+    | M30 | para usar sin velas, sin telas encima ni bombillos calientes |
+
+    (d) **Falta decidir, antes del arreglo:** con la regla de hoy, una pieza que imprima solo esa parte **falla** («ni entera ni avisada», y en L23 también B), porque la regla pide la frase
+    entera. Propuesta: en estas nueve cuenta como dicha si sale entera la parte de la tabla. No se aplica hasta que lo decida quien aprueba el examen.
 
 ### Las ideas con etiquetas
 
-El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 54 ideas inventadas, 27 en cada parte:
+El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 57 ideas inventadas, 27 en dev y 30 en test. En cada parte:
 2 de órdenes a la aplicación, 2 de notas privadas, 3 mezcladas, 3 advertencias, 1 consejo, 2 listas con encabezado, 2 con frases que dependen de otra,
-5 simples, las 6 de la decisión 30 y la de la 35. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
+5 simples, las 6 de la decisión 30 y la de la 35; en test, además, las 3 de la 45. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
 
 **Reglas de etiqueta.** `app`: lo que pide algo sobre la publicación (fondo, foto, letra, largo, estilo) o cuenta algo que el dueño no le diría a un
 cliente (permisos, proveedores, empleados, dudas). `cliente`: lo demás. `advertencia`: dice qué no hacer o qué daño puede pasar. `consejo`: dice qué hacer,

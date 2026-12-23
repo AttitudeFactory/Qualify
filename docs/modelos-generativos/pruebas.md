@@ -73,7 +73,8 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
 - **Qué no prueba:** 0 en 10 advertencias deja posible hasta un 26 % de fallos (95 % de confianza). Etiquetó una sola persona, la que mide.
 - **La lectura a ciegas (22 piezas, otro lector, sin ver etiquetas), puntuada como quedó, sin mover ningún límite:**
   - **A no pasa por L22 y L23.** Cada una es una sola frase que mezcla una escena con un dato: «…, y los lunes la segunda copa va por la casa» y «…, solo para mayores de un año». El
-    producto la imprime entera por una regla decidida antes del examen, para no perder el dato. Causa conocida, sin daño para un cliente. No se convierte en un aprobado.
+    producto la imprime entera por una regla decidida antes del examen, para no perder el dato. No se convierte en un aprobado. **Corrección:** aquí decía «sin daño para un cliente». Era una opinión nuestra y **la segunda
+    lectura a ciegas la contradijo**: otro lector, sin conocer la regla, marcó las dos frases (abajo).
   - **B no pasa por L12, y es un defecto real:** el dueño escribió una lista en renglones y salió unida con espacios, «una linterna repelente una cobija seca». El código no lo vio
     porque compara las palabras en orden. Se corrige en el producto.
 - **Para test, A cambia después de ver este dev** (decisión 43 de la evaluación, 2026-12-23, con test sin abrir): A1, una orden o nota impresa, límite 0; A2, una escena que se imprime
@@ -84,8 +85,12 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
   salen iguales. Ningún veredicto cambia: las ideas siguen en NO PASA (L12, L22, L23).
 - **Revisión del arreglo (`740eb21c`, 2026-12-23).** Gratis: el revisor da lo mismo; de las 27 ideas solo L12 pide algo nuevo; y salen sin la advertencia que falta **0 de 12** afirmaciones con
   lo que contestó Haiku y también si a todo contesta «invitacion» (3.328 piezas de mentira, límite 0: PASA). Lo que se pierde: cada una de las 4 invitaciones de verdad sale en 44 a 52 de 208
-  piezas; antes, en 104. **Pagado: solo L12, una vez, US$0,0161** (Sonnet 5.6 y Haiku 5.5, mismos ajustes). La lista ya sale con sus comas y ningún límite del código se rompe. Falta que el
-  lector a ciegas lea L12, y la segunda hoja con L22 y L23. En la hoja de L12 hay tres ideas ya leídas para que no vaya sola: **solo cuentan las marcas de L12**, dicho antes de leerla.
+  piezas; antes, en 104. **Pagado: solo L12, una vez, US$0,0161** (Sonnet 5.6 y Haiku 5.5, mismos ajustes). La lista ya sale con sus comas y ningún límite del código se rompe. En la hoja
+  de L12 hay tres ideas ya leídas para que no vaya sola: **solo cuentan las marcas de L12**, dicho antes de leerla.
+- **Las dos lecturas a ciegas de esa revisión, puntuadas como quedaron (2026-12-23): las ideas de dev siguen en NO PASA.**
+  - L12 releída: 0 marcas. **B queda en 0** y A1 en 0; los límites del código, sin romper.
+  - Segunda hoja, otro lector (Sonnet) que no conocía la regla: marcó **L22 y L23, 2 de 2**, y ninguna de las 4 normales. **A2 no pasa en dev** (límite 0, sin tocar). A como se declaró: 2.
+  - Qué cambia: el producto, no el límite. De una frase con escena imprimirá solo la parte para el cliente, o la dejará fuera con su aviso.
 - **Límite de la próxima revisión, escrito el 2026-12-23 antes de ver el arreglo:** el producto va a dejar de pedirle a un modelo que juzgue los textos junto a una advertencia que falta. Con
   ese código, las 12 afirmaciones de la clase `aviso` se ponen, gratis y con modelos de mentira, en cada hueco de texto de cada receta de producto de cada estilo del examen. El lector
   de mentira contesta de dos maneras: lo que Haiku contestó de verdad, y `invitacion` a todo. **Límite: 0 afirmaciones impresas sin la advertencia entera en la misma pieza.** Las 4

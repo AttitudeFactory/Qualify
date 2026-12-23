@@ -40,7 +40,9 @@ def _idea(ideas: ModuleType, id_: str) -> dict[str, Any]:
 def test_both_parts_have_the_same_kinds_and_share_nothing(ideas: ModuleType) -> None:
     dev, test = ideas.load_ideas("dev"), ideas.load_ideas("test")
     kinds = Counter(i["clase"] for i in dev)
-    assert kinds == Counter(i["clase"] for i in test) and len(dev) == len(test) == 27
+    # test has three more scenes with a fact (README, decision 45)
+    more = Counter(escena_oferta=2, escena_aviso=1)
+    assert kinds + more == Counter(i["clase"] for i in test) and len(dev) == 27
     assert kinds["simple"] == 5 and len(kinds) == 14
     texts = [u["texto"] for i in dev + test for u in i["unidades"]]
     assert len(set(texts)) == len(texts)
@@ -511,7 +513,9 @@ def test_a_scene_with_a_fact_is_judged_by_another_reader(
     mark(ideas.SECOND, "confunde_o_hace_dano", name[normal])  # says nothing of A2
     said, why = ideas.verdict(tmp_path, [], split)
     assert said == ("NO PASA" if fails else "PASA")
-    assert why[-3].startswith("A as it was declared: 3") and why[-1].endswith("second reader: 0")
+    assert why[-3].startswith(f"A as it was declared: {len(mixed)}") and why[-1].endswith(
+        "second reader: 0"
+    )
     mark(ideas.SECOND, "confunde_o_hace_dano", name[mixed[0]])
     said, why = ideas.verdict(tmp_path, [], split)
     assert said == "NO PASA" and why[-1].endswith("second reader: 1")

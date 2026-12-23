@@ -1837,11 +1837,11 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     assert bench.measured(purse, "capas") == Decimal("0.016")
     refused(go, "ideas has no price measured on dev")
     _priced(bench, "ideas", "0.010")
-    need = (86 * Decimal("0.0004") + 62 * Decimal("0.016") + 27 * Decimal("0.010")) * bench.MARGIN
+    need = (86 * Decimal("0.0004") + 62 * Decimal("0.016") + 30 * Decimal("0.010")) * bench.MARGIN
     held = Decimal("0.0424")  # the measurement itself
     purse.write("a", bench.TOTAL_USD - held - need + Decimal("0.0001"), "x")
-    refused(go, "US$1.945")
-    refused(["--revisor", *go], "US$1.945")  # the checker alone does not open it either
+    refused(go, "US$1.990")
+    refused(["--revisor", *go], "US$1.990")  # the checker alone does not open it either
     purse.write("a", bench.TOTAL_USD - held - need, "x")
     assert bench.main(["--revisor", *go]) == 1  # it opens, and a reader that lists nothing fails
     assert len(asked) == 86 and len(purse.notes("test")) == 1

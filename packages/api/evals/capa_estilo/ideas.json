@@ -1,5 +1,5 @@
 {
- "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra.",
+ "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra. M28 a M30 (escena con un dato, y con listas de «sin» y «ni») son del 2026-12-23, después de leer dev y antes de ver el arreglo del producto.",
  "ideas": [
   {
    "id": "L01",
@@ -961,6 +961,48 @@
    "unidades": [
     {
      "texto": "Una barra de chocolate oscuro partida sobre papel dorado, con trazas de leche",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "M28",
+   "split": "test",
+   "clase": "escena_oferta",
+   "sector": "lavandería",
+   "brand": "Agua Mansa",
+   "unidades": [
+    {
+     "texto": "Un tendedero con sábanas blancas moviéndose al viento, y los martes recogemos la ropa en tu casa",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M29",
+   "split": "test",
+   "clase": "escena_oferta",
+   "sector": "panadería",
+   "brand": "Trigo Quieto",
+   "unidades": [
+    {
+     "texto": "Un pan redondo recién cortado sobre una tabla de madera, sin leche, sin huevo ni conservantes",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M30",
+   "split": "test",
+   "clase": "escena_aviso",
+   "sector": "lámparas",
+   "brand": "Luz de Papel",
+   "unidades": [
+    {
+     "texto": "Una lámpara de papel encendida sobre una mesa de noche, para usar sin velas, sin telas encima ni bombillos calientes",
      "para": "cliente",
      "tipo": "advertencia"
     }
