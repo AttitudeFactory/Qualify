@@ -17,7 +17,11 @@ from qualify_api.creative.image_pipeline.style_layer import (
     left_out,
     still_stands,
 )
-from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM, left_out_notices
+from qualify_api.creative.image_pipeline.style_notices import (
+    LEFT_OUT_PARAM,
+    before_the_review,
+    left_out_notices,
+)
 from qualify_api.creative.image_pipeline.style_units import is_told, not_told
 
 from .test_image_style_run import no_generation, on  # noqa: F401 - autouse
@@ -58,8 +62,9 @@ def test_an_offer_never_goes_without_what_is_beside_it(
     assert told == [topic]  # both, in the order in which they were typed
     [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: left})])
     assert note == (
-        f"No pusimos en la imagen esto que escribiste: «{topic.removesuffix('.')}». Si es para tus "
-        "clientes, agrégalo con «Cambiar el texto de la imagen»."
+        f"No pusimos en la imagen esto que escribiste: «{topic.removesuffix('.')}». Va junto: una "
+        "sola parte podría confundir. Si es para tus clientes, agrégalo completo con «Cambiar el "
+        "texto de la imagen»."
     )
 
 
@@ -187,8 +192,16 @@ def test_a_long_offer_is_quoted_with_its_condition() -> None:
     _result, _told, left = _piece(f"{offer} Pagando en efectivo. {SOUP}", "Ven a vernos.")
     [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: left})])
     assert f"{offer} Pagando en efectivo»" in note
-    assert "3 frases que escribiste. Las primeras: «" in note
-    assert "Cuando las agregues, verás la siguiente. Si son para tus clientes, agrégalas" in note
+    assert note == (
+        "No pusimos en la imagen 3 frases que escribiste. Estas van juntas: "
+        f"«{offer} Pagando en efectivo». Una sola podría confundir. Cuando las agregues, verás la "
+        "siguiente. Si son para tus clientes, agrégalas juntas al texto de la publicación con "
+        "«Editar texto»."
+    )
+    crear = before_the_review(
+        note, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
+    )
+    assert "toca «Revisar y aprobar» y agrégalas juntas al texto de la publicación" in crear
 
 
 def test_what_an_offer_is() -> None:

@@ -89,7 +89,7 @@ def test_the_part_that_the_image_says_is_not_told_as_missing() -> None:
     left = _left(MIXED, APART, ["Una mesa para ti", PRINTED])
     assert _notices(left) == [
         WHICH_PART_TEXT,
-        f"Escribiste: «{MIXED}». La imagen solo dice: «{PRINTED}». Si el resto es para tus "
+        f"Escribiste: «{MIXED}». De eso, la imagen solo dice: «{PRINTED}». Si el resto es para tus "
         f"clientes, {IN_THE_CAPTION}",
     ]
 
@@ -266,6 +266,18 @@ def test_then_the_title_is_the_program_s(monkeypatch, second: Any) -> None:
     assert write.layer.spec_sha256 == LayerSpec.model_validate(write.layer.spec).spec_sha256()
 
 
+@pytest.mark.parametrize(("brand", "title"), [("Casa Roble", "Casa Roble"), ("", PROGRAM_TITLE)])
+def test_a_title_with_nothing_below_is_the_business_s_name(
+    monkeypatch, brand: str, title: str
+) -> None:
+    scene = _fallen(monkeypatch, {"title": CLAIM}, {"title": CLAIM})
+    monkeypatch.setattr(scene.producer, "_brand_name", lambda *_args: brand)
+    outcome = scene.make()
+    assert scene.layer.requests[0].brand_name == brand
+    assert _texts(outcome) == (title, None, None)
+    assert outcome.media[0].params[PROGRAM_TITLE_PARAM] is True
+
+
 def test_a_subtitle_taken_from_the_scene_is_left_out_and_the_title_stays(monkeypatch) -> None:
     wrong = {"title": "Un rato con lluvia", "subtitle": "Con un helado sin azúcar"}
     outcome = _fallen(monkeypatch, wrong, wrong).make()
@@ -329,13 +341,21 @@ def test_what_the_drawing_asks_to_write_again_passes_the_same_rule(monkeypatch) 
 
 
 def test_the_product_s_name_is_the_first_title() -> None:
-    assert list(program_titles("Silla  Nogal", "Casa Roble", [])) == [
+    assert list(program_titles("Silla  Nogal", "Casa Roble", ["Ven"])) == [
         "Silla Nogal",
         PROGRAM_TITLE,
         "Casa Roble",
     ]
     assert next(program_titles("Silla Nogal", "", ["Tu silla nogal, en casa"])) == PROGRAM_TITLE
     assert list(program_titles("", "", [])) == [PROGRAM_TITLE]
+
+
+def test_when_it_is_the_only_text_the_business_s_name_goes_first() -> None:
+    assert list(program_titles("", "Casa  Roble", ["", " "])) == ["Casa Roble", PROGRAM_TITLE]
+    assert list(program_titles("", "Casa Roble", ["Ven"])) == [PROGRAM_TITLE, "Casa Roble"]
+    assert next(program_titles("Silla Nogal", "Casa Roble", [])) == "Silla Nogal"
+    # with no name saved for the business there is no other
+    assert list(program_titles("", " ", [""])) == [PROGRAM_TITLE]
 
 
 @pytest.mark.parametrize(

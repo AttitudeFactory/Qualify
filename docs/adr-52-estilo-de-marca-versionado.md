@@ -587,7 +587,7 @@ lo que sigue es *(nuestro)*.
   condicional.
   **Si los dos modelos coinciden en una parte de la frase y no en el resto** («Una mesa…, y los lunes la
   segunda copa va por la casa», donde solo uno llama escena a la mesa) y la imagen dice esa parte, el aviso cita la frase
-  entera y además lo que la imagen dice: «Escribiste: «…». La imagen solo dice: «…». Si el resto es para tus
+  entera y además lo que la imagen dice: «Escribiste: «…». De eso, la imagen solo dice: «…». Si el resto es para tus
   clientes, agrégalo…» (`Group.apart`, `not_told`). Se va con el resto o con la frase entera en la publicación. Una frase que
   niega o limita no se parte así. Si los dos coinciden también en la escena y la imagen dice el dato, no hay aviso:
   la regla 48 del examen lo pide y aquí se incumple a propósito, porque al dueño no le falta nada. Cuando un aviso cita algo suyo, el
@@ -605,7 +605,7 @@ lo que sigue es *(nuestro)*.
 - **Una oferta no sale sin la frase que tiene al lado** (m-25042550, `_offers_alone`): en «Descuento del 20 % en tortas. Pagando en
   efectivo.» la segunda es la condición, esté antes o después. Si una frase del dueño ofrece algo gratis, por menos o con un precio
   (`style_check.offers_in`, con las palabras que ya usaba el revisor) y la de al lado, también para el cliente, no está en la imagen, la
-  oferta sale también, la haya copiado el modelo o la haya dicho de otra forma, y el aviso cita las dos juntas y en su orden. **Límites:** solo
+  oferta sale también, la haya copiado el modelo o la haya dicho de otra forma, y el aviso cita las dos juntas y en su orden, y pide agregarlas juntas. **Límites:** solo
   mira la frase anterior y la siguiente, y no ve la oferta que no usa esas palabras («La revisión no se cobra»).
 - **La imagen de siempre no promete lo que solo dice la escena** (m-25042550, `style_fallen`). Quien escribe
   los textos de hoy no sabe qué leyeron los dos modelos, y de «Un helado sin azúcar en una copa, junto a una ventana»
@@ -617,7 +617,7 @@ lo que sigue es *(nuestro)*.
   las frases, no mira nada. Una pieza que nunca iba a llevar estilo no pasa por aquí.
 - **El título del programa** (`program_title`, un solo lugar para las palabras): el nombre del producto como está guardado y
   nunca cortado; «Les contamos» si no hay producto, si no cabe o si ya está al lado; el nombre del negocio
-  solo si «Les contamos» no cabe. Queda anotado en la pieza (`layer_program_title`, y en la versión de la capa) para poder contarlo.
+  solo si «Les contamos» no cabe, o antes que él si el título sería el único texto de la imagen. Queda anotado en la pieza (`layer_program_title`, y en la versión de la capa) para poder contarlo.
   **También salva el estilo de una pieza a la que solo le falla el título:** si nada más quedó fuera y cada frase
   que el dueño escribió es para el cliente y está entera en la imagen (`tells_all`), lleva el título del programa. Nunca con una advertencia, un encargo,
   una nota, una escena ni un horario sin guardar; y si después una frase no cabe en el dibujo, el título tampoco va solo.

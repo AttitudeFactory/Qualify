@@ -567,7 +567,8 @@ def _said_in_part(entry: Mapping[str, Any]) -> str:
     the customer."""
     step = f"Si el resto es para tus clientes, agrégalo {_where([entry])}."
     said = _on_one_line(str(entry["text"]))
-    return f"Escribiste: «{said}». La imagen solo dice: «{_on_one_line(entry['image'])}». {step}"
+    there = _on_one_line(entry["image"])
+    return f"Escribiste: «{said}». De eso, la imagen solo dice: «{there}». {step}"
 
 
 def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
@@ -582,12 +583,16 @@ def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> 
         start = f"{what} {many} frases que escribiste. La primera: «{said}»."
         start = _also_left_out(many, said) if also else start
         if missing[0].get("each"):
-            start = start.replace("La primera: ", "Las primeras: ")
+            start = start.replace("La primera: ", "Estas van juntas: ")
             then = _THEN_THE_NEXT.replace("la agregues", "las agregues")
-            return f"{start} {then}Si son para tus clientes, agrégalas {where}."
+            step = f"{then}Si son para tus clientes, agrégalas juntas {where}."
+            return f"{start} Una sola podría confundir. {step}"
         return f"{start} {_THEN_THE_NEXT}Si es para tus clientes, agrégala {where}."
     what = "No pusimos en la imagen" if all(fit) or todays else "En este diseño no cabe"
     start = _also_left_out(1, said) if also else f"{what} esto que escribiste: «{said}»."
+    if missing[0].get("each"):
+        whole = f"Si es para tus clientes, agrégalo completo {where}."
+        return f"{start} Va junto: una sola parte podría confundir. {whole}"
     return f"{start} Si es para tus clientes, agrégalo {where}."
 
 
