@@ -273,8 +273,8 @@ def _reads_as(width: Callable[[str, float], float]) -> float:
 
 
 def read_size(face: Mapping[str, Any], size: float) -> float:
-    """What the template draws a description of ``size`` at (``readSize``), for a style that asks for
-    a least one (``legibility.min_body_px``); a font that is not in the list keeps its size."""
+    """What the template draws a description of ``size`` at (``readSize``) when the style asks for a
+    least one (``legibility.min_body_px``); a font that is not in the list keeps its size."""
     width = width_of(face, face["weight"])
     return size / _reads_as(width) if width else size
 
