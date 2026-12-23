@@ -91,8 +91,7 @@ def _button(button: rx.Var, row: rx.Var) -> rx.Component:
         button.spends,
         rx.vstack(
             made,
-            # the text never widens its button's column (`.q-clip-parts__cost`)
-            rx.text(S.cost_line, id=cost_id, size="2", class_name="q-clip-parts__cost"),
+            rx.text(S.cost_line, id=cost_id, size="2"),
             spacing="1",
             align_items="start",
             max_width="100%",
