@@ -519,3 +519,6 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **13:38 · PR 1076 FUSIONADO** (`e44fcdfe`), CI verde; despliegue en curso, no fusionar otro hasta comprobarlo.
 **Piezas sin estilo:** navegador SÍ en `df2e3510` (7 casos, 320/375, modelos simulados); sin ver: el nombre del negocio como título y los textos de `27306893` en adelante. Espera los dos detalles de `a854e8631fe6e6fbb`, luego última mirada y PR.
+
+**13:48 · Publicaciones de datos, código:** Formas SÍ, Contacto SÍ, **Menú NO** en `a857e004`: aviso falso de «menú publicado» para todos, historias guardadas en la misma carpeta (borrar una borraba las otras) y más de 8 elementos por página. Corrige `a090cbfa4b1df3ee7`; repetir revisión con `a85517667c72fb9d1`. El aviso de datos viejos irá también en «Revisar publicación» (solo avisa).
+**Piezas sin estilo** `f9f8608e`: última mirada de código y navegador en curso; texto del PR en `coord/pr-25042550-3.md`.
