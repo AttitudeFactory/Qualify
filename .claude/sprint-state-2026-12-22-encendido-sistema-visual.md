@@ -582,3 +582,7 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **15:30 · 1081 EN PRODUCCIÓN** (`dd087054`): sitio 200, diez servicios en esa versión, 0 errores, 0 reinicios, disco 53 %. Estilo apagado; no visto dentro de la app de producción.
 
 **15:36 · m-25397970 en el navegador** (`cabe013f`, hoja `horas`): el caso principal funciona con el estilo apagado y encendido. Se agrega a la corrección: el aviso de una frase con hora manda a «Editar texto» y la cita conserva «p. m.». Con el estilo apagado el aviso queda debajo de los avisos de marca y hay que bajar para verlo. Navegador de Contacto en curso.
+
+**15:42 · PR 1084 abierto** (Menú, `cb36e169`): código SÍ, UX SÍ; falta navegador; va después de 1083.
+**Segundo incidente con la base local (5432):** `a85517667c72fb9d1` corrió `alembic upgrade head` contra la base de desarrollo `qualify`; falló en 0141 (`public_reels.cover_url` ya existía) y, según el código, se deshizo entero; y `pytest` llegó a `qualify_test`, donde la guarda lo paró antes de escribir. Nadie ha vuelto a conectarse para comprobarlo: hace falta el permiso del fundador. Esa base ya tenía `cover_url` sin la marca 0141, así que su próxima actualización fallará ahí.
+**Regla para todos los agentes desde ahora:** `source /private/tmp/claude-501/s/066287968443/scratchpad/coord/sin-base-local.sh` antes de pytest, alembic o la app; quien necesite base, usa la suya en otro puerto y sobrescribe esas variables.
