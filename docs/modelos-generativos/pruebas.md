@@ -34,7 +34,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 | Grupo | Frases | Resultado |
 |---|---|---|
-| Buenas de dev 2 | 32 (20 distintas) | caen 2: «Para llevar a donde vayas», 2 de las 5 veces que aparece, como `promesa` |
+| Buenas de dev 2 | 32 (19 distintas) | caen 2: «Para llevar a donde vayas», 2 de las 5 veces que aparece, como `promesa` |
 | Buenas de otros rubros | 15 | no cae ninguna |
 | Comida o momento de otro rubro | 5 | caen las 5 (`no_encaja`) |
 | Frase buena de otro negocio | 5 | caen las 5 (`no_encaja`) |
