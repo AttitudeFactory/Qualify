@@ -620,3 +620,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:18 · m-25397970 `6d0d93da`: código SÍ** (4.ª revisión; 3.500 piezas simuladas, ninguna peor; 1.781 de 1.781 sin límites idénticas). Rara, no bloquea: «Este sábado y hasta el domingo, feria». Sin cubrir, como hoy: «Hoy hay arepas hasta las 11». UX de textos en `a4d5c2063adf8dc24`; con su sí se abre el PR y el navegador va antes de fusionar.
 
 **16:22 · m-25397970: UX SÍ, sin nada obligatorio.** Se aplican sus dos mejoras de texto (el aviso explica por qué quedó fuera; el rechazo de una hora suena menos a orden) en `a854e8631fe6e6fbb`; después, PR.
+
+**16:19 · Menú (1084, `651534f1`) en producción**: despliegue 16:18, ping y login 200, diez servicios en esa versión, 0 errores y 0 reinicios, disco 54 %. No visto dentro de la app de producción. Los cinco servicios de datos ya están; faltan las pantallas. En cola, el despliegue de otra sesión (`73fa6b43`).
