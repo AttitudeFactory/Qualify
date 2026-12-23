@@ -47,6 +47,8 @@ SAME = [
     ("De 8 a 5", "De 8:00 a 17:00"),
     ("De 8 a 5", "De ocho de la mañana a cinco de la tarde"),
     ("Abrimos 6:30", "Abrimos a las seis y media"),
+    ("Abrimos 6:30", "Abrimos a las 6:30: arepas rellenas"),
+    ("Abrimos 6:30", "Horario:6:30"),
     ("Hasta las 8:30 pm", "Abierto de 12 a 8:30 pm"),
     # dates
     ("El 1 de mayo", "El primero de mayo"),
@@ -178,3 +180,12 @@ def test_a_year_that_is_not_round_is_a_since_year(text: str) -> None:
 def test_a_round_number_after_desde_may_be_a_price() -> None:
     assert _figure("Empanadas desde 2000", "pan", "Contigo desde 2000")
     assert _figure("Contigo desde 2000", "pan", "Contigo desde 2000") == ""
+
+
+def test_a_time_next_to_a_colon_is_one_time_for_the_figure_check_too() -> None:
+    assert _figure("Abrimos a las 6:30: arepas", "arepas", "Abrimos a las 6:30.") == ""
+
+
+@pytest.mark.parametrize("text", ["Marca 6:30:15", "Va 2:1:3"])
+def test_a_longer_chain_of_colons_is_not_a_time(text: str) -> None:
+    assert read_data(text) == []

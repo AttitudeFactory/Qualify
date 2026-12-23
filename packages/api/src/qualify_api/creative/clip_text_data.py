@@ -49,8 +49,9 @@ _WEEKDAYS: Final = frozenset(
      "domingos"}
 )  # fmt: skip
 _DAYPART_PHRASES: Final = [["de", "la", part] for part in sorted(_DAYPARTS)]
-#: A time of day, one number: «6:30».
-_TIME = re.compile(r"(?<![\d.,:])(?:[01]?\d|2[0-4]):[0-5]\d(?![\d:]|[.,]\d)")
+#: A time of day, one number: «6:30», also next to a colon of punctuation («Horario: 6:30:
+#: desayunos»), never inside «6:30:15».
+_TIME = re.compile(r"(?<![\d.,])(?<!\d:)(?:[01]?\d|2[0-4]):[0-5]\d(?!\d|:\d|[.,]\d)")
 #: A number (grouped or plain, its decimals apart), a word or a sign.
 _USE_TOKENS = re.compile(
     rf"(?P<time>{_TIME.pattern})|"
