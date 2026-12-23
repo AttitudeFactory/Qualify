@@ -45,6 +45,7 @@ said, and they pass the proofs of any other text.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -118,45 +119,101 @@ def _at(there: Sequence[str], said: Sequence[str]) -> bool:
     return any(list(there[i : i + len(said)]) == list(said) for i in range(len(there)))
 
 
-#: a figure is one word with what joins its numbers («10:30», «2x1», «1/2», «22.000») and with
-#: the signs on it («$22.000», «50 %», «+18»); no other symbol is a word
-_PRINTED = re.compile(
-    r"(?:[$€+]\s*|(?<!\S)-)?"
-    r"\d+(?:(?:[.,:/\u2044\u2013-]|\s?[x\u00d7]\s?)\d+)*"
-    r"(?:\s*(?:[%°]|[$€](?!\s*\d)))?"
-    r"|[^\W\d_]+"
+#: «N.º», «No.» and «Nº» before a figure, which are no «no»
+_NUMBER_SIGN = re.compile(r"(?:№|\b[Nn]\.? ?[º°]\.?|\bNo\.)\s*(?=\d)")
+#: «a. m.» and «a.m.», with the full stop of a sentence that they also close, or without it
+_HALF_DAY_END = re.compile(r"\b([apAP])\. ?[mM]\.(?=\s+[A-ZÁÉÍÓÚÑ¿¡]|\s*$)")
+_HALF_DAY = re.compile(r"\b([ap])\. ?m\b\.?", re.IGNORECASE)
+#: What is written apart and is one figure with its neighbour: its signs, «2 x 1», a range with any
+#: dash, and «mil», «millón», «millones», «a. m.», «p. m.» after it
+_JOINED = (
+    (re.compile(r"\bus (?=\$)"), "us"),
+    (re.compile(r"([$€£¥#]) (?=[-+]?\d)"), r"\1"),
+    (re.compile(r"(?<=\d) (?=[%‰°]|[$€£¥](?! ?\d))"), ""),
+    (re.compile(r"(?<=\d) ?[x×] ?(?=\d)"), "x"),
+    (re.compile(r"(?<=\d) (?=(?:mil|millon|millones|am|pm)\b)"), ""),
+    (re.compile(r"(\d(?:[%°]|am|pm|mil)?) ?[-‐‑‒–—―−] ?(?=(?:us)?[$€£¥]?\d)"), r"\1-"),
+    (re.compile(r" [-‐‑‒–—―−]+ "), " . "),  # any other dash between spaces parts two sentences
 )
-#: what parts a sentence: a «no» before it is of another one
-_STOP = re.compile(r"[.,;:!?¡¿…](?!\d)")
+_SPACED_NUMBER = re.compile(r"\+?\(?\d{1,4}\)?(?: \d{2,})+")
+_PHONE = re.compile(r"\+?[\d().-]+")
+_PARTS = ".,;:!?¡¿…"
 
 
-def _printed(text: str) -> list[str]:
-    """The words and figures of a text, a currency sign always before its figure."""
-    found = _PRINTED.findall(normalise(text.replace("|", " ")))
-    words = ("".join(word.split()).replace("\u00d7", "x") for word in found)
-    return [w[-1] + w[:-1] if w[-1] in "$€" else w for w in words]
+def _phone(figure: str) -> str:
+    """A phone by its digits and its «+», however they are grouped."""
+    digits = re.sub(r"\D", "", figure)
+    if len(digits) < 7 or not _PHONE.fullmatch(figure) or re.search(r"[.,]\d{1,2}$", figure):
+        return figure
+    return f"+{digits}" if figure.startswith("+") else digits
+
+
+def _printed(text: str) -> tuple[list[str], set[int]]:
+    """The words and figures of a text, and before which of them a sentence ends: at its marks, a
+    line break, a dash between spaces or an emoji. A figure is the whole run without spaces that
+    has a digit, its signs included."""
+    text = _NUMBER_SIGN.sub("nro ", text.replace("|", " "))
+    text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
+    text = "".join(
+        " . " if c != "°" and unicodedata.category(c) == "So" else c
+        for c in text
+        if c not in "\ufe0f\u200d"
+    )
+    plain = " . ".join(normalise(line) for line in text.splitlines())
+    for joined, as_one in _JOINED:
+        plain = joined.sub(as_one, plain)
+    plain = _SPACED_NUMBER.sub(
+        lambda m: m[0].replace(" ", "") if sum(map(str.isdigit, m[0])) >= 7 else m[0], plain
+    )
+    words: list[str] = []
+    parted: set[int] = set()
+    for run in plain.split():
+        if any(c.isdigit() for c in run):
+            lead = re.match(r"[^\w$€£¥#+-]*", run)[0]
+            trail = re.search(r"[^\w%‰°+$€£¥]*$", run[len(lead) :])[0]
+            figure = run[len(lead) : len(run) - len(trail)]
+            if figure[-1] in "$€£¥":  # the sign always before its figure
+                figure = figure[-1] + figure[:-1]
+            found = [*lead, _phone(figure), *trail]
+        else:
+            found = re.findall(rf"[^\W\d_]+|[{_PARTS}]", run)
+        for token in found:
+            if token in _PARTS:
+                parted.add(len(words))
+            elif len(token) > 1 or token.isalnum():
+                words.append(token)
+    return words, parted
 
 
 def _prints(there: str, said: str) -> bool:
     """A currency sign may be added to an amount that had none; nothing else changes."""
-    return there == said or (said[:1].isdigit() and there in (f"${said}", f"€{said}"))
+    added = re.fullmatch(r"(?:us)?[$€£¥](\d.*)", there)
+    return there == said or bool(added) and added[1] == said
 
 
 def says_whole(sentence: str, texts: Iterable[str]) -> bool:
     """Whether one of `texts` has the words of a sentence, together and in order, whatever their
     capitals, accents, punctuation and line breaks, with each figure and its signs whole, and
-    does not deny it: «No abrimos hoy» does not say «Abrimos hoy». The exam of the layer counts
-    the same (`is_whole`)."""
-    said = _printed(sentence)
+    with no «no» more or less: «No abrimos hoy» does not say «Abrimos hoy». The exam of the
+    layer counts the same (`is_whole`)."""
+    said, cut = _printed(sentence)
+    denials = NEGATIONS - {"sin"}
     for text in texts:
-        there = _printed(text)
-        plain = normalise(text.replace("|", " "))
-        starts = [0, *(len(_printed(plain[: stop.end()])) for stop in _STOP.finditer(plain))]
+        there, parted = _printed(text)
         for at in range(len(there) - len(said) + 1):
-            if all(map(_prints, there[at : at + len(said)], said)):
-                before = there[max(start for start in starts if start <= at) : at]
-                if not (NEGATIONS - {"sin"}).intersection(before) and before[-1:] != ["sin"]:
-                    return True
+            if not all(map(_prints, there[at : at + len(said)], said)):
+                continue
+            begin = max((i for i in parted if i <= at), default=0)
+            before = there[begin:at]
+            if denials.intersection(before) or before[-1:] == ["sin"]:
+                continue
+            # «No, abrimos hoy» is not «No abrimos hoy»
+            if not any(
+                (i + 1 in cut) != (at + i + 1 in parted)
+                for i in range(len(said) - 1)
+                if said[i] in denials
+            ):
+                return True
     return False
 
 
