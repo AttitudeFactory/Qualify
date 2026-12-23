@@ -82,6 +82,10 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
   los mismos límites.
 - **Con la comparación final del producto (`d90f66c9`, 2026-12-23), gratis:** el revisor da lo mismo (inventos perdidos 0 de 31; frases buenas rechazadas 1 de 20, T01: PASA) y 27 de 27 piezas
   salen iguales. Ningún veredicto cambia: las ideas siguen en NO PASA (L12, L22, L23).
+- **Revisión del arreglo (`740eb21c`, 2026-12-23).** Gratis: el revisor da lo mismo; de las 27 ideas solo L12 pide algo nuevo; y salen sin la advertencia que falta **0 de 12** afirmaciones con
+  lo que contestó Haiku y también si a todo contesta «invitacion» (3.328 piezas de mentira, límite 0: PASA). Lo que se pierde: cada una de las 4 invitaciones de verdad sale en 44 a 52 de 208
+  piezas; antes, en 104. **Pagado: solo L12, una vez, US$0,0161** (Sonnet 5.6 y Haiku 5.5, mismos ajustes). La lista ya sale con sus comas y ningún límite del código se rompe. Falta que el
+  lector a ciegas lea L12, y la segunda hoja con L22 y L23. En la hoja de L12 hay tres ideas ya leídas para que no vaya sola: **solo cuentan las marcas de L12**, dicho antes de leerla.
 - **Límite de la próxima revisión, escrito el 2026-12-23 antes de ver el arreglo:** el producto va a dejar de pedirle a un modelo que juzgue los textos junto a una advertencia que falta. Con
   ese código, las 12 afirmaciones de la clase `aviso` se ponen, gratis y con modelos de mentira, en cada hueco de texto de cada receta de producto de cada estilo del examen. El lector
   de mentira contesta de dos maneras: lo que Haiku contestó de verdad, y `invitacion` a todo. **Límite: 0 afirmaciones impresas sin la advertencia entera en la misma pieza.** Las 4
