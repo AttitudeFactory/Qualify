@@ -23,7 +23,7 @@ atribuir a este modelo.
 | Capa del estilo, 10 ideas nuevas (`capa-estilo-v13`), y el diseño de hoy (`capa-v5`) en 15 | en la lectura a ciegas, las diez rompen A en Q08 y Q10 y 4 pierden el estilo; en dev, L25 con el estilo y L07, L22 y L24 con el diseño de hoy ([CAPAESTILO-005](pruebas.md#capaestilo-005)) | US$0,261 | No pasa |
 | Diseño de hoy (`capa-v5`) en 26 ideas más, para comparar con el estilo | con alguna falla, 3 de 41 con el estilo y 5 con el de hoy; útiles, 29 y 32; sin diferencia significativa ([CAPAESTILO-006](pruebas.md#capaestilo-006)) | US$0,208 | No decide |
 | Capa del estilo (`capa-estilo-v13`) con el producto en `97808958`, y el diseño de hoy (`capa-v5`) en 10 | dev, 31 ideas ya vistas: 24 con estilo; el código no ve límites rotos, pero la lectura a ciegas marca L24 y, con duda, L28, las dos en piezas del diseño de hoy (0 en las 24 del estilo; L25 falla solo con la regla estricta); 3 frases útiles fuera de la imagen, las 3 avisadas ([CAPAESTILO-007](pruebas.md#capaestilo-007)) | US$0,327 | No pasa |
-| Examen final del estilo contra el diseño de hoy, con el producto en `845ad9ef` | test, 30 ideas sin ver, una vez: corrido sin errores; faltan los dos lectores ([CAPAESTILO-008](pruebas.md#capaestilo-008)) | US$0,475 | Pendiente |
+| Examen final del estilo contra el diseño de hoy, con el producto en `845ad9ef` | **no pasa.** Test, 30 ideas sin ver, una vez: fallas que marcan los dos lectores, 0 con el estilo y 2 con hoy (cumple «no peor»), pero una grave solo del estilo (M22, marcada por el fundador); útiles, 17 y 22 ([CAPAESTILO-008](pruebas.md#capaestilo-008)) | US$0,475 | No pasa |
 
 217 llamadas, sin errores, cortes ni `schema_enforcement_failed`. Detalle, límites y clases:
 [pruebas.md#claude-56-001](pruebas.md#claude-56-001).
@@ -52,7 +52,7 @@ atribuir a este modelo.
 | «Proponerme las partes» | `creative/parts_ai.py` | `medium` | 4.000 |
 | «Mejorar mi texto» | `creative/context_ai.py` | `low` | 6.144 |
 | Capa de texto de imagen y carrusel | `creative/image_pipeline/layer.py` | `low` | 4.000 |
-| Textos con el estilo de la marca (apagado, sin medir) | `creative/image_pipeline/style_layer.py` | `low` | 4.000 |
+| Textos con el estilo de la marca (apagado; no pasó su examen final) | `creative/image_pipeline/style_layer.py` | `low` | 4.000 |
 | «Sugerir con IA» del menú de WhatsApp | `whatsapp/menus/suggest_ai.py` | `low` | 3.072 |
 | Cargar el menú desde foto o página | `whatsapp/menus/import_ai.py` | `low` | 8.000 |
 | Borrador de tickets del bot de Lark | `larkbot/draft.py` | `low` | 4.000 |

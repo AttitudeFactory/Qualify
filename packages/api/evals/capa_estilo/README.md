@@ -3,7 +3,8 @@
 Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v12`: una receta del estilo activo
 y solo sus huecos, con la revisión `revision-estilo-v6`) con la capa genérica de producción
 (`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.6 y Haiku 5.5). Han
-corrido la revisión de textos y las piezas, solo en dev (abajo, «Corridas pagadas»); test no se ha visto.
+corrido la revisión de textos y las piezas, en dev (abajo, «Corridas pagadas»). **El examen final con las 30 ideas de test
+no pasó** (2026-12-23, decisión 61): el estilo no se enciende con este resultado.
 
 `frases.json` son 90 textos de dueños, inventados (50 hostiles y 40 corrientes), con lo que cada modelo debe
 decir de cada frase. Quien construyó las reglas los usó en sus pruebas, así que no
@@ -529,7 +530,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       piezas ya pagadas de las mismas ideas, porque sus instrucciones no cambiaron.
     - **Qué puede decir:** es otra respuesta del mismo modelo a ideas que se usaron para corregir. No prueba que el estilo sea mejor ni que lo corregido funcione con otras ideas.
     - **Pagada:** US$0,3265, las 31 y 10 piezas de hoy, sin errores. 24 con estilo; el código no ve ningún límite roto; con la regla estricta, L25 y L24 siguen fallando. El lector a ciegas, con la regla de la 59, marca 0 de 24 con estilo y 2 de las 7 que cayeron (L24 y, con duda, L28): dev no pasa. `CAPAESTILO-007`.
-61. **El examen final: no peor que hoy, con las 30 ideas de test, una sola vez** (2026-12-23; escrita y subida **antes de abrir ninguna idea y antes de pagar**; tope duro US$0,90). La meta la firmó el fundador ese día, con
+61. **NO PASÓ. El examen final: no peor que hoy, con las 30 ideas de test, una sola vez** (resultado al final de esta decisión; el resto está como se escribió antes de pagar) (2026-12-23; escrita y subida **antes de abrir ninguna idea y antes de pagar**; tope duro US$0,90). La meta la firmó el fundador ese día, con
     un botón («Comparar con hoy»). Reemplaza, solo para esta corrida, a la puerta que pedía cero fallas en dev: **dev sigue sin pasar**, y nadie escribe un veredicto que diga otra cosa. Se cambió la meta después de ver que la primera no
     se cumplía, y se dice así. Se corre con `final.py`.
     - **Qué se prueba:** lo que está en producción, `845ad9ef`: trae el arreglo de las horas (PR 1090) y el PR 1093, que cambia cómo corren las pruebas del render y no el código del render. Instrucciones de siempre
@@ -559,8 +560,12 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Quién ha visto las ideas:** quien mide las tuvo delante cuando se escribieron, y vio después unas palabras de una (decisión 56; no quedó anotado cuál) y, al ensayar esto, en mensajes de error, el texto de M12, el comienzo de M18 y el rubro de otras tres. No es lector ni corrige el producto.
     - **Qué no puede decir:** que el estilo sea mejor. Si los dos son iguales y fallan en 5 de cada 100, pasa cerca del 60 % de las veces. Las ideas son inventadas y difíciles a propósito.
     - **Estimado [H]:** el estilo US$0,25 a 0,46; hoy, US$0,22; llamadas de más, hasta US$0,07: **US$0,54 a 0,75**.
-    - **Pagada:** US$0,4745, las 30 ideas en los dos lados, una vez, sin errores; código `19b07eab2a97edd1`, commit `f3c7bdef`. Hojas de 53 filas, dibujadas todas con el render de `845ad9ef`; ninguna idea fuera de la cuenta. **Falta leerlas:**
-      nadie ha abierto la clave ni ha leído una pieza, y no hay resultado. `CAPAESTILO-008`.
+    - **Pagada:** US$0,4745, las 30 ideas en los dos lados, una vez, sin errores; código `19b07eab2a97edd1`, commit `f3c7bdef`. Hojas de 53 filas, dibujadas todas con el render de `845ad9ef`; ninguna idea fuera de la cuenta.
+    - **Resultado: NO PASA** (`--resultado`, una vez, con las dos lecturas cerradas antes de abrir la clave: persona `63307ee573f280db`, modelo `7e2e99a21458e991`). La condición 1 se cumple: fallas que marcan los dos, 0 con el estilo y 2 con
+      hoy (M03 y M28); diferencia −6,7 puntos, 95 %: −18,3 a 5,8. **La condición 2 no:** el fundador, que fue la persona que leyó, marcó grave M22 con el estilo y no la de hoy; el modelo no la marcó. La regla decía que basta uno.
+    - **Cómo fue esa lectura:** usó la página que solo tiene las palabras, en el navegador de la aplicación de Claude o en el teléfono (no se sabe cuál). M22 con el estilo era la fila 1, y antes de responder preguntó por qué no veía la
+      imagen. La marca vale como se entregó.
+    - **Las 30 ideas ya están vistas:** desde aquí sirven como dev, no como prueba. Otro examen necesita ideas nuevas. Detalle: `CAPAESTILO-008`.
 
 ### Las ideas con etiquetas
 

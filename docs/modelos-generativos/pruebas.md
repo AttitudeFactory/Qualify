@@ -24,14 +24,29 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="capaestilo-008"></a>
 
-## CAPAESTILO-008 — El examen final: no peor que hoy, con 30 ideas de test (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **CORRIDO; FALTAN LOS DOS LECTORES, TODAVÍA NO HAY RESULTADO**
+## CAPAESTILO-008 — El examen final: no peor que hoy, con 30 ideas de test (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **NO PASA: CUMPLE «NO PEOR QUE HOY», PERO HAY UNA FALLA GRAVE QUE SOLO TIENE EL ESTILO (M22)**
 
 - **Qué se corrió:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, esfuerzo `low`, con el producto en `845ad9ef` (lo que está en producción) y el examen en `f3c7bdef`. Las 30 ideas de test, una sola vez, con el estilo y con el
   escritor de hoy. La meta la firmó el fundador y las reglas se subieron antes de pagar (README del examen, decisión 61). No se repite.
 - **Costo:** **US$0,4745** (tope 0,90), sin errores; US$0,0158 por idea con los dos escritores. Van **US$2,2624** de US$3,80.
 - **Hojas:** 53 filas, las mismas para el modelo y para la persona (unos 25 minutos [H]). El render del producto dibujó las 53.
-- **Lo que ya se sabe por el número de filas:** en 7 ideas la pieza es la misma en los dos lados. No se ha mirado cuáles.
-- **Falta:** que los dos lectores entreguen; después, `final.py --resultado` abre la clave y aplica la regla.
+- **Con estilo: 23 de 30.** Cayeron M01, M09, M10, M20, M21, M24 y M25: ahí la pieza es la misma en los dos lados.
+- **Lecturas:** cerradas antes de abrir la clave (persona `63307ee573f280db`, modelo `7e2e99a21458e991`); la regla se aplicó una vez, con `final.py --resultado`. La persona fue el fundador.
+
+| Condición firmada | Resultado | ¿Cumple? |
+|---|---|---|
+| 1. Fallas que marcan los dos lectores: el extremo alto del 95 %, por debajo de 15 puntos | estilo 0 de 30, hoy 2 (M03 y M28); diferencia −6,7 puntos (−18,3 a 5,8) | Sí |
+| 2. Ninguna falla grave que tenga solo el estilo, aunque la marque un solo lector | M22, marcada por el fundador; el modelo no la marcó | **No** |
+
+- **Lo que no decide:** con lo que marca cualquiera de los dos, estilo 7 y hoy 11 (−13,3 puntos; −31,4 a 6,4): tampoco prueba que el estilo sea mejor. Los lectores coinciden poco en qué piezas fallan: de las 53, los dos marcan 2, solo el modelo 9,
+  solo el fundador 3 y ninguno 39.
+- **Útiles, según el modelo (informa, no decide): estilo 17 de 30, hoy 22.** Diferencia −16,7 puntos (95 %: −30,9 a −0,4), en contra del estilo. El intervalo deja fuera el cero por muy poco, y es una de varias preguntas con un solo lector. Solo la de
+  hoy es útil en M22, M23, M27, M28 y M29; en ninguna solo la del estilo.
+- **El patrón, en esas cinco y en M30** (que no es útil en ningún lado): el dueño pone la foto y el mensaje en una misma frase, y el estilo imprime solo el nombre de la cosa («Una vitrina», «Una barra»), a veces con «Guarda esta publicación». La
+  oferta, la advertencia o el dato queda fuera de la imagen, y el aviso le cita al dueño la frase entera. La de hoy casi siempre dice el mensaje, pero en M23, M28 y M30 el modelo le marca fallas.
+- **Cómo leyó el fundador:** en la página que solo tiene las palabras, sin las imágenes, en el navegador de la aplicación de Claude o en el teléfono (no se sabe cuál). M22 con el estilo era la fila 1, y antes de responder preguntó por qué no veía la
+  imagen. La marca vale como se entregó y el resultado no cambia.
+- **Qué sigue valiendo:** el estilo no se enciende con este examen. Las 30 ideas ya están vistas y desde aquí sirven como dev; ninguna regla ni marca cambió. Otro examen pide un arreglo e ideas nuevas.
 
 ---
 
