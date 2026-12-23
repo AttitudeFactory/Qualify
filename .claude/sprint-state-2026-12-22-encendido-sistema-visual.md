@@ -571,3 +571,6 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **15:13 · PR 1081 abierto** (Formas de pago, `630cddfc`, al día con main `5ac86153`): código SÍ, UX SÍ, navegador SÍ; espera CI. Contacto, Menú y el límite de dibujos: `a090cbfa4b1df3ee7`.
 
 **15:16 · m-25397970: NO en código** (`a21cb2ccb993c4e21`, `cabe013f`): cambiaba piezas correctas («Domingo de tango desde las 8 p. m.»), podía perder una pieza con precio si la corrección salía mal, avisaba de más y a veces no avisaba. Regla acotada por el coordinador: solo frases de atención con hora y límites con «hasta»; la corrección nunca empeora la pieza. Corrige `a854e8631fe6e6fbb`. Las tres pruebas de video fallan igual en main en este Mac.
+
+**15:24 · PR 1081 fusionado** (`dd087054`), desplegando. Contacto `e63bc5b7` y Menú `91b27f43` (hasta 90 dibujos; peor menú 37 s): revisión corta en `a85517667c72fb9d1`. Pantallas `0a639866`, uniendo Menú (`a62755bde89d61696`).
+**Incidente:** `a62755bde89d61696` corrió toda `packages/api/tests` (sin integration, db ni slow) y se conectó al Postgres y Redis locales; se colgó y lo detuvo. No había `.env` en su carpeta. Puede haber filas de prueba en la base de desarrollo; nadie la ha mirado. Contarlo al fundador.
