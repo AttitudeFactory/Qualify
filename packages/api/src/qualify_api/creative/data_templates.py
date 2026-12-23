@@ -187,9 +187,9 @@ PAY_ON_DELIVERY = "al recibir"
 _COLUMN_ROWS = 4
 #: The least size of a contact's value, the smallest any recipe of this data holds.
 _LEAST_CONTACT = 36
-#: What a payment link, an e-mail or a key looks like, whatever its domain: two words of two or
-#: more joined by a dot («S.A.» is not).
-_DOTTED = re.compile(r"[^\W_]{2,}\.[^\W_]{2,}")
+#: What a payment link, an e-mail or a key looks like, whatever its domain: a dot with no
+#: spaces joining two words, one of them of two or more («S.A.» and «C.A.» are not).
+_DOTTED = re.compile(r"[^\W_]{2}\.[^\W_]|[^\W_]\.[^\W_]{2}")
 _SLASHED_NAMES = re.compile(r"(?<!\w)(debito/credito|credito/debito|24/7)(?!\w)")
 _SPOKEN_NUMBERS = frozenset(
     "cero uno un una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce "
