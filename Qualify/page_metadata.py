@@ -54,6 +54,7 @@ PAGE_DESCRIPTIONS: dict[str, str] = {
     "/chats/ajustes/formas-de-pago": "Prepara las formas de pago que mandas desde tus chats.",
     "/catalog": "Organiza los productos, las fotos y los videos de tu negocio en Qualify.",
     "/create": "Prepara una publicación con la identidad y los productos de tu negocio en Qualify.",
+    "/create/datos": "Crea publicaciones con el horario, la dirección y los datos de tu negocio.",
     "/drafts": "Revisa las publicaciones de tu negocio pendientes de aprobación en Qualify.",
     "/aprobados": "Las publicaciones, stickers y videos que ya aprobaste en tu negocio.",
     "/drafts/[draft_id]": "Revisa una publicación de tu negocio antes de aprobarla en Qualify.",

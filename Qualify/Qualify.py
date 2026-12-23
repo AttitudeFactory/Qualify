@@ -63,6 +63,8 @@ from .creator_sheet_page import creator_sheet_index
 from .creators_compare_page import creators_compare_index
 from .creators_page import creators_index
 from .creators_state import CreatorsCompareState, CreatorSheetState, CreatorsState
+from .data_post_page import data_post_index
+from .data_post_vm import DATA as DATA_POSTS
 from .final_review_state import FinalReviewState
 from .gallery_state import GalleryState
 from .home_page import home_index
@@ -629,6 +631,17 @@ app.add_page(
     on_load=[AuthState.require_login],
     title="Qualify · Datos de tu negocio",
 )
+
+# m-25042561: publications drawn from the business's data. `DataPostState.enter_history` sends
+# the load back to Crear with `QUALIFY_BRAND_STYLE` off.
+for _data_route in ("/create/datos", *(f"/create/datos/{d}" for d in DATA_POSTS)):
+    app.add_page(
+        data_post_index,
+        route=_data_route,
+        on_load=[AuthState.require_login],
+        title="Qualify · Crear publicación",
+        context={"metadata_route": "/create/datos"},
+    )
 
 # m-25042557: the proposed styles of the brand, to compare and choose one. Behind
 # `QUALIFY_BRAND_STYLE`: off, the load goes back to Tu marca.

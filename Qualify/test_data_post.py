@@ -1,0 +1,362 @@
+"""«Horario, menú y más» (m-25042561): the rules, the state over a fake provider (no DB, no
+render, no bucket) and the page's words. Background handlers run through `.fn(state)`."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_api.business_info.stale import StaleCounts, StalePieces
+from qualify_api.creative.data_template_piece import TemplatePiece
+from qualify_api.creative.data_templates import ContactChoice, Template, Unavailable
+
+from . import data_post_state as module
+from . import data_post_vm as vm
+from .connections_vm import safe_return_path
+from .data_post_page import data_post_index
+from .data_post_state import DataPostState
+
+_T = UUID("a0000000-0000-4000-8000-000000000001")
+_OTHER = UUID("a0000000-0000-4000-8000-000000000002")
+_PHONE, _SECOND, _IG = (str(uuid4()) for _ in range(3))
+
+
+def _product(category: str, name: str, price: str | None = "10000") -> vm.Product:
+    return vm.Product(category, name, Decimal(price) if price else None, "COP")
+
+
+def _snap(**changes: Any) -> vm.Snapshot:
+    base = vm.Snapshot(
+        styled=True,
+        food=True,
+        hours="Lun a vie 9 a. m. a 6 p. m.",
+        hours_lines=("Lunes a viernes: 9\u00a0a.\u00a0m. a 6 p. m.",),
+        address="Calle 1 # 2-3",
+        has_payments=True,
+        offered=(vm.Method("Efectivo", "", False),),
+        home_currency="COP",
+        phones=((_PHONE, "+57 300 000 0000"),),
+        accounts=((_IG, "negocio"),),
+        website="minegocio.com",
+        products=(
+            _product("Platos", "Uno"),
+            _product("Bebidas", "Jugo", None),
+            _product("Bebidas", "Agua", None),
+        ),
+        has_products=True,
+    )
+    return replace(base, **changes)
+
+
+class _Fake:
+    def __init__(self) -> None:
+        self.snaps = {_T: _snap()}
+        self.tenant = _T
+        self.made: list[tuple] = []
+        self.result: Unavailable | None = None
+        self.error: BaseException | None = None
+        self.more = 0
+
+    def load(self, tenant: UUID) -> vm.Snapshot:
+        return self.snaps[tenant]
+
+    def create(self, tenant: UUID, *args: Any) -> TemplatePiece | Unavailable:
+        self.made.append((tenant, *args))
+        if self.error:
+            raise self.error
+        if self.result:
+            return self.result
+        return TemplatePiece(uuid4(), created=True, more=tuple(uuid4() for _ in range(self.more)))
+
+    @property
+    def keys(self) -> list[UUID]:
+        return [call[3] for call in self.made]
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> _Fake:
+    fake = _Fake()
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    monkeypatch.setattr(module, "load", fake.load)
+    monkeypatch.setattr(module, "create", fake.create)
+    monkeypatch.setattr(module, "load_stale", lambda _t: StalePieces())
+
+    async def tenant(_self: Any) -> UUID:
+        return fake.tenant
+
+    monkeypatch.setattr(DataPostState, "_tenant", tenant)
+    return fake
+
+
+def _new() -> DataPostState:
+    return DataPostState(_reflex_internal_init=True)
+
+
+async def _run(events: Any) -> list[Any]:
+    if hasattr(events, "__aiter__"):
+        return [e async for e in events]
+    await events
+    return []
+
+
+async def _enter(state: DataPostState, path: str = "", document: str = "d") -> list[Any]:
+    lease = {"visit": f"{document}:1", "href": f"http://x/create/datos{path}"}
+    return await _run(DataPostState.enter_history.fn(state, lease))
+
+
+async def _create(state: DataPostState) -> list[Any]:
+    return await _run(DataPostState.submit.fn(state))
+
+
+# -- the switch ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["", "/horario", "/menu", "/contacto?paso=2"])
+async def test_with_the_style_off_the_address_leads_to_crear(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    monkeypatch.setattr(module, "load", lambda _t: pytest.fail("nothing is read"))
+    state = _new()
+    events = await _enter(state, path)
+    assert not state.allowed and '"/create"' in str(events)
+    await _create(state)
+    assert fake.made == []
+
+
+async def test_without_a_chosen_style_nothing_is_made(fake: _Fake) -> None:
+    fake.snaps[_T] = vm.Snapshot(styled=False, options=2)
+    state = _new()
+    await _enter(state, "/horario")
+    assert not state.styled and state.style_text.startswith("Ya tienes 2 opciones listas.")
+    await _create(state)
+    assert fake.made == []
+
+
+# -- the list ------------------------------------------------------------------------------
+
+
+def test_the_list_says_each_datum_and_what_is_missing() -> None:
+    rows = vm.rows(_snap(), StalePieces())
+    assert [r.title for r in rows] == [
+        "Horario",
+        "Ubicación",
+        "Formas de pago",
+        "Contacto",
+        "Menú",
+    ]
+    assert rows[3].line == "WhatsApp · Instagram · Página web" and rows[4].line == "3 productos"
+    assert rows[0].href == "/create/datos/horario"
+    empty = vm.rows(vm.Snapshot(styled=True, whatsapp_address="Calle 9"), StalePieces())
+    assert [r.line for r in empty] == [
+        "Falta. Agrégalo aquí.",
+        "Revisa la de tu WhatsApp.",
+        "Faltan. Agrégalas aquí.",
+        "Falta. Agrégalo aquí.",
+        "Faltan. Agrégalos aquí.",
+    ]
+    assert empty[0].href == "/create/datos/horario?falta=1" and empty[4].title == "Tus productos"
+    assert empty[4].href == "/catalog?nuevo=1&volver=%2Fcreate%2Fdatos%2Fmenu"
+    off = vm.rows(vm.Snapshot(styled=True, has_payments=True, has_products=True), StalePieces())
+    assert off[2].line == "Están apagadas. Actívalas aquí."
+    assert off[4].line == "No hay productos disponibles."
+
+
+def test_old_posts_are_said_under_their_row() -> None:
+    stale = StalePieces(hours=StaleCounts(week=1, pending=1), products=StaleCounts(approved=1))
+    rows = vm.rows(_snap(), stale)
+    assert rows[0].stale.text == (
+        "2 publicaciones sin publicar muestran tu horario anterior. Revísalas antes de que "
+        "salgan. Crear una nueva no quita la anterior."
+    )
+    assert [link.label for link in rows[0].stale.links] == ["1 en Tu semana", "1 en Por aprobar"]
+    assert rows[4].stale.text.startswith(
+        "1 publicación sin publicar muestra nombres o precios que ya cambiaste."
+    )
+    assert rows[1].stale.text == ""
+
+
+async def test_a_missing_datum_asked_from_the_list_goes_to_add_it(fake: _Fake) -> None:
+    fake.snaps[_T] = _snap(hours="", hours_lines=())
+    state = _new()
+    events = await _enter(state, "/horario?falta=1")
+    assert "replaceState" in str(events[0])
+    assert "dato=horario&volver=%2Fcreate%2Fdatos%2Fhorario" in str(events[1])
+    await _enter(state, "/horario", "e")  # its own address: what is missing, never a form
+    assert state.missing == "no_hours" and state.missing_actions[0].label == "Agregar mi horario"
+
+
+@pytest.mark.parametrize("datum", vm.DATA)
+def test_the_ways_back_are_known_to_the_editors(datum: str) -> None:
+    assert safe_return_path(vm.screen_path(datum)) == vm.screen_path(datum)
+
+
+# -- the key -------------------------------------------------------------------------------
+
+
+async def test_a_retry_keeps_the_key_and_every_change_or_success_renews_it(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "/horario")
+    fake.error = RuntimeError("cut")
+    await _create(state)
+    assert state.error_text == "No pudimos crear la publicación. Inténtalo de nuevo."
+    assert state.error_actions[0].label == "Intentar de nuevo"
+    assert DataPostState.error_event.fn(state, "retry") is DataPostState.submit
+    fake.error = None
+    events = await _create(state)
+    assert fake.keys[0] == fake.keys[1] and "/drafts/" in str(events)
+    await _create(state)
+    assert fake.keys[2] != fake.keys[1]
+    fake.error = RuntimeError("cut")
+    await _create(state)
+    DataPostState.set_format.fn(state, "9:16")
+    await _create(state)
+    assert fake.keys[4] != fake.keys[3] and fake.made[4][2] == "9:16"
+
+
+async def test_removing_a_category_is_another_publication(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "/menu")
+    assert state.categories == ["Platos", "Bebidas"] and state.two_steps
+    fake.error = RuntimeError("cut")
+    DataPostState.next_step.fn(state)
+    await _create(state)
+    DataPostState.back_step.fn(state)
+    DataPostState.toggle_category.fn(state, "Bebidas")
+    DataPostState.next_step.fn(state)
+    await _create(state)
+    assert fake.keys[0] != fake.keys[1]
+    assert fake.made[1][1] == Template.MENU and fake.made[1][4] == ["Platos"]
+
+
+async def test_nothing_is_made_twice_at_once(fake: _Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _new()
+    await _enter(state, "/horario")
+    state.creating = True
+    await _create(state)
+    assert fake.made == []
+
+
+# -- the choices ---------------------------------------------------------------------------
+
+
+async def test_two_numbers_wait_for_the_choice_and_only_the_marked_is_sent(fake: _Fake) -> None:
+    fake.snaps[_T] = _snap(phones=((_PHONE, "+57 300 1"), (_SECOND, "+57 311 2")))
+    state = _new()
+    await _enter(state, "/contacto")
+    assert state.whatsapp == "" and state.instagram == _IG and state.website
+    assert state.reason == "Elige qué número mostrar."
+    assert DataPostState.next_step.fn(state) is None
+    DataPostState.pick_whatsapp.fn(state, _SECOND)
+    DataPostState.toggle_instagram.fn(state, _IG)
+    DataPostState.toggle_website.fn(state)
+    assert DataPostState.next_step.fn(state) and state.step == 2
+    assert state.summary == ["WhatsApp: +57 311 2"]
+    await _create(state)
+    assert fake.made[0][5] == ContactChoice(UUID(_SECOND), None, False)
+
+
+async def test_a_single_datum_is_marked_and_can_be_unmarked(fake: _Fake) -> None:
+    fake.snaps[_T] = _snap(accounts=(), website="")
+    state = _new()
+    await _enter(state, "/contacto")
+    assert state.whatsapp == _PHONE and state.reason == ""
+    DataPostState.toggle_whatsapp.fn(state, _PHONE)
+    assert state.reason == "Marca al menos uno."
+
+
+async def test_a_reload_keeps_the_marks_and_the_list_starts_them_over(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "/contacto")
+    DataPostState.toggle_website.fn(state)
+    await _enter(state, "/contacto?paso=2", "reload")
+    assert state.step == 2 and not state.website
+    await _enter(state)
+    await _enter(state, "/contacto")
+    assert state.website and state.step == 1
+
+
+async def test_menu_counts_only_the_chosen_categories(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "/menu")
+    assert state.unpriced == "2 productos no tienen precio: salen solo con su nombre."
+    DataPostState.toggle_category.fn(state, "Bebidas")
+    assert state.unpriced == "" and state.total_text == "1 producto"
+    DataPostState.clear_all.fn(state)
+    assert state.reason == "Marca al menos una categoría."
+    assert vm.unpriced_notice([_product("A", "x", None)]) == (
+        "1 producto no tiene precio: sale solo con su nombre."
+    )
+
+
+async def test_one_category_is_one_screen_and_too_many_waits(fake: _Fake) -> None:
+    fake.snaps[_T] = _snap(products=tuple(_product("Otros", f"P{n}") for n in range(130)))
+    state = _new()
+    await _enter(state, "/menu")
+    assert not state.two_steps and state.one_category_too_long and state.several_pages
+    await _create(state)
+    assert fake.made == []
+
+
+async def test_a_long_menu_goes_back_to_the_categories(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "/menu")
+    DataPostState.next_step.fn(state)
+    fake.result = Unavailable("menu_too_long")
+    await _create(state)
+    assert state.step == 1 and state.categories == ["Platos", "Bebidas"]
+    assert state.error_actions[0].label == "Elegir categorías"
+
+
+async def test_several_stories_are_offered_in_order(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "/horario")
+    DataPostState.set_format.fn(state, "9:16")
+    fake.more = 2
+    await _create(state)
+    assert state.stories_title == "Listo: creamos 3 historias"
+    assert [label for _, label in state.other_stories] == ["Historia 2", "Historia 3"]
+
+
+# -- another business ----------------------------------------------------------------------
+
+
+async def test_another_business_never_gets_the_first_ones_data(fake: _Fake) -> None:
+    fake.snaps[_OTHER] = vm.Snapshot(styled=True, address="Carrera 9")
+    state = _new()
+    await _enter(state, "/contacto")
+    fake.tenant = _OTHER
+    await _create(state)  # the screen still shows the first business
+    assert fake.made == []
+    await _enter(state, "/contacto", "switched")
+    assert state.phones == [] and state.web_address == "" and state.whatsapp == ""
+
+
+# -- the words -----------------------------------------------------------------------------
+
+
+def test_the_page_in_its_literal_words() -> None:
+    page = str(data_post_index())
+    for words in (
+        "Horario, menú y más",
+        "Elige qué quieres mostrar. No usa creaciones.",
+        "Primero, el estilo de tu marca",
+        "Ver cómo se vería mi marca",
+        "Esto sale en la imagen",
+        "Salen solo los nombres, nunca tus números ni tus cuentas.",
+        "Queda en tu perfil.",
+        "Se ve durante 24 horas.",
+        "Lo que marques lo verá todo el mundo.",
+        "Todavía no hay cómo contactarte",
+        "Salen los productos disponibles, con su precio.",
+        "Estamos creando tu publicación.",
+        "Sigue en marcha. Un menú largo tarda un poco más.",
+        "No usa creaciones. La revisas antes de publicarla.",
+        "Apruébalas una por una, en orden.",
+        "Revisar la historia 1",
+    ):
+        assert json.dumps(words)[1:-1] in page, words  # the page escapes non-ASCII

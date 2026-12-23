@@ -27,6 +27,7 @@ from . import (
     clip_editor_vm,
     clip_gallery_vm,
     clip_refs_vm,
+    data_post_vm,
     editor_idea_vm,
     left_out_vm,
     part_editor_vm,
@@ -376,6 +377,17 @@ def _kind_picker() -> rx.Component:
             role="radiogroup",
             aria_label="Tipo de contenido",
             class_name="q-cr-options-list",
+        ),
+        # m-25042561: a screen of its own, so it is a way there, not one of the kinds
+        rx.cond(
+            CreativeState.one_notice,
+            _option(
+                data_post_vm.TITLE,
+                data_post_vm.OPTION_BLURB,
+                data_post_vm.OPTION_ICON,
+                selected=False,
+                on_click=rx.redirect(data_post_vm.ROUTE),
+            ),
         ),
         rx.divider(class_name="q-cr-options-rule"),
         # m-24803289: ten visual angles of one catalog product. Not a kind of piece —
