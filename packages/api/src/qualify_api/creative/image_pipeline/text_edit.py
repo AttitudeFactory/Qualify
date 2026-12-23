@@ -92,7 +92,12 @@ from qualify_api.creative.image_pipeline.compose_run import (
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
 from qualify_api.creative.image_pipeline.style_notices import WARNINGS_PARAM
-from qualify_api.creative.layer_store import OWNER_EDIT, append_layer, leaf_of
+from qualify_api.creative.layer_store import (
+    OWNER_EDIT,
+    TEMPLATE_SOURCE,
+    append_layer,
+    leaf_of,
+)
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
 from qualify_api.planner.fsm import EventStatus, EventTrigger
 from qualify_api.planner.fsm import apply_transition as apply_event_transition
@@ -346,8 +351,8 @@ def _slides(session: Session, draft: orm.ContentDraft) -> dict[int, _Slide]:
         if asset.media_type != "image" or params.get("composer") not in COMPOSERS:
             continue
         leaf = leaf_of(session, version_id=version.id, position=asset.position)
-        if leaf is None:
-            continue
+        if leaf is None or leaf.source == TEMPLATE_SOURCE:
+            continue  # a data template says what is saved: change the data and make it again
         styled = leaf.style_version_id is not None
         if not styled and leaf.layout_version != LAYOUT_VERSION:
             continue  # `LAYOUT_VERSION` is `layer_still`'s catalog, not a style's

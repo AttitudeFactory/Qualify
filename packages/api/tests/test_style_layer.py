@@ -2079,8 +2079,12 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
     assert hashlib.sha256(sent).hexdigest() == GENERIC_REQUEST
     users = []
     for path in SRC.rglob("*.py"):
-        # m-25017300: the old-posts notice reads what a styled piece prints, never writes it
-        reads_only = path.relative_to(SRC) == Path("business_info/stale.py")
+        # m-25017300: the old-posts notice reads what a styled piece prints, never writes it;
+        # m-25042561: a data template draws with the style's look and saved data, no model
+        reads_only = path.relative_to(SRC) in {
+            Path("business_info/stale.py"),
+            Path("creative/data_template_piece.py"),
+        }
         for node in ast.walk(ast.parse(path.read_text("utf-8"))):
             names = (
                 [a.name for a in node.names]
