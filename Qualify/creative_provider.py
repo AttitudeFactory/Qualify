@@ -2373,6 +2373,11 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
             out.append(ClipAiPartRead(str(row.id), row.slot, shown, places=places))
             continue
         start, end = part_span(video.params)
+        if len(places) == 1:
+            # what the video really plays: a new version of a trimmed part keeps the cut
+            # in the recipe, not on its new file
+            block = segments[places[0]]
+            start, end = block.start_s, block.end_s
         low = min(max(start - shift, 0.0), usable)
         high = usable if end is None else min(max(end - shift, low), usable)
         # 6 decimals: the screen offers what is made rounded DOWN, so 3.9996 must stay short
@@ -2821,7 +2826,8 @@ class ClipMadeParts:
 
 
 def _trimmed(segments: Sequence[Any], video: Any) -> bool:
-    """Whether the Clip plays less of this part's file than it would untrimmed."""
+    """Whether the Clip plays another stretch of this part's file than it would untrimmed:
+    shorter, or longer than the planned seconds."""
     from qualify_api.creative.clip_ai_parts import part_stretch  # noqa: PLC0415
 
     if len(segments) > 1:
@@ -2836,8 +2842,8 @@ def _trimmed(segments: Sequence[Any], video: Any) -> bool:
         dataclasses.replace(video, params={**video.params, "part": plain}),
         float(seconds) if isinstance(seconds, int | float) else None,
     )
-    shorter = (whole.end_s - whole.start_s) - (played.end_s - played.start_s)
-    return played.start_s - whole.start_s > 0.05 or shorter > 0.05
+    length = (whole.end_s - whole.start_s) - (played.end_s - played.start_s)
+    return abs(played.start_s - whole.start_s) > 0.05 or abs(length) > 0.05
 
 
 def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None:
@@ -2893,6 +2899,23 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
         )
     parts.sort(key=lambda p: p.n)
     return ClipMadeParts(tuple(parts), _previews_left(tenant_id, clip.brand_id))
+
+
+def clip_part_versions(tenant_id: UUID, clip_id: UUID) -> dict[str, tuple[bool, str]]:
+    """Each part of a Clip: (it is being made, the server's words when its last new
+    version did not come out, else ""). `{}` with `QUALIFY_CLIP_AI_PARTS` off. Free."""
+    from qualify_api.creative.fsm import DRAFTING  # noqa: PLC0415
+    from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
+
+    if not clip_ai_parts_on():
+        return {}
+    out: dict[str, tuple[bool, str]] = {}
+    for row in _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id):
+        detail = row.failure_detail or ""
+        kept = detail if detail.startswith(KEPT_PREVIOUS_PREFIX) else ""
+        out[str(row.id)] = (row.status == DRAFTING, kept)
+    return out
 
 
 def clip_part_photo_url(tenant_id: UUID, key: str) -> str:

@@ -1926,6 +1926,7 @@ def _edit_actions() -> rx.Component:
     while reading; «Cancelar» and «Guardar cambios» while editing (saving re-runs the
     brand rules). Same size, same shape, every button with its glyph."""
     from .clip_made_edit_view import editing_open, redo_open, saving_here  # noqa: PLC0415
+    from .clip_parts_wait_vm import TEXT_WAITS_FOR_PARTS  # noqa: PLC0415
 
     draft = CreativeState.draft
     return rx.cond(
@@ -2018,6 +2019,7 @@ def _edit_actions() -> rx.Component:
                         disabled=editing_open() | saving_here() | redo_open(),
                         size="2",
                     ),
+                    rx.cond(redo_open(), rx.text(TEXT_WAITS_FOR_PARTS, size="2")),
                     align="center",
                     justify="between",
                     gap="0.75rem",

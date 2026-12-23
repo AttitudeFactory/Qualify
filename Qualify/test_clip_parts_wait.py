@@ -253,14 +253,34 @@ def test_a_part_that_continues_the_own_video_does_not_follow_the_one_before() ->
     assert first.remove_confirm == ""
 
 
-@pytest.mark.parametrize("follower", ["ready", "failed"])
-def test_remove_asks_first_only_when_the_next_part_follows(follower: str) -> None:
-    assert vm.rows([_part(), _part(_B, 2, "ready")])[0].remove_confirm == ""
+_ASKS = {
+    "creating": (
+        "¿Quitar la parte con IA 1? La parte con IA 2 iba a continuarla. Si quitas esta, la "
+        "crearemos por separado, así que puede notarse el cambio entre escenas. No usa otra "
+        "vista previa.",
+        "Quitaste la parte con IA 1. Estamos creando la siguiente.",
+    ),
+    "failed": (
+        "¿Quitar la parte con IA 1? La parte con IA 2 tampoco salió. Si quitas esta, podrás "
+        "crearla por separado; usa 1 vista previa.",
+        "Quitaste la parte con IA 1. Tu video sigue sin ella.",
+    ),
+    "ready": ("", "Quitaste la parte con IA 1. Tu video sigue sin ella."),
+}
+
+
+@pytest.mark.parametrize("follower", ["creating", "failed", "ready"])
+def test_the_question_before_removing_depends_on_the_next_part(follower: str) -> None:
     first = vm.rows([_part(), _part(_B, 2, follower, mode="extend")])[0]
-    assert first.remove_confirm == (
-        "Si quitas la parte con IA 1, la 2 ya no empezará donde termina esta. Para tenerla, "
-        "inténtala de nuevo: usa 1 vista previa."
-    )
+    assert (first.remove_confirm, first.removed_says) == _ASKS[follower]
+    assert first.remove_note == ""  # «Quitar» is offered
+    # nothing that continues it: no question
+    for other in (
+        _part(_B, 2, follower),
+        _part(_B, 2, follower, mode="extend", own_video=True),
+    ):
+        row = vm.rows([_part(), other])[0]
+        assert (row.remove_confirm, row.removed_says) == ("", _ASKS["ready"][1])
 
 
 def test_a_failed_part_the_clip_no_longer_waits_for_is_not_a_decision() -> None:
@@ -356,8 +376,8 @@ def test_a_refused_photo_with_no_other_to_choose_says_what_to_do(
     said = (
         "Con esta foto no saldría. Sube otra foto, o quita esta parte para seguir con tu video."
         if initial
-        else "La foto que se rechazó no es de tu producto y aquí no se puede cambiar. "
-        "Quita esta parte para seguir con tu video."
+        else "Esta parte no salió por una foto que no es de tu producto, y aquí no puedes "
+        "cambiarla. Quita la parte para seguir con tu video."
     )
     assert _reason(initial, initial, **given) == said
     assert _reason(initial, initial, remove_offered=False, **given).endswith(
@@ -641,7 +661,7 @@ def test_the_mode_panel_only_takes_a_way_with_nothing_against_it(world: _World) 
 
 
 def test_remove_asks_first_when_the_next_part_follows(world: _World) -> None:
-    world.reads = [_wait(_part(), _part(_B, 2, "ready", mode="extend"))]
+    world.reads = [_wait(_part(), _part(_B, 2, "failed", mode="extend"))]
     state, _ = _loaded(world)
     assert state.free_remove == "Quitar una parte no cuesta nada."
     _run(ClipPartsWaitState.tap, state, _A, "remove")
@@ -656,6 +676,19 @@ def test_remove_asks_first_when_the_next_part_follows(world: _World) -> None:
     assert state.announcement == state.removed_text
     assert state.free_remove == ""
     assert any(st.STATUS_ID in e for e in events)
+
+
+def test_removing_with_the_next_part_waiting_says_it_is_being_made(world: _World) -> None:
+    """m-25389771: the server offers «Quitar» with the one that continues it not made."""
+    world.reads = [_wait(_part(), _part(_B, 2, "creating", mode="extend"))]
+    state, _ = _loaded(world)
+    _run(ClipPartsWaitState.tap, state, _A, "remove")
+    assert state.confirming == _A and world.actions == []
+    world.reads = [_wait(_part(_B, 2, "creating"))]
+    _run(ClipPartsWaitState.confirm_remove, state)
+    assert [a[1] for a in world.actions] == ["remove"]
+    assert state.removed_text == "Quitaste la parte con IA 1. Estamos creando la siguiente."
+    assert state.announcement == state.removed_text
 
 
 def test_a_refusal_is_focused_in_line_and_not_announced_too(world: _World) -> None:

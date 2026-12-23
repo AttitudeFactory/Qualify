@@ -68,7 +68,6 @@ DETAIL_TITLE_ID: Final = "q-draft-detail-title"
 REDO_TITLE_ID: Final = "q-made-redo-title"
 REDO_ID_PREFIX: Final = "q-made-redo-"
 REDO_ERROR_ID_PREFIX: Final = "q-made-redo-error-"
-OPEN_FAILED_TEXT: Final = "No pudimos abrir esta parte."
 
 
 def focus_script(element_id: str) -> str:
@@ -155,7 +154,6 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
     redo_parts: list[dict[str, Any]] = []
     #: What «Crear otra versión» says beside it, and whether the month has none left.
     cost_line: str = ""
-    counts_line: str = ""
     no_previews: bool = False
     #: The part being opened or made again ("" = none), and the last refusal by part.
     redoing_part: str = ""
@@ -243,6 +241,14 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         return parts_vm.REDO_TRIM_NOTE if row is not None and row["trimmed"] else ""
 
     @rx.var
+    def mode_note(self) -> str:
+        """What «¿Cómo la hacemos?» says about the other panel: only one of the two."""
+        dropped = self.description != self._initial_description or set(self.selected) != set(
+            self._initial
+        )
+        return parts_vm.REDO_MODE_DROPS if dropped else parts_vm.REDO_MODE_ONLY
+
+    @rx.var
     def submit_reason(self) -> str:
         """Why «Crear otra versión» is off ("" = on)."""
         if not self.panel_part:
@@ -274,8 +280,9 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                 }
                 for p in read.parts
             ]
-            self.cost_line, self.no_previews = parts_vm.cost_line(read.previews)
-            self.counts_line = parts_vm.REDO_COUNTS.format(cap=local_daily_cap())
+            self.cost_line, self.no_previews = parts_vm.redo_cost_line(
+                read.previews, cap=local_daily_cap()
+            )
         if self.panel_part and self._redo_row(self.panel_part) is None:
             self._close_panel()
 
@@ -289,7 +296,6 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         self.parts = []
         self.redo_parts = []
         self.cost_line = ""
-        self.counts_line = ""
         self.no_previews = False
         self.redoing_part = ""
         self.redo_errors = {}
@@ -405,7 +411,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             if row is None:  # the video changed meanwhile: its parts are not offered now
                 target = DETAIL_TITLE_ID
             elif fields is None:
-                self.redo_errors = {part_id: OPEN_FAILED_TEXT}
+                self.redo_errors = {part_id: parts_vm.OPEN_FAILED_TEXT}
                 target = REDO_ERROR_ID_PREFIX + part_id
             else:
                 kind = parts_vm.CHANGE if "redo" in row["actions"] else parts_vm.CHANGE_MODE

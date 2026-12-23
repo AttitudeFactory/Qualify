@@ -60,7 +60,6 @@ PANEL_TITLE_ID: Final = "q-clip-parts-panel-title"
 NAME_ID_PREFIX: Final = "q-clip-part-"
 ERROR_ID_PREFIX: Final = "q-clip-part-error-"
 CONFIRM_NO_ID: Final = "q-clip-part-keep"
-OPEN_FAILED_TEXT: Final = "No pudimos abrir esta parte."
 
 
 class ClipPartsWaitState(PartPanelMixin, rx.State):
@@ -311,7 +310,7 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
                 return
             self.busy_part = ""
             if fields is None:
-                self.errors = {**self.errors, part_id: OPEN_FAILED_TEXT}
+                self.errors = {**self.errors, part_id: vm.OPEN_FAILED_TEXT}
                 target = ERROR_ID_PREFIX + part_id
             else:
                 self._fill_panel(part_id, kind, fields)
@@ -373,7 +372,7 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
                 }
             elif action == vm.CHANGE_MODE:
                 changes = {"mode": self.chosen_mode}
-            number = row.n
+            removed_says = row.removed_says
             tenant_id = await self._tenant()
         clip_id, part = tenant_uuid(piece), tenant_uuid(part_id)
         generic = vm.REMOVE_FAILED_TEXT if action == vm.REMOVE else GENERIC_ERROR_TEXT
@@ -407,7 +406,7 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
             if not text:
                 self._close_panel()
                 if action == vm.REMOVE:  # after the read, so it is what the region says
-                    self.removed_text = self.announcement = vm.REMOVED_TEXT.format(n=number)
+                    self.removed_text = self.announcement = removed_says
             # the list stays with this part in it: its refusal is said in line
             moved = was_read and read is not None and read.clip_status != DRAFTING
             kept = self.shown and not moved and any(r.part_id == part_id for r in self.rows)

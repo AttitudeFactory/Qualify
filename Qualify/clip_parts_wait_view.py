@@ -26,7 +26,6 @@ from .part_progress_vm import REMOVE_CONFIRM_NO, REMOVE_CONFIRM_YES
 from .r2_media import BACKEND_BASE
 from .ui import tokens as T
 from .ui.primitives import callout, card, dropzone, signal_pill, tone_badge
-from .upload_images import PHOTO_MAX_BYTES
 
 S = ClipPartsWaitState
 _COST_ID = "q-clip-parts-cost-"
@@ -176,8 +175,12 @@ def _photo(state: Any, photo: rx.Var) -> rx.Component:
 
 
 def _upload(state: Any, upload_id: str) -> rx.Component:
-    """«Subir una foto»: the button opens the picker; what was picked goes up and is
-    chosen. A refusal is announced (`role="alert"`), never focused too."""
+    """«Subir fotos»: the button opens the picker; what was picked goes up and is chosen.
+    The browser refuses nothing (no `accept`, no `max_size`): the server checks every file,
+    so one path says what happened to the whole choice. Never disabled while busy: an
+    upload the network cut never reaches its handler, so a new choice aborts it first and
+    «Dejar de subir» stops it. A refusal is announced (`role="alert"`), never focused
+    too."""
     return rx.vstack(
         dropzone(
             rx.button(
@@ -188,27 +191,34 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
                 color_scheme="gray",
                 min_height="44px",
                 aria_label=vm.UPLOAD_ARIA,
-                loading=state.uploading,
             ),
             upload_id=upload_id,
-            accept=photo_upload_vm.PHOTO_ACCEPT,
             max_files=0,
             multiple=True,
-            max_size=PHOTO_MAX_BYTES,
             no_keyboard=True,
             on_drop=[
+                rx.cancel_upload(upload_id),
                 state.begin_upload,
                 state.upload_photos(rx.upload_files(upload_id=upload_id)),
             ],
-            on_drop_rejected=state.reject_photos,
             variant="bare",
         ),
+        # one live region, always mounted: only its words change
+        rx.box(rx.text(state.photo_status, size="2"), role="status"),
         rx.cond(
             state.uploading,
-            rx.text(
-                photo_upload_vm.UPLOADING_TEXT + " " + photo_upload_vm.CUT_CONNECTION_HINT,
-                size="2",
-                role="status",
+            rx.vstack(
+                rx.text(photo_upload_vm.CUT_CONNECTION_HINT, size="2"),
+                rx.button(
+                    vm.UPLOAD_STOP,
+                    type="button",
+                    variant="soft",
+                    color_scheme="gray",
+                    min_height="44px",
+                    on_click=[rx.cancel_upload(upload_id), state.stop_upload],
+                ),
+                spacing="1",
+                align_items="start",
             ),
         ),
         rx.box(
@@ -221,8 +231,9 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
     )
 
 
-def change_fields(state: Any, upload_id: str) -> rx.Component:
-    """Description and photos of a part, on a waiting or a made Clip."""
+def change_fields(state: Any, upload_id: str, note: str = "") -> rx.Component:
+    """Description and photos of a part, on a waiting or a made Clip. `note`: a line under
+    the description."""
     return rx.vstack(
         rx.el.label(
             review_vm.DESCRIPTION_LABEL,
@@ -239,6 +250,7 @@ def change_fields(state: Any, upload_id: str) -> rx.Component:
             rows="3",
             width="100%",
         ),
+        *([rx.text(note, size="2")] if note else []),
         rx.text(review_vm.PHOTOS_LABEL, size="2", weight="medium", id=_PHOTOS_LABEL_ID),
         rx.cond(
             state.photos.length() > 0,

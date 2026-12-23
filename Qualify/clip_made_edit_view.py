@@ -38,6 +38,8 @@ S = ClipMadeEditState
 _WHY_ID = "q-made-trim-save-why"
 _REDO_WHY_ID = "q-made-redo-why"
 _REDO_COST_ID = "q-made-redo-cost"
+_REDO_QUESTION_ID = "q-made-redo-question"
+_LIST_TITLE_ID = "q-made-redo-list-title"
 
 
 def _current() -> rx.Var:
@@ -167,22 +169,28 @@ def _redo_panel() -> rx.Component:
     off = (reason != "") | S.saving
     return rx.vstack(
         rx.heading(parts_vm.REDO_LABEL, as_="h4", size="3", id=REDO_TITLE_ID, tab_index=-1),
+        rx.text(parts_vm.REDO_ONLY_THIS, size="2"),
         rx.cond(
             S.panel_can_redo & S.panel_can_mode,
-            rx.flex(
-                _tab(parts_vm.CHANGE, parts_vm.REDO_TAB_WORDS),
-                _tab(parts_vm.CHANGE_MODE, review_vm.QUESTION),
-                role="group",
-                aria_label=parts_vm.REDO_TABS_LABEL,
-                spacing="2",
-                wrap="wrap",
+            rx.vstack(
+                rx.text(parts_vm.REDO_QUESTION, size="2", weight="medium", id=_REDO_QUESTION_ID),
+                rx.flex(
+                    _tab(parts_vm.CHANGE, parts_vm.REDO_TAB_WORDS),
+                    _tab(parts_vm.CHANGE_MODE, review_vm.QUESTION),
+                    role="group",
+                    aria_labelledby=_REDO_QUESTION_ID,
+                    spacing="2",
+                    wrap="wrap",
+                ),
+                spacing="1",
+                align_items="start",
             ),
         ),
         rx.cond(
             changing,
-            change_fields(S, "q-made-redo-upload"),
+            change_fields(S, "q-made-redo-upload", note=parts_vm.REDO_SAME_WORDS),
             rx.vstack(
-                rx.text(parts_vm.REDO_MODE_NOTE, size="2"),
+                rx.text(S.mode_note, size="2"),
                 rx.vstack(
                     rx.foreach(S.modes, lambda option: mode_option(S, option)),
                     role="group",
@@ -196,12 +204,8 @@ def _redo_panel() -> rx.Component:
             ),
         ),
         rx.cond(S.panel_trim_note != "", rx.text(S.panel_trim_note, size="2")),
-        rx.box(
-            # with no vista previa left the cost line IS the reason under the button: once
-            rx.cond(~S.no_previews, rx.text(S.cost_line, size="2")),
-            rx.text(S.counts_line, size="2"),
-            id=_REDO_COST_ID,
-        ),
+        # with no vista previa left the cost line IS the reason under the button: once
+        rx.box(rx.cond(~S.no_previews, rx.text(S.cost_line, size="2")), id=_REDO_COST_ID),
         rx.flex(
             rx.button(
                 parts_vm.CANCEL,
@@ -279,9 +283,14 @@ def _redo_part(row: rx.Var) -> rx.Component:
 
 def _redo_list() -> rx.Component:
     listed: Any = rx.vstack(
-        rx.foreach(S.redo_rows, _redo_part),
-        role="list",
-        aria_label=parts_vm.LIST_LABEL,
+        rx.heading(parts_vm.LIST_LABEL, as_="h2", size="3", id=_LIST_TITLE_ID),
+        rx.vstack(
+            rx.foreach(S.redo_rows, _redo_part),
+            role="list",
+            aria_labelledby=_LIST_TITLE_ID,
+            spacing="2",
+            width="100%",
+        ),
         spacing="2",
         width="100%",
         class_name="q-clip-parts",

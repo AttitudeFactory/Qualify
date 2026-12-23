@@ -17,7 +17,7 @@ import reflex as rx
 from qualify_creative.schemas import CLIP_MAX_IMAGES
 
 from . import clip_parts_wait_vm as vm
-from . import part_editor_vm, photo_upload_vm
+from . import photo_upload_vm
 from .creative_provider import ClipPartFields, clip_part_photo_url
 from .part_review_vm import PHOTO_ARIA, photos_to_send
 from .upload_images import (
@@ -34,29 +34,34 @@ logger = logging.getLogger(__name__)
 
 
 async def store_part_photos(
-    tenant_id: UUID, files: list[rx.UploadFile]
+    tenant_id: UUID, files: list[rx.UploadFile], room: int
 ) -> tuple[list[tuple[str, str]], str]:
-    """Store photos as «Subir» does (checked, converted, downscaled) under the business's
-    folder: `([(key, name)], "")`, or `([], why)` — all or nothing."""
+    """Store the first `room` photos as «Subir» does (checked, converted, downscaled)
+    under the business's folder: `([(key, name)], "")`, or `([], why)` — all or nothing.
+    Every file of the choice is checked first: the browser refuses none."""
     from .creative_state import _photo_size_problem  # noqa: PLC0415 — the same size check
 
+    def bad(why: str) -> tuple[list[tuple[str, str]], str]:
+        return [], f"{why} {vm.NONE_ADDED}" if len(files) > 1 else why
+
+    names = [safe_upload_name(upload.name or "imagen") for upload in files]
+    for upload, name in zip(files, names, strict=True):
+        if not is_photo_name(name):
+            return bad(f"«{name}» {photo_upload_vm.WRONG_TYPE_TEXT}")
+        problem = _photo_size_problem(upload, name)
+        if problem:
+            return bad(problem)
     saved: list[tuple[str, str]] = []
-    for upload in files:
-        name = safe_upload_name(upload.name or "imagen")
+    for upload, name in zip(files[:room], names, strict=False):
         try:
-            if not is_photo_name(name):
-                return [], f"«{name}» {photo_upload_vm.WRONG_TYPE_TEXT}"
-            problem = _photo_size_problem(upload, name)
-            if problem:
-                return [], problem
             upload.file.seek(0)
             photo = await normalize_photo_when_free(upload.file, name)
             name = photo.name
             saved.append((await save_upload_bytes(tenant_id, photo.data, name), name))
         except PhotoUnreadable:
-            return [], photo_upload_vm.UNREADABLE_TEXT.format(name=name)
+            return bad(photo_upload_vm.UNREADABLE_TEXT.format(name=name))
         except PhotoTooBig:
-            return [], photo_upload_vm.TOO_BIG_PIXELS_TEXT
+            return bad(photo_upload_vm.TOO_BIG_PIXELS_TEXT)
         except PhotoBusy:
             return [], photo_upload_vm.BUSY_TEXT
         except UploadNotKept as exc:
@@ -79,6 +84,8 @@ class PartPanelMixin(rx.State, mixin=True):
     #: A photo is on its way up: the final button waits for it.
     uploading: bool = False
     photo_error: str = ""
+    #: What the upload's live region says.
+    photo_status: str = ""
     _initial: list[str] = []
     _all_keys: list[str] = []
     _initial_description: str = ""
@@ -97,6 +104,7 @@ class PartPanelMixin(rx.State, mixin=True):
         self.chosen_mode = ""
         self.uploading = False
         self.photo_error = ""
+        self.photo_status = ""
         self._initial = []
         self._all_keys = []
         self._initial_description = ""
@@ -140,7 +148,7 @@ class PartPanelMixin(rx.State, mixin=True):
         if key in self.selected:
             self.selected = [k for k in self.selected if k != key]
         elif self._photo_room() <= 0:
-            self.photo_error = part_editor_vm.media_limit_text("image")
+            self.photo_error = vm.NO_ROOM_TEXT
         else:
             self.selected = [*self.selected, key]
 
@@ -157,13 +165,19 @@ class PartPanelMixin(rx.State, mixin=True):
         if self.panel_part:
             self.uploading = True
             self.photo_error = ""
+            self.photo_status = vm.UPLOADING_TEXT
             self._upload_for = self._panel_seq
 
     @rx.event
-    def reject_photos(self, rejected: list[dict[str, Any]]) -> None:
-        """What the browser refused (another type, too heavy)."""
+    def stop_upload(self) -> None:
+        """«Dejar de subir» (the browser aborts the request beside this): what arrives of
+        it anyway is left out. What he wrote stays."""
+        self._upload_for = -1
+        self._end_upload()
+
+    def _end_upload(self, status: str = "") -> None:
         self.uploading = False
-        self.photo_error = photo_upload_vm.rejection_text(rejected)
+        self.photo_status = status
 
     @rx.event
     async def upload_photos(self, files: list[rx.UploadFile]) -> None:
@@ -173,20 +187,20 @@ class PartPanelMixin(rx.State, mixin=True):
         seq, piece = self._panel_seq, self.draft_id
         room = self._photo_room()
         if not files or room <= 0:
-            self.uploading = False
+            self._end_upload()
             if files:
-                self.photo_error = part_editor_vm.media_limit_text("image")
+                self.photo_error = vm.NO_ROOM_TEXT
             return
         tenant_id = await self._tenant()
         if tenant_id is None:
-            self.uploading = False
+            self._end_upload()
             self.photo_error = vm.UPLOAD_FAILED_TEXT
             return
-        saved, error = await store_part_photos(tenant_id, files[:room])
+        saved, error = await store_part_photos(tenant_id, files, room)
         urls = [clip_part_photo_url(tenant_id, key) for key, _ in saved]
         if self._panel_seq != seq or self.draft_id != piece:
             return  # another panel or piece is on screen now
-        self.uploading = False
+        self._end_upload(vm.PHOTO_ADDED if saved else "")
         first = len(self.photos) + 1
         self.photos = [
             *self.photos,
@@ -196,4 +210,7 @@ class PartPanelMixin(rx.State, mixin=True):
             ),
         ]
         self.selected = [*self.selected, *(key for key, _ in saved)]
-        self.photo_error = error or (vm.SOME_DID_NOT_FIT_TEXT if len(files) > room else "")
+        left_out = len(files) > room and not error
+        self.photo_error = error or (
+            vm.SOME_DID_NOT_FIT_TEXT.format(k=len(saved), n=len(files)) if left_out else ""
+        )
