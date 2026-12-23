@@ -30,6 +30,7 @@ completo probado en local a ancho de teléfono.
 | 2026-12-23 | m-25042555, pregunta `encaje-frases-v1` (ENCAJE-001: 16 llamadas, 73 frases; pierde 2 de 47 buenas, deja pasar 1 de 26 trampas, que otra regla ya rechaza) | 0,005 | 3,82 |
 | 2026-12-23 | m-25042555, **prueba final del generador** (4 negocios no vistos, 16 propuestas, **16 válidas**, 0 diseños repetidos, 101–110 s; US$0,253 por ronda de media) | 1,013 | 4,83 |
 | 2026-12-23 | m-25042555, ENCAJE-002 (frases de otros rubros: 0 de 60 trampas pasan; se pierden 20 de 60 buenas, meta 15) | 0,020 | 4,85 |
+| 2026-12-23 | m-25042550, examen de textos sobre la unión, **paso 1** (etiquetas y revisor; advertencias 10/10, órdenes 10/10, datos 8/8, consejos 9/10; revisor 0/31 sin detectar) | 0,234 | 5,08 |
 
 Presupuesto previsto: RECORTE-004 US$1 (gastó 0,81) · SISVIS-003 US$1,50 (gastó 0,74) · RECORTE-005 US$1,20 (gastó 0,79) · m-25042550 US$1 · m-25042555 US$2 ·
 primera ronda del encendido ~US$2 (producción, 2026-12-22: 13 negocios, 5 con logo; 20 fotos de
@@ -245,3 +246,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **Revisión de `f929b572`: PR NO, segunda vez** («Calle 10 # 20-30» = «Calle 10 20-30»; un teléfono «+» incompleto se une con la hora). Cambio de enfoque: se quita la regla de teléfonos, todo signo cuenta salvo una lista cerrada, y las igualdades aceptadas quedan en una sola tabla con prueba por fila y prueba aleatoria amplia. Construye `aed518f61c30221b6`; luego `a21cb2ccb993c4e21`. Peticiones a los modelos sin cambios (confirmado por la revisión): el primer paso pagado sigue siendo válido.
 
 **Comparación rehecha con lista cerrada: `bbbdcf3f` en el PR #1068.** Prueba amplia: 3.206 igualdades falsas en la versión anterior, 0 de 98.090 en la nueva (dato del constructor). En revisión (`a21cb2ccb993c4e21`), también por si ahora alguna frase normal falla siempre y repite intentos pagados.
+
+**05:35 · Paso 1 del examen: US$0,2335; total US$5,08 de 15.** Límites A–G: C–G pasan en código (C sin margen, 1 de 1); A y B esperan la lectura a ciegas (`aa36d2733845a0d7e`). **Defecto que bloquea el encendido:** con una advertencia que no cupo, el revisor llama «invitacion» a 9 de 12 afirmaciones y 6 saldrían sin ella (`…/m-25042550-paso-1.md`). Decidido: ahí ningún modelo juzga; solo nombre, precio, frases enteras del dueño y lista cerrada de invitaciones neutras, sin intentos pagados nuevos. Construye `a854e8631fe6e6fbb` en `fix/m-25042550-invitaciones-con-advertencia` (PR aparte, después del #1068). `adc5ce35a3cf824e3` escribe la recalificación gratuita.
