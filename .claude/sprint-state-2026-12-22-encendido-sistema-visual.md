@@ -277,3 +277,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **06:15 · Recalificación sobre `740eb21c`** (`cf3fdbb0`; `…/m-25042550-paso-1-repuntuado.md`): 26 de 27 ideas iguales, solo cambia L12; 0 de 12 afirmaciones sin su advertencia; el revisor sigue pasando. Repetición de L12: US$0,0161. **Total US$5,10.** Costo conocido: junto a una advertencia que no cupo, las invitaciones de verdad salen en 44–52 de 208 casos (antes 104). Lecturas a ciegas en marcha: `relectura` (`aa36d2733845a0d7e`) y `lectura-2` (lector nuevo que no conoce la regla).
 
 **Relectura a ciegas (`aa36d2733845a0d7e`, 4 filas): 0 marcas.** L12 sale entera y separada por comas; el límite B queda en 0 sobre `740eb21c`. Falta `lectura-2` (A2).
+
+**Segunda lectura a ciegas (A2, lector nuevo): marcó L22 y L23, las dos escenas impresas, y ninguna fila normal. A2 NO pasa.** Mi juicio de «sin daño» quedó desmentido. El límite no se toca; cambia la app: de una frase que mezcla escena y dato se imprime solo el dato, o se deja fuera con aviso. Diseña y construye `a854e8631fe6e6fbb` en la misma rama, después de los cuatro puntos de la revisión.
