@@ -458,6 +458,10 @@ def _menu_step() -> rx.Component:
         rx.text(S.total_text, size="2", weight="medium"),
         _unpriced(),
         _error(),
+        rx.cond(
+            S.gallery_needed,
+            button_link(vm.GO_TO_GALLERY, href=vm.catalog_href(), variant="soft", **_BIG),
+        ),
     )
 
 
@@ -493,7 +497,7 @@ def _two_steps() -> rx.Component:
             step=S.step,
             on_primary=rx.cond(first, S.next_step, S.submit),
             on_back=S.back_step,
-            primary_disabled=S.reason != "",
+            primary_disabled=(S.reason != "") | S.arming,
             primary_busy=S.creating,
             reason=S.reason,
         ),

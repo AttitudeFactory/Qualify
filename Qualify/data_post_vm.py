@@ -128,6 +128,8 @@ WHICH_INSTAGRAM = "Instagram · ¿Cuál quieres mostrar?"
 CHOOSE_NUMBER = "Elige qué número mostrar."
 CHOOSE_ACCOUNT = "Elige qué cuenta mostrar."
 MARK_ONE = "Marca al menos uno."
+#: how long «Crear» ignores presses after «Siguiente» painted step 2
+ARM_MILLISECONDS = 600
 WEBSITE_CHANGED = "Tu página web cambió. Elige de nuevo si quieres mostrarla."
 CONNECT_WHATSAPP = "Conectar mi WhatsApp"
 CONNECT_INSTAGRAM = "Conectar mi Instagram"
@@ -145,6 +147,11 @@ MARK_ALL = "Marcar todas"
 CLEAR_ALL = "Quitar todas"
 MARK_CATEGORY = "Marca al menos una categoría."
 TOO_MANY = "Son demasiados productos para una sola publicación. Quita alguna categoría."
+#: The only category marked, of several: choosing fewer is no way out.
+TOO_MANY_IN_ONE = (
+    "La categoría que marcaste tiene demasiados productos para una sola publicación. En "
+    "«Galería», deja menos productos en ella o divídela en dos."
+)
 MENU_TOO_LONG = (
     "Son demasiados productos para una sola publicación. Elige menos categorías y vuelve a crearla."
 )
@@ -376,7 +383,10 @@ def menu_reason(choice: Choice, snap: Snapshot) -> str:
     products = chosen_products(choice, snap)
     if not products:
         return MARK_CATEGORY
-    return TOO_MANY if pages_of(products, snap.home_currency) > MAX_PAGES else ""
+    if pages_of(products, snap.home_currency) <= MAX_PAGES:
+        return ""
+    alone = len(choice.categories) == 1 and len(categories_of(snap.products)) > 1
+    return TOO_MANY_IN_ONE if alone else TOO_MANY
 
 
 def _plain_spaces(text: str) -> str:

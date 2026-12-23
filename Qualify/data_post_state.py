@@ -42,6 +42,7 @@ _STALE_SCREEN = (
     "no_contact",
     "no_products",
     "contact_gone",
+    "menu_too_long",  # the count on screen must be today's
 )
 #: Those, and the one the owner settles by choosing again, are answered in step 1.
 _STEP_ONE = ("contact_gone", "no_products", "menu_too_long")
@@ -81,6 +82,8 @@ class DataPostState(rx.State):
     #: and the menu's "categories"; `pending`: what was taken away, to be answered again
     _answered: list[str] = []
     pending: list[str] = []
+    #: step 2 has just appeared under the finger: «Crear» does not take presses yet
+    arming: bool = False
 
     # -- what is shown -------------------------------------------------------------------
 
@@ -251,12 +254,24 @@ class DataPostState(rx.State):
     def error_text(self) -> str:
         if not self.error_code:
             return ""
+        if self._one_marked_too_long():
+            return vm.TOO_MANY_IN_ONE
         return vm.error_text(self.error_code, self._error_name, one_category=not self.two_steps)
+
+    def _one_marked_too_long(self) -> bool:
+        return self.error_code == "menu_too_long" and self.two_steps and len(self.categories) == 1
+
+    @rx.var
+    def gallery_needed(self) -> bool:
+        """The reason under «Siguiente» is settled in Galería, and no message offers it."""
+        return self.reason == vm.TOO_MANY_IN_ONE and not self.error_code
 
     @rx.var
     def error_actions(self) -> list[vm.Action]:
         if not self.error_code:
             return []
+        if self._one_marked_too_long():
+            return [vm.Action(vm.GO_TO_GALLERY, href=vm.catalog_href())]
         actions = vm.error_actions(self.error_code, self.datum, one_category=not self.two_steps)
         if self.two_steps and self.step == 1:  # there already
             return [a for a in actions if a.event != "choose"]
@@ -383,7 +398,7 @@ class DataPostState(rx.State):
                 back = asked == 2 and self.step == 1
             else:
                 self._visit, self.step = uuid4().hex, 1
-                self.loaded = self.creating = self.slow = False
+                self.loaded = self.creating = self.slow = self.arming = False
                 self.stories, self.error_code, self._snap = [], "", None
                 self._stale = StalePieces()
             visit = self._visit
@@ -450,7 +465,7 @@ class DataPostState(rx.State):
     @rx.event
     def leave_page(self) -> None:
         self._visit = uuid4().hex
-        self.loaded = self.creating = self.slow = False
+        self.loaded = self.creating = self.slow = self.arming = False
         self._snap = None
         self.stories, self.error_code = [], ""
 
@@ -519,6 +534,17 @@ class DataPostState(rx.State):
     def next_step(self) -> list[rx.event.EventSpec] | None:
         if not self.two_steps or self.reason:
             return None
+        forward = self._to_second_step()
+        self.arming = True
+        # counted from when the phone has painted step 2, whatever the connection
+        wait = f"new Promise(done => setTimeout(() => done(1), {vm.ARM_MILLISECONDS}))"
+        return [*forward, rx.call_script(wait, callback=DataPostState.arm_create)]
+
+    @rx.event
+    def arm_create(self, _done: int = 1) -> None:
+        self.arming = False
+
+    def _to_second_step(self) -> list[rx.event.EventSpec]:
         self._accept_shown()
         self.step = 2
         url = f"{vm.screen_path(self.datum)}?paso=2"
@@ -557,6 +583,7 @@ class DataPostState(rx.State):
             # what is on screen must be this business's
             if (
                 self.creating
+                or self.arming
                 or snap is None
                 or not snap.styled
                 or self._chosen_for != f"{tenant_id}/{self.datum}"
@@ -640,8 +667,9 @@ class DataPostState(rx.State):
         """The button under an error that is not a link."""
         if name == "retry":
             if self.two_steps and self.step == 1:  # «Crear» lives in step 2
-                forward = self.next_step()
-                return [*forward, DataPostState.submit] if forward else None
+                if self.reason:
+                    return None
+                return [*self._to_second_step(), DataPostState.submit]
             return DataPostState.submit
         if name == "choose":
             return self._to_first_step()

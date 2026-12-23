@@ -112,6 +112,8 @@ async def _enter(state: DataPostState, path: str = "", document: str = "d") -> l
 
 
 async def _create(state: DataPostState) -> list[Any]:
+    """A press on «Crear» made once step 2 takes presses."""
+    DataPostState.arm_create.fn(state)
     return await _run(DataPostState.submit.fn(state))
 
 
@@ -592,6 +594,8 @@ _TWO_STEPS = ("contact", "menu")
 _DATA = ("hours", "location", "payments", "contact", "menu", "menu1")  # menu1: one category
 _HAPPENINGS = (
     "created",
+    "double_press",  # «Siguiente» twice, quickly
+    "grown",  # the only marked category no longer fits
     "refused",
     "crashed",
     "vanished",
@@ -686,6 +690,8 @@ async def _retry_works(state: DataPostState, fake: _Fake) -> None:
         for datum in _DATA
         for step in ((1, 2) if datum in _TWO_STEPS else (1,))
         for happening in _HAPPENINGS
+        if (happening != "double_press" or (datum in _TWO_STEPS and step == 1))
+        and (happening != "grown" or datum == "menu")
     ],
 )
 async def test_every_datum_step_and_happening(
@@ -716,6 +722,23 @@ async def test_every_datum_step_and_happening(
     if happening == "created":
         await _press_create(state, path)
         assert len(fake.made) == 1 and not state.error_text
+    elif happening == "double_press":
+        DataPostState.next_step.fn(state)
+        await _run(DataPostState.submit.fn(state))  # the second press lands on «Crear»
+        assert fake.made == [] and state.arming
+        await _create(state)
+        assert len(fake.made) == 1
+    elif happening == "grown":
+        wrong = True
+        if step == 1:
+            DataPostState.next_step.fn(state)
+        many = tuple(_product("Platos", f"Plato {n}") for n in range(30))
+        fake.snaps[_T] = _snap(products=(*many, _product("Bebidas", "Jugo")))
+        fake.result = Unavailable("menu_too_long")
+        await _press_create(state, path)
+        assert state.step == 1 and state.total_text == "30 productos"
+        assert state.error_text == vm.TOO_MANY_IN_ONE
+        assert [a.label for a in state.error_actions] == [vm.GO_TO_GALLERY]
     elif happening in ("refused", "crashed"):
         wrong = True
         if happening == "refused":
@@ -772,3 +795,19 @@ async def test_every_datum_step_and_happening(
 
     _check(state, datum, wrong=wrong, answered=answered)
     await _retry_works(state, fake)
+
+
+async def test_one_marked_category_past_the_screens_own_limit_leads_to_galeria(
+    fake: _Fake,
+) -> None:
+    many = tuple(_product("Platos", f"Plato {n}") for n in range(500))
+    fake.snaps[_T] = _snap(products=(*many, _product("Bebidas", "Jugo")))
+    state = _new()
+    await _enter(state, "/menu")
+    DataPostState.toggle_category.fn(state, "Bebidas")
+    assert state.reason == vm.TOO_MANY_IN_ONE and state.gallery_needed
+
+
+def test_crear_waits_before_it_takes_a_press() -> None:
+    page = str(data_post_page._two_steps())
+    assert "arming" in page
