@@ -24,6 +24,7 @@ from .test_brand_style_ways_in import NOTICE, TOAST, _create
 
 pytestmark = _with_style
 PHONE = {"width": 375, "height": 812}
+STILL = "Tu estilo de ahora sigue en uso hasta que elijas otra."
 
 
 def test_the_earlier_options_come_back_without_rounds(app_server: str, signed_up_page) -> None:  # noqa: ANN001
@@ -71,6 +72,9 @@ def test_the_earlier_options_come_back_without_rounds(app_server: str, signed_up
     visit(page, app_server + ROUTE)
     expect(page.get_by_role("heading", name="Las que te gustaron")).to_be_visible()
     expect(fold).to_have_text("Ver las anteriores (7)")
+    expect(page.get_by_role("heading", name="Las más nuevas", exact=True)).to_be_visible()
+    # the one in use is folded: the page says it all the same
+    expect(page.get_by_text(STILL)).to_be_visible()
     fold.click()
     expect(earlier.last.get_by_text("En uso")).to_be_visible()
 
@@ -115,14 +119,13 @@ def test_a_loaded_style_asks_for_options_and_comes_back(
     expect(page.get_by_text(TOAST)).to_have_count(0)
     expect(page.locator(NOTICE)).to_have_count(0)
     page.locator(".q-step-head").get_by_text("Inicio").click()
-    expect(page.get_by_text(TOAST)).to_be_visible(timeout=20_000)
+    expect(page.get_by_text(f"{TOAST} Míralas en Tu marca.")).to_be_visible(timeout=20_000)
     expect(page.get_by_text("de estilo listas para elegir")).to_have_count(0)
 
     visit(page, app_server + ROUTE)
     expect(_options(page)).to_have_count(4)
-    expect(
-        page.get_by_text("Tu estilo de ahora sigue en uso hasta que elijas otra.")
-    ).to_be_visible()
+    expect(page.get_by_text(STILL)).to_be_visible()
+    expect(page.get_by_role("heading", name="Las más nuevas")).to_have_count(0)
     _options(page).first.click()
     page.get_by_role("button", name="Elegir este estilo").click()
     dialog = page.get_by_role("alertdialog", name="¿Cambiar a este estilo?")
