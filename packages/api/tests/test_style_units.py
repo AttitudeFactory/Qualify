@@ -7,6 +7,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import sys
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -828,8 +829,19 @@ WHOLE = [
     ("Abre 8 a. m. - 5 p. m.", ["Abre 8a.m.–5p.m., ven"], True),
     ("Llama al 300.123.4567", ["Llama al 3001234567"], True),
     ("Vale 15 mil", ["Vale 15 | mil"], True),
+    ("Cobramos domicilio", ["No|cobramos domicilio"], False),
+    ("Abrimos hoy", ["No | abrimos hoy"], False),
+    ("Llama al +57 300 123 4567", ["Llama al +57 300-123-4567"], True),
+    ("Llama al +57 300 123 4567", ["Llama al (+57) 300.123.4567"], True),
+    ("Lleva 1 kg", ["Lleva 1kg"], True),
+    ("Lleva 1kg - 2kg", ["Lleva 1 kg-2 kg"], True),
+    ("Vale Bs. 120", ["Vale Bs.120"], True),
+    ("Vale Bs 120", ["Vale 120 Bs."], True),
+    ("Vale 120", ["Vale Bs. 120"], True),
+    ("Vale Bs. 120", ["Vale $120"], False),
+    ("Lleva 1", ["Lleva 1 kg"], False),
     ("No abrimos hoy", ["No | abrimos hoy"], True),
-    ("Abrimos hoy", ["Hoy no | Abrimos hoy"], True),
+    ("Abrimos hoy", ["Hoy no | Abrimos hoy"], False),
 ]
 
 
@@ -841,12 +853,15 @@ def test_a_sentence_is_printed_only_whole_in_one_text(
 
 
 @pytest.mark.parametrize(("sentence", "texts", "whole"), WHOLE)
-def test_the_exam_counts_printed_the_same(sentence: str, texts: list[str], whole: bool) -> None:
+def test_the_exam_counts_printed_the_same(
+    sentence: str, texts: list[str], whole: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = Path(__file__).parents[1] / "evals" / "capa_estilo" / "ideas.py"
     if not path.exists():
         pytest.skip("the exam's ideas are not on this branch yet")
     spec = importlib.util.spec_from_file_location("eval_capa_estilo_ideas", path)
     exam = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, exam)  # its dataclasses look themselves up
     spec.loader.exec_module(exam)
     assert exam.is_whole(sentence, texts) is whole
 

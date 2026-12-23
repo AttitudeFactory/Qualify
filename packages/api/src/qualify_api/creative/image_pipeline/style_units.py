@@ -124,19 +124,29 @@ _NUMBER_SIGN = re.compile(r"(?:№|\b[Nn]\.? ?[º°]\.?|\bNo\.)\s*(?=\d)")
 #: «a. m.» and «a.m.», with the full stop of a sentence that they also close, or without it
 _HALF_DAY_END = re.compile(r"(?<![^\W\d_])([apAP])\. ?[mM]\.(?=\s+[A-ZÁÉÍÓÚÑ¿¡]|\s*$)")
 _HALF_DAY = re.compile(r"(?<![^\W\d_])([ap])\. ?m\b\.?", re.IGNORECASE)
+#: the measures that may be written joined to their figure («1 kg», «1kg»)
+_UNITS = "kg|g|gr|mg|l|lt|ml|cl|km|m|cm|mm|oz|lb|h|min|k"
 #: What is written apart and is one figure with its neighbour: its signs, «2 x 1», a range with any
-#: dash, and «mil», «millón», «millones», «a. m.», «p. m.» after it
+#: dash, its unit, and «mil», «millón», «millones», «a. m.», «p. m.» after it
 _JOINED = (
+    (re.compile(r"(?<![^\W\d_])bs\.? ?(?=\d)"), "bs"),  # bolívares, a currency sign
+    (re.compile(r"(?<![\w.,])(\d[\d.,]*) ?bs\b"), r"bs\1"),
     (re.compile(r"\bus (?=\$)"), "us"),
     (re.compile(r"([$€£¥#]) (?=[-+]?\d)"), r"\1"),
     (re.compile(r"(?<=\d) (?=[%‰°]|[$€£¥](?! ?\d))"), ""),
     (re.compile(r"(?<=\d) ?[x×] ?(?=\d)"), "x"),
-    (re.compile(r"(?<=\d) (?:\x01 )?(?=(?:mil|millon|millones|am|pm)\b)"), ""),
-    (re.compile(r"(\d(?:[%°]|am|pm|mil)?) ?[-‐‑‒–—―−] ?(?=(?:us)?[$€£¥]?\d)"), r"\1-"),
+    (re.compile(rf"(?<=\d) (?:\x01 )?(?=(?:mil|millon|millones|am|pm|{_UNITS})\b)"), ""),
+    (
+        re.compile(rf"(\d(?:[%°]|am|pm|mil|{_UNITS})?) ?[-‐‑‒–—―−] ?(?=(?:bs|(?:us)?[$€£¥])?\d)"),
+        r"\1-",
+    ),
     (re.compile(r" [-‐‑‒–—―−]+ "), " \x02 "),  # any other dash between spaces is a break
 )
-_SPACED_NUMBER = re.compile(r"\+?\(?\d{1,4}\)?(?: \d{2,})+")
-_PHONE = re.compile(r"\+?[\d().-]+")
+#: a number as a phone is written, in groups parted by spaces, dashes, dots or brackets
+_PHONE = re.compile(
+    r"(?<![\w$€£¥#.,:/+-])\+?\(?\d+(?:(?:\)[ .-]?| ?\(|[ .-])\d{2,})*"
+    r"(?![\w%‰°$€£¥]|[,:/+-]\S|\.\d)"
+)
 #: where the reach of a «no» ends: a mark that closes a sentence or a colon (not that of «10:30»,
 #: which is inside its figure), a line break, and a dash between spaces or an emoji
 _LINE, _BREAK = "\x01", "\x02"
@@ -145,32 +155,32 @@ _ENDS = f".!?:{_LINE}{_BREAK}"
 _MARKS = ".,;:!?"
 
 
-def _phone(figure: str) -> str:
+def _phone(found: re.Match[str]) -> str:
     """A phone by its digits and its «+», however they are grouped."""
-    digits = re.sub(r"\D", "", figure)
-    amount = re.fullmatch(r"\d{1,3}(?:\.\d{3})+|\d+\.\d+", figure)  # «1.234.567»
-    if len(digits) < 7 or not _PHONE.fullmatch(figure) or amount:
-        return figure
-    return f"+{digits}" if figure.startswith("+") else digits
+    written = found[0]
+    digits = re.sub(r"\D", "", written)
+    amount = re.fullmatch(r"\d{1,3}(?:\.\d{3})+|\d+\.\d+", written)  # «1.234.567»
+    if len(digits) < 7 or amount:
+        return written
+    return f"+{digits}" if written.startswith(("+", "(+")) else digits
 
 
 def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
     """The words and figures of a text, before which of them the reach of a «no» ends, and before
     which there is a mark. A figure is the whole run without spaces that has a digit, its signs
     included."""
-    text = _NUMBER_SIGN.sub("nro ", text)
+    # «|» parts the two lines of a title, not two sentences
+    text = _NUMBER_SIGN.sub("nro ", text.replace("|", " "))
     text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
     text = "".join(
         f" {_BREAK} " if c != "°" and unicodedata.category(c) == "So" else c
         for c in text
         if c not in "\ufe0f\u200d"
     )
-    plain = f" {_LINE} ".join(map(normalise, re.split(r"[|\r\n]+", text)))
+    plain = f" {_LINE} ".join(map(normalise, re.split(r"[\r\n]+", text)))
     for joined, as_one in _JOINED:
         plain = joined.sub(as_one, plain)
-    plain = _SPACED_NUMBER.sub(
-        lambda m: m[0].replace(" ", "") if sum(map(str.isdigit, m[0])) >= 7 else m[0], plain
-    )
+    plain = _PHONE.sub(_phone, plain)
     words: list[str] = []
     ends: set[int] = set()
     marks: set[int] = set()
@@ -181,7 +191,7 @@ def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
             figure = run[len(lead) : len(run) - len(trail)]
             if figure[-1] in "$€£¥":  # the sign always before its figure
                 figure = figure[-1] + figure[:-1]
-            found = [*lead, _phone(figure), *trail]
+            found = [*lead, figure, *trail]
         else:
             found = re.findall(rf"[^\W\d_]+|[{_MARKS}{_LINE}{_BREAK}]", run)
         for token in found:
@@ -197,7 +207,7 @@ def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
 
 def _prints(there: str, said: str) -> bool:
     """A currency sign may be added to an amount that had none; nothing else changes."""
-    added = re.fullmatch(r"(?:us)?[$€£¥](\d.*)", there)
+    added = re.fullmatch(r"(?:(?:us)?[$€£¥]|bs)(\d.*)", there)
     return there == said or bool(added) and added[1] == said
 
 
