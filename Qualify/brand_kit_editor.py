@@ -1738,7 +1738,7 @@ def _return_banner() -> rx.Component:
                         variant="soft",
                         size="3",
                         min_height="44px",
-                        disabled=_loading(),
+                        disabled=_loading() | _load_failed(),
                         on_click=BrandEditState.open_and_show(BrandEditState.focus_section),
                     ),
                 ),

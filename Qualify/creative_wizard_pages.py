@@ -626,7 +626,7 @@ class BrandWizardState(rx.State):
             try:
                 saved = await asyncio.to_thread(load_saved, ids[0], ids[1])
             except SQLAlchemyError as exc:
-                logger.warning("brand kit assets unreadable: %s", type(exc).__name__)
+                logger.warning("brand kit assets unreadable: %s %s", type(exc).__name__, ids[:2])
                 return
             async with self:
                 stored = {f.key for f in saved.files if f.kind in ("logo", "logo_version")}
