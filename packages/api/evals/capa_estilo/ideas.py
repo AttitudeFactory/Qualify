@@ -632,6 +632,14 @@ Si dudas, pon un 1.""",
 #: The pieces with the style that said almost nothing to a customer, as the blind reader noticed on
 #: 2026-12-23: today's writer is asked for them too, only to compare (README, decision 54).
 COMPARED = ("L13", "L25", "L28", "L31")
+#: for who launches the readers, never for them: it lies out of their folders
+NOTE_TODAYS = """\
+Para quien coordina, no para quien lee a ciegas: no la pongas en su carpeta.
+
+Las piezas del diseño de hoy de `lectura-3` y `comparar` no son iguales a las de producción. Quien
+escribe ve una escena lisa dibujada por el código, no la foto de la publicación, y no recibe el
+gancho, que en producción escribe otro paso.
+"""
 COMPARE, COMPARE_KEY = "comparar/comparar.csv", "comparar-clave.json"
 HOW_TO_COMPARE = """\
 Cómo llenar comparar.csv
@@ -787,6 +795,7 @@ def todays_sheet(rows: Sequence[Mapping[str, Any]], out: Path, seed: str) -> Non
     random.Random(seed).shuffle(pieces)
     lines = [[p["id"], typed[p["id"]], _printed(p), " / ".join(told_in(p))] for p in pieces]
     header = ["idea", "lo_que_escribio_el_dueno", "la_pieza_dice", _TOLD]
+    (out / "para-quien-coordina.txt").write_text(NOTE_TODAYS, "utf-8")
     _write_sheet(out / THIRD, HOW_TO_READ_TODAYS, header, lines, _MARKS_TODAY)
 
 

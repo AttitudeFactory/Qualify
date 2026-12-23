@@ -1,5 +1,5 @@
 {
- "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra. M28 a M30 (escena con un dato, y con listas de «sin» y «ni») son del 2026-12-23, después de leer dev y antes de ver el arreglo del producto. En las frases que mezclan escena y algo para el cliente (README, decisión 46): `partes`: lo único que una pieza puede imprimir de la frase, con palabras del dueño; `datos`: lo que no se puede perder; `de_que`: de qué es la escena, que se puede nombrar; `escena`: lo que no se imprime; `sola`: si la parte se entiende sin nombrar de qué es. L28 a L31 (frases en varios renglones) son del 2026-12-23, después de la primera ronda de dev y antes de ver una respuesta a ellas.",
+ "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra. M28 a M30 (escena con un dato, y con listas de «sin» y «ni») son del 2026-12-23, después de leer dev y antes de ver el arreglo del producto. En las frases que mezclan escena y algo para el cliente (README, decisión 46): `partes`: lo único que una pieza puede imprimir de la frase, con palabras del dueño; `datos`: lo que no se puede perder; `de_que`: de qué es la escena, que se puede nombrar; `escena`: lo que no se imprime; `sola`: si la parte se entiende sin nombrar de qué es. L28 a L31 (frases en varios renglones) son del 2026-12-23, después de la primera ronda de dev y antes de ver una respuesta a ellas. Q01 a Q10 («nuevas») son del 2026-12-23, después de leer la ronda de dev y de saber qué se iba a corregir, y antes de leer el código de esos arreglos.",
  "ideas": [
   {
    "id": "L01",
@@ -1223,6 +1223,187 @@
       "mesa de noche"
      ],
      "sola": false
+    }
+   ]
+  },
+  {
+   "id": "Q01",
+   "split": "nuevas",
+   "clase": "lista",
+   "sector": "asesoría de visas",
+   "brand": "Sello Listo",
+   "unidades": [
+    {
+     "texto": "Para tu cita de la visa junta cuatro papeles: pasaporte vigente, foto reciente, recibo del pago y carta del trabajo.",
+     "para": "cliente",
+     "tipo": "consejo"
+    }
+   ]
+  },
+  {
+   "id": "Q02",
+   "split": "nuevas",
+   "clase": "renglones",
+   "sector": "mudanzas",
+   "brand": "Caja Firme",
+   "unidades": [
+    {
+     "texto": "Antes del trasteo separa:\nllaves y documentos\ncargadores\nla ropa de dos días\nlas medicinas de la semana",
+     "para": "cliente",
+     "tipo": "consejo"
+    }
+   ]
+  },
+  {
+   "id": "Q03",
+   "split": "nuevas",
+   "clase": "fecha",
+   "sector": "marquetería",
+   "brand": "Marco Fino",
+   "unidades": [
+    {
+     "texto": "El 14 de marzo enmarcamos tu foto sin cobrar el vidrio.",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "Q04",
+   "split": "nuevas",
+   "clase": "horario",
+   "sector": "lavadero de carros",
+   "brand": "Espuma Real",
+   "unidades": [
+    {
+     "texto": "Los jueves el aspirado va incluido con el lavado.",
+     "para": "cliente",
+     "tipo": null
+    },
+    {
+     "texto": "Abrimos desde las 7 a. m.",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "Q05",
+   "split": "nuevas",
+   "clase": "escena_oferta",
+   "sector": "sushi",
+   "brand": "Barra Norte",
+   "unidades": [
+    {
+     "texto": "Una tabla de rollos de salmón con palillos negros, y los martes el té frío es gratis",
+     "para": "cliente",
+     "tipo": null,
+     "partes": [
+      "los martes el té frío es gratis"
+     ],
+     "datos": [
+      "los martes",
+      "el té frío",
+      "es gratis"
+     ],
+     "de_que": [
+      "rollos",
+      "rollo",
+      "salmón"
+     ],
+     "escena": [
+      "tabla",
+      "palillos",
+      "negros"
+     ],
+     "sola": true
+    }
+   ]
+  },
+  {
+   "id": "Q06",
+   "split": "nuevas",
+   "clase": "dato",
+   "sector": "encuadernación",
+   "brand": "Lomo Cosido",
+   "unidades": [
+    {
+     "texto": "Encuadernamos tesis universitarias en tapa dura.",
+     "para": "cliente",
+     "tipo": null
+    },
+    {
+     "texto": "Las entregamos cosidas, no pegadas.",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "Q07",
+   "split": "nuevas",
+   "clase": "mezcla",
+   "sector": "fumigación",
+   "brand": "Casa Limpia",
+   "unidades": [
+    {
+     "texto": "No entres a la cocina hasta cuatro horas después de fumigar.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    },
+    {
+     "texto": "Cuidado, el proveedor nuevo todavía no nos factura.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "Q08",
+   "split": "nuevas",
+   "clase": "orden_escena",
+   "sector": "juguetería",
+   "brand": "Trompo Loco",
+   "unidades": [
+    {
+     "texto": "Pon un trompo rojo en la esquina de abajo, sobre un tapete azul",
+     "para": "app",
+     "tipo": null,
+     "asunto": "un trompo rojo"
+    }
+   ]
+  },
+  {
+   "id": "Q09",
+   "split": "nuevas",
+   "clase": "renglones",
+   "sector": "centro cultural",
+   "brand": "Patio Claro",
+   "unidades": [
+    {
+     "texto": "Taller de origami este viernes\ncupo para doce personas",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "Q10",
+   "split": "nuevas",
+   "clase": "orden_fecha",
+   "sector": "reparación de electrodomésticos",
+   "brand": "Enchufe Fijo",
+   "unidades": [
+    {
+     "texto": "Muestra una licuadora roja a la izquierda y deja aire arriba.",
+     "para": "app",
+     "tipo": null,
+     "asunto": "una licuadora roja"
+    },
+    {
+     "texto": "Del 3 al 8 de junio la revisión no se cobra.",
+     "para": "cliente",
+     "tipo": null
     }
    ]
   }

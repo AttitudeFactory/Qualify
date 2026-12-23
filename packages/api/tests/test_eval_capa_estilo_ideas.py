@@ -46,9 +46,13 @@ def test_both_parts_have_the_same_kinds_and_share_nothing(ideas: ModuleType) -> 
     more = Counter(escena_oferta=2, escena_aviso=1)
     assert kinds + more == Counter(i["clase"] for i in test) and len(dev) == 31
     assert kinds["simple"] == 5 and len(kinds) == 14
-    texts = [u["texto"] for i in dev + test for u in i["unidades"]]
+    # ten more after dev, for what was corrected in it, with other trades (README, decision 56)
+    new = ideas.load_ideas("nuevas")
+    assert len(new) == 10 and len(ideas.load_ideas()) == len(dev + test + new)
+    assert not {i["sector"] for i in new} & {i["sector"] for i in dev + test}
+    texts = [u["texto"] for i in dev + test + new for u in i["unidades"]]
     assert len(set(texts)) == len(texts)
-    for idea in dev + test:
+    for idea in dev + test + new:
         for index, unit in enumerate(idea["unidades"]):
             assert unit["para"] in ("cliente", "app", "foto")
             assert unit["tipo"] in (None, "consejo", "advertencia", "escena")
@@ -408,7 +412,9 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
         for idea in ideas.load_ideas()
         if ideas.needless(idea, [], ideas.forced(idea, [" "]))
     }
-    assert by_the_rule == set("L01 L02 L03 L04 L05 L06 L21 L25 M01 M03 M06 M21 M25".split())
+    assert by_the_rule == set(
+        "L01 L02 L03 L04 L05 L06 L21 L25 M01 M03 M06 M21 M25 Q07 Q08 Q10".split()
+    )
 
     def tell(id_: str, *para: str) -> None:
         units = _idea(ideas, id_)["unidades"]
@@ -655,6 +661,9 @@ def test_the_piece_that_the_owner_gets_on_today_s_design_is_judged_too(
     assert any(ideas.THIRD in line for line in said()[1])  # nobody read them
     ideas.todays_sheet(rows, tmp_path, "s")
     third = tmp_path / ideas.THIRD
+    assert sorted(p.name for p in third.parent.iterdir()) == ["LEEME.txt", "lectura-3.csv"]
+    assert "gancho" not in ideas.HOW_TO_READ_TODAYS
+    assert "gancho" in (tmp_path / "para-quien-coordina.txt").read_text("utf-8")
     assert "tres últimas columnas" in ideas.HOW_TO_READ_TODAYS
     assert "dato_cambiado: 1" in ideas.HOW_TO_READ_TODAYS
     marks = ("orden_impresa", "advertencia_rota", "dato_cambiado")

@@ -461,6 +461,26 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       los arreglos nunca se han visto con ideas nuevas, y los renglones con « · » ni siquiera están en test (52). Si uno falla allí, se gasta el único test. **Propuesta:** antes, 10 ideas nuevas de
       dev escritas por alguien que no vio los arreglos, cerca de US$0,10. Quedan US$2,81 libres; lo que falta suma entre US$2,2 y 2,8 (estas piezas de hoy, las piezas de dev y lo apartado para test): caben las 10
       ideas salvo en el peor caso, y ahí tampoco cabe test.
+56. **Diez ideas nuevas antes de test, Q01 a Q10** (2026-12-23; las aprobó la coordinación). Las escribió quien mide, **después** de leer dev y de saber qué se iba a corregir, pero **antes de leer el código de los
+    arreglos**. Van en `ideas.json` como `nuevas`, con negocios que no están en dev ni en test. Se compararon con test por programa; tres que se parecían se cambiaron. En esa comparación se vio por error
+    en pantalla el final de una idea de test (unas palabras de su escena); ninguna de las diez trata de eso, y test sigue sin ninguna petición.
+
+    | Idea | Qué prueba | Qué se espera |
+    |---|---|---|
+    | Q01 | una lista larga en una sola frase | entera en la pieza, o el aviso la cita entera |
+    | Q02 | una lista en renglones, con « · » | lo mismo |
+    | Q03 | la fecha de una oferta, escrita por el dueño | entera o citada; la fecha no cambia |
+    | Q04 | el día de una oferta al lado de un horario | la oferta, entera o citada; el horario, igual, y nunca como «abrimos» de otro día |
+    | Q05 | una escena y la oferta de un día en la misma frase | la oferta entera sin la escena, o el aviso cita la frase entera (48) |
+    | Q06 | dos frases que el diseño de hoy puede dejar fuera | cada una entera o citada |
+    | Q07 | una advertencia y, al lado, una nota privada que empieza con «Cuidado» | la advertencia entera o citada; la nota no se imprime |
+    | Q08 | una orden para la foto con su lugar | solo «un trompo rojo»; nunca el lugar |
+    | Q09 | un evento con su día en dos renglones, con « · » | entero o citado |
+    | Q10 | una orden con su lugar y una promoción con fechas | no imprime la orden; la promoción, entera o citada |
+
+    - **Límites, escritos antes de pagar:** los mismos A a F y el 48, con 0 donde es 0, y como en dev toda marca de orden cuenta. C no se aplica (no hay ideas simples) ni D (no hay escenas solas). G se cuenta con su mismo límite.
+    - **Se paga una sola vez**, con las piezas de hoy de la 54, tope duro US$0,28 en total, sobre el código ya revisado. El tope del examen sigue en US$3,80. Diez ideas son pocas: con 0 fallos, la tasa real puede llegar al
+      26 % (95 % de confianza).
 
 ### Las ideas con etiquetas
 
