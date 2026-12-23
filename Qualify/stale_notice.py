@@ -40,7 +40,7 @@ ROW_LABELS = {
     "payment": "Tus formas de pago",
     "contact": "Tu contacto",
     "website": "Tu página web",
-    "products": "Tus precios",
+    "products": "Tus productos",
 }
 SEVERAL_LABEL = "Varios datos"
 _BIG = {"size": "3", "min_height": T.TAP}
