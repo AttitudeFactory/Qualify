@@ -533,7 +533,13 @@ lo que sigue es *(nuestro)*.
   repelente»; tras dos puntos, coma o un signo que cierra, solo un espacio. Nunca un punto ni una
   mayúscula: «Nota:⏎no apto para niños⏎menores de 3 años» diría otra cosa. Para `says_whole`, esa coma y
   el salto son lo mismo. Cambia lo que se pide a los modelos solo si su texto tiene saltos de línea
-  (`style_unit_labels._in_one`). **Límite:** una línea cortada en «no» («Hoy no⏎abrimos») sale con coma.
+  (`style_line_breaks`). **Tras una palabra que no cierra una frase, el salto es solo un espacio:** «Hoy
+  no⏎abrimos» es «Hoy no abrimos» (lista cerrada: «no», «sin», «ni», «solo», «de», «para», «el», «más»…,
+  palabras enteras; «él», «tú» y «sí» no). «No» solo en su línea es una respuesta y lleva coma («¿Abren
+  hoy?⏎No⏎Mañana sí»). **Si se puede leer de dos formas con datos distintos, no se imprime** y el aviso lo
+  cita con sus saltos («Hoy no / abrimos mañana»): «no» antes de una mayúscula, de una línea vacía, de un
+  ítem o con dos momentos; «No⏎abrimos los lunes»; «Hoy tampoco⏎abrimos»; «Crema⏎sin⏎gluten»; «Lleva uno
+  más⏎gratis el domicilio». El dueño lo aclara escribiéndolo de una u otra forma.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
   advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
   de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia
@@ -572,7 +578,9 @@ lo que sigue es *(nuestro)*.
   modelos no coinciden, no se imprime: (c). De una frase que pudo escribir un modelo solo se avisa si le
   dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
   en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
-  y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador.
+  y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador. La
+  advertencia del producto y las frases del dueño van en **dos recuadros**, la advertencia primero
+  (`left_out_notices`, `DraftDetail.notes`).
   Si la pieza salió sin el estilo, basta ese aviso. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos

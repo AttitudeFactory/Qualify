@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from qualify_api.creative.image_pipeline.style_line_breaks import in_one, is_in_doubt
 from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in
 
 ADVICE, WARNING = "consejo", "advertencia"
@@ -57,7 +58,6 @@ _CLOSED = re.compile(r"[.!?…][\"»”)]*$")
 #: a text that ends in one of these has its own mark
 _ENDED = frozenset(".!?…:;,»”")
 #: after one of these a line break is only a space
-_MARKED = re.compile(r"[.!?…:;,][\"»”)]*$")
 #: what the template reads as markup. «<5 °C» is a measure: without its sign it would say something
 #: else, so it stays, and no text with it is printed
 _MARKUP = re.compile(r"[<>](?!\s*\d)|[\[\]{}|]|\*\*|__")
@@ -87,8 +87,9 @@ class Unit:
     #: of a scene: the sentence that it is a clause of, and its place there; "" when it is all of it
     whole: str = ""
     place: int = 0
-    #: of a scene: it has clauses, and there were too many units to label them apart
-    uncut: bool = False
+    #: never printed: one of its line breaks can be read in two ways, or it is of a scene, has
+    #: clauses and there were too many units to label them apart
+    closed: bool = False
 
 
 def without_tags(text: str) -> str:
@@ -117,36 +118,33 @@ def _join(before: str, after: str) -> str:
     return f"{before}{'' if ended else '.'} {after}"
 
 
-def _in_one(lines: Sequence[str]) -> str:
-    """The lines of one unit on one line. A line break is written «, », since without it two things
-    of a list would be one («una linterna repelente»), and only a space after a mark. Never a full
-    stop nor a capital: in «Nota:⏎no apto para niños⏎menores de 3 años» they change what it
-    says."""
-    text = lines[0]
-    for line in lines[1:]:
-        text = f"{text}{'' if _MARKED.search(text) else ','} {line}"
-    return text
-
-
 def sentences_in(text: str) -> list[str]:
     """A text in sentences. In doubt two are one: a line that does not end begins the next (a
-    heading and its items), and an item belongs with what is above it."""
-    out: list[list[str]] = []
+    heading and its items), and an item belongs with what is above it. One with a line break that
+    can be read in two ways keeps all of its own (`in_one`)."""
+    out: list[list[tuple[str, bool]]] = []
+    empty = False
     for raw in text.splitlines():
         bullet = bool(_BULLET.match(raw))
         line = without_markup(_BULLET.sub("", raw))
         if not line:
+            empty = True
             continue
         said = [line] if bullet else _sentences(line)
-        if out and (bullet or not _CLOSED.search(out[-1][-1])):
-            out[-1].append(said.pop(0))
-        out += [[one] for one in said]
-    return [_in_one(lines) for lines in out]
+        if out and (bullet or not _CLOSED.search(out[-1][-1][0])):
+            out[-1].append((said.pop(0), bullet or empty))
+        out += [[(one, False)] for one in said]
+        empty = False
+    return [in_one(lines) for lines in out]
+
+
+def _unit(text: str, typed: bool, sure: bool = True) -> Unit:
+    return Unit(text, typed, sure, closed=is_in_doubt(text))
 
 
 def _in_clauses(unit: Unit) -> list[Unit]:
     places = clauses_in(unit.text)
-    if len(places) == 1:
+    if len(places) == 1 or unit.closed:
         return [unit]
     return [
         replace(unit, text=unit.text[begin:end], whole=unit.text, place=i)
@@ -166,17 +164,19 @@ def units_of(
     description and of those of the products that it may be (`alike`), where each sentence is once
     and proves nothing. `scene`: what they typed describes the photo, so each clause of a sentence
     is a unit: one of them may be for the customer."""
-    said = [Unit(part, True) for text in typed for part in sentences_in(text)]
-    said += [Unit(part, True, False) for text in unsure for part in sentences_in(text)]
+    said = [_unit(part, True) for text in typed for part in sentences_in(text)]
+    said += [_unit(part, True, False) for text in unsure for part in sentences_in(text)]
     whole = said
     if scene:
         said = [clause for unit in whole for clause in _in_clauses(unit)]
-    said += [Unit(part, False) for part in sentences_in(description)]
+    said += [_unit(part, False) for part in sentences_in(description)]
     others = [part for text in alike for part in sentences_in(text)]
-    said += [Unit(part, False, False) for part in dict.fromkeys(others)]
+    said += [_unit(part, False, False) for part in dict.fromkeys(others)]
     if len(said) > MAX_UNITS and scene:
         cut = sum(1 for unit in said if unit.typed)
-        said = [replace(u, uncut=len(clauses_in(u.text)) > 1) for u in whole] + said[cut:]
+        said = [replace(u, closed=u.closed or len(clauses_in(u.text)) > 1) for u in whole] + said[
+            cut:
+        ]
     if len(said) <= MAX_UNITS:
         return tuple(said)
     rest = said[MAX_UNITS - 1 :]
@@ -189,7 +189,7 @@ def units_of(
             last,
             any(u.typed for u in rest),
             all(u.sure for u in rest),
-            uncut=any(u.uncut for u in rest),
+            closed=any(u.closed for u in rest),
         ),
     )
 

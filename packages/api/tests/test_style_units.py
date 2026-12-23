@@ -954,6 +954,11 @@ FACTS = (
     "Combo \"{} + {}\" de {}'' hoy",
     "❌ Domicilio a {} cuadras 🚭 desde las {}:{} hoy",
     "Abre {}:{} 😊\nVale $ {}.000\nSon {} hoy",
+    # a line that only goes on
+    "Hoy no\nhay {} cupos y son\n{} mesas",
+    "Cierra a las\n{}:{} y abre desde\n{} am hoy",
+    "Solo hay {} de\n{} panes sin\n{} g de azúcar",
+    "Trae más de\n{} kg o menos\nde {} hoy",
 )
 _MARKS_AND_PICTURES = ('"', "'", "”", "’", "″", "′", "''", "❌", "🚫", "😊", "\n")
 _SIGNS = r"(?:us\$|\$|β)"

@@ -132,7 +132,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     kept_reason,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK
-from qualify_api.creative.image_pipeline.style_units import MIXED, NOTHING
+from qualify_api.creative.image_pipeline.style_units import MIXED, NOTHING, TWO_WAYS
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
 from qualify_api.creative.topic_source import topic_words
@@ -191,6 +191,7 @@ _LEFT_FOR_GOOD = {
     style_layer.WARNING_LEFT_OUT: WARNING_LEFT_OUT,
     style_layer.NAME_WARNED: NAME_AND_WARNING,
     MIXED: WARNING_IN_SCENE,
+    TWO_WAYS: WARNING_LEFT_OUT,
     NOTHING: NOTHING_TO_TELL,
 }
 

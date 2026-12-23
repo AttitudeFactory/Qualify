@@ -67,6 +67,13 @@ from qualify_api.creative.image_pipeline.style_check import (
     stated_words,
     states_something,
 )
+from qualify_api.creative.image_pipeline.style_line_breaks import (
+    GOES_ON,
+    IS_OVER,
+    MARKED,
+    between,
+    is_in_doubt,
+)
 from qualify_api.creative.image_pipeline.style_scene_clauses import (
     adults_only,
     clauses_in,
@@ -102,10 +109,13 @@ _QUALITY = re.compile(
 )
 #: a clause that begins with one of them says how or where the scene is, not what it is of
 _BESIDE = _ABOUT | _PLACED | {"sin", "desde", "hacia", "tras"}
+#: where a sentence of a line ends
+_ENDED_BEFORE = re.compile(r"(?<=[.!?…])[\"»”)]*\s+")
 _POINTS = '.,;:!?¡¿«»"()'
 
 UNREAD = "the owner's sentences were not labelled by both models"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
+TWO_WAYS = "a warning of the owner's has a line break that can be read in two ways"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
 _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
@@ -258,13 +268,34 @@ def _picture(char: str) -> str:
     return f" {_BREAK} " if emoji else char
 
 
+def _with_its_breaks(text: str) -> str:
+    """A text where a line that only goes on is one with the next, and one that ends with no mark
+    has its comma (`style_line_breaks`)."""
+    if "\n" not in (text := "\n".join(text.splitlines())):
+        return text
+    lines = [part for part in re.split(r"(\n\s*)", text) if part.strip() or "\n" in part]
+    out = ""
+    for i, line in enumerate(lines):
+        if "\n" not in line or not out or i + 1 == len(lines):
+            out += line
+            continue
+        said, after = _ENDED_BEFORE.split(lines[i - 1].strip())[-1], lines[i + 1].strip()
+        apart = line.count("\n") > 1 or after[:2] in ("- ", "• ", "* ", "· ")
+        what = between(said, after, apart=apart)
+        if what == GOES_ON and not MARKED.search(said):
+            out += " "
+        else:
+            out += " ,\n" if what == IS_OVER else "\n"
+    return out
+
+
 def _printed(text: str) -> tuple[list[str], set[int], dict[int, set[str]], set[int]]:
     """What a text says, piece by piece: its words, its figures (the whole run without spaces that
     has a digit) and every other character not in `_DROPPED`; before which of them the reach of a
     «no» ends, before which there are marks or a line break, and before which a sentence or a line
     ends."""
     # «|» parts the two lines of a title, not two sentences
-    text = _NUMBER_SIGN.sub("nro ", text.replace("|", " "))
+    text = _NUMBER_SIGN.sub("nro ", _with_its_breaks(text.replace("|", " ")))
     text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
     text = "".join(map(_picture, _GESTURE.sub(r"\1", _measures(text))))
     plain = f" {_LINE} ".join(map(normalise, re.split(r"[\r\n]+", text)))
@@ -305,8 +336,8 @@ def _prints(there: str, said: str) -> bool:
 
 
 def _parted_alike(one: Set[str], other: Set[str]) -> bool:
-    """Whether two texts have a mark in the same place, or neither has. A line break counts as no
-    mark, and as the comma that it is printed as (`style_unit_labels`), but as no other one."""
+    """Whether two texts have a mark in the same place, or neither has. A line break that can be
+    read in two ways counts as no mark and as a comma, but as no other one."""
     return (
         bool(one - {_LINE}) == bool(other - {_LINE})
         or {_LINE} in (one, other)
@@ -379,6 +410,8 @@ class Group:
     for_us: bool = False
     #: both models agree on every clause, and the part for the customer says nothing alone
     mixed: bool = False
+    #: they agree that a customer may read it, and one of its line breaks can be read in two ways
+    two_ways: bool = False
 
     @property
     def of_another(self) -> bool:
@@ -434,6 +467,8 @@ class Reading:
         if self.unread:
             return UNREAD
         if closed := [g for g in mine if g.warns and not g.readable]:
+            if all(g.two_ways for g in closed):
+                return TWO_WAYS
             return MIXED if all(g.mixed for g in closed) else _WARNS
         told = any(g.readable or g.scene or g.says for g in mine)
         return None if told or not needs else NOTHING
@@ -782,7 +817,7 @@ def read_units(
         one = Group(
             parts=(unit.text,),
             typed=unit.typed,
-            readable=kinds <= set(FOR_CUSTOMERS) and not unit.uncut,
+            readable=kinds <= set(FOR_CUSTOMERS) and not unit.closed,
             copied=copied,
             warns=bool(kinds & _WARNS_OF),
             used=bool(writer[-1] and writer[-1][i].get("usa")),
@@ -791,6 +826,7 @@ def read_units(
             sure=unit.sure,
             scene=scene,
             for_us=len(kinds) == 1 and kinds <= {FOR_US, SCENE},
+            two_ways=kinds <= set(FOR_CUSTOMERS) and is_in_doubt(unit.text),
         )
         needs = any(label["depende"] for label in labels)
         found = [one]
@@ -871,6 +907,7 @@ __all__ = [
     "ACCEPTED",
     "MIXED",
     "NOTHING",
+    "TWO_WAYS",
     "UNREAD",
     "WARNED",
     "Group",

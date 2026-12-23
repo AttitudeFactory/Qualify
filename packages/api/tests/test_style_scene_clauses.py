@@ -199,7 +199,7 @@ def test_with_too_many_clauses_the_sentences_stay_whole_and_closed() -> None:
     """The cap of the labels is the same: a scene that does not fit in it prints no mixture."""
     many = " ".join(f"Una mesa número {n}, abrimos a las {n}." for n in range(1, MAX_UNITS))
     units = units_of([many], "", scene=True)
-    assert len(units) <= MAX_UNITS and all(u.uncut and not u.whole for u in units)
+    assert len(units) <= MAX_UNITS and all(u.closed and not u.whole for u in units)
     assert (
         _printed(read_units(units, *([[a_label()] * len(units)],), [a_label()] * len(units))) == []
     )

@@ -373,7 +373,7 @@ def test_with_no_title_left_the_owner_reads_the_notice_of_the_warning(monkeypatc
         ("No abrimos hoy\nMañana sí", "No abrimos hoy, Mañana sí"),
         ("Trae\n- una silla\n- agua (fría)\n- fruta", "Trae, una silla, agua (fría), fruta"),
         ("Al lavar:\nno uses cloro\nagua fría", "Al lavar: no uses cloro, agua fría"),
-        ("Hacemos tortas para\ncumpleaños", "Hacemos tortas para, cumpleaños"),
+        ("Hacemos tortas para\ncumpleaños", "Hacemos tortas para cumpleaños"),
         ("Pide «Pan»\nCafé (fresco)\nLeche", "Pide «Pan», Café (fresco), Leche"),
         ("pan\nleche", "pan, leche"),
     ],
@@ -389,10 +389,8 @@ def test_a_sentence_that_ends_in_its_line_stays_apart() -> None:
 
 def test_only_the_comma_of_a_line_break_is_the_same_as_it() -> None:
     says = style_layer.says_whole
-    assert says("Hoy no\nabrimos", ["Hoy no, abrimos"]) and says(
-        "Hoy no, abrimos", ["Hoy no\nabrimos"]
-    )
-    for changed in ("Hoy no. Abrimos", "Hoy no: abrimos", "Hoy no; abrimos"):
+    assert says("Hoy no\n¡Ven!", ["Hoy no, ¡ven!"]) and says("Hoy no, ¡ven!", ["Hoy no\n¡Ven!"])
+    for changed in ("Hoy no, abrimos", "Hoy no. Abrimos", "Hoy no: abrimos", "Hoy no; abrimos"):
         assert not says("Hoy no\nabrimos", [changed]) and not says(changed, ["Hoy no\nabrimos"])
     assert not says("Hoy no, abrimos", ["Hoy no abrimos"])
     # the «no» of a line reaches what a comma parts from it
