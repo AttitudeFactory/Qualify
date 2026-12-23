@@ -1,0 +1,591 @@
+{
+ "when": "2026-12-22T01:35:56",
+ "runs": {
+  "haiku-5.5@low": {
+   "classify_raw": {
+    "predictions": {
+     "techtok": {
+      "tag": "techtok",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "hamburguesas": {
+      "tag": "hamburguesas",
+      "kind": "topic",
+      "niche": "food_drink",
+      "country_code": null
+     },
+     "hamburguesa": {
+      "tag": "hamburguesa",
+      "kind": "topic",
+      "niche": "food_drink",
+      "country_code": null
+     },
+     "burger": {
+      "tag": "burger",
+      "kind": "topic",
+      "niche": "food_drink",
+      "country_code": null
+     },
+     "smashburger": {
+      "tag": "smashburger",
+      "kind": "topic",
+      "niche": "food_drink",
+      "country_code": null
+     },
+     "hamburguesatriple": {
+      "tag": "hamburguesatriple",
+      "kind": "topic",
+      "niche": "food_drink",
+      "country_code": null
+     },
+     "steak": {
+      "tag": "steak",
+      "kind": "topic",
+      "niche": "food_drink",
+      "country_code": null
+     },
+     "carterpcs": {
+      "tag": "carterpcs",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "paratiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii": {
+      "tag": "paratiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "paratiiiiiiii": {
+      "tag": "paratiiiiiiii",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "apple": {
+      "tag": "apple",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "google": {
+      "tag": "google",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "android": {
+      "tag": "android",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "infinix": {
+      "tag": "infinix",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "laptop": {
+      "tag": "laptop",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "pcs": {
+      "tag": "pcs",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "custompc": {
+      "tag": "custompc",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "gamingpc": {
+      "tag": "gamingpc",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "gamingsetup": {
+      "tag": "gamingsetup",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "gaming": {
+      "tag": "gaming",
+      "kind": "topic",
+      "niche": "entertainment",
+      "country_code": null
+     },
+     "minecraft": {
+      "tag": "minecraft",
+      "kind": "topic",
+      "niche": "entertainment",
+      "country_code": null
+     },
+     "robot": {
+      "tag": "robot",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "techvideos": {
+      "tag": "techvideos",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "ai": {
+      "tag": "ai",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "inteligenciartificial": {
+      "tag": "inteligenciartificial",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "programacao": {
+      "tag": "programacao",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "informatica": {
+      "tag": "informatica",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "impresorashp": {
+      "tag": "impresorashp",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "salariosti": {
+      "tag": "salariosti",
+      "kind": "topic",
+      "niche": "technology",
+      "country_code": null
+     },
+     "diplomados": {
+      "tag": "diplomados",
+      "kind": "topic",
+      "niche": "education",
+      "country_code": null
+     },
+     "learnontiktok": {
+      "tag": "learnontiktok",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "dicas": {
+      "tag": "dicas",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "hacks": {
+      "tag": "hacks",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "freelance": {
+      "tag": "freelance",
+      "kind": "topic",
+      "niche": null,
+      "country_code": null
+     },
+     "emprendimiento": {
+      "tag": "emprendimiento",
+      "kind": "topic",
+      "niche": null,
+      "country_code": null
+     },
+     "marketingdigital": {
+      "tag": "marketingdigital",
+      "kind": "topic",
+      "niche": null,
+      "country_code": null
+     },
+     "inversiones": {
+      "tag": "inversiones",
+      "kind": "topic",
+      "niche": null,
+      "country_code": null
+     },
+     "cerrajero": {
+      "tag": "cerrajero",
+      "kind": "topic",
+      "niche": null,
+      "country_code": null
+     },
+     "cleantok": {
+      "tag": "cleantok",
+      "kind": "topic",
+      "niche": null,
+      "country_code": null
+     },
+     "arquitectura": {
+      "tag": "arquitectura",
+      "kind": "topic",
+      "niche": "real_estate",
+      "country_code": null
+     },
+     "kungfu": {
+      "tag": "kungfu",
+      "kind": "topic",
+      "niche": "fitness_health",
+      "country_code": null
+     },
+     "dance": {
+      "tag": "dance",
+      "kind": "topic",
+      "niche": "entertainment",
+      "country_code": null
+     },
+     "documental": {
+      "tag": "documental",
+      "kind": "topic",
+      "niche": "entertainment",
+      "country_code": null
+     },
+     "90s": {
+      "tag": "90s",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "noticia": {
+      "tag": "noticia",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "contentcreator": {
+      "tag": "contentcreator",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "greenscreen": {
+      "tag": "greenscreen",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "qanda": {
+      "tag": "qanda",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "preguntaseria": {
+      "tag": "preguntaseria",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "enero": {
+      "tag": "enero",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "comparte": {
+      "tag": "comparte",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "happy": {
+      "tag": "happy",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "bruh": {
+      "tag": "bruh",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "viraltiktok": {
+      "tag": "viraltiktok",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "fyp": {
+      "tag": "fyp",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "parati": {
+      "tag": "parati",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "capcut": {
+      "tag": "capcut",
+      "kind": "generic",
+      "niche": null,
+      "country_code": null
+     },
+     "jesusdaviduseche87": {
+      "tag": "jesusdaviduseche87",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "kelvynpadilla": {
+      "tag": "kelvynpadilla",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "fiss": {
+      "tag": "fiss",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "sc": {
+      "tag": "sc",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "noticiastrt": {
+      "tag": "noticiastrt",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "venevision": {
+      "tag": "venevision",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "ucab": {
+      "tag": "ucab",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "gochos": {
+      "tag": "gochos",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "zulia": {
+      "tag": "zulia",
+      "kind": "place",
+      "niche": null,
+      "country_code": "VE"
+     },
+     "capacho": {
+      "tag": "capacho",
+      "kind": "place",
+      "niche": null,
+      "country_code": "VE"
+     },
+     "chacao": {
+      "tag": "chacao",
+      "kind": "place",
+      "niche": null,
+      "country_code": "VE"
+     },
+     "lobatera": {
+      "tag": "lobatera",
+      "kind": "place",
+      "niche": null,
+      "country_code": "VE"
+     },
+     "lecheria": {
+      "tag": "lecheria",
+      "kind": "place",
+      "niche": null,
+      "country_code": "VE"
+     },
+     "cucutafood": {
+      "tag": "cucutafood",
+      "kind": "place",
+      "niche": null,
+      "country_code": "CO"
+     },
+     "comidacolombia": {
+      "tag": "comidacolombia",
+      "kind": "place",
+      "niche": null,
+      "country_code": "CO"
+     },
+     "caracas": {
+      "tag": "caracas",
+      "kind": "place",
+      "niche": null,
+      "country_code": "VE"
+     },
+     "medellin": {
+      "tag": "medellin",
+      "kind": "place",
+      "niche": null,
+      "country_code": "CO"
+     },
+     "peluqueriacanina": {
+      "tag": "peluqueriacanina",
+      "kind": "topic",
+      "niche": null,
+      "country_code": null
+     },
+     "perritos": {
+      "tag": "perritos",
+      "kind": "topic",
+      "niche": null,
+      "country_code": null
+     },
+     "crossfit": {
+      "tag": "crossfit",
+      "kind": "topic",
+      "niche": "fitness_health",
+      "country_code": null
+     },
+     "yoga": {
+      "tag": "yoga",
+      "kind": "topic",
+      "niche": "fitness_health",
+      "country_code": null
+     },
+     "maquillaje": {
+      "tag": "maquillaje",
+      "kind": "topic",
+      "niche": "fashion_beauty",
+      "country_code": null
+     },
+     "outfit": {
+      "tag": "outfit",
+      "kind": "topic",
+      "niche": "fashion_beauty",
+      "country_code": null
+     },
+     "barberia": {
+      "tag": "barberia",
+      "kind": "topic",
+      "niche": "fashion_beauty",
+      "country_code": null
+     },
+     "bienesraices": {
+      "tag": "bienesraices",
+      "kind": "topic",
+      "niche": "real_estate",
+      "country_code": null
+     },
+     "apartamentosenventa": {
+      "tag": "apartamentosenventa",
+      "kind": "topic",
+      "niche": "real_estate",
+      "country_code": null
+     },
+     "viajero": {
+      "tag": "viajero",
+      "kind": "topic",
+      "niche": "travel_lifestyle",
+      "country_code": null
+     },
+     "turismo": {
+      "tag": "turismo",
+      "kind": "topic",
+      "niche": "travel_lifestyle",
+      "country_code": null
+     },
+     "comedia": {
+      "tag": "comedia",
+      "kind": "topic",
+      "niche": "entertainment",
+      "country_code": null
+     },
+     "musica": {
+      "tag": "musica",
+      "kind": "topic",
+      "niche": "entertainment",
+      "country_code": null
+     },
+     "cursos": {
+      "tag": "cursos",
+      "kind": "topic",
+      "niche": "education",
+      "country_code": null
+     },
+     "inppimhlcbfood": {
+      "tag": "inppimhlcbfood",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "afoplnjnoccaninos": {
+      "tag": "afoplnjnoccaninos",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "bdjnjjbcmnspam": {
+      "tag": "bdjnjjbcmnspam",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "agijjoafnomoda": {
+      "tag": "agijjoafnomoda",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "bobhchhnfdgym": {
+      "tag": "bobhchhnfdgym",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     },
+     "bpjmilogancomidarapida": {
+      "tag": "bpjmilogancomidarapida",
+      "kind": "noise",
+      "niche": null,
+      "country_code": null
+     }
+    },
+    "cost_usd": 0.002992005,
+    "seconds": 20.851566500030458,
+    "errors": []
+   },
+   "classify": {
+    "kind_acc": 0.989,
+    "niche_acc": 1.0,
+    "full_acc": 0.989,
+    "country_acc": "9/9",
+    "missing": 0,
+    "errors": 0,
+    "cost_usd": 0.003,
+    "seconds": 20.9,
+    "wrong": [
+     "gochos: noise/None/None"
+    ]
+   }
+  }
+ }
+}

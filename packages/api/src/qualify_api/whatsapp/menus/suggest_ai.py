@@ -76,7 +76,7 @@ try:  # the SDK is an optional dependency (`qualify-creative[llm]`)
 except ImportError:  # pragma: no cover — offline installs without the SDK
     _TRANSPORT_ERRORS = (ConnectionError, TimeoutError)
 
-SUGGEST_MODEL: Final = ModelConfig("claude-sonnet-5-5", effort="low")
+SUGGEST_MODEL: Final = ModelConfig("claude-sonnet-5-6", effort="low")
 TOOL_NAME: Final = "propose_text"
 #: Prompt version, for provenance in logs and the model card (bump on any prompt change).
 PROMPT_VERSION: Final = "wa-suggest-1"

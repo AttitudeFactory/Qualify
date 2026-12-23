@@ -197,12 +197,14 @@ def mark_days[T](
 # ======================================================================================
 
 
-def order_strip_label(items_label: str, total_label: str, payment_part: str = "") -> str:
+def order_strip_label(
+    items_label: str, total_label: str, payment_part: str = "", waiting_part: str = ""
+) -> str:
     """«Pedido · 3 productos · COP 45.000» (+ «· Forma de pago: quiere otra») — the
     folded order. `payment_part` is the channel's decision of what the strip must say
-    about the payment (WhatsApp: `whatsapp_chats_vm.strip_payment_part`); empty parts
-    are left out."""
-    parts = [ORDER_STRIP_WORD, items_label, total_label, payment_part]
+    about the payment (WhatsApp: `whatsapp_chats_vm.strip_payment_part`);
+    `waiting_part` is what the order waits for («Por confirmar»). Empty parts are left out."""
+    parts = [ORDER_STRIP_WORD, items_label, total_label, payment_part, waiting_part]
     return " · ".join(p.strip() for p in parts if p and p.strip())
 
 

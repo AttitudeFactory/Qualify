@@ -1110,6 +1110,12 @@ def whatsapp_messages_handler(
         context = dict(stored.context) if stored is not None else {}
         now = clock()
         had_order = isinstance(context.get(CTX_ORDER_RECORD), Mapping)
+        product_id = order.product_id if order is not None else None
+        product = (
+            cart_product_loader(ctx.phone_row_id, (product_id,)).get(str(product_id))
+            if product_id is not None
+            else None
+        )
         written = order is not None and record_flow_order(
             context,
             order,
@@ -1117,6 +1123,7 @@ def whatsapp_messages_handler(
             source_message_id=message.id,
             archived_at=now,
             flow_id=claims.flow_id,
+            product=product,
             payment=context.get(CTX_PAYMENT_RECORD),
         )
         if written:
@@ -1147,12 +1154,13 @@ def whatsapp_messages_handler(
             archive_payment=written,
         )
         logger.info(
-            "whatsapp webhook: tenant=%s thread=%s wamid=%s flow order recorded=%s archived=%s "
-            "sends=0 handed_off=True",
+            "whatsapp webhook: tenant=%s thread=%s wamid=%s flow order recorded=%s linked=%s "
+            "archived=%s sends=0 handed_off=True",
             ctx.tenant_id,
             thread_id,
             message.id,
             written,
+            product is not None,
             written and had_order,
         )
 

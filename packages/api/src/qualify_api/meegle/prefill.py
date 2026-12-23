@@ -125,9 +125,9 @@ SCRAPECREATORS_USD_PER_CREDIT = Decimal("0.0019")
 #: passes `max_post_pages`), so a very active account reads a shorter week instead of
 #: failing at the ceiling. Was 6 (profile + 5 pages) before snapshot 5.
 ALTA_SCRAPECREATORS_CREDITS = 2
-#: The rubro run (`from_profile.generate`): PB6-001 measured 245-280 output tokens; the
-#: wizard's 4,000 left a 15x unused margin the cap pays for. Two attempts (the second
-#: only when the first answered without the tool).
+#: The rubro run (`from_profile.generate`): PB6-001 measured 245-280 output tokens (on
+#: Sonnet 5); the wizard's 4,000 left a 15x unused margin the cap pays for. Two attempts
+#: (the second only when the first answered without the tool).
 ALTA_RUBRO_MAX_TOKENS = 1_500
 ALTA_RUBRO_ATTEMPTS = 2
 #: The catalog run (`hashtag_ai.select_hashtags`): PB6-001 measured 3-4 turns and

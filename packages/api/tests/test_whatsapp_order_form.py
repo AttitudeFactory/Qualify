@@ -46,6 +46,13 @@ def test_a_broken_draft_is_a_problem_never_a_crash(draft: Any) -> None:
     assert validate_draft(draft)
 
 
+def test_an_empty_step_is_said_with_the_other_problems() -> None:
+    draft = copy.deepcopy(DEFAULT)
+    draft["screens"] += [{"title": "Entrega", "fields": []}, {"title": "", "fields": []}]
+    places = [(p.screen, p.field) for p in validate_draft(draft)]
+    assert places == [(1, None), (2, None), (2, None)]
+
+
 def test_rules_between_fields_are_checked_last() -> None:
     draft = copy.deepcopy(DEFAULT)
     draft["screens"][0]["fields"].append(dict(draft["screens"][0]["fields"][0]))

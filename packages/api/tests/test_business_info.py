@@ -8,7 +8,7 @@ from datetime import time
 from uuid import uuid4
 
 import pytest
-from qualify_creative.layer_spec.text_rules import DAYS, claims_in
+from qualify_creative.layer_spec.text_rules import DAYS, ContextSupport, claims_in
 
 from qualify_api.business_info import (
     AddressTooLong,
@@ -251,3 +251,51 @@ def test_an_empty_week_clears_and_an_unknown_brand_is_refused() -> None:
     with pytest.raises(BrandNotFound):
         service.save_hours(tenant_id=TENANT, brand_id=uuid4(), user_id=USER, shifts=[])
     assert service.get(tenant_id=TENANT, brand_id=uuid4()) == BusinessInfo()
+
+
+@pytest.mark.parametrize(
+    ("shifts", "sentence", "piece"),
+    [
+        (
+            _week([2, 3, 4, 5, 6, 7], ("17:00", "23:00")),
+            "Martes a domingo de 17:00 a 23:00",
+            "Mar a dom 17:00 a 23:00",
+        ),
+        (
+            _week([1, 2, 3, 4, 5], ("12:00", "15:00"), ("18:30", "23:00")),
+            "Lunes a viernes de 12:00 a 15:00 y de 18:30 a 23:00",
+            "Lun a vie 12:00 a 15:00 y 18:30 a 23:00",
+        ),
+        (
+            _week([5, 6], ("17:00", "02:00")),
+            "Viernes y sábado de 17:00 a 02:00",
+            "Vie y sáb 17:00 a 02:00",
+        ),
+        (
+            _week(range(1, 8), ("00:00", "00:00")),
+            "Lunes a domingo las 24 horas",
+            "Lun a dom 24 horas",
+        ),
+    ],
+)
+def test_the_24_hour_clock_of_uruguay(shifts: list[Shift], sentence: str, piece: str) -> None:
+    assert hours_sentence(shifts, twenty_four_hour=True) == sentence
+    assert piece_hours_text(shifts, twenty_four_hour=True) == piece
+
+
+@pytest.mark.parametrize(
+    ("opens", "closes", "true", "false"),
+    [
+        ("17:00", "23:00", "Abrimos de 5 p. m. a 11 p. m.", "Abrimos de 9 p. m. a 11 p. m."),
+        ("09:00", "11:00", "Abrimos de 9 a. m. a 11 a. m.", "Abrimos hasta las 11 p. m."),
+        ("10:00", "12:00", "Abrimos hasta las 12:00", "Abrimos a las 10 p. m."),
+        ("18:00", "02:00", "Abrimos hasta las 02:00", "Abrimos hasta las 3 a. m."),
+    ],
+)
+def test_the_claim_check_reads_24_hour_saved_hours(
+    opens: str, closes: str, true: str, false: str
+) -> None:
+    saved = piece_hours_text(_week(range(1, 8), (opens, closes)), twenty_four_hour=True)
+    support = ContextSupport.of([], saved_hours=saved)
+    assert support.unsupported(claims_in(true)) == []
+    assert support.unsupported(claims_in(false))

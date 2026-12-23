@@ -24,8 +24,9 @@ passed four checks, and the wizard shows them as a reviewable diff:
    an image there is no text to check against: `verified=None`.
 4. Provenance — the caller stores which model proposed what (`CallStats`).
 
-Model: Claude Sonnet 5 at medium effort — the same judgement tier the hashtag selection
-earned in its eval; a brief is read once per brand, so cost is a few cents.
+Model: Claude Sonnet 5.6 at medium effort — the same judgement tier the hashtag selection
+earned in its eval (on Sonnet 5, not re-measured on 5.6); a brief is read once per brand,
+so cost is a few cents.
 """
 
 from __future__ import annotations
@@ -61,7 +62,7 @@ from ..claude_tools import (
 
 logger = logging.getLogger(__name__)
 
-BRIEF_MODEL = "claude-sonnet-5"
+BRIEF_MODEL = "claude-sonnet-5-6"
 BRIEF_EFFORT = "medium"
 PROPOSE_TOOL = "proponer_brand_kit"
 

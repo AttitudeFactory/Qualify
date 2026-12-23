@@ -7,7 +7,7 @@ carousel is ONE call with its N photos that returns the N layers, so the slides 
 written together (one story: cover, body, closing — catalog §6) and the photo tokens are
 paid once. Estimated [H] US$0.01-0.02 and 3-8 s per photo (m-25017292 measures).
 
-**Model:** Claude Sonnet 5.5 at low effort (`LAYER_MODEL`): ADR 49 §2.5 prices the layer on
+**Model:** Claude Sonnet 5.6 at low effort (`LAYER_MODEL`): ADR 49 §2.5 prices the layer on
 Sonnet, it reads images, and it is the house's current Sonnet (`context_ai`). It thinks,
 so — the house rule of `claude_tools` — the tool is offered with `tool_choice: auto` and
 the answer must call it (one nudge); no sampling parameters are sent.
@@ -48,6 +48,7 @@ import base64
 import logging
 import math
 import os
+import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
@@ -74,6 +75,7 @@ from qualify_api.claude_tools import (
     CallStats,
     ClaudeToolError,
     ClientFactory,
+    Deadline,
     DollarMeter,
     Meter,
     ModelConfig,
@@ -93,7 +95,7 @@ LAYER_SWITCH_ENV = "QUALIFY_IMAGE_LAYER"
 #: `QUALIFY_HASHTAG_WEEKLY_TENANTS`. Empty or unset = nobody; an entry that is not a UUID is
 #: skipped and logged by count (a typo never turns it on for anyone).
 LAYER_TENANTS_ENV = "QUALIFY_IMAGE_LAYER_TENANTS"
-LAYER_MODEL = ModelConfig("claude-sonnet-5-5", effort="low")
+LAYER_MODEL = ModelConfig("claude-sonnet-5-6", effort="low")
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger's prompt version).
 #: v1: CAPA-001; v2: CAPA-002; v3: per-piece slot table (CAPA-003); v4: review wording
 #: (no «nuevo horario» example, «escribe corto», blocks per photo); v5: a priced single
@@ -106,6 +108,14 @@ FEATURE = "capa-de-texto"
 #: What one piece may spend on its layer calls, repair and regeneration included [H].
 LAYER_BUDGET_USD = Decimal("0.25")
 MAX_OUTPUT_TOKENS = 4000
+#: One deadline for one `write_layers`: first call, nudge and repair, their retries and the
+#: waits between them. It has to fit in the worker's 300 s stop grace (m-25382874).
+LAYER_DEADLINE_SECONDS = 240.0
+#: What one HTTP attempt gets at most; the slowest layer call on record took 30.7 s
+#: (CAPA-002, 8 slides).
+LAYER_ATTEMPT_SECONDS = 80.0
+#: A nudge or a repair starts only with at least this much of the deadline left.
+LAYER_MIN_TURN_SECONDS = 30.0
 #: The API's per-image limit is 5 MB; a base above it is not sent (no re-encoding here).
 MAX_IMAGE_BYTES = 4_500_000
 #: Image tokens, from Anthropic's vision docs («Calculate image costs»,
@@ -902,6 +912,11 @@ def _answer_slides(response: Any) -> tuple[Any, list[dict[str, Any]]] | None:
     return calls[0], [s for s in slides or [] if isinstance(s, dict)]
 
 
+def _layer_client(api_key: str) -> Any:
+    """The SDK's retries know nothing of a deadline: the interceptor does them instead."""
+    return default_client(api_key).with_options(max_retries=0)
+
+
 @observability.traced("capa de texto", tags=("creative", "image_pipeline"))
 def write_layers(
     request: LayerRequest,
@@ -910,14 +925,20 @@ def write_layers(
     config: ModelConfig = LAYER_MODEL,
     client_factory: ClientFactory | None = None,
     budget: DollarMeter | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> LayerResult:
     """One call for the piece's images → a `LayerSpec` per position (see the module
-    docstring). Raises `LayerError` when there is no answer at all."""
+    docstring), all inside `LAYER_DEADLINE_SECONDS`. Raises `LayerError` when there is no
+    answer at all, and the SDK's error when the first answer never arrives."""
+    import anthropic  # noqa: PLC0415 — lazy: optional dependency
+
     request = effective_request(request)
     for slide in request.slides:
         if slide.photo is not None and len(slide.photo) > MAX_IMAGE_BYTES:
             raise LayerError(f"the photo of position {slide.position} is over 5 MB")
-    client = (client_factory or default_client)(api_key)
+    deadline = Deadline(LAYER_DEADLINE_SECONDS, LAYER_ATTEMPT_SECONDS, clock=clock, sleep=sleep)
+    client = (client_factory or _layer_client)(api_key)
     meter = Meter(config)
     if budget is None:  # the stage passes ONE meter for the whole piece (layer_run)
         budget = DollarMeter(LAYER_BUDGET_USD)
@@ -975,21 +996,22 @@ def write_layers(
                 attribution=attribution,
                 budget=budget,
                 input_ceiling=bound["tokens"],
+                deadline=deadline,
             )
         except ClaudeToolError as exc:
             raise LayerError(str(exc), stats=exc.stats or meter.stats()) from exc
 
     response = turn()
     answer = _answer_slides(response)
-    if answer is None:
+    if answer is None and deadline.left() >= LAYER_MIN_TURN_SECONDS:
         nudge = f"Entrega la capa con {LAYER_TOOL}."
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": nudge})
         grow(response, nudge)
         response = turn()
         answer = _answer_slides(response)
-        if answer is None:
-            raise LayerError(f"{config.model_id} did not call {LAYER_TOOL}", stats=meter.stats())
+    if answer is None:
+        raise LayerError(f"{config.model_id} did not call {LAYER_TOOL}", stats=meter.stats())
     meter.tool_calls += 1
     use, raws = answer
     by_position = {s.position: s for s in request.slides}
@@ -1015,31 +1037,33 @@ def write_layers(
             result.specs.pop(position, None)
             broken[position] = f"{broken[position]}; {why}" if position in broken else why
     if broken:
-        result.repairs = 1
-        repair = (
-            f"Corrige SOLO estas imágenes y vuelve a entregar la capa completa con {LAYER_TOOL}:\n"
-            + "\n".join(f"- imagen {p}: {why}" for p, why in sorted(broken.items()))
-        )
-        grow(response, repair)
-        messages.append({"role": "assistant", "content": response.content})
-        messages.append(
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": use.id,
-                        "is_error": True,
-                        "content": repair,
-                    }
-                ],
-            }
-        )
-        try:
-            repaired = _answer_slides(turn())
-        except LayerError as exc:
-            logger.warning("layer repair failed: %s", exc)
-            repaired = None
+        repaired = None
+        if deadline.left() >= LAYER_MIN_TURN_SECONDS:
+            result.repairs = 1
+            repair = (
+                "Corrige SOLO estas imágenes y vuelve a entregar la capa completa con "
+                f"{LAYER_TOOL}:\n"
+                + "\n".join(f"- imagen {p}: {why}" for p, why in sorted(broken.items()))
+            )
+            grow(response, repair)
+            messages.append({"role": "assistant", "content": response.content})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": use.id,
+                            "is_error": True,
+                            "content": repair,
+                        }
+                    ],
+                }
+            )
+            try:
+                repaired = _answer_slides(turn())
+            except (LayerError, anthropic.APIError) as exc:  # the first answer still counts
+                logger.warning("layer repair failed: %s", exc)
         fixed = {
             r.get("position"): r
             for r in (repaired[1] if repaired else [])

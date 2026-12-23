@@ -179,7 +179,7 @@ def test_the_reviewer_maps_answers_back_to_the_candidates() -> None:
     verdicts = reviewer("sector", [chef])
 
     assert verdicts == {
-        chef.key: cd.AccountVerdict("creador", True, "Chef de autor.", "claude-sonnet-5")
+        chef.key: cd.AccountVerdict("creador", True, "Chef de autor.", "claude-sonnet-5-6")
     }
     brief, items, key = fake.calls[0]
     assert key == "sk-test"
@@ -260,7 +260,7 @@ def test_the_reviewer_hands_the_rubro_and_the_verified_country_to_the_pool() -> 
         ("tiktok", "callado", "otro", ""),
         ("tiktok", "nada", "", "CO"),
     ]
-    assert {r.model for r in rows} == {"claude-sonnet-5"}
+    assert {r.model for r in rows} == {"claude-sonnet-5-6"}
     assert {r.version for r in rows} == {"referentes-review-4"}
     assert all(r.source_ref.startswith("review-input:") for r in rows)
 

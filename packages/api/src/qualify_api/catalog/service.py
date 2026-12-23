@@ -116,6 +116,19 @@ class CatalogError(ValueError):
     carries a library's exception text (NAV-11, m-24849129)."""
 
 
+class StockChanged(CatalogError):
+    """The stored stock is not the one the owner was editing (an order was confirmed
+    meanwhile, m-25379654): nothing was saved. `stock` is the count now."""
+
+    def __init__(self, name: str, stock: int | None) -> None:
+        now = {None: "no llevas la cuenta", 1: "es 1"}.get(stock, f"son {stock}")
+        super().__init__(
+            f"Tus disponibles de {name} cambiaron mientras editabas: ahora {now}. "
+            "Revisa el número y guarda otra vez."
+        )
+        self.stock = stock
+
+
 class MediaInUse(CatalogError):
     """«Quitar» refused: a publication still uses the photo or video (m-25017286, ADR 49
     §2.6). `args[0]` is the owner's sentence; `holders` are those publications
@@ -447,12 +460,21 @@ class CatalogService:
         category: str | None = None,
         tags: tuple[str, ...] | None = None,
         is_active: bool | None = None,
-        stock_qty: int | None | object = ...,
+        stock_change: tuple[int | None, int | None] | None = None,
     ) -> None:
+        """`stock_change` is (the stock that was on screen, the new one), `None` = not
+        tracked: it is saved only over the first, else `StockChanged` and nothing is."""
         with tenant_session(tenant_id) as session:
-            row = session.get(BrandProduct, product_id)
+            row = session.get(BrandProduct, product_id, with_for_update=stock_change is not None)
             if row is None:
                 raise UnknownProduct(str(product_id))
+            if stock_change is not None:
+                shown, stock = stock_change
+                if stock is not None and stock < 0:
+                    raise CatalogError(STOCK_NEGATIVE_TEXT)
+                if row.stock_qty != shown:
+                    raise StockChanged(row.name, row.stock_qty)
+                row.stock_qty = stock
             if name is not None:
                 if not name.strip():
                     raise CatalogError(NAME_REQUIRED_TEXT)
@@ -469,10 +491,6 @@ class CatalogService:
                 row.tags = [t.strip() for t in tags if t.strip()]
             if is_active is not None:
                 row.is_active = is_active
-            if stock_qty is not ...:
-                if stock_qty is not None and stock_qty < 0:  # type: ignore[operator]
-                    raise CatalogError(STOCK_NEGATIVE_TEXT)
-                row.stock_qty = stock_qty  # type: ignore[assignment]
             row.updated_at = datetime.now(UTC)
 
     def add_media(

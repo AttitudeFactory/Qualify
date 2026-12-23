@@ -151,7 +151,7 @@ def test_greeting_happy_path() -> None:
     assert proposal.missing == () and proposal.warnings == ()
     assert proposal.neutral_voice is False
     (call,) = client.messages.calls
-    assert call["model"] == "claude-sonnet-5-5"
+    assert call["model"] == "claude-sonnet-5-6"
     assert call["tools"][0]["name"] == TOOL_NAME and call["tools"][0]["strict"] is True
     assert "el SALUDO del menú" in call["messages"][0]["content"]
 
@@ -377,7 +377,7 @@ def test_the_budget_pays_two_worst_turns_of_the_largest_input() -> None:
     messages = [{"role": "user", "content": render_request(data, kit, correction=correction)}]
     tools = [suggest_ai._tool()]
     ceiling, _ = turn_input_ceiling(SYSTEM_PROMPT, messages, tools)
-    worst = worst_turn_usd("claude-sonnet-5-5", ceiling, MAX_TOKENS)
+    worst = worst_turn_usd("claude-sonnet-5-6", ceiling, MAX_TOKENS)
     assert worst is not None and 2 * worst <= SUGGEST_BUDGET_USD
     assert request_bytes(SYSTEM_PROMPT, messages, tools) < 25_000
 

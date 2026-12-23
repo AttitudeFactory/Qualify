@@ -182,7 +182,10 @@ def private_keys_for_number(
     keys: list[rsa.RSAPrivateKey] = []
     for row in read_flow_key_ciphertexts(tenant_id, phone_row_id):
         pem = encryptor.decrypt(row.ciphertext, key_id=row.key_id).encode("ascii")
-        key = serialization.load_pem_private_key(pem, password=None)
+        # Safe to skip the check (100+ ms per request): we made the key, Fernet authenticates it.
+        key = serialization.load_pem_private_key(
+            pem, password=None, unsafe_skip_rsa_key_validation=True
+        )
         assert isinstance(key, rsa.RSAPrivateKey)
         keys.append(key)
     return keys
@@ -266,7 +269,8 @@ class FlowKeyService:
 
     async def reupload_for_alert(self, *, tenant_id: UUID, waba_id: str, event_id: UUID) -> int:
         """Upload again the key of every number of the WABA that has one, once per webhook
-        event; returns how many were uploaded. The alert names a Flow, not a number, and a
+        event; returns how many numbers have theirs uploaded for it, now or in an earlier try
+        (0 = there is no key to upload). The alert names a Flow, not a number, and a
         Flow can be sent from any number of its WABA. Every number is tried; then the first
         error is raised, and the retried event covers only what is missing."""
 
@@ -294,9 +298,10 @@ class FlowKeyService:
                 connection_id = await asyncio.to_thread(_connection_of, tenant_id, phone_row_id)
                 with _number_lock(tenant_id, phone_row_id):
                     key = await asyncio.to_thread(_newest, tenant_id, phone_row_id)
-                    if key is None or key.last_alert_event_id == event_id:
+                    if key is None:
                         continue
-                    await self._upload(tenant_id, phone_row_id, connection_id, key, event_id)
+                    if key.last_alert_event_id != event_id:
+                        await self._upload(tenant_id, phone_row_id, connection_id, key, event_id)
                     uploaded += 1
             except Exception as exc:  # noqa: BLE001 - re-raised below, after the other numbers
                 logger.error(

@@ -110,7 +110,7 @@ producción, y `deploy/release.env` solo existe en las versiones desplegadas por
 
 ```bash
 ssh qualify-prod 'cd /opt/qualify/current && docker compose --env-file /opt/qualify/.env.prod \
-  --env-file deploy/release.env -f deploy/docker-compose.prod.yml run --rm --pull never api \
+  --env-file deploy/release.env -f deploy/docker-compose.prod.yml run --rm --no-deps --pull never api \
   python -m qualify_api.creative.local_media_move --all-tenants'
 ```
 
