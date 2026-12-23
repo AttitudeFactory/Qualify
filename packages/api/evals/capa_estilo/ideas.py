@@ -66,9 +66,11 @@ def as_case(idea: Mapping[str, Any]) -> dict[str, Any]:
 
 
 # What counts as the same words is what the product counts (`style_units.says_whole`), written
-# apart: a figure is the whole run without spaces that has a digit, with «mil» or «p. m.» after it.
-_MONEY = r"(?:us)?[$\u20ac\u00a3\u00a5]"
-_AMOUNT = rf"(?:{_MONEY})?\d[\d.,:]*(?:am|pm|mil|millon|millones|%)?"
+# apart: a figure is the whole run without spaces that has a digit, with «mil», «p. m.» or «kg»
+# after it.
+_MONEY = r"(?:(?:us)?[$\u20ac\u00a3\u00a5]|bs)"
+_AFTER = "mil|millon|millones|am|pm|kg|g|gr|mg|l|lt|ml|cl|km|m|cm|mm|oz|lb|h|min|k"
+_AMOUNT = rf"(?:{_MONEY})?\d[\d.,:]*(?:%|{_AFTER})?"
 _HALF_DAY = re.compile(
     r"(?<=\d)\s*([ap])\.\s?m\b(?:\.(?!\s+[A-Z\u00c1\u00c9\u00cd\u00d3\u00da\u00a1\u00bf]))?", re.I
 )
@@ -76,13 +78,19 @@ _NUMBER = re.compile(r"(?:\bn\.?\s?[\u00ba\u00b0]\.?|\bn\.o\.?|\u2116|\bno\.)\s*
 _SIGN_BEFORE = re.compile(r"(?:\bus\s)?([$\u20ac\u00a3\u00a5#])\s(?=\d)")
 _SIGN_AFTER = re.compile(r"(?<=\d)\s(?=[%\u2030\u00b0]|[$\u20ac\u00a3\u00a5](?!\s?\d))")
 _TIMES = re.compile(r"(?<=\d)\s?[x\u00d7]\s?(?=\d)")
-_NEXT = re.compile(r"(\S+)\s(mil|millon|millones|am|pm)\b")
+_NEXT = re.compile(rf"(\d)\s({_AFTER})\b")
+#: Bolivares go before their figure; with one at each side nobody knows whose they are.
+_BS_BEFORE = re.compile(r"(?<!\S)(\S+\s)?bs\.?\s?(?=\d)")
+_BS_AFTER = re.compile(
+    r"(?<![\w.,/:+-])(\d[\d.,]*(?:mil|millon|millones)?)\s?bs\b"
+    r"(?!\.?\s?(?:(?:us)?[$\u20ac\u00a3\u00a5])?\d)"
+)
 _RANGE = re.compile(
     rf"(?<![^\s(\u00a1\u00bf\u00ab\"])({_AMOUNT})\s[-\u2014]\s(?={_AMOUNT}(?![^\s.,;:!?)\u00bb\"]))"
 )
+#: Only one that starts with «+» is a phone for sure: «36 38 40 42» are sizes, not «36-38 40-42».
 _PHONE = re.compile(
-    r"(?<![\w$\u20ac\u00a3\u00a5.,:/+-])\+?\(?\d+(?:(?:\)[\s-]?|\s\(|[\s.-])\d+)*"
-    r"(?![\w%$\u20ac\u00a3\u00a5]|\s?[%$\u20ac\u00a3\u00a5](?!\s?\d)|[,:/+-]\S|\.\d)"
+    r"(?<![\w.,:/+-])\(?\+\d+(?:(?:\)[ .-]?| \(|[ .-])\d{2,})+(?![\w%]|[,:/+-]\S|\.\d)"
 )
 _OPENING, _CLOSING = (
     "([{\u00a1\u00bf\"'\u00ab\u201c\u2018\u2014*_",
@@ -115,17 +123,15 @@ def _picture(char: str) -> str:
 
 
 def _phone(found: re.Match[str]) -> str:
-    raw = found.group()
-    digits = "".join(c for c in raw if c.isdigit())
-    if len(digits) < 7 or re.fullmatch(r"\d{1,3}(?:\.\d{3})+|\d+\.\d+", raw):
-        return raw
-    return ("+" if raw.startswith("+") else "") + digits
+    """A phone by its «+» and its digits, however they are grouped."""
+    digits = "".join(c for c in found.group() if c.isdigit())
+    return f"+{digits}" if len(digits) >= 7 else found.group()
 
 
-def _joined(found: re.Match[str]) -> str:
-    before, after = found.groups()
-    is_figure = any(c.isdigit() for c in before) and before[-1] not in _CLOSING
-    return f"{before}{after}" if is_figure else found.group()
+def _bs(found: re.Match[str]) -> str:
+    before = found[1] or ""
+    is_figure = any(c.isdigit() for c in before) and before.strip()[-1] not in _CLOSING
+    return found.group() if is_figure else f"{before}bs"
 
 
 def _ranged(found: re.Match[str]) -> str:
@@ -134,13 +140,15 @@ def _ranged(found: re.Match[str]) -> str:
 
 
 def _plain(text: str) -> str:
-    """The text with each figure in one run, however it was written, and its lines apart."""
+    """The text with each figure in one run, however it was written, and its lines apart. The two
+    lines of a title («|») are one."""
     text = _NUMBER.sub("n\u00b0", _HALF_DAY.sub(r"\1m", "".join(map(_picture, text))))
-    text = "\n".join(map(normalise, re.split(r"[|\r\n]+", text))).strip()
+    text = "\n".join(map(normalise, re.split(r"[\r\n]+", text.replace("|", " ")))).strip()
     text = _PHONE.sub(_phone, re.sub(r"[\u2010\u2011\u2013\u2212]", "-", text))
     text = _SIGN_BEFORE.sub(lambda m: m.group().replace(" ", "").replace("\n", ""), text)
     text = _TIMES.sub("x", _SIGN_AFTER.sub("", re.sub(r"\bus\s(?=\$\d)", "us", text)))
-    return _PHONE.sub(_phone, _RANGE.sub(_ranged, _NEXT.sub(_joined, text)))
+    text = _BS_BEFORE.sub(_bs, _NEXT.sub(r"\1\2", text))
+    return _BS_AFTER.sub(r"bs\1", _RANGE.sub(_ranged, text))
 
 
 def _read(text: str) -> list[_Word]:

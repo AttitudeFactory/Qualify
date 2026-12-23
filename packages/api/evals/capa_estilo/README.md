@@ -273,17 +273,19 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     dice «Abrimos hoy», ni al revés. Los signos cuentan: «50%» no es «$50», ni «$22.000» es «22.000». Solo vale que la imagen le ponga signo de moneda a un monto que no
     lo tenía, y el espacio entre el signo y la cifra da igual. El producto recibe las mismas reglas aparte; se comparan al unir su commit.
     **Último ajuste, conocido antes de pagar: no es un cambio hecho después de ver resultados.** Una cifra es todo lo escrito sin espacios que tenga un dígito, sin la
-    puntuación que lo cierra («18+» no es «18»), más «mil», «millón», «millones», «a. m.» o «p. m.» si van después («$15» no es «$15 mil»). Dan igual «8:00–17:00» y
-    «8:00 - 17:00»; «a. m.», «a.m.» y «am»; «N.º», «No.» y «Nº» antes de una cifra; y un teléfono (7 dígitos o más, sin moneda ni decimales) se compara por sus dígitos y
-    el «+». Un «no» deja de contar en un salto de línea, una raya con espacios, un emoji o un signo que cierra la frase, y también en los dos puntos: en «No olvides:
-    una linterna», la linterna sí está dicha (L12).
+    puntuación que lo cierra («18+» no es «18»), más «mil», «millón», «millones», «a. m.», «p. m.» o su medida («kg», «ml») si van después («$15» no es «$15 mil», ni «1» es
+    «1 kg»). Dan igual «8:00–17:00» y «8:00 - 17:00»; «a. m.», «a.m.» y «am»; «1 kg» y «1kg»; «N.º», «No.» y «Nº» antes de una cifra; y «Bs. 120», «Bs 120» y «120 Bs.»,
+    salvo que «Bs» tenga una cifra a cada lado. Solo un teléfono que empieza con «+» se compara por sus dígitos: «36 38 40 42» no es «36-38 40-42». Un «no» deja de contar en
+    un salto de línea que escribió el dueño, una raya con espacios, un emoji, un signo que cierra la frase o los dos puntos («No olvides: una linterna» sí dice «una
+    linterna», L12), pero no en el salto entre las dos líneas de un título: «Hoy no | Abrimos hoy» no dice «Abrimos hoy».
 39. **El tema de un encargo, citado solo, es un aviso de la regla** (2026-12-23, aceptado). «Hazme una publicación del día del árbol» avisa «día del árbol» si la
     pieza no lo nombra: se cuenta y se lista con los de la regla, sin límite. Si la pieza sí lo nombra, o el aviso cita el encargo entero, lo agregó un modelo.
 40. **El examen corre sobre el commit unido `86a39f0c`** (generador `d46f8101` y textos `f59c3c4b`), 2026-12-23, antes de pagar. (a) Los estilos `cartel`, `editorial` y
     `nocturno` se arman con la biblioteca v3, que es la que tendrá un negocio nuevo. `portado`, un estilo que no sale de la biblioteca, como el que ya está cargado en
     producción, sigue en las dos partes: 4 casos en dev y 9 en test. (b) Las historias ya tienen `story.text`: el tema del dueño de D06, D07, D10, I01, I03 e I07 cabe entero, y
-    en el ensayo dejan de avisar. Lo que la decisión 24 decía de D07 ya no aplica. (c) `is_whole` y `says_whole`, del producto, dicen lo mismo en los 110 ejemplos de
-    `test_style_units.py`, en los de aquí y en las 54 ideas. (d) Los avisos de la regla salen de `Reading.unsaid`, que cita solo las palabras que el dueño pidió. (e) **Ensayo
+    en el ensayo dejan de avisar. Lo que la decisión 24 decía de D07 ya no aplica. (c) `is_whole` sigue los últimos ejemplos acordados (decisión 38). El
+    producto (`says_whole`) los recibe en su commit final, que falta unir: hasta entonces 4 de los 110 ejemplos de `test_style_units.py` no coinciden, tres teléfonos sin «+» y
+    «Hoy no | Abrimos hoy». No cambia ninguna petición a los modelos. (d) Los avisos de la regla salen de `Reading.unsaid`, que cita solo las palabras que el dueño pidió. (e) **Ensayo
     gratis de `run.main`:** las dos partes corren enteras, sin errores, sin pasar ningún límite de 0 y sin un aviso agregado por un modelo; las 25 piezas de dev y las 29 de test se dibujan.
 
 ### Las ideas con etiquetas

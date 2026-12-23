@@ -307,6 +307,15 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
         ("Escribe al 300 123 4567", "Escribe al 300 123 4568"),
         ("Escribe al +57 300 123 4567", "Escribe al 57 300 123 4567"),
         ("Vale 1.234.567", "Vale 1234567"),
+        # only a phone with its «+» may be grouped in another way
+        ("Llama al 300 123 4567", "Llama al 300-123-4567"),
+        ("Tallas 36 38 40 42", "Tallas 36-38 40-42"),
+        ("De 10.000-15.000", "De 10.000 15.000"),
+        ("De 1500-2000", "De 1500 2000"),
+        ("Vale Bs. 120", "Vale $120"),
+        ("Vale Bs. 120", "Vale 120"),
+        ("Son 5 Bs 10 unidades", "Son 5 10 Bs unidades"),
+        ("Lleva 1", "Lleva 1 kg"),
         ("Local N.º 5", "Local N.º 6"),
         ("Abre a las 10", "Abre a las 10:30"),
         ("Lleva 2", "Lleva 2x1"),
@@ -317,6 +326,8 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
         ("No abrimos hoy", "No. Abrimos hoy"),
         ("No, abrimos hoy", "No abrimos hoy"),
         ("Abrimos hoy", "No, abrimos hoy"),
+        ("Abrimos hoy", "No | abrimos hoy"),
+        ("Abrimos hoy", "Hoy no | Abrimos hoy"),
     ],
 )
 def test_a_figure_that_changes_or_a_no_is_a_lost_sentence(
@@ -341,8 +352,9 @@ def test_a_no_of_the_owner_or_of_another_sentence_loses_nothing(ideas: ModuleTyp
     assert ideas.is_whole("Vale 4,50 hoy", ["Vale US$4,50 hoy"])
     assert ideas.is_whole("Abrimos hoy", ["En el local Nº 5 abrimos hoy"])
     assert ideas.is_whole("Vale 15 mil", ["Vale $15 mil"])
+    assert ideas.is_whole("Vale 120", ["Vale Bs. 120"])
     # where a «no» stops counting
-    for between in (" | ", "\n", " - ", " — ", " 🎉 ", "! ", "... "):
+    for between in ("\n", " - ", " — ", " 🎉 ", "! ", "... "):
         assert ideas.is_whole("Abrimos hoy", [f"Hoy no{between}Abrimos hoy"]), between
     assert ideas.is_whole("Abrimos hoy", ["No abrimos a las 10 a. m. Abrimos hoy"])
     assert ideas.is_whole("No abrimos hoy", ["No | abrimos hoy"])
@@ -356,8 +368,11 @@ def test_a_no_of_the_owner_or_of_another_sentence_loses_nothing(ideas: ModuleTyp
         ("8 a. m. - 5 p. m.", "8 am-5 pm", "8a.m.–5p.m."),
         ("10 a. m.", "10 a.m.", "10 am", "10am", "10 A. M."),
         ("N.º 5", "No. 5", "Nº 5", "N° 5", "Nº5"),
-        ("300 123 4567", "300-123-4567", "(300) 123 4567", "3001234567", "300.123.4567"),
-        ("+57 300 123 4567", "+57 3001234567", "+573001234567"),
+        ("+57 300 123 4567", "+57 300-123-4567", "(+57) 300.123.4567", "+573001234567"),
+        ("1 kg", "1kg"),
+        ("1kg - 2kg", "1 kg-2 kg", "1kg–2kg"),
+        ("Bs. 120", "Bs.120", "Bs 120", "120 Bs."),
+        ("Bs 15 mil", "15 mil Bs"),
         ("$22.000", "$ 22.000", "22.000 $"),
         ("US$4,50", "US$ 4,50", "US $4,50"),
         ("50%", "50 %"),
