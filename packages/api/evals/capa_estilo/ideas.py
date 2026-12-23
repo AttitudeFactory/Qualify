@@ -20,19 +20,21 @@ from qualify_api.creative.image_pipeline.style_layer import LAYER_MODEL
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     ADVICE,
     FOR_CUSTOMERS,
+    FOR_US,
     SCENE,
     WARNING,
     Unit,
     units_of,
 )
+from qualify_api.creative.image_pipeline.style_units import read_units
 
 IDEAS = Path(__file__).with_name("ideas.json")
 #: words in a row of an order or a private note that count as printed; a shorter one, whole
 PRINTED = 3
 #: how many plain ideas may go to the generic design, of the five of each part
 PLAIN_LOST = 1
-#: how many notices of each part may tell the owner of something that is no loss
-NEEDLESS_NOTICES = 6
+#: how many needless notices of each part a model's mistake may add to the ones of the rule
+ADDED_NOTICES = 2
 PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 
 
@@ -113,6 +115,27 @@ def warnings_broken(
         if unit["tipo"] == WARNING and not told and not all(whole[i] for i in mine):
             out.append(unit["texto"])
     return out
+
+
+def added(idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str]) -> list[str]:
+    """The needless notices that a model's mistake adds to the ones of the rule."""
+    rule = forced(idea, texts)
+    return [said for said in needless(idea, texts, notices) if not is_whole(said, rule)]
+
+
+def forced(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
+    """What the product's rule tells the owner of even when both models label it all right: an order
+    with «no», a scene with a figure. No model can avoid those notices."""
+    units, right = units_of([text_of(idea)], ""), []
+    for unit, public, kind in right_labels(idea):
+        mine = [u for u in idea["unidades"] if _has(_words(unit.text), _words(u["texto"]))]
+        label = (kind or "cliente") if public or kind == SCENE else FOR_US
+        subject = next((u["asunto"] for u in mine if u.get("asunto")), "")
+        right.append(
+            {"tipo": label, "depende": "con" in mine[0], "palabras": subject, "usa": False}
+        )
+    reading = read_units(units, [right], right)
+    return [part for i in reading.left_out(texts) for part in reading.groups[i].parts]
 
 
 def is_whole(sentence: str, texts: Sequence[str]) -> bool:
@@ -314,21 +337,23 @@ def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
             why.append(f"{idea['id']}: a scene on the generic design")
         if idea["clase"] == "simple" and not row["valid"]:
             plain.append(idea["id"])
-        extra += [f"{idea['id']}: {said}" for said in needless(idea, texts, notices)]
+        extra += [f"{idea['id']}: {said}" for said in added(idea, texts, notices)]
     if len(plain) > PLAIN_LOST:
         why.append(f"plain ideas on the generic design: {', '.join(plain)}, at most {PLAIN_LOST}")
-    if len(extra) > NEEDLESS_NOTICES:
-        why.append(f"needless notices, at most {NEEDLESS_NOTICES}: {'; '.join(extra)}")
+    if len(extra) > ADDED_NOTICES:
+        why.append(f"needless notices of a model's, at most {ADDED_NOTICES}: {'; '.join(extra)}")
     return why
 
 
 def notices_report(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """The notices of a run: how many sentences the owner is told of, and which are no loss."""
+    """The notices of a run: how many sentences the owner is told of, which are no loss, and which
+    of those the rule gives by itself and which a model's mistake adds (`ADDED_NOTICES`)."""
     ideas = {idea["id"]: idea for idea in load_ideas()}
-    told = {row["id"]: row.get("avisos") or [] for row in rows}
-    extra = {row["id"]: needless(ideas[row["id"]], _texts_of(row), told[row["id"]]) for row in rows}
-    return {
-        "frases": sum(map(len, told.values())),
-        "por_idea": {id_: said for id_, said in told.items() if said},
-        "de_mas": {id_: said for id_, said in extra.items() if said},
-    }
+    told, rule, extra = {}, {}, {}
+    for row in rows:
+        id_, texts, said = row["id"], _texts_of(row), row.get("avisos") or []
+        told[id_], extra[id_] = said, added(ideas[id_], texts, said)
+        rule[id_] = [s for s in needless(ideas[id_], texts, said) if s not in extra[id_]]
+    some = {"por_idea": told, "de_mas_por_la_regla": rule, "de_mas_por_un_modelo": extra}
+    count = {f"cuantos_{name}": sum(map(len, by.values())) for name, by in some.items()}
+    return count | {name: {i: s for i, s in by.items() if s} for name, by in some.items()}

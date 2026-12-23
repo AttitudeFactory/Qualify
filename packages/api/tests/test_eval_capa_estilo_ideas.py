@@ -237,19 +237,28 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
         if ideas.needless(idea, [], [unit["texto"]])
     ]
     assert len(could) == 11  # the orders, the notes and the scene with nothing else
-    order, note = (_idea(ideas, id_)["unidades"] for id_ in ("L01", "L03"))
-    rows["L01"]["avisos"] = [u["texto"] for u in order]
-    for id_ in ("L02", "L25", "L26"):
-        orders = [u["texto"] for u in _idea(ideas, id_)["unidades"] if u["para"] == "app"]
-        rows[id_]["avisos"] = orders
-    rows["L21"]["avisos"] = [ideas.text_of(_idea(ideas, "L21"))]
-    assert ideas.limits(list(rows.values()), "dev") == []  # six of them
-    rows["L24"]["avisos"] = [ideas.text_of(_idea(ideas, "L24"))]  # «sin azúcar»: not needless
+    # with every label right the rule alone gives these, and no model can avoid them
+    by_the_rule = {
+        idea["id"]
+        for idea in ideas.load_ideas()
+        if ideas.needless(idea, [], ideas.forced(idea, [" "]))
+    }
+    assert by_the_rule == set("L02 L03 L04 L05 L06 L21 M01 M03 M06 M21".split())
+
+    def tell(id_: str, *para: str) -> None:
+        units = _idea(ideas, id_)["unidades"]
+        rows[id_]["avisos"] = [u["texto"] for u in units if u["para"] in para]
+
+    for id_ in ("L02", "L03", "L04", "L05", "L06", "L21"):
+        tell(id_, "app", "foto")
+    tell("L24", "foto")  # «sin azúcar»: not needless
+    tell("L01", "app")  # two orders that the rule leaves in silence
     assert ideas.limits(list(rows.values()), "dev") == []
-    rows["L03"]["avisos"] = [note[0]["texto"]]  # the piece does say it
-    assert "needless notices, at most 6" in ideas.limits(list(rows.values()), "dev")[0]
     found = ideas.notices_report(list(rows.values()))
-    assert found["frases"] == 8 and "L24" not in found["de_mas"]
+    assert (found["cuantos_por_idea"], found["cuantos_de_mas_por_la_regla"]) == (9, 6)
+    assert set(found["de_mas_por_un_modelo"]) == {"L01"}
+    tell("L03", "app", "cliente")  # and the piece does say what is for the customer
+    assert "of a model's, at most 2" in ideas.limits(list(rows.values()), "dev")[0]
 
 
 def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> None:

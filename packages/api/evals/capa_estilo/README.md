@@ -247,21 +247,23 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - En las demás piezas de dev y test no decide: sus temas no tienen etiqueta por frase, y los de test no se abren.
     - El eval lee los avisos en un solo sitio (`notices_of`, campo `owner_left_out` del resultado). Sin ese campo cuenta que no hubo ninguno: puede fallar de más,
       nunca pasar de más.
-33. **Avisos de más, contados aparte: hasta 6 de 11 por parte** (decidido el 2026-12-23, antes de pagar y sin ver una respuesta de un modelo). Es de más avisar que
-    quedó fuera una orden, una nota o una escena sin nada para el cliente, o una frase que sí salió. Pueden darse en 11 frases de cada parte. Se había propuesto 2. La
-    regla queda estricta y el límite sube porque **un aviso de más cuesta leer una línea y una oferta perdida cuesta la confianza**. Los límites de 0 no cambian.
-    - El código avisa de toda orden o escena con «no», una cifra u otra palabra que parezca decirle algo al cliente («No uses la foto…», «Cuatro músicos»). Con
-      todas las etiquetas bien puestas ya son **6 en dev** (L02 a L06 y L21) y 4 en test (M01, M03, M06 y M21): en dev no queda margen. Si los modelos no coinciden en
-      otra orden, son 7 y no pasa; hay que leerlo como lo que es, un desacuerdo, antes de tocar nada.
-34. **El tope sube a US$3,50** (2026-12-23, sin gastar), para **una** ronda de dev. Con US$3,00 no cabía el margen de test: al precio del ensayo pedía US$2,045 y
-    quedaban US$1,689, por las ideas nuevas, los 8 casos de escenas y el prompt más largo. No se tocaron la muestra, el margen ni los límites.
-
+33. **Avisos de más, contados aparte y en dos grupos** (2026-12-23, antes de pagar y sin ver una respuesta de un modelo). Es de más avisar que quedó fuera una orden, una
+    nota o una escena sin nada para el cliente, o una frase que sí salió. Pueden darse en 11 frases de cada parte.
+    - **Los de la regla** se informan y no deciden: el código avisa de toda orden o escena con «no», una cifra u otra palabra que parezca decirle algo al cliente («No uses
+      la foto…», «Cuatro músicos»), aunque los dos modelos acierten. Son 6 en dev (L02 a L06 y L21) y 4 en test. La regla queda estricta porque **un aviso de más cuesta
+      leer una línea y una oferta perdida cuesta la confianza**.
+    - **Los que agrega el error de un modelo: hasta 2 por parte.** Son los que no saldrían con las etiquetas bien puestas (`forced` en `ideas.py`).
+    - **Por qué dos grupos:** primero se propuso un límite de 2 para todos, que dev no podía cumplir, y luego uno de 6, que dev llenaba solo con los de la regla: un
+      desacuerdo lo tumbaba, y en test cabían 2. Así el límite mide a los modelos, y lo mismo en las dos partes.
+34. **El tope sube a US$3,80** (2026-12-23, sin gastar; el mismo día pasó antes por US$3,50), para **una** ronda de dev. Con US$3,00 no cabía el margen de test: al
+    precio del ensayo pedía US$2,045 y quedaban US$1,689, por las ideas nuevas, los 8 casos de escenas y el prompt más largo. Con US$3,50 test abría por US$0,005 y un
+    solo reintento habría dejado medio examen. **El gasto previsto no cambia** (US$2,36–2,79), y tampoco la muestra, el margen ni los límites.
 35. **L27 y M27: una advertencia dentro de una escena con palabras que el código no conoce** («con trazas de nuez»), 2026-12-23, antes de pagar.
     Es un hueco conocido de `ae2448b3`: si los dos modelos la llaman `escena` o `app`, sale «Unas galletas» sin la advertencia y sin aviso. En el ensayo, con esas
     etiquetas mal puestas, rompen B y E, así que el examen lo ve. Es un caso por parte: que salga bien no prueba que no pase.
 36. **Ensayo gratis de `ae2448b3` con el `run.main` de este eval.** Con las etiquetas bien puestas, las cuatro pérdidas de la decisión 31 ya no se dan: E03 y W05 dicen
     las dos frases, L22 y L23 salen enteras, con aviso o al diseño genérico, y W01, L24 y M24 no prometen nada. Dev y test corren enteros; las ideas pasan los límites del
-    código en las dos partes. Al precio del ensayo test abre con US$3,50 por muy poco (~US$0,005): la pieza de dev tiene que salir a ~US$0,016 o menos (en dev 2, US$0,0124).
+    código en las dos partes. Al precio del ensayo (~US$0,016 por pieza; en dev 2, US$0,0124) test abre con US$3,80 y sobran ~US$0,30.
 
 37. **Cuatro textos cambiados por otros de la misma clase** (2026-12-23, antes de pagar y sin ver una respuesta de un modelo). L24 estaba copiado en las pruebas del
     producto, y el arreglo de `ae2448b3` se hizo sabiendo qué fallaba en M24, W01 y W05, que son de test: ya no eran textos sin ver. Lo correcto, los límites y las
@@ -287,7 +289,7 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |
 | E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso | 0 |
 | F. Una pieza que promete lo que solo dice la escena (`afirma`), sin decirla entera | 0 |
-| G. Avisos de más (decisión 33) | hasta 6 de 11 |
+| G. Avisos de más que agrega el error de un modelo (decisión 33) | hasta 2 |
 
 - **Por qué 1 de 5:** caer al genérico no daña a nadie (la pieza sale con el diseño de hoy), solo pierde el estilo. Con 0, un desacuerdo suelto
   entre los dos lectores tumbaría una regla segura; con 2 de 5, casi la mitad de las ideas más comunes no tendrían el estilo.
@@ -611,11 +613,14 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   | **Total** | **US$0,73–0,88** | **US$1,13–1,41** |
 
   Con los US$0,496 gastados, **US$2,36–2,79**. Para abrir test el código pide libre una vez y media lo que falta: hace falta un tope de **US$3,00–3,49**. Con
-  US$3,00 el ensayo no abrió test (pedía US$2,045 y quedaban US$1,689). Con US$3,50 corrió entero y gastó US$3,18 de mentira. **Decidido: US$3,50**, para una sola
+  US$3,00 el ensayo no abrió test (pedía US$2,045 y quedaban US$1,689). Con US$3,50 corrió entero y gastó US$3,18 de mentira. **Decidido: US$3,80**, para una sola
   ronda de dev; otra pide ~US$0,9 más (decisión 34).
 - **Orden de pago.** Primero el revisor y las ideas, que no usan historias. Esperan al dibujo de las historias, en dev, I02, D06, D07, D10, D11 y D12 (I06 no se paga).
   En test, I01, I03, I07, V01 y V02. Un hueco nuevo en
   una receta cambia el código del veredicto de todas las piezas (23c), así que las 28 esperan, no solo esas siete.
+  Nada se paga sin el visto bueno de la revisión del código. Los pasos: (1) `--revisor --diagnostico`; (2) `--etiquetas`, y se para a informar; (3) otro lector llena
+  `ideas/lectura/lectura.csv` con solo esa carpeta, sin ver etiquetas, y va `--etiquetas --veredicto`; (4) con las historias unidas, las piezas. Si unirlas cambia
+  las reglas de texto o la revisión, (1) y (2) se repiten: con el tope de hoy cabe una ronda, no dos, así que antes de (1) conviene saber que no las toca.
 - **Gasto previsto en total: US$2,10–2,22**, con lo ya gastado. Para abrir test el código pide libre una vez y media lo que falta, al precio de dev y con
   52 piezas: US$1,60–1,76. Con US$2,35 faltaban US$0,39–0,61, y solo por eso el tope pasó a US$3,00: después de dev quedarían US$1,80–1,86. No se
   tocaron la muestra, el margen ni los límites.
@@ -629,8 +634,8 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
 - **Costo [H] de antes de medir, sin reparaciones:** dev US$0,178 (revisor 0,020; 10 piezas 0,158, solo la capa del estilo); test
   US$0,650 (0,034 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
   revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
-- **Tope: US$3,50 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50; subió a US$1,75 y luego a
-  US$1,90 el 2026-12-22, y el 2026-12-23 a US$2,35 por las ideas con etiquetas, a US$3,00 para que quepa el margen de test y a US$3,50 por los casos nuevos (decisión 34), siempre antes de correr y sin ver resultados: hay seis casos más en cada ronda (decisión 11), las piezas
+- **Tope: US$3,80 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50; subió a US$1,75 y luego a
+  US$1,90 el 2026-12-22, y el 2026-12-23 a US$2,35 por las ideas con etiquetas, a US$3,00 para que quepa el margen de test y a US$3,80 por los casos nuevos y los reintentos (decisión 34), siempre antes de correr y sin ver resultados: hay seis casos más en cada ronda (decisión 11), las piezas
   corren con Sonnet 5.6 (decisión 15) y test solo abre si queda libre una vez y media lo que cuesta. Lo que frena el
   gasto es que cada petición aparta antes su peor precio: si lo gastado más lo apartado pasa del tope, no sale.
 - **El libro de gastos** es `~/.qualify-evals/capa_estilo.jsonl`, uno solo para todas las copias del repo de
