@@ -305,3 +305,32 @@ def test_a_warning_added_to_the_description_is_looked_at_again() -> None:
     for added, stands in ((TRACES, False), ("Mantener lejos de los niños.", True)):
         now, _ = _sold("Pan de gluten", f"Hecho en casa. {added}")
         assert (refilled(now, "product_hero", *kept) is not None) is stands, added
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("marked", [True, False])
+@pytest.mark.parametrize(
+    "warnings",
+    [
+        ["Contiene gluten."],
+        ["Contiene gluten.", "Contiene lactosa."],
+        ["Puede contener trazas de nuez y de soya."],
+    ],
+)
+def test_the_description_stays_beside_the_warnings_when_both_fit(
+    fmt: str, marked: bool, warnings: list[str]
+) -> None:
+    about = "Masa de la casa horneada cada mañana."
+    described = " ".join([about, *warnings])
+    request, response = _sold("Torta Luna", described, fmt)
+
+    def labels(text: str, who: str) -> dict[str, Any]:
+        if not any(text in w or w in text for w in warnings):
+            return a_label()
+        return a_label("advertencia", usa=marked and who == "writer")
+
+    result, _ = _run(request, response, labels=labels)
+
+    room = {"4:5": 64, "1:1": 51, "9:16": 72}[fmt]  # of the recipe's description
+    expected = described if len(described) <= room else " ".join(warnings)
+    assert result.written["product.description"] == expected

@@ -122,7 +122,7 @@ from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.brand_style_texts import claims_something, name_problems, tone_problems
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
-    CHECK_PROMPT_VERSION,
+    ROUND_PROMPT_VERSION,
     TextVerdict,
     check_texts,
     seen_by_rules,
@@ -482,7 +482,7 @@ def check_words(
         "input_tokens": meter.input_tokens,
         "output_tokens": meter.output_tokens,
         "model": meter.revision or CHECK_MODEL.model_id,
-        "prompt_version": CHECK_PROMPT_VERSION,
+        "prompt_version": ROUND_PROMPT_VERSION,
     }
 
 
@@ -1196,7 +1196,7 @@ class PostgresRoundLedger:
                 feature=CHECK_FEATURE,
                 model_id=CHECK_MODEL.model_id,
                 cost_usd=cost,
-                prompt_version=CHECK_PROMPT_VERSION,
+                prompt_version=ROUND_PROMPT_VERSION,
                 key=f"brand-style-check:{one.id}:{n}",
                 since=held_at,
             )

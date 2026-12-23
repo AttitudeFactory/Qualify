@@ -2228,6 +2228,57 @@ async def test_mejorar_writes_a_flyers_scene_and_needs_some_words_first(
     assert state.context_before_enhance == "" and state.context_versions == []
 
 
+@pytest.mark.asyncio
+async def test_the_brief_says_who_wrote_the_scene(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25192166: what the owner typed is theirs, a card's words are not, whatever they do next."""
+    from uuid import uuid4
+
+    from . import creative_state as module
+
+    async def ids(self: CreativeState) -> tuple[object, object, object]:
+        return uuid4(), uuid4(), uuid4()
+
+    card, second = "Un vaso de cacao orgánico servido en la barra", "La barra al atardecer"
+    cards = iter([(card, "El local", "Una mano"), (second, "Otra", "Otra más")])
+    monkeypatch.setattr(
+        module, "enhance_generator_context", lambda *a, **k: _proposal_scene(*next(cards))
+    )
+    monkeypatch.setattr(CreativeState, "_session_ids", ids)
+    state = CreativeState()
+    state.choose_category("image")
+
+    def says() -> tuple[object, object]:
+        media = state._media_inputs()
+        return media["topic_typed"], media["topic_unsure"]
+
+    typed = "un vaso en la barra"
+    state.ad_scene_prompt = f" {typed} "
+    assert says() == ([typed], [])
+    await CreativeState.enhance_context.fn(_Proxy(state))
+    assert says() == ([typed], [])  # the cards alone change nothing
+    state.choose_context_version(0)
+    assert says() == ([typed], [])
+    state.set_ad_scene_prompt(f"{card}. No apto para celíacos.")
+    assert says() == ([typed, "No apto para celíacos."], [])
+    state.choose_category("clip")
+    state.choose_category("image")  # the cards went, the text and its author stay
+    assert says() == ([typed, "No apto para celíacos."], [])
+
+    await CreativeState.enhance_context.fn(_Proxy(state))  # from the edited text
+    state.choose_context_version(0)
+    assert state.ad_scene_prompt == second
+    assert says() == ([typed, "No apto para celíacos."], [])
+    state.set_ad_scene_prompt("Un vaso de cacao orgánico en mi casa")  # the first card's words
+    assert says()[1] == ["Un vaso de cacao orgánico en mi casa"]
+    state.undo_enhance_context()
+    assert says() == ([typed, "No apto para celíacos."], [])
+
+    state.set_ad_scene_prompt("Dos arepas en un plato")
+    assert says() == (["Dos arepas en un plato"], [])
+    state._reset_media_inputs()
+    assert says() == ([], [])
+
+
 def _proposal_scene(*texts: str) -> object:
     from qualify_api.creative.context_ai import SCENE_APPROACHES, ContextProposal, ContextVersion
 

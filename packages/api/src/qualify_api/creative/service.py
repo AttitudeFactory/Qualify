@@ -132,8 +132,11 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.heartbeat import beating
+from qualify_api.creative.image_pipeline.style_notices import kept_step, style_notice, styled
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
+    BRAND_COLORS_DEFAULT,
+    BRAND_FONT_DEFAULT,
     KEPT_FROM_REVISION,
     RESUMED_VIDEO_FAILED_TEXT,
     UNAVAILABLE_TEXT,
@@ -212,6 +215,8 @@ _MTOK = Decimal(1_000_000)
 #: (ticket 24803289: a catalog price that could not be printed whole). Not `warnings`,
 #: which a template's assets already use for the render service's own.
 COMPOSITION_WARNINGS_PARAM = "composition_warnings"
+#: The kit has no letter or no colours: not true of an image drawn with the brand's style.
+_KIT_LOOK_WARNINGS = frozenset({BRAND_FONT_DEFAULT, BRAND_COLORS_DEFAULT})
 
 
 # ---------------------------------------------------------------------------
@@ -477,6 +482,7 @@ class DraftDetail:
         — kept in `image_assets.params`, so a regeneration that replaces the media
         replaces them too. Each one once, in order."""
         seen: dict[tuple[str, str], DraftWarning] = {}
+        has_style = styled(self.media)
         for item in self.media:
             raw = (item.params or {}).get(COMPOSITION_WARNINGS_PARAM) or ()
             for entry in raw if isinstance(raw, (list, tuple)) else ():
@@ -485,8 +491,10 @@ class DraftDetail:
                 warning = DraftWarning(
                     code=str(entry.get("code") or ""), detail=str(entry.get("detail") or "")
                 )
-                if warning.code:
+                if warning.code and not (has_style and warning.code in _KIT_LOOK_WARNINGS):
                     seen.setdefault((warning.code, warning.detail), warning)
+        if notice := style_notice(self.media):  # m-25192166: made without the brand's style
+            seen.setdefault(notice, DraftWarning(*notice))
         return tuple(seen.values())
 
 
@@ -2850,6 +2858,8 @@ class ContentService:
                         "derived_from_brief_id": None,
                         # m-25388633: server-owned too
                         "owner_rebuild": None,
+                        # m-25388360: server-owned provenance too
+                        "copied_from": None,
                         "prompt_compiler_version": 0,
                         "script_word_budget": None,
                         "script_rewrites": 0,
@@ -5148,7 +5158,10 @@ class ContentService:
         draft is `generated` again with a note saying the new version did not come out.
         `cause`: a code kept with that version, for the team."""
         reason = detail.rstrip(". ") if detail else "algo falló al generarla"
-        note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior."
+        free = " y no gastaste creaciones" if self._costs_nothing_kept(tenant_id, draft) else ""
+        note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior{free}."
+        if step := kept_step(cause):
+            note = f"{note} {step}"
         # m-25388633: a trim, rearrangement or placed block that did not come out is undone
         # in the same transaction, so asking it again builds it again
         mark = self._rebuild_to_undo(tenant_id, draft)
@@ -5178,6 +5191,25 @@ class ContentService:
                 )
                 self._undo_owner_rebuild(tenant_id, draft, mark, undone[:500])
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
+
+    def _costs_nothing_kept(self, tenant_id: UUID, draft: DraftRecord) -> bool:
+        """Whether asking for this revision costs nothing when the version before stays: its
+        own charge is all there is, and `_refund_if_not_delivered` gives it back. A Clip and a
+        video by parts are made of parts with charges of their own, which come back only when
+        the whole fails: nothing is said of theirs. Nor to a plan without a limit, where no
+        screen speaks of creations (`creations_balance`)."""
+        try:
+            if self.creations_balance(tenant_id=tenant_id, brand_id=draft.brand_id) is None:
+                return False
+            brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
+        except Exception:
+            logger.exception("draft %s: its creations could not be read and are not said", draft.id)
+            return False
+        return (
+            brief is not None
+            and brief.kind is not ContentKind.CLIP
+            and not brief.kind.is_parts_parent
+        )
 
     def _rebuild_to_undo(self, tenant_id: UUID, draft: DraftRecord) -> OwnerRebuild | None:
         """The owner's change to undo when this revision of a made Clip did not come out.
@@ -5722,7 +5754,7 @@ class ContentService:
             return ()
         from qualify_api.creative.image_pipeline.text_edit import text_slides
 
-        return text_slides(self._brand, tenant_id=tenant_id, draft_id=draft_id)
+        return text_slides(self._media, self._brand, tenant_id=tenant_id, draft_id=draft_id)
 
     def edit_image_text(
         self,
@@ -6001,6 +6033,31 @@ class ContentService:
                     return revision
         return record.revision
 
+    def _plays_its_copy(self, tenant_id: UUID, record: DraftRecord) -> bool:
+        """Whether this part shows the version it was copied with (m-25388360). Read from
+        the brief of the ACTIVE version, never the draft's: a later change that failed
+        leaves version 1 shown under a newer brief without the mark. A part made again that
+        came out shows a later revision, charged as any other."""
+        repo = self._repo
+        if (
+            record.parent_draft_id is None
+            or record.active_version_id is None
+            or not isinstance(repo, PostgresContentRepository)
+        ):
+            return False
+        with tenant_session(tenant_id) as session:
+            brief_id = session.scalar(
+                select(orm.PieceVersion.brief_id).where(
+                    orm.PieceVersion.id == record.active_version_id,
+                    orm.PieceVersion.draft_id == record.id,
+                    orm.PieceVersion.revision == 1,
+                )
+            )
+        if brief_id is None:
+            return False
+        brief = repo.get_brief(tenant_id=tenant_id, brief_id=brief_id)
+        return brief is not None and brief.media.copied_from is not None
+
     def _videos_of(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, int]:
         """(videos, requested seconds) approving this generation charges: its Seedance
         videos (a clip 1, a carousel one per animated slide) and their seconds — (0, 0)
@@ -6034,6 +6091,10 @@ class ContentService:
             ):
                 # Rendering/finalized saved media does not order another paid final.
                 return 0, 0
+        if self._plays_its_copy(tenant_id, record):
+            # m-25388360: a part copied from an approved Clip, still as copied — its video
+            # was charged when the original was approved
+            return 0, 0
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             return 0, 0

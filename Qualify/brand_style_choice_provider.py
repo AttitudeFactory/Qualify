@@ -5,7 +5,7 @@ them off-thread. The rounds, favourites and activations are the ones of
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -73,17 +73,22 @@ def close_invite(tenant_id: UUID) -> None:
         logger.warning("brand_style_invite.not_closed %s", type(exc).__name__)
 
 
-def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.Screen:
+def load_screen(
+    tenant_id: UUID,
+    *,
+    card: bool = False,
+    first: str = "",
+    places: Mapping[str, bool] | None = None,
+) -> vm.Screen:
     """`card`: for a card or a notice, which do not show what is asked for. `first`: as in
-    `read_needs`."""
+    `read_needs`; `places`: as in `vm.screen`."""
     brand_id = _brand(tenant_id)
     active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
     active_id = str(active.version_id) if active is not None else ""
-    if active is not None and is_own_style(active):
-        return vm.Screen(vm.OWN, active_id=active_id)
     options = BrandStyleRounds().options(tenant_id, brand_id)
     missing: tuple[str, ...] = ()
-    if not (options.proposals or options.preparing or options.failed or options.paused):
+    asked = options.proposals or options.preparing or options.failed or options.paused
+    if not (asked or (card and active_id)):
         # what `request_more` would refuse for, not the automatic round's larger photo
         material = samples.read_material(tenant_id, brand_id)
         missing = samples.missing_in(material, automatic=False)
@@ -91,8 +96,10 @@ def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.S
         options,
         active_id=active_id,
         missing=missing,
+        places=places,
         link=lambda key: issue_view_path(tenant_id, key, "image"),
     )
+    screen = replace(screen, own=active is not None and is_own_style(active))
     if not card and not active_id and options.logo_key:
         logo = samples.read_material(tenant_id, brand_id).logo_key
         screen = replace(screen, logo_changed=bool(logo) and logo != options.logo_key)
@@ -296,16 +303,12 @@ def ask_round(
     photo: tuple[str, str] | None = None,
 ) -> None:
     """«Preparar otras» and the first round: raises what `request_more` raises. A round is
-    paid, so `seen` is the newest one the owner's screen knew (`Screen.seen`). Never for a brand
-    with its own style. `photo`: the one the owner just confirmed, and the id of the cutout it
-    was shown with ("": none)."""
-    brand_id = _brand(tenant_id)
-    active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
-    if active is not None and is_own_style(active):
-        raise StyleChanged()
+    paid, so `seen` is the newest one the owner's screen knew (`Screen.seen`). The style in use
+    stays, loaded or chosen. `photo`: the one the owner just confirmed, and the id of the cutout
+    it was shown with ("": none)."""
     BrandStyleRounds().request_more(
         tenant_id,
-        brand_id,
+        _brand(tenant_id),
         request_key=uuid4().hex,
         user_id=_user(tenant_id, auth_user_id),
         photo_ids=(UUID(photo[0]),) if photo else (),

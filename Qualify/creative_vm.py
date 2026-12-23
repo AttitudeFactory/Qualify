@@ -952,6 +952,8 @@ class MediaVM:
     url: str = ""
     #: The same for the video's poster frame (`poster_key`).
     poster_url: str = ""
+    #: The shape an image really has, "" when it is unknown or the label already says it.
+    format_label: str = ""
 
 
 #: Output ports of a template run (CONTRACT §1) → what the planner calls them. The
@@ -969,8 +971,26 @@ REVIEW_PORT_LABELS: dict[str, str] = {
 }
 
 
+#: Width / height of each shape an image is made in, and its name.
+_IMAGE_SHAPES = (
+    (4 / 5, "Publicación 4:5"),
+    (1.0, "Publicación cuadrada 1:1"),
+    (9 / 16, "Historia 9:16"),
+)
+
+
+def image_format_label(width: int | None, height: int | None) -> str:
+    """The name of an image's shape, by its own size; "" for any other shape."""
+    if not width or not height:
+        return ""
+    shape = width / height
+    return next((name for ratio, name in _IMAGE_SHAPES if abs(shape / ratio - 1) < 0.02), "")
+
+
 def build_media_vms(
     items: Sequence[tuple[str, str, int, Mapping[str, object] | None]],
+    *,
+    formats: Mapping[int, str] | None = None,
 ) -> tuple[MediaVM, ...]:
     """(key, media_type, position, params) rows → display items, in order. A carousel
     kind's slides (`params.slide`, § 2026-10-09) are numbered whatever their type; an ad
@@ -997,7 +1017,14 @@ def build_media_vms(
             out.append(MediaVM(key, media_type, position, label, is_slide=True))
         else:
             out.append(MediaVM(key, media_type, position, "Imagen"))
-    return tuple(out)
+    if not formats:
+        return tuple(out)
+    return tuple(
+        item
+        if item.media_type == "video" or formats.get(item.position, "") == item.label
+        else replace(item, format_label=formats.get(item.position, ""))
+        for item in out
+    )
 
 
 #: The generator's content kinds as /create offers them (`ContentKind`), in order.
@@ -1197,24 +1224,29 @@ class PieceVersionVM:
 
 
 @dataclass(frozen=True)
+class ImageTextFieldVM:
+    """One text of an image, by the name its design gives it."""
+
+    name: str
+    label: str
+    value: str
+    max_chars: int
+    placeholder: str = ""
+
+
+@dataclass(frozen=True)
 class ImageTextSlideVM:
     """m-25017288: one image whose words the owner can change. `layer_id` is what the change
-    is made over; a text the design does not carry has `has_*` False."""
+    is made over; `fields` are only the texts its design carries."""
 
     position: int
     button_label: str
     layer_id: str
-    title: str = ""
-    has_title: bool = False
-    title_max: int = 0
-    subtitle: str = ""
-    has_subtitle: bool = False
-    subtitle_max: int = 0
-    call_phrase: str = ""
-    has_call_phrase: bool = False
-    call_phrase_max: int = 0
+    fields: tuple[ImageTextFieldVM, ...] = ()
     #: the fixed line about the printed price, "" = none printed
     price_note: str = ""
+    #: the same about the business's address, payment methods and phone
+    facts_note: str = ""
     #: the design takes the subtitle or the call phrase, not both
     one_of: bool = False
 

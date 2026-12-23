@@ -31,6 +31,8 @@ CHANNEL_INSTAGRAM: Final = "instagram"
 #: words are the ones the product already uses: WhatsApp's payment states, the reply
 #: drafts' badge. «Pago recibido» and «Paga al recibir» never reach the row.
 PAYMENT_REVIEW_PILL: Final = "Pago por revisar"
+#: m-25389784: a receipt with no order behind it — nothing to confirm, a person answers.
+PAYMENT_PROOF_PILL: Final = "Mandó un comprobante"
 WANTS_TO_BUY_PILL: Final = "Quiere comprar"
 AWAITING_PAYMENT_PILL: Final = "Esperando el pago"
 #: A window closing within this shows the reply-soon pill (both channels' warn threshold).
@@ -80,14 +82,17 @@ def attention_pill(
     wants_to_buy: bool = False,
     payment_awaiting: bool = False,
     expired: bool = False,
+    payment_proof: bool = False,
 ) -> tuple[str, str]:
     """(label, tone) of the row's ONE pill; ("", "neutral") when nothing asks for it.
-    «Pago por revisar» › «Respóndele desde Instagram» › «Quiere comprar» ›
+    «Pago por revisar» › «Mandó un comprobante» › «Respóndele desde Instagram» › «Quiere comprar» ›
     «Quedan N min para responder» › «Esperando el pago»: a window about to close
     outranks a payment that is only being waited for; a window already gone outranks
     every reason to answer, since the answer can no longer go out here."""
     if payment_review:
         return PAYMENT_REVIEW_PILL, "warn"
+    if payment_proof:
+        return PAYMENT_PROOF_PILL, "warn"
     if expired:
         return EXPIRED_PILL, "neutral"
     if wants_to_buy:
@@ -180,6 +185,7 @@ def build_chat_row(
     initials_from: str,
     payment_review: bool = False,
     payment_awaiting: bool = False,
+    payment_proof: bool = False,
     reply_within_minutes: int = 0,
     # A slot with no backend signal yet: no channel knows a chat's purchase intent today.
     wants_to_buy: bool = False,
@@ -202,6 +208,7 @@ def build_chat_row(
         reply_within_minutes=reply_within_minutes,
         wants_to_buy=wants_to_buy,
         payment_awaiting=payment_awaiting,
+        payment_proof=payment_proof,
         expired=expired,
     )
     return ChatRowVM(

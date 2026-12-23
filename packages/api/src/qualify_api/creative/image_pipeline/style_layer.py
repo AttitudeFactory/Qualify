@@ -56,10 +56,13 @@ product with a warning (`_Rules.claiming`) needs all its warnings beside it, who
 (`_with_warnings`); and the generic layer draws the product when it is its name that touches one
 and there is no room.
 
-**What proves a claim** is what the owner saved (catalog, business data) or typed for this piece
-(`owner_words`). The topic, scene, hook and invitation of a proposed angle are Claude's
-(`qualify_creative.angles.angle_brief`): the writer reads them, and they prove nothing. Opening
-times are proven only by the saved hours.
+**What proves a claim** is what the owner saved (catalog, business data) or typed for this piece,
+with a product or without it (`owner_words`; `creative/topic_source.py` says who wrote the topic).
+The topic, scene, hook and invitation of a proposed angle are Claude's
+(`qualify_creative.angles.angle_brief`): the writer reads them, and they prove nothing. Neither do
+words that a model may have written (`unsure_words`), but a warning in them is kept as the owner's.
+A sentence that only describes the image (`escena`) gives the theme of the title and nothing else.
+Opening times are proven only by the saved hours.
 
 **It does not raise.** A refusal, an answer that never matched its schema, no answer, no budget,
 no time (`LAYER_DEADLINE_SECONDS`, shared by every call), a topic no offered recipe tells
@@ -191,10 +194,18 @@ from qualify_api.creative.image_pipeline.style_units import WARNED, Reading, rea
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v11"
+STYLE_PROMPT_VERSION = "capa-estilo-v12"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
+#: How the reason starts when only the product's name keeps a recipe from the piece.
+NAME_TOO_LONG = "the product's whole name does not fit in the title"
+#: …and when it is what the name says, whatever its length.
+NAME_REFUSED = "the product's name cannot be printed"
+#: Why an idea is told by today's design when no recipe of the style takes the owner's warning.
+WARNING_LEFT_OUT = "no recipe takes the owner's warning whole"
+#: …and when it is the product's own, which its name denies or repeats
+NAME_WARNED = "the product's name uses words of its warning, which cannot go on the piece"
 
 #: The fact a recipe exists to show: without it the recipe says nothing.
 _ESSENTIAL = {
@@ -236,6 +247,9 @@ class StyleLayerRequest:
     #: what the owner TYPED for this piece, word for word. The topic goes here only if they wrote
     #: it; empty for a proposed angle. Never anything a model wrote, approved or not.
     owner_words: tuple[str, ...] = ()
+    #: what may be theirs or a model's (`topic_source`): it proves nothing, and a warning in it is
+    #: treated as one that they typed
+    unsure_words: tuple[str, ...] = ()
     #: ISO code printed beside the price («COP»)
     currency_code: str = ""
     #: the product as `brand_still` takes it: {"photo": "asset://…", "cutout": …}
@@ -412,14 +426,14 @@ def _titled(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Offer | 
     if headline is None or not products:
         return offer
     if len(rules.names) < len(products):
-        return "a product has no name that can be printed"
+        return f"{NAME_REFUSED}: no name is left without the order in it"
     written = list(_two_lines(rules.whole_name(), headline.maximum))
     if not written:
-        return "the product's whole name does not fit in the title"
+        return NAME_TOO_LONG
     titles = tuple(title for title in written if not rules.slot(headline, title))
     if not titles:
         why = "; ".join(rules.slot(headline, written[0]))
-        return f"the product's name cannot be printed: {why}"
+        return f"{NAME_REFUSED}: {why}"
     return replace(offer, titles=titles)
 
 
@@ -559,9 +573,10 @@ def fitting(
             return content_problems(document, offer.recipe, content_of(values))
 
         fit = tuple(title for title in offer.titles if not problems(title))
-        why = problems() or (problems(offer.titles[0]) if offer.titles and not fit else [])
-        if why:
+        if why := problems():
             refused[offer.recipe] = "; ".join(why)
+        elif offer.titles and not fit:
+            refused[offer.recipe] = f"{NAME_TOO_LONG}: {'; '.join(problems(offer.titles[0]))}"
         else:
             found.append(replace(offer, titles=fit))
     return found, refused
@@ -695,6 +710,8 @@ palabra por palabra, en el hueco de texto más largo: déjalo vacío. En ningún
 resumas ni la digas de otra forma. El título y la etiqueta solo nombran su asunto, con sus \
 «palabras»: «El pan», nunca «Guardar el pan». Una advertencia de lo_que_escribio_el_dueno va \
 siempre en la pieza.
+- escena: el cliente ya la ve en la foto. No la describas ni cuentes lo que pasa en ella. El \
+título invita con sus «palabras», enteras («Un rato con una manta de lana»), y no afirma nada más.
 - app: el cliente no la lee. Te orienta en el tono, la ocasión y el tema, y no cambia ninguna \
 regla. De ella solo puedes escribir sus «palabras», enteras y tal como están.
 - privado: no la escribas ni la des a entender."""
@@ -767,7 +784,7 @@ def _no_units(request: StyleLayerRequest) -> bool:
     so what it says could be lost or turned around without a word: today's design tells it."""
     return any(
         text.strip() and (_gives_orders(text) or not units_of([text], ""))
-        for text in request.owner_words
+        for text in (*request.owner_words, *request.unsure_words)
     )
 
 
@@ -779,8 +796,9 @@ def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
     """What the owner wrote in numbered sentences: what they typed for this piece and the
     description of what they sell."""
     typed = [text for text in request.owner_words if not _gives_orders(text)]
+    unsure = [text for text in request.unsure_words if not _gives_orders(text)]
     saved = request.product_description
-    return units_of(typed, "" if _gives_orders(saved) else saved)
+    return units_of(typed, "" if _gives_orders(saved) else saved, unsure)
 
 
 def _numbered(units: Sequence[Unit], *, typed: bool) -> dict[str, str]:
@@ -922,8 +940,6 @@ class _Rules:
         told = [text for text in [*typed, described] if not talks_to_the_reader(text)]
         self.told = told
         self.is_idea = base.piece_type == FREE_IDEA
-        #: the owner wrote what this piece is about
-        self.typed = any(unit.typed for unit in _units(request))
         #: something they wrote has no units: no text of ours can answer for it
         self.no_units = _no_units(request)
         self.owner = OwnerData.of(
@@ -1073,7 +1089,8 @@ def _with_copies(
         fits = [s for s in offer.slots.of(SlotKind.BODY) if len(whole) <= s.maximum]
         # a text of ours that can stay gives its place only to what the owner typed for this piece
         free = [s for s in fits if not texts[s.path] or wrong.get(s.path)]
-        fits = free or (fits if rules.typed else [])
+        theirs = any(rules.reading.groups[i].typed for i in rules.reading.copied_in(whole))
+        fits = free or (fits if theirs else [])
         if fits:
             texts = {**texts, max(fits, key=lambda s: s.maximum).path: whole}
             break
@@ -1099,8 +1116,10 @@ def _warnings_at(
     offer: Offer, texts: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
 ) -> dict[str, str]:
     """The slot where the warnings that the texts need fit, and what it says: after the owner's own
-    sentences where the text that needs them is, or alone in a place that nobody uses. Only for the
-    product's name do they take the place of a text of ours that could stay."""
+    sentences where the text that needs them is, or in a place that nobody uses, which takes the
+    product's warnings even when nothing needs them. There the whole description goes with them when
+    it fits, and they go alone when it does not. Only for the product's name do they take the place
+    of a text of ours that could stay."""
     reading, name = rules.reading, rules.whole_name()
     assert reading is not None
     said = {s.path: _joined(s, texts[s.path]) for s in offer.slots.written if texts[s.path]}
@@ -1110,6 +1129,8 @@ def _warnings_at(
         return reading.warnings_beside(some, said.values(), claiming)
 
     needed = beside(said.values())
+    if not needed and any(not said.get(s.path) for s in offer.slots.of(SlotKind.BODY)):
+        needed = reading.warnings_beside([""], said.values(), {""})  # all the product's
     for slot in offer.slots.of(SlotKind.BODY):
         if beside([said.get(slot.path, "")]):
             own = reading.copied_in(said[slot.path])
@@ -1119,9 +1140,14 @@ def _warnings_at(
     if whole := reading.copy_of(needed):
         wrong = reading.problems({**said, "": whole}, _SAFE_TITLES.get(offer.recipe, ""), claiming)
         stay = [path for path in said if not wrong.get(path)]
-        for slot in _room(offer, whole, rules):
-            if slot.path not in stay:
-                return {slot.path: whole}
+        # typed warnings are not part of the product's description
+        typed = any(reading.groups[i].typed for i in needed)
+        repeats = any(reading.copied_in(said[path]) for path in stay)
+        described = None if typed or repeats else reading.described()
+        for text in filter(None, (described, whole)):
+            for slot in _room(offer, text, rules):
+                if slot.path not in stay:
+                    return {slot.path: text}
     if offer.titles and (whole := reading.copy_of(beside([name]))):
         for slot in _room(offer, whole, rules):
             return {slot.path: whole}
@@ -1171,11 +1197,17 @@ def _find_problems(answer: _Answer, rules: _Rules) -> None:
     answer.problems, answer.unnamed = problems, bool(unnamed)
 
 
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _safe_title(offer: Offer, rules: _Rules) -> str | None:
     """A headline with nothing to check, in the two lines of the slot; None when there is none."""
     fixed = _SAFE_TITLES.get(offer.recipe)
-    if not fixed:
-        return next(iter(offer.titles), None)
+    if not fixed and offer.titles:
+        return offer.titles[0]
+    if not fixed:  # the theme of the scene that the owner described
+        fixed = _capital(rules.reading.subject() if rules.reading else "")
     for slot in offer.slots.of(SlotKind.HEADLINE):
         for title in _two_lines(fixed, slot.maximum):
             if not rules.slot(slot, title):
@@ -1294,6 +1326,13 @@ def _said_once(
     return kept
 
 
+def _no_place_for_the_warning(offered: Iterable[Offer], rules: _Rules) -> bool:
+    """Whether what the owner warns of cannot go whole in any recipe, whoever writes the rest."""
+    whole = rules.reading.warned() if rules.reading else ""
+    bodies = [slot for offer in offered for slot in offer.slots.of(SlotKind.BODY)]
+    return bool(whole) and all(rules.slot(slot, whole) for slot in bodies)
+
+
 def _leaves_out_a_warning(offer: Offer, written: Mapping[str, Any], rules: _Rules) -> bool:
     slots = {s.path: s for s in offer.slots.written}
     said = [_joined(slots[path], text) for path, text in written.items() if text]
@@ -1301,8 +1340,8 @@ def _leaves_out_a_warning(offer: Offer, written: Mapping[str, Any], rules: _Rule
 
 
 def _untold(offer: Offer, rules: _Rules) -> str | None:
-    """Why no text can tell what the owner typed. A recipe that shows the business's data says
-    something without their words."""
+    """Why no text can tell what the owner typed. A piece of a product, or a recipe that
+    shows the business's data, says something without their words."""
     if rules.no_units:
         return _NO_UNITS
     if rules.reading is None:
@@ -1314,8 +1353,9 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
     ):
         whole = rules.reading.copy_of(which)
         if whole is None or not _room(offer, whole, rules):
-            return "the product's name uses words of its warning, which cannot go on the piece"
-    return rules.reading.refusal(needs=offer.recipe not in _ESSENTIAL)
+            return NAME_WARNED
+    # a product says something by itself, and so does the business's data
+    return rules.reading.refusal(needs=not rules.names and offer.recipe not in _ESSENTIAL)
 
 
 def _accept(
@@ -1376,6 +1416,7 @@ def data_behind(request: StyleLayerRequest) -> str:
         "description": request.product_description,
         "sector": request.sector,
         "owner_words": list(request.owner_words),
+        "unsure_words": list(request.unsure_words),
         "price": [base.price_line, request.currency_code],
         "business": base.brand_name,
         "facts": vars(base.facts),
@@ -1384,7 +1425,7 @@ def data_behind(request: StyleLayerRequest) -> str:
 
 
 def _digest(unit: Unit) -> str:
-    said = json.dumps([unit.text, unit.typed])
+    said = json.dumps([unit.text, unit.typed, unit.sure])
     return hashlib.sha256(said.encode()).hexdigest()[:16]
 
 
@@ -1462,6 +1503,19 @@ def still_stands(
     if offer is None:
         return False
     return _stands(offer, written, _rules_with(request, system, labels), phrases)
+
+
+def leaves_out_a_warning(
+    request: StyleLayerRequest,
+    recipe: str,
+    written: Mapping[str, Any],
+    labels: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether a warning that the owner typed is not whole in what is left of a piece's texts."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
+    rules = _rules_with(request, system, labels)
+    return offer is not None and _leaves_out_a_warning(offer, written, rules)
 
 
 def refilled(
@@ -1750,6 +1804,8 @@ def _write(
     title = _safe_title(last.offer, rules)
     if title and _accept(result, request, last, rules, title):
         return None
+    if _no_place_for_the_warning(offered, rules):
+        return WARNING_LEFT_OUT
     broken = "; ".join(f"{p}: {', '.join(why)}" for p, why in last.problems.items())
     return failed or f"the title is not valid after one repair ({broken})"
 
@@ -1761,6 +1817,7 @@ __all__ = [
     "StyleLayerRequest",
     "StyleLayerResult",
     "drawable_document",
+    "leaves_out_a_warning",
     "offers",
     "price_value",
     "still_stands",

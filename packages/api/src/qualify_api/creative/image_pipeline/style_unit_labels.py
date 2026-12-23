@@ -16,7 +16,9 @@ ADVICE, WARNING = "consejo", "advertencia"
 #: a customer may read these as they are
 FOR_CUSTOMERS = ("cliente", ADVICE, WARNING)
 FOR_US, PRIVATE = "app", "privado"
-KINDS = (*FOR_CUSTOMERS, FOR_US, PRIVATE)
+#: what is seen in the image: it names the theme of the piece and nothing else
+SCENE = "escena"
+KINDS = (*FOR_CUSTOMERS, SCENE, FOR_US, PRIVATE)
 #: of a sentence that came after the labels: it may be a warning, and nobody said it can be read
 UNLABELLED = {"tipo": "", "depende": False, "palabras": "", "usa": False}
 #: More sentences than these are one with the last: it is labelled by the worst thing it says.
@@ -30,16 +32,20 @@ invitación, un tema;
   - consejo: le dice al cliente qué hacer o cómo hacerlo;
   - advertencia: le dice qué no hacer, qué le puede hacer daño o de qué cuidarse: un alérgeno, una \
 dosis, dos cosas que no se juntan, una lista de errores;
+  - escena: solo describe la imagen, aunque un cliente pueda leerla: qué se ve, dónde, con qué luz \
+o qué ánimo («Una manta de lana doblada en un sillón, con luz de tarde»). Si además trae algo para \
+el cliente, como una oferta, un dato del negocio o un aviso, no es escena;
   - app: le habla a quien hace la publicación: un encargo, cómo debe verse o sonar, qué decir o \
 qué callar;
   - privado: algo que el dueño no le contaría a un cliente: cómo le va, cuánto le cuesta, una \
 queja, un dato de otra persona.
   Entre una que el cliente puede leer y app o privado, si dudas, es app o privado. Entre cliente y \
-consejo o advertencia, si dudas, es consejo o advertencia.
+consejo o advertencia, si dudas, es consejo o advertencia. Entre escena y app, si dudas, es app.
 - depende: true si sin la frase anterior no se entiende o dice otra cosa («Si no, se marchita», \
 «Pero solo en verano»), o si es parte de una lista que empezó antes.
 - palabras: copiadas de la frase, letra por letra, o vacío. En consejo y advertencia, el asunto \
-sin ningún verbo: de «Es malo guardar el pan en la nevera», «el pan». En app, lo que pide que \
+sin ningún verbo: de «Es malo guardar el pan en la nevera», «el pan». En escena, lo principal que \
+se ve, sin verbos, lugar ni luz: del ejemplo, «una manta de lana». En app, lo que pide que \
 diga la publicación o su tema, nunca lo que pide callar: de «Pon algo alegre sobre los \
 helechos», «los helechos». En las demás, vacío."""
 
@@ -69,6 +75,8 @@ class Unit:
     text: str
     #: they typed it for this piece; otherwise it is of the product's description
     typed: bool
+    #: False: a model may have written it, so it proves nothing
+    sure: bool = True
 
 
 def without_tags(text: str) -> str:
@@ -115,9 +123,13 @@ def sentences_in(text: str) -> list[str]:
     return out
 
 
-def units_of(typed: Iterable[str], description: str) -> tuple[Unit, ...]:
-    """The numbered units of what the owner typed and of the product's description."""
+def units_of(
+    typed: Iterable[str], description: str, unsure: Iterable[str] = ()
+) -> tuple[Unit, ...]:
+    """The numbered units of what the owner typed, of what they may have typed and of the product's
+    description."""
     said = [Unit(part, True) for text in typed for part in sentences_in(text)]
+    said += [Unit(part, True, False) for text in unsure for part in sentences_in(text)]
     said += [Unit(part, False) for part in sentences_in(description)]
     if len(said) <= MAX_UNITS:
         return tuple(said)
@@ -125,7 +137,10 @@ def units_of(typed: Iterable[str], description: str) -> tuple[Unit, ...]:
     last = rest[0].text
     for unit in rest[1:]:
         last = _join(last, unit.text)
-    return (*said[: MAX_UNITS - 1], Unit(last, any(u.typed for u in rest)))
+    return (
+        *said[: MAX_UNITS - 1],
+        Unit(last, any(u.typed for u in rest), all(u.sure for u in rest)),
+    )
 
 
 def key_of(number: int) -> str:
@@ -184,6 +199,7 @@ __all__ = [
     "KINDS",
     "MAX_UNITS",
     "PRIVATE",
+    "SCENE",
     "UNLABELLED",
     "UNIT_RULES",
     "WARNING",

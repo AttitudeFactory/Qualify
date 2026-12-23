@@ -5,6 +5,7 @@ with the vendor, Claude and the render service faked (`test_image_style_run.Scen
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -27,7 +28,7 @@ from qualify_api.creative.media import MediaOutcome, MediaUsage
 from qualify_api.creative.service import PostgresContentRepository, UsageWrite
 
 from . import test_content_service as content
-from .test_brand_style_db import _ai, _brand
+from .test_brand_style_db import _ai, _brand, _render
 from .test_creative_media_byteplus import SEEDREAM_MODEL, MemoryStore
 from .test_image_style_run import (
     HERO,
@@ -35,6 +36,7 @@ from .test_image_style_run import (
     Scene,
     Still,
     _claude_usd,
+    _report,
     flyer,
     on,  # noqa: F401 - autouse
 )
@@ -61,7 +63,7 @@ pytestmark = pytest.mark.db
 CONTEXT = DbStyleContext()
 
 
-def _library_style(w: Business) -> UUID:
+def _library_style(w: Business, library: int = 1) -> UUID:
     """An AI version of the library, in use."""
     with tenant_session(w.tenant) as session:
         round_ = BrandStyleRound(
@@ -80,9 +82,12 @@ def _library_style(w: Business) -> UUID:
         session.flush()
         round_id = round_.id
     doc = {**copy.deepcopy(PROPOSAL), "name": f"Azul {uuid4().hex[:8]}"}
-    version = brand_style.save_version(
-        tenant_id=w.tenant, brand_id=w.brand, version=_ai(round_id, doc)
-    )
+    render = _render(doc, library)
+    if library == 3:  # its gate also wants each layout measured
+        reports = [_report(p, "9:16" if p == "story" else "4:5") for p in doc["recipes"]]
+        render = replace(render, reports=reports)
+    new = replace(_ai(round_id, doc), library_version=library, render=render)
+    version = brand_style.save_version(tenant_id=w.tenant, brand_id=w.brand, version=new)
     _use(w, version)
     return version
 

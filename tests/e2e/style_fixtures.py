@@ -177,6 +177,18 @@ def ask_round(tenant: UUID) -> Any:
     return _doors(tenant)._ask(brand_of(tenant))
 
 
+def load_style(tenant: UUID) -> str:
+    """The brand uses a style that was loaded by hand (`ported_v0`). Its name."""
+    from qualify_api.creative import brand_style
+
+    from packages.api.tests import test_brand_style_db as styles
+
+    brand, doc = brand_of(tenant), styles._doc()
+    version = brand_style.save_version(tenant_id=tenant, brand_id=brand, version=styles._new(doc))
+    styles._activate(brand, version, tenant=tenant)
+    return doc["name"]
+
+
 def count_rounds(tenant: UUID) -> int:
     from qualify_shared.db.session import tenant_session
     from sqlalchemy import text

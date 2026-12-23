@@ -231,6 +231,17 @@ def test_thread_row_paused_assigned_and_closed() -> None:
     assert row.is_closed
 
 
+def test_a_receipt_with_no_order_is_named_in_the_header_until_someone_answers() -> None:
+    def label(**kwargs: object) -> str:
+        return build_thread_row(_thread(**kwargs), now=NOW, zone=ZONE).proof_label
+
+    waiting = {"payment_proof": True, "automation_paused": True}
+    assert label(**waiting) == "Mandó un comprobante"
+    assert label(automation_paused=True) == ""
+    assert label(**waiting, awaiting_reply=False) == ""
+    assert label(**waiting, status="closed") == ""
+
+
 def test_thread_row_closed_window_and_empty_thread() -> None:
     row = build_thread_row(
         _thread(

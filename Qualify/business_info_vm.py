@@ -57,6 +57,10 @@ MAX_REFERENCE = 120
 NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 LOAD_FAILED = "No pudimos cargar los datos de tu negocio. Toca «Reintentar» en un momento."
 AFTER_CHANGE = "Vale para lo que crees desde ahora. Lo que ya creaste no cambia."
+SAVE_AND_RETURN = "Guardar y volver"
+MENU_NOTICE = "Tu menú de WhatsApp no cambia solo. Si ahí dices tu horario, cámbialo también."
+SEE_MENU = "Ver mi menú"
+MENU_HREF = "/chats/ajustes/whatsapp"
 
 # -- hours --------------------------------------------------------------------------------
 
@@ -103,6 +107,10 @@ HOURS_SAVE_FAILED = "No pudimos guardar tu horario. Tus cambios siguen aquí: vu
 HOURS_REMOVE_FAILED = "No pudimos quitar tu horario. Sigue guardado: vuelve a intentarlo."
 ALSO_CLOSE = "Cerrar también"
 HOURS_SAVED = "Listo: guardamos tu horario."
+HOURS_SAVED_OLD = (
+    "Listo: guardamos tu horario. Tienes publicaciones con el anterior: revísalas en "
+    "«Datos de tu negocio»."
+)
 HOURS_REMOVED = "Listo: quitamos tu horario."
 DISCARD_HOURS = "Tienes cambios sin guardar en tu horario."
 
@@ -399,6 +407,10 @@ ADDRESS_SAVE_FAILED = (
 ADDRESS_REMOVE_FAILED = "No pudimos quitar tu dirección. Sigue guardada: vuelve a intentarlo."
 WRITE_ADDRESS = "Escribe tu dirección."
 ADDRESS_SAVED = "Listo: guardamos tu dirección."
+ADDRESS_SAVED_OLD = (
+    "Listo: guardamos tu dirección. Tienes publicaciones con la anterior: revísalas en "
+    "«Datos de tu negocio»."
+)
 ADDRESS_REMOVED = "Listo: quitamos tu dirección."
 DISCARD_ADDRESS = "Tienes cambios sin guardar en tu dirección."
 BROUGHT_FROM_WHATSAPP = "Trajimos la de tu WhatsApp. Revísala y guárdala."
@@ -523,6 +535,17 @@ def to_summary_script(return_to: str = "") -> str:
     )
 
 
+def return_script(url: str) -> str:
+    """Back to the screen that sent the owner here, leaving behind every entry this one
+    added, so the phone's «atrás» over it never reopens an editor. Opened on its own
+    address (nothing before it), the address is replaced."""
+    return (
+        "(() => { const s = window.history.state || {};"
+        " if ((s.idx || 0) > 0) window.history.go(-((s.qNegocio || 0) + 1));"
+        f" else window.location.replace({json.dumps(url)}); }})();"
+    )
+
+
 def show_script(element_id: str, focus_id: str = "") -> str:
     """Bring `element_id` whole into view, under the fixed head, and focus `focus_id`
     (else the element itself) — on a phone too: none of these opens the keyboard. After a
@@ -535,3 +558,42 @@ def show_script(element_id: str, focus_id: str = "") -> str:
         " if (f) f.focus({ preventScroll: true });"
         "}, 250);"
     )
+
+
+# -- the posts that already exist (§7) ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StaleLink:
+    label: str
+    href: str
+
+
+@dataclass(frozen=True)
+class StaleNotice:
+    """ "" = nothing unpublished shows the old datum."""
+
+    text: str = ""
+    links: list[StaleLink] = field(default_factory=list)
+
+
+def stale_notice(datum: str, *, week: int, pending: int, approved: int) -> StaleNotice:
+    """`datum` is «horario» or «dirección»."""
+    total = week + pending + approved
+    if not total:
+        return StaleNotice()
+    if total == 1:
+        text = (
+            f"1 publicación sin publicar muestra tu {datum} anterior. Revísala antes de que salga."
+        )
+    else:
+        text = (
+            f"{total} publicaciones sin publicar muestran tu {datum} anterior. "
+            "Revísalas antes de que salgan."
+        )
+    places = (
+        (week, "Tu semana", "/planner"),
+        (pending, "Por aprobar", "/drafts"),
+        (approved, "Aprobados", "/aprobados"),
+    )
+    return StaleNotice(text, [StaleLink(f"{n} en {name}", href) for n, name, href in places if n])

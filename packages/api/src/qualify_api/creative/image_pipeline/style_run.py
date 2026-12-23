@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -84,16 +85,13 @@ from qualify_api.claude_tools import DollarMeter
 from qualify_api.creative import pipeline
 from qualify_api.creative.brand_style import StyleAssetGone, StyleVersion
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.image_pipeline import compose_run, layer_run
+from qualify_api.creative.image_pipeline import compose_run, layer_run, style_layer
 from qualify_api.creative.image_pipeline.base import BaseScene, _image_type
 from qualify_api.creative.image_pipeline.compose_run import ComposedSlide, RenderUnavailable
 from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput, layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
 from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
-from qualify_api.creative.image_pipeline.style_context import (
-    STYLE_FALLBACK_PARAM,
-    DbStyleContext,
-)
+from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
@@ -101,13 +99,26 @@ from qualify_api.creative.image_pipeline.style_layer import (
     data_behind,
     drawable_document,
     fitting,
+    leaves_out_a_warning,
     offers,
     refilled,
     still_stands,
     write_style_texts,
 )
+from qualify_api.creative.image_pipeline.style_notices import (
+    CUTOUT_FILE,
+    LOGO_FILE,
+    NAME_REASONS,
+    STYLE_FALLBACK_PARAM,
+    STYLE_PHOTO_FILE,
+    kept_cause,
+    kept_reason,
+)
+from qualify_api.creative.image_pipeline.style_text_rules import _LINK
+from qualify_api.creative.image_pipeline.style_units import NOTHING
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
+from qualify_api.creative.topic_source import topic_words
 
 if TYPE_CHECKING:
     from qualify_api.creative.media import MediaProducer
@@ -131,17 +142,37 @@ STYLE_BUDGET_USD = Decimal("0.12")
 
 # Why a piece came out without the brand's style (`STYLE_FALLBACK_PARAM["code"]`).
 NO_RECIPE = "no_recipe"  # the style has no design for this format, price or data
+NAME_TOO_LONG = "name_too_long"  # there is a design, and the product's name fits in none
+NAME_HAS_SYMBOL = "name_has_symbol"  # the product's name has a character no design can draw
+NAME_HAS_LINK = "name_has_link"  # …or what reads as a web address
+NAME_NOT_A_TITLE = "name_not_a_title"  # …or says what a title may not («Envío gratis»)
 DOES_NOT_FIT = "does_not_fit"  # its price or data are too long for the design
 FILE_MISSING = "file_missing"  # a photo of the style, or the brand's logo, cannot be read
 STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot be read
 TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
+WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
+NOTHING_TO_TELL = "nothing_to_tell"  # nothing they typed is for a customer to read
+NAME_AND_WARNING = "name_and_warning"  # the product's name and its warning do not fit together
 DRAWING_REFUSED = "drawing_refused"  # drawn, but not good enough to show
 RENDER_FAILED = "render_failed"  # the drawing itself failed
 FAILED = "failed"  # anything else
+#: The switch is off and the piece the owner sees has the style: today's look, and it is said.
+SWITCHED_OFF = "switched_off"
 
 #: What the owner reads when their styled piece stays (`service.KEPT_PREVIOUS_PREFIX` + this).
-NO_DESIGN_TEXT = "El estilo de tu marca todavía no tiene un diseño para esta publicación"
-STYLE_FAILED_TEXT = "Esta vez no pudimos usar el estilo de tu marca"
+NO_DESIGN_TEXT = "el diseño no sirve con el precio, los datos o la foto que tienes ahora"
+STYLE_FAILED_TEXT = "esta vez no pudimos usar el estilo de tu marca"
+
+#: The rules about the characters of a name, as `style_layer` says that it breaks them.
+_SYMBOL_PROBLEMS = ("symbols, links or accounts are not allowed", "hashtag", "emoji")
+_SITE = re.compile(rf"https?:|www\.|{_LINK.pattern}", re.IGNORECASE)
+
+#: Why the writer left the piece to today's look, when it is not «this time»: its code.
+_LEFT_FOR_GOOD = {
+    style_layer.WARNING_LEFT_OUT: WARNING_LEFT_OUT,
+    style_layer.NAME_WARNED: NAME_AND_WARNING,
+    NOTHING: NOTHING_TO_TELL,
+}
 
 #: The piece's media in a request, before their bytes are known.
 _PHOTO, _CUTOUT, _LOGO = "photo", "cutout", "logo"
@@ -304,6 +335,9 @@ def plan_style(
     plan = _plan(
         producer, tenant_id, draft_id, brief, copy, brand_name, logo_key, owner_photo, spend
     )
+    todays = plan is None or (plan.version is None and plan.fallback is None)
+    if todays and _left_behind(_context(producer), tenant_id, draft_id, revision):
+        return StylePlan(StyleFallback(SWITCHED_OFF))
     if plan is not None and plan.fallback is not None and not _photo_asked():
         _kept(_context(producer), plan.fallback, tenant_id, draft_id, revision)
     return plan
@@ -367,6 +401,18 @@ def _plan(
     return plan
 
 
+def _left_behind(context: Any, tenant_id: UUID, draft_id: UUID, revision: int) -> bool:
+    """The switch is off and the owner asked for another version of a piece that HAS the style.
+    One read, and only for another version. The style never costs the piece."""
+    if revision <= 1 or (brand_style_enabled(tenant_id) and layer_enabled(tenant_id=tenant_id)):
+        return False
+    try:
+        return context.shows_style(tenant_id, draft_id)
+    except Exception:  # noqa: BLE001 - only the notice is lost
+        logger.warning("draft %s: its style is unreadable", draft_id, exc_info=True)
+        return False
+
+
 def _photo_asked() -> bool:
     """The piece's photo was already asked for in an earlier pass: the caller reads it back, and
     with it its cost, before `draw_with_style` settles the piece."""
@@ -392,14 +438,16 @@ def _kept(
     """Raises when the owner asked for another version of a piece that HAS the brand's style: the
     one they see stays (`service._keep_previous_version`), never replaced by today's look. A new
     piece, or one that never had the style, goes on with today's."""
+    if fallback.code == SWITCHED_OFF:
+        return  # turned off for everyone: the owner still gets the version they asked for
     if revision <= 1 or not context.shows_style(tenant_id, draft_id):
         return
-    no_design = fallback.code in (NO_RECIPE, DOES_NOT_FIT)
+    said = {NO_RECIPE: NO_DESIGN_TEXT, DOES_NOT_FIT: NO_DESIGN_TEXT, **NAME_REASONS}
     raise _MediaFailed(
         FailureReason.RENDER_ERROR.value,
-        NO_DESIGN_TEXT if no_design else STYLE_FAILED_TEXT,
+        said.get(fallback.code) or kept_reason(fallback.code, fallback.detail) or STYLE_FAILED_TEXT,
         raw=f"brand style {fallback.code}: {fallback.detail}",
-        cause=f"brand_style:{fallback.code}",
+        cause=kept_cause(fallback.code, fallback.detail),
     )
 
 
@@ -420,6 +468,20 @@ def _as_fallback(
         logger.warning("draft %s: the brand's style failed", draft_id, exc_info=True)
     logger.warning("draft %s: made without the brand's style (%s: %s)", draft_id, code, detail)
     return StyleFallback(code, detail, version.version_id if version else None)
+
+
+def _no_offer(code: str, refused: Mapping[str, str], names: str) -> _Fallback:
+    """`code`, or that of the product's name when it is what keeps a design from the piece: too
+    long, or what it has. `names`: those of the piece."""
+    unprintable = [why for why in refused.values() if why.startswith(style_layer.NAME_REFUSED)]
+    if any(why.startswith(style_layer.NAME_TOO_LONG) for why in refused.values()):
+        code = NAME_TOO_LONG
+    elif any(problem in why for why in unprintable for problem in _SYMBOL_PROBLEMS):
+        # the «@» of an e-mail or an account is a symbol
+        code = NAME_HAS_LINK if _SITE.search(names) and "@" not in names else NAME_HAS_SYMBOL
+    elif unprintable:
+        code = NAME_NOT_A_TITLE
+    return _Fallback(code, "; ".join(f"{r}: {why}" for r, why in refused.items()))
 
 
 def _stored_file(producer: MediaProducer, key: str, what: str) -> _File:
@@ -462,11 +524,11 @@ def _prepare(
         names = [name for p in found if (name := clean_name(p.name))]
         cut = cut_name(products[0].name, names, [saved.sector])
         if cut:
-            raise _Fallback(NO_RECIPE, f"«{products[0].name}» hides what «{cut}» is")
-    logo = _stored_file(producer, logo_key, "the brand's logo") if logo_key else None
+            raise _Fallback(NAME_NOT_A_TITLE, f"«{products[0].name}» hides what «{cut}» is")
+    logo = _stored_file(producer, logo_key, LOGO_FILE) if logo_key else None
     ids = asset_ids(document)
     keys = context.files(tenant_id, brief.brand_id, ids) if ids else {}
-    style_files = {i: _stored_file(producer, keys[i], "a photo of the style") for i in ids}
+    style_files = {i: _stored_file(producer, keys[i], STYLE_PHOTO_FILE) for i in ids}
     cutout, cutout_file, product = None, None, {"photo": ASSET_PREFIX + _PHOTO}
     if len(media.product_keys) == 1 and not media.background_key:
         cutout = context.cutout(tenant_id, brief.brand_id, media.product_keys[0])
@@ -474,11 +536,12 @@ def _prepare(
             cutout = None
     if cutout is not None:
         key = cutout.source_object_key if cutout.is_outline else cutout.object_key
-        cutout_file = _stored_file(producer, key or "", "the product's cutout")
+        cutout_file = _stored_file(producer, key or "", CUTOUT_FILE)
         product = {"photo": ASSET_PREFIX + _CUTOUT, "cutout": True}
         if cutout.is_outline:
             product["outline"] = [[list(p) for p in shape] for shape in cutout.outline or ()]
             product["photo_size"] = [cutout.photo_width, cutout.photo_height]
+    typed, unsure = topic_words(brief)
     request = StyleLayerRequest(
         base=LayerRequest(
             tenant_id=tenant_id,
@@ -498,21 +561,21 @@ def _prepare(
         style=version,
         sector=saved.sector,
         product_description=saved.product_description,
-        # the topic of a product's piece is a proposed angle's (`angles.angle_brief`), written by
-        # Claude: it proves nothing. That of any other piece is what the owner typed.
-        owner_words=() if brief.product_ref else (brief.topic,),
+        owner_words=typed,
+        unsure_words=unsure,
         currency_code=saved.currency_code,
         product=product if media.product_keys else None,
         photo=ASSET_PREFIX + _PHOTO,
         logo=ASSET_PREFIX + _LOGO if logo else None,
     )
     offered, refused = offers(request, system)
+    called = " ".join(product.name for product in products)
     if not offered:
-        raise _Fallback(NO_RECIPE, "; ".join(f"{r}: {why}" for r, why in refused.items()))
+        raise _no_offer(NO_RECIPE, refused, called)
     # what the server puts on the piece is known now: a price too long is found before paying
     offered, too_long = fitting(document, offered)
     if not offered:
-        raise _Fallback(DOES_NOT_FIT, "; ".join(too_long.values()))
+        raise _no_offer(DOES_NOT_FIT, too_long, called)
     return StylePlan(
         version=version,
         document=document,
@@ -621,7 +684,7 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
         texts, content = _texts(drawing, steps, note)
         content, problems, no_room = _fitted(plan, texts, content)
         if problems:
-            why = _Fallback(TEXTS_REFUSED, "; ".join(problems))
+            why = _Fallback(_no_room_code(plan, texts, no_room), "; ".join(problems))
         else:
             result, layer = _render(drawing, texts, content)
             if result["status"] == "composed":
@@ -657,7 +720,8 @@ def _texts(
         if answer["regenerate"]:
             drawing.scene = _again(drawing.regenerate, drawing.scene)
         if not answer["recipe"]:
-            raise _Fallback(TEXTS_REFUSED, answer["fallback_reason"] or "")
+            reason = answer["fallback_reason"] or ""
+            raise _Fallback(_LEFT_FOR_GOOD.get(reason, TEXTS_REFUSED), reason)
         content = None
         if answer["shown_sha256"] == shown.sha256:
             content = refilled(
@@ -779,6 +843,16 @@ def _fitted(
     ):
         problems = problems or list(no_room.values())  # what is left leans on what did not fit
     return content, problems, no_room
+
+
+def _no_room_code(plan: StylePlan, texts: Mapping[str, Any], no_room: Mapping[str, str]) -> str:
+    """Whether it is the owner's warning, copied whole, that has no room in the drawing."""
+    assert plan.request is not None
+    left = {p: t for p, t in texts["written"].items() if p not in no_room}
+    warned = no_room and leaves_out_a_warning(
+        plan.request, texts["recipe"], left, texts.get("labels")
+    )
+    return WARNING_LEFT_OUT if warned else TEXTS_REFUSED
 
 
 def _without(content: Mapping[str, Any], path: str) -> dict[str, Any]:

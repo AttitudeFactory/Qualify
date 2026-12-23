@@ -554,18 +554,17 @@ PRICE_NOT_PRINTED_TEXT = (
 #: in the default ones, and why; and subtitles asked for but not burnt in.
 BRAND_FONT_DEFAULT = "brand_font_default"
 BRAND_FONT_MISSING_TEXT = (
-    "Tu Brand Kit no tiene tipografía, así que los textos de esta pieza salieron en la "
-    "letra por defecto."
+    "Tu marca no tiene un tipo de letra elegido, así que los textos salieron con la letra de "
+    "siempre. Elígelo en «Tu marca»."
 )
 BRAND_FONT_UNUSABLE_TEXT = (
-    "No pudimos usar la tipografía «{family}» de tu Brand Kit, así que los textos de esta "
-    "pieza salieron en la letra por defecto. Sube el archivo de la fuente (TTF u OTF) en "
-    "el Brand Kit."
+    "No pudimos usar la letra «{family}» de tu marca, así que los textos salieron con la letra "
+    "de siempre. Sube el archivo de esa letra en «Tu marca»."
 )
 BRAND_COLORS_DEFAULT = "brand_colors_default"
 BRAND_COLORS_DEFAULT_TEXT = (
-    "Tu Brand Kit no tiene colores, así que los textos de esta pieza salieron en los "
-    "colores por defecto."
+    "Tu marca no tiene colores elegidos, así que los textos salieron en los colores de siempre. "
+    "Elígelos en «Tu marca»."
 )
 SUBTITLES_NOT_ADDED = "subtitles_not_added"
 SUBTITLES_NO_VOICE_TEXT = "El video no tiene voz, así que no lleva subtítulos."

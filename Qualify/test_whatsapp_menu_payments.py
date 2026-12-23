@@ -25,8 +25,18 @@ _OPTIONS = (
 )
 
 
-def _offering(options: Any) -> Any:
-    state = _state()
+def _giving_data() -> Any:
+    """The starter with `offers_payment_data` on (m-25389784): no new menu has it yet."""
+    from qualify_api.whatsapp.menus.schema import MenuDefinition
+    from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
+
+    data = build_starter_menu(StarterFacts(business_name="La Esquina")).model_dump(mode="json")
+    data["nodes"]["pagos"]["offers_payment_data"] = True
+    return MenuDefinition.model_validate(data)
+
+
+def _offering(options: Any, definition: Any = None) -> Any:
+    state = _state(definition) if definition is not None else _state()
     state._payment_options = list(options)
     state.payments_offered = len(options)
     state._apply(state._form(), edited=False)
@@ -74,6 +84,48 @@ def test_the_preview_answers_with_the_methods_offered(monkeypatch) -> None:
     state._preview_payload = state._valid_payload
     state._turn(Inbound.text("hola"), "hola")
     assert tuple(seen["payment_methods"]) == _OPTIONS  # the engine reads the same methods
+
+
+def test_the_editor_keeps_whether_the_answer_gives_the_data() -> None:
+    """m-25389784: no control edits it, and nothing the editor does may lose it — or turn
+    it on in a menu that was published without it."""
+    from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
+
+    from .whatsapp_menu_vm import answer_set_text, answers_move_to
+
+    old = build_starter_menu(StarterFacts(business_name="La Esquina"))
+    for definition, on in ((_giving_data(), True), (old, False)):
+        state = _state(definition)
+        state._payment_options = list(_OPTIONS)
+        index = _payment_answer(state).index
+        state._apply(answers_move_to(answer_set_text(state._form(), index, "Efectivo."), index, 0))
+        saved = state._valid_payload  # what «Guardar» and «Publicar» send
+        assert saved["nodes"]["pagos"]["body"] == "Efectivo."
+        assert saved["nodes"]["pagos"].get("offers_payment_data", False) is on
+        assert ("offers_payment_data" in json.dumps(saved)) is on
+        assert _payment_answer(state).does == (
+            "Tu cliente elige cómo pagar y recibe tus datos y tu QR"
+            if on
+            else "Responde con tus formas de pago"
+        )
+        text = _payment_answer(state).text
+        assert text.endswith("te pasamos los datos." if on else "al terminar tu pedido.")
+
+
+def test_the_preview_shows_the_card_and_what_a_reference_does() -> None:
+    from dataclasses import replace
+
+    state = _offering([replace(_OPTIONS[0], qr_media_key="k.png")], _giving_data())
+    state._preview_payload = state._valid_payload
+    state.preview_choose("list", "pagos", "Formas de pago")  # idle: starts the menu
+    state.preview_choose("list", "pagos", "Formas de pago")
+    assert [c.reply_id for c in state.preview_messages[-1].choices] == ["ipay:m1", "ipay:other"]
+    state.preview_choose("button", "ipay:m1", "Pago móvil")
+    card = state.preview_messages[-1].text
+    assert card.startswith("[Foto de tu QR]\n\nBanco 0102\n\nSi aún no sabes cuánto pagar")
+    state.preview_text = "ref 00987654"
+    state._send_typed()
+    assert "(el cliente mandó un comprobante de pago)" in state.preview_messages[-1].text
 
 
 def test_step_2_shows_it_read_only_with_the_way_to_change_the_methods() -> None:

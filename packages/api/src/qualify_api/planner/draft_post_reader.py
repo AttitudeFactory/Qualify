@@ -356,6 +356,18 @@ def _images(session: Session, draft_id: UUID) -> list[creative.ImageAsset]:
     )
 
 
+def _style_note(draft: creative.ContentDraft, images: list[creative.ImageAsset]) -> str:
+    """What the owner must know of the picture before approving it (m-25192166): made without
+    the brand's style, or the previous one because the new version did not come out."""
+    from qualify_api.creative.image_pipeline.style_notices import style_notice
+    from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
+
+    notice = style_notice(images)
+    kept = draft.failure_detail or ""
+    said = (notice[1] if notice else "", kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else "")
+    return " ".join(text for text in said if text)
+
+
 class DraftPostReader:
     """`PostReader` backed by `content_drafts` + `content_briefs` + `copy_variants` +
     `image_assets`, all through `tenant_session` (RLS-scoped)."""
@@ -603,4 +615,5 @@ class DraftPostReader:
             purge_deadline=kept.deadline.isoformat() if kept and kept.deadline else None,
             purge_days_left=kept.days_left(self._clock()) if kept is not None else None,
             images_seen=seen,
+            style_note=_style_note(draft, images),
         )

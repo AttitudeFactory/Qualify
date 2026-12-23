@@ -4,12 +4,15 @@ is made of. Offline: the compositor is a fake, the store is memory, no model any
 from __future__ import annotations
 
 import hashlib
+import time
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.layer_spec.schema import LayerSpec
+from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
+from qualify_creative.brand_system.slots import read_recipe
+from qualify_creative.layer_spec.schema import LayerSpec, catalog
 from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
 from qualify_creative.render.layer_compose import (
     ComposedStill,
@@ -19,10 +22,12 @@ from qualify_creative.render.layer_compose import (
 )
 from qualify_shared.objects.gate import ObjectNotFound
 
-from qualify_api.creative.image_pipeline import text_edit
+from qualify_api.creative.image_pipeline import style_text_edit, text_edit
+from qualify_api.creative.image_pipeline.style_layer import drawable_document
 
 from .test_creative_media_byteplus import MemoryStore, _brief, _kit
 from .test_image_layer_run import SEEN
+from .test_image_style_run import _style
 from .test_v9_flyer_consumer import PHOTO
 
 TENANT, DRAFT = uuid4(), uuid4()
@@ -303,7 +308,7 @@ def test_only_a_missing_photo_is_said_to_be_gone(error: Exception, said: str) ->
 def test_off_no_image_is_offered(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QUALIFY_IMAGE_LAYER", raising=False)
     monkeypatch.delenv("QUALIFY_IMAGE_LAYER_TENANTS", raising=False)
-    assert text_edit.text_slides(None, tenant_id=TENANT, draft_id=DRAFT) == ()
+    assert text_edit.text_slides(None, None, tenant_id=TENANT, draft_id=DRAFT) == ()
 
 
 # -- approving without saying what was seen (m-25384385) -------------------------------
@@ -364,3 +369,51 @@ def test_an_unchanged_carousel_of_an_older_shape_matches_its_own_card() -> None:
         for n in (1, 0)
     ]
     text_edit._require_seen(draft, rows, text_edit.cover_seen(rows[::-1])[0])
+
+
+@pytest.mark.parametrize("unit", ["a", "a.", "ab-"])
+def test_a_huge_text_is_refused_on_its_length_at_once(unit: str) -> None:
+    """Some of the rules take seconds over a very long text: the length is asked first."""
+    huge = (unit * 100_000)[:100_000]
+    started = time.monotonic()
+    with pytest.raises(text_edit.TextEditRefused, match="Título: admite como máximo"):
+        text_edit._new_layer(slide(spec()), dict.fromkeys(text_edit.SLOTS, huge), _kit())
+    assert time.monotonic() - started < 1
+
+
+@pytest.mark.parametrize("unit", ["a", "a.", "ab-"])
+def test_a_huge_text_on_a_styled_image_is_refused_at_once(unit: str) -> None:
+    system = BrandVisualSystem.model_validate(drawable_document(_style()))
+    slots = read_recipe(system, "product_hero")
+    design = style_text_edit.Design(_style(), drawable_document(_style()), system, slots)
+    made_of = slide({"content": {"product": {"title": "Silla|Nogal"}}})
+    huge = (unit * 100_000)[:100_000]
+    texts = {f.name: huge for f in style_text_edit.fields(design, made_of.spec)}
+    started = time.monotonic()
+    with pytest.raises(text_edit.TextEditRefused, match="admite como máximo"):
+        # no producer and no brief: it is refused before anything is read
+        style_text_edit.new_edit(
+            None,
+            tenant_id=TENANT,
+            draft_id=DRAFT,
+            slide=made_of,
+            design=design,
+            texts=texts,
+            kit=_kit(),
+            brief=None,
+        )
+    assert texts and time.monotonic() - started < 1
+
+
+def test_a_printed_title_over_the_limit_stays_when_another_text_changes() -> None:
+    """A script face takes fewer characters than the layer does: the field shows that limit,
+    and what is already printed can still be kept."""
+    long = "Tu shawarma, recién hecho"
+    made_of = slide(spec(title=long, call_phrase="Pide ya"))
+    kit = _kit().model_copy(update={"font_heading": catalog()["script_families"][0]})
+    offered = {s.name: s for s in text_edit._slots(made_of.spec, kit.typeface)}
+    assert len(long) > offered["title"].max_chars
+    layer = text_edit._new_layer(made_of, {"title": long, "call_phrase": "Pide hoy"}, kit)
+    assert layer is not None and layer.spec["title"] == long
+    with pytest.raises(text_edit.TextEditRefused, match="Título: admite como máximo"):
+        text_edit._new_layer(made_of, {"title": long + "!"}, kit)

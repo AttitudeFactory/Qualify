@@ -1,0 +1,213 @@
+"""What the owner reads when a publication missed the brand's style (m-25192166)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from qualify_api.creative.image_pipeline import style_notices as notices
+from qualify_api.creative.image_pipeline import style_run
+from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, DraftDetail, DraftWarning
+
+CODES = (
+    style_run.NO_RECIPE,
+    style_run.DOES_NOT_FIT,
+    style_run.FILE_MISSING,
+    style_run.STYLE_UNREADABLE,
+    style_run.TEXTS_REFUSED,
+    style_run.DRAWING_REFUSED,
+    style_run.RENDER_FAILED,
+    style_run.FAILED,
+    style_run.SWITCHED_OFF,
+)
+
+
+def _params(code: str, detail: str = "") -> dict[str, Any]:
+    return style_run.StyleFallback(code, detail).params()
+
+
+@pytest.mark.parametrize(
+    ("code", "detail", "text"),
+    [
+        (style_run.NO_RECIPE, "square: no recipe", notices.NO_DESIGN_TEXT),
+        (
+            style_run.NAME_TOO_LONG,
+            "product_hero: too wide",
+            "Esta publicación salió sin el estilo de tu marca: el nombre del producto es muy largo "
+            "para ese diseño. Puedes usarla así.",
+        ),
+        (style_run.DOES_NOT_FIT, "price", notices.DOES_NOT_FIT_TEXT),
+        (style_run.FILE_MISSING, "the brand's logo: FileNotFoundError", notices.LOGO_GONE_TEXT),
+        (style_run.FILE_MISSING, "the brand's logo", notices.LOGO_GONE_TEXT),  # an empty file
+        (style_run.FILE_MISSING, "the brand's logo: TimeoutError", notices.AGAIN_TEXT),
+        (style_run.FILE_MISSING, "the product's cutout: ObjectNotFound", notices.CUTOUT_GONE_TEXT),
+        (style_run.FILE_MISSING, "a photo of the style: ObjectNotFound", notices.PHOTO_GONE_TEXT),
+        (style_run.FILE_MISSING, "a photo of the style: ReadTimeout", notices.AGAIN_TEXT),
+        (style_run.FILE_MISSING, "the style draws a medium that is gone", notices.PHOTO_GONE_TEXT),
+        *((code, "x", notices.AGAIN_TEXT) for code in CODES[3:-1]),
+        (style_run.SWITCHED_OFF, "", notices.SWITCHED_OFF_TEXT),
+        ("a code of tomorrow", "", notices.AGAIN_TEXT),
+    ],
+)
+def test_each_reason_has_its_sentence(code: str, detail: str, text: str) -> None:
+    assert notices.fallback_text(_params(code, detail)) == text
+
+
+def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
+    assert notices.fallback_text(None) == notices.fallback_text({}) == ""
+    assert notices.style_notice([SimpleNamespace(params={"composer": "brand_still"})]) is None
+
+
+def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
+    texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
+    names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
+    assert len(texts) == 10
+    assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)
+    for text in texts + names:
+        assert text.startswith(
+            ("Esta publicación salió sin el estilo de tu marca: ", "Esta versión salió sin el ")
+        )
+        two = ("NOTHING_TO_TELL_TEXT", "NAME_AND_WARNING_TEXT", "WARNING_LEFT_OUT_TEXT")
+        steps = 2 if text in [getattr(notices, name) for name in two] else 1
+        assert text.count(". ") == steps and text.endswith(".") and len(text) < 250
+
+
+def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
+    fields: dict[str, Any] = {
+        name: None for name in DraftDetail.__dataclass_fields__ if name != "media"
+    }
+    rows = tuple(SimpleNamespace(params=p, position=i) for i, p in enumerate(media))
+    return DraftDetail(**{**fields, "media": rows, **over})
+
+
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        (style_run.WARNING_LEFT_OUT, notices.WARNING_LEFT_OUT_TEXT),
+        (style_run.NOTHING_TO_TELL, notices.NOTHING_TO_TELL_TEXT),
+    ],
+)
+def test_the_owner_s_words_are_why(code: str, text: str) -> None:
+    """Not «inténtalo de nuevo»: the same words would end the same."""
+    assert notices.fallback_text(_params(code)) == text
+    assert _detail(_params(code)).warnings == (DraftWarning(f"brand_style:{code}", text),)
+    assert notices.kept_step(notices.kept_cause(code, "x")) == "Puedes seguir con ella."
+
+
+def test_the_piece_says_it_once_beside_its_other_notices() -> None:
+    price = {"composition_warnings": [{"code": "price", "detail": "El precio no cupo."}]}
+    missed = _params(style_run.NO_RECIPE)
+    detail = _detail({**price, **missed}, missed)
+    assert detail.warnings == (
+        DraftWarning("price", "El precio no cupo."),
+        DraftWarning("brand_style:no_recipe", notices.NO_DESIGN_TEXT),
+    )
+    assert _detail({}, None).warnings == ()
+
+
+@pytest.mark.parametrize(
+    ("code", "detail", "step"),
+    [
+        ("no_recipe", "", notices.KEPT_NO_DESIGN_STEP),
+        ("name_too_long", "product_hero: too wide", notices.KEPT_NO_DESIGN_STEP),
+        ("does_not_fit", "price", notices.KEPT_NO_DESIGN_STEP),
+        ("name_has_symbol", "product_hero: hashtag", notices.KEPT_NO_DESIGN_STEP),
+        ("render_failed", "x", notices.KEPT_AGAIN_STEP),
+        # it is gone: the same would happen again, so trying again is not offered
+        ("file_missing", "the brand's logo: ObjectNotFound", notices.KEPT_LOGO_STEP),
+        ("file_missing", "the product's cutout: FileNotFoundError", notices.KEPT_CUTOUT_STEP),
+        ("file_missing", "a photo of the style: ObjectNotFound", notices.KEPT_PHOTO_STEP),
+        ("file_missing", "the style draws a medium that is gone", notices.KEPT_PHOTO_STEP),
+        # it only did not answer
+        ("file_missing", "the brand's logo: ReadTimeout", notices.KEPT_AGAIN_STEP),
+        ("file_missing", "a photo of the style: ReadTimeout", notices.KEPT_AGAIN_STEP),
+    ],
+)
+def test_a_piece_that_stays_says_what_to_do(code: str, detail: str, step: str) -> None:
+    cause = notices.kept_cause(code, detail)
+    assert cause.startswith(f"brand_style:{code}")
+    assert notices.kept_step(cause) == step
+
+
+@pytest.mark.parametrize(
+    ("code", "detail", "reason"),
+    [
+        (
+            "warning_left_out",
+            "",
+            "tu advertencia no cabe completa en ese diseño y no quisimos cortarla",
+        ),
+        (
+            "nothing_to_tell",
+            "",
+            "no encontramos en lo que escribiste nada para contarles a tus clientes",
+        ),
+        (
+            "name_and_warning",
+            "",
+            "el nombre del producto habla de lo mismo que su advertencia y no caben juntos en "
+            "ese diseño",
+        ),
+        ("file_missing", "the brand's logo: ObjectNotFound", "no encontramos tu logo"),
+        (
+            "file_missing",
+            "the product's cutout: FileNotFoundError",
+            "no encontramos la foto sin fondo de tu producto",
+        ),
+        (
+            "file_missing",
+            "a photo of the style: ObjectNotFound",
+            "falta una de las fotos de ese estilo",
+        ),
+        # it may well work next time: the passing failure's sentence
+        ("file_missing", "the brand's logo: ReadTimeout", ""),
+        ("render_failed", "x", ""),
+    ],
+)
+def test_why_a_piece_stayed(code: str, detail: str, reason: str) -> None:
+    assert notices.kept_reason(code, detail) == reason
+
+
+def test_a_name_and_its_warning_have_their_own_words() -> None:
+    code = style_run.NAME_AND_WARNING
+    assert notices.fallback_text(_params(code)) == (
+        "Esta publicación salió sin el estilo de tu marca: el nombre del producto habla de lo "
+        "mismo que su advertencia y no caben juntos en ese diseño. Revísala antes de usarla. En "
+        "Galería puedes acortar la advertencia o cambiar el nombre, y crear otra."
+    )
+    assert notices.kept_step(notices.kept_cause(code, "x")) == (
+        "En Galería acorta la advertencia o cambia el nombre, y pide otra versión."
+    )
+
+
+@pytest.mark.parametrize("cause", ["render_error", ""])
+def test_another_cause_has_no_step_of_the_style(cause: str) -> None:
+    assert notices.kept_step(cause) == ""
+
+
+def test_the_planner_says_it_beside_its_approve_button() -> None:
+    from qualify_api.planner.draft_post_reader import _style_note
+
+    kept = f"{KEPT_PREVIOUS_PREFIX} esta vez no pudimos usar el estilo de tu marca."
+    image = SimpleNamespace(params=_params(style_run.FAILED))
+    plain = SimpleNamespace(params={"composer": "layer_still"})
+    assert _style_note(SimpleNamespace(failure_detail=None), [image]) == notices.AGAIN_TEXT
+    assert _style_note(SimpleNamespace(failure_detail=kept), [plain]) == kept
+    assert _style_note(SimpleNamespace(failure_detail="otra cosa"), [plain]) == ""
+
+
+def test_the_kits_letter_and_colours_are_not_missed_on_a_styled_piece() -> None:
+    kit = {
+        "composition_warnings": [
+            {"code": "brand_font_default", "detail": "letra"},
+            {"code": "brand_colors_default", "detail": "colores"},
+            {"code": "price_not_printed", "detail": "precio"},
+        ]
+    }
+    style, today = {"composer": "brand_still"}, {"composer": "layer_still"}
+    assert [w.detail for w in _detail({**kit, **style}, style).warnings] == ["precio"]
+    # one image with today's look is enough for them to be true
+    for media in (({**kit, **style}, today), ({**kit, **today},), (kit,)):
+        assert [w.detail for w in _detail(*media).warnings] == ["letra", "colores", "precio"]

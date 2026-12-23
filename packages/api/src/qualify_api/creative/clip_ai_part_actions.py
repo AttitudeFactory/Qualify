@@ -66,10 +66,11 @@ through the repository and `tenant_session` (RLS).
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -91,13 +92,17 @@ from qualify_creative.schemas import (
 
 from qualify_api.creative.clip_ai_parts import (
     AiPartRow,
+    AiPartVideo,
     ClipAiPartsRefused,
     ClipAiPartsService,
+    PartState,
+    dependent_follower,
     entry_in_mode,
     entry_slots,
     has_ai_part_blocks,
     owner_deadline,
     part_state,
+    removal_blocked,
     virtual_brief,
     without_tracks,
 )
@@ -496,6 +501,120 @@ def kept_brief(
     )
 
 
+@dataclass(frozen=True)
+class TrimAsk:
+    """One part to trim as read: its state, its kept video and the asked interval."""
+
+    state: PartState
+    video: AiPartVideo | None
+    start_s: float
+    end_s: float
+
+
+@dataclass(frozen=True)
+class TrimPlan:
+    """What a trim changes. `brief` is None when nothing does."""
+
+    brief: ContentBrief | None
+    #: (the part's asset, start, end) of each trim that changes something
+    writes: tuple[tuple[UUID, float, float], ...] = ()
+    before: tuple[TrimBefore, ...] = ()
+
+
+def trimmable(brief: ContentBrief, video: AiPartVideo | None) -> tuple[int, float, float]:
+    """(the part's block in the recipe, its file's offset, its usable seconds), or the
+    reason it cannot be trimmed. Pure."""
+    from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
+    from qualify_api.creative.part_join import made_seconds  # noqa: PLC0415
+
+    at = [
+        i
+        for i, s in enumerate(brief.media.segments)
+        if s.kind == "video" and video is not None and s.key == video.object_key
+    ]
+    if video is None or not at:
+        raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
+    if len(at) > 1:
+        raise ClipAiPartsRefused("trim_part_split", TRIM_SPLIT_TEXT)
+    made = made_seconds(video.params)
+    part_meta = video.params.get("part")
+    meta = part_meta if isinstance(part_meta, Mapping) else {}
+    shift = extend_offset(meta or None)
+    measured = meta.get("made_seconds")
+    if shift > 0 and not (isinstance(measured, int | float) and measured > 0):
+        made = None  # the file holds the previous part first: only a measure tells
+    usable = None if made is None else made - shift
+    if usable is None or usable < TRIM_MIN_S:
+        raise ClipAiPartsRefused("trim_unknown_length", TRIM_UNKNOWN_LENGTH_TEXT)
+    return at[0], shift, usable
+
+
+def plan_trims(
+    tenant_id: UUID, brief: ContentBrief, brief_id: UUID, asks: Sequence[TrimAsk]
+) -> TrimPlan:
+    """Every rule of «Recortar parte» over a made Clip's recipe, and the recipe it gives
+    (texts and effects moved to the new lengths, `derived_from_brief_id` set). Raises
+    `ClipAiPartsRefused`; writes nothing."""
+    from qualify_api.creative.clip_ai_parts import _retimed  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
+        refuse_unbuilt_recipe,
+    )
+
+    segments = list(brief.media.segments)
+    writes: list[tuple[UUID, float, float]] = []
+    before_trims: list[TrimBefore] = []
+    for ask in asks:
+        if ask.state == "creating":
+            raise ClipAiPartsRefused("part_not_ready", TRIM_PART_NOT_READY_TEXT)
+        if ask.state == "failed":
+            raise ClipAiPartsRefused("part_failed", TRIM_PART_FAILED_TEXT)
+        video = ask.video
+        at, shift, usable = trimmable(brief, video)
+        assert video is not None  # `trimmable` refused it
+        problem = trim_problem(ask.start_s, ask.end_s, usable)
+        if problem is not None:
+            raise ClipAiPartsRefused(*problem)
+        old = segments[at]
+        new = old.model_copy(
+            update={
+                "start_s": round(shift + ask.start_s, 3),
+                "end_s": round(shift + ask.end_s, 3),
+            }
+        )
+        if abs(new.start_s - old.start_s) < 1e-3 and abs(new.end_s - old.end_s) < 1e-3:
+            continue  # the same trim
+        segments[at] = new
+        meta = video.params.get("part")
+        meta = meta if isinstance(meta, Mapping) else {}
+        writes.append((video.asset_id, ask.start_s, ask.end_s))
+        before_trims.append(
+            TrimBefore(
+                asset_id=video.asset_id,
+                start_s=meta.get("trim_start_s"),
+                end_s=meta.get("trim_end_s"),
+            )
+        )
+    if not writes:
+        return TrimPlan(None)
+    if sum(s.output_seconds for s in segments) > LOCAL_TOTAL_MAX_S + 1e-6:
+        raise ClipAiPartsRefused("trim_too_long", TRIM_TOO_LONG_TEXT)
+    points: list[tuple[float, float]] = [(0.0, 0.0)]
+    for before, after in zip(brief.media.segments, segments, strict=True):
+        e, r = points[-1]
+        points.append((e + before.output_seconds, r + after.output_seconds))
+    resolved = _retimed(brief, segments, points)
+    media = resolved.brief.media
+    derived = resolved.brief.model_copy(
+        update={
+            "media": media.model_copy(
+                update={"derived_from_brief_id": media.derived_from_brief_id or brief_id}
+            )
+        }
+    )
+    refuse_unbuilt_recipe(derived, tenant_id=tenant_id)
+    return TrimPlan(derived, tuple(writes), tuple(before_trims))
+
+
 class ClipAiPartActions(ClipAiPartsService):
     """The owner's actions on a Clip's AI parts (module docstring), over the
     `ContentService` that owns drafts and quota, with the Clip service's lock, insert and
@@ -528,9 +647,7 @@ class ClipAiPartActions(ClipAiPartsService):
             actions: tuple[str, ...] = ()
             if waiting and state == "failed" and (waited is None or row.slot in waited):
                 actions = (*_failed_actions(row), "change_mode")
-                follower = next((r for r in rows if r.slot > row.slot and not r.removed), None)
-                if not (follower and follower.mode == "extend" and follower.status == DRAFTING):
-                    # «Quitar» is refused while the «Sigue a la anterior» after it is made
+                if not removal_blocked(rows, row.slot):
                     actions = (*actions, "remove")
             elif made and state in ("ready", "failed") and row.id in played:
                 # a version made again that did not come out leaves the part failed with
@@ -737,13 +854,6 @@ class ClipAiPartActions(ClipAiPartsService):
         one), a part is being made, failed, removed or not in the video, no trim of the
         rules above (`trim_*`), today's local cap is spent or the Clip moved meanwhile
         (`clip_moved`)."""
-        from qualify_api.creative.clip_ai_parts import _retimed  # noqa: PLC0415
-        from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
-        from qualify_api.creative.part_join import made_seconds  # noqa: PLC0415
-        from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
-            refuse_unbuilt_recipe,
-        )
-
         self._refuse_if_off()
         self._refuse_without_queue()
         if not trims:
@@ -766,75 +876,14 @@ class ClipAiPartActions(ClipAiPartsService):
             raise ClipAiPartsRefused(
                 "clip_busy", TRIM_APPROVED_TEXT if seen.clip.status == APPROVED else CLIP_BUSY_TEXT
             )
-        segments = list(seen.brief.media.segments)
-        #: each trim that changes something: its file and the asked interval, and before
-        writes: list[tuple[UUID, float, float]] = []
-        before_trims: list[TrimBefore] = []
+        asks = []
         for one, (part_id, start_s, end_s) in zip(reads, trims, strict=True):
-            state = part_state(one.row)
-            if state == "creating":
-                raise ClipAiPartsRefused("part_not_ready", TRIM_PART_NOT_READY_TEXT)
-            if state == "failed":
-                raise ClipAiPartsRefused("part_failed", TRIM_PART_FAILED_TEXT)
             video = self._parts.part_video(tenant_id=tenant_id, part_id=part_id)
-            at = [
-                i
-                for i, s in enumerate(seen.brief.media.segments)
-                if s.kind == "video" and video is not None and s.key == video.object_key
-            ]
-            if video is None or not at:
-                raise ClipAiPartsRefused("part_not_in_video", PART_NOT_IN_VIDEO_TEXT)
-            if len(at) > 1:
-                raise ClipAiPartsRefused("trim_part_split", TRIM_SPLIT_TEXT)
-            made = made_seconds(video.params)
-            part_meta = video.params.get("part")
-            meta = part_meta if isinstance(part_meta, Mapping) else {}
-            shift = extend_offset(meta or None)
-            measured = meta.get("made_seconds")
-            if shift > 0 and not (isinstance(measured, int | float) and measured > 0):
-                made = None  # the file holds the previous part first: only a measure tells
-            usable = None if made is None else made - shift
-            if usable is None or usable < TRIM_MIN_S:
-                raise ClipAiPartsRefused("trim_unknown_length", TRIM_UNKNOWN_LENGTH_TEXT)
-            problem = trim_problem(start_s, end_s, usable)
-            if problem is not None:
-                raise ClipAiPartsRefused(*problem)
-            old = segments[at[0]]
-            new = old.model_copy(
-                update={"start_s": round(shift + start_s, 3), "end_s": round(shift + end_s, 3)}
-            )
-            if abs(new.start_s - old.start_s) < 1e-3 and abs(new.end_s - old.end_s) < 1e-3:
-                continue  # the same trim
-            segments[at[0]] = new
-            writes.append((video.asset_id, start_s, end_s))
-            before_trims.append(
-                TrimBefore(
-                    asset_id=video.asset_id,
-                    start_s=meta.get("trim_start_s"),
-                    end_s=meta.get("trim_end_s"),
-                )
-            )
-        if not writes:
+            asks.append(TrimAsk(part_state(one.row), video, start_s, end_s))
+        plan = plan_trims(tenant_id, seen.brief, seen.clip.brief_id, asks)
+        if plan.brief is None:
             return seen.clip.brief_id  # nothing to write or assemble
-        if sum(s.output_seconds for s in segments) > LOCAL_TOTAL_MAX_S + 1e-6:
-            raise ClipAiPartsRefused("trim_too_long", TRIM_TOO_LONG_TEXT)
-        points: list[tuple[float, float]] = [(0.0, 0.0)]
-        for before, after in zip(seen.brief.media.segments, segments, strict=True):
-            e, r = points[-1]
-            points.append((e + before.output_seconds, r + after.output_seconds))
-        resolved = _retimed(seen.brief, segments, points)
-        media = resolved.brief.media
-        derived = resolved.brief.model_copy(
-            update={
-                "media": media.model_copy(
-                    update={
-                        "derived_from_brief_id": media.derived_from_brief_id or seen.clip.brief_id
-                    }
-                )
-            }
-        )
-        resolved = replace(resolved, brief=derived)
-        refuse_unbuilt_recipe(resolved.brief, tenant_id=tenant_id)
+        brief, writes, before_trims = plan.brief, plan.writes, plan.before
         row = ClipRow(
             id=seen.clip.id,
             brand_id=seen.clip.brand_id,
@@ -855,11 +904,7 @@ class ClipAiPartActions(ClipAiPartsService):
                 )
             # the local cap, the Clip's charge row (0 creations), the revision, `drafting`
             # and its own dispatch after the commit — fenced on the Clip's status and revision
-            made_brief.append(
-                self._new_version(
-                    tenant_id, user_id, row, resolved.brief, trims=tuple(before_trims)
-                )
-            )
+            made_brief.append(self._new_version(tenant_id, user_id, row, brief, trims=before_trims))
             return []
 
         self._write_and_dispatch(tenant_id, write)
@@ -871,8 +916,9 @@ class ClipAiPartActions(ClipAiPartsService):
     def remove_part(self, *, tenant_id: UUID, user_id: UUID, clip_id: UUID, part_id: UUID) -> bool:
         """«Quitar» a FAILED part of a waiting Clip: marked removed, never deleted, nothing
         charged; the Clip goes on without its block (and is assembled as soon as nothing
-        else is missing). A «Sigue a la anterior» right after it becomes «Nueva» — refused
-        while that one is being made (`PART_NEXT_BEING_MADE_TEXT`). True when this call
+        else is missing). A «Sigue a la anterior» that continues it becomes «Nueva» (one
+        only waiting for it is woken) — refused once the provider was asked for that one
+        (`PART_NEXT_BEING_MADE_TEXT`). True when this call
         removed it, False when it was removed already (idempotent). Refused with nothing
         written: the Clip no longer waits, the part did not fail, or the video would be
         left with nothing to show (or would break a rule of its recipe)."""
@@ -898,24 +944,28 @@ class ClipAiPartActions(ClipAiPartsService):
             raise ClipAiPartsRefused("last_block", LAST_BLOCK_TEXT)
         # the recipe it will be assembled from, checked as «Crear» checked it
         refuse_unbuilt_recipe(virtual_brief(kept, tenant_id), tenant_id=tenant_id)
-        follower = next(
-            (r for r in seen.rows if r.slot > seen.row.slot and not r.removed),
-            None,
-        )
-        if follower is not None and follower.mode != "extend":
-            follower = None
-        if follower is not None and follower.status == DRAFTING:
+        follower = dependent_follower(seen.rows, seen.row.slot)
+        if removal_blocked(seen.rows, seen.row.slot):
             raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
+        waiting = follower is not None and follower.status == DRAFTING
         repo = self._content.repository
         done: list[bool] = []
 
         def write() -> list[UUID]:
+            # before any draft lock: the worker takes a run's row, then its draft's. The one
+            # deadlock left is with a worker finishing this same removed part after a retry
+            # from another tab (`part_extend.release_next_extend`: the part's row, then the
+            # follower's run): Postgres aborts one of the two and nothing is paid twice
+            if waiting:
+                self._take_run(tenant_id, follower)
             if not self._fence(tenant_id, seen):
                 done.append(False)
                 return []
             if follower is not None:
-                self._fence_row(tenant_id, follower)
+                self._fence_row(tenant_id, seen.clip.id, follower)
                 self._as_new(tenant_id, user_id, follower.id)
+                if waiting:
+                    self._refreeze_as_new(tenant_id, follower)
             marked = bool(
                 repo.mark_part_removed(tenant_id=tenant_id, draft_id=part_id, user_id=user_id)
             )
@@ -1947,23 +1997,75 @@ class ClipAiPartActions(ClipAiPartsService):
             raise ClipAiPartsRefused("clip_moved", CLIP_MOVED_TEXT, raw="part")
         return True
 
-    def _fence_row(self, tenant_id: UUID, row: AiPartRow) -> None:
-        """Lock another part's row (the follower of a removed one) and refuse when it is
-        being made now."""
-        if not self._is_postgres():
-            current = self._content.repository.get_draft(tenant_id=tenant_id, draft_id=row.id)
-            status = None if current is None else current.status
-        else:
+    def _fence_row(self, tenant_id: UUID, clip_id: UUID, row: AiPartRow) -> None:
+        """Lock another part's row (the follower of a removed one), read it again and
+        refuse when the provider was asked for it, or it was started again meanwhile."""
+        if self._is_postgres():
             from qualify_shared.db.session import tenant_session  # noqa: PLC0415
             from sqlalchemy import text  # noqa: PLC0415
 
             with tenant_session(tenant_id) as session:
-                status = session.execute(
-                    text("SELECT status FROM content_drafts WHERE id = :p FOR UPDATE"),
-                    {"p": row.id},
-                ).scalar()
-        if status == DRAFTING:
+                session.execute(
+                    text("SELECT 1 FROM content_drafts WHERE id = :p FOR UPDATE"), {"p": row.id}
+                )
+        rows = self._parts.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        now = next((r for r in rows if r.id == row.id), None)
+        if now is None or now.status != DRAFTING:
+            return
+        if now.asked or row.status != DRAFTING or now.revision != row.revision:
             raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
+
+    def _take_run(self, tenant_id: UUID, row: AiPartRow) -> None:
+        """m-25389771: take the preparation run of a part that waits from any worker
+        holding it (its next write fails on the lost lease, so it cannot capture a request
+        of the old brief) and wake it. Holds the run's row until the commit; a refusal
+        later rolls all of it back."""
+        if not self._is_postgres():
+            return
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("""
+                INSERT INTO creative_pipeline_runs AS r
+                    (tenant_id, draft_id, revision, phase, pipeline_version)
+                SELECT tenant_id, id, revision, 'generation', pipeline_version
+                FROM content_drafts WHERE id = :p
+                ON CONFLICT (tenant_id, draft_id, revision, phase)
+                DO UPDATE SET dirty_version = r.dirty_version + 1,
+                    lease_token = NULL, lease_until = NULL
+            """),
+                {"p": row.id},
+            )
+
+    def _refreeze_as_new(self, tenant_id: UUID, row: AiPartRow) -> None:
+        """m-25389771: a part that waited already froze its inputs (step -1), and the
+        worker replays those: the frozen brief becomes «Nueva» too. Only for a part the
+        provider was never asked for."""
+        if not self._is_postgres():
+            return
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        where = """
+            WHERE draft_id = :p AND revision = :r AND phase = 'generation' AND step = -1
+        """
+        params = {"p": row.id, "r": row.revision}
+        with tenant_session(tenant_id) as session:
+            request = session.execute(
+                text("SELECT request FROM creative_pipeline_steps" + where), params
+            ).scalar()
+            if request is None:
+                return
+            frozen = ContentBrief.model_validate(
+                request["brief"], context={"preserve_stored_logo_mode": True}
+            )
+            request = {**request, "brief": _new_part_brief(frozen).model_dump(mode="json")}
+            session.execute(
+                text("UPDATE creative_pipeline_steps SET request = CAST(:q AS jsonb)" + where),
+                {**params, "q": json.dumps(request)},
+            )
 
     def _restart_part(
         self,
@@ -2038,22 +2140,30 @@ class ClipAiPartActions(ClipAiPartsService):
         )
         if old is None or old.media.part is None:
             raise UnknownDraft(str(part_id))
-        fresh = ContentBrief.model_validate(
-            {
-                **old.model_dump(),
-                "media": {
-                    **old.media.model_dump(),
-                    "part": {
-                        **old.media.part.model_dump(),
-                        "mode": "reference",
-                        "extend_own": None,
-                    },
-                    "clip_reference_mode": CLIP_MODE_OF_PART["reference"],
-                    "clip_video_keys": (),
-                },
-            }
+        repo.replace_brief(
+            tenant_id=tenant_id, draft_id=part_id, user_id=user_id, brief=_new_part_brief(old)
         )
-        repo.replace_brief(tenant_id=tenant_id, draft_id=part_id, user_id=user_id, brief=fresh)
+
+
+def _new_part_brief(old: ContentBrief) -> ContentBrief:
+    """A part's brief made «Nueva»: it continues nothing. Pure."""
+    assert old.media.part is not None
+    return ContentBrief.model_validate(
+        {
+            **old.model_dump(),
+            "media": {
+                **old.media.model_dump(),
+                "part": {
+                    **old.media.part.model_dump(),
+                    "mode": "reference",
+                    "extend_own": None,
+                    "follows_try": None,
+                },
+                "clip_reference_mode": CLIP_MODE_OF_PART["reference"],
+                "clip_video_keys": (),
+            },
+        }
+    )
 
 
 def trim_problem(start_s: float, end_s: float, usable: float) -> tuple[str, str] | None:
