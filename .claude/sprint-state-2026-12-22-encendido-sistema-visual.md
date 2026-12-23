@@ -331,3 +331,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **08:02 · Renglones con negación: no se unen ni se imprimen** (`1a8cfc9d`, `…/m-25042550-renglones-informe.md`). En paralelo: tercera revisión de código (`a21cb2ccb993c4e21`), UX de textos (`a4d5c2063adf8dc24`), recalificación gratis (`adc5ce35a3cf824e3`; lo pagado espera mi sí después de la revisión).
 
 **08:08 · Renglones, tercera revisión: PR no** (`…/m-25042550-renglones-revision.md`): la lista de palabras queda corta («cero», «0 %», «contraindicado»). **Decidido:** los renglones se separan con « · », nunca con coma; la lista queda como segunda defensa. Construye `a854e8631fe6e6fbb` sobre `c89b4899`. Repetir después: revisión `a21cb2ccb993c4e21`, lectura UX del punto, recalificación. **Incidente menor:** el revisor usó por error la base temporal de `a090cbfa4b1df3ee7` (puerto 55432, no la de desarrollo); avisada.
+
+**08:10 · «Ubicación»: el título ya cabe con las 44 letras** (`fef23615`, lámina vista; main dentro después). Tercera revisión de código: `a85517667c72fb9d1`. Si dice sí: PR con la migración 0213, CI y fusión.
