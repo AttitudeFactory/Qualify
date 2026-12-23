@@ -32,16 +32,18 @@ from collections.abc import AsyncIterator
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.creative.brand_style_gate import StyleChoiceRequired
 
 from .auth_state import AuthState
 from .catalog_vm import VARIATIONS_MODE, create_mode_from_query, product_id_from_query
+from .create_style_gate import FOCUS_SCRIPT
 from .creative_provider import (
     acting_user_id,
     catalog_products,
     creations_balance,
     default_brand_id,
 )
-from .creative_state import _show_action_error
+from .creative_state import CreativeState, _show_action_error
 from .creative_vm import APPROVED_OPEN_ACTION, approval_notice, pieces_use_notice
 from .tenant import tenant_uuid
 from .variations_provider import (
@@ -207,6 +209,8 @@ class VariationsState(rx.State):
     saving: bool = False
 
     error: str = ""
+    #: m-25195547: creating from the open set was refused until the owner chooses a style
+    style_refused: bool = False
     _brand_id: str = ""
 
     # -- derived ----------------------------------------------------------------------------
@@ -481,6 +485,7 @@ class VariationsState(rx.State):
     def _clear_set(self) -> None:
         self._close_lightbox()
         self.show_saved = False
+        self.style_refused = False
         self.set_id = ""
         self.set_status_label = ""
         self.set_status_tone = ""
@@ -579,7 +584,7 @@ class VariationsState(rx.State):
     # -- the angles -----------------------------------------------------------------------------
 
     @rx.event(background=True)
-    async def create_set(self) -> None:
+    async def create_set(self) -> rx.event.EventSpec | None:
         """ONE paid Claude call: the angles of the chosen product and preset. A second
         click while it is in flight is ignored, so it is never paid twice."""
         async with self:
@@ -614,6 +619,10 @@ class VariationsState(rx.State):
                 product_id,
                 preset_key,
             )
+        except StyleChoiceRequired as exc:
+            async with self:
+                self.creating = False
+                return await self._refuse_style(exc)
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: set creation failed: %s", type(exc).__name__)
             async with self:
@@ -625,6 +634,12 @@ class VariationsState(rx.State):
         await self._read_set(tenant_id, set_id)
         async with self:
             self.creating = False
+
+    async def _refuse_style(self, exc: StyleChoiceRequired) -> rx.event.EventSpec:
+        """The block, never a red error; the focus goes to it. Caller holds the lock."""
+        self.style_refused = self.has_set
+        (await self.get_state(CreativeState)).refuse_style(exc.options)
+        return rx.call_script(FOCUS_SCRIPT)
 
     async def _read_set(self, tenant_id: UUID, set_id: str) -> None:
         """The set as the screen shows it. A read that fails leaves the angles already
@@ -699,6 +714,12 @@ class VariationsState(rx.State):
             outcome = await asyncio.to_thread(
                 generate_variation_pieces, tenant_id, set_id, user_id, None
             )
+        except StyleChoiceRequired as exc:
+            async with self:
+                self.generating = False
+                script = await self._refuse_style(exc)
+            yield script
+            return
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: generation failed: %s", type(exc).__name__)
             await self._refresh_creations(tenant_id, brand_id)
@@ -775,6 +796,12 @@ class VariationsState(rx.State):
             return
         try:
             await asyncio.to_thread(retry_variation_angle, tenant_id, angle_id, user_id)
+        except StyleChoiceRequired as exc:
+            async with self:
+                self.busy_angle_id = ""
+                script = await self._refuse_style(exc)
+            yield script
+            return
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: retry failed: %s", type(exc).__name__)
             async with self:

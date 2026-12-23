@@ -906,7 +906,7 @@ async def test_an_extra_round_that_fails_does_not_announce_options(world: _World
     [
         (_options(), ("logo", "photo"), vm.LOGO_TEXT, "Subir logo"),
         (_options(), ("photo",), vm.CARDS[vm.NO_PHOTO][0], "Elegir foto"),
-        (_options(), (), vm.CARDS[vm.START][0], "Ver"),
+        (_options(), (), vm.CARDS[vm.START][0], "Ver cómo se vería"),
         (
             _options(preparing=_round("running")),
             (),

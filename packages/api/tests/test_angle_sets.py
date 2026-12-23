@@ -288,6 +288,7 @@ class FakeDrafts:
         brief: Any,
         user_id: UUID,
         request_key: UUID | None = None,
+        keeps_design: bool = False,
     ) -> UUID:
         if request_key is not None and request_key in self.by_key:
             return self.by_key[request_key]
