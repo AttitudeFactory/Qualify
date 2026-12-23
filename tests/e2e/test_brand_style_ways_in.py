@@ -27,6 +27,7 @@ _ON = not _GIVEN or os.environ.get("QUALIFY_BRAND_STYLE", "").strip().lower() ==
 with_style = pytest.mark.skipif(not _ON, reason="the app given has no QUALIFY_BRAND_STYLE=on")
 _WIDTHS = pytest.mark.parametrize("width", [375, 1280])
 
+BLOCKED = "Antes de crear, elige cómo se verá tu marca"
 READY = "Elige cómo se verá tu marca antes de crear."
 NO_PHOTO = "Solo falta una foto de un producto para mostrarte cómo se vería tu marca."
 NO_BRAND = "Completa tu marca (colores, logo y forma de hablar) para que todo salga con tu estilo."
@@ -34,6 +35,15 @@ NO_VOICE = "Tu marca todavía no tiene su voz: lo que crees sonará genérico."
 PREPARING = "Estamos preparando opciones para tu marca. Puedes seguir creando."
 TOAST = "Tus opciones de estilo están listas."
 NOTICE = "#aviso-estilo"
+
+
+def _blocked(page) -> None:  # noqa: ANN001
+    """The options are ready and none is chosen: the block, and no notice above it."""
+    expect(page.get_by_role("heading", name=BLOCKED)).to_be_visible(timeout=15_000)
+    for other in (READY, NO_BRAND, NO_PHOTO, NO_VOICE, PREPARING):
+        expect(page.get_by_text(other, exact=True)).to_have_count(0)
+    assert page.evaluate(_SIDEWAYS) <= 0
+
 
 _HIDDEN = """() => [...document.querySelector('#q-cr-view').children]
     .filter((e) => getComputedStyle(e).display === 'none').length"""
@@ -44,7 +54,8 @@ def _create(app_server: str, page, kind: str = "Imagen") -> None:  # noqa: ANN00
     sound = page.get_by_role("button", name="Ahora no")  # comes up over the head, when it wants
     page.add_locator_handler(sound, lambda: sound.click())
     visit(page, app_server + "/create")
-    expect(page.get_by_text("Sin producto").first).to_be_visible(timeout=30_000)
+    # attached, not visible: the style block hides the product row on a phone (m-25195547)
+    expect(page.get_by_text("Sin producto").first).to_be_attached(timeout=30_000)
     if kind:
         _kind(page, kind)
 
@@ -88,8 +99,8 @@ def test_crear_shows_one_notice_at_a_time(app_server: str, signed_up_page, width
     _only(page, PREPARING)
     finish_round(tenant, asked, OBJECTS_DIR, count=4)
     complete_brand(tenant, user, complete=False, spoken=False)  # and still, choosing is first
-    _create(app_server, page, "")
-    _only(page, READY)
+    _create(app_server, page, "")  # an image waits for the choice: the block, no notice
+    _blocked(page)
 
 
 @with_style
@@ -140,8 +151,8 @@ def test_the_options_are_announced_where_the_owner_is(
     card = page.get_by_role("link", name="4 opciones de estilo listas para elegir")
     expect(card).to_be_visible()
     assert page.evaluate(_SIDEWAYS) <= 0
-    _create(app_server, page, "")
-    expect(page.get_by_text(READY)).to_be_visible()
+    _create(app_server, page, "")  # m-25195547: the block takes the notice's place
+    _blocked(page)
     visit(page, app_server + "/")
     card.click()
     expect(page.get_by_role("link", name="Inicio", exact=True).last).to_be_visible()
@@ -182,6 +193,10 @@ def test_with_the_switch_off_crear_and_inicio_are_as_before(
     blocks = "() => [...document.querySelector('#q-cr-view').children].map((e) => e.role ?? '')"
     assert page.evaluate(blocks)[:2] == ["status", "status"]
     assert page.evaluate(_HIDDEN) == 0
+    # m-25195547: nothing of Crear steps aside with the switch off
+    expect(page.get_by_text("Sin producto").locator("visible=true").first).to_be_visible()
+    suggests = page.get_by_text(re.compile("Qualify te sugiere|Sugerencias"))
+    expect(suggests.locator("visible=true").first).to_be_visible()
     visit(page, app_server + "/brand/kit/estilo")
     expect(page).to_have_url(re.compile(r"/brand/kit$"))
     expect(page.locator("#opciones-estilo")).to_have_count(0)
