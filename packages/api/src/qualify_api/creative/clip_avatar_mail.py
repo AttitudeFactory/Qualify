@@ -87,6 +87,7 @@ from qualify_api.creative.clip_ai_parts import (
     CLIP_AI_PART_OWNER_WAIT,
     AiPartRow,
     part_state,
+    removal_blocked,
 )
 from qualify_api.creative.clip_ai_parts import owner_deadline as ai_part_deadline
 from qualify_api.creative.clip_avatar import (
@@ -486,12 +487,11 @@ class AiPartsDue:
 def _removable(clip: ClipView, row: AiPartRow) -> bool:
     """Whether «Quitar» is offered for `row`, as the screen and the action judge it
     (`clip_ai_part_actions.parts_view`, `remove_part`): not while the «Sigue a la
-    anterior» right after it is being made, and never the Clip's last block
+    anterior» right after it was already asked of the provider, and never the Clip's last block
     (`last_block`). True when the brief is unknown. Pure."""
     from qualify_api.creative.clip_ai_part_actions import kept_brief  # noqa: PLC0415
 
-    follower = next((r for r in clip.ai_parts if r.slot > row.slot and not r.removed), None)
-    if follower is not None and follower.mode == "extend" and follower.status == "drafting":
+    if removal_blocked(clip.ai_parts, row.slot):
         return False
     if clip.brief is None:
         return True

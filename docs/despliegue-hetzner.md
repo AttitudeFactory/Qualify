@@ -704,8 +704,13 @@ dc stop api reflex calendar-worker
 dc exec -T postgres psql -U qualify_owner -d postgres -c 'DROP DATABASE qualify WITH (FORCE);'
 dc exec -T postgres psql -U qualify_owner -d postgres -c 'CREATE DATABASE qualify OWNER qualify_owner;'
 dc exec -T postgres pg_restore -U qualify_owner -d qualify --exit-on-error < /opt/qualify/backups/qualify-<UTC>.dump
-dc run --rm migrate && dc up -d   # migrate re-aplica las contraseñas de .env.prod y queda en head
+# Antes de levantar: pon QUALIFY_COPY_ORPHANS_EXECUTE=0 en /opt/qualify/.env.prod (ver abajo)
+dc run --rm migrate               # re-aplica las contraseñas de .env.prod y queda en head
+dc run --rm calendar-worker python -m qualify_api.creative.copy_orphans --all-tenants   # solo lista
+dc up -d
 ```
+
+**Copias sin guardar (m-25389671).** Deja `QUALIFY_COPY_ORPHANS_EXECUTE=0` antes de `dc up -d` (también en el `.env.prod` que sube `just env-push`) y revisa la pasada en modo lista antes de volver a encenderlo. Con una base de más de 7 días, las copias hechas después del respaldo parecen huérfanas, y el `calendar-worker` corre esa limpieza al arrancar, antes de su primer tick.
 
 Los roles son globales del clúster y sobreviven al `DROP DATABASE`, así que no hace falta `globals-*.sql` salvo que se haya perdido el volumen entero; en ese caso, con un volumen nuevo, primero `dc up -d postgres`, luego `dc exec -T postgres psql -U qualify_owner -d postgres < globals-<UTC>.sql` (ignorar el error de que `qualify_owner` ya existe), y después los pasos de arriba.
 
