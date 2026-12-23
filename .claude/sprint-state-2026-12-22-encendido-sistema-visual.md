@@ -768,3 +768,6 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **La red sola tiene un hueco:** no ve frases sin comas. Puede imprimir la descripción de la foto u omitir el dato. Por eso no basta.
 - Orden: red como PR propio (sin las listas de A) → marcador y juez en `fix/m-25042550-mensaje-en-la-frase` (`acbe438fe64c9ed26`, construyendo).
 - **PREGUNTA AL FUNDADOR (no bloquea):** ¿arreglo completo (recomendado) o encender solo con la red, antes pero con ese hueco?
+
+**Red, defectos 1 y 2 corregidos en `0bf0c96ec`** (681 pruebas repetidas bien; sin base de datos). Quedaba un caso: un modelo dice «privado» y el otro «advertencia» → el redactor de hoy leía la frase; ya pasa así en main. **Decidido:** tratarla como advertencia que no se puede imprimir (estilo, frase fuera, aviso).
+- En el mismo paso `a62755bde89d61696` retira las listas de palabras (parte A). El PR 1 lleva solo la red.
