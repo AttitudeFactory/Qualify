@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import product
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
@@ -122,6 +124,7 @@ class _Menu:
     ids: tuple[str, ...]
     title: str
     described: tuple[bool, ...]
+    choice: Mapping[str, Any] | None = None  # the categories the owner picked
 
 
 @dataclass(frozen=True)
@@ -176,6 +179,9 @@ def make_template(
         return Unavailable("off")
     choice = contact or ContactChoice()
     chosen = f"|{choice.as_params()}" if template is Template.CONTACT else ""
+    wanted = sorted({category_key(name) for name in categories})
+    if template is Template.MENU and wanted:
+        chosen = f"|{json.dumps(wanted)}"
     key = piece_request_key(brand_id, template, fmt, request_key, chosen)
     with tenant_session(tenant_id) as session:
         existing = _made(session, key)
@@ -193,7 +199,7 @@ def make_template(
     if isinstance(data, Unavailable):
         return data
     # from the click alone: a repeated or crashed call draws into the same place
-    draft_id = uuid5(_NAMESPACE, f"draft|{key}")
+    draft_id = _draft_id(key)
     kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
     drawings = [0]
 
@@ -212,7 +218,17 @@ def make_template(
     except _Refused as refusal:
         return Unavailable(_owners_code(template, refusal.code, data), name=refusal.name)
 
-    slides = [_stored_slide(tenant_id, draft_id, page, drawn, gate) for page, drawn in pages]
+    # each file in the folder of the publication that holds it: retention deletes by folder
+    slides = [
+        _stored_slide(
+            tenant_id,
+            draft_id if fmt == "4:5" else _draft_id(_page_key(key, n)),
+            page,
+            drawn,
+            gate,
+        )
+        for n, (page, drawn) in enumerate(pages)
+    ]
     # a carousel holds every page; a story is one page
     pieces = [slides] if fmt == "4:5" else [[slide] for slide in slides]
     return _write_pieces(
@@ -295,7 +311,9 @@ def _menu(tenant_id: UUID, brand_id: UUID, categories: Sequence[str]) -> _Menu |
     if not _sells_food(tenant_id, brand_id):
         title = templates.PRODUCTS_TITLE
     ids = tuple(row[0] for row in products)
-    return _Menu(dishes, ids, title, tuple(row[5] for row in products))
+    described = tuple(row[5] for row in products)
+    choice = {"categories": sorted(wanted)} if wanted else None
+    return _Menu(dishes, ids, title, described, choice)
 
 
 def _sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
@@ -317,8 +335,12 @@ def _menu_drawn(
     """Every page drawn, with fewer lines each until they all fit; none is left out. Then
     with larger letters, if every page takes them."""
     least = templates.MENU_SIZES[0]
-    for capacity in templates.MENU_CAPACITIES:
-        pages = templates.menu_pages(menu.dishes, capacity)
+    # a line a dish, or two for a long name, at each capacity; the fewest pages first
+    paginations = dict.fromkeys(
+        templates.menu_pages(menu.dishes, capacity, long_names=long_names)
+        for capacity, long_names in product(templates.MENU_CAPACITIES, (False, True))
+    )
+    for pages in sorted(paginations, key=len):
         if len(pages) > templates.MAX_PAGES:
             return Unavailable("menu_too_long")
         data = _menu_data(menu, pages, least)
@@ -329,9 +351,6 @@ def _menu_drawn(
                 raise
             if drawings[0] >= templates.MAX_DRAWINGS:
                 return Unavailable("menu_too_long")
-            if capacity == templates.MENU_CAPACITIES[-1]:
-                longest = max((dish.name for dish in menu.dishes), key=len)
-                return Unavailable("menu_name", name=longest)
             continue
         for size in templates.MENU_SIZES[1:]:
             if drawings[0] + len(pages) > templates.MAX_DRAWINGS:
@@ -341,7 +360,7 @@ def _menu_drawn(
             except _Refused:  # the drawing in hand is good: it is the piece
                 break
         return done
-    raise AssertionError("unreachable")
+    return Unavailable("menu_name", name=max((dish.name for dish in menu.dishes), key=len))
 
 
 def _menu_data(menu: _Menu, pages: Sequence[Sequence[templates.Row]], size: int) -> list[_Data]:
@@ -362,6 +381,7 @@ def _menu_data(menu: _Menu, pages: Sequence[Sequence[templates.Row]], size: int)
                 title=menu.title,
                 size=size,
                 described=any(menu.described[start:end]),
+                choice=menu.choice,
             )
         )
         start = end
@@ -606,6 +626,12 @@ def _draw_styled(
                     kind = "website" if sign["kind"] == "website" else "instagram"
                     raise _Refused(f"contact_symbol_{kind}")
             if template is Template.MENU:
+                section = next(
+                    (row.label for row in data.rows if any(c in row.label for c in missing)),
+                    None,
+                )
+                if section:
+                    raise _Refused("menu_category_symbol", section)
                 held = next(
                     (
                         block["label"]
@@ -651,8 +677,13 @@ def _draw_styled(
     if data.rows and not data.marker:  # pages stay where the others are
         # one more drawing each, kept only if nothing is wrong with it nor got smaller
         for adjust in (
+            lambda: (
+                templates.even_gaps(look, still.piece_report, fmt)
+                if template is Template.CONTACT
+                else None
+            ),
             lambda: templates.centred(look, still.piece_report, fmt),
-            lambda: templates.spread(look, fmt) if template is Template.PAYMENTS else None,
+            lambda: templates.spread(look) if template is Template.PAYMENTS else None,
         ):
             changed = adjust()
             if not changed:
@@ -720,7 +751,7 @@ def _write_pieces(
         if existing is not None:
             return existing
         keys = [_page_key(request_key, n) for n in range(len(pieces))]
-        ids = [uuid5(_NAMESPACE, f"draft|{key}") for key in keys]
+        ids = [_draft_id(key) for key in keys]
         for draft_id, key, slides in zip(ids, keys, pieces, strict=True):
             _write_piece(
                 session=session,
@@ -738,6 +769,10 @@ def _write_pieces(
 
 def _page_key(request_key: UUID, n: int) -> UUID:
     return uuid5(_NAMESPACE, f"{request_key}|{n}") if n else request_key
+
+
+def _draft_id(request_key: UUID) -> UUID:
+    return uuid5(_NAMESPACE, f"draft|{request_key}")
 
 
 def _made(session: Session, request_key: UUID) -> TemplatePiece | None:

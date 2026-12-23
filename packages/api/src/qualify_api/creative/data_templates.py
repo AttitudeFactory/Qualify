@@ -109,6 +109,8 @@ REFUSALS = {
     "categorías y vuelve a crearla.",
     "menu_name": "El nombre «{name}» es muy largo para la publicación. Acórtalo en Galería y "
     "vuelve a crearla.",
+    "menu_category_symbol": "La categoría «{name}» tiene un símbolo que tu tipo de letra no "
+    "puede mostrar. Cámbiala en Galería y vuelve a crear la publicación.",
     "menu_symbol": "El nombre «{name}» tiene un símbolo que tu tipo de letra no puede mostrar. "
     "Cámbialo en Galería y vuelve a crear la publicación.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
@@ -324,8 +326,13 @@ def payments_value(rows: Sequence[Row]) -> str | None:
 MAX_PAGES = 10
 #: Lines a page holds, tried from the most.
 MENU_CAPACITIES = (12, 9, 6, 3)
+#: The most sections of one page: each is two items (title, lines), and the render's stack holds
+#: eight (`brand_system.ported_v0`).
+_PAGE_SECTIONS = 4
+#: What a menu keeps free at each side, px.
+_MENU_MARGIN = 64
 #: About the characters of one line of a menu at its size.
-_MENU_LINE = 36
+_MENU_LINE = 38
 #: The sizes of a menu's lines: the least, then larger ones that every page must take alike.
 MENU_SIZES = (40, 48, 56)
 
@@ -348,9 +355,13 @@ class Dish:
         return f"{self.name} · {self.price}" if self.price else self.name
 
 
-def menu_pages(dishes: Sequence[Dish], capacity: int) -> tuple[tuple[Row, ...], ...]:
+def menu_pages(
+    dishes: Sequence[Dish], capacity: int, *, long_names: bool = False
+) -> tuple[tuple[Row, ...], ...]:
     """The dishes in their order, in pages of about `capacity` lines. A section that goes on
-    repeats its title, and a title is never left without a dish. «Otros» alone needs none."""
+    repeats its title, and a title is never left without a dish. «Otros» alone needs none.
+    A dish counts as one line; with `long_names`, for a page that did not fit, a long one
+    counts as two."""
     titled = len({dish.category for dish in dishes}) > 1
     pages: list[list[tuple[str, list[str]]]] = [[]]
     used = 0
@@ -358,8 +369,8 @@ def menu_pages(dishes: Sequence[Dish], capacity: int) -> tuple[tuple[Row, ...], 
         title = dish.category if titled else ""
         page = pages[-1]
         opens = not page or page[-1][0] != title
-        need = (2 if len(dish.value) > _MENU_LINE else 1) + (1 if opens and title else 0)
-        if page and used + need > capacity:
+        need = (2 if long_names and len(dish.value) > _MENU_LINE else 1) + bool(opens and title)
+        if page and (used + need > capacity or (opens and len(page) == _PAGE_SECTIONS)):
             pages.append([])
             page, used = pages[-1], 0
             if not opens and title:
@@ -545,15 +556,17 @@ def _recipe(
     n = 0
     for block, column in zip(stacks, split, strict=True):
         days, hours = block["items"]
+        if menu:  # every title and every line at one size, between 64 px margins
+            days = {**days, "size": size, "grow_to": size}
+            hours = {**hours, "size": size, "grow_to": size}
+            width = _CANVAS[fmt][0]
+            margin = round(_MENU_MARGIN / width, 4)
+            block["box"] = [margin, block["box"][1], round(1 - 2 * margin, 4), block["box"][3]]
         block["items"] = []
         for row in column:
             first = {"space_before": 0} if not block["items"] else {}
             block["items"].append({**days, "slot": f"{template.value}.days{n}", **first})
-            value = {**hours, "slot": f"{template.value}.time{n}"}
-            if menu:
-                value["size"] = days["size"] = size
-                value["grow_to"] = days["grow_to"] = size
-            block["items"].append(value)
+            block["items"].append({**hours, "slot": f"{template.value}.time{n}"})
             n += 1
     return recipe
 
@@ -725,22 +738,52 @@ def centred(document: Mapping[str, Any], report: PieceReport, fmt: str) -> dict[
     return {**document, "recipes": {name: recipe}}
 
 
-#: How much each column gives up on its inner side, of the canvas's width.
-_AIR = 0.015
+#: How much each column gives up on its inner side, of the canvas's width: it leaves 56 px
+#: between the two.
+_AIR = 0.016
 
 
-def spread(document: Mapping[str, Any], fmt: str) -> dict[str, Any] | None:
-    """The same drawing with more air between its two columns, in «4:5». `None` with one
-    column or in a story. Whoever draws it keeps it only if no letter got smaller."""
+def spread(document: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The same drawing with more air between its two columns. `None` with one column.
+    Whoever draws it keeps it only if no letter got smaller."""
     [(name, recipe)] = document["recipes"].items()
     recipe = json.loads(json.dumps(recipe))
     stacks = _blocks_with(recipe, "body")
-    if fmt != "4:5" or len(stacks) != 2:
+    if len(stacks) != 2:
         return None
     left, right = sorted(stacks, key=lambda block: block["box"][0])
     left["box"][2] = round(left["box"][2] - _AIR, 4)
     right["box"][0] = round(right["box"][0] + _AIR, 4)
     right["box"][2] = round(right["box"][2] - _AIR, 4)
+    return {**document, "recipes": {name: recipe}}
+
+
+def even_gaps(document: Mapping[str, Any], report: PieceReport, fmt: str) -> dict[str, Any] | None:
+    """«Contacto» with the same air above each datum, the first one's to the business's name
+    included: the stacks move within what they already take. `None` with one datum."""
+    [(name, recipe)] = document["recipes"].items()
+    recipe = json.loads(json.dumps(recipe))
+    stacks = _blocks_with(recipe, "body")
+    if report.layout is None or len(stacks) < 2:
+        return None
+    _, held = _by_column(report.layout.texts, fmt, recipe)
+    if not all(held):
+        return None
+    spans = [
+        (min(t.box[1] for t in texts), max(t.box[1] + t.box[3] for t in texts)) for texts in held
+    ]
+    above = [t.box[1] + t.box[3] for t in report.layout.texts if t.item == "note"]
+    start = max(above) if above else spans[0][1]  # without the name, the first datum stays
+    moving = list(zip(stacks, spans, strict=True))[0 if above else 1 :]
+    gap = (spans[-1][1] - start - sum(bottom - top for _, (top, bottom) in moving)) / len(moving)
+    if gap <= 0:
+        return None
+    height = _CANVAS[fmt][1]
+    for block, (top, bottom) in moving:
+        x, y, w, h = block["box"]
+        y += (start + gap - top) / height
+        block["box"] = [x, round(y, 4), w, round(min(h, 1.0 - y), 4)]
+        start += gap + bottom - top
     return {**document, "recipes": {name: recipe}}
 
 
