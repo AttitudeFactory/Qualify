@@ -1777,7 +1777,7 @@ def data_behind(request: StyleLayerRequest) -> str:
         "unsure_words": list(request.unsure_words),
         "price": [base.price_line, request.currency_code],
         "business": base.brand_name,
-        "facts": vars(base.facts),
+        "facts": {k: v for k, v in vars(base.facts).items() if k != "website"},
     }
     if request.alike or request.alike_unread:
         data["alike"] = [*request.alike, request.alike_unread]
