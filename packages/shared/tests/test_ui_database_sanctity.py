@@ -1,9 +1,11 @@
 """Static guard (m-25397974): a screen never opens the database. The path is screen ->
 provider -> service -> DB door (`docs/reglas-desarrollo.md` §1), so a NEW module under
-`Qualify/` may not import `qualify_shared.db` or the SQLite `Qualify/db.py`, nor build an
-engine or session. The modules that already did are listed below, and that list can only
-shrink. Pure AST test: no database, no
-import of the scanned modules.
+`Qualify/` may not import `qualify_shared.db` or the SQLite `Qualify/db.py`, take a DB door
+re-exported by another module, use Reflex's session helpers, nor build an engine or session.
+The modules that already did are listed below, and that list can only shrink. Pure AST test:
+no database, no import of the scanned modules.
+
+Accepted gaps, not covered on purpose: `psycopg.connect`, `sqlite3.connect`, `import_module`.
 """
 
 from __future__ import annotations
@@ -55,15 +57,51 @@ _DOORS = ("qualify_shared.db", "Qualify.db")
 _BUILDERS = {"create_engine", "create_async_engine", "sessionmaker", "async_sessionmaker"}
 _SESSION_CLASSES = {"Session", "AsyncSession"}
 _ORM_PACKAGES = {"sqlalchemy", "sqlmodel"}
+_REFLEX_HELPERS = {
+    "session",
+    "asession",
+    "sqla_session",
+    "get_engine",
+    "get_async_engine",
+    "get_db_engine",
+}
+
+
+def _door_names() -> frozenset[str]:
+    """Every public function of `qualify_shared.db`, read from its source so none is missed."""
+    package = _REPO_ROOT / "packages/shared/src/qualify_shared/db"
+    return frozenset(
+        node.name
+        for path in package.glob("*.py")
+        if path.name != "config.py"  # DSN getters: they open nothing
+        for node in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and not node.name.startswith("_")
+    )
+
+
+_DOOR_NAMES = _door_names()
 
 
 def _is_door(module: str) -> bool:
     return any(module == door or module.startswith(f"{door}.") for door in _DOORS)
 
 
+def _is_reflex_helper(dotted: str) -> bool:
+    parts = dotted.split(".")
+    return (
+        parts[0] == "reflex"
+        and parts[-1] in _REFLEX_HELPERS
+        and (len(parts) == 2 or parts[1] == "model")
+    )
+
+
 def _runtime_nodes(node: ast.AST) -> Iterator[ast.AST]:
     """Every node below `node`, except the body of an `if TYPE_CHECKING:`."""
-    if isinstance(node, ast.If) and ast.unparse(node.test).endswith("TYPE_CHECKING"):
+    if isinstance(node, ast.If) and ast.unparse(node.test) in (
+        "TYPE_CHECKING",
+        "typing.TYPE_CHECKING",
+    ):
         children: list[ast.AST] = list(node.orelse)
     else:
         children = list(ast.iter_child_nodes(node))
@@ -83,14 +121,14 @@ def _dotted(node: ast.expr) -> str:
 def _violations(path: Path, package: list[str]) -> list[tuple[int, str]]:
     """(line, what) for each way `path` reaches the database on its own."""
     nodes = list(_runtime_nodes(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))))
-    hits: list[tuple[int, str]] = []
+    hits: set[tuple[int, str]] = set()
     # local name -> the dotted name it was imported as
     imported: dict[str, str] = {}
     for node in nodes:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if _is_door(alias.name):
-                    hits.append((node.lineno, f"import {alias.name}"))
+                    hits.add((node.lineno, f"import {alias.name}"))
                 if alias.asname:
                     imported[alias.asname] = alias.name
                 else:
@@ -104,19 +142,32 @@ def _violations(path: Path, package: list[str]) -> list[tuple[int, str]]:
             for alias in node.names:
                 target = f"{module}.{alias.name}"
                 imported[alias.asname or alias.name] = target
-                if _is_door(module) or _is_door(target):
-                    hits.append((node.lineno, f"from {written} import {alias.name}"))
+                if (
+                    _is_door(module)
+                    or _is_door(target)
+                    or alias.name in _DOOR_NAMES
+                    or _is_reflex_helper(target)
+                ):
+                    hits.add((node.lineno, f"from {written} import {alias.name}"))
+
+    def resolve(expression: ast.expr) -> str:
+        head, _, rest = _dotted(expression).partition(".")
+        return ".".join(part for part in (imported.get(head, head), rest) if part)
+
     for node in nodes:
+        if isinstance(node, ast.Attribute):
+            full = resolve(node)
+            if node.attr in _DOOR_NAMES or _is_door(full) or _is_reflex_helper(full):
+                hits.add((node.lineno, ast.unparse(node)))
         if not isinstance(node, ast.Call):
             continue
-        head, _, rest = _dotted(node.func).partition(".")
-        full = ".".join(part for part in (imported.get(head, head), rest) if part)
+        full = resolve(node.func)
         # `_dotted` is "" past a call or a subscript; the attribute name still tells.
         func = node.func
         name = func.attr if isinstance(func, ast.Attribute) else full.split(".")[-1]
         from_orm = full.split(".")[0] in _ORM_PACKAGES
         if name in _BUILDERS or (full.split(".")[-1] in _SESSION_CLASSES and from_orm):
-            hits.append((node.lineno, f"{ast.unparse(func)}(...)"))
+            hits.add((node.lineno, f"{ast.unparse(func)}(...)"))
     return sorted(hits)
 
 
@@ -157,13 +208,24 @@ def _assert_no_stale_exceptions(
     )
 
 
-def test_no_new_ui_module_opens_the_database() -> None:
-    _assert_no_new_modules(_scan(_REPO_ROOT), _EXCEPTIONS)
+@pytest.fixture(scope="module")
+def repo_scan() -> dict[str, list[tuple[int, str]]]:
+    return _scan(_REPO_ROOT)
 
 
-def test_the_exception_list_only_shrinks() -> None:
+def test_no_new_ui_module_opens_the_database(
+    repo_scan: dict[str, list[tuple[int, str]]],
+) -> None:
+    _assert_no_new_modules(repo_scan, _EXCEPTIONS)
+
+
+def test_the_exception_list_only_shrinks(repo_scan: dict[str, list[tuple[int, str]]]) -> None:
     assert list(_EXCEPTIONS) == sorted(set(_EXCEPTIONS)), "Keep _EXCEPTIONS sorted and unique"
-    _assert_no_stale_exceptions(_scan(_REPO_ROOT), _EXCEPTIONS)
+    _assert_no_stale_exceptions(repo_scan, _EXCEPTIONS)
+
+
+def test_door_names_are_read_from_the_source() -> None:
+    assert {"tenant_session", "tenant_unit_of_work", "admin_session"} <= _DOOR_NAMES
 
 
 def _write(root: Path, relative: str, source: str) -> None:
@@ -188,6 +250,19 @@ def _write(root: Path, relative: str, source: str) -> None:
         "from Qualify import db",
         "import Qualify.db",
         "def load():\n    from ..db import get_session",
+        "from .catalog_provider import tenant_session",
+        "from qualify_api.catalog.service import tenant_unit_of_work",
+        "from qualify_api.catalog import service\nservice.tenant_session(x)",
+        "import qualify_shared\nqualify_shared.db.tenant_session(x)",
+        "import qualify_shared as qs\nqs.db.session",
+        "import reflex as rx\nwith rx.session() as s:\n    pass",
+        "import reflex as rx\nrx.asession()",
+        "import reflex\nreflex.model.get_engine()",
+        "from reflex import session",
+        "from reflex.model import asession as opened",
+        "from reflex import model\nmodel.sqla_session()",
+        "if not TYPE_CHECKING:\n    import qualify_shared.db",
+        "if TYPE_CHECKING and DEBUG:\n    import qualify_shared.db",
         "from sqlmodel import create_engine\nengine = create_engine('sqlite://')",
         "from sqlalchemy import create_engine as make\nmake('sqlite://')",
         "import sqlalchemy as sa\nsa.create_engine('sqlite://')",
@@ -213,6 +288,10 @@ def test_detector_flags(tmp_path: Path, source: str) -> None:
         "import typing\nif typing.TYPE_CHECKING:\n    from qualify_shared.db import session",
         "from qualify_shared import observability",
         "from requests import Session\nSession()",
+        "def tenant_session():\n    pass\ntenant_session()",
+        "admin_session = None\nprint(admin_session)",
+        "import reflex as rx\nclass Item(rx.Model):\n    pass\nrx.text(rx.State)",
+        "from reflex import Model\nstore.session()",
     ],
 )
 def test_detector_allows(tmp_path: Path, source: str) -> None:
