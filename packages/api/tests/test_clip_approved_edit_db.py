@@ -559,6 +559,42 @@ def test_a_copied_part_whose_change_failed_is_still_not_charged(
     assert (_count(tenant, paid), _count(tenant, rows)) == (spent, charges)
 
 
+@pytest.mark.parametrize("drafted", [True, False], ids=["vendor-draft", "final-already"])
+def test_a_copied_part_made_again_is_charged_once(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    drafted: bool,
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    world = _Approved(monkeypatch, footage, drafted=drafted)
+    tenant, content = world.tenant, world.content
+    copy = world.trim().draft_id
+    assert world.generate(copy).status == "generated"
+    (part,) = world.parts_of(copy)
+    shown = world.draft(part).active_version_id
+
+    act.ClipAiPartActions(content).redo_part(
+        tenant_id=tenant, user_id=world.user, clip_id=copy, part_id=part
+    )
+    assert world.generate(part).status == "generated"
+    assert world.generate(copy).status == "generated"
+    record = world.draft(part)
+    assert record.active_version_id != shown
+    brief = world.repo.get_brief(tenant_id=tenant, brief_id=record.brief_id)
+    assert brief.media.copied_from is not None  # the mark stays: the revision tells them apart
+    assert content._videos_of(tenant, record) == (1, 5)  # noqa: SLF001
+
+    charged = (
+        "SELECT draft_id, revision, videos, video_seconds FROM creation_charges "
+        "WHERE draft_id IN (:c, :p) AND videos > 0"
+    )
+    assert world.rows(charged, c=copy, p=part) == []
+    world.approve(copy)
+    assert world.rows(charged, c=copy, p=part) == [(part, 2, 1, 5)]
+
+
 def test_the_copys_picture_never_points_into_the_originals_folder(
     monkeypatch: pytest.MonkeyPatch,
     footage: dict[float, bytes],
