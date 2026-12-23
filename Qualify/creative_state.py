@@ -533,9 +533,15 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
 _NOT_APPROVABLE = (
     "Esta publicación ya no está en revisión, así que no se puede aprobar. Actualiza la página."
 )
-_NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_NO_BRAND = "Tu negocio todavía no tiene su marca lista. Escríbenos y la activamos contigo."
-_NO_USER = "Este negocio no tiene ningún usuario al que atribuir la acción."
+_NO_SESSION = "Tu sesión se cerró. Vuelve a entrar para seguir."
+_NO_BRAND = (
+    "Tu cuenta todavía no está lista. Escríbenos a contacto@attitudefactory.co y la "
+    "dejamos funcionando."
+)
+_NO_USER = (
+    "Tu cuenta todavía no está lista. Escríbenos a contacto@attitudefactory.co y la "
+    "dejamos funcionando."
+)
 _DB_ERROR = "Algo falló de nuestro lado. Inténtalo de nuevo en un momento."
 _KIT_SAVED = "Tu marca quedó guardada."
 _KIT_INVALID = "Revisa los campos del kit: "
@@ -1561,6 +1567,9 @@ class CreativeState(StyleGate, rx.State):
     # m-25249767: the last `load_brand` could not read the kit — the brand pages show
     # «Reintentar» instead of empty steps (a save over them would erase the saved kit)
     kit_load_failed: bool = False
+    #: Nothing failed: there is no brand (or session) to read, `kit_error` says which and
+    #: trying again would not help. «Tu marca» shows that instead of «Reintentar».
+    kit_missing: bool = False
     kit_notice: str = ""
     #: Draft vs. finalized (request 2026-09-08): the `brand_kits` row `load_brand`
     #: reads and `save_kit_form` writes is the ONE finalized copy — there is
@@ -4372,30 +4381,37 @@ class CreativeState(StyleGate, rx.State):
                 self._process = PROCESS
             self.kit_loading = True
             self.kit_error = ""
-            self.kit_load_failed = False
+            self.kit_load_failed = self.kit_missing = False
             self.kit_notice = ""
             already_loaded = self._kit_draft_loaded
-        ids = await self._session_ids()
-        if ids is None:
-            async with self:
-                self.kit_loading = False
-                self.kit_error = _NO_SESSION if not self._brand_id else _NO_BRAND
-                self.kit_load_failed = True
-            return
-        tenant_id, brand_id, _ = ids
+        tenant_id = brand_id = None
         try:
+            ids = await self._session_ids()
+            if ids is None:
+                async with self:
+                    self.kit_loading = False
+                    if not brand_tenant_id(await self.get_state(AuthState)):
+                        self.kit_error = _NO_SESSION
+                    else:
+                        self.kit_error = _NO_USER if self._brand_id else _NO_BRAND
+                    self.kit_load_failed = self.kit_missing = True
+                return
+            tenant_id, brand_id, _ = ids
             verdict = await asyncio.to_thread(brand_readiness, tenant_id, brand_id)
             form = (
                 None
                 if already_loaded
                 else await asyncio.to_thread(load_kit_form, tenant_id, brand_id)
             )
-        except SQLAlchemyError as exc:
-            logger.error("brand load failed: %s", type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 — never left on `kit_loading`
             async with self:
                 self.kit_loading = False
                 self.kit_error = _DB_ERROR
                 self.kit_load_failed = True
+                known = tenant_id or brand_tenant_id(await self.get_state(AuthState))
+                brand = brand_id or self._brand_id
+            # the type and the ids only: a trace would carry what the brand wrote
+            logger.error("brand load failed: %s %s %s", type(exc).__name__, known, brand)
             return
         async with self:
             self.readiness = verdict

@@ -454,6 +454,7 @@ def production_processor(*, worker_id: str) -> Processor:
     from qualify_api.whatsapp.catalog import (  # noqa: PLC0415
         load_cart_products_for_phone,
         load_catalog_for_phone,
+        load_order_payable,
     )
     from qualify_api.whatsapp.flow_status import (  # noqa: PLC0415
         FLOW_STATUS_HANDLER_KEY,
@@ -507,6 +508,8 @@ def production_processor(*, worker_id: str) -> Processor:
                 menu_loader=load_published_menu_for_phone,
                 catalog_loader=load_catalog_for_phone,
                 payment_loader=load_payment_options_for_phone,
+                # m-25389303: a form order's total is shown only if Galería still sells it.
+                order_payable=load_order_payable,
                 # m-25362556: the menu's order form sends the number's published Flow.
                 flow_loader=load_order_flow_for_phone,
                 # m-25379646: a Flow reply is read with the spec of the Flow it answers.

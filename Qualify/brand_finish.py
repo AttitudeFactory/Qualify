@@ -320,7 +320,8 @@ async def session_ids(state: Any) -> tuple[UUID, UUID, UUID] | None:
     try:
         brand_id = await asyncio.to_thread(default_brand_id, tenant_id)
         user_id = await asyncio.to_thread(acting_user_id, tenant_id)
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        logger.warning("brand not resolved: %s %s", type(exc).__name__, tenant_id)
         return None
     if brand_id is None or user_id is None:
         return None

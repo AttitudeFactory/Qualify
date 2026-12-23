@@ -8,6 +8,7 @@ pins the font list it goes with.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -18,7 +19,7 @@ from qualify_creative.brand_system.ported_v0 import Format, Legibility, Recipe
 
 HERE = Path(__file__).parent
 #: The version new proposals are written with. A stored style keeps its own ``library_version``.
-LIBRARY_VERSION = 2
+LIBRARY_VERSION = 3
 FONTS_VERSION = 1
 #: Spanish glyphs every family must cover (uppercase too: a face may be set in caps).
 REQUIRED_GLYPHS = "ñÑ¿¡áéíóúüÁÉÍÓÚÜ"
@@ -43,6 +44,26 @@ class FontList(_Frozen):
 class Variant(_Frozen):
     id: str
     piece: Literal["product_hero", "hours", "story"]
+    format: Format
+    summary: str
+    requires: list[str]
+    recipe: dict
+
+
+class Companion(_Frozen):
+    """A piece no proposal chooses: a style gets it with the layout of the same family it chose
+    for ``follows`` (``product_hero.side`` brings ``product_square.side``)."""
+
+    id: str
+    piece: Literal[
+        "product_square",
+        "product_story",
+        "idea",
+        "idea_square",
+        "idea_photo",
+        "idea_photo_square",
+    ]
+    follows: Literal["product_hero", "story"]
     format: Format
     summary: str
     requires: list[str]
@@ -75,17 +96,25 @@ class Library(_Frozen):
     layout: LayoutLimits | None = Field(
         default=None, description="None = this version predates the measured boxes."
     )
-    variants: list[Variant]
+    variants: list[Variant] = Field(description="What a proposal chooses from.")
+    companions: list[Companion] = Field(
+        default_factory=list, description="What comes with a choice; none before v3."
+    )
 
     def variant(self, variant_id: str) -> Variant | None:
         return next((v for v in self.variants if v.id == variant_id), None)
+
+    def companions_of(self, chosen: Mapping[str, str]) -> list[Companion]:
+        """What a style gets with the variant it chose for each piece."""
+        families = {(piece, variant.partition(".")[2]) for piece, variant in chosen.items()}
+        return [c for c in self.companions if (c.follows, c.id.partition(".")[2]) in families]
 
 
 @lru_cache
 def load_library(version: int = LIBRARY_VERSION) -> Library:
     path = HERE / f"recipe_library.v{version}.json"
     library = Library.model_validate_json(path.read_text(encoding="utf-8"))
-    for variant in library.variants:
+    for variant in (*library.variants, *library.companions):
         Recipe.model_validate(variant.recipe)  # a broken recipe never loads
     return library
 
