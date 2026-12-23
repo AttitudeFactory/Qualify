@@ -324,6 +324,8 @@ def payments_value(rows: Sequence[Row]) -> str | None:
 MAX_PAGES = 10
 #: Lines a page holds, tried from the most.
 MENU_CAPACITIES = (12, 9, 6, 3)
+#: What a menu keeps free at each side, px.
+_MENU_MARGIN = 64
 #: About the characters of one line of a menu at its size.
 _MENU_LINE = 36
 #: The sizes of a menu's lines: the least, then larger ones that every page must take alike.
@@ -348,9 +350,13 @@ class Dish:
         return f"{self.name} · {self.price}" if self.price else self.name
 
 
-def menu_pages(dishes: Sequence[Dish], capacity: int) -> tuple[tuple[Row, ...], ...]:
+def menu_pages(
+    dishes: Sequence[Dish], capacity: int, *, long_names: bool = False
+) -> tuple[tuple[Row, ...], ...]:
     """The dishes in their order, in pages of about `capacity` lines. A section that goes on
-    repeats its title, and a title is never left without a dish. «Otros» alone needs none."""
+    repeats its title, and a title is never left without a dish. «Otros» alone needs none.
+    A dish counts as one line; with `long_names`, for a page that did not fit, a long one
+    counts as two."""
     titled = len({dish.category for dish in dishes}) > 1
     pages: list[list[tuple[str, list[str]]]] = [[]]
     used = 0
@@ -358,7 +364,7 @@ def menu_pages(dishes: Sequence[Dish], capacity: int) -> tuple[tuple[Row, ...], 
         title = dish.category if titled else ""
         page = pages[-1]
         opens = not page or page[-1][0] != title
-        need = (2 if len(dish.value) > _MENU_LINE else 1) + (1 if opens and title else 0)
+        need = (2 if long_names and len(dish.value) > _MENU_LINE else 1) + bool(opens and title)
         if page and used + need > capacity:
             pages.append([])
             page, used = pages[-1], 0
@@ -545,15 +551,17 @@ def _recipe(
     n = 0
     for block, column in zip(stacks, split, strict=True):
         days, hours = block["items"]
+        if menu:  # every title and every line at one size, between 64 px margins
+            days = {**days, "size": size, "grow_to": size}
+            hours = {**hours, "size": size, "grow_to": size}
+            width = _CANVAS[fmt][0]
+            margin = round(_MENU_MARGIN / width, 4)
+            block["box"] = [margin, block["box"][1], round(1 - 2 * margin, 4), block["box"][3]]
         block["items"] = []
         for row in column:
             first = {"space_before": 0} if not block["items"] else {}
             block["items"].append({**days, "slot": f"{template.value}.days{n}", **first})
-            value = {**hours, "slot": f"{template.value}.time{n}"}
-            if menu:
-                value["size"] = days["size"] = size
-                value["grow_to"] = days["grow_to"] = size
-            block["items"].append(value)
+            block["items"].append({**hours, "slot": f"{template.value}.time{n}"})
             n += 1
     return recipe
 

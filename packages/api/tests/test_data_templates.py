@@ -826,3 +826,24 @@ def test_contact_leaves_the_same_air_above_each_datum() -> None:
     gaps = [tops[0] - 540, tops[1] - tops[0] - 80, tops[2] - tops[1] - 80]
     assert max(gaps) - min(gaps) < 1 and gaps[0] > 0
     assert tops[2] + 80 == pytest.approx(data[2].box[1] + 80, abs=1)  # the block ends where it did
+
+
+def test_a_dish_counts_as_one_line_until_a_page_does_not_fit() -> None:
+    dishes = [
+        templates.Dish("Otros", f"Ensalada mediterránea con pollo asado {n}") for n in range(12)
+    ]
+    assert len(templates.menu_pages(dishes, 12)) == 1
+    assert len(templates.menu_pages(dishes, 12, long_names=True)) == 2
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_a_menu_has_its_titles_and_lines_at_one_size_between_64_px_margins(fmt: str) -> None:
+    dishes = [templates.Dish("Platos", "Arepa"), templates.Dish("Bebidas", "Agua")]
+    [rows] = templates.menu_pages(dishes, 12)
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.MENU, fmt, rows=rows)
+    [recipe] = document["recipes"].values()
+    [stack] = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
+    assert {(i["size"], i["grow_to"]) for i in stack["items"]} == {(40, 40)}
+    x, _, w, _ = stack["box"]
+    assert x * 1080 == pytest.approx(64, abs=1) and (1 - x - w) * 1080 == pytest.approx(64, abs=1)

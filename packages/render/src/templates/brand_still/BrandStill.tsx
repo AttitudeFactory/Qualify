@@ -305,6 +305,15 @@ const BackgroundLayers: React.FC<{ctx: Ctx; bg: Background}> = ({ctx, bg}) => {
 // A line with a tab is a row of a list: the name on the left, what follows the tab (a price) on
 // the right, on the name's first line.
 const ROW_GAP_EM = 0.8;
+// Short names do not push their prices to the far side: the list is a centred block, its longest
+// name and its widest price this far apart.
+const LIST_GAP_PX = 96;
+
+const listWidth = (f: LoadedFace, texts: string[], size: number): number => {
+  const rows = texts.flatMap((text) => text.split('\n')).filter((line) => line.includes('\t'));
+  const widest = (part: number) => Math.max(0, ...rows.map((line) => measure(f, line.split('\t')[part] ?? '', size)));
+  return Math.ceil(widest(0) + LIST_GAP_PX + widest(1)) + 2;
+};
 
 const Rich: React.FC<{ctx: Ctx; text: string}> = ({ctx, text}) => {
   if (text.includes('\t'))
@@ -878,6 +887,8 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
     continueRender(handle);
   }, [scale, titleShare, grown, round, boxPx.h, handle, ctx.emit]);
   const maxW = boxPx.w;
+  // every list of the stack takes one width, so that its sections line up
+  const stackRows = (block.items ?? []).map((it) => str((it.slot ? get(ctx.content, it.slot) : it.text) ?? ''));
   const nodes = (block.items ?? []).map((it, i) => {
     const raw = it.slot ? get(ctx.content, it.slot) : it.text;
     if (raw === undefined || raw === null || raw === '') return null;
@@ -913,7 +924,13 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       const flat = (ctx.sys.shapes?.shadow ?? 'hard') === 'none' || (ctx.sys.legibility?.flat_dark_text === true && luminance(ink) < luminance(parseHex(ctx.sys.colors.background)));
       node = (
         <p {...(it.type === 'body' ? readable(ctx, f, 'text') : {})} style={{...fontOf(f, at, it.type === 'note' ? 900 : undefined), ...(kept ? {width: `${100 / scale}%`} : {}), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: kept ? `0 0 0 -${aside}%` : 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
-          <Rich ctx={ctx} text={str(raw)} />
+          {str(raw).includes('\t') ? (
+            <span style={{display: 'block', width: listWidth(f, stackRows, at), maxWidth: '100%', margin: '0 auto'}}>
+              <Rich ctx={ctx} text={str(raw)} />
+            </span>
+          ) : (
+            <Rich ctx={ctx} text={str(raw)} />
+          )}
         </p>
       );
     } else if (it.type === 'price') {

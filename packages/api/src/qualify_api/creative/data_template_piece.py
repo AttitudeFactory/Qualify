@@ -19,6 +19,7 @@ import io
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import product
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
@@ -317,19 +318,25 @@ def _menu_drawn(
     """Every page drawn, with fewer lines each until they all fit; none is left out. Then
     with larger letters, if every page takes them."""
     least = templates.MENU_SIZES[0]
-    for capacity in templates.MENU_CAPACITIES:
-        pages = templates.menu_pages(menu.dishes, capacity)
-        if len(pages) > templates.MAX_PAGES:
-            return Unavailable("menu_too_long")
-        data = _menu_data(menu, pages, least)
-        try:
-            done = [(page, draw(page)) for page in data]
-        except _Refused as refusal:
-            if refusal.code != "too_long":
-                raise
-            if drawings[0] >= templates.MAX_DRAWINGS:
+    refused: set[tuple[tuple[templates.Row, ...], ...]] = set()
+    # a line a dish; where that does not fit, long names count as two, then fewer lines
+    for capacity, long_names in product(templates.MENU_CAPACITIES, (False, True)):
+        pages = templates.menu_pages(menu.dishes, capacity, long_names=long_names)
+        last = capacity == templates.MENU_CAPACITIES[-1] and long_names
+        if pages not in refused:
+            if len(pages) > templates.MAX_PAGES:
                 return Unavailable("menu_too_long")
-            if capacity == templates.MENU_CAPACITIES[-1]:
+            data = _menu_data(menu, pages, least)
+            try:
+                done = [(page, draw(page)) for page in data]
+            except _Refused as refusal:
+                if refusal.code != "too_long":
+                    raise
+                if drawings[0] >= templates.MAX_DRAWINGS:
+                    return Unavailable("menu_too_long")
+                refused.add(pages)
+        if pages in refused:
+            if last:
                 longest = max((dish.name for dish in menu.dishes), key=len)
                 return Unavailable("menu_name", name=longest)
             continue
