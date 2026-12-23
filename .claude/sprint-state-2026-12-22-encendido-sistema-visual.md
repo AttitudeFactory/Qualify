@@ -268,3 +268,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **06:05 · Navegador sobre `fa5b29ac`: recorrido completo bien, encendido y apagado** (`…/m-25192166-navegador-3.md`). Dos fallos: (1) el primer toque en «Guardar texto» se pierde en teléfono, ya pasa en producción; (2) marcas antiguas con logo suelto: volver a subirlo conserva el que falta, y nuestro aviso manda a hacer eso. Pedidos los detalles para ticket y arreglo antes de encender. No visto: aviso de versión conservada en el último paso de «Crear».
 
 **06:08 · Dos fallos del navegador con ticket.** m-25394059 (P1, primer toque en «Guardar texto»; pasa hoy en producción): construye `ad266d746edcc4921` en `fix/m-25394059-primer-toque-guardar`, sobre #1068. m-25394060 (P2, logo antiguo no se reemplaza): contado en producción en solo lectura, **0 de 5 marcas con logo**; no bloquea el encendido.
+
+**06:12 · `a0786966` en el PR #1068:** título de «Por aprobar» escrito de nuevo; toda la parte de `Qualify/` pasa en local (11.609). Solo falta CI en verde para fusionar.
