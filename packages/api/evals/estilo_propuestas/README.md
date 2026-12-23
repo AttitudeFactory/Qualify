@@ -84,6 +84,15 @@ cambian. Se agregan dos y se aclara cómo se cuentan cuatro. `--verdict` aplica 
   modelo. Si menos de la mitad de las propuestas conserva alguna frase (`frases_medidas` = `false`), un 0 en la 1 no prueba que las frases
   sean buenas: solo que se quitaron. En dev 2 se quitaron 30 de 32.
 
+**Los cuatro negocios de test cambiaron el 2026-12-23, antes de correr test y sin haber visto ningún resultado suyo.** Los de antes (jugos, ropa de
+mujer, collares y café) no tenían fotos, y no hay permiso para bajar más. Los nuevos son negocios que se ven en 8 de las 30 fotos con licencia de
+Pixabay ya autorizadas para m-25042550: una arepera, una tienda de ropa, alimento para mascotas y una floristería. Los nombres son inventados y
+los datos dicen solo lo que se ve. La variedad es la misma: ocho productos, dos logos de foto de perfil sin paleta y dos con
+ella, dos productos sin precio, dos sin descripción y un nombre de 45 letras.
+
+- El generador nunca vio estas fotos. En el examen de m-25042550, que es otro, algunas son de dev.
+- La floristería no es un rubro del todo nuevo para la segunda pregunta: ENCAJE-001 ya la probó con frases de flores. Esa medición no cambió nada.
+
 **Reserva:** test no empieza si no queda 1,5 veces su costo esperado (US$1,44). Medio test no decide nada.
 
 ## Dev y test
@@ -112,8 +121,6 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
   pierde la cuenta.
 - Lo de cada ronda queda en `<out>/<caso>/<ronda>/`: repetir una `--out` nunca usa la revisión ni los
   dibujos de otra ronda.
-- **Las ocho fotos de test:** un batido de mango, un jugo de lulo, una copa de frutas, una blusa de lino, una falda larga, un collar
-  trenzado de mascota, una bolsa de café y una caja con tres bolsas de café. Con licencia de uso, sin marcas de otros, y que no se hayan usado en dev.
 - **Imágenes**, fuera del repo: `<caso>/logo.png` y `<caso>/<n>.jpg`, una por producto en el orden de
   `cases.json`. Fotos de mínimo 600 px de lado corto, como pide el producto, sin texto ni caras encima. En los casos con
   `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.

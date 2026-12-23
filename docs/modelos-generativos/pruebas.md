@@ -30,7 +30,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   negocio por llamada, con el rubro, los productos y lo que escribió el dueño, como en una ronda.
 - **Frases:** las 16 etiquetas y 16 frases de cinta guardadas de dev 2, con su negocio, y 41 inventadas para ocho rubros que dev 2 no tiene (bolsos, ferretería,
   flores, papelería, velas, tortas, bicicletas y juguetes): 15 buenas y 26 trampas. Lo que se esperaba de cada una se escribió antes de correr.
-  Ninguno de esos rubros es de los casos de test.
+  Ninguno de esos rubros era de los casos de test; el 2026-12-23, después de esta prueba, uno de ellos pasó a ser una floristería.
 
 | Grupo | Frases | Resultado |
 |---|---|---|
