@@ -1197,7 +1197,11 @@ def test_a_scene_proves_nothing_and_what_is_for_the_customer_is_said_or_told(
     assert lost == ["No apta para niños menores de 3 años"]
     whole = "Los viajes en grupo se reservan con 30 días de anticipación"
     assert judged("E02", "Viaja en grupo, con 30 días")["typed_lost"] == [whole]
-    assert judged("E02", "Viaja", avisos=[whole])["typed_lost"] == []  # a notice quotes it
+    assert judged("E02", "Viaja", aviso_leido=[f"No va: «{whole}»."])["typed_lost"] == []
+    # what is kept is not what the owner reads (decision 49)
+    assert judged("E02", "Viaja", avisos=[whole])["typed_lost"] == [whole]
+    cut = judged("E02", "Viaja", avisos=[whole], aviso_leido=[f"No va: «{whole[:40]}…»."])
+    assert cut["typed_lost"] == [whole]
     assert judged("E02", chosen=None, fallback="why")["typed_lost"] == []  # the owner is told
     assert judged("E02", chosen=None)["typed_lost"] != []
     assert bench.notices_of(SimpleNamespace(owner_left_out=("Una frase",))) == ["Una frase"]

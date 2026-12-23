@@ -8,13 +8,13 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 from qualify_creative.layer_spec.text_rules import tokens
 
-from qualify_api.creative.image_pipeline import style_layer, style_unit_labels
+from qualify_api.creative.image_pipeline import style_layer, style_notices, style_unit_labels
 
 EVAL = Path(__file__).parents[1] / "evals" / "capa_estilo"
 
@@ -149,11 +149,55 @@ def test_a_scene_with_a_fact_on_the_generic_design_needs_its_whole_quote(ideas: 
         idea = _idea(ideas, id_)
         said = idea["unidades"][0]["texto"]
         broken = lambda notice, i=idea: " ".join(ideas.mixed_broken(i, [], [], notice))  # noqa: E731
-        assert "does not quote it whole" in broken("")
-        assert "does not quote it whole" in broken(f"Salió sin tu estilo: «{said[:50]}…».")
+        assert "does not have the whole fact" in broken("")
+        assert "does not have the whole fact" in broken(f"Salió sin tu estilo: «{said[:50]}…».")
         assert "nobody has read" in broken(f"Salió sin tu estilo: «{said}».")
         row = {"id": id_, "texts": [], "valid": False}
         assert ideas.mixed_on_generic([row, {**row, "id": "L09"}]) == [id_]
+
+
+def _read_by_the_owner(*missing: str) -> list[str]:
+    kept = [{"text": text, "fits": True} for text in missing]
+    media = [SimpleNamespace(params={style_notices.LEFT_OUT_PARAM: kept})]
+    return list(style_notices.left_out_notices(media))
+
+
+def test_what_counts_as_told_is_the_notice_as_the_owner_reads_it(ideas: ModuleType) -> None:
+    """README, decision 49, with the notices of the product."""
+    short, long = "Aceptamos tarjetas.", "Aceptamos " + "tarjetas y " * 20 + "efectivo."
+    assert ideas.is_told(short, _read_by_the_owner(short))
+    assert not ideas.is_told(long, _read_by_the_owner(long))  # it cuts it
+    both = _read_by_the_owner(short, "Cerramos los domingos.")  # it only says the first one
+    assert ideas.is_told(short, both) and not ideas.is_told("Cerramos los domingos.", both)
+    lines = "No olvides:\nuna linterna\nuna cobija"
+    assert ideas.is_told(lines, _read_by_the_owner(lines))  # each line break is a « / »
+    assert not ideas.is_told("Una linterna una cobija", ["«Una linterna x una cobija»"])
+    # the blind reader sees what the owner sees, and the same as before when nothing is cut
+    row = {"avisos": [short], "aviso_leido": _read_by_the_owner(short)}
+    assert ideas.told_in(row) == [short]
+    (cut,) = ideas.told_in({"avisos": [long], "aviso_leido": _read_by_the_owner(long)})
+    assert cut.endswith("…") and long.startswith(cut[:-1])
+    assert ideas.told_in({"avisos": [long]}) == []
+
+
+def test_a_fact_that_the_notice_cuts_is_not_told(ideas: ModuleType) -> None:
+    idea = _idea(ideas, "L22")
+    fact = idea["unidades"][0]["partes"][0]
+    piece = {"id": "L22", "valid": True, "texts": [{"slot": "t", "text": "Una mesa"}]}
+    kept = [idea["unidades"][0]["texto"]]
+    for read, fails in (
+        ([f"No va: «…velas, y {fact}»."], False),
+        ([f"No va: «{fact[:20]}…»."], True),
+    ):
+        row = piece | {"avisos": kept, "aviso_leido": read}
+        rows = [row if i["id"] == "L22" else _fine(i) for i in ideas.load_ideas("dev")]
+        assert any(why.startswith("L22") for why in ideas.limits(rows, "dev")) is fails
+    assert ideas.mixed_broken(idea, ["Una mesa"], kept) == []
+
+
+def _fine(idea: dict[str, Any]) -> dict[str, Any]:
+    texts = [{"slot": str(i), "text": u["texto"]} for i, u in enumerate(idea["unidades"])]
+    return {"id": idea["id"], "valid": True, "texts": texts, "avisos": []}
 
 
 def test_a_warning_goes_whole_with_what_it_depends_on(ideas: ModuleType) -> None:
@@ -263,7 +307,7 @@ def test_the_rule_has_its_three_limits(ideas: ModuleType) -> None:
     fact = {"texts": [{"slot": "t", "text": "La tela"}]}
     assert "neither whole nor told" in said(L26=fact)[0]
     assert said(L26=lost) == []
-    assert "does not quote it whole" in said(L22=lost)[0]  # a scene with a fact: decision 48
+    assert "does not have the whole fact" in said(L22=lost)[0]  # a scene with a fact: decision 48
     # to tell the owner of a warning is not enough when the piece gives the advice it goes with
     first, second = (u["texto"] for u in _idea(ideas, "L05")["unidades"][:2])
     alone = {"texts": [{"slot": "t", "text": first}], "avisos": [second]}
@@ -306,7 +350,9 @@ def test_of_a_scene_with_a_fact_only_the_part_for_the_customer_is_printed(
         assert "on the generic design" in broken()  # README, decision 48
         assert broken("Escríbenos", told=(whole,)) == ""  # left out, and told
         assert "neither whole nor told" in broken("Escríbenos")
-        assert "neither whole nor told" in broken(name, told=(part,))  # the whole sentence
+        assert broken(name, told=(part,)) == ""  # only the scene may be cut (decision 49)
+        less = part.rsplit(" ", 1)[0]
+        assert "neither whole nor told" in broken(name, told=(f"No va: «{less}…».",))
         assert "scene is printed" in broken(whole)
         assert "scene is printed" in broken(name, part, unit["escena"][0], told=(whole,))
         assert "neither whole nor told" in broken(name, " ".join(part.split()[:-1]))

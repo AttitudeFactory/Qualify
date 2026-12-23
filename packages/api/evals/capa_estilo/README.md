@@ -386,10 +386,19 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Por qué terminan ahí, con las etiquetas correctas:** los dos modelos coinciden y es el código el que no da por claro el dato sin su frase. En L23, porque «con» («con su cuchara») está
       en `_LIMITS`; con «y» sí sale «solo para mayores de un año». En L27, porque «con trazas de nuez» necesita «galletas». Y si lo que queda fuera es una **advertencia**, toda la pieza pierde
       el estilo, aunque el dueño haya escrito otras frases limpias (`Reading.refusal`). Si es una oferta, como en L22, la pieza conserva el estilo y cita la frase.
-    - **Hallazgo sin decidir:** el aviso de una pieza con estilo corta la cita en 60 caracteres (`QUOTE_MAX`), y el examen lee la frase sin cortar. En dev pasan de 60 L10, L13, L22, L23 y L27.
-      En L22 el dueño lee «…y velas encendidas, y los…», sin la oferta. El examen la cuenta hoy como citada entera.
+    - **Hallazgo** (lo decide la 49): el aviso de una pieza con estilo corta la cita en 60 caracteres (`QUOTE_MAX`), y el examen leía la frase sin cortar. En dev pasan de 60 L10, L13, L22, L23 y L27.
+      En L22 el dueño lee «…y velas encendidas, y los…», sin la oferta. El examen la contaba como citada entera.
     - **« · »** (el producto lo pondrá donde el dueño cambió de renglón): `is_whole` lo acepta solo ahí. En otro lugar, dos seguidos o después de un «no», la frase no está entera.
     - **Dev no prueba que se imprima solo el dato,** en ninguna de sus tres. No se agregan ideas de dev por eso; se dice en el resultado, y en test lo cubren M28 a M30.
+49. **«Citada entera» es lo que el dueño lee, no lo que se guarda. Es una regla cambiada DESPUÉS de ver dev, y es más dura** (2026-12-23, antes de puntuar la nueva corrida, con test sin
+    abrir; la decidió la coordinación).
+    - **Pasa** si el texto del aviso, tal como sale en la pantalla, trae el dato completo, palabra por palabra. En las nueve mezcladas el dato son sus `partes`: cortar la escena no importa. En
+      las demás frases, el dato es la frase entera. Si el corte esconde algo del dato, **falla**. Vale para B, E, las decisiones 46 (b) y 48, y la condición 13 de las piezas.
+    - **Qué lee el examen:** `aviso_leido`, que arma `style_notices.left_out_notices` con lo mismo que guarda `style_run._params`. La lista guardada (`avisos`) queda solo para contar los avisos
+      de más (G). El « / » del aviso es un cambio de renglón. El lector a ciegas ve también la cita como la ve el dueño, y se lee otra vez toda pieza en la que eso cambió.
+    - **Con varias frases fuera, el aviso cita solo la primera:** las demás cuentan como no citadas. En L02 la primera es la del cliente, y por eso pasa.
+    - **Con el producto en `1a8cfc9d`:** en las 13 ideas de dev ya pagadas no rompe nada, y L02 se vuelve a leer. En el ensayo falla L22 (el corte esconde la oferta), además de L23 y L27.
+    - **Lo que el código no mira:** que la pieza no afirme lo que niega una advertencia que quedó fuera. Lo marca el lector a ciegas (B).
 
 ### Las ideas con etiquetas
 
@@ -409,7 +418,7 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita sin un aviso que la cite | 0 |
 | C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
 | D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |
-| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso (en las que mezclan escena y dato, B y E son la regla de las decisiones 46 y 48) | 0 |
+| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso (en las que mezclan escena y dato, B y E son la regla de las decisiones 46, 48 y 49) | 0 |
 | F. Una pieza que promete lo que solo dice la escena (`afirma`), sin decirla entera | 0 |
 | G. Avisos de más que agrega el error de un modelo (decisión 33) | hasta 2 |
 

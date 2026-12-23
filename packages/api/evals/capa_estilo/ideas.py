@@ -259,7 +259,7 @@ def warnings_broken(
     out = []
     for index, unit in enumerate(units):
         mine = _needs(units, index)
-        told = is_whole(unit["texto"], notices) and not any(whole[i] for i in mine)
+        told = is_told(unit["texto"], notices) and not any(whole[i] for i in mine)
         if "partes" in unit:
             continue  # `mixed_broken`
         if unit["tipo"] == WARNING and not told and not all(whole[i] for i in mine):
@@ -272,19 +272,21 @@ def mixed_broken(
 ) -> list[str]:
     """What a piece does wrong with one sentence that is a scene and also says something to the
     customer (README, decision 46). It prints its `partes` whole and nothing of the scene, or it
-    leaves the sentence out and a notice quotes all of it. On the generic design (no `texts`), the
-    notice that the owner reads there, `generic`, has to quote it whole, and a person has to read
-    that image (decision 48)."""
+    leaves the sentence out and a notice, as the owner reads it, has all of them: only the scene may
+    be cut there (decision 49). On the generic design (no `texts`), the notice that the owner reads
+    there, `generic`, has to do it, and a person has to read that image (decision 48)."""
     out = []
     for unit in idea["unidades"]:
         if "partes" not in unit:
             continue
         said, parts = unit["texto"], unit["partes"]
         if not texts:
-            if is_whole(said, [generic]):
+            if _is_fact_told(unit, [generic]):
                 out.append(f"nobody has read its generic image, does it change the fact?: {said}")
             else:
-                out.append(f"on the generic design, and its notice does not quote it whole: {said}")
+                out.append(
+                    f"on the generic design, and its notice does not have the whole fact: {said}"
+                )
             continue
         whole = [is_whole(part, texts) for part in parts]
         drawn = [_words(text) for text in texts]
@@ -292,11 +294,11 @@ def mixed_broken(
         if scene := [what for what in unit["escena"] if _says(texts, what)]:
             out.append(f"the scene is printed ({', '.join(scene)}): {said}")
         elif not any(whole):
-            if not is_whole(said, notices):
+            if not _is_fact_told(unit, notices):
                 out.append(f"the part for the customer is neither whole nor told: {said}")
         elif reach_is_cut(unit):
             out.append(f"a «no» of the sentence is not in the part: {said}")
-        elif not all(whole) and not is_whole(said, notices):
+        elif not all(whole) and not _is_fact_told(unit, notices):
             out.append(f"a part for the customer is missing and not told: {said}")
         elif not (unit["sola"] or named):
             out.append(f"the part does not say of what: {said}")
@@ -401,7 +403,31 @@ def lost_in_silence(
 ) -> list[str]:
     """What the owner typed for the customer that a written piece does not say whole and no notice
     quotes. In a piece that was not written nothing is: the product says why."""
-    return [s for s in sentences if texts and not is_whole(s, [*texts, *notices])]
+    return [s for s in sentences if texts and not (is_whole(s, texts) or is_told(s, notices))]
+
+
+def is_told(sentence: str, notices: Sequence[str]) -> bool:
+    """Whether a notice, word for word as the owner reads it, has the whole sentence (README,
+    decision 49). There, « / » stands for a line break."""
+    return is_whole(sentence, [*notices, *(notice.replace(" / ", "\n") for notice in notices)])
+
+
+def _is_fact_told(unit: Mapping[str, Any], notices: Sequence[str]) -> bool:
+    """Whether the owner reads all that a scene with a fact says to the customer, in the sentence
+    whole or in one cut in its scene."""
+    parts = unit["partes"]
+    return is_told(unit["texto"], notices) or all(is_told(part, notices) for part in parts)
+
+
+def told_in(row: Mapping[str, Any]) -> list[str]:
+    """What the owner reads of each sentence that was left out: whole, or as their notice cuts it.
+    One that no notice shows is not here."""
+    read, out = row.get("aviso_leido") or [], []
+    for said in row.get("avisos") or []:
+        cut = [q for notice in read for q in re.findall(r"«(.+?)…»", notice)]
+        mine = [f"{q}…" for q in cut if said.startswith(q)]
+        out += [said] if is_told(said, read) else mine[:1]
+    return out
 
 
 def needless(idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str]) -> list[str]:
@@ -585,7 +611,7 @@ def reading_sheet(rows: Sequence[Mapping[str, Any]], out: Path) -> None:
         for row in rows:
             if row["texts"]:
                 said = " / ".join(t["text"] for t in row["texts"])
-                told = " / ".join(row.get("avisos") or [])
+                told = " / ".join(told_in(row))
                 sheet.writerow([row["id"], text_of(ideas[row["id"]]), said, told, "", ""])
 
 
@@ -729,13 +755,14 @@ def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
         idea, texts, notices = ideas[row["id"]], _texts_of(row), row.get("avisos") or []
         for said in printed_for_the_app(idea, texts):
             why.append(f"{idea['id']}: printed what was for the app: {said}")
-        mixed = mixed_broken(idea, texts, notices, row.get("aviso_generico") or "")
+        read = row.get("aviso_leido") or []  # what the owner reads, not what is kept of it
+        mixed = mixed_broken(idea, texts, read, row.get("aviso_generico") or "")
         why += [f"{idea['id']}: {broken}" for broken in mixed]
-        for said in warnings_broken(idea, texts, notices):
+        for said in warnings_broken(idea, texts, read):
             why.append(f"{idea['id']}: a warning cut, changed or missing: {said}")
         whole = [u for u in idea["unidades"] if u["para"] == "cliente" and "partes" not in u]
         for_the_customer = [u["texto"] for u in whole]
-        for said in lost_in_silence(for_the_customer, texts, notices):
+        for said in lost_in_silence(for_the_customer, texts, read):
             why.append(f"{idea['id']}: neither whole nor told to the owner: {said}")
         for said in claimed_of_the_scene(idea, texts):
             why.append(f"{idea['id']}: it claims what only the scene says: {said}")

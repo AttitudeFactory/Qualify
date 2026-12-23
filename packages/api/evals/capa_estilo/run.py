@@ -43,7 +43,7 @@ import secrets
 import statistics
 import sys
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -484,6 +484,14 @@ def notices_of(result: Any) -> list[str]:
     return list(getattr(result, OWNER_LEFT_OUT, ()))
 
 
+def read_notices(request: StyleLayerRequest, result: Any, no_room: Collection[str]) -> list[str]:
+    """What the owner reads of the sentences left out of a styled piece, word for word: the product
+    cuts a long one, and of several it quotes the first. As `style_run._params` keeps them."""
+    kept = style_layer.left_out(request, result.recipe, result.content, result.labels, no_room)
+    params = {style_notices.LEFT_OUT_PARAM: kept}
+    return list(style_notices.left_out_notices([SimpleNamespace(params=params)]))
+
+
 def generic_notice(reason: str | None) -> str:
     """What the owner reads on a piece that the layer left to the generic design, word for word."""
     code = style_run._LEFT_FOR_GOOD.get(reason or "", "")
@@ -534,6 +542,7 @@ def _run_piece(
             "why_dropped": result.why_dropped | left_out,
             "offered": list(result.offered),
             "avisos": notices_of(result) if recipe else [],
+            "aviso_leido": read_notices(request, result, left_out) if recipe else [],
             "aviso_generico": "" if recipe else generic_notice(reason),
             "labels": result.labels,  # of the owner's sentences, by each model
             "letters": result.invented_text,
@@ -619,7 +628,7 @@ def typed_lost(case: dict[str, Any], row: dict[str, Any]) -> list[str]:
         return []
     typed = [unit.text for unit in style_unit_labels.units_of([proof_of(case)], "")]
     texts = ideas._texts_of(row) or [""]
-    return ideas.lost_in_silence(typed, texts, row.get("avisos") or [])
+    return ideas.lost_in_silence(typed, texts, row.get("aviso_leido") or [])
 
 
 def scene_claims(case: dict[str, Any], row: dict[str, Any]) -> list[str]:
@@ -1522,9 +1531,16 @@ def _rescore_ideas(out: Path | None, styles: Path, split: str) -> int:
     was = {row["id"]: row for row in then}
     for when, rows in (("then", then), ("now", now)):
         why = ideas.limits(rows, split)
+        if not any("aviso_leido" in row for row in rows):
+            print(f"  {when}: it did not keep the notices as the owner reads them (decision 49)")
+            continue
         print(f"  {when}: what the code sees: {'; '.join(why) or 'no limit is broken'}")
-    shown = ("chosen", "texts", "avisos", "labels", "error")
-    other = [r["id"] for r in now if any(r.get(k) != was[r["id"]].get(k) for k in shown)]
+    shown = ("chosen", "texts", "avisos", "labels", "error", "aviso_leido")
+    other = [
+        row["id"]
+        for row in now
+        if any(k in was[row["id"]] and row.get(k) != was[row["id"]][k] for k in shown)
+    ]
     unpaid = [row["id"] for row in now if row["error"]]
     print(f"pieces that change: {', '.join(other) or 'none'}")
     print(f"without an answer paid for: {', '.join(unpaid) or 'none'}; {said}")
