@@ -1089,8 +1089,8 @@ OPENINGS = {
     ),
     *(
         f"{verb}{photo}"
-        for verb in ("escribe", "pon", "ponle")
-        for photo in ("", " en la foto", " en la imagen", " en la fotografía")
+        for verb in ("escribe", "pon", "ponle", "agrega", "coloca")
+        for photo in (" en la foto", " en la imagen", " en la fotografía")
     ),
 }
 
@@ -1137,10 +1137,53 @@ def test_the_order_is_never_printed_with_its_words(kind: str) -> None:
     assert result.written["idea.text"] == "Hay sopa."
 
 
+@pytest.mark.parametrize("kind", ["cliente", "advertencia"])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Escribe: Hola y te enviamos el menú",
+        "Pon: Quiero y participa",
+        "Escribe «Quiero» y te contamos",
+        "Pon un corazón si te gusta",
+        "Agrega: Yo quiero",
+        "Coloca: Presente",
+        "Escribe en la foto qué te parece",
+        "Escribe en la foto Quiero y te contamos",
+    ],
+)
+def test_a_call_to_the_customer_is_printed_whole(said: str, kind: str) -> None:
+    assert _to_write(said) is None
+    request, result, _client = _written(said, f"{said}.", _all(kind))
+    assert result.written["idea.text"] == f"{said}.", result.why_dropped
+    assert left_out(request, result.recipe, result.content, result.labels) == []
+
+
+def test_a_call_with_a_word_in_capitals_is_quoted_whole() -> None:
+    """An older rule keeps capitals out of the image: it is told, and never cut."""
+    said = "Escribe «QUIERO» y te contamos"
+    request, result, _client = _written(said, f"{said}.", _all("cliente"))
+    assert "QUIERO" not in str(result.written)
+    left = left_out(request, result.recipe, result.content, result.labels)
+    assert [one["text"] for one in left] == [said]
+
+
+@pytest.mark.parametrize("kind", ["cliente", "advertencia"])
+def test_with_the_photo_right_there_it_is_an_order_to_write(kind: str) -> None:
+    topic, said = "Escribe en la foto: No apto para niños", "No apto para niños"
+    for text in (topic, said):
+        request, result, _client = _written(topic, f"{text}.", _all(kind))
+        left = left_out(request, result.recipe, result.content, result.labels)
+        assert "Escribe" not in str(result.written)
+        assert result.written.get("idea.text") == f"{said}." or [x["text"] for x in left] == [said]
+
+
 BEGIN = (
     *("Que se lea", "Que se lean", "Que diga", "Que ponga", "Que en la foto se lea", "Pon"),
     *("Que diga en la imagen", "Escribe", "Escribe en la foto", "Ponle en la imagen", "¡Que diga"),
     *(
+        "Agrega en la foto",
+        "Coloca",
+        "Coloca en la imagen",
         "Que en el letrero diga",
         "Que se lea en grande",
         "Que se lean estas palabras",

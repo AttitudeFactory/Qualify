@@ -666,8 +666,9 @@ lo que sigue es *(nuestro)*.
   para el cliente se queda en la fila, pero al final: un límite («No más de 2 por persona») nunca espera detrás de ella. «No
   incluye los muebles de la foto» no está escrita como un encargo y conserva su lugar. **Si los modelos toman por una frase para el cliente un encargo de
   escribir** («Que se lea No apto para niños»), se imprimen solo las palabras pedidas. Del encargo se quita
-  únicamente su comienzo, de una lista cerrada («Que se lea», «Que diga», «Que ponga», «Escribe:», «Pon:»…, con «en la foto» o «en la
-  imagen» y los dos puntos que van justo después); todo lo que sigue va entero, también lo que está antes de otros dos puntos («Solo para
+  únicamente su comienzo, de una lista cerrada («Que se lea», «Que diga», «Que ponga»…, con «en la foto» o «en la
+  imagen» y los dos puntos que van justo después; «Escribe», «Pon» y los demás imperativos, solo con la imagen nombrada ahí mismo, «Escribe
+  en la imagen: …», porque «Escribe: Hola y te enviamos el menú» se le dice al cliente y va entera); todo lo que sigue va entero, también lo que está antes de otros dos puntos («Solo para
   socios: Copa gratis»). Si no se separan con seguridad, no se imprime nada y se cita la frase entera. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos

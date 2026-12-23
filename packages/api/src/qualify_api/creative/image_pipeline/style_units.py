@@ -143,12 +143,16 @@ _BE_WRITTEN = re.compile(
 )
 #: The only words that are ever taken from such a sentence, at its very start, to print the rest:
 #: the verb, the photo and a colon right after them. A colon further on is of the words to write
-#: («Solo para socios: Copa gratis»). «Escribe» and «Pon» are also said to a customer, so they are
-#: an order only with the photo or the colon.
+#: («Solo para socios: Copa gratis»). «Escribe» and «Pon» are also said to a customer («Escribe:
+#: Hola y te enviamos el menú»): they are an order only with the photo and then a colon or quotes.
 _ON_IT = r"en la (?:foto|fotografía|imagen)"
 _OPENING = re.compile(
     rf"(?:[Qq]ue (?:{_ON_IT} (?:se lean?|digan?|pongan?)|(?:se lean?|digan?|pongan?)(?: {_ON_IT})?)"
-    rf"|(?:[Ee]scribe|[Pp]on(?:le)?)(?: {_ON_IT}\b|(?=\s*:)))(?:\s*:\s*|\s+|(?=[«“\"]))"
+    r")(?:\s*:\s*|\s+|(?=[«“\"]))"
+)
+_WRITE_ON_IT = re.compile(
+    r"(?:[Ee]scrib[ea]|[Pp]on(?:le|ga)?|[Aa]grega|[Aa]gregue|[Cc]oloca|[Cc]oloque|[Aa]ñad[ea])"
+    rf" {_ON_IT}(?:\s*:\s*|\s*(?=[«“\"]))"
 )
 #: words between quotes with nothing else
 _QUOTED = re.compile(r"[«“\"]([^«»“”\"]+)[»”\"][\s.]*")
@@ -986,15 +990,18 @@ def _to_write(part: str) -> str | None:
     """The words that a sentence asks to write, when a model took it for one for the customer («Que
     se lea No apto para niños»): all that goes after its `_OPENING`, inner colons included. "" when
     they cannot be told apart for sure («Que se lea bien el precio»), and None when it asks for
-    none."""
-    opening = _OPENING.match(part)
+    none, or may be said to a customer: then nothing is cut."""
+    asked = _BE_WRITTEN.match(part)
+    opening = _OPENING.match(part) if asked else _WRITE_ON_IT.match(part)
     if not opening:
-        return "" if _BE_WRITTEN.match(part) else None
+        return "" if asked else None
     said = part[opening.end() :].strip()
     if quoted := _QUOTED.fullmatch(said):
         said = quoted[1].strip()
     sure = said[:1].isupper() and not re.search(r"[«»“”\"]", said)
-    return said if sure and not re.match(_ON_IT, said, re.IGNORECASE) else ""
+    if sure and not re.match(_ON_IT, said, re.IGNORECASE):
+        return said
+    return "" if asked else None
 
 
 def _without_the_order(group: Group) -> Group:
