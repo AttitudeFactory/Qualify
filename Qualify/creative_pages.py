@@ -77,7 +77,7 @@ from .promotion_entry import card_promotion_link, promotion_link
 from .promotion_state import PromotionState
 from .r2_media import BACKEND_BASE
 from .seasonal_ui import fold_summary
-from .stale_notice import review_notice
+from .stale_notice import approved_notice, review_notice
 from .stories_page import story_share_block, story_share_button_id
 from .story_mark_ui import (
     story_ad_offered,
@@ -3918,6 +3918,8 @@ def _single_piece_detail() -> rx.Component:
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
 
     return rx.vstack(
+        # m-25398007: once approved, the old-data warning is the first thing seen
+        approved_notice(),
         _campaign_field(),
         _retention_notice(),
         queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),

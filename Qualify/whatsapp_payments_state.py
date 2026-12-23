@@ -827,12 +827,21 @@ class WhatsAppPaymentsState(rx.State):
         async with self:
             if self.saving or not self.flow_open:
                 return
+            refused_name = False
             for step in (1, 2):
                 problem = self._step_problem(step)
-                if problem:
-                    self.f_error = problem
-                    self.step = step
+                if not problem:
+                    continue
+                self.f_error = problem
+                self.step = step
+                if step != 1:
                     return
+                refused_name = True
+                break
+        if refused_name:
+            yield rx.call_script(_SHOW_NAME_JS)
+            return
+        async with self:
             if self.f_active and not can_offer(
                 pay_on_delivery=self.f_on_delivery,
                 instructions=self.f_instructions,
@@ -972,5 +981,7 @@ class WhatsAppPaymentsState(rx.State):
             else:
                 self.f_error = _message(exc)
             gone = isinstance(exc, PaymentMethodNotFound)
+        if isinstance(exc, PaymentNameTaken | PaymentNameUnprintable):
+            yield rx.call_script(_SHOW_NAME_JS)
         if gone or wrote:
             yield WhatsAppPaymentsState.reload

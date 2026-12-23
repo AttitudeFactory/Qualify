@@ -826,3 +826,25 @@ def test_the_refusal_brings_the_name_field_into_view_and_focuses_it(fake) -> Non
     assert "q-pay-name" in event and "scrollIntoView" in event and "focus" in event
     state.set_f_name("")
     assert state.next_step() is None
+
+
+@pytest.mark.parametrize(("name", "taken"), [("mpago.la/abc", False), ("Nequi", True), ("", False)])
+async def test_a_name_refused_by_guardar_takes_the_focus(fake, name: str, taken: bool) -> None:
+    if taken:
+        fake.taken = {name}
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name(name)
+    state.set_f_instructions("Al entregar")
+    state.step = 4
+    events = str(await _drain(WhatsAppPaymentsState.save_flow.fn(state)))
+    assert state.step == 1 and state.f_error and "q-pay-name" in events and "focus" in events
+
+
+async def test_a_refusal_that_is_not_the_name_s_leaves_the_focus(fake) -> None:
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name("Nequi")
+    state.step = 4
+    events = str(await _drain(WhatsAppPaymentsState.save_flow.fn(state)))
+    assert state.f_error == INCOMPLETE and "q-pay-name" not in events

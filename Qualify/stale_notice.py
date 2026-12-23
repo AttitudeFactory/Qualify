@@ -96,8 +96,10 @@ def approved_text(piece: StalePiece) -> str:
     then = "Está programada y va a salir así." if scheduled else "Si la publicas, sale así."
     text = f"La imagen muestra {shown}. {then}"
     if not piece.from_data:
-        return text
-    instead = "cancelar esta en Tu semana" if scheduled else "descartar esta"
+        # this screen discards nothing approved: it says where that is done
+        where = "cancélala en Tu semana" if scheduled else "descártala en Aprobados"
+        return f"{text} Si no la quieres así, {where}."
+    instead = "cancelar esta en Tu semana" if scheduled else "descartar esta en Aprobados"
     return f"{text} Puedes crear una nueva con los datos de hoy y {instead}."
 
 
@@ -247,15 +249,11 @@ def week_notice() -> rx.Component:
     )
 
 
-def review_notice() -> rx.Component:
-    """Until the piece goes out: the words change once it no longer waits for approval."""
-    status = CreativeState.draft.status
+def _notice(shown_now: rx.Var[bool], text: rx.Var[str]) -> rx.Component:
     return rx.cond(
-        (S.piece_text != "")
-        & (S.piece_id == CreativeState.draft.draft_id)
-        & ((status == "generated") | (status == "approved") | (status == "staged")),
+        (S.piece_text != "") & (S.piece_id == CreativeState.draft.draft_id) & shown_now,
         rx.vstack(
-            callout(rx.cond(status == "generated", S.piece_text, S.piece_approved_text), "warn"),
+            callout(text, "warn"),
             rx.cond(
                 S.piece_href != "",
                 button_link(CREATE_NEW, href=S.piece_href, variant="soft", **_BIG),
@@ -265,3 +263,14 @@ def review_notice() -> rx.Component:
             align_items="start",
         ),
     )
+
+
+def review_notice() -> rx.Component:
+    """While the piece waits for approval: before «Aprobar»."""
+    return _notice(CreativeState.draft.status == "generated", S.piece_text)
+
+
+def approved_notice() -> rx.Component:
+    """Approved or scheduled and not gone out: at the top, in view on entering."""
+    status = CreativeState.draft.status
+    return _notice((status == "approved") | (status == "staged"), S.piece_approved_text)
