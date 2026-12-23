@@ -537,3 +537,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **14:08 · PR 1078 FUSIONADO** (`97808958`), CI verde; despliegue en curso, no fusionar otro hasta comprobarlo. Con esto el código que pide m-25042550 queda completo: falta el examen final (espera la respuesta del fundador sobre la meta).
 **Pantallas de datos** `dd204f99`: tres correcciones hechas, segunda revisión en `a85517667c72fb9d1`. Ticket nuevo P1 para comprobar un patrón parecido en otras pantallas (detalle solo en Meegle).
+
+**Pantallas de datos, 2.ª revisión: todavía NO** en `dd204f99`: lo corregido resiste; faltan un mensaje en el paso 1, una carga que no terminaba si fallaba una lectura, el aviso de página web cambiada y no abrir el paso 2 sin respuestas. Corrige `a62755bde89d61696`; luego `a85517667c72fb9d1`. Ticket del patrón parecido: m-25397746.
