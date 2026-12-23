@@ -307,6 +307,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .contact_sheet_panel import ContactSheetState
     from .conversations_pick_state import InstagramPickState
     from .conversations_state import ConversationsState
+    from .create_data_notice import CreateDataNoticeState
     from .create_gallery_state import CreateGalleryState
     from .creative_state import CreativeState
     from .creative_wizard_pages import BrandConnectState, BrandWizardState
@@ -478,6 +479,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # m-24955926 «Elegir para una publicación»: the media on screen and the choice
         CatalogChooseState,
         # m-24955928 «Crear» with Galería media: the chosen media and the request key
+        CreateDataNoticeState,
         CreateGalleryState,
         # m-24803289 «Variaciones»: the chosen catalog product, its presets and the
         # angles under review (with the brand id cached behind them)

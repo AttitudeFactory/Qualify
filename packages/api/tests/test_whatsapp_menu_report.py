@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from qualify_api.whatsapp.menus.report import NumberFacts, build_report
+from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
 
 _SUMMARY = {
     "kind": "order_summary",
@@ -203,3 +204,18 @@ def test_a_live_form_needs_something_to_sell() -> None:
     fixed = _report(TRAVEL, form="fijo", methods=((True, False),), form_has_products=False)
     assert "Cómo pide un cliente: formulario\n" in fixed
     assert fixed.endswith("No falta nada.")
+
+
+def test_an_answer_with_methods_to_pick_does_not_end_the_conversation() -> None:
+    old = build_starter_menu(StarterFacts()).model_dump(mode="json")
+    new = build_starter_menu(StarterFacts()).model_dump(mode="json")
+    new["nodes"]["pagos"]["offers_payment_data"] = True
+    ends = "Respuestas que terminan la conversación: "
+
+    def line(definition: Any, *methods: tuple[bool, bool]) -> str:
+        out = _report(definition, methods=methods)
+        return next(ln for ln in out.splitlines() if ln.startswith(ends))
+
+    assert "Formas de pago" not in line(new, (True, False))
+    assert "Formas de pago" in line(new)  # none active
+    assert "Formas de pago" in line(old, (True, False))

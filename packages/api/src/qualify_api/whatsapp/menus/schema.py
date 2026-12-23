@@ -233,6 +233,10 @@ class TextNode(_Step):
     kind: Literal["text"]
     body: str = Field(min_length=1, max_length=BODY_MAX_LEN)
     next: str | None = None
+    # m-25389784: on the «Formas de pago» answer (`starter.is_payment_answer`), the
+    # customer picks a method there and gets its data and QR. Opt-in per version, and
+    # stored only when on: a published menu, and its JSON, stay exactly as they were.
+    offers_payment_data: bool = Field(default=False, exclude_if=lambda on: not on)
 
     def references(self) -> set[str]:
         return {self.next} if self.next else set()
