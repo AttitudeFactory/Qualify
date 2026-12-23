@@ -16,6 +16,7 @@ from Qualify.planner_vm import content_type_label
         ("hours", "Horarios"),
         ("payments", "Formas de pago"),
         ("contact", "Contacto"),
+        ("menu", "Menú"),
     ],
 )
 def test_the_label_is_the_template_the_file_records(template: str, label: str) -> None:
@@ -28,3 +29,13 @@ def test_a_piece_that_records_no_template_keeps_its_label() -> None:
     images = [SimpleNamespace(params=None), SimpleNamespace(params={})]
     post = SimpleNamespace(data_template=_data_template(images), content_type="hours_location")
     assert content_type_label(_about(post)) == "Horarios y ubicación"
+
+
+def test_the_menu_of_a_business_without_food_is_named_by_its_title() -> None:
+    images = [
+        SimpleNamespace(
+            params={"data_template": {"template": "menu", "title": "Nuestros productos"}}
+        )
+    ]
+    post = SimpleNamespace(data_template=_data_template(images), content_type="menu")
+    assert content_type_label(_about(post)) == "Productos"

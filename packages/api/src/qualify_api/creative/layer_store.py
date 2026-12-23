@@ -15,11 +15,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import exists, insert, select
+from sqlalchemy import exists, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
@@ -138,6 +139,56 @@ def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
         phones=tuple((key, number) for key, number in numbers if number),
         accounts=tuple((key, user) for key, user in users if user),
     )
+
+
+def load_menu(
+    tenant_id: UUID, brand_id: UUID
+) -> list[tuple[str, str, Decimal | None, str, str, bool]]:
+    """Every product the brand offers today, in the catalog's order: (id, name, price,
+    currency, section, has a description). Inactive and sold-out ones are not offered
+    (m-25042561)."""
+    from qualify_api.catalog.models import BrandProduct, BrandProductCategory  # noqa: PLC0415
+    from qualify_api.catalog.order import (  # noqa: PLC0415
+        canonical_labels,
+        category_key,
+        category_label,
+        order_catalog,
+    )
+
+    with tenant_session(tenant_id) as session:
+        rows = session.execute(
+            select(
+                BrandProduct.id,
+                BrandProduct.name,
+                BrandProduct.price_amount,
+                BrandProduct.price_currency,
+                BrandProduct.category,
+                BrandProduct.position,
+                BrandProduct.description,
+            ).where(
+                BrandProduct.brand_id == brand_id,
+                BrandProduct.is_active.is_(True),
+                or_(BrandProduct.stock_qty.is_(None), BrandProduct.stock_qty > 0),
+            )
+        ).all()
+        order = session.scalars(
+            select(BrandProductCategory.name_key)
+            .where(BrandProductCategory.brand_id == brand_id)
+            .order_by(BrandProductCategory.position)
+        ).all()
+    ordered = order_catalog(rows, order)
+    labels = canonical_labels(ordered)
+    return [
+        (
+            str(row.id),
+            row.name.strip(),
+            row.price_amount,
+            (row.price_currency or "").strip().upper(),
+            category_label(labels[category_key(row.category)]),
+            bool((row.description or "").strip()),
+        )
+        for row in ordered
+    ]
 
 
 def load_catalog_products(

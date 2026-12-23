@@ -397,7 +397,7 @@ async def test_old_pieces_are_said_under_their_card(
     state = _new()
     await _enter(state)
     assert state.hours_stale.text.startswith("2 publicaciones sin publicar")
-    assert state.address_stale.text == "" and state.menu_published
+    assert state.address_stale.text == "" and state.menu_published is True
 
     def broken(_tenant: UUID) -> None:
         raise RuntimeError("db")
@@ -405,6 +405,22 @@ async def test_old_pieces_are_said_under_their_card(
     monkeypatch.setattr(module, "load_outdated", broken)
     await _enter(state)
     assert state.hours_stale.text == "" and not state.menu_published
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize(
+    "stale",
+    [StalePieces(), StalePieces(products=StaleCounts(pending=1))],
+    ids=["style off: no menu pieces", "style on: an old menu piece"],
+)
+async def test_a_published_menu_is_said_only_when_there_is_one(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, stale: StalePieces, published: bool
+) -> None:
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, published))
+    state = _new()
+    await _enter(state)
+    assert state.menu_published is published
+    assert bool(state.menu_stale.text) is bool(stale.products.total)
 
 
 async def test_from_crear_the_toast_says_old_posts_remain(

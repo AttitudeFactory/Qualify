@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Iterator
 from datetime import time
+from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from PIL import Image
-from qualify_creative.render.client import RenderServiceError
+from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
 from qualify_creative.schemas import CopyPayload
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate
@@ -21,6 +23,7 @@ from sqlalchemy import select, text
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
 from qualify_api.business_info.hours import Shift
 from qualify_api.business_info.stale import StaleCounts, StalePieces, stale_pieces
+from qualify_api.catalog.models import BrandProduct
 from qualify_api.connections.models import SocialConnection
 from qualify_api.creative import data_template_piece as making
 from qualify_api.creative import data_templates as templates
@@ -33,6 +36,7 @@ from qualify_api.creative.data_templates import (
     Unavailable,
 )
 from qualify_api.creative.fsm import APPROVED, GENERATED
+from qualify_api.creative.retention import piece_prefix
 from qualify_api.creative.service import TemplatePieceLocked
 from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
 
@@ -104,6 +108,7 @@ def _make(
     fmt: str = "4:5",
     key: UUID | None = None,
     template: Template = Template.LOCATION,
+    categories: tuple[str, ...] | list[str] = (),
     contact: ContactChoice | None = None,
 ) -> TemplatePiece | Unavailable:
     return make_template(
@@ -114,7 +119,8 @@ def _make(
         fmt=fmt,
         request_key=key or uuid4(),
         gate=ObjectGate(store),
-        render=None,  # type: ignore[arg-type] - the composers are faked
+        render=RemotionRenderClient(),  # never called: the composers are faked
+        categories=categories,
         contact=contact,
     )
 
@@ -580,3 +586,241 @@ def test_only_the_chosen_number_and_account_go_and_leaving_is_noticed(world, dra
         )
     assert stale_pieces(w.tenant, w.brand).contact == StaleCounts(pending=2)
     assert _make(w, store, template=Template.CONTACT, contact=only) == Unavailable("contact_gone")
+
+
+def _dish(
+    w: Business, name: str, price: str | None, category: str = "", currency: str = "",
+    active: bool = True, stock: int | None = None,
+) -> None:  # fmt: skip
+    with tenant_session(w.tenant) as session:
+        session.add(
+            BrandProduct(
+                tenant_id=w.tenant,
+                brand_id=w.brand,
+                name=name,
+                slug=f"p-{uuid4().hex[:8]}",
+                description="nunca se imprime",
+                price_amount=Decimal(price) if price else None,
+                price_currency=currency,
+                category=category,
+                is_active=active,
+                stock_qty=stock,
+            )
+        )
+
+
+def _printed(request) -> str:
+    return " ".join(request.content["menu"].values()).replace("\t", " · ")
+
+
+def test_the_menu_prints_what_is_offered_and_a_change_of_price_is_noticed(world, drawn) -> None:  # noqa: F811
+    w, other, store = world["a"], world["b"], MemoryObjectStore()
+    _styled(w)
+    assert _make(w, store, template=Template.MENU) == Unavailable("no_products")
+    _dish(w, "Shawarma", "18000", "Platos")
+    _dish(w, "Agua", None, "Bebidas")
+    _dish(w, "Oculto", "1", active=False)
+    _dish(w, "Agotado", "1", stock=0)
+    _dish(other, "Ajeno", "1")
+    made = _make(w, store, template=Template.MENU)
+    assert isinstance(made, TemplatePiece) and made.created and not made.more
+    printed = _printed(drawn[-1])
+    assert "Shawarma · $18.000" in printed and "Agua" in printed and "Agua · $" not in printed
+    for absent in ("Oculto", "Agotado", "Ajeno", "nunca"):
+        assert absent not in printed
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    _dish(w, "Nuevo", "1000")  # a dish added makes nothing old wrong
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    with tenant_session(w.tenant) as session:
+        session.execute(
+            text("UPDATE brand_products SET price_amount = 19000 WHERE name = 'Shawarma'")
+        )
+    assert stale_pieces(w.tenant, w.brand) == StalePieces(products=StaleCounts(pending=1))
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_a_long_menu_is_one_carousel_or_one_story_per_page(world, drawn, fmt) -> None:  # noqa: F811
+    w, store, key = world["a"], MemoryObjectStore(), uuid4()
+    _styled(w)
+    for n in range(30):
+        _dish(w, f"Plato {n:02d}", "1000")
+    made = _make(w, store, template=Template.MENU, fmt=fmt, key=key)
+    assert isinstance(made, TemplatePiece)
+    assert len(drawn) == 9 and len(made.more) == (0 if fmt == "4:5" else 2)
+    with tenant_session(w.tenant) as session:
+        positions = session.execute(
+            text("SELECT draft_id, position FROM image_assets ORDER BY position")
+        ).all()
+        layers = session.scalar(text("SELECT count(*) FROM piece_layers"))
+    assert len(positions) == layers == 3
+    assert [p.position for p in positions] == ([0, 1, 2] if fmt == "4:5" else [0, 0, 0])
+    assert len({p.draft_id for p in positions}) == (1 if fmt == "4:5" else 3)
+    markers = [r.content["menu"]["place"] for r in drawn[-3:]]
+    assert [m.rsplit(" · ", 1)[-1] for m in markers] == ["1 de 3", "2 de 3", "3 de 3"]
+    again = _make(w, store, template=Template.MENU, fmt=fmt, key=key)
+    assert again == TemplatePiece(made.draft_id, created=False, more=made.more)
+    assert len(drawn) == 9
+
+
+def test_a_menu_that_cannot_be_whole_is_not_made(world, drawn) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    _dish(w, "En dólares", "3", "Importados", currency="USD")
+    assert _make(w, store, template=Template.MENU) == Unavailable(
+        "menu_currency", name="En dólares"
+    )
+    for n in range(130):
+        _dish(w, f"Plato {n:03d}", "1000", "Platos")
+    assert _make(w, store, template=Template.MENU) == Unavailable(
+        "menu_currency", name="En dólares"
+    )
+    made = _make(w, store, template=Template.MENU, categories=["Platos"])
+    assert made == Unavailable("menu_too_long")
+    assert not drawn and not store.objects
+
+
+@pytest.mark.parametrize(
+    ("sector", "title"), [("food_drink", "Nuestro menú"), ("", "Nuestros productos")]
+)
+def test_the_title_says_menu_only_for_a_food_business(
+    world, drawn, monkeypatch: pytest.MonkeyPatch, sector: str, title: str  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    _dish(w, "Arepa", "1000")
+    details = SimpleNamespace(connect={"sector": sector})
+    monkeypatch.setattr(making.BrandKitStore, "load_details", lambda self, **_: details)
+    made = _make(w, store, template=Template.MENU)
+    assert isinstance(made, TemplatePiece)
+    assert drawn[0].content["menu"]["title"] == title
+    with tenant_session(w.tenant) as session:
+        assert session.get(orm.ContentDraft, made.draft_id).title == title
+
+
+def test_every_page_of_a_menu_takes_the_same_letter(world, drawn) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    for n in range(30):
+        _dish(w, f"Plato {n:02d}", "1000")
+    assert isinstance(_make(w, store, template=Template.MENU), TemplatePiece)
+    sizes = [r.document["recipes"]["hours"]["blocks"][-1]["items"][-1]["size"] for r in drawn]
+    assert len(drawn) == 9 and sizes == [40] * 3 + [48] * 3 + [56] * 3
+    with tenant_session(w.tenant) as session:
+        params = session.scalars(text("SELECT params FROM image_assets")).all()
+    # they all carry a description («nunca se imprime»)
+    assert all(p["data_template"]["descriptions_left_out"] for p in params)
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_deleting_one_publication_of_a_menu_leaves_the_files_of_the_others(
+    world, drawn, fmt: str  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore(locked=False)
+    _styled(w)
+    for n in range(30):
+        _dish(w, f"Plato {n:02d}", "1000")
+    made = _make(w, store, template=Template.MENU, fmt=fmt)
+    ids = [made.draft_id, *made.more]
+    assert len(ids) == (1 if fmt == "4:5" else 3)
+    with tenant_session(w.tenant) as session:
+        files = session.execute(text("SELECT draft_id, object_key FROM image_assets")).all()
+    assert len(files) == 3
+    assert all(key.startswith(piece_prefix(w.tenant, draft)) for draft, key in files)
+
+    gate = ObjectGate(store)
+    gate.delete_prefix(w.tenant, piece_prefix(w.tenant, ids[0]), execute=True)  # as retention does
+
+    kept = {key for draft, key in files if draft != ids[0]}
+    assert kept <= set(store.objects)
+    assert len(kept) == (0 if fmt == "4:5" else 2)
+
+
+@pytest.mark.parametrize(
+    ("category", "name", "code", "quoted"),
+    [
+        ("Postres 🍰", "Torta", "menu_category_symbol", "Postres 🍰"),
+        ("Postres", "Torta 🍰", "menu_symbol", "Torta 🍰"),
+    ],
+)
+def test_a_sign_the_face_lacks_names_the_category_or_the_product(
+    world, drawn, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    category: str, name: str, code: str, quoted: str,
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    _dish(w, name, "1000", category)
+    _dish(w, "Agua", "500", "Bebidas")
+
+    def lacking(_client: object, request: object, **_: object) -> _Still:
+        report = SimpleNamespace(smallest_text_scale=1.0, layout=None)
+        return _Still(
+            png=_png(), job_id="j", report={"missing_characters": ["🍰"]}, piece_report=report
+        )
+
+    monkeypatch.setattr(making, "compose_brand_still", lacking)
+    refused = _make(w, store, template=Template.MENU)
+    assert isinstance(refused, Unavailable)
+    assert (refused.code, refused.name) == (code, quoted)
+    assert "dirección" not in refused.text.lower() and f"«{quoted}»" in refused.text
+
+
+def test_other_categories_with_the_same_click_are_another_menu(
+    world, drawn  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    _dish(w, "Arepa", "1000", "Platos")
+    _dish(w, "Agua", "500", "Bebidas")
+    key = uuid4()
+
+    def menu(*categories: str) -> TemplatePiece:
+        made = _make(w, store, template=Template.MENU, key=key, categories=categories)
+        assert isinstance(made, TemplatePiece)
+        return made
+
+    whole, drinks = menu(), menu("Bebidas")
+    assert len({whole.draft_id, drinks.draft_id, menu("Platos").draft_id}) == 3
+    assert menu("bebidas", "Bebidas") == TemplatePiece(drinks.draft_id, created=False)
+    with tenant_session(w.tenant) as session:
+        stored = session.scalars(
+            text("SELECT params FROM image_assets WHERE draft_id = :id"), {"id": drinks.draft_id}
+        ).one()
+    assert stored["data_template"]["choice"] == {"categories": ["bebidas"]}
+
+
+@pytest.mark.parametrize("products", [38, 45])
+def test_a_wrapping_name_and_a_wide_title_do_not_make_a_menu_too_long(
+    world, drawn, monkeypatch: pytest.MonkeyPatch, products: int  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    for n in range(products):
+        _dish(w, f"Ensalada mediterránea grande con pollo asado y queso {n:02d}", "1000")
+
+    def wide(_client: object, request: object, **_: object) -> _Still:
+        drawn.append(request)
+        words = request.content["menu"]  # type: ignore[attr-defined]
+        [recipe] = request.document["recipes"].values()  # type: ignore[attr-defined]
+        [title] = [
+            i for b in recipe["blocks"] for i in b.get("items", ()) if i["type"] == "headline"
+        ]
+        dishes = sum(v.count("\n") + 1 for k, v in words.items() if k.startswith("time"))
+        report = SimpleNamespace(
+            smallest_text_scale=1.0,
+            layout=None,
+            wraps=not re.fullmatch(r"(\d+ de \d+)?", words.get("place", "")),
+            problem="too_long" if dishes > 6 else "not_drawn" if title["size"] > 72 else None,
+        )
+        return _Still(png=_png(), job_id="j", report={}, piece_report=report)
+
+    monkeypatch.setattr(making, "compose_brand_still", wide)
+    monkeypatch.setattr(templates, "name_wraps", lambda report: report.wraps)
+    monkeypatch.setattr(templates, "layout_problem", lambda report, *_: report.problem)
+
+    made = _make(w, store, template=Template.MENU)
+
+    assert isinstance(made, TemplatePiece), made
+    pages = _count(w, "image_assets")
+    assert 7 <= pages <= templates.MAX_PAGES
+    # the name and the title are measured once, not on every page
+    assert len(drawn) < templates.menu_drawing_limit(products) and len(drawn) < 6 * pages
