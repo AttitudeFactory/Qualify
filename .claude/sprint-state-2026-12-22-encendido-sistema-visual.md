@@ -608,3 +608,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:03 · Pantallas `d63d269b`** (main `2f1298c5` unido): ajuste de alias hecho, 12.087 pruebas pasan. Confirmación corta de código y pruebas de base de datos en `a85517667c72fb9d1`; navegador en cola de `a9244efe25626b40e` (menú → horas → pantallas).
 
 **16:06 · Pantallas `d63d269b`: código SÍ final**, 448 pruebas con base de datos propia. Faltan navegador, UX con capturas y PR. Menor aceptado: «Casa2.Perro.Sol» todavía pasa como nombre.
+
+**16:04 · PR 1084 fusionado** (Menú): navegador SÍ (hoja `menu`), código SÍ, UX SÍ; desplegando. Pendiente con las pantallas: el aviso dice «tu menú anterior» en un negocio que no es de comida. En el navegador ahora: horas `a888716e` y después pantallas `d63d269b`.
