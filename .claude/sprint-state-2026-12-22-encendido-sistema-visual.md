@@ -283,3 +283,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **Examen `cb46331a`:** dev sigue NO PASA (B 0, A1 0, A2 2 de 2). La prueba final ganó tres escenas mezcladas más (M28–M30), sin correr nada. Decidido antes de ver el arreglo: en escenas mezcladas vale imprimir solo la parte del cliente, escrita a mano caso por caso, o dejarla fuera con el aviso que cita la frase entera.
 
 **06:22 · PR #1068 FUSIONADO** (`125e9347`), desplegando, apagado. No fusionar nada más hasta comprobarlo. Después: m-25192166 a Done y PR de `fix/m-25042550-invitaciones-con-advertencia` contra main.
+
+**06:26 · m-25394059 construido:** `fix/m-25394059-primer-toque-guardar` `0f6f7788`, una clase en la fila; antes el toque se perdía y ahora funciona a 360 y 375 px, encendido y apagado. En revisión: código (`a935b06ac26f2d24a`, sonnet) y UX (`a4d5c2063adf8dc24`).
