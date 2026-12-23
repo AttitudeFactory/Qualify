@@ -26,6 +26,8 @@ from qualify_creative.angles import (
 )
 
 from .catalog_vm import ADD_PRODUCT_LABEL, VARIATIONS_RETURN_PATH, new_product_href
+from .create_style_gate_ui import style_gate_block
+from .creative_state import CreativeState
 from .r2_media import BACKEND_BASE
 from .ui import (
     callout,
@@ -996,27 +998,44 @@ def variations_view() -> rx.Component:
         _archive_dialog(),
         rx.cond(
             VariationsState.has_set,
-            _angles_review(),
-            rx.vstack(
-                rx.text(_INTRO, size="2", color=T.TEXT_MUTED),
-                _sets_list(),
-                _product_step(),
+            rx.fragment(
                 rx.cond(
-                    VariationsState.product_chosen,
-                    rx.vstack(
-                        _product_facts(),
-                        _preset_step(),
-                        _plan_step(),
-                        spacing="4",
-                        width="100%",
-                    ),
+                    VariationsState.style_refused & (CreativeState.style_gate_view == "blocked"),
+                    style_gate_block(),
                 ),
-                spacing="4",
-                width="100%",
+                _angles_review(),
+            ),
+            rx.match(
+                CreativeState.style_gate_view,
+                ("reading", skeleton_card(4)),
+                # the earlier sets stay: reviewing and approving them is never blocked
+                (
+                    "blocked",
+                    rx.vstack(style_gate_block(), _sets_list(), spacing="4", width="100%"),
+                ),
+                rx.vstack(
+                    rx.text(_INTRO, size="2", color=T.TEXT_MUTED),
+                    _sets_list(),
+                    _product_step(),
+                    rx.cond(
+                        VariationsState.product_chosen,
+                        rx.vstack(
+                            _product_facts(),
+                            _preset_step(),
+                            _plan_step(),
+                            spacing="4",
+                            width="100%",
+                        ),
+                    ),
+                    spacing="4",
+                    width="100%",
+                ),
             ),
         ),
         rx.cond(
-            ~VariationsState.has_set & VariationsState.product_chosen,
+            ~VariationsState.has_set
+            & VariationsState.product_chosen
+            & (CreativeState.style_gate_view == ""),
             rx.hstack(
                 rx.text(VariationsState.plan_count_label, size="2", color=T.TEXT_MUTED),
                 rx.spacer(),

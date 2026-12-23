@@ -71,7 +71,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
@@ -119,6 +119,7 @@ from qualify_api.creative.image_pipeline.layer import (
     BUSINESS_INFO,
     FEATURE,
     FRAMING_TOKENS,
+    FREE_IDEA,
     LAYER_ATTEMPT_SECONDS,
     LAYER_BUDGET_USD,
     LAYER_DEADLINE_SECONDS,
@@ -145,19 +146,23 @@ from qualify_api.creative.image_pipeline.style_check import (
 )
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
+    about_visiting,
+    announces,
     invented,
     invented_names,
     masked,
     names_in_full,
     number_and_unit,
     opens,
+    split_announced,
     ungrounded_seal,
+    unnamed_measure,
 )
 
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v8"
+STYLE_PROMPT_VERSION = "capa-estilo-v9"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -173,6 +178,12 @@ _SAFE_TITLES = {
     "hours": "Nuestro horario",
     "payments": "Así puedes pagar",
     "contact": "Escríbenos",
+}
+#: A datum that nothing else on the piece names goes with the word that says what it is.
+_SAID_AS = {
+    SlotKind.HOURS: "Abierto: ",
+    SlotKind.LOCATION: "Estamos en ",
+    SlotKind.PAYMENT: "Pagas con ",
 }
 #: A first line never ends in one of these if it can be helped.
 _HANGING = frozenset("a con de del el en la las los para por un una y".split())
@@ -385,6 +396,22 @@ def _titled(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Offer | 
     return replace(offer, titles=titles)
 
 
+def _loose(request: StyleLayerRequest, slot: Slot, value: Any) -> Any:
+    """A datum of the business on a recipe that is not about it: with the word that says what it is,
+    and on an idea only when the brief is about visiting, ordering or when it opens."""
+    base = request.base
+    if value is None or slot.kind not in (*_SAID_AS, SlotKind.DAYS):
+        return value
+    brief = [base.topic, *request.owner_words]
+    if base.piece_type == FREE_IDEA and not about_visiting(brief):
+        return None
+    if not isinstance(value, str) or slot.kind not in _SAID_AS:
+        return value
+    if not value.casefold().startswith(("abie", "abri", "aten", "esta", "pag", "acep", "reci")):
+        value = _SAID_AS[slot.kind] + value
+    return value if len(value) <= slot.maximum else None
+
+
 def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | str:
     """The server's values for a recipe, or why the piece cannot take it."""
     base = request.base
@@ -434,6 +461,8 @@ def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | 
             continue
         else:
             value = _fact(request, slot)
+            if essential is None:
+                value = _loose(request, slot, value)
         if value is not None:
             values[slot.path] = value
     shown = [values[s.path] for s in products if s.path in values]
@@ -586,8 +615,10 @@ combo de varios productos los nombra todos.
 vacía.
 - texto: una frase que agrega algo que el título no dice, sacada de los datos. En un combo, dice \
 qué trae.
-- sello: un número de los datos con su unidad, como el tamaño o la cantidad, y nada más: grande \
-lleva solo el número y chico solo la unidad. Si no hay un dato así, los dos vacíos.
+- sello: un número de los datos con su unidad que se entienda solo, como porciones, ml, gramos o \
+unidades, y nada más: grande lleva solo el número y chico solo la unidad. Lo que mide una parte va \
+en el texto con su nombre («tapa de 3 cm»), nunca en el sello. Si no hay un dato así, los dos \
+vacíos.
 - cinta: de una a tres frases muy cortas, que invitan.
 - Cada dato va una sola vez en la pieza: lo que ya dice el título o el texto no se repite en el \
 sello, la etiqueta ni la cinta.
@@ -601,7 +632,10 @@ ni premios, ni certificados, ni garantías, ni años, ni cantidades, ni lugares.
 pieza, pero no prueban nada: un dato que solo está ahí no lo afirmes.
 - Si el tema promete varias cosas («Guía completa para afinar un piano», «Errores comunes al lavar \
 la lana») y esas cosas no están en los datos, no las prometas ni las inventes: titula con el \
-asunto («Lavar la lana»). Si los datos sí las traen, conserva el título y nómbralas en el texto.
+asunto («Lavar la lana»), sin preguntas ni anuncios. Si los datos sí las traen, \
+conserva el título y nombra al menos una en la pieza.
+- Un consejo del dueño se dice completo: lo que no cabe en el título va en el texto, con sus \
+mismas palabras.
 - No escribas precios, monedas, teléfonos, horas, días, direcciones, formas de pago ni cuentas: \
 si la receta los muestra, los pone el programa.
 - No escribas descuentos, promociones, «gratis», «nuevo» ni envíos si no aparecen en los otros \
@@ -741,6 +775,16 @@ def _read(slot: Slot, raw: Any) -> Any:
     return _clean(raw)
 
 
+def _cut_again(slot: Slot, value: Any) -> Any:
+    """A headline with a line over its maximum, cut where both fit: the same words, and no paid
+    turn to move one of them."""
+    if slot.kind is not SlotKind.HEADLINE or not value:
+        return value
+    if all(len(line) <= slot.maximum for line in value.split("|")):
+        return value
+    return next(_two_lines(" ".join(value.replace("|", " ").split()), slot.maximum), value)
+
+
 def _pieces(slot: Slot, value: Any) -> list[tuple[str, int]]:
     """Each text a slot draws on its own, with its maximum."""
     if not value:
@@ -775,6 +819,8 @@ class _Rules:
         #: what the owner says about the piece; nothing of a value with an order in it
         told = [*request.owner_words, request.product_description]
         told = [text for text in told if not talks_to_the_reader(text)]
+        self.told = told
+        self.is_idea = base.piece_type == FREE_IDEA
         self.owner = OwnerData.of(
             told,
             names=names,
@@ -872,6 +918,10 @@ class _Answer:
     problems: dict[str, list[str]]
     #: the style's phrases for each ribbon the model left empty, if this business can say them
     ribbons: dict[str, list[str]] = field(default_factory=dict)
+    #: a line of the title was over its maximum and the title was cut in another place
+    cut_again: bool = False
+    #: the seal was a measure that did not say of what
+    unnamed: bool = False
 
 
 def _chosen(piece: Any) -> str:
@@ -888,8 +938,13 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
     if offer is None:
         return f"«{wanted[:40]}» is not one of {', '.join(o.recipe for o in offered)}"
     slots = offer.slots.written
-    texts = {s.path: _read(s, piece.get(_key(s))) for s in slots}
+    given = {s.path: _read(s, piece.get(_key(s))) for s in slots}
+    texts = {s.path: _cut_again(s, given[s.path]) for s in slots}
     problems = {s.path: found for s in slots if (found := rules.slot(s, texts[s.path]))}
+    seals = [(s.path, _joined(s, texts[s.path])) for s in slots if s.kind is SlotKind.SEAL]
+    unnamed = [(p, seal) for p, seal in seals if unnamed_measure(seal, rules.told, rules.names)]
+    for path, seal in unnamed:
+        problems.setdefault(path, []).append(f"«{seal}» does not say what it measures")
     left = rules.exclamations
     for slot in sorted(slots, key=lambda s: s.kind is not SlotKind.HEADLINE):
         used = _joined(slot, texts[slot.path]).count("!")
@@ -900,7 +955,7 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
     ribbons = {
         s.path: rules.ticker for s in empty if rules.ticker and not rules.slot(s, rules.ticker)
     }
-    return _Answer(offer, texts, problems, ribbons)
+    return _Answer(offer, texts, problems, ribbons, texts != given, bool(unnamed))
 
 
 def _safe_title(offer: Offer, rules: _Rules) -> str | None:
@@ -928,6 +983,57 @@ def _saved_description(
         return None
     phrases[text] = listed
     return text
+
+
+#: The texts that a person reads as the piece: the ribbon goes round cut, and the seal is a number.
+_READ = (SlotKind.HEADLINE, SlotKind.LABEL, SlotKind.BODY)
+
+
+def _gives(title: str, others: Iterable[str], told: Iterable[str]) -> bool:
+    """Whether a piece says something of what its title announces: words that the owner wrote apart
+    from the announcement, there or in another text."""
+    announced, rest = split_announced(title)
+    asked, content = stated_words(announced), set()
+    for text in told:
+        only_said, given = split_announced(text)
+        asked |= stated_words(only_said)
+        content |= stated_words(given)
+    said = {word for text in (rest, *others) for word in stated_words(text)}
+    return bool(said & content - asked)
+
+
+def _refused(
+    offer: Offer, written: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
+) -> dict[str, list[str]]:
+    """Why each text already read cannot stay in the piece that has all of `written`: a text may
+    lean on what another says of the same tip, so one that goes out is a reason to look again."""
+    left = {s: written[s.path] for s in offer.slots.written if written.get(s.path)}
+    out: dict[str, list[str]] = {}
+    while True:
+        texts = {s: _joined(s, value) for s, value in left.items()}
+        found: dict[Slot, list[str]] = {}
+        for slot, text in texts.items():
+            if (listed := phrases.get(text)) is None:
+                continue
+            beside = [t for s, t in texts.items() if s is not slot and s.kind in _READ]
+            verdict = judge(text, listed, rules.evidence, beside=beside)
+            if not verdict.accepted:
+                found[slot] = list(verdict.why)
+        if rules.is_idea and offer.recipe not in _ESSENTIAL:
+            for slot, text in texts.items():
+                if slot.kind is not SlotKind.HEADLINE or slot in found or not announces(text):
+                    continue
+                others = [t for s, t in texts.items() if s is not slot and s not in found]
+                if not _gives(text, others, rules.told):
+                    found[slot] = [
+                        "the title announces a list or an answer that the piece does not give: "
+                        "name one of the owner's items, or title it with the topic alone, "
+                        "without «lo que» nor a question"
+                    ]
+        if not found:
+            return out
+        out |= {slot.path: why for slot, why in found.items()}
+        left = {slot: value for slot, value in left.items() if slot not in found}
 
 
 def _said_once(
@@ -985,20 +1091,27 @@ def _accept(
     written = {p: phrases for p, phrases in answer.ribbons.items() if p not in texts} | texts
     written |= dict.fromkeys(headlines, safe) if safe else {}
     drawn = _said_once(slots, written, rules, result.phrases)
-    if answer.offer.recipe == "combo":  # it has to say what it brings
+    # a combo has to say what it brings, and a measure of what it is
+    if answer.offer.recipe == "combo" or answer.unnamed:
         for slot in slots.of(SlotKind.BODY):
             saved = _saved_description(request, slot, rules, result.phrases)
             if slot.path not in drawn and saved:
                 texts.pop(slot.path, None)
                 drawn = _said_once(slots, {**written, slot.path: saved}, rules, result.phrases)
+    alone = _refused(answer.offer, drawn, rules, result.phrases)  # what they leaned on may be out
+    if alone.keys() & set(headlines):
+        return False
+    drawn = {p: value for p, value in drawn.items() if p not in alone}
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
     result.texts = {p: drawn[p] for p in texts if p in drawn}
     result.recipe, result.written = answer.offer.recipe, drawn
     result.content = content_of({**answer.offer.server, **drawn})
     repeated = {
-        p: "it repeats what the piece says, or says nothing" for p in texts if p not in drawn
+        p: "it repeats what the piece says, or says nothing"
+        for p in texts
+        if p not in drawn and p not in alone
     }
-    broken = {p: "; ".join(why)[:300] for p, why in answer.problems.items()}
+    broken = {p: "; ".join(why)[:300] for p, why in (answer.problems | alone).items()}
     result.why_dropped = broken | repeated
     result.safe_title = bool(safe)
     return True
@@ -1034,13 +1147,22 @@ def _still_true(
         slot = slots[path]
         if rules.slot(slot, text):
             return False
-        listed = phrases.get(_joined(slot, text))
-        if listed is not None:
-            if not judge(_joined(slot, text), listed, rules.evidence).accepted:
-                return False
-        elif text != _safe_title(offer, rules):  # the one text that is drawn without being read
+        # the safe title is the one text that is drawn without being read
+        if phrases.get(_joined(slot, text)) is None and text != _safe_title(offer, rules):
             return False
-    return True
+    return not _refused(offer, written, rules, phrases)
+
+
+def still_stands(
+    request: StyleLayerRequest, recipe: str, written: Mapping[str, Any], phrases: Mapping[str, Any]
+) -> bool:
+    """Whether the texts of a piece can be drawn without the ones that were left out of `written`:
+    another one may have leaned on them (`_refused`)."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
+    if offer is None:
+        return False
+    return not _refused(offer, written, _Rules(request, system), phrases)
 
 
 def refilled(
@@ -1190,7 +1312,6 @@ def _write(
         messages.append({"role": "user", "content": answer})
 
     rules = _Rules(request, system)
-    verdicts: dict[tuple[str, str], list[str]] = {}
 
     def checked(answer: _Answer) -> _Answer:
         """The answer with what `style_check` finds in the texts that passed the free rules.
@@ -1199,18 +1320,15 @@ def _write(
         drawn = {**answer.texts, **answer.ribbons}
         texts = {k: _joined(s, drawn[s.path]) for k, s in slots.items()}
         texts = {k: t for k, t in texts.items() if t and slots[k].path not in answer.problems}
-        new = {k: t for k, t in texts.items() if (k, t) not in verdicts}
+        new = {k: t for k, t in texts.items() if t not in result.phrases}
         # `style_check.check_texts` in its two steps: the phrases are kept to judge them later
-        listed: dict[str, list[dict[str, Any]]] = {}
         if new:
             in_time()
             listed = listed_phrases(new, client, attribution, budget, checks, deadline)
-        for key, text in new.items():
-            verdicts[key, text] = list(judge(text, listed[key], rules.evidence).why)
-            result.phrases[text] = listed[key]
-        for key, text in texts.items():
-            why, path = verdicts[key, text], slots[key].path
-            if why and answer.ribbons.pop(path, None) is None:
+            result.phrases |= {text: listed[key] for key, text in new.items()}
+        kept = {slots[key].path: drawn[slots[key].path] for key in texts}
+        for path, why in _refused(answer.offer, kept, rules, result.phrases).items():
+            if answer.ribbons.pop(path, None) is None:
                 answer.problems[path] = why
         return answer
 
@@ -1234,8 +1352,13 @@ def _write(
         if isinstance(judged, _Answer):
             unread = judged
             answers.append(checked(judged))
-        # only a title is worth another paid turn: the piece is drawn without any other slot
-        if isinstance(judged, str) or judged.problems.keys() & set(judged.offer.headlines):
+        # only a title is worth another paid turn: the piece is drawn without any other slot. One
+        # that had to be cut again is not, unless there is something else to write again with it
+        if (
+            isinstance(judged, str)
+            or judged.problems.keys() & set(judged.offer.headlines)
+            or (judged.cut_again and judged.problems)
+        ):
             result.repairs = 1
             found = (
                 [judged]
@@ -1293,6 +1416,7 @@ __all__ = [
     "drawable_document",
     "offers",
     "price_value",
+    "still_stands",
     "style_tool",
     "write_style_texts",
 ]

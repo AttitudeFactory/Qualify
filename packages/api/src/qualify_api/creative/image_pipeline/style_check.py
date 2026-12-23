@@ -24,6 +24,11 @@ lists let some through. The work is split so that no answer of a model can appro
 5. **An amount limits the whole sentence it is in**: «Te lo armamos por $40.000» does not prove «Te
    lo armamos». Only what the model calls the product or an amount may leave one out, and only the
    product's own stored price (`PRICE`).
+6. **A tip loses nothing when another text of the same piece says the rest** (`_said_beside`): the
+   title «Cámbiale el agua a tu perro» stands beside a text that says «varias veces al día». Whose
+   it is («de tu moto») and the weather («con este calor») may be missing (`_aside`). Only
+   for a clause that offers nothing (`_offers`): prices, promises, services, places, opening
+   hours, payment, health and allergens keep every condition in the same sentence.
 
 6. **A product is called by its whole name** (`cut_name`): «Cadena de oro» is not «Cadena de oro 18k
    laminada», whatever the description says. What several products begin with, or the business says
@@ -49,6 +54,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
@@ -318,14 +324,20 @@ def _at(words: Sequence[str], phrase: Sequence[str]) -> int:
     return next((i for i in range(len(words) - n + 1) if list(words[i : i + n]) == [*phrase]), -1)
 
 
+_HOW = frozenset("a al en con para por de del desde hasta".split())
+
+
 def _denials(words: Sequence[str], first: int, last: int) -> int:
     """How many times `words` denies what goes from `first` to `last`. «sin» and «ni» deny only
-    what follows them; «no» also what goes before («el traslado no está incluido»)."""
+    what follows them, like the «no» of a contrast («temprano, no al mediodía»); any other «no» also
+    what goes before («el traslado no está incluido»)."""
     count, open_ = 0, False
     for i, word in enumerate(words):
         if i < first and word in ("con", "pero", "si"):  # «sin azúcar, con miel»
             count, open_ = 0, False
         if word not in _DENIALS or (i > last and word in ("sin", "ni")):
+            continue
+        if i > last and word == "no" and words[i - 1] == "," and {*words[i + 1 : i + 2]} & _HOW:
             continue
         if word == "ni" and open_:
             continue  # «sin azúcar ni gluten» is one denial
@@ -365,8 +377,9 @@ def _implied(key: str, value: str) -> set[str]:
 class _Said:
     """A clause of the owner's: its words, what its field implies, the clauses after it that limit
     it, and the whole datum. `about` is the clause without the product's own price, and `charge` any
-    other amount of money it names: a condition of everything the clause says."""
+    other amount of money it names: a condition of everything the clause says. `key`: its field."""
 
+    key: str
     words: list[str]
     implied: set[str]
     limits: list[str]
@@ -391,7 +404,7 @@ def _evidence(data: Mapping[str, Any]) -> list[_Said]:
                 after = takewhile(lambda c: _limits_before(c, prices), clauses[i + 1 :])
                 limits = [w for c in after for w in c]
                 own = _own_price(words, prices)
-                out.append(_Said(words, implied, limits, str(text), *own))
+                out.append(_Said(key, words, implied, limits, str(text), *own))
     return out
 
 
@@ -473,9 +486,10 @@ def _limits_before(clause: Sequence[str], prices: set[Decimal]) -> bool:
 def _proves(clause: Sequence[str], implied: set[str], claim: _Claim) -> bool:
     stems = [_stem(w) for w in clause]
     places = []
-    for stem in claim.needed:
-        if stem in stems:
-            places.append(stems.index(stem))
+    for stem, word in claim.needed.items():
+        asked = _stem(claim.verbs.get(word, word))
+        if stem in stems or asked in stems:
+            places.append(stems.index(stem if stem in stems else asked))
         elif stem == "inclu" and any(
             w == "con" and n in claim.needed for w, n in zip(clause, stems[1:], strict=False)
         ):
@@ -491,7 +505,11 @@ def _proves(clause: Sequence[str], implied: set[str], claim: _Claim) -> bool:
 class _Claim:
     """Something a text states, with what its sentence adds to it."""
 
-    def __init__(self, phrase: str, text: Sequence[str]) -> None:
+    def __init__(
+        self, phrase: str, text: Sequence[str], verbs: Mapping[str, str] | None = None
+    ) -> None:
+        #: a verb of the text with its pronoun -> without it, as the owner may have written it
+        self.verbs = verbs or {}
         said = tokens(phrase)
         at = _at(text, said) if said else -1
         if at < 0:  # not words of the text: the whole of it must be proven
@@ -513,10 +531,24 @@ def _pairs(words: Sequence[str]) -> set[tuple[str, str]]:
     return {(n, m) for n, m in both if n[0].isdigit() and m.isalpha()}
 
 
-def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
-    """The owner's datum with a clause that says what `claim`, words of `text`, states."""
+#: «Encárgala», «pídelos»: the accent on the verb is what tells them from «canela» or «tamales».
+_WITH_PRONOUN = re.compile(r"\b(\w*[áéíóú][^\Waeiouáéíóú]+[aei]*[ae])l[aeo]s?\b", re.IGNORECASE)
+
+
+def _verbs(text: str) -> dict[str, str]:
+    """Each order of a text with its pronoun («encargala») -> the verb alone («encarga»)."""
+    found = _WITH_PRONOUN.finditer(unicodedata.normalize("NFC", text))
+    said = {normalise(m[0]): normalise(m[1]) for m in found}
+    # «cámbialo» and «devuélvelo» are not «cambia de color» nor «devuelve el brillo»
+    return {whole: verb for whole, verb in said.items() if not _GIVES_BACK.fullmatch(whole)}
+
+
+def proof(claim: str, text: str, data: Mapping[str, Any], beside: Sequence[str] = ()) -> str | None:
+    """The owner's datum with a clause that says what `claim`, words of `text`, states. `beside`:
+    the other texts that the piece draws, where the rest of a tip may be."""
     names = names_of(data)
     nouns = _nouns(names)
+    verbs = _verbs(text)
     claim, text = _one(claim), _one(text)
     said, rest = tokens(claim), masked(text, names)
     for name in names:  # «2 dólares» of «Combo 2 dólares»: only how the product is called
@@ -531,14 +563,58 @@ def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
         found = [proof(" ".join(p), text, ways) for p in parts]
         if all(found):
             return " · ".join(dict.fromkeys(datum for datum in found if datum))
-    one = _Claim(" ".join(words), rest)
+    one = _Claim(" ".join(words), rest, verbs)
     if not one.needed:
         return None
     called = [names[0]] if nouns.keys() >= one.needed.keys() and not one.denied else []
     one.needed = {stem: w for stem, w in one.needed.items() if stem not in nouns}
     kept = {_stem(w) for w in one.words} | {_stem(w) for name in names for w in tokens(name)}
-    whole = (s.datum for s in _support(one, data) if not _dropped(s, one.needed.keys()) - kept)
-    return next(iter(called or whole), None)
+    for said_it in () if called else _support(one, data):
+        claimed = {*one.needed, *(_stem(verbs.get(w, w)) for w in one.needed.values())}
+        missing = _dropped(said_it, claimed) - kept
+        if missing and not _offers(said_it):
+            missing -= _aside(said_it) | _said_beside(said_it, beside)
+        if not missing:
+            return said_it.datum
+    return next(iter(called), None)
+
+
+#: Where the owner writes advice, or what a product is.
+_ADVICE = frozenset({"lo_que_escribio_el_dueno", "descripcion_del_producto"})
+
+
+def _offers(said: _Said) -> bool:
+    """Whether a clause of the owner's is about something that a customer could hold the business
+    to, or that could harm them: then no other text may carry what one leaves out. In doubt, yes."""
+    words = [*said.words, *said.limits]
+    return (
+        said.key not in _ADVICE
+        or bool(said.charge)
+        or bool(_promised(words))
+        or bool(_DOUBTS.intersection(words) - {"antes", "desde"})
+        or any(map(_OFFERED.fullmatch, words))
+        or bool(claims_in(" ".join(words)).types & {"times", "hours"})
+    )
+
+
+def _aside(said: _Said) -> set[str]:
+    """The stems of a tip that take nothing from it when they are left out: whose thing it is
+    («de tu moto», «a tu perro») and the weather of the day («con este calor»)."""
+    found = _ASIDE.finditer(" ".join(said.words))
+    return {stem for m in found for stem in _needed(tokens(m[0]))}
+
+
+def _said_beside(said: _Said, beside: Iterable[str]) -> set[str]:
+    """The stems that the other texts of the piece say of a clause of the owner's. A text counts
+    only when all it says is there, with the same numbers and denials: «bebidas frías» does not
+    say the rest of «con las llantas frías», nor «al mediodía» that of «no al mediodía»."""
+    found: set[str] = set()
+    for sentence in (words for text in beside for words in _clauses(text)):
+        claim = _Claim(" ".join(sentence), sentence)
+        if claim.needed and claim.numbers <= _pairs(said.words):
+            if _proves(said.words, set(), claim):
+                found |= claim.needed.keys()
+    return found
 
 
 def _dropped(said: _Said, claimed: Iterable[str]) -> set[str]:
@@ -829,7 +905,6 @@ _WE_DO = r"(?!esperamos$)\w{2,}(?:amos|emos|imos)|damos"
 #: Paying later, returns, health, ingredients and origin, backing, availability and effects.
 _SERIOUS = (
     r"pague[ns]?|fia(?:d[oa]s?|r|mos)?"
-    r"|cambi(?:a|ar|e|en)l[aeo]s?"
     r"|colon|piel|pieles|celiac\w*|alergi\w*|alergen\w*|hipoalergenic\w*"
     r"|gluten|lactosa|mani|manies|pur[oa]s?|granjas?"
     r"|respald\w*|certific\w*|vendid[oa]s?|disponib\w*|recib\w*"
@@ -838,7 +913,25 @@ _SERIOUS = (
 #: «Paga como quieras» only invites; «paga después» does not.
 _PAY = re.compile(r"pag(?:a|as|an|ar|ando|al[aeo]s?|arl[aeo]s?|o|os)")
 _LATER = frozenset("despues luego cuando manana tarde al contra menos mitad".split())
-_STATES = re.compile(rf"{_PLACE}|{_DEADLINE}|{_RESULT}|{_SERIOUS}|{_WE_DO}")
+#: «Cámbialo si no te queda»: said to a customer it is a return, but not in an owner's tip.
+_SWAP = r"cambi(?:a|ar|e|en)l[aeo]s?"
+_GIVES_BACK = re.compile(rf"{_SWAP}|{_PROMISE.pattern}|{_PAY.pattern}")
+_STATES = re.compile(rf"{_PLACE}|{_DEADLINE}|{_RESULT}|{_SERIOUS}|{_SWAP}|{_WE_DO}")
+#: What makes a clause of the owner's an offer, or something that could harm (`_offers`).
+_OFFERED = re.compile(
+    rf"{_PLACE}|{_SERIOUS}|{_WE_DO}|{_PAY.pattern}|compr\w*|pedidos?|encarg\w*|clientes?"
+    r"|vende\w*|venta|precios?|reserv\w*|aplica\w*|valid[ao]s?|sujet[ao]s?|condicion\w*"
+    r"|ingredientes?|contiene\w*|tox\w*|venen\w*|dosis|pastillas?|tabletas?|gotas"
+    r"|embaraz\w*|bebes?|ninos?|peligr\w*|quemad\w*|riesgos?"
+)
+_ASIDE = re.compile(
+    r"\b(?:de|a) tus? \w+|\bcon est[aeo]s? (?:calor\w*|frio\w*|clima|lluvias?|sol|sequia|humedad)\b"
+)
+#: «Ponla al centro de la mesa» is not in the centre of any city.
+_ON_THE_TABLE = re.compile(
+    r"\bcentro de (?:la |tu |su )?mesa\b"
+    r"|(?<=\bpon)(?:er|l[aeo]s?|erl[aeo]s?)? (?:al|en el) centro\b(?! comercial| de)"
+)
 _NUMBERS = (WRITTEN - {"un", "uno", "una"}) | {"cientos", "miles", "docena", "docenas"}
 #: «sin» is about the product («sin azúcar») unless it is about how one feels.
 _MOODS = frozenset(
@@ -853,7 +946,7 @@ def states_something(phrase: str, text: str, names: Iterable[str] = ()) -> bool:
     """Whether a `phrase` of `text`, an invitation for the model, carries a promise, a number, a
     place, a time limit, a result or something the business does."""
     names = list(names)
-    words = masked(phrase, names)
+    words = masked(_ON_THE_TABLE.sub(" ", _one(phrase)), names)
     without = [b for a, b in zip(words, words[1:], strict=False) if a == "sin"]
     called = {w for name in names for w in tokens(name)}
     return bool(
@@ -998,15 +1091,27 @@ def check_texts(
     return CheckResult(verdicts, None, budget.spent_usd - before)
 
 
+#: What only says what the publication is: the label of an idea, alone in its text.
+_LABELS = frozenset({"consejo", "consejos", "idea", "ideas"})
+
+
 def judge(
-    text: str, listed: Sequence[Any], data: Mapping[str, Any], *, drawn: bool = True
+    text: str,
+    listed: Sequence[Any],
+    data: Mapping[str, Any],
+    *,
+    drawn: bool = True,
+    beside: Sequence[str] = (),
 ) -> TextVerdict:
     """The verdict on a text from the phrases the model `listed`, each `{"frase", "tipo"}`; one
-    without its kind is a claim. Free: it asks nothing."""
+    without its kind is a claim. Free: it asks nothing. `beside`: the other texts the piece draws
+    (`proof`); whoever takes one of them out has to judge the rest again."""
     names = names_of(data)
     products = [c for n in _listed(data.get("productos")) if (c := clean_name(n))]
     if not listed:
         return TextVerdict(False, why=(f"the check read nothing in «{text[:80]}»",))
+    if [w for w in tokens(_one(text)) if w.isalnum()] in [[label] for label in _LABELS]:
+        return TextVerdict(True)
     text, phrases = _without_to_go(text, _phrases(listed), data)
     seen, promised = seen_by_rules(text, names), promises(text, names)
     stated = _claimed(text, phrases, names, drawn=drawn)
@@ -1034,7 +1139,7 @@ def judge(
             return inside[0]
         # what the rules see in a line («vegano») is said by the same products
         shared = (name for line, name in lines if said and _at(line, said) >= 0)
-        return proof(claim, text, known(said)) or next(shared, None)
+        return proof(claim, text, known(said), beside) or next(shared, None)
 
     read = {" ".join(tokens(_one(claim))) for claim, _ in stated}
     claims = (

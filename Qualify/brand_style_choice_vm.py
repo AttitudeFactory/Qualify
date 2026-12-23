@@ -243,6 +243,10 @@ DONE_TITLE: Final = "Listo, este es tu estilo"
 DONE_TEXT: Final = "Tus imágenes nuevas saldrán con este estilo. Las que ya creaste no cambian."
 CREATE: Final = "Crear publicación"
 KEEP_CREATING: Final = "Seguir con tu publicación"
+#: m-25195547: who came from the month's card in «Tu semana»
+WEEK_ROUTE: Final = "/planner"
+WEEK_LABEL: Final = "Tu semana"
+BACK_TO_WEEK: Final = "Volver a tu semana"
 
 #: The card in «Tu marca»: kind -> (text, button, whether the button is soft).
 CARDS: Final[Mapping[str, tuple[str, str, bool]]] = {
@@ -270,7 +274,7 @@ CARDS: Final[Mapping[str, tuple[str, str, bool]]] = {
 CREATE_NOTICES: Final[Mapping[str, tuple[str, str]]] = {
     NO_LOGO: (LOGO_TEXT, UPLOAD_LOGO),
     NO_PHOTO: CARDS[NO_PHOTO][:2],
-    START: CARDS[START][:2],
+    START: (CARDS[START][0], "Ver cómo se vería"),
     PREPARING: ("Estamos preparando opciones para tu marca. Puedes seguir creando.", ""),
     OPTIONS: ("Elige cómo se verá tu marca antes de crear.", "Elegir mi estilo"),
 }
@@ -589,6 +593,8 @@ def back_label(return_to: str) -> str:
     """The way back says where it leads (N7)."""
     if return_to in ("", BRAND_ROUTE):
         return "Tu marca"
+    if return_to == WEEK_ROUTE:
+        return WEEK_LABEL
     return "Inicio" if return_to == HOME_ROUTE else return_label_for(return_to)
 
 
