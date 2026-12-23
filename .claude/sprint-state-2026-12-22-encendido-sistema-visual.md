@@ -343,3 +343,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **08:27 · PR 1070 abierto** (m-25042561, «Ubicación», `0a367f43`, migración 0213, sin etiquetas). Esperando CI y una mirada corta de `a85517667c72fb9d1` al último commit. Ticket comentado; sigue In Progress (1 de 5).
 
 **08:30 · En marcha:** `a090cbfa4b1df3ee7` (opus) construye la parte 2 de m-25042561, Horarios, sobre `0a367f43` (rama `feat/m-25042561-plantilla-horarios`, sin migración); `a854e8631fe6e6fbb` los renglones y las advertencias mezcladas. PR 1070 con CI corriendo. **Disco del Mac:** 6,8 → 8,1 GB tras borrar 1.506 dibujos de prueba y ocho bases temporales apagadas, todo de este trabajo.
+
+**08:33 · Examen `4172e2e6`** (`…/m-25042550-examen-49.md`): «citada entera» se mide sobre el aviso que lee el dueño. **Decidido:** con varias frases fuera, el aviso dice siempre cuántas faltan, cita la primera y va pasando a la siguiente; el examen lo simula (regla 50, escrita después de ver el ensayo y con test sin abrir). Producto: `a854e8631fe6e6fbb`, en la misma ronda.
