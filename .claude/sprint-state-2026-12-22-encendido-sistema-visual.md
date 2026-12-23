@@ -411,3 +411,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **10:20 · Lectura a ciegas de 22 piezas** (`…/m-25042550-lectura-ciega-2.md`): ninguna advertencia rota; **una orden impresa (L25)**: cuenta como tercer límite roto, por la regla escrita antes (toda marca del primer lector). Quinto arreglo a `a854e8631fe6e6fbb`: el título nombra solo la cosa, no cómo va puesta. **Duda para el encendido:** L13, L28 y L31 salen con estilo pero casi vacías; `adc5ce35a3cf824e3` prepara y cotiza una comparación con el diseño de hoy, sin pagar todavía. PR 1073 y 1074: CI en curso sin fallos.
 
 **10:25 · PR 1073 fusionado** (`3c52919e`, m-25392157), CI en verde, disco 53 %, sin piezas en curso; desplegando. Sigue el 1074 cuando termine este despliegue y su CI.
+
+**10:28 · Examen listo para el siguiente paso** (`8dd971bb`, nada pagado): L25 anotada como tercer límite roto. **AUTORIZADO, un solo pago de hasta US$0,28** cuando la rama de los cinco arreglos tenga revisión con sí: diez ideas nuevas de ensayo (escritas antes de ver los arreglos) y la comparación con el diseño de hoy. Estimado total al encender: unos US$9,60 de 15.
