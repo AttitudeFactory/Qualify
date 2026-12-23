@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -631,6 +632,65 @@ def test_the_reaper_leaves_a_clip_that_finished_while_it_waited(
     assert _ledger_of(tenant) == before
 
 
+@pytest.mark.parametrize("path", ["give_back", "reaper", "waiting_clip"])
+def test_a_clip_held_for_its_give_backs_can_still_be_referenced(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """A settling child holds its own row, then inserts its Clip's pipeline run, whose FK
+    check takes `FOR KEY SHARE` on the Clip. That must be granted while the Clip is held:
+    the holder waits next for the child's row, so `FOR UPDATE` deadlocked the two."""
+    from qualify_api.creative import creations, dispatch
+
+    world = _made(monkeypatch)
+    tenant, made = world["tenant"], world["made"]
+    referenced: list[UUID] = []
+
+    def reference_the_clip() -> None:
+        with tenant_session(tenant, independent=True) as other:
+            other.execute(text("SET LOCAL lock_timeout = '2s'"))
+            referenced.append(
+                other.scalar(
+                    text("SELECT id FROM content_drafts WHERE id = :c FOR KEY SHARE"),
+                    {"c": made.clip_id},
+                )
+            )
+
+    def then_reference(real: Callable[..., int]) -> Callable[..., int]:
+        def wrapper(*args: Any, **kwargs: Any) -> int:
+            turned = real(*args, **kwargs)
+            reference_the_clip()
+            return turned
+
+        return wrapper
+
+    if path == "give_back":
+        with tenant_session(tenant) as session:
+            creations.refund_clip_previews_in_session(session, made.clip_id, "x", ai_parts=True)
+            reference_the_clip()
+    elif path == "reaper":
+        _make_stale(tenant, made.clip_id)
+        # this refund runs before the give-back helper: only the reaper's own lock is held
+        monkeypatch.setattr(
+            dispatch, "refund_in_session", then_reference(dispatch.refund_in_session)
+        )
+        assert reap_stale_drafts(tenant_id=tenant) == 1
+    else:
+        monkeypatch.setattr(
+            creations,
+            "refund_clip_previews_in_session",
+            then_reference(creations.refund_clip_previews_in_session),
+        )
+        world["content"]._fail_waiting_clip(  # noqa: SLF001
+            tenant,
+            world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id),
+            reason=ca.AVATAR_BLOCK_FAILED,
+            detail=ca.AVATAR_BLOCK_FAILED_TEXT,
+            stop_children=True,
+        )
+
+    assert referenced == [made.clip_id]
+
+
 # -- a Clip that had already delivered a version (m-25389799) -----------------------------
 
 
@@ -861,8 +921,9 @@ def test_a_part_stopped_while_made_again_gives_back_the_new_attempt_only(
 def test_a_part_whose_new_attempt_did_not_come_out_gets_it_back_with_the_clip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The run that did not come out wrote a `failed` version at its revision and, say,
-    died before its refund: that revision was never delivered."""
+    """A part left `failed` at its new revision, its attempt still charged: that revision
+    can no longer be delivered. (A remake that fails in production keeps the previous
+    version and ends `generated`; its own run gives the attempt back.)"""
     world = _remaking_a_delivered_part(monkeypatch)
     tenant, made, content = world["tenant"], world["made"], world["content"]
     part = world["part"]

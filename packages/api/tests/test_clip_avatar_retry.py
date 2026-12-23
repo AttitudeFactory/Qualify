@@ -419,6 +419,25 @@ def test_the_clip_fails_72_hours_after_the_latest_failure_and_gives_back_its_cre
     assert all(b.actions == () for b in wait.blocks) and not wait.needs_attention
 
 
+def test_a_failing_72_hours_write_is_tried_again_not_a_provider_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The failure and its give-backs are one write: a database error there leaves the run
+    for another try, never a Clip failed as `provider_error`."""
+    from qualify_api.creative.queue_dispatch import CheckpointError
+
+    world, made = _failed_world()
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(world.content, "_fail_waiting_clip", broken)
+    world.clock.now = T0 + timedelta(hours=72)
+    with pytest.raises(CheckpointError):
+        world.run(made.clip_id)
+    assert world.repo.drafts[made.clip_id].status == DRAFTING
+
+
 def test_the_72_hours_run_from_the_latest_failure() -> None:
     world = World()
     made = world.create(_at(_presenter(), 0), _at(_presenter(script="Hola."), 1))

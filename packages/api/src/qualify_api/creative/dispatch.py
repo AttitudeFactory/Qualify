@@ -221,7 +221,8 @@ def reap_stale_drafts(
         if clips:
             # the lock order of `_fail_waiting_clip`: the Clip's row first, then its
             # children's (a stale child is written by the flush below). Read again under
-            # the lock: a Clip that finished (or stirred) meanwhile is left alone
+            # the lock: a Clip that finished (or stirred) meanwhile is left alone.
+            # `FOR NO KEY UPDATE`: a settling child can still reference its Clip
             held = set(
                 session.scalars(
                     select(ContentDraft.id)
@@ -230,7 +231,7 @@ def reap_stale_drafts(
                         ContentDraft.status == DRAFTING,
                         ContentDraft.updated_at < cutoff,
                     )
-                    .with_for_update()
+                    .with_for_update(key_share=True)
                 )
             )
             stale = [draft for draft in stale if draft.id not in clips or draft.id in held]

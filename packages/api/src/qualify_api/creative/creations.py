@@ -1075,9 +1075,13 @@ def refund_clip_previews_in_session(
     still `drafting`: it can still deliver, and its own run refunds it if it does not.
     Never an approval charge (`videos > 0`). The Clip's row is locked here (a no-op for a
     caller that already holds it) and then its children's: parent, then children, so the
-    revision given back is the current one. Returns how many rows turned; a second call
+    revision given back is the current one. The Clip's lock is `FOR NO KEY UPDATE`: a
+    settling child holds its own row and then inserts its Clip's pipeline run, whose FK
+    check `FOR UPDATE` would block — a deadlock. Returns how many rows turned; a second call
     turns none."""
-    session.execute(text("SELECT id FROM content_drafts WHERE id = :d FOR UPDATE"), {"d": clip_id})
+    session.execute(
+        text("SELECT id FROM content_drafts WHERE id = :d FOR NO KEY UPDATE"), {"d": clip_id}
+    )
     session.execute(
         text("SELECT id FROM content_drafts WHERE parent_draft_id = :d FOR UPDATE"), {"d": clip_id}
     )

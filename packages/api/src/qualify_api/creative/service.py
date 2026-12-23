@@ -3541,9 +3541,15 @@ class ContentService:
             now=self._clip_avatar_clock(),
         )
         if isinstance(verdict, PlanExpired):
-            self._fail_waiting_clip(
-                tenant_id, draft, reason=AVATAR_BLOCK_FAILED, detail=AVATAR_BLOCK_FAILED_TEXT
-            )
+            try:
+                self._fail_waiting_clip(
+                    tenant_id, draft, reason=AVATAR_BLOCK_FAILED, detail=AVATAR_BLOCK_FAILED_TEXT
+                )
+            except CheckpointError:
+                raise
+            except Exception as exc:
+                # the failure and its give-backs are ONE write: rolled back together
+                raise CheckpointError("the Clip's failure and its give-backs") from exc
             logger.info("clip %s: its owner chose nothing for a failed avatar; failed", draft.id)
             return None
         if isinstance(verdict, PlanReady):
@@ -3904,10 +3910,12 @@ class ContentService:
             with tenant_unit_of_work(tenant_id) as session:
                 if run is not None:
                     PipelineStore().fence(session, run)
+                # NO KEY: a settling child must still be able to reference its Clip
+                # (`refund_clip_previews_in_session`)
                 row = session.execute(
                     text("""
                     SELECT status, revision, brief_id FROM content_drafts
-                    WHERE id = :d FOR UPDATE
+                    WHERE id = :d FOR NO KEY UPDATE
                 """),
                     {"d": draft.id},
                 ).first()
