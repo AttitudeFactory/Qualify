@@ -420,13 +420,13 @@ ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
   en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
   pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
   `name_too_long`, `name_has_symbol`, `name_has_link`, `name_not_a_title`, `does_not_fit`,
-  `warning_left_out`, `nothing_to_tell`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
+  `warning_left_out`, `nothing_to_tell`, `name_and_warning`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
   `render_failed`, `failed` o `switched_off` (adenda del paso 3). Dos casos no son del estilo: con el
   servicio de render caído la pieza espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
   hoy no vuelve al estilo en otra pasada.
 - **Si el dueño pide otra versión de una pieza que tiene el estilo y el estilo falla, la que ve se
-  queda** y se le devuelve la creación: nunca la reemplaza la pieza de hoy. El dueño lee que esa vez no
-  se pudo usar el estilo, o que todavía no hay un diseño para esa publicación; el código queda en
+  queda** y se le devuelve la creación: nunca la reemplaza la pieza de hoy. El dueño lee que esa vez no se pudo usar el estilo o, cuando volver a intentarlo terminaría igual, por qué (no hay un diseño,
+  la advertencia no cabe, no hay nada para contar o falta un archivo); el código queda en
   `piece_versions.failure_reason` (`brand_style:…`) de la versión que no salió, con su gasto. Una pieza
   que no tenía el estilo sigue con la de hoy.
 - **Dinero:** el estilo gasta como máximo US$0,12 dentro de los US$0,25 de la capa, y lo que gastó se
@@ -489,7 +489,8 @@ lo que sigue es *(nuestro)*.
 - **Dos motivos que son de las palabras del dueño:** la advertencia no cabe entera en ninguna receta
   (`warning_left_out`), o nada de lo que escribió es para un cliente (`nothing_to_tell`). Cada uno tiene
   su aviso y, como otra versión terminaría igual, ninguno invita a intentarlo de nuevo. Si los modelos no
-  pudieron etiquetar sus frases, sí se invita.
+  pudieron etiquetar sus frases, sí se invita. Aparte, si el nombre del producto habla de lo mismo
+  que su advertencia y no caben juntos (`name_and_warning`), se pide acortarla o cambiar el nombre.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
   y el panel del Planificador lo dicen con un solo paso siguiente. Tienen frase propia los motivos
   que el dueño puede resolver (no hay diseño, el precio o los datos no caben, falta el logo, el
