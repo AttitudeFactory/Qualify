@@ -317,6 +317,9 @@ def _stem(word: str) -> str:
     word = "inclu" if word.startswith("inclu") else count_and_unit(word)
     if not word.isalpha():
         return word
+    # the plural of -z is -ces, so both are one: «nuez», «nueces»
+    if len(word) >= 3 and word.endswith("z"):
+        return f"{word[:-1]}c"
     for ending in ("es", "as", "os", "a", "e", "o", "s"):
         if word.endswith(ending) and len(word) - len(ending) >= 3:
             return word[: -len(ending)]

@@ -24,7 +24,9 @@ apart. So:
    has them («Pan sin gluten», «Puede contener trazas de gluten»). A piece that says any of them
    has the warning whole; with no room for it, the text goes without them, and when it is the
    product's name that has them, today's design draws the product. A warning that touches nothing
-   the piece says («Mantener lejos de los niños») is not required.
+   the piece says («Mantener lejos de los niños») is not required. Words do not see a synonym («Sin
+   lácteos», of «puede contener leche»), so a piece that denies anything («sin», «libre de», «no
+   contiene», «0 %»), its product's name included, needs every warning of the product the same way.
 
 A unit that needs the one before («Si no, …») is one with it: it is enough that one model says so.
 Of an order to us, only the words that both models copied from it («diga que abrimos hoy») may be
@@ -33,6 +35,7 @@ said, and they pass the proofs of any other text.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -55,6 +58,10 @@ _WARNS_OF = frozenset({WARNING, UNLABELLED["tipo"]})
 _ARTICLES = frozenset("el la los las un una unos unas mi mis tu tus su sus".split())
 #: what may join the words of a title without saying more
 _JOINERS = _ARTICLES | {"y", "e", "de", "del"}
+#: how a text says that something is not there, over its tokens
+_DENIES = re.compile(
+    r"\b(?:sin|libres? de|no (?:contienen?|llevan?|tienen?)|cero)\b|(?<![\w.,])0(?:[.,]0+)? %"
+)
 
 UNREAD = "the owner's sentences were not labelled by both models"
 _NOTHING = "nothing of what the owner wrote is for a customer to read"
@@ -67,6 +74,10 @@ _WARNED = (
     "it uses words of a warning about the product that the piece does not have whole: say it "
     "without them"
 )
+_DENIED = (
+    "it says that something is not there, and the product has a warning that the piece does not "
+    "have whole: say it without that"
+)
 _ONLY_FOR_US = "it says something that the owner did not write for a customer to read"
 _NOT_WHOLE = "it says in part, or in other words, what the owner asks to say: write it as they do"
 
@@ -74,6 +85,10 @@ _NOT_WHOLE = "it says in part, or in other words, what the owner asks to say: wr
 def _words(text: str) -> list[str]:
     """Every word of a text, none left out: «no» and «con» count."""
     return [w for w in tokens(text.replace("|", " ")) if w[0].isalnum()]
+
+
+def _denies(text: str) -> bool:
+    return bool(_DENIES.search(" ".join(tokens(text.replace("|", " ")))))
 
 
 def _at(there: Sequence[str], said: Sequence[str]) -> bool:
@@ -199,16 +214,18 @@ class Reading:
 
     def warnings_beside(self, texts: Iterable[str], piece: Iterable[str]) -> tuple[int, ...]:
         """The groups of the product's warnings that some texts need beside them: they use words of
-        one that is not whole in the piece. One that is copied may need another («trazas de nuez»,
-        «trazas de soya»)."""
+        one that is not whole in the piece, or deny something, and then every one of them. One that
+        is copied may need another («trazas de nuez», «trazas de soya»)."""
+        texts = list(texts)
         told, said = self._told(piece), {w for text in texts for w in stated_words(text)}
+        denied = any(map(_denies, texts))
         out: set[int] = set()
         while True:
             more = {
                 i
                 for i, g in enumerate(self.groups)
                 if i not in out and g.warns and not g.typed and _same(g.text) not in told
-                if said & stated_words(g.text)
+                if denied or said & stated_words(g.text)
             }
             if not more:
                 return tuple(sorted(out))
@@ -239,6 +256,11 @@ class Reading:
             warned = (g for g in self.groups if g.warns and _same(g.text) not in told)
             if any(stated_words(text) & stated_words(g.text) for g in warned):
                 out[slot] = _WARNED
+                continue
+            if _denies(text) and any(
+                g.warns and not g.typed and _same(g.text) not in told for g in self.groups
+            ):
+                out[slot] = _DENIED
                 continue
             if self.is_copy(text):
                 out[slot] = ""

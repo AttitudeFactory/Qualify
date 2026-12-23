@@ -223,7 +223,7 @@ def test_when_the_check_fails_a_name_that_a_warning_touches_is_not_drawn() -> No
     result, _ = _run(request, piece, check=RuntimeError("down"), labels=lambda *_: WARNS)
     assert result.recipe is None and result.check_failed
     # with a warning about something else, it is
-    request, piece = _sold("Pan sin gluten", "Mantener lejos de los niños.")
+    request, piece = _sold("Pan de arroz", "Mantener lejos de los niños.")
     result, _ = _run(request, piece, check=RuntimeError("down"), labels=lambda *_: WARNS)
     assert result.safe_title
 
@@ -259,7 +259,7 @@ def test_the_warning_of_the_name_goes_first() -> None:
         f"No laves la lana en caliente, {'porque se encoge y ya no vuelve a su tamaño ' * 2}nunca."
     )
     request, piece = _sold(
-        "Pan sin gluten", f"Con bolsa de lana. {TRACES} {wool}", kicker="Con bolsa de lana"
+        "Pan de gluten", f"Con bolsa de lana. {TRACES} {wool}", kicker="Con bolsa de lana"
     )
     result, _ = _run(request, piece, labels=_says(trazas=WARNS, caliente=WARNS))
     assert result.content["product"]["description"] == TRACES, result.fallback_reason
@@ -294,9 +294,9 @@ def test_two_warnings_with_the_same_words_go_together() -> None:
 
 
 def test_a_warning_added_to_the_description_is_looked_at_again() -> None:
-    before, piece = _sold("Pan sin gluten", "Hecho en casa.", description="Hecho en casa.")
+    before, piece = _sold("Pan de gluten", "Hecho en casa.", description="Hecho en casa.")
     result, _ = _run(before, piece)
     kept = (result.written, result.phrases, data_behind(before), result.labels)
     for added, stands in ((TRACES, False), ("Mantener lejos de los niños.", True)):
-        now, _ = _sold("Pan sin gluten", f"Hecho en casa. {added}")
+        now, _ = _sold("Pan de gluten", f"Hecho en casa. {added}")
         assert (refilled(now, "product_hero", *kept) is not None) is stands, added

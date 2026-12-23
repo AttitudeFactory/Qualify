@@ -49,6 +49,15 @@ _CLOSED = re.compile(r"[.!?…][\"»”)]*$")
 #: what the template reads as markup. «<5 °C» is a measure: without its sign it would say something
 #: else, so it stays, and no text with it is printed
 _MARKUP = re.compile(r"[<>](?!\s*\d)|[\[\]{}|]|\*\*|__")
+#: A tag of a web page, which goes whole: its name is not a word of the owner's. Only these names,
+#: so that «<No dejes la vela sola>» keeps its words.
+_TAG = re.compile(
+    r"</?(?:a|b|i|u|s|p|br|hr|em|li|ol|ul|h[1-6]|div|img|big|sub|sup|font|mark|span|small|strong)"
+    r"(?:\s+[\w-]+\s*=\s*(?:\"[^\"<>]*\"|'[^'<>]*'|[^\s\"'<>]+))*\s*/?>",
+    re.IGNORECASE,
+)
+#: the tags that part two words
+_BREAKS = re.compile(r"</?(?:br|hr|p|li|ol|ul|div|h[1-6])\b", re.IGNORECASE)
 #: «Te esperamos <3»
 _HEART = re.compile(r"\s*<3+(?=\s*(?:$|[.!?…)](?!\d)))")
 
@@ -62,9 +71,13 @@ class Unit:
     typed: bool
 
 
+def without_tags(text: str) -> str:
+    return _TAG.sub(lambda tag: " " if _BREAKS.match(tag[0]) else "", text)
+
+
 def without_markup(line: str) -> str:
     """A line without the signs that nothing drawn can have."""
-    return " ".join(_MARKUP.sub(" ", _HEART.sub("", line)).split())
+    return " ".join(_MARKUP.sub(" ", _HEART.sub("", without_tags(line))).split())
 
 
 def _sentences(line: str) -> list[str]:
@@ -181,4 +194,5 @@ __all__ = [
     "units_of",
     "units_schema",
     "without_markup",
+    "without_tags",
 ]

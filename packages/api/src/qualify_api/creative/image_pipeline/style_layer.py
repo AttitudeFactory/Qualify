@@ -181,6 +181,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     units_of,
     units_schema,
     without_markup,
+    without_tags,
 )
 from qualify_api.creative.image_pipeline.style_units import Reading, read_units
 
@@ -340,7 +341,7 @@ def _variant_id(style: ActiveStyle, recipe: str) -> str:
 
 def _plain(text: str) -> str:
     """A saved datum without the characters the template reads as markup."""
-    return " ".join(re.sub(r"[<>\[\]|]|\*\*|__", " ", text).split())
+    return " ".join(re.sub(r"[<>\[\]|]|\*\*|__", " ", without_tags(text)).split())
 
 
 def _fact(request: StyleLayerRequest, slot: Slot) -> Any:
