@@ -228,6 +228,7 @@ from .creative_provider import (
     voice_options,
 )
 from .creative_vm import (
+    ANOTHER_VERSION_TITLE,
     APPROVE_VERSION_LABEL,
     AUDIENCE_NONE,
     AUDIENCE_SUMMARY_LABEL,
@@ -247,6 +248,7 @@ from .creative_vm import (
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
     SHORT_ADVICE_SIMPLER,
+    TO_APPROVE_TITLE,
     VIDEO_DRAFT,
     VIDEO_TOO_LONG,
     VIDEO_TYPE_LABELS,
@@ -1559,6 +1561,11 @@ async def _mint_sound_srcs(
 
 #: The foot's primary on the result; the notices of that step name it.
 REVIEW_LABEL = "Revisar y aprobar"
+
+
+def _on_create(notice: str) -> str:
+    """A notice of the piece, in the words of the last step of «Crear»."""
+    return before_the_review(notice, REVIEW_LABEL, ANOTHER_VERSION_TITLE, TO_APPROVE_TITLE)
 
 
 class CreativeState(StyleGate, rx.State):
@@ -3663,13 +3670,13 @@ class CreativeState(StyleGate, rx.State):
     def gen_notices(self) -> list[str]:
         """The warnings of the piece as this screen says them: it has no button to change it."""
         warnings = self.gen_draft.warnings if self.gen_draft is not None else ()
-        return [before_the_review(warning, REVIEW_LABEL) for warning in warnings]
+        return [_on_create(warning) for warning in warnings]
 
     @rx.var
     def gen_note(self) -> str:
         """`DraftVM.note` in the same way."""
         note = self.gen_draft.note if self.gen_draft is not None else ""
-        return before_the_review(note, REVIEW_LABEL)
+        return _on_create(note)
 
     @rx.var
     def gen_is_ready(self) -> bool:

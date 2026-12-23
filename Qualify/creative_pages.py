@@ -29,6 +29,7 @@ from .creative_state import (
 )
 from .creative_vm import (
     AI_LABEL_HINT,
+    ANOTHER_VERSION_TITLE,
     BEST_IDEA_HINT,
     BEST_IDEA_MARK,
     FINISH_GALLERY_MANY,
@@ -38,6 +39,7 @@ from .creative_vm import (
     PURGED_TEXT,
     RECREATE_LABEL,
     SOURCE_REEL_HINT,
+    TO_APPROVE_TITLE,
     VIDEO_DRAFT,
     VIDEO_EXPIRED,
     CopyVariantVM,
@@ -1508,7 +1510,7 @@ def drafts_index() -> rx.Component:
     from .seasonal_ui import drafts_section  # noqa: PLC0415
 
     return _screen(
-        "Por aprobar",
+        TO_APPROVE_TITLE,
         "Lo que espera tu visto bueno: nada sale sin que tú lo apruebes.",
         _padded(
             list_tabs(GalleryState.posts_tab_label, SeasonalState.pending_tab_label),
@@ -3310,7 +3312,7 @@ def _decision_bar_or_nothing() -> rx.Component:
                 _decision_card(
                     tone="amber",
                     icon="refresh-cw",
-                    title="Pedir otra versión",
+                    title=ANOTHER_VERSION_TITLE,
                     text="Crea otra versi\u00f3n del mismo encargo. La actual queda guardada "
                     "para que puedas volver a ella.",
                     button=rx.button(

@@ -218,6 +218,11 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
 #: UX review 2026-11-03 #4: a refusal whose fix is in «Tu marca» (a brand image saved
 #: under two categories — `qualify_api.creative.brand_references`) carries the way there.
 BRAND_FIX_LABEL = "Ir a Tu marca"
+
+#: Two names of the review that the notices of «Crear» point to: the card that asks for another
+#: version, and the list where a publication waits.
+ANOTHER_VERSION_TITLE = "Pedir otra versión"
+TO_APPROVE_TITLE = "Por aprobar"
 BRAND_FIX_ROUTE = "/brand/kit"
 #: The words such a refusal tells the owner — the backend gives no typed reason for it
 #: yet (it arrives as `invalid_parameters` with this detail, or as the form's error).

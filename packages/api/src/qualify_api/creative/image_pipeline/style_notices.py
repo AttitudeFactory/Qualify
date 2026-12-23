@@ -213,18 +213,26 @@ def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
 
 #: What the notices of a styled piece tell the owner to do, and what goes before it on a screen
 #: that does not have that button yet.
+_AFTERWARDS = ". Después abre esta publicación en «{pending}» y toca «{another}»."
 _ON_THE_REVIEW = (
-    ("para tus clientes, agrég", "para tus clientes, toca «{}» y agrég"),
-    ("o pedir otra versión", "o tocar «{}» y pedir otra versión"),
-    (", y pide otra versión", ", toca «{}» y pide otra versión"),
-    (" y pide otra versión", ", toca «{}» y pide otra versión"),
-    ("o volver a la versión anterior", "o tocar «{}» y volver a la versión anterior"),
+    ("para tus clientes, agrég", "para tus clientes, toca «{review}» y agrég"),
+    (
+        "Puedes usarla así o pedir otra versión para intentarlo de nuevo.",
+        "En «{review}» puedes usarla así o «{another}».",
+    ),
+    (
+        "Puedes usarla así o volver a la versión anterior.",
+        "En «{review}» puedes usarla así o volver a la versión anterior.",
+    ),
+    (", y pide otra versión.", _AFTERWARDS),  # the photo without background
+    (" y pide otra versión.", _AFTERWARDS),  # the logo
 )
 
 
-def before_the_review(notice: str, button: str) -> str:
-    """A notice as «Crear» shows it, where only `button` leads to the screen that has what it
-    names."""
+def before_the_review(notice: str, review: str, another: str, pending: str) -> str:
+    """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
+    names. `another`: how that screen calls asking for another version; `pending`: the list where
+    the publication waits."""
     if notice.startswith("En este diseño no caben"):  # several: the owner adds them
         notice = notice.replace(
             "Si es para tus clientes, agrégalo", "Si son para tus clientes, agrégalas"
@@ -232,7 +240,7 @@ def before_the_review(notice: str, button: str) -> str:
     for said, then in _ON_THE_REVIEW:
         head, found, tail = notice.rpartition(said)  # the last: what the owner typed is quoted
         if found:
-            return head + then.format(button) + tail
+            return head + then.format(review=review, another=another, pending=pending) + tail
     return notice
 
 
