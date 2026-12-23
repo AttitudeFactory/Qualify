@@ -90,6 +90,14 @@ calendar-worker *args:
 piece-purge *args:
     uv run --no-sync python -m qualify_api.planner.worker --purge-pieces {{args}}
 
+# m-25389671: copies of a Clip that never became a piece (folders with no row, 7 days old).
+# Lists only. --execute also needs QUALIFY_DEPLOY_ENV=production (the R2 bucket is shared),
+# QUALIFY_COPY_ORPHANS_EXECUTE=1 and the piece purge switch not off. Scope mandatory:
+#   just copy-orphans --tenant <uuid>                # use this locally
+#   just copy-orphans --all-tenants [--execute]      # production
+copy-orphans *args:
+    uv run --no-sync python -m qualify_api.creative.copy_orphans {{args}}
+
 # m-24823681: consumption ledger daily-sync to Meegle (no --tenant scope: it reads every
 # «Alta de cliente» with ledger rows cross-tenant via admin_session). The node-completion
 # path is the primary trigger; this is the catch-up. Meegle accepts a repeated comment.
