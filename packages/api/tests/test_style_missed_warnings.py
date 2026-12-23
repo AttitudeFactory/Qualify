@@ -319,6 +319,25 @@ def test_only_the_sentences_that_nobody_read_are_a_doubt(monkeypatch) -> None:
     )
 
 
+def test_what_nobody_read_of_the_description_is_not_told_as_typed() -> None:
+    def told(*entries: dict[str, Any]) -> str:
+        unread = [{"fits": False, "todays": True, "unread": True, **one} for one in entries]
+        [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: unread})])
+        return note
+
+    family = {"text": "Para compartir en familia", "product": True}
+    home = {"text": "Hecho en casa", "product": True}
+    typed = {"text": "Trae tu taza", "warning": True}
+    assert told(family, home) == (
+        "No pudimos revisar si falta una advertencia. De la descripción de tu producto, la imagen "
+        "no dice: «Para compartir en familia», «Hecho en casa». Si alguna es una advertencia, "
+        "agrégala al texto de la publicación con «Editar texto»."
+    )
+    assert "De la descripción de tu producto, la imagen no dice: «Hecho en casa»." in told(home)
+    for mixed in (told(family, typed), told(typed)):
+        assert "advertencia. La imagen no dice: «" in mixed and "descripción" not in mixed
+
+
 BABY = CatalogProduct(UUID(int=6), "Silla bebé", has_price=True, price_text="$90.000")
 
 

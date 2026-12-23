@@ -403,7 +403,8 @@ _NOT_READ_MAX = 300
 def _not_read(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
     """The sentences of theirs that no model read, for the style was left before, or that one read
     as a warning and the other as only for us: any of them may be a warning, and only they know. The
-    ones that deny, limit or give a fact go first."""
+    ones that deny, limit or give a fact go first. When all are of the product's description, it
+    says so."""
     if not missing:
         return ""
     quotes = [
@@ -430,9 +431,10 @@ def _not_read(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
             start = f"Tampoco pusimos en la imagen {what}"
         return f"{start}: {said}{more}. {removed}{step[0]}"
     step = _IF_IT_WARNS if len(quotes) == 1 else _IF_ANY_WARNS
-    return (
-        f"No pudimos revisar si falta una advertencia. La imagen no dice: {said}{more}. {step[0]}"
-    )
+    start = "La imagen no dice"
+    if all(entry.get("product") for entry in missing):  # they did not type any of it here
+        start = "De la descripción de tu producto, la imagen no dice"
+    return f"No pudimos revisar si falta una advertencia. {start}: {said}{more}. {step[0]}"
 
 
 #: before the step of a notice with more than one: only the first is quoted

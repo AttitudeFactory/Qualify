@@ -499,6 +499,7 @@ def test_a_title_that_could_not_be_drawn_is_written_again_as_before() -> None:
         ("Que salga un frasco de miel", "un frasco de miel"),
         ("Que salga una torta de chocolate con nueces", "una torta de chocolate con nueces"),
         ("Que salga café en polvo", "café en polvo"),
+        ("Que salga una torta encima de nueces picadas", "una torta encima de nueces picadas"),
         ("Que salga un pan con su relleno de nueces", "un pan con su relleno de nueces"),
         (
             "Que salga cerveza en la playa para mayores de edad",
@@ -561,7 +562,6 @@ def test_a_sentence_for_the_customer_is_never_cut() -> None:
         ("Un gato debajo de la mesa", "Un gato"),
         ("Un pan delante del horno", "Un pan"),
         ("Un pan detrás de una taza azul", "Un pan"),
-        ("Una torre al fondo", "Una torre"),
         ("Una torre al fondo del valle", "Una torre"),
         # it may be what it is, or on condition of what
         ("Un pan sobre una tabla", ""),
@@ -584,10 +584,13 @@ def test_a_sentence_for_the_customer_is_never_cut() -> None:
         ("Un florero puesto encima de una mesa", ""),
         ("Un pan encima de", ""),
         ("Un pan sin gluten", ""),
-        # a word of the lists that the product already has of what a food has or not
-        ("Un pan encima de leche condensada", ""),
-        ("Un pan junto a un huevo", ""),
-        ("Un pan al lado de maní picado", ""),
+        # without its article, or with another «de», it may be what the thing has
+        ("Una torta encima de nueces picadas", ""),
+        ("Una torta encima de una cama de nueces", ""),
+        ("Una torta al lado del pan de nueces", ""),
+        ("Una torta junto a nueces", ""),
+        ("Una torta debajo de su relleno", ""),
+        ("Una torre al fondo", ""),
         ("Un taller sobre el barro", ""),
         ("Pollo al horno", ""),
         ("Junto a la mesa", ""),

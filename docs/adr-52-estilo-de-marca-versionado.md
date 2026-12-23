@@ -608,11 +608,11 @@ lo que sigue es *(nuestro)*.
   cuál es («deliciosa torta»), no hay título seguro. **El título dice la cosa, no dónde está en la foto:**
   de «Que salga un gato dormido encima de un libro abierto» queda «Un gato dormido», sin pagar otro turno.
   Solo se corta un título que ya se podía imprimir, en «encima de», «debajo de», «al lado de», «junto a»,
-  «delante de», «detrás de» o «al fondo», y si detrás no hay más que una cosa y sus adjetivos
-  (`without_its_place`). «En», «sobre» y «con» pueden decir qué es o con qué condición («descuento en la
+  «delante de», «detrás de» o «al fondo de», y si detrás no hay más que una cosa con su artículo («un», «una»,
+  «el», «la»…) y sus adjetivos, sin otro «de» (`without_its_place`): «encima de nueces picadas» y «encima de
+  una cama de nueces» no se cortan. «En», «sobre» y «con» pueden decir qué es o con qué condición («descuento en la
   segunda copa», «un pan con su relleno de nueces») y no se cortan. Tampoco lo
-  que el dueño pidió escribir («Ponle el título…») ni una frase para el cliente. Ni lo que nombra un alimento de las
-  listas que ya existen (gluten, leche, huevo, maní…; las nueces no están en ninguna). Y un encargo con un «no»
+  que el dueño pidió escribir («Ponle el título…») ni una frase para el cliente. Y un encargo con un «no»
   («Que no salga un gato») no da ningún título, salvo el que pide escribir unas palabras. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la

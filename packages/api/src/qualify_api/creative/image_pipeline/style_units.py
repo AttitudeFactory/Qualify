@@ -62,7 +62,6 @@ from qualify_creative.layer_spec.text_rules import (
     tokens,
 )
 
-from qualify_api.creative.brand_style_texts import _WITHOUT
 from qualify_api.creative.image_pipeline.style_check import (
     name_denies,
     promises,
@@ -113,9 +112,9 @@ _BESIDE = _ABOUT | _PLACED | {"sin", "desde", "hacia", "tras"}
 _POINTS = '.,;:!?¡¿«»"()'
 #: The only words that say where a thing of the photo is and nothing else. «En la playa», «sobre la
 #: mesa» and «con su relleno» may say what it is, or what it is on condition of.
-_PLACE = re.compile(
-    r"(?:(?:encima|debajo|al lado|delante|detras) del?|junto al?|al fondo(?: del?)?)\b"
-)
+_PLACE = re.compile(r"(?:(?:encima|debajo|al lado|delante|detras) del?|junto al?|al fondo del?)\b")
+#: what makes one thing of what comes after it: «de nueces picadas» may be what the thing has
+_ONE_THING = frozenset("un una el la los las unos unas".split())
 #: what goes before one of them and says nothing without it: «puesto encima de»
 _SET = re.compile(r"(?:apilad|puest|colocad|acomodad|servid)[oa]s?")
 #: what a warning only calls the attention with
@@ -899,7 +898,8 @@ def _from(said: Sequence[str], text: str) -> str:
 
 def without_its_place(text: str) -> str:
     """What goes before the words that say where a thing is (`_PLACE`), when after them there is
-    only one other thing and its adjectives; "" when it is not so: in doubt a text is whole."""
+    only one other thing, with its article and its adjectives, and no other «de»; "" when it is not
+    so: in doubt a text is whole."""
     raw = text.split()
     words = [" ".join(_words(word)) for word in raw]
     for at in range(1, len(words)):
@@ -907,11 +907,11 @@ def without_its_place(text: str) -> str:
         if not place:
             continue
         beside = words[at + len(place[0].split()) :]
-        beside = beside[1:] if beside and beside[0] in _ARTICLES else beside
-        if any(word.startswith(_WITHOUT) for word in beside):
-            return ""  # what a food has or not is never only its place
-        no_thing = not beside and place[0] != "al fondo"
-        if no_thing or len(beside) > 3 or not _is_a_thing(beside) or _SET.fullmatch(words[at - 1]):
+        if not place[0].endswith("l"):  # «del» and «al» have it
+            if beside[:1] and beside[0] not in _ONE_THING:
+                return ""
+            beside = beside[1:]
+        if not 0 < len(beside) <= 3 or not _is_a_thing(beside) or _SET.fullmatch(words[at - 1]):
             return ""
         name = " ".join(raw[:at]).strip(_POINTS)
         return name if stated_words(name) else ""
