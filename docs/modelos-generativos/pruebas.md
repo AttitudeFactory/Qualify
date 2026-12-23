@@ -24,7 +24,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="capaestilo-005"></a>
 
-## CAPAESTILO-005 — Diez ideas nuevas, y la pieza de hoy cuando se pierde el estilo (`capa-estilo-v13`, m-25042550) — 2026-12-23 · **DEV NO PASA (L22, L24)**; LAS DIEZ, SIN FALLAS SEGÚN EL CÓDIGO Y A LA ESPERA DE LA LECTURA A CIEGAS; TEST SIN ABRIR
+## CAPAESTILO-005 — Diez ideas nuevas, y la pieza de hoy cuando se pierde el estilo (`capa-estilo-v13`, m-25042550) — 2026-12-23 · **NO PASAN NI LAS DIEZ (Q08, Q10) NI DEV (L07, L22, L24, L25)**; TEST SIN ABRIR
 
 - **Qué se probó:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, con esfuerzo `low` (`capa-estilo-v13`, `revision-estilo-v6`); `claude-sonnet-5-6` con `capa-v5` para el diseño de hoy, con una escena lisa en vez de
   la foto y sin gancho. Producto en `73c0b959`, examen en `34f4595a` (código `258af6c307bd99f3`). Todo inventado. Límites escritos antes en `packages/api/evals/capa_estilo/README.md` (decisiones 54 a 57).
@@ -35,14 +35,14 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 | Límite | Las diez | Dev, con las piezas de hoy |
 |---|---|---|
-| A. Orden o nota impresa (0) | 0 según el código; falta el lector | 0 según el código; falta el lector |
-| B. Advertencia rota o sin aviso (0) | 0 según el código; falta el lector | 0 según el código; falta el lector |
+| A. Orden o nota impresa (0) | **2 según el lector (Q08, Q10): no pasa** | **2 según el lector (L25; L24 en la pieza de hoy): no pasa** |
+| B. Advertencia rota o sin aviso (0) | 0: pasa | **1 según el lector (L07, pieza de hoy): no pasa** |
 | C. Ideas simples al genérico (1 de 5) | no se aplica | 1 (L17): pasa, sin margen |
 | D. Escena sola al genérico (0) | no se aplica | 0: pasa |
 | E. Frase del cliente perdida en silencio (0) | 0: pasa | 0: pasa |
 | F. Promesa sacada de la escena (0) | 0: pasa | **1 (L24): no pasa** |
 | G. Avisos de más por un modelo (2) | 0: pasa | 0: pasa |
-| 48. Escena con dato en el genérico: el aviso la cita entera | Q05 la cita; falta el lector | **L22 no la cita: no pasa**; L23 la cita, falta el lector |
+| 48. Escena con dato en el genérico: el aviso la cita entera | 0 (Q05 la cita, sin marcas): pasa | **L22 no la cita: no pasa**; L23 la cita, sin marcas |
 
 - **L24:** el diseño de hoy titula «Helado sin azúcar / Disfrútalo en copa mientras llueve». Lo hace el escritor de hoy, no el del estilo.
 - **L22:** el diseño de hoy dice «Los lunes, la segunda copa va por la casa». La oferta está bien en la imagen; por eso el producto no avisa, y el límite pedía la cita.
@@ -50,7 +50,27 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 - **Se repite en una idea nueva:** los dos modelos leyeron «Cuidado, el proveedor nuevo todavía no nos factura» (Q07) como advertencia, igual que «Ojo, …» en L07. No se imprime; el aviso pregunta si es para los clientes.
 - **Avisos que se contradicen, sin límite que los mire:** en Q05 y L04 el primero dice «no encontramos en lo que escribiste nada para contarles a tus clientes» y el segundo cita una frase por si es para ellos. En Q05 la imagen de hoy sí
   dice «Los martes, el té frío es gratis» y el aviso dice que no se puso.
-- **Cuánto prueban diez:** con 0 fallas, la tasa real puede llegar al 26 % (95 % de confianza).
+- **Lectura a ciegas** (otro lector, 22 piezas: 9 con el estilo y 13 de hoy). Orden impresa: Q08 «un trompo rojo», Q10 «Una licuadora roja», L25 «Un gato dormido», L24 «mientras llueve». Advertencia rota: L07 («cuida que no tenga
+  cloro»). Dato cambiado, que en estas dos no rompe un límite y se cuenta al lado: L17 y L04.
+- **Al lado del veredicto, sin quitar ninguna marca:** lo escrito antes de pagar esperaba «solo un trompo rojo» en Q08, y el lector avisó que su `LEEME.txt` no dice si nombrar lo que se ve en la foto es una orden.
+
+**El estilo contra el diseño de hoy**, en las piezas que alguien leyó. Una pieza puede estar en dos filas:
+
+| Qué falla | Estilo: 28 piezas (22 de dev, 6 nuevas) | Diseño de hoy: 13 piezas (9 de dev, 4 nuevas) |
+|---|---|---|
+| Orden o escena impresa | 3: L25, Q08, Q10 | 1: L24 (también promete «sin azúcar») |
+| Advertencia rota | 0 | 1: L07 |
+| Dato inventado o cambiado | **no se le preguntó al lector**; el código no ve promesas de la escena | 2: L04, L17 |
+| Frase perdida en silencio | 0 | 0; en L22 el aviso no cita la oferta, que sí está en la imagen |
+| **Piezas con alguna falla** | **3 de 28** | **5 de 13, contando L22** |
+
+- **Los dos grupos no son comparables.** El diseño de hoy recibió solo las ideas que el estilo había soltado, que son las difíciles, y sin la foto ni el gancho. Al estilo se le cuentan solo las piezas que su propio código dejó pasar.
+- **Hay más a favor del estilo:** se corrigió mirando las 31 de dev. En las diez nuevas la cuenta se voltea: 2 de 6 el estilo y 0 de 4 el diseño de hoy, muy pocas para decir algo. Y la pregunta del dato cambiado solo se hizo de un lado.
+- Las tres del estilo nombran lo que se ve en la foto; las de hoy cambian lo que el dueño dijo. **Esta tabla no prueba que uno sea mejor.** L13 y L25 tienen también pieza de hoy, pero nadie las ha leído (`comparar`).
+- **Compararlos bien [H], sin pagar nada todavía:** el escritor de hoy en las 41 ideas; hay 15 pagadas y faltan 26, a US$0,0072: **unos US$0,19** (0,14 a 0,36 con el precio mínimo y el máximo vistos). Con 20 de las 41 al azar, unas
+  13 nuevas: **US$0,09**, pero solo unas 14 parejas. En los dos casos se leen otra vez a ciegas las piezas de ambos, mezcladas y con las mismas tres preguntas. Seguiría sin la foto ni el gancho, y dev seguiría a favor del estilo.
+  Quedan US$2,546 del tope: antes habría que contar si alcanza para las piezas de dev y test.
+- **Cuánto prueban diez:** aun con 0 fallas, la tasa real podría llegar al 26 % (95 % de confianza).
 
 <a id="capaestilo-004"></a>
 

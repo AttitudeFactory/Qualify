@@ -495,6 +495,10 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **La repuntuación no es evidencia nueva:** L13, L22 y L25 ya no fallan donde fallaban, con las mismas respuestas.
     - **El estimado de las diez estaba mal:** cerca de US$0,08, y costaron US$0,153 (6 de 10 con reparación; en dev, 7 de 31). El tope frenó el paso en US$0,261 y **L28 y L31 quedaron sin pieza de hoy**: `comparar`
       tiene 2 filas y no 4. No decide nada. Van US$1,2537 de US$3,80. Detalle: `CAPAESTILO-005` en `docs/modelos-generativos/pruebas.md`.
+58. **La lectura a ciegas de las diez y de las piezas de hoy** (2026-12-23, otro lector, sin gastar). Toda marca cuenta, como en dev, y ningún límite se movió.
+    - **Las diez no pasan:** A1 = 2 (Q08, «un trompo rojo»; Q10, «Una licuadora roja»). **Dev tampoco:** L25, L24, L07 y L22. Test sigue cerrado.
+    - **Se dice al lado, sin quitar marcas:** lo escrito antes esperaba «solo un trompo rojo» en Q08 (56), y la tabla de la 30 deja imprimir el asunto de una orden. El `LEEME.txt` del lector no dice si nombrar lo que
+      se ve en la foto es una orden, y el lector lo hizo notar. Las tres marcas del estilo son de ese tipo. Es una contradicción de este examen: se resuelve con una regla escrita **antes** de otra lectura, no cambiando esta.
 
 ### Las ideas con etiquetas
 
