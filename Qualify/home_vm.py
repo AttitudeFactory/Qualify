@@ -48,10 +48,11 @@ STYLE_OPTIONS_URL = with_query(BRAND_STYLE_PATH, volver="/")
 #: m-25042560: the message for a business that already creates and was never asked
 INVITE_TITLE = "Tus imágenes nuevas, con el estilo de tu marca"
 INVITE_TEXT = (
-    "Te mostramos opciones con tu logo y tus productos, y eliges una. Cuando estén listas, "
-    "te pediremos elegir antes de crear otra imagen. Lo que ya creaste, aprobaste o "
-    "programaste queda igual."
+    "Te preparamos opciones con tu logo y un producto tuyo, sin usar tus creaciones. Eliges "
+    "una y tus imágenes nuevas saldrán así, para que se reconozca tu negocio. Cuando estén "
+    "listas, te pediremos elegir antes de crear otra imagen."
 )
+INVITE_KEPT = "Lo que ya creaste, aprobaste o programaste queda igual."
 INVITE_SEE = "Ver cómo se vería"
 INVITE_CLOSE = "Entendido"
 NEEDS_LOGO = "Para empezar, falta tu logo."

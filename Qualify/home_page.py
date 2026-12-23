@@ -27,6 +27,7 @@ from .home_state import INVITE_ID, HomeState
 from .home_vm import (
     CREATE_URL,
     INVITE_CLOSE,
+    INVITE_KEPT,
     INVITE_TEXT,
     INVITE_TITLE,
     FirstStepVM,
@@ -286,6 +287,7 @@ def _style_invite() -> rx.Component:
             rx.vstack(
                 rx.heading(INVITE_TITLE, size="4", as_="h2"),
                 rx.text(INVITE_TEXT, size="2", color=T.TEXT_MUTED),
+                rx.text(INVITE_KEPT, size="2", color=T.TEXT_STRONG),
                 rx.cond(HomeState.invite_line != "", rx.text(HomeState.invite_line, size="2")),
                 _invite_button(HomeState.invite_button, on_click=HomeState.answer_invite),
                 _invite_button(

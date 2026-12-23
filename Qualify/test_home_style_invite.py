@@ -65,5 +65,12 @@ def test_a_failed_read_shows_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_texts_have_no_long_dashes() -> None:
     from . import home_vm
 
-    for name in ("INVITE_TITLE", "INVITE_TEXT", "INVITE_SEE", "INVITE_CLOSE", "NEEDS_LOGO"):
+    for name in (
+        "INVITE_TITLE",
+        "INVITE_TEXT",
+        "INVITE_KEPT",
+        "INVITE_SEE",
+        "INVITE_CLOSE",
+        "NEEDS_LOGO",
+    ):
         assert "—" not in getattr(home_vm, name)

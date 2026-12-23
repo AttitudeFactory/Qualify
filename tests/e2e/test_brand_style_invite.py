@@ -15,6 +15,7 @@ from qualify_shared.db.session import tenant_session
 from .conftest import expect
 from .style_fixtures import brand_of, complete_brand, give_material, visit
 from .test_brand_style_choice import _SIDEWAYS
+from .test_brand_style_ways_in import _create
 
 pytestmark = pytest.mark.skipif(
     bool(os.environ.get("QUALIFY_E2E_BASE_URL"))
@@ -23,6 +24,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 TITLE = "Tus imágenes nuevas, con el estilo de tu marca"
+START = "Mira cómo se vería tu marca antes de crear."
 
 
 def _has_created(tenant: UUID) -> None:
@@ -98,3 +100,25 @@ def test_its_button_leads_to_what_is_missing(app_server: str, signed_up_page) ->
     visit(page, app_server + "/")
     expect(page.get_by_role("heading", name="Así te fue esta semana")).to_be_visible()
     expect(page.get_by_role("heading", name=TITLE)).to_have_count(0)
+
+
+def test_an_uncut_photo_is_never_asked_for_again(app_server: str, signed_up_page) -> None:  # noqa: ANN001
+    page, tenant = signed_up_page, signed_up_page._qualify_e2e_tenant_id
+    page.set_viewport_size({"width": 375, "height": 812})
+    give_material(tenant)  # its product photo is not cut out
+    complete_brand(tenant, page._qualify_e2e_user_id, spoken=True)
+    _has_created(tenant)
+    missing = page.get_by_text("Solo falta una foto")
+    visit(page, app_server + "/")
+    expect(page.get_by_role("heading", name=TITLE)).to_be_visible(timeout=30_000)
+    expect(missing).to_have_count(0)
+    page.get_by_role("button", name="Entendido").click()
+    expect(page.get_by_role("heading", name=TITLE)).to_have_count(0)
+    visit(page, app_server + "/brand/kit")
+    expect(page.get_by_text(START)).to_be_visible(timeout=30_000)
+    expect(missing).to_have_count(0)
+    _shot(page, "tu-marca-foto-sin-recortar")
+    _create(app_server, page)
+    expect(page.get_by_role("link", name="Ver cómo se vería")).to_be_visible(timeout=15_000)
+    expect(missing).to_have_count(0)
+    _shot(page, "crear-foto-sin-recortar")

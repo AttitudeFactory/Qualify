@@ -81,9 +81,12 @@ def test_a_brand_with_a_style_or_a_round_sees_nothing(monkeypatch: pytest.Monkey
 
     asked_already = rounds_db.brand.__wrapped__()  # a brand with logo and products
     rounds_db._ask(asked_already)
-    _, _, conn = _business(rounds_db.TENANT)
-    _approved_post(rounds_db.TENANT, asked_already, conn)
-    assert invite.invite_missing(rounds_db.TENANT, asked_already) is None
+    try:
+        _, _, conn = _business(rounds_db.TENANT)
+        _approved_post(rounds_db.TENANT, asked_already, conn)
+        assert invite.invite_missing(rounds_db.TENANT, asked_already) is None
+    finally:
+        rounds_db._no_jobs_left.__wrapped__()  # a leftover job keeps a later round «pending»
 
     brand, _, conn = _business()
     _material(monkeypatch)
