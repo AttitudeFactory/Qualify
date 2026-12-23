@@ -7,6 +7,8 @@
 - `automation`: the exact `conversational_automation` body Meta expects, derived
   from the same definition so what WhatsApp shows and what Qualify runs is one datum.
 - `examples`: `BIANKI_DEMO_MENU`, the realistic Spanish fast-food menu tests run.
+- `order_form_upgrade`: an existing definition → one that takes orders through the
+  WhatsApp Flow form. Pure: it neither saves nor publishes.
 - `repository` (persistence half, migration 0058): `MenuRepository` for the WA-16
   editor (`qualify_app`, `tenant_session`) and `load_published_menu_for_phone`, the
   `menu_loader` the WA-07 handler takes (`qualify_webhook_worker`, tenant-blind).
@@ -24,6 +26,7 @@ from qualify_api.whatsapp.menus.repository import (
     MenuVersionRecord,
     PostgresMenuRepository,
     coerce_definition,
+    load_menu_version,
     load_published_menu_for_phone,
 )
 
@@ -39,5 +42,6 @@ __all__ = [
     "MenuVersionRecord",
     "PostgresMenuRepository",
     "coerce_definition",
+    "load_menu_version",
     "load_published_menu_for_phone",
 ]

@@ -95,7 +95,7 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -580,6 +580,47 @@ def _clear_order(context: dict[str, Any]) -> None:
 
 def _has_cart(context: dict[str, Any]) -> bool:
     return bool(context.get(CTX_ORDER)) or bool(context.get(CTX_ORDER_CONFIRMED))
+
+
+def _question(definition: MenuDefinition, node_id: str) -> tuple[Any, ...] | None:
+    """What decides how an answer at this step is read: two versions with the same value
+    understand the customer the same way, whatever their texts and arrows say."""
+    node = definition.nodes.get(node_id)
+    asked: Any = None
+    if isinstance(node, ButtonsNode):
+        asked = [(o.id, o.label) for o in node.options]
+    elif isinstance(node, ListNode):
+        asked = [(r.id, r.title) for s in node.sections for r in s.rows]
+    elif isinstance(node, ProductsNode):
+        asked = (node.page_size, node.more_label)
+    elif isinstance(node, OrderSummaryNode):
+        asked = (node.confirm_label, node.add_more_label, node.cancel_label)
+    elif isinstance(node, CollectNode):
+        asked = node.field
+    elif not isinstance(node, FlowNode):
+        return None  # gone, or a step nobody waits at
+    # After a pick a typed «2» is a quantity; elsewhere it is the second option.
+    return type(node), asked, node_id in _after_pick_nodes(definition)
+
+
+def keeps_step(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    previous: Callable[[], MenuDefinition | None],
+) -> bool:
+    """m-25396782: another version was published while this customer was at a step. With an
+    order open they stay there when the step still asks the same thing (`_question`), or
+    when it is the engine's own payment step. `previous` reads the version they were
+    answering; unknown (`None`) means it cannot be compared, so they start over."""
+    if state.node_id is None or not _has_cart(state.context):
+        return False
+    if state.node_id == PAYMENT_NODE_ID:
+        return True
+    asked = _question(definition, state.node_id)
+    if asked is None:
+        return False
+    before = previous()
+    return before is not None and _question(before, state.node_id) == asked
 
 
 def _notice_names(raw: Any, key: str) -> list[str]:
@@ -2318,6 +2359,7 @@ __all__ = [
     "SendPaymentCard",
     "currency_words",
     "is_menu_entry",
+    "keeps_step",
     "payment_card",
     "payment_card_caption",
     "Button",

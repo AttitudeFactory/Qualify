@@ -62,7 +62,10 @@ around `examples.BIANKI_DEMO_MENU` with no version row.
 
 **Menu version change.** When the stored `menu_version_id` differs from the loaded one,
 `node_id` is reset (the conversation re-enters the new menu at its start on the next
-unrecognized input) and `context` — the order being built — is kept.
+unrecognized input) and `context` — the order being built — is kept. With an order open
+the step is kept too when the new version still asks the same thing there, or it is the
+payment step (`engine.keeps_step`, m-25396782): `menu_version_loader` reads the version
+the customer was answering, only in that case.
 
 **Ordering, crashes and concurrency (m-25017846).** Each inbound message is ONE
 transaction (`repo.transaction()`): thread upsert, the conversation's lock
@@ -77,9 +80,9 @@ commit: it reads the stored message through another connection and is idempotent
 replay. The opt-out revoke (`optins.PostgresOptOutRepository`, its own
 `webhook_worker_session`, i.e. a second connection) runs before the commit and is
 idempotent too (`revoked_at IS NULL` guard). The loaders (`menu_loader`,
-`catalog_loader`, `payment_loader`, `cart_product_loader`) also run on a second
-connection while this transaction holds the conversation's lock: they must stay
-READ-ONLY — a loader that wrote to `threads` (or to a row this transaction holds) would
+`menu_version_loader`, `catalog_loader`, `payment_loader`, `cart_product_loader`) also
+run on a second connection while this transaction holds the conversation's lock: they must
+stay READ-ONLY — a loader that wrote to `threads` (or to a row this transaction holds) would
 wait on its own caller. The lock waits at most `LOCK_TIMEOUT_MS`
 (`repository.PostgresWhatsAppInboxRepository`, `SET LOCAL lock_timeout`): a waiter that
 times out fails into the webhook's normal retry instead of hanging the worker.
@@ -283,6 +286,7 @@ from qualify_api.whatsapp.menus.engine import (
     expire_stale_order,
     inbound_from_message,
     is_menu_entry,
+    keeps_step,
     payment_card,
     payment_question,
     step,
@@ -409,6 +413,8 @@ class PublishedMenu:
 PhoneResolver = Callable[[str], PhoneResolution]
 # By `phone_row_id`; the production implementation is `menus.load_published_menu_for_phone`.
 MenuLoader = Callable[[UUID], "tuple[MenuDefinition, UUID] | PublishedMenu | None"]
+# By `whatsapp_menu_versions.id`; production: `menus.load_menu_version`.
+MenuVersionLoader = Callable[[UUID], MenuDefinition | None]
 CatalogLoader = Callable[[UUID], Sequence[CatalogItem]]  # by `phone_row_id`
 PaymentLoader = Callable[[UUID], Sequence[PaymentOption]]  # by `phone_row_id`
 # By `phone_row_id`; production: `flows.load_order_flow_for_phone` (m-25362556).
@@ -440,6 +446,12 @@ class CampaignReceiptSink(Protocol):
 def no_menu(phone_row_id: UUID) -> tuple[MenuDefinition, UUID] | PublishedMenu | None:
     """The offline default: no number has a menu (production passes
     `menus.load_published_menu_for_phone`)."""
+    return None
+
+
+def no_menu_version(version_id: UUID) -> MenuDefinition | None:
+    """The offline default: no older version can be read (production passes
+    `menus.load_menu_version`)."""
     return None
 
 
@@ -781,6 +793,7 @@ def whatsapp_messages_handler(
     resolve: PhoneResolver,
     repo: WhatsAppInboxRepository,
     menu_loader: MenuLoader = no_menu,
+    menu_version_loader: MenuVersionLoader = no_menu_version,
     catalog_loader: CatalogLoader = no_catalog,
     payment_loader: PaymentLoader = no_payments,
     cart_product_loader: CartProductLoader = no_cart_products,
@@ -847,7 +860,13 @@ def whatsapp_messages_handler(
             return
         state = menu_state_from_stored(stored)
         if stored is not None and stored.menu_version_id != menu.version_id:
-            state = replace(state, node_id=None, attempts=0)
+            answering = stored.menu_version_id
+            if not keeps_step(
+                menu.definition,
+                state,
+                lambda: menu_version_loader(answering) if answering is not None else None,
+            ):
+                state = replace(state, node_id=None, attempts=0)
         # Bianki, 2026-11-30: a cart left unfinished for `CART_IDLE_TTL` is dropped, and
         # what is left is re-read from the live catalog (`live_catalog`) by the step.
         stepped_at = clock()
@@ -1704,6 +1723,7 @@ __all__ = [
     "FLOW_ON_DELIVERY_CONFIRM_CLOSING",
     "read_flow_reply",
     "MenuLoader",
+    "MenuVersionLoader",
     "PhoneResolver",
     "PublishedMenu",
     "InboundMedia",
