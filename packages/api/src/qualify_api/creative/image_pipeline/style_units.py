@@ -62,6 +62,7 @@ from qualify_creative.layer_spec.text_rules import (
     tokens,
 )
 
+from qualify_api.creative.brand_style_texts import _WITHOUT
 from qualify_api.creative.image_pipeline.style_check import (
     name_denies,
     promises,
@@ -641,6 +642,12 @@ class Reading:
                 out.setdefault(_same(g.text), (i, quote))
         return dict(out.values())
 
+    def keeps_back(self, texts: Iterable[str]) -> bool:
+        """Whether something that the owner typed for the customer, as some label says, is not in
+        the piece, or anything else that they are told of (`unsaid`) but is not private."""
+        some = ((self.groups[i], parts) for i, parts in self.unsaid(texts).items())
+        return any(g.for_us or any(part not in g.ours for part in parts) for g, parts in some)
+
     def copied_in(self, text: str) -> tuple[int, ...]:
         """The groups that a text is, whole, word for word and in the owner's order; () when it
         has anything else."""
@@ -875,6 +882,14 @@ def thing_shown(order: str, asked: str) -> str:
     return without_its_place(asked) if without_its_place(_from(_words(asked), order)) else asked
 
 
+def _denies_the_photo(order: str) -> bool:
+    """Whether an order that asks for no words to write has a «no»: what it names may be what they
+    do not want («Que no salga un gato»), so no title comes of it."""
+    return bool((NEGATIONS - {"sin"}).intersection(_words(order))) and not _WRITES.search(
+        order.casefold()
+    )
+
+
 def _from(said: Sequence[str], text: str) -> str:
     """A text from the words `said` on; "" when it does not have them."""
     raw = text.split()
@@ -893,6 +908,8 @@ def without_its_place(text: str) -> str:
             continue
         beside = words[at + len(place[0].split()) :]
         beside = beside[1:] if beside and beside[0] in _ARTICLES else beside
+        if any(word.startswith(_WITHOUT) for word in beside):
+            return ""  # what a food has or not is never only its place
         no_thing = not beside and place[0] != "al fondo"
         if no_thing or len(beside) > 3 or not _is_a_thing(beside) or _SET.fullmatch(words[at - 1]):
             return ""
@@ -1014,7 +1031,11 @@ def read_units(
         else:
             asks = [_asked(unit, mine, theirs) for mine, theirs in both]
             says = (
-                (asks[-1],) if kinds == {FOR_US} and all(a == asks[0] != "" for a in asks) else ()
+                (asks[-1],)
+                if kinds == {FOR_US}
+                and all(a == asks[0] != "" for a in asks)
+                and not _denies_the_photo(unit.whole or unit.text)
+                else ()
             )
         one = Group(
             parts=(unit.text,),

@@ -204,6 +204,7 @@ from qualify_api.creative.image_pipeline.style_units import (
     Reading,
     is_told,
     read_units,
+    says_whole,
 )
 
 logger = logging.getLogger(__name__)
@@ -1028,6 +1029,7 @@ def _is_a_date(claim: str, text: str) -> bool:
     )
 
 
+_LEAVES_OUT = "it gives a day of the owner's: it goes only with all they wrote for the customer"
 #: What `free_text_problems` calls an amount of money.
 _PRICES = frozenset({"currency", "price figure"})
 
@@ -1177,6 +1179,13 @@ class _Rules:
             return False
         which = [self.reading.groups[i] for i in self.reading.copied_in(text)]
         return bool(which) and all(g.typed and g.sure for g in which)
+
+    def gives_their_day(self, text: str) -> bool:
+        """Whether a text has whole a sentence that the owner typed for this piece with a day or a
+        date in it: whatever proves it, that is all it goes by (`_dated_alone`)."""
+        mine = (g for g in (self.reading or Reading()).groups if g.typed)
+        dated = (part for g in mine for part in g.parts if _DATED.search(normalise(part)))
+        return any(says_whole(part, [text]) for part in dated)
 
     def proven(self, text: str, verdict: TextVerdict) -> bool:
         """Whether a text says only what the data does. In a sentence of theirs, whole, the day and
@@ -1488,10 +1497,15 @@ def _gives(title: str, others: Iterable[str], told: Iterable[str]) -> bool:
 
 
 def _refused(
-    offer: Offer, written: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
+    offer: Offer,
+    written: Mapping[str, Any],
+    rules: _Rules,
+    phrases: Mapping[str, Any],
+    beside: Collection[str] = (),
 ) -> dict[str, list[str]]:
     """Why each text already read cannot stay in the piece that has all of `written`: a title may
-    name what another text says whole, so one that goes out is a reason to look again."""
+    name what another text says whole, so one that goes out is a reason to look again. `beside`:
+    the other texts of the piece, that nobody has to read."""
     left = {s: written[s.path] for s in offer.slots.written if written.get(s.path)}
     out: dict[str, list[str]] = {}
     reading = rules.reading or Reading()
@@ -1502,16 +1516,19 @@ def _refused(
         said = {slot.path: text for slot, text in texts.items()}
         claiming = rules.claiming(said.values(), phrases)
         near = reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
+        dated = _dated_alone(offer, {s.path: value for s, value in left.items()}, rules, beside)
         for slot, text in texts.items():
             why = near.get(slot.path)
             if why:
                 found[slot] = [why]
             elif why == "" and (reading.is_copy(text) or not promises_something(text, rules.names)):
-                continue  # the owner's own words, or the name of what they are about
+                pass  # the owner's own words, or the name of what they are about
             elif (listed := phrases.get(text)) is not None:
                 verdict = judge(text, listed, rules.evidence, in_a_piece=True)
                 if not rules.proven(text, verdict):
                     found[slot] = list(verdict.why)
+            if slot.path in dated and slot not in found:
+                found[slot] = [_LEAVES_OUT]
         if rules.is_idea and offer.recipe not in _ESSENTIAL:
             for slot, text in texts.items():
                 if slot.kind is not SlotKind.HEADLINE or slot in found or not announces(text):
@@ -1529,6 +1546,26 @@ def _refused(
             return out
         out |= {slot.path: why for slot, why in found.items()}
         left = {slot: value for slot, value in left.items() if slot not in found}
+
+
+def _dated_alone(
+    offer: Offer, drawn: Mapping[str, Any], rules: _Rules, beside: Collection[str] = ()
+) -> set[str]:
+    """The slots of a piece with a sentence of the owner's that gives a day or a date, when
+    something else that they typed for the customer is not in the image: it may be what limits it
+    («Los lunes hay sopa. Solo para socios.»), and no list of ours says which one does. `_refused`
+    asks it, and it is asked again of the last texts, when one was changed or had no room."""
+    slots = {s.path: s for s in offer.slots.written}
+    dated = {
+        path
+        for path, value in drawn.items()
+        if value
+        for ribbon in [slots[path].kind is SlotKind.RIBBON]
+        if any(map(rules.gives_their_day, value if ribbon else [_joined(slots[path], value)]))
+    }
+    said = [_joined(slots[path], value) for path, value in drawn.items() if value]
+    kept_back = dated and rules.reading and rules.reading.keeps_back([*said, *beside])
+    return dated if kept_back else set()
 
 
 def _said_once(
@@ -1746,7 +1783,10 @@ def without_a_warning(
         return dict(written)
     offer = next(iter(fitting(document, [offer])[0]), offer)  # its titles that can be drawn
     rules = _rules_with(request, system, labels)
-    return _beside_no_warning(request, offer, written, rules, phrases, writing=False)
+    left = _beside_no_warning(request, offer, written, rules, phrases, writing=False)
+    # a title is not taken out here: without one the piece does not stand (`still_stands`)
+    out = _dated_alone(offer, left or {}, rules) - set(offer.headlines)
+    return left and {path: value for path, value in left.items() if path not in out}
 
 
 def _untold(offer: Offer, rules: _Rules) -> str | None:
@@ -1806,6 +1846,10 @@ def _accept(
     if drawn is None:
         answer.untitled = True
         return False
+    dated = _dated_alone(answer.offer, drawn, rules)
+    if dated & set(headlines):
+        return False
+    drawn = {p: value for p, value in drawn.items() if p not in dated}
     changed = {p for p in read.keys() | drawn.keys() if read.get(p) != drawn.get(p)}
     drawn = _begun(answer.offer, drawn, rules, result.phrases)
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
@@ -1938,7 +1982,8 @@ def _stands(
 ) -> bool:
     slots = {s.path: s for s in offer.slots.written}
     read = {p: v for p, v in written.items() if not (v and _in_the_list(slots[p], v, rules))}
-    if _refused(offer, read, rules, phrases) or _untold(offer, rules):
+    beside = [_joined(slots[p], v) for p, v in written.items() if v and p not in read]
+    if _refused(offer, read, rules, phrases, beside) or _untold(offer, rules):
         return False
     return not _leaves_out_a_warning(offer, written, rules)
 

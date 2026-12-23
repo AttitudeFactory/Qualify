@@ -611,7 +611,9 @@ lo que sigue es *(nuestro)*.
   «delante de», «detrás de» o «al fondo», y si detrás no hay más que una cosa y sus adjetivos
   (`without_its_place`). «En», «sobre» y «con» pueden decir qué es o con qué condición («descuento en la
   segunda copa», «un pan con su relleno de nueces») y no se cortan. Tampoco lo
-  que el dueño pidió escribir («Ponle el título…») ni una frase para el cliente. Los encargos y las pruebas siguen en
+  que el dueño pidió escribir («Ponle el título…») ni una frase para el cliente. Ni lo que nombra un alimento de las
+  listas que ya existen (gluten, leche, huevo, maní…; las nueces no están en ninguna). Y un encargo con un «no»
+  («Que no salga un gato») no da ningún título, salvo el que pide escribir unas palabras. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
@@ -648,7 +650,10 @@ lo que sigue es *(nuestro)*.
   **Un día o una fecha que escribió para la pieza son datos suyos** si la frase impresa es la suya, entera, y
   no trae ninguna hora ni dice cuándo está abierto el negocio («estamos», «te esperamos», «abierto», «turnos»…)
   (`_Rules.proven`); no valen en otra frase. Las horas salen solo del horario guardado, y un precio, solo del
-  catálogo: «Estamos los domingos desde las 9 a. m.» no se imprime y el aviso la cita. Si la pieza salió sin el estilo, el aviso
+  catálogo: «Estamos los domingos desde las 9 a. m.» no se imprime y el aviso la cita. **Una frase con
+  día o fecha solo sale si todo lo demás que el dueño escribió para el cliente está entero en la imagen**
+  (`_dated_alone`): en «Los lunes hay sopa. Solo para socios.» la segunda puede ser la condición de la primera, y
+  ninguna lista dice cuál lo es. Se mira en los textos finales, también cuando uno no cabe en el dibujo. Si la pieza salió sin el estilo, el aviso
   compara con los textos de la imagen de siempre (`style_missed`). Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos

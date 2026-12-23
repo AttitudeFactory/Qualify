@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 
-from qualify_api.creative.image_pipeline import style_layer
+from qualify_api.creative.image_pipeline import style_layer, style_run
 from qualify_api.creative.image_pipeline.style_check import Claim, TextVerdict
 from qualify_api.creative.image_pipeline.style_layer import (
     OwnerWords,
@@ -213,6 +213,105 @@ def test_only_a_day_is_free_and_never_beside_when_they_open(said: str, free: boo
     assert not rules.proven(said.replace("Hasta", "Desde"), lacks)
     assert not rules.proven(said, replace(lacks, claims=(Claim("trae 13", None),)))
     assert not rules.proven(said, replace(lacks, why=(*lacks.why, "it promises something")))
+
+
+# -- a sentence that prints only for its day goes with everything else, or not at all ------------
+
+SOUP, CLASS = "Los lunes hay sopa", "Los sábados hay clase"
+MEMBERS, BOOKING = "Solo para socios", "Solo con reserva"
+
+
+def _fits_but(
+    monkeypatch: pytest.MonkeyPatch, request: Any, result: Any, *narrow: str
+) -> dict[str, str]:
+    """The texts of the piece when those slots have no room in the drawing; {} when it goes to
+    today's design."""
+
+    def problems(_document: Any, _recipe: str, content: Any) -> list[str]:
+        return [path for path in narrow if style_layer._at(content, path)]
+
+    monkeypatch.setattr(style_run, "content_problems", problems)
+    plan = SimpleNamespace(document=drawable_document(request.style), request=request)
+    texts = {
+        "recipe": result.recipe,
+        "written": result.written,
+        "phrases": result.phrases,
+        "labels": result.labels,
+    }
+    content, broken, _no_room = style_run._fitted(plan, texts, dict(result.content))
+    said = {path: style_layer._at(content, path) for path in result.written}
+    return {} if broken else {path: text for path, text in said.items() if text}
+
+
+@pytest.mark.parametrize(("said", "limit"), [(SOUP, MEMBERS), (CLASS, BOOKING)])
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("kind", ["cliente", "consejo", "advertencia", ("cliente", "privado")])
+def test_a_dated_sentence_never_goes_without_its_limit(
+    said: str, limit: str, first: bool, kind: Any
+) -> None:
+    topic = f"{said}. {limit}." if first else f"{limit}. {said}."
+    request, result, _client = _written(topic, f"{said}.", _by({limit: kind}))
+    printed = str(result.written or "")
+    assert said not in printed or limit in printed
+    if result.recipe and said not in printed:
+        left = left_out(request, result.recipe, result.content, result.labels)
+        assert f"{said}." in [one["text"] for one in left]
+
+
+def test_with_all_that_they_typed_in_the_image_it_goes(monkeypatch) -> None:
+    topic = f"{SOUP}. {MEMBERS}."
+    request, piece = _idea(topic, "Un rato|para ti", f"{SOUP}.", idea__note=MEMBERS)
+    result, _client = _run(request, piece, piece, labels=_all("cliente"))
+    assert result.written["idea.text"] == f"{SOUP}.", result.why_dropped
+    assert result.written["idea.note"] == MEMBERS
+    assert left_out(request, result.recipe, result.content, result.labels) == []
+    assert still_stands(request, result.recipe, result.written, result.phrases, result.labels)
+    # the limit has no room in the drawing: the day goes out too, and the piece keeps its style
+    left = {path: text for path, text in result.written.items() if path != "idea.note"}
+    assert not still_stands(request, result.recipe, left, result.phrases, result.labels)
+    texts = _fits_but(monkeypatch, request, result, "idea.note")
+    assert texts.keys() == {"idea.title", "ticker"} and "sopa" not in str(texts)
+
+
+def test_the_order_of_their_sentences_does_not_matter() -> None:
+    topic = f"{MEMBERS}. Hasta el domingo la docena trae 13 panes. Trae tu taza."
+    text = "Trae tu taza. Hasta el domingo la docena trae 13 panes."
+    _request, result, _client = _written(topic, text, _all("cliente"))
+    assert "domingo" not in str(result.written)
+
+
+def test_a_dated_title_without_its_limit_is_no_title(monkeypatch) -> None:
+    topic = f"{SOUP}. {MEMBERS}."
+    request, piece = _idea(topic, "Los lunes|hay sopa", "", idea__note=MEMBERS)
+    result, _client = _run(request, piece, piece, labels=_all("cliente"))
+    assert result.written["idea.title"] == "Los lunes|hay sopa", result.why_dropped
+    assert _fits_but(monkeypatch, request, result, "idea.note") == {}
+    _request, result, _client = _written(topic, "", _all("cliente"), "Los lunes|hay sopa")
+    assert SOUP not in str(result.written).replace("|", " ")
+
+
+@pytest.mark.parametrize(
+    "note", ["El proveedor nos falló.", "Ponle fondo azul.", "Una mesa con manteles."]
+)
+def test_what_is_not_for_the_customer_does_not_hold_it_back(note: str) -> None:
+    label = _by({"El prov": "privado", "Ponle": "app", "Una mesa": "escena"})
+    _request, result, _client = _written(f"{SOUP}. {note}", f"{SOUP}.", label)
+    assert result.written["idea.text"] == f"{SOUP}.", result.why_dropped
+
+
+@pytest.mark.parametrize(
+    ("said", "title"),
+    [
+        ("Taller el sábado de 3 a 5", "Taller el sábado|de 3 a 5"),
+        ("Los domingos no trabajamos", "Los domingos|no trabajamos"),
+    ],
+)
+def test_what_was_printed_before_stays_whole(monkeypatch, said: str, title: str) -> None:
+    _as_before(monkeypatch)
+    _request, before, _client = _written(said, said, _all("cliente"))
+    monkeypatch.undo()
+    _request, now, _client = _written(said, said, _all("cliente"))
+    assert now.written == before.written
 
 
 # -- what today's design does not say -----------------------------------------------------------
@@ -423,6 +522,31 @@ def test_what_defines_the_thing_or_was_asked_in_words_is_whole(topic: str, said:
     assert result.written["idea.title"].replace("|", " ").casefold() == said.casefold()
 
 
+@pytest.mark.parametrize(
+    "order",
+    [
+        "Que no salga {}",
+        "No quiero que salga {}",
+        "Que nunca se vea {}",
+        "Que salga {}, no un perro",
+    ],
+)
+def test_an_order_that_denies_gives_no_title(order: str) -> None:
+    topic = order.format(CAT)
+    label = lambda text, _who: a_label("app", CAT if CAT in text else "")  # noqa: E731
+    title = "Un gato gris encima|de un libro abierto"
+    for one in (title, "Un gato|gris"):
+        _request, result, _client = _written(topic, "", label, one)
+        assert "gato" not in str(result.written).casefold()
+
+
+def test_the_words_that_they_ask_to_write_may_deny() -> None:
+    _request, result, _client = _written(
+        "Escribe «No es un taller»", "", _all("app", "No es un taller"), "No es|un taller"
+    )
+    assert result.written["idea.title"] == "No es|un taller"
+
+
 def test_a_sentence_for_the_customer_is_never_cut() -> None:
     topic = "Una fiesta en la terraza"
     _request, result, _client = _written(topic, "", _all("cliente"), "Una fiesta|en la terraza")
@@ -460,6 +584,10 @@ def test_a_sentence_for_the_customer_is_never_cut() -> None:
         ("Un florero puesto encima de una mesa", ""),
         ("Un pan encima de", ""),
         ("Un pan sin gluten", ""),
+        # a word of the lists that the product already has of what a food has or not
+        ("Un pan encima de leche condensada", ""),
+        ("Un pan junto a un huevo", ""),
+        ("Un pan al lado de maní picado", ""),
         ("Un taller sobre el barro", ""),
         ("Pollo al horno", ""),
         ("Junto a la mesa", ""),
@@ -554,6 +682,7 @@ def _random_texts(seed: int) -> tuple[str, dict[str, str]]:
 def _as_before(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(style_layer._Rules, "proven", lambda _self, _text, found: found.accepted)
     monkeypatch.setattr(style_layer, "_only_the_thing", lambda *_args: None)
+    monkeypatch.setattr(style_layer, "_dated_alone", lambda *_args: set())
 
 
 def test_only_a_day_of_theirs_or_a_shorter_title_is_new(monkeypatch) -> None:
@@ -573,3 +702,70 @@ def test_only_a_day_of_theirs_or_a_shorter_title_is_new(monkeypatch) -> None:
                 dated += 1
                 assert said.removesuffix(".") in topic and re.search("domingo|febrero|viern", said)
     assert dated and shorter
+
+
+DATED = (
+    SOUP,
+    CLASS,
+    "Hasta el domingo la docena trae 13 panes",
+    "El 14 de febrero hay música en vivo",
+    "Este viernes la segunda copa va por la casa",
+)
+LIMITS = (
+    MEMBERS,
+    BOOKING,
+    "Solo en la sede del centro",
+    "No incluye la bebida",
+    "Cupos limitados",
+    "Hasta agotar existencias",
+    "Trae tu taza",
+)
+NOTES = ("El proveedor nos falló", "Ponle fondo azul", "Una mesa con manteles")
+
+
+def _limited(seed: int, narrow: Callable[..., dict[str, str]]) -> tuple[Any, ...]:
+    """Two or three sentences with a limit in any position, in a piece where some texts have no
+    room: what the owner typed for the customer, as some label says, and what is printed before and
+    after that."""
+    rnd = random.Random(f"limits {seed}")
+    said = [rnd.choice(DATED), rnd.choice(LIMITS)]
+    if rnd.random() < 0.6:
+        said.append(rnd.choice([one for one in (*DATED, *LIMITS, *NOTES) if one not in said]))
+    rnd.shuffle(said)
+    right = {"El prov": "privado", "Ponle f": "app", "Una mes": "escena"}
+    kinds = {}
+    for one in said:
+        kind = right.get(one[:7], rnd.choice(("cliente", "cliente", "consejo", "advertencia")))
+        kinds[one] = tuple(rnd.choice(KINDS) if rnd.random() < 0.08 else kind for _ in range(2))
+    topic = " ".join(f"{one}." for one in said)
+    some = rnd.sample(said, rnd.randint(1, len(said)))
+    body = rnd.choice((topic, " ".join(f"{one}." for one in some), f"{said[0]}."))
+    kicker, note = (rnd.choice((*said, "", "")) for _ in range(2))
+    words = rnd.choice(("Un rato para ti", *said)).split()
+    half = (len(words) + 1) // 2
+    title = f"{' '.join(words[:half])}|{' '.join(words[half:])}"
+    request, piece = _idea(topic, title, body, idea__kicker=kicker, idea__note=note)
+    result, _client = _run(request, piece, piece, labels=_by(kinds))
+    slots = [path for path in result.written or {} if path != "idea.title"]
+    out = rnd.sample(slots, rnd.randint(0, len(slots)))
+    typed = [one for one in said if {*kinds[one]} & {"cliente", "consejo", "advertencia"}]
+    drawn = {path: text for path, text in (result.written or {}).items() if text}
+    return topic, typed, drawn, narrow(request, result, *out) if drawn else {}
+
+
+def test_no_dated_sentence_is_printed_without_the_rest(monkeypatch) -> None:
+    def narrow(*args: Any) -> dict[str, str]:
+        return _fits_but(monkeypatch, *args)
+
+    now = [_limited(seed, narrow) for seed in range(400)]
+    _as_before(monkeypatch)
+    printed = newly = 0
+    for seed, (topic, typed, *pieces) in enumerate(now):
+        before = _limited(seed, narrow)[2:]
+        for texts, old in zip(pieces, before, strict=True):
+            said, main = (" · ".join(map(str, x.values())).replace("|", " ") for x in (texts, old))
+            if any(one in said for one in DATED if one in topic):
+                printed += 1
+                newly += any(one in said and one not in main for one in DATED if one in topic)
+                assert all(one in said for one in typed), (topic, texts)
+    assert printed and newly
