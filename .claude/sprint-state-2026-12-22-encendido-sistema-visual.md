@@ -735,3 +735,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - A: imprimir la parte del cliente entera y literal, con título que solo nombra la cosa. B, como red: pieza de hoy si no queda nada para el cliente, sin segundo cobro al dueño. Los 10 casos que las pruebas mantienen cerrados siguen cerrados.
 - Ideas nuevas para la prueba pagada: 20, escritas por alguien que no conoce la regla, en `eval-out/m-25042550/mezcladas/` (sin commit; no abrirlas antes de la prueba). ~US$0,30, tope US$0,40.
 - Orden: construir → repetir ideas guardadas (gratis) → revisiones de código y UX → prueba pagada → PR → examen final con ideas nuevas → recorrido de textos → encender.
+
+**20 ideas nuevas escritas y congeladas** antes de terminar el arreglo (`mezcladas/ideas.jsonl`, sha256 `c868abb0f8d6d523`; 8 ofertas, 5 advertencias, 3 notas privadas, 2 límites de la foto, 2 afirmaciones). Ni el coordinador ni quien construye las han leído.
