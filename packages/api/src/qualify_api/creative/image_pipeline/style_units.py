@@ -91,6 +91,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
 
 #: what a label says of a sentence that is, or may be, a warning
 _WARNS_OF = frozenset({WARNING, UNLABELLED["tipo"]})
+_OURS = frozenset({FOR_US, SCENE, PRIVATE})
 
 _ARTICLES = frozenset("el la los las un una unos unas mi mis tu tus su sus".split())
 #: what may join the words of a title without saying more
@@ -125,8 +126,11 @@ _SHOWS = re.compile(
     r"(?: (?:de|con|a))?(?: (?:el|la|los|las|un|una|unos|unas))?\W*$"
 )
 _WRITES = re.compile(
-    r"[«“\"]|\b(?:dig[ao]n?|escrib\w+|t[ií]tulos?|textos?|letreros?|letras?|frases?)\b"
+    r"[«“\"]|\b(?:dig[ao]n?|decir|escrib\w+|escrit\w+|lean?|leer(?:se)?|titul\w*|textos?|letreros?"
+    r"|letras?|frases?|pon(?:er(?:le)?|gan?|gas|gamos|le|lo|la)?)\b"
 )
+#: the photo itself: with one of them a «no» is about what it shows («sin personas en la foto»)
+_THE_PHOTO = re.compile(r"\b(?:fotos?|fotografias?|imagen|imagenes|fondos?|escenas?)\b")
 
 UNREAD = "the owner's sentences were not labelled by both models"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
@@ -481,6 +485,8 @@ class Group:
     #: its parts that no label says a customer may read: a scene, an order to us or something of
     #: the business's own
     ours: tuple[str, ...] = ()
+    #: those of `ours` that some label says are an order or a scene, and not something private
+    asked_of_us: tuple[str, ...] = ()
     #: every label says that it is private
     private: bool = False
     #: its parts that are a warning for one label and an order to us or something private for
@@ -637,9 +643,24 @@ class Reading:
                 rest = re.sub(re.escape(said), " ", rest, flags=re.IGNORECASE)
             if g.warns or (g.sure and not g.for_us) or says_more(rest):
                 quote = whole or quote
+            denied = tuple(part for part in whole if part in g.asked_of_us and _denies(part))
+            if denied and not all(_are_all_of(asked, part) for part in denied):
+                quote = whole
             if quote:
                 out.setdefault(_same(g.text), (i, quote))
         return dict(out.values())
+
+    def denied(self, texts: Iterable[str]) -> list[tuple[Group, str]]:
+        """What `unsaid` quotes of the sentences for us with a «no» (`_denies`): whatever the
+        models and our lists read in them, none is left out in silence."""
+        return [
+            (g, part)
+            for i, quoted in self.unsaid(texts).items()
+            for g in [self.groups[i]]
+            for part in quoted
+            if (part in g.asked_of_us and _denies(part))
+            or (part in g.says and any(map(_denies, g.asked_of_us)))
+        ]
 
     def keeps_back(self, texts: Iterable[str]) -> bool:
         """Whether something that the owner typed for the customer, as some label says, is not in
@@ -876,17 +897,42 @@ def thing_shown(order: str, asked: str) -> str:
     in the words that both models gave; the same words of one that asks to write them («Ponle “Un
     café al lado del mar”»), that does not say which of the two it is or that says more after it."""
     before = order.casefold().partition(asked.casefold())[0]
-    if not _SHOWS.search(normalise(before)) or _WRITES.search(order.casefold()):
+    if not _SHOWS.search(normalise(before)) or _WRITES.search(normalise(order)):
         return asked
     return without_its_place(asked) if without_its_place(_from(_words(asked), order)) else asked
 
 
-def _denies_the_photo(order: str) -> bool:
-    """Whether an order that asks for no words to write has a «no»: what it names may be what they
-    do not want («Que no salga un gato»), so no title comes of it."""
-    return bool((NEGATIONS - {"sin"}).intersection(_words(order))) and not _WRITES.search(
-        order.casefold()
-    )
+def _denied_in(unit: Unit, asked: str) -> bool:
+    """Whether the words that both models gave of an order may be what the owner does not want. In
+    one that says what the photo shows, with any «no» («Que no salga un gato»). In any other, the
+    «no» may be of the words to write («Que se lea No apto para niños»): only when it is before them
+    or just after, out of what the models gave."""
+    writes = _WRITES.search(normalise(unit.text))
+    order = unit.text if writes else unit.whole or unit.text
+    words, said = _words(order), _words(asked)
+    before = order.casefold().partition(asked.casefold())[0]
+    # nothing that a photo shows begins with a «no»: «Que salga No apto para niños» asks for words
+    if not (writes or said[0] in NEGATIONS) and _SHOWS.search(normalise(before)):
+        return bool((NEGATIONS - {"sin"}).intersection(words))
+    at = next((i for i in range(len(words)) if words[i : i + len(said)] == said), 0)
+    end = at + len(said)
+    return bool(NEGATIONS.intersection([*words[:at], *words[end : end + 1]]))
+
+
+def _denies(part: str) -> bool:
+    """Whether a sentence that the models took for an order or a scene has a «no» that the owner has
+    to know of when it is not in the image: any, whatever our lists read in it, but of one that
+    names the photo itself and asks for no words («Sin personas en la foto»)."""
+    about = _THE_PHOTO.search(normalise(part)) and not _WRITES.search(normalise(part))
+    return bool(NEGATIONS.intersection(_words(part))) and not about
+
+
+def _are_all_of(asked: Sequence[str], part: str) -> bool:
+    """Whether the words that an order asks to write are all that it says after asking: nothing is
+    left after them, or they are between quotes."""
+    said, words = [_words(x) for x in asked], _words(part)
+    quoted = [_words(x) for x in re.findall(r"[«“\"]([^»”\"]+)[»”\"]", part)]
+    return bool(said) and all(x in quoted or words[-len(x) :] == x for x in said)
 
 
 def _from(said: Sequence[str], text: str) -> str:
@@ -1034,7 +1080,7 @@ def read_units(
                 (asks[-1],)
                 if kinds == {FOR_US}
                 and all(a == asks[0] != "" for a in asks)
-                and not _denies_the_photo(unit.whole or unit.text)
+                and not _denied_in(unit, asks[-1])
                 else ()
             )
         one = Group(
@@ -1053,6 +1099,7 @@ def read_units(
             private=kinds == {PRIVATE},
             mixed=SCENE in kinds and len(kinds) > 1,
             ours=() if kinds & {*FOR_CUSTOMERS, UNLABELLED["tipo"]} else (unit.text,),
+            asked_of_us=(unit.text,) if kinds <= _OURS and kinds != {PRIVATE} else (),
             perhaps=(unit.text,) if WARNING in kinds and kinds & {FOR_US, PRIVATE} else (),
         )
         if one.in_doubt:  # never printed, not even in part, and always quoted
@@ -1085,10 +1132,14 @@ def _of_a_sentence(
     private = any(g.private for g in every)
     alone = _warning_alone(whole, clauses) if private else ""
     doubted = (private and not alone) or all(g.perhaps for g in warned)
+    denied = [part for g in every for part in g.asked_of_us if _denies(part)]
+    if private and denied and not alone:  # nothing private is offered for the publication
+        alone = ", ".join(denied)
     one = replace(
         reduce(_together, every),
         parts=(whole,),
         ours=(whole,) if all(g.ours for g in every) else (),
+        asked_of_us=(whole,) if denied and all(g.ours for g in every) else (),
         perhaps=(whole,) if warned and doubted else (),
         quotes={whole: alone} if alone else {},
     )
@@ -1166,6 +1217,7 @@ def _together(first: Group, then: Group) -> Group:
         for_us=first.for_us and then.for_us,
         order=first.order and then.order,
         ours=(*first.ours, *then.ours),
+        asked_of_us=(*first.asked_of_us, *then.asked_of_us),
         perhaps=(*first.perhaps, *then.perhaps),
         quotes={**first.quotes, **then.quotes},
     )

@@ -772,3 +772,145 @@ def test_no_dated_sentence_is_printed_without_the_rest(monkeypatch) -> None:
                 newly += any(one in said and one not in main for one in DATED if one in topic)
                 assert all(one in said for one in typed), (topic, texts)
     assert printed and newly
+
+
+# -- a «no» of theirs is printed or told, whatever the models and our lists read in it ------------
+
+ORDERS = (
+    "Que se lea {}",
+    "Que se lean estas palabras: {}",
+    "Que ponga {}",
+    "Que diga {}",
+    "El titular debe ser {}",
+    "El título debe decir {}",
+    "El texto debe ser {}",
+    "Escribe {}",
+    "Pon {}",
+    "Ponle «{}»",
+    "Que salga {}",
+    "Rotula con {}",
+    "Resalta {}",
+)
+DENIED = (
+    "No apto para niños",
+    "No incluye domicilio",
+    "Sin gluten no",
+    "No válido los festivos",
+    "Nunca se entrega en domingo",
+    "Sin devoluciones",
+    "Ni cambios ni devoluciones",
+)
+
+
+def _printed_or_told(topic: str, limits: list[str], texts: list[str], told: list[Any]) -> bool:
+    said = [*texts, *(str(one["text"]) for one in told)]
+    return all(any(limit.casefold() in one.casefold() for one in said) for limit in limits)
+
+
+def _denied_case(seed: int) -> tuple[str, list[str], tuple[list[str], list[Any]], list[Any]]:
+    """Orders with a «no» in the words to write, and what each model gives of them: right, cut, or
+    another kind for us. The texts and what is told of the piece with the style, and what is told
+    when the same one falls to today's design."""
+    rnd = random.Random(f"denied {seed}")
+    limits = rnd.sample(DENIED, rnd.randint(1, 2))
+    said = [rnd.choice(ORDERS).format(limit) for limit in limits]
+    given: dict[tuple[str, str], tuple[str, str]] = {}
+    for one, limit in zip(said, limits, strict=True):
+        words = limit.split()
+        cut = rnd.choice((limit, limit, limit, " ".join(words[1:]), " ".join(words[:2]), ""))
+        for who in ("writer", "reader"):
+            other = rnd.random() < 0.15
+            kind = rnd.choice(("escena", "privado")) if other else "app"
+            given[one[:12], who] = (kind, rnd.choice(words) if rnd.random() < 0.1 else cut)
+    if len({one[:12] for one in said}) < len(said):
+        said, limits = said[:1], limits[:1]
+    both = {one: {given[one[:12], who][0] for who in ("writer", "reader")} for one in said}
+    if rnd.random() < 0.4:
+        said.insert(rnd.randint(0, len(said)), rnd.choice(("Hoy hay sopa", "Ponle fondo azul")))
+    topic = ". ".join(said) + "."
+
+    def label(text: str, who: str) -> dict[str, Any]:
+        kind = "app" if text.startswith("Ponle fondo") else "cliente"
+        return a_label(*given.get((text[:12], who), (kind, "")))
+
+    title = rnd.choice((limits[0], "Un rato para ti")).split()
+    half = (len(title) + 1) // 2
+    title = f"{' '.join(title[:half])}|{' '.join(title[half:])}"
+    text = rnd.choice(("", f"{limits[-1]}.", "Hoy hay sopa."))
+    request, result, _client = _written(topic, text, label, title)
+    fallen = warnings_unsaid(OwnerWords.of(request), [result.labels], [])
+    styled: tuple[list[str], list[Any]] = [], fallen
+    if result.recipe:
+        texts = [str(x).replace("|", " ") for x in result.written.values()]
+        styled = texts, left_out(request, result.recipe, result.content, result.labels)
+    # one that both call private is their own note, and never offered for the publication
+    known = [
+        x for x in limits if not any(x in one and both.get(one) == {"privado"} for one in said)
+    ]
+    return topic, known, styled, fallen
+
+
+def test_no_sentence_with_a_no_is_lost_in_silence() -> None:
+    printed = 0
+    for seed in range(400):
+        topic, limits, (texts, told), fallen = _denied_case(seed)
+        assert _printed_or_told(topic, limits, texts, told), (topic, texts, told)
+        assert _printed_or_told(topic, limits, [], fallen), (topic, fallen)
+        printed += any(limit in " ".join(texts) for limit in limits)
+        # nor is a limit printed as its contrary
+        for one in texts:
+            assert one.strip(".").casefold() not in ("apto para niños", "incluye domicilio")
+    assert printed
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        "Que se lea {}",
+        "El titular debe ser {}",
+        "Que ponga {}",
+        "Escribe {}",
+        "Pon {}",
+        "Que salga {}",
+        "Resalta {}",
+    ],
+)
+def test_the_words_that_they_ask_for_keep_their_no(order: str, monkeypatch) -> None:
+    said = "No apto para niños"
+    topic = order.format(said)
+    request, result, _client = _written(topic, "", _all("app", said), "No apto|para niños")
+    assert result.written["idea.title"] == "No apto|para niños", result.why_dropped
+    assert left_out(request, result.recipe, result.content, result.labels) == []
+    [note] = _notes(_lost(monkeypatch, topic, _all("app", said)))
+    assert f"«{said}»" in note
+
+
+def test_the_no_that_a_model_leaves_out_is_not_left_out_of_the_title(monkeypatch) -> None:
+    topic, cut = "Que se lea No apto para niños", _all("app", "apto para niños")
+    _request, result, _client = _written(topic, "", cut, "Apto para|niños")
+    assert "niños" not in str(result.written)
+    assert f"«{topic}»" in " ".join(_notes(_lost(monkeypatch, topic, cut)))
+
+
+@pytest.mark.parametrize(
+    ("topic", "told"),
+    [
+        ("Sin personas en la foto", False),
+        ("Que no se vea nadie en la imagen", False),
+        ("Un fondo sin adornos", False),
+        ("Que en la foto se lea No apto para niños", True),
+        ("Que no salga un gato", True),
+        ("Una mesa sin mantel", True),
+    ],
+)
+@pytest.mark.parametrize("kind", ["app", "escena"])
+def test_only_a_no_about_the_photo_itself_is_silent(monkeypatch, topic, told, kind) -> None:
+    notes = _notes(_lost(monkeypatch, topic, _all(kind, "")))
+    assert bool(notes) is told and (not told or f"«{topic}»" in notes[0])
+
+
+def test_what_is_private_in_a_sentence_with_a_no_is_not_quoted(monkeypatch) -> None:
+    order, note = "Que se lea No apto para niños", "el proveedor nos falló"
+    label = _by({"Que se lea": "app", "el prov": "privado"})
+    [said] = _notes(_lost(monkeypatch, f"{order}, {note}", label))
+    assert order in said and "proveedor" not in said

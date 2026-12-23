@@ -2104,6 +2104,10 @@ def warnings_unsaid(
             one = {**_told_of(g, part), "fits": False, "todays": True}
             if part not in found and not is_told(one, printed):
                 found[part] = one
+    for reading in (reading for reading in readings if not reading.unread):
+        for g, part in reading.denied(printed):
+            order = {"order": True} if g.order and is_in_doubt(part) else {}
+            found.setdefault(part, {**_told_of(g, part), "fits": False, "todays": True, **order})
     # no model is shown a text with an order to it in it
     for typed, texts in (
         (True, (*words.owner_words, *words.unsure_words)),

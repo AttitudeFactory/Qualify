@@ -613,7 +613,9 @@ lo que sigue es *(nuestro)*.
   una cama de nueces» no se cortan. «En», «sobre» y «con» pueden decir qué es o con qué condición («descuento en la
   segunda copa», «un pan con su relleno de nueces») y no se cortan. Tampoco lo
   que el dueño pidió escribir («Ponle el título…») ni una frase para el cliente. Y un encargo con un «no»
-  («Que no salga un gato») no da ningún título, salvo el que pide escribir unas palabras. Los encargos y las pruebas siguen en
+  («Que no salga un gato») no da ningún título. En uno que pide escribir unas palabras («Que se lea No apto para
+  niños») el «no» es de ellas y se imprimen enteras; si el «no» quedó fuera de las palabras que dieron los modelos,
+  no se imprime nada de él. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
@@ -654,7 +656,10 @@ lo que sigue es *(nuestro)*.
   día o fecha solo sale si todo lo demás que el dueño escribió para el cliente está entero en la imagen**
   (`_dated_alone`): en «Los lunes hay sopa. Solo para socios.» la segunda puede ser la condición de la primera, y
   ninguna lista dice cuál lo es. Se mira en los textos finales, también cuando uno no cabe en el dibujo. Si la pieza salió sin el estilo, el aviso
-  compara con los textos de la imagen de siempre (`style_missed`). Al agregar la frase con «Cambiar el texto de la
+  compara con los textos de la imagen de siempre (`style_missed`). **Ninguna frase con un «no» se pierde en
+  silencio** (`Reading.denied`): si los modelos la toman por un encargo o una escena y no está en la imagen, el aviso
+  la cita, con el estilo o sin él; solo calla la que nombra la foto misma («Sin personas en la foto») y no pide
+  palabras, y la que los dos modelos dan por privada. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
   modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una
