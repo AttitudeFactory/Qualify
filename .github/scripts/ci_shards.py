@@ -7,10 +7,12 @@
 A `db` shard has its own Postgres and Redis: the tests of one database still run one at a
 time (some search across every business), so never pytest-xdist on a shared one.
 
-Every file pytest would collect under pyproject's `testpaths` lands in exactly one shard,
-heaviest first, each to the lightest shard so far; inside a shard the files keep the order of
-the unsharded run (`testpaths` order, sorted within each). `ci.yml` also proves it at run time: the
-tests run by each matrix's shards must add up to what one unsharded `--collect-only` counted.
+Offline, every file pytest would collect under pyproject's `testpaths` lands in exactly one
+shard; with `--db`, only the files that can hold `db` tests (`db_test_files`), so a `db` job
+does not import the rest of the suite. Either way they are dealt heaviest first, each to the
+lightest shard so far; inside a shard the files keep the order of the unsharded run
+(`testpaths` order, sorted within each). `ci.yml` also proves it at run time: the tests run by
+each matrix's shards must add up to what one unsharded `--collect-only` counted.
 Those numbers are written by this same file, loaded as a pytest plugin (`-p ci_shards`, see
 the bottom).
 """
@@ -18,6 +20,7 @@ the bottom).
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tomllib
 from collections.abc import Callable
@@ -32,104 +35,99 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_FILES = ("test_*.py", "*_test.py")
 NO_RECURSE = ("*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}")
 
-# Seconds on a GitHub runner: run 51386931410, 2026-12-23 (offline with coverage, sysmon;
-# `db` without). Two are estimates with the garbage collector frozen (root conftest.py), which
-# that run did not have: `test_video_pipeline_local.py` (it took 143 s) and
-# `test_clip_approved_edit_db.py` (314 s). Only balance depends on these: a stale number
-# makes one shard longer, never loses a test.
-DEFAULT_SECONDS = 0.25
+#: How a file gets the `db` marker here: it writes `mark.db` (`pytest.mark.db`, inside a list
+#: or a `pytest.param`, ...). No conftest under `testpaths` adds it (the tests check).
+DB_MARK = re.compile(r"\bmark\.db\b")
+
+# Seconds on a GitHub runner: run 51433447660, 2026-12-23 (offline with coverage, sysmon;
+# `db` without), from the timestamps of pytest's progress lines. Only balance depends on
+# these: a stale number makes one shard longer, never loses a test.
+#: What importing one more file adds to a shard's collection (a rough average).
+COLLECT_SECONDS = 0.2
+DEFAULT_SECONDS = 0.3
 SECONDS = {
-    "packages/api/tests/test_style_lost_sentences.py": 95,
-    "packages/api/tests/test_brand_style_rounds.py": 91,
-    "packages/api/tests/test_merge_gate.py": 78,  # local, 2026-12-23, less the time in `rm`
-    "packages/api/tests/test_eval_estilo_propuestas.py": 64,
-    "packages/api/tests/test_server_deploy_disk.py": 41,
-    "packages/api/tests/test_style_only_allowed_texts.py": 36,
-    "packages/api/tests/test_style_offers.py": 35,
-    "packages/api/tests/test_eval_capa_estilo.py": 29,
-    "packages/creative/tests/test_video_speed.py": 28,
-    "packages/api/tests/test_style_units.py": 26,
-    "packages/api/tests/test_style_beside_a_warning.py": 20,
-    "packages/api/tests/test_video_pipeline_local.py": 20,
-    "packages/creative/tests/test_video_join_transitions.py": 15,
-    "packages/api/tests/test_brand_style_phrases.py": 15,
-    "Qualify/test_business_states_registered.py": 14,
-    "packages/api/tests/test_brand_style_mail.py": 13,
-    "Qualify/test_generator_voice_and_copy.py": 13,
-    "packages/api/tests/test_scrapecreators_gate_sanctity.py": 13,
-    "packages/api/tests/test_clip_avatar.py": 13,
-    "packages/creative/tests/test_seasonal_sticker_c.py": 13,
-    "Qualify/test_assistant_panel.py": 11,
+    "packages/api/tests/test_brand_style_rounds.py": 105,
+    "packages/api/tests/test_style_lost_sentences.py": 64,
+    "packages/api/tests/test_eval_estilo_propuestas.py": 57,
+    "packages/api/tests/test_server_deploy_disk.py": 42,
+    "packages/api/tests/test_style_only_allowed_texts.py": 37,
+    "packages/api/tests/test_video_pipeline_local.py": 33,
+    "packages/api/tests/test_style_offers.py": 31,
+    "packages/api/tests/test_brand_style_phrases.py": 22,
+    "packages/api/tests/test_eval_capa_estilo.py": 21,
+    "packages/api/tests/test_style_units.py": 20,
+    "packages/api/tests/test_style_beside_a_warning.py": 18,
+    "Qualify/test_generator_voice_and_copy.py": 17,
+    "packages/api/tests/test_scrapecreators_gate_sanctity.py": 14,
+    "packages/creative/tests/test_seasonal_sticker_c.py": 12,
+    "packages/api/tests/test_style_layer.py": 11,
     "Qualify/test_timeline_secs_js.py": 11,
-    "packages/api/tests/test_creative_media_byteplus.py": 10,
-    "packages/api/tests/test_business_info.py": 10,
     "packages/api/tests/test_style_denials.py": 10,
-    "packages/api/tests/test_image_pipeline_module.py": 9,
-    "packages/api/tests/test_style_line_breaks.py": 8,
+    "packages/creative/tests/test_video_speed.py": 10,
+    "Qualify/test_business_states_registered.py": 10,
+    "packages/api/tests/test_brand_style_mail.py": 10,
+    "Qualify/test_whatsapp_page.py": 9,
+    "packages/api/tests/test_creative_media_byteplus.py": 9,
     "packages/api/tests/test_reel_keep.py": 8,
-    "packages/creative/tests/test_video_sound.py": 7,
-    "packages/api/tests/test_style_layer.py": 7,
+    "packages/api/tests/test_style_beside_a_typed_warning.py": 8,
+    "packages/api/tests/test_business_info.py": 7,
     "packages/api/tests/test_plans.py": 7,
-    "Qualify/test_whatsapp_page.py": 7,
+    "packages/creative/tests/test_video_join_transitions.py": 7,
+    "packages/api/tests/test_creative_queue_pipeline.py": 7,
     "Qualify/test_nav_one_name.py": 7,
-    "packages/api/tests/test_creative_queue_pipeline.py": 6,
+    "packages/api/tests/test_image_pipeline_module.py": 6,
+    "Qualify/test_assistant_panel.py": 6,
+    "packages/api/tests/test_style_line_breaks.py": 6,
+    "packages/creative/tests/test_seasonal_recipes.py": 6,
     "packages/creative/tests/test_video_shots.py": 6,
-    "packages/api/tests/test_style_beside_a_typed_warning.py": 6,
-    "Qualify/test_no_dead_ends.py": 6,
-    "packages/api/tests/test_claude_attribution.py": 5,
-    "packages/api/tests/test_image_style_run.py": 5,
-    "packages/api/tests/test_live_promotion_wizard.py": 5,
-    "packages/api/tests/test_creative_part_final.py": 5,
-    "Qualify/test_draft_detail_parts.py": 5,
-    "packages/creative/tests/test_seasonal_recipes.py": 5,
-    "packages/creative/tests/test_video_text_overlay.py": 5,
     "packages/api/tests/test_reel_analysis_door_sanctity.py": 5,
-    "packages/creative/tests/test_video_fit.py": 5,
+    "Qualify/test_auth_state.py": 5,
+    "packages/api/tests/test_creative_part_final.py": 5,
+    "packages/api/tests/test_reel_reference.py": 5,
+    "packages/creative/tests/test_video_text_overlay.py": 5,
+    "Qualify/test_draft_detail_parts.py": 5,
+    "packages/api/tests/test_image_style_run.py": 5,
+    "packages/api/tests/test_clip_avatar.py": 4,
     "packages/creative/tests/test_video_layer_overlay.py": 4,
-    "packages/api/tests/test_brand_reference_matrix.py": 4,
-    "Qualify/test_gallery.py": 4,
+    "packages/api/tests/test_claude_attribution.py": 4,
     "packages/api/tests/test_code_graph_sync.py": 4,
-    "Qualify/test_page_metadata.py": 4,
-    "Qualify/test_oportunidades_name.py": 4,
-    "packages/api/tests/test_reel_reference.py": 4,
+    "packages/shared/tests/test_object_store_sanctity.py": 4,
 }
 #: The same for the `db` shards. A file not listed here: `DB_DEFAULT_SECONDS` if it is all
-#: `db` tests by its name, next to nothing otherwise.
-DB_DEFAULT_SECONDS = 0.5
+#: `db` tests by its name, `DB_MIXED_SECONDS` if it only holds some.
+DB_DEFAULT_SECONDS = 0.4
+DB_MIXED_SECONDS = 0.1
 DB_SECONDS = {
-    "packages/api/tests/test_clip_approved_edit_db.py": 40,
-    "packages/api/tests/test_brand_style_gate_db.py": 24,
-    "packages/api/tests/test_brand_style_rounds_db.py": 24,
-    "Qualify/test_brand_style_choice_db.py": 23,
-    "packages/api/tests/test_local_media_move_db.py": 22,
-    "packages/api/tests/test_style_text_edit_db.py": 17,
-    "packages/api/tests/test_creative_part_final_db.py": 17,
-    "Qualify/test_reels_filters_tenant_db.py": 17,
+    "packages/api/tests/test_clip_approved_edit_db.py": 46,
+    "packages/api/tests/test_brand_style_rounds_db.py": 20,
+    "packages/api/tests/test_local_media_move_db.py": 19,
+    "packages/api/tests/test_creative_part_final_db.py": 16,
     "packages/api/tests/test_creative_part_join_db.py": 15,
+    "packages/api/tests/test_brand_style_gate_db.py": 14,
+    "Qualify/test_brand_style_choice_db.py": 13,
+    "Qualify/test_reels_filters_tenant_db.py": 13,
+    "packages/api/tests/test_style_text_edit_db.py": 11,
     "packages/api/tests/test_planner_db.py": 9,
-    "packages/api/tests/test_whatsapp_flow_endpoint_db.py": 7,
-    "packages/api/tests/test_whatsapp_flow_live_db.py": 7,
-    "packages/api/tests/test_creative_final_video_db.py": 6,
-    "packages/api/tests/test_ad_results_db.py": 5,
+    "packages/api/tests/test_whatsapp_flow_endpoint_db.py": 6,
+    "packages/api/tests/test_whatsapp_flow_live_db.py": 6,
+    "packages/api/tests/test_creative_final_video_db.py": 5,
     "packages/api/tests/test_whatsapp_menu_atomic_db.py": 5,
-    "packages/api/tests/test_whatsapp_flow_alerts_db.py": 5,
+    "packages/api/tests/test_whatsapp_flow_alerts_db.py": 4,
+    "packages/api/tests/test_data_templates_db.py": 4,
     "packages/api/tests/test_whatsapp_order_form_db.py": 4,
-    "packages/api/tests/test_business_media_db.py": 4,
-    "packages/api/tests/test_creative_retention_db.py": 4,
-    "packages/api/tests/test_creative_part_progress_db.py": 3,
-    "packages/api/tests/test_clip_ai_part_actions_db.py": 3,
-    "packages/api/tests/test_text_edit_db.py": 3,
-    "packages/api/tests/test_clip_ai_part_remove_follower_db.py": 3,
+    "packages/api/tests/test_ad_results_db.py": 4,
 }
 
 
 def seconds(path: str) -> float:
     # `*_db.py` is the house name for files that are all `db` tests: nothing to run offline.
-    return SECONDS.get(path, 0.02 if path.endswith("_db.py") else DEFAULT_SECONDS)
+    run = SECONDS.get(path, 0 if path.endswith("_db.py") else DEFAULT_SECONDS)
+    return COLLECT_SECONDS + run
 
 
 def db_seconds(path: str) -> float:
-    return DB_SECONDS.get(path, DB_DEFAULT_SECONDS if path.endswith("_db.py") else 0.02)
+    default = DB_DEFAULT_SECONDS if path.endswith("_db.py") else DB_MIXED_SECONDS
+    return COLLECT_SECONDS + DB_SECONDS.get(path, default)
 
 
 def test_files(root: Path = REPO_ROOT) -> list[str]:
@@ -148,6 +146,17 @@ def test_files(root: Path = REPO_ROOT) -> list[str]:
             )
         ordered += sorted(found - set(ordered))
     return ordered
+
+
+def db_test_files(root: Path = REPO_ROOT) -> list[str]:
+    """The `test_files` that can hold `db` tests: by name (`*_db.py`) or because their text
+    writes the marker. Errs on the side of including (a comment is enough). A `db` test this
+    misses is a red run: the `db` shards then run fewer tests than `lint` counted."""
+    return [
+        path
+        for path in test_files(root)
+        if path.endswith("_db.py") or DB_MARK.search((root / path).read_text(encoding="utf-8"))
+    ]
 
 
 def deal(
@@ -198,8 +207,13 @@ def pytest_sessionfinish(session) -> None:  # noqa: ANN001 — pytest.Session; s
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    weight = db_seconds if args[0] == "--db" else seconds
+    db = args[0] == "--db"
     index, total = (int(part) for part in args[-1].split("/"))
     if not 1 <= index <= total:
         sys.exit(f"ci_shards: shard {index}/{total} does not exist")
-    print("\n".join(deal(test_files(), total, weight)[index - 1]))
+    files = db_test_files() if db else test_files()
+    shard = deal(files, total, db_seconds if db else seconds)[index - 1]
+    # An empty list would leave `pytest @shard.txt` with no paths: it collects everything.
+    if not shard:
+        sys.exit(f"ci_shards: shard {index}/{total} has no test files")
+    print("\n".join(shard))
