@@ -1054,10 +1054,8 @@ async def test_an_archive_answers_only_where_it_was_asked(
         assert state.action_error == ""
 
 
-@pytest.mark.parametrize("meanwhile", ["business", "reopened", "starts-over"])
-async def test_late_stickers_leave_the_panel(
-    two: Two, gates: Any, session: Any, meanwhile: str
-) -> None:
+async def _preparing(two: Two, gates: Any, fails: bool = False) -> tuple[Any, Any]:
+    """A panel on its last step, with «Preparar» on its way."""
     two.a.drawings[SHAWARMA] = [_ready(SHAWARMA)]
     state = Stickers()
     await _open_stickers(state)
@@ -1065,21 +1063,62 @@ async def test_late_stickers_leave_the_panel(
     state.drawing_id = state.drawings[0].id
     state.own_on, state.own_text, state.picked = True, "Gracias", []
     state.flow_step = STEP_REVIEW
-    two.a.make_stickers = lambda *a, **k: None
+
+    def make(*args: Any, **kwargs: Any) -> None:
+        if fails:
+            raise RuntimeError("down")
+
+    two.a.make_stickers = make
     two.hold = "make_stickers"
     old = asyncio.create_task(drain(Stickers.create.fn(Proxy(state))))
     await gates.entered("a")
-    if meanwhile == "business":
-        session["tenant"] = B
-    elif meanwhile == "reopened":
+    return state, old
+
+
+@pytest.mark.parametrize("meanwhile", ["reopened", "closed"])
+async def test_stickers_are_told_without_touching_the_panel(
+    two: Two, gates: Any, session: Any, meanwhile: str
+) -> None:
+    state, old = await _preparing(two, gates)
+    if meanwhile == "reopened":
         await _open_stickers(state)
     else:
-        await _start_over(state, session)
+        state._close()
+    shown = (state.flow_open, state.flow_step)
     gates.release("a")
-    assert await old == []  # no toast
-    assert state.flow_open and state._last_message != "Gracias"
-    if meanwhile == "reopened":
-        assert not state.creating
+    events = await old
+    assert sticker.STARTED_TOAST in str(events[0]) and len(events) == 2
+    assert events[1] == SeasonalState.load
+    assert (state.flow_open, state.flow_step) == shown and not state.creating
+
+
+async def test_a_failure_is_told_with_the_panel_reopened(
+    two: Two, gates: Any, session: Any
+) -> None:
+    state, old = await _preparing(two, gates, fails=True)
+    await _open_stickers(state)
+    gates.release("a")
+    events = await old
+    assert len(events) == 1 and state.flow_error == "" and not state.creating
+    assert "toast" in str(events[0]) and sticker.STARTED_TOAST not in str(events[0])
+
+
+@pytest.mark.parametrize("meanwhile", ["business", "starts-over", "new-state"])
+@pytest.mark.parametrize("fails", [False, True], ids=["answer", "error"])
+async def test_stickers_are_not_told_elsewhere(
+    two: Two, gates: Any, session: Any, meanwhile: str, fails: bool
+) -> None:
+    state, old = await _preparing(two, gates, fails)
+    if meanwhile == "business":
+        session["tenant"] = B
+    elif meanwhile == "starts-over":
+        await _start_over(state, session)
+    else:
+        state.reset()
+        await _open_stickers(state)  # the same business again
+    gates.release("a")
+    assert await old == []
+    assert state.flow_open and state.flow_error == ""
 
 
 @pytest.mark.parametrize(

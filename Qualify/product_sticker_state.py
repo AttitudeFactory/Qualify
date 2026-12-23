@@ -178,6 +178,8 @@ class ProductStickerState(rx.State):
 
     _brand: str = ""
     _gen: int = mark_field()
+    #: For the answer of «Preparar»: opening the panel keeps it, `reset()` draws another.
+    _screen_mark: int = mark_field()
     _poll_gen: int = mark_field()
     #: when `asking` / `creating` was set (time.time())
     _busy_since: float = 0.0
@@ -913,7 +915,7 @@ class ProductStickerState(rx.State):
             self.creating = True
             self._busy_since = time.time()
             self.flow_error = ""
-            gen = self._gen
+            gen, mark = self._gen, self._screen_mark
             tenant_id = await self._tenant()
         error = ""
         try:
@@ -931,20 +933,27 @@ class ProductStickerState(rx.State):
         except Exception as exc:  # noqa: BLE001
             error = _worded(exc, "make stickers")
         async with self:
-            if await self._tenant() != tenant_id:
+            if mark != self._screen_mark or await self._tenant() != tenant_id:
                 return
             self.creating = False
-            if gen != self._gen:
-                return
+            # closed or opened again meanwhile: the answer is told, the panel is left as is
+            same_panel = gen == self._gen and self.flow_open
+            close_address = None
             if error:
-                self.flow_error = error
-                return
-            self._close()
-            self._last_message = messages[-1]
-            close_address = self._close_address()  # sets its flag under the state's lock
+                if same_panel:
+                    self.flow_error = error
+            elif same_panel:
+                self._close()
+                self._last_message = messages[-1]
+                close_address = self._close_address()  # sets its flag under the state's lock
+        if error:
+            if not same_panel:
+                yield rx.toast.error(error, duration=_TOAST_MS)
+            return
         from .seasonal_state import SeasonalState  # noqa: PLC0415 — no import cycle
 
-        yield close_address
+        if close_address is not None:
+            yield close_address
         yield rx.toast.success(
             STARTED_TOAST,
             duration=_TOAST_MS,
