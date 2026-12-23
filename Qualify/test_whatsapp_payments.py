@@ -17,6 +17,7 @@ import pytest
 from qualify_api.whatsapp.payments import (
     PaymentMethodIncomplete,
     PaymentNameTaken,
+    PaymentNameUnprintable,
     PaymentTooManyActive,
 )
 from sqlalchemy.exc import OperationalError
@@ -127,6 +128,10 @@ class _Fake:
             raise PaymentMethodIncomplete()
         m.update(final)
 
+    def check_name(self, t: UUID, b: UUID, method_id: str, name: str) -> None:
+        if name != self._get(method_id)["name"] and "/" in name:
+            raise PaymentNameUnprintable()
+
     def set_active(self, t: UUID, b: UUID, u: UUID | None, method_id: str, active: bool) -> None:
         self._check(f"active:{active}")
         m = self._get(method_id)
@@ -159,6 +164,7 @@ def fake(monkeypatch) -> _Fake:
         "create_method": f.create,
         "save_method": f.save,
         "set_active": f.set_active,
+        "check_name": f.check_name,
         "reorder_methods": f.reorder,
         "delete_method": f.delete,
         "business_currency": lambda t: "VES",
@@ -764,3 +770,49 @@ def test_without_a_catalog_currency_the_example_total_is_the_plain_one() -> None
     state._business_currency = ""
     state.f_instructions = "Banco 0102"
     assert state.preview_text[1] == EXAMPLE_TOTAL == "Total: $18 (ejemplo)"
+
+
+async def test_a_refused_name_switches_nothing_off_and_goes_back_to_its_step(fake) -> None:
+    _seed(fake, "Pago móvil")
+    state = _state(fake)
+    state.open_edit("m1")
+    state.set_f_name("mpago.la/abc")
+    state.set_f_active(False)
+    await _drain(WhatsAppPaymentsState.save_flow.fn(state))
+    assert fake.calls == [] and fake.methods[0]["active"]
+    assert state.step == 1 and state.f_error == PaymentNameUnprintable.message
+
+
+def test_step_one_refuses_an_unprintable_name_before_going_on(fake) -> None:
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name("mpago.la/abc")
+    state.next_step()
+    assert state.step == 1 and state.f_error == PaymentNameUnprintable.message
+
+
+def test_a_saved_name_does_not_hold_step_one(fake) -> None:
+    _seed(fake, "Nequi 300 123 4567")
+    state = _state(fake)
+    state.open_edit("m1")
+    state.go_step(1)
+    state.next_step()
+    assert state.step == 2 and state.f_error == ""
+    state.go_step(1)
+    state.set_f_name("Nequi 300 123 4568")
+    state.next_step()
+    assert state.step == 1 and state.f_error == PaymentNameUnprintable.message
+
+
+def test_the_refusal_in_the_callout_keeps_the_id_the_name_field_names() -> None:
+    footer = str(whatsapp_tab_payments._footer())
+    field = str(whatsapp_tab_payments._step_name())
+    assert "q-pay-name-count q-pay-name-error" in field
+    # one element in each place, under conditions that exclude each other
+    assert footer.count('id:"q-pay-name-error"') == 1
+    assert field.count('id:"q-pay-name-error"') == 1
+    # the field's own text is drawn for every message but that one, the callout only for it
+    refusal = json.dumps(PaymentNameUnprintable.message)[1:-1]
+    own = field.split('id:"q-pay-name-error"')[0].rsplit("pyAnd(", 1)[1]
+    assert own.startswith("!(") and refusal in own
+    assert refusal in footer.split('id:"q-pay-name-error"')[0]

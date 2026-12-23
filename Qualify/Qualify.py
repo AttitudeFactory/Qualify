@@ -63,6 +63,8 @@ from .creator_sheet_page import creator_sheet_index
 from .creators_compare_page import creators_compare_index
 from .creators_page import creators_index
 from .creators_state import CreatorsCompareState, CreatorSheetState, CreatorsState
+from .data_post_page import data_post_index
+from .data_post_vm import DATA as DATA_POSTS
 from .final_review_state import FinalReviewState
 from .gallery_state import GalleryState
 from .home_page import home_index
@@ -91,6 +93,7 @@ from .seasonal_media import router as seasonal_media_router
 from .seasonal_state import SeasonalState
 from .settings_page import settings_index
 from .signals_page import signals_index
+from .stale_notice import StaleNoticeState
 from .state_keepalive import install as install_state_keepalive
 from .styleguide_page import StepsDemoState, styleguide_index, styleguide_steps
 from .tab_relink import install as install_tab_relink
@@ -630,6 +633,17 @@ app.add_page(
     title="Qualify · Datos de tu negocio",
 )
 
+# m-25042561: publications drawn from the business's data. `DataPostState.enter_history` sends
+# the load back to Crear with `QUALIFY_BRAND_STYLE` off.
+for _data_route in ("/create/datos", *(f"/create/datos/{d}" for d in DATA_POSTS)):
+    app.add_page(
+        data_post_index,
+        route=_data_route,
+        on_load=[AuthState.require_login],
+        title="Qualify · Crear publicación",
+        context={"metadata_route": "/create/datos"},
+    )
+
 # m-25042557: the proposed styles of the brand, to compare and choose one. Behind
 # `QUALIFY_BRAND_STYLE`: off, the load goes back to Tu marca.
 app.add_page(
@@ -701,6 +715,7 @@ app.add_page(
         AuthState.require_login,
         WeekBackState.read,  # m-24842987: «‹ Tu semana» when opened from there
         CreativeState.load_draft,
+        StaleNoticeState.load_piece,  # m-25042561: does it show old data?
         CampaignState.load,
         TikTokDraftState.load,  # m-24921091: «Enviar a TikTok»
         PromotionState.load_entry,
@@ -760,6 +775,7 @@ app.add_page(
         PlannerState.leave_story_upload,
         WeekBackState.read,  # m-24986801: «‹ Aprobados» when opened from there
         PlannerState.load_current_week,
+        StaleNoticeState.load_week,  # m-25042561: scheduled posts with old data
         FinalReviewState.from_route,
         MonthlyPostState.load,  # m-25120704
     ],

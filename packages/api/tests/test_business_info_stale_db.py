@@ -227,6 +227,10 @@ def test_the_scheduled_and_the_newest_are_read_and_no_more(
         _generated(tenant, "hours", old)
     _hours(tenant, brand, user, closes=22)
     assert stale_pieces(tenant, brand).hours == StaleCounts(week=1, pending=2)
+    [scheduled] = stale.stale_scheduled(tenant, brand)
+    assert scheduled.draft_id == oldest_scheduled and scheduled.scheduled_at is not None
+    assert stale.stale_piece(tenant, brand, oldest_scheduled) == scheduled
+    assert stale.stale_piece(tenant, brand, uuid4()) is None
 
 
 def test_only_the_current_layer_counts() -> None:
