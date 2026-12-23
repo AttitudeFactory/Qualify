@@ -525,3 +525,6 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **13:46 · Despliegue de 1076 OK:** `e44fcdfe`, sitio 200, diez servicios sin errores, disco 53 %; ticket comentado (sigue abierto).
 **13:55 · Pantallas de datos** `a7ec5fda` (`a62755bde89d61696`): lista, cinco pantallas, aviso de productos sin precio y clave nueva. Faltan los avisos de datos viejos en «Tu semana» y «Revisar publicación»; textos en UX (`a4d5c2063adf8dc24`). Sin navegador.
+
+**13:51 · PR 1078 ABIERTO** (piezas sin estilo, `f9f8608e`, m-25042550): código SÍ sin hallazgos, UX SÍ. Falta CI y el navegador de lo último (`a9244efe25626b40e`, hoja `piezas-2`); anotar el resultado en el texto del PR antes de fusionar.
+**Textos de datos viejos** cerrados por UX (al final de `eval-out/specs/m-25042561-pantalla-ux.md`); construye `a62755bde89d61696`.
