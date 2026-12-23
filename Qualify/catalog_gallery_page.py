@@ -93,6 +93,7 @@ __all__ = [
     "gallery_dialogs",
     "gallery_section",
     "picked_files",
+    "style_fold",
     "style_image_grid",
     "style_images_group",
 ]
@@ -629,11 +630,20 @@ def style_image_grid(images: rx.Var[list[StyleImageVM]]) -> rx.Component:
     )
 
 
+def style_fold(title: rx.Var[str], content: rx.Component) -> rx.Component:
+    """`fold` with its title to the left also when it wraps (on a phone)."""
+    return rx.box(
+        fold(title, content),
+        style={"& .AccordionTrigger": {"text_align": "left"}},
+        width="100%",
+    )
+
+
 def style_images_group() -> rx.Component:
     """Galería's closed group, outside the drop target. Nothing without such images."""
     return rx.cond(
         G.has_style_group,
-        fold(
+        style_fold(
             G.style_title,
             rx.vstack(
                 rx.text(STYLE_GROUP_NOTE, size="2", color=T.TEXT_MUTED),

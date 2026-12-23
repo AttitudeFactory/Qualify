@@ -177,6 +177,7 @@ def add_staged(tenant_id: UUID, brand_id: UUID, staged: StagedFile) -> OutcomeRo
         error_text=outcome.error_text,
         duplicate=outcome.duplicate,
         is_video=staged.is_video,
+        in_style=outcome.media is not None and outcome.media.title == STYLE_MEDIA_TITLE,
     )
 
 

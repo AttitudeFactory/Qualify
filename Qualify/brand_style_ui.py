@@ -6,7 +6,7 @@ import reflex as rx
 
 from . import brand_style_vm as vm
 from .brand_style_state import BACK_ID, HEADING_ID, WARNING_ID, BrandStyleState
-from .catalog_gallery_page import style_image_grid
+from .catalog_gallery_page import style_fold, style_image_grid
 from .catalog_vm import BRAND_STYLE_PATH
 from .ui import button_link, callout, card, fold, retry_callout, skeleton_card, tone_badge
 from .ui import tokens as T
@@ -174,7 +174,7 @@ def _card(icon: rx.Component) -> rx.Component:
             ),
             rx.cond(
                 S.images.length() > 0,
-                fold(
+                style_fold(
                     S.images_title,
                     rx.vstack(
                         rx.text(vm.IMAGES_NOTE, size="2", color=T.TEXT_MUTED),

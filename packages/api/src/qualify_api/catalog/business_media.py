@@ -98,8 +98,14 @@ logger = logging.getLogger(__name__)
 
 MAX_BUSINESS_MEDIA = 60  # [H] epic §5 CM-1
 #: The title the load of a brand style gives its images (m-25042546): what the owner reads,
-#: and the only mark that keeps them apart from the business's own photos (m-25389266).
+#: and the only mark that keeps them apart from the business's own photos (m-25389266). No
+#: owner may give it to a medium of theirs, and nobody edits or removes one that has it.
 STYLE_MEDIA_TITLE = "Imagen del estilo de tu marca"
+RESERVED_TITLE_TEXT = (
+    "Ese nombre es el de las imágenes del estilo de tu marca. Usa otro nombre e inténtalo otra vez."
+)
+STYLE_EDIT_TEXT = "Esa imagen es del estilo de tu marca y no se puede cambiar."
+STYLE_REMOVE_TEXT = "Esa imagen es del estilo de tu marca y no se puede quitar."
 MAX_WAITING_VIDEOS = 3
 #: A staged PHOTO is read whole to normalize it (in the caller's process): bounded.
 MAX_PHOTO_BYTES = 50_000_000
@@ -231,6 +237,17 @@ def shown_title(title: str, filename: str) -> str:
     extension («foto.jpg» → «foto», «x.mp4 (parte 1)» → «x (parte 1)») while it is empty, short
     enough to be saved back as a title."""
     return title or _EXTENSION.sub("", filename, count=1)[:MAX_TITLE_CHARS]
+
+
+def _refuse_reserved_title(title: str, filename: str) -> None:
+    """For a name the owner gives: typed, or the file's while there is none."""
+    shown = " ".join(shown_title(title, filename).split())
+    if shown.casefold() == STYLE_MEDIA_TITLE.casefold():
+        raise CatalogError(RESERVED_TITLE_TEXT)
+
+
+def _is_style_image(row: BusinessMedia) -> bool:
+    return shown_title(row.title, row.filename) == STYLE_MEDIA_TITLE
 
 
 @dataclass(frozen=True)
@@ -505,6 +522,8 @@ class BusinessMediaService:
     ) -> tuple[BusinessMediaRecord, bool]:
         if len(data) > MAX_PHOTO_BYTES:
             raise CatalogError(PHOTO_TOO_HEAVY_TEXT)
+        if not title:  # only the load of a style names a photo itself
+            _refuse_reserved_title("", filename)
         digest = hashlib.sha256(data).hexdigest()
         with tenant_session(tenant_id) as session:
             _require_brand(session, brand_id)
@@ -570,6 +589,7 @@ class BusinessMediaService:
         key = f"{JOB_INGEST}:{brand_id}:{staged.sha256}"
         keep_file = False
         try:
+            _refuse_reserved_title("", staged.filename)
             with tenant_session(tenant_id) as session:
                 _require_brand(session, brand_id)
                 _lock_gallery(session, brand_id)
@@ -708,6 +728,9 @@ class BusinessMediaService:
             row = session.get(BusinessMedia, media_id, with_for_update=True)
             if row is None or row.deleted_at is not None:
                 raise UnknownBusinessMedia(str(media_id))
+            if _is_style_image(row):
+                raise CatalogError(STYLE_EDIT_TEXT)
+            _refuse_reserved_title(title, row.filename)
             row.title = title
             row.description = description
             row.tags = list(clean_tags)
@@ -725,6 +748,9 @@ class BusinessMediaService:
             if row is None:
                 return
             if row.deleted_at is None:
+                # a previous style still draws it: «Volver a este» would fail without it
+                if _is_style_image(row):
+                    raise CatalogError(STYLE_REMOVE_TEXT)
                 cutting = session.scalar(
                     select(func.count())
                     .select_from(GalleryJob)

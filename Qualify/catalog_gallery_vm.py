@@ -207,7 +207,10 @@ VIDEOS_WAITING_NOTICE = f"{VIDEOS_WAITING_TEXT} {PHOTOS_STILL_OK}"
 VISIBLE_TILES = 6
 #: m-25389266: the images of a brand style, apart from the owner's photos.
 STYLE_GROUP_LABEL = "Imágenes del estilo de tu marca"
-STYLE_GROUP_NOTE = "Qualify las usa de fondo en tus imágenes. No aparecen cuando eliges una foto."
+STYLE_GROUP_NOTE = (
+    "Qualify las usa de fondo en tus imágenes. No se pueden quitar porque tu estilo las "
+    "necesita. No aparecen cuando eliges una foto."
+)
 STYLE_TO_BRAND_LABEL = "Ir a Tu marca"
 SHOW_LESS = "Ver menos"
 #: An upload error the screen cannot attribute (the database down while saving).
@@ -356,6 +359,8 @@ class OutcomeRow:
     error_text: str = ""
     duplicate: bool = False
     is_video: bool = False
+    #: m-25389266: already there as an image of a brand style, so not among the photos.
+    in_style: bool = False
 
 
 # -- durations -------------------------------------------------------------------------------
@@ -776,7 +781,8 @@ def outcome_messages(rows: Sequence[OutcomeRow]) -> tuple[str, str]:
         if line not in seen:
             seen.append(line)
     ok = [r for r in rows if not r.error_text]
-    dup = [r for r in ok if r.duplicate]
+    dup = [r for r in ok if r.duplicate and not r.in_style]
+    styled = sum(1 for r in ok if r.in_style)
     saved_photos = sum(1 for r in ok if not r.duplicate and not r.is_video)
     parts: list[str] = []
     if saved_photos == 1:
@@ -798,4 +804,13 @@ def outcome_messages(rows: Sequence[OutcomeRow]) -> tuple[str, str]:
             )
         else:
             parts.append(f"{len(dup)} ya estaban en tu Galería; no los subimos de nuevo.")
+    # it is there, but not among the photos: say where
+    if styled:
+        where = f"en tu Galería, en «{STYLE_GROUP_LABEL}»."
+        if len(rows) == 1:
+            parts.append(f"Esa foto ya está {where}")
+        elif styled == 1:
+            parts.append(f"Una de las fotos ya está {where}")
+        else:
+            parts.append(f"{styled} de las fotos ya están {where}")
     return " · ".join(seen), " ".join(parts)
