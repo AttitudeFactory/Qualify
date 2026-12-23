@@ -11,6 +11,7 @@ joins; and the joint wait writes one mail row per Clip and pass. No vendor, no r
 
 from __future__ import annotations
 
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -34,6 +35,8 @@ from qualify_api.creative.media import MediaWrite
 from qualify_api.creative.service import VariantWrite
 from qualify_api.creative.video_pipeline.recipe import CLIP_BLOCK_TRANSITIONS_SWITCH
 
+from .test_character_scene_db import _clip as _scene_clip
+from .test_character_scene_db import _item as _scene_item
 from .test_clip_ai_parts_db import _avatar, _clip, _count, _world
 from .test_clip_avatar_db import _fail_block
 from .test_clip_avatar_mail_db import RecordingMailer, _member, _rows, _send
@@ -285,7 +288,7 @@ def test_a_clip_failed_by_an_expired_avatar_gives_back_all_its_parts(
 def test_a_clip_failing_for_any_reason_gives_back_every_parts_preview(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`_give_back_ai_parts_of_failed_clip`: a Clip whose assembly broke (not a part,
+    """`_give_back_previews_of_failed_clip`: a Clip whose assembly broke (not a part,
     not the avatar) still gives back every part's preview, and only those."""
     world = _made(monkeypatch)
     tenant, made, content = world["tenant"], world["made"], world["content"]
@@ -299,10 +302,10 @@ def test_a_clip_failing_for_any_reason_gives_back_every_parts_preview(
             {"c": made.clip_id},
         )
     clip = world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id)
-    content._give_back_ai_parts_of_failed_clip(tenant, clip)  # noqa: SLF001
+    content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["charged"]}
     assert _rows_of(tenant, made.block_ids[0]).videos == 0
-    content._give_back_ai_parts_of_failed_clip(tenant, clip)  # noqa: SLF001
+    content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     assert _statuses(world)["parts"] == ["refunded", "refunded"]  # never twice
 
 
@@ -343,7 +346,7 @@ def test_a_retry_charged_before_the_failure_write_comes_back_too(
         ).all()
     assert [(r.revision, r.status) for r in states] == [(1, "refunded"), (2, "refunded")]
     assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["charged"]}
-    content._give_back_ai_parts_of_failed_clip(tenant, clip)  # noqa: SLF001
+    content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     assert _statuses(world)["parts"] == ["refunded", "refunded"]  # never twice
 
 
@@ -516,7 +519,7 @@ def test_an_ai_part_failure_gives_back_the_scenes_and_the_parts(
 def test_a_clip_whose_assembly_broke_gives_back_every_scenes_preview(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`_give_back_scenes_of_failed_clip` over the real store: any failure reason, once."""
+    """`_give_back_previews_of_failed_clip`, scenes: any failure reason, once."""
     world = _made(monkeypatch)
     tenant, made, content = world["tenant"], world["made"], world["content"]
     done, again = _scene_children(world, "generated", "generated")
@@ -529,11 +532,11 @@ def test_a_clip_whose_assembly_broke_gives_back_every_scenes_preview(
             {"c": made.clip_id},
         )
     clip = world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id)
-    content._give_back_scenes_of_failed_clip(tenant, clip)  # noqa: SLF001
+    content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     assert [_rows_of(tenant, s).status for s in (done, again)] == ["refunded", "refunded"]
     assert _reason_of(tenant, done) == "render_error"
     before = _ledger_of(tenant)
-    content._give_back_scenes_of_failed_clip(tenant, clip)  # noqa: SLF001
+    content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     assert _ledger_of(tenant) == before  # never twice
 
 
@@ -587,6 +590,216 @@ def test_a_reaped_clip_gives_back_its_scenes_and_parts_and_never_an_approval_cha
     before = _ledger_of(tenant)
     assert reap_stale_drafts(tenant_id=tenant) == 0
     assert _ledger_of(tenant) == before
+
+
+def test_the_reaper_leaves_a_clip_that_finished_while_it_waited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reaper read the Clip `drafting`, then waited for its row while the run finished
+    it: neither overwritten to failed nor refunded. The wait is observed in `pg_locks`, not
+    timed."""
+    world = _made(monkeypatch)
+    tenant, made = world["tenant"], world["made"]
+    (done,) = _scene_children(world, "generated")
+    _make_stale(tenant, made.clip_id)
+    before = _ledger_of(tenant)
+    reaped: list[int] = []
+    reaper = threading.Thread(target=lambda: reaped.append(reap_stale_drafts(tenant_id=tenant)))
+    waiting = text("""
+        SELECT count(*) FROM pg_locks l
+        WHERE NOT l.granted AND pg_backend_pid() = ANY(pg_blocking_pids(l.pid))
+    """)
+
+    with tenant_session(tenant) as session:  # the run that finishes the Clip
+        session.execute(
+            text(
+                "UPDATE content_drafts SET status = 'generated', updated_at = now() WHERE id = :c"
+            ),
+            {"c": made.clip_id},
+        )
+        reaper.start()
+        deadline = time.monotonic() + 20
+        while not session.scalar(waiting):
+            assert time.monotonic() < deadline, "the reaper never waited for the Clip's row"
+            time.sleep(0.05)
+    reaper.join(20)
+
+    assert reaped == [0]
+    clip = world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id)
+    assert (clip.status, clip.failure_reason) == ("generated", None)
+    assert _rows_of(tenant, done).status == "charged"
+    assert _ledger_of(tenant) == before
+
+
+# -- a Clip that had already delivered a version (m-25389799) -----------------------------
+
+
+def _delivered_scene_clip(monkeypatch: pytest.MonkeyPatch, *, extra: int = 0) -> dict[str, Any]:
+    """A Clip of two character scenes, made and assembled (it has a delivered version), with
+    `extra` further scenes charged and never made. One vista previa charged per scene."""
+    from qualify_creative.creations import character_scene_price
+
+    from qualify_api.creative import character_scene as cs
+    from qualify_api.creative.creations import PostgresCreationsLedger, PreviewCharge
+
+    world = _world(monkeypatch)
+    tenant, brand, user = world["tenant"], world["brand"], world["user"]
+    content = world["service"]._content  # noqa: SLF001
+    repo = content.repository
+    items = (
+        _scene_item(tenant, 0.0),
+        _scene_item(tenant, 10.0, 8),
+        _scene_item(tenant, 20.0),
+    )[: 2 + extra]
+    brief = _scene_clip(brand, tenant, *items[:2])
+    stamp: dict[str, Any] = {"voice_profile_version": 1, "pipeline_version": "creative-v1"}
+    clip_id = repo.insert_brief_and_draft(tenant_id=tenant, user_id=user, brief=brief, **stamp)
+    scene_ids = [
+        repo.insert_brief_and_draft(
+            tenant_id=tenant,
+            user_id=user,
+            brief=cs.scene_brief(brief, item),
+            parent_draft_id=clip_id,
+            part_index=slot,
+            **stamp,
+        )
+        for slot, item in enumerate(items, start=1)
+    ]
+    PostgresCreationsLedger().charge_many(
+        tenant_id=tenant,
+        brand_id=brand,
+        charges=[
+            PreviewCharge(draft_id=d, revision=1, price=character_scene_price(item.duration))
+            for d, item in zip(scene_ids, items, strict=True)
+        ],
+    )
+    world = {**world, "content": content, "repo": repo}
+    laid = []
+    for scene_id, item in zip(scene_ids[:2], items[:2], strict=True):
+        vendor = {
+            "status": "draft",
+            "task_id": f"cgt-{scene_id}",
+            "created_at": time.time(),
+            "model": "dreamina-seedance-2-5",
+            "duration_seconds": item.duration,
+            "finish": "video",
+        }
+        params = {"duration_seconds": float(item.duration), "draft": vendor}
+        _finish(world, scene_id, _video(_key(tenant, scene_id), "seedance", params))
+        asset = repo.media_for(tenant_id=tenant, draft_id=scene_id)[0]
+        laid.append({"draft_id": str(scene_id), "asset_id": str(asset.id)})
+    assembled = {"duration_seconds": 20.0, "local": {"character_scenes": laid}}
+    _finish(world, clip_id, _video(_key(tenant, clip_id), "seedance", assembled))
+    return {**world, "clip_id": clip_id, "scene_ids": scene_ids}
+
+
+def _set_failed(tenant: UUID, draft: UUID) -> None:
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE content_drafts SET status = 'failed', failure_reason = 'render_error' "
+                "WHERE id = :d"
+            ),
+            {"d": draft},
+        )
+
+
+def test_a_delivered_clip_reaped_keeps_its_previews_and_approving_charges_the_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """«Pedir otra versión» dies and is reaped: the delivered version is still the owner's,
+    so its scenes stay charged, and restoring and approving it charges their seconds."""
+    world = _delivered_scene_clip(monkeypatch)
+    tenant, user, content = world["tenant"], world["user"], world["content"]
+    repo, clip_id, scenes = world["repo"], world["clip_id"], world["scene_ids"]
+    delivered = repo.get_draft(tenant_id=tenant, draft_id=clip_id).active_version_id
+    (variant,) = repo.variants_for(tenant_id=tenant, draft_id=clip_id)
+    content.reject(tenant_id=tenant, draft_id=clip_id, reason="otra", user_id=user, regenerate=True)
+    _make_stale(tenant, clip_id)
+
+    assert reap_stale_drafts(tenant_id=tenant) == 1
+    assert [_rows_of(tenant, s).status for s in scenes] == ["charged", "charged"]
+
+    content.restore_version(tenant_id=tenant, draft_id=clip_id, version_id=delivered)
+    approved = content.approve(
+        tenant_id=tenant, draft_id=clip_id, variant_id=variant.id, user_id=user
+    )
+    assert approved.status == "approved"
+    rows = [_rows_of(tenant, s) for s in scenes]
+    assert [(row.videos, row.video_seconds) for row in rows] == [(1, 5), (1, 8)]
+
+
+@pytest.mark.parametrize("path", ["broken_scenes", "reaper", "tail"])
+def test_a_delivered_clip_failing_gives_back_only_the_child_never_delivered(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    from qualify_api.creative import character_scene as cs
+
+    world = _delivered_scene_clip(monkeypatch, extra=1)
+    tenant, content = world["tenant"], world["content"]
+    clip_id, scenes = world["clip_id"], world["scene_ids"]
+    content.reject(
+        tenant_id=tenant, draft_id=clip_id, reason="otra", user_id=world["user"], regenerate=True
+    )
+
+    if path == "broken_scenes":
+        content._fail_waiting_clip(  # noqa: SLF001
+            tenant,
+            world["repo"].get_draft(tenant_id=tenant, draft_id=clip_id),
+            reason=cs.SCENE_BROKEN,
+            detail=cs.SCENE_BROKEN_TEXT,
+            give_back=[(scene, 1) for scene in scenes],
+            stop_children=True,
+        )
+    elif path == "reaper":
+        _make_stale(tenant, clip_id)
+        assert reap_stale_drafts(tenant_id=tenant) == 1
+    else:
+        _set_failed(tenant, clip_id)
+        content._refund_if_not_delivered(  # noqa: SLF001
+            tenant_id=tenant, draft_id=clip_id, revision=2
+        )
+
+    assert [_rows_of(tenant, s).status for s in scenes] == ["charged", "charged", "refunded"]
+
+
+def test_a_delivered_clips_ai_part_never_delivered_comes_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _made(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    _part_made(world, made.part_ids[0])
+    _finish(
+        world,
+        made.clip_id,
+        _video(_key(tenant, made.clip_id), "seedance", {"duration_seconds": 10.0}),
+    )
+    _set_failed(tenant, made.clip_id)
+
+    content._refund_if_not_delivered(  # noqa: SLF001
+        tenant_id=tenant, draft_id=made.clip_id, revision=1
+    )
+
+    assert _statuses(world) == {"parts": ["charged", "refunded"], "avatar": ["charged"]}
+
+
+def test_the_tail_of_a_run_never_turns_an_approval_charge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _made(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    approved, other = _scene_children(world, "generated", "generated")
+    _approval_charged(tenant, approved)
+    _approval_charged(tenant, made.part_ids[0])
+    _set_failed(tenant, made.clip_id)
+
+    content._refund_if_not_delivered(  # noqa: SLF001
+        tenant_id=tenant, draft_id=made.clip_id, revision=1
+    )
+
+    assert _rows_of(tenant, approved).status == "charged"
+    assert _rows_of(tenant, other).status == "refunded"
+    assert _statuses(world) == {"parts": ["charged", "refunded"], "avatar": ["charged"]}
 
 
 def test_a_reaped_video_by_parts_keeps_its_parts_charged(monkeypatch: pytest.MonkeyPatch) -> None:

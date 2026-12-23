@@ -3430,52 +3430,69 @@ class ContentService:
             if after.status == FAILED and after.parent_draft_id is None and after.try_key is None:
                 # m-25205601 (D7): a failed try gave back its own vista previa above; the
                 # «Clip fallido» gives-back never apply to it (it is no Clip)
-                self._give_back_scenes_of_failed_clip(tenant_id, after)
-                self._give_back_ai_parts_of_failed_clip(tenant_id, after)
+                self._give_back_previews_of_failed_clip(tenant_id, after)
         except Exception:
             logger.exception("draft %s: creations refund failed", draft_id)
 
-    def _give_back_ai_parts_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
-        """m-25142725 (review of fa5caf93): a Clip with AI parts that failed for any
-        reason — its assembly broke, not only a part (`ai_part_failed`, which gives them
-        back in its own write) — gives back the vistas previas of ALL its parts: the
-        owner got no video (decided 2026-11-26). Idempotent (the ledger gives back only a
-        row still charged); nothing for a Clip without AI parts."""
-        from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore  # noqa: PLC0415
-
-        store = self._clip_ai_parts_store
-        if store is None:
-            if not isinstance(self._repo, PostgresContentRepository):
-                return
-            store = PostgresAiPartsStore()
-        rows = store.parts_of(tenant_id=tenant_id, clip_id=clip.id)
-        if rows:
-            self._give_back_parts(
-                tenant_id,
-                [(row.id, row.revision) for row in rows],
-                clip.failure_reason or "clip_failed",
+    def _give_back_previews_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
+        """m-25142725, m-25389799: a Clip that failed for any reason gives back the vistas
+        previas of its character scenes and AI parts, only for what the owner never got
+        (`refund_clip_previews_in_session`, where the rule lives), in one transaction and
+        never an approval charge. Without a database the injected stores are read and the
+        same rule applied. Idempotent: only a row still charged turns."""
+        if isinstance(self._repo, PostgresContentRepository):
+            from qualify_api.creative.creations import (  # noqa: PLC0415
+                refund_clip_previews_in_session,
             )
 
-    def _give_back_scenes_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
-        """m-25389799 (decided 2026-12-22): a Clip with character scenes that failed for ANY
-        reason gives back the vistas previas of ALL its scenes, made ones included — the
-        owner got no video. Idempotent (the ledger gives back only a row still charged);
-        nothing for a Clip without scenes."""
-        from qualify_api.creative.character_scene import (  # noqa: PLC0415
-            PostgresCharacterSceneStore,
-        )
+            with tenant_session(tenant_id) as session:
+                refund_clip_previews_in_session(
+                    session, clip.id, clip.failure_reason or "clip_failed", ai_parts=True
+                )
+            return
+        self._give_back_scenes_of_failed_clip(tenant_id, clip)
+        self._give_back_ai_parts_of_failed_clip(tenant_id, clip)
 
-        store = self._character_scene_store
+    def _give_back_ai_parts_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
+        """`_give_back_previews_of_failed_clip` without a database: the AI parts."""
+        store = self._clip_ai_parts_store
         if store is None:
-            if not isinstance(self._repo, PostgresContentRepository):
-                return
-            store = PostgresCharacterSceneStore()
-        rows = store.scene_rows(tenant_id=tenant_id, clip_id=clip.id)
+            return
+        rows = store.parts_of(tenant_id=tenant_id, clip_id=clip.id)
+        children = [(row.id, row.revision) for row in rows]
         self._give_back_parts(
             tenant_id,
-            [(row.id, row.revision) for row in rows],
+            self._never_got(tenant_id, clip, children),
             clip.failure_reason or "clip_failed",
         )
+
+    def _give_back_scenes_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
+        """`_give_back_previews_of_failed_clip` without a database: the character scenes."""
+        store = self._character_scene_store
+        if store is None:
+            return
+        rows = store.scene_rows(tenant_id=tenant_id, clip_id=clip.id)
+        children = [(row.id, row.revision) for row in rows]
+        self._give_back_parts(
+            tenant_id,
+            self._never_got(tenant_id, clip, children),
+            clip.failure_reason or "clip_failed",
+        )
+
+    def _never_got(
+        self, tenant_id: UUID, clip: DraftRecord, children: Sequence[tuple[UUID, int]]
+    ) -> list[tuple[UUID, int]]:
+        """The rule of `refund_clip_previews_in_session` without a database: of a failed
+        Clip's `children`, every one when it never delivered a version; else only those
+        that never delivered a video of their own."""
+        if clip.active_version_id is None:
+            return list(children)
+        never: list[tuple[UUID, int]] = []
+        for child_id, revision in children:
+            child = self._repo.get_draft(tenant_id=tenant_id, draft_id=child_id)
+            if child is None or child.active_version_id is None:
+                never.append((child_id, revision))
+        return never
 
     def _brand_context(self, tenant_id: UUID, brand_id: UUID) -> BrandContext | None:
         """The business context for the prompt; never a reason to fail generation."""
@@ -3569,11 +3586,11 @@ class ContentService:
         worker's run not done — nothing written or paid. m-25129407: a part that failed
         keeps it waiting for the owner's choice (§11's 72 h); a broken part, or the owner's
         time run out, makes it fail (`verdict.reason`) and None is returned: the vistas
-        previas of ALL its parts come back in the same write, the Clip's creations with the
-        run's own refund. A MADE Clip assembled again (`plays_ai_parts`) waits for a part
-        made again and plays each part's active version (`clip_ai_parts.refresh_gate`).
-        The wait and the assembly after it write no charge row: they never count in the
-        day's local cap (§13.5)."""
+        previas of its parts come back in the same write (`_fail_clip_giving_back`), the
+        Clip's creations with the run's own refund. A MADE Clip assembled again
+        (`plays_ai_parts`) waits for a part made again and plays each part's active version
+        (`clip_ai_parts.refresh_gate`). The wait and the assembly after it write no charge
+        row: they never count in the day's local cap (§13.5)."""
         from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
             AiPartsFailed,
             AiPartsReady,
@@ -3642,7 +3659,8 @@ class ContentService:
         detail: str,
         parts: Sequence[Any],
     ) -> None:
-        """A waiting Clip fails and the vistas previa of ALL its AI parts (`parts`) come
+        """A waiting Clip fails and the vistas previa of its AI parts (`parts`: all of them,
+        or those never delivered when the Clip had delivered a version, m-25389799) come
         back in the SAME write (ADR 50 §13, §14.4; the avatars were charged nothing).
         The failure and every give-back are ONE write: rolled back together, the run is
         tried again — never a Clip failed some other way with its parts' vistas previas
@@ -3670,11 +3688,11 @@ class ContentService:
         for the wait but what each gate stamps (a failure seen for the first time).
         Each kind keeps its own 72 h and the Clip fails when the first one runs out —
         `avatar_block_failed`, or `ai_part_failed` / `ai_part_expired` — with the vistas
-        previas of ALL its parts given back in that write (the avatars were charged
-        nothing). Both kinds ready → ONE new brief and ONE assembly: `fit_plan` first
-        (the avatars' real lengths), then `resolve` on ITS result (the parts' videos; it
-        drops removed parts, which shifts every `at`). ONE email per pass for the
-        failures the pass saw, of either kind (`_replace_clip_brief`)."""
+        previas of its parts given back in that write (`_fail_clip_giving_back`; the avatars
+        were charged nothing). Both kinds ready → ONE new brief and ONE assembly:
+        `fit_plan` first (the avatars' real lengths), then `resolve` on ITS result (the
+        parts' videos; it drops removed parts, which shifts every `at`). ONE email per pass
+        for the failures the pass saw, of either kind (`_replace_clip_brief`)."""
         from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
             AiPartsFailed,
             AiPartsReady,
@@ -3868,11 +3886,12 @@ class ContentService:
         creations come back with the run's own refund (`_refund_if_not_delivered`); its
         blocks were never charged, and a failed Clip's blocks owe nothing (P6).
         m-25389799: the vistas previas of its character scenes come back in the SAME
-        transaction, always. m-25129406: `give_back` — (draft, revision) of children whose
-        vistas previas come back there too (idempotent: a row already given back is
-        skipped); `stop_children` — its children still being made fail with it and their
-        jobs not sent yet are cancelled, and its AI parts' vistas previas come back, in that
-        same transaction."""
+        transaction. m-25129406: `stop_children` — its children still being made fail with
+        it and their jobs not sent yet are cancelled, and its AI parts' vistas previas come
+        back, in that same transaction. Both only for what the owner never got
+        (`refund_clip_previews_in_session`). `give_back` — (draft, revision) of the children
+        to give back where there is no database; with one, the helper reads them itself, so
+        the list never refunds around its rule."""
         repo = self._repo
         new_status = apply_transition(DRAFTING, DraftTrigger.GENERATE_FAIL, failure_reason=reason)
         if isinstance(repo, PostgresContentRepository):
@@ -3950,7 +3969,6 @@ class ContentService:
                     refund_clip_previews_in_session(
                         session, draft.id, reason, ai_parts=stop_children
                     )
-                self._give_back_parts(tenant_id, give_back, reason)
             return
         now = repo.get_draft(tenant_id=tenant_id, draft_id=draft.id)
         if (
@@ -3974,14 +3992,14 @@ class ContentService:
                         drafts[child_id] = _replace(
                             child, status=new_status, failure_reason=reason, failure_detail=detail
                         )
-        self._give_back_parts(tenant_id, give_back, reason)
+        self._give_back_parts(tenant_id, self._never_got(tenant_id, now, give_back), reason)
 
     def _give_back_parts(
         self, tenant_id: UUID, parts: Sequence[tuple[UUID, int]], reason: str
     ) -> None:
-        """m-25129406: the vistas previas of a failed Clip's AI parts, back to the month
-        (made, failed or never started alike: the owner got no video). Idempotent — the
-        ledger gives back only a row still charged."""
+        """m-25129406: the vistas previas of a failed Clip's children, back to the month,
+        where there is no database (the caller already applied `_never_got`). Idempotent —
+        the ledger gives back only a row still charged."""
         if self._creations is None:
             return
         for part_id, revision in parts:
@@ -4122,7 +4140,8 @@ class ContentService:
         brief with its failure email in the same fenced write (m-25120319). The owner's
         72 h out, or a scene that is ours to blame (never created, made without its video),
         fail the Clip (None): its creations come back with the run's refund, and the
-        vistas previas of ALL its scenes in the same write as the failure (m-25389799)."""
+        vistas previas of its scenes in the same write as the failure — all of them, or
+        only those never delivered when the Clip had delivered a version (m-25389799)."""
         from qualify_api.creative.character_scene import (  # noqa: PLC0415
             SCENE_BROKEN,
             SCENE_BROKEN_TEXT,

@@ -192,6 +192,7 @@ def test_a_failed_clip_gives_every_parts_preview_back_in_its_write(
 ) -> None:
     """Decided 2026-11-26: a part failed → the Clip fails at once and the vistas previas of
     ALL its parts come back in the same transaction; a second try gives nothing twice."""
+    from qualify_api.creative import creations
     from qualify_api.creative.queue_dispatch import CheckpointError
 
     world = _world(monkeypatch)
@@ -205,9 +206,12 @@ def test_a_failed_clip_gives_every_parts_preview_back_in_its_write(
     cancelled = "SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND status = 'cancelled'"
 
     # a give-back that breaks rolls the whole write back: nothing failed, nothing given
-    ledger = content.creations
-    real = ledger.refund
-    monkeypatch.setattr(ledger, "refund", lambda **_: (_ for _ in ()).throw(RuntimeError()))
+    real = creations.refund_in_session
+
+    def broken(*_: object) -> int:
+        raise RuntimeError
+
+    monkeypatch.setattr(creations, "refund_in_session", broken)
     with pytest.raises(RuntimeError):
         content._fail_waiting_clip(  # noqa: SLF001
             tenant,
@@ -222,7 +226,7 @@ def test_a_failed_clip_gives_every_parts_preview_back_in_its_write(
         assert session.scalar(text(status), {"d": made.part_ids[0]}) == "drafting"
     assert _count(tenant, refunded, d=made.part_ids[0]) == 0
     assert _count(tenant, cancelled, d=made.part_ids[0]) == 0
-    monkeypatch.setattr(ledger, "refund", real)
+    monkeypatch.setattr(creations, "refund_in_session", real)
 
     content._fail_waiting_clip(  # noqa: SLF001
         tenant,

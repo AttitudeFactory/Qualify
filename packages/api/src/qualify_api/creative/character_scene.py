@@ -30,7 +30,7 @@ final and its charge are PR 3):
   scene of the brand not charged yet. Each scene's charge row is written with its price
   (`character_scene_price`: 1 vista previa, its requested seconds for the approval) —
   the run's refund gives the vista previa back when the vendor delivers nothing (P2),
-  and a Clip that ends failed gives back every scene's (m-25389799).
+  and a Clip that ends failed gives back those of what the owner never got (m-25389799).
 - **The draft** (`produce_scene`, called by the media producer): one Seedance 2.5
   omni-reference task at 480p (`draft: true`), with the character, the product photo
   and the place as references (in that order) and the line as dialogue. The task goes
@@ -49,7 +49,8 @@ final and its charge are PR 3):
   `CLIP_AVATAR_OWNER_WAIT` (72 h) from the latest failure and fails after it
   (`character_scene_failed`), its creations given back by the run's refund. A scene
   that was never created, or made with no video, fails the Clip at once. Whatever
-  failed it, every scene's vista previa still charged comes back, made ones included.
+  failed it, every scene's vista previa still charged comes back, made ones included —
+  unless the Clip had already delivered a version: that one keeps what it delivered.
 - **After a failure** (PR 3, `character_scene_actions`): the owner chooses per scene,
   with the words the failure email names — «Intentar de nuevo» (a new attempt of the
   scene: 1 vista previa, one more scene of the day) or «Quitar escena» (the scene leaves
@@ -907,8 +908,8 @@ def scene_provenance(
 #: The Clip's failure once the owner's 72 h ran out after a scene failed (a typed code, as
 #: `clip_avatar.AVATAR_BLOCK_FAILED`; the screen m-25112921 reads `failure_detail`).
 SCENE_FAILED = "character_scene_failed"
-#: Every scene's seconds are only taken at the Clip's approval, which never came; every
-#: scene's vista previa comes back with the Clip's failure (m-25389799).
+#: Every scene's seconds are only taken at the Clip's approval, which never came; the vista
+#: previa of every scene the owner never got comes back with the failure (m-25389799).
 SCENE_FAILED_TEXT = (
     "Descartamos tu video porque una escena con tu personaje no se pudo crear y pasaron "
     "3 días sin que eligieras qué hacer. No se descontaron segundos de video de tu plan. "
@@ -997,8 +998,8 @@ class ScenesExpired:
     """The owner's 72 h ran out: the Clip fails. `give_back`: (draft, revision) of the
     scenes the vendor never delivered (a failed one — its run gave it back already, the
     ledger skips it — or one still being made, stopped with the Clip): their vistas
-    previas come back (P2). A made scene's comes back too, with the Clip's failure
-    (m-25389799)."""
+    previas come back (P2). A made scene's comes back too, with the failure of a Clip
+    that never delivered a version (m-25389799)."""
 
     deadline: datetime
     give_back: tuple[tuple[UUID, int], ...] = ()

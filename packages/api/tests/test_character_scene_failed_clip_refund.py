@@ -17,7 +17,7 @@ from qualify_creative.schemas import ContentBrief
 
 from qualify_api.creative import character_scene as cs
 from qualify_api.creative.creations import CHARGED, REFUNDED
-from qualify_api.creative.fsm import FAILED, GENERATED
+from qualify_api.creative.fsm import DRAFTING, FAILED, GENERATED
 from qualify_api.creative.media import MediaOutcome
 from qualify_api.creative.video_pipeline import local, local_sources
 
@@ -175,6 +175,42 @@ def test_the_real_local_assembly_failing(own_video_kept: bool, detail: str) -> N
     clip = world.repo.drafts[made.clip_id]
     assert clip.status == FAILED and clip.failure_detail == detail
     assert _previews_used(world) == 0
+
+
+@pytest.mark.parametrize("path", ["run", "waiting"])
+def test_a_clip_already_delivered_keeps_what_it_delivered(path: str) -> None:
+    """A delivered version can be restored and approved: only a scene that never delivered a
+    video of its own comes back."""
+    media = SceneThenClip(lambda: MediaOutcome(media=(SCENE_MEDIA,)))
+    world = _world(media=media)
+    made = _create(world, _clip(_item(start=0.0), _item(start=10.0)))
+    _deliver_scenes(world, made)
+    _run(world, made.clip_id)
+    delivered, never = made.scene_ids
+    clip = world.repo.drafts[made.clip_id]
+    assert clip.status == GENERATED and clip.active_version_id is not None
+    world.repo.drafts[never] = replace(world.repo.drafts[never], active_version_id=None)
+    world.repo.drafts[made.clip_id] = replace(clip, status=DRAFTING)
+
+    if path == "run":
+
+        def explode() -> MediaOutcome:
+            raise RuntimeError("boom")
+
+        media.clip = explode
+        _run(world, made.clip_id)
+    else:
+        world.content._fail_waiting_clip(  # noqa: SLF001
+            TENANT_ID,
+            world.repo.drafts[made.clip_id],
+            reason=cs.SCENE_BROKEN,
+            detail=cs.SCENE_BROKEN_TEXT,
+            give_back=[(scene, 1) for scene in made.scene_ids],
+            stop_children=True,
+        )
+
+    assert world.repo.drafts[made.clip_id].status == FAILED
+    assert [_charge(world, s) for s in (delivered, never)] == [(CHARGED, 1), (REFUNDED, 0)]
 
 
 def test_creating_it_again_after_a_failure_holds_only_the_new_vista_previa() -> None:

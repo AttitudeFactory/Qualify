@@ -178,8 +178,9 @@ def reap_stale_drafts(
     marked failed.
 
     m-25389799: a reaped Clip also gives back the vistas previas still charged on its
-    character scenes and AI parts (never an approval charge); the children themselves are
-    left as they are.
+    character scenes and AI parts, only for what the owner never got and never an approval
+    charge (`refund_clip_previews_in_session`); the children themselves are left as they
+    are. A Clip that moved while the reaper waited for its row is not reaped.
     """
     now = datetime.now(UTC)
     cutoff = now - timedelta(minutes=older_than_minutes)
@@ -219,10 +220,21 @@ def reap_stale_drafts(
         ]
         if clips:
             # the lock order of `_fail_waiting_clip`: the Clip's row first, then its
-            # children's (a stale child is written by the flush below)
-            session.execute(
-                select(ContentDraft.id).where(ContentDraft.id.in_(clips)).with_for_update()
+            # children's (a stale child is written by the flush below). Read again under
+            # the lock: a Clip that finished (or stirred) meanwhile is left alone
+            held = set(
+                session.scalars(
+                    select(ContentDraft.id)
+                    .where(
+                        ContentDraft.id.in_(clips),
+                        ContentDraft.status == DRAFTING,
+                        ContentDraft.updated_at < cutoff,
+                    )
+                    .with_for_update()
+                )
             )
+            stale = [draft for draft in stale if draft.id not in clips or draft.id in held]
+            clips = [clip_id for clip_id in clips if clip_id in held]
         for draft in stale:
             draft.status = apply_transition(draft.status, DraftTrigger.REAP)
             draft.failure_reason = REAP_FAILURE_REASON

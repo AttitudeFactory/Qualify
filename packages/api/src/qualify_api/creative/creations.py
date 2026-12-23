@@ -1065,11 +1065,16 @@ def refund_clip_previews_in_session(
     now: datetime | None = None,
 ) -> int:
     """A Clip that ends failed: the vistas previas still charged on its children come back
-    in the caller's transaction — its character scenes' always (m-25389799: the owner got
-    no video, made scenes included), its AI parts' when `ai_parts`. Never an approval charge
-    (`videos > 0`). The caller holds (or is writing) the Clip's row, and the children are
-    locked here before the charges are read: parent, then children, so the revision given
-    back is the current one. Returns how many rows turned; a second call turns none."""
+    in the caller's transaction — its character scenes' always, its AI parts' when
+    `ai_parts` — but only for what the owner never got (m-25389799). A Clip that never
+    delivered a version: every child's, made ones included. A Clip that had delivered one:
+    only the children that never delivered a video of their own; the delivered version can
+    be restored and approved, and `charge_videos_many` charges only rows still `charged`.
+    Never an approval charge (`videos > 0`). The Clip's row is locked here (a no-op for a
+    caller that already holds it) and then its children's: parent, then children, so the
+    revision given back is the current one. Returns how many rows turned; a second call
+    turns none."""
+    session.execute(text("SELECT id FROM content_drafts WHERE id = :d FOR UPDATE"), {"d": clip_id})
     session.execute(
         text("SELECT id FROM content_drafts WHERE parent_draft_id = :d FOR UPDATE"), {"d": clip_id}
     )
@@ -1077,9 +1082,11 @@ def refund_clip_previews_in_session(
         text("""
         SELECT cc.draft_id, cc.revision FROM creation_charges cc
         JOIN content_drafts c ON c.id = cc.draft_id
+        JOIN content_drafts p ON p.id = c.parent_draft_id
         JOIN content_briefs b ON b.id = c.brief_id
         WHERE c.parent_draft_id = :d AND cc.status = 'charged'
           AND (cc.previews > 0 OR cc.weight > 0) AND cc.videos = 0
+          AND (p.active_version_id IS NULL OR c.active_version_id IS NULL)
           AND (b.kind = 'character_scene'
                OR (:parts AND jsonb_typeof(b.media->'part') = 'object'))
     """),
