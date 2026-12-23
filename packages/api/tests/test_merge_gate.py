@@ -235,6 +235,11 @@ class _Repo:
         _executable(
             bin_ / "uv",
             f'echo "$*" >> "{self.uv_calls}"\n'
+            f'case "$*" in *"cache dir") echo "{tmp_path}/cache"; exit ;; '
+            f'*"python dir") echo "{tmp_path}/pythons"; exit ;; '
+            f'*"python -c pass") env > "{self.uv_calls}.warm"; '
+            f'[ ! -f "{tmp_path}/no-network" ] || {{ echo "no route to host"; exit 1; }}; '
+            "exit ;; esac\n"
             f'ls -A >> "{self.uv_calls}.ls"\n'
             f'env >> "{self.uv_calls}.env"\n'
             'while [ "$1" != pytest ]; do shift; done; shift\n'
@@ -279,7 +284,7 @@ class _Repo:
         self.commit(files)
 
     def guard(
-        self, pr: str = "main..pr", base: str = "main", sha: str = ""
+        self, pr: str = "main..pr", base: str = "main", sha: str = "", new_session: bool = False
     ) -> subprocess.CompletedProcess[str]:
         script = _recipe('architecture-guard pr base="main" sha="":')
         for name, value in (("pr", pr), ("base", base), ("sha", sha)):
@@ -291,6 +296,7 @@ class _Repo:
             capture_output=True,
             text=True,
             timeout=60,
+            start_new_session=new_session,
         )
         assert not list(self.temp.iterdir()), "the temporary directory stayed behind"
         return done
@@ -497,3 +503,39 @@ def test_one_test_file_passing_does_not_hide_the_other(repo: _Repo) -> None:
     done = repo.guard("main..both")
     assert done.returncode == 1 and "a screen" in done.stderr
     assert f"ninguna prueba de {CYCLES}" in done.stderr
+
+
+def test_pytest_is_downloaded_with_the_callers_network_and_run_offline(repo: _Repo) -> None:
+    repo.env["HTTPS_PROXY"] = "http://proxy.invalid:3128"
+    repo.branch("pr", {"b.py": "\n"})
+    done = repo.guard()
+    assert done.returncode == 0, done.stderr
+    runs = [line for line in repo.uv_calls.read_text().splitlines() if line.startswith("run ")]
+    warm, *tests = runs
+    assert warm.endswith("--with pytest==9.1.1 python -c pass") and "--offline" not in warm
+    assert len(tests) == 2 and all(line.startswith("run --offline ") for line in tests)
+    assert all("--python 3.12 --with pytest==9.1.1" in line for line in runs)
+    warm_env = Path(f"{repo.uv_calls}.warm").read_text()
+    clean_env = Path(f"{repo.uv_calls}.env").read_text()
+    assert "HTTPS_PROXY" in warm_env and "HTTPS_PROXY" not in clean_env
+    for name in ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR"):
+        [value] = {line for line in clean_env.splitlines() if line.startswith(f"{name}=")}
+        assert value in warm_env.splitlines()
+
+
+def test_a_download_that_fails_is_a_guard_that_could_not_run(repo: _Repo, tmp_path: Path) -> None:
+    (tmp_path / "no-network").touch()
+    repo.branch("pr", {"b.py": "\n"})
+    done = repo.guard()
+    assert done.returncode == 3 and "no pudo preparar pytest 9.1.1" in done.stderr
+    assert "no route to host" in done.stderr
+    assert " pytest -c " not in repo.uv_calls.read_text()
+
+
+def test_sigterm_to_the_whole_group_leaves_no_temporary_directory(repo: _Repo) -> None:
+    repo.branch("pr", {"b.py": "\n"})
+    uv = repo.uv_calls.parent / "bin" / "uv"
+    # The first test run ends every process of the group, the guard included.
+    uv.write_text(uv.read_text().replace("while [", "trap '' TERM; kill -TERM 0; while [", 1))
+    done = repo.guard(new_session=True)  # `guard` checks the directory is gone
+    assert done.returncode in (143, -15), done.stderr

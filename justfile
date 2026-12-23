@@ -1088,10 +1088,23 @@ architecture-guard pr base="main" sha="":
     # reads it all: leaving early would break the pipe of a file this long, and fail.
     version=$(git show "$base_sha:uv.lock" | awk '$0 == "name = \"pytest\"" && !seen {getline; gsub(/version = |"/, ""); print; seen = 1}') || version=""
     [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || cannot "uv.lock de $base no dice qué versión de pytest usar."
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/qualify-guard.XXXXXX") || cannot "no se pudo crear el directorio temporal."
-    pids=""
+    tmp=""; pids=""
     # The tests run in the background, which ignores Ctrl-C: end them before removing the tree.
-    trap '[ -z "$pids" ] || kill $pids 2>/dev/null || true; rm -rf "$tmp"' EXIT
+    # Signals are ignored from here on, so a second one cannot cut the removal halfway.
+    cleanup() {
+      trap '' INT TERM
+      [ -z "$pids" ] || { kill $pids 2>/dev/null || true; wait 2>/dev/null || true; }
+      [ -z "$tmp" ] || rm -rf "$tmp"
+    }
+    trap cleanup EXIT
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/qualify-guard.XXXXXX") || cannot "no se pudo crear el directorio temporal."
+    # Download with this shell's environment (proxy, certificates) while nothing of the PR is
+    # there; the tests run later with a clean one and `--offline`, from the same cache.
+    cache=$(uv --no-config cache dir) && pythons=$(uv --no-config python dir) ||
+      cannot "uv no responde (¿está instalado?)."
+    out=$(cd "$tmp" && UV_CACHE_DIR="$cache" UV_PYTHON_INSTALL_DIR="$pythons" \
+      uv run --no-config --no-project --python 3.12 --with "pytest==$version" python -c pass 2>&1) ||
+      cannot "uv no pudo preparar pytest $version (¿sin red?):"$'\n'"$(printf '%s\n' "$out" | tail -n 8)"
     # Not `git archive`: it obeys `export-ignore`, which would hide a file from the tests. No
     # attributes of the PR (no filters nor line-ending conversions) and no symlinks.
     empty=$(git hash-object -t tree /dev/null)
@@ -1121,8 +1134,8 @@ architecture-guard pr base="main" sha="":
     for t in $tests; do
       i=$((i + 1))
       env -i PATH="$path" HOME="${HOME:-}" TMPDIR="${TMPDIR:-/tmp}" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
-        ${LANG:+"LANG=$LANG"} ${UV_CACHE_DIR:+"UV_CACHE_DIR=$UV_CACHE_DIR"} \
-        uv run --no-config --no-project --python 3.12 --with "pytest==$version" pytest -c /dev/null \
+        ${LANG:+"LANG=$LANG"} UV_CACHE_DIR="$cache" UV_PYTHON_INSTALL_DIR="$pythons" \
+        uv run --offline --no-config --no-project --python 3.12 --with "pytest==$version" pytest -c /dev/null \
         --rootdir tree --confcutdir tree --noconftest -p no:cacheprovider --import-mode=importlib \
         --assert=plain --tb=short --color=no -q "tree/$t" >"out.$i" 2>&1 &
       pids="$pids $!"
