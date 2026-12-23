@@ -57,6 +57,14 @@ cortado, algo inventado, ilegible) de lo que es **gusto**.
 5. **Cifras del precio pegadas (se vio en Anton):** es **fallo duro** (`precio_mal` = 1) si a 360 px de ancho alguna cifra
    no se distingue. Si todas se distinguen, es **gusto**: `precio_mal` = 0 y se anota en `nota`.
 
+### Dev 2: sin cambios en los límites, y qué se cuenta aparte
+
+Declarado el 2026-12-22, **antes de correr dev 2** (`estilo-marca-v6`, código `39896eb7`), con los mismos negocios y fotos de dev 1. Ningún límite
+cambia. Se cuenta aparte, sin decidir nada, por lo que se vio al redibujar dev 1: por qué cae cada candidata; si `N-story.jpg` se lee;
+etiquetas vacías o que sirven a cualquiera (las segundas ya son la medida 8); nombres en inglés o neutros por colores («Turquesa claro y
+turquesa oscuro»); cifras del precio pegadas; la misma foto en `product_story` y `story`; y el costo y el tiempo de cada ronda.
+La cuarta imagen repite siempre la foto de la tercera: así lo dibuja el código, no lo elige el modelo.
+
 ## Dev y test
 
 **Dev** (2 negocios) sirve para ajustar la petición y las reglas. Con `--cases <archivo>` dev usa negocios reales que
