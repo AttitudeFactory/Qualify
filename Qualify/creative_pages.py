@@ -3858,15 +3858,7 @@ def draft_detail_index() -> rx.Component:
                     rx.fragment(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
-                        status_badge(
-                            CreativeState.draft.status,
-                            rx.cond(
-                                CreativeState.draft.queue.label != "",
-                                CreativeState.draft.queue.label,
-                                CreativeState.draft.status_label,
-                            ),
-                            CreativeState.draft.status_tone,
-                        ),
+                        _detail_status(),
                     ),
                 ),
                 width="100%",
@@ -3897,9 +3889,25 @@ def draft_detail_index() -> rx.Component:
     )
 
 
+def _detail_status() -> rx.Component:
+    """The state pill at the top of a piece's detail."""
+    from .clip_parts_wait_view import clip_parts_badge  # noqa: PLC0415
+
+    draft = CreativeState.draft
+    status = status_badge(
+        draft.status,
+        rx.cond(draft.queue.label != "", draft.queue.label, draft.status_label),
+        draft.status_tone,
+    )
+    # m-25026640: a Clip that lists its AI parts says whether they wait for the owner
+    making = status_badge(draft.status, draft.status_label, draft.status_tone)
+    return rx.cond(draft.kind == "clip", clip_parts_badge(status, making), status)
+
+
 def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
     from .clip_made_edit_view import editing_open, made_trim_section  # noqa: PLC0415
+    from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -3932,7 +3940,12 @@ def _single_piece_detail() -> rx.Component:
         ),
         rx.cond(
             CreativeState.draft.is_drafting,
-            _drafting_panel(),
+            # m-25026640: a Clip waiting for its AI parts lists them instead
+            rx.cond(
+                CreativeState.draft.kind == "clip",
+                clip_parts_wait_section(_drafting_panel()),
+                _drafting_panel(),
+            ),
             rx.cond(
                 CreativeState.draft.is_failed,
                 rx.vstack(
