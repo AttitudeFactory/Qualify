@@ -485,3 +485,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:50 · Código:** «Formas de pago» SÍ (`1aace045`, con dos ajustes pequeños). «Contacto» NO: podía imprimir el código interno de Meta o un número que el dueño no quiere mostrar. Decidido: solo se imprime lo que el dueño elige para esa publicación; la pantalla lo muestra con casillas. Corrige `a090cbfa4b1df3ee7`, junto con la UX de «Menú»; después una sola revisión de los tres por `a85517667c72fb9d1`.
 
 **12:55 · PR 1076 corregido** (`72b4859f`): el límite ya no espera detrás de la indicación sobre la foto. Código en `a21cb2ccb993c4e21`, navegador (casos 1, 2, 6 y 7) en `a9244efe25626b40e` (deja `eval-out/avisos-2/INFORME.md`).
+
+**12:48 · PR 1077 FUSIONADO** (`8062ffc9`), despliegue en curso. Al terminar bien: comprobar sitio, disco y diez contenedores, y pasar m-25397510 y m-25397511 a Done (`1188916`).
