@@ -4,7 +4,12 @@ opening the editor. Its own state, so it never touches a Clip the owner has half
 
 Free: every part he changed goes in ONE `trim_parts` call, which assembles the video once and
 sends it back to «Por aprobar». The rules and words of the trim are `ai_block_vm`'s, the
-editor's own."""
+editor's own.
+
+m-25026640 (ED-08b, delivery 2): the same section offers «Rehacer esta parte» on each part the
+server lets be made again. It spends (1 vista previa and 1 of today's changes), one server
+action per tap, and never while «Recortar partes» or «Editar texto» is open. Every answer
+that arrives late is checked against the piece and screen it was asked for."""
 
 from __future__ import annotations
 
@@ -19,18 +24,26 @@ import reflex as rx
 from qualify_api.creative.local_cap import local_daily_cap
 
 from . import ai_block_vm, clip_editor_vm
+from . import clip_parts_wait_vm as parts_vm
 from .auth_state import AuthState
+from .clip_part_panel_state import PartPanelMixin
 from .connections_provider import acting_user_id
 from .creative_provider import (
     TRIM_BUSY,
     TRIM_MOVED,
     TRIM_OTHER,
     TRIMS_UNSAVED_TEXT,
+    ClipMadeParts,
     TrimOutcome,
     clip_ai_parts_read,
+    clip_made_parts_read,
+    clip_part_action,
+    clip_part_fields,
     trim_clip_ai_parts,
 )
 from .creative_state import CreativeState
+from .part_progress_state import GENERIC_ERROR_TEXT, NO_SESSION_TEXT
+from .part_review_vm import DESCRIPTION_REQUIRED, PHOTO_REQUIRED
 from .pending_state import PendingState
 from .tenant import tenant_uuid
 
@@ -50,6 +63,12 @@ TITLE_ID: Final = "q-made-trim-title"
 ERROR_ID: Final = "q-made-trim-error"
 #: The detail's own title: it stays on screen while the piece is read again.
 DETAIL_TITLE_ID: Final = "q-draft-detail-title"
+
+#: «Rehacer esta parte»: its panel's title, each part's button and its refusal.
+REDO_TITLE_ID: Final = "q-made-redo-title"
+REDO_ID_PREFIX: Final = "q-made-redo-"
+REDO_ERROR_ID_PREFIX: Final = "q-made-redo-error-"
+OPEN_FAILED_TEXT: Final = "No pudimos abrir esta parte."
 
 
 def focus_script(element_id: str) -> str:
@@ -121,8 +140,8 @@ def _keeping_choices(
     return out
 
 
-class ClipMadeEditState(rx.State):
-    """The trim of one made Clip's AI parts, from its detail."""
+class ClipMadeEditState(PartPanelMixin, rx.State):
+    """The trim and the remaking of one made Clip's AI parts, from its detail."""
 
     #: The piece on screen ("" = none).
     draft_id: str = ""
@@ -132,9 +151,18 @@ class ClipMadeEditState(rx.State):
     #: The part whose panel is open ("" = none): one at a time.
     open_part: str = ""
     parts: list[dict[str, Any]] = []
+    #: The parts that can be made again (`ClipMadePart` rows).
+    redo_parts: list[dict[str, Any]] = []
+    #: What «Crear otra versión» says beside it, and whether the month has none left.
+    cost_line: str = ""
+    counts_line: str = ""
+    no_previews: bool = False
+    #: The part being opened or made again ("" = none), and the last refusal by part.
+    redoing_part: str = ""
+    redo_errors: dict[str, str] = {}
     #: Grows each time the screen starts over: a save from before never lands on it.
     _generation: int = 0
-    #: The pieces with a save in flight (kept across the screen's resets).
+    #: The pieces with a save or a remaking in flight (kept across the screen's resets).
     _in_flight: list[str] = []
 
     @rx.var
@@ -177,6 +205,80 @@ class ClipMadeEditState(rx.State):
     def _open(self) -> dict[str, Any] | None:
         return next((p for p in self.parts if p["id"] == self.open_part), None)
 
+    @rx.var
+    def redo_rows(self) -> list[dict[str, str]]:
+        return [
+            {
+                "id": str(p["id"]),
+                "name": PART_NAME.format(n=p["n"]),
+                "aria": parts_vm.REDO_ARIA.format(n=p["n"]),
+                "notice": str(p["notice"]),
+                "note": str(p["note"]),
+            }
+            for p in self.redo_parts
+        ]
+
+    def _redo_row(self, part_id: str) -> dict[str, Any] | None:
+        return next((p for p in self.redo_parts if p["id"] == part_id), None)
+
+    @rx.var
+    def panel_can_redo(self) -> bool:
+        row = self._redo_row(self.panel_part)
+        return row is not None and "redo" in row["actions"]
+
+    @rx.var
+    def panel_can_mode(self) -> bool:
+        """«¿Cómo la hacemos?» only with another way to offer — always where nothing else
+        remakes the part."""
+        row = self._redo_row(self.panel_part)
+        if row is None or "change_mode" not in row["actions"]:
+            return False
+        if "redo" not in row["actions"]:
+            return True
+        return any(not m["chosen"] and not m["reason"] for m in self.modes)
+
+    @rx.var
+    def panel_trim_note(self) -> str:
+        row = self._redo_row(self.panel_part)
+        return parts_vm.REDO_TRIM_NOTE if row is not None and row["trimmed"] else ""
+
+    @rx.var
+    def submit_reason(self) -> str:
+        """Why «Crear otra versión» is off ("" = on)."""
+        if not self.panel_part:
+            return ""
+        if self.no_previews:
+            return self.cost_line
+        if self.uploading:
+            return parts_vm.UPLOAD_WAIT
+        if self.panel_kind == parts_vm.CHANGE_MODE:
+            return "" if self.chosen_mode else parts_vm.MODE_NEEDS_CHOICE
+        if self.description != self._initial_description and not self.description.strip():
+            return DESCRIPTION_REQUIRED
+        if self._initial and not self.selected:
+            return PHOTO_REQUIRED
+        return ""
+
+    def _apply_made(self, read: ClipMadeParts | None) -> None:
+        if read is None:
+            self.redo_parts = []
+        else:
+            self.redo_parts = [
+                {
+                    "id": p.part_id,
+                    "n": p.n,
+                    "actions": list(p.actions),
+                    "notice": p.notice_text,
+                    "note": p.note,
+                    "trimmed": p.trimmed,
+                }
+                for p in read.parts
+            ]
+            self.cost_line, self.no_previews = parts_vm.cost_line(read.previews)
+            self.counts_line = parts_vm.REDO_COUNTS.format(cap=local_daily_cap())
+        if self.panel_part and self._redo_row(self.panel_part) is None:
+            self._close_panel()
+
     def _reset_screen(self, draft_id: str = "") -> None:
         self._generation += 1
         self.draft_id = draft_id
@@ -185,6 +287,13 @@ class ClipMadeEditState(rx.State):
         self.error = ""
         self.open_part = ""
         self.parts = []
+        self.redo_parts = []
+        self.cost_line = ""
+        self.counts_line = ""
+        self.no_previews = False
+        self.redoing_part = ""
+        self.redo_errors = {}
+        self._close_panel()
 
     async def _tenant(self) -> UUID | None:
         auth = await self.get_state(AuthState)
@@ -192,23 +301,31 @@ class ClipMadeEditState(rx.State):
 
     @rx.event(background=True)
     async def load_for(self, draft_id: str) -> None:
-        """The detail mounted for this piece: read what of it can be trimmed (free, through
-        the tenant's session). Nothing with a switch off."""
+        """The detail mounted for this piece: read what of it can be trimmed and what can be
+        made again (free, through the tenant's session). Each needs its switches on."""
         piece = draft_id if isinstance(draft_id, str) else ""
         async with self:
             self._reset_screen(piece)
+            screen = self._generation
             tenant_id = await self._tenant()
         clip_id = tenant_uuid(piece)  # UUID-or-None parse
-        if tenant_id is None or clip_id is None or not _switches_on():
+        if tenant_id is None or clip_id is None:
             return
+        reads: Sequence[Any] = ()
+        if _switches_on():
+            try:
+                reads = await asyncio.to_thread(clip_ai_parts_read, tenant_id, clip_id)
+            except Exception as exc:  # noqa: BLE001 — an extra on the screen: hidden, never fatal
+                logger.warning("ai parts of a made clip not read (%s)", type(exc).__name__)
+        made: ClipMadeParts | None = None
         try:
-            reads = await asyncio.to_thread(clip_ai_parts_read, tenant_id, clip_id)
-        except Exception as exc:  # noqa: BLE001 — an extra on the screen: hidden, never fatal
-            logger.warning("ai parts of a made clip not read (%s)", type(exc).__name__)
-            return
+            made = await asyncio.to_thread(clip_made_parts_read, tenant_id, clip_id)
+        except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
+            logger.warning("parts to remake not read (%s)", type(exc).__name__)
         async with self:
-            if self.draft_id == piece:
+            if self.draft_id == piece and self._generation == screen:
                 self.parts = _entries(reads)
+                self._apply_made(made)
 
     @rx.event
     def leave(self) -> None:
@@ -216,7 +333,8 @@ class ClipMadeEditState(rx.State):
 
     @rx.event
     def open_edit(self) -> rx.event.EventSpec | None:
-        if not self.parts or not _switches_on():
+        busy = self.panel_part or self.redoing_part
+        if busy or not self.parts or not _switches_on():
             return None
         self.editing = True
         self.error = ""
@@ -253,6 +371,153 @@ class ClipMadeEditState(rx.State):
             {**p, "start": start, "end": end} if p["id"] == part["id"] else p for p in self.parts
         ]
         self.error = ""  # he trims again: the old refusal is old news
+
+    # -- «Rehacer esta parte» -----------------------------------------------------------------
+
+    @rx.event(background=True)
+    async def open_redo(self, part_id: str) -> AsyncIterator[Any]:
+        """Open a part's panel. Reads only: nothing is made or charged."""
+        async with self:
+            busy = self.saving or self.redoing_part or self.draft_id in self._in_flight
+            if busy or self.editing or self._redo_row(part_id) is None:
+                return
+            self._close_panel()
+            self.redo_errors = {}
+            self.redoing_part = part_id
+            screen, piece = self._generation, self.draft_id
+            tenant_id = await self._tenant()
+        clip_id, part = tenant_uuid(piece), tenant_uuid(part_id)
+        fields, made, was_read = None, None, False
+        if tenant_id is not None and clip_id is not None and part is not None:
+            try:
+                fields = await asyncio.to_thread(clip_part_fields, tenant_id, clip_id, part)
+                made = await asyncio.to_thread(clip_made_parts_read, tenant_id, clip_id)
+                was_read = True
+            except Exception as exc:  # noqa: BLE001 — the boundary of the tap
+                logger.warning("made clip part not opened (%s)", type(exc).__name__)
+        async with self:
+            if self._generation != screen or self.draft_id != piece:
+                return
+            self.redoing_part = ""
+            if was_read:
+                self._apply_made(made)  # the cost as it is now
+            row = self._redo_row(part_id)
+            if row is None:  # the video changed meanwhile: its parts are not offered now
+                target = DETAIL_TITLE_ID
+            elif fields is None:
+                self.redo_errors = {part_id: OPEN_FAILED_TEXT}
+                target = REDO_ERROR_ID_PREFIX + part_id
+            else:
+                kind = parts_vm.CHANGE if "redo" in row["actions"] else parts_vm.CHANGE_MODE
+                self._fill_panel(part_id, kind, fields)
+                target = REDO_TITLE_ID
+        yield rx.call_script(focus_script(target))
+        if target == DETAIL_TITLE_ID:
+            yield CreativeState.load_draft
+
+    @rx.event
+    def show_kind(self, kind: str) -> None:
+        """«Descripción y fotos» or «¿Cómo la hacemos?»: one at a time, so one tap is one
+        action."""
+        allowed = {parts_vm.CHANGE: self.panel_can_redo, parts_vm.CHANGE_MODE: self.panel_can_mode}
+        if self.panel_part and not self.saving and allowed.get(kind):
+            self.panel_kind = kind
+            self.chosen_mode = ""
+
+    @rx.event
+    def close_redo(self) -> rx.event.EventSpec | None:
+        part_id = self.panel_part
+        if not part_id or self.saving:
+            return None
+        self._close_panel()
+        return rx.call_script(focus_script(REDO_ID_PREFIX + part_id))
+
+    @rx.event(background=True)
+    async def redo(self) -> AsyncIterator[Any]:
+        """«Crear otra versión»: ONE server action — the description and photos, or the way
+        it is made, whichever panel is open."""
+        async with self:
+            part_id = self.panel_part
+            row = self._redo_row(part_id)
+            busy = self.saving or self.redoing_part or self.draft_id in self._in_flight
+            if busy or self.editing or row is None or self.submit_reason:
+                return
+            creative = await self.get_state(CreativeState)
+            if creative.edit_mode:  # reading the piece again would lose what he typed
+                return
+            if self.panel_kind == parts_vm.CHANGE_MODE:
+                action, changes = "change_mode", {"mode": self.chosen_mode}
+            else:
+                action, changes = "redo", self._panel_changes()
+            if action not in row["actions"]:
+                return
+            piece = self.draft_id
+            clip_id, part = tenant_uuid(piece), tenant_uuid(part_id)
+            tenant_id = await self._tenant()
+            if clip_id is None or part is None:
+                return
+            self.saving = True
+            self.redoing_part = part_id
+            self.redo_errors = {}
+            self._in_flight = [*self._in_flight, piece]
+            generation = self._generation
+        text = NO_SESSION_TEXT if tenant_id is None else GENERIC_ERROR_TEXT
+        made, was_read = None, False
+        try:
+            if tenant_id is not None:
+                try:
+                    user_id = await asyncio.to_thread(acting_user_id, tenant_id)
+                    if user_id is not None:
+                        text = await asyncio.to_thread(
+                            clip_part_action,
+                            tenant_id,
+                            user_id,
+                            clip_id,
+                            part,
+                            action,
+                            **changes,
+                        )
+                except Exception as exc:  # noqa: BLE001 — the boundary of the tap
+                    logger.warning("made clip part not remade (%s)", type(exc).__name__)
+                if text:
+                    try:
+                        made = await asyncio.to_thread(clip_made_parts_read, tenant_id, clip_id)
+                        was_read = True
+                    except Exception as exc:  # noqa: BLE001 — what is shown stays
+                        logger.warning("parts to remake not read (%s)", type(exc).__name__)
+            async with self:
+                same_piece = self.draft_id == piece
+                here = same_piece and self._generation == generation
+                if here and not text:
+                    self._close_panel()
+                    self.redo_parts = []  # the video is being made: nothing to tap
+                    self.parts = []
+                elif here:
+                    if was_read:
+                        self._apply_made(made)
+                    if self._redo_row(part_id) is not None:
+                        self.redo_errors = {part_id: text}
+                kept = here and self._redo_row(part_id) is not None
+        finally:
+            async with self:
+                self._in_flight = [p for p in self._in_flight if p != piece]
+                if self.draft_id == piece:
+                    self.saving = False
+                    self.redoing_part = ""
+        if not text:
+            if here:  # the detail is replaced while it is read: the focus waits on its title
+                yield rx.call_script(focus_script(DETAIL_TITLE_ID))
+            if same_piece:
+                yield CreativeState.load_draft  # the parts' list, and the poll starts
+            yield PendingState.refresh_now
+        elif not here:
+            return
+        elif kept:
+            yield rx.call_script(focus_script(REDO_ERROR_ID_PREFIX + part_id))
+        else:
+            yield rx.toast.warning(text)
+            yield rx.call_script(focus_script(DETAIL_TITLE_ID))
+            yield CreativeState.load_draft
 
     @rx.event(background=True)
     async def save(self) -> AsyncIterator[Any]:

@@ -2512,6 +2512,8 @@ class ClipPartsWait:
     added: bool = False
     previews: tuple[int, int, str] | None = None
     avatar_pending: bool = False
+    #: A made Clip with one of its parts being made again («Rehacer esta parte»).
+    redoing: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2532,6 +2534,7 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
     """The Clip's AI parts as the screen shows them. None with `QUALIFY_CLIP_AI_PARTS` off,
     for a Clip of another business (RLS) or one without AI parts. Free."""
     from qualify_api.creative.clip_ai_parts import is_added_part_brief  # noqa: PLC0415
+    from qualify_api.creative.fsm import DRAFTING  # noqa: PLC0415
     from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
 
     if not clip_ai_parts_on():
@@ -2587,8 +2590,14 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
         and not any(p.state == "creating" or (p.state == "failed" and p.actions) for p in parts)
         and _avatar_pending(tenant_id, clip_id)
     )
+    redoing = (
+        not view.waiting
+        and view.clip_status == DRAFTING
+        and made
+        and any(p.state == "creating" for p in parts)
+    )
     return ClipPartsWait(
-        view.clip_status, view.waiting, tuple(parts), until, added, previews, pending
+        view.clip_status, view.waiting, tuple(parts), until, added, previews, pending, redoing
     )
 
 
@@ -2683,22 +2692,21 @@ def _product_keys(media: Any) -> list[str]:
     ]
 
 
+def _part_plan(part_brief: Any) -> Any:
+    from qualify_creative.schemas import VideoPartPlan  # noqa: PLC0415
+
+    return VideoPartPlan.model_validate(
+        part_brief.media.part.model_dump(exclude={"index", "extend_own"})
+    )
+
+
 def _mode_options(
     brief: Any, made: bool, rows: Sequence[Any], briefs: Mapping[UUID, Any], part_id: UUID
 ) -> list[dict[str, str]]:
     """«¿Cómo la hacemos?» of a part of a waiting Clip: `ai_block_vm.mode_options`' words
     with the server's own reason why a way is off (`mode_change_problem`). [] when the
     part is not in the video."""
-    from qualify_api.creative.clip_ai_part_actions import mode_change_problem  # noqa: PLC0415
     from qualify_api.creative.clip_ai_parts import entry_slots  # noqa: PLC0415
-    from qualify_creative.schemas import VideoPartPlan  # noqa: PLC0415
-
-    from . import ai_block_vm, part_editor_vm  # noqa: PLC0415
-
-    def plan_of(part_brief: Any) -> Any:
-        return VideoPartPlan.model_validate(
-            part_brief.media.part.model_dump(exclude={"index", "extend_own"})
-        )
 
     slots = entry_slots(brief, rows, made=made)
     removed = {r.slot for r in rows if r.removed}
@@ -2712,18 +2720,51 @@ def _mode_options(
     mine = next((n for n, (_, slot) in enumerate(blocks) if slot and slot == own), -1)
     if mine < 0 or part_id not in briefs:
         return []
-    plan = plan_of(briefs[part_id])
     before = blocks[mine - 1][1] if mine else None
     record = None if before is None else next((r for r in rows if r.slot == before), None)
-    previous = None if record is None or record.id not in briefs else plan_of(briefs[record.id])
+    previous = None if record is None or record.id not in briefs else _part_plan(briefs[record.id])
+    return _options_with_reasons(brief, blocks[mine][0], briefs[part_id], previous)
+
+
+def _made_mode_options(
+    brief: Any,
+    rows: Sequence[Any],
+    briefs: Mapping[UUID, Any],
+    part_id: UUID,
+    played: Mapping[str, UUID],
+) -> list[dict[str, str]]:
+    """The same for a made Clip, whose blocks are stretches of its parts' files (`played`:
+    file → part). «Sigue a la anterior» follows the part with the closest earlier place,
+    and only when its block is right before (`ClipAiPartActions._previous_plan`)."""
+    owners = [played.get(s.key) for s in brief.media.segments]
+    at = next((n for n, owner in enumerate(owners) if owner == part_id), None)
+    own = next((r for r in rows if r.id == part_id), None)
+    if at is None or own is None or part_id not in briefs:
+        return []
+    earlier = [r for r in rows if r.slot < own.slot and not r.removed]
+    closest = max(earlier, key=lambda r: r.slot) if earlier else None
+    previous = None
+    if at and closest is not None and owners[at - 1] == closest.id and closest.id in briefs:
+        previous = _part_plan(briefs[closest.id])
+    return _options_with_reasons(brief, at, briefs[part_id], previous)
+
+
+def _options_with_reasons(
+    brief: Any, at: int, child_brief: Any, previous: Any
+) -> list[dict[str, str]]:
+    from qualify_api.creative.clip_ai_part_actions import mode_change_problem  # noqa: PLC0415
+
+    from . import ai_block_vm, part_editor_vm  # noqa: PLC0415
+
+    plan = _part_plan(child_brief)
     extend_on = extend_available()
     options = ai_block_vm.mode_options(
         {"plan": plan.model_dump(mode="json")},
         [s.model_dump(mode="json") for s in brief.media.segments],
         [{"plan": p.model_dump(mode="json")} for p in brief.media.ai_parts],
-        blocks[mine][0],
+        at,
         extend_on=extend_on,
-        has_product=bool(_product_keys(briefs[part_id].media)),
+        has_product=bool(_product_keys(child_brief.media)),
     )
     out: list[dict[str, str]] = []
     for option in options:
@@ -2759,16 +2800,121 @@ def _previews_left(tenant_id: UUID, brand_id: UUID) -> tuple[int, int, str] | No
     return None if balance is None else (balance[5], balance[6], balance[2])
 
 
-def clip_part_fields(tenant_id: UUID, clip_id: UUID, part_id: UUID) -> ClipPartFields | None:
-    """What a failed part's panel opens with; None when it is not a part of this Clip."""
+@dataclasses.dataclass(frozen=True)
+class ClipMadePart:
+    """One AI part of a made Clip that can be made again. `n`: its number on the track;
+    `note`: the server's words when its last new version did not come out, or why it
+    failed; `trimmed`: it plays less than the whole of its file."""
+
+    part_id: str
+    n: int
+    actions: tuple[str, ...]
+    notice_text: str = ""
+    note: str = ""
+    trimmed: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class ClipMadeParts:
+    parts: tuple[ClipMadePart, ...]
+    previews: tuple[int, int, str] | None = None
+
+
+def _trimmed(segments: Sequence[Any], video: Any) -> bool:
+    """Whether the Clip plays less of this part's file than it would untrimmed."""
+    from qualify_api.creative.clip_ai_parts import part_stretch  # noqa: PLC0415
+
+    if len(segments) > 1:
+        return True
+    meta = video.params.get("part")
+    meta = meta if isinstance(meta, Mapping) else {}
+    plain = {k: v for k, v in meta.items() if k not in ("trim_start_s", "trim_end_s")}
+    seconds = plain.get("seconds")
+    played = segments[0]
+    whole = part_stretch(
+        played,
+        dataclasses.replace(video, params={**video.params, "part": plain}),
+        float(seconds) if isinstance(seconds, int | float) else None,
+    )
+    shorter = (whole.end_s - whole.start_s) - (played.end_s - played.start_s)
+    return played.start_s - whole.start_s > 0.05 or shorter > 0.05
+
+
+def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None:
+    """The parts of a made Clip «Por aprobar» that can be made again (`parts_view`'s
+    `redo` / `change_mode`). None with `QUALIFY_CLIP_AI_PARTS` off, for another business
+    (RLS), a Clip without AI parts or in another state. Free."""
+    from qualify_api.creative.fsm import GENERATED  # noqa: PLC0415
+    from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
+
+    if not clip_ai_parts_on():
+        return None
+    repo, store = _plain_repository(), _plain_parts()
+    view = clip_ai_part_reader(tenant_id, clip_id, repo, store)
+    if view is None or view.clip_status != GENERATED:
+        return None
+    offered = [p for p in view.parts if {"redo", "change_mode"} & set(p.actions)]
+    clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    if not offered or clip is None:
+        return None
+    segments = _video_segments(tenant_id, clip.brief_id)
+    videos: dict[UUID, Any] = {}
+    places: dict[UUID, list[int]] = {}
+    for part in view.parts:
+        if part.state == "removed":
+            continue
+        video = store.part_video(tenant_id=tenant_id, part_id=part.part_id)
+        videos[part.part_id] = video
+        places[part.part_id] = [
+            at
+            for at, s in enumerate(segments)
+            if video is not None and s.kind == "video" and s.key == video.object_key
+        ]
+    # numbered as «Recortar partes» numbers them: every block of a part counts
+    track = sorted(at for found in places.values() for at in found)
+    rows = {row.id: row for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id)}
+    parts = []
+    for part in offered:
+        found = places.get(part.part_id) or []
+        row = rows.get(part.part_id)
+        detail = (row.failure_detail or "") if row is not None else ""
+        note = detail if detail.startswith(KEPT_PREVIOUS_PREFIX) else (part.owner_text or "")
+        parts.append(
+            ClipMadePart(
+                str(part.part_id),
+                track.index(found[0]) + 1 if found else part.slot,
+                part.actions,
+                notice_text=part.notice_text or "",
+                note=note,
+                trimmed=bool(found)
+                and _trimmed([segments[at] for at in found], videos[part.part_id]),
+            )
+        )
+    parts.sort(key=lambda p: p.n)
+    return ClipMadeParts(tuple(parts), _previews_left(tenant_id, clip.brand_id))
+
+
+def clip_part_photo_url(tenant_id: UUID, key: str) -> str:
+    """The `/r2media` path of a photo of the business ("" for a local upload)."""
     from .part_review_provider import _view  # noqa: PLC0415
+
+    return _view(tenant_id, key, "image")
+
+
+def clip_part_fields(tenant_id: UUID, clip_id: UUID, part_id: UUID) -> ClipPartFields | None:
+    """What a part's panel opens with, on a waiting or a made Clip; None when it is not a
+    part of this Clip."""
+    from qualify_api.creative.clip_ai_parts import has_ai_part_blocks  # noqa: PLC0415
+    from qualify_api.creative.clip_avatar import is_generated_file  # noqa: PLC0415
 
     repo = _plain_repository()
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
     if clip is None:
         return None
     brief = repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
-    rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    store = _plain_parts()
+    rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
     briefs = _part_briefs(tenant_id, clip_id, rows)
     child_brief = briefs.get(part_id)  # only a part of this Clip still in it
     if brief is None or child_brief is None:
@@ -2776,10 +2922,19 @@ def clip_part_fields(tenant_id: UUID, clip_id: UUID, part_id: UUID) -> ClipPartF
     media, part = child_brief.media, child_brief.media.part
     chosen = _product_keys(media)
     choices = list(dict.fromkeys([*chosen, *_product_keys(brief.media)]))
-    modes = _mode_options(brief, clip.active_version_id is not None, rows, briefs, part_id)
+    if has_ai_part_blocks(brief):
+        modes = _mode_options(brief, clip.active_version_id is not None, rows, briefs, part_id)
+    else:
+        keys = [
+            s.key
+            for s in brief.media.segments
+            if s.kind == "video" and is_generated_file(tenant_id, s.key)
+        ]
+        played = store.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys)
+        modes = _made_mode_options(brief, rows, briefs, part_id, played)
     return ClipPartFields(
         description=part.description,
-        photos=tuple((key, _view(tenant_id, key, "image")) for key in choices),
+        photos=tuple((key, clip_part_photo_url(tenant_id, key)) for key in choices),
         chosen=tuple(chosen),
         all_keys=tuple(media.clip_image_keys),
         modes=tuple(modes),
@@ -2793,13 +2948,15 @@ def clip_part_action(
     part_id: UUID,
     action: str,
     *,
-    description: str = "",
+    description: str | None = "",
     photo_keys: tuple[str, ...] | None = None,
     mode: str = "",
 ) -> str:
-    """The owner's tap on a failed part (`retry`, `change`, `make_new`, `change_mode`,
-    `remove`): "" when done (or already done), else the Spanish words of why not. Nothing
-    is written on a refusal."""
+    """The owner's tap on a part — failed (`retry`, `change`, `make_new`, `change_mode`,
+    `remove`) or of a made Clip (`redo`, `change_mode`; `redo` with neither description
+    nor photos is another attempt as it is): "" when done (or already done), else the
+    Spanish words of why not. ONE server action per call. Nothing is written on a
+    refusal."""
     from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
     from qualify_api.creative.creations import NotEnoughCreations  # noqa: PLC0415
     from qualify_api.creative.fsm import DRAFTING  # noqa: PLC0415
@@ -2815,6 +2972,7 @@ def clip_part_action(
 
     from .clip_parts_wait_vm import (  # noqa: PLC0415
         CHANGE_NOT_APPLIED_TEXT,
+        REDO_CAP_TEXT,
         REMOVE_FAILED_TEXT,
         REMOVE_RECIPE_TEXT,
     )
@@ -2828,8 +2986,9 @@ def clip_part_action(
     who = {"tenant_id": tenant_id, "user_id": user_id, "clip_id": clip_id, "part_id": part_id}
     removing = action == "remove"
     generic = REMOVE_FAILED_TEXT if removing else GENERIC_ERROR_TEXT
+    changed = action == "redo" and not (description is None and photo_keys is None)
     try:
-        if action in ("change", "change_mode"):
+        if action in ("change", "change_mode") or changed:
             # the server answers a part already being made with no error and no change
             # (a double tap): read just before, so the owner is not told it applied
             now = _plain_repository().get_draft(tenant_id=tenant_id, draft_id=part_id)
@@ -2840,6 +2999,11 @@ def clip_part_action(
         elif action == "change":
             changes = PartChanges(description=description, photo_keys=photo_keys)
             actions.retry_part(**who, changes=changes)
+        elif action == "redo":
+            changes = (
+                PartChanges(description=description, photo_keys=photo_keys) if changed else None
+            )
+            actions.redo_part(**who, changes=changes)
         elif action == "make_new":
             actions.make_part_new(**who)
         elif action == "change_mode":
@@ -2852,7 +3016,10 @@ def clip_part_action(
         return exc.owner_message
     except PartChangeRefused as exc:
         return str(exc) or generic
-    except (PartsUnavailable, PartsOverBudget, LocalDailyCapReached) as exc:
+    except LocalDailyCapReached as exc:
+        # only a made Clip's part counts in today's changes
+        return REDO_CAP_TEXT.format(cap=exc.cap)
+    except (PartsUnavailable, PartsOverBudget) as exc:
         return exc.text
     except NotEnoughCreations:
         return NOT_ENOUGH_TEXT

@@ -11,6 +11,7 @@ import reflex as rx
 
 from . import clip_parts_wait_vm as vm
 from . import part_review_vm as review_vm
+from . import photo_upload_vm
 from .clip_parts_wait_state import (
     CONFIRM_NO_ID,
     ERROR_ID_PREFIX,
@@ -24,7 +25,8 @@ from .part_progress_state import BUSY_LABEL
 from .part_progress_vm import REMOVE_CONFIRM_NO, REMOVE_CONFIRM_YES
 from .r2_media import BACKEND_BASE
 from .ui import tokens as T
-from .ui.primitives import callout, card, signal_pill, tone_badge
+from .ui.primitives import callout, card, dropzone, signal_pill, tone_badge
+from .upload_images import PHOTO_MAX_BYTES
 
 S = ClipPartsWaitState
 _COST_ID = "q-clip-parts-cost-"
@@ -135,9 +137,9 @@ def _question(row: rx.Var) -> rx.Component:
     )
 
 
-def _photo(photo: rx.Var) -> rx.Component:
+def _photo(state: Any, photo: rx.Var) -> rx.Component:
     """One product photo: a tap puts it in or takes it out (tick and `aria-pressed`)."""
-    on = S.selected.contains(photo["key"])
+    on = state.selected.contains(photo["key"])
     src = rx.cond(photo["url"] != "", BACKEND_BASE + photo["url"], rx.get_upload_url(photo["key"]))
     return rx.el.button(
         rx.image(
@@ -163,7 +165,7 @@ def _photo(photo: rx.Var) -> rx.Component:
         type="button",
         aria_pressed=rx.cond(on, "true", "false"),
         aria_label=photo["label"],
-        on_click=S.toggle_photo(photo["key"]),
+        on_click=state.toggle_photo(photo["key"]),
         class_name=rx.cond(on, "q-choice-card q-choice-card--on", "q-choice-card"),
         position="relative",
         width="4.5rem",
@@ -173,7 +175,54 @@ def _photo(photo: rx.Var) -> rx.Component:
     )
 
 
-def _change_fields() -> rx.Component:
+def _upload(state: Any, upload_id: str) -> rx.Component:
+    """«Subir una foto»: the button opens the picker; what was picked goes up and is
+    chosen. A refusal is announced (`role="alert"`), never focused too."""
+    return rx.vstack(
+        dropzone(
+            rx.button(
+                rx.icon("upload", size=15),
+                vm.UPLOAD_LABEL,
+                type="button",
+                variant="soft",
+                color_scheme="gray",
+                min_height="44px",
+                aria_label=vm.UPLOAD_ARIA,
+                loading=state.uploading,
+            ),
+            upload_id=upload_id,
+            accept=photo_upload_vm.PHOTO_ACCEPT,
+            max_files=0,
+            multiple=True,
+            max_size=PHOTO_MAX_BYTES,
+            no_keyboard=True,
+            on_drop=[
+                state.begin_upload,
+                state.upload_photos(rx.upload_files(upload_id=upload_id)),
+            ],
+            on_drop_rejected=state.reject_photos,
+            variant="bare",
+        ),
+        rx.cond(
+            state.uploading,
+            rx.text(
+                photo_upload_vm.UPLOADING_TEXT + " " + photo_upload_vm.CUT_CONNECTION_HINT,
+                size="2",
+                role="status",
+            ),
+        ),
+        rx.box(
+            rx.cond(state.photo_error != "", rx.text(state.photo_error, size="2", weight="medium")),
+            role="alert",
+        ),
+        spacing="1",
+        align_items="start",
+        width="100%",
+    )
+
+
+def change_fields(state: Any, upload_id: str) -> rx.Component:
+    """Description and photos of a part, on a waiting or a made Clip."""
     return rx.vstack(
         rx.el.label(
             review_vm.DESCRIPTION_LABEL,
@@ -183,8 +232,8 @@ def _change_fields() -> rx.Component:
         ),
         rx.text_area(
             id=_DESCRIPTION_ID,
-            value=S.description,
-            on_change=S.set_description,
+            value=state.description,
+            on_change=state.set_description,
             placeholder=review_vm.DESCRIPTION_EXAMPLE,
             max_length=600,
             rows="3",
@@ -192,13 +241,13 @@ def _change_fields() -> rx.Component:
         ),
         rx.text(review_vm.PHOTOS_LABEL, size="2", weight="medium", id=_PHOTOS_LABEL_ID),
         rx.cond(
-            S.photos.length() > 0,
+            state.photos.length() > 0,
             rx.vstack(
                 rx.flex(
-                    rx.foreach(S.photos, _photo),
+                    rx.foreach(state.photos, lambda photo: _photo(state, photo)),
                     role="group",
                     aria_labelledby=_PHOTOS_LABEL_ID,
-                    gap="0.5rem",
+                    spacing="2",
                     wrap="wrap",
                     width="100%",
                 ),
@@ -209,16 +258,19 @@ def _change_fields() -> rx.Component:
             ),
             rx.text(review_vm.NO_PHOTOS_TEXT, size="2"),
         ),
+        _upload(state, upload_id),
         spacing="2",
         width="100%",
         align_items="start",
     )
 
 
-def _mode(option: rx.Var) -> rx.Component:
+def mode_option(state: Any, option: rx.Var) -> rx.Component:
     """One way of «¿Cómo la hacemos?»: the part's own is marked, one with a reason against
     it says why and cannot be chosen."""
-    chosen = (S.chosen_mode == option["mode"]) | ((S.chosen_mode == "") & (option["chosen"] == "1"))
+    chosen = (state.chosen_mode == option["mode"]) | (
+        (state.chosen_mode == "") & (option["chosen"] == "1")
+    )
     off = (option["reason"] != "") | (option["chosen"] == "1")
     return rx.el.button(
         rx.text(option["label"], as_="span", size="2", weight="bold"),
@@ -230,7 +282,7 @@ def _mode(option: rx.Var) -> rx.Component:
         type="button",
         aria_pressed=rx.cond(chosen, "true", "false"),
         aria_disabled=rx.cond(off, "true", "false"),
-        on_click=S.choose_mode(option["mode"]),
+        on_click=state.choose_mode(option["mode"]),
         class_name=rx.cond(
             chosen,
             "q-choice-card q-choice-card--on q-clip-parts__mode",
@@ -255,9 +307,9 @@ def _panel(row: rx.Var) -> rx.Component:
         ),
         rx.cond(
             changing,
-            _change_fields(),
+            change_fields(S, "q-clip-parts-upload"),
             rx.vstack(
-                rx.foreach(S.modes, _mode),
+                rx.foreach(S.modes, lambda option: mode_option(S, option)),
                 role="group",
                 aria_label=review_vm.QUESTION,
                 spacing="2",
@@ -361,6 +413,7 @@ def _list() -> rx.Component:
     removed.role = rx.Var.create("note")  # the one live region says it
     return rx.vstack(
         rx.heading(S.status_line, id=STATUS_ID, tab_index=-1, as_="h2", size="3"),
+        rx.cond(S.redoing, rx.text(vm.REDOING_KEEPS, size="2")),
         rx.cond(
             S.avatar_pending,
             rx.link(
@@ -412,4 +465,10 @@ def clip_parts_wait_section(otherwise: rx.Component) -> rx.Component:
     )
 
 
-__all__ = ["clip_parts_badge", "clip_parts_wait_section", "shown_here"]
+__all__ = [
+    "change_fields",
+    "clip_parts_badge",
+    "clip_parts_wait_section",
+    "mode_option",
+    "shown_here",
+]

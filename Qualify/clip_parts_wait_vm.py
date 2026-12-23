@@ -109,18 +109,42 @@ STOPPED_READING_TEXT: Final = (
 )
 
 CHANGE_TITLE: Final = "Cambia la descripción o las fotos"
-PHOTOS_HINT: Final = (
-    "Toca una foto para usarla o quitarla. Aquí todavía no puedes subir fotos nuevas."
-)
+PHOTOS_HINT: Final = "Toca una foto para usarla o quitarla."
+UPLOAD_LABEL: Final = "Subir una foto"
+UPLOAD_ARIA: Final = "Subir una foto de tu producto"
+UPLOAD_FAILED_TEXT: Final = "No pudimos subir tu foto. Vuelve a intentarlo en un momento."
+SOME_DID_NOT_FIT_TEXT: Final = "No caben todas las fotos. Quita una para agregar otra."
+UPLOAD_WAIT: Final = "Espera a que termine de subir tu foto."
 #: The photos were refused and there is no other to choose.
 STUCK_REMOVE: Final = (
-    "Con esta foto no saldría y aquí todavía no puedes subir otra. "
+    "Con esta foto no saldría. Sube otra foto, o quita esta parte para seguir con tu video."
+)
+STUCK_NEW: Final = "Con esta foto no saldría. Sube otra foto, o crea el video de nuevo."
+#: The part's photos are not of the product: they cannot be taken out here, so uploading
+#: another one does not help.
+STUCK_OTHER_REMOVE: Final = (
+    "La foto que se rechazó no es de tu producto y aquí no se puede cambiar. "
     "Quita esta parte para seguir con tu video."
 )
-STUCK_NEW: Final = (
-    "Con esta foto no saldría y aquí todavía no puedes subir otra. "
-    "Para usar otra foto, crea el video de nuevo."
+STUCK_OTHER_NEW: Final = (
+    "La foto que se rechazó no es de tu producto y aquí no se puede cambiar. "
+    "Para seguir, crea el video de nuevo."
 )
+
+# -- a part of a made Clip (delivery 2) -----------------------------------------------------
+REDO_LABEL: Final = "Rehacer esta parte"
+REDO_ARIA: Final = "Rehacer esta parte: parte con IA {n}"
+REDO_SUBMIT: Final = "Crear otra versión"
+REDO_TAB_WORDS: Final = "Descripción y fotos"
+REDO_TABS_LABEL: Final = "Qué quieres cambiar"
+REDO_COUNTS: Final = "Cuenta como 1 de tus {cap} cambios de hoy."
+REDO_MODE_NOTE: Final = "La parte se crea con la descripción y las fotos de ahora."
+#: A part with a saved trim: the new version keeps that stretch's length.
+REDO_TRIM_NOTE: Final = "Tu recorte se mantiene: esta parte seguirá durando lo mismo en tu video."
+REDO_CAP_TEXT: Final = "Ya usaste los {cap} cambios de hoy. Mañana podrás rehacer esta parte."
+#: While a part of a made Clip is made again.
+REDOING_STATUS: Final = "Estamos creando otra versión de la parte con IA {n}."
+REDOING_KEEPS: Final = "Si no sale, tu video queda como está y te devolvemos la vista previa."
 
 RETRY: Final = "retry"
 CHANGE: Final = "change"
@@ -260,9 +284,15 @@ def to_decide(shown: Sequence[PartRow]) -> int:
     return sum(1 for row in shown if row.state == FAILED)
 
 
-def status_line(shown: Sequence[PartRow], *, avatar_pending: bool = False) -> str:
+def status_line(
+    shown: Sequence[PartRow], *, avatar_pending: bool = False, redoing: bool = False
+) -> str:
     """With no part listed (the only one was removed) only the video is left to put
-    together."""
+    together. `redoing`: a made Clip, one of its parts being made again."""
+    if redoing:
+        again = next((row for row in shown if row.state in (QUEUED, CREATING)), None)
+        if again is not None:
+            return REDOING_STATUS.format(n=again.n)
     total = len(shown)
     if not total:
         return NEEDS_AVATAR if avatar_pending else ASSEMBLING
@@ -333,10 +363,11 @@ def change_reason(
     Without «Intentar de nuevo» on the part, its photos are what was refused: they have to
     change, and when they cannot the owner is told what to do instead. A part whose only
     photos are not of the product cannot change them here."""
-    if not retry_offered:
-        can_change = (
-            bool(initial) and (len(initial) > 1 or bool(set(choices) - set(initial)))
-        ) or (not all_keys and bool(choices))
+    if not retry_offered and all_keys and not initial:
+        return STUCK_OTHER_REMOVE if remove_offered else STUCK_OTHER_NEW
+    if not retry_offered and not set(selected) - set(initial):
+        # nothing new chosen yet: can the owner change the photos with the ones on screen?
+        can_change = len(initial) > 1 or bool(set(choices) - set(initial))
         if not can_change:
             return STUCK_REMOVE if remove_offered else STUCK_NEW
     if not description.strip():

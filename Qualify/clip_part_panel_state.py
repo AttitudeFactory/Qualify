@@ -1,0 +1,199 @@
+"""m-25026640 (ED-08b): the panel a Clip's AI part opens to be made again — its description,
+its photos (with new ones uploaded) or «¿Cómo la hacemos?» — shared by the list of a waiting
+Clip (`clip_parts_wait_state`) and of a made one (`clip_made_edit_state`).
+
+A mixin: each state has `draft_id` and `_tenant()`. One panel kind at a time (`panel_kind`),
+so one tap is one server action. Opening reads, never writes; an uploaded photo only lands in
+the business's own storage and reaches no vendor unless it is chosen and the part is made.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+from uuid import UUID
+
+import reflex as rx
+from qualify_creative.schemas import CLIP_MAX_IMAGES
+
+from . import clip_parts_wait_vm as vm
+from . import part_editor_vm, photo_upload_vm
+from .creative_provider import ClipPartFields, clip_part_photo_url
+from .part_review_vm import PHOTO_ARIA, photos_to_send
+from .upload_images import (
+    PhotoBusy,
+    PhotoTooBig,
+    PhotoUnreadable,
+    is_photo_name,
+    normalize_photo_when_free,
+)
+from .upload_names import safe_upload_name
+from .upload_store import UploadNotKept, refusal_text, save_upload_bytes
+
+logger = logging.getLogger(__name__)
+
+
+async def store_part_photos(
+    tenant_id: UUID, files: list[rx.UploadFile]
+) -> tuple[list[tuple[str, str]], str]:
+    """Store photos as «Subir» does (checked, converted, downscaled) under the business's
+    folder: `([(key, name)], "")`, or `([], why)` — all or nothing."""
+    from .creative_state import _photo_size_problem  # noqa: PLC0415 — the same size check
+
+    saved: list[tuple[str, str]] = []
+    for upload in files:
+        name = safe_upload_name(upload.name or "imagen")
+        try:
+            if not is_photo_name(name):
+                return [], f"«{name}» {photo_upload_vm.WRONG_TYPE_TEXT}"
+            problem = _photo_size_problem(upload, name)
+            if problem:
+                return [], problem
+            upload.file.seek(0)
+            photo = await normalize_photo_when_free(upload.file, name)
+            name = photo.name
+            saved.append((await save_upload_bytes(tenant_id, photo.data, name), name))
+        except PhotoUnreadable:
+            return [], photo_upload_vm.UNREADABLE_TEXT.format(name=name)
+        except PhotoTooBig:
+            return [], photo_upload_vm.TOO_BIG_PIXELS_TEXT
+        except PhotoBusy:
+            return [], photo_upload_vm.BUSY_TEXT
+        except UploadNotKept as exc:
+            return [], refusal_text(exc, name)
+        except Exception as exc:  # noqa: BLE001 — the boundary of the upload
+            logger.warning("part photo not stored (%s)", type(exc).__name__)
+            return [], vm.UPLOAD_FAILED_TEXT
+    return saved, ""
+
+
+class PartPanelMixin(rx.State, mixin=True):
+    #: The open panel: its part and which one (`change` / `change_mode`).
+    panel_part: str = ""
+    panel_kind: str = ""
+    description: str = ""
+    photos: list[dict[str, str]] = []
+    selected: list[str] = []
+    modes: list[dict[str, str]] = []
+    chosen_mode: str = ""
+    #: A photo is on its way up: the final button waits for it.
+    uploading: bool = False
+    photo_error: str = ""
+    _initial: list[str] = []
+    _all_keys: list[str] = []
+    _initial_description: str = ""
+    #: Grows each time a panel closes: a photo of an earlier one never lands on this one.
+    _panel_seq: int = 0
+    _upload_for: int = -1
+
+    def _close_panel(self) -> None:
+        self._panel_seq += 1
+        self.panel_part = ""
+        self.panel_kind = ""
+        self.description = ""
+        self.photos = []
+        self.selected = []
+        self.modes = []
+        self.chosen_mode = ""
+        self.uploading = False
+        self.photo_error = ""
+        self._initial = []
+        self._all_keys = []
+        self._initial_description = ""
+
+    def _fill_panel(self, part_id: str, kind: str, fields: ClipPartFields) -> None:
+        self.panel_part = part_id
+        self.panel_kind = kind
+        self.description = self._initial_description = fields.description
+        self.photos = [
+            {"key": key, "url": url, "label": PHOTO_ARIA.format(i=i)}
+            for i, (key, url) in enumerate(fields.photos, start=1)
+        ]
+        self.selected = list(fields.chosen)
+        self._initial = list(fields.chosen)
+        self._all_keys = list(fields.all_keys)
+        self.modes = [dict(m) for m in fields.modes]
+
+    def _photo_room(self) -> int:
+        """How many more photos the part takes (those that are not of the product stay)."""
+        others = [k for k in self._all_keys if k not in self._initial]
+        return CLIP_MAX_IMAGES - len(others) - len(self.selected)
+
+    def _panel_changes(self) -> dict[str, Any]:
+        """What the «description and photos» panel changes: both None when nothing does."""
+        photos = photos_to_send(self.selected, self._initial, self._all_keys)
+        described = self.description != self._initial_description
+        return {
+            "description": self.description if described else None,
+            "photo_keys": photos,
+        }
+
+    @rx.event
+    def set_description(self, value: str) -> None:
+        self.description = value
+
+    @rx.event
+    def toggle_photo(self, key: str) -> None:
+        if all(photo["key"] != key for photo in self.photos):
+            return
+        self.photo_error = ""
+        if key in self.selected:
+            self.selected = [k for k in self.selected if k != key]
+        elif self._photo_room() <= 0:
+            self.photo_error = part_editor_vm.media_limit_text("image")
+        else:
+            self.selected = [*self.selected, key]
+
+    @rx.event
+    def choose_mode(self, mode: str) -> None:
+        """Only a way that is not the part's own and has no reason against it."""
+        option = next((m for m in self.modes if m["mode"] == mode), None)
+        if option is not None and not option["chosen"] and not option["reason"]:
+            self.chosen_mode = mode
+
+    @rx.event
+    def begin_upload(self) -> None:
+        """A photo was picked: remember for which panel."""
+        if self.panel_part:
+            self.uploading = True
+            self.photo_error = ""
+            self._upload_for = self._panel_seq
+
+    @rx.event
+    def reject_photos(self, rejected: list[dict[str, Any]]) -> None:
+        """What the browser refused (another type, too heavy)."""
+        self.uploading = False
+        self.photo_error = photo_upload_vm.rejection_text(rejected)
+
+    @rx.event
+    async def upload_photos(self, files: list[rx.UploadFile]) -> None:
+        """Keep the picked photos and choose them. Nothing is made or charged."""
+        if not self.panel_part or self._upload_for != self._panel_seq:
+            return
+        seq, piece = self._panel_seq, self.draft_id
+        room = self._photo_room()
+        if not files or room <= 0:
+            self.uploading = False
+            if files:
+                self.photo_error = part_editor_vm.media_limit_text("image")
+            return
+        tenant_id = await self._tenant()
+        if tenant_id is None:
+            self.uploading = False
+            self.photo_error = vm.UPLOAD_FAILED_TEXT
+            return
+        saved, error = await store_part_photos(tenant_id, files[:room])
+        urls = [clip_part_photo_url(tenant_id, key) for key, _ in saved]
+        if self._panel_seq != seq or self.draft_id != piece:
+            return  # another panel or piece is on screen now
+        self.uploading = False
+        first = len(self.photos) + 1
+        self.photos = [
+            *self.photos,
+            *(
+                {"key": key, "url": url, "label": PHOTO_ARIA.format(i=i)}
+                for i, ((key, _), url) in enumerate(zip(saved, urls, strict=True), start=first)
+            ),
+        ]
+        self.selected = [*self.selected, *(key for key, _ in saved)]
+        self.photo_error = error or (vm.SOME_DID_NOT_FIT_TEXT if len(files) > room else "")

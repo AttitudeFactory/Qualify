@@ -1,0 +1,756 @@
+"""m-25026640 (ED-08b, delivery 2): «Rehacer esta parte» on a made Clip — the state on its
+detail, the provider over faked reads and `ClipAiPartActions`, the photos the owner uploads,
+and the late answers that must never land on another piece. Offline: no vendor, no database,
+no storage."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import io
+import json
+import shutil
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID
+
+import pytest
+from qualify_api.creative import clip_ai_part_actions as server
+from qualify_api.creative.clip_ai_parts import AiPartVideo, ClipAiPartsRefused
+from qualify_api.creative.creations import NotEnoughCreations
+from qualify_api.creative.local_cap import LocalDailyCapReached
+from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
+from qualify_api.creative.video_pipeline import ai_parts as contract_ai
+from qualify_creative.schemas import PartRef, SourceSegment
+
+from . import clip_editor_vm, creative_provider, creative_state
+from . import clip_made_edit_state as made
+from . import clip_made_edit_view as view
+from . import clip_part_panel_state as panel
+from . import clip_parts_wait_state as waiting
+from . import clip_parts_wait_vm as vm
+from .clip_made_edit_state import ClipMadeEditState
+from .clip_parts_wait_state import ClipPartsWaitState
+from .creative_provider import (
+    ClipMadePart,
+    ClipMadeParts,
+    ClipPartFields,
+    ClipPartsWait,
+    ClipWaitPart,
+)
+from .creative_state import CreativeState
+from .part_review_vm import DESCRIPTION_REQUIRED, PHOTO_REQUIRED
+from .pending_state import PendingState
+
+_TENANT, _USER = UUID(int=101), UUID(int=103)
+_CLIP, _OTHER = UUID(int=7), UUID(int=9)
+_A, _B = (str(UUID(int=n)) for n in (21, 22))
+_PHOTO = f"t/{_TENANT}/uploads/a.jpg"
+_PLACE = f"t/{_TENANT}/uploads/place.jpg"
+_NEW = f"t/{_TENANT}/uploads/new.jpg"
+
+_MODES = (
+    {"mode": "edit", "label": "E", "help": "h", "reason": "No.", "chosen": ""},
+    {"mode": "reference", "label": "N", "help": "h", "reason": "", "chosen": "1"},
+    {"mode": "extend", "label": "S", "help": "h", "reason": "", "chosen": ""},
+)
+
+
+def _part(part_id: str = _A, n: int = 1, **over: Any) -> ClipMadePart:
+    return dataclasses.replace(ClipMadePart(part_id, n, ("redo", "change_mode")), **over)
+
+
+def _made(*parts: ClipMadePart, previews: tuple[int, int, str] | None = (10, 30, "")):
+    return ClipMadeParts(parts or (_part(), _part(_B, 2)), previews)
+
+
+class _World:
+    def __init__(self) -> None:
+        self.made: ClipMadeParts | None = _made()
+        self.fields = ClipPartFields(
+            description="Una mano acerca el vaso.",
+            photos=((_PHOTO, "/r2media/a"),),
+            chosen=(_PHOTO,),
+            all_keys=(_PHOTO, _PLACE),
+            modes=_MODES,
+        )
+        self.actions: list[tuple[str, dict[str, Any]]] = []
+        self.refusal = ""
+        self.on_action: Any = None
+        self.on_read: Any = None
+        self.text_edit = False
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> _World:
+    box = _World()
+    monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", True)
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+
+    async def get_state(self: Any, cls: type) -> Any:
+        if cls is CreativeState:
+            return SimpleNamespace(edit_mode=box.text_edit)
+        return SimpleNamespace(session_tenant_id=str(_TENANT))
+
+    def read(_tenant: UUID, clip_id: UUID) -> ClipMadeParts | None:
+        if box.on_read is not None:
+            box.on_read()
+        return box.made if clip_id == _CLIP else None
+
+    def act(*args: Any, **kwargs: Any) -> str:
+        box.actions.append((args[4], kwargs))
+        if box.on_action is not None:
+            box.on_action()
+        return box.refusal
+
+    monkeypatch.setattr(ClipMadeEditState, "get_state", get_state)
+    monkeypatch.setattr(made, "clip_ai_parts_read", lambda *_a: ())
+    monkeypatch.setattr(made, "clip_made_parts_read", read)
+    monkeypatch.setattr(made, "clip_part_action", act)
+    monkeypatch.setattr(made, "clip_part_fields", lambda *_a: box.fields)
+    monkeypatch.setattr(made, "acting_user_id", lambda _tenant: _USER)
+    return box
+
+
+def _events(handler: Any, state: Any, *args: Any) -> list[str]:
+    async def run() -> list[Any]:
+        return [event async for event in handler.fn(state, *args)]
+
+    return [str(getattr(getattr(e, "fn", e), "__qualname__", e)) for e in asyncio.run(run())]
+
+
+def _loaded(clip: UUID = _CLIP) -> ClipMadeEditState:
+    state = ClipMadeEditState()
+    asyncio.run(ClipMadeEditState.load_for.fn(state, str(clip)))
+    return state
+
+
+def _opened(part: str = _A) -> ClipMadeEditState:
+    state = _loaded()
+    _events(ClipMadeEditState.open_redo, state, part)
+    return state
+
+
+def _redo(state: ClipMadeEditState) -> list[str]:
+    return _events(ClipMadeEditState.redo, state)
+
+
+# -- what the list shows and what opening does ------------------------------------------------
+
+
+def test_the_parts_are_listed_folded_and_opening_one_spends_nothing(world: _World) -> None:
+    world.made = _made(_part(notice_text=server.FOLLOWS_OLD_VERSION_TEXT), previews=(3, 30, ""))
+    state = _loaded()
+    (row,) = state.redo_rows
+    assert row["name"] == "Parte con IA 1"
+    assert row["aria"] == "Rehacer esta parte: parte con IA 1"
+    assert row["notice"] == server.FOLLOWS_OLD_VERSION_TEXT
+    assert state.panel_part == ""
+    _events(ClipMadeEditState.open_redo, state, _A)
+    assert state.panel_part == _A and state.panel_kind == vm.CHANGE
+    assert state.description == "Una mano acerca el vaso." and state.selected == [_PHOTO]
+    assert state.cost_line == "Usa 1 vista previa. Te quedan 3."
+    assert state.counts_line == "Cuenta como 1 de tus 10 cambios de hoy."
+    assert state.submit_reason == "" and world.actions == []
+
+
+def test_a_made_clip_without_parts_shows_nothing_new(world: _World) -> None:
+    world.made = None  # the switch off, no AI part, or another state
+    state = _loaded()
+    assert state.redo_rows == [] and state.panel_part == ""
+
+
+def test_with_the_switch_off_the_provider_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH, raising=False)
+    monkeypatch.setattr(
+        creative_provider, "clip_ai_part_reader", lambda *_a: pytest.fail("read with it off")
+    )
+    assert creative_provider.clip_made_parts_read(_TENANT, _CLIP) is None
+
+
+@pytest.mark.parametrize(
+    ("actions", "modes", "kind", "can_mode"),
+    [
+        (("redo", "change_mode"), _MODES, vm.CHANGE, True),
+        (("redo", "change_mode"), _MODES[:2], vm.CHANGE, False),  # no other way to offer
+        (("change_mode",), _MODES[:2], vm.CHANGE_MODE, True),  # nothing else remakes it
+    ],
+)
+def test_how_we_make_it_only_with_another_way(
+    world: _World, actions: tuple[str, ...], modes: Any, kind: str, can_mode: bool
+) -> None:
+    world.made = _made(_part(actions=actions))
+    world.fields = dataclasses.replace(world.fields, modes=modes)
+    state = _opened()
+    assert state.panel_kind == kind and state.panel_can_mode is can_mode
+
+
+def test_a_saved_trim_is_said_before_the_tap(world: _World) -> None:
+    world.made = _made(_part(trimmed=True), _part(_B, 2))
+    assert _opened().panel_trim_note == vm.REDO_TRIM_NOTE
+    assert _opened(_B).panel_trim_note == ""
+
+
+# -- one tap, one action, one charge ----------------------------------------------------------
+
+
+def test_an_untouched_panel_is_another_attempt_as_it_is(world: _World) -> None:
+    state = _opened()
+    events = _redo(state)
+    assert world.actions == [("redo", {"description": None, "photo_keys": None})]
+    assert state.panel_part == "" and state.redo_rows == [] and not state.saving
+    assert any("load_draft" in e for e in events)
+    assert any(PendingState.refresh_now.fn.__qualname__ in e for e in events)
+
+
+def test_new_words_and_photos_are_one_redo(world: _World) -> None:
+    state = _opened()
+    ClipMadeEditState.set_description.fn(state, "Otra escena")
+    _redo(state)
+    assert world.actions == [("redo", {"description": "Otra escena", "photo_keys": None})]
+
+
+def test_another_way_is_one_change_of_mode_and_never_also_a_redo(world: _World) -> None:
+    state = _opened()
+    ClipMadeEditState.set_description.fn(state, "Se queda sin usar")
+    ClipMadeEditState.show_kind.fn(state, vm.CHANGE_MODE)
+    assert state.submit_reason == vm.MODE_NEEDS_CHOICE
+    ClipMadeEditState.choose_mode.fn(state, "extend")
+    _redo(state)
+    assert world.actions == [("change_mode", {"mode": "extend"})]
+
+
+def test_a_second_tap_while_one_runs_does_nothing(world: _World) -> None:
+    state = _opened()
+    again: list[list[str]] = []
+    world.on_action = lambda: again.append(_redo(state))
+    _redo(state)
+    assert len(world.actions) == 1 and again == [[]]
+
+
+def test_a_second_tap_after_coming_back_to_the_piece_does_nothing(world: _World) -> None:
+    state = _opened()
+
+    def back() -> None:
+        world.on_action = None
+        asyncio.run(ClipMadeEditState.load_for.fn(state, str(_CLIP)))
+        assert state.saving  # still on its way
+        _events(ClipMadeEditState.open_redo, state, _A)
+        assert state.panel_part == ""
+
+    world.on_action = back
+    _redo(state)
+    assert len(world.actions) == 1 and not state.saving
+
+
+def test_nothing_is_spent_with_no_previews_left(world: _World) -> None:
+    world.made = _made(_part(), previews=(0, 30, "1 de enero"))
+    state = _opened()
+    assert state.submit_reason == state.cost_line and "1 de enero" in state.submit_reason
+    assert _redo(state) == [] and world.actions == []
+
+
+@pytest.mark.parametrize("open_elsewhere", ["text", "trim"])
+def test_never_while_the_text_or_the_trim_is_open(world: _World, open_elsewhere: str) -> None:
+    state = _opened()
+    if open_elsewhere == "text":
+        world.text_edit = True
+    else:
+        state.editing = True
+    assert _redo(state) == [] and world.actions == []
+
+
+def test_the_trim_does_not_open_over_an_open_panel(world: _World) -> None:
+    state = _opened()
+    state.parts = [{"id": _A, "n": 1, "made": 6.0, "start": 0.0, "end": 5.0}]
+    assert ClipMadeEditState.open_edit.fn(state) is None and not state.editing
+    ClipMadeEditState.close_redo.fn(state)
+    assert ClipMadeEditState.open_edit.fn(state) is not None and state.editing
+    _events(ClipMadeEditState.open_redo, state, _A)
+    assert state.panel_part == ""  # nor a panel over the trim
+
+
+def test_a_part_without_the_action_is_never_sent(world: _World) -> None:
+    world.made = _made(_part(actions=("change_mode",)))
+    state = _opened()
+    state.panel_kind = vm.CHANGE  # a stale screen
+    assert _redo(state) == [] and world.actions == []
+
+
+def test_a_refusal_is_focused_on_its_part_and_the_panel_stays(world: _World) -> None:
+    world.refusal = server.CLIP_MOVED_TEXT
+    state = _opened()
+    events = _redo(state)
+    assert state.redo_errors == {_A: server.CLIP_MOVED_TEXT} and state.panel_part == _A
+    assert not state.saving and any("q-made-redo-error-" in e for e in events)
+    assert not any("toast" in e.lower() for e in events)
+
+
+def test_a_refusal_of_a_video_that_moved_is_a_notice_and_the_detail_is_read(
+    world: _World,
+) -> None:
+    world.refusal = server.CLIP_BUSY_TEXT
+    state = _opened()
+
+    def moved() -> None:
+        world.made = None
+
+    world.on_action = moved
+    events = _redo(state)
+    assert state.redo_errors == {} and state.panel_part == ""
+    assert any("load_draft" in e for e in events)
+
+
+# -- late answers ------------------------------------------------------------------------------
+
+
+def test_a_late_action_never_writes_on_another_piece(world: _World) -> None:
+    world.refusal = "No."
+    state = _opened()
+    world.on_action = lambda: asyncio.run(ClipMadeEditState.load_for.fn(state, str(_OTHER)))
+    events = _redo(state)
+    assert state.draft_id == str(_OTHER) and state.redo_errors == {} and state.redo_rows == []
+    assert events == [] and not state.saving
+
+
+def test_a_late_panel_never_opens_on_another_piece(world: _World) -> None:
+    state = _loaded()
+
+    def move() -> None:
+        world.on_read = None
+        asyncio.run(ClipMadeEditState.load_for.fn(state, str(_OTHER)))
+
+    world.on_read = move
+    _events(ClipMadeEditState.open_redo, state, _A)
+    assert state.draft_id == str(_OTHER) and state.panel_part == "" and state.description == ""
+
+
+def test_a_late_read_of_the_list_never_lands_on_another_piece(world: _World) -> None:
+    state = ClipMadeEditState()
+
+    def move() -> None:
+        world.on_read = None
+        asyncio.run(ClipMadeEditState.load_for.fn(state, str(_OTHER)))
+
+    world.on_read = move
+    asyncio.run(ClipMadeEditState.load_for.fn(state, str(_CLIP)))
+    assert state.draft_id == str(_OTHER) and state.redo_rows == []
+
+
+@pytest.mark.parametrize(
+    "load",
+    ["_load_regen_creations", "_load_approval_videos", "_load_recreate_note", "_load_finish_note"],
+)
+def test_a_late_cost_of_one_piece_is_not_written_over_another(
+    monkeypatch: pytest.MonkeyPatch, load: str
+) -> None:
+    monkeypatch.setattr(creative_state, "regeneration_creations", lambda *_a: None)
+    monkeypatch.setattr(creative_state, "approval_videos", lambda *_a: (10, 30, 40, "1"))
+    monkeypatch.setattr(creative_state, "recreate_note", lambda *_a: "Nota de A")
+
+    class _State:
+        finish_gallery_note = regen_creations_text = approve_videos_text = recreate_note = "B"
+        regen_creations_short = approve_videos_short = False
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        def _moved_on(self, draft_id: UUID) -> bool:
+            return draft_id != _OTHER  # the screen is on B
+
+    state = _State()
+    args = {
+        "_load_regen_creations": (_TENANT, _TENANT, _CLIP),
+        "_load_approval_videos": (_TENANT, _CLIP),
+        "_load_recreate_note": (_TENANT, _TENANT, _CLIP, True),
+        "_load_finish_note": (_TENANT, _TENANT, _CLIP),
+    }[load]
+    asyncio.run(getattr(CreativeState, load)(state, *args))  # type: ignore[arg-type]
+    assert state.finish_gallery_note == state.regen_creations_text == "B"
+    assert state.approve_videos_text == state.recreate_note == "B"
+
+
+def test_the_screen_moved_on_is_read_from_the_route() -> None:
+    state = SimpleNamespace(_route_draft_id=lambda: _OTHER)
+    assert CreativeState._moved_on(state, _CLIP)  # type: ignore[arg-type]
+    assert not CreativeState._moved_on(state, _OTHER)  # type: ignore[arg-type]
+    state = SimpleNamespace(_route_draft_id=lambda: None)  # not a piece's page
+    assert not CreativeState._moved_on(state, _CLIP)  # type: ignore[arg-type]
+
+
+# -- photos ------------------------------------------------------------------------------------
+
+
+def _upload(name: str = "nueva.jpg") -> Any:
+    return SimpleNamespace(name=name, size=10, file=io.BytesIO(b"x"))
+
+
+@pytest.fixture
+def storage(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    stored: list[str] = []
+
+    async def normalize(_file: Any, name: str) -> Any:
+        return SimpleNamespace(data=b"jpg", name=name)
+
+    async def save(tenant_id: UUID, _data: bytes, name: str) -> str:
+        assert tenant_id == _TENANT
+        stored.append(name)
+        return f"t/{tenant_id}/uploads/{len(stored)}-{name}"
+
+    monkeypatch.setattr(panel, "normalize_photo_when_free", normalize)
+    monkeypatch.setattr(panel, "save_upload_bytes", save)
+    monkeypatch.setattr(panel, "clip_part_photo_url", lambda _t, key: f"/m/{key}")
+    return stored
+
+
+def _send(state: ClipMadeEditState, *files: Any) -> None:
+    ClipMadeEditState.begin_upload.fn(state)
+    asyncio.run(ClipMadeEditState.upload_photos.fn(state, list(files)))
+
+
+def test_an_uploaded_photo_is_chosen_and_nothing_is_made(world: _World, storage: list[str]) -> None:
+    state = _opened()
+    _send(state, _upload())
+    key = f"t/{_TENANT}/uploads/1-nueva.jpg"
+    assert state.selected == [_PHOTO, key] and not state.uploading
+    assert state.photos[-1]["label"] == "Foto 2 de tu producto"
+    assert world.actions == []
+    _redo(state)
+    ((action, sent),) = world.actions
+    assert action == "redo" and sent["photo_keys"] == (_PHOTO, _PLACE, key)
+
+
+def test_an_uploaded_photo_taken_out_is_not_sent(world: _World, storage: list[str]) -> None:
+    state = _opened()
+    _send(state, _upload())
+    ClipMadeEditState.toggle_photo.fn(state, state.selected[-1])
+    _redo(state)
+    assert world.actions == [("redo", {"description": None, "photo_keys": None})]
+
+
+def test_a_photo_that_is_not_the_parts_cannot_be_chosen(world: _World) -> None:
+    state = _opened()
+    ClipMadeEditState.toggle_photo.fn(state, f"t/{_OTHER}/uploads/ajena.jpg")
+    assert state.selected == [_PHOTO]
+
+
+def test_taking_the_last_photo_out_says_why_the_button_is_off(world: _World) -> None:
+    state = _opened()
+    ClipMadeEditState.toggle_photo.fn(state, _PHOTO)
+    assert state.submit_reason == PHOTO_REQUIRED
+    assert _redo(state) == [] and world.actions == []
+    ClipMadeEditState.toggle_photo.fn(state, _PHOTO)
+    ClipMadeEditState.set_description.fn(state, "  ")
+    assert state.submit_reason == DESCRIPTION_REQUIRED
+
+
+def test_nine_photos_is_the_most_a_part_takes(world: _World, storage: list[str]) -> None:
+    state = _opened()  # one product photo and one of the place
+    _send(state, *[_upload(f"{n}.jpg") for n in range(10)])
+    assert len(state.selected) == 8 and len(storage) == 7
+    assert state.photo_error == vm.SOME_DID_NOT_FIT_TEXT
+    _send(state, _upload())
+    assert len(storage) == 7 and "9 fotos" in state.photo_error and not state.uploading
+
+
+def test_a_file_that_is_not_a_photo_is_refused(world: _World, storage: list[str]) -> None:
+    state = _opened()
+    _send(state, _upload("menu.pdf"))
+    assert storage == [] and state.selected == [_PHOTO] and "menu.pdf" in state.photo_error
+    ClipMadeEditState.reject_photos.fn(
+        state, [{"file": {"name": "a.gif"}, "errors": [{"code": "file-invalid-type"}]}]
+    )
+    assert "a.gif" in state.photo_error and not state.uploading
+
+
+def test_while_a_photo_goes_up_the_button_waits(world: _World) -> None:
+    state = _opened()
+    ClipMadeEditState.begin_upload.fn(state)
+    assert state.submit_reason == vm.UPLOAD_WAIT
+    assert _redo(state) == [] and world.actions == []
+
+
+def test_a_photo_picked_for_one_panel_never_lands_on_another(
+    world: _World, storage: list[str]
+) -> None:
+    state = _opened()
+    ClipMadeEditState.begin_upload.fn(state)
+    ClipMadeEditState.close_redo.fn(state)
+    _events(ClipMadeEditState.open_redo, state, _B)
+    asyncio.run(ClipMadeEditState.upload_photos.fn(state, [_upload()]))
+    assert state.selected == [_PHOTO] and storage == []
+
+
+def test_a_new_photo_unsticks_a_part_whose_only_photo_was_refused() -> None:
+    reason = vm.change_reason
+    args: dict[str, Any] = {"all_keys": ["a"], "retry_offered": False, "remove_offered": True}
+    assert reason("x", ["a"], ["a"], choices=["a"], **args) == vm.STUCK_REMOVE
+    assert reason("x", ["a", "n"], ["a"], choices=["a", "n"], **args) == ""
+
+
+def test_the_waiting_clips_panel_uploads_too(
+    monkeypatch: pytest.MonkeyPatch, storage: list[str]
+) -> None:
+    async def get_state(_self: Any, _cls: type) -> Any:
+        return SimpleNamespace(session_tenant_id=str(_TENANT))
+
+    monkeypatch.setattr(ClipPartsWaitState, "get_state", get_state)
+    state = ClipPartsWaitState()
+    state.draft_id = str(_CLIP)
+    state._fill_panel(_A, vm.CHANGE, ClipPartFields("x", ((_PHOTO, ""),), (_PHOTO,), (_PHOTO,), ()))
+    ClipPartsWaitState.begin_upload.fn(state)
+    assert state.submit_reason == vm.UPLOAD_WAIT
+    asyncio.run(ClipPartsWaitState.upload_photos.fn(state, [_upload()]))
+    assert len(state.selected) == 2 and state.submit_reason != vm.UPLOAD_WAIT
+
+
+# -- the list while a part is made again ----------------------------------------------------
+
+
+def _redoing(state_a: str = "creating", redoing: bool = True) -> ClipPartsWait:
+    parts = (
+        ClipWaitPart(_A, 1, "reference", "ready"),
+        ClipWaitPart(_B, 2, "reference", state_a),
+    )
+    return ClipPartsWait("drafting", False, parts, redoing=redoing)
+
+
+def test_a_made_clip_with_a_part_being_made_again_lists_its_parts() -> None:
+    state = ClipPartsWaitState()
+    assert state._apply(_redoing()) == waiting.POLL_SECONDS
+    assert state.shown and state.redoing
+    assert state.status_line == "Estamos creando otra versión de la parte con IA 2."
+    assert [r.word for r in state.rows] == ["Lista", "Creándose"]
+    # the part is done and the video is being put together: the list stays
+    state._apply(_redoing("ready", redoing=False))
+    assert state.shown and not state.redoing and "armando" in state.status_line
+
+
+def test_a_made_clip_assembled_for_something_else_keeps_the_usual_wait() -> None:
+    state = ClipPartsWaitState()
+    assert state._apply(_redoing("ready", redoing=False)) is None and not state.shown
+
+
+@pytest.mark.parametrize(("state_b", "expected"), [("creating", True), ("ready", False)])
+def test_the_provider_says_when_a_part_is_made_again(
+    monkeypatch: pytest.MonkeyPatch, state_b: str, expected: bool
+) -> None:
+    parts = (server.AiPartView(UUID(_B), 1, "reference", state_b),)
+    seen = server.ClipAiPartsView(_CLIP, "drafting", False, parts)
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    monkeypatch.setattr(creative_provider, "clip_ai_part_reader", lambda *_a: seen)
+    clip = SimpleNamespace(brief_id=_CLIP, active_version_id=UUID(int=5), brand_id=_TENANT)
+    repo = SimpleNamespace(get_draft=lambda **_k: clip, get_brief=lambda **_k: None)
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
+    monkeypatch.setattr(creative_provider, "_plain_parts", lambda: None)
+    monkeypatch.setattr(creative_provider, "draft_queue", lambda *_a: SimpleNamespace(queued=False))
+    read = creative_provider.clip_parts_wait_read(_TENANT, _CLIP)
+    assert read is not None and read.redoing is expected
+
+
+# -- the provider -----------------------------------------------------------------------------
+
+
+class _Actions:
+    def __init__(self, raises: Exception | None = None) -> None:
+        self.raises = raises
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def __getattr__(self, name: str) -> Any:
+        def call(**kwargs: Any) -> None:
+            self.calls.append((name, kwargs))
+            if self.raises is not None:
+                raise self.raises
+
+        return call
+
+
+def _act(
+    monkeypatch: pytest.MonkeyPatch,
+    actions: _Actions,
+    action: str,
+    status: str = "generated",
+    **kwargs: Any,
+) -> str:
+    monkeypatch.setattr(creative_provider, "clip_ai_part_actions", lambda: actions)
+    part = SimpleNamespace(get_draft=lambda **_k: SimpleNamespace(status=status))
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: part)
+    return creative_provider.clip_part_action(_TENANT, _USER, _CLIP, UUID(_A), action, **kwargs)
+
+
+def test_redo_is_one_call_with_or_without_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    actions = _Actions()
+    assert _act(monkeypatch, actions, "redo", description=None) == ""
+    assert _act(monkeypatch, actions, "redo", description="x") == ""
+    (first, plain), (second, changed) = actions.calls
+    assert first == second == "redo_part"
+    assert plain["changes"] is None and changed["changes"].description == "x"
+    assert changed["changes"].photo_keys is None
+
+
+def test_changes_to_a_part_already_being_made_are_said_not_applied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    actions = _Actions()
+    said = _act(monkeypatch, actions, "redo", status="drafting", description="x")
+    assert said == vm.CHANGE_NOT_APPLIED_TEXT and actions.calls == []
+
+
+def test_the_refusals_of_a_redo(monkeypatch: pytest.MonkeyPatch) -> None:
+    spent = LocalDailyCapReached(used=10, cap=10)
+    assert _act(monkeypatch, _Actions(spent), "redo", description=None) == (
+        "Ya usaste los 10 cambios de hoy. Mañana podrás rehacer esta parte."
+    )
+    refused = ClipAiPartsRefused("x", server.PART_NOT_READY_TEXT)
+    assert _act(monkeypatch, _Actions(refused), "redo") == server.PART_NOT_READY_TEXT
+    short = NotEnoughCreations(previews=1, previews_left=0)
+    assert "vistas previas" in _act(monkeypatch, _Actions(short), "redo", description=None)
+
+
+# -- what the made Clip's read says -----------------------------------------------------------
+
+
+def _video(**part: Any) -> AiPartVideo:
+    meta = {"mode": "reference", "seconds": 5, "generation_seconds": 5} | part
+    return AiPartVideo(UUID(int=1), "t/x.mp4", 5.0, {"part": meta})
+
+
+def _stretch(start: float, end: float) -> SourceSegment:
+    return SourceSegment(key="t/x.mp4", start_s=start, end_s=end)
+
+
+def test_a_part_is_trimmed_when_it_plays_less_than_its_file() -> None:
+    trimmed = creative_provider._trimmed
+    assert not trimmed([_stretch(0, 5)], _video())
+    assert trimmed([_stretch(1, 5)], _video(trim_start_s=1.0, trim_end_s=5.0))
+    # a new version has no saved trim, and the video still plays the cut
+    assert trimmed([_stretch(0, 4)], _video())
+    assert trimmed([_stretch(0, 2), _stretch(3, 5)], _video())
+
+
+def test_the_read_numbers_the_parts_and_tells_a_version_that_did_not_come_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    note = f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior."
+    a, b = UUID(_A), UUID(_B)
+    parts = (
+        server.AiPartView(a, 1, "reference", "ready", actions=("redo", "change_mode")),
+        server.AiPartView(b, 2, "reference", "ready", actions=("redo",)),
+    )
+    seen = server.ClipAiPartsView(_CLIP, "generated", False, parts)
+    videos = {
+        a: dataclasses.replace(_video(), object_key="t/a.mp4"),
+        b: dataclasses.replace(_video(), object_key="t/b.mp4"),
+    }
+    segments = [
+        SourceSegment(key="t/b.mp4", start_s=0, end_s=5),
+        SourceSegment(key="t/a.mp4", start_s=0, end_s=4),
+    ]
+    store = SimpleNamespace(
+        part_video=lambda *, tenant_id, part_id: videos[part_id],
+        parts_of=lambda **_k: (
+            SimpleNamespace(id=a, failure_detail=note),
+            SimpleNamespace(id=b, failure_detail="otra nota"),
+        ),
+    )
+    clip = SimpleNamespace(brief_id=_CLIP, brand_id=_TENANT)
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    monkeypatch.setattr(creative_provider, "clip_ai_part_reader", lambda *_a: seen)
+    monkeypatch.setattr(
+        creative_provider,
+        "_plain_repository",
+        lambda: SimpleNamespace(get_draft=lambda **_k: clip),
+    )
+    monkeypatch.setattr(creative_provider, "_plain_parts", lambda: store)
+    monkeypatch.setattr(creative_provider, "_video_segments", lambda *_a: segments)
+    monkeypatch.setattr(creative_provider, "_previews_left", lambda *_a: (4, 30, ""))
+    read = creative_provider.clip_made_parts_read(_TENANT, _CLIP)
+    assert read is not None and read.previews == (4, 30, "")
+    assert [(p.part_id, p.n, p.note, p.trimmed) for p in read.parts] == [
+        (_B, 1, "", False),
+        (_A, 2, note, True),
+    ]
+    # another state of the Clip offers nothing
+    other = dataclasses.replace(seen, clip_status="approved")
+    monkeypatch.setattr(creative_provider, "clip_ai_part_reader", lambda *_a: other)
+    assert creative_provider.clip_made_parts_read(_TENANT, _CLIP) is None
+
+
+def test_a_made_clips_modes_follow_only_the_part_right_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(creative_provider, "extend_available", lambda: True)
+    a, b = UUID(_A), UUID(_B)
+    analysis = UUID(int=50)
+    briefs = {
+        a: SimpleNamespace(
+            media=SimpleNamespace(
+                part=PartRef(index=1, mode="reference", seconds=5, description="a"),
+                clip_image_keys=(),
+                clip_image_roles=(),
+            )
+        ),
+        b: SimpleNamespace(
+            media=SimpleNamespace(
+                part=PartRef(
+                    index=2,
+                    mode="reference",
+                    seconds=5,
+                    description="b",
+                    original_mode="extend",
+                    analysis_id=analysis,
+                    shot_indexes=(1,),
+                ),
+                clip_image_keys=(),
+                clip_image_roles=(),
+            )
+        ),
+    }
+    rows = (
+        SimpleNamespace(id=a, slot=1, removed=False),
+        SimpleNamespace(id=b, slot=2, removed=False),
+    )
+    segments = (
+        SourceSegment(key="t/a.mp4", start_s=0, end_s=5),
+        SourceSegment(key="t/b.mp4", start_s=0, end_s=5),
+    )
+    brief = SimpleNamespace(media=SimpleNamespace(segments=segments, ai_parts=()))
+    options = creative_provider._made_mode_options(
+        brief, rows, briefs, b, {"t/a.mp4": a, "t/b.mp4": b}
+    )
+    assert [o["mode"] for o in options] == ["edit", "reference", "extend"]
+    assert options[1]["chosen"] and options[0]["reason"]
+    assert options[2]["reason"] == server.EXTEND_NOT_SAME_MOMENT_TEXT
+    first = creative_provider._made_mode_options(
+        brief, rows, briefs, a, {"t/a.mp4": a, "t/b.mp4": b}
+    )
+    assert first[2]["reason"] == server.EXTEND_NEEDS_PART_TEXT
+
+
+# -- the screen -------------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_the_section_has_the_folded_parts_and_the_upload() -> None:
+    js = str(view.made_trim_section().render())
+    for piece in (
+        vm.REDO_LABEL,
+        vm.REDO_SUBMIT,
+        vm.UPLOAD_LABEL,
+        vm.LIST_LABEL,
+        "q-made-redo-upload",
+    ):
+        # a word inside a condition is rendered with its accents escaped
+        assert piece in js or json.dumps(piece)[1:-1].replace("\\", "\\\\") in js, piece
+    assert "TEXT_MUTED" not in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_the_decision_and_the_text_wait_while_a_panel_is_open() -> None:
+    from . import creative_pages
+
+    assert "panel_part" in str(creative_pages._single_piece_detail().render())
+    assert "panel_part" in str(creative_pages._edit_actions().render())

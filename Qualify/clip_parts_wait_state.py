@@ -31,6 +31,7 @@ from qualify_api.creative.fsm import DRAFTING
 from . import clip_parts_wait_vm as vm
 from .auth_state import AuthState
 from .clip_made_edit_state import DETAIL_TITLE_ID, focus_script
+from .clip_part_panel_state import PartPanelMixin
 from .connections_provider import acting_user_id
 from .creative_provider import (
     ClipPartsWait,
@@ -49,7 +50,7 @@ from .part_progress_state import (
     POLL_SLOW_SECONDS,
     READ_FAILED_TEXT,
 )
-from .part_review_vm import PHOTO_ARIA, photos_to_send
+from .part_review_vm import photos_to_send
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -62,7 +63,7 @@ CONFIRM_NO_ID: Final = "q-clip-part-keep"
 OPEN_FAILED_TEXT: Final = "No pudimos abrir esta parte."
 
 
-class ClipPartsWaitState(rx.State):
+class ClipPartsWaitState(PartPanelMixin, rx.State):
     #: The piece on screen ("" = none).
     draft_id: str = ""
     #: The Clip waits for its parts (or is being assembled from them): the list shows.
@@ -79,6 +80,8 @@ class ClipPartsWaitState(rx.State):
     no_previews: bool = False
     #: The parts are made and an avatar of the Clip is not.
     avatar_pending: bool = False
+    #: A made Clip, one of its parts being made again.
+    redoing: bool = False
     #: The part whose action runs, and which one ("" while a panel is being opened).
     busy_part: str = ""
     busy_action: str = ""
@@ -86,16 +89,6 @@ class ClipPartsWaitState(rx.State):
     errors: dict[str, str] = {}
     #: The part asked about before «Quitar parte» ("" = none).
     confirming: str = ""
-    #: The open panel: its part and which one (`change` / `change_mode`).
-    panel_part: str = ""
-    panel_kind: str = ""
-    description: str = ""
-    photos: list[dict[str, str]] = []
-    selected: list[str] = []
-    modes: list[dict[str, str]] = []
-    chosen_mode: str = ""
-    _initial: list[str] = []
-    _all_keys: list[str] = []
     #: Grows each time the screen starts over: an answer from before never lands on it.
     _screen: int = 0
     #: One poll at a time: a new one (or an action, or `leave`) writes a new token.
@@ -106,6 +99,8 @@ class ClipPartsWaitState(rx.State):
         """Why the open panel's final button is off ("" = on)."""
         if self.no_previews:
             return self.cost_line
+        if self.uploading:
+            return vm.UPLOAD_WAIT
         if self.panel_kind == vm.CHANGE:
             row = next((r for r in self.rows if r.part_id == self.panel_part), None)
             offered = set() if row is None else {b.action for b in row.buttons}
@@ -133,17 +128,6 @@ class ClipPartsWaitState(rx.State):
         offers = any(b.action == vm.REMOVE for row in self.rows for b in row.buttons)
         return vm.FREE_REMOVE if offers else ""
 
-    def _close_panel(self) -> None:
-        self.panel_part = ""
-        self.panel_kind = ""
-        self.description = ""
-        self.photos = []
-        self.selected = []
-        self.modes = []
-        self.chosen_mode = ""
-        self._initial = []
-        self._all_keys = []
-
     def _reset_screen(self, draft_id: str = "") -> None:
         self._screen += 1
         self._token = str(uuid4())
@@ -158,6 +142,7 @@ class ClipPartsWaitState(rx.State):
         self.cost_line = ""
         self.no_previews = False
         self.avatar_pending = False
+        self.redoing = False
         self.busy_part = ""
         self.busy_action = ""
         self.errors = {}
@@ -170,7 +155,7 @@ class ClipPartsWaitState(rx.State):
 
     def _apply(self, read: ClipPartsWait | None) -> float | None:
         """Write what was read; the seconds until the next read, None = no more."""
-        if read is None or (not read.waiting and not self.shown):
+        if read is None or (not (read.waiting or read.redoing) and not self.shown):
             self.shown = False
             self.rows = []
             return None
@@ -182,7 +167,8 @@ class ClipPartsWaitState(rx.State):
         self.shown = True
         self.rows = rows
         self.avatar_pending = pending
-        self.status_line = vm.status_line(rows, avatar_pending=pending)
+        self.redoing = read.redoing
+        self.status_line = vm.status_line(rows, avatar_pending=pending, redoing=read.redoing)
         self.until_line = vm.until_line(read.until, added=read.added)
         self.cost_line, self.no_previews = vm.cost_line(read.previews)
         said = vm.announcement(before, rows, avatar_pending=pending)
@@ -328,21 +314,7 @@ class ClipPartsWaitState(rx.State):
                 self.errors = {**self.errors, part_id: OPEN_FAILED_TEXT}
                 target = ERROR_ID_PREFIX + part_id
             else:
-                self.panel_part = part_id
-                self.panel_kind = kind
-                self.description = fields.description
-                self.photos = [
-                    {
-                        "key": key,
-                        "url": url,
-                        "label": PHOTO_ARIA.format(i=i),
-                    }
-                    for i, (key, url) in enumerate(fields.photos, start=1)
-                ]
-                self.selected = list(fields.chosen)
-                self._initial = list(fields.chosen)
-                self._all_keys = list(fields.all_keys)
-                self.modes = [dict(m) for m in fields.modes]
+                self._fill_panel(part_id, kind, fields)
                 target = PANEL_TITLE_ID
         yield rx.call_script(focus_script(target))
 
@@ -353,26 +325,6 @@ class ClipPartsWaitState(rx.State):
             return None
         self._close_panel()
         return rx.call_script(focus_script(NAME_ID_PREFIX + part_id))
-
-    @rx.event
-    def set_description(self, value: str) -> None:
-        self.description = value
-
-    @rx.event
-    def toggle_photo(self, key: str) -> None:
-        if all(photo["key"] != key for photo in self.photos):
-            return
-        if key in self.selected:
-            self.selected = [k for k in self.selected if k != key]
-        else:
-            self.selected = [*self.selected, key]
-
-    @rx.event
-    def choose_mode(self, mode: str) -> None:
-        """Only a way that is not the part's own and has no reason against it."""
-        option = next((m for m in self.modes if m["mode"] == mode), None)
-        if option is not None and not option["chosen"] and not option["reason"]:
-            self.chosen_mode = mode
 
     @rx.event(background=True)
     async def submit(self) -> AsyncIterator[Any]:

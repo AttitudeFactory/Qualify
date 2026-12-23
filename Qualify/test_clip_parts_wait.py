@@ -351,13 +351,19 @@ def test_a_refused_photo_with_no_other_to_choose_says_what_to_do(
     initial: list[str], all_keys: list[str], choices: list[str]
 ) -> None:
     given = {"all_keys": all_keys, "choices": choices}
-    assert _reason(initial, initial, **given) == (
-        "Con esta foto no saldría y aquí todavía no puedes subir otra. Quita esta parte "
-        "para seguir con tu video."
+    # the only product photo is solved by uploading another one; a photo that is not of
+    # the product is not
+    said = (
+        "Con esta foto no saldría. Sube otra foto, o quita esta parte para seguir con tu video."
+        if initial
+        else "La foto que se rechazó no es de tu producto y aquí no se puede cambiar. "
+        "Quita esta parte para seguir con tu video."
     )
+    assert _reason(initial, initial, **given) == said
     assert _reason(initial, initial, remove_offered=False, **given).endswith(
-        "Para usar otra foto, crea el video de nuevo."
+        "crea el video de nuevo."
     )
+    assert _reason([*initial, "new"], initial, **given) == ("" if initial else said)
 
 
 # -- the state ------------------------------------------------------------------------------

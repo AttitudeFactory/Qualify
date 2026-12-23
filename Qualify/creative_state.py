@@ -20265,6 +20265,12 @@ class CreativeState(StyleGate, rx.State):
         except (ValueError, AttributeError):
             return None
 
+    def _moved_on(self, draft_id: UUID) -> bool:
+        """The screen is on another piece's page: what was read for `draft_id` (its cost)
+        arrived late and is not written over it (m-25026640)."""
+        route = self._route_draft_id()
+        return route is not None and route != draft_id
+
     def _apply_detail(self, vm: DraftVM) -> None:
         keep_edit = (
             self.edit_mode
@@ -21004,6 +21010,8 @@ class CreativeState(StyleGate, rx.State):
             logger.warning("approval videos unreadable: %s", type(exc).__name__)
             quote = None
         async with self:
+            if self._moved_on(draft_id):
+                return
             if quote is None:
                 self.approve_videos_text, self.approve_videos_short = "", False
                 return
@@ -21031,7 +21039,8 @@ class CreativeState(StyleGate, rx.State):
             except Exception as exc:  # noqa: BLE001 — the button still says what it does
                 logger.warning("recreate note unreadable: %s", type(exc).__name__)
         async with self:
-            self.recreate_note = note
+            if not self._moved_on(draft_id):
+                self.recreate_note = note
 
     @rx.event(background=True)
     @_shows_action_error
@@ -21149,6 +21158,8 @@ class CreativeState(StyleGate, rx.State):
             logger.warning("finish note unreadable: %s", type(exc).__name__)
             quote = None
         async with self:
+            if self._moved_on(draft_id):
+                return
             self.finish_gallery_note = _finish_note(quote)
 
     async def _load_regen_creations(self, tenant_id: UUID, brand_id: UUID, draft_id: UUID) -> None:
@@ -21158,6 +21169,8 @@ class CreativeState(StyleGate, rx.State):
             logger.warning("regeneration creations unreadable: %s", type(exc).__name__)
             quote = None
         async with self:
+            if self._moved_on(draft_id):
+                return
             self.finish_gallery_note = _finish_note(quote)
             if quote is None:
                 self.regen_creations_text, self.regen_creations_short = "", False
