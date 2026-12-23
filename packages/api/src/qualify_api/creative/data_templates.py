@@ -12,17 +12,19 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cache
 from importlib import resources
-from typing import Any
+from typing import Any, Protocol
 
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.layer_spec import InfoKind, catalog
 
 from qualify_api.business_info.hours import Shift, clock_text, days_text, hours_groups
+from qualify_api.tenancy.locale import CURRENCY_NAMES
 
 #: `piece_layers.pipeline_version` and `content_drafts.pipeline_version` of these pieces.
 PIPELINE_VERSION = "data-template-v1"
@@ -35,9 +37,14 @@ FORMATS = ("4:5", "9:16")
 class Template(StrEnum):
     LOCATION = "location"
     HOURS = "hours"
+    PAYMENTS = "payments"
 
 
-TITLES = {Template.LOCATION: "Dónde estamos", Template.HOURS: "Nuestro horario"}
+TITLES = {
+    Template.LOCATION: "Dónde estamos",
+    Template.HOURS: "Nuestro horario",
+    Template.PAYMENTS: "Formas de pago",
+}
 
 #: Why a template cannot be made, in the owner's words (`qualify-copy-es`).
 REFUSALS = {
@@ -53,6 +60,13 @@ REFUSALS = {
     "hours_too_long": "Tu horario tiene muchos turnos distintos y no cabe en una publicación. "
     "Revisa en «Datos de tu negocio» que esté bien escrito. Si lo está, compártelo en el texto "
     "de una publicación.",
+    "no_payments": "Agrega una forma de pago en «Datos de tu negocio» para crear esta publicación.",
+    "payment_name": "En «{name}» hay un número o una llave de pago. Deja ahí solo el nombre, "
+    "por ejemplo «Nequi», y vuelve a crearla.",
+    "payments_too_long": "Tienes demasiadas formas de pago para una sola publicación. Deja en "
+    "«Datos de tu negocio» las que más usas y vuelve a crearla.",
+    "payments_symbol": "El nombre de una forma de pago tiene un símbolo que tu tipo de letra "
+    "no puede mostrar. Quítalo en «Datos de tu negocio» y vuelve a crearla.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
 }
 
@@ -120,9 +134,12 @@ CLOSED = "Cerrado"
 
 
 @dataclass(frozen=True)
-class HoursRow:
-    days: str  # «Lunes a viernes»
-    hours: tuple[str, ...]  # one range each, or «Cerrado»
+class Row:
+    """A group of the piece: «Lunes a viernes» and its ranges, or a currency and the ways of
+    paying in it."""
+
+    label: str
+    lines: tuple[str, ...]
 
 
 def _held(text: str) -> str:
@@ -130,7 +147,7 @@ def _held(text: str) -> str:
     return text.replace(" a ", f"{_NBSP}a{_NBSP}").replace(" y ", f" y{_NBSP}")
 
 
-def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tuple[HoursRow, ...]:
+def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tuple[Row, ...]:
     """The saved week: the days with the same hours together, then the closed ones (the days
     the owner left unmarked, which the screen told them count as closed). No hours, no rows."""
     groups = hours_groups(shifts)
@@ -146,41 +163,94 @@ def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tu
                 for t in (opens, closes)
             )
             ranges.append(_capital(f"{start}{_NBSP}a{_NBSP}{end}"))
-        rows.append(HoursRow(_capital(days_text(group.days)), tuple(ranges)))
+        rows.append(Row(_capital(days_text(group.days)), tuple(ranges)))
     closed = [d for d in range(1, 8) if not any(d in g.days for g in groups)]
     if rows and closed:
-        rows.append(HoursRow(_capital(days_text(closed)), (CLOSED,)))
+        rows.append(Row(_capital(days_text(closed)), (CLOSED,)))
     return tuple(rows)
+
+
+#: No currency set, when other methods have one.
+OTHER_METHODS = "Otras formas"
+PAY_ON_DELIVERY = "Al recibir"
+#: A column's stack holds 8 items, a label and its lines each group.
+_COLUMN_ROWS = 4
+_LINK = re.compile(r"(?i)https?:|://|www\.|\b[\w-]+\.(com|co|net|org|me|ly|app|link|uy|ve|io)\b")
+
+
+class Method(Protocol):
+    name: str
+    currency: str
+    pay_on_delivery: bool
+
+
+def printable_name(name: str) -> bool:
+    """A method's name may be printed only if it can hold no account, phone nor payment key:
+    under 6 digits in all, no «@», no link. Never cut nor cleaned: refused whole."""
+    plain = unicodedata.normalize("NFKC", name)
+    return sum(c.isdigit() for c in plain) < 6 and "@" not in plain and not _LINK.search(plain)
+
+
+def payment_rows(methods: Sequence[Method]) -> tuple[Row, ...]:
+    """The methods the business offers, in its order, one group per currency; those without
+    one last. Only the name, the currency and «Al recibir»."""
+    groups: dict[str, list[str]] = {}
+    for method in methods:
+        name = method.name
+        if method.pay_on_delivery:
+            name = f"{name}{_NBSP}· {PAY_ON_DELIVERY.replace(' ', _NBSP)}"
+        groups.setdefault(method.currency, []).append(name)
+    rest = groups.pop("", None)
+    rows = [
+        Row(_capital(CURRENCY_NAMES.get(code, code)), tuple(lines))
+        for code, lines in groups.items()
+    ]
+    if rest:
+        rows.append(Row(OTHER_METHODS if rows else "", tuple(rest)))
+    return tuple(rows)
+
+
+def payments_value(rows: Sequence[Row]) -> str | None:
+    """What the piece prints, as one comparable value (`business_info.stale`)."""
+    text = " / ".join(f"{row.label}: {', '.join(row.lines)}" for row in rows)
+    return text.replace(_NBSP, " ") or None
+
+
+def too_many_rows(rows: Sequence[Row]) -> bool:
+    return len(rows) > 2 * _COLUMN_ROWS
 
 
 def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _lines(rows: Sequence[HoursRow]) -> int:
-    return sum(1 + len(row.hours) for row in rows)
+def _lines(rows: Sequence[Row]) -> int:
+    return sum(1 + len(row.lines) for row in rows)
 
 
-def columns(rows: Sequence[HoursRow], *, two: bool = False) -> tuple[tuple[HoursRow, ...], ...]:
+def columns(rows: Sequence[Row], *, two: bool = False) -> tuple[tuple[Row, ...], ...]:
     """One column, or the two whose longer one is the shortest, in the same order. `two`
     splits a short week too."""
-    if (_lines(rows) <= _ONE_COLUMN_LINES and not two) or len(rows) < 2:
+    fits = _lines(rows) <= _ONE_COLUMN_LINES and len(rows) <= _COLUMN_ROWS
+    if (fits and not two) or len(rows) < 2:
         return (tuple(rows),)
-    at = min(range(1, len(rows)), key=lambda n: (max(_lines(rows[:n]), _lines(rows[n:])), -n))
+    cuts = range(max(1, len(rows) - _COLUMN_ROWS), min(len(rows), _COLUMN_ROWS + 1))
+    at = min(cuts, key=lambda n: (max(_lines(rows[:n]), _lines(rows[n:])), -n))
     return (tuple(rows[:at]), tuple(rows[at:]))
 
 
 def _recipe(
     template: Template,
     fmt: str,
-    rows: Sequence[HoursRow],
+    rows: Sequence[Row],
     two: bool = False,
     dense: bool = False,
 ) -> dict[str, Any]:
     """The system recipe of this data, at its own sizes: for the hours, a column's pair of
     items (days, hours) once per group of days."""
-    name = template.value
-    split = columns(rows, two=two or dense) if template is Template.HOURS else ()
+    split = columns(rows, two=two or dense) if rows else ()
+    # «Formas de pago» is the same layout of rows as the hours, with its own icon and slots
+    name = Template.HOURS.value if rows else template.value
     if len(split) == 1 and len(rows) == 1:
         name = "hours_clock"  # the clock only where one group of days leaves it room
     elif len(split) == 2:
@@ -189,6 +259,12 @@ def _recipe(
     recipe = json.loads(json.dumps(_recipes()[name][fmt]))
     if not split:
         return recipe
+    for block in recipe["blocks"]:
+        if block["type"] == "icon_feature" and template is Template.PAYMENTS:
+            block["icon"] = "card"
+        for item in block.get("items", ()):
+            if item.get("slot", "").startswith(f"{Template.HOURS.value}."):
+                item["slot"] = item["slot"].replace(Template.HOURS.value, template.value, 1)
     stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
     n = 0
     for block, column in zip(stacks, split, strict=True):
@@ -196,16 +272,16 @@ def _recipe(
         block["items"] = []
         for row in column:
             first = {"space_before": 0} if not block["items"] else {}
-            block["items"].append({**days, "slot": f"hours.days{n}", **first})
-            block["items"].append({**hours, "slot": f"hours.time{n}"})
+            block["items"].append({**days, "slot": f"{template.value}.days{n}", **first})
+            block["items"].append({**hours, "slot": f"{template.value}.time{n}"})
             n += 1
     return recipe
 
 
-def fit_hours[Drawn](
+def fit_rows[Drawn](
     name: str,
     draw: Callable[[Fit, bool], tuple[Drawn, str | None, bool]],
-    rows: Sequence[HoursRow],
+    rows: Sequence[Row],
 ) -> tuple[Fit, Drawn, str | None]:
     """`fit_drawing` for the hours, giving up only what would otherwise refuse the piece:
     first the no-break spaces; then one column for two, for the faces that draw large; and
@@ -234,23 +310,30 @@ def fit_hours[Drawn](
     return fit, drawn, problem
 
 
-def hours_content(
-    rows: Sequence[HoursRow], logo: str | None, name: str = "", *, tied: bool = True
+def rows_content(
+    template: Template,
+    rows: Sequence[Row],
+    logo: str | None,
+    name: str = "",
+    *,
+    tied: bool = True,
 ) -> dict[str, Any]:
-    """The slot data of «Horarios». `tied` holds «7 a. m.», each range and «lunes a viernes»
-    on one line."""
+    """The slot data of a template made of rows. `tied` holds «7 a. m.», each range and
+    «lunes a viernes» on one line."""
     content: dict[str, Any] = {"brand": {"logo": logo}} if logo else {}
     week: dict[str, str] = {
-        "title": TITLES[Template.HOURS],
+        "title": TITLES[template],
         **({"place": name} if name else {}),
     }
     for n, row in enumerate(row for column in columns(rows) for row in column):
-        days, hours = _held(row.days), "\n".join(row.hours)
+        days, hours = _held(row.label), "\n".join(row.lines)
         if not tied:
             # «a. m.» and «p. m.» are one word: those never part
             days, hours = (re.sub(rf"(?<![ap]\.){_NBSP}", " ", x) for x in (days, hours))
-        week[f"days{n}"], week[f"time{n}"] = f"**{days}**", hours
-    content[Template.HOURS.value] = week
+        if days:  # a single group with no currency has no heading
+            week[f"days{n}"] = f"**{days}**"
+        week[f"time{n}"] = hours
+    content[template.value] = week
     return content
 
 
@@ -417,10 +500,12 @@ class Unavailable:
     """Nothing was made. `code` is stable, `text` is what the owner reads."""
 
     code: str
+    #: what the text names; out of `repr`, so it never reaches a log
+    name: str = field(default="", repr=False)
 
     @property
     def text(self) -> str:
-        return REFUSALS[self.code]
+        return REFUSALS[self.code].format(name=self.name)
 
 
 @cache
@@ -509,7 +594,7 @@ def styled_document(
     template: Template,
     fmt: str,
     fit: Fit = Fit(),
-    rows: Sequence[HoursRow] = (),
+    rows: Sequence[Row] = (),
 ) -> dict[str, Any]:
     """The brand's drawable document with the template's recipe as its only one: the style
     keeps its look, and nothing of its own recipes or fixed phrases reaches the piece.
@@ -552,6 +637,12 @@ def info_blocks(address: str) -> list[dict[str, str]]:
     (`business_info.stale`) compares."""
     label = catalog()["info_blocks"][InfoKind.LOCATION.value]["label"]
     return [{"kind": InfoKind.LOCATION.value, "label": label, "value": address}]
+
+
+def payment_blocks(value: str) -> list[dict[str, str]]:
+    """The same for the ways of paying, as `payments_value` writes them."""
+    label = catalog()["info_blocks"][InfoKind.PAYMENT.value]["label"]
+    return [{"kind": InfoKind.PAYMENT.value, "label": label, "value": value}]
 
 
 def hours_blocks(hours: str) -> list[dict[str, str]]:
