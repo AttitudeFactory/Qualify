@@ -18,6 +18,7 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --hoja --images <dir> --out <dir> # draw the blind sheet, free
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
     just eval-capa-estilo --etiquetas --out <dir> --i-have-spend-authorization   # the 54 ideas
+    just eval-capa-estilo --etiquetas --hoy --out <dir>     # today's writer: price; paid, the flag
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
     just eval-capa-estilo --releer --out <dir>              # the same, and nothing is written
 
@@ -71,6 +72,7 @@ from qualify_api.claude_tools import (
 from qualify_api.creative import topic_source
 from qualify_api.creative.brand_style import ActiveStyle
 from qualify_api.creative.image_pipeline import (
+    compose_run,
     style_check,
     style_layer,
     style_line_breaks,
@@ -121,6 +123,8 @@ QUOTE_USD = Decimal("0.015")
 CHECK_QUOTE_USD = Decimal("0.0004")
 #: the least a piece needs to start: one turn at its worst (US$0.0588 over these 30 cases)
 WORST_TURN_USD = Decimal("0.06")
+#: [H] one piece of today's writer, repairs included (README, decision 54)
+TODAY_USD = Decimal("0.01")
 #: every run together, ever: not a parameter
 TOTAL_USD = Decimal("3.80")
 #: test opens only with this many times what it costs at the price measured on dev
@@ -136,6 +140,8 @@ NOT_COMPARED = "no se compara"
 #: the style's layer refused the piece before paying: its product's whole name fits in no title
 LONG_NAME = "sin diseño por nombre largo"
 LONG_HOURS = "sin diseño por horario largo"
+#: how the ledger names the pieces of today's writer: they have a price of their own
+TODAY = "hoy"
 #: how `offers` says it
 NAME_DOES_NOT_FIT = "whole name does not fit in the title"
 HOURS_DO_NOT_FIT = "the business has no hours that fits"
@@ -561,9 +567,19 @@ def generic_notice(
     request: StyleLayerRequest | None = None,
     labels: Mapping[str, Any] | None = None,
 ) -> str:
-    """What the owner reads on a piece that the layer left to the generic design, word for word:
-    why, and each warning that its image does not say (`style_missed`), as if it said none, for the
-    exam draws no such image."""
+    """What the owner reads on a piece that the layer left to the generic design, word for word,
+    as if its image said none of their warnings: `todays_piece` asks for the texts of that image."""
+    return " ".join(_read_on_generic(reason, request, labels, ())[1])
+
+
+def _read_on_generic(
+    reason: str | None,
+    request: StyleLayerRequest | None,
+    labels: Mapping[str, Any] | None,
+    printed: Sequence[str],
+) -> tuple[list[str], list[str]]:
+    """The sentences that a piece on the generic design leaves out and the owner is told of, and
+    the notices, as `style_missed` keeps them: why it has no style, and what `printed` lacks."""
     code = style_run._LEFT_FOR_GOOD.get(reason or "", "")
     said = style_layer.in_lines(request) if request and reason == style_units.IN_LINES else ""
     missed = {"code": code, **({"text": said} if said else {})}
@@ -571,9 +587,50 @@ def generic_notice(
     left = []
     if request:
         words = style_layer.OwnerWords.of(request)
-        left = style_layer.warnings_unsaid(words, [labels] if labels else [], [])
+        left = style_layer.warnings_unsaid(words, [labels] if labels else [], printed)
         params |= {style_notices.LEFT_OUT_PARAM: left} if left else {}
-    return " ".join([style_notices.fallback_text(params), *notices_one_by_one(left, missed)])
+    notices = [style_notices.fallback_text(params), *notices_one_by_one(left, missed)]
+    return list(filter(None, dict.fromkeys([said, *(x["text"] for x in left)]))), notices
+
+
+def _plain_scene(shape: str) -> bytes:
+    """A scene drawn here, with room for texts and nothing to read: today's writer always gets the
+    image that it writes on, and with none it is offered other lengths and other layouts."""
+    wide, high = {"4:5": (640, 800), "9:16": (540, 960)}.get(shape, (640, 640))
+    scene = Image.new("RGB", (wide, high), (232, 226, 216))
+    scene.paste((214, 205, 191), (0, high * 2 // 3, wide, high))
+    scene.paste((176, 141, 110), (wide * 3 // 8, high // 2, wide * 5 // 8, high * 3 // 4))
+    held = io.BytesIO()
+    scene.save(held, "JPEG", quality=85)
+    return held.getvalue()
+
+
+def todays_piece(
+    request: StyleLayerRequest, row: Mapping[str, Any], meter: DollarMeter, **call: Any
+) -> dict[str, Any]:
+    """The texts of the piece that the owner gets when the style is left (`row`): today's writer
+    asked as production asks it, but for the hook, which no idea has here, and the scene, which is
+    a plain one; and what the owner reads beside that image (README, decision 54). With no text: its
+    layer was refused, and the image prints only the hook."""
+    kept = Recorder(call["client_factory"](call.get("api_key", "")))
+    found: dict[str, Any] = {"id": row["id"], "error": None, "fallback": None, "texts": []}
+    found |= {"generica": LAYER_PROMPT_VERSION, "escribe": LAYER_MODEL.label}
+    printed: list[str] = []
+    try:
+        scene = _plain_scene(request.base.format)
+        base = replace(request.base, slides=(replace(request.base.slides[0], photo=scene),))
+        result = write_layers(base, budget=meter, api_key="", client_factory=lambda _key: kept)
+        found["fallback"] = result.failed.get(0)
+        if spec := result.specs.get(0):
+            found["layout"] = spec.layout_id.value
+            found["texts"] = [vars(t) for t in _generic_texts(base, spec)]
+            printed = compose_run.printed_texts(spec.model_dump(mode="json"), {})
+    except Exception as exc:
+        found["error"] = f"{type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()
+    found["avisos"], found["aviso_leido"] = _read_on_generic(
+        row["fallback"], request, row.get("labels"), printed
+    )
+    return found | {"cost_usd": float(meter.spent_usd), "intentos": kept.turns}
 
 
 def run_piece(
@@ -1308,6 +1365,10 @@ def short(purse: Purse, calls: dict[str, int], out: Path) -> str | None:
             return f"{measures} has no price measured on dev, so test cannot be paid for"
         if not passed(purse, measures, "test"):
             need += (count - _good(out / measures)) * price * MARGIN
+            if measures == IDEAS:  # half of them may end on today's design: 9 of 31 on dev
+                today = purse.booked(f"{TODAY} dev ")
+                each = sum(today, Decimal(0)) / len(today) if today else TODAY_USD
+                need += (count - len(ideas.todays(out / IDEAS))) * each / 2
     if purse.left >= need:
         return None
     return f"test needs US${need:.3f} at the price measured on dev, and US${purse.left:.3f} is left"
@@ -1580,6 +1641,16 @@ def rescore_ideas(out: Path, styles: Path) -> tuple[Path | None, str]:
     (to / IDEAS).mkdir(parents=True)
     text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
     (to / IDEAS / "results.jsonl").write_text(text, "utf-8")
+    lines = []
+    for idea in [i for i in ideas.load_ideas("dev") if i["id"] in ideas.asked_today(rows)]:
+        row, missing = next(r for r in rows if r["id"] == idea["id"]), answers.missing
+        request = style_request(ideas.as_case(idea), load_styles(styles), None)
+        piece = todays_piece(
+            request, row, DollarMeter(LAYER_BUDGET_USD), client_factory=lambda _key: client
+        )
+        if answers.missing == missing:  # if not, `--hoy` asks for it
+            lines.append(json.dumps({**piece, "cost_usd": 0.0}, ensure_ascii=False) + "\n")
+    (to / IDEAS / ideas.TODAY).write_text("".join(lines), "utf-8")
     paid = ran.get("pagado_con", ran["versions"]["codigo"])
     start = {**ran, "versions": versions, "pagado_con": paid}
     (to / IDEAS / "corrida.json").write_text(json.dumps(start), "utf-8")
@@ -1591,6 +1662,57 @@ def rescore_ideas(out: Path, styles: Path) -> tuple[Path | None, str]:
     text = json.dumps(found, ensure_ascii=False, indent=2)
     (to / IDEAS / "report.json").write_text(text, "utf-8")
     return to, f"to be read again: {', '.join(found['por_leer']) or 'none'}"
+
+
+def _times_written(row: Mapping[str, Any]) -> int:
+    turns = row.get("intentos") or []
+    return sum(t["herramienta"] == style_layer.STYLE_TOOL for t in turns)
+
+
+def _todays_pieces(args: argparse.Namespace, purse: Purse) -> int:
+    """`--hoy`: today's writer over the ideas of a finished run that ended on its design and those
+    to compare, and their sheets. Only what is missing; without the flag to spend, its price."""
+    out = args.out and args.out / IDEAS
+    if out is None or not _finished(out):
+        print("--hoy goes with --etiquetas and the --out of a finished run")
+        return 2
+    ran = json.loads((out / "corrida.json").read_text("utf-8"))
+    if ran["versions"] != _versions(IDEAS, args.split):
+        print(f"{out} is another split, or the code changed since it ran")
+        return 2
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text("utf-8").splitlines()]
+    by_id = {row["id"]: row for row in rows}
+
+    def missing() -> list[str]:
+        have = ideas.todays(out)
+        return [i for i in ideas.asked_today(rows) if i not in have]
+
+    left = missing()
+    print(f"{args.split}: {len(left)} pieces of today's writer, ~US${len(left) * TODAY_USD} [H]")
+    if left and not args.i_have_spend_authorization:
+        print(f"{', '.join(left)}. Quote only: nothing was sent")
+        return 0
+    if left:
+        claude_tools.configure_consumption_sink(lambda row: None)
+        styles = load_styles(args.styles)
+        cases = {i["id"]: ideas.as_case(i) for i in ideas.load_ideas(args.split)}
+        with purse.alone(), one_try(), (out / ideas.TODAY).open("a", encoding="utf-8") as handle:
+            client = _paid_client(args.out)
+            for idea in left:
+                if purse.left < WORST_TURN_USD:
+                    print(f"budget: US${purse.left} left, not enough for another piece; stopping")
+                    break
+                meter = purse_meter(purse, LAYER_BUDGET_USD, f"{TODAY} {args.split} {idea}")
+                request = style_request(cases[idea], styles, None)
+                piece = todays_piece(request, by_id[idea], meter, client_factory=lambda _k: client)
+                handle.write(json.dumps(piece, ensure_ascii=False) + "\n")
+                handle.flush()
+                note = f" ERROR {piece['error']}" if piece["error"] else ""
+                print(f"{idea} US${piece['cost_usd']:.4f}{note}")
+    ideas.todays_sheet(rows, out, ran["seed"])
+    ideas.compared_sheet(rows, out, ran["seed"])
+    print(f"US${purse.spent} spent; missing: {', '.join(missing()) or 'none'}; {out}")
+    return 1 if missing() else 0
 
 
 def _rescore_ideas(out: Path | None, styles: Path, split: str) -> int:
@@ -1608,8 +1730,8 @@ def _rescore_ideas(out: Path | None, styles: Path, split: str) -> int:
         for f in (out / IDEAS, to / IDEAS)
     )
     was = {row["id"]: row for row in then}
-    for when, rows in (("then", then), ("now", now)):
-        why = ideas.limits(rows, split)
+    for when, rows, folder in (("then", then, out), ("now", now, to)):
+        why = ideas.limits(rows, split, ideas.todays(folder / IDEAS))
         if not any("aviso_leido" in row for row in rows):
             print(f"  {when}: it did not keep the notices as the owner reads them (decision 49)")
             continue
@@ -1622,6 +1744,11 @@ def _rescore_ideas(out: Path | None, styles: Path, split: str) -> int:
     ]
     unpaid = [row["id"] for row in now if row["error"]]
     print(f"pieces that change: {', '.join(other) or 'none'}")
+    was_, is_ = ({r["id"]: _times_written(r) for r in rows} for rows in (then, now))
+    fewer = [i for i, times in is_.items() if 0 < times < was_[i]]
+    print(f"the first answer is enough now, its repair is not used: {', '.join(fewer) or 'none'}")
+    left = sorted(set(ideas.asked_today(now)) - set(ideas.todays(to / IDEAS)))
+    print(f"today's writer was not asked yet (--hoy): {', '.join(left) or 'none'}")
     print(f"without an answer paid for: {', '.join(unpaid) or 'none'}; {said}")
     print(f"nothing was sent and no verdict was written: --etiquetas --veredicto --out {to}")
     return 1 if unpaid else 0
@@ -1693,6 +1820,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--segunda-hoja", action="store_true", help="free, --etiquetas: the second reader's sheet"
     )
+    parser.add_argument(
+        "--hoy",
+        action="store_true",
+        help="with --etiquetas: today's writer over the ideas that lost the style, and its sheets",
+    )
     parser.add_argument("--veredicto", action="store_true", help="free: the rule over --out")
     parser.add_argument(
         "--repuntuar", action="store_true", help="free, dev: judge again what the checker answered"
@@ -1753,6 +1885,11 @@ def main(argv: list[str] | None = None) -> int:
         why = ideas.second_sheet(args.out / IDEAS, args.split, seed)
         print(f"{why}. Nothing was written" if why else args.out / IDEAS / ideas.SECOND)
         return 2 if why else 0
+    if args.hoy:
+        if not args.etiquetas:
+            print("--hoy goes with --etiquetas and the --out of a finished run")
+            return 2
+        return _todays_pieces(args, purse)
     if args.veredicto:
         if args.etiquetas:
             whole = [ideas.as_case(i) for i in ideas.load_ideas(args.split)]
@@ -1850,7 +1987,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _paid_client(out: Path) -> Any:
-    return crudo.kept(one_try_client(claude_tools.api_key_from_env()), out / crudo.RAW)
+    client, start = one_try_client(claude_tools.api_key_from_env()), out / IDEAS / "corrida.json"
+    if start.is_file() and "pagado_con" in json.loads(start.read_text("utf-8")):
+        # scored again: the same first answers, and only what nobody paid for is asked
+        client = crudo.resumed(client, out / crudo.RAW)
+    return crudo.kept(client, out / crudo.RAW)
 
 
 def _record(

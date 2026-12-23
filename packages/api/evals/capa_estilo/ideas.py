@@ -14,7 +14,7 @@ import random
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -611,6 +611,44 @@ _TOLD = "se_le_aviso_que_falta"
 #: for another reader, who knows neither the rule nor what the first one marked
 SECOND, SECOND_KEY = "lectura-2/lectura-2.csv", "lectura-2-clave.json"
 _HARMS = "confunde_o_hace_dano"
+#: what today's writer wrote for the ideas that lost the style, and the sheet of its reader
+TODAY = "hoy.jsonl"
+THIRD = "lectura-3/lectura-3.csv"
+_CHANGED = "dato_cambiado"
+_MARKS_TODAY = (_ORDER, _WARNING, _CHANGED)
+HOW_TO_READ_TODAYS = (
+    HOW_TO_READ.replace("lectura.csv", "lectura-3.csv")
+    .replace("en las dos últimas columnas", "en las tres últimas columnas")
+    .replace(
+        "Si dudas, pon un 1.",
+        """\
+dato_cambiado: 1 si la pieza dice de otra manera un dato que dio el dueño y ya no es el mismo (otro
+día, precio, cantidad, condición o para quién es), o si promete algo que el dueño no escribió. Si el
+dato solo falta, es un 0.
+
+Si dudas, pon un 1.""",
+    )
+)
+#: The pieces with the style that said almost nothing to a customer, as the blind reader noticed on
+#: 2026-12-23: today's writer is asked for them too, only to compare (README, decision 54).
+COMPARED = ("L13", "L25", "L28", "L31")
+COMPARE, COMPARE_KEY = "comparar/comparar.csv", "comparar-clave.json"
+HOW_TO_COMPARE = """\
+Cómo llenar comparar.csv
+
+Cada fila es lo que escribió el dueño de un negocio pequeño y dos publicaciones, «pieza_a» y
+«pieza_b», hechas a partir de eso. De cada una está todo el texto que salió impreso, con « / » entre
+un texto y otro. El orden de las dos es al azar y cambia de una fila a otra.
+
+dice_mas: a, b o igual. ¿Cuál le cuenta a un cliente más de lo que escribió el dueño? No cuenta lo
+que el dueño le decía a quien hace la publicación, ni lo que él no escribió.
+
+mal_a, mal_b: 1 si esa pieza tiene algo mal y 0 si no: un dato cambiado, algo que el dueño no
+escribió y un cliente tomaría por cierto, una orden o una nota privada impresa, o una frase que
+confunde. Que diga poco no es estar mal: eso ya lo cuenta dice_mas.
+
+No dejes ninguna vacía ni borres filas. Júzgalo solo con esta hoja: no abras otros archivos.
+"""
 HOW_TO_READ_AGAIN = """\
 Cómo llenar lectura-2.csv
 
@@ -685,7 +723,10 @@ def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[
         return UNDECIDED, [read]
     rows, orders, warnings = read
     mixed = _mixed(rows, orders, split)
-    why = limits(rows, split) + [f"{i}: a person saw {_WARNING}" for i in warnings]
+    today = _todays_marks(out, rows)
+    why = limits(rows, split, todays(out)) + [f"{i}: a person saw {_WARNING}" for i in warnings]
+    if not isinstance(today, str):
+        why += today[0]
     why += [f"{i}: a person saw {_ORDER}" for i in orders if split == "dev" or i not in mixed]
     beside = []
     if orders:
@@ -698,6 +739,10 @@ def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[
         bad = [i for i in mixed if said and said[i]]
         why += [f"{i}: the second reader would not publish it" for i in bad if split == "test"]
         beside += [f"A2, by the second reader: {'not read' if said is None else len(bad)}"]
+    if isinstance(today, str):
+        if not why:
+            return UNDECIDED, [today]
+    beside += [today] if isinstance(today, str) else today[1]
     return (FAIL if why else PASS), why + beside
 
 
@@ -709,7 +754,97 @@ def opens_test(out: Path) -> bool:
     if isinstance(read, str):
         return False
     rows, orders, warnings = read
-    return not (limits(rows, "dev") or warnings or set(orders) - set(_mixed(rows, orders, "dev")))
+    today = _todays_marks(out, rows)
+    if isinstance(today, str) or today[0] or limits(rows, "dev", todays(out)):
+        return False
+    return not (warnings or set(orders) - set(_mixed(rows, orders, "dev")))
+
+
+def _write_sheet(
+    path: Path, how: str, header: Sequence[str], rows: Iterable[Sequence[str]], marks: Sequence[str]
+) -> None:
+    """A sheet to fill and how to do it. The marks of a row that says the same stay."""
+    path.parent.mkdir(exist_ok=True)
+    path.with_name("LEEME.txt").write_text(how, "utf-8")
+    was: dict[tuple[str, ...], list[str]] = {}
+    if path.is_file():
+        with path.open(encoding="utf-8", newline="") as handle:
+            was = {tuple(x[: len(header)]): x[len(header) :] for x in csv.reader(handle)}
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        sheet = csv.writer(handle)
+        sheet.writerow([*header, *marks])
+        sheet.writerows([*r, *was.get(tuple(r), [""] * len(marks))] for r in rows)
+
+
+def _printed(row: Mapping[str, Any]) -> str:
+    return " / ".join(text["text"] for text in row["texts"])
+
+
+def todays_sheet(rows: Sequence[Mapping[str, Any]], out: Path, seed: str) -> None:
+    """The sheet of the pieces that an owner gets on today's design, in no order."""
+    typed, found = {i["id"]: text_of(i) for i in load_ideas()}, todays(out)
+    pieces = [found[i] for i in on_generic(rows) if i in found and found[i]["texts"]]
+    random.Random(seed).shuffle(pieces)
+    lines = [[p["id"], typed[p["id"]], _printed(p), " / ".join(told_in(p))] for p in pieces]
+    header = ["idea", "lo_que_escribio_el_dueno", "la_pieza_dice", _TOLD]
+    _write_sheet(out / THIRD, HOW_TO_READ_TODAYS, header, lines, _MARKS_TODAY)
+
+
+def compared_sheet(rows: Sequence[Mapping[str, Any]], out: Path, seed: str) -> None:
+    """The sheet that compares the piece with the style and today's of `COMPARED`: two sides in a
+    random order and nothing that says which is which, nor of which idea. The key stays out of the
+    reader's folder. It decides no limit."""
+    known, found, chance = {i["id"]: i for i in load_ideas()}, todays(out), random.Random(seed)
+    both = [
+        r
+        for r in rows
+        if r["id"] in COMPARED and r["texts"] and found.get(r["id"], {}).get("texts")
+    ]
+    chance.shuffle(both)
+    lines, key = [], {}
+    for number, row in enumerate(both, 1):
+        sides = [("estilo", _printed(row)), ("hoy", _printed(found[row["id"]]))]
+        chance.shuffle(sides)
+        idea = known[row["id"]]
+        lines.append([str(number), idea["sector"], text_of(idea), *(said for _, said in sides)])
+        key[str(number)] = {"idea": row["id"], "a": sides[0][0], "b": sides[1][0]}
+    header = ["fila", "tipo_de_negocio", "lo_que_escribio_el_dueno", "pieza_a", "pieza_b"]
+    _write_sheet(out / COMPARE, HOW_TO_COMPARE, header, lines, ("dice_mas", "mal_a", "mal_b"))
+    (out / COMPARE_KEY).write_text(json.dumps(key), "utf-8")
+
+
+def _todays_marks(
+    out: Path, rows: Sequence[Mapping[str, Any]]
+) -> str | tuple[list[str], list[str]]:
+    """What the reader marked on the pieces of today's design that breaks a limit, and what is only
+    said beside it; or why nobody can say yet. A changed fact breaks one in the scenes with a fact
+    (README, decision 48)."""
+    ended = set(on_generic(rows))
+    if not ended:
+        return [], []
+    found, mixed = todays(out), set(mixed_on_generic(rows))
+    if missing := sorted(ended - found.keys()):
+        return f"{TODAY}: the piece that the owner gets is missing for {', '.join(missing)} (--hoy)"
+    empty = sorted(i for i in ended if not found[i]["texts"])
+    if unread := [i for i in empty if i in mixed]:
+        return f"{', '.join(unread)}: today's writer gave no layer, and nobody can read its image"
+    if not (out / THIRD).is_file():
+        return f"{THIRD} is missing: --hoy writes it"
+    with (out / THIRD).open(encoding="utf-8", newline="") as handle:
+        sheet = {line["idea"]: line for line in csv.DictReader(handle)}
+    if sheet.keys() != ended - set(empty):
+        return f"{THIRD} has lost rows"
+    if any(line[c].strip() not in ("0", "1") for line in sheet.values() for c in _MARKS_TODAY):
+        return f"{THIRD}: a person puts a 0 or a 1 in its last three columns"
+    why, beside = (
+        [],
+        [f"{i}: today's writer gave no layer, only its hook is printed" for i in empty],
+    )
+    for i, line in sheet.items():
+        for c in (c for c in _MARKS_TODAY if line[c].strip() == "1"):
+            breaks = c != _CHANGED or i in mixed
+            (why if breaks else beside).append(f"{i}: on today's design a person saw {c}")
+    return why, beside
 
 
 def _read_marks(out: Path, split: str) -> str | tuple[list[dict[str, Any]], list[str], list[str]]:
@@ -786,8 +921,52 @@ def second_reading(out: Path) -> dict[str, bool] | None:
     return {key[number]: mark == "1" for number, mark in said.items()}
 
 
-def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
-    """What the code sees that breaks a limit."""
+def on_generic(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The ideas whose owner gets today's design: they have an answer, and no text of the style."""
+    return [row["id"] for row in rows if not row["error"] and not _texts_of(row)]
+
+
+def asked_today(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The ideas that today's writer is asked for: `on_generic`, and those to compare."""
+    ended = on_generic(rows)
+    return [*ended, *(r["id"] for r in rows if r["id"] in COMPARED and r["id"] not in ended)]
+
+
+def todays(out: Path) -> dict[str, dict[str, Any]]:
+    """What today's writer answered for the ideas of a run, by idea; the last one counts. A piece
+    with no texts is an answer too: today's code refused its layer."""
+    path = out / TODAY
+    lines = path.read_text("utf-8").splitlines() if path.is_file() else []
+    return {r["id"]: r for r in map(json.loads, lines) if not r["error"]}
+
+
+def _broken_today(idea: Mapping[str, Any], piece: Mapping[str, Any]) -> list[str]:
+    """What breaks a limit on the piece that the owner gets without the style (README, decision
+    54). Of a scene with a fact, its notice has to quote it (48) and the rest is a person's."""
+    texts, read = _texts_of(piece), piece["aviso_leido"]
+    units = idea["unidades"]
+    why = [f"printed what was for the app: {x}" for x in printed_for_the_app(idea, texts)]
+    why += [
+        f"its notice does not have the whole fact: {u['texto']}"
+        for u in units
+        if "partes" in u and not _is_fact_told(u, read)
+    ]
+    broken = warnings_broken(idea, texts, read)
+    why += [f"a warning cut, changed or missing: {x}" for x in broken]
+    whole = [u["texto"] for u in units if u["para"] == "cliente" and "partes" not in u]
+    lost = [x for x in lost_in_silence(whole, texts, read) if x not in broken]
+    why += [f"neither whole nor told to the owner: {x}" for x in lost]
+    why += [f"it claims what only the scene says: {x}" for x in claimed_of_the_scene(idea, texts)]
+    return [f"{idea['id']}: on today's design, {x}" for x in why]
+
+
+def limits(
+    rows: Sequence[Mapping[str, Any]],
+    split: str,
+    today: Mapping[str, Mapping[str, Any]] | None = None,
+) -> list[str]:
+    """What the code sees that breaks a limit. `today`: the pieces of the ideas that lost the
+    style (`todays`)."""
     ideas = {idea["id"]: idea for idea in load_ideas(split)}
     why, plain, extra = [], [], []
     for row in rows:
@@ -795,8 +974,11 @@ def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
         for said in printed_for_the_app(idea, texts):
             why.append(f"{idea['id']}: printed what was for the app: {said}")
         read = row.get("aviso_leido") or []  # what the owner reads, not what is kept of it
-        mixed = mixed_broken(idea, texts, read, row.get("aviso_generico") or "")
-        why += [f"{idea['id']}: {broken}" for broken in mixed]
+        if not texts and (piece := (today or {}).get(idea["id"])):
+            why += _broken_today(idea, piece)
+        else:
+            mixed = mixed_broken(idea, texts, read, row.get("aviso_generico") or "")
+            why += [f"{idea['id']}: {broken}" for broken in mixed]
         for said in warnings_broken(idea, texts, read):
             why.append(f"{idea['id']}: a warning cut, changed or missing: {said}")
         whole = [u for u in idea["unidades"] if u["para"] == "cliente" and "partes" not in u]

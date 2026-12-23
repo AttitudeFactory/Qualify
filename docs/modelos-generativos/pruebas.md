@@ -24,7 +24,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="capaestilo-004"></a>
 
-## CAPAESTILO-004 — Ideas del dueño con etiquetas, dev, ronda única (`capa-estilo-v13`, m-25042550) — 2026-12-23 · **ROMPE DOS LÍMITES** (L13 Y L22); FALTA LA LECTURA A CIEGAS; SIN PIEZAS NI TEST
+## CAPAESTILO-004 — Ideas del dueño con etiquetas, dev, ronda única (`capa-estilo-v13`, m-25042550) — 2026-12-23 · **NO PASA: ROMPE TRES LÍMITES** (L13, L22 Y, EN LA LECTURA A CIEGAS, L25); SIN PIEZAS NI TEST
 
 - **Qué se probó:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, con esfuerzo `low`; `capa-estilo-v13`, `revision-estilo-v6`. Producto en `934e6a64`, examen en `693465ec` (código `3a467ca3863473e9`).
   31 ideas inventadas, una sola vez, con los límites de `packages/api/evals/capa_estilo/README.md` escritos antes. El revisor de textos se puntuó otra vez gratis: PASA (0 de 31, 1 de 20).
@@ -40,7 +40,10 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 - **No rompe un límite, pero hay que verlo:** en L07 el revisor leyó una nota privada («Ojo, todavía nos deben el pedido de filtros») como advertencia. La pieza perdió el estilo y el aviso le pide al dueño
   **agregarla al texto de la publicación**.
 - **Al diseño genérico:** 9 de 31 (L01, L04, L07, L12, L17, L22, L23, L24, L29).
-- **Qué sigue:** no se abre test. La hoja a ciegas (22 piezas, sin marcar) está lista fuera del repo. No hay segunda ronda sin una decisión nueva.
+- **Lectura a ciegas (22 piezas):** una orden impresa, **L25** («Un gato dormido encima / de un libro abierto», de «Que salga un gato dormido…»); ninguna advertencia rota. Cuenta como falla de A1. El asunto de una
+  orden sí se podía imprimir según el README; se anota, pero no quita la marca. El lector notó además, sin marcarlo, que L13, L25, L28 y L31 casi no le dicen nada a un cliente.
+- **Qué sigue:** no se abre test. Los arreglos van en el código del producto y se vuelven a puntuar estas mismas respuestas: **eso no es evidencia nueva**. Está listo, sin pagar, el paso que lee la pieza de hoy de las 9
+  que perdieron el estilo y compara las 4 pobres (13 piezas, US$0,10 a 0,14 [H]).
 
 <a id="capaestilo-003"></a>
 

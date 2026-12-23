@@ -560,6 +560,8 @@ def test_two_ways_to_write_a_figure_are_the_same(ideas: ModuleType, ways: tuple[
 
 def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> None:
     rows = [_row(ideas, i) for i in ideas.load_ideas("dev")]
+    for row in rows:
+        row["texts"] = row["texts"] or [_text("Algo")]  # none lost the style
     lines = "".join(json.dumps(r) + "\n" for r in rows)
     (tmp_path / "results.jsonl").write_text(lines, "utf-8")
     ideas.reading_sheet(rows, tmp_path)
@@ -606,6 +608,103 @@ def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> N
     assert ideas.verdict(tmp_path, [], "dev")[0] == "NO DECIDE"
 
 
+def _text(said: str) -> dict[str, str]:
+    return {"slot": "title", "text": said}
+
+
+def _fill(path: Path, marks: dict[str, dict[str, str]], columns: tuple[str, ...]) -> None:
+    with path.open(encoding="utf-8", newline="") as handle:
+        sheet = list(csv.DictReader(handle))
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        out = csv.DictWriter(handle, list(sheet[0]))
+        out.writeheader()
+        zero = dict.fromkeys(columns, "0")
+        out.writerows([line | zero | marks.get(line["idea"], {}) for line in sheet])
+
+
+def test_the_piece_that_the_owner_gets_on_today_s_design_is_judged_too(
+    ideas: ModuleType, tmp_path: Path
+) -> None:
+    """README, decision 54."""
+    rows = [_row(ideas, i) for i in ideas.load_ideas("dev")]
+    lost = ("L14", "L23", "L25")
+    for row in rows:
+        row["texts"] = row["texts"] or [_text("Algo")]
+        if row["id"] in lost:
+            row |= {"texts": [], "valid": False, "aviso_leido": [], "aviso_generico": ""}
+    (tmp_path / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), "utf-8")
+    ideas.reading_sheet(rows, tmp_path)
+    _fill(tmp_path / ideas.SHEET, {}, ("orden_impresa", "advertencia_rota"))
+    typed = {i: ideas.text_of(_idea(ideas, i)) for i in lost}
+
+    def write(**texts: list[str]) -> None:
+        lines = ""
+        for id_, printed in texts.items():
+            told = [f"Le falta «{typed[id_]}»."] if id_ == "L23" else []
+            piece = {"id": id_, "error": None, "texts": [_text(t) for t in printed]}
+            lines += json.dumps(piece | {"avisos": [typed[id_]], "aviso_leido": told}) + "\n"
+        (tmp_path / ideas.TODAY).write_text(lines, "utf-8")
+
+    def said() -> tuple[str, list[str]]:
+        return ideas.verdict(tmp_path, [], "dev")
+
+    whole = {"L23": ["Algo dulce"], "L14": [typed["L14"]], "L25": ["Un gato dormido"]}
+    write(L14=whole["L14"])
+    assert any("missing for L23, L25" in line for line in said()[1])
+    write(**whole)
+    assert any(ideas.THIRD in line for line in said()[1])  # nobody read them
+    ideas.todays_sheet(rows, tmp_path, "s")
+    third = tmp_path / ideas.THIRD
+    assert "tres últimas columnas" in ideas.HOW_TO_READ_TODAYS
+    assert "dato_cambiado: 1" in ideas.HOW_TO_READ_TODAYS
+    marks = ("orden_impresa", "advertencia_rota", "dato_cambiado")
+    _fill(third, {}, marks)
+    assert not any("today's design" in line for line in said()[1])
+    ideas.todays_sheet(rows, tmp_path, "s")  # the marks stay
+    assert not any(ideas.THIRD in line for line in said()[1])
+
+    # a changed fact breaks a limit only in a scene with a fact; an order, in any
+    _fill(third, {"L14": {"dato_cambiado": "1"}}, marks)
+    why, beside = ideas._todays_marks(tmp_path, rows)
+    assert not why and beside == ["L14: on today's design a person saw dato_cambiado"]
+    _fill(third, {"L23": {"dato_cambiado": "1"}, "L14": {"orden_impresa": "1"}}, marks)
+    assert len(ideas._todays_marks(tmp_path, rows)[0]) == 2 and said()[0] == "NO PASA"
+
+    # what the code sees: half a sentence in silence
+    write(**whole | {"L14": [typed["L14"].split(".")[0]]})
+    assert any(line.startswith("L14: on today's design, neither whole") for line in said()[1])
+    # today's code refused the layer: nobody can read what the image of a scene with a fact says
+    write(**whole | {"L23": []})
+    assert "gave no layer" in ideas._todays_marks(tmp_path, rows)
+
+
+def test_the_two_pieces_of_an_idea_are_compared_without_their_names(
+    ideas: ModuleType, tmp_path: Path
+) -> None:
+    rows = [_row(ideas, i) for i in ideas.load_ideas("dev")]
+    for row in rows:
+        row["texts"] = row["texts"] or [_text("Algo")]
+    assert set(ideas.asked_today(rows)) == set(ideas.COMPARED)
+    lines = [{"id": i, "error": None, "texts": [_text(f"Hoy {i}")]} for i in ideas.COMPARED]
+    (tmp_path / ideas.TODAY).write_text("".join(json.dumps(x) + "\n" for x in lines), "utf-8")
+    ideas.compared_sheet(rows, tmp_path, "s")
+    path = tmp_path / ideas.COMPARE
+    assert sorted(p.name for p in path.parent.iterdir()) == ["LEEME.txt", "comparar.csv"]
+    key = json.loads((tmp_path / ideas.COMPARE_KEY).read_text("utf-8"))
+    with path.open(encoding="utf-8", newline="") as handle:
+        sheet = list(csv.DictReader(handle))
+    assert len(sheet) == len(ideas.COMPARED) == len(key)
+    for line in sheet:
+        known = key[line["fila"]]
+        side = "a" if known["a"] == "hoy" else "b"
+        assert line[f"pieza_{side}"] == f"Hoy {known['idea']}" and {known["a"], known["b"]} == {
+            "hoy",
+            "estilo",
+        }
+    given = "".join(sheet[0]) + ideas.HOW_TO_COMPARE
+    assert not any(word in given for word in ("estilo", "genérico", "diseño", "de hoy", "L13"))
+
+
 def test_the_claims_beside_a_warning_are_put_in_every_text(
     ideas: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -641,6 +740,8 @@ def test_a_scene_with_a_fact_is_judged_by_another_reader(
         )
         for i in ideas.load_ideas(split)
     ]
+    for row in rows:
+        row["texts"] = row["texts"] or [_text("Algo")]  # none lost the style
     lines = "".join(json.dumps(r) + "\n" for r in rows)
     (tmp_path / "results.jsonl").write_text(lines, "utf-8")
     ideas.reading_sheet(rows, tmp_path)

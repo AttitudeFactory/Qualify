@@ -29,6 +29,7 @@ from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.validator import BrandContext, validate_v1
 
 from qualify_api import claude_tools
+from qualify_api.creative.image_pipeline import layer as today_layer
 from qualify_api.creative.image_pipeline import style_check, style_layer
 from qualify_api.creative.image_pipeline.style_layer import (
     NO_RECIPE,
@@ -1842,10 +1843,11 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     refused(go, "ideas has no price measured on dev")
     _priced(bench, "ideas", "0.010")
     need = (86 * Decimal("0.0004") + 62 * Decimal("0.016") + 30 * Decimal("0.010")) * bench.MARGIN
+    need += 30 * bench.TODAY_USD / 2  # and today's writer, for what ends on its design
     held = Decimal("0.0424")  # the measurement itself
     purse.write("a", bench.TOTAL_USD - held - need + Decimal("0.0001"), "x")
-    refused(go, "US$1.990")
-    refused(["--revisor", *go], "US$1.990")  # the checker alone does not open it either
+    refused(go, "US$2.140")
+    refused(["--revisor", *go], "US$2.140")  # the checker alone does not open it either
     purse.write("a", bench.TOTAL_USD - held - need, "x")
     assert bench.main(["--revisor", *go]) == 1  # it opens, and a reader that lists nothing fails
     assert len(asked) == 86 and len(purse.notes("test")) == 1
@@ -1953,6 +1955,7 @@ def test_a_test_the_cap_cuts_is_incomplete_and_only_goes_on(
         _pass(bench, ("revisor", "test"))
     for which in PRICES:
         _priced(bench, which, "0.0000001")
+    monkeypatch.setattr(bench, "TODAY_USD", Decimal("0.0000001"))
     purse.write("a", bench.TOTAL_USD - Decimal("0.005" if measures == "revisor" else "0.065"), "x")
     assert go() == 1
     assert 0 < len(asked) < total and purse.spent <= bench.TOTAL_USD
@@ -2264,6 +2267,92 @@ def test_the_ideas_are_scored_again_with_the_answers_already_paid_for(
     assert bench.main(pay) == 0 and 1 <= len(asked) <= 4
     report = json.loads((newer / "ideas" / "report.json").read_text("utf-8"))
     assert report["complete"] and report["rows"] == 31 and report["pagado_con"]
+
+
+def test_today_s_writer_is_asked_only_for_what_ended_on_its_design(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """README, decision 54."""
+    asked: list[dict[str, Any]] = []
+
+    def answered(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        if body["tools"][0]["name"] != today_layer.LAYER_TOOL:
+            return _answered(request)
+        asked.append(body)
+        slide = {"position": 0, "layout_id": "band", "anchor": "bottom", "accent_word": -1}
+        slide |= {"foto": {"subject_box": [0.3, 0.3, 0.7, 0.7], "logo_in_photo": False}}
+        slide["foto"]["base_has_invented_text"] = False
+        slide |= {"container_color": "surface", "title": "Un rato", "subtitle": "Pasa hoy"}
+        slide |= {"call_phrase": "", "info_blocks": [], "price_product_id": ""}
+        slide |= {"highlight_kind": "none", "highlight_icon_id": "none", "highlight_word": ""}
+        use = {
+            "type": "tool_use",
+            "id": "t",
+            "name": today_layer.LAYER_TOOL,
+            "input": {"slides": [slide]},
+        }
+        row = {"id": "m", "type": "message", "role": "assistant", "model": body["model"]}
+        row |= {"content": [use], "stop_reason": "tool_use", "stop_sequence": None}
+        row["usage"] = {"input_tokens": 1000, "output_tokens": 100}
+        return httpx2.Response(200, json=row)
+
+    http = httpx2.Client(transport=httpx2.MockTransport(answered))
+    paid = anthropic.Anthropic(api_key="secret-key", http_client=http)
+    monkeypatch.setattr(claude_tools, "default_client", lambda key: paid)
+    monkeypatch.setenv(claude_tools.API_KEY_ENV, "secret-key")
+    monkeypatch.setattr(bench, "TOTAL_USD", Decimal(9))
+    purse, out = _purse(bench, tmp_path), tmp_path / "d"
+    _pass(bench, ("revisor", "dev"))
+    go = ["--etiquetas", "--out", str(out)]
+    assert bench.main([*go, "--hoy"]) == 2 == bench.main(["--hoy", "--out", str(out)])
+    assert bench.main([*go, "--i-have-spend-authorization"]) == 0 and not asked
+    text = (out / "ideas" / "results.jsonl").read_text("utf-8")
+    want = bench.ideas.asked_today([json.loads(line) for line in text.splitlines()])
+    spent = purse.spent
+    assert bench.main([*go, "--hoy"]) == 0 and not asked and purse.spent == spent  # its price
+    assert "Quote only" in capsys.readouterr().out
+    assert bench.main([*go, "--hoy", "--i-have-spend-authorization"]) == 0
+    assert len(asked) == len(want) >= 4 and purse.spent > spent
+    assert len(purse.booked("hoy dev ")) == len(want)
+    # as production asks it: over an image
+    assert all(any(b["type"] == "image" for b in a["messages"][0]["content"]) for a in asked)
+    pieces = bench.ideas.todays(out / "ideas")
+    assert list(pieces) == want
+    assert all([t["text"] for t in p["texts"]] == ["Un rato", "Pasa hoy"] for p in pieces.values())
+    assert {p["generica"] for p in pieces.values()} == {today_layer.LAYER_PROMPT_VERSION}
+
+    # nothing is paid for twice, and scoring again has its answers too
+    spent = purse.spent
+    monkeypatch.setattr(claude_tools, "default_client", pytest.fail)
+    assert bench.main([*go, "--hoy", "--i-have-spend-authorization"]) == 0
+    assert bench.main([*go, "--repuntuar"]) == 0 and purse.spent == spent
+    assert "was not asked yet (--hoy): none" in capsys.readouterr().out
+
+
+def test_an_answer_already_paid_for_costs_nothing_again(bench: ModuleType, tmp_path: Path) -> None:
+    sent: list[Any] = []
+
+    def answered(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        row = {"id": "m", "type": "message", "role": "assistant", "model": "x", "content": []}
+        row |= {"stop_reason": "end_turn", "stop_sequence": None}
+        return httpx2.Response(200, json=row | {"usage": {"input_tokens": 5, "output_tokens": 7}})
+
+    raw = tmp_path / "crudo.jsonl"
+
+    def ask(text: str) -> int:
+        http = httpx2.Client(transport=httpx2.MockTransport(answered))
+        client = anthropic.Anthropic(api_key="k", http_client=http)
+        client = bench.crudo.kept(bench.crudo.resumed(client, raw), raw)
+        said = [{"role": "user", "content": text}]
+        return client.messages.create(model="x", max_tokens=9, messages=said).usage.output_tokens
+
+    assert (ask("a"), ask("a"), ask("b")) == (7, 0, 7)
+    assert len(sent) == 2 == len(raw.read_text("utf-8").splitlines())
 
 
 def test_dev_opens_test_when_only_a2_failed(bench: ModuleType, tmp_path: Path) -> None:

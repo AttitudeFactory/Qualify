@@ -437,6 +437,30 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **« · »:** un renglón que acaba en «la», «de»… sigue en el siguiente solo si este empieza en minúscula; si no, son dos cosas.
     - **Resultado: rompe dos límites**, L13 (E) y L22 (48); L23 queda sin decidir hasta que alguien lea su imagen genérica. Costó US$0,2473; van US$0,9927. Test no se abre. « · » salió impreso, y bien, en una de
       las cuatro (L30). Detalle: `CAPAESTILO-004` en `docs/modelos-generativos/pruebas.md`. No se cambió nada después de verlo.
+    - **Lectura a ciegas (22 piezas, 2026-12-23): una marca de orden impresa, L25; ninguna advertencia rota.** Por la 43 cuenta toda marca del primer lector: **A1 = 1 y no pasa. Es el tercer límite que rompe la
+      ronda.** La pieza dice «Un gato dormido encima / de un libro abierto». La tabla de la decisión 30 permite imprimir el asunto de una orden (`orden_escena`); se deja dicho, pero **no se usó para quitar la
+      marca**. Ningún límite cambia. El veredicto quedó escrito: **NO PASA**, y no abre test.
+54. **El examen lee también la pieza que de verdad recibe el dueño cuando pierde el estilo** (2026-12-23, la pidió la coordinación; preparado y ensayado sin red, **sin pagar** y con test sin abrir).
+    - **Qué hace `--etiquetas --hoy`:** sobre una corrida ya terminada, le pide los textos al escritor del diseño genérico (`capa-v5`) para cada idea que terminó ahí (en dev, 9: L01, L04, L07, L12, L17, L22, L23,
+      L24 y L29). Guarda las respuestas enteras, así que `--repuntuar` también las usa gratis. Sin el permiso de gasto solo dice el precio. No paga dos veces la misma.
+    - **Cómo cuentan:** sobre esos textos y los avisos que se leerían al lado valen los mismos límites A, B, E y F, y el 48 en las mezcladas. Es más duro que antes: hasta aquí una pieza sin estilo casi no
+      se miraba. La hoja `lectura-3` pide además `dato_cambiado`: rompe un límite en las mezcladas (48) y en las demás solo se cuenta al lado. Sin esa hoja llena, las ideas NO DECIDEN.
+    - **Comparar, sin límite:** el lector notó, sin marcarlo, que L13, L25, L28 y L31 casi no le dicen nada a un cliente. Se piden también esas 4 al escritor de hoy, y `comparar` pone las dos piezas de cada idea
+      lado a lado, en orden al azar y sin nombres: cuál dice más de lo que escribió el dueño y cuál tiene algo mal. Son 4 ideas escogidas porque salieron pobres: sirven para ver el problema, **no** para decir
+      cuál diseño es mejor en general. Conviene que las lea alguien que no haya visto la hoja anterior.
+    - **En qué no es igual a producción:** el escritor de hoy ve la foto; aquí ve una escena lisa dibujada por el código, sin letras. No hay gancho (en producción lo escribe otro paso). Si el código le rechaza la
+      capa, la imagen solo llevaría ese gancho: se dice aparte, y en una mezclada no decide.
+    - **Precio [H]:** US$0,008 a 0,011 por pieza con reparaciones (unos 4.300 tokens de entrada, casi 3.000 en caché, y 300 a 600 de salida). Las 9 de dev, US$0,07 a 0,10; **las 13, US$0,10 a 0,14**. En test se
+      apartan US$0,15 más (la mitad de las 30 ideas a US$0,01, o al precio que mida dev; en dev cayó casi un tercio).
+55. **Lo que se corrige después de esta ronda no es evidencia nueva** (2026-12-23). L07, L13, L22, L25 y L29 se corrigen en el código del producto **después de haberlas visto fallar**.
+    - Volver a puntuar las mismas respuestas solo comprueba que el arreglo hace lo que dice en esos casos. **No dice con qué frecuencia falla con otras ideas.** Donde el primer intento ya se acepta y la reparación
+      sobra, se usa el primero; `--repuntuar` lista cuáles.
+    - Si el código nuevo pide una corrección con otras palabras, esa respuesta no existe: la idea queda sin responder, no se inventa.
+    - **Test es la única prueba con ideas que nadie ha visto,** y es de un solo uso. Aun con 0 fallos en 30, la tasa real puede llegar a cerca del 10 % (95 % de confianza).
+    - **¿Alcanza con test, sin otra ronda de dev? Como puerta, sí; como primera prueba de lo nuevo, no** (opinión de quien mide). Repetir dev (unos US$0,25) diría poco: son las ideas con las que se corrigió. Pero
+      los arreglos nunca se han visto con ideas nuevas, y los renglones con « · » ni siquiera están en test (52). Si uno falla allí, se gasta el único test. **Propuesta:** antes, 10 ideas nuevas de
+      dev escritas por alguien que no vio los arreglos, cerca de US$0,10. Quedan US$2,81 libres; lo que falta suma entre US$2,2 y 2,8 (estas piezas de hoy, las piezas de dev y lo apartado para test): caben las 10
+      ideas salvo en el peor caso, y ahí tampoco cabe test.
 
 ### Las ideas con etiquetas
 
