@@ -670,3 +670,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **17:58 · m-25398007 `b618dd826`: código NO**: dos toques en «Guardar» podían guardar dos veces la forma de pago (introducido en este cambio, nunca llegó a producción). Corrige `a62755bde89d61696`.
 
 **17:51 · 1091 EN PRODUCCIÓN** (`c19c9be9`): ping/login 200, diez servicios en la versión, 0 errores, 0 reinicios, disco 53 %. m-25042561 y m-25396352 a Done. m-25398007 `c936a3e65`: defecto corregido, confirmación en `a935b06ac26f2d24a`. Navegador: 1092 en curso.
+
+**18:00 · m-25398007 `c936a3e65`: código SÍ**; PR abierto. Falta CI y navegador (después de 1092).
