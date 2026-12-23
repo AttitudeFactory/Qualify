@@ -169,7 +169,6 @@ def make_template(
             web = any(block["kind"] == "website" for block in data.blocks)
             code = {
                 "too_long": "contact_too_long" if web else "not_drawn",
-                "missing_characters": "contact_symbol",
             }.get(code, code)
         if template is Template.PAYMENTS:
             code = {
@@ -268,7 +267,8 @@ def _contact(
     web = website if choice.website else ""
     rows = templates.contact_rows(phone, user, web)
     if not all(templates.printable_value(line) for row in rows for line in row.lines):
-        return Unavailable("contact_symbol")
+        kind = "website" if not templates.printable_value(web) else "instagram"
+        return Unavailable(f"contact_symbol_{kind}")
     blocks = templates.contact_blocks(phone, user, web)
     sources = {"brand_business_info": str(brand_id)} if web else {}
     if phone:
@@ -436,7 +436,15 @@ def _draw_styled(
             printed = content[template.value]
             printed["address"] = printed["address"].replace(templates.NO_BREAK_DASH, "-")
             still = draw(look, content)
-        if still.report.get("missing_characters"):
+        if missing := still.report.get("missing_characters"):
+            if template is Template.CONTACT:  # which datum holds the sign
+                sign = next(
+                    (block for block in data.blocks if any(c in block["value"] for c in missing)),
+                    None,
+                )
+                if sign and sign["label"] != "WhatsApp":
+                    kind = "website" if sign["kind"] == "website" else "instagram"
+                    raise _Refused(f"contact_symbol_{kind}")
             # the name's signs cost only the name
             return (still, content, look), "missing_characters", bool(fit.name)
         problem = templates.layout_problem(still.piece_report, fmt, look["recipes"][template.value])
@@ -444,7 +452,15 @@ def _draw_styled(
 
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
-    if data.rows:
+    if template is Template.CONTACT:  # its stacks grow each to its own ceiling
+        fit, (still, content, look), problem = templates.fit_drawing(
+            name,
+            attempt,
+            start=templates.Fit(grow_to=templates.CONTACT_SIZES[0], glued=False),
+            sizes=templates.CONTACT_SIZES,
+            smaller_on=("too_wide", "too_long"),
+        )
+    elif data.rows:
         fit, (still, content, look), problem = templates.fit_rows(name, attempt, data.rows)
     else:
         fit, (still, content, look), problem = templates.fit_drawing(

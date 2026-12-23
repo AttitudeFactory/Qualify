@@ -561,7 +561,7 @@ def test_only_what_exists_is_said_each_on_one_piece() -> None:
         ("Página web", ("minegocio.com/Menu",)),
     ]
     content = templates.rows_content(Template.CONTACT, rows, None)["contact"]
-    assert content["time1"] == "__minegocio.com/Menu__" and content["title"] == "Contáctanos"
+    assert content["time1"] == "__minegocio.com/Menu__" and content["title"] == "Contacto"
     assert templates.contact_rows("", "", "") == ()
     blocks = templates.contact_blocks("+57 300", "", "minegocio.com")
     assert [(b["kind"], b["value"]) for b in blocks] == [
@@ -732,3 +732,21 @@ def test_only_a_value_shaped_like_a_phone_is_printed(
     display: str, internal: str, printed: str
 ) -> None:
     assert templates.phone_number(display, internal) == printed
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_each_way_to_reach_has_its_own_stack_and_size(fmt: str) -> None:
+    rows = templates.contact_rows("+57 300 123 4567", "negocio", "minegocio.com")
+    document = templates.styled_document(
+        drawable_document(_style()), Template.CONTACT, fmt, rows=rows
+    )
+    [recipe] = document["recipes"].values()
+    stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
+    assert [(b["items"][0]["size"], b["items"][1]["size"]) for b in stacks] == [
+        (36, 56),
+        (36, 36),
+        (36, 36),
+    ]
+    assert not any("grow_to" in b["items"][0] for b in stacks)
+    tops = [b["box"][1] for b in stacks]
+    assert tops == sorted(tops) and len(set(tops)) == 3

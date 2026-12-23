@@ -135,7 +135,18 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
         )
         return (still, document, draw), problem, templates.name_wraps(still.piece_report)
 
-    _, (still, document, draw), problem = templates.fit_rows("Negocio de ejemplo", attempt, rows)
+    if template is Template.CONTACT:
+        _, (still, document, draw), problem = templates.fit_drawing(
+            "Negocio de ejemplo",
+            lambda fit: attempt(fit, True),
+            start=templates.Fit(grow_to=templates.CONTACT_SIZES[0], glued=False),
+            sizes=templates.CONTACT_SIZES,
+            smaller_on=("too_wide", "too_long"),
+        )
+    else:
+        _, (still, document, draw), problem = templates.fit_rows(
+            "Negocio de ejemplo", attempt, rows
+        )
     if problem:
         return problem
     moved = templates.centred(document, still.piece_report, fmt)

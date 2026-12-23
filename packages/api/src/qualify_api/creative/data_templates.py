@@ -45,7 +45,7 @@ TITLES = {
     Template.LOCATION: "Dónde estamos",
     Template.HOURS: "Nuestro horario",
     Template.PAYMENTS: "Formas de pago",
-    Template.CONTACT: "Contáctanos",
+    Template.CONTACT: "Contacto",
 }
 
 #: Why a template cannot be made, in the owner's words (`qualify-copy-es`).
@@ -78,8 +78,10 @@ REFUSALS = {
     "vuelve a crear la publicación.",
     "contact_too_long": "Tu página web es muy larga para esta publicación. Revisa en «Datos de "
     "tu negocio» que esté bien escrita. Si lo está, compártela en el texto de una publicación.",
-    "contact_symbol": "Tu página web o tu usuario de Instagram tiene un símbolo que no se "
-    "puede mostrar en la imagen. Compártelo en el texto de una publicación.",
+    "contact_symbol_website": "Tu página web tiene un símbolo que tu tipo de letra no puede "
+    "mostrar. Compártela en el texto de una publicación.",
+    "contact_symbol_instagram": "Tu usuario de Instagram tiene un símbolo que tu tipo de letra "
+    "no puede mostrar. Compártelo en el texto de una publicación.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
 }
 
@@ -190,8 +192,6 @@ OTHER_METHODS = "También aceptamos"
 PAY_ON_DELIVERY = "al recibir"
 #: A column's stack holds 8 items, a label and its lines each group.
 _COLUMN_ROWS = 4
-#: The least size of a contact's value, the smallest any recipe of this data holds.
-_LEAST_CONTACT = 36
 #: What a payment link, an e-mail or a key looks like, whatever its domain: a dot with no
 #: spaces joining two words, one of them of two or more («S.A.» and «C.A.» are not).
 _DOTTED = re.compile(r"[^\W_]{2}\.[^\W_]|[^\W_]\.[^\W_]{2}")
@@ -386,6 +386,35 @@ def columns(rows: Sequence[Row], *, two: bool = False) -> tuple[tuple[Row, ...],
     return (tuple(rows[:at]), tuple(rows[at:]))
 
 
+#: Sizes of «Contacto», px: the label of each datum, and its value's (least, most). The number
+#: is read first; a value is never smaller than its label.
+_CONTACT_LABEL = 36
+_CONTACT_VALUE = {"WhatsApp": (56, 96)}
+_CONTACT_OTHER = (36, 72)
+#: The ceilings tried, from the most.
+CONTACT_SIZES = (96, 80, 72, 60, 52, 46, 1)
+
+
+def _by_datum(recipe: dict[str, Any], rows: Sequence[Row]) -> dict[str, Any]:
+    """The recipe with a stack per datum, sharing the room of the one it has for them: each
+    grows and shrinks on its own, so a long web page never makes the number small."""
+    [stack] = _blocks_with(recipe, "body")
+    label, value = stack["items"]
+    x, y, w, h = stack["box"]
+    stacks = []
+    for n, row in enumerate(rows):
+        least, most = _CONTACT_VALUE.get(row.label, _CONTACT_OTHER)
+        slot = f"{Template.CONTACT.value}."
+        first = {k: v for k, v in label.items() if k != "grow_to"}
+        first.update(slot=f"{slot}days{n}", size=_CONTACT_LABEL, space_before=0)
+        datum = {**value, "slot": f"{slot}time{n}", "size": least, "grow_to": most}
+        box = [x, round(y + n * h / len(rows), 4), w, round(h / len(rows), 4)]
+        stacks.append({**stack, "box": box, "items": [first, datum]})
+    at = recipe["blocks"].index(stack)
+    recipe["blocks"][at : at + 1] = stacks
+    return recipe
+
+
 def _recipe(
     template: Template,
     fmt: str,
@@ -395,7 +424,8 @@ def _recipe(
 ) -> dict[str, Any]:
     """The system recipe of this data, at its own sizes: for the hours, a column's pair of
     items (days, hours) once per group of days."""
-    split = columns(rows, two=two or dense) if rows else ()
+    contact = template is Template.CONTACT
+    split = (tuple(rows),) if contact else columns(rows, two=two or dense) if rows else ()
     # «Formas de pago» is the same layout of rows as the hours, with its own icon and slots
     name = Template.HOURS.value if rows else template.value
     if len(split) == 1 and len(rows) == 1:
@@ -413,6 +443,8 @@ def _recipe(
         for item in block.get("items", ()):
             if item.get("slot", "").startswith(f"{Template.HOURS.value}."):
                 item["slot"] = item["slot"].replace(Template.HOURS.value, template.value, 1)
+    if contact:
+        return _by_datum(recipe, rows)
     stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
     n = 0
     for block, column in zip(stacks, split, strict=True):
@@ -422,8 +454,6 @@ def _recipe(
             first = {"space_before": 0} if not block["items"] else {}
             block["items"].append({**days, "slot": f"{template.value}.days{n}", **first})
             value = {**hours, "slot": f"{template.value}.time{n}"}
-            if template is Template.CONTACT:  # one unbroken string: it needs the width
-                value["size"] = _LEAST_CONTACT
             block["items"].append(value)
             n += 1
     return recipe
@@ -518,8 +548,13 @@ def _by_column(
     for text in texts:
         if text.item == "body":
             middle = text.box[0] + text.box[2] / 2
+            level = text.box[1] + text.box[3] / 2
             column = min(
-                range(len(rooms)), key=lambda n: abs(rooms[n][0] + rooms[n][2] / 2 - middle)
+                range(len(rooms)),
+                key=lambda n: (
+                    abs(rooms[n][0] + rooms[n][2] / 2 - middle)
+                    + abs(rooms[n][1] + rooms[n][3] / 2 - level)
+                ),
             )
             held[column].append(text)
     return rooms, held
