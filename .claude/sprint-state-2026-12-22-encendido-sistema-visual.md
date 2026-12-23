@@ -567,3 +567,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **15:12 · Código: Formas SÍ (falta un formato), Contacto SÍ, Menú SÍ** (con un límite de dibujos por subir). `a090cbfa4b1df3ee7` corrige y une main `5ac86153`; el PR de Formas se abre con esa versión. **Pantallas `34e03bd9`: todavía no**, un estado sin salida (la única categoría crece entre pasos) y un doble toque de «Siguiente» que crea la pieza: `a62755bde89d61696`.
 
 **15:20 · m-25397970 construido** `cabe013f` (`a854e8631fe6e6fbb`): regla por código, sin cambiar el prompt; en 55 respuestas guardadas solo cambia L28. No cubre horas de eventos, una hora en una frase sin el día, el texto de la publicación ni imágenes sin capa de texto. Revisión de código en `a21cb2ccb993c4e21` (opus) y navegador en `a9244efe25626b40e` (hoja `horas`); UX después, con las capturas.
+
+**15:13 · PR 1081 abierto** (Formas de pago, `630cddfc`, al día con main `5ac86153`): código SÍ, UX SÍ, navegador SÍ; espera CI. Contacto, Menú y el límite de dibujos: `a090cbfa4b1df3ee7`.
