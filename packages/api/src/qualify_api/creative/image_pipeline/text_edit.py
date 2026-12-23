@@ -888,6 +888,8 @@ def _write(
     key: str,
     params: dict[str, Any],
 ) -> TextEditResult:
+    from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX  # noqa: PLC0415 — imports us
+
     with tenant_session(tenant_id) as session:
         events, draft, leaf = _current(session, draft_id, slide, layer_id)
         if leaf is None:
@@ -913,6 +915,10 @@ def _write(
             params[CHECKED_KEY] = current[CHECKED_KEY]
         if remembered:
             params[UNSCHEDULED_KEY] = remembered
+        # m-25397510: «La nueva versión no se pudo generar…» is over once the owner's new
+        # words are saved on the version that stayed
+        if (draft.failure_detail or "").startswith(KEPT_PREVIOUS_PREFIX):
+            draft.failure_detail = None
         if draft.preview_key == asset.object_key:
             draft.preview_key = key
         asset.object_key = asset.media_url = key
