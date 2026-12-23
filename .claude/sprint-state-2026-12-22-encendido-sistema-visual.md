@@ -367,3 +367,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **08:47 · PR 1071 abierto** (m-25389266, `24c04e2e`, revisión con sí, sin migración, ticket In Progress). Con el 1070 hay dos esperando CI: se fusiona uno, se espera su despliegue y luego el otro.
 
 **08:50 · Avisos y renglones, versión `0b778824`** (`…/m-25042550-punto-medio-informe.md`; 6.663 pruebas): « · » entre renglones, la advertencia mezclada conserva el estilo, los avisos dicen cuántas faltan. El texto del redactor pasa a v13: puede obligar a repetir lo pagado; `adc5ce35a3cf824e3` lo calcula gratis. En paralelo: cuarta revisión (`a21cb2ccb993c4e21`) y UX (`a4d5c2063adf8dc24`).
+
+**08:53 · UX de `0b778824`: con dos cambios, aceptados** (`…/m-25042550-punto-medio-ux.md`): el aviso debe irse cuando el dueño agrega solo el dato, y decir que después verá la siguiente frase. En `a854e8631fe6e6fbb`. Vi dos imágenes con « · »: se leen bien; una frase partida a la mitad queda menos natural y se acepta.
