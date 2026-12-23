@@ -91,7 +91,7 @@ def test_thirty_a_day_then_the_business_cap_and_never_a_per_text_cap() -> None:
         assert (row.unit, row.provider, row.model_id) == (
             "context_enhancement",
             "anthropic",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
         )
         # yesterday's presses (in the business's own day) do not count
         session.execute(

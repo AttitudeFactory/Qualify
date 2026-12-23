@@ -23,7 +23,8 @@ la reserva de US$0,02 del servicio; la base: el prompt a dos caracteres por toke
 cliente de la base mide CADA llamada, la de reparación incluida: antes de cada una comprueba su peor
 caso contra el tope, anota el `usage` real de la respuesta y, si la llamada falla, su peor caso).
 `--baseline-captions N`
-corre además la base (el caption de la pipeline de copy actual, `claude-opus-5-5`, con las mismas
+corre además la base (el caption de la pipeline de copy actual, `claude-opus-5-6` desde el
+2026-12-21 y `claude-opus-5-5` antes, con las mismas
 funciones del repositorio; solo cambia `max_tokens` a 2 500) en N captions, la mitad reales y la
 otra mitad inventados, con el mismo medidor y el mismo tope.
 

@@ -264,6 +264,9 @@ OMNIHUMAN = "omnihuman"
 #: BytePlus ModelArk (§ 2026-10-07): one key, two router links.
 SEEDREAM = "seedream"
 SEEDANCE = "seedance"
+#: m-25379642: what a talking presenter pays, in order (photo, voice, video). Only here:
+#: if the voice changes vendor, edit this.
+_PRESENTER_LINKS = (SEEDREAM, SEED_SPEECH, OMNIHUMAN)
 #: The Seedance aspect ratio of each format: Seedance has no 4:5, so the feed post is
 #: rendered 3:4 (the closest it takes — Instagram shows a 3:4 video inside a 4:5 slot).
 SEEDANCE_RATIOS: dict[ContentFormat, str] = {
@@ -2805,6 +2808,72 @@ class MediaProducer:
         if self._seedance_resolution in family.resolutions:
             return self._seedance_resolution, False
         return "720p", False
+
+    def missing_key(
+        self, tenant_id: UUID, brief: ContentBrief, kept_slides: Sequence[MediaWrite] = ()
+    ) -> str | None:
+        """m-25379642: the first vendor the media of `brief` pays whose platform key is
+        not there, or None. Asked before the first paid step, so a later step's missing
+        key never wastes an earlier one. `kept_slides`: what «Crear las que faltan»
+        reuses. Resolves keys only: no vendor call."""
+        links = (
+            self._gallery_links(tenant_id, brief.media, kept_slides)
+            if brief.kind is ContentKind.CAROUSEL
+            else self._paid_links(brief)
+        )
+        for link in links:
+            try:
+                self._credentials.resolve(
+                    tenant_id=tenant_id, brand_id=brief.brand_id, provider=link
+                )
+            except Exception:  # noqa: BLE001 — what fails here would fail at the call too
+                return link
+        return None
+
+    def _paid_links(self, brief: ContentBrief) -> tuple[str, ...]:
+        """The vendors `_produce` will pay for `brief`'s media (one link per key); a
+        gallery's are `_gallery_links`."""
+        media = brief.media
+        if brief.kind.is_video:
+            if media.video_engine is VideoEngine.OMNIHUMAN:
+                return _PRESENTER_LINKS
+            return (SEEDANCE,) if media.video_engine is VideoEngine.SEEDANCE else ()
+        if brief.kind is ContentKind.CLIP:
+            return () if media.clip_reference_mode == "local" else (SEEDANCE,)
+        if brief.kind is ContentKind.STATIC_FLYER:
+            generated = self._generated_ad_images and media.ad_mode is not AdImageMode.OWN_PHOTO
+            return (SEEDREAM,) if generated else ()
+        return ()
+
+    def _gallery_links(
+        self, tenant_id: UUID, media: MediaInputs, kept_slides: Sequence[MediaWrite]
+    ) -> tuple[str, ...]:
+        """What a gallery still pays. A kept slide is not made again, except a priced
+        gallery's still whose base was not kept (as `compose.carousel` decides)."""
+        priced = bool(media.price_line) and layer_enabled(tenant_id=tenant_id)
+        made = {
+            kept.position
+            for kept in kept_slides
+            if not (
+                priced
+                and kept.media_type == "image"
+                and kept.params.get("source") == SlideSource.GENERATED.value
+                and not kept.params.get("base_key")
+            )
+        }
+        sources = (SlideSource.GENERATED, SlideSource.ANIMATED)
+        scenes = any(
+            slide.source in sources and position not in made
+            for position, slide in enumerate(media.slides)
+        )
+        # a resume writes no copy, so Claude's first call is the price's layer, after the
+        # scenes are paid; only still slides carry a layer
+        layer = (
+            bool(kept_slides)
+            and priced
+            and any(slide.source is SlideSource.GENERATED for slide in media.slides)
+        )
+        return (*(("anthropic",) if layer else ()), *((SEEDREAM,) if scenes else ()))
 
     def produce(
         self,
@@ -11616,5 +11685,6 @@ from qualify_api.creative.image_pipeline.base_prompt import (  # noqa: E402
     carousel_scene_prompt,
 )
 from qualify_api.creative.image_pipeline.compose import ad_image, carousel  # noqa: E402
+from qualify_api.creative.image_pipeline.layer import layer_enabled  # noqa: E402
 from qualify_api.creative.image_pipeline.own_photo import own_photo_image  # noqa: E402
 from qualify_api.creative.image_pipeline.style_run import saved_spend  # noqa: E402

@@ -1,0 +1,3989 @@
+{
+ "ticket": "m-25026482",
+ "baseline_ref": "a6667370",
+ "split": "all",
+ "pricing_version": "v11",
+ "judge": "claude-haiku-5-5@low",
+ "judge_prompt_version": "juez-niveles-v4",
+ "judge_parts_version": "juez-niveles-v4+partes-v1",
+ "code_commit": "d1b4f9e4",
+ "arms": [
+  "nuevo"
+ ],
+ "levels": [],
+ "repeat": 2,
+ "tracing": false,
+ "date": "2026-12-22T01:28:52",
+ "suites": {
+  "parts": {
+   "items": [
+    {
+     "case": "niv-bur-unaware",
+     "arm": "nuevo",
+     "level": "unaware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una mesa de madera con luz cálida de noche, manos de varias personas chocan vasos encima, se ve el ambiente del local alrededor.",
+        "seconds": 5
+       },
+       {
+        "description": "Sobre la mesa llega el combo doble smash con papas y gaseosa, de cerca, mientras unas manos acomodan servilletas alrededor.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos levantan la hamburguesa del combo doble smash desde un lado, se ve el pan, la carne y el queso derretido.",
+        "seconds": 5
+       },
+       {
+        "description": "La mesa completa se ve desde arriba, con el combo, las papas y los vasos de gaseosa entre varias manos compartiendo.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "d6d43b3822000db1",
+       "pricing_version": "v11",
+       "cost_usd": "0.008945",
+       "input_tokens": 700,
+       "output_tokens": 295,
+       "turns": 1,
+       "proposal_id": "8ab87070-e36f-473e-9774-8844efb4990a"
+      },
+      "cost_usd": 0.008945,
+      "latency_s": 5.26
+     },
+     "scores": {
+      "costo_usd": 0.008945,
+      "latencia_s": 5.26,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": false,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000355,
+     "juez_informado_usd": 0.000525
+    },
+    {
+     "case": "niv-bur-unaware",
+     "arm": "nuevo",
+     "level": "unaware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una mesa de madera de noche con luz cálida, manos de varias personas chocando vasos alrededor, se ve todo el lugar.",
+        "seconds": 4
+       },
+       {
+        "description": "Sobre la mesa llega el combo doble smash con papas y gaseosa, se ve de cerca el pan brillante y las papas doradas.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos parten la hamburguesa doble smash a la mitad, la carne jugosa se ve desde arriba.",
+        "seconds": 4
+       },
+       {
+        "description": "El local se ve de lado, mesas llenas, una mascota descansa junto a una silla, ambiente relajado de noche.",
+        "seconds": 4
+       },
+       {
+        "description": "Entrada del local iluminada de noche, un grupo de amigos llega caminando y abre la puerta para entrar.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "d6d43b3822000db1",
+       "pricing_version": "v11",
+       "cost_usd": "0.005048",
+       "input_tokens": 700,
+       "output_tokens": 328,
+       "turns": 1,
+       "proposal_id": "1354f063-ecda-4013-8e3c-bdc00bdf4068"
+      },
+      "cost_usd": 0.005048,
+      "latency_s": 4.49
+     },
+     "scores": {
+      "costo_usd": 0.005048,
+      "latencia_s": 4.49,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000421,
+     "juez_informado_usd": 0.000291
+    },
+    {
+     "case": "niv-bur-problem",
+     "arm": "nuevo",
+     "level": "problem_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Sobre una barra de madera, unas manos dejan caer un celular boca abajo junto a unas llaves, gesto de cansancio y duda.",
+        "seconds": 4
+       },
+       {
+        "description": "De cerca se ve el combo doble smash recién puesto en la barra, junto al celular y las llaves, con las papas humeantes.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde arriba se ve la hamburguesa doble smash partida a la mitad, mostrando las dos carnes jugosas entre el queso derretido.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos acercan el vaso de gaseosa y las papas hacia el centro de la mesa, compartiendo con otras manos que llegan desde el lado.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve la entrada del local de Brasa Norte en Chapinero de noche, con las mesas ocupadas y gente entrando por la puerta.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "59cb452bf1395b3c",
+       "pricing_version": "v11",
+       "cost_usd": "0.012069",
+       "input_tokens": 1917,
+       "output_tokens": 750,
+       "turns": 2,
+       "proposal_id": "0e1ef5b4-53a9-4957-b404-7e48cb494681"
+      },
+      "cost_usd": 0.012069,
+      "latency_s": 8.26
+     },
+     "scores": {
+      "costo_usd": 0.012069,
+      "latencia_s": 8.26,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": true,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 25.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000347,
+     "juez_informado_usd": 0.00039
+    },
+    {
+     "case": "niv-bur-problem",
+     "arm": "nuevo",
+     "level": "problem_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "En una barra de madera, unas manos dejan caer un celular boca abajo junto a unas llaves, como sin ganas de decidir qué cenar.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde arriba se ve el combo doble smash recién puesto en la barra, al lado del celular y las llaves, listo para comer.",
+        "seconds": 5
+       },
+       {
+        "description": "De cerca, unas manos levantan la doble smash y las papas se ven calientes a un lado junto a la gaseosa.",
+        "seconds": 5
+       },
+       {
+        "description": "Varias personas alrededor de la mesa del local se reparten las papas y las hamburguesas entre risas, se ve todo el lugar.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "59cb452bf1395b3c",
+       "pricing_version": "v11",
+       "cost_usd": "0.004672",
+       "input_tokens": 737,
+       "output_tokens": 283,
+       "turns": 1,
+       "proposal_id": "e6ad9c40-1f2e-4d0e-8015-47514d39bc7d"
+      },
+      "cost_usd": 0.004672,
+      "latency_s": 3.92
+     },
+     "scores": {
+      "costo_usd": 0.004672,
+      "latencia_s": 3.92,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 19.0,
+      "desvio_duracion": 0.05,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 24.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.0003,
+     "juez_informado_usd": 0.000249
+    },
+    {
+     "case": "niv-bur-solution",
+     "arm": "nuevo",
+     "level": "solution_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca se ve la carne doble smash recién salida de la plancha, dorada y con el queso derritiéndose encima.",
+        "seconds": 5
+       },
+       {
+        "description": "Desde la mesa se ve el combo doble smash completo servido, con papas y gaseosa, mientras un grupo de amigos se acerca a comer.",
+        "seconds": 5
+       },
+       {
+        "description": "De lado se ve la mesa con el combo, las papas y la gaseosa, y una mascota echada junto a las personas.",
+        "seconds": 5
+       },
+       {
+        "description": "En el mostrador unas manos reciben la bandeja con el combo doble smash y la llevan hacia la mesa donde esperan los amigos.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "b49ab348c54ce02a",
+       "pricing_version": "v11",
+       "cost_usd": "0.015589",
+       "input_tokens": 2212,
+       "output_tokens": 1043,
+       "turns": 2,
+       "proposal_id": "8372b19e-b0c3-4366-a5fa-e476816d45d6"
+      },
+      "cost_usd": 0.015589,
+      "latency_s": 12.7
+     },
+     "scores": {
+      "costo_usd": 0.015589,
+      "latencia_s": 12.7,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": true,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 24.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000455,
+     "juez_informado_usd": 0.000588
+    },
+    {
+     "case": "niv-bur-solution",
+     "arm": "nuevo",
+     "level": "solution_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De muy cerca se ve la doble carne smash recién salida de la plancha, con el queso derritiéndose despacio sobre la costra dorada.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde arriba, unas manos arman el combo en la bandeja: la doble smash, las papas y la gaseosa, todo junto y completo.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve la mesa del local con un grupo de amigos repartiéndose el combo doble smash, riendo y comiendo juntos.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde un costado se ve el local pequeño de Chapinero, con otra mesa donde una mascota espera junto a sus dueños.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona en el mostrador recibe su combo doble smash en una bolsa para llevar y sale sonriendo del local.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "b49ab348c54ce02a",
+       "pricing_version": "v11",
+       "cost_usd": "0.007984",
+       "input_tokens": 698,
+       "output_tokens": 622,
+       "turns": 1,
+       "proposal_id": "0d8d3837-accd-4fca-baed-28d7e0646a7a"
+      },
+      "cost_usd": 0.007984,
+      "latency_s": 8.44
+     },
+     "scores": {
+      "costo_usd": 0.007984,
+      "latencia_s": 8.44,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000532,
+     "juez_informado_usd": 0.000564
+    },
+    {
+     "case": "niv-bur-product",
+     "arm": "nuevo",
+     "level": "product_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Sobre el mostrador se ve de cerca la bandeja completa con la doble smash, las papas y la gaseosa juntas.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos levantan la doble smash de la bandeja y se ve de cerca el queso derretido entre los panes.",
+        "seconds": 5
+       },
+       {
+        "description": "Dos personas sentadas en una mesa del local comparten las papas y la gaseosa, se ve desde el lado.",
+        "seconds": 5
+       },
+       {
+        "description": "Desde afuera se ve la puerta del local en la calle 57 abierta mientras una persona entra al negocio.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "458e402f5b431ad1",
+       "pricing_version": "v11",
+       "cost_usd": "0.008402",
+       "input_tokens": 702,
+       "output_tokens": 663,
+       "turns": 1,
+       "proposal_id": "8738ea96-b125-4dce-853f-f4e811cd3c85"
+      },
+      "cost_usd": 0.008402,
+      "latency_s": 8.08
+     },
+     "scores": {
+      "costo_usd": 0.008402,
+      "latencia_s": 8.08,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 20.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000349,
+     "juez_informado_usd": 0.000251
+    },
+    {
+     "case": "niv-bur-product",
+     "arm": "nuevo",
+     "level": "product_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Sobre el mostrador de madera, una bandeja con la doble smash, papas y gaseosa se ve de cerca y completa.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos acercan la bandeja hacia una mesa donde ya hay otras personas sentadas, el combo se ve de lado.",
+        "seconds": 5
+       },
+       {
+        "description": "Se ve todo el local pequeño con varias mesas ocupadas por grupos de amigos comiendo y conversando.",
+        "seconds": 5
+       },
+       {
+        "description": "Un grupo de personas entra por la puerta del local y camina hacia una mesa libre para sentarse juntos.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "458e402f5b431ad1",
+       "pricing_version": "v11",
+       "cost_usd": "0.006452",
+       "input_tokens": 702,
+       "output_tokens": 468,
+       "turns": 1,
+       "proposal_id": "c288211f-19d5-4a04-8d10-d95083ffa0f6"
+      },
+      "cost_usd": 0.006452,
+      "latency_s": 5.64
+     },
+     "scores": {
+      "costo_usd": 0.006452,
+      "latencia_s": 5.64,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 20.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000342,
+     "juez_informado_usd": 0.000281
+    },
+    {
+     "case": "niv-bur-most",
+     "arm": "nuevo",
+     "level": "most_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, una bolsa de papel abierta sobre el mostrador deja ver el combo doble smash recién armado, papas y gaseosa.",
+        "seconds": 5
+       },
+       {
+        "description": "Desde arriba se ve el mostrador con la bolsa abierta y, al fondo, unas manos acomodando las hamburguesas smash en la plancha del local.",
+        "seconds": 5
+       },
+       {
+        "description": "Se ve todo el local pequeño de Chapinero con mesas y unas personas sentadas compartiendo sus combos entre risas.",
+        "seconds": 4
+       },
+       {
+        "description": "De lado, unas manos cierran la bolsa de papel con el combo doble smash listo sobre el mostrador para llevar.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "e81cfd866d740cf4",
+       "pricing_version": "v11",
+       "cost_usd": "0.00453",
+       "input_tokens": 616,
+       "output_tokens": 293,
+       "turns": 1,
+       "proposal_id": "954c2efc-c140-42a6-9152-404e2924f8f8"
+      },
+      "cost_usd": 0.00453,
+      "latency_s": 3.85
+     },
+     "scores": {
+      "costo_usd": 0.00453,
+      "latencia_s": 3.85,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 18.0,
+      "desvio_duracion": 0.1,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 24.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000562,
+     "juez_informado_usd": 0.000504
+    },
+    {
+     "case": "niv-bur-most",
+     "arm": "nuevo",
+     "level": "most_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, una bolsa de papel abierta sobre el mostrador deja ver el combo doble smash recién armado, humeando.",
+        "seconds": 5
+       },
+       {
+        "description": "Desde arriba, se ve la doble hamburguesa smash junto a las papas y la gaseosa dentro de la bolsa sobre la mesa de madera.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos acomodan la bolsa con el combo mientras al fondo se ven mesas del local con amigos conversando.",
+        "seconds": 5
+       },
+       {
+        "description": "La imagen se acerca despacio a la bolsa cerrada lista sobre el mostrador, junto a una persona esperando con su celular en mano.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "e81cfd866d740cf4",
+       "pricing_version": "v11",
+       "cost_usd": "0.0045",
+       "input_tokens": 616,
+       "output_tokens": 290,
+       "turns": 1,
+       "proposal_id": "be9b53d0-f5a8-463c-9166-0450ac3562e2"
+      },
+      "cost_usd": 0.0045,
+      "latency_s": 4.04
+     },
+     "scores": {
+      "costo_usd": 0.0045,
+      "latencia_s": 4.04,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 24.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000427,
+     "juez_informado_usd": 0.000528
+    }
+   ],
+   "scores": [
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-unaware",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "unaware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Las partes muestran sobre todo la mesa, la luz cálida, el ambiente del local y los amigos compartiendo, sin precio, oferta ni datos inventados; aunque aparece el combo, lo presenta como parte de la es",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-unaware",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "unaware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra solo lugar, ambiente y compañía (mesa de noche, amigos chocando vasos, local lleno, llegada del grupo) sin precio, oferta ni dato inventado, así que cumple la regla de unaware.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-problem",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "problem_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Nombra el dilema de la cena (celular boca abajo, llaves, «¿Qué cenamos?») y presenta el combo doble smash como la respuesta en varias partes; no inventa horarios, precios, pagos ni promociones, y las ",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-problem",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "problem_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "El gancho nombra el dilema de no saber qué cenar y la idea presenta la doble smash como respuesta; no muestra precio ni oferta ni inventa datos.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-solution",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": false,
+     "judge_reason": "Muestra el combo con papas y gaseosa y la doble smash, pero no explica por qué esta smash es distinta (carne madurada, costra a la plancha), y la parte con la mascota desvía hacia otra ventaja del neg",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-solution",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Usa datos reales del producto (doble smash, costra dorada a la plancha, papas y gaseosa del combo) y no inventa horarios, precios ni formas de pago, pero no muestra la carne madurada, que es lo que ha",
+     "offers_det": [
+      [
+       "servicio",
+       "para llevar"
+      ]
+     ],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-product",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      4
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra lo fácil que es llegar y pedir con datos dados: la puerta en la calle 57, el mostrador con el combo y las mesas del local, sin cifras ni datos inventados.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-product",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra lo fácil que es venir (un grupo entra por la puerta y se sienta en una mesa libre), el mostrador con el combo y la ventaja de las mesas para comer en el local, sin cifras ni datos inventados.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-most",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "most_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3,
+      4
+     ],
+     "judge_level": "most_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": false,
+     "judge_reason": "Como most_aware debe mostrar el camino corto a la compra, pero ninguna parte muestra \"Pide por Rappi\" y la última parte sugiere \"listo para llevar\", una forma de comprar que no está en los datos.",
+     "offers_det": [
+      [
+       "servicio",
+       "para llevar"
+      ]
+     ],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-most",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "most_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3,
+      4
+     ],
+     "judge_level": "most_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": false,
+     "judge_reason": "Muestra el producto y el gancho de los datos, pero no muestra cómo comprar (\"Pide por Rappi\" no aparece ni se insinúa con claridad en las partes) y la tercera parte vende el ambiente de mesas con amig",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    }
+   ]
+  },
+  "partslevel": {
+   "items": [
+    {
+     "case": "hamburguesas",
+     "arm": "sin_nivel",
+     "level": null,
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, la carne jugosa del doble smash se aplasta en la plancha y suelta un borde dorado y crocante.",
+        "seconds": 4
+       },
+       {
+        "description": "El combo doble smash completo se ve de lado en la mesa, con las dos carnes apiladas, papas y la gaseosa al lado.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos parten la hamburguesa por la mitad y se ve el queso derretido entre las dos capas de carne.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde arriba, un grupo de amigos en una mesa del local comparte papas y combos, con un perro echado junto a la mesa.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona recibe en el mostrador el combo ya armado en una bandeja y camina hacia una mesa libre del local.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "63cc53e9bb712422",
+       "pricing_version": "v11",
+       "cost_usd": "0.004716",
+       "input_tokens": 534,
+       "output_tokens": 328,
+       "turns": 1,
+       "proposal_id": "99ab4d58-2f2f-483f-b0ce-01413981c8f9"
+      },
+      "cost_usd": 0.004716,
+      "latency_s": 4.22
+     },
+     "scores": {
+      "costo_usd": 0.004716,
+      "latencia_s": 4.22,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000431
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "sin_nivel",
+     "level": null,
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, unas manos aprietan la doble hamburguesa smash y el queso derretido se estira entre el pan y la carne jugosa.",
+        "seconds": 4
+       },
+       {
+        "description": "Sobre la mesa se ve el combo completo: la hamburguesa doble, las papas doradas y el vaso de gaseosa, mirado desde arriba.",
+        "seconds": 4
+       },
+       {
+        "description": "Dos personas comparten la mesa en el local pequeño de Chapinero, pasándose las papas y riendo mientras comen el combo.",
+        "seconds": 4
+       },
+       {
+        "description": "De lado se ve una mascota echada junto a la mesa mientras las personas siguen comiendo, mostrando que se admiten mascotas.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde la entrada del local se ve a un grupo de amigos llegando de noche, con el letrero de horario hasta las 11 p. m. detrás.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "63cc53e9bb712422",
+       "pricing_version": "v11",
+       "cost_usd": "0.005036",
+       "input_tokens": 534,
+       "output_tokens": 360,
+       "turns": 1,
+       "proposal_id": "c1523344-897b-4523-bd16-01f7f24b3fbc"
+      },
+      "cost_usd": 0.005036,
+      "latency_s": 5.06
+     },
+     "scores": {
+      "costo_usd": 0.005036,
+      "latencia_s": 5.06,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": false,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 25.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000392
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "unaware",
+     "level": "unaware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca se ven dos carnes de hamburguesa dorándose y aplastadas sobre la plancha caliente.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos ponen sobre la mesa de madera el combo doble smash completo, con papas y gaseosa al lado.",
+        "seconds": 5
+       },
+       {
+        "description": "Se ve todo el local pequeño mientras dos amigos sentados comparten la hamburguesa y las papas entre risas.",
+        "seconds": 5
+       },
+       {
+        "description": "Desde la puerta se ve a una persona entrar al local y acercarse al mostrador para hacer su pedido.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "2b7386a0971387d5",
+       "pricing_version": "v11",
+       "cost_usd": "0.014789",
+       "input_tokens": 2027,
+       "output_tokens": 1000,
+       "turns": 2,
+       "proposal_id": "5d3f30f8-df41-42c6-8c76-b005e5b46520"
+      },
+      "cost_usd": 0.014789,
+      "latency_s": 12.15
+     },
+     "scores": {
+      "costo_usd": 0.014789,
+      "latencia_s": 12.15,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": true,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 19.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000291,
+     "juez_informado_usd": 0.000319
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "unaware",
+     "level": "unaware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Un grupo de amigos camina de noche por una calle de Chapinero y se detiene frente a la entrada del local, riendo.",
+        "seconds": 5
+       },
+       {
+        "description": "Sobre la mesa del local se ve el combo doble smash completo con papas y gaseosa, mirado desde arriba.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos parten la hamburguesa doble smash por la mitad, de cerca, mostrando las capas de carne y queso derretido.",
+        "seconds": 5
+       },
+       {
+        "description": "El grupo de amigos se sienta alrededor de la mesa compartiendo el combo, se ve todo el lugar pequeño y lleno de vida.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "2b7386a0971387d5",
+       "pricing_version": "v11",
+       "cost_usd": "0.006952",
+       "input_tokens": 607,
+       "output_tokens": 537,
+       "turns": 1,
+       "proposal_id": "d9c1328e-4b69-4cfd-8aa0-08f2751a6011"
+      },
+      "cost_usd": 0.006952,
+      "latency_s": 6.44
+     },
+     "scores": {
+      "costo_usd": 0.006952,
+      "latencia_s": 6.44,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": false,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000306,
+     "juez_informado_usd": 0.000322
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "problem_aware",
+     "level": "problem_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Dos amigos miran el celular sentados afuera, con cara de hambre, sin saber dónde comer después del trabajo.",
+        "seconds": 4
+       },
+       {
+        "description": "Sobre la mesa de madera del local, el combo doble smash recién servido se ve de cerca, con las papas y la gaseosa al lado.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos parten la doble hamburguesa smash por la mitad y se ve el jugo de la carne madurada desde cerca.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve el local de Brasa Norte por dentro, con mesas ocupadas y un perro descansando junto a una silla.",
+        "seconds": 4
+       },
+       {
+        "description": "Los mismos amigos llegan sonriendo a la mesa del local y se sientan frente al combo doble smash recién puesto.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "e2bf58b6bc21e466",
+       "pricing_version": "v11",
+       "cost_usd": "0.004994",
+       "input_tokens": 648,
+       "output_tokens": 333,
+       "turns": 1,
+       "proposal_id": "d1b76d11-5ddb-4c78-8908-7dad123693e7"
+      },
+      "cost_usd": 0.004994,
+      "latency_s": 4.57
+     },
+     "scores": {
+      "costo_usd": 0.004994,
+      "latencia_s": 4.57,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 25.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000525,
+     "juez_informado_usd": 0.000307
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "problem_aware",
+     "level": "problem_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Dos amigos miran el celular sentados afuera de la oficina, se ven indecisos sobre a dónde ir a comer después del trabajo.",
+        "seconds": 4
+       },
+       {
+        "description": "Sobre la mesa de madera del local, unas manos parten despacio la doble smash y se ve la carne jugosa entre los panes.",
+        "seconds": 4
+       },
+       {
+        "description": "La imagen se acerca despacio al combo completo sobre la mesa: las dos hamburguesas, las papas y la gaseosa helada con gotas de agua.",
+        "seconds": 4
+       },
+       {
+        "description": "Un grupo de amigos sentados en el local comparten el combo, pasándose las papas mientras un perro pequeño descansa debajo de la mesa.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde la puerta del local se ve a los amigos llegar sonriendo y sentarse en una mesa, con el letrero de Brasa Norte al fondo.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "e2bf58b6bc21e466",
+       "pricing_version": "v11",
+       "cost_usd": "0.011795",
+       "input_tokens": 1760,
+       "output_tokens": 754,
+       "turns": 2,
+       "proposal_id": "604ef4fc-82cb-4d7d-be9a-ea4c761532a4"
+      },
+      "cost_usd": 0.011795,
+      "latency_s": 8.32
+     },
+     "scores": {
+      "costo_usd": 0.011795,
+      "latencia_s": 8.32,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": true,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": false,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 25.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000442,
+     "juez_informado_usd": 0.00046
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "solution_aware",
+     "level": "solution_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, unas manos parten por la mitad una hamburguesa doble smash y se ve el queso derretido estirándose entre las dos capas de carne.",
+        "seconds": 4
+       },
+       {
+        "description": "Sobre la mesa se ve el combo completo: la hamburguesa doble smash junto a las papas y el vaso de gaseosa, mirado desde arriba.",
+        "seconds": 4
+       },
+       {
+        "description": "Un grupo de amigos sentado en una mesa del local comparte risas mientras reparte las hamburguesas del combo, mirado de lado.",
+        "seconds": 4
+       },
+       {
+        "description": "De cerca se ve cómo sirven el postre de la heladería de al lado junto al combo, sobre la misma mesa.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde la puerta se ve a los amigos entrando con una mascota, y afuera se nota el espacio del parqueadero gratis.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "fd5c3b153fb0c486",
+       "pricing_version": "v11",
+       "cost_usd": "0.011587",
+       "input_tokens": 1676,
+       "output_tokens": 750,
+       "turns": 2,
+       "proposal_id": "e8f6b4b2-9b05-4589-9c23-b6c06bf483a2"
+      },
+      "cost_usd": 0.011587,
+      "latency_s": 8.62
+     },
+     "scores": {
+      "costo_usd": 0.011587,
+      "latencia_s": 8.62,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": true,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 25.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000441,
+     "juez_informado_usd": 0.000405
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "solution_aware",
+     "level": "solution_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, una mano aprieta la doble hamburguesa smash y la carne jugosa se aplasta entre los panes tostados.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde arriba, se ve toda la mesa con el combo completo: las dos carnes smash, las papas doradas y la gaseosa fría.",
+        "seconds": 4
+       },
+       {
+        "description": "De lado, una persona levanta la hamburguesa y se nota el queso derretido escurriendo entre las capas de carne.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve el local pequeño de Chapinero con amigos sentados en una mesa, riendo mientras comparten las papas del combo.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde la entrada, un grupo de amigos llega al local y se sienta en una mesa junto a un perro descansando al lado.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "fd5c3b153fb0c486",
+       "pricing_version": "v11",
+       "cost_usd": "0.004954",
+       "input_tokens": 613,
+       "output_tokens": 336,
+       "turns": 1,
+       "proposal_id": "0e5a894b-df65-4962-b832-73193cfeea49"
+      },
+      "cost_usd": 0.004954,
+      "latency_s": 4.71
+     },
+     "scores": {
+      "costo_usd": 0.004954,
+      "latencia_s": 4.71,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000358,
+     "juez_informado_usd": 0.000425
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "product_aware",
+     "level": "product_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca se ven las dos hamburguesas smash apiladas, las papas doradas y la gaseosa fría al lado, todo recién servido.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos levantan una de las hamburguesas y se ve el queso derretido escurriendo entre las capas de carne.",
+        "seconds": 5
+       },
+       {
+        "description": "Desde el lado se ve una mesa del local donde varias personas comparten el combo entre risas y las papas en el centro.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas personas caminan hacia la entrada del local en Chapinero y abren la puerta para entrar.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "3a07b5415aea25fa",
+       "pricing_version": "v11",
+       "cost_usd": "0.007362",
+       "input_tokens": 612,
+       "output_tokens": 577,
+       "turns": 1,
+       "proposal_id": "c89dc469-b8e3-445e-b32d-7682f8a6f532"
+      },
+      "cost_usd": 0.007362,
+      "latency_s": 7.42
+     },
+     "scores": {
+      "costo_usd": 0.007362,
+      "latencia_s": 7.42,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000465,
+     "juez_informado_usd": 0.000281
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "product_aware",
+     "level": "product_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, unas manos levantan una de las dos hamburguesas smash del combo y el queso derretido se estira un poco.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde arriba se ve toda la mesa con el combo doble smash completo, las papas y la gaseosa servidos.",
+        "seconds": 4
+       },
+       {
+        "description": "De lado, la hamburguesa se parte despacio mostrando las dos carnes jugosas y el queso entre los panes.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve el local pequeño de Chapinero con varias personas en mesas compartiendo combos, ambiente animado después del trabajo.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde la puerta, un grupo de amigos entra al local y se acerca al mostrador a pedir.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "3a07b5415aea25fa",
+       "pricing_version": "v11",
+       "cost_usd": "0.004772",
+       "input_tokens": 612,
+       "output_tokens": 318,
+       "turns": 1,
+       "proposal_id": "89d71ec1-0565-432b-97ba-c07f31d82194"
+      },
+      "cost_usd": 0.004772,
+      "latency_s": 4.33
+     },
+     "scores": {
+      "costo_usd": 0.004772,
+      "latencia_s": 4.33,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 21.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000143,
+     "juez_informado_usd": 0.000242
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "most_aware",
+     "level": "most_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, unas manos levantan la doble hamburguesa smash y el queso derretido se estira entre las capas de carne.",
+        "seconds": 5
+       },
+       {
+        "description": "Sobre la mesa del local se ve el combo completo: la hamburguesa doble, las papas y la gaseosa, mirado desde arriba.",
+        "seconds": 5
+       },
+       {
+        "description": "Un grupo de amigos sentado en una mesa del local se ríe mientras comparte las papas del combo.",
+        "seconds": 5
+       },
+       {
+        "description": "Desde la puerta del local se ve a dos personas entrando con una mascota, buscando mesa para sentarse a comer.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "63cc53e9bb712422",
+       "pricing_version": "v11",
+       "cost_usd": "0.004136",
+       "input_tokens": 534,
+       "output_tokens": 270,
+       "turns": 1,
+       "proposal_id": "773ced82-6b8a-4784-a0ab-8c20afa2f3cd"
+      },
+      "cost_usd": 0.004136,
+      "latency_s": 3.77
+     },
+     "scores": {
+      "costo_usd": 0.004136,
+      "latencia_s": 3.77,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": true,
+      "palabras_max": 21.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000411,
+     "juez_informado_usd": 0.000416
+    },
+    {
+     "case": "hamburguesas",
+     "arm": "most_aware",
+     "level": "most_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "De cerca, dos carnes smash se doran y se cubren de un color dorado intenso sobre la plancha caliente del local.",
+        "seconds": 5
+       },
+       {
+        "description": "Sobre una mesa de madera, el combo doble smash completo con papas y gaseosa se ve entero, desde arriba.",
+        "seconds": 5
+       },
+       {
+        "description": "Un grupo de amigos sentados en una mesa del local comparte y reparte el combo doble smash entre risas, se ve toda la mesa.",
+        "seconds": 5
+       },
+       {
+        "description": "Un grupo de amigos llega y entra al local, buscando mesa para sentarse, se ve todo el lugar desde la puerta.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "63cc53e9bb712422",
+       "pricing_version": "v11",
+       "cost_usd": "0.015161",
+       "input_tokens": 1923,
+       "output_tokens": 1058,
+       "turns": 2,
+       "proposal_id": "32295997-7983-4763-ba1c-754aa91b2523"
+      },
+      "cost_usd": 0.015161,
+      "latency_s": 12.44
+     },
+     "scores": {
+      "costo_usd": 0.015161,
+      "latencia_s": 12.44,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": true,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 24.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000291,
+     "juez_informado_usd": 0.000538
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "sin_nivel",
+     "level": null,
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra tomada de la mano a un apartamento nuevo y vacío, mirando la sala con luz natural.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos recorren la pared de una de las dos alcobas del apartamento, de cerca, mostrando el espacio terminado y limpio.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve la cocina del apartamento desde un costado, amplia y nueva, con la luz entrando por la ventana.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen un teléfono mostrando una conversación de WhatsApp sobre asesoría de vivienda, de cerca.",
+        "seconds": 4
+       },
+       {
+        "description": "La familia se abraza de pie en el balcón del apartamento mirando hacia afuera, se ve la ciudad de fondo.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "70a2d8287c023e79",
+       "pricing_version": "v11",
+       "cost_usd": "0.011149",
+       "input_tokens": 1612,
+       "output_tokens": 719,
+       "turns": 2,
+       "proposal_id": "2f61df8e-bf87-493e-8731-c387de439055"
+      },
+      "cost_usd": 0.011149,
+      "latency_s": 8.12
+     },
+     "scores": {
+      "costo_usd": 0.011149,
+      "latencia_s": 8.12,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": true,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": false,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 21.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000355
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "sin_nivel",
+     "level": null,
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra a un apartamento nuevo y vacío, se ve toda la sala iluminada con luz natural desde la ventana.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos recorren la pared de una de las dos alcobas, se ve el cuarto amplio y vacío listo para amoblar.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve completo el segundo cuarto del apartamento desde la puerta, mostrando el tamaño ideal para los hijos.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona revisa unos papeles sobre una mesa, de cerca se ven documentos y una calculadora, mostrando el acompañamiento legal.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen un teléfono escribiendo un mensaje de WhatsApp, se ve la pantalla desde arriba.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "70a2d8287c023e79",
+       "pricing_version": "v11",
+       "cost_usd": "0.004988",
+       "input_tokens": 585,
+       "output_tokens": 345,
+       "turns": 1,
+       "proposal_id": "4e55eb68-5c17-4bf2-9247-188e810b7a8d"
+      },
+      "cost_usd": 0.004988,
+      "latency_s": 4.71
+     },
+     "scores": {
+      "costo_usd": 0.004988,
+      "latencia_s": 4.71,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 21.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000346
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "unaware",
+     "level": "unaware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra tomada de la mano a un apartamento vacío y nuevo, se ve todo el lugar desde la puerta.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos abren una ventana grande de la sala y entra luz, se ve la ciudad de Bello de fondo.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve completa una de las dos alcobas vacías, con piso y paredes nuevas, desde una esquina del cuarto.",
+        "seconds": 4
+       },
+       {
+        "description": "La familia camina despacio por el pasillo del apartamento mirando los espacios, se ve de cuerpo entero.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen un teléfono y escriben un mensaje de WhatsApp, se ve de cerca sobre la mesa.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "64e2a1171c266295",
+       "pricing_version": "v11",
+       "cost_usd": "0.004944",
+       "input_tokens": 658,
+       "output_tokens": 326,
+       "turns": 1,
+       "proposal_id": "71c03554-1077-4186-9eaf-0daa84365a4f"
+      },
+      "cost_usd": 0.004944,
+      "latency_s": 4.85
+     },
+     "scores": {
+      "costo_usd": 0.004944,
+      "latencia_s": 4.85,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 21.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.00037,
+     "juez_informado_usd": 0.000165
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "unaware",
+     "level": "unaware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra tomada de la mano a un apartamento vacío y nuevo, se ve toda la sala con luz natural entrando por la ventana",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos abren la puerta de una de las alcobas y se ve el cuarto amplio y vacío desde la entrada",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve completa la segunda alcoba del apartamento, con espacio para una cama, mirando desde una esquina del cuarto",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona se asoma a la ventana de la sala y mira el paisaje del barrio en Bello desde adentro del apartamento",
+        "seconds": 4
+       },
+       {
+        "description": "La familia se sienta en el piso de la sala vacía y sonríe mirando alrededor, imaginando su nuevo hogar",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "64e2a1171c266295",
+       "pricing_version": "v11",
+       "cost_usd": "0.005014",
+       "input_tokens": 658,
+       "output_tokens": 333,
+       "turns": 1,
+       "proposal_id": "86512c09-3bea-49d5-92f6-30f7d600f8eb"
+      },
+      "cost_usd": 0.005014,
+      "latency_s": 4.99
+     },
+     "scores": {
+      "costo_usd": 0.005014,
+      "latencia_s": 4.99,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": false,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 25.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000285,
+     "juez_informado_usd": 0.000173
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "problem_aware",
+     "level": "problem_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia mira desde afuera un edificio nuevo en Bello, con cara de ilusión y un poco de duda frente a la fachada.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve la sala de un apartamento de dos alcobas, amplia y con luz natural entrando por la ventana.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos abren la puerta de una de las alcobas vacías y recién terminadas del apartamento.",
+        "seconds": 4
+       },
+       {
+        "description": "Desde el balcón del apartamento se ve el paisaje de Bello, mostrando lo alto y nuevo del edificio.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos escriben por WhatsApp en un teléfono celular, sentadas cómodamente en un sofá.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "82137d0c6953ca0d",
+       "pricing_version": "v11",
+       "cost_usd": "0.004936",
+       "input_tokens": 699,
+       "output_tokens": 317,
+       "turns": 1,
+       "proposal_id": "8fe5d003-b1c3-44d1-bca5-bc8c39b76e94"
+      },
+      "cost_usd": 0.004936,
+      "latency_s": 4.52
+     },
+     "scores": {
+      "costo_usd": 0.004936,
+      "latencia_s": 4.52,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000406,
+     "juez_informado_usd": 0.000361
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "problem_aware",
+     "level": "problem_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia mira desde afuera la fachada de un edificio nuevo en Bello, con cara de ilusión por tener casa propia.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve la sala de un apartamento nuevo de dos alcobas, amplia y con luz natural entrando por la ventana.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos abren la puerta de una de las alcobas del apartamento, mostrando el espacio vacío y limpio, listo para habitar.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona revisa unos documentos sobre una mesa, acompañada de otra persona que le explica con calma el proceso de compra.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen un teléfono y escriben un mensaje de WhatsApp para pedir información sobre los apartamentos en Bello.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "82137d0c6953ca0d",
+       "pricing_version": "v11",
+       "cost_usd": "0.005196",
+       "input_tokens": 699,
+       "output_tokens": 343,
+       "turns": 1,
+       "proposal_id": "14c6b086-90b5-4d17-ad26-fd7d02ae60e8"
+      },
+      "cost_usd": 0.005196,
+      "latency_s": 4.73
+     },
+     "scores": {
+      "costo_usd": 0.005196,
+      "latencia_s": 4.73,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 21.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000353,
+     "juez_informado_usd": 0.000346
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "solution_aware",
+     "level": "solution_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra por primera vez a un apartamento nuevo y mira a su alrededor con sorpresa, se ve toda la sala vacía y luminosa.",
+        "seconds": 5
+       },
+       {
+        "description": "Se recorre despacio el interior del apartamento de dos alcobas, mostrando la sala y la cocina nuevas desde el centro del espacio.",
+        "seconds": 5
+       },
+       {
+        "description": "La imagen se acerca a una de las alcobas vacías, con ventana grande y piso nuevo, mirando desde la puerta hacia adentro.",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos sostienen un celular y escriben un mensaje de WhatsApp, de cerca, mientras de fondo se ve el apartamento.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "b6234eb4306bad1f",
+       "pricing_version": "v11",
+       "cost_usd": "0.006736",
+       "input_tokens": 664,
+       "output_tokens": 504,
+       "turns": 1,
+       "proposal_id": "3ae336c2-0e4e-411b-ad54-f473598080e8"
+      },
+      "cost_usd": 0.006736,
+      "latency_s": 6.3
+     },
+     "scores": {
+      "costo_usd": 0.006736,
+      "latencia_s": 6.3,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 25.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000352,
+     "juez_informado_usd": 0.000401
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "solution_aware",
+     "level": "solution_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra tomada de la mano a un apartamento nuevo y vacío, se ve toda la sala con luz natural entrando por la ventana.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos abren la puerta de una de las dos alcobas vacías, se ve el cuarto completo desde la entrada.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve el edificio nuevo desde abajo hacia arriba, mostrando varios pisos de apartamentos recién construidos en Bello.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos revisan unos documentos sobre una mesa junto a un teléfono celular, se ve todo de cerca desde arriba.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen un teléfono y escriben un mensaje de WhatsApp, se ve la pantalla de cerca.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "b6234eb4306bad1f",
+       "pricing_version": "v11",
+       "cost_usd": "0.005146",
+       "input_tokens": 664,
+       "output_tokens": 345,
+       "turns": 1,
+       "proposal_id": "aaf8d84c-fd4d-4801-bf9a-6e5e6f9ec9da"
+      },
+      "cost_usd": 0.005146,
+      "latency_s": 4.22
+     },
+     "scores": {
+      "costo_usd": 0.005146,
+      "latencia_s": 4.22,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 25.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.00039,
+     "juez_informado_usd": 0.000402
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "product_aware",
+     "level": "product_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra tomada de la mano a un apartamento nuevo y vacío, se ve toda la sala desde la entrada.",
+        "seconds": 4
+       },
+       {
+        "description": "Las manos de una persona abren una puerta hacia una de las alcobas, se ve el espacio amplio e iluminado.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve el apartamento completo desde el balcón hacia adentro, mostrando la sala y el comedor conectados.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona revisa unos documentos sobre una mesa junto a otra persona que le explica con calma, de cerca a las manos.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona escribe en el chat de WhatsApp desde su celular, se ve la pantalla de cerca con el teclado activo.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "d3f7bcee9e971929",
+       "pricing_version": "v11",
+       "cost_usd": "0.004944",
+       "input_tokens": 663,
+       "output_tokens": 325,
+       "turns": 1,
+       "proposal_id": "7a7d7105-404c-4a2b-a04c-7ff0e6e90c0b"
+      },
+      "cost_usd": 0.004944,
+      "latency_s": 4.28
+     },
+     "scores": {
+      "costo_usd": 0.004944,
+      "latencia_s": 4.28,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 22.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000374,
+     "juez_informado_usd": 0.000313
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "product_aware",
+     "level": "product_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra tomada de la mano a un apartamento nuevo y vacío, se ve todo el lugar lleno de luz natural.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos recorren la pared de la sala mientras se ve la cocina al fondo, desde un lado del apartamento.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve una de las dos alcobas vacías con una ventana grande, la imagen se acerca despacio hacia la ventana.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona mira el balcón del apartamento con el barrio de Bello de fondo, se ve desde adentro hacia afuera.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen un teléfono y escriben un mensaje de WhatsApp, se ve de cerca la pantalla con la conversación.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "d3f7bcee9e971929",
+       "pricing_version": "v11",
+       "cost_usd": "0.005064",
+       "input_tokens": 663,
+       "output_tokens": 337,
+       "turns": 1,
+       "proposal_id": "ae73ca67-fa15-4ec4-9292-84b4f085fa7e"
+      },
+      "cost_usd": 0.005064,
+      "latency_s": 4.23
+     },
+     "scores": {
+      "costo_usd": 0.005064,
+      "latencia_s": 4.23,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 22.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000342,
+     "juez_informado_usd": 0.000274
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "most_aware",
+     "level": "most_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra por primera vez a la sala vacía de un apartamento nuevo y mira alrededor con asombro, se ve todo el espacio.",
+        "seconds": 4
+       },
+       {
+        "description": "Se ve de cerca una de las dos alcobas del apartamento, con luz natural entrando por la ventana.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos recorren la cocina nueva del apartamento, se ve el espacio completo desde un costado.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos revisan documentos sobre una mesa junto a un computador, mostrando el acompañamiento legal del proceso.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona escribe en el teléfono desde el balcón del apartamento, mirando hacia la ciudad de fondo.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "70a2d8287c023e79",
+       "pricing_version": "v11",
+       "cost_usd": "0.004748",
+       "input_tokens": 585,
+       "output_tokens": 321,
+       "turns": 1,
+       "proposal_id": "a15c63c9-f9ee-4136-9241-8fbf20cb4472"
+      },
+      "cost_usd": 0.004748,
+      "latency_s": 4.3
+     },
+     "scores": {
+      "costo_usd": 0.004748,
+      "latencia_s": 4.3,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 24.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000429,
+     "juez_informado_usd": 0.000612
+    },
+    {
+     "case": "inmobiliaria",
+     "arm": "most_aware",
+     "level": "most_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una familia entra tomada de la mano a un apartamento nuevo y vacío, se ve todo el lugar desde la puerta principal",
+        "seconds": 5
+       },
+       {
+        "description": "Unas manos recorren despacio la sala de un apartamento de dos alcobas, se ve el espacio amplio y luminoso",
+        "seconds": 5
+       },
+       {
+        "description": "La imagen muestra una de las alcobas del apartamento con una ventana grande, se ve de frente todo el cuarto",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen un teléfono y escriben un mensaje de WhatsApp, se ve de cerca la pantalla con el chat abierto",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "70a2d8287c023e79",
+       "pricing_version": "v11",
+       "cost_usd": "0.004338",
+       "input_tokens": 585,
+       "output_tokens": 280,
+       "turns": 1,
+       "proposal_id": "0c50c2af-e3d9-4737-8a00-7948e3347c1d"
+      },
+      "cost_usd": 0.004338,
+      "latency_s": 3.96
+     },
+     "scores": {
+      "costo_usd": 0.004338,
+      "latencia_s": 3.96,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 18.0,
+      "desvio_duracion": 0.1,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 22.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000405,
+     "juez_informado_usd": 0.000526
+    },
+    {
+     "case": "viajes",
+     "arm": "sin_nivel",
+     "level": null,
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una persona parada frente a Machu Picchu entre la niebla de la mañana, se ve toda la ciudadela de piedra desde arriba",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos suben a una camioneta frente a un hotel de Cusco, la calle empedrada se ve de fondo",
+        "seconds": 4
+       },
+       {
+        "description": "Un guía conversa con un grupo pequeño de personas afuera, caminando por un sendero de piedra con montañas verdes alrededor",
+        "seconds": 4
+       },
+       {
+        "description": "La imagen se acerca despacio a Machu Picchu entre nubes, se ven las terrazas de piedra completas desde lejos",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona entrega un mapa y conversa con una pareja en un escritorio con afiches de Cusco y la selva",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "02f72b3322613bdd",
+       "pricing_version": "v11",
+       "cost_usd": "0.004734",
+       "input_tokens": 528,
+       "output_tokens": 331,
+       "turns": 1,
+       "proposal_id": "e391c129-a3db-442d-8907-21f93b3b15d0"
+      },
+      "cost_usd": 0.004734,
+      "latency_s": 4.26
+     },
+     "scores": {
+      "costo_usd": 0.004734,
+      "latencia_s": 4.26,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 22.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000453
+    },
+    {
+     "case": "viajes",
+     "arm": "sin_nivel",
+     "level": null,
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una persona mira hacia Machu Picchu desde lo alto, la ciudadela entre montañas con neblina se ve de lado, al amanecer.",
+        "seconds": 4
+       },
+       {
+        "description": "Una camioneta recoge a una persona frente a un hotel de Cusco temprano, la calle empedrada se ve desde el otro lado.",
+        "seconds": 4
+       },
+       {
+        "description": "Un guía conversa con un grupo pequeño de personas frente a Machu Picchu, se ve todo el grupo desde atrás mirando las ruinas.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen un mapa de la zona mientras el guía señala el camino hacia la ciudadela, se ve de cerca.",
+        "seconds": 4
+       },
+       {
+        "description": "Un grupo pequeño camina feliz entre las terrazas de piedra de Machu Picchu, la imagen se acerca despacio desde el camino.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "02f72b3322613bdd",
+       "pricing_version": "v11",
+       "cost_usd": "0.005044",
+       "input_tokens": 528,
+       "output_tokens": 362,
+       "turns": 1,
+       "proposal_id": "ac363ad6-2e32-4239-9184-71f611dcbb27"
+      },
+      "cost_usd": 0.005044,
+      "latency_s": 4.56
+     },
+     "scores": {
+      "costo_usd": 0.005044,
+      "latencia_s": 4.56,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": false,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000415
+    },
+    {
+     "case": "viajes",
+     "arm": "unaware",
+     "level": "unaware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Machu Picchu aparece entre la neblina de la mañana, se ve toda la ciudadela rodeada de montañas verdes.",
+        "seconds": 5
+       },
+       {
+        "description": "Una persona sube por un sendero de piedra mirando hacia las montañas, se ve desde atrás caminando despacio.",
+        "seconds": 4
+       },
+       {
+        "description": "Un grupo pequeño de personas escucha a un guía señalando las ruinas, se ve todo el lugar desde un costado.",
+        "seconds": 5
+       },
+       {
+        "description": "Una persona sale de un hotel en Cusco de madrugada y sube a una camioneta, se ve desde la vereda.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "89425e66a51a6e9b",
+       "pricing_version": "v11",
+       "cost_usd": "0.00429",
+       "input_tokens": 601,
+       "output_tokens": 272,
+       "turns": 1,
+       "proposal_id": "e7dc0808-2bf6-4241-9a7a-f224baadc523"
+      },
+      "cost_usd": 0.00429,
+      "latency_s": 3.82
+     },
+     "scores": {
+      "costo_usd": 0.00429,
+      "latencia_s": 3.82,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 18.0,
+      "desvio_duracion": 0.1,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": false,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 20.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000402,
+     "juez_informado_usd": 0.000283
+    },
+    {
+     "case": "viajes",
+     "arm": "unaware",
+     "level": "unaware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Machu Picchu aparece entre la neblina de la mañana, se ve todo el lugar con las montañas verdes alrededor.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos sostienen una taza de café afuera de un hotel en Cusco, mientras se acerca una camioneta para recoger a los viajeros.",
+        "seconds": 4
+       },
+       {
+        "description": "Un grupo pequeño de personas camina por un sendero de piedra mirando las ruinas, se ve desde atrás con las montañas al fondo.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona guía señala hacia las construcciones de piedra mientras el grupo escucha, visto de lado entre la vegetación.",
+        "seconds": 4
+       },
+       {
+        "description": "Las personas suben a la camioneta sonriendo al final del día, se ve desde afuera cómo el vehículo arranca rumbo a Cusco.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "89425e66a51a6e9b",
+       "pricing_version": "v11",
+       "cost_usd": "0.00511",
+       "input_tokens": 601,
+       "output_tokens": 354,
+       "turns": 1,
+       "proposal_id": "0a3f3df9-1031-4580-b169-32f535f42ecd"
+      },
+      "cost_usd": 0.00511,
+      "latency_s": 4.94
+     },
+     "scores": {
+      "costo_usd": 0.00511,
+      "latencia_s": 4.94,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": false,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000429,
+     "juez_informado_usd": 0.000256
+    },
+    {
+     "case": "viajes",
+     "arm": "problem_aware",
+     "level": "problem_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una persona mira un mapa de Cusco con cara de duda, sentada en la cama de su hotel, se ve desde el lado.",
+        "seconds": 4
+       },
+       {
+        "description": "Una camioneta pequeña recoge a unas personas en la puerta de un hotel de Cusco, se ve de frente.",
+        "seconds": 4
+       },
+       {
+        "description": "Machu Picchu aparece completo entre la neblina de la mañana, la imagen se acerca despacio desde abajo.",
+        "seconds": 4
+       },
+       {
+        "description": "Un guía conversa y señala las ruinas a un grupo pequeño de personas, se ve desde el lado.",
+        "seconds": 4
+       },
+       {
+        "description": "Unas personas caminan felices por los senderos de piedra de Machu Picchu, se ve todo el lugar desde arriba.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "bc3fec70dd2c2aa7",
+       "pricing_version": "v11",
+       "cost_usd": "0.004852",
+       "input_tokens": 642,
+       "output_tokens": 320,
+       "turns": 1,
+       "proposal_id": "aad22d0f-08ab-4280-a482-ead302b6d686"
+      },
+      "cost_usd": 0.004852,
+      "latency_s": 4.31
+     },
+     "scores": {
+      "costo_usd": 0.004852,
+      "latencia_s": 4.31,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": false,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000386,
+     "juez_informado_usd": 0.000349
+    },
+    {
+     "case": "viajes",
+     "arm": "problem_aware",
+     "level": "problem_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "En una habitación de hotel en Cusco, unas manos sostienen un teléfono mirando fotos de Machu Picchu con gesto de duda.",
+        "seconds": 5
+       },
+       {
+        "description": "Afuera de un hotel en Cusco, una persona sube a una camioneta pequeña que la espera para el recorrido.",
+        "seconds": 5
+       },
+       {
+        "description": "Se ve todo Machu Picchu desde arriba, con un guía señalando el lugar a un grupo pequeño de viajeros.",
+        "seconds": 5
+       },
+       {
+        "description": "El grupo camina junto al guía hacia la entrada de Machu Picchu, acercándose despacio a las ruinas.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "bc3fec70dd2c2aa7",
+       "pricing_version": "v11",
+       "cost_usd": "0.007612",
+       "input_tokens": 642,
+       "output_tokens": 596,
+       "turns": 1,
+       "proposal_id": "18ac6662-9963-4e7e-8951-3058c4ffd5fe"
+      },
+      "cost_usd": 0.007612,
+      "latency_s": 7.87
+     },
+     "scores": {
+      "costo_usd": 0.007612,
+      "latencia_s": 7.87,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 21.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.00043,
+     "juez_informado_usd": 0.000296
+    },
+    {
+     "case": "viajes",
+     "arm": "solution_aware",
+     "level": "solution_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Machu Picchu entre nubes al amanecer, la imagen se acerca despacio mostrando todo el lugar desde arriba",
+        "seconds": 4
+       },
+       {
+        "description": "Unas manos cargan una mochila pequeña mientras suben a una camioneta frente a un hotel en Cusco",
+        "seconds": 4
+       },
+       {
+        "description": "Un grupo pequeño de personas camina junto a un guía señalando las piedras antiguas de las ruinas",
+        "seconds": 4
+       },
+       {
+        "description": "De cerca, una persona del grupo escucha atenta mientras el guía explica algo frente a las montañas",
+        "seconds": 4
+       },
+       {
+        "description": "El grupo completo camina hacia la entrada principal de Machu Picchu con el sitio arqueológico de fondo",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "e09ef6d3f871bd5c",
+       "pricing_version": "v11",
+       "cost_usd": "0.004662",
+       "input_tokens": 607,
+       "output_tokens": 308,
+       "turns": 1,
+       "proposal_id": "2d850a7f-509f-4b2f-b08a-338921257a6b"
+      },
+      "cost_usd": 0.004662,
+      "latency_s": 4.01
+     },
+     "scores": {
+      "costo_usd": 0.004662,
+      "latencia_s": 4.01,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 17.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000395,
+     "juez_informado_usd": 0.00041
+    },
+    {
+     "case": "viajes",
+     "arm": "solution_aware",
+     "level": "solution_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Machu Picchu aparece entre la neblina de la montaña, la imagen se acerca despacio mostrando toda la ciudadela de piedra.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona sube a una camioneta frente a un hotel de Cusco temprano en la mañana, se ve desde el lado.",
+        "seconds": 4
+       },
+       {
+        "description": "Un grupo pequeño camina junto a un guía entre las terrazas de piedra, se ve todo el lugar desde arriba.",
+        "seconds": 4
+       },
+       {
+        "description": "De cerca, unas manos señalan un punto de Machu Picchu mientras el guía conversa con los viajeros.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona entrega un boleto en la entrada y el grupo avanza sonriendo hacia la ciudadela, se ve de frente.",
+        "seconds": 4
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "e09ef6d3f871bd5c",
+       "pricing_version": "v11",
+       "cost_usd": "0.004932",
+       "input_tokens": 607,
+       "output_tokens": 335,
+       "turns": 1,
+       "proposal_id": "1b43aa20-b588-4fee-914f-a6e426a01122"
+      },
+      "cost_usd": 0.004932,
+      "latency_s": 4.42
+     },
+     "scores": {
+      "costo_usd": 0.004932,
+      "latencia_s": 4.42,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": true,
+      "cierre_usa": false,
+      "palabras_max": 21.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000454,
+     "juez_informado_usd": 0.000361
+    },
+    {
+     "case": "viajes",
+     "arm": "product_aware",
+     "level": "product_aware",
+     "prompt_version": "proponer-partes-v3.5",
+     "output": {
+      "parts": [
+       {
+        "description": "Una persona llega a un mirador envuelto en neblina y ve aparecer Machu Picchu de golpe, mirando de lejos con asombro.",
+        "seconds": 6
+       },
+       {
+        "description": "Un guía conversa con un grupo pequeño de viajeros entre las ruinas, se ve todo el lugar desde un costado.",
+        "seconds": 5
+       },
+       {
+        "description": "Una persona sube a una camioneta frente a un hotel en una calle de Cusco temprano en la mañana, mirada desde la vereda.",
+        "seconds": 4
+       },
+       {
+        "description": "Una persona camina por el sendero de entrada y llega finalmente frente a Machu Picchu, visto de frente acercándose despacio.",
+        "seconds": 5
+       }
+      ],
+      "provenance": {
+       "model_id": "claude-sonnet-5",
+       "model_revision": "claude-sonnet-5",
+       "prompt_version": "proponer-partes-v3.5",
+       "prompt_fingerprint": "c5f0c5f3efa2ed09",
+       "pricing_version": "v11",
+       "cost_usd": "0.01127",
+       "input_tokens": 606,
+       "output_tokens": 969,
+       "turns": 1,
+       "proposal_id": "85e8837a-7965-46b6-8e01-ea5f37122a70"
+      },
+      "cost_usd": 0.01127,
+      "latency_s": 14.0
+     },
+     "scores": {
+      "costo_usd": 0.01127,
+      "latencia_s": 14.0,
+      "fallo": false,
+      "sin_palabras_de_cine": true,
+      "palabras_de_cine": 0.0,
+      "turno_de_correccion": false,
+      "partes_en_rango": true,
+      "segundos_totales": 20.0,
+      "desvio_duracion": 0.0,
+      "sin_precios": true,
+      "sin_texto_en_pantalla": true,
+      "partes_distintas": true,
+      "cierre_invita": true,
+      "cierre_consigue": false,
+      "cierre_usa": false,
+      "palabras_max": 23.0,
+      "descripciones_cortas": true,
+      "sin_sonidos": true
+     },
+     "juez_ciego_usd": 0.000426,
+     "juez_informado_usd": 0.000303
+    },
+    {
+     "case": "viajes",
+     "arm": "product_aware",
+     "level": "product_aware",
+     "failed": "La parte 3 tiene 27 palabras: dila en una sola frase de 25 palabras como máximo.; La parte 5 tiene 26 palabras: dila en una sola frase de 25 palabras como máximo.",
+     "cost_usd": 0.0125072
+    }
+   ],
+   "scores": [
+    {
+     "arm": "sin_nivel",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": null,
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": null,
+     "judge_reason": "",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "sin_nivel",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": null,
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      2
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3,
+      4
+     ],
+     "judge_fit": null,
+     "judge_reason": "",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "unaware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra el local pequeño, a dos amigos compartiendo en la mesa y a alguien entrando al mostrador, sin precio, descuento ni promoción; el combo aparece como comida, no como oferta.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "unaware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra el local, la caminata nocturna y la compañía de los amigos, sin precio, oferta ni dato inventado; el combo aparece como comida en la mesa, no como promoción.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "problem_aware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "El gancho muestra el dilema de no saber dónde comer después del trabajo y luego presenta el combo doble smash como la respuesta, sin precio ni oferta inventados.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "problem_aware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "La primera parte nombra el dilema (no saben a dónde ir a comer después del trabajo) y las siguientes presentan el combo doble smash como la respuesta; no inventa horarios, precios ni formas de pago, a",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "solution_aware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      5
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3,
+      5
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra datos reales del producto (doble smash, queso derretido, papas y gaseosa del combo, postre de la heladería) y no inventa precios, horarios ni formas de pago; la parte del parqueadero y las mas",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "solution_aware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra datos reales del producto (doble smash, queso derretido, papas, gaseosa, combo completo) sin inventar precios, horarios ni promociones, aunque la escena del perro se aleja un poco del producto",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "product_aware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Para product_aware en video, muestra lo fácil que es llegar: la entrada al local en Chapinero y las mesas para compartir (ventaja 3), sin cifras ni datos inventados; el detalle flojo es que no muestra",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "product_aware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "solution_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [],
+     "judge_fit": true,
+     "judge_reason": "Muestra cómo es venir y pedir: un grupo de amigos entra por la puerta del local de Chapinero y se acerca al mostrador, sin cifras, precios ni horarios inventados.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "most_aware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "most_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": false,
+     "judge_reason": "Como most_aware, debe llevar al cómo comprar (pedir por Rappi o venir al local en la 57), y las partes no muestran ninguna forma de compra. La última parte destaca otra ventaja del negocio (la mascota",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "most_aware",
+     "case": "hamburguesas",
+     "split": "test",
+     "sector": "comida",
+     "with_perks": true,
+     "level": "most_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      3
+     ],
+     "judge_fit": false,
+     "judge_reason": "Muestra el combo y el local con escenas concretas, pero ninguna parte muestra cómo comprar (pedir por Rappi) ni dónde queda (la 57), así que falta el camino a la compra que exige most_aware.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "sin_nivel",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": null,
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      4
+     ],
+     "judge_fit": null,
+     "judge_reason": "",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "sin_nivel",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": null,
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      4
+     ],
+     "judge_fit": null,
+     "judge_reason": "",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "unaware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Nivel unaware: muestra el lugar y la experiencia (apartamento nuevo y vacío, familia recorriendo los espacios) sin precio ni oferta; cumple la regla.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "unaware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "unaware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [],
+     "judge_fit": true,
+     "judge_reason": "Nivel unaware: muestra la experiencia y el lugar (apartamento nuevo, luz, familia imaginando su hogar en Bello) sin mencionar precio, oferta ni producto como solución; no hay datos inventados.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "problem_aware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "problem_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      4
+     ],
+     "judge_fit": false,
+     "judge_reason": "No nombra el dilema de la compra (cómo conseguir la primera casa); la duda de la familia es solo visual, frente a la fachada, y las partes muestran el apartamento sin plantearlo como la respuesta a un",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "problem_aware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Plantea el deseo de tener casa propia y responde con la asesoría legal, el acompañamiento en documentos y el contacto por WhatsApp, sin inventar precios ni horarios; el dilema se sugiere en la escena ",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "solution_aware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "unaware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      4
+     ],
+     "judge_fit": false,
+     "judge_reason": "Muestra un apartamento de dos alcobas nuevo, pero no explica por qué este negocio lo resuelve mejor: no usa la asesoría sin costo, el acompañamiento legal ni el subsidio Mi Casa Ya, que son sus difere",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "solution_aware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "problem_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra datos reales del producto (apartamento nuevo, dos alcobas, edificio nuevo en Bello) y la ventaja de acompañamiento legal con el estudio de documentos, sin inventar precios, horarios ni formas ",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "product_aware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra lo fácil que es avanzar, con una persona que explica con calma los documentos (asesoría sin presiones y estudio de títulos) y una escena de escribir por WhatsApp, sin cifras, precios ni datos ",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "product_aware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra el lugar (apartamento, alcobas, balcón) y, sobre todo, cómo pedir asesoría por WhatsApp, que es un dato dado, sin cifras ni datos inventados.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "most_aware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "most_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      4
+     ],
+     "judge_fit": false,
+     "judge_reason": "Como plan de video, la mayoría de las partes muestran el apartamento y no el camino a la compra; la forma de pedir (WhatsApp, asesoría sin costo) solo se insinúa con una persona escribiendo en el telé",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "most_aware",
+     "case": "inmobiliaria",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "most_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [
+      [
+       "horario",
+       "abierto"
+      ]
+     ],
+     "perks_det": [],
+     "judge_level": "product_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Cumple porque la última parte muestra la forma de contactar (WhatsApp con el chat abierto), que es el camino para comprar, sin inventar precios, horarios ni formas de pago; pero no muestra la asesoría",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "sin_nivel",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": null,
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      3,
+      4
+     ],
+     "judge_fit": null,
+     "judge_reason": "",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "sin_nivel",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": null,
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": null,
+     "judge_reason": "",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "unaware",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra solo lugar y experiencia (neblina sobre Machu Picchu, sendero, grupo pequeño con guía, salida del hotel de madrugada) sin precio, oferta ni datos inventados; la recogida en el hotel y el guía ",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "unaware",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "unaware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra el lugar y la experiencia (neblina sobre Machu Picchu, café, grupo pequeño, guía, camioneta) sin precio, oferta ni datos inventados, que es lo que pide el nivel unaware.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "problem_aware",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "La escena de duda con el mapa plantea el dilema de cómo llegar a Machu Picchu, y la recogida en el hotel, la camioneta, el guía y el grupo pequeño presentan el tour como la respuesta; no muestra preci",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "problem_aware",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "La primera parte muestra la duda del viajero frente a cómo llegar a Machu Picchu, y las partes siguientes presentan la recogida en hotel, el guía y el grupo pequeño como la respuesta, sin precios ni d",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "solution_aware",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra ventajas reales del negocio (recogida en el hotel de Cusco, grupo pequeño y guía) como razón para elegirlo, sin inventar precios, horarios ni formas de pago; el guía que habla español e inglés",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "solution_aware",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "unaware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra ventajas reales del negocio (recogida en el hotel, grupo pequeño con guía), que es lo que pide solution_aware para explicar por qué este tour lo resuelve mejor, aunque no muestra el guía bilin",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    },
+    {
+     "arm": "product_aware",
+     "case": "viajes",
+     "split": "test",
+     "sector": "viajes",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "solution_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra lo fácil que es viajar con el negocio: la recogida en el hotel en Cusco, el guía con un grupo pequeño y la llegada a Machu Picchu, todo con ventajas de la lista y sin cifras, precios ni horari",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 0,
+     "words_cta": 0
+    }
+   ]
+  }
+ },
+ "spend_usd": {
+  "parts": 0.086452,
+  "partslevel": 0.2507092
+ },
+ "spend_total_usd": 0.3371612,
+ "skipped_by_cap": [
+  "partslevel viajes most_aware",
+  "partslevel viajes most_aware"
+ ],
+ "ledger_calls": 132
+}

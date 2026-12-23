@@ -63,6 +63,7 @@ from qualify_api.creative.draft_mode import (
     final_retryable,
 )
 from qualify_api.creative.pieces import TOP_LEVEL_PIECE, top_level_piece
+from qualify_api.planner.publishable import video_seconds_of
 
 logger = logging.getLogger(__name__)
 
@@ -186,13 +187,11 @@ def child_final_key(params: Mapping[str, Any] | None, object_key: str | None) ->
     return object_key
 
 
-def _final_seconds(params: Mapping[str, Any] | None) -> float | None:
+def final_seconds(params: Mapping[str, Any] | None) -> float | None:
+    """The length of a child's paid 1080p (`raw_final`), which Seedance answers as text."""
     block = draft_state(params) or {}
     raw = block.get("raw_final")
-    seconds = raw.get("duration_seconds") if isinstance(raw, Mapping) else None
-    if isinstance(seconds, int | float) and not isinstance(seconds, bool) and seconds > 0:
-        return float(seconds)
-    return None
+    return video_seconds_of(raw.get("duration_seconds") if isinstance(raw, Mapping) else None)
 
 
 @dataclass(frozen=True)

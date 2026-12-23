@@ -1,5 +1,8 @@
 # Claude Sonnet 5: rubro y etiquetas del asistente de identidad de marca y de la precarga del Alta
 
+> Desde el 2026-12-21 estos usos corren en [Claude Sonnet 5.6](claude-sonnet-5-6.md). Lo de abajo
+> describe lo que se midió con Sonnet 5.
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |

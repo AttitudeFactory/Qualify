@@ -45,8 +45,9 @@ usage() {
   exit "${1:-1}"
 }
 
+# Keepalives: `up` can be silent for ~5 min while a worker finishes a paid call (m-25382874).
 remote() {
-  ssh -o BatchMode=yes "$TARGET" "$@"
+  ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=6 "$TARGET" "$@"
 }
 
 # `compose_in <dir>`: the compose invocation for a release directory. The project name is

@@ -43,6 +43,7 @@ built by `content_generator` from its own helpers and handed in.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import reflex as rx
@@ -58,6 +59,7 @@ from . import clip_texts_vm, left_out_vm
 from . import editor_idea_vm as idea_vm
 from . import parts_start_vm as start_vm
 from .catalog_vm import BRAND_KIT_PATH
+from .creative_provider import public_voices
 from .creative_state import CreativeState
 from .parts_start_state import PartsStartState
 from .parts_start_view import parts_start_card
@@ -1934,7 +1936,13 @@ def _trim_why_id(action: str) -> str:
     return f"q-ai-trim-why-{action.replace('_', '-')}"
 
 
-def _trim_button(label: str, action: str, off: rx.Var, why_id: rx.Var | str) -> rx.Component:
+def _trim_button(
+    label: str,
+    action: str,
+    off: rx.Var,
+    why_id: rx.Var | str,
+    on_nudge: Callable[[str], Any],
+) -> rx.Component:
     """One of the created part's trim buttons: off with its reason (focusable,
     `aria-disabled`, the reason below it, linked with `aria-describedby`) — a press on it
     does nothing. Its name says which way it moves, for a screen reader."""
@@ -1944,7 +1952,7 @@ def _trim_button(label: str, action: str, off: rx.Var, why_id: rx.Var | str) -> 
         variant="soft",
         color_scheme="gray",
         class_name=rx.cond(off != "", "q-tl-actions__btn q-button-off", "q-tl-actions__btn"),
-        on_click=S.nudge_clip_ai_trim(action),
+        on_click=on_nudge(action),
         aria_label=ai_vm.TRIM_BUTTON_NAMES[action],
         aria_disabled=rx.cond(off != "", "true", "false"),
         aria_describedby=rx.cond(off != "", why_id, ""),
@@ -1972,6 +1980,7 @@ def _trim_row(
     value: rx.Var,
     left: tuple[str, str, rx.Var],
     right: tuple[str, str, rx.Var],
+    on_nudge: Callable[[str], Any],
 ) -> rx.Component:
     """«Correr  De 0:01 a 0:03  [← ½ s] [½ s →]» (the `_nudge_row` pattern of the timeline's
     panel): the value beside its two buttons, the group named for a screen reader, and under
@@ -1981,9 +1990,13 @@ def _trim_row(
         rx.el.div(
             rx.text(label, size="2", weight="bold"),
             rx.text(value, size="2", weight="medium", class_name="q-tl-panel__label q-nums"),
-            _trim_button(left[0], left[1], left[2], left_id),
+            _trim_button(left[0], left[1], left[2], left_id, on_nudge),
             _trim_button(
-                right[0], right[1], right[2], rx.cond(right[2] == left[2], left_id, right_id)
+                right[0],
+                right[1],
+                right[2],
+                rx.cond(right[2] == left[2], left_id, right_id),
+                on_nudge,
             ),
             class_name="q-tl-panel__row",
             role="group",
@@ -1997,12 +2010,18 @@ def _trim_row(
     )
 
 
-def _ai_trim() -> rx.Component:
+def _ai_trim(
+    trim: rx.Var | None = None, on_nudge: Callable[[str], Any] | None = None
+) -> rx.Component:
     """m-25205615 (D9, PR 2; T8, T10, T12): the panel of a part already created — «Qué parte
     del video usar» (where its stretch sits inside what was made; what is left out hatched),
     «Correr» (slide it, the only way on a phone), «Empieza» and «Termina» (½ s each) and that
-    trimming is free. The bars and the centre of the block do the same on the track."""
-    trim = S.clip_ai_trim_panel
+    trimming is free. The bars and the centre of the block do the same on the track.
+
+    `trim` / `on_nudge`: another screen's panel strings and button event (the detail of a
+    made Clip, m-25367033); by default the editor's own."""
+    trim = S.clip_ai_trim_panel if trim is None else trim
+    on_nudge = S.nudge_clip_ai_trim if on_nudge is None else on_nudge
     return rx.vstack(
         rx.text(trim["label"], size="2", weight="bold", as_="div"),
         rx.box(
@@ -2022,6 +2041,7 @@ def _ai_trim() -> rx.Component:
             trim["slide_value"],
             (ai_vm.SLIDE_BACK_LABEL, "slide_back", trim["slide_back_off"]),
             (ai_vm.SLIDE_FORWARD_LABEL, "slide_forward", trim["slide_forward_off"]),
+            on_nudge,
         ),
         _trim_row(
             "start",
@@ -2029,6 +2049,7 @@ def _ai_trim() -> rx.Component:
             trim["start_value"],
             (ai_vm.LESS_LABEL, "start_less", trim["start_less_off"]),
             (ai_vm.MORE_LABEL, "start_more", trim["start_more_off"]),
+            on_nudge,
         ),
         _trim_row(
             "end",
@@ -2036,6 +2057,7 @@ def _ai_trim() -> rx.Component:
             trim["end_value"],
             (ai_vm.LESS_LABEL, "end_less", trim["end_less_off"]),
             (ai_vm.MORE_LABEL, "end_more", trim["end_more_off"]),
+            on_nudge,
         ),
         rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
         rx.cond(trim["says"] != "", callout(trim["says"], "warn")),
@@ -2077,6 +2099,7 @@ def _ai_part() -> rx.Component:
 
 
 _AVATAR_FIT_ID = "q-avatar-script-fit"
+_AVATAR_LONG_ID = "q-avatar-script-long"
 _AVATAR_PROMPT_ID = "q-avatar-prompt"
 _AVATAR_STEP_WHY_ID = "q-avatar-step-why"
 
@@ -2188,10 +2211,55 @@ def _avatar_who(row: rx.Var) -> rx.Component:
     )
 
 
+def _avatar_voice(row: rx.Var) -> rx.Component:
+    """«Elige la voz»: the recommended one first (named), then the public voices of a woman
+    and of a man. Each avatar keeps its own."""
+    help_id = f"{avatar_vm.VOICE_FIELD_ID}-help"
+    return rx.vstack(
+        rx.el.label(
+            avatar_vm.VOICE_LABEL,
+            html_for=avatar_vm.VOICE_FIELD_ID,
+            class_name="rt-Text rt-r-size-2 rt-r-weight-bold",
+        ),
+        rx.select.root(
+            rx.select.trigger(
+                id=avatar_vm.VOICE_FIELD_ID,
+                width="100%",
+                height=T.TAP,
+                aria_describedby=help_id,
+            ),
+            rx.select.content(
+                rx.select.item(
+                    avatar_vm.recommended_voice_label(),
+                    value=avatar_vm.VOICE_PICK_DEFAULT,
+                    min_height=T.TAP,
+                ),
+                *(
+                    rx.select.group(
+                        rx.select.label(label),
+                        *(
+                            rx.select.item(voice["name"], value=voice["id"], min_height=T.TAP)
+                            for voice in voices
+                        ),
+                    )
+                    for label, voices in avatar_vm.voice_groups(public_voices())
+                ),
+            ),
+            value=row["voice"],
+            on_change=lambda value: S.set_clip_avatar_voice(row["id"], value),
+            size="3",
+        ),
+        rx.text(avatar_vm.VOICE_HELP, size="1", color=T.TEXT_MUTED, id=help_id),
+        spacing="1",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _avatar_panel() -> rx.Component:
     """m-25112921 (PR A): the chosen avatar's panel — what it says, how much fits in its
     seconds (its two bars on the track change them), the warning when the text lasts longer
-    (and «Crear» waits), who speaks, and «Se crea al tocar «Crear»»."""
+    (and «Crear» waits), its voice, who speaks, and «Se crea al tocar «Crear»»."""
     row = S.clip_avatar_chosen
     return rx.cond(
         row["id"] != "",
@@ -2218,14 +2286,18 @@ def _avatar_panel() -> rx.Component:
                     id=avatar_vm.SCRIPT_FIELD_ID,
                     width="100%",
                     min_height="5rem",
-                    aria_describedby=_AVATAR_FIT_ID,
+                    # past 30 s there is no fit line: the warning describes the field
+                    aria_describedby=rx.cond(row["fit"] != "", _AVATAR_FIT_ID, _AVATAR_LONG_ID),
                 ),
-                rx.text(row["fit"], size="1", color=T.TEXT_MUTED, id=_AVATAR_FIT_ID),
+                rx.cond(
+                    row["fit"] != "",
+                    rx.text(row["fit"], size="1", color=T.TEXT_MUTED, id=_AVATAR_FIT_ID),
+                ),
                 rx.cond(row["used"] != "", rx.text(row["used"], size="1", color=T.TEXT_MUTED)),
                 rx.cond(
                     row["long"] != "",
                     rx.vstack(
-                        callout(row["long"], "warn"),
+                        callout(row["long"], "warn", id=_AVATAR_LONG_ID),
                         rx.cond(
                             row["give"] != "",
                             rx.button(
@@ -2245,6 +2317,7 @@ def _avatar_panel() -> rx.Component:
                 width="100%",
                 align_items="start",
             ),
+            _avatar_voice(row),
             # 3 · Tiempo para que hable
             rx.vstack(
                 rx.text(avatar_vm.SECONDS_LABEL, size="2", weight="bold", as_="div"),
@@ -2266,7 +2339,7 @@ def _avatar_panel() -> rx.Component:
                     row["step_why"] != "",
                     rx.text(row["step_why"], size="1", id=_AVATAR_STEP_WHY_ID),
                 ),
-                rx.text(avatar_vm.SECONDS_HELP, size="1", color=T.TEXT_MUTED),
+                rx.text(row["help"], size="1", color=T.TEXT_MUTED),
                 rx.text(avatar_vm.BLOCK_NOTE, size="1", color=T.TEXT_MUTED),
                 rx.cond(row["quota"] != "", rx.text(row["quota"], size="1", color=T.TEXT_MUTED)),
                 spacing="1",

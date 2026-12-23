@@ -335,7 +335,11 @@ async def test_back_on_create_the_route_the_owner_had_open_stays_open(
     monkeypatch.setattr(creative_state_module, "brand_cta_patterns", lambda t, b: ())
     state = CreativeState()
 
-    await CreativeState.load_create.fn(state)
+    # one notice at a time only where the brand's visual system is on (m-25042557)
+    for switch, one in (("on", True), ("off", False), (str(UUID(int=9)), False)):
+        monkeypatch.setenv("QUALIFY_BRAND_STYLE", switch)
+        await CreativeState.load_create.fn(state)
+        assert state.one_notice is one
     first_visit = state.selected_route
     other = "generate" if first_visit != "generate" else "from_upload"
     state.selected_route = other  # the owner opened another route, then left

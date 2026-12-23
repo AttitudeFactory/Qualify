@@ -590,7 +590,13 @@ def twenty_ahead(brand: UUID) -> Iterator[tuple[UUID, ...]]:
                     model, id=uuid4(), tenant_id=tenant, brand_id=theirs, request_key=str(uuid4())
                 )
             )
-        _as_owner(tenant, "UPDATE creative_jobs SET queued_at = now() - interval '5 minutes'")
+        # by tenant: the owner role is a superuser here, so RLS does not narrow it
+        _as_owner(
+            tenant,
+            "UPDATE creative_jobs SET queued_at = now() - interval '5 minutes' "
+            "WHERE tenant_id = :t",
+            t=tenant,
+        )
     yield tenants
     for tenant in tenants:
         with tenant_session(tenant) as session:
@@ -753,9 +759,10 @@ def test_only_an_approved_cutout_counts(brand: UUID, status: str) -> None:
     approved = status == "approved"
     assert (samples.read_material(TENANT, brand).photos[0].cut is not None) is approved
     if approved:
-        one = _service().request_more(TENANT, brand, request_key=str(uuid4()), user_id=None)
+        one = _service().request_automatic(TENANT, brand)
         assert {p.media_id for p in one.inputs.photos.values()} == {str(media)}
         return
+    # not even to the owner: without a photo of an earlier round, one has to be chosen
     with pytest.raises(br.MissingMinimum) as refused:
         _service().request_more(TENANT, brand, request_key=str(uuid4()), user_id=None)
     assert refused.value.choose_photo

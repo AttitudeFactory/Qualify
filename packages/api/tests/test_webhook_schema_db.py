@@ -294,6 +294,32 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         ("qualify_webhook_worker", "whatsapp_flows", c, "SELECT")
         for c in ("spec", "spec_hash", "spec_version", "replaced_at", "phone_number_row_id")
     } | {
+        # 0211 (m-25379653): a live form is preferred to the fixed one.
+        ("qualify_webhook_worker", "whatsapp_flows", "endpoint_mode", "SELECT"),
+    } | {
+        # 0210 (m-25379649): the owner's form test, spent by the message with its code.
+        ("qualify_webhook_worker", "whatsapp_flow_tests", c, "SELECT")
+        for c in (
+            "phone_number_row_id",
+            "tenant_id",
+            "flow_id",
+            "code",
+            "expires_at",
+            "used_at",
+        )
+    } | {
+        ("qualify_webhook_worker", "whatsapp_flow_tests", c, "UPDATE")
+        for c in ("used_at", "thread_id")
+    } | {
+        # 0212 (m-25379655): Meta's alerts about a Flow's endpoint.
+        ("qualify_webhook_worker", "whatsapp_flow_alerts", c, "SELECT")
+        for c in (*_FLOW_ALERT_KEYS, "id", "threshold", "occurred_at", "operator_notified_at")
+    } | {
+        ("qualify_webhook_worker", "whatsapp_flow_alerts", c, "INSERT")
+        for c in (*_FLOW_ALERT_KEYS, "threshold", "value", "occurred_at")
+    } | {
+        ("qualify_webhook_worker", "whatsapp_flow_alerts", "operator_notified_at", "UPDATE"),
+    } | {
         ("qualify_webhook_worker", "whatsapp_opt_ins", c, "SELECT")
         for c in ("id", "tenant_id", "phone_e164", "revoked_at")
     } | {
@@ -364,6 +390,17 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
             "created_at",
         )
     }
+
+
+_FLOW_ALERT_KEYS = (
+    "tenant_id",
+    "flow_id",
+    "source_event_id",
+    "alert_type",
+    "active",
+    "public_key",
+    "severity",
+)
 
 
 def test_worker_column_grants_on_the_intake_are_exact(engines) -> None:

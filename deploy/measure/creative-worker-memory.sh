@@ -34,7 +34,7 @@ shift || true
 [[ "${1:-}" == "--" ]] && shift
 P=qualify-creative-memtest-$$
 NET="$P-net"
-LIMIT="${MEM_LIMIT:-$(awk '/^  creative-worker:/{f=1} f&&/mem_limit:/{print $2; exit}' \
+LIMIT="${MEM_LIMIT:-$(awk '/^services:/{s=1} s&&/^  creative-worker:/{f=1} f&&/mem_limit:/{print $2; exit}' \
   "$ROOT/deploy/docker-compose.prod.yml")}"
 PW=measure-only-password-0000   # throwaway database, never a real one
 JOIN_PARTS="${JOIN_PARTS:-6}"

@@ -32,7 +32,10 @@ def verify_signature(*, body: bytes, signature_header: str | None, app_secret: s
     signature" in its response, which would hand an attacker a free oracle for
     guessing the app secret.
     """
-    if signature_header is None or not signature_header.startswith(_SIGNATURE_PREFIX):
+    # An empty secret would accept a signature anyone can compute.
+    if not app_secret or signature_header is None:
+        return False
+    if not signature_header.startswith(_SIGNATURE_PREFIX):
         return False
     provided = signature_header[len(_SIGNATURE_PREFIX) :]
     expected = hmac.new(app_secret.encode("utf-8"), body, sha256).hexdigest()
