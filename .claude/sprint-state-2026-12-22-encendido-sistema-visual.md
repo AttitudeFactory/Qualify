@@ -688,3 +688,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - Pasa solo si: extremo alto < 0,15 (con 0 o 1 idea fallada solo por el estilo pasa; con 2 hacen falta 3 de hoy) y ninguna falla grave solo en el estilo. Sin desempates ni repeticiones.
 - **Espera las respuestas del fundador** («examen 15ba1f49 …»). Con las dos: `final.py --resultado`.
 - **Lector modelo: entregó las 53 filas**, guardadas en `para-el-modelo/lectura.csv` (solo lectura, sha256 `7e2e99a21458e991`). Las cuentas no se le dicen al fundador hasta que entregue las suyas; clave sin abrir.
+
+**18:52 · PR 1092 FUSIONADO** (`5af09bfd`, m-25397746), desplegando; no fusionar nada más hasta comprobarlo. Navegador a 375 px: pasa el uso normal (hoja `tardios/hoja.png`). El panel de stickers no se cierra mientras prepara: ya era así en producción, el PR no toca esa función. `just merge` corre desde hoy la comprobación de arquitectura (PR 1095). **PR 1094**: navegador en marcha a 320 px (`a9244efe25626b40e`, hoja `dato/`).
