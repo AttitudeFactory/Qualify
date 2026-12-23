@@ -84,7 +84,6 @@ import json
 import logging
 import re
 import time
-from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from decimal import Decimal
@@ -1044,6 +1043,8 @@ def _is_a_date(claim: str, text: str) -> bool:
 _NOT_READ = "not checked"
 _LEAVES_OUT = "it gives a day of the owner's: it goes only with all they wrote for the customer"
 _OFFER_ALONE = "it has an offer of the owner's: it goes only with what they wrote beside it"
+#: why a sentence of theirs goes out only until the rest is there
+_WAITS = frozenset({_LEAVES_OUT, _OFFER_ALONE})
 _WITHOUT_THE_REST = "the program puts a sentence of the owner's only with all the others"
 #: What `free_text_problems` calls an amount of money.
 _PRICES = frozenset({"currency", "price figure"})
@@ -1475,8 +1476,9 @@ def _in_their_words(
     text was refused (`refused`, by slot): of those that the piece does not have, the one with
     most words of that text that fits there and passes every rule beside the rest. Only when all
     that they typed for the customer is then in the piece (`Reading.keeps_back`), for what is out
-    may be a condition of it, and never an instruction about the photo. Without one the slot is
-    left out and the owner is told, as always. No model is asked."""
+    may be a condition of it, and never an instruction about the photo. Two that need each other are
+    put together, or none. Without one the slot is left out and the owner is told, as always. No
+    model is asked."""
     reading = rules.reading
     if reading is None or reading.unread:
         return
@@ -1496,7 +1498,9 @@ def _in_their_words(
             # every sentence is taken as a claim, as in `_saved_description`
             listed = {whole: [{"frase": part, "tipo": ""} for part in sentences_in(whole)]}
             beside = {**drawn, slot.path: whole}
-            if rules.slot(slot, whole) or _refused(answer.offer, beside, rules, listed | phrases):
+            alone = _refused(answer.offer, beside, rules, listed | phrases)
+            # what it waits for may be put in another slot: all of it is looked at in the end
+            if rules.slot(slot, whole) or not _WAITS.issuperset(sum(alone.values(), [])):
                 continue
             phrases.setdefault(whole, listed[whole])
             answer.texts = {**answer.texts, slot.path: whole}
@@ -1505,7 +1509,10 @@ def _in_their_words(
             break
     drawn = {**answer.texts, **answer.ribbons}
     drawn = {p: t for p, t in drawn.items() if t and p not in answer.problems}
-    if answer.ours and reading.keeps_back(strings_in({**answer.offer.server, **drawn})):
+    if answer.ours and (
+        reading.keeps_back(strings_in({**answer.offer.server, **drawn}))
+        or _refused(answer.offer, drawn, rules, phrases)
+    ):
         answer.texts, answer.problems, answer.ours = texts, problems, {}
 
 
@@ -2231,47 +2238,56 @@ def left_out(
     unsaid = reading.unsaid(strings_in(content))
     # sentences that others go with need the room of all of them
     told = [
-        (
-            i,
-            {**_told_of(g, part), "fits": len(" ".join(quoted)) <= room}
-            | ({"order": True} if g.order and is_in_doubt(part) else {})
-            | ({"for_us": True} if g.is_an_instruction(part) else {})
-            | ({"warning": True, **removed} if g.unplaced else {})
-            | ({"perhaps": True} if g.unplaced and part in g.perhaps else {}),
-        )
+        {**_told_of(g, part), "fits": len(" ".join(quoted)) <= room}
+        | ({"order": True} if g.order and is_in_doubt(part) else {})
+        | ({"for_us": True} if g.is_an_instruction(part) else {})
+        | ({"warning": True, **removed} if g.unplaced else {})
+        | ({"perhaps": True} if g.unplaced and part in g.perhaps else {})
         for i, quoted in unsaid.items()
         for g in [reading.groups[i]]
         for part in quoted
     ]
-    names = _clean_names(request)
-    offered = {i for i in unsaid if offers_in(reading.groups[i].text, names)}
-    beside = {(a, b) for a, b in reading.in_a_row(unsaid) if {a, b} & offered}
-    return _offers_together(told, beside, room)
+    return _offers_together(told, _beside_an_offer(reading, unsaid, _clean_names(request)), room)
+
+
+def _beside_an_offer(
+    reading: Reading, missing: Mapping[int, tuple[str, ...]], names: Iterable[str] = ()
+) -> set[tuple[str, str]]:
+    """Of what a piece leaves out (`Reading.unsaid`), each two sentences that go one right after
+    the other when one of them is an offer."""
+    offered = {i for i in missing if offers_in(reading.groups[i].text, names)}
+    return {
+        (missing[a][0], missing[b][0])
+        for a, b in reading.in_a_row(missing)
+        if {a, b} & offered and all(len(missing.get(i, ())) == 1 for i in (a, b))
+    }
 
 
 def _offers_together(
-    told: Sequence[tuple[int, dict[str, Any]]], beside: Collection[tuple[int, int]], room: int
+    told: Sequence[dict[str, Any]], beside: Collection[tuple[str, str]], room: int = -1
 ) -> list[dict[str, Any]]:
-    """The entries of what is left out (`told`, each with its group), with an offer and the sentence
-    that goes right before or after it (`beside`) in only one, in their order: the owner who reads
-    the offer reads its condition too."""
-    out: list[tuple[int, dict[str, Any]]] = []
-    many = Counter(i for i, _entry in told)
-    for i, entry in sorted(told, key=lambda one: one[0]):
-        plain = many[i] == 1 and entry.keys() == {"text", "fits"}
-        at = next((k for k, (j, _entry) in enumerate(out) if (j, i) in beside), None)
-        if plain and at is not None and many[out[at][0]] == 1 and out[at][1].keys() <= _TOGETHER:
-            before = out[at][1]
-            each = [*before.get("each", [before["text"]]), entry["text"]]
-            entry = told_together({}, each)
-            out[at] = i, {**entry, "fits": len(entry["text"]) <= room}
+    """The entries of what is left out, with an offer and the sentence that goes right before or
+    after it (`beside`) in only one, in their order: the owner who reads the offer reads its
+    condition too. `room`: the longest one that the image takes; none in today's design."""
+    plain = {e["text"]: e for e in told if e.keys() <= {"text", "fits", "todays"}}
+    then = {a: b for a, b in beside if a in plain and b in plain}
+    before = {b: a for a, b in then.items()}
+    out: list[dict[str, Any]] = []
+    done: set[str] = set()
+    for entry in told:
+        row = [entry["text"]] if entry["text"] in plain else []
+        if row and row[0] in done:
             continue
-        out.append((i, entry))
-    return [entry for _i, entry in out]
-
-
-#: what an entry that may be told with another one has
-_TOGETHER = frozenset({"text", "fits", "each"})
+        while row and (one := before.get(row[0])) and one not in row:
+            row.insert(0, one)
+        while row and (one := then.get(row[-1])) and one not in row:
+            row.append(one)
+        done |= set(row)
+        if len(row) > 1:
+            entry = told_together(plain[row[0]], row)
+            entry["fits"] = len(entry["text"]) <= room
+        out.append(entry)
+    return out
 
 
 def _told_of(group: Group, part: str) -> dict[str, Any]:
@@ -2346,7 +2362,14 @@ def warnings_unsaid(
     of_another = of_another or any(map(_gives_orders, words.alike))
     if of_another and not words.alike_unread:  # all were read: nothing tells which one it is
         unreadable["which"] = True
-    return [*found.values(), *([unreadable] if of_another or words.alike_unread else [])]
+    beside = {
+        pair
+        for reading in readings
+        if not reading.unread
+        for pair in _beside_an_offer(reading, reading.unsaid(printed))
+    }
+    told = _offers_together(list(found.values()), beside)
+    return [*told, *([unreadable] if of_another or words.alike_unread else [])]
 
 
 def product_warnings_left_out(

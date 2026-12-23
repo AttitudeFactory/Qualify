@@ -353,13 +353,13 @@ def test_all_of_them_one_by_one_and_none_that_is_not_for_a_customer(monkeypatch)
         "Ponle": "app",
         "El proveedor": "privado",
     }
-    topic = "Hoy hay sopa. Los lunes la copa va gratis. Ponle fondo azul. El proveedor nos falló."
+    topic = "Hoy hay sopa. Los lunes hay caldo de pollo. Ponle fondo azul. El proveedor nos falló."
     outcome = _lost(monkeypatch, topic, _by(kinds))
     said = [entry["text"] for entry in outcome.media[0].params[LEFT_OUT_PARAM]]
-    assert said == ["Hoy hay sopa.", "Los lunes la copa va gratis."]
+    assert said == ["Hoy hay sopa.", "Los lunes hay caldo de pollo."]
     [note] = _notes(outcome)
     assert "No pusimos en la imagen 2 frases que escribiste. La primera: «Los lunes" in note
-    [note] = _notes(outcome, "Los lunes la copa va gratis.")
+    [note] = _notes(outcome, "Los lunes hay caldo de pollo.")
     assert "«Hoy hay sopa»" in note
     assert _notes(outcome, " ".join(said)) == ()
 

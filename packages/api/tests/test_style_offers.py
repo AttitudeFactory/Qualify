@@ -26,7 +26,7 @@ from qualify_api.creative.image_pipeline.style_units import is_told, not_told
 
 from .test_image_style_run import no_generation, on  # noqa: F401 - autouse
 from .test_style_layer import _run
-from .test_style_lost_sentences import _all, _by, _written
+from .test_style_lost_sentences import _all, _by, _lost, _notes, _written
 from .test_style_units import _idea
 
 OFFER = "Descuento del 20 % en tortas."
@@ -202,6 +202,73 @@ def test_a_long_offer_is_quoted_with_its_condition() -> None:
         note, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
     )
     assert "toca «Revisar y aprobar» y agrégalas juntas al texto de la publicación" in crear
+
+
+TWO = ("Con reserva previa.", "La segunda copa va por la casa.")
+
+
+def _both_refused(topic: str, text: str, note: str) -> tuple[Any, list[str]]:
+    request, answer = _idea(topic, "Un rato|para ti", text, idea__note=note)
+    result, _client = _run(request, answer, answer, labels=_all("cliente"))
+    left = left_out(request, result.recipe, result.content, result.labels) if result.recipe else []
+    return result, [str(one["text"]) for one in left]
+
+
+@pytest.mark.parametrize("in_order", [True, False])
+@pytest.mark.parametrize("note_first", [True, False])
+def test_two_that_wait_for_each_other_are_put_together(in_order: bool, note_first: bool) -> None:
+    offer = TWO[1] if note_first else "La copa va por la casa."  # the note takes 30 characters
+    said = (TWO[0], offer)
+    reworded = ("Haz tu reserva previa en Marte.", "La copa va por la casa en Marte.")
+    text, note = reworded[::-1] if note_first else reworded
+    result, told = _both_refused(" ".join(said if in_order else said[::-1]), text, note)
+    slots = ("idea.note", "idea.text") if note_first else ("idea.text", "idea.note")
+    assert tuple(result.written.get(slot) for slot in slots) == said, result.why_dropped
+    assert told == [] and sorted(result.program_words) == ["idea.note", "idea.text"]
+
+
+def test_when_one_of_the_two_cannot_none_is_put() -> None:
+    long = f"Con reserva previa {'muy ' * 60}temprana."
+    result, told = _both_refused(
+        f"{long} {TWO[1]}", "Haz tu reserva previa en Marte.", "La segunda copa en Marte."
+    )
+    assert not result.program_words and "copa" not in str(result.written)
+    assert told == [f"{long} {TWO[1]}"]
+    # nor when only one of them was said in other words
+    result, told = _both_refused(" ".join(TWO), "La segunda copa en Marte.", "")
+    assert not result.program_words and told == [" ".join(TWO)]
+
+
+@pytest.mark.parametrize("condition", CONDITIONS)
+@pytest.mark.parametrize("before", [True, False])
+def test_todays_design_tells_them_together_too(
+    monkeypatch: pytest.MonkeyPatch, condition: str, before: bool
+) -> None:
+    topic = f"{condition} {OFFER}" if before else f"{OFFER} {condition}"
+    outcome = _lost(monkeypatch, topic, _all("cliente"))
+    step = "completo al texto de la publicación con «Editar texto»."
+    assert _notes(outcome) == (
+        f"No pusimos en la imagen esto que escribiste: «{topic.removesuffix('.')}». Va junto: una "
+        f"sola parte podría confundir. Si es para tus clientes, agrégalo {step}",
+    )
+    [left] = _notes(outcome, OFFER)  # they added only the offer
+    assert f"«{condition.removesuffix('.')}»" in left and "20 %" not in left
+    assert _notes(outcome, topic) == ()
+
+
+def test_todays_design_with_a_third_sentence(monkeypatch: pytest.MonkeyPatch) -> None:
+    outcome = _lost(monkeypatch, f"{OFFER} Pagando en efectivo. {SOUP}", _all("cliente"))
+    assert _notes(outcome) == (
+        "No pusimos en la imagen 3 frases que escribiste. Estas van juntas: «Descuento del 20 % en "
+        "tortas. Pagando en efectivo». Una sola podría confundir. Cuando las agregues, verás la "
+        "siguiente. Si son para tus clientes, agrégalas juntas al texto de la publicación con "
+        "«Editar texto».",
+    )
+
+
+def test_the_same_sentence_twice_has_an_end() -> None:
+    _result, told, _left = _piece(f"{OFFER} Para socios. {OFFER}", "Ven a vernos.")
+    assert OFFER in " ".join(told) and "Para socios." in " ".join(told)
 
 
 def test_what_an_offer_is() -> None:
