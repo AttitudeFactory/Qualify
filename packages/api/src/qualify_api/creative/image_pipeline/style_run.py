@@ -93,16 +93,20 @@ from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePr
 from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
+    NOT_BESIDE_A_WARNING,
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
     StyleLayerResult,
     carried_warnings,
+    changed_in,
     data_behind,
     drawable_document,
     fitting,
     leaves_out_a_warning,
+    left_for_a_warning,
     left_out,
     offers,
+    product_warnings_left_out,
     refilled,
     still_stands,
     without_a_warning,
@@ -1070,7 +1074,17 @@ def _params(
     written = {p: t for p, t in texts["written"].items() if p not in no_room}
     recipe, labels = texts["recipe"], texts.get("labels")
     warnings = carried_warnings(plan.request, recipe, written, labels)
-    missing = left_out(plan.request, recipe, layer.spec["content"], labels, no_room)
+    content = layer.spec["content"]
+    missing = left_out(plan.request, recipe, content, labels, no_room)
+    dropped = {
+        **(texts.get("dropped") or {}),
+        **dict.fromkeys(changed_in(written, content), NOT_BESIDE_A_WARNING),
+        **no_room,
+    }
+    missing += [
+        {"text": text, "fits": False, "product": True, "removed": left_for_a_warning(dropped)}
+        for text in product_warnings_left_out(plan.request, content, labels)
+    ]
     return {
         "printed": {"title": True, "price": bool(price and price.label)},
         "composer": compose_run.STYLE_COMPOSE_PIPELINE,
@@ -1088,7 +1102,7 @@ def _params(
         "layer_safe_title": texts["safe_title"],
         "layer_check_failed": texts["check_failed"],
         # why each text that was left out was: it broke a rule, repeated, or had no room
-        "layer_dropped": {**(texts.get("dropped") or {}), **no_room},
+        "layer_dropped": dropped,
         "base_sha256": result["base_sha256"],
         **(price.provenance() if price else {}),
         **({WARNINGS_PARAM: warnings} if warnings else {}),

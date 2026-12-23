@@ -518,6 +518,13 @@ class Reading:
         told = self._told(texts)
         return any(g.warns and _same(g.text) not in told for g in self.groups)
 
+    def product_warnings_missing(self, texts: Iterable[str]) -> list[str]:
+        """The sentences of each warning of the product that are not whole in one of `texts`, each
+        once: the owner did not type them for this piece, so `unsaid` has none of them."""
+        texts = list(texts)
+        parts = (part for g in self.groups if g.warns and not g.typed for part in g.parts)
+        return [part for part in dict.fromkeys(parts) if not says_whole(part, texts)]
+
     @property
     def warns_of_the_product(self) -> bool:
         return any(g.warns and not g.typed for g in self.groups)

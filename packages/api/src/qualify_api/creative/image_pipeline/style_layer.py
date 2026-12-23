@@ -224,11 +224,12 @@ _SAFE_TITLES = {
 #: The only texts of ours that a piece may have when it does not print a warning of the product or
 #: of the owner (m-25042550): no model is believed there, since «Regálaselo a tu bebé» looks like an
 #: invitation. They name no person, age, use, moment, amount nor result. The first that fits is
-#: written: with a WhatsApp number connected, or answering the publication itself.
+#: written: with a WhatsApp number connected, or answering the publication itself. The first one
+#: serves a business that says «tú», «vos» or «usted».
 NEUTRAL_WHATSAPP = (
+    "Consultas por WhatsApp",
     "Escríbenos por WhatsApp",
     "Pregúntanos por WhatsApp",
-    "Haz tu pedido por WhatsApp",
 )
 NEUTRAL = ("Escríbenos", "Pregúntanos")
 #: why a text is not on a piece like that, in its provenance
@@ -1466,7 +1467,10 @@ def _beside_no_warning(
         if value:
             kept[path] = value
     out = [slots[path] for path in drawn if path not in kept]
-    if phrases is not None and (free := {s.path for s in out if s.kind is SlotKind.BODY}):
+    # an invitation of the list leaves its place to the warning too
+    body = {p for p in drawn if slots[p].kind is SlotKind.BODY}
+    free = {p for p in body if not reading.copied_in(_joined(slots[p], drawn[p]))}
+    if phrases is not None and free:
         texts = {p: None if p in free else drawn.get(p) for p in slots}
         with_it = {p: value for p, value in texts.items() if value}
         with_it |= _warnings_at(offer, texts, rules, phrases)
@@ -1720,6 +1724,25 @@ def left_out(
         for quoted in reading.unsaid(strings_in(content)).values()
         for part in quoted
     ]
+
+
+def product_warnings_left_out(
+    request: StyleLayerRequest, content: Mapping[str, Any], labels: Mapping[str, Any] | None = None
+) -> list[str]:
+    """The sentences of the product's warnings that the drawn `content` does not have whole."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    reading = _rules_with(request, system, labels).reading
+    return reading.product_warnings_missing(strings_in(content)) if reading else []
+
+
+def left_for_a_warning(dropped: Mapping[str, str]) -> bool:
+    """Whether some text is not on the piece because a warning of the product is not either."""
+    return any(why == NOT_BESIDE_A_WARNING or WARNED[:100] in why for why in dropped.values())
+
+
+def changed_in(written: Mapping[str, Any], content: Mapping[str, Any]) -> list[str]:
+    """The slots of `written` that the drawn `content` does not say as they were written."""
+    return [p for p, v in written.items() if _at(content, p) != _at(content_of({p: v}), p)]
 
 
 def strings_in(content: Any) -> list[str]:
@@ -2069,11 +2092,14 @@ __all__ = [
     "Offer",
     "StyleLayerRequest",
     "StyleLayerResult",
+    "changed_in",
     "drawable_document",
     "leaves_out_a_warning",
+    "left_for_a_warning",
     "left_out",
     "offers",
     "price_value",
+    "product_warnings_left_out",
     "still_stands",
     "style_tool",
     "without_a_warning",

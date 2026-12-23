@@ -19,7 +19,8 @@ STYLE_FALLBACK_PARAM = "brand_style_fallback"
 #: Only «Cambiar textos» reads it: it goes to no model.
 WARNINGS_PARAM = "layer_warnings"
 #: `image_assets.params`: what the owner typed that a styled piece does not say, and whether it has
-#: room in the design (`style_layer.left_out`).
+#: room in the design (`style_layer.left_out`). Also, with `product`, each warning of the product
+#: that is not there, and whether other texts were `removed` because of it (m-25042550).
 LEFT_OUT_PARAM = "layer_left_out"
 #: The most characters of it that the notice quotes.
 QUOTE_MAX = 60
@@ -172,9 +173,9 @@ def caption_texts(payload: Mapping[str, Any] | None) -> tuple[str, ...]:
 
 
 def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
-    """What the owner typed for the piece and neither its images nor its text (`caption`) say; ""
-    when all of it is there. A piece without the brand's style has its own notice, and only that
-    one."""
+    """What neither the piece's images nor its text (`caption`) say of the product's warning and
+    of what the owner typed for it, in one notice; "" when all of it is there. A piece without the
+    brand's style has its own notice, and only that one."""
     media = list(media)
     if style_notice(media):
         return ""
@@ -185,6 +186,31 @@ def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
         for entry in (item.params or {}).get(LEFT_OUT_PARAM) or ()
         if not says_whole(entry["text"], caption)  # they already added it there
     ]
+    warnings = [entry for entry in missing if entry.get("product")]
+    typed = [entry for entry in missing if not entry.get("product")]
+    return " ".join(filter(None, (_product_warning(warnings), _typed_left_out(typed))))
+
+
+#: What the owner can do about it, and the same where only `review` leads to those buttons.
+_WARNING_STEP = (
+    "Agrégala con «Editar texto», o acórtala en Galería y pide otra versión.",
+    "Toca «{review}»: ahí puedes agregarla con «Editar texto» o, si la acortas en Galería, pedir "
+    "otra versión.",
+)
+
+
+def _product_warning(missing: list[Mapping[str, Any]]) -> str:
+    """The first warning of the product that is nowhere: once it is added, the next one."""
+    if not missing:
+        return ""
+    removed = "Por eso quitamos otras frases. " if missing[0].get("removed") else ""
+    return (
+        f"La advertencia de tu producto no cabe en esta imagen: «{_quote(missing[0]['text'])}». "
+        f"{removed}{_WARNING_STEP[0]}"
+    )
+
+
+def _typed_left_out(missing: list[Mapping[str, Any]]) -> str:
     if not missing:
         return ""
     many = len(missing) > 1
@@ -233,7 +259,9 @@ def before_the_review(notice: str, review: str, another: str, button: str, pendi
     """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
     names. `another` and `button`: the card of that screen that asks for another version and its
     button; `pending`: the list where the publication waits."""
-    if notice.startswith("En este diseño no caben"):  # several: the owner adds them
+    there, here = _WARNING_STEP
+    notice = notice.replace(there, here.format(review=review))
+    if "En este diseño no caben todas las frases que escribiste. Falta" in notice:  # they add them
         notice = notice.replace(
             "Si es para tus clientes, agrégalo", "Si son para tus clientes, agrégalas"
         )

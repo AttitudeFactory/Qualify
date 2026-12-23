@@ -130,7 +130,7 @@ def test_the_invitation_names_only_a_channel_the_business_has(contact: str | Non
     request = replace(request, base=replace(request.base, facts=facts))
     result, _ = _run(request, piece, labels=_says(No=WARNS))
     said = result.content["product"]["description"]
-    assert said == ("Escríbenos por WhatsApp" if contact else "Escríbenos")
+    assert said == ("Consultas por WhatsApp" if contact else "Escríbenos")
     assert result.why_dropped["product.description"] == style_layer.NOT_BESIDE_A_WARNING
     assert "product.description" not in result.texts  # the model did not write it
     assert style_layer.still_stands(
@@ -244,7 +244,7 @@ def _scene(monkeypatch, *answers: Any, described: str = TOLD) -> Scene:
 
 
 def _hero_with(**over: Any) -> Any:
-    piece = _hero(product__description="", ticker=["Pasa a verla"], **over)
+    piece = _hero(product__description="", **{"ticker": ["Pasa a verla"], **over})
     return _response(copy.deepcopy({**piece, "product__stamp": {"grande": "", "chico": ""}}))
 
 
@@ -263,7 +263,43 @@ def test_a_warning_with_no_room_in_the_drawing_leaves_only_the_list(monkeypatch)
     assert len(scene.claude.requests) == 1
     assert content["ticker"] == ["Escríbenos"]
     assert "Pasa a verla" not in json.dumps(content, ensure_ascii=False)
+    params = outcome.media[0].params
+    assert params["layer_left_out"] == [
+        {"text": SHORT, "fits": False, "product": True, "removed": True}
+    ]
+    assert params["layer_dropped"]["ticker"] == style_layer.NOT_BESIDE_A_WARNING
     assert SHORT not in json.dumps(content, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("ribbon", [["Pasa a verla"], ["Escríbenos"]])
+def test_the_piece_keeps_the_product_s_warning_that_it_does_not_have(
+    monkeypatch, ribbon: list[str]
+) -> None:
+    """`removed` only when some text went because of it."""
+    warning, name = _long(SHORT), {"linea_1": "Silla Nogal", "linea_2": ""}
+    scene = _scene(
+        monkeypatch,
+        _hero_with(ticker=ribbon, product__title=name),
+        described=f"Asiento ancho. {warning}",
+    )
+    params = scene.make().media[0].params
+    [entry] = params["layer_left_out"]
+    assert entry == {
+        "text": warning,
+        "fits": False,
+        "product": True,
+        "removed": ribbon != ["Escríbenos"],
+    }
+    assert "layer_left_out" not in _scene(monkeypatch, _hero_with()).make().media[0].params
+
+
+def test_a_warning_takes_the_place_of_an_invitation_too() -> None:
+    """So the notice is true: it is only told of one that does not fit."""
+    whole = SOLD["Loción Nube"][1]
+    request, piece = _piece("Loción Nube", whole, "4:5", "description", "Escríbenos")
+    result, _ = _run(request, piece, labels=_says(usar=WARNS))
+    assert whole in result.content["product"]["description"]
+    assert not style_layer.product_warnings_left_out(request, result.content, result.labels)
 
 
 def test_a_piece_with_its_warning_is_drawn_as_it_was(monkeypatch) -> None:

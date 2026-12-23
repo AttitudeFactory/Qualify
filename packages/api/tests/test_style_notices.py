@@ -320,6 +320,77 @@ def test_the_planner_drops_it_once_said_or_published() -> None:
     assert _style_note(draft, images, published=True) == ""
 
 
+# -- the warning of the product, that the owner did not type (m-25042550) ----------------------
+
+WARNING = "No usar en menores de 2 años."
+TOLD = (
+    "La advertencia de tu producto no cabe en esta imagen: «No usar en menores de 2 años». Por eso "
+    "quitamos otras frases. Agrégala con «Editar texto», o acórtala en Galería y pide otra versión."
+)
+
+
+def _warning(
+    *texts: str, removed: bool = True, typed: tuple[tuple[str, bool], ...] = ()
+) -> dict[str, Any]:
+    entries = [{"text": t, "fits": False, "product": True, "removed": removed} for t in texts]
+    return {"layer_left_out": [*_left(*typed)["layer_left_out"], *entries]}
+
+
+def test_the_owner_reads_that_the_product_s_warning_is_missing() -> None:
+    assert _detail(_warning(WARNING)).note == TOLD
+    plain = _detail(_warning(WARNING, removed=False)).note
+    assert plain == TOLD.replace("Por eso quitamos otras frases. ", "")
+    long = _detail(_warning(f"{WARNING[:-1]}, {'como dice la etiqueta, ' * 5}nunca.")).note
+    assert "«No usar en menores de 2 años, como dice la etiqueta, como…»" in long
+
+
+def test_it_is_one_notice_with_what_the_owner_typed() -> None:
+    """And their phrases are counted without it."""
+    typed = (("Los martes hay 2x1.", True),)
+    note = _detail(_warning(WARNING, typed=typed)).note
+    assert note == f"{TOLD} {_detail(_left(*typed)).note}"
+    assert "esto que escribiste" in note
+
+
+def test_it_goes_when_the_text_of_the_publication_says_it_or_it_is_out() -> None:
+    media = _warning(WARNING, "Lleva maní.")
+    said = SimpleNamespace(id=1, copy={"caption": "x"}, edited_copy={"caption": f"Hola. {WARNING}"})
+    note = _detail(media, variants=(said,), selected_variant_id=1).note
+    assert "«Lleva maní»" in note and "menores" not in note  # and then the next one
+    both = SimpleNamespace(id=1, copy={"caption": f"{WARNING} Lleva maní."}, edited_copy=None)
+    assert _detail(media, variants=(both,), selected_variant_id=1).note == ""
+    half = SimpleNamespace(id=1, copy={"caption": "No usar en menores"}, edited_copy=None)
+    assert _detail(_warning(WARNING), variants=(half,), selected_variant_id=1).note == TOLD
+    assert _detail(media, published=True).note == ""
+    assert _detail(_params(style_run.NO_RECIPE), media).note == ""
+
+
+def test_it_goes_when_the_image_says_it() -> None:
+    from qualify_api.creative.image_pipeline.style_layer import still_missing
+
+    entries = _warning(WARNING)["layer_left_out"]
+    assert still_missing(entries, {"product": {"description": "Otra cosa"}}) == entries
+    assert still_missing(entries, {"product": {"description": f"Es de avena. {WARNING}"}}) == []
+
+
+def test_on_crear_it_names_first_the_button_that_leads_to_the_others() -> None:
+    step = (
+        "Toca «Revisar y aprobar»: ahí puedes agregarla con «Editar texto» o, si la acortas en "
+        "Galería, pedir otra versión."
+    )
+    alone = _before(TOLD)
+    assert alone.endswith(f"Por eso quitamos otras frases. {step}")
+    typed = (("Solo adultos.", False), ("Abrimos hoy.", True))
+    both = _before(_detail(_warning(WARNING, typed=typed)).note)
+    assert both == f"{alone} {_before(_detail(_left(*typed)).note)}"
+
+
+def test_a_product_s_description_is_edited_in_galeria() -> None:
+    root = Path(__file__).resolve().parents[3] / "Qualify"
+    page = (root / "catalog_page.py").read_text(encoding="utf-8")
+    assert '"Galería",' in page and '"Descripción",' in page
+
+
 def _before(notice: str) -> str:
     return notices.before_the_review(
         notice, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"

@@ -516,12 +516,15 @@ lo que sigue es *(nuestro)*.
   pagado, el revisor llamó «invitación» a 9 de 12 afirmaciones junto a un producto con advertencia, y 6
   se habrían impreso («Regálaselo a tu bebé»). Si la pieza no lleva enteras las advertencias del
   producto y del dueño, solo puede decir el nombre del producto, su precio, frases del dueño enteras y
-  una lista cerrada en el código: con WhatsApp conectado, «Escríbenos por WhatsApp», «Pregúntanos por
-  WhatsApp» y «Haz tu pedido por WhatsApp»; siempre, «Escríbenos» y «Pregúntanos». La cinta propia del
-  estilo tampoco se cree. Si en el lugar de lo que sale cabe la advertencia, va ella. No se paga otro
+  una lista cerrada en el código: con WhatsApp conectado, «Consultas por WhatsApp» (sirve para tú, vos
+  y usted), «Escríbenos por WhatsApp» y «Pregúntanos por WhatsApp»; siempre, «Escríbenos» y
+  «Pregúntanos». La cinta propia del estilo tampoco se cree. Si en el lugar de lo que sale cabe la advertencia, va ella. No se paga otro
   intento: sin un título posible, la pieza usa `warning_left_out` y su aviso. Se mira de nuevo al
   dibujar, por si la advertencia no cupo o los textos ya estaban guardados (`_beside_no_warning`). Lo
-  que el dueño cambia a mano en su pieza sigue siendo suyo.
+  que el dueño cambia a mano en su pieza sigue siendo suyo. Si la que falta es la del producto y la pieza
+  conserva el estilo, el aviso de lo que quedó por fuera la cita y dice si por ella salieron otras
+  frases (`layer_left_out`, entradas con `product`); se va cuando la imagen o el texto de la
+  publicación la dicen entera, o al publicar.
 - **Un salto de línea del dueño se escribe** (m-25042550). «una linterna⏎repelente» es «una linterna,
   repelente»; tras dos puntos, coma o cierre, solo un espacio; entre dos frases, o después de una línea
   que niega, un punto. Una línea que solo estaba partida («tortas para⏎cumpleaños») sigue igual. Cambia
