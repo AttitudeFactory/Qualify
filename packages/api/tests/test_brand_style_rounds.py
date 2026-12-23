@@ -1398,10 +1398,10 @@ def test_a_name_that_fails_is_changed_and_the_style_stays(world: World, found: b
     assert [a.n for a in done.accepted] == [1, 2, 3, 4] and not done.discarded
     # taken from the proposal, and four alike are still called four different things
     assert names_of(world) == [
+        "Noche azul",
+        "Azul moderno",
+        "Azul con rayos",
         "Azul oscuro y amarillo",
-        "Azul oscuro con rayos",
-        "Azul oscuro con círculo",
-        "Azul oscuro y amarillo con rayos",
     ]
     assert done.cost_usd == CALL_USD + 4 * CHECK_USD and len(world.claude.calls) == 1
 
@@ -1411,7 +1411,7 @@ def test_a_name_nobody_could_check_is_changed(world: World) -> None:
     world.checker.errors = [ApiError(500)]
     world.ask()
     assert world.work().status == "ready"
-    assert names_of(world) == ["Azul oscuro y amarillo"]
+    assert names_of(world) == ["Noche azul"]
 
 
 NOT_NAMES = [None, "", "Un nombre mucho más largo de lo que cabe aquí", "Pan de queso", "El Trigal"]
@@ -1421,20 +1421,20 @@ NOT_NAMES = [None, "", "Un nombre mucho más largo de lo que cabe aquí", "Pan d
 def test_a_name_that_is_not_one_is_changed(world: World, name: str | None) -> None:
     world.claude.answer = [proposal(1, name=name)]
     world.ask()
-    assert world.work().status == "ready" and names_of(world) == ["Azul oscuro y amarillo"]
+    assert world.work().status == "ready" and names_of(world) == ["Noche azul"]
 
 
 def test_two_styles_of_a_round_are_never_called_the_same(world: World) -> None:
-    world.material = replace(world.material, seen=[{"nombre": "Azul oscuro con rayos"}])
+    world.material = replace(world.material, seen=[{"nombre": "Azul moderno"}])
     names = ["Noche azul", "noche azul", "Azul oscuro y amarillo", "Quince mil"]
     world.claude.answer = [proposal(n, name=name) for n, name in enumerate(names, 1)]
     world.ask()
     world.work()
     assert names_of(world) == [
         "Noche azul",
-        "Azul oscuro y amarillo con rayos",  # not the name of the third one, nor one already shown
+        "Azul oscuro con rayos",  # not the name of the first one, nor one already shown
         "Azul oscuro y amarillo",
-        "Azul oscuro y azul con círculo",
+        "Azul oscuro y amarillo con rayos",
     ]
 
 
@@ -1447,7 +1447,7 @@ def test_a_retry_gives_the_same_name(world: World) -> None:
     first = names_of(world)
     world.repo.rounds[one.id] = replace(world.repo.rounds[one.id], accepted=())
     world.draw(job, task)  # again from the first one
-    assert names_of(world)[1:] == [*first, "Azul oscuro con rayos"]
+    assert names_of(world)[1:] == [*first, "Azul moderno"]
 
 
 def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World) -> None:
@@ -1813,6 +1813,17 @@ def test_a_round_that_is_already_varied_keeps_what_it_chose(world: World) -> Non
     world.ask()
     world.work()
     assert [tuple(r.split(".")[1] for r in made) for made in compositions(world)] == chosen
+
+
+def test_the_fourth_repeats_the_composition_of_the_one_it_looks_least_like(world: World) -> None:
+    script = {**FACE, "family": "Pacifico", "weight": 400, "uppercase": False}
+    first = proposal(1, typography__display=script)
+    other = proposal(4, typography__display=script, recipes__product_hero="product_hero.side")
+    world.claude.answer = [first, proposal(2), proposal(3), other]
+    world.ask()
+    assert len(world.work().accepted) == 4
+    heroes = [hero for hero, _, _ in compositions(world)]
+    assert heroes[0] == "product_hero.side" != heroes[3]  # though it asked for the same one
 
 
 def test_a_dropped_proposal_takes_no_composition(world: World) -> None:

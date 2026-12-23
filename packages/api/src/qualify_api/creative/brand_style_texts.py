@@ -23,8 +23,10 @@ Tables never cover every way to invent something («Apto para celíacos»): what
 let something through are the closed ones. Haiku calls «producto» almost anything that describes,
 so `harmless` lists what only invites or only speaks of colour. And it may call «Con miel» an
 invitation, so an invitation is one only if every word of it is in `_INVITING`: with any other
-(`stated`), the phrase needs the owner's data. The pieces of the owner use `style_check` alone:
-nothing here changes them. The measurement's human column is what counts.
+(`stated`), the phrase needs the owner's data. `brand_style_moments.ordinary` is the third closed
+list: what the owner says the business sells, and an ordinary moment to use it. The pieces of the
+owner use `style_check` alone: nothing here changes them. The measurement's human
+column is what counts.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from typing import Any
 from qualify_creative.layer_spec.schema import free_text_problems
 from qualify_creative.layer_spec.text_rules import ContextSupport, claims_in, normalise, tokens
 
+from qualify_api.creative.brand_style_moments import ordinary
 from qualify_api.creative.brand_style_names import only_looks
 from qualify_api.creative.image_pipeline.style_check import TextVerdict, promises, proof
 from qualify_api.creative.image_pipeline.style_text_rules import (
@@ -272,7 +275,7 @@ def unproven(text: str, verdict: TextVerdict, facts: Mapping[str, Any]) -> list[
 
     A promise is judged by `style_check` alone. A reading that listed nothing where our own rules
     see a fact verifies nothing."""
-    if harmless(text):
+    if harmless(text) or ordinary(text, facts):
         return []
     if promises(text):
         return list(verdict.why)

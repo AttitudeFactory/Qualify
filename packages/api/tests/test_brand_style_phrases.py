@@ -6,13 +6,15 @@ from __future__ import annotations
 
 import inspect
 from itertools import product
+from typing import Any
 
 import pytest
 from qualify_creative.brand_system.model_v1 import BackgroundVariant
 from qualify_creative.layer_spec.text_rules import ContextSupport
 
 from qualify_api.creative import brand_style_texts as texts
-from qualify_api.creative.brand_style_names import colour_name, neutral_names
+from qualify_api.creative.brand_style_moments import ordinary
+from qualify_api.creative.brand_style_names import colour_name, likeness, neutral_names
 from qualify_api.creative.image_pipeline import style_check
 from qualify_api.creative.image_pipeline.style_check import KINDS, judge
 from qualify_api.creative.image_pipeline.style_text_rules import OwnerData
@@ -137,6 +139,63 @@ def test_a_true_fact_may_stay(text: str, said: str, kind: str) -> None:
     assert _why(text, kind, {**FACTS, "lo_que_escribio_el_dueno": [said]}) == []
 
 
+#: What this business sells is its own words; nothing else here is the owner's.
+SHOP = {
+    **FACTS,
+    "negocio": "Merienda y Color",
+    "a_que_se_dedica": "Sodas saborizadas, waffles recién preparados y figuras para pintar",
+    "lo_que_escribio_el_dueno": ["Refrescante y con perlas de jugo", "Se piden para llevar"],
+}
+
+#: It names what the owner sells, or an ordinary moment to use it.
+ORDINARY = """Para acompañar|Para el almuerzo|Para la merienda|Para una tarde de calor
+Para la tarde de calor|Para un mediodía de sol|Para el calor de la tarde|Tu almuerzo para llevar
+Para llevar a donde vayas|Sodas para llevar|Para acompañar tu waffle|Waffles para la merienda
+Mientras pintas tu figura|Una soda mientras pintas|Sodas y waffles|Figuras para pintar
+¡Sodas, waffles y figuras!|Waffles recién preparados"""
+
+#: Beside each of those, a claim: of what it has, how it is, how much, when, where or for how much.
+NOT_ORDINARY = """Todo para llevar|Todo para el almuerzo|Siempre para llevar|Sodas y más
+Para refrescar la tarde|Para una tarde fresca|Waffles crujientes|Waffles de verdad
+Waffles y helados|También hay waffles|Los mejores waffles|Waffles con miel|Sodas sin azúcar
+Para el almuerzo de hoy|Para el desayuno|Para la cena|Para tu fiesta|Para el almuerzo del domingo
+Para llevar gratis|Para llevar a tu casa|Para llevar en minutos|Tu almuerzo para llevar por menos
+Tu almuerzo más barato|Tu almuerzo saludable|Para acompañar gratis|Waffles nuevos
+Una soda gratis mientras pintas|Pinta gratis|Tu almuerzo a domicilio|Para acompañar tu helado
+Para la tarde de pintura|Dos sodas para la merienda|Cien por ciento fruta|Solo fruta
+Bien fría|Refrescante de verdad|Explota de sabor|Dulce a la vista"""
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("text", _split(ORDINARY))
+def test_an_ordinary_moment_or_what_the_business_sells_is_drawn(text: str, kind: str) -> None:
+    assert _why(text, kind, SHOP) == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("text", _split(NOT_ORDINARY))
+def test_a_claim_beside_an_ordinary_moment_is_not(text: str, kind: str) -> None:
+    assert _why(text, kind, SHOP)
+
+
+@pytest.mark.parametrize(
+    ("text", "sector"),
+    [
+        ("Tu almuerzo para llevar", "Restaurante. No vendemos para llevar"),
+        ("Tu almuerzo para llevar", "Restaurante"),
+        ("Cuero", "Bolsos de cuero sintético"),
+        ("Bolsos", "Bolsos sin cuero"),
+        ("Comida", "Comida para perros"),
+        ("Waffles", "Waffles próximamente"),
+        ("Tortas", "Tortas por encargo"),
+        ("Mientras pintas", "Pinturas y brochas"),
+        ("Domicilios gratis", "Pizzas, domicilios gratis"),
+    ],
+)
+def test_the_sector_is_not_repeated_without_what_limits_it(text: str, sector: str) -> None:
+    assert not ordinary(text, {**SHOP, "a_que_se_dedica": sector, "lo_que_escribio_el_dueno": []})
+
+
 # --- the names ----------------------------------------------------------------------------
 
 OWNER = OwnerData.of(
@@ -158,7 +217,8 @@ def _name_passes(name: str, kind: str) -> bool:
 @pytest.mark.parametrize(
     "name",
     _split("""Rojo y blanco|Sol amarillo|Blanco con lunares|Noche morada|Verde claro
-Rosa y fucsia|Letras redondas|Azul Oscuro|Rayas de colores"""),
+Rosa y fucsia|Letras redondas|Azul Oscuro|Rayas de colores|Mediodía amarillo|Burbujas lilas
+Amarillo alegre|Noche violeta|Turquesa moderno"""),
 )
 def test_a_name_that_says_how_it_looks_stays(name: str, kind: str) -> None:
     assert _name_passes(name, kind)
@@ -171,6 +231,7 @@ def test_a_name_that_says_how_it_looks_stays(name: str, kind: str) -> None:
 rojo corona|Corona roja|Envío gratis 2x1|Domingo gratis|Rebaja azul|Garantía azul|Rojo que cura
 Bajo en calorías|Todo a $5.000|Precio bajo|Rojo Coca-Cola|Rosa Barbie|Barbie rosa|Azul Postobón
 Tercio de rebaja|Medio precio|Todo en promo|Verde natural|Blanco puro|Pan fresco|Con miel
+Caramelo rosado|Rojo brasa|Menta y lila|Crema y flor|Noche de asador|Turquesa fresco
 El más vendido|Desde Medellín|Azul Nevada|Rojo Páramo|Nuevo amanecer|Retro 70|Opción 2"""),
 )
 def test_any_other_name_never_reaches_the_owner(name: str, kind: str) -> None:
@@ -180,21 +241,72 @@ def test_any_other_name_never_reaches_the_owner(name: str, kind: str) -> None:
 COLOURS = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in product((0, 128, 255), repeat=3)]
 
 
+@pytest.mark.parametrize("family", ["Fredoka", "Bebas Neue", "Lora", "Pacifico", "Righteous", "X"])
 @pytest.mark.parametrize("variant", BackgroundVariant.__args__)
-def test_the_neutral_names_are_distinct_short_and_pass_every_rule(variant: str) -> None:
+def test_the_neutral_names_are_distinct_short_and_pass_every_rule(
+    variant: str, family: str
+) -> None:
     for at, ground in enumerate(COLOURS):
         roles = ("background", "accent", "pop", "surface", "ink")
         for other in (ground, COLOURS[-at]):  # of one colour, and of two
             style = {
                 "name": "Quince mil",
                 "colors": {role: other for role in roles} | {"background": ground},
+                "typography": {"display": {"family": family}},
                 "background": {"variant": variant},
                 "components": {"product_frame": {"variant": "disc"}},
             }
             names = neutral_names([style] * 4)
+            assert len(str(names[0]).split()) <= 3
             assert len(set(names)) == 4 and None not in names
             for name in names:
                 assert 3 <= len(str(name)) <= 32 and _name_passes(str(name), "producto")
+
+
+def _style(ground: str, accent: str, family: str, name: str = "Quince mil") -> dict[str, Any]:
+    roles = {
+        "background": ground,
+        "accent": accent,
+        "pop": accent,
+        "surface": accent,
+        "ink": ground,
+    }
+    return {
+        "name": name,
+        "colors": roles,
+        "typography": {"display": {"family": family}},
+        "background": {"variant": "dots"},
+        "components": {},
+    }
+
+
+def test_a_neutral_name_says_the_colour_the_eye_sees_and_the_character_of_the_letters() -> None:
+    red, cream, black, yellow = "#c5113e", "#fff8e6", "#1e0a0f", "#fece00"
+    food = [
+        _style(red, yellow, "Archivo Black"),
+        _style(cream, red, "Fredoka"),
+        _style(black, yellow, "Bebas Neue"),
+        _style(yellow, red, "Shrikhand"),
+    ]
+    assert neutral_names(food) == [
+        "Rojo firme",
+        "Blanco y rojo",  # another style is red already
+        "Negro y amarillo",
+        "Amarillo retro",
+    ]
+    violet, teal = "#2a0f3a", "#0e7c7b"
+    drinks = [_style(violet, "#fdcff6", "Unbounded"), _style("#ffffff", teal, "Sour Gummy")]
+    assert neutral_names(drinks) == ["Noche morada", "Turquesa alegre"]
+    # a name that says how it looks stays, so nobody else begins with its colour
+    kept = _style(teal, "#ffffff", "Pacifico", name="Turquesa con puntos")
+    assert neutral_names([drinks[1], kept])[0] == "Blanco y turquesa"
+
+
+def test_how_alike_two_styles_look() -> None:
+    light = _style("#ffffff", "#0e7c7b", "Fredoka")
+    assert likeness(light, light) == 4
+    assert likeness(light, _style("#ffffff", "#0e7c7b", "Lora")) == 3
+    assert likeness(light, _style("#2a0f3a", "#fece00", "Bebas Neue")) == 0
 
 
 @pytest.mark.parametrize(

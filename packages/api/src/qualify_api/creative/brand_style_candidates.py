@@ -11,7 +11,8 @@ A proposal falls only for its drawing or its contrast. Everything else is settle
   tag is a valid result.
 - **The proposals of a round differ in composition** (`prepare`). The library has three recipes
   for the product, and the one of the first piece brings the story: each is used there before one
-  is repeated, and no two proposals share the first piece and the second. The proposal keeps the
+  is repeated, the fourth proposal repeats that of the one it looks least like, and no two
+  proposals share the first piece and the second. The proposal keeps the
   recipe it chose when that holds; otherwise it takes another one that draws its content. The
   recipes for the stories led by a photo, which the owner is not shown, are shared out the same
   way. The colours, the letters and the components are never touched.
@@ -44,7 +45,12 @@ from qualify_creative.brand_system.proposals import (
 from qualify_creative.brand_system.validator import phrase_facts, validate_v1
 from qualify_creative.layer_spec.text_rules import normalise
 
-from qualify_api.creative.brand_style_names import LONGEST, SHORTEST, neutral_names
+from qualify_api.creative.brand_style_names import (
+    LONGEST,
+    SHORTEST,
+    likeness,
+    neutral_names,
+)
 from qualify_api.creative.brand_style_rounds import ROUND_MODEL_ID
 from qualify_api.creative.brand_style_samples import (
     StyleInputs,
@@ -333,7 +339,7 @@ def prepare(raws: Sequence[Any], maker: Maker, n: int) -> list[Candidate | Candi
     seen = [style.get("nombre", "") for style in maker.inputs.seen]
     neutral, own = neutral_names(raws, seen), set[str]()
     out: list[Candidate | CandidateRefused] = []
-    taken: list[Mapping[str, str]] = []
+    taken: list[Mapping[str, Any]] = []
     for at, raw in enumerate(raws[:n]):
         try:
             if raw is not None and raw in raws[:at]:
@@ -346,13 +352,13 @@ def prepare(raws: Sequence[Any], maker: Maker, n: int) -> list[Candidate | Candi
         except CandidateRefused as exc:
             out.append(exc)
             continue
-        taken.append(made.doc["recipes"])
+        taken.append(made.doc)
         out.append(made)
     return out
 
 
 def _composed(
-    raw: Any, taken: Sequence[Mapping[str, str]], maker: Maker, neutral: str | None
+    raw: Any, taken: Sequence[Mapping[str, Any]], maker: Maker, neutral: str | None
 ) -> Candidate:
     if not isinstance(raw, dict) or not _has_shape(raw):
         check_candidate(raw, maker.inputs, logo=maker.logo, library_version=maker.library_version)
@@ -361,7 +367,7 @@ def _composed(
     first: CandidateRefused | None = None
     best: Candidate | None = None
     tried = set[tuple[str, str]]()
-    for recipes in _compositions(doc["recipes"], taken, maker):
+    for recipes in _compositions(doc, taken, maker):
         pair = (recipes["product_hero"], recipes["product_alt"])
         if pair in tried:  # the third choice changes nothing the owner is shown
             continue
@@ -385,6 +391,13 @@ def _composed(
     raise first
 
 
+def _likeness(one: Mapping[str, Any], other: Mapping[str, Any]) -> int:
+    try:
+        return likeness(one, other)
+    except (KeyError, TypeError, ValueError):
+        return 0  # not a proposal yet: the validator says why
+
+
 def _has_shape(raw: Mapping[str, Any]) -> bool:
     """Enough of a proposal to read its words and its recipes; the validator says the rest."""
     components, tone, recipes = (raw.get(key) for key in ("components", "tone", "recipes"))
@@ -397,11 +410,13 @@ def _has_shape(raw: Mapping[str, Any]) -> bool:
 
 
 def _compositions(
-    chosen: Mapping[str, str], taken: Sequence[Mapping[str, str]], maker: Maker
+    doc: Mapping[str, Any], taken: Sequence[Mapping[str, Any]], maker: Maker
 ) -> Iterator[dict[str, str]]:
     """The recipes a proposal may take, best first: for the first piece the one the round has used
-    the least, then a pair (first piece, second) nobody has, then what the proposal chose. A
-    recipe that is not in the library is not guessed: the validator refuses it."""
+    the least (the fourth proposal repeats one: that of the proposal it looks least like), then a
+    pair (first piece, second) nobody has, then what the proposal chose. A recipe that is not in
+    the library is not guessed: the validator refuses it."""
+    chosen = doc["recipes"]
     variants = load_library(maker.library_version).variants
     heroes, stories = (
         [v.id for v in variants if v.piece == kind] for kind in ("product_hero", "story")
@@ -410,14 +425,18 @@ def _compositions(
     if not {*own[:2]} <= {*heroes} or own[2] not in stories:
         yield dict(zip(CHOSEN_PIECES, own, strict=True))
         return
-    used = Counter(r["product_hero"] for r in taken)
-    pairs = Counter((r["product_hero"], r["product_alt"]) for r in taken)
-    told = Counter(r["story"] for r in taken)
+    before = [other["recipes"] for other in taken]
+    used = Counter(r["product_hero"] for r in before)
+    pairs = Counter((r["product_hero"], r["product_alt"]) for r in before)
+    told = Counter(r["story"] for r in before)
+    alike = Counter[str]()
+    for other in taken:
+        alike[other["recipes"]["product_hero"]] += _likeness(doc, other)
 
     def cost(option: tuple[str, str, str]) -> tuple[int, ...]:
         hero, alt, story = option
         changed = (hero != own[0], alt != own[1], story != own[2])
-        return (used[hero], pairs[hero, alt], told[story], *map(int, changed))
+        return (used[hero], alike[hero], pairs[hero, alt], told[story], *map(int, changed))
 
     options = [(h, a, s) for h, a, s in product(heroes, heroes, stories) if a != h]
     for option in sorted(options, key=cost):
