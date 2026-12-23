@@ -672,3 +672,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **17:51 · 1091 EN PRODUCCIÓN** (`c19c9be9`): ping/login 200, diez servicios en la versión, 0 errores, 0 reinicios, disco 53 %. m-25042561 y m-25396352 a Done. m-25398007 `c936a3e65`: defecto corregido, confirmación en `a935b06ac26f2d24a`. Navegador: 1092 en curso.
 
 **18:00 · m-25398007 `c936a3e65`: código SÍ**; PR abierto. Falta CI y navegador (después de 1092).
+
+**17:55 · DECISIÓN DEL FUNDADOR (con botones): «Comparar con hoy».** El examen final compara el estilo con el diseño de hoy: 30 ideas nuevas, margen de 15 puntos, dos lectores a ciegas y uno es una persona; tope US$0,90.
