@@ -393,3 +393,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **09:38 · Navegador de `614085d3`:** pasan los cinco casos (de tres frases a ninguna, advertencia mezclada, renglones, recuadro compartido, «Crear»). Un fallo: la descripción del producto salía como «esto que escribiste»; en `a854e8631fe6e6fbb` (no se cuenta ni se cita). El selector de campaña que se sale a 320 px ya tenía ticket: **m-25392157 en marcha** con un programador (sonnet), rama `fix/m-25392157-revisar-en-telefono`.
 
 **09:45 · PR 1072 FUSIONADO** (`a2faf862`, migración 0214), desplegando. **m-25392157** en `592c8a17`: código y UX con sí, falta el navegador; PR redactado (`coord/pr-25392157.md`).
+
+**09:48 · Avisos, versión `934e6a64`:** una sola comprobación al final cubre todas las salidas al diseño de hoy; el título junto a una advertencia que falta es el nombre del producto; la descripción ya no se cita como escrita. Sexta revisión en `a21cb2ccb993c4e21`, con la pregunta expresa de que apagado nada cambie.
