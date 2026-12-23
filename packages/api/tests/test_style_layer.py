@@ -1514,7 +1514,8 @@ def test_only_the_saved_hours_open_the_shop(said: str, elsewhere: str) -> None:
     piece = _response(_described(f"{said}."))
     for over in ({"product_description": elsewhere}, {"owner_words": (elsewhere,)}):
         request = _request({"facts": BusinessFacts(hours="Lun a dom 9 a. m. a 5 p. m.")}, **over)
-        assert _run(request, piece, piece)[0].dropped == ("product.description",)
+        result = _run(request, piece, piece)[0]  # out, or what they wrote in its place
+        assert result.texts.get("product.description") in (None, elsewhere, f"{elsewhere}.")
     # and what the battery does can be said
     piece = _response(_described(f"{elsewhere}."))
     result, _ = _run(_request(product_description=elsewhere), piece)
@@ -1535,7 +1536,8 @@ def test_a_day_of_something_else_does_not_open_the_shop(said: str, elsewhere: st
     hours = {"facts": BusinessFacts(hours="Lunes a viernes, 9 a. m. a 5 p. m.")}
     for over in ({"product_description": elsewhere}, {"owner_words": (elsewhere,)}):
         request = _request(hours, **over)
-        assert _run(request, piece, piece)[0].dropped == ("product.description",)
+        result = _run(request, piece, piece)[0]  # out, or what they wrote in its place
+        assert result.texts.get("product.description") in (None, elsewhere)
     saved = _request({"facts": BusinessFacts(hours="Todos los días, 9 a. m. a 9 p. m.")})
     if "todos" in said:
         assert _run(saved, piece)[0].dropped == ()
@@ -2099,7 +2101,12 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
                 users.append(path.name)
     # m-25192166: the one fork, behind its switch; and the owner's own words on an image already
     # made with a style, held to the same rules but never written by Claude
-    assert set(users) == {"style_run.py", "style_text_edit.py", "style_missed.py"}
+    assert set(users) == {
+        "style_run.py",
+        "style_text_edit.py",
+        "style_missed.py",
+        "style_fallen.py",
+    }
     for name in ("style_text_edit.py", "style_missed.py"):
         [reads] = SRC.rglob(name)
         assert style_layer.write_style_texts.__name__ not in reads.read_text("utf-8")

@@ -305,10 +305,10 @@ def test_only_the_sentences_that_nobody_read_are_a_doubt(monkeypatch) -> None:
     _square(before, monkeypatch)
     [doubt] = _notes(before.make())
     assert doubt == (
-        "No pudimos revisar si falta una advertencia. La imagen no dice: «No la dejes al "
-        "sol», «No usar en menores de 2 años», "
-        "«Con respaldo curvo». Si alguna es una advertencia, agrégala al texto de la publicación "
-        "con «Editar texto»."
+        "No pudimos revisar si falta una advertencia. La imagen no dice esto que escribiste: «No "
+        "la dejes al sol». Tampoco dice esto de la descripción de tu producto: «No usar en menores "
+        "de 2 años», «Con respaldo curvo». Si alguna es una advertencia, agrégala al "
+        "texto de la publicación con «Editar texto»."
     )
     crear = before_the_review(
         doubt, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
@@ -316,6 +316,30 @@ def test_only_the_sentences_that_nobody_read_are_a_doubt(monkeypatch) -> None:
     assert crear.endswith(
         "Si alguna es una advertencia, toca «Revisar y aprobar» y agrégala al texto de la "
         "publicación con «Editar texto»."
+    )
+
+
+def test_what_nobody_read_of_the_description_is_not_told_as_typed() -> None:
+    def told(*entries: dict[str, Any]) -> str:
+        unread = [{"fits": False, "todays": True, "unread": True, **one} for one in entries]
+        [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: unread})])
+        return note
+
+    family = {"text": "Para compartir en familia", "product": True}
+    home = {"text": "Hecho en casa", "product": True}
+    typed = {"text": "Trae tu taza", "warning": True}
+    assert told(family, home) == (
+        "No pudimos revisar si falta una advertencia. De la descripción de tu producto, la imagen "
+        "no dice: «Para compartir en familia», «Hecho en casa». Si alguna es una advertencia, "
+        "agrégala al texto de la publicación con «Editar texto»."
+    )
+    assert "De la descripción de tu producto, la imagen no dice: «Hecho en casa»." in told(home)
+    assert "advertencia. La imagen no dice: «Trae tu taza»." in told(typed)
+    today = {"text": "Lista para hoy", "warning": True}
+    assert told(home, today) == (
+        "No pudimos revisar si falta una advertencia. La imagen no dice esto que escribiste: "
+        "«Lista para hoy». Tampoco dice esto de la descripción de tu producto: «Hecho en casa». Si "
+        "alguna es una advertencia, agrégala al texto de la publicación con «Editar texto»."
     )
 
 
@@ -338,8 +362,9 @@ def test_only_the_product_of_the_piece_is_quoted(monkeypatch, line: str, known: 
     [note] = _notes(outcome)
     assert "15 kilos" not in note and ("respaldo curvo" in note) is known
     assert known or note == (
-        "No sabemos cuál de tus productos es este. Revisa si su descripción tiene una advertencia. "
-        "Si la tiene, agrégala al texto de la publicación con «Editar texto»."
+        "Tienes varios productos con un nombre parecido. Revisa si la descripción del que va en "
+        "esta publicación tiene una advertencia. Si la tiene, agrégala al texto de la "
+        "publicación con «Editar texto»."
     )
     scene.context.descriptions = lambda *_args: {}
     [unread] = _notes(scene.make())

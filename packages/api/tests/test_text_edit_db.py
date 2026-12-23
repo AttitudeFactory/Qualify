@@ -6,6 +6,7 @@ approval, a published piece left alone, and another business seeing nothing."""
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -23,6 +24,7 @@ from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.image_pipeline import text_edit
 from qualify_api.creative.media import LayerWrite
 from qualify_api.creative.service import (
+    KEPT_PREVIOUS_PREFIX,
     ContentService,
     PostgresContentRepository,
     VariantWrite,
@@ -299,6 +301,40 @@ def test_a_refused_compose_leaves_the_publication_as_it_was(world) -> None:
     with pytest.raises(text_edit.TextEditRefused):
         _edit(service, w, draft, shown.layer_id, "Otra cosa")
     assert _state(w, draft) == before and before.status == APPROVED
+
+
+def _failure_note(w: Business, draft: UUID, note: str | None = None) -> str | None:
+    """Writes `note` when given; returns the draft's note."""
+    with tenant_session(w.tenant) as session:
+        row = session.get(creative.ContentDraft, draft)
+        if note is not None:
+            row.failure_detail = note
+        return row.failure_detail
+
+
+@pytest.mark.parametrize(
+    ("step", "note", "stays"),
+    [
+        ("ok", f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior.", False),
+        ("refuse", f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior.", True),
+        ("ok", "Otra nota de la publicación.", True),
+    ],
+    ids=["saved", "not-saved", "another-note"],
+)
+def test_saving_new_words_ends_the_new_version_did_not_come_out_notice(
+    world, step: str, note: str, stays: bool
+) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(step), store)
+    draft, _ = _piece(w, store)
+    [shown] = _shown(service, w, draft)
+    _failure_note(w, draft, note)
+
+    with pytest.raises(text_edit.TextEditRefused) if step == "refuse" else nullcontext():
+        _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")
+
+    assert _failure_note(w, draft) == (note if stays else None)
 
 
 def test_another_business_sees_and_changes_nothing(world) -> None:
