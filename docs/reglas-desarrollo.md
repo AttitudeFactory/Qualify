@@ -48,7 +48,7 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 
 1. **Escribe primero el servicio.** La pantalla, la ruta y el comando solo traducen y lo llaman. Así la misma regla se prueba una vez y sirve en todas partes.
 2. **Aísla cada negocio.** Toda tabla sobre un negocio lleva `tenant_id` y RLS (Postgres filtra las filas de cada negocio) en la misma migración. Una tabla global explica el motivo en su migración. Abre la base solo con las puertas de `qualify_shared.db`; por defecto, `tenant_session`.
-3. **Llama a otro módulo por su servicio**, nunca por sus tablas ni por un nombre con `_` inicial. No agregues importaciones circulares.
+3. **Llama a otro módulo por su servicio**, nunca por sus tablas ni por un nombre con `_` inicial. No agregues importaciones circulares. En `qualify_api`, `packages/api/tests/test_module_cycles.py` falla ante cualquier ciclo nuevo.
 4. **Nunca edites una migración que ya está en `main`.** Escribe otra, y que se pueda revertir. Procedimiento: `qualify-migration`.
 5. **Haz que repetir no duplique.** Envíos, cobros, webhooks y workers se reintentan: usa una clave única en la base.
 6. **Guarda el origen de cada dato derivado:** id de la fuente y versión del modelo, prompt o proceso. Única excepción: [`arquitectura.md`](arquitectura.md) §1.6. Conserva la respuesta original de lo que se extrae de redes, para poder procesarla otra vez.
@@ -106,7 +106,6 @@ Cada «hoy» se comprobó en el repositorio el 2026-12-23. El fundador aprobó l
 
 | Hoy | Siguiente paso | Cómo sabremos que está hecho |
 |---|---|---|
-| Ninguna prueba vigila los límites entre módulos y ya hay importaciones circulares | **Aprobado, m-25397973.** Prueba con la lista de ciclos actuales, que solo puede encogerse | Un PR con un ciclo nuevo falla en CI |
 | Las skills existen dos veces: 15 de las 34 comunes difieren y `qualify-docs-pr` falta en `.agents/skills/` | **Aprobado, m-25397975.** `.claude/skills/` es la fuente única; la otra copia se genera | Una comprobación en CI falla si las copias difieren |
 | `infra/agents/sync.py` solo genera los adaptadores de Codex y ningún flujo de CI lo corre | Cubrir también OpenCode y correr `--check` en CI | Cambiar un rol sin regenerar falla en CI |
 | `CLAUDE.md` y `AGENTS.md` repiten reglas a mano | Dejar en cada uno lo propio de la herramienta y enlazar lo común | Cada regla común está escrita en un solo lugar |
