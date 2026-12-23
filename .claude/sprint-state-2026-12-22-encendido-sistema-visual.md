@@ -473,3 +473,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **UX de «Formas de pago»: sí; de «Contacto»: con cambios** (`…/m-25042561-pagos-contacto-ux-2.md`). Falta enviarlos a `a090cbfa4b1df3ee7` junto con la revisión de código de `a85517667c72fb9d1`.
 
 **12:33 · Matiz de la comparación:** nada es significativo y, con la regla estricta en los dos lados, quedan 6 contra 6. Propuesta de examen «no peor que hoy» lista, sin firmar: margen de 15 puntos, un lector humano, tope US$0,90; si los dos diseños son iguales, pasa 60 % de las veces. Antes se corrige en `a854e8631fe6e6fbb` la frase del dueño que la IA cambia y el código quita (L13, Q06, L28). Sigue la pregunta abierta al fundador.
+
+**12:30 · PR 1076 con CI en verde**; solo le falta el resultado del navegador (`a9244efe25626b40e`, casos 7 y 8). m-25397510/11: UX sí, sin must; mirada corta de código en `a935b06ac26f2d24a`; texto del PR listo salvo `@@NAVEGADOR@@`.
