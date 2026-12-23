@@ -479,3 +479,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:32 · PR 1077 abierto** (`8f2a0936`, m-25397510 y m-25397511): código sí (`a935b06ac26f2d24a`), UX sí. Falta CI y las medidas del navegador (`a9244efe25626b40e`), que se anotan en el PR antes de fusionar. Orden de fusión: 1076 y luego 1077.
 
 **12:38 · Navegador:** PR 1077 PASA (1, 4 y 12 publicaciones; 320, 360, 375 y 1280 px). PR 1076 NO: una indicación sobre la foto tapa el límite; corrige `a854e8631fe6e6fbb` en `fix/m-25042550-frases-perdidas`; luego mirada de código (`a21cb2ccb993c4e21`), CI y repetir los casos 2, 5 y 6. Primero se fusiona 1077.
+
+**12:44 · «Menú» construido** (`c6322994`, sin migración). Decidido por el coordinador, para el resumen al fundador: muestra solo nombre y precio, y avisa al dueño de que las advertencias de los productos no salen. UX en `a4d5c2063adf8dc24`; `a090cbfa4b1df3ee7` aplica la UX de pagos y contacto. La pantalla deberá dejar elegir categorías.
