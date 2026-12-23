@@ -213,3 +213,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **04:20 · Rama de textos cerrada en `2df58bd8`** (2.739 pruebas): cifras con signos, negaciones y avisos del último paso de «Crear». Examen en `2e1e1c93` con la misma regla. UX mira esos avisos (`a4d5c2063adf8dc24`). En marcha `a3bed3070da59cebf`: arreglo de la placa en el PR #1067 y después la unión.
 
 **04:24 · UX de los avisos del último paso de «Crear»: sí** (`…/m-25192166-ultimo-paso-ux.md`). Cuatro finales de texto mejorados; los aplica `aed518f61c30221b6` sobre `2df58bd8`.
+
+**04:07 (hora real; las de esta madrugada van unos minutos adelantadas) · CI de `1bf5c525` completo:** dos rojos con el mismo defecto (precio más largo en Unbounded, formas `badge` y `flag`, `product_hero.side`); todo lo demás en verde. `a3bed3070da59cebf` lo está corrigiendo.
