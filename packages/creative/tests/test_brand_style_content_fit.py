@@ -130,11 +130,16 @@ def test_when_none_fits_each_reason_says_how_many_characters_do() -> None:
 
 def test_a_tag_and_a_handle_are_measured_too() -> None:
     document = _in("Syne", 800, "story")
-    story = {"kicker": "Superextraordinariamente recién horneado", "place": "@" + "m" * 30}
+    long = {"title": "Flan", "kicker": "Superextraordinariamente recién horneado"}
+    fits = fitting_recipes(_in("Syne", 800), "product_hero", {"product": long})
+    assert {r for r, why in fits.items() if "product.kicker" in "".join(why)} == {
+        "product_hero.side",
+        "product_hero.title_top",
+    }, fits
+    story = {"place": "@" + "m" * 30}
     fits = fitting_recipes(document, "story", {"story": story})
-    assert all("story.kicker" in "".join(problems) for problems in fits.values()), fits
     assert all("story.place" in "".join(problems) for problems in fits.values()), fits
-    usual = {"title": LONG, "kicker": "Recién hechas", "place": "@panaderia.inventada"}
+    usual = {"title": LONG, "place": "@panaderia.inventada"}
     assert not any(fitting_recipes(document, "story", {"story": usual}).values())
 
 
@@ -323,3 +328,26 @@ def test_an_old_style_measures_the_width_of_its_title() -> None:
 def test_an_old_style_with_its_own_font_file_is_not_measured() -> None:
     document = _old_style(src="t/x/font.woff2")
     assert content_problems(document, "product_hero", _titled(LONGER)) == []
+
+
+@pytest.mark.parametrize("name", ["full_photo", "half_photo", "framed_photo"])
+def test_a_story_makes_room_for_a_tip_only_when_there_is_one(name: str) -> None:
+    """m-25042550: the owner's tip is copied whole; a story without one stays as it was."""
+    for version in (1, 2):
+        assert "story.text" not in json.dumps([v.recipe for v in load_library(version).variants])
+    recipe = next(v.recipe for v in load_library(3).variants if v.id == f"story.{name}")
+    (stack,) = [b for b in recipe["blocks"] if b.get("items")]
+    slots = [item["slot"] for item in stack["items"]]
+    assert slots[slots.index("story.title") + 1] == "story.text"
+    said = {"title": "Riego", "place": "@vivero"}
+
+    def box(story: dict[str, str]) -> list[float]:
+        (placed,) = [b for b in _placed(recipe["blocks"], {"story": story}) if b.get("items")]
+        return placed["box"]
+
+    assert box(said) == stack["box"]
+    # with a tip or without it, the last line never sits against the ribbon
+    for top, height in ((b[1], b[3]) for b in (stack["box"], stack["no_price_box"])):
+        for ribbon in (b for b in recipe["blocks"] if b["type"] == "ticker"):
+            assert (ribbon["box"][1] - top - height) * 1920 >= 44
+    assert box({**said, "text": "Riega por la mañana."}) == stack["no_price_box"] != stack["box"]

@@ -38,7 +38,7 @@ from qualify_creative.brand_system.validator import (
 PUBLISHED = {
     "recipe_library.v1.json": "85d23448e6d4793e233a51b051f6f8fde7f53f641821b2d740b761e3994dc022",
     "recipe_library.v2.json": "5eb6b120d58432b65fafb497c31cc6e75e542e21ea7d1504df5a9eb4148c9c7a",
-    "recipe_library.v3.json": "80262fc73e2f80dc39902c11887d391a934564cd3cefa239e508dbf34741dc85",
+    "recipe_library.v3.json": "bd50b45c9063d606184484532d17dcadde7a5185e966ef81955cd208d93bb940",
     "fonts.v1.json": "57019a4d6045ec901ce6f49b11bd0a888628c4ac36166707957da9c8cf8cc650",
 }
 
@@ -404,13 +404,11 @@ def test_a_long_plain_number_is_refused_in_ported_text_and_plain_words_pass() ->
         ("product_alt", "product_hero.title_top"),
     ],
 )
-def test_a_recipe_that_draws_a_tag_needs_one(piece: str, variant_id: str) -> None:
+def test_a_style_without_tags_is_valid(piece: str, variant_id: str) -> None:
     raw = _with(f"recipes.{piece}", variant_id, _with("tone.tags", {}))
-    missing = f"copy: tone.tags.{piece} is missing"
-    assert any(p.startswith(missing) for p in validate_v1(raw, BRAND, library_version=2)[1])
-    assert _problems(raw) == []  # since v3 the label of a product is written for each piece
-    raw["tone"]["tags"] = {"product_hero": "Recién hecho", "product_alt": "Para hoy"}
-    assert validate_v1(raw, BRAND, library_version=2)[1] == []
+    assert _problems(raw) == validate_v1(raw, BRAND, library_version=2)[1] == []
+    raw["components"]["tag"] = {"variant": "plain", "fill": "background", "ink": "ink"}
+    assert any(p.startswith("contrast: tag:") for p in _problems(raw))  # painted with its `fill`
 
 
 # ------------------------------------------------------------------ text over photos
@@ -716,6 +714,35 @@ def test_only_v3_changes_how_a_title_and_a_price_are_drawn() -> None:
         assert "grow_to" not in drawn and "alone_box" not in drawn
 
 
+def test_only_v3_asks_how_large_a_text_reads_and_settles_a_drawn_piece() -> None:
+    """m-25042555, before the first style was saved with v3: older ones keep every pixel."""
+    new = {
+        "min_body_px": 38,
+        "min_code_px": 34,
+        "digit_air": 0.03,
+        "clean_ground": True,
+        "quiet_dots": True,
+    }
+    assert load_library(3).legibility.model_dump(include=set(new)) == new
+    for version in (1, 2):
+        library = load_library(version)
+        assert not set(new) & (library.legibility or Legibility()).model_fields_set
+        drawn = json.dumps([v.recipe for v in library.variants])
+        assert '"rise"' not in drawn and '"fill"' not in drawn
+
+
+def test_no_v3_layout_asks_for_a_description_under_the_least_one() -> None:
+    library = load_library(3)
+    sizes = {
+        (layout.id, item.get("size"))
+        for layout in (*library.variants, *library.companions)
+        for block in layout.recipe.get("blocks", [])
+        for item in block.get("items") or []
+        if item["type"] == "body" and item.get("slot") == "product.description"
+    }
+    assert len(sizes) >= 9 and all(size >= library.legibility.min_body_px for _, size in sizes)
+
+
 def test_a_companion_takes_the_longest_price_since_there_is_no_other_layout_to_go_to() -> None:
     for layout in load_library(3).companions:
         items = [i for b in layout.recipe["blocks"] for i in b.get("items") or []]
@@ -816,6 +843,15 @@ def test_nothing_drawn_is_not_a_pass() -> None:
         ),
         (_layout(smallest_text_px=22.0), "a text of 22 px < 30"),
         (_layout({"px": 41.6}), "a title of 41.6 px < 44"),
+        (
+            _layout(reading=[{"item": "text", "px": 30.1}, {"item": "code", "px": 34.0}]),
+            "a description that reads as 30.1 px < 38",
+        ),
+        (
+            _layout(reading=[{"item": "text", "px": 38.0}, {"item": "code", "px": 21.5}]),
+            "a currency that reads as 21.5 px < 34",
+        ),
+        (_layout({"item": "body"}), "how large the description reads was not measured"),
         (_layout(logo=(850, 200, 150, 150)), "the logo leaves the safe zone of a story"),
         (
             _layout({"box": (75, 1400, 700, 200)}),
@@ -889,10 +925,36 @@ def test_a_layout_nobody_measured_is_not_a_pass() -> None:
 
 
 def test_a_ported_style_and_library_v1_are_not_judged_by_the_new_limits() -> None:
-    crossed = _report("story", layout=_layout({"on_logo": 0.3}, smallest_text_px=22.0))
+    small = [{"item": "text", "px": 20.0}]
+    drawn = _layout({"on_logo": 0.3}, {"item": "body"}, smallest_text_px=22.0, reading=small)
+    crossed = _report("story", layout=drawn)
     bare = PieceReport(piece="story", price_drawn=False, smallest_text_scale=0.85)
     for version in (None, 1):
         assert check_render([crossed], {"story": False}, library_version=version) == []
         assert check_render([bare], {"story": False}, library_version=version) == []
     shrunk = PieceReport(piece="story", price_drawn=False, smallest_text_scale=0.8)
     assert check_render([shrunk], {"story": False}, library_version=None)
+
+
+def test_a_landscape_photo_has_its_own_room_beside_no_text() -> None:
+    """Beside its texts a 3:2 photo was 572 px wide and the foot of the piece empty (m-25042555)."""
+    library = load_library(3)
+    (side,) = (v for v in library.variants if v.id == "product_hero.side")
+    blocks = side.recipe["blocks"]
+    at = {id(b): b.get("wide_photo_box") or b["box"] for b in blocks}
+    (product,) = (b for b in blocks if b["type"] == "product")
+    _, _, w, h = box = at[id(product)]
+    assert min(w * 1080, h * 1350 * 3 / 2) > 1.05 * 572
+    title = next(b for b in blocks if b["type"] == "text_stack")
+    for block in blocks:
+        if block["type"] in ("text_stack", "logo", "ticker"):
+            assert _apart(box, at[id(block)]), block["type"]
+            assert block["type"] != "ticker" or _apart(at[id(title)], at[id(block)])
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_older_library_keeps_every_pixel_of_its_logo_price_and_photo(version: int) -> None:
+    text = load_library(version).model_dump_json(exclude_unset=True)
+    for field in ("logo_ink", "clean_price", "clean_frame", "wide_photo_box"):
+        assert field not in text
+    assert load_library(3).legibility and load_library(3).legibility.logo_ink

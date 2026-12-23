@@ -273,7 +273,9 @@ def test_each_slot_of_an_idea_asks_for_something_else() -> None:
             assert all(s.maximum >= 24 or s.kind is SlotKind.HEADLINE for s in written)
             assert slots.about == RECIPE_ABOUT[name]
     assert {p for p in SLOT_ABOUT if p.startswith("idea.")} == {
-        f"idea.{n}" for n in ("kicker", "title", "text", "note")
+        f"idea.{n}"
+        # the library has no label on an idea since m-25042555; a style of before may
+        for n in ("kicker", "title", "text", "note")
     }
 
 

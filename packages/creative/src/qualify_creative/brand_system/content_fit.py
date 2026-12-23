@@ -46,6 +46,9 @@ _MARGIN = 1.02
 _LEAST_SHARE = 0.4
 #: Default sizes of the items measured here (``DEFAULT_SIZE``) and gaps (``DEFAULT_GAP``).
 _SIZE = {"headline": 112, "tag": 30, "note": 30, "body": 38, "price": 96, "flag": 84}
+#: The template's text and plain advance (``fit.ts``, ``readsAs``).
+_READ = "la crema de queso con pollo dorado y papas recien hechas"
+_PLAIN = 0.48
 _GAP = {"headline": 24, "body": 20, "price": 40, "flag": 40, "note": 30}
 #: Height of an item, in sizes of its text, and of each more line of a tag.
 _TALL = {"tag": 2.2, "price": 1.45, "flag": 1.5}
@@ -263,6 +266,12 @@ def _longest(text: str, fits: Callable[[str], bool]) -> int:
     return next((n for n in range(len(words[0]) - 1, 0, -1) if fits(words[0][:n])), 0)
 
 
+def _reads_as(width: Callable[[str, float], float]) -> float:
+    """How large a face reads next to a plain one, never more than 1: the template also looks at how
+    tall its letters are, which this table does not know."""
+    return min(1.0, math.sqrt(width(_READ, 1) / len(_READ) / _PLAIN))
+
+
 def _second_price(
     item: Mapping[str, Any],
     size: float,
@@ -317,6 +326,8 @@ def _around(
         width = _measure(face, weight, spacing, upper=upper)
         if width is None:
             continue
+        if kind == "body" and document["legibility"].get("min_body_px"):
+            size /= _reads_as(width)
         if kind == "tag":
             wide = width(_text(value), size) > room - _TAG_PADDING * size
             used += _TAG_LINE * size if wide else 0

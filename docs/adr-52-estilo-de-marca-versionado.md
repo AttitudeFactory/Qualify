@@ -265,6 +265,10 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
      en la foto.
    - **La etiqueta de producto se escribe para cada pieza** (`product.kicker`) o no está; antes era la
      misma del estilo en todas. `tone.tags` queda sin uso en las recetas de producto.
+   - **La etiqueta solo va en la pieza que muestra un producto por su nombre** (m-25042555). Las ideas, los
+     consejos y las historias con foto no tienen sitio para ella, en ningún formato: «Tu almuerzo para
+     llevar» sobre «Un consejo para tu casa» confunde. Ese espacio es del título y del texto. La cinta sigue,
+     porque describe el negocio.
    - **En una historia, las palabras van arriba y la foto baja hasta el final** (las tres de `story` y
      las tres de `product_story`). Con el texto debajo de la foto, el color tapaba la mitad del
      producto y quedaban unos 400 px vacíos, porque bajo 1536 no puede ir texto; el medio círculo
@@ -273,6 +277,21 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
      (`Slot.about`) y para qué es la receta (`RecipeSlots.about`): el título no anuncia una lista que
      el texto no trae, el texto no repite el título, y una razón, un ejemplo o un uso solo se
      escriben si están en los datos.
+   - **La descripción y la moneda tienen un tamaño mínimo al leerlas** (`min_body_px` 38 y
+     `min_code_px` 34, m-25042555), sea cual sea la letra: una condensada se dibuja más grande hasta que
+     se lee como una normal. El control rechaza la pieza que quede por debajo.
+   - **Las cifras de un precio nunca se tocan** (`digit_air`): el espacio entre ellas se abre lo que
+     pida cada letra. Con Fredoka se pegaban.
+   - **La descripción sube hasta el título en la historia de producto** (`rise`) y **la foto crece hasta
+     ocupar lo que sus textos dejan libre** (`fill`), salvo cuando la pieza lleva sello. Los textos
+     que van debajo de ella bajan hasta la cinta o, si el estilo no tiene, hasta el pie, y la foto gana ese alto.
+   - **El fondo no ensucia los textos:** no se dibuja la luz del centro cuando se vería como una mancha
+     (`clean_ground`), ni los puntos detrás de un texto (`quiet_dots`).
+   - **Las tres historias tienen sitio para el consejo del dueño, entero** (`story.text`, hasta 120
+     caracteres, m-25042550). La caja que le hace sitio (`no_price_box`) solo se usa cuando hay consejo:
+     una historia sin él no reserva ese lugar. La última línea queda siempre a 44 px o más de la cinta.
+   - Estas últimas reglas cambiaron la v3 **antes de su primer uso**: el interruptor estaba apagado y
+     ningún estilo se había guardado con ella. Desde el primero que se guarde, no se toca.
    - Una pieza de producto solo recibe recetas que muestran el producto, y ninguna receta de dos
      productos se ofrece con la misma foto dos veces.
 
@@ -676,7 +695,7 @@ producción.
 
 - **Modelo (Opus 5.5 decidido por el fundador el 2026-12-01, F7; *(nuestro)* esfuerzo `high` y que
   sea un ajuste que puede cambiar):** `claude-opus-5-5`, esfuerzo `high`,
-  esquema `v1`, prompt `estilo-marca-v3`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
+  esquema `v1`, prompt `estilo-marca-v7`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.
@@ -703,7 +722,8 @@ producción.
 
 - **Dónde está.** Reglas y lecturas: `creative/brand_style_rounds.py`. Trabajo pagado:
   `creative/brand_style_round_ai.py` (`kind = brand_style_round`, en el mismo pool de Seedream que los
-  contornos). Datos y muestras: `brand_style_samples.py`. Palabras: `brand_style_texts.py`. Petición:
+  contornos). Datos y muestras: `brand_style_samples.py`. Palabras: `brand_style_texts.py`. Qué queda de cada
+  propuesta antes de dibujarla: `brand_style_candidates.py`. Petición:
   `qualify_creative/brand_system/proposals.py`. Migración 0209. La tabla de precios es la **v12**, con
   `per_brand_style_round_max` = US$0,50 en `claude-opus-5-5`.
 - **Una llamada por ronda y nunca dos.** La marca de tiempo se escribe antes de llamar y la respuesta
@@ -731,28 +751,53 @@ producción.
 - **Tope en dólares de una marca.** Cinco rondas pagadas en toda su vida, de US$0,50 como máximo:
   **US$2,50**. Vale para todas, también las que no tienen fila en `creative_engine_config` (sin fila no
   hay tope mensual en ninguna parte del generador). Si hay fila con freno, también se consulta.
-- **Lo que no cabe se descarta gratis** (`fit_candidate`), antes de Haiku y del dibujo: un precio que
-  no entra entero, una etiqueta, o el nombre de un producto que esa receta no toma y otra sí. **Los
+- **Apagado del worker.** Cuando un despliegue le pide parar, la ronda no empieza ni la llamada ni otra
+  revisión de textos: no marca ni aparta nada, y el siguiente worker sigue desde ahí.
+- **Lo que no cabe se resuelve gratis** (`fit_candidate`), antes de Haiku y del dibujo. Una etiqueta que no
+  entra se quita. Si el precio entero o el nombre de un producto no entran en la receta elegida, la
+  propuesta toma otra de la biblioteca que sí los admita (la que deje más nombres enteros), y solo se descarta
+  si ninguna admite el precio. **Los
   textos del dueño van enteros o no van**: cortados pierden su condición («Envío gratis…» sin la compra
   mínima, «…prematuros solo»). Una descripción que no cabe se omite, porque ninguna receta la necesita.
   Un producto cuyo nombre no toma ninguna receta en esa letra se omite: la muestra usa otro producto de
   la ronda o, si no hay, va sin nombre. A Opus ya se le pagó: antes no hay diseño que medir. Por eso la
-  petición (`estilo-marca-v2`) le dice cuántos caracteres de precio admite cada receta, preguntados al
+  petición (desde `estilo-marca-v2`) le dice cuántos caracteres de precio admite cada receta, preguntados al
   mismo control que descarta, y cuántos tiene el precio más largo de la ronda. No mide horarios
   (ninguna muestra los lleva) ni fuentes propias (una propuesta solo usa la lista cerrada).
-- **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. La que falla se
-  descarta con sus motivos y no se repara. Con al menos una buena la ronda queda `ready`; con ninguna,
+- **Cada candidata** pasa el validador, las palabras y el dibujo de tres muestras. **Solo cae por su
+  dibujo o su contraste** (decidido el 2026-12-22, tras la primera ronda pagada: 0 de 8
+  válidas, 6 de ellas por una etiqueta o por un nombre que nadie dibuja). Los colores, las letras y los componentes
+  no se tocan nunca. Con al menos una buena la ronda queda `ready`; con ninguna,
   `failed`. No se paga una segunda llamada para completar las cuatro.
-- **Palabras.** SISVIS-003 dejó pasar «Cien por ciento fruta». Una etiqueta o una cinta que diga de qué
-  está hecho el producto, cómo se hace, qué no lleva o que es nuevo se descarta, salvo que el dueño lo
-  haya escrito. Usa también las reglas de m-25042550. Una tabla de palabras no cubre todo («Apto para
-  celíacos» la pasa), así que los textos **y el nombre del estilo** van después a la revisión de
-  m-25042550 (`style_check.check_texts`), una llamada por candidata: Haiku solo parte cada texto en
-  frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un texto de Claude. Si algo no
-  tiene prueba, o Haiku no contesta, la candidata no se muestra; tampoco si nuestras reglas ven una
-  afirmación y la revisión no marca ninguna. Del nombre, que no se dibuja, nuestras reglas solo cuentan
-  las ofertas, y lo que Haiku llama invitación no se vuelve a leer (`undrawn`). Cuesta ~US$0,0004 [H]; se aparta US$0,01 por candidata dentro de los US$0,50 y se anota
-  antes de pedirla, así que nunca se pide dos veces.
+- **Palabras.** SISVIS-003 dejó pasar «Cien por ciento fruta». Una etiqueta o una frase de la cinta que diga de
+  qué está hecho el producto, cómo se hace, cómo sale, qué no lleva o que es nuevo **se quita**, salvo que el dueño lo
+  haya escrito; la propuesta sigue sin ella. **No llevar etiqueta es un resultado válido**, y una cinta con menos de dos
+  frases no se dibuja. Primero van nuestras reglas (con las de m-25042550) y después la revisión de m-25042550
+  (`style_check`), una llamada por candidata con su nombre y las frases que quedaron: Haiku parte cada
+  texto en frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un
+  texto de Claude. Lo que no tiene prueba se quita; si Haiku no contesta, se quitan todas.
+- **Una segunda pregunta a Haiku: si la frase va con el negocio** (`brand_style_fit`, `encaje-frases-v1`). La primera
+  no sabe de quién es la frase, a propósito, y por eso no ve que «Para la merienda» no va con una ferretería ni que
+  «Tu té mientras sanas» dice que un té cura. Esta recibe lo que el negocio vende y objeta la comida, el momento o el
+  uso que no encaja, lo que hable de salud y las promesas. **Su objeción es final** para etiquetas, cinta y nombre:
+  el código puede rechazar una frase, nunca rescatarla. Sin respuesta, la frase no se usa. No va en la primera
+  llamada para que lo que escribió el dueño no le hable a quien decide qué es una afirmación.
+- **Costo de las dos:** ~US$0,0004 cada una [H]; la segunda suma hasta 4 llamadas y ~US$0,0016 por ronda. Se aparta US$0,01 por candidata dentro de los US$0,50 y se anota antes de pedirla, así
+  que nunca se pide dos veces.
+- **Cómo se lee esa revisión en las rondas** (`brand_style_texts.unproven`; las piezas no lo usan y su revisión
+  no cambia). Haiku llama `producto` a casi todo lo que describe. Una lista cerrada deja pasar lo que solo invita
+  («Mírala de cerca») o solo habla de color sin decir cuál («Color hasta el borde»). Al revés, aunque Haiku la llame invitación, una
+  frase solo lo es si todas sus palabras están en otra lista cerrada, la de invitar. Con cualquier otra palabra
+  («Bien crujientes», «Preparado al momento», «Con miel») necesita el dato del dueño. La tercera lista es la de los momentos corrientes y lo que el negocio vende
+  (`brand_style_moments`). Las tres solo evitan que el código rechace por su cuenta: si Haiku leyó un servicio, un monto,
+  una condición o un resultado que el dueño no dijo, la frase cae igual. Examen gratis en `test_brand_style_phrases.py`, con cada tipo que Haiku podría dar; no mide a
+  Haiku.
+- **El nombre** no se dibuja en ninguna pieza, pero el dueño lo lee: pasa por el mismo control que las frases, código y
+  Haiku. Se queda si solo dice cómo se ve, con palabras de una lista cerrada («Sol amarillo», «Noche morada»), o si lo prueba
+  un dato del dueño. Un fondo crema se llama «crema», no «blanco», y uno oscuro es «Noche» con su color. Si falla, o si Haiku no contesta, el código le pone uno neutro sacado de sus colores, su fondo o su marco
+  («Rojo y amarillo», «Azul con rayos»), distinto de los demás de la ronda y de los ya vistos (`brand_style_names`). Una
+  propuesta nunca se pierde por su nombre. Así «Sin azúcar», «Dos x uno» o el nombre de otra marca no llegan al dueño, sin
+  depender de una lista de marcas; el costo es que un nombre bonito y cierto como «Mantel claro» también se cambia.
 - **Fotos (F3).** Solo del catálogo: nunca de redes. A pedido del dueño basta con 600 px de lado corto.
   La ronda automática pide 1.000 px y que alguien haya mirado la foto: recorte aprobado, o la lista
   `reviewed_photos` de quien la pide. El código no detecta textos ni caras sobre el producto.
@@ -769,6 +814,24 @@ producción.
 - **Rondas (F6).** Tres por marca, contando solo las que mostraron algo. **La cuarta se rechaza**: el
   cobro de una creación queda por conectar. Con cinco rondas pagadas y menos de tres con propuestas,
   la marca se detiene (`StyleOptions.paused`).
+- **La tercera muestra es la historia de un producto** (`product_story`, biblioteca v3), con su precio, y no
+  `story`. Sale con la composición de la primera muestra. Lleva la foto que ahí se ve más grande entera.
+- **La receta `story` que elige la propuesta también se dibuja** antes de guardar el estilo, con la foto, el nombre del
+  producto y el lugar del negocio. El dueño no la ve; si no pasa el control del dibujo, la propuesta se descarta, y
+  `check_version` no guarda un estilo sin ella. Son cuatro dibujos por propuesta, de 60 s como máximo cada uno, para caber en
+  el turno del trabajo (5 min).
+- **La etiqueta de cada muestra va en `product.kicker`**, y la propuesta la escribe en `tone.tags` (la de la historia, en
+  `story`). Si la muestra termina usando otro producto, va sin etiqueta: se escribió para el primero. Las composiciones
+  `center` no tienen lugar para ella: ahí no se pide, no se paga su revisión y no se guarda. Lo mismo con la cinta de un
+  estilo que no la dibuja.
+- **Composición distinta en cada propuesta** (`prepare`). La biblioteca tiene tres recetas de producto: en la
+  primera muestra se usan las tres antes de repetir una, y ninguna pareja de primera y segunda se repite. Si dos
+  propuestas coinciden, la segunda toma otra receta en la que quepa su contenido. Es gratis y siempre da lo mismo con
+  la misma respuesta.
+- **Anton no se ofrece** y se rechaza como letra de titulares: el precio se dibuja con esa letra más junta
+  (`-0,04 em`) y las cifras se tocan. Cambiar ese espacio movería los estilos que ya se usan. **Pendiente:** por la
+  caja de cada cifra, otras familias quedan igual de juntas en sus pesos más gruesos (Fredoka, Barlow Condensed, Outfit, Montserrat); el
+  arreglo de fondo es un espacio propio para las cifras en una versión nueva de la biblioteca.
 - **Sin medir:** esta versión de la petición y estas reglas (`just eval-estilo-propuestas`).
 
 ### 2.11 El precio (pregunta 8, respondida el 2026-12-01)

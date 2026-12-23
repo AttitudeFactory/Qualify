@@ -734,13 +734,12 @@ def test_the_rounds_ask_the_checker_what_the_unseen_test_measured() -> None:
     """Byte for byte (m-25042555): what a piece adds to the prompt is not theirs. Another request
     here has not been measured."""
     client = FakeClient()
-    style_check.check_texts(
+    style_check.round_phrases(
         {"cinta": "Ven <hoy>", "etiqueta": "Pan del día"},
-        {},
-        client=client,
-        attribution=Attribution(tenant_id=TENANT, brand_id=BRAND, feature="x"),
-        budget=DollarMeter(Decimal(1)),
-        meter=Meter(style_check.CHECK_MODEL),
+        client,
+        Attribution(tenant_id=TENANT, brand_id=BRAND, feature="x"),
+        DollarMeter(Decimal(1)),
+        Meter(style_check.CHECK_MODEL),
     )
     sent = json.dumps(client.checks, sort_keys=True, default=str, ensure_ascii=False)
     assert hashlib.sha256(sent.encode()).hexdigest() == ROUND_REQUEST

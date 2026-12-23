@@ -599,6 +599,15 @@ def test_the_ribbon_left_empty_uses_the_phrases_of_the_style() -> None:
     assert "ticker" not in result.content
 
 
+def test_a_style_with_no_tag_and_no_phrases_of_its_own_still_draws_a_piece() -> None:
+    doc = copy.deepcopy(PROPOSAL)
+    doc["tone"] = {"voice": doc["tone"]["voice"], "tags": {}, "ticker": []}
+    result, _ = _run(_request(style=_style(doc=doc)), _response(_hero(ticker=[])))
+    assert result.recipe == "product_hero" and "ticker" not in result.content
+    result, _ = _run(_request(style=_style(doc=doc)), _response(_hero()))
+    assert result.content["ticker"] == ["Pasa a verla"]  # the piece brings its own
+
+
 def test_no_answer_refusal_and_budget_fall_back() -> None:
     result, client = _run(_request(), _response(None), _response(None))
     assert result.recipe is None and len(client.requests) == 2

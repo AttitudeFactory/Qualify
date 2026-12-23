@@ -78,8 +78,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def production_executors() -> dict[str, JobExecutor]:
-    """Real submit/poll/finish executors for the prepared jobs of each vendor pool."""
+def production_executors(stop: threading.Event | None = None) -> dict[str, JobExecutor]:
+    """Real submit/poll/finish executors for the prepared jobs of each vendor pool. `stop`: the
+    worker's shutdown signal, for the executors that pay more than once in a job."""
     from qualify_creative.adapters.byteplus_ark import SeedanceVideoAdapter
     from qualify_creative.adapters.byteplus_omnihuman import OmniHumanVideoAdapter
 
@@ -132,7 +133,7 @@ def production_executors() -> dict[str, JobExecutor]:
                 # m-25042551: the cutouts of the product photos
                 q.KIND_PRODUCT_CUTOUT: production_cutout_executor,
                 # m-25042555: the rounds of brand style proposals (Claude, then the render)
-                q.KIND_BRAND_STYLE_ROUND: production_round_executor,
+                q.KIND_BRAND_STYLE_ROUND: lambda: production_round_executor(stop),
             },
         ),
         q.OMNIHUMAN_POOL: PipelineExecutor(
@@ -215,7 +216,8 @@ def main(
         from qualify_api.creative.worker.queue_load import production_load_chore  # noqa: PLC0415
 
         publish_load = production_load_chore(pools=pools)
-    chosen = dict(production_executors() if executors is None else executors)
+    stop = threading.Event()
+    chosen = dict(production_executors(stop) if executors is None else executors)
     # Monitor only the production store; injected stores never reach Redis/webhooks.
     from qualify_api.creative.worker.operations import (  # noqa: PLC0415
         production_monitor,
@@ -267,6 +269,7 @@ def main(
         WorkerConfig(pools=pools, tenant_ids=scope_ids),
         downloads=gate,
         on_vendor_busy=vendor_busy,
+        stop=stop,
     )
     if morning is not None:
         mail_runner = BackgroundChore(morning, worker.stop)
