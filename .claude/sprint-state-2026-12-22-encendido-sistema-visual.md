@@ -532,3 +532,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **13:53 · PR 1078:** navegador SÍ en `f9f8608e` (5 casos, 320/375, modelos simulados), anotado en el PR y en el ticket. **Solo falta CI**; luego comprobaciones y `just merge 1078`.
 
 **Pantallas de datos** `524ae6e0`: avisos de datos viejos listos en «Tu semana» y «Revisar publicación»; 11.949 pruebas en local, sin navegador ni pruebas de base de datos. Código en `a85517667c72fb9d1`. Falta unir el Menú corregido.
+
+**Pantallas de datos: código NO** en `524ae6e0`: tras desconectarse el contacto elegido, la pantalla marcaba otro sola; y dos arreglos menores de estado. Corrige `a62755bde89d61696` sobre `f407b31a`; repetir revisión con `a85517667c72fb9d1`.
