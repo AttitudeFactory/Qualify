@@ -692,3 +692,6 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **18:52 · PR 1092 FUSIONADO** (`5af09bfd`, m-25397746), desplegando; no fusionar nada más hasta comprobarlo. Navegador a 375 px: pasa el uso normal (hoja `tardios/hoja.png`). El panel de stickers no se cierra mientras prepara: ya era así en producción, el PR no toca esa función. `just merge` corre desde hoy la comprobación de arquitectura (PR 1095). **PR 1094**: navegador en marcha a 320 px (`a9244efe25626b40e`, hoja `dato/`).
 
 **18:59 · #1092 EN PRODUCCIÓN** (`5af09bfd`, diez servicios sin errores ni reinicios, sitio 200, disco 53 %). m-25397746 a Done.
+
+**19:06 · PR 1094 FUSIONADO** (`8c0d8ee7`, m-25398007), desplegando. Navegador a 320 px: pasan los cinco puntos (hoja `dato/hoja.png`).
+- **HUECO ENCONTRADO:** una imagen corriente con estilo que muestra un precio no recibe el aviso cuando el precio cambia; solo lo reciben las de «Horario, menú y más». La decisión de las 08:54 dice «precios» sin distinguir. Lector `a9a3e86ac2bbf2208` busca la causa; después, ticket y arreglo **antes de encender**.
