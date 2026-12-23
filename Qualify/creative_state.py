@@ -52,6 +52,7 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
+from qualify_api.creative.image_pipeline.style_notices import before_the_review
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen, lost_warning_field
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
@@ -227,6 +228,7 @@ from .creative_provider import (
     voice_options,
 )
 from .creative_vm import (
+    ANOTHER_VERSION_TITLE,
     APPROVE_VERSION_LABEL,
     AUDIENCE_NONE,
     AUDIENCE_SUMMARY_LABEL,
@@ -245,7 +247,9 @@ from .creative_vm import (
     KIND_LABELS,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
+    REGENERATE_LABEL,
     SHORT_ADVICE_SIMPLER,
+    TO_APPROVE_TITLE,
     VIDEO_DRAFT,
     VIDEO_TOO_LONG,
     VIDEO_TYPE_LABELS,
@@ -1554,6 +1558,16 @@ async def _mint_sound_srcs(
             logger.warning("piece sound path not issued: %s", type(exc).__name__)
             out[key] = ""
     return out
+
+
+#: The foot's primary on the result; the notices of that step name it.
+REVIEW_LABEL = "Revisar y aprobar"
+
+
+def _on_create(notice: str) -> str:
+    """A notice of the piece, in the words of the last step of «Crear»."""
+    another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
+    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE)
 
 
 class CreativeState(StyleGate, rx.State):
@@ -3513,7 +3527,7 @@ class CreativeState(StyleGate, rx.State):
         (result). UI-6: a video by parts says «Crear las n partes». Uncached: it reads
         the backend-only plan."""
         if self.generator_view == "result":
-            return "Revisar y aprobar"
+            return REVIEW_LABEL
         if self.gen_is_last_view:
             if self.is_submitting:
                 return CREATING_LABEL
@@ -3653,6 +3667,18 @@ class CreativeState(StyleGate, rx.State):
     @rx.var
     def gen_is_failed(self) -> bool:
         return self.gen_draft is not None and self.gen_draft.is_failed
+
+    @rx.var
+    def gen_notices(self) -> list[str]:
+        """The warnings of the piece as this screen says them: it has no button to change it."""
+        warnings = self.gen_draft.warnings if self.gen_draft is not None else ()
+        return [_on_create(warning) for warning in warnings]
+
+    @rx.var
+    def gen_note(self) -> str:
+        """`DraftVM.note` in the same way."""
+        note = self.gen_draft.note if self.gen_draft is not None else ""
+        return _on_create(note)
 
     @rx.var
     def gen_is_ready(self) -> bool:

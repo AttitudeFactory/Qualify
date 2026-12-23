@@ -194,9 +194,14 @@ def test_the_planner_says_it_beside_its_approve_button() -> None:
     kept = f"{KEPT_PREVIOUS_PREFIX} esta vez no pudimos usar el estilo de tu marca."
     image = SimpleNamespace(params=_params(style_run.FAILED))
     plain = SimpleNamespace(params={"composer": "layer_still"})
-    assert _style_note(SimpleNamespace(failure_detail=None), [image]) == notices.AGAIN_TEXT
-    assert _style_note(SimpleNamespace(failure_detail=kept), [plain]) == kept
-    assert _style_note(SimpleNamespace(failure_detail="otra cosa"), [plain]) == ""
+    assert (
+        _style_note(SimpleNamespace(failure_detail=None, status="generated"), [image])
+        == notices.AGAIN_TEXT
+    )
+    assert _style_note(SimpleNamespace(failure_detail=kept, status="generated"), [plain]) == kept
+    assert (
+        _style_note(SimpleNamespace(failure_detail="otra cosa", status="generated"), [plain]) == ""
+    )
 
 
 def test_the_kits_letter_and_colours_are_not_missed_on_a_styled_piece() -> None:
@@ -270,7 +275,7 @@ def test_the_planner_says_it_after_the_other_notices() -> None:
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
     from qualify_api.planner.draft_post_reader import _style_note
 
-    kept = SimpleNamespace(failure_detail=f"{KEPT_PREVIOUS_PREFIX} x")
+    kept = SimpleNamespace(failure_detail=f"{KEPT_PREVIOUS_PREFIX} x", status="generated")
     images = [SimpleNamespace(params=_left(("Solo adultos.", True)))]
     said = _style_note(kept, images)  # type: ignore[arg-type]
     assert said.startswith(f"{KEPT_PREVIOUS_PREFIX} x No pusimos en la imagen")
@@ -280,3 +285,108 @@ def test_the_buttons_it_names_are_on_the_screens() -> None:
     root = Path(__file__).resolve().parents[3] / "Qualify"
     pages = "".join(p.read_text(encoding="utf-8") for p in root.glob("creative_*.py"))
     assert '"Editar texto",' in pages and '"Cambiar el texto de la imagen"' in pages
+
+
+@pytest.mark.parametrize("field", ["hook", "caption", "cta"])
+def test_what_the_caption_already_says_is_not_told_again(field: str) -> None:
+    media = _left(("Solo adultos.", True))
+    variant = SimpleNamespace(id=1, copy={field: "Antes. ¡SOLO ADULTOS!"}, edited_copy=None)
+    assert _detail(media, variants=(variant,), selected_variant_id=1).note == ""
+    other = SimpleNamespace(id=1, copy={field: "Solo para adultos"}, edited_copy=None)
+    assert _detail(media, variants=(other,), selected_variant_id=1).note
+
+
+def test_the_caption_that_counts_is_the_one_the_owner_edited_and_chose() -> None:
+    media = _left(("Solo adultos.", True))
+    said = SimpleNamespace(id=1, copy={"caption": "Solo adultos"}, edited_copy={"caption": "x"})
+    other = SimpleNamespace(id=2, copy={"caption": "Solo adultos"}, edited_copy=None)
+    assert _detail(media, variants=(said, other), selected_variant_id=1).note
+    assert _detail(media, variants=(said, other), selected_variant_id=2).note == ""
+
+
+@pytest.mark.parametrize("over", [{"published": True}, {"status": "published"}])
+def test_a_published_piece_says_nothing_of_it(over: dict[str, Any]) -> None:
+    assert _detail(_left(("Solo adultos.", True)), **over).note == ""
+
+
+def test_the_planner_drops_it_once_said_or_published() -> None:
+    from qualify_api.planner.draft_post_reader import _style_note
+
+    draft = SimpleNamespace(failure_detail=None, status="approved")
+    images = [SimpleNamespace(params=_left(("Solo adultos.", True)))]
+    said = SimpleNamespace(copy={"caption": "Solo adultos."}, edited_copy=None)
+    assert _style_note(draft, images)
+    assert _style_note(draft, images, said) == ""
+    assert _style_note(draft, images, published=True) == ""
+
+
+def _before(notice: str) -> str:
+    return notices.before_the_review(
+        notice, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
+    )
+
+
+@pytest.mark.parametrize(
+    ("entries", "end"),
+    [
+        (
+            [("Solo adultos.", True)],
+            "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo con «Cambiar el texto "
+            "de la imagen».",
+        ),
+        (
+            [("Solo adultos.", True), ("Abrimos hoy.", True)],
+            "Si son para tus clientes, toca «Revisar y aprobar» y agrégalas con «Cambiar el texto "
+            "de la imagen».",
+        ),
+        (
+            [("Solo adultos.", False)],
+            "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo al texto de la "
+            "publicación con «Editar texto».",
+        ),
+        (
+            [("Solo adultos.", False), ("Abrimos hoy.", True)],
+            "Si son para tus clientes, toca «Revisar y aprobar» y agrégalas al texto de la "
+            "publicación con «Editar texto».",
+        ),
+    ],
+)
+def test_on_crear_the_note_leads_to_the_review_first(entries: Any, end: str) -> None:
+    note = _detail(_left(*entries)).note
+    said = _before(note)
+    assert said.endswith(end) and said.split(" Si ")[0] == note.split(" Si ")[0]
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (
+            notices.AGAIN_TEXT,
+            "esta vez no pudimos usarlo. En «Revisar y aprobar» puedes usarla así o pedir otra "
+            "versión.",
+        ),
+        (
+            notices.SWITCHED_OFF_TEXT,
+            "porque ahora no está disponible. En «Revisar y aprobar» puedes usarla así o volver a "
+            "la versión anterior.",
+        ),
+        (
+            notices.LOGO_GONE_TEXT,
+            "Súbelo de nuevo en «Tu marca». Después abre esta publicación en «Por aprobar» y, en "
+            "«Pedir otra versión», toca «Regenerar».",
+        ),
+        (
+            notices.CUTOUT_GONE_TEXT,
+            "luego «Dejar de usarla». Después abre esta publicación en «Por aprobar» y, en «Pedir "
+            "otra versión», toca «Regenerar».",
+        ),
+    ],
+)
+def test_on_crear_no_notice_names_a_button_that_is_not_there(text: str, said: str) -> None:
+    shown = _before(text)
+    assert shown.endswith(said) and shown[:50] == text[:50]
+
+
+def test_on_crear_the_other_notices_are_as_they_are() -> None:
+    for text in (notices.NO_DESIGN_TEXT, notices.WARNING_LEFT_OUT_TEXT, ""):
+        assert _before(text) == text

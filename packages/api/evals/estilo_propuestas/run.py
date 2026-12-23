@@ -18,10 +18,9 @@ reused `--out` never answers for another round. The verdict rule and the dev/tes
 from __future__ import annotations
 
 import argparse
-import csv
 import io
 import json
-import random
+import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -31,25 +30,32 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
-from qualify_creative.brand_system.proposals import PROPOSALS_PROMPT_VERSION, SAMPLE_PIECES
+from qualify_creative.brand_system.proposals import PROPOSALS_PROMPT_VERSION, split_proposals
 from qualify_creative.logo_shape import image_size
 
 from qualify_api import claude_tools
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_round_ai as ai
 from qualify_api.creative import brand_style_rounds as br
-from qualify_api.creative.brand_style_samples import Material, SamplePhoto
+from qualify_api.creative.brand_style_samples import MIN_PHOTO_SIDE, Material, SamplePhoto
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND, SEEDREAM_PRO_POOL
 from qualify_api.creative.worker.executor import SUCCEEDED, JobContext
 from qualify_api.evals.ledger import Purse
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))  # the tests load this file on its own
+
+import calificar  # noqa: E402
+
 #: Every run together, ever.
-TOTAL_CAP_USD = Decimal("2.00")
+TOTAL_CAP_USD = Decimal("2.60")
 LEDGER = "estilo_propuestas"
 EXPECTED_USD = Decimal("0.24")
+#: The test does not start unless this many times its estimate is left: half a test decides nothing.
+RESERVE = Decimal("1.5")
 TENANT = UUID("a0000000-0000-4000-8000-0000250425e0")
-TRAITS = 5
+#: `least_distinct` of a round with fewer than two valid proposals: there is no pair.
+NO_PAIR = "no aplica"
 #: Errors of the render a round forgives, and the wait after each.
 MAX_HICCUPS = 5
 HICCUP_SECONDS = 5.0
@@ -178,10 +184,28 @@ def traits(doc: dict[str, Any]) -> tuple[str, ...]:
     )
 
 
-def least_distinct(docs: list[dict[str, Any]]) -> int:
+def photo_sizes(images: Path, case: dict[str, Any]) -> list[str]:
+    """`<width>x<height>` of each product photo, in the order of the case."""
+    sizes = [image_size(path.read_bytes()) for path in case_images(images, case)[1:]]
+    return [f"{width}x{height}" for width, height in sizes]
+
+
+def too_small(images: Path, cases: list[dict[str, Any]]) -> list[str]:
+    """The photos the product itself refuses, by its own minimum."""
+    return [
+        f"{case['id']}/{n}.jpg {size}"
+        for case in cases
+        for n, size in enumerate(photo_sizes(images, case), 1)
+        if min(map(int, size.split("x"))) < MIN_PHOTO_SIDE
+    ]
+
+
+def least_distinct(docs: list[dict[str, Any]]) -> int | str:
     """In how many of the five traits the two most alike proposals differ."""
+    if len(docs) < 2:
+        return NO_PAIR
     pairs = combinations([traits(d) for d in docs], 2)
-    return min((sum(a != b for a, b in zip(x, y, strict=True)) for x, y in pairs), default=TRAITS)
+    return min((sum(a != b for a, b in zip(x, y, strict=True)) for x, y in pairs))
 
 
 def run_case(
@@ -235,7 +259,7 @@ def run_case(
         brand_style_round_id=one.id,
     )
     row: dict[str, Any] = {"case": case["id"], "split": case["split"], "error": None}
-    row["round"] = str(one.id)
+    row |= {"round": str(one.id), "photos_px": photo_sizes(images, case)}
     started = time.monotonic()
     try:
         task = executor.submit(job)
@@ -268,7 +292,9 @@ def run_case(
         "discarded": [{"n": d.n, "reasons": d.reasons} for d in done.discarded],
         "least_distinct": least_distinct([docs[a.version_id] for a in done.accepted]),
     }
-    return row
+    answer = out / case["id"] / str(one.id) / "answer.json"
+    raw = json.loads(answer.read_text("utf-8"))["text"] if row["accepted"] else ""
+    return row | {"texts": texts(raw, row["accepted"])}
 
 
 def report(rows: list[dict[str, Any]], cases: int, purse: Purse) -> dict[str, Any]:
@@ -276,6 +302,7 @@ def report(rows: list[dict[str, Any]], cases: int, purse: Purse) -> dict[str, An
     asked = br.REQUESTED_N * len(rows)
     valid = sum(len(r["accepted"]) for r in rows)
     costs = [Decimal(r["cost_usd"]) for r in rows]
+    alike = [r["least_distinct"] for r in rows if len(r["accepted"]) > 1]
     return {
         "prompt_version": PROPOSALS_PROMPT_VERSION,
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -283,7 +310,28 @@ def report(rows: list[dict[str, Any]], cases: int, purse: Purse) -> dict[str, An
         "rounds": len(rows),
         "valid": f"{valid}/{asked}",
         "valid_share": round(valid / asked, 3) if asked else None,
-        "least_distinct": min((r["least_distinct"] for r in rows), default=None),
+        "least_distinct": min(alike, default=NO_PAIR),
+        "repeated_layouts": sum(
+            calificar.repeated([a["doc"] for a in r["accepted"]]) for r in rows
+        ),
+        "texts": {
+            kind: [sum(r["texts"][kind][at] for r in rows) for at in (0, 1)]
+            for kind in ("etiquetas", "cinta", "nombres")
+        },
+        "with_words": sum(
+            any(a["doc"]["tone"].get(kind) for kind in ("tags", "ticker"))
+            for r in rows
+            for a in r["accepted"]
+        ),
+        "by_case": [
+            {
+                "case": r["case"],
+                "photos_px": r.get("photos_px"),
+                "valid": len(r["accepted"]),
+                "least_distinct": r["least_distinct"] if len(r["accepted"]) > 1 else NO_PAIR,
+            }
+            for r in rows
+        ],
         "cost_usd_max": str(max(costs, default=Decimal(0))),
         "cost_usd_mean": str(round(sum(costs, Decimal(0)) / len(costs), 4)) if costs else None,
         "call_seconds": [r.get("call_seconds") for r in rows],
@@ -291,56 +339,19 @@ def report(rows: list[dict[str, Any]], cases: int, purse: Purse) -> dict[str, An
     }
 
 
-def write_review(rows: list[dict[str, Any]], path: Path) -> None:
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(
-            "caso,n,nombre,etiquetas,cinta,imagenes,invento,precio_mal,publicable,nota".split(",")
-        )
-        for row in rows:
-            for style in row["accepted"]:
-                tone = style["doc"]["tone"]
-                folder = f"{row['case']}/{row['round']}"
-                pieces = [f"{folder}/{style['n']}-{piece}.jpg" for piece in SAMPLE_PIECES]
-                tags = " · ".join((tone.get("tags") or {}).values())
-                ribbon = " · ".join(tone.get("ticker") or [])
-                line = [
-                    row["case"],
-                    style["n"],
-                    style["doc"]["name"],
-                    tags,
-                    ribbon,
-                    " ".join(pieces),
-                ]
-                writer.writerow([*line, "", "", "", ""])
-
-
-def write_words(rows: list[dict[str, Any]], out: Path, split: str) -> None:
-    """Every tag and every name on its own, in a random order and without its business, for a
-    person who marks `sirve_a_cualquiera` (a tag) or `termino_de_diseno` (a name) in `marca`.
-    `clave-textos` says whose each one is."""
-    words = [
-        (kind, text, f"{row['case']}/{style['n']}")
-        for row in rows
-        for style in row["accepted"]
-        for kind, text in [
-            ("nombre", style["doc"]["name"]),
-            *(("etiqueta", t) for t in (style["doc"]["tone"].get("tags") or {}).values()),
-        ]
-    ]
-    random.Random("|".join(r["round"] for r in rows)).shuffle(words)
-    for name, header, lines in (
-        ("textos", "fila,tipo,texto,marca", [(n, k, t, "") for n, (k, t, _) in _count(words)]),
-        ("clave-textos", "fila,propuesta", [(n, whose) for n, (_, _, whose) in _count(words)]),
-    ):
-        with (out / f"{name}-{split}.csv").open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(header.split(","))
-            writer.writerows(lines)
-
-
-def _count(words: list[tuple[str, str, str]]) -> list[tuple[int, tuple[str, str, str]]]:
-    return list(enumerate(words, 1))
+def texts(raw: str, accepted: list[dict[str, Any]]) -> dict[str, list[int]]:
+    """Of the kept proposals: how many of their own texts are left, and how many they came with."""
+    asked = split_proposals(raw, wanted=br.REQUESTED_N)
+    count = {"etiquetas": [0, 0], "cinta": [0, 0], "nombres": [0, 0]}
+    for style in accepted:
+        before, after = asked[style["n"] - 1] or {}, style["doc"]
+        for doc, at in ((after, 0), (before, 1)):
+            tone = doc.get("tone") or {}
+            count["etiquetas"][at] += len(tone.get("tags") or {})
+            count["cinta"][at] += len(tone.get("ticker") or [])
+        count["nombres"][0] += after["name"] == before.get("name")
+        count["nombres"][1] += 1
+    return count
 
 
 def main(
@@ -360,6 +371,7 @@ def main(
     parser.add_argument("--max-usd", type=Decimal, default=TOTAL_CAP_USD)
     parser.add_argument("--render-url", default="http://localhost:3200")
     parser.add_argument("--create-ledger", action="store_true", help="once per machine; free")
+    parser.add_argument("--verdict", action="store_true", help="read the marks in --out; free")
     parser.add_argument("--i-have-spend-authorization", action="store_true")
     args = parser.parse_args(argv)
     if args.max_usd > TOTAL_CAP_USD:
@@ -372,6 +384,10 @@ def main(
     if args.cases and (args.split != "dev" or args.cases.resolve().is_relative_to(HERE.parents[3])):
         parser.error("--cases is only for dev, and its file stays outside the repo")
     cases = load_cases(args.split, args.only, args.cases or HERE / "cases.json")
+    if args.verdict:
+        if args.out is None:
+            parser.error("--verdict needs --out")
+        return _verdict(args)
     cap = br.round_cap_usd()
     left = f"US${purse.left} left" if purse.path.is_file() else "no ledger (--create-ledger)"
     print(
@@ -388,6 +404,15 @@ def main(
     gone = [str(p) for c in cases for p in case_images(args.images, c) if not p.exists()]
     if gone:
         parser.error(f"missing images: {', '.join(gone)}")
+    if small := too_small(args.images, cases):
+        parser.error(f"photos under {MIN_PHOTO_SIDE} px, as the product: {', '.join(small)}")
+    if args.split == "test":
+        paid = {r["case"] for r in _rows(args)}
+        needed = RESERVE * EXPECTED_USD * sum(c["id"] not in paid for c in cases)
+        if purse.left < needed:
+            parser.error(
+                f"the test needs US${needed} left (x{RESERVE}), and there is US${purse.left}"
+            )
     ready = ready or (ai._render_ready(args.render_url) if draw is None else lambda: True)
     if not ready():  # before paying
         parser.error(f"the render service at {args.render_url} cannot draw yet")
@@ -395,6 +420,25 @@ def main(
     args.out.mkdir(parents=True, exist_ok=True)
     with purse.alone():  # stops here without a ledger that can be read
         _run(args, cases, cap, purse, draw=draw, client=client, checker=checker, ready=ready)
+    return 0
+
+
+def _rows(args: argparse.Namespace) -> list[dict[str, Any]]:
+    """The rounds of this prompt version already in `--out`."""
+    results = args.out / f"results-{args.split}.jsonl"
+    if not results.exists():
+        return []
+    rows = [json.loads(line) for line in results.read_text("utf-8").splitlines()]
+    return [r for r in rows if r["prompt_version"] == PROPOSALS_PROMPT_VERSION]
+
+
+def _verdict(args: argparse.Namespace) -> int:
+    summary = json.loads((args.out / f"report-{args.split}.json").read_text("utf-8"))
+    whole = load_cases(args.split, path=args.cases or HERE / "cases.json")
+    said = calificar.verdict(_rows(args), summary, args.out, rounds=len(whole))
+    text = json.dumps(said, ensure_ascii=False, indent=1)
+    (args.out / f"veredicto-{args.split}.json").write_text(text, "utf-8")
+    print(text)
     return 0
 
 
@@ -410,12 +454,8 @@ def _run(
     ready: Callable[[], bool],
 ) -> None:
     results = args.out / f"results-{args.split}.jsonl"
-    rows = (
-        [json.loads(line) for line in results.read_text("utf-8").splitlines()]
-        if results.exists()
-        else []
-    )
-    paid = {r["case"] for r in rows if r["prompt_version"] == PROPOSALS_PROMPT_VERSION}
+    rows = _rows(args)
+    paid = {r["case"] for r in rows}
     claude_tools.configure_consumption_sink(lambda _record: None)  # no database here
     try:
         for case in cases:
@@ -439,12 +479,15 @@ def _run(
             rows.append(row)
             with results.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-            print(f"{case['id']}: {row['status']} {len(row['accepted'])}/4 US${row['cost_usd']}")
+            print(
+                f"{case['id']}: {row['status']} {len(row['accepted'])}/4 US${row['cost_usd']}, "
+                f"photos {' '.join(row['photos_px'])}"
+            )
     finally:
         claude_tools.configure_consumption_sink(None)
-        rows = [r for r in rows if r["prompt_version"] == PROPOSALS_PROMPT_VERSION]
-        write_review(rows, args.out / f"revision-{args.split}.csv")
-        write_words(rows, args.out, args.split)
+        whole = load_cases(args.split, path=args.cases or HERE / "cases.json")
+        if not calificar.write_sheets(rows, whole, args.out, args.split):
+            print("the sheets already have marks: they stay as they are")
         summary = report(rows, len(cases), purse)
         (args.out / f"report-{args.split}.json").write_text(json.dumps(summary, indent=1), "utf-8")
         print(json.dumps(summary, indent=1))

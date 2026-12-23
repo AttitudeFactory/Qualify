@@ -935,12 +935,7 @@ def test_a_style_that_cannot_be_read_offers_nothing_and_breaks_nothing(
 
 _TIP = "Mide el espacio antes de comprar la mesa."
 _WARNS = "No pongas la madera al sol porque se abre."
-_KICKER, _TITLE_1, _TITLE_2, _TEXT = (
-    "idea.kicker#0",
-    "idea.title#0",
-    "idea.title#1",
-    "idea.text#0",
-)
+_TITLE_1, _TITLE_2, _TEXT = "idea.title#0", "idea.title#1", "idea.text#0"
 
 
 @pytest.fixture
@@ -971,8 +966,6 @@ def test_another_text_leaves_the_sentences_of_the_owner_s_as_they_are(idea: Piec
     assert _WARNS not in str(asked["messages"]) and idea.haiku.requests == []
     assert idea.still.requests[0].content["idea"]["text"] == f"{_TIP} {_WARNS}"
     assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
-    assert idea.edit({_KICKER: ""}).changed and len(idea.haiku.checks) == 1  # nothing to read
-    assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
 
 
 def test_a_forbidden_word_in_the_owner_s_own_sentence_does_not_hold_another_text(
@@ -985,6 +978,7 @@ def test_a_forbidden_word_in_the_owner_s_own_sentence_does_not_hold_another_text
 
 def test_the_owner_s_sentence_taken_out_can_come_back(idea: Piece) -> None:
     assert idea.edit({_TEXT: ""}).changed and "text" not in idea.layer.spec["content"]["idea"]
+    assert idea.haiku.checks == []  # nothing to read
     assert idea.edit({_TEXT: f"{_TIP} {_WARNS}"}).changed
     assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
 
@@ -1027,3 +1021,21 @@ def test_what_was_left_out_can_be_added_and_then_nothing_is_said(world, monkeypa
     assert _state(w, piece.draft).params["layer_left_out"] == params["layer_left_out"]
     assert piece.edit({BODY: offer}).changed
     assert "layer_left_out" not in _state(w, piece.draft).params
+
+
+def test_the_note_is_gone_once_the_piece_is_published(piece: Piece) -> None:
+    w = piece.w
+    with tenant_session(w.tenant) as session:
+        asset = session.scalar(select(orm.ImageAsset).where(orm.ImageAsset.draft_id == piece.draft))
+        asset.params = {
+            **asset.params,
+            "layer_left_out": [{"text": "Los martes hay 2x1.", "fits": True}],
+        }
+    read = piece.service.get_draft(tenant_id=w.tenant, draft_id=piece.draft)
+    assert "2x1" in read.note and not read.published
+    _event(w, piece.draft, datetime.now(UTC), "published")
+    for read in (
+        piece.service.get_draft(tenant_id=w.tenant, draft_id=piece.draft),
+        piece.service.get_drafts(tenant_id=w.tenant, draft_ids=[piece.draft])[piece.draft],
+    ):
+        assert read.published and read.note == ""

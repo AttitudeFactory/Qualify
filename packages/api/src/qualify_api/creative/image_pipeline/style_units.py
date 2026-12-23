@@ -45,11 +45,19 @@ said, and they pass the proofs of any other text.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from qualify_creative.layer_spec.text_rules import WRITTEN, claims_in, price_problem, tokens
+from qualify_creative.layer_spec.text_rules import (
+    NEGATIONS,
+    WRITTEN,
+    claims_in,
+    normalise,
+    price_problem,
+    tokens,
+)
 
 from qualify_api.creative.image_pipeline.style_check import (
     promises,
@@ -109,6 +117,114 @@ def _words(text: str) -> list[str]:
 
 def _at(there: Sequence[str], said: Sequence[str]) -> bool:
     return any(list(there[i : i + len(said)]) == list(said) for i in range(len(there)))
+
+
+#: «N.º», «No.» and «Nº» before a figure, which are no «no»
+_NUMBER_SIGN = re.compile(r"(?:№|\b[Nn]\.? ?[º°]\.?|\bNo\.)\s*(?=\d)")
+#: «a. m.» and «a.m.», with the full stop of a sentence that they also close, or without it
+_HALF_DAY_END = re.compile(r"(?<![^\W\d_])([apAP])\. ?[mM]\.(?=\s+[A-ZÁÉÍÓÚÑ¿¡]|\s*$)")
+_HALF_DAY = re.compile(r"(?<![^\W\d_])([ap])\. ?m\b\.?", re.IGNORECASE)
+#: What is written apart and is one figure with its neighbour: its signs, «2 x 1», a range with any
+#: dash, and «mil», «millón», «millones», «a. m.», «p. m.» after it
+_JOINED = (
+    (re.compile(r"\bus (?=\$)"), "us"),
+    (re.compile(r"([$€£¥#]) (?=[-+]?\d)"), r"\1"),
+    (re.compile(r"(?<=\d) (?=[%‰°]|[$€£¥](?! ?\d))"), ""),
+    (re.compile(r"(?<=\d) ?[x×] ?(?=\d)"), "x"),
+    (re.compile(r"(?<=\d) (?:\x01 )?(?=(?:mil|millon|millones|am|pm)\b)"), ""),
+    (re.compile(r"(\d(?:[%°]|am|pm|mil)?) ?[-‐‑‒–—―−] ?(?=(?:us)?[$€£¥]?\d)"), r"\1-"),
+    (re.compile(r" [-‐‑‒–—―−]+ "), " \x02 "),  # any other dash between spaces is a break
+)
+_SPACED_NUMBER = re.compile(r"\+?\(?\d{1,4}\)?(?: \d{2,})+")
+_PHONE = re.compile(r"\+?[\d().-]+")
+#: where the reach of a «no» ends: a mark that closes a sentence or a colon (not that of «10:30»,
+#: which is inside its figure), a line break, and a dash between spaces or an emoji
+_LINE, _BREAK = "\x01", "\x02"
+_ENDS = f".!?:{_LINE}{_BREAK}"
+#: what turns «No abrimos» into «No, abrimos»
+_MARKS = ".,;:!?"
+
+
+def _phone(figure: str) -> str:
+    """A phone by its digits and its «+», however they are grouped."""
+    digits = re.sub(r"\D", "", figure)
+    amount = re.fullmatch(r"\d{1,3}(?:\.\d{3})+|\d+\.\d+", figure)  # «1.234.567»
+    if len(digits) < 7 or not _PHONE.fullmatch(figure) or amount:
+        return figure
+    return f"+{digits}" if figure.startswith("+") else digits
+
+
+def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
+    """The words and figures of a text, before which of them the reach of a «no» ends, and before
+    which there is a mark. A figure is the whole run without spaces that has a digit, its signs
+    included."""
+    text = _NUMBER_SIGN.sub("nro ", text)
+    text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
+    text = "".join(
+        f" {_BREAK} " if c != "°" and unicodedata.category(c) == "So" else c
+        for c in text
+        if c not in "\ufe0f\u200d"
+    )
+    plain = f" {_LINE} ".join(map(normalise, re.split(r"[|\r\n]+", text)))
+    for joined, as_one in _JOINED:
+        plain = joined.sub(as_one, plain)
+    plain = _SPACED_NUMBER.sub(
+        lambda m: m[0].replace(" ", "") if sum(map(str.isdigit, m[0])) >= 7 else m[0], plain
+    )
+    words: list[str] = []
+    ends: set[int] = set()
+    marks: set[int] = set()
+    for run in plain.split():
+        if any(c.isdigit() for c in run):
+            lead = re.match(r"[^\w$€£¥#+-]*", run)[0]
+            trail = re.search(r"[^\w%‰°+$€£¥]*$", run[len(lead) :])[0]
+            figure = run[len(lead) : len(run) - len(trail)]
+            if figure[-1] in "$€£¥":  # the sign always before its figure
+                figure = figure[-1] + figure[:-1]
+            found = [*lead, _phone(figure), *trail]
+        else:
+            found = re.findall(rf"[^\W\d_]+|[{_MARKS}{_LINE}{_BREAK}]", run)
+        for token in found:
+            if len(token) > 1 or token.isalnum():
+                words.append(token)
+                continue
+            if token in _ENDS:
+                ends.add(len(words))
+            if token in _MARKS:
+                marks.add(len(words))
+    return words, ends, marks
+
+
+def _prints(there: str, said: str) -> bool:
+    """A currency sign may be added to an amount that had none; nothing else changes."""
+    added = re.fullmatch(r"(?:us)?[$€£¥](\d.*)", there)
+    return there == said or bool(added) and added[1] == said
+
+
+def says_whole(sentence: str, texts: Iterable[str]) -> bool:
+    """Whether one of `texts` has the words of a sentence, together and in order, whatever their
+    capitals, accents, punctuation and line breaks, with each figure and its signs whole, and
+    with no «no» more or less: «No abrimos hoy» does not say «Abrimos hoy». The exam of the
+    layer counts the same (`is_whole`)."""
+    said, _, cut = _printed(sentence)
+    denials = NEGATIONS - {"sin"}
+    for text in texts:
+        there, ends, marks = _printed(text)
+        for at in range(len(there) - len(said) + 1):
+            if not all(map(_prints, there[at : at + len(said)], said)):
+                continue
+            begin = max((i for i in ends if i <= at), default=0)
+            before = there[begin:at]
+            if denials.intersection(before) or before[-1:] == ["sin"]:
+                continue
+            # «No, abrimos hoy» is not «No abrimos hoy»
+            if not any(
+                (i + 1 in cut) != (at + i + 1 in marks)
+                for i in range(len(said) - 1)
+                if said[i] in denials
+            ):
+                return True
+    return False
 
 
 def _same(text: str) -> str:
@@ -212,21 +328,34 @@ class Reading:
     # -- what the piece leaves out
 
     def left_out(self, texts: Iterable[str]) -> list[int]:
-        """The groups of what the owner typed that are not in the texts that the piece prints, and
-        that they have to know of: all but the orders and the scenes, as both models say, that
-        tell a customer nothing. Of one that a model may have written, only what does tell."""
-        printed = {w for text in texts for w in stated_words(text)}
-        out: dict[str, int] = {}
+        """The groups of what the owner typed that the piece does not say (`unsaid`)."""
+        return list(self.unsaid(texts))
+
+    def unsaid(self, texts: Iterable[str]) -> dict[int, tuple[str, ...]]:
+        """The groups of what the owner typed that the piece does not say and that they have to
+        know of, each with what to quote: the sentences that are not whole in one of `texts`
+        (`says_whole`), or only the words that an order asks to print, when it tells nothing else.
+        An order or a scene, as both models say, that asks for no words and tells a customer
+        nothing is left out in silence. Of one that a model may have written, only what does
+        tell."""
+        texts = list(texts)
+        out: dict[str, tuple[int, tuple[str, ...]]] = {}
         for i, g in enumerate(self.groups):
-            if not g.typed or stated_words(g.text) <= printed:
+            if not g.typed:
+                continue
+            asked = () if g.scene else g.says
+            quote = tuple(x for x in asked if not says_whole(x, texts))
+            whole = tuple(part for part in g.parts if not says_whole(part, texts))
+            if not (quote or whole):
                 continue
             rest = g.text
-            for said in g.says:  # what an order asks to say, and the piece says
-                if not g.scene and stated_words(said) <= printed:
-                    rest = re.sub(re.escape(said), " ", rest, flags=re.IGNORECASE)
+            for said in asked:  # what else does it tell?
+                rest = re.sub(re.escape(said), " ", rest, flags=re.IGNORECASE)
             if g.warns or (g.sure and not g.for_us) or _says_more(rest):
-                out.setdefault(_same(g.text), i)
-        return list(out.values())
+                quote = whole or quote
+            if quote:
+                out.setdefault(_same(g.text), (i, quote))
+        return dict(out.values())
 
     def copied_in(self, text: str) -> tuple[int, ...]:
         """The groups that a text is, whole, word for word and in the owner's order; () when it
@@ -544,4 +673,4 @@ def _together(first: Group, then: Group) -> Group:
     )
 
 
-__all__ = ["NOTHING", "UNREAD", "WARNED", "Group", "Reading", "read_units"]
+__all__ = ["NOTHING", "UNREAD", "WARNED", "Group", "Reading", "read_units", "says_whole"]

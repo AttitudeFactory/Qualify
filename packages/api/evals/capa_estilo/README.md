@@ -279,6 +279,12 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     una linterna», la linterna sí está dicha (L12).
 39. **El tema de un encargo, citado solo, es un aviso de la regla** (2026-12-23, aceptado). «Hazme una publicación del día del árbol» avisa «día del árbol» si la
     pieza no lo nombra: se cuenta y se lista con los de la regla, sin límite. Si la pieza sí lo nombra, o el aviso cita el encargo entero, lo agregó un modelo.
+40. **El examen corre sobre el commit unido `86a39f0c`** (generador `d46f8101` y textos `f59c3c4b`), 2026-12-23, antes de pagar. (a) Los estilos `cartel`, `editorial` y
+    `nocturno` se arman con la biblioteca v3, que es la que tendrá un negocio nuevo. `portado`, un estilo que no sale de la biblioteca, como el que ya está cargado en
+    producción, sigue en las dos partes: 4 casos en dev y 9 en test. (b) Las historias ya tienen `story.text`: el tema del dueño de D06, D07, D10, I01, I03 e I07 cabe entero, y
+    en el ensayo dejan de avisar. Lo que la decisión 24 decía de D07 ya no aplica. (c) `is_whole` y `says_whole`, del producto, dicen lo mismo en los 110 ejemplos de
+    `test_style_units.py`, en los de aquí y en las 54 ideas. (d) Los avisos de la regla salen de `Reading.unsaid`, que cita solo las palabras que el dueño pidió. (e) **Ensayo
+    gratis de `run.main`:** las dos partes corren enteras, sin errores, sin pasar ningún límite de 0 y sin un aviso agregado por un modelo; las 25 piezas de dev y las 29 de test se dibujan.
 
 ### Las ideas con etiquetas
 
@@ -626,6 +632,9 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   Con los US$0,496 gastados, **US$2,36–2,79**. Para abrir test el código pide libre una vez y media lo que falta: hace falta un tope de **US$3,00–3,49**. Con
   US$3,00 el ensayo no abrió test (pedía US$2,045 y quedaban US$1,689). Con US$3,50 corrió entero y gastó US$3,18 de mentira. **Decidido: US$3,80**, para una sola
   ronda de dev; otra pide ~US$0,9 más (decisión 34).
+- **Estimación sobre el commit unido** [H] (decisión 40): no cambia. Lo que se envía por pieza mide casi lo mismo (2 % menos en las ideas) y el texto nuevo de las
+  historias suma menos de US$0,001 por pieza. Total con lo gastado, **US$2,36–2,79**; faltan US$1,86–2,29. El primer paso solo (revisor, diagnóstico e ideas de dev):
+  **US$0,36–0,44**. El ensayo, con precios de mentira más altos, terminó en US$3,19 de US$3,80 y test abrió.
 - **Orden de pago.** Primero el revisor y las ideas, que no usan historias. Esperan al dibujo de las historias, en dev, I02, D06, D07, D10, D11 y D12 (I06 no se paga).
   En test, I01, I03, I07, V01 y V02. Un hueco nuevo en
   una receta cambia el código del veredicto de todas las piezas (23c), así que las 28 esperan, no solo esas siete.

@@ -97,7 +97,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
 )
 
 CHECK_PROMPT_VERSION = "revision-estilo-v6"
-#: The texts of a style proposal (`check_texts`) have no sentences of the owner's to label. Their
+#: The texts of a style proposal (`round_phrases`) have no sentences of the owner's to label. Their
 #: request stays as it was in the unseen test they passed, byte for byte (m-25042555).
 ROUND_PROMPT_VERSION = "revision-estilo-v4"
 CHECK_MODEL = ModelConfig("claude-haiku-5-5", effort="low")
@@ -1187,9 +1187,7 @@ def check_texts(
         return CheckResult()
     before = budget.spent_usd
     try:
-        listed = _ask(
-            texts, (), client, attribution, budget, meter, None, ROUND_SYSTEM, ROUND_PROMPT_VERSION
-        )[0]
+        listed = round_phrases(texts, client, attribution, budget, meter)
     except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked
         refused = {slot: TextVerdict(False, why=("it was not checked",)) for slot in texts}
         return CheckResult(refused, exc, budget.spent_usd - before)
@@ -1311,6 +1309,19 @@ def listed_phrases(
     return read_texts(texts, (), client, attribution, budget, meter, deadline)[0]
 
 
+def round_phrases(
+    texts: Mapping[str, str],
+    client: Any,
+    attribution: Attribution,
+    budget: DollarMeter,
+    meter: Meter,
+) -> dict[str, list[dict[str, Any]]]:
+    """The same for the texts of a style proposal, with the request of its unseen test."""
+    return _ask(
+        texts, (), client, attribution, budget, meter, None, ROUND_SYSTEM, ROUND_PROMPT_VERSION
+    )[0]
+
+
 def read_texts(
     texts: Mapping[str, str],
     units: Sequence[Unit],
@@ -1398,6 +1409,7 @@ __all__ = [
     "promises_something",
     "proof",
     "read_texts",
+    "round_phrases",
     "seen_by_rules",
     "stated_words",
     "states_something",

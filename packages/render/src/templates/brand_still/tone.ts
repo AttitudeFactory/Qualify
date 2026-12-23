@@ -57,3 +57,18 @@ export const canvasTones = (bases: Rgb[], layers: Array<{rgb: Rgb; alpha: number
 /** Least contrast of `ink` with any of `grounds`. */
 export const leastContrast = (ink: Rgb, grounds: Rgb[]): number => Math.min(...grounds.map((g) => contrastOf(luminance(ink), luminance(g))));
 
+
+/** How far a colour is from grey, 0-1. */
+const chroma = (rgb: Rgb): number => (Math.max(...rgb) - Math.min(...rgb)) / 255;
+/** Less than this, a tone is a neutral one: what it is mixed with does not fade. */
+const COLOURED = 0.08;
+/**
+ * Whether a light of `alt` in the middle of `ground` is seen as a smudge behind the texts: it is
+ * darker and clearly greyer than the ground, or the two hues meet in a grey.
+ */
+export const smudges = (ground: Rgb, alt: Rgb): boolean => {
+  if (chroma(ground) < COLOURED) return false;
+  if (luminance(alt) < luminance(ground) && chroma(alt) < 0.8 * chroma(ground)) return true;
+  const least = Math.min(chroma(ground), chroma(alt));
+  return least >= COLOURED && chroma(ground.map((v, i) => (v + alt[i]!) / 2) as Rgb) < 0.6 * least;
+};

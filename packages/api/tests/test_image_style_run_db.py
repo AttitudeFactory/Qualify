@@ -83,9 +83,10 @@ def _library_style(w: Business, library: int = 1) -> UUID:
         round_id = round_.id
     doc = {**copy.deepcopy(PROPOSAL), "name": f"Azul {uuid4().hex[:8]}"}
     render = _render(doc, library)
-    if library == 3:  # its gate also wants each layout measured
-        reports = [_report(p, "9:16" if p == "story" else "4:5") for p in doc["recipes"]]
-        render = replace(render, reports=reports)
+    if library == 3:  # its gate also wants each layout measured, and the story of a product
+        priced = {**render.priced, "product_story": True}
+        reports = [_report(p, "9:16" if p.endswith("story") else "4:5") for p in priced]
+        render = replace(render, reports=reports, priced=priced)
     new = replace(_ai(round_id, doc), library_version=library, render=render)
     version = brand_style.save_version(tenant_id=w.tenant, brand_id=w.brand, version=new)
     _use(w, version)

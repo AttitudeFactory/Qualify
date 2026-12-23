@@ -190,7 +190,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     without_markup,
     without_tags,
 )
-from qualify_api.creative.image_pipeline.style_units import WARNED, Reading, read_units
+from qualify_api.creative.image_pipeline.style_units import WARNED, Reading, read_units, says_whole
 
 logger = logging.getLogger(__name__)
 
@@ -1570,9 +1570,12 @@ def left_out(
         if slot.path not in no_room:
             text = str(_at(content, slot.path) or "")
             room = max(room, slot.maximum - (len(text) + 1 if reading.copied_in(text) else 0))
-    missing = [reading.groups[i] for i in reading.left_out(strings_in(content))]
-    # one that others go with needs the room of all of them
-    return [{"text": part, "fits": len(g.text) <= room} for g in missing for part in g.parts]
+    # sentences that others go with need the room of all of them
+    return [
+        {"text": part, "fits": len(" ".join(quoted)) <= room}
+        for quoted in reading.unsaid(strings_in(content)).values()
+        for part in quoted
+    ]
 
 
 def strings_in(content: Any) -> list[str]:
@@ -1596,8 +1599,8 @@ def still_missing(
     missing: Iterable[Mapping[str, Any]] | None, content: Mapping[str, Any]
 ) -> list[dict[str, Any]]:
     """What a changed image still does not say of what it had left out."""
-    printed = {w for text in strings_in(content) for w in stated_words(text)}
-    return [dict(one) for one in missing or () if not stated_words(one["text"]) <= printed]
+    printed = strings_in(content)
+    return [dict(one) for one in missing or () if not says_whole(one["text"], printed)]
 
 
 def carried_warnings(

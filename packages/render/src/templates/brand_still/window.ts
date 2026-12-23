@@ -44,6 +44,37 @@ export const silhouetteOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: 
   return {bounds: [x0 / w, y0 / h, bw / w, bh / h], aspect: (aspect * bw * h) / (w * bh), points: points.map(([x, y]) => [(x - x0) / bw, (y - y0) / bh])};
 };
 
+/** What a logo draws, in shares of its file: the box of it, and the smallest circle around it, its
+ * radius in widths of the file. `ground` = the flat colour an opaque file has around it; `most` = the
+ * widest the whole file is drawn, px. */
+export type LogoInk = {bounds: [x: number, y: number, w: number, h: number]; aspect: number; circle: {x: number; y: number; r: number}; ground: [number, number, number] | null; most: number};
+/** How far a tone may be from the corners of an opaque file and still be its empty margin. */
+const SAME_TONE = 14;
+/** The ink of a logo without the empty margin of its file: what is see-through and, on a badge,
+ * which takes that colour, the flat ground of an opaque one. Straight on the canvas that ground is
+ * seen, so there it is part of the drawing. */
+export const logoInkOf = ({data, w, h, aspect}: {data: Uint8ClampedArray; w: number; h: number; aspect: number}, badged: boolean, most = Infinity): LogoInk | null => {
+  const solid = (i: number) => data[i * 4 + 3]! > SOLID_ALPHA;
+  const like = (i: number) => [0, 1, 2].every((c) => Math.abs(data[c]! - data[i * 4 + c]!) <= SAME_TONE);
+  const inked = (test: (i: number) => boolean) => pointsOf(w, h, (x, y) => test(y * w + x));
+  const flat = badged && [0, w - 1, (h - 1) * w, h * w - 1].every((i) => solid(i) && like(i));
+  const trimmed = flat ? inked((i) => solid(i) && !like(i)) : [];
+  const points = trimmed.length ? trimmed : inked(solid);
+  const ground: LogoInk['ground'] = trimmed.length ? [data[0]!, data[1]!, data[2]!] : null;
+  if (!points.length) return null;
+  const [x0, y0, bw, bh] = boundsOf(points);
+  // Badoiu and Clarkson: each step moves the centre towards the farthest point, less every time
+  const tall = w / (h * aspect); // px of the file a row takes for each one of a column
+  let [cx, cy] = [x0 + bw / 2, (y0 + bh / 2) * tall];
+  const farthest = () => points.reduce((far, [x, y]) => (Math.hypot(x - cx, y * tall - cy) > Math.hypot(far[0] - cx, far[1] * tall - cy) ? [x, y] : far), points[0]!);
+  for (let i = 1; i <= 200; i++) {
+    const [x, y] = farthest();
+    [cx, cy] = [cx + (x - cx) / (i + 1), cy + (y * tall - cy) / (i + 1)];
+  }
+  const [x, y] = farthest();
+  return {bounds: [x0 / w, y0 / h, bw / w, bh / h], aspect: (aspect * bw * h) / (w * bh), circle: {x: cx / w, y: cy / tall / h, r: Math.hypot(x - cx, y * tall - cy) / w}, ground, most};
+};
+
 export const inPolygon = (x: number, y: number, poly: Array<[number, number]>): boolean => {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

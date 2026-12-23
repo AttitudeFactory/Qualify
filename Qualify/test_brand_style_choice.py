@@ -60,7 +60,7 @@ def _proposals(count: int = 4, *, favorite: tuple[int, ...] = ()) -> tuple[Any, 
             favorite=n in favorite,
             samples={
                 piece: f"k/{one}/{n}-{piece}.jpg"
-                for piece in ("product_hero", "product_alt", "story")
+                for piece in ("product_hero", "product_alt", "product_story")
             },
         )
         for n in range(1, count + 1)
@@ -90,6 +90,7 @@ def test_the_newest_round_and_the_marked_ones_of_before() -> None:
     assert shown.options[1].open_label == "Ver en grande: Ola clara, opción 2 de 5"
     assert shown.liked[0].position == "Opción 5 de 5"
     assert shown.options[0].hero.endswith("1-product_hero.jpg") and shown.count_note == ""
+    assert shown.options[0].story.endswith("1-product_story.jpg")
 
 
 @pytest.mark.parametrize(

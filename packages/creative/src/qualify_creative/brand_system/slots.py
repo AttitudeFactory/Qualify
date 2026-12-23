@@ -246,6 +246,14 @@ def _size(item: StackItem) -> int:
     return item.size or _DEFAULT_SIZE[item.type]
 
 
+def _read_size(system: BrandVisualSystem, item: StackItem) -> float:
+    """The size a description is drawn at: a face that reads small is enlarged (``readSize``)."""
+    face = system.typography.body.model_dump()
+    if not (system.legibility and system.legibility.min_body_px):
+        return _size(item)
+    return content_fit.read_size(face, _size(item))
+
+
 def _height(system: BrandVisualSystem, item: StackItem) -> float:
     """Pixels an item other than a paragraph takes: a headline, its two lines at full size."""
     size = _size(item)
@@ -275,9 +283,7 @@ def _paragraph(
     return min(_MAX_BODY, int(lines * _chars(width, size, face, spacing) * 0.9))
 
 
-def tip_room(
-    system: BrandVisualSystem, item: StackItem, block: Block, width: float, height: float
-) -> int:
+def tip_room(system: BrandVisualSystem, item: StackItem, block: Block, fmt: str) -> int:
     """The characters of a tip that fit whole at their full size, with a title of two lines; 0 when
     the style does not shrink its titles first (before library v3) or its font is the brand's own.
     What the server may add (hours, address) is not counted: it goes on few ideas, and the piece
@@ -287,6 +293,9 @@ def tip_room(
     measured = content_fit.width_of(faces.body.model_dump(), faces.body.weight)
     if not least or measured is None:
         return 0
+    # where the template draws a text without a price (``placed``)
+    box = block.no_price_box or block.box
+    width, height = box[2] * CANVAS_WIDTH, box[3] * CANVAS_HEIGHT[fmt]
     used = 0.0
     for index, other in enumerate(block.items):
         size = _size(other)
@@ -300,7 +309,7 @@ def tip_room(
         if index:
             gap = other.space_before
             used += gap if gap >= 0 else _DEFAULT_GAP[other.type]
-    size = _size(item)
+    size = _read_size(system, item)
     tall = size * (item.line_height or faces.body.line_height)
     lines = max(0, min(_TIP_LINES, math.floor((height * _FILLED - used) / tall)))
     letters = width / (measured(_PROSE, size) / len(_PROSE))
@@ -315,7 +324,10 @@ def _limits(system: BrandVisualSystem, item: StackItem, block: Block, fmt: str) 
         most = min(_paragraph(system, item, block, width, height), item.max_chars or _MAX_BODY)
         ideal = most * 2 // 3
         if item.slot in TIP_SLOTS and not item.max_chars:
-            most = max(most, tip_room(system, item, block, width, height))
+            most = max(most, tip_room(system, item, block, fmt))
+            # a story also keeps lines for the hours and the address, which few have: counted, no
+            # line is left, and «comfortable 0» asks for no text at all
+            ideal = ideal or most * 3 // 5
         return ideal, most
     face = faces.label if item.type == "tag" else faces.display
     if item.type == "tag":

@@ -13,9 +13,8 @@ import json
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from qualify_creative.layer_spec.text_rules import normalise
 
@@ -98,8 +97,7 @@ _MARK = re.compile(r"[.,;:!?]")
 _NOT = frozenset("no ni nunca jamas tampoco".split())
 
 
-@dataclass(frozen=True)
-class _Word:
+class _Word(NamedTuple):
     text: str
     #: what goes between the word before and this one
     before: str
@@ -236,11 +234,7 @@ def forced(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
             {"tipo": label, "depende": "con" in mine[0], "palabras": subject, "usa": False}
         )
     reading = read_units(units, [right], right)
-    parts = [part for i in reading.left_out(texts) for part in reading.groups[i].parts]
-    orders = [u["texto"] for u in idea["unidades"] if u["para"] == "app" and u.get("asunto")]
-    # of an order with a theme the notice quotes only the theme
-    rest = [part for part in parts if not any(is_whole(order, [part]) for order in orders)]
-    return rest + [theme for theme in _themes(idea) if not is_whole(theme, texts)]
+    return [part for quoted in reading.unsaid(texts).values() for part in quoted]
 
 
 def is_whole(sentence: str, texts: Sequence[str]) -> bool:

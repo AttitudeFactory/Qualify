@@ -10,6 +10,8 @@ from typing import Any
 
 from qualify_creative.render.brand_still import TEMPLATE_ID
 
+from qualify_api.creative.image_pipeline.style_units import says_whole
+
 #: `image_assets.params`: why the piece came out without the brand's style. `code` is one of
 #: `style_run`'s closed list; `detail` is for the team, never shown.
 STYLE_FALLBACK_PARAM = "brand_style_fallback"
@@ -164,13 +166,25 @@ def _quote(text: str) -> str:
     return whole.rstrip(" ,;:.") + "…"
 
 
-def left_out_notice(media: Iterable[Any]) -> str:
-    """What the owner typed for the piece and its images do not say; "" when all of it is there. A
-    piece without the brand's style has its own notice, and only that one."""
+def caption_texts(payload: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """The parts of a publication's text that the owner writes sentences in."""
+    return tuple(str((payload or {}).get(key) or "") for key in ("hook", "caption", "cta"))
+
+
+def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
+    """What the owner typed for the piece and neither its images nor its text (`caption`) say; ""
+    when all of it is there. A piece without the brand's style has its own notice, and only that
+    one."""
     media = list(media)
     if style_notice(media):
         return ""
-    missing = [e for item in media for e in (item.params or {}).get(LEFT_OUT_PARAM) or ()]
+    caption = list(caption)
+    missing = [
+        entry
+        for item in media
+        for entry in (item.params or {}).get(LEFT_OUT_PARAM) or ()
+        if not says_whole(entry["text"], caption)  # they already added it there
+    ]
     if not missing:
         return ""
     many = len(missing) > 1
@@ -195,6 +209,43 @@ def left_out_notice(media: Iterable[Any]) -> str:
         f"No pusimos en la imagen esto que escribiste: «{said}». Si es para tus clientes, "
         "agrégalo con «Cambiar el texto de la imagen»."
     )
+
+
+#: What the notices of a styled piece tell the owner to do, and what goes before it on a screen
+#: that does not have that button yet.
+_AFTERWARDS = ". Después abre esta publicación en «{pending}» y, en «{another}», toca «{button}»."
+_ON_THE_REVIEW = (
+    ("para tus clientes, agrég", "para tus clientes, toca «{review}» y agrég"),
+    (
+        "Puedes usarla así o pedir otra versión para intentarlo de nuevo.",
+        "En «{review}» puedes usarla así o pedir otra versión.",
+    ),
+    (
+        "Puedes usarla así o volver a la versión anterior.",
+        "En «{review}» puedes usarla así o volver a la versión anterior.",
+    ),
+    (", y pide otra versión.", _AFTERWARDS),  # the photo without background
+    (" y pide otra versión.", _AFTERWARDS),  # the logo
+)
+
+
+def before_the_review(notice: str, review: str, another: str, button: str, pending: str) -> str:
+    """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
+    names. `another` and `button`: the card of that screen that asks for another version and its
+    button; `pending`: the list where the publication waits."""
+    if notice.startswith("En este diseño no caben"):  # several: the owner adds them
+        notice = notice.replace(
+            "Si es para tus clientes, agrégalo", "Si son para tus clientes, agrégalas"
+        )
+    for said, then in _ON_THE_REVIEW:
+        head, found, tail = notice.rpartition(said)  # the last: what the owner typed is quoted
+        if found:
+            return (
+                head
+                + then.format(review=review, another=another, button=button, pending=pending)
+                + tail
+            )
+    return notice
 
 
 def styled(media: Iterable[Any]) -> bool:
@@ -238,6 +289,8 @@ __all__ = [
     "NAME_REASONS",
     "STYLE_CAUSE",
     "STYLE_FALLBACK_PARAM",
+    "before_the_review",
+    "caption_texts",
     "fallback_text",
     "kept_cause",
     "kept_reason",

@@ -119,9 +119,9 @@ test('only the listed files are copied, each family with its bundle-friendly lic
 
 // Files that move pixels keep their engine_revision: a new package version or a new list needs a
 // bump in manifest.json and its digest here (CONTRACT «brand_still», engine_revision).
-// Revision 2 changed the drawing, not the files.
+// Revisions 2 to 4 changed the drawing, not the files.
 const FILES = 'f74407ec18d0abafda03d07bbc0d47b3b069db37ff0bbcbb31486ea4287d3a2a';
-const PUBLISHED = {1: FILES, 2: FILES, 3: FILES};
+const PUBLISHED = {1: FILES, 2: FILES, 3: FILES, 4: FILES};
 
 test('the bundled files of an engine revision never change', () => {
   const hash = crypto.createHash('sha256').update(fs.readFileSync(INDEX_FILE));

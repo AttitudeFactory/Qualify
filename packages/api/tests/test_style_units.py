@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib.util
 import json
 from dataclasses import replace
 from decimal import Decimal
@@ -36,6 +37,7 @@ from qualify_api.creative.image_pipeline.style_units import (
     UNREAD,
     Reading,
     read_units,
+    says_whole,
 )
 
 from .test_style_layer import (
@@ -734,15 +736,133 @@ def test_the_rounds_ask_the_checker_what_the_unseen_test_measured() -> None:
     """Byte for byte (m-25042555): what a piece adds to the prompt is not theirs. Another request
     here has not been measured."""
     client = FakeClient()
-    style_check.check_texts(
+    style_check.round_phrases(
         {"cinta": "Ven <hoy>", "etiqueta": "Pan del día"},
-        {},
-        client=client,
-        attribution=Attribution(tenant_id=TENANT, brand_id=BRAND, feature="x"),
-        budget=DollarMeter(Decimal(1)),
-        meter=Meter(style_check.CHECK_MODEL),
+        client,
+        Attribution(tenant_id=TENANT, brand_id=BRAND, feature="x"),
+        DollarMeter(Decimal(1)),
+        Meter(style_check.CHECK_MODEL),
     )
     sent = json.dumps(client.checks, sort_keys=True, default=str, ensure_ascii=False)
     assert hashlib.sha256(sent.encode()).hexdigest() == ROUND_REQUEST
     assert style_check.ROUND_PROMPT_VERSION == "revision-estilo-v4"
     assert "frases_del_dueno" not in sent and "- escena:" in style_check.SYSTEM
+
+
+#: A sentence and what it becomes: each changes a figure, its sign, or what it denies.
+CHANGED = [
+    ("Vale 22.000", "Vale 30.000"),
+    ("Vale $22.000", "Vale $30.000"),
+    ("Lleva 2x1", "Lleva 3x1"),
+    ("Hoy 50% menos", "Hoy 30% menos"),
+    ("Vale US$4,50", "Vale US$4,80"),
+    ("Abre a las 10:30", "Abre a las 10:45"),
+    ("Lleva 1/2 kilo", "Lleva 1/4 kilo"),
+    ("Lleva 1/2 kilo", "Lleva 1-2 kilo"),
+    ("Hoy 50%", "Hoy $50"),
+    ("Hoy 50%", "Hoy 50"),
+    ("Hoy 50", "Hoy 50%"),
+    ("Vale US$4,50", "Vale US 4,50"),
+    ("Vale US$4,50", "Vale $4,50"),
+    ("Vale $22.000", "Vale 22.000"),
+    ("Vale $22.000", "Vale €22.000"),
+    ("Vale 22.000", "Vale 22,000"),
+    ("Para mayores de 18+", "Para mayores de 18"),
+    ("Más de 100+ sabores", "Más de 100 sabores"),
+    ("Hace -5 grados", "Hace 5 grados"),
+    ("Vale $10", "Vale $10-$20"),
+    ("Vale 10", "Vale 10k"),
+    ("Vale $15", "Vale $15k"),
+    ("Vale $15", "Vale $15 mil"),
+    ("Vale $2", "Vale $2 millones"),
+    ("Abre a las 10", "Abre a las 10:30"),
+    ("Abre a las 10", "Abre a las 10 p. m."),
+    ("Lleva 2", "Lleva 2x1"),
+    ("Llama al 300 123 4567", "Llama al 300 123 4568"),
+    ("Abrimos hoy", "No abrimos hoy"),
+    ("Abrimos hoy", "Ya nunca más abrimos hoy"),
+    ("Cobramos domicilio", "No cobramos domicilio"),
+    ("No cobramos domicilio", "Cobramos domicilio"),
+    ("No abrimos hoy", "No. Abrimos hoy"),
+    ("No, abrimos hoy", "No abrimos hoy"),
+    ("Abrimos hoy", "No, abrimos hoy"),
+    ("Vale 1.234.567", "Vale 1234567"),
+]
+#: The same examples for what counts as printed here and in the exam of the layer (`is_whole`).
+WHOLE = [
+    ("Torta de queso para el desayuno", ["Torta de queso|hoy", "Un rico desayuno"], False),
+    ("Los martes hay 2x1.", ["LOS MARTES,|hay 2x1"], True),
+    ("Abrimos el miércoles", ["Torta", "abrimos\nel  miercoles"], True),
+    ("Los martes hay 2x1", ["hay 2x1 los martes"], False),
+    ("Hecho con madera", ["Hecho con maderas"], False),
+    ("Abrimos hoy", ["Abrimos", "hoy"], False),
+    *((said, [f"Hola. {changed}!"], False) for said, changed in CHANGED),
+    *((said, [f"Hola. {said.upper()}!"], True) for said, _ in CHANGED),
+    ("No abrimos hoy", ["No abrimos hoy"], True),
+    ("Abrimos hoy", ["¿Te lo pierdes? No. Abrimos hoy"], True),
+    ("Abrimos hoy", ["No abrimos hoy", "Abrimos | hoy"], True),
+    ("Abre a las 10", ["Abre a las 10. Cierra a las 6"], True),
+    ("Lleva 2x1", ["Lleva 2 x 1"], True),
+    ("Vale $22.000", ["Vale $ 22.000."], True),
+    ("Hoy 50 % menos", ["Hoy 50% menos"], True),
+    ("Vale 22.000", ["Vale $22.000"], True),
+    ("Vale 4,50 hoy", ["Vale US$4,50 hoy"], True),
+    ("Abrimos hoy", ["En el local Nº 5 abrimos hoy"], True),
+    ("Local Nº 5", ["Local N.º 5"], True),
+    ("Local No. 5", ["Local Nº5"], True),
+    ("De 8:00–17:00", ["De 8:00 - 17:00"], True),
+    ("De 8:00-17:00", ["De 8:00 — 17:00"], True),
+    ("Abre 8 a. m.", ["Abre 8 a.m."], True),
+    ("Abre 8 a.m.", ["ABRE 8 AM"], True),
+    ("Llama al 300 123 4567", ["Llama al 300-123-4567"], True),
+    ("Llama al 3001234567", ["Llama al (300) 123 4567"], True),
+    ("Llama al +57 300 123 4567", ["Llama al +573001234567"], True),
+    ("Cobramos domicilio", ["La casa no es la misma sin ella 😍\nCobramos domicilio"], True),
+    ("Cobramos domicilio", ["No es la misma sin ella 😍 Cobramos domicilio"], True),
+    ("Cobramos domicilio", ["No es la misma sin ella\nCobramos domicilio"], True),
+    ("Cobramos domicilio", ["No es la misma sin ella - Cobramos domicilio"], True),
+    ("Una linterna", ["No olvides: una linterna"], True),
+    ("Una linterna", ["No olvides:una linterna"], True),
+    ("Abrimos a las 10:30", ["No abrimos a las 10:30"], False),
+    ("Cierra a las 6", ["No abre a las 10:30 ni cierra a las 6"], False),
+    ("Abre 8 a. m. - 5 p. m.", ["Abre 8a.m.–5p.m., ven"], True),
+    ("Llama al 300.123.4567", ["Llama al 3001234567"], True),
+    ("Vale 15 mil", ["Vale 15 | mil"], True),
+    ("No abrimos hoy", ["No | abrimos hoy"], True),
+    ("Abrimos hoy", ["Hoy no | Abrimos hoy"], True),
+]
+
+
+@pytest.mark.parametrize(("sentence", "texts", "whole"), WHOLE)
+def test_a_sentence_is_printed_only_whole_in_one_text(
+    sentence: str, texts: list[str], whole: bool
+) -> None:
+    assert says_whole(sentence, texts) is whole
+
+
+@pytest.mark.parametrize(("sentence", "texts", "whole"), WHOLE)
+def test_the_exam_counts_printed_the_same(sentence: str, texts: list[str], whole: bool) -> None:
+    path = Path(__file__).parents[1] / "evals" / "capa_estilo" / "ideas.py"
+    if not path.exists():
+        pytest.skip("the exam's ideas are not on this branch yet")
+    spec = importlib.util.spec_from_file_location("eval_capa_estilo_ideas", path)
+    exam = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exam)
+    assert exam.is_whole(sentence, texts) is whole
+
+
+@pytest.mark.parametrize(
+    ("printed", "quoted"),
+    [
+        ((), ("con madera de mi pueblo",)),
+        (("Hecho con madera de mi pueblo",), ()),
+        (("Hecho con madera", "de mi pueblo"), ("con madera de mi pueblo",)),
+    ],
+)
+def test_the_words_that_an_order_asks_to_print_are_for_the_customer(
+    printed: tuple[str, ...], quoted: tuple[str, ...]
+) -> None:
+    order = a_label("app", "con madera de mi pueblo")
+    units = units_of(["Escribe: con madera de mi pueblo"], "")
+    reading = read_units(units, [[order]], [order])
+    assert tuple(x for found in reading.unsaid(printed).values() for x in found) == quoted

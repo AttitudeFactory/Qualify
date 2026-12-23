@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {decodePng} from './png-compare.mjs';
 
@@ -47,8 +48,8 @@ for (let i = 0; ; i++) {
   await sleep(1000);
 }
 
-const upload = async (svg) => {
-  const res = await call('/assets', {method: 'POST', headers: {'content-type': 'image/svg+xml'}, body: svg});
+const upload = async (image, type = 'image/svg+xml') => {
+  const res = await call('/assets', {method: 'POST', headers: {'content-type': type}, body: image});
   return `asset://${(await res.json()).assetId}`;
 };
 const [logo, plant, place] = await Promise.all(['logo', 'planta', 'invernadero'].map((n) => upload(fs.readFileSync(path.join(pictures, `${n}.svg`), 'utf8'))));
@@ -109,6 +110,12 @@ const apart = (layout) => layout.overlaps?.length === 0 && layout.ornaments?.eve
 
 const titled = (layout) => layout.texts.every((t) => t.item !== 'headline' || t.px >= library.legibility.min_title_px);
 
+/** Descriptions and currency codes that read smaller than the library allows. */
+const {min_body_px: leastBody, min_code_px: leastCode} = library.legibility;
+const hardToRead = (layout) => (layout.reading ?? []).filter((r) => r.px < {text: leastBody, code: leastCode}[r.item]);
+/** Whether how large they read was measured at all. */
+const wasRead = (layout, ...items) => items.every((item) => layout.reading?.some((r) => r.item === item) === true);
+
 const recipeOf = (id) => layouts.find((v) => v.id === id).recipe;
 
 // every layout of the library, with a framed photo and, for the product, with a cut-out too
@@ -126,11 +133,13 @@ for (const variant of layouts) {
     const name = `${variant.id}${cutout ? ' (cut-out)' : ''}`;
     expect(layout && layout.logo && layout.texts.length > 1, `${name}: measured`, report);
     if (!layout) continue;
+    if (/^(story|idea)/.test(variant.piece)) expect(layout.texts.every((t) => t.item !== 'tag'), `${name}: no tag, it names no product`, layout.texts);
     expect(apart(layout), `${name}: no text on another and no ornament on a text`, {overlaps: layout.overlaps, ornaments: layout.ornaments});
     const crossing = layout.texts.filter((t) => t.on_logo > limits.text_on_logo || (t.item === 'stamp' ? t.on_product > limits.stamp_on_product : t.on_product > limits.text_on_product || t.crossed > limits.crossed_text));
     expect(crossing.length === 0, `${name}: nothing on the logo or the product`, crossing);
     expect(layout.smallest_text_px >= library.legibility.min_text_px, `${name}: no text under ${library.legibility.min_text_px} px`, layout.texts);
     expect(titled(layout), `${name}: no title under ${library.legibility.min_title_px} px`, layout.texts);
+    expect(hardToRead(layout).length === 0 && (!isProduct(variant) || wasRead(layout, 'text', 'code')), `${name}: description and currency read well at phone size`, layout.reading);
     expect(report.smallest_text_scale >= library.min_text_scale, `${name}: no text block shrank too much`, report.smallest_text_scale);
     expect(!isProduct(variant) || report.price_drawn, `${name}: the price is there`, report.warnings);
     if (variant.format === '9:16') {
@@ -167,6 +176,7 @@ const refused = ({layout, ...report}, variant, priced) => [
   report.smallest_text_scale < library.min_text_scale && `shrank to ${report.smallest_text_scale}`,
   layout.smallest_text_px !== null && layout.smallest_text_px < library.legibility.min_text_px && `a text of ${layout.smallest_text_px} px`,
   !titled(layout) && 'a small title',
+  hardToRead(layout).length > 0 && `hard to read: ${JSON.stringify(hardToRead(layout))}`,
   !apart(layout) && [layout.overlaps, layout.ornaments],
   ...layout.texts.map((t) => [
     t.on_logo > limits.text_on_logo && 'on the logo',
@@ -220,6 +230,53 @@ for (const variant of layouts.filter(isProduct)) {
     }
 }
 
+// a description and a currency read as large as in a plain face in every other one: the narrowest
+// and the smallest ones, the style's capitals included, with every style of price
+const smallFaces = [['Barlow Condensed', 500], ['Bebas Neue', 400], ['Oswald', 500], ['Caveat', 700]];
+for (const variant of layouts.filter(isProduct))
+  for (const [family, weight] of smallFaces) {
+    if (!mine()) continue;
+    const wrong = [];
+    for (const style of ['flag', 'ticket', 'badge', 'circle', 'plain']) {
+      const system = withRecipe(variant.piece, variant.recipe, (s) => {
+        for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+        s.components.price.variant = style;
+      });
+      const {report} = await draw(system, variant.piece, without(['product.price_ref']));
+      const why = refused(report, variant, true);
+      if (why.length || !wasRead(report.layout, 'text', 'code')) wrong.push({style, why, reading: report.layout.reading});
+    }
+    expect(wrong.length === 0, `${variant.id}: description and currency read well in ${family}`, wrong);
+  }
+
+// the figures of a price never touch, whatever the air of their face
+for (const [family, weight] of [['Fredoka', 700], ['Shrikhand', 400], ['Chewy', 400], ['Lobster', 400]])
+  for (const style of ['badge', 'plain', 'circle']) {
+    if (!mine()) continue;
+    const system = withRecipe('product_hero', recipeOf('product_hero.center'), (s) => {
+      Object.assign(s.typography.display, {family, weight, uppercase: false});
+      s.components.price.variant = style;
+      s.background.layers = [];
+      s.shapes.tilt_deg = 0;
+    });
+    const drawn = await draw(system, 'product_hero', {...without(['product.description', 'product.price_ref', 'product.stamp']), product: {photo: place, title: 'Helecho', price: {amount: '00.000', symbol: '', code: null}}});
+    const {width, bpp, pixels} = decodePng(await drawn.png());
+    const {box: [x, y, w, h], px} = drawn.report.layout.texts.find((t) => t.item === 'price');
+    const at = (cx, row) => [0, 1, 2].map((c) => pixels[(row * width + cx) * bpp + c]);
+    // across the middle of the figures: two strokes a nought, and the air between them
+    const row = Math.round(y + h / 2);
+    const ground = at(x + 1, row);
+    let [run, runs, seenInk] = [0, [], false];
+    for (let cx = x; cx < x + w; cx++) {
+      const ink = at(cx, row).some((v, c) => Math.abs(v - ground[c]) > 90);
+      if (ink) {
+        if (seenInk && run) runs.push(run);
+        [run, seenInk] = [0, true];
+      } else run++;
+    }
+    expect(runs.length >= 8 && Math.min(...runs) >= Math.floor(library.legibility.digit_air * px * 0.8), `the figures of a ${style} price in ${family} do not touch`, {px, runs});
+  }
+
 // a photo takes the room of a missing price or text, a short price stands out over a long
 // one, and a long name takes more lines before it shrinks
 const areaOf = ([, , w, h]) => w * h;
@@ -244,6 +301,13 @@ for (const variant of layouts.filter(isProduct)) {
     rooms.push({says: Object.keys(missing), photo: w / 1080, empty: 1 - low / HEIGHT[variant.format], clean: clean(report)});
   }
   if (least) expect(rooms.every((r) => r.clean && r.photo >= least[variant.id.split('.')[1]] && r.empty <= 0.15), `${variant.id}: the photo takes the room of a missing price or text`, rooms);
+  const [foot, ribbon] = [variant.recipe.blocks.some((b) => b.fill) && variant.recipe.blocks.some((b) => b.type === 'text_stack' && b.valign === 'center' && b.no_text_box), variant.recipe.blocks.some((b) => b.type === 'ticker')];
+  if (foot && ribbon) {
+    const [under, bare] = [ticker, []].map((phrases) => draw(withRecipe(variant.piece, variant.recipe), variant.piece, {...content, ticker: phrases, product: {...price('45.000'), description, kicker, photo: upright}}));
+    const [a, b] = [(await under).report, (await bare).report];
+    const low = Math.max(...b.layout.texts.map((t) => t.box[1] + t.box[3]));
+    expect(clean(a) && clean(b) && areaOf(b.layout.product) > 1.05 * areaOf(a.layout.product) && low <= HEIGHT[variant.format] - 60, `${variant.id}: without a ribbon the photo takes its room too`, [a.layout.product, b.layout.product, low]);
+  }
   if (!least && variant.recipe.blocks.some((b) => b.alone_box)) {
     const [lone, sold] = [await of({title, photo: upright}), await of({...price('45.000'), photo: upright})].map(({layout}) => layout.product);
     expect(areaOf(lone) > 1.15 * areaOf(sold) && Math.abs(lone[0] + lone[2] / 2 - 540) < 30, `${variant.id}: a product alone is large and in the middle`, [lone, sold]);
@@ -326,6 +390,36 @@ for (const face of wideFaces)
       }
       expect(cuts.length === 0, `${variant.id}: ${values.length} texts whole in a ${shape} of ${face[0]}`, cuts);
     }
+
+// the owner's tip of an idea is copied whole into a story, in the narrowest and the widest faces;
+// a story without one is laid out as if there was no room for it
+const tips = [
+  'Riega el helecho en la mañana, con la tierra fresca, y deja que el agua escurra antes de moverlo',
+  'Riega el helecho por la mañana, con la tierra todavía fresca, y deja que el agua escurra bien antes de volver a la mesa.',
+];
+const RIBBON_AIR = 44; // between the last line of a story and its ribbon, in any face
+for (const variant of layouts.filter((v) => v.piece === 'story'))
+  for (const [family, weight] of [[null], ['Barlow Condensed', 500], ['Poppins', 500], ['Nunito', 700], ...wideFaces]) {
+    if (!mine()) continue;
+    const system = withRecipe(variant.piece, variant.recipe, (s) => {
+      if (family) for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+    });
+    const wrong = [];
+    for (const text of tips)
+      for (const extra of [{hours: null, place: null}, {hours: null}]) {
+        const {report} = await draw(system, variant.piece, {...content, story: {...content.story, title: 'Riego|sin apuro', ...extra, text}});
+        const why = refused(report, variant, false);
+        const body = report.layout.texts.find((t) => t.item === 'body');
+        if (report.layout.texts.some((t) => t.item === 'tag')) why.push('a tag over a tip');
+        const ribbon = report.layout.texts.find((t) => t.item === 'ticker');
+        const air = ribbon ? ribbon.box[1] - Math.max(...report.layout.texts.filter((t) => t !== ribbon).map((t) => t.box[1] + t.box[3])) : RIBBON_AIR;
+        if (air < RIBBON_AIR) why.push(`${air} px over the ribbon`);
+        const low = report.layout.texts.filter((t) => t.contrast !== null && t.contrast < (t.item === 'headline' ? limits.title_contrast : limits.text_contrast));
+        if (low.length) why.push(...low.map((t) => `${t.item}: contrast ${t.contrast}`));
+        if (why.length || !body || !wasRead(report.layout, 'text')) wrong.push({long: text.length, extra, why, scale: report.smallest_text_scale, body});
+      }
+    expect(wrong.length === 0, `${variant.id}: a tip of ${tips.map((t) => t.length).join(' and of ')} characters, whole in ${family ?? 'its faces'}`, wrong);
+  }
 
 // a cut-out is seen whole in every recipe with a window, whatever its shape and that of its frame,
 // and a ribbon of one phrase goes from edge to edge
@@ -475,10 +569,13 @@ if (mine()) {
 // the same layouts broken on purpose: the measure has to notice
 if (mine()) {
   const headline = (layout) => layout.texts.find((t) => t.item === 'headline');
+  // the photo here is landscape: the box moved on purpose has to be the one that is drawn
+  const ownBoxes = (blocks) => blocks.forEach((b) => (b.wide_photo_box = null));
   const onLogo = await draw(withRecipe('product_hero', recipeOf('product_hero.title_top'), (_, blocks) => (blocks.find((b) => b.type === 'logo').box = [0.25, 0.1, 0.14, 0.112])), 'product_hero', content);
   expect(headline(onLogo.report.layout).on_logo > 0.05, 'a title over the logo is measured', onLogo.report.layout);
   const onProduct = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (s, blocks) => {
     s.components.product_frame.variant = 'disc';
+    ownBoxes(blocks);
     blocks.find((b) => b.type === 'product').box = [0.3, 0.1, 0.6, 0.48];
   }), 'product_hero', content);
   expect(headline(onProduct.report.layout).crossed > 0.1, 'a title over the product is measured', onProduct.report.layout);
@@ -486,7 +583,10 @@ if (mine()) {
   // a tag, a seal and a sparkle put on a text on purpose
   const nearTag = await draw(withRecipe('hours', recipeOf('hours.icon_corner'), (_, blocks) => blocks.push({type: 'text_stack', box: [0.07, 0.3, 0.5, 0.1], z: 9, items: [{type: 'tag', text: 'Encima', size: 36}]})), 'hours', content);
   expect(nearTag.report.layout.overlaps?.some((o) => o.text === 'headline line 1' && o.over === 'tag'), 'a tag over the first line of a title is measured', nearTag.report.layout.overlaps);
-  const onTitle = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => (blocks.find((b) => b.type === 'stamp').box = [0.3, 0.1, 0.19, 0.152])), 'product_hero', content);
+  const onTitle = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => {
+    ownBoxes(blocks);
+    blocks.find((b) => b.type === 'stamp').box = [0.3, 0.1, 0.19, 0.152];
+  }), 'product_hero', content);
   expect(onTitle.report.layout.overlaps?.some((o) => o.text.startsWith('headline') && o.over === 'stamp'), 'a seal over a title is measured', onTitle.report.layout.overlaps);
   // a text over the notch, a star cut short, a product half out of the canvas or under the seal
   const overNotch = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s, blocks) => {
@@ -500,6 +600,7 @@ if (mine()) {
   }), 'product_hero', {...content, product: {...content.product, photo: cutouts.square, cutout: true}, late: {stamp: {big: '40', small: 'cm'}}});
   expect(sealed.report.layout.cutout.hidden === 0, 'a seal in the middle of the window moves the product', sealed.report.layout.cutout);
   const sparkles = async (box) => (await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => {
+    ownBoxes(blocks);
     blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type !== 'sparkle'), {type: 'sparkle', box, z: 5});
   }), 'product_hero', content)).report.layout;
   const [free, crowded] = [await sparkles([0.02, 0.86, 0.04, 0.03]), await sparkles([0.1, 0.62, 0.06, 0.048])];
@@ -511,7 +612,7 @@ if (mine()) {
     s.components.price.variant = 'badge';
     s.components.tag.variant = 'pill';
     // no description in this recipe: the box asked for here, not the one of its missing texts
-    Object.assign(blocks.find((b) => b.type === 'product'), {box: [0.5, 0.4, 0.4, 0.3], no_price_box: null, no_text_box: null, alone_box: null});
+    Object.assign(blocks.find((b) => b.type === 'product'), {box: [0.5, 0.4, 0.4, 0.3], fill: false, no_price_box: null, no_text_box: null, alone_box: null});
     blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type === 'product' || b.type === 'logo'), {type: 'text_stack', box, z: 9, items: [item]});
   };
   for (const [name, item] of [['price', {type: 'price', slot: 'product.price', size: 90}], ['tag', {type: 'tag', text: 'Recién regados', size: 60}]]) {
@@ -524,7 +625,7 @@ if (mine()) {
   // the size of a text is the one it is drawn at, with the shrink of its stack
   const tight = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (_, blocks) => (blocks.find((b) => b.type === 'text_stack').box[3] = 0.15)), 'product_hero', content);
   const body = texts(tight, 'body');
-  expect(tight.report.smallest_text_scale < 0.8 && Math.abs(body.px - 38 * tight.report.smallest_text_scale) < 1, 'the size of a text counts the shrink of its block', {body, scale: tight.report.smallest_text_scale});
+  expect(tight.report.smallest_text_scale < 0.8 && Math.abs(body.px - 40 * tight.report.smallest_text_scale) < 1, 'the size of a text counts the shrink of its block', {body, scale: tight.report.smallest_text_scale});
   // a cut-out counts only where it is opaque: this one is empty but for its right half and its foot
   const halfPlant = await upload('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><path d="M300 0H600V600H0V570H300Z" fill="#2f9e6e"/></svg>');
   const overHalf = async (x) => texts(await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s, blocks) => {
@@ -568,6 +669,141 @@ if (mine()) {
   expect(list.px >= 30, 'the small line of a payment method reaches 30 px', list);
   expect(readable(await ruled.png()) > 0.9, 'a light payment logo gets a ground it is seen on', null);
 }
+
+// what a logo draws fills its badge without touching the edge, whatever the margin of its file
+if (mine()) {
+  const near = (hex) => {
+    const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return (data, i) => rgb.every((v, c) => Math.abs(v - data[i + c]) < 40);
+  };
+  const red = '<rect x="Xpx" y="Ypx" width="300" height="200" fill="#e5484d"/>';
+  const files = {
+    'with a see-through margin': `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700">${red.replace('X', 150).replace('Y', 400)}</svg>`,
+    'opaque with a flat ground': `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700"><rect width="900" height="700" fill="#d9f2e3"/>${red.replace('X', 420).replace('Y', 60)}</svg>`,
+  };
+  for (const [name, svg] of Object.entries(files)) {
+    const image = await upload(svg.replaceAll('px"', '"'));
+    const drawn = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s) => Object.assign(s.components.logo, {variant: 'on_badge', badge: 'surface'})), 'product_hero', {...content, brand: {logo: image}});
+    const {width, bpp, pixels} = decodePng(await drawn.png());
+    const [x, y, w, h] = drawn.report.layout.logo;
+    const isRed = near('#e5484d');
+    let far = 0;
+    for (let py = y; py < y + h; py++) for (let px = x; px < x + w; px++) if (isRed(pixels, (py * width + px) * bpp)) far = Math.max(far, Math.hypot(px + 0.5 - x - w / 2, py + 0.5 - y - h / 2) / (w / 2));
+    expect(far > 0.82 && far < 0.93, `a logo ${name} fills its badge and leaves its edge free`, {far, logo: drawn.report.layout.logo});
+    const plain = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s) => (s.components.logo.variant = 'plain')), 'product_hero', {...content, brand: {logo: image}});
+    if (name.includes('see-through')) expect(Math.abs(plain.report.layout.logo[2] / plain.report.layout.logo[3] - 1.5) < 0.03 && plain.report.layout.logo[2] >= 150, `a plain logo ${name} takes its box`, plain.report.layout.logo);
+  }
+}
+
+// a logo made of few pixels is not drawn at more than twice its size
+if (mine()) {
+  const chunk = (name, data) => {
+    const said = Buffer.concat([Buffer.from(name), data]);
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(zlib.crc32(said));
+    return Buffer.concat([size, said, sum]);
+  };
+  const png = (side) => {
+    const head = Buffer.from([0, 0, 0, side, 0, 0, 0, side, 8, 2, 0, 0, 0]);
+    const line = Buffer.from([0, ...Array(side).fill([0xe5, 0x48, 0x4d]).flat()]);
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(side).fill(line)))), chunk('IEND', Buffer.alloc(0))]);
+  };
+  for (const [side, least, most, onBadge] of [[30, 58, 61, 56], [200, 100, 400, 80]]) {
+    const image = await upload(png(side), 'image/png');
+    const of = (variant) => draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s) => Object.assign(s.components.logo, {variant, badge: 'surface'})), 'product_hero', {...content, brand: {logo: image}});
+    const {logo: plain} = (await of('plain')).report.layout;
+    expect(plain[2] >= least && plain[2] <= most, `a logo of ${side} px is not enlarged more than twice`, plain);
+    const badged = await of('on_badge');
+    const {width, bpp, pixels} = decodePng(await badged.png());
+    const [x, y, w, h] = badged.report.layout.logo;
+    const reds = [];
+    for (let py = y; py < y + h; py++) for (let px = x; px < x + w; px++) if ([0xe5, 0x48, 0x4d].every((v, c) => Math.abs(v - pixels[(py * width + px) * bpp + c]) < 20)) reds.push(px);
+    const [from, to] = reds.reduce(([a, b], px) => [Math.min(a, px), Math.max(b, px)], [Infinity, 0]);
+    expect(to - from >= onBadge && to - from <= Math.min(most, w) && Math.abs((from + to) / 2 - x - w / 2) < 3, `nor on its badge, where it stays in the middle (${side} px)`, {from, to, badge: badged.report.layout.logo});
+  }
+}
+
+// a tilted ticket has nothing under its corners; the amount of a circle keeps air to its edge
+for (const [family, weight] of [['Poppins', 900], ['Unbounded', 900], ['Barlow Condensed', 700], ['Shrikhand', 400]]) {
+  if (!mine()) continue;
+  const priced = (variant, amount, change = () => {}) => draw(withRecipe('product_hero', recipeOf('product_hero.side'), (s, blocks) => {
+    Object.assign(s.typography.display, {family, weight, uppercase: false});
+    Object.assign(s.components.price, {variant, fill: 'accent', ink: 'on_accent'});
+    Object.assign(s.colors, {accent: '#ffe14d', on_accent: '#0000ff'});
+    s.shapes.tilt_deg = -4;
+    change(s, blocks);
+  }), 'product_hero', {...without(['product.description', 'product.price_ref', 'product.stamp']), product: {photo: plant, cutout: true, title: 'Helecho', price: {amount, symbol: '$', code: 'COP'}}});
+  /** How far the blue of the price goes from its middle, in widths, or how much there is at its corners. */
+  const blues = async (drawn, atCorners) => {
+    const {width, bpp, pixels} = decodePng(await drawn.png());
+    const [x, y, w, h] = drawn.report.layout.texts.find((t) => t.item === 'price').box;
+    let [most, there] = [0, 0];
+    for (let py = y; py < y + h; py++)
+      for (let px = x; px < x + w; px++) {
+        const i = (py * width + px) * bpp;
+        if (!(pixels[i + 2] > 170 && pixels[i] < 90 && pixels[i + 1] < 90)) continue;
+        most = Math.max(most, Math.hypot(px + 0.5 - x - w / 2, py + 0.5 - y - h / 2) / w);
+        if (Math.min(px - x, x + w - px) < 40 && Math.min(py - y, y + h - py) < 40) there++;
+      }
+    return atCorners ? there : most;
+  };
+  const [clean, before] = [await blues(await priced('ticket', '48.000'), true), await blues(await priced('ticket', '48.000', (s) => (s.legibility.clean_price = false)), true)];
+  // a figure may reach a corner too: what counts is what the dashes added
+  expect(before - clean > (family === 'Barlow Condensed' ? -1 : 15), `a tilted ticket of ${family} shows no dashes at its corners`, {clean, before});
+  for (const amount of ['7', '14,00', '48.000']) {
+    const drawn = await priced('circle', amount);
+    const {box} = drawn.report.layout.texts.find((t) => t.item === 'price');
+    const round = Math.abs(box[2] - box[3]) <= 2;
+    const far = round ? await blues(drawn, false) : 0;
+    expect(drawn.report.price_drawn !== false && far < 0.46, `a price of ${amount} in a circle of ${family} keeps its air`, {far, box});
+    if (amount === '7') expect(round, `a short price of ${family} is drawn in its circle`, box);
+  }
+}
+
+// a landscape photo takes the room of its piece, and no star is drawn on its frame
+for (const [name, photo] of Object.entries({'3:2': await shape(1200, 800), '16:9': await shape(1600, 900), '4:3': await shape(1200, 900)})) {
+  if (!mine()) continue;
+  const variant = layouts.find((v) => v.id === 'product_hero.side');
+  const {description, kicker, price} = content.product;
+  for (const [says, product] of Object.entries({all: {description, kicker, price}, 'no price': {description}, 'no text': {price}, 'two prices': {description, price, price_ref: 'US$ 12,50'}, 'a seal': {description, price, stamp: content.product.stamp}}))
+    for (const phrases of [ticker, []]) {
+      const {report} = await draw(withRecipe('product_hero', variant.recipe, (s) => (s.shapes.tilt_deg = 0)), 'product_hero', {...content, ticker: phrases, product: {title: 'Helecho|de Boston', photo, ...product}});
+      const {layout} = report;
+      const [x, y, w, h] = layout.product;
+      const why = refused(report, variant, Boolean(product.price));
+      expect(!why.length && w * h >= 1.2 * 572 * (572 / (photo && Number(name.split(':')[0]) / Number(name.split(':')[1]))) && 1350 - y - h <= 0.19 * 1350, `a ${name} photo with ${says}${phrases.length ? '' : ' and no ribbon'} takes its room`, {why, product: layout.product, texts: layout.texts.map((t) => [t.item, t.box])});
+      const on = layout.ornaments.filter(({box: [a, b, c, d]}) => a < x + w && x < a + c && b < y + h && y < b + d);
+      expect(on.length === 0, `no star on the frame of a ${name} photo with ${says}`, on);
+    }
+}
+
+// the texts that go up to a title stay clear of its tails: the ones of Pacifico hang far under its line
+if (mine()) {
+  for (const id of ['product_hero.side', 'product_story.side', 'product_story.title_top']) {
+    const variant = layouts.find((v) => v.id === id);
+    const system = withRecipe(variant.piece, variant.recipe, (s) => Object.assign(s.typography.display, {family: 'Pacifico', weight: 400, uppercase: false}));
+    const {layout} = (await draw(system, variant.piece, {...content, product: {title: 'Cuida a|tu perro', photo: place, description: 'Cámbiale el agua a tu perro varias veces al día', price: content.product.price}})).report;
+    expect(apart(layout), `${id}: a description goes up to a title of Pacifico and does not touch it`, {overlaps: layout.overlaps, texts: layout.texts.map((t) => [t.item, t.box])});
+  }
+}
+
+// around such a photo, the longest seal, price and text of the widest faces fit as beside any other
+for (const [family, weight] of [['Syne', 800], ['Unbounded', 900]])
+  for (const [name, photo] of Object.entries({'3:2': await shape(1200, 800), '16:9': await shape(1600, 900), '5:2': await shape(1500, 600)})) {
+    if (!mine()) continue;
+    const variant = layouts.find((v) => v.id === 'product_hero.side');
+    const system = withRecipe('product_hero', variant.recipe, (s) => {
+      for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+      s.components.price.variant = 'badge';
+    });
+    const said = {title: 'Helecho', photo, description: 'Riego cada ocho días, sombra y tierra fresca, con su maceta', price: {amount: '9.999.999', symbol: 'Bs. ', code: 'VES'}, price_ref: 'US$ 999,99'};
+    for (const [says, stamp] of Object.entries({'a long seal': {big: '300 ml', small: 'mermeladas'}, 'no seal': undefined})) {
+      const {report} = await draw(system, 'product_hero', {...content, product: {...said, stamp}});
+      const why = refused(report, variant, true);
+      expect(!why.length, `a ${name} photo with the longest texts of ${family} and ${says} passes`, {why, scale: report.smallest_text_scale, texts: report.layout.texts});
+    }
+  }
 
 if (failures.length) {
   console.error(`\n${failures.join('\n')}`);
