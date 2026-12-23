@@ -335,15 +335,21 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     async def load(self) -> AsyncIterator[rx.event.EventSpec | None]:
         """The page: on arrival, and «Reintentar»."""
         async with self:
-            tenant_id = tenant_uuid((await self.get_state(AuthState)).session_tenant_id)
+            auth = await self.get_state(AuthState)
+            tenant_id = tenant_uuid(auth.session_tenant_id)
             signed_in = tenant_id is not None
+            brand_done = auth.brand_kit_complete
             self.return_to = vm.return_path(self._query())
             self._close_gallery()  # left open by a page that was closed
-        if tenant_id is not None:  # m-25042560: seeing this page answers Inicio's message
-            await asyncio.to_thread(provider.close_invite, tenant_id)
         if not await self._load() and signed_in:
             yield rx.redirect(vm.BRAND_ROUTE, replace=True)
             return
+        async with self:
+            # m-25042560, m-25389777: only really reaching the styles answers Inicio's message;
+            # an unfinished brand is sent away, and without a logo the page only asks for it
+            reached = signed_in and brand_done and self.kind not in ("", vm.NO_LOGO)
+        if reached:
+            await asyncio.to_thread(provider.close_invite, tenant_id)
         async with self:
             step = self._resume() if self.kind and not self.loading else None
             preparing = self.preparing
