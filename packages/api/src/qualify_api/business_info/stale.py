@@ -1,9 +1,10 @@
-"""The unpublished pieces whose picture still shows the old hours or address (m-25017300).
+"""The unpublished pieces whose picture still shows the old hours, address (m-25017300) or
+website (m-25396352).
 
 Read only: nothing is changed, unscheduled or published. A piece counts when the current
-layer of any of its files prints hours or an address (an info block, or a fact slot of the
-brand's style) other than the ones a piece made today would print. What is written in the
-text itself is not looked at.
+layer of any of its files prints hours, an address or a website (an info block, or for the
+first two a fact slot of the brand's style) other than the ones a piece made today would print.
+What is written in the text itself is not looked at.
 
 Bounded: it reads the unpublished pieces with a scheduled event, plus the `RECENT_PIECES`
 newest others.
@@ -43,13 +44,19 @@ class StaleCounts:
 class StalePieces:
     hours: StaleCounts = StaleCounts()
     location: StaleCounts = StaleCounts()
+    website: StaleCounts = StaleCounts()  # «página web»
 
 
 def outdated_kinds(
-    specs: Iterable[Mapping[str, object]], *, hours: str | None, location: str | None
+    specs: Iterable[Mapping[str, object]],
+    *,
+    hours: str | None,
+    location: str | None,
+    website: str | None = None,
 ) -> set[str]:
-    """Which of «hours» / «location» these layer specs print with a value other than today's."""
-    today = {"hours": hours, "location": location}
+    """Which of «hours» / «location» / «website» these layer specs print with a
+    value other than today's."""
+    today = {"hours": hours, "location": location, "website": website}
     found: set[str] = set()
     for spec in specs:
         for block in spec.get("info_blocks") or ():
@@ -188,7 +195,11 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
         stale = {
             draft_id: kinds
             for draft_id, found in specs.items()
-            if (kinds := outdated_kinds(found, hours=facts.hours, location=facts.location))
+            if (
+                kinds := outdated_kinds(
+                    found, hours=facts.hours, location=facts.location, website=facts.website
+                )
+            )
         }
         for draft_id, kinds in _styled_stale(
             session, brand_id, styled, hours=facts.hours, location=facts.location
@@ -202,15 +213,14 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                 )
             ):
                 events.setdefault(post_id, set()).add(status)
-    counts = {kind: {"week": 0, "pending": 0, "approved": 0} for kind in ("hours", "location")}
+    kinds_counted = ("hours", "location", "website")
+    counts = {kind: {"week": 0, "pending": 0, "approved": 0} for kind in kinds_counted}
     for draft_id, kinds in stale.items():
         where = bucket(statuses[draft_id], events.get(draft_id, set()))
         if where:
             for kind in kinds:
                 counts[kind][where] += 1
-    return StalePieces(
-        hours=StaleCounts(**counts["hours"]), location=StaleCounts(**counts["location"])
-    )
+    return StalePieces(**{kind: StaleCounts(**found) for kind, found in counts.items()})
 
 
 def has_published_menu(tenant_id: UUID, brand_id: UUID) -> bool:

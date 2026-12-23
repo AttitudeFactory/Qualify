@@ -1,6 +1,7 @@
-"""Where a brand is and when it opens (m-25017300): one place per brand for both.
+"""Where a brand is, when it opens (m-25017300) and its website (m-25396352): one place per
+brand for all.
 
-`hours` is pure (validation and the texts of a week), `service` reads and writes through
+`hours` and `website` are pure (validation and texts), `service` reads and writes through
 `tenant_session`.
 """
 
@@ -15,6 +16,12 @@ from qualify_api.business_info.errors import (
     HoursTooManyShifts,
     ReferenceTooLong,
     ReferenceWithoutAddress,
+    WebsiteEmpty,
+    WebsiteInvalid,
+    WebsiteIsFacebook,
+    WebsiteIsInstagram,
+    WebsiteIsWhatsApp,
+    WebsiteTooLong,
 )
 from qualify_api.business_info.hours import (
     HoursGroup,
@@ -35,6 +42,7 @@ from qualify_api.business_info.service import (
     MemoryBusinessInfoRepository,
     PostgresBusinessInfoRepository,
 )
+from qualify_api.business_info.website import clean_website
 
 __all__ = [
     "AddressTooLong",
@@ -54,7 +62,14 @@ __all__ = [
     "ReferenceTooLong",
     "ReferenceWithoutAddress",
     "Shift",
+    "WebsiteEmpty",
+    "WebsiteInvalid",
+    "WebsiteIsFacebook",
+    "WebsiteIsInstagram",
+    "WebsiteIsWhatsApp",
+    "WebsiteTooLong",
     "clean_shifts",
+    "clean_website",
     "clock_text",
     "day_name",
     "day_short_name",

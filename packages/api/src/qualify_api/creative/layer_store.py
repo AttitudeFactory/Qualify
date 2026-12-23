@@ -55,8 +55,8 @@ class LayerWriteRefused(ValueError):
 def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
     """The business's saved data an info block may show: the brand's address (else the one of
     its connected WhatsApp line), its opening hours on the country's clock (m-25017300), the
-    line's number and its active payment methods. The address reference is never read here:
-    it does not go on an image."""
+    line's number, its active payment methods and the brand's website. The address reference is
+    never read here: it does not go on an image."""
     from qualify_api.business_info import PostgresBusinessInfoRepository  # noqa: PLC0415
     from qualify_api.business_info.hours import piece_hours_text  # noqa: PLC0415
     from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
@@ -85,6 +85,7 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
         ),
         contact=getattr(line, "display_phone_number", None) if line is not None else None,
         payment=" · ".join(m for m in methods if m) or None,
+        website=info.website or None,
     )
 
 
