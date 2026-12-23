@@ -714,3 +714,21 @@ def test_the_number_an_ai_piece_prints_is_read_for_the_old_data_notice(
     same = outdated_kinds(specs, hours=None, location=None, contact="+57 300")
     assert not same
     assert outdated_kinds(specs, hours=None, location=None, contact="+57 301") == {"contact"}
+
+
+@pytest.mark.parametrize(
+    ("display", "internal", "printed"),
+    [
+        ("+57 300 123 4567", "1089", "+57 300 123 4567"),
+        ("+598 (99) 123-456", "1089", "+598 (99) 123-456"),
+        ("106540352242922", "106540352242922", ""),
+        ("+106540352242922", "106540352242922", ""),
+        ("3001234567", "1089", ""),
+        ("+57 123", "1089", ""),
+        ("+1234567890123456", "1089", ""),
+    ],
+)
+def test_only_a_value_shaped_like_a_phone_is_printed(
+    display: str, internal: str, printed: str
+) -> None:
+    assert templates.phone_number(display, internal) == printed

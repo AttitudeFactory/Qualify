@@ -28,6 +28,7 @@ from qualify_api.creative.brand_style import _reference_assets
 from qualify_api.creative.brand_style_models import BrandStyleVersion
 from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
 from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE
+from qualify_api.creative.data_templates import phone_number
 from qualify_api.creative.image_pipeline.compose_run import STYLE_COMPOSE_PIPELINE
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_PIPELINE_VERSION,
@@ -111,7 +112,11 @@ def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
     )
     with tenant_session(tenant_id) as session:
         line = session.execute(
-            select(WhatsAppPhoneNumber.id, WhatsAppPhoneNumber.display_phone_number)
+            select(
+                WhatsAppPhoneNumber.id,
+                WhatsAppPhoneNumber.display_phone_number,
+                WhatsAppPhoneNumber.phone_number_id,
+            )
             .join(SocialConnection, SocialConnection.id == WhatsAppPhoneNumber.connection_id)
             .where(WhatsAppPhoneNumber.brand_id == brand_id, *connected)
             .order_by(WhatsAppPhoneNumber.created_at)
@@ -129,7 +134,7 @@ def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
             .limit(1)
         ).first()
     return PublicContacts(
-        phone=(line.display_phone_number or "").strip() if line else "",
+        phone=phone_number(line.display_phone_number, line.phone_number_id) if line else "",
         phone_id=str(line.id) if line else "",
         instagram=(account.external_username or "").strip().lstrip("@") if account else "",
         connection_id=str(account.id) if account else "",

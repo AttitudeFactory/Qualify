@@ -294,6 +294,16 @@ def printable_value(value: str) -> bool:
     return not _MARKUP.search(value)
 
 
+def phone_number(display: str, internal_id: str) -> str:
+    """The number as saved if it reads as one (country code, 8 to 15 digits) and is not the
+    connection's internal id, which is stored there when Meta sends none; else ""."""
+    text = display.strip()
+    digits = re.sub(r"\D", "", text)
+    if not re.fullmatch(r"\+[\d ()\-]+", text) or not 8 <= len(digits) <= 15:
+        return ""
+    return "" if digits == re.sub(r"\D", "", internal_id) else text
+
+
 def contact_rows(phone: str, instagram: str, website: str) -> tuple[Row, ...]:
     """Only what exists, each as saved; the website is kept short already (`clean_website`)."""
     saved = (
