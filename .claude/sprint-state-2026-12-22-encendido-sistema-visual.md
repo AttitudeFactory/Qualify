@@ -578,3 +578,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **15:26 · PR 1083 abierto** (Contacto, `e63bc5b7`): código SÍ, UX SÍ; navegador en curso (`a9244efe25626b40e`, hoja `contacto`), no se fusiona sin él. Al pasar, completar la línea del navegador en su descripción. Menú: `a090cbfa4b1df3ee7` corrige el mensaje y pone 90 s de tope.
 
 **15:33 · Menú `cb36e169`** (mensaje y tope de 90 s): última revisión corta en `a85517667c72fb9d1`; texto del PR en `coord/pr-25042561-menu.md`. Se abre después de fusionar 1083.
+
+**15:30 · 1081 EN PRODUCCIÓN** (`dd087054`): sitio 200, diez servicios en esa versión, 0 errores, 0 reinicios, disco 53 %. Estilo apagado; no visto dentro de la app de producción.
