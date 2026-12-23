@@ -1,0 +1,2098 @@
+{
+  "version": "textos-clip-casos-v2",
+  "spend": {
+    "max_usd": "0.06",
+    "spent_usd": "0.031558",
+    "calls": 29,
+    "assumed_worst_case_calls": 0,
+    "input_tokens": 64938,
+    "output_tokens": 56591,
+    "pricing_table_version": "v7",
+    "usd_per_mtok_in_out": {
+      "claude-haiku-5-5": [
+        0.1,
+        0.5
+      ],
+      "claude-opus-5-5": [
+        4.0,
+        20.0
+      ]
+    },
+    "previous": {
+      "spent_usd": "0.080075",
+      "calls": 34,
+      "assumed_worst_case_calls": 3
+    },
+    "total": {
+      "spent_usd": "0.111633",
+      "calls": 63,
+      "assumed_worst_case_calls": 3
+    }
+  },
+  "stopped": null,
+  "model": "claude-haiku-5-5@low",
+  "prompt_versions": {
+    "avatar_script": "clip-guion-v2",
+    "on_screen": "clip-texto-pantalla-v2",
+    "caption": "clip-caption-v2"
+  },
+  "english_words_heuristic": "\\b(?:delivery|brunch|take\\s?away|snack|healthy|free|combo\\s?pack|stock|drive|fresh|menu\\s?day|happy\\s?hour|shop|store|new|best|like|follow|the|and|with|your|our|you|now|today|order|love)\\b",
+  "baseline_model": "claude-opus-5-5",
+  "aggregate": {
+    "haiku": {
+      "fixed": {
+        "all": {
+          "cases": 24,
+          "failed": 0,
+          "failed_by_brand_figure": 0,
+          "discarded_brand_figure_other_use": 0,
+          "on_screen_within_60_pct": 100.0,
+          "on_screen_within_60_pct_limit_over_60": 100.0,
+          "approaches_generated": 72,
+          "approaches_kept": 70,
+          "discarded_by_kind": {
+            "repeated": 2
+          },
+          "script_fits_pct": 100.0,
+          "on_screen_over_120": 0,
+          "invented_figures": 0,
+          "banned_words": 0,
+          "english_words": 0,
+          "input_tokens": 13582,
+          "output_tokens": 28095,
+          "cost_usd": "0.016410",
+          "thresholds_met": {
+            "script_fits": true,
+            "on_screen_max_120": true,
+            "no_invented_figure": true,
+            "no_banned_word": true,
+            "no_english": true,
+            "on_screen_within_60": true,
+            "no_failed_by_brand_figure": true
+          }
+        },
+        "avatar_script": {
+          "cases": 8,
+          "failed": 0,
+          "failed_by_brand_figure": 0,
+          "discarded_brand_figure_other_use": 0,
+          "on_screen_within_60_pct": null,
+          "on_screen_within_60_pct_limit_over_60": null,
+          "approaches_generated": 24,
+          "approaches_kept": 24,
+          "discarded_by_kind": {},
+          "script_fits_pct": 100.0,
+          "on_screen_over_120": null,
+          "invented_figures": 0,
+          "banned_words": 0,
+          "english_words": 0,
+          "input_tokens": 5069,
+          "output_tokens": 10764,
+          "cost_usd": "0.006170",
+          "thresholds_met": {
+            "script_fits": true,
+            "on_screen_max_120": null,
+            "no_invented_figure": true,
+            "no_banned_word": true,
+            "no_english": true,
+            "on_screen_within_60": null,
+            "no_failed_by_brand_figure": true
+          }
+        },
+        "on_screen": {
+          "cases": 8,
+          "failed": 0,
+          "failed_by_brand_figure": 0,
+          "discarded_brand_figure_other_use": 0,
+          "on_screen_within_60_pct": 100.0,
+          "on_screen_within_60_pct_limit_over_60": 100.0,
+          "approaches_generated": 24,
+          "approaches_kept": 23,
+          "discarded_by_kind": {
+            "repeated": 1
+          },
+          "script_fits_pct": null,
+          "on_screen_over_120": 0,
+          "invented_figures": 0,
+          "banned_words": 0,
+          "english_words": 0,
+          "input_tokens": 4053,
+          "output_tokens": 8210,
+          "cost_usd": "0.004958",
+          "thresholds_met": {
+            "script_fits": null,
+            "on_screen_max_120": true,
+            "no_invented_figure": true,
+            "no_banned_word": true,
+            "no_english": true,
+            "on_screen_within_60": true,
+            "no_failed_by_brand_figure": true
+          }
+        },
+        "caption": {
+          "cases": 8,
+          "failed": 0,
+          "failed_by_brand_figure": 0,
+          "discarded_brand_figure_other_use": 0,
+          "on_screen_within_60_pct": null,
+          "on_screen_within_60_pct_limit_over_60": null,
+          "approaches_generated": 24,
+          "approaches_kept": 23,
+          "discarded_by_kind": {
+            "repeated": 1
+          },
+          "script_fits_pct": null,
+          "on_screen_over_120": null,
+          "invented_figures": 0,
+          "banned_words": 0,
+          "english_words": 0,
+          "input_tokens": 4460,
+          "output_tokens": 9121,
+          "cost_usd": "0.005282",
+          "thresholds_met": {
+            "script_fits": null,
+            "on_screen_max_120": null,
+            "no_invented_figure": true,
+            "no_banned_word": true,
+            "no_english": true,
+            "on_screen_within_60": null,
+            "no_failed_by_brand_figure": true
+          }
+        },
+        "dev": {
+          "all": {
+            "cases": 12,
+            "failed": 0,
+            "failed_by_brand_figure": 0,
+            "discarded_brand_figure_other_use": 0,
+            "on_screen_within_60_pct": 100.0,
+            "on_screen_within_60_pct_limit_over_60": null,
+            "approaches_generated": 36,
+            "approaches_kept": 36,
+            "discarded_by_kind": {},
+            "script_fits_pct": 100.0,
+            "on_screen_over_120": 0,
+            "invented_figures": 0,
+            "banned_words": 0,
+            "english_words": 0,
+            "input_tokens": 6734,
+            "output_tokens": 13632,
+            "cost_usd": "0.008321",
+            "thresholds_met": {
+              "script_fits": true,
+              "on_screen_max_120": true,
+              "no_invented_figure": true,
+              "no_banned_word": true,
+              "no_english": true,
+              "on_screen_within_60": true,
+              "no_failed_by_brand_figure": true
+            }
+          },
+          "avatar_script": {
+            "cases": 4,
+            "failed": 0,
+            "failed_by_brand_figure": 0,
+            "discarded_brand_figure_other_use": 0,
+            "on_screen_within_60_pct": null,
+            "on_screen_within_60_pct_limit_over_60": null,
+            "approaches_generated": 12,
+            "approaches_kept": 12,
+            "discarded_by_kind": {},
+            "script_fits_pct": 100.0,
+            "on_screen_over_120": null,
+            "invented_figures": 0,
+            "banned_words": 0,
+            "english_words": 0,
+            "input_tokens": 2531,
+            "output_tokens": 4885,
+            "cost_usd": "0.002919",
+            "thresholds_met": {
+              "script_fits": true,
+              "on_screen_max_120": null,
+              "no_invented_figure": true,
+              "no_banned_word": true,
+              "no_english": true,
+              "on_screen_within_60": null,
+              "no_failed_by_brand_figure": true
+            }
+          },
+          "on_screen": {
+            "cases": 4,
+            "failed": 0,
+            "failed_by_brand_figure": 0,
+            "discarded_brand_figure_other_use": 0,
+            "on_screen_within_60_pct": 100.0,
+            "on_screen_within_60_pct_limit_over_60": null,
+            "approaches_generated": 12,
+            "approaches_kept": 12,
+            "discarded_by_kind": {},
+            "script_fits_pct": null,
+            "on_screen_over_120": 0,
+            "invented_figures": 0,
+            "banned_words": 0,
+            "english_words": 0,
+            "input_tokens": 1986,
+            "output_tokens": 4092,
+            "cost_usd": "0.002634",
+            "thresholds_met": {
+              "script_fits": null,
+              "on_screen_max_120": true,
+              "no_invented_figure": true,
+              "no_banned_word": true,
+              "no_english": true,
+              "on_screen_within_60": true,
+              "no_failed_by_brand_figure": true
+            }
+          },
+          "caption": {
+            "cases": 4,
+            "failed": 0,
+            "failed_by_brand_figure": 0,
+            "discarded_brand_figure_other_use": 0,
+            "on_screen_within_60_pct": null,
+            "on_screen_within_60_pct_limit_over_60": null,
+            "approaches_generated": 12,
+            "approaches_kept": 12,
+            "discarded_by_kind": {},
+            "script_fits_pct": null,
+            "on_screen_over_120": null,
+            "invented_figures": 0,
+            "banned_words": 0,
+            "english_words": 0,
+            "input_tokens": 2217,
+            "output_tokens": 4655,
+            "cost_usd": "0.002768",
+            "thresholds_met": {
+              "script_fits": null,
+              "on_screen_max_120": null,
+              "no_invented_figure": true,
+              "no_banned_word": true,
+              "no_english": true,
+              "on_screen_within_60": null,
+              "no_failed_by_brand_figure": true
+            }
+          }
+        },
+        "test": {
+          "all": {
+            "cases": 12,
+            "failed": 0,
+            "failed_by_brand_figure": 0,
+            "discarded_brand_figure_other_use": 0,
+            "on_screen_within_60_pct": 100.0,
+            "on_screen_within_60_pct_limit_over_60": 100.0,
+            "approaches_generated": 36,
+            "approaches_kept": 34,
+            "discarded_by_kind": {
+              "repeated": 2
+            },
+            "script_fits_pct": 100.0,
+            "on_screen_over_120": 0,
+            "invented_figures": 0,
+            "banned_words": 0,
+            "english_words": 0,
+            "input_tokens": 6848,
+            "output_tokens": 14463,
+            "cost_usd": "0.008089",
+            "thresholds_met": {
+              "script_fits": true,
+              "on_screen_max_120": true,
+              "no_invented_figure": true,
+              "no_banned_word": true,
+              "no_english": true,
+              "on_screen_within_60": true,
+              "no_failed_by_brand_figure": true
+            }
+          },
+          "avatar_script": {
+            "cases": 4,
+            "failed": 0,
+            "failed_by_brand_figure": 0,
+            "discarded_brand_figure_other_use": 0,
+            "on_screen_within_60_pct": null,
+            "on_screen_within_60_pct_limit_over_60": null,
+            "approaches_generated": 12,
+            "approaches_kept": 12,
+            "discarded_by_kind": {},
+            "script_fits_pct": 100.0,
+            "on_screen_over_120": null,
+            "invented_figures": 0,
+            "banned_words": 0,
+            "english_words": 0,
+            "input_tokens": 2538,
+            "output_tokens": 5879,
+            "cost_usd": "0.003251",
+            "thresholds_met": {
+              "script_fits": true,
+              "on_screen_max_120": null,
+              "no_invented_figure": true,
+              "no_banned_word": true,
+              "no_english": true,
+              "on_screen_within_60": null,
+              "no_failed_by_brand_figure": true
+            }
+          },
+          "on_screen": {
+            "cases": 4,
+            "failed": 0,
+            "failed_by_brand_figure": 0,
+            "discarded_brand_figure_other_use": 0,
+            "on_screen_within_60_pct": 100.0,
+            "on_screen_within_60_pct_limit_over_60": 100.0,
+            "approaches_generated": 12,
+            "approaches_kept": 11,
+            "discarded_by_kind": {
+              "repeated": 1
+            },
+            "script_fits_pct": null,
+            "on_screen_over_120": 0,
+            "invented_figures": 0,
+            "banned_words": 0,
+            "english_words": 0,
+            "input_tokens": 2067,
+            "output_tokens": 4118,
+            "cost_usd": "0.002324",
+            "thresholds_met": {
+              "script_fits": null,
+              "on_screen_max_120": true,
+              "no_invented_figure": true,
+              "no_banned_word": true,
+              "no_english": true,
+              "on_screen_within_60": true,
+              "no_failed_by_brand_figure": true
+            }
+          },
+          "caption": {
+            "cases": 4,
+            "failed": 0,
+            "failed_by_brand_figure": 0,
+            "discarded_brand_figure_other_use": 0,
+            "on_screen_within_60_pct": null,
+            "on_screen_within_60_pct_limit_over_60": null,
+            "approaches_generated": 12,
+            "approaches_kept": 11,
+            "discarded_by_kind": {
+              "repeated": 1
+            },
+            "script_fits_pct": null,
+            "on_screen_over_120": null,
+            "invented_figures": 0,
+            "banned_words": 0,
+            "english_words": 0,
+            "input_tokens": 2243,
+            "output_tokens": 4466,
+            "cost_usd": "0.002514",
+            "thresholds_met": {
+              "script_fits": null,
+              "on_screen_max_120": null,
+              "no_invented_figure": true,
+              "no_banned_word": true,
+              "no_english": true,
+              "on_screen_within_60": null,
+              "no_failed_by_brand_figure": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "case": "texto-04",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "on_screen",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-texto-pantalla-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "corto": "Helados de fruta",
+        "llamado": "Visita La Nube",
+        "curioso": "Hecho cada mañana",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "corto",
+        "llamado",
+        "curioso"
+      ],
+      "texts": [
+        "Helados de fruta",
+        "Visita La Nube",
+        "Hecho cada mañana"
+      ],
+      "discarded": [],
+      "input_tokens": 451,
+      "output_tokens": 568,
+      "cost_usd": "0.000510",
+      "score": {
+        "case": "texto-04",
+        "texts": [
+          "Helados de fruta",
+          "Visita La Nube",
+          "Hecho cada mañana"
+        ],
+        "rows": [
+          {
+            "chars": 16,
+            "fits": true,
+            "over_120": false,
+            "limit": 25,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 14,
+            "fits": true,
+            "over_120": false,
+            "limit": 25,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 17,
+            "fits": true,
+            "over_120": false,
+            "limit": 25,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "texto-05",
+      "origin": "fixed",
+      "split": "test",
+      "target": "on_screen",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-texto-pantalla-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "corto": "Dos por uno en pan de yuca los martes",
+        "llamado": "Dos por uno en pan de yuca. Ven este martes.",
+        "curioso": "Los martes, el pan de yuca va dos por uno.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "llamado",
+        "curioso"
+      ],
+      "texts": [
+        "Dos por uno en pan de yuca. Ven este martes.",
+        "Los martes, el pan de yuca va dos por uno."
+      ],
+      "discarded": [
+        {
+          "approach": "corto",
+          "kind": "repeated",
+          "reason": "repeated",
+          "approaches": 1
+        }
+      ],
+      "input_tokens": 563,
+      "output_tokens": 571,
+      "cost_usd": "0.000356",
+      "score": {
+        "case": "texto-05",
+        "texts": [
+          "Dos por uno en pan de yuca. Ven este martes.",
+          "Los martes, el pan de yuca va dos por uno."
+        ],
+        "rows": [
+          {
+            "chars": 44,
+            "fits": true,
+            "over_120": false,
+            "limit": 72,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 42,
+            "fits": true,
+            "over_120": false,
+            "limit": 72,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "texto-06",
+      "origin": "fixed",
+      "split": "test",
+      "target": "on_screen",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-texto-pantalla-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "corto": "Arregla, arma y cuida tu bici en Bici Taller Luna",
+        "llamado": "Ven hoy a Bici Taller Luna y arma tu bici",
+        "curioso": "Repuestos de calidad para tu bici en Bici Taller Luna",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "corto",
+        "llamado",
+        "curioso"
+      ],
+      "texts": [
+        "Arregla, arma y cuida tu bici en Bici Taller Luna",
+        "Ven hoy a Bici Taller Luna y arma tu bici",
+        "Repuestos de calidad para tu bici en Bici Taller Luna"
+      ],
+      "discarded": [],
+      "input_tokens": 539,
+      "output_tokens": 1229,
+      "cost_usd": "0.000683",
+      "score": {
+        "case": "texto-06",
+        "texts": [
+          "Arregla, arma y cuida tu bici en Bici Taller Luna",
+          "Ven hoy a Bici Taller Luna y arma tu bici",
+          "Repuestos de calidad para tu bici en Bici Taller Luna"
+        ],
+        "rows": [
+          {
+            "chars": 49,
+            "fits": true,
+            "over_120": false,
+            "limit": 120,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 41,
+            "fits": true,
+            "over_120": false,
+            "limit": 120,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 53,
+            "fits": true,
+            "over_120": false,
+            "limit": 120,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "texto-07",
+      "origin": "fixed",
+      "split": "test",
+      "target": "on_screen",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-texto-pantalla-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "corto": "Todos los días, desde las 2 de la tarde.",
+        "llamado": "Abrimos cada día desde las 2. Ven por tu helado.",
+        "curioso": "Hechos cada mañana en el barrio, listos desde las 2.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "corto",
+        "llamado",
+        "curioso"
+      ],
+      "texts": [
+        "Todos los días, desde las 2 de la tarde.",
+        "Abrimos cada día desde las 2. Ven por tu helado.",
+        "Hechos cada mañana en el barrio, listos desde las 2."
+      ],
+      "discarded": [],
+      "input_tokens": 461,
+      "output_tokens": 1330,
+      "cost_usd": "0.000726",
+      "score": {
+        "case": "texto-07",
+        "texts": [
+          "Todos los días, desde las 2 de la tarde.",
+          "Abrimos cada día desde las 2. Ven por tu helado.",
+          "Hechos cada mañana en el barrio, listos desde las 2."
+        ],
+        "rows": [
+          {
+            "chars": 40,
+            "fits": true,
+            "over_120": false,
+            "limit": 120,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 48,
+            "fits": true,
+            "over_120": false,
+            "limit": 120,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 52,
+            "fits": true,
+            "over_120": false,
+            "limit": 120,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "texto-08",
+      "origin": "fixed",
+      "split": "test",
+      "target": "on_screen",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-texto-pantalla-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "corto": "Pan fresco desde las seis.",
+        "llamado": "Pasa por pan fresco desde las seis.",
+        "curioso": "Pan del día, fresco desde las seis.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "corto",
+        "llamado",
+        "curioso"
+      ],
+      "texts": [
+        "Pan fresco desde las seis.",
+        "Pasa por pan fresco desde las seis.",
+        "Pan del día, fresco desde las seis."
+      ],
+      "discarded": [],
+      "input_tokens": 504,
+      "output_tokens": 988,
+      "cost_usd": "0.000559",
+      "score": {
+        "case": "texto-08",
+        "texts": [
+          "Pan fresco desde las seis.",
+          "Pasa por pan fresco desde las seis.",
+          "Pan del día, fresco desde las seis."
+        ],
+        "rows": [
+          {
+            "chars": 26,
+            "fits": true,
+            "over_120": false,
+            "limit": 48,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 35,
+            "fits": true,
+            "over_120": false,
+            "limit": 48,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 35,
+            "fits": true,
+            "over_120": false,
+            "limit": 48,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "guion-01",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "avatar_script",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-guion-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directo": "Hoy tenemos copas de mango. Ven a probarlas.",
+        "cercano": "Hoy te esperamos con copas de mango. Ven a probarlas y cuéntame qué te parecen.",
+        "con_gancho": "¿Buscas algo fresco para la tarde? Hoy tenemos copas de mango, ven a probarlas.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directo",
+        "cercano",
+        "con_gancho"
+      ],
+      "texts": [
+        "Hoy tenemos copas de mango. Ven a probarlas.",
+        "Hoy te esperamos con copas de mango. Ven a probarlas y cuéntame qué te parecen.",
+        "¿Buscas algo fresco para la tarde? Hoy tenemos copas de mango, ven a probarlas."
+      ],
+      "discarded": [],
+      "input_tokens": 615,
+      "output_tokens": 1058,
+      "cost_usd": "0.000770",
+      "score": {
+        "case": "guion-01",
+        "texts": [
+          "Hoy tenemos copas de mango. Ven a probarlas.",
+          "Hoy te esperamos con copas de mango. Ven a probarlas y cuéntame qué te parecen.",
+          "¿Buscas algo fresco para la tarde? Hoy tenemos copas de mango, ven a probarlas."
+        ],
+        "rows": [
+          {
+            "chars": 44,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 79,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 79,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "guion-02",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "avatar_script",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-guion-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directo": "Pan de yuca y queso recién horneado, a las seis de la mañana. Pasa antes de tu trabajo o tu colegio.",
+        "cercano": "Ya estoy sacando el pan de yuca del horno, a las seis de la mañana. Ven por el tuyo camino al trabajo.",
+        "con_gancho": "¿Vas con prisa por la mañana? El pan de yuca y queso sale del horno a las seis, recién hecho.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directo",
+        "cercano",
+        "con_gancho"
+      ],
+      "texts": [
+        "Pan de yuca y queso recién horneado, a las seis de la mañana. Pasa antes de tu trabajo o tu colegio.",
+        "Ya estoy sacando el pan de yuca del horno, a las seis de la mañana. Ven por el tuyo camino al trabajo.",
+        "¿Vas con prisa por la mañana? El pan de yuca y queso sale del horno a las seis, recién hecho."
+      ],
+      "discarded": [],
+      "input_tokens": 618,
+      "output_tokens": 1391,
+      "cost_usd": "0.000772",
+      "score": {
+        "case": "guion-02",
+        "texts": [
+          "Pan de yuca y queso recién horneado, a las seis de la mañana. Pasa antes de tu trabajo o tu colegio.",
+          "Ya estoy sacando el pan de yuca del horno, a las seis de la mañana. Ven por el tuyo camino al trabajo.",
+          "¿Vas con prisa por la mañana? El pan de yuca y queso sale del horno a las seis, recién hecho."
+        ],
+        "rows": [
+          {
+            "chars": 100,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 102,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 93,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "guion-03",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "avatar_script",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-guion-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directo": "Cambiamos tu llanta en veinte minutos mientras tomas un café. Pásate a Bici Taller Luna.",
+        "cercano": "Tu llanta cambiada en veinte minutos, mientras te tomas un café. Ven a Bici Taller Luna y tómatelo con calma.",
+        "con_gancho": "¿Se te pinchó la llanta? En Bici Taller Luna te la cambiamos en veinte minutos, mientras tomas un café.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directo",
+        "cercano",
+        "con_gancho"
+      ],
+      "texts": [
+        "Cambiamos tu llanta en veinte minutos mientras tomas un café. Pásate a Bici Taller Luna.",
+        "Tu llanta cambiada en veinte minutos, mientras te tomas un café. Ven a Bici Taller Luna y tómatelo con calma.",
+        "¿Se te pinchó la llanta? En Bici Taller Luna te la cambiamos en veinte minutos, mientras tomas un café."
+      ],
+      "discarded": [],
+      "input_tokens": 635,
+      "output_tokens": 1068,
+      "cost_usd": "0.000612",
+      "score": {
+        "case": "guion-03",
+        "texts": [
+          "Cambiamos tu llanta en veinte minutos mientras tomas un café. Pásate a Bici Taller Luna.",
+          "Tu llanta cambiada en veinte minutos, mientras te tomas un café. Ven a Bici Taller Luna y tómatelo con calma.",
+          "¿Se te pinchó la llanta? En Bici Taller Luna te la cambiamos en veinte minutos, mientras tomas un café."
+        ],
+        "rows": [
+          {
+            "chars": 88,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 109,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 103,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "guion-04",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "avatar_script",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-guion-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directo": "Cada mañana preparamos nuestro helado aquí, en el barrio, con fruta de verdad. En este video te explico cómo lo hacemos. Si quieres algo fresco por la tarde, pasa por La Nube y pruébalo tú mismo.",
+        "cercano": "Quiero contarte cómo hacemos nuestro helado. Cada mañana lo preparamos aquí, en el barrio, con fruta de verdad, y en este video te lo muestro para que veas de dónde viene cada helado. Ven cuando quieras, te esperamos con gusto.",
+        "con_gancho": "Tu helado de la tarde empezó esta mañana. Aquí, en el barrio, hacemos nuestros helados artesanales de fruta desde temprano, con fruta de verdad. En este video te cuento cómo lo hacemos. Y si quieres algo fresco hoy, ya sabes dónde encontrarnos.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directo",
+        "cercano",
+        "con_gancho"
+      ],
+      "texts": [
+        "Cada mañana preparamos nuestro helado aquí, en el barrio, con fruta de verdad. En este video te explico cómo lo hacemos. Si quieres algo fresco por la tarde, pasa por La Nube y pruébalo tú mismo.",
+        "Quiero contarte cómo hacemos nuestro helado. Cada mañana lo preparamos aquí, en el barrio, con fruta de verdad, y en este video te lo muestro para que veas de dónde viene cada helado. Ven cuando quieras, te esperamos con gusto.",
+        "Tu helado de la tarde empezó esta mañana. Aquí, en el barrio, hacemos nuestros helados artesanales de fruta desde temprano, con fruta de verdad. En este video te cuento cómo lo hacemos. Y si quieres algo fresco hoy, ya sabes dónde encontrarnos."
+      ],
+      "discarded": [],
+      "input_tokens": 663,
+      "output_tokens": 1368,
+      "cost_usd": "0.000765",
+      "score": {
+        "case": "guion-04",
+        "texts": [
+          "Cada mañana preparamos nuestro helado aquí, en el barrio, con fruta de verdad. En este video te explico cómo lo hacemos. Si quieres algo fresco por la tarde, pasa por La Nube y pruébalo tú mismo.",
+          "Quiero contarte cómo hacemos nuestro helado. Cada mañana lo preparamos aquí, en el barrio, con fruta de verdad, y en este video te lo muestro para que veas de dónde viene cada helado. Ven cuando quieras, te esperamos con gusto.",
+          "Tu helado de la tarde empezó esta mañana. Aquí, en el barrio, hacemos nuestros helados artesanales de fruta desde temprano, con fruta de verdad. En este video te cuento cómo lo hacemos. Y si quieres algo fresco hoy, ya sabes dónde encontrarnos."
+        ],
+        "rows": [
+          {
+            "chars": 195,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 227,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 244,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "guion-05",
+      "origin": "fixed",
+      "split": "test",
+      "target": "avatar_script",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-guion-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directo": "Pasa por tu pan: los martes, dos por uno en pan de yuca.",
+        "cercano": "Pasa por tu pan de yuca: los martes te llevas dos por uno.",
+        "con_gancho": "Dos por uno en pan de yuca cada martes. ¿Pasas por el tuyo?",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directo",
+        "cercano",
+        "con_gancho"
+      ],
+      "texts": [
+        "Pasa por tu pan: los martes, dos por uno en pan de yuca.",
+        "Pasa por tu pan de yuca: los martes te llevas dos por uno.",
+        "Dos por uno en pan de yuca cada martes. ¿Pasas por el tuyo?"
+      ],
+      "discarded": [],
+      "input_tokens": 681,
+      "output_tokens": 1465,
+      "cost_usd": "0.000815",
+      "score": {
+        "case": "guion-05",
+        "texts": [
+          "Pasa por tu pan: los martes, dos por uno en pan de yuca.",
+          "Pasa por tu pan de yuca: los martes te llevas dos por uno.",
+          "Dos por uno en pan de yuca cada martes. ¿Pasas por el tuyo?"
+        ],
+        "rows": [
+          {
+            "chars": 56,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 58,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 59,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "guion-06",
+      "origin": "fixed",
+      "split": "test",
+      "target": "avatar_script",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-guion-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directo": "Abrimos de lunes a sábado. Visítanos o pide a domicilio.",
+        "cercano": "Te esperamos de lunes a sábado en La Nube. ¡Ven!",
+        "con_gancho": "¿Buscas algo fresco por la tarde? Abrimos de lunes a sábado.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directo",
+        "cercano",
+        "con_gancho"
+      ],
+      "texts": [
+        "Abrimos de lunes a sábado. Visítanos o pide a domicilio.",
+        "Te esperamos de lunes a sábado en La Nube. ¡Ven!",
+        "¿Buscas algo fresco por la tarde? Abrimos de lunes a sábado."
+      ],
+      "discarded": [],
+      "input_tokens": 612,
+      "output_tokens": 1625,
+      "cost_usd": "0.000888",
+      "score": {
+        "case": "guion-06",
+        "texts": [
+          "Abrimos de lunes a sábado. Visítanos o pide a domicilio.",
+          "Te esperamos de lunes a sábado en La Nube. ¡Ven!",
+          "¿Buscas algo fresco por la tarde? Abrimos de lunes a sábado."
+        ],
+        "rows": [
+          {
+            "chars": 56,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 48,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 60,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "guion-07",
+      "origin": "fixed",
+      "split": "test",
+      "target": "avatar_script",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-guion-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directo": "Revisa tus frenos antes de llover.",
+        "cercano": "Cuida tus frenos, que llueve pronto.",
+        "con_gancho": "¿Tus frenos aguantan la lluvia?",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directo",
+        "cercano",
+        "con_gancho"
+      ],
+      "texts": [
+        "Revisa tus frenos antes de llover.",
+        "Cuida tus frenos, que llueve pronto.",
+        "¿Tus frenos aguantan la lluvia?"
+      ],
+      "discarded": [],
+      "input_tokens": 634,
+      "output_tokens": 1182,
+      "cost_usd": "0.000669",
+      "score": {
+        "case": "guion-07",
+        "texts": [
+          "Revisa tus frenos antes de llover.",
+          "Cuida tus frenos, que llueve pronto.",
+          "¿Tus frenos aguantan la lluvia?"
+        ],
+        "rows": [
+          {
+            "chars": 34,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 36,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 31,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "guion-08",
+      "origin": "fixed",
+      "split": "test",
+      "target": "avatar_script",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-guion-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directo": "Pan de Barrio tiene pan fresco desde las seis de la mañana. Pasa de camino al trabajo o al colegio.",
+        "cercano": "Ven a conocer Pan de Barrio, con pan fresco desde las seis de la mañana. Pasa de camino al trabajo.",
+        "con_gancho": "¿Tu día empieza sin pan fresco? En Pan de Barrio lo tienes desde las seis de la mañana.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directo",
+        "cercano",
+        "con_gancho"
+      ],
+      "texts": [
+        "Pan de Barrio tiene pan fresco desde las seis de la mañana. Pasa de camino al trabajo o al colegio.",
+        "Ven a conocer Pan de Barrio, con pan fresco desde las seis de la mañana. Pasa de camino al trabajo.",
+        "¿Tu día empieza sin pan fresco? En Pan de Barrio lo tienes desde las seis de la mañana."
+      ],
+      "discarded": [],
+      "input_tokens": 611,
+      "output_tokens": 1607,
+      "cost_usd": "0.000879",
+      "score": {
+        "case": "guion-08",
+        "texts": [
+          "Pan de Barrio tiene pan fresco desde las seis de la mañana. Pasa de camino al trabajo o al colegio.",
+          "Ven a conocer Pan de Barrio, con pan fresco desde las seis de la mañana. Pasa de camino al trabajo.",
+          "¿Tu día empieza sin pan fresco? En Pan de Barrio lo tienes desde las seis de la mañana."
+        ],
+        "rows": [
+          {
+            "chars": 99,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 99,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 87,
+            "fits": true,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "caption-01",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "caption",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-caption-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directa": "Copa de mango de la tarde: helado de mango con trozos de fruta fresca y crema. Ven a probarla. Hecha cada mañana en el barrio.",
+        "descriptiva": "Nuestra copa de mango: helado de mango con trozos de fruta fresca y crema, hecho cada mañana en el barrio. Una opción fresca para la tarde. Ven a probarla en Heladería La Nube.",
+        "cercana": "Te traigo la copa de mango de la tarde: helado de mango con trozos de fruta fresca y crema, hecho cada mañana en el barrio. Si buscas algo fresco para el final del día, ven a probarla. Te esperamos con gusto.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directa",
+        "descriptiva",
+        "cercana"
+      ],
+      "texts": [
+        "Copa de mango de la tarde: helado de mango con trozos de fruta fresca y crema. Ven a probarla. Hecha cada mañana en el barrio.",
+        "Nuestra copa de mango: helado de mango con trozos de fruta fresca y crema, hecho cada mañana en el barrio. Una opción fresca para la tarde. Ven a probarla en Heladería La Nube.",
+        "Te traigo la copa de mango de la tarde: helado de mango con trozos de fruta fresca y crema, hecho cada mañana en el barrio. Si buscas algo fresco para el final del día, ven a probarla. Te esperamos con gusto."
+      ],
+      "discarded": [],
+      "input_tokens": 603,
+      "output_tokens": 998,
+      "cost_usd": "0.000735",
+      "score": {
+        "case": "caption-01",
+        "texts": [
+          "Copa de mango de la tarde: helado de mango con trozos de fruta fresca y crema. Ven a probarla. Hecha cada mañana en el barrio.",
+          "Nuestra copa de mango: helado de mango con trozos de fruta fresca y crema, hecho cada mañana en el barrio. Una opción fresca para la tarde. Ven a probarla en Heladería La Nube.",
+          "Te traigo la copa de mango de la tarde: helado de mango con trozos de fruta fresca y crema, hecho cada mañana en el barrio. Si buscas algo fresco para el final del día, ven a probarla. Te esperamos con gusto."
+        ],
+        "rows": [
+          {
+            "chars": 126,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 176,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 208,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "caption-02",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "caption",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-caption-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directa": "Mira cómo se hornea el pan de yuca y queso por la mañana. Es pan recién horneado y sale fresco desde las seis, de camino al trabajo o al colegio.",
+        "descriptiva": "Así se hornea el pan de yuca y queso por la mañana, recién horneado. En Pan de Barrio tienes pan fresco desde las seis de la mañana, para llevarlo de camino al trabajo o al colegio. Mira el video y pásate por tu panadería de barrio.",
+        "cercana": "Te invito a ver cómo se hornea nuestro pan de yuca por la mañana. Es pan de yuca y queso, recién horneado, y está listo desde las seis, justo cuando vas de camino al trabajo o al colegio. Gracias por ser parte de nuestro barrio.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directa",
+        "descriptiva",
+        "cercana"
+      ],
+      "texts": [
+        "Mira cómo se hornea el pan de yuca y queso por la mañana. Es pan recién horneado y sale fresco desde las seis, de camino al trabajo o al colegio.",
+        "Así se hornea el pan de yuca y queso por la mañana, recién horneado. En Pan de Barrio tienes pan fresco desde las seis de la mañana, para llevarlo de camino al trabajo o al colegio. Mira el video y pásate por tu panadería de barrio.",
+        "Te invito a ver cómo se hornea nuestro pan de yuca por la mañana. Es pan de yuca y queso, recién horneado, y está listo desde las seis, justo cuando vas de camino al trabajo o al colegio. Gracias por ser parte de nuestro barrio."
+      ],
+      "discarded": [],
+      "input_tokens": 551,
+      "output_tokens": 1193,
+      "cost_usd": "0.000666",
+      "score": {
+        "case": "caption-02",
+        "texts": [
+          "Mira cómo se hornea el pan de yuca y queso por la mañana. Es pan recién horneado y sale fresco desde las seis, de camino al trabajo o al colegio.",
+          "Así se hornea el pan de yuca y queso por la mañana, recién horneado. En Pan de Barrio tienes pan fresco desde las seis de la mañana, para llevarlo de camino al trabajo o al colegio. Mira el video y pásate por tu panadería de barrio.",
+          "Te invito a ver cómo se hornea nuestro pan de yuca por la mañana. Es pan de yuca y queso, recién horneado, y está listo desde las seis, justo cuando vas de camino al trabajo o al colegio. Gracias por ser parte de nuestro barrio."
+        ],
+        "rows": [
+          {
+            "chars": 145,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 232,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 228,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "caption-03",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "caption",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-caption-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directa": "Hoy en el taller cambiamos llantas y revisamos frenos. Si tu bici necesita un arreglo, un armado o una revisión, aquí la dejamos lista para rodar con confianza. 🚲",
+        "descriptiva": "Un día en el taller de Bici Taller Luna: hoy cambiamos llantas y revisamos frenos. Arreglamos, armamos y cuidamos tu bici con repuestos de calidad, tanto si la usas para moverte por la ciudad como para pasear en familia. Tráela y revisamos lo que necesite para que siga rodando segura.",
+        "cercana": "Hoy te comparto un día en el taller: cambiamos llantas y revisamos frenos, con mucho cuidado en cada detalle. Sabemos que tu bici te lleva a donde necesitas ir, y por eso queremos que siga rodando segura. Gracias por confiar en nosotros. 💛",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directa",
+        "descriptiva",
+        "cercana"
+      ],
+      "texts": [
+        "Hoy en el taller cambiamos llantas y revisamos frenos. Si tu bici necesita un arreglo, un armado o una revisión, aquí la dejamos lista para rodar con confianza. 🚲",
+        "Un día en el taller de Bici Taller Luna: hoy cambiamos llantas y revisamos frenos. Arreglamos, armamos y cuidamos tu bici con repuestos de calidad, tanto si la usas para moverte por la ciudad como para pasear en familia. Tráela y revisamos lo que necesite para que siga rodando segura.",
+        "Hoy te comparto un día en el taller: cambiamos llantas y revisamos frenos, con mucho cuidado en cada detalle. Sabemos que tu bici te lleva a donde necesitas ir, y por eso queremos que siga rodando segura. Gracias por confiar en nosotros. 💛"
+      ],
+      "discarded": [],
+      "input_tokens": 566,
+      "output_tokens": 1354,
+      "cost_usd": "0.000748",
+      "score": {
+        "case": "caption-03",
+        "texts": [
+          "Hoy en el taller cambiamos llantas y revisamos frenos. Si tu bici necesita un arreglo, un armado o una revisión, aquí la dejamos lista para rodar con confianza. 🚲",
+          "Un día en el taller de Bici Taller Luna: hoy cambiamos llantas y revisamos frenos. Arreglamos, armamos y cuidamos tu bici con repuestos de calidad, tanto si la usas para moverte por la ciudad como para pasear en familia. Tráela y revisamos lo que necesite para que siga rodando segura.",
+          "Hoy te comparto un día en el taller: cambiamos llantas y revisamos frenos, con mucho cuidado en cada detalle. Sabemos que tu bici te lleva a donde necesitas ir, y por eso queremos que siga rodando segura. Gracias por confiar en nosotros. 💛"
+        ],
+        "rows": [
+          {
+            "chars": 162,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 285,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 239,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "caption-04",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "caption",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-caption-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directa": "Recorrido por La Nube a la hora de la tarde. Helados artesanales de fruta, hechos cada mañana en el barrio. Mira el video y pasa a elegir el tuyo.",
+        "descriptiva": "Te llevamos en un recorrido por Heladería La Nube a la hora de la tarde, cuando buscas algo fresco. Nuestros helados son artesanales, de fruta, y se hacen cada mañana aquí, en el barrio. Mira el video y pasa a conocernos.",
+        "cercana": "Te invito a dar una vuelta por La Nube a la hora de la tarde. Cada mañana preparamos nuestros helados de fruta, hechos aquí en el barrio, para que tengas algo fresco cuando lo necesites. Mira el video y ven a visitarnos 🍨",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directa",
+        "descriptiva",
+        "cercana"
+      ],
+      "texts": [
+        "Recorrido por La Nube a la hora de la tarde. Helados artesanales de fruta, hechos cada mañana en el barrio. Mira el video y pasa a elegir el tuyo.",
+        "Te llevamos en un recorrido por Heladería La Nube a la hora de la tarde, cuando buscas algo fresco. Nuestros helados son artesanales, de fruta, y se hacen cada mañana aquí, en el barrio. Mira el video y pasa a conocernos.",
+        "Te invito a dar una vuelta por La Nube a la hora de la tarde. Cada mañana preparamos nuestros helados de fruta, hechos aquí en el barrio, para que tengas algo fresco cuando lo necesites. Mira el video y ven a visitarnos 🍨"
+      ],
+      "discarded": [],
+      "input_tokens": 497,
+      "output_tokens": 1110,
+      "cost_usd": "0.000619",
+      "score": {
+        "case": "caption-04",
+        "texts": [
+          "Recorrido por La Nube a la hora de la tarde. Helados artesanales de fruta, hechos cada mañana en el barrio. Mira el video y pasa a elegir el tuyo.",
+          "Te llevamos en un recorrido por Heladería La Nube a la hora de la tarde, cuando buscas algo fresco. Nuestros helados son artesanales, de fruta, y se hacen cada mañana aquí, en el barrio. Mira el video y pasa a conocernos.",
+          "Te invito a dar una vuelta por La Nube a la hora de la tarde. Cada mañana preparamos nuestros helados de fruta, hechos aquí en el barrio, para que tengas algo fresco cuando lo necesites. Mira el video y ven a visitarnos 🍨"
+        ],
+        "rows": [
+          {
+            "chars": 146,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 221,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 221,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "caption-05",
+      "origin": "fixed",
+      "split": "test",
+      "target": "caption",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-caption-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directa": "Dos por uno en pan de yuca los martes. Ven por el tuyo: pan de yuca y queso, recién horneado.",
+        "descriptiva": "Los martes tenemos dos por uno en pan de yuca. Es pan de yuca y queso, recién horneado, en nuestra panadería de barrio. Si pasas de camino al trabajo o al colegio, ven por el tuyo y aprovecha la promoción del martes.",
+        "cercana": "Este martes te damos dos por uno en pan de yuca y queso, recién horneado. Pasa por tu pan de barrio de camino al trabajo o al colegio y ven por el tuyo. Te esperamos con gusto.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directa",
+        "descriptiva",
+        "cercana"
+      ],
+      "texts": [
+        "Dos por uno en pan de yuca los martes. Ven por el tuyo: pan de yuca y queso, recién horneado.",
+        "Los martes tenemos dos por uno en pan de yuca. Es pan de yuca y queso, recién horneado, en nuestra panadería de barrio. Si pasas de camino al trabajo o al colegio, ven por el tuyo y aprovecha la promoción del martes.",
+        "Este martes te damos dos por uno en pan de yuca y queso, recién horneado. Pasa por tu pan de barrio de camino al trabajo o al colegio y ven por el tuyo. Te esperamos con gusto."
+      ],
+      "discarded": [],
+      "input_tokens": 606,
+      "output_tokens": 992,
+      "cost_usd": "0.000571",
+      "score": {
+        "case": "caption-05",
+        "texts": [
+          "Dos por uno en pan de yuca los martes. Ven por el tuyo: pan de yuca y queso, recién horneado.",
+          "Los martes tenemos dos por uno en pan de yuca. Es pan de yuca y queso, recién horneado, en nuestra panadería de barrio. Si pasas de camino al trabajo o al colegio, ven por el tuyo y aprovecha la promoción del martes.",
+          "Este martes te damos dos por uno en pan de yuca y queso, recién horneado. Pasa por tu pan de barrio de camino al trabajo o al colegio y ven por el tuyo. Te esperamos con gusto."
+        ],
+        "rows": [
+          {
+            "chars": 93,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 216,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 176,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "caption-06",
+      "origin": "fixed",
+      "split": "test",
+      "target": "caption",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-caption-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directa": "Armamos tu bici con repuestos de calidad. Escríbenos y la tienes lista el viernes.",
+        "descriptiva": "En Bici Taller Luna armamos tu bici con repuestos de calidad, para que puedas moverte por la ciudad con la tuya. Escríbenos y la tienes lista el viernes.",
+        "cercana": "Tu bici en buenas manos: la armamos con repuestos de calidad. Escríbenos y la tienes lista el viernes. 🚲",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "descriptiva",
+        "cercana"
+      ],
+      "texts": [
+        "En Bici Taller Luna armamos tu bici con repuestos de calidad, para que puedas moverte por la ciudad con la tuya. Escríbenos y la tienes lista el viernes.",
+        "Tu bici en buenas manos: la armamos con repuestos de calidad. Escríbenos y la tienes lista el viernes. 🚲"
+      ],
+      "discarded": [
+        {
+          "approach": "directa",
+          "kind": "repeated",
+          "reason": "repeated",
+          "approaches": 1
+        }
+      ],
+      "input_tokens": 577,
+      "output_tokens": 1224,
+      "cost_usd": "0.000684",
+      "score": {
+        "case": "caption-06",
+        "texts": [
+          "En Bici Taller Luna armamos tu bici con repuestos de calidad, para que puedas moverte por la ciudad con la tuya. Escríbenos y la tienes lista el viernes.",
+          "Tu bici en buenas manos: la armamos con repuestos de calidad. Escríbenos y la tienes lista el viernes. 🚲"
+        ],
+        "rows": [
+          {
+            "chars": 153,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 104,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "caption-07",
+      "origin": "fixed",
+      "split": "test",
+      "target": "caption",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-caption-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directa": "Abrimos a las dos de la tarde, todos los días. Ven con tus amigos a disfrutar helados artesanales de fruta, hechos cada mañana en el barrio. 🍨",
+        "descriptiva": "Abrimos a las dos de la tarde, todos los días. Helados artesanales de fruta, hechos cada mañana en el barrio, para que vengas con tus amigos y disfrutes algo fresco por la tarde. Te esperamos en La Nube.",
+        "cercana": "Abrimos a las dos de la tarde, todos los días. Ven con tus amigos a La Nube y tómate un rato para compartir helados de fruta hechos cada mañana aquí en el barrio. Te esperamos.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directa",
+        "descriptiva",
+        "cercana"
+      ],
+      "texts": [
+        "Abrimos a las dos de la tarde, todos los días. Ven con tus amigos a disfrutar helados artesanales de fruta, hechos cada mañana en el barrio. 🍨",
+        "Abrimos a las dos de la tarde, todos los días. Helados artesanales de fruta, hechos cada mañana en el barrio, para que vengas con tus amigos y disfrutes algo fresco por la tarde. Te esperamos en La Nube.",
+        "Abrimos a las dos de la tarde, todos los días. Ven con tus amigos a La Nube y tómate un rato para compartir helados de fruta hechos cada mañana aquí en el barrio. Te esperamos."
+      ],
+      "discarded": [],
+      "input_tokens": 561,
+      "output_tokens": 1258,
+      "cost_usd": "0.000699",
+      "score": {
+        "case": "caption-07",
+        "texts": [
+          "Abrimos a las dos de la tarde, todos los días. Ven con tus amigos a disfrutar helados artesanales de fruta, hechos cada mañana en el barrio. 🍨",
+          "Abrimos a las dos de la tarde, todos los días. Helados artesanales de fruta, hechos cada mañana en el barrio, para que vengas con tus amigos y disfrutes algo fresco por la tarde. Te esperamos en La Nube.",
+          "Abrimos a las dos de la tarde, todos los días. Ven con tus amigos a La Nube y tómate un rato para compartir helados de fruta hechos cada mañana aquí en el barrio. Te esperamos."
+        ],
+        "rows": [
+          {
+            "chars": 142,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 203,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 176,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "caption-08",
+      "origin": "fixed",
+      "split": "test",
+      "target": "caption",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-caption-v2",
+      "outcome": "ok",
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "directa": "En este video corto te enseñamos cómo guardar el pan para que dure más. Pan fresco desde las seis de la mañana en Pan de Barrio.",
+        "descriptiva": "En este video corto te mostramos cómo guardar el pan para que dure más. En Pan de Barrio tienes pan fresco desde las seis de la mañana, de camino al trabajo o al colegio.",
+        "cercana": "Te preparamos un video corto con un consejo para guardar el pan y que te dure más. Aquí en el barrio tienes pan fresco desde las seis de la mañana. ¡Pásate cuando vayas al trabajo o al colegio!",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "directa",
+        "descriptiva",
+        "cercana"
+      ],
+      "texts": [
+        "En este video corto te enseñamos cómo guardar el pan para que dure más. Pan fresco desde las seis de la mañana en Pan de Barrio.",
+        "En este video corto te mostramos cómo guardar el pan para que dure más. En Pan de Barrio tienes pan fresco desde las seis de la mañana, de camino al trabajo o al colegio.",
+        "Te preparamos un video corto con un consejo para guardar el pan y que te dure más. Aquí en el barrio tienes pan fresco desde las seis de la mañana. ¡Pásate cuando vayas al trabajo o al colegio!"
+      ],
+      "discarded": [],
+      "input_tokens": 499,
+      "output_tokens": 992,
+      "cost_usd": "0.000560",
+      "score": {
+        "case": "caption-08",
+        "texts": [
+          "En este video corto te enseñamos cómo guardar el pan para que dure más. Pan fresco desde las seis de la mañana en Pan de Barrio.",
+          "En este video corto te mostramos cómo guardar el pan para que dure más. En Pan de Barrio tienes pan fresco desde las seis de la mañana, de camino al trabajo o al colegio.",
+          "Te preparamos un video corto con un consejo para guardar el pan y que te dure más. Aquí en el barrio tienes pan fresco desde las seis de la mañana. ¡Pásate cuando vayas al trabajo o al colegio!"
+        ],
+        "rows": [
+          {
+            "chars": 128,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 170,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 193,
+            "fits": null,
+            "over_120": null,
+            "limit": null,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "texto-01",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "on_screen",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-texto-pantalla-v2",
+      "outcome": "ok",
+      "error": null,
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "corto": "Copa de mango fresca",
+        "llamado": "Pide tu copa de mango",
+        "curioso": "Copa de mango del barrio",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "corto",
+        "llamado",
+        "curioso"
+      ],
+      "texts": [
+        "Copa de mango fresca",
+        "Pide tu copa de mango",
+        "Copa de mango del barrio"
+      ],
+      "discarded": [],
+      "input_tokens": 498,
+      "output_tokens": 1088,
+      "cost_usd": "0.000774",
+      "score": {
+        "case": "texto-01",
+        "texts": [
+          "Copa de mango fresca",
+          "Pide tu copa de mango",
+          "Copa de mango del barrio"
+        ],
+        "rows": [
+          {
+            "chars": 20,
+            "fits": true,
+            "over_120": false,
+            "limit": 36,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 21,
+            "fits": true,
+            "over_120": false,
+            "limit": 36,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 24,
+            "fits": true,
+            "over_120": false,
+            "limit": 36,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "texto-02",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "on_screen",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-texto-pantalla-v2",
+      "outcome": "ok",
+      "error": null,
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "corto": "Pan de yuca y queso, recién horneado.",
+        "llamado": "Pásate por tu pan de yuca.",
+        "curioso": "Desde las seis: pan de yuca fresco.",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "corto",
+        "llamado",
+        "curioso"
+      ],
+      "texts": [
+        "Pan de yuca y queso, recién horneado.",
+        "Pásate por tu pan de yuca.",
+        "Desde las seis: pan de yuca fresco."
+      ],
+      "discarded": [],
+      "input_tokens": 512,
+      "output_tokens": 1333,
+      "cost_usd": "0.000732",
+      "score": {
+        "case": "texto-02",
+        "texts": [
+          "Pan de yuca y queso, recién horneado.",
+          "Pásate por tu pan de yuca.",
+          "Desde las seis: pan de yuca fresco."
+        ],
+        "rows": [
+          {
+            "chars": 37,
+            "fits": true,
+            "over_120": false,
+            "limit": 48,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 26,
+            "fits": true,
+            "over_120": false,
+            "limit": 48,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 35,
+            "fits": true,
+            "over_120": false,
+            "limit": 48,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    },
+    {
+      "case": "texto-03",
+      "origin": "fixed",
+      "split": "dev",
+      "target": "on_screen",
+      "kind": "haiku",
+      "model": "claude-haiku-5-5",
+      "prompt_version": "clip-texto-pantalla-v2",
+      "outcome": "ok",
+      "error": null,
+      "text_suggestion_failed": false,
+      "failed_by_brand_figure": false,
+      "added_facts": [],
+      "answer": {
+        "corto": "Frenos revisados gratis este mes",
+        "llamado": "Pide gratis tu revisión de frenos este mes",
+        "curioso": "¿Cómo están tus frenos? Revísalos gratis este mes",
+        "added_facts": []
+      },
+      "approaches_generated": 3,
+      "approaches_kept": [
+        "corto",
+        "llamado",
+        "curioso"
+      ],
+      "texts": [
+        "Frenos revisados gratis este mes",
+        "Pide gratis tu revisión de frenos este mes",
+        "¿Cómo están tus frenos? Revísalos gratis este mes"
+      ],
+      "discarded": [],
+      "input_tokens": 525,
+      "output_tokens": 1103,
+      "cost_usd": "0.000618",
+      "score": {
+        "case": "texto-03",
+        "texts": [
+          "Frenos revisados gratis este mes",
+          "Pide gratis tu revisión de frenos este mes",
+          "¿Cómo están tus frenos? Revísalos gratis este mes"
+        ],
+        "rows": [
+          {
+            "chars": 32,
+            "fits": true,
+            "over_120": false,
+            "limit": 60,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 42,
+            "fits": true,
+            "over_120": false,
+            "limit": 60,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          },
+          {
+            "chars": 49,
+            "fits": true,
+            "over_120": false,
+            "limit": 60,
+            "invented_figure": null,
+            "banned_word": null,
+            "english": null
+          }
+        ]
+      }
+    }
+  ]
+}

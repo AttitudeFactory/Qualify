@@ -22,6 +22,56 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="textos-clip-002"></a>
+
+## TEXTOS-CLIP-002 — «Mejorar con IA» los textos del video con prompts v2: guion, texto en pantalla y descripción (m-25367364, PR 2b) — 2026-12-22
+
+**Veredicto:** pasó todos los umbrales automáticos y la lectura a ciegas (10 de 10). La función **sigue apagada** (`QUALIFY_CLIP_TEXT_AI`); los límites de abajo quedan abiertos.
+
+- **Modelo y prompts:** `claude-haiku-5-5`, esfuerzo `low`, prompts `clip-guion-v2`, `clip-texto-pantalla-v2` y `clip-caption-v2` (tres enfoques por llamada). Casos `textos-clip-casos-v2`, tabla de precios `v7` (Haiku US$0,10 / 0,50 por millón de tokens de entrada / salida). No se volvió a correr la base de Opus.
+- **Material:** 60 casos. 24 inventados (`cases.json`, 8 por tipo) y 36 reales anonimizados (12 por tipo), que no salen de `private/` (ignorada por git). Aquí solo van cifras agregadas.
+- **Cómo:** `run_once.py --live-all` con `--private-cases`, en dos tandas, cada una con su permiso y su tope. La primera (tag `v2`, tope US$0,10) paró por el tope en 34 de 60 llamadas; la segunda (`--resume v2 --tag v2b`, tope US$0,06) hizo 29 llamadas: los 26 casos que faltaban y los 3 que habían fallado. Cada tanda quedó dentro del suyo.
+- **Respondidos:** 60 de 60. Al inicio fallaron tres llamadas (`text_suggestion_unavailable`, motivo no registrado), de casos inventados de texto en pantalla; se repitieron en la segunda tanda.
+
+**Gasto anotado:** US$0,080075 + US$0,031558 = **US$0,111633** (63 llamadas; 127 738 tokens de entrada, con los de caché, y 91 187 de salida). De ese total, US$0,06 es el **peor caso** anotado por las tres llamadas fallidas (US$0,02 cada una), no gasto confirmado. Los 60 casos respondidos suman US$0,051633, unos US$0,00086 por llamada de tres enfoques (inventados US$0,00068 y reales US$0,00098). Con el tope de 30 sugerencias al día (900 al mes), un negocio costaría unos US$0,77 al mes.
+
+### Resultado contra los umbrales
+
+| Medida | Inventados (24) | Reales (36) |
+|---|---|---|
+| Versiones conservadas | 70 de 72 (2 repetidas) | 107 de 108 (1 repetida) |
+| Guion cabe en el tiempo (95 % o más) | 100 % | 100 % |
+| Texto en pantalla de 60 caracteres o menos (80 % o más) | 100 % | 100 % |
+| Texto en pantalla de más de 120 | 0 | 0 |
+| Cifras inventadas | 0 | 0 |
+| Palabras prohibidas | 0 | 0 |
+| Inglés (heurística) | 0 | 0 |
+| Descartes por cifra de marca | 0 | 0 |
+
+En total, 177 de 180 versiones conservadas y todos los umbrales automáticos cumplidos.
+
+### Lecturas a mano
+
+- **A ciegas (fundador, 2026-12-22):** 10 de 10 «lo usaría tal cual» (se aprobaba con 7). Las 10 filas eran de Haiku: 5 textos en pantalla, 3 guiones y 2 descripciones.
+- **Revisión del agente coordinador:** unos 3 detalles dudosos de 177.
+
+### Cambio posterior del verificador
+
+El verificador de cifras cambió después de la corrida (`f4cd77080`: horas enteras, años y expresiones compartidas). Se volvió a puntuar sin red y sin costo (tag `v2c`) sobre las mismas respuestas, con idéntico resultado. No hubo llamadas nuevas.
+
+### Frente a TEXTOS-CLIP-001 (prompts v1)
+
+Con v1, en los inventados se conservaron 63 de 72 enfoques, con 7 descartes por la cifra de la marca y un caso sin sugerencias. Con v2 son 70 de 72, sin descartes por cifra. Es una referencia, no una comparación controlada: la versión de los casos cambió y v1 no se corrió sobre ella.
+
+### Límites
+
+- En un caso real de descripción, las tres versiones quitaron el precio que puso el dueño. Los umbrales automáticos no miran datos omitidos.
+- Los 12 textos reales en pantalla los había escrito una IA (carruseles): falta probar con textos del dueño.
+- El verificador deja pasar «Lleva tres y paga dos» escrito en palabras, y «Almuerza 15.000» si la marca dice «Almuerza 15.000 clientes».
+- La lectura a ciegas es un juicio del equipo, no de un dueño de negocio.
+
+**Salida de la corrida:** `packages/api/evals/textos_clip/results_fixed-v2b.json` (solo inventados, las dos tandas juntas). Los resultados reales quedan en `private/`, fuera de git.
+
 <a id="revestilo-001"></a>
 
 ## REVESTILO-001 — ¿Lee bien Haiku lo que afirma un texto? Revisión de la capa del estilo, dev (m-25042550) — 2026-12-22 · v4 PASA DEV TRES VECES; v2 Y v3 NO; TEST SIN CORRER
