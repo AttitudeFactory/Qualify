@@ -115,14 +115,12 @@ class PaymentNameTooLong(PaymentMethodError):
 
 
 class PaymentNameUnprintable(PaymentMethodError):
-    """A name a publication would refuse to draw: an account, a phone, a key or a link. The
-    words are the publication's own, and the name stays out of the exception's `args`."""
+    """A name a publication would refuse to draw: an account, a phone, a key or a link."""
 
-    def __init__(self, name: str) -> None:
-        from qualify_api.creative.data_templates import REFUSALS  # noqa: PLC0415
-
-        super().__init__()
-        self.message = REFUSALS["payment_name"].format(name=name)
+    message = (
+        "Escribe solo el nombre, sin enlaces ni números de cuenta. Los datos para pagar van "
+        "en «Tus datos para que te pague»."
+    )
 
 
 class PaymentNameTaken(PaymentMethodError):
@@ -228,7 +226,7 @@ def owner_name(name: str) -> str:
 
     cleaned = clean_name(name)
     if not printable_name(cleaned):
-        raise PaymentNameUnprintable(cleaned)
+        raise PaymentNameUnprintable()
     return cleaned
 
 
@@ -407,6 +405,24 @@ class PaymentMethodService:
             )
         )
 
+    def check_name(self, *, tenant_id: UUID, brand_id: UUID, method_id: UUID, name: str) -> None:
+        """Refuse `name` for this method as a save would, writing nothing."""
+        self._new_name(self._method(tenant_id, brand_id, method_id), name)
+
+    def _new_name(self, method: PaymentMethod, name: str) -> str:
+        """The cleaned name to save. Only a new or changed one is judged: what was saved
+        before stays, and its other fields can be edited."""
+        cleaned = clean_name(name)
+        if cleaned != method.name:
+            cleaned = owner_name(cleaned)
+        key = name_key(cleaned)
+        if key != method.name_key and any(
+            m.name_key == key and m.id != method.id
+            for m in self._repo.list(tenant_id=method.tenant_id, brand_id=method.brand_id)
+        ):
+            raise PaymentNameTaken()
+        return cleaned
+
     def update_payment_method(
         self,
         *,
@@ -424,14 +440,8 @@ class PaymentMethodService:
         method = self._method(tenant_id, brand_id, method_id)
         changes: dict[str, Any] = {}
         if name is not None:
-            cleaned = owner_name(name)
-            key = name_key(cleaned)
-            if key != method.name_key and any(
-                m.name_key == key and m.id != method.id
-                for m in self._repo.list(tenant_id=tenant_id, brand_id=brand_id)
-            ):
-                raise PaymentNameTaken()
-            changes.update(name=cleaned, name_key=key)
+            cleaned = self._new_name(method, name)
+            changes.update(name=cleaned, name_key=name_key(cleaned))
         if currency is not None:
             changes["currency"] = clean_currency(currency)
         if instructions is not None:
@@ -564,14 +574,8 @@ class PaymentMethodService:
         method = self._method(tenant_id, brand_id, method_id)
         changes: dict[str, Any] = {}
         if name is not None:
-            cleaned = owner_name(name)
-            key_name = name_key(cleaned)
-            if key_name != method.name_key and any(
-                m.name_key == key_name and m.id != method.id
-                for m in self._repo.list(tenant_id=tenant_id, brand_id=brand_id)
-            ):
-                raise PaymentNameTaken()
-            changes.update(name=cleaned, name_key=key_name)
+            cleaned = self._new_name(method, name)
+            changes.update(name=cleaned, name_key=name_key(cleaned))
         if currency is not None:
             changes["currency"] = clean_currency(currency)
         if instructions is not None:

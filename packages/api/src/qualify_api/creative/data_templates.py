@@ -223,9 +223,15 @@ OTHER_METHODS = "También aceptamos"
 PAY_ON_DELIVERY = "al recibir"
 #: A column's stack holds 8 items, a label and its lines each group.
 _COLUMN_ROWS = 4
-#: What a payment link, an e-mail or a key looks like, whatever its domain: a dot with no
-#: spaces joining two words, one of them of two or more («S.A.» and «C.A.» are not).
-_DOTTED = re.compile(r"[^\W_]{2}\.[^\W_]|[^\W_]\.[^\W_]{2}")
+#: A dot with no spaces joining two words, and what ends the address of a link.
+_JOINING_DOT = re.compile(r"\.(?=([^\W_]+))")
+_WORD_BEFORE = re.compile(r"[^\W_]+$")
+_ENDINGS = frozenset(
+    "com net org edu gov info biz co la li io ly me gg to id tv cc ws am fm gl ai be is in de "
+    "app dev page link shop store site web online xyz top club live pro one bank cash money pay "
+    "ar bo br cl cr cu do ec es gt hn mx ni pa pe pr py sv us uy ve".split()
+)
+_WORDS_WITH_DIGITS = re.compile(r"(?<![\w/.])\d{1,3}(?:/\d{1,3})+(?![\w/.])")
 _ALL_HOURS = re.compile(r"(?<!\w)24/7(?!\w)")
 #: «Visa/Mastercard»: a bar between two words of letters.
 _BETWEEN_WORDS = re.compile(r"[^\W\d_] */ *(?=[^\W\d_])")
@@ -248,6 +254,22 @@ class Method(Protocol):
     pay_on_delivery: bool
 
 
+def _reads_as_link(plain: str) -> bool:
+    """A known ending, «www.», or a dot followed by a word in lower case (a user, an alias, a
+    domain). «S.A.», «$20.000» and an abbreviation before a capital («Bco.Venezuela») are
+    none of them. A path is judged with the bars."""
+    for dot in _JOINING_DOT.finditer(plain):
+        before = _WORD_BEFORE.search(plain[: dot.start()])
+        if before is None:
+            continue
+        left, right = before[0], dot[1]
+        if (len(left) < 2 and len(right) < 2) or (left.isdigit() and right.isdigit()):
+            continue
+        if left.casefold() == "www" or right.casefold() in _ENDINGS or not right[0].isupper():
+            return True
+    return False
+
+
 def printable_name(name: str) -> bool:
     """Whether a method's name, as it would be printed, holds no account, phone, payment key
     nor link: judged by its shape. Refused whole, never cut."""
@@ -257,9 +279,10 @@ def printable_name(name: str) -> bool:
     bare = "".join(
         c for c in unicodedata.normalize("NFD", plain.casefold()) if not unicodedata.combining(c)
     )
-    if not any(c.isalnum() for c in plain) or "@" in plain or _DOTTED.search(plain):
+    if not any(c.isalnum() for c in plain) or "@" in plain or _reads_as_link(plain):
         return False
-    slashed = _ALL_HOURS.sub("", bare)
+    # «24/7» and terms like «30/60» are no path
+    slashed = _WORDS_WITH_DIGITS.sub("", _ALL_HOURS.sub("", bare))
     if "/" in slashed and (
         len(_BETWEEN_WORDS.findall(slashed)) != slashed.count("/")
         or "." in slashed

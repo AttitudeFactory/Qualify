@@ -17,6 +17,7 @@ import pytest
 from qualify_api.whatsapp.payments import (
     PaymentMethodIncomplete,
     PaymentNameTaken,
+    PaymentNameUnprintable,
     PaymentTooManyActive,
 )
 from sqlalchemy.exc import OperationalError
@@ -127,6 +128,10 @@ class _Fake:
             raise PaymentMethodIncomplete()
         m.update(final)
 
+    def check_name(self, t: UUID, b: UUID, method_id: str, name: str) -> None:
+        if name != self._get(method_id)["name"] and "/" in name:
+            raise PaymentNameUnprintable()
+
     def set_active(self, t: UUID, b: UUID, u: UUID | None, method_id: str, active: bool) -> None:
         self._check(f"active:{active}")
         m = self._get(method_id)
@@ -159,6 +164,7 @@ def fake(monkeypatch) -> _Fake:
         "create_method": f.create,
         "save_method": f.save,
         "set_active": f.set_active,
+        "check_name": f.check_name,
         "reorder_methods": f.reorder,
         "delete_method": f.delete,
         "business_currency": lambda t: "VES",
@@ -764,3 +770,14 @@ def test_without_a_catalog_currency_the_example_total_is_the_plain_one() -> None
     state._business_currency = ""
     state.f_instructions = "Banco 0102"
     assert state.preview_text[1] == EXAMPLE_TOTAL == "Total: $18 (ejemplo)"
+
+
+async def test_a_refused_name_switches_nothing_off_and_goes_back_to_its_step(fake) -> None:
+    _seed(fake, "Pago móvil")
+    state = _state(fake)
+    state.open_edit("m1")
+    state.set_f_name("mpago.la/abc")
+    state.set_f_active(False)
+    await _drain(WhatsAppPaymentsState.save_flow.fn(state))
+    assert fake.calls == [] and fake.methods[0]["active"]
+    assert state.step == 1 and state.f_error == PaymentNameUnprintable.message

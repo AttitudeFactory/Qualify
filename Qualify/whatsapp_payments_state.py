@@ -42,10 +42,12 @@ from .whatsapp_payments_provider import (
     PaymentMethodError,
     PaymentMethodNotFound,
     PaymentNameTaken,
+    PaymentNameUnprintable,
     PaymentTooManyActive,
     acting_user_id,
     brand_for_number,
     business_currency,
+    check_name,
     create_method,
     delete_method,
     example_amount,
@@ -845,6 +847,8 @@ class WhatsAppPaymentsState(rx.State):
             if editing:
                 method_id = editing
                 if was_active and not active:
+                    # a refused name must not leave it switched off and unsaved
+                    await asyncio.to_thread(check_name, tenant_id, brand_id, editing, form["name"])
                     await asyncio.to_thread(set_active, *ids, editing, False)
                     wrote = True
                 # ONE save for the fields and the QR: the service validates the final
@@ -939,7 +943,7 @@ class WhatsAppPaymentsState(rx.State):
                 self.flow_open = False
                 self._reset_form()
                 self.error = _message(exc)
-            elif isinstance(exc, PaymentNameTaken):
+            elif isinstance(exc, PaymentNameTaken | PaymentNameUnprintable):
                 self.step = 1  # the name lives on step 1: the message goes there
                 self.f_error = _message(exc)
             elif wrote and isinstance(exc, PaymentMethodError):

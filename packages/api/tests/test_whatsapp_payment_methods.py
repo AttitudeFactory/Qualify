@@ -20,7 +20,6 @@ from uuid import UUID, uuid4
 import pytest
 from PIL import Image
 
-from qualify_api.creative.data_templates import REFUSALS
 from qualify_api.whatsapp.attachments import MAX_IMAGE_BYTES
 from qualify_api.whatsapp.menus.starter import (
     PAYMENT_TEXT,
@@ -663,7 +662,6 @@ def test_the_postgres_activation_rechecks_the_locked_row(monkeypatch: pytest.Mon
 
 def test_a_name_a_publication_would_not_print_is_refused_on_saving(world: World) -> None:
     saved = world.create("Efectivo")
-    message = REFUSALS["payment_name"].format(name="mpago.la/abc")
     attempts = (
         lambda: world.create("mpago.la/abc"),
         lambda: world.service.update_payment_method(
@@ -676,17 +674,22 @@ def test_a_name_a_publication_would_not_print_is_refused_on_saving(world: World)
     for attempt in attempts:
         with pytest.raises(PaymentNameUnprintable) as refused:
             attempt()
-        assert refused.value.message == message
+        assert refused.value.message.startswith("Escribe solo el nombre")
         assert "mpago" not in str(refused.value)
     listed = world.service.list_payment_methods(tenant_id=TENANT, brand_id=BRAND)
     assert [m.name for m in listed] == ["Efectivo"]
 
 
-def test_a_name_saved_before_stays_until_it_is_edited(world: World) -> None:
+def test_a_name_saved_before_never_stops_the_rest_from_being_edited(world: World) -> None:
     old = world.create("Nequi", instructions=PAGO_MOVIL)
-    world.repo.save(replace(old, name="mpago.la/abc", name_key="mpago.la/abc"))
-    assert world.activate(old).name == "mpago.la/abc"
+    name = "Nequi 300 123 4567"
+    world.repo.save(replace(old, name=name, name_key=name.casefold()))
+    ids = {"tenant_id": TENANT, "brand_id": BRAND, "method_id": old.id}
+    saved = world.service.save_payment_method(
+        **ids, user_id=USER, name=name, currency="COP", instructions="Otros datos"
+    )
+    assert (saved.name, saved.currency, saved.instructions) == (name, "COP", "Otros datos")
+    world.service.update_payment_method(**ids, user_id=USER, name=name, instructions="Más")
+    world.service.check_name(**ids, name=name)
     with pytest.raises(PaymentNameUnprintable):
-        world.service.save_payment_method(
-            tenant_id=TENANT, brand_id=BRAND, method_id=old.id, user_id=USER, name="mpago.la/abc"
-        )
+        world.service.check_name(**ids, name=f"{name} 9")
