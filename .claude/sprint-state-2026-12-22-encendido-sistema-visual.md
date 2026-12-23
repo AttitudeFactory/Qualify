@@ -447,3 +447,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **«Formas de pago», código: NO** (`a85517667c72fb9d1`): el control del nombre dejaba pasar enlaces de cobro y claves en otras formas; 8+ formas en una moneda no cabían. Correcciones de código y UX en `a090cbfa4b1df3ee7`; después, segunda revisión.
 
 **11:51 · PR 1075 fusionado** (`42a86cdc`, «Horarios»), despliegue en curso; no fusionar otro hasta que termine. **Navegador:** m-25397510 pasa; m-25397511 no: «Confirmar» todavía se mueve hacia los lados por la línea de tiempo, no por los botones. Se corrige en `a1a3346b263d1070c`.
+
+**11:58 · «Horarios» EN PRODUCCIÓN** (`42a86cdc`): sitio 200, diez contenedores sin errores, disco 53 %. En curso: cuarta revisión de los arreglos del ensayo (`73c0b959`, `a21cb2ccb993c4e21`); navegador de m-25397511 (`8f2a0936`, `a9244efe25626b40e`); correcciones de «Formas de pago» (`a090cbfa4b1df3ee7`).
