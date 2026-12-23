@@ -11,10 +11,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-PARTS = [
-    f"brand-still-layout ({p})"
-    for p in ("1 2 3 4 5", "6 7 8 9 10", "11 12 13 14 15", "16 17 18 19 20")
-]
+PARTS = [f"brand-still-layout ({n} {n + 1})" for n in range(1, 21, 2)]
 GREEN = {name: "SUCCESS" for name in ("test", "lint", "docker-render", *PARTS)}
 
 
@@ -57,12 +54,15 @@ def test_a_green_change_passes_and_the_parts_count_only_when_they_reported(tmp_p
     assert _gate(tmp_path, {"test": "SUCCESS", "docker-render": "SKIPPED"}).returncode == 0
 
 
-@pytest.mark.parametrize("count", range(4))
+@pytest.mark.parametrize("count", range(len(PARTS)))
 def test_the_seconds_before_every_part_reports_stop_the_merge(tmp_path: Path, count: int) -> None:
     """`docker-render` has ended and GitHub has not created the jobs that need it."""
     checks = {k: v for k, v in GREEN.items() if k not in PARTS[count:]}
     done = _gate(tmp_path, checks)
-    assert done.returncode == 1 and f"brand-still-layout ({count} de 4 partes)" in done.stderr
+    assert (
+        done.returncode == 1
+        and f"brand-still-layout ({count} de {len(PARTS)} partes)" in done.stderr
+    )
 
 
 def test_the_gate_waits_for_as_many_parts_as_the_workflow_has() -> None:
@@ -70,6 +70,14 @@ def test_the_gate_waits_for_as_many_parts_as_the_workflow_has() -> None:
     parts = workflow["jobs"]["brand-still-layout"]["strategy"]["matrix"]["parts"]
     assert PARTS == [f"brand-still-layout ({p})" for p in parts]
     assert f"layout_parts={len(parts)}\n" in _script()
+
+
+def test_the_matrix_draws_each_of_the_twenty_parts_once() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/render.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["brand-still-layout"]
+    drawn = [int(n) for group in job["strategy"]["matrix"]["parts"] for n in group.split()]
+    assert sorted(drawn) == list(range(1, 21))
+    assert any('"$part/20"' in step.get("run", "") for step in job["steps"])
 
 
 @pytest.mark.parametrize("part", PARTS)
