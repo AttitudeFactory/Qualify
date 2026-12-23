@@ -354,7 +354,7 @@ Código: `qualify_api.creative.clip_ai_part_actions` (`ClipAiPartActions`, sobre
 
 **Reglas de otro modo** (`mode_change_problem`): el mismo modo no (`mode_unchanged`); «Igual al original» solo para una parte que el plan hizo así desde el reel (`original_mode == "edit"`, `edit_needs_reel_window`); «Sigue a la anterior» solo si el bloque justo antes en la línea de tiempo es la parte con IA anterior (`extend_needs_block_before`; un video o foto propios en medio no se continúan) y salida de la misma toma (`extend_not_same_moment`, la regla del contrato), con los cortes del reel comprobados como en el «Crear» y su interruptor; «Nueva» siempre.
 
-**«Quitar».** No se quita lo último que queda (`last_block`), y la receta que queda se revisa como en el «Crear». Una «Sigue a la anterior» justo después pasa a «Nueva»; mientras esa parte se está haciendo, «Quitar» se rechaza (el texto de siempre de «Video por partes»).
+**«Quitar».** No se quita lo último que queda (`last_block`), y la receta que queda se revisa como en el «Crear». Una «Sigue a la anterior» justo después que continúa la parte quitada pasa a «Nueva», sin cobro (m-25389771): si solo esperaba, sus datos congelados también cambian y se despierta para crearse. Si ya se le pidió al proveedor (petición guardada, tarea suya o trabajo tomado), «Quitar» no se ofrece y se rechaza (el texto de siempre de «Video por partes»). Una que continúa un video propio no depende de la quitada: ni la bloquea ni cambia.
 
 **Rechazos** (`ClipAiPartsRefused`, con `code` y `owner_message`):
 
