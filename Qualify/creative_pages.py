@@ -38,6 +38,7 @@ from .creative_vm import (
     HASHTAG_KIND_LABELS,
     PURGED_TEXT,
     RECREATE_LABEL,
+    REGENERATE_LABEL,
     SOURCE_REEL_HINT,
     TO_APPROVE_TITLE,
     VIDEO_DRAFT,
@@ -3317,7 +3318,7 @@ def _decision_bar_or_nothing() -> rx.Component:
                     "para que puedas volver a ella.",
                     button=rx.button(
                         rx.icon("refresh-cw", size=15),
-                        "Regenerar",
+                        REGENERATE_LABEL,
                         variant="soft",
                         size="2",
                         width="100%",

@@ -228,7 +228,8 @@ def test_crear_names_its_own_button_before_the_ones_of_the_review(monkeypatch) -
         note="Si es para tus clientes, agrégalo con «Cambiar el texto de la imagen».",
     )
     assert state.gen_notices == [
-        "Sube tu logo. Después abre esta publicación en «Por aprobar» y toca «Pedir otra versión»."
+        "Sube tu logo. Después abre esta publicación en «Por aprobar» y, en «Pedir otra versión», "
+        "toca «Regenerar»."
     ]
     assert state.gen_note == (
         "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo con «Cambiar el texto de "

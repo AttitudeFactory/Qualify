@@ -322,7 +322,7 @@ def test_the_planner_drops_it_once_said_or_published() -> None:
 
 def _before(notice: str) -> str:
     return notices.before_the_review(
-        notice, "Revisar y aprobar", "Pedir otra versión", "Por aprobar"
+        notice, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
     )
 
 
@@ -362,8 +362,8 @@ def test_on_crear_the_note_leads_to_the_review_first(entries: Any, end: str) -> 
     [
         (
             notices.AGAIN_TEXT,
-            "esta vez no pudimos usarlo. En «Revisar y aprobar» puedes usarla así o «Pedir otra "
-            "versión».",
+            "esta vez no pudimos usarlo. En «Revisar y aprobar» puedes usarla así o pedir otra "
+            "versión.",
         ),
         (
             notices.SWITCHED_OFF_TEXT,
@@ -372,13 +372,13 @@ def test_on_crear_the_note_leads_to_the_review_first(entries: Any, end: str) -> 
         ),
         (
             notices.LOGO_GONE_TEXT,
-            "Súbelo de nuevo en «Tu marca». Después abre esta publicación en «Por aprobar» y toca "
-            "«Pedir otra versión».",
+            "Súbelo de nuevo en «Tu marca». Después abre esta publicación en «Por aprobar» y, en "
+            "«Pedir otra versión», toca «Regenerar».",
         ),
         (
             notices.CUTOUT_GONE_TEXT,
-            "luego «Dejar de usarla». Después abre esta publicación en «Por aprobar» y toca «Pedir "
-            "otra versión».",
+            "luego «Dejar de usarla». Después abre esta publicación en «Por aprobar» y, en «Pedir "
+            "otra versión», toca «Regenerar».",
         ),
     ],
 )

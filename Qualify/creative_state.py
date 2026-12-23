@@ -247,6 +247,7 @@ from .creative_vm import (
     KIND_LABELS,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
+    REGENERATE_LABEL,
     SHORT_ADVICE_SIMPLER,
     TO_APPROVE_TITLE,
     VIDEO_DRAFT,
@@ -1565,7 +1566,8 @@ REVIEW_LABEL = "Revisar y aprobar"
 
 def _on_create(notice: str) -> str:
     """A notice of the piece, in the words of the last step of «Crear»."""
-    return before_the_review(notice, REVIEW_LABEL, ANOTHER_VERSION_TITLE, TO_APPROVE_TITLE)
+    another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
+    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE)
 
 
 class CreativeState(StyleGate, rx.State):

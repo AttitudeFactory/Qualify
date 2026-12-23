@@ -219,9 +219,10 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
 #: under two categories — `qualify_api.creative.brand_references`) carries the way there.
 BRAND_FIX_LABEL = "Ir a Tu marca"
 
-#: Two names of the review that the notices of «Crear» point to: the card that asks for another
-#: version, and the list where a publication waits.
+#: Names of the review that the notices of «Crear» point to: the card that asks for another
+#: version, its button, and the list where a publication waits.
 ANOTHER_VERSION_TITLE = "Pedir otra versión"
+REGENERATE_LABEL = "Regenerar"
 TO_APPROVE_TITLE = "Por aprobar"
 BRAND_FIX_ROUTE = "/brand/kit"
 #: The words such a refusal tells the owner — the backend gives no typed reason for it

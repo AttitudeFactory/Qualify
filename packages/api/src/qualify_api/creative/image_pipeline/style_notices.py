@@ -213,12 +213,12 @@ def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
 
 #: What the notices of a styled piece tell the owner to do, and what goes before it on a screen
 #: that does not have that button yet.
-_AFTERWARDS = ". Después abre esta publicación en «{pending}» y toca «{another}»."
+_AFTERWARDS = ". Después abre esta publicación en «{pending}» y, en «{another}», toca «{button}»."
 _ON_THE_REVIEW = (
     ("para tus clientes, agrég", "para tus clientes, toca «{review}» y agrég"),
     (
         "Puedes usarla así o pedir otra versión para intentarlo de nuevo.",
-        "En «{review}» puedes usarla así o «{another}».",
+        "En «{review}» puedes usarla así o pedir otra versión.",
     ),
     (
         "Puedes usarla así o volver a la versión anterior.",
@@ -229,10 +229,10 @@ _ON_THE_REVIEW = (
 )
 
 
-def before_the_review(notice: str, review: str, another: str, pending: str) -> str:
+def before_the_review(notice: str, review: str, another: str, button: str, pending: str) -> str:
     """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
-    names. `another`: how that screen calls asking for another version; `pending`: the list where
-    the publication waits."""
+    names. `another` and `button`: the card of that screen that asks for another version and its
+    button; `pending`: the list where the publication waits."""
     if notice.startswith("En este diseño no caben"):  # several: the owner adds them
         notice = notice.replace(
             "Si es para tus clientes, agrégalo", "Si son para tus clientes, agrégalas"
@@ -240,7 +240,11 @@ def before_the_review(notice: str, review: str, another: str, pending: str) -> s
     for said, then in _ON_THE_REVIEW:
         head, found, tail = notice.rpartition(said)  # the last: what the owner typed is quoted
         if found:
-            return head + then.format(review=review, another=another, pending=pending) + tail
+            return (
+                head
+                + then.format(review=review, another=another, button=button, pending=pending)
+                + tail
+            )
     return notice
 
 
