@@ -260,3 +260,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **Revisión de `d90f66c9`: PR SÍ, sin bloqueos** (669.162 pares más sin fallos; menores: «32 "» con espacio y «½"» pierden la marca, un emoji que niega en medio de una frase). Faltan CI y navegador (`a9244efe25626b40e`) para fusionar #1068.
 
 **06:00 · Advertencias y listas corregidas:** `fix/m-25042550-invitaciones-con-advertencia` `740eb21c` (`8da2a58b` + `d90f66c9`; `…/m-25042550-advertencias-y-listas.md`). Según el constructor, 0 de 12 afirmaciones salen sin la advertencia y ninguna petición cambia salvo con saltos de renglón. En marcha: código (`a21cb2ccb993c4e21`), UX (`a4d5c2063adf8dc24`), recalificación gratuita y repetición pagada de hasta US$0,10 (`adc5ce35a3cf824e3`). PR después de fusionar #1068.
+
+**06:01 · CI de `d90f66c9` rojo en `offline-3`, un solo fallo:** `test_nav_one_name` busca el título «Por aprobar» escrito y el código lo pasó a una constante; la pantalla no cambió. Arregla `aed518f61c30221b6` (una línea) y corre toda la parte de `Qualify/` en local. CI empieza otra vez.
