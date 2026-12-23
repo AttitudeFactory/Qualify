@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Iterator
 from datetime import time
 from decimal import Decimal
@@ -785,3 +786,57 @@ def test_other_categories_with_the_same_click_are_another_menu(
             text("SELECT params FROM image_assets WHERE draft_id = :id"), {"id": drinks.draft_id}
         ).one()
     assert stored["data_template"]["choice"] == {"categories": ["bebidas"]}
+
+
+@pytest.mark.parametrize("products", [38, 45])
+def test_a_wrapping_name_and_a_wide_title_do_not_make_a_menu_too_long(
+    world, drawn, monkeypatch: pytest.MonkeyPatch, products: int  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    for n in range(products):
+        _dish(w, f"Ensalada mediterránea grande con pollo asado y queso {n:02d}", "1000")
+
+    def wide(_client: object, request: object, **_: object) -> _Still:
+        drawn.append(request)
+        words = request.content["menu"]  # type: ignore[attr-defined]
+        [recipe] = request.document["recipes"].values()  # type: ignore[attr-defined]
+        [title] = [
+            i for b in recipe["blocks"] for i in b.get("items", ()) if i["type"] == "headline"
+        ]
+        dishes = sum(v.count("\n") + 1 for k, v in words.items() if k.startswith("time"))
+        report = SimpleNamespace(
+            smallest_text_scale=1.0,
+            layout=None,
+            wraps=not re.fullmatch(r"(\d+ de \d+)?", words.get("place", "")),
+            problem="too_long" if dishes > 6 else "not_drawn" if title["size"] > 72 else None,
+        )
+        return _Still(png=_png(), job_id="j", report={}, piece_report=report)
+
+    monkeypatch.setattr(making, "compose_brand_still", wide)
+    monkeypatch.setattr(templates, "name_wraps", lambda report: report.wraps)
+    monkeypatch.setattr(templates, "layout_problem", lambda report, *_: report.problem)
+
+    made = _make(w, store, template=Template.MENU)
+
+    assert isinstance(made, TemplatePiece), made
+    pages = _count(w, "image_assets")
+    assert 7 <= pages <= templates.MAX_PAGES
+    # the name and the title are measured once, not on every page
+    assert len(drawn) < templates.menu_drawing_limit(products) and len(drawn) < 6 * pages
+
+
+def test_a_menu_is_never_drawn_more_than_its_limit(
+    world, drawn, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    for n in range(40):
+        _dish(w, f"Plato {n:02d}", "1000")
+    assert templates.menu_drawing_limit(40) == 70
+    assert templates.menu_drawing_limit(120) == templates.MENU_MAX_DRAWINGS == 90
+    monkeypatch.setattr(templates, "menu_drawing_limit", lambda _: 3)
+
+    # out of drawings is not «too many products»: those pages do fit
+    assert _make(w, store, template=Template.MENU) == Unavailable("not_drawn")
+    assert len(drawn) == 3 and not store.objects and _count(w, "content_drafts") == 0

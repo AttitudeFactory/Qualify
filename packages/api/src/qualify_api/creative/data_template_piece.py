@@ -202,15 +202,32 @@ def make_template(
     draft_id = _draft_id(key)
     kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
     drawings = [0]
+    limit = (
+        templates.menu_drawing_limit(len(data.dishes))
+        if isinstance(data, _Menu)
+        else templates.MAX_DRAWINGS
+    )
+    header: list[templates.Fit] = []  # the name and title a menu's first page settled
 
     def drawn_as(page: _Data) -> _Drawn:
         return _draw_styled(
-            tenant_id, brand_id, draft_id, page, fmt, style, kit, gate, render, drawings
+            tenant_id,
+            brand_id,
+            draft_id,
+            page,
+            fmt,
+            style,
+            kit,
+            gate,
+            render,
+            drawings,
+            limit,
+            header,
         )
 
     try:
         if isinstance(data, _Menu):
-            pages = _menu_drawn(data, drawn_as, drawings)
+            pages = _menu_drawn(data, drawn_as, drawings, limit)
             if isinstance(pages, Unavailable):
                 return pages
         else:
@@ -330,7 +347,7 @@ def _sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
 
 
 def _menu_drawn(
-    menu: _Menu, draw: Callable[[_Data], _Drawn], drawings: list[int]
+    menu: _Menu, draw: Callable[[_Data], _Drawn], drawings: list[int], limit: int
 ) -> list[tuple[_Data, _Drawn]] | Unavailable:
     """Every page drawn, with fewer lines each until they all fit; none is left out. Then
     with larger letters, if every page takes them."""
@@ -352,11 +369,9 @@ def _menu_drawn(
         except _Refused as refusal:
             if refusal.code != "too_long":
                 raise
-            if drawings[0] >= templates.MAX_DRAWINGS:
-                return Unavailable("menu_too_long")
             continue
         for size in templates.MENU_SIZES[1:]:
-            if drawings[0] + len(pages) > templates.MAX_DRAWINGS:
+            if drawings[0] + len(pages) > limit:
                 break
             try:
                 done = [(page, draw(page)) for page in _menu_data(menu, pages, size)]
@@ -554,6 +569,8 @@ def _draw_styled(
     gate: ObjectGate,
     render: RemotionRenderClient,
     drawings: list[int],
+    limit: int,
+    header: list[templates.Fit],
 ) -> _Drawn:
     template = data.template
     brand_look = drawable_document(style)
@@ -582,8 +599,9 @@ def _draw_styled(
         return data, _content_type(data)
 
     def draw(document: Mapping[str, Any], content: Mapping[str, Any]) -> ComposedBrandStill:
-        if drawings[0] >= templates.MAX_DRAWINGS:  # for the whole piece, every page
-            raise _Refused("too_long")
+        if drawings[0] >= limit:  # for the whole piece, every page
+            # a menu's pages may well fit: that it could not be drawn is what is true
+            raise _Refused("not_drawn" if template is Template.MENU else "too_long")
         drawings[0] += 1
         request = BrandStillRequest(
             tenant_id=str(tenant_id),
@@ -654,12 +672,18 @@ def _draw_styled(
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
     if template is Template.MENU:  # one size, never grown: its pages read alike
+        # name and title are on every page: what one settled, the next starts from
+        known = header[0] if header else templates.Fit(name=name)
         fit, (still, content, look), problem = templates.fit_drawing(
-            name,
+            known.name,
             attempt,
-            start=templates.Fit(grow_to=1, glued=False, size=data.size),
+            start=templates.Fit(
+                grow_to=1, glued=False, size=data.size, title_size=known.title_size
+            ),
             sizes=(1,),
         )
+        if not problem:
+            header[:] = [fit]
     elif template is Template.CONTACT:  # its stacks grow each to its own ceiling
         fit, (still, content, look), problem = templates.fit_drawing(
             name,
