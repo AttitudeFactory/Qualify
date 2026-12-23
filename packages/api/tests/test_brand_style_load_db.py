@@ -13,6 +13,7 @@ from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
+from qualify_api.catalog import business_media
 from qualify_api.catalog.business_media import BusinessMediaService
 from qualify_api.creative import brand_style, brand_style_load
 from qualify_api.tenancy.models import Brand, Tenant
@@ -163,16 +164,15 @@ def test_a_render_failure_half_way_writes_nothing(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("apply", [False, True])
-def test_a_full_gallery_is_refused_before_anything_is_written(
+def test_a_full_gallery_does_not_stop_the_load(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, apply: bool
 ) -> None:
     brand = _brand(TENANT_A)
-    monkeypatch.setattr(BusinessMediaService, "free_places", lambda self, **_: (3, 0))
+    monkeypatch.setattr(business_media, "MAX_BUSINESS_MEDIA", 0)
     folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": png()})
-    gate = FakeGate()
-    with pytest.raises(brand_style_load.LoadRefused, match="room for 0"):
-        _load(brand, folder, gate, apply=apply)
-    assert set(_counts(brand).values()) == {0} and gate.keys == []
+    loaded = _load(brand, folder, FakeGate(), apply=apply)
+    assert loaded.new_images == 1 and loaded.active is apply
+    assert _counts(brand)["business_media"] == int(apply)
 
 
 def test_a_bucket_failure_is_one_sentence_and_leaves_no_style(tmp_path: Path) -> None:

@@ -17,6 +17,7 @@ from . import brand_documents
 from . import brand_style_provider as provider
 from . import brand_style_vm as vm
 from .auth_state import AuthState
+from .catalog_gallery_vm import StyleImageVM
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,8 @@ class BrandStyleState(rx.State):
     current: dict[str, str] = {}
     previous: list[dict[str, str]] = []
     more: list[dict[str, str]] = []
+    #: m-25389266: the images the style in use draws ([] also when they cannot be read).
+    images: list[StyleImageVM] = []
     warning: str = ""
     dialog_open: bool = False
     chosen_id: str = ""
@@ -65,6 +68,10 @@ class BrandStyleState(rx.State):
         return bool(self.previous)
 
     @rx.var
+    def images_title(self) -> str:
+        return vm.images_title(len(self.images))
+
+    @rx.var
     def more_label(self) -> str:
         return f"{vm.MORE_LABEL} ({len(self.more)})"
 
@@ -73,6 +80,7 @@ class BrandStyleState(rx.State):
         self.load_error = self.warning = self.chosen_id = self.chosen_name = ""
         self.focus_id = self._key = self._key_for = ""
         self.current, self.previous, self.more = {}, [], []
+        self.images = []
 
     def _show(self, current: dict[str, str], previous: list[dict[str, str]]) -> None:
         self.current = current
@@ -87,6 +95,14 @@ class BrandStyleState(rx.State):
         except Exception as exc:  # noqa: BLE001 — the section says so, the page still works
             logger.warning("brand style not read: %s", type(exc).__name__)
             read = None
+        images: list[StyleImageVM] = []
+        if read is not None and read[0]:
+            try:
+                images = await asyncio.to_thread(
+                    provider.load_style_images, tenant_id, UUID(read[0]["id"])
+                )
+            except Exception as exc:  # noqa: BLE001 — the card shows without them
+                logger.warning("brand style images not read: %s", type(exc).__name__)
         async with self:
             if (await _session(self))[0] != tenant_id:
                 self._clear()
@@ -94,6 +110,7 @@ class BrandStyleState(rx.State):
             if read is None:
                 return False
             self._show(*read)
+            self.images = images
         return True
 
     @rx.event(background=True)
