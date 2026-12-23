@@ -580,3 +580,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **15:33 · Menú `cb36e169`** (mensaje y tope de 90 s): última revisión corta en `a85517667c72fb9d1`; texto del PR en `coord/pr-25042561-menu.md`. Se abre después de fusionar 1083.
 
 **15:30 · 1081 EN PRODUCCIÓN** (`dd087054`): sitio 200, diez servicios en esa versión, 0 errores, 0 reinicios, disco 53 %. Estilo apagado; no visto dentro de la app de producción.
+
+**15:36 · m-25397970 en el navegador** (`cabe013f`, hoja `horas`): el caso principal funciona con el estilo apagado y encendido. Se agrega a la corrección: el aviso de una frase con hora manda a «Editar texto» y la cita conserva «p. m.». Con el estilo apagado el aviso queda debajo de los avisos de marca y hay que bajar para verlo. Navegador de Contacto en curso.
