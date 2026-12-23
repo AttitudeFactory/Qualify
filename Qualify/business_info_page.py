@@ -258,6 +258,7 @@ def _summary() -> rx.Component:
                     _stale(S.address_stale),
                     _changed(vm.VIEW_ADDRESS),
                     _payments_card(),
+                    _stale(S.payments_stale),
                     _changed(vm.VIEW_PAYMENTS),
                     spacing="3",
                     width="100%",

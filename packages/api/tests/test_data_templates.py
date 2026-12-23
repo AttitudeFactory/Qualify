@@ -312,25 +312,25 @@ def _read(text: str) -> str:
 
 def test_equal_days_are_grouped_and_the_unmarked_ones_said_closed() -> None:
     rows = templates.hours_rows(_week((range(1, 6), 8, 18), (range(6, 7), 23, 2)))
-    assert [(r.days, [_read(h) for h in r.hours]) for r in rows] == [
+    assert [(r.label, [_read(h) for h in r.lines]) for r in rows] == [
         ("Lunes a viernes", ["8 a. m. a 6 p. m."]),
         ("Sábado", ["11 p. m. a 2 a. m."]),
         ("Domingo", ["Cerrado"]),
     ]
     assert templates.hours_rows([]) == ()
-    assert templates.hours_rows(_week((range(1, 8), 0, 0)))[0].hours == ("24 horas",)
-    assert templates.hours_rows(_week((range(1, 6), 0, 0)))[0].hours == ("Todo el día",)
+    assert templates.hours_rows(_week((range(1, 8), 0, 0)))[0].lines == ("24 horas",)
+    assert templates.hours_rows(_week((range(1, 6), 0, 0)))[0].lines == ("Todo el día",)
 
 
 def test_uruguay_reads_on_the_24_hour_clock() -> None:
     [row, _] = templates.hours_rows(_week((range(1, 7), 8, 18)), twenty_four_hour=True)
-    assert [_read(h) for h in row.hours] == ["08:00 a 18:00"]
+    assert [_read(h) for h in row.lines] == ["08:00 a 18:00"]
 
 
 def test_the_loose_hours_read_the_same_and_hold_nothing() -> None:
     rows = templates.hours_rows(_week((range(1, 6), 8, 18)))
-    held = templates.hours_content(rows, None)["hours"]
-    loose = templates.hours_content(rows, None, tied=False)["hours"]
+    held = templates.rows_content(Template.HOURS, rows, None)["hours"]
+    loose = templates.rows_content(Template.HOURS, rows, None, tied=False)["hours"]
     assert "\u00a0a\u00a0" in held["time0"] and "\u00a0a\u00a0" not in loose["time0"]
     assert loose["time0"].count("a.\u00a0m.") == 1 and loose["time0"].count("p.\u00a0m.") == 1
     assert {k: _read(v) for k, v in held.items()} == {k: _read(v) for k, v in loose.items()}
@@ -346,7 +346,7 @@ def test_the_longest_week_goes_in_two_columns_of_the_dense_recipe(fmt: str) -> N
     )
     stacks = [b for b in document["recipes"]["hours"]["blocks"] if b["type"] == "text_stack"]
     slots = [i["slot"] for b in stacks for i in b["items"]]
-    content = templates.hours_content(rows, None, "Negocio")["hours"]
+    content = templates.rows_content(Template.HOURS, rows, None, "Negocio")["hours"]
     assert {s.split(".")[1] for s in slots} == set(content)
     assert max(len(b["items"]) for b in stacks) <= 8
 
@@ -373,7 +373,7 @@ def test_the_dense_recipe_is_tried_only_after_the_airy_one() -> None:
         tried.append((fit.dense, tied))
         return None, None if fit.dense else "too_long", False
 
-    fit, _, refused = templates.fit_hours("", draw, rows)
+    fit, _, refused = templates.fit_rows("", draw, rows)
     assert refused is None and fit.dense
     # each airy pass: the first drawing and one look at the least, then on to the next
     assert tried == [(False, True)] * 2 + [(False, False)] * 2 + [(True, True)]
@@ -409,7 +409,7 @@ def test_hours_grown_past_their_box_get_smaller_before_being_refused() -> None:
     def draw(fit: templates.Fit, tied: bool) -> tuple[None, str | None, bool]:
         return None, "too_long" if fit.grow_to > 70 else None, False
 
-    fit, _, refused = templates.fit_hours("", draw, rows)
+    fit, _, refused = templates.fit_rows("", draw, rows)
     assert refused is None and fit.grow_to == 70
 
 
@@ -422,7 +422,7 @@ def test_a_short_week_goes_in_two_columns_before_it_is_refused() -> None:
         tried.append((fit.two, fit.dense))
         return None, None if fit.two else "too_long", False
 
-    fit, _, refused = templates.fit_hours("", draw, rows)
+    fit, _, refused = templates.fit_rows("", draw, rows)
     assert refused is None and (fit.two, fit.dense) == (True, False)
     assert tried[-1] == (True, False) and (True, True) not in tried
     document = templates.styled_document(
@@ -435,7 +435,7 @@ def test_a_short_week_goes_in_two_columns_before_it_is_refused() -> None:
 def test_the_clock_is_drawn_only_over_one_group_of_days() -> None:
     every_day = templates.hours_rows([Shift(d, time(12), time(0)) for d in range(1, 8)])
     some = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
-    assert every_day[0].hours[0].replace("\u00a0", " ") == "Mediodía a medianoche"
+    assert every_day[0].lines[0].replace("\u00a0", " ") == "Mediodía a medianoche"
     for rows, icons in ((every_day, 1), (some, 0)):
         document = templates.styled_document(
             drawable_document(_style()), Template.HOURS, "4:5", rows=rows
@@ -470,7 +470,7 @@ def test_a_title_that_never_fits_is_not_tried_at_every_level() -> None:
         tried.append(fit)
         return None, "not_drawn", False
 
-    *_, refused = templates.fit_hours("Negocio", draw, rows)
+    *_, refused = templates.fit_rows("Negocio", draw, rows)
     assert refused == "not_drawn" and len(tried) <= 2 * len(templates.TITLE_SIZES)
     assert not any(f.two or f.dense for f in tried)
 
@@ -482,3 +482,165 @@ def test_a_centred_drawing_with_smaller_letters_is_not_kept() -> None:
 
     assert templates.keeps_sizes(report(40, 60), report(40, 60))
     assert not templates.keeps_sizes(report(40, 60), report(40, 52))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Nequi 3001234567",
+        "Zelle a@b.com",
+        "@mitienda",
+        "Nequi 300-123",
+        "(58) 41-2.12",
+        "wa.me/57300",
+        "https://pago",
+        "www.pagos.co",
+        "mipago.link",
+        "Cuenta １２３４５６",
+    ],
+)
+def test_a_name_that_may_hold_an_account_or_a_key_is_not_printable(name: str) -> None:
+    assert not templates.printable_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Nequi", "Efectivo", "Bre-B", "Pago móvil 0102", "Zelle (USD)", "Daviplata 24/7", "BBVA"],
+)
+def test_a_plain_name_is_printed(name: str) -> None:
+    assert templates.printable_name(name)
+
+
+def _method(name: str, currency: str = "", later: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(name=name, currency=currency, pay_on_delivery=later)
+
+
+def test_methods_go_by_currency_with_the_rest_last() -> None:
+    rows = templates.payment_rows(
+        [_method("Efectivo", later=True), _method("Nequi", "COP"), _method("Zelle", "USD")]
+    )
+    assert [(r.label, [_read(x) for x in r.lines]) for r in rows] == [
+        ("En pesos", ["Nequi"]),
+        ("En dólares", ["Zelle"]),
+        ("También aceptamos", ["Efectivo al recibir"]),
+    ]
+    assert templates.payments_value(rows) == (
+        "En pesos: Nequi / En dólares: Zelle / También aceptamos: Efectivo al recibir"
+    )
+    [only] = templates.payment_rows([_method("Efectivo")])
+    content = templates.rows_content(Template.PAYMENTS, [only], None)["payments"]
+    assert only.label == "" and content == {"title": "Formas de pago", "time0": "__Efectivo__"}
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_payments_take_the_layout_of_rows_with_their_own_slots(fmt: str) -> None:
+    codes = ["COP", "USD", "VES", "EUR", "USDT", ""]
+    methods = [_method(f"Banco {n}", codes[n % 6]) for n in range(10)]
+    rows = templates.payment_rows(methods)
+    assert [len(c) <= 4 for c in templates.columns(rows)] == [True, True]
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.PAYMENTS, fmt, rows=rows)
+    [recipe] = document["recipes"].values()
+    slots = [i.get("slot", "") for b in recipe["blocks"] for i in b.get("items", ())]
+    assert slots and all(x.startswith("payments.") for x in slots)
+    assert all(len(b.get("items", ())) <= 8 for b in recipe["blocks"])
+    one = templates.payment_rows([_method("Nequi")])
+    [clock] = templates.styled_document(look, Template.PAYMENTS, fmt, rows=one)["recipes"].values()
+    assert [b["icon"] for b in clock["blocks"] if b["type"] == "icon_feature"] == ["card"]
+
+
+def test_the_name_a_refusal_quotes_never_shows_in_a_log() -> None:
+    refused = templates.Unavailable("payment_name", name="Nequi 3001234567")
+    assert "«Nequi 3001234567»" in refused.text and "3001234567" not in repr(refused)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Nequi", "Daviplata", "Bre-B", "Pago Móvil", "Binance Pay", "Zelle", "PayPal",
+        "Tarjeta débito/crédito", "Banco de Venezuela", "Bancolombia", "PSE", "Contra entrega",
+        "4x1000", "Efectivo", "Banco S.A.", "Dos por uno", "S.A.S.", "Inversiones C.A.",
+        "Visa/Mastercard", "Nequi/Daviplata", "Crédito / débito", "Bco. de Venezuela",
+        "Nequi · Daviplata",
+    ],
+)  # fmt: skip
+def test_an_ordinary_method_name_is_printed(name: str) -> None:
+    assert templates.printable_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "mpago.la/2aBcDe", "mpago.li", "tienda.info", "ya.shop",
+        "x.shop", "mi.a", "a1.store", "juan arroba gmail",
+        "三〇〇一二三四", "Zelle ana.perez", "tres cero cero uno", "Nequi treinta y uno dos tres",
+        "Nequi 300 123 4567", "@juan", "Pagos/juan1", "bit.ly/abc",
+        "pagos/a.n", "mpago\u3002la", "mpago . la",
+        "mpago .la", "mpago·la", "mpago[.]la", "juan(at)gmail", "*", "- -",
+    ],
+)  # fmt: skip
+def test_a_name_shaped_like_a_link_a_number_or_an_address_is_refused(name: str) -> None:
+    assert not templates.printable_name(name)
+
+
+def test_payment_headings_follow_the_currencies() -> None:
+    def labels(home: str, *codes: str) -> list[str]:
+        methods = [_method("x", code) for code in codes]
+        return [row.label for row in templates.payment_rows(methods, home)]
+
+    assert labels("COP", "COP", "COP") == [""]
+    assert labels("COP", "COP", "") == [""]
+    assert labels("COP", "USD", "") == ["En dólares", "También aceptamos"]
+    assert labels("USD", "COP", "") == ["En pesos", "También aceptamos"]
+    assert labels("COP", "USD") == ["En dólares"]
+    assert labels("COP", "COP", "UYU") == ["En pesos colombianos", "En pesos uruguayos"]
+    assert labels("USD", "VES", "EUR", "USDT") == ["En bolívares", "En euros", "En USDT"]
+    assert labels("COP", "ABC") == [""]
+
+
+@pytest.mark.parametrize(
+    ("name", "printed"),
+    [("Efectivo", "Efectivo al\xa0recibir"), ("Efectivo al recibir", "Efectivo al recibir")],
+)
+def test_on_delivery_is_said_once(name: str, printed: str) -> None:
+    [row] = templates.payment_rows([_method(name, later=True)])
+    assert row.lines == (printed,)
+
+
+def test_ten_methods_in_one_currency_go_on_two_columns() -> None:
+    rows = templates.payment_rows([_method(f"M{n}", "COP") for n in range(10)], "COP")
+    first, second = templates.columns(rows)
+    assert len(first[0].lines) == len(second[0].lines) == 5
+    content = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
+    assert content["time0"].startswith("__M0__") and content["time1"].startswith("__M5__")
+    assert not any(key.startswith("days") for key in content)
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_two_columns_of_payments_stand_56_px_apart(fmt: str) -> None:
+    rows = templates.payment_rows([_method(f"M{n}") for n in range(10)])
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.PAYMENTS, fmt, rows=rows)
+    wider = templates.spread(document)
+    assert wider is not None
+
+    def gap(doc: dict) -> float:
+        [recipe] = doc["recipes"].values()
+        left, right = sorted(
+            (
+                b["box"]
+                for b in recipe["blocks"]
+                if any(i["type"] == "body" for i in b.get("items", ()))
+            ),
+            key=lambda box: box[0],
+        )
+        return right[0] - left[0] - left[2]
+
+    assert 56 <= gap(wider) * 1080 < 57
+
+
+def test_payment_names_hold_their_line_while_they_fit() -> None:
+    rows = templates.payment_rows([_method("Banco de ejemplo")])
+    tied = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
+    loose = templates.rows_content(Template.PAYMENTS, rows, None, tied=False)["payments"]
+    assert tied["time0"] == "__Banco de ejemplo__" and loose["time0"] == "Banco de ejemplo"
