@@ -75,6 +75,7 @@ from .final_video_vm import APPROVED as FINAL_APPROVED
 from .final_video_vm import FAILED as FINAL_FAILED
 from .final_video_vm import PURGED as FINAL_PURGED
 from .final_video_vm import READY as FINAL_READY
+from .fresh_mark import fresh_mark, mark_field
 from .part_progress_vm import (
     DECISION_STATES,
     STATE_WORDS,
@@ -311,7 +312,7 @@ class PartProgressState(rx.State):
 
     _parent_id: str = ""
     _mounted: bool = False
-    _poll_token: int = 0
+    _poll_token: int = mark_field()
     _raw_rows: list[dict[str, Any]] = []
     _busy: list[int] = []
     _row_errors: dict[int, str] = {}
@@ -512,7 +513,7 @@ class PartProgressState(rx.State):
         may let the generator call the video ready (the next mount reads again)."""
         self._mounted = False
         self.parts_pending = True
-        self._poll_token += 1
+        self._poll_token = fresh_mark()
 
     @rx.event
     def renew_previews(self) -> list[Any]:
@@ -539,7 +540,7 @@ class PartProgressState(rx.State):
             if tenant_id is None:
                 self.top_error = NO_SESSION_TEXT
                 return
-            self._poll_token += 1
+            self._poll_token = fresh_mark()
             token = self._poll_token
             raw_parent = self._parent_id
 

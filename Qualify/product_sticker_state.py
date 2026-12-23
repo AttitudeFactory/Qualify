@@ -17,6 +17,7 @@ from uuid import UUID
 import reflex as rx
 
 from .auth_state import AuthState
+from .fresh_mark import fresh_mark, mark_field
 from .nav_url import close_flow_script, flow_param, replace_url_script, scalar_param
 from .product_sticker_provider import gateway
 from .product_sticker_vm import (
@@ -176,8 +177,8 @@ class ProductStickerState(rx.State):
     creating: bool = False
 
     _brand: str = ""
-    _gen: int = 0
-    _poll_gen: int = 0
+    _gen: int = mark_field()
+    _poll_gen: int = mark_field()
     #: when `asking` / `creating` was set (time.time())
     _busy_since: float = 0.0
 
@@ -357,7 +358,7 @@ class ProductStickerState(rx.State):
     def _close(self) -> None:
         self.flow_open = False
         self.flow_ready = False
-        self._poll_gen += 1
+        self._poll_gen = fresh_mark()
 
     def _close_address(self) -> Any:
         """Take `?flujo=…&paso=N` off the address, back to where the flow was opened. When
@@ -442,8 +443,8 @@ class ProductStickerState(rx.State):
     async def _open(self, requested: int) -> AsyncIterator[Any]:
         async with self:
             self._in_flight()  # a request lost long ago (a restart) frees its flag here
-            self._gen += 1
-            self._poll_gen += 1
+            self._gen = fresh_mark()
+            self._poll_gen = fresh_mark()
             gen = self._gen
             self.flow_open = True
             self.flow_ready = False
@@ -643,7 +644,7 @@ class ProductStickerState(rx.State):
     async def poll(self) -> None:
         """Re-read while a drawing is «Dibujando…» and the panel is open (one at a time)."""
         async with self:
-            self._poll_gen += 1
+            self._poll_gen = fresh_mark()
             mine, gen = self._poll_gen, self._gen
         for _ in range(POLL_ROUNDS):
             await asyncio.sleep(POLL_SECONDS)
@@ -657,7 +658,7 @@ class ProductStickerState(rx.State):
     def stop_poll(self) -> None:
         """Tu marca unmounted: no more reads, and the panel does not come back open (with a
         stale «Dibujando…») unless a paid request is still on its way."""
-        self._poll_gen += 1
+        self._poll_gen = fresh_mark()
         # a `?crear=producto` whose second pass never came (left mid-way) never opens later
         self._open_on_enter = False
         if not self._in_flight():
@@ -670,16 +671,19 @@ class ProductStickerState(rx.State):
             self.drawing_id = drawing_id
             self.flow_error = ""
 
-    async def _requote(self, tenant_id: UUID, brand: UUID) -> None:
+    async def _requote(self, tenant_id: UUID, brand: UUID, gen: int) -> None:
+        """The cost, again: written only for the same open (`gen`) and business."""
         try:
             cost = await asyncio.to_thread(gateway().cost, tenant_id, brand)
         except Exception as exc:  # noqa: BLE001 — the button stays off without a cost
             logger.warning("product sticker requote failed: %s", type(exc).__name__)
             async with self:
-                self.cost_known = False
+                if gen == self._gen and await self._tenant() == tenant_id:
+                    self.cost_known = False
             return
         async with self:
-            self._set_cost(cost)
+            if gen == self._gen and await self._tenant() == tenant_id:
+                self._set_cost(cost)
 
     @rx.event(background=True)
     async def ask_drawing(self) -> AsyncIterator[Any]:
@@ -716,7 +720,7 @@ class ProductStickerState(rx.State):
         except Exception as exc:  # noqa: BLE001
             error = _worded(exc, "ask drawing")
         if requote and tenant_id is not None and brand is not None:
-            await self._requote(tenant_id, brand)
+            await self._requote(tenant_id, brand, gen)
         async with self:
             self.asking = False
             if gen != self._gen:
@@ -728,7 +732,7 @@ class ProductStickerState(rx.State):
                 fresh = drawing_vms([card])
                 self.drawings = fresh + [d for d in self.drawings if d.id != card.id]
         if tenant_id is not None and brand is not None:
-            await self._requote(tenant_id, brand)  # «Te quedan 11 este mes»
+            await self._requote(tenant_id, brand, gen)  # «Te quedan 11 este mes»
         yield ProductStickerState.poll
 
     @rx.event(background=True)

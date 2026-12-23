@@ -19,6 +19,7 @@ from .final_review_provider import (
     retry_review,
 )
 from .final_review_vm import FinalPanelVM
+from .fresh_mark import fresh_mark, mark_field
 from .tenant import tenant_uuid
 
 
@@ -30,7 +31,7 @@ class FinalReviewState(rx.State):
     success: str = ""
     panel: FinalPanelVM = FinalPanelVM()
     _manifest: tuple[FinalIdentity, ...] = ()
-    _load_token: int = 0
+    _load_token: int = mark_field()
 
     async def _identity(self) -> tuple[UUID, UUID] | None:
         async with self:
@@ -52,7 +53,7 @@ class FinalReviewState(rx.State):
             if clear_success:
                 self.success = ""
             self._manifest = ()
-            self._load_token += 1
+            self._load_token = fresh_mark()
             token = self._load_token
         try:
             panel, manifest = await asyncio.to_thread(load_final_panel, ids[0], piece_id, ids[1])
@@ -145,7 +146,7 @@ class FinalReviewState(rx.State):
     def close(self):
         self.open = False
         self._manifest = ()
-        self._load_token += 1
+        self._load_token = fresh_mark()
         return rx.call_script("""(()=>{
             window.removeEventListener('popstate',window.__qFinalBack);
             window.__qFinalBack=null;

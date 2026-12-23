@@ -33,6 +33,7 @@ from .chat_settings_vm import (
     instagram_rows,
 )
 from .conversations_provider import gateway
+from .fresh_mark import fresh_mark, mark_field
 from .nav_url import uuid_param
 from .tenant import tenant_uuid
 from .whatsapp_provider import numbers_for
@@ -53,7 +54,7 @@ class ChatSettingsState(rx.State):
     # (connection id, «@cuenta») and the tenant's time zone, for the drawer's context.
     _accounts: list[tuple[str, str]] = []
     _zone_name: str = ""
-    _visit: int = 0
+    _visit: int = mark_field()
 
     @rx.var
     def has_instagram(self) -> bool:
@@ -89,7 +90,7 @@ class ChatSettingsState(rx.State):
         at write time — `reset()` on a business switch or logout sets `_visit` back to 0,
         so the counter alone could match another business's load)."""
         async with self:
-            self._visit += 1
+            self._visit = fresh_mark()
             visit = self._visit
             self.loading = True
             self.load_error = ""

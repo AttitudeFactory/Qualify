@@ -76,6 +76,7 @@ from .auth_state import AuthState
 from .catalog_vm import IDEAS_RETURN_PATH, brand_referentes_href
 from .creative_provider import default_brand_id
 from .creative_state import CreativeState
+from .fresh_mark import fresh_mark, mark_field
 from .r2_media import BACKEND_BASE
 from .reel_replication import import_reference
 from .reels_filters_vm import (
@@ -244,7 +245,7 @@ class DiscoverReelsState(rx.State):
     _cards: list[dict[str, str]] = []
     #: Which read is the live one: a new mount, or leaving the view, supersedes the
     #: others — a stale read never paints.
-    _load_id: int = 0
+    _load_id: int = mark_field()
     #: The brand the cards are of, and when the screen was last painted from a read
     #: (epoch seconds): the «preparando» clock re-reads the same brand, and not twice at
     #: once nor right after a read.
@@ -610,7 +611,7 @@ class DiscoverReelsState(rx.State):
         self.filtering = True
         # and any read already in flight (a tick, a load) can no longer paint the old
         # filters over the new ones — `refilter` bumps it again, harmlessly (review)
-        self._load_id += 1
+        self._load_id = fresh_mark()
         # RF-07a: a bar control used over «Descubrir cuentas nuevas» closes that view
         # first, and the list comes back with the change applied; RF-10: the same for
         # «Comparar cuentas»
@@ -629,7 +630,7 @@ class DiscoverReelsState(rx.State):
             if not self._brand_id or not self._cards_tenant_id:
                 self.filtering = False
                 return
-            self._load_id += 1
+            self._load_id = fresh_mark()
             load_id = self._load_id
             self.filtering = True
             filters = self._filters()
@@ -745,7 +746,7 @@ class DiscoverReelsState(rx.State):
         waiting for it. Also «Ver si ya están» and «Intentar de nuevo»: one more read,
         and the first run queued again if it never could be."""
         async with self:
-            self._load_id += 1
+            self._load_id = fresh_mark()
             load_id = self._load_id
             self.load_error = ""
             auth = await self.get_state(AuthState)
@@ -1153,7 +1154,7 @@ class DiscoverReelsState(rx.State):
         «once» markers of `?lado=` / `?abrir=` start over too: every new round trip through
         «Cambiar competidores» leaves this screen first, so it opens the panel there and
         comes back on the competitors' side again (independent review)."""
-        self._load_id += 1
+        self._load_id = fresh_mark()
         self._side_arrival = ""
         self._arrival_opened = ""
         if self.filter_kind != KIND_REFERENTE:

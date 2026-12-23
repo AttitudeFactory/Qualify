@@ -18,6 +18,7 @@ from uuid import UUID
 import reflex as rx
 
 from .auth_state import AuthState
+from .fresh_mark import fresh_mark, mark_field
 from .planner_vm import KIND_PARAM, tab_label
 from .seasonal_provider import gateway
 from .seasonal_vm import (
@@ -143,7 +144,7 @@ class SeasonalState(rx.State):
     _ai_total_usd: str = ""
     #: The quoted photos' draft ids — exactly what `plan_batch` must get back.
     _ai_draft_ids: list[str] = []
-    _quote_gen: int = 0
+    _quote_gen: int = mark_field()
     #: «Pedir otro» on an IA video: ONE video's price (`ai_video_price_usd`), apart from
     #: the batch quote; "" while «Con IA» is off (then it is not offered on IA pieces).
     ai_redo_cost: str = ""
@@ -170,8 +171,8 @@ class SeasonalState(rx.State):
     calendar: list[OccasionVM] = []
     _calendar_ok: bool = False
     _today: str = ""
-    _gen: int = 0
-    _poll_gen: int = 0
+    _gen: int = mark_field()
+    _poll_gen: int = mark_field()
     _brand: str = ""
     _country: str = ""
 
@@ -343,7 +344,7 @@ class SeasonalState(rx.State):
     async def load(self) -> AsyncIterator[Any]:
         """Tu marca's section or Por aprobar mounted."""
         async with self:
-            self._gen += 1
+            self._gen = fresh_mark()
             gen = self._gen
             self.loading = not self.loaded
             self.error = ""
@@ -406,7 +407,7 @@ class SeasonalState(rx.State):
     async def poll(self) -> None:
         """Re-read while something is «Preparando…» (one poller at a time)."""
         async with self:
-            self._poll_gen += 1
+            self._poll_gen = fresh_mark()
             mine = self._poll_gen
         for _ in range(POLL_ROUNDS):
             await asyncio.sleep(POLL_SECONDS)
@@ -420,7 +421,7 @@ class SeasonalState(rx.State):
 
     @rx.event
     def stop_poll(self) -> None:
-        self._poll_gen += 1
+        self._poll_gen = fresh_mark()
 
     @rx.event
     def set_kind_filter(self, value: str):
@@ -453,7 +454,7 @@ class SeasonalState(rx.State):
             if self.ai_quoting:
                 return
             self.ai_quoting = True
-            self._quote_gen += 1
+            self._quote_gen = fresh_mark()
             gen, brand = self._quote_gen, _uuid(self._brand)
             tenant_id = await self._tenant()
         await self._quote(tenant_id, brand, gen)
@@ -632,7 +633,7 @@ class SeasonalState(rx.State):
             changed = error
             async with self:  # the same flag and round as `quote_ai`: never two at once
                 self.ai_quoting = True
-                self._quote_gen += 1
+                self._quote_gen = fresh_mark()
                 quote_gen = self._quote_gen
             await self._quote(tenant_id, brand, quote_gen)
             async with self:
