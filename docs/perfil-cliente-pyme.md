@@ -142,3 +142,8 @@ documento y cambia `[H]` → `[E]` citando quién y cuándo.
       dice al leer el motivo. Después mostrarle las tres razones de arriba y preguntarle con cuál
       agregaría la etiqueta sin dudar. Si al menos 3 de 5 dueños abren la «i» o eligen la razón
       de los videos, se propone el rótulo de origen dentro de la ventana del porqué, no en el chip.
+11. Con un negocio que ya tiene su estilo cargado, en «¿Cómo se vería tu marca?»: «Si tocas este
+    botón, ¿qué crees que pasa con tus publicaciones de mañana?» (el botón es «Preparar otras
+    opciones»). (Agregada el 2026-12-22 para m-25389267.)
+    - **Hipótesis `[H]`:** «Tu marca ya tiene su estilo» deja claro que pedir opciones no cambia
+      nada hasta que el dueño elija otra.

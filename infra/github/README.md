@@ -13,7 +13,7 @@ public` y la regla dejaría de aplicarse.
 `ruleset-main.json` es la regla aplicada: exige PR y exige en verde el job `test` de
 `.github/workflows/ci.yml`, el último del workflow: solo queda verde si pasaron los demás (lint,
 tests offline en 4 partes, migraciones + tests con base). Corre solo en PRs, y solo los PRs que no son borrador publican el nombre `test` (`test (draft)` y `test (manual)` no cuentan). Los checks de
-`images.yml` (`docker-deploy`) y `render.yml` (`node-render`, `docker-render`) **no** van en la
+`images.yml` (`docker-deploy`) y `render.yml` (`node-render`, `docker-render`, `brand-still-layout`) **no** van en la
 regla: esos workflows tienen filtro por rutas, y un check requerido que nunca se reporta deja el PR
 bloqueado para siempre. `just merge` los exige solo cuando se reportaron. También prohíbe borrar o
 reescribir `main`, y da bypass **solo** al rol *Admin* del repositorio (`actor_id: 5`,
@@ -32,7 +32,7 @@ asientos baja el costo). Decisión D3 de `docs/plan-cicd-staging.md`.
 ## Además: la puerta es `just merge`
 
 La regla bloquea el botón «Merge» sin `test` en verde, pero no cubre `docker-deploy`,
-`node-render`, `docker-render` ni la guarda de migraciones. El acuerdo del equipo es **mergear solo
+`node-render`, `docker-render`, `brand-still-layout` ni la guarda de migraciones. El acuerdo del equipo es **mergear solo
 con `just merge <pr>`**, que se niega si falta algún check requerido o alguno falló; un
 administrador puede forzarlo a propósito con `just merge <pr> --admin`, que deja constancia
 en el comentario del PR. Los agentes de Claude Code mergean por la misma receta.

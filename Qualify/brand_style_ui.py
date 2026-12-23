@@ -171,17 +171,14 @@ def _card(icon: rx.Component) -> rx.Component:
                 tone_badge(vm.IN_USE, "ok", icon="check"),
                 _date(S.current),
             ),
-            # m-25042557: only a style the AI proposed has others to compare with
-            rx.cond(
-                S.current["proposed"] == "1",
-                button_link(
-                    vm.OTHERS_LABEL,
-                    href=BRAND_STYLE_PATH,
-                    variant="soft",
-                    size="3",
-                    min_height=T.TAP,
-                    align_self=rx.breakpoints(initial="stretch", sm="start"),
-                ),
+            # it only opens the page: nothing is asked for from here
+            button_link(
+                vm.OTHERS_LABEL,
+                href=BRAND_STYLE_PATH,
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
+                align_self=rx.breakpoints(initial="stretch", sm="start"),
             ),
             rx.cond(
                 S.warning != "",

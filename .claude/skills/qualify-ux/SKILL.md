@@ -139,7 +139,8 @@ A review that skipped this section says so in its first line.
 ## 6. Reporting on a PR
 
 The UX review runs **locally, before the PR is opened** (never in GitHub Actions — founder,
-2026-10-23); `qualify-pr` step 5 makes it mandatory for every PR.
+2026-10-23); `qualify-pr` step 5 makes it mandatory for every PR
+except documentation-only ones (`qualify-docs-pr`).
 
 - **Suggest, never block.** No approve/request-changes; the founder decides.
 - **Return the suggestions to the caller**, who shows them to the founder in the same turn and
