@@ -203,3 +203,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **03:53 · Arreglos de las frases que se perdían, hechos** en `01b0161a` (2.690 pruebas). Los revisa `a21cb2ccb993c4e21`; `a3bed3070da59cebf` los suma a la unión. Hallado de paso: el examen no distinguía «Vale 22.000» de «Vale 30.000»; lo corrige `adc5ce35a3cf824e3` antes de pagar. «Producto inflamable» y «para mayores de edad» dentro de una escena siguen sin detectarse por código: solo con listas de palabras; lo mide el examen.
 
 **03:58 · Aviso de lo omitido visto a 360 y 375 px sobre `ae2448b3`** (`…/m-25192166-navegador-2.md`, capturas `6-*`): bien en «Revisar publicación»; el código raro sale como texto. Falla en el último paso de «Crear»: nombra un botón de la pantalla siguiente. Lo corrige `aed518f61c30221b6` con texto decidido.
+
+**04:01 · Revisión de `01b0161a`: código del producto listo para el examen** (`…/m-25192166-texto-del-dueno-revision-3.md`); el examen todavía no. Se agregan: cifras enteras y negaciones en «¿está impresa?» (`aed518f61c30221b6`), y contar los avisos sobre un tema pedido, aceptados como «los fuerza la regla» (`adc5ce35a3cf824e3`).
