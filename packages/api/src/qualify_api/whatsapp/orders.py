@@ -145,9 +145,9 @@ from qualify_api.whatsapp.menus.engine import format_money
 # Reserved keys inside `whatsapp_thread_state.context` (leading `_`: never an engine key).
 CTX_ORDER_RECORD: Final = "_order"
 CTX_PREVIOUS_ORDERS: Final = "_orders_previous"
-#: The `collected` answer that names a menu cart the customer never confirmed.
+#: The `collected` answer that names a menu cart the customer left unfinished.
 UNFINISHED_CART_KEY: Final = "carrito_sin_confirmar"
-UNFINISHED_CART_LABEL: Final = "También tenía en su carrito, sin confirmar"
+UNFINISHED_CART_LABEL: Final = "Pregúntale si también quiere esto, que dejó pendiente"
 MAX_PREVIOUS_ORDERS: Final = 5
 
 SOURCE_MENU: Final = "menu"
@@ -854,12 +854,12 @@ def flow_order_record(
 
 
 def unfinished_cart_text(lines: Any, note: Any = None) -> str:
-    """«2 x Pizza, 1 x Jugo · Nota: sin queso» of the engine's working cart; "" when it is
-    empty. No prices: nobody confirmed them."""
+    """«2 × Pizza, 1 × Jugo · Nota: sin queso» of the engine's working cart; "" when it is
+    empty. No prices: the order was never placed."""
     if not isinstance(lines, list):
         return ""
     names = [
-        f"{line.get('qty', 1)} x {line.get('name') or line.get('product_id')}"
+        f"{line.get('qty', 1)} × {line.get('name') or line.get('product_id')}"
         for line in lines
         if isinstance(line, Mapping)
     ]

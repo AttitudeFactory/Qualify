@@ -553,11 +553,13 @@ def test_the_order_card_shows_the_cart_left_behind_by_a_form() -> None:
         "collected": {},
         "confirmed_at": NOW.isoformat(),
     }
-    add_unfinished_cart(record, "1 x Pizza")
+    add_unfinished_cart(record, "1 × Pizza")
     card = build_order_card(read_order({"_order": record}), now=NOW, zone=ZONE)
     assert [line.label for line in card.lines] == ["1 × Jugo"]
     assert card.collected == [
-        OrderFieldVM(label="También tenía en su carrito, sin confirmar", value="1 x Pizza")
+        OrderFieldVM(
+            label="Pregúntale si también quiere esto, que dejó pendiente", value="1 × Pizza"
+        )
     ]
 
 

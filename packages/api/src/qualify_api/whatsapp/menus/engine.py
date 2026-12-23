@@ -206,6 +206,8 @@ MENU_CHANGED_NOTICE: Final = (
 )
 #: The same when the new menu has no summary; the lines go under it for the person.
 MENU_CHANGED_NO_SUMMARY: Final = "Actualizamos el menú y tu pedido sigue guardado:"
+#: Over the summary shown in place of the form (m-25396782).
+OPEN_ORDER_NOTICE: Final = "Ya tienes un pedido empezado. Confírmalo o cancélalo para hacer otro."
 #: Set by `expire_stale_order`; `step` tells the customer once and drops it.
 CTX_ORDER_EXPIRED: Final = "order_expired"
 #: An unfinished cart is dropped after this long without a customer message.
@@ -1296,8 +1298,12 @@ def render_node(
             summary = _summary_node_id(definition)
             if summary is not None and context.get(CTX_ORDER) and not adding_more:
                 _unconfirm(context)  # the summary asks for it again
-                current = summary
-                continue
+                told = bool(context.get(CTX_ORDER_NOTICE))  # the summary has its own notice
+                result = render_node(definition, summary, replace(state, context=context), catalog)
+                shown = (
+                    result.actions if told else _merge_welcome(OPEN_ORDER_NOTICE, result.actions)
+                )
+                return replace(result, actions=[*actions, *shown])
             actions.append(
                 SendFlow(
                     body=_with_help(node.body, help_line),

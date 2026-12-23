@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -349,6 +350,7 @@ MOVIL = PaymentOption(id="m1", name="Pago móvil", currency="VES", instructions=
 PIZZA = CatalogItem("p1", "Pizza", Decimal("9"), "USD", "Comida")
 JUICE = CatalogItem("p2", "Jugo", Decimal("3"), "USD", "Bebidas")
 NOTICE = "Actualizamos el menú y tu pedido sigue guardado. Revísalo antes de confirmar."
+OPEN_ORDER = "Ya tienes un pedido empezado. Confírmalo o cancélalo para hacer otro."
 LINE = {"product_id": "p1", "name": "Pizza", "qty": 1, "price": "9", "currency": "USD"}
 
 
@@ -755,7 +757,7 @@ async def test_the_form_waits_for_the_open_order(mode: Any, way: str) -> None:
     await chat.says("hola")
     await chat.taps("prod:p1", "list_reply")  # from the list of an earlier message
     (body,) = _bodies(await to_the_form())
-    assert body.startswith("1 x Pizza") and chat.state.node_id == "resumen"
+    assert body.startswith(f"{OPEN_ORDER}\n\n1 x Pizza") and chat.state.node_id == "resumen"
 
     # «Agregar más» still leads to the list, and back to the summary: no loop.
     await chat.taps("add_more")
@@ -768,6 +770,43 @@ async def test_the_form_waits_for_the_open_order(mode: Any, way: str) -> None:
     assert chat.cart == []
     (form,) = await to_the_form()
     assert form["interactive"]["type"] == "flow"
+
+
+async def test_add_more_through_the_greeting_leads_to_the_list_after_the_upgrade() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["nodes"]["resumen"]["add_more_next"] = "inicio"
+
+    menu = _menu(change)
+    result, changes = upgrade(menu, "replace", find_doors(menu).recognised)
+    assert result.nodes["resumen"].add_more_next == "productos"
+    moved = changes.doors[-1]
+    assert (moved.door.kind, moved.door.step, moved.door.label, moved.before, moved.after) == (
+        "add_more",
+        "resumen",
+        "Agregar más",
+        "inicio",
+        "productos",
+    )
+    assert upgrade(result, "replace", ())[0] == result
+    both, changes = upgrade(menu, "both", find_doors(menu).recognised)
+    assert both.nodes["resumen"].add_more_next == "inicio"  # the question offers the list
+    assert "add_more" not in {c.door.kind for c in changes.doors}
+
+    chat = Chat(result)
+    await chat.says("hola")
+    await chat.taps("prod:p1", "list_reply")
+    await chat.says("pedir")
+    await chat.taps("add_more")
+    assert chat.state.node_id == "productos"
+
+
+async def test_one_notice_when_the_open_order_changed_price() -> None:
+    chat = Chat(upgrade(STARTER, "replace", find_doors(STARTER).recognised)[0])
+    await chat.says("hola")
+    await chat.taps("prod:p1", "list_reply")
+    chat.catalog = (replace(PIZZA, price_amount=Decimal("10")), JUICE)
+    (body,) = _bodies(await chat.says("pedir"))
+    assert "«Pizza»" in body and OPEN_ORDER not in body
 
 
 async def test_add_more_that_leads_to_the_form_sends_it() -> None:
@@ -808,11 +847,11 @@ async def test_a_form_sent_with_an_open_order_tells_the_person_about_it() -> Non
     assert order.total == 0
     assert order.collected["carrito_sin_confirmar"] == {
         "key": "carrito_sin_confirmar",
-        "label": "También tenía en su carrito, sin confirmar",
-        "value": "1 x Pizza · Nota: sin cebolla",
+        "label": "Pregúntale si también quiere esto, que dejó pendiente",
+        "value": "1 × Pizza · Nota: sin cebolla",
     }
     handoff = chat.state.context[CTX_HANDOFF]["summary"]
-    assert handoff["unfinished_cart"] == "1 x Pizza · Nota: sin cebolla"
+    assert handoff["unfinished_cart"] == "1 × Pizza · Nota: sin cebolla"
     assert chat.cart == [] and "order_note" not in chat.state.context
     (card,) = await chat.taps(f"{flow_payment_prefix('wamid.form')}m1")
     assert "Pizza" not in json.dumps(card)
@@ -829,7 +868,7 @@ async def test_a_form_that_cannot_be_read_keeps_the_open_order() -> None:
     await chat.deliver(type="interactive", interactive={"type": "nfm_reply", "nfm_reply": nfm})
     assert chat.order is None and chat.state.paused_at is not None
     assert chat.cart == [("Pizza", 1)]
-    assert chat.state.context[CTX_HANDOFF]["summary"]["unfinished_cart"] == "1 x Pizza"
+    assert chat.state.context[CTX_HANDOFF]["summary"]["unfinished_cart"] == "1 × Pizza"
 
 
 async def test_an_expired_order_is_not_told_with_the_form() -> None:

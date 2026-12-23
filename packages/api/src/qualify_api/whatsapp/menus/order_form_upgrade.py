@@ -2,7 +2,9 @@
 
 `find_doors(definition)` says where a customer enters the order list today;
 `upgrade(definition, mode, doors)` points the chosen doors at the form («replace») or at a
-question that offers the form and the list («both»). It only moves arrows: option ids,
+question that offers the form and the list («both»). The summary's «Agregar más» moves to
+the order list when it only got there through a replaced door: with an order open the form
+shows the summary again, so it would go round in circles. It only moves arrows: option ids,
 labels and counts stay, so no Meta limit can break, and the steps left behind are kept
 (a tap on an old message still works, `engine._stale_reply`).
 
@@ -38,7 +40,7 @@ from qualify_api.whatsapp.menus.starter import (
 )
 
 UpgradeMode = Literal["replace", "both"]
-DoorKind = Literal["answer", "next", "start", "keyword", "command", "ice_breaker"]
+DoorKind = Literal["answer", "next", "start", "keyword", "command", "ice_breaker", "add_more"]
 PaymentDataResult = Literal["turned_on", "already_on", "not_found"]
 
 _SHORTCUTS: Final = frozenset({"keyword", "command", "ice_breaker"})
@@ -61,11 +63,12 @@ CHOICE_LIST_LABEL: Final = "Elegir de la lista"
 @dataclass(frozen=True)
 class Door:
     """One arrow into the order list: a button or list row (`answer`), the «después» of a
-    text or a question (`next`), the start step, or a shortcut."""
+    text or a question (`next`), the start step, or a shortcut. `add_more` is the summary's
+    «Agregar más»: only ever in `UpgradeChanges`, never one to choose."""
 
     kind: DoorKind
     target: str  # the step it leads to today
-    step: str | None = None  # the step it is in (`answer`, `next`)
+    step: str | None = None  # the step it is in (`answer`, `next`, `add_more`)
     step_title: str | None = None
     #: The option id, the keyword, the command name or the ice breaker's text.
     key: str = ""
@@ -195,6 +198,24 @@ def _retarget(data: dict[str, Any], door: Door, target: str) -> None:
             next(o for o in options if o["id"] == door.key)["next"] = target
 
 
+def _keep_adding(
+    before: MenuDefinition, data: dict[str, Any], order_lists: Sequence[str]
+) -> DoorChange | None:
+    """Points «Agregar más» at the list it reached before, when the upgrade cut the way."""
+    after = MenuDefinition.model_validate(data)
+    for node_id, node in before.nodes.items():
+        if not isinstance(node, OrderSummaryNode):
+            continue
+        old = node.add_more_next
+        reached = _walk(before, [old], {node_id})
+        lists = [i for i in order_lists if i in reached]
+        if lists and not _walk(after, [old], {node_id}) & set(order_lists):
+            data["nodes"][node_id]["add_more_next"] = lists[0]
+            door = Door("add_more", old, node_id, node.title, label=node.add_more_label)
+            return DoorChange(door, old, lists[0])
+    return None
+
+
 def _one() -> str:
     return "1"  # a fixed suffix keeps the upgrade pure; `ids` still widens it if taken
 
@@ -258,6 +279,8 @@ def upgrade(
                 after = choices[shown]
             _retarget(data, door, after)
             changes.append(DoorChange(door, door.target, after))
+        if add_more := _keep_adding(definition, data, found.order_lists):
+            changes.append(add_more)
 
     payment: PaymentDataResult = "not_found"
     if gives_payment_data(definition):
