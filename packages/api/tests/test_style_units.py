@@ -7,6 +7,10 @@ import copy
 import hashlib
 import importlib.util
 import json
+import random
+import re
+import sys
+from collections.abc import Iterator
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -33,6 +37,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     units_schema,
 )
 from qualify_api.creative.image_pipeline.style_units import (
+    ACCEPTED,
     NOTHING,
     UNREAD,
     Reading,
@@ -814,9 +819,9 @@ WHOLE = [
     ("De 8:00-17:00", ["De 8:00 — 17:00"], True),
     ("Abre 8 a. m.", ["Abre 8 a.m."], True),
     ("Abre 8 a.m.", ["ABRE 8 AM"], True),
-    ("Llama al 300 123 4567", ["Llama al 300-123-4567"], True),
-    ("Llama al 3001234567", ["Llama al (300) 123 4567"], True),
-    ("Llama al +57 300 123 4567", ["Llama al +573001234567"], True),
+    ("Llama al 300 123 4567", ["Llama al 300-123-4567"], False),
+    ("Llama al 3001234567", ["Llama al (300) 123 4567"], False),
+    ("Llama al +57 300 123 4567", ["Llama al +573001234567"], False),
     ("Cobramos domicilio", ["La casa no es la misma sin ella 😍\nCobramos domicilio"], True),
     ("Cobramos domicilio", ["No es la misma sin ella 😍 Cobramos domicilio"], True),
     ("Cobramos domicilio", ["No es la misma sin ella\nCobramos domicilio"], True),
@@ -826,10 +831,56 @@ WHOLE = [
     ("Abrimos a las 10:30", ["No abrimos a las 10:30"], False),
     ("Cierra a las 6", ["No abre a las 10:30 ni cierra a las 6"], False),
     ("Abre 8 a. m. - 5 p. m.", ["Abre 8a.m.–5p.m., ven"], True),
-    ("Llama al 300.123.4567", ["Llama al 3001234567"], True),
+    ("Llama al 300.123.4567", ["Llama al 3001234567"], False),
     ("Vale 15 mil", ["Vale 15 | mil"], True),
+    ("Cobramos domicilio", ["No|cobramos domicilio"], False),
+    ("Abrimos hoy", ["No | abrimos hoy"], False),
+    ("Llama al +57 300 123 4567", ["Llama al +57 300-123-4567"], False),
+    ("Llama al +57 300 123 4567", ["Llama al (+57) 300.123.4567"], False),
+    ("Lleva 1 kg", ["Lleva 1kg"], True),
+    ("Lleva 1kg - 2kg", ["Lleva 1 kg-2 kg"], True),
+    ("Vale Bs. 120", ["Vale Bs.120"], True),
+    ("Vale Bs 120", ["Vale 120 Bs."], True),
+    ("Vale 120", ["Vale Bs. 120"], True),
+    ("Vale Bs. 120", ["Vale $120"], False),
+    ("Lleva 1", ["Lleva 1 kg"], False),
+    ("Tallas 36 38 40 42", ["Tallas 36-38 40-42"], False),
+    ("De 10.000-15.000", ["De 10.000 15.000"], False),
+    ("De 1500-2000", ["De 1500 2000"], False),
+    ("Llama al +57 300 123 4567 10 am", ["Llama al +57 300 123 4567-10 am"], False),
+    ("Llama al +57 300 123 4567 10", ["Llama al +57 300 123 456710"], False),
+    ("Llama al +57 300 123 4567 2 x 1", ["Llama al +57 300 123 4567 2x1"], True),
+    ("Llama al +57 300 123 4567 2 x 1", ["Llama al +57 300 123 45672 x 1"], False),
+    ("Lleva 5 Bs 10 unidades", ["Lleva 5 10 Bs unidades"], False),
+    ("Lleva 5 $ 10 unidades", ["Lleva 5 10 $ unidades"], False),
     ("No abrimos hoy", ["No | abrimos hoy"], True),
-    ("Abrimos hoy", ["Hoy no | Abrimos hoy"], True),
+    ("Abrimos hoy", ["Hoy no | Abrimos hoy"], False),
+    ("Calle 10 # 20-30", ["Calle 10 20-30"], False),
+    ("Llama al +57 601 234 567 8 am", ["Llama al +57 601 234 5678 am"], False),
+    ("Lleva 1 kg $ 22.000", ["Lleva 1 kg $22.000"], True),
+    ("Pizza de 12", ['Pizza de 12"'], False),
+    ('Pizza de 12"', ["Pizza de 12"], False),
+    ("Mide 5'", ['Mide 5"'], False),
+    ('Pizza de 12"', ["Pizza de 12”"], True),
+    ('Pizza de 12"', ["Pizza de 12″"], True),
+    ('Pizza de 12"', ["Pizza de 12''"], True),
+    ("Mide 5'", ["Mide 5’"], True),
+    ("Mide 5'", ["Mide 5′"], True),
+    ("Combo 12", ['"Combo 12"'], True),
+    ("Combo 12", ['"Combo 12""'], False),
+    ("Combo 12", ["\"Combo 12''\""], False),
+    ("Combo 12", ["“Combo 12”"], True),
+    ("Combo 12", ["‘Combo 12’"], True),
+    ("Combo 12", ["\"Combo 12'"], False),
+    ("Domicilio", ["❌ Domicilio"], False),
+    ("❌ Domicilio", ["Domicilio"], False),
+    ("Domicilio", ["Domicilio ❌"], False),
+    ("Domicilio", ["🙅🏽‍♀️ Domicilio"], False),
+    ("Domicilio", ["Domicilio 😍"], True),
+    ("Domicilio", ["✅ Domicilio\n❌ Mascotas"], True),
+    ("❌ Gluten", ["❌ Gluten ❌ Lactosa"], True),
+    ("❌ Domicilio", ["❌ Domicilio 😍"], True),
+    *(("Fumar", [f"{sign} Fumar"], False) for sign in "❌✖✗✘❎🚫⛔🙅🔞📵🚭🚱🚳🚯"),
 ]
 
 
@@ -841,12 +892,15 @@ def test_a_sentence_is_printed_only_whole_in_one_text(
 
 
 @pytest.mark.parametrize(("sentence", "texts", "whole"), WHOLE)
-def test_the_exam_counts_printed_the_same(sentence: str, texts: list[str], whole: bool) -> None:
+def test_the_exam_counts_printed_the_same(
+    sentence: str, texts: list[str], whole: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = Path(__file__).parents[1] / "evals" / "capa_estilo" / "ideas.py"
     if not path.exists():
         pytest.skip("the exam's ideas are not on this branch yet")
     spec = importlib.util.spec_from_file_location("eval_capa_estilo_ideas", path)
     exam = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, exam)  # its dataclasses look themselves up
     spec.loader.exec_module(exam)
     assert exam.is_whole(sentence, texts) is whole
 
@@ -866,3 +920,136 @@ def test_the_words_that_an_order_asks_to_print_are_for_the_customer(
     units = units_of(["Escribe: con madera de mi pueblo"], "")
     reading = read_units(units, [[order]], [order])
     assert tuple(x for found in reading.unsaid(printed).values() for x in found) == quoted
+
+
+@pytest.mark.parametrize(("what", "one", "other"), ACCEPTED, ids=[row[0] for row in ACCEPTED])
+def test_each_accepted_way_of_writing_says_the_same(what: str, one: str, other: str) -> None:
+    for said, there in ((one, other), (other, one)):
+        assert says_whole(f"Es {said} hoy", [f"Hola. Es {there} hoy."]), (what, said, there)
+
+
+#: Addresses, phones, hours, ranges, prices, sizes and quantities; each «{}» takes a number.
+FACTS = (
+    "Calle {} # {}-{} local {}",
+    "Carrera {} #{} - {} piso {}",
+    "Llama al +57 {} {} {} {} am hoy",
+    "Llama al +598 {} {} {} {} veces",
+    "Llama al 0414-{}.{}.{} hoy",
+    "Abre {}:{}-{}:{} hoy",
+    "Abre {} a. m. - {} p. m. hoy",
+    "De {}.000-{}.000 pesos hoy",
+    "Tallas {}-{} {}-{} hoy",
+    "Vale $ {}.000 hoy",
+    "Vale Bs. {} hoy",
+    "Vale {} US$ {} hoy",
+    "Lleva {} kg $ {}.000 hoy",
+    "Lleva {} x {} con {} % menos hoy",
+    "Lleva {} Bs {} unidades",
+    "Lleva {} $ {} y {},{} kg hoy",
+    "Son {}/{} + {}* y -{} hoy",
+    "Mide {}° por {} x {} cm hoy",
+    "Talla ({}) = {} & {} @ {} hoy",
+    "Entre <{} y >{} ~{} g_{} hoy",
+    "Pizza de {}\" y {}' hoy",
+    "Combo \"{} + {}\" de {}'' hoy",
+    "❌ Domicilio a {} cuadras 🚭 desde las {}:{} hoy",
+    "Abre {}:{} 😊\nVale $ {}.000\nSon {} hoy",
+)
+_MARKS_AND_PICTURES = ('"', "'", "”", "’", "″", "′", "''", "❌", "🚫", "😊", "\n")
+_SIGNS = r"(?:us\$|\$|β)"
+
+
+def _without_quotes(text: str) -> str:
+    """Without the quotes of a quotation: those that are no measure of a figure."""
+    out, opened = "", set[str]()
+    for i, c in enumerate(text):
+        if c not in "\"'":
+            out += c
+            continue
+        before = text[:i].rstrip("\"'")[-1:]
+        rest = text[i + 1 :]
+        if c in opened and before.strip() and rest[:1] not in ('"', "'"):
+            opened.remove(c)
+        elif before.isdigit():
+            out += c
+        elif not before.isalnum() and rest.lstrip("\"'")[:1].strip():
+            opened.add(c)
+    return out
+
+
+def _as_accepted(text: str) -> str:
+    """A text written one way only, by the rows of `ACCEPTED`, told apart from the module."""
+    text = " ".join(text.lower().split())
+    text = _without_quotes(re.sub("[“”″]|''|′′", '"', re.sub("[‘’′]", "'", text)))
+    text = re.sub("[😊😍✅]", " ", text)
+    text = re.sub(r"\b([ap])\. ?m\b\.?", r"\1m", text)
+    text = re.sub(r"\bbs\b\.?|\bbs(?=\d)", "β", text)
+    text = re.sub(r"(?<!\d)[.,:;!?]|[.,:;!?](?!\d)", "", text)
+    text = re.sub(r"(?<=\d) (?=(?:kg|g|cm|am|pm|mil)\b|%)", "", text)
+    text = re.sub(r"(?<=\d) ?x ?(?=\d)", "x", text)
+    text = re.sub(r"(?<=[\dmg%°])( ?)-\1(?=(?:us\$|\$|β)?\d)", "-", text)
+    text = " ".join(text.split())
+    # a sign with no bare figure on its left goes with the one on its right, and the other way
+    text = re.sub(rf"(?<!\d )({_SIGNS}) (?=\d)", r"\1", text)
+    return re.sub(rf"(?<![\w.,$β-])(\d+(?:[.,]\d+)*) ?({_SIGNS})(?! ?\d)", r"\2\1", text)
+
+
+def _is_accepted(said: str, there: str) -> bool:
+    one, other = _as_accepted(said), _as_accepted(there)
+    added = (other[: m.start()] + other[m.end() :] for m in re.finditer(rf"{_SIGNS}(?=\d)", other))
+    return one == other or one in added
+
+
+def _changed(sentence: str, chance: random.Random) -> set[str]:
+    """The sentence with a character next to a figure deleted, moved or swapped, a dash for a
+    space, or a space between two figures moved."""
+    near = [
+        i
+        for i, c in enumerate(sentence)
+        if not c.isalnum() and c != " " and re.search(r"\d", sentence[max(i - 2, 0) : i + 3])
+    ]
+    out = set()
+    for at in near:
+        rest = sentence[:at] + sentence[at + 1 :]
+        out.add(rest)
+        out.add(sentence[:at] + " " + sentence[at + 1 :])
+        for _ in range(4):
+            to = chance.randrange(len(rest) + 1)
+            moved = chance.choice((sentence[at], f" {sentence[at]}", f"{sentence[at]} "))
+            out.add(rest[:to] + moved + rest[to:])
+        letters = list(sentence)
+        other = chance.choice(near)
+        letters[at], letters[other] = letters[other], letters[at]
+        out.add("".join(letters))
+    ends = [m.start() for m in re.finditer(r"(?<=\d)|(?=\d)", sentence)] + [len(sentence)]
+    for mark in _MARKS_AND_PICTURES:
+        for at in chance.sample(ends, min(3, len(ends))):
+            out.add(sentence[:at] + mark + sentence[at:])
+    for found in re.finditer(r"(?<=\d) (?=\d)|(?<=\d)-(?=\d)", sentence):
+        swapped = "-" if found[0] == " " else " "
+        out.add(sentence[: found.start()] + swapped + sentence[found.end() :])
+    for found in re.finditer(r"(?<=\d) (?=\d)", sentence):
+        joined = sentence[: found.start()] + sentence[found.end() :]
+        for to in (found.start() - 1, found.start() + 1):
+            out.add(joined[:to] + " " + joined[to:])
+    return {re.sub(r"[^\S\n]+", " ", other).strip() for other in out} - {sentence}
+
+
+def _changed_facts(seed: int) -> Iterator[tuple[str, str]]:
+    """Pairs of a sentence and a change of it, both ways."""
+    chance = random.Random(seed)
+    for template in FACTS:
+        numbers = (chance.randint(2, 999) for _ in range(template.count("{}")))
+        sentence = template.format(*numbers)
+        for other in sorted(_changed(sentence, chance)):
+            yield sentence, other
+            yield other, sentence
+
+
+def test_a_changed_fact_is_never_counted_as_printed() -> None:
+    wrong = [
+        (said, there)
+        for said, there in _changed_facts(1)
+        if says_whole(said, [there]) and not _is_accepted(said, there)
+    ]
+    assert not wrong

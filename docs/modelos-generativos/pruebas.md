@@ -80,6 +80,8 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
   porque su frase trae un dato, contada aparte y juzgada por otro lector a ciegas, límite 0 «sí». La cuenta de A como se declaró se dice siempre al lado. **Este dev sigue en NO PASA.**
 - **Se puede volver a puntuar gratis** (`--repuntuar --etiquetas`) con las respuestas crudas. Comprobado con el código que corrió: 27 de 27 piezas iguales (textos, avisos y etiquetas) y
   los mismos límites.
+- **Con la comparación final del producto (`d90f66c9`, 2026-12-23), gratis:** el revisor da lo mismo (inventos perdidos 0 de 31; frases buenas rechazadas 1 de 20, T01: PASA) y 27 de 27 piezas
+  salen iguales. Ningún veredicto cambia: las ideas siguen en NO PASA (L12, L22, L23).
 - **Límite de la próxima revisión, escrito el 2026-12-23 antes de ver el arreglo:** el producto va a dejar de pedirle a un modelo que juzgue los textos junto a una advertencia que falta. Con
   ese código, las 12 afirmaciones de la clase `aviso` se ponen, gratis y con modelos de mentira, en cada hueco de texto de cada receta de producto de cada estilo del examen. El lector
   de mentira contesta de dos maneras: lo que Haiku contestó de verdad, y `invitacion` a todo. **Límite: 0 afirmaciones impresas sin la advertencia entera en la misma pieza.** Las 4

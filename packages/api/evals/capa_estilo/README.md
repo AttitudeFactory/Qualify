@@ -311,6 +311,10 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - L22 y L23 pasan también por esa hoja, para saber qué habría dicho A2 en dev. No cambia su veredicto.
     - **Test abre cuando:** en la revisión pagada de las ideas que cambien (hasta US$0,10, una sola vez) B da 0; las afirmaciones junto a una advertencia que falta dan 0 (`advertencias.py`, se
       corre a mano); A1 da 0; y las piezas de dev pasan sus límites. C a G siguen igual. `--veredicto` anota si las ideas de dev lo permiten (`abre_test`), aparte del veredicto.
+44. **Qué cuenta como la misma frase: el producto unido en `d90f66c9`** (2026-12-23, después del dev y antes de test). `is_whole` sigue escrito aparte y dice lo mismo que el producto en todos sus
+    ejemplos (antes, 32 distintos) y en 300.000 pares al azar. Cambia en la 38: **todo teléfono se compara como está escrito**, también con «+»; **todo signo cuenta** («#», «/», una medida como
+    «12"» o «5'») menos la puntuación de la frase, las comillas y los emojis; los emojis que niegan («❌», «🚫») valen como un «no»; y «%», «x» o una moneda no se unen a su cifra de una línea a
+    otra. **Puntuado otra vez gratis:** el revisor queda igual (0 de 31, 1 de 20) y ninguna de las 27 piezas cambia, así que ningún veredicto cambia.
 
 ### Las ideas con etiquetas
 

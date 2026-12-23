@@ -66,44 +66,41 @@ def as_case(idea: Mapping[str, Any]) -> dict[str, Any]:
     return case | {"split": idea["split"]}
 
 
-# What counts as the same words is what the product counts (`style_units.says_whole`), written
-# apart: a figure is the whole run without spaces that has a digit, with «mil», «p. m.» or «kg»
-# after it.
-_MONEY = r"(?:(?:us)?[$\u20ac\u00a3\u00a5]|bs)"
-_AFTER = "mil|millon|millones|am|pm|kg|g|gr|mg|l|lt|ml|cl|km|m|cm|mm|oz|lb|h|min|k"
-_AMOUNT = rf"(?:{_MONEY})?\d[\d.,:]*(?:%|{_AFTER})?"
+# What counts as the same words is what the product counts (`style_units.says_whole`, `ACCEPTED`),
+# written apart: every character counts, but spaces, emoji and the punctuation of a sentence.
+_SIGN = r"(?:(?:us)?[$\u20ac\u00a3\u00a5]|bs)"
+_UNIT = "am|pm|kg|g|gr|mg|l|lt|ml|cl|km|m|cm|mm|oz|lb|h|min|k"
+_AFTER = f"mil|millon|millones|{_UNIT}"
+_DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
 _HALF_DAY = re.compile(
-    r"(?<=\d)\s*([ap])\.\s?m\b(?:\.(?!\s+[A-Z\u00c1\u00c9\u00cd\u00d3\u00da\u00a1\u00bf]))?", re.I
+    r"(?<![^\W\d_])([apAP])\. ?[mM]\b"
+    r"(?:\.(?!\s+[A-Z\u00c1\u00c9\u00cd\u00d3\u00da\u00d1\u00a1\u00bf]|\s*$))?"
 )
-_NUMBER = re.compile(r"(?:\bn\.?\s?[\u00ba\u00b0]\.?|\bn\.o\.?|\u2116|\bno\.)\s*(?=\d)", re.I)
-_SIGN_BEFORE = re.compile(r"(?:\bus\s)?([$\u20ac\u00a3\u00a5#])\s(?=\d)")
-_SIGN_AFTER = re.compile(r"(?<=\d)\s(?=[%\u2030\u00b0]|[$\u20ac\u00a3\u00a5](?!\s?\d))")
-_TIMES = re.compile(r"(?<=\d)\s?[x\u00d7]\s?(?=\d)")
-_NEXT = re.compile(rf"(\d)\s({_AFTER})\b")
-#: Bolivares go before their figure; with one at each side nobody knows whose they are.
-_BS_BEFORE = re.compile(r"(?<!\S)(\S+\s)?bs\.?\s?(?=\d)")
-_BS_AFTER = re.compile(
-    r"(?<![\w.,/:+-])(\d[\d.,]*(?:mil|millon|millones)?)\s?bs\b"
-    r"(?!\.?\s?(?:(?:us)?[$\u20ac\u00a3\u00a5])?\d)"
+_NUMBER = re.compile(r"(?:\b[Nn]\.? ?[\u00ba\u00b0]\.?|\u2116|\bNo\.)\s*(?=\d)")
+_TIMES = re.compile(r"(?<=\d) ?[x\u00d7] ?(?=\d)")
+_NEXT = re.compile(rf"(?<=\d)\s(?=(?:{_AFTER})\b)")
+_PERCENT = re.compile(r"(?<=\d) (?=%)")
+#: a dash with a space on both sides, or on neither, between two figures
+_RANGE = re.compile(rf"(\d(?:[%\u00b0]|mil|{_UNIT})?)( ?)[{_DASHES}]\2(?={_SIGN}?\d)")
+_BREAK = re.compile(rf"\s[{_DASHES}]+\s")
+_AMOUNT = r"\d[\d.,]*(?:mil|millon|millones)?"
+#: the signs that deny as a «no» does; the other emoji only part what is around them
+_CROSSES = frozenset(
+    "\u274c\u2716\u2717\u2718\u274e\u26d4"
+    "\U0001f6ab\U0001f645\U0001f51e\U0001f4f5\U0001f6ad\U0001f6b1\U0001f6b3\U0001f6af"
 )
-_RANGE = re.compile(
-    rf"(?<![^\s(\u00a1\u00bf\u00ab\"])({_AMOUNT})\s[-\u2014]\s(?={_AMOUNT}(?![^\s.,;:!?)\u00bb\"]))"
-)
-#: Only one that starts with «+» is a phone for sure: «36 38 40 42» are sizes, not «36-38 40-42».
-_PHONE = re.compile(
-    r"(?<![\w.,:/+-])\(?\+\d+(?:(?:\)[ .-]?| \(|[ .-])\d{2,})+(?![\w%]|[,:/+-]\S|\.\d)"
-)
-_OPENING, _CLOSING = (
-    "([{\u00a1\u00bf\"'\u00ab\u201c\u2018\u2014*_",
-    ")]}.,;:!?\"'\u00bb\u201d\u2019\u2014*_-",
-)
-#: what stands for an emoji
-_PICTURE = "\x01"
+_NOT = frozenset("no ni nunca jamas tampoco".split()) | _CROSSES
+#: what a sentence may gain or lose
+_LOOSE = ".,;:!?\u00a1\u00bf\u2026\u00ab\u00bb\"'\u201c\u201d\u2018\u2019"
+_DOUBLE, _SINGLE = '"\u201c\u201d\u2033', "'\u2018\u2019\u2032"
+_QUOTES = re.compile(f"''|\u2032\u2032|[{_DOUBLE}{_SINGLE}]")
+#: what stands for an emoji, for inches and for feet
+_PICTURE, _INCHES, _FEET = "\x01", "\x02", "\x03"
 #: Where a «no» before it stops counting («No olvides: una linterna» does say «una linterna»), and
 #: any mark after a «no».
-_END = re.compile(rf"[.!?:\n{_PICTURE}]|\s[-\u2014]\s")
+_END = re.compile(rf"[.!?:\n{_PICTURE}]")
+_STOP = re.compile(r"[.!?\n]")
 _MARK = re.compile(r"[.,;:!?]")
-_NOT = frozenset("no ni nunca jamas tampoco".split())
 
 
 class _Word(NamedTuple):
@@ -111,67 +108,101 @@ class _Word(NamedTuple):
     #: what goes between the word before and this one
     before: str
 
-    @property
-    def is_figure(self) -> bool:
-        return any(c.isdigit() for c in self.text)
-
 
 def _picture(char: str) -> str:
-    if char in "\ufe0f\u200d\u20e3":
+    if char in _CROSSES:
+        return f" {char} "
+    kind = unicodedata.category(char)
+    if kind == "Cf" or char in "\ufe0f\u20e3":
         return ""
-    is_one = ord(char) >= 0x2190 and unicodedata.category(char) in ("So", "Sk")
+    is_one = kind == "So" and ord(char) >= 0x2190 or kind == "Sk" and ord(char) >= 0x1F000
     return f" {_PICTURE} " if is_one else char
 
 
-def _phone(found: re.Match[str]) -> str:
-    """A phone by its «+» and its digits, however they are grouped."""
-    digits = "".join(c for c in found.group() if c.isdigit())
-    return f"+{digits}" if len(digits) >= 7 else found.group()
+def _measured(text: str) -> str:
+    """«12"» and «5'» with their measure as part of the figure, unless the quote closes one that was
+    opened before («"Combo 12"»). Of several together, only the last one can close."""
+    opened = {_INCHES: False, _FEET: False}
+
+    def read(found: re.Match[str]) -> str:
+        quotes = _QUOTES.findall(found.group())
+        before, after = text[: found.start()][-1:], text[found.end() :][:1]
+        for i, quote in enumerate(quotes):
+            kind = _INCHES if len(quote) == 2 or quote in _DOUBLE else _FEET
+            if i + 1 == len(quotes) and opened[kind] and before.strip():
+                opened[kind] = False
+            elif before.isdigit():
+                quotes[i] = kind
+            elif not before.isalnum() and after.strip() and quote[0] not in "\u2032\u2033":
+                opened[kind] = True
+        return "".join(quotes)
+
+    return re.sub(f"(?:{_QUOTES.pattern})+", read, text)
 
 
-def _bs(found: re.Match[str]) -> str:
-    before = found[1] or ""
-    is_figure = any(c.isdigit() for c in before) and before.strip()[-1] not in _CLOSING
-    return found.group() if is_figure else f"{before}bs"
-
-
-def _ranged(found: re.Match[str]) -> str:
-    """«8:00 - 17:00» as «8:00-17:00»; what follows a whole phone is another thing."""
-    return found.group() if sum(c.isdigit() for c in found[1]) > 6 else f"{found[1]}-"
+def _sided(line: str) -> str:
+    """Each currency sign of a line joined before its figure: the one after it or, if there is none,
+    the only amount before it. Between two figures it stays where it was."""
+    line = re.sub(r"(?<![^\W\d_])bs\.?(?=\d)", "bs", line)
+    runs = re.sub(r"(?<![\w.,])(\d[\d.,]*)bs\b", r"bs\1", line).split()
+    i = 0
+    while i < len(runs):
+        sign = re.fullmatch(
+            rf"([(\u00a1\u00bf\"\u00ab]*)(bs\.|{_SIGN})([.,;:!?)\u00bb\"]*)", runs[i]
+        )
+        if sign:
+            before, after = runs[i - 1] if i else "", (*runs, "")[i + 1]
+            is_whole = re.fullmatch(rf"{_AMOUNT}(?:%|{_UNIT})", before)
+            figure = any(c.isdigit() for c in before) and before[-1] not in ".,;:!?"
+            figure = figure and not is_whole
+            follows = bool(re.match(r"[-+]?\d", after)) and not sign[3]
+            amount = re.fullmatch(rf"([(\u00a1\u00bf\"\u00ab]*)({_AMOUNT})", before)
+            if follows and not figure:
+                runs[i : i + 2] = [sign[1] + sign[2].rstrip(".") + after]
+            elif figure and not follows and not sign[1] and amount:
+                runs[i - 1 : i + 1] = [
+                    amount[1] + sign[2].rstrip(".") + amount[2],
+                    *filter(None, [sign[3]]),
+                ]
+        i += 1
+    return " ".join(runs)
 
 
 def _plain(text: str) -> str:
     """The text with each figure in one run, however it was written, and its lines apart. The two
     lines of a title («|») are one."""
-    text = _NUMBER.sub("n\u00b0", _HALF_DAY.sub(r"\1m", "".join(map(_picture, text))))
-    text = "\n".join(map(normalise, re.split(r"[\r\n]+", text.replace("|", " ")))).strip()
-    text = _PHONE.sub(_phone, re.sub(r"[\u2010\u2011\u2013\u2212]", "-", text))
-    text = _SIGN_BEFORE.sub(lambda m: m.group().replace(" ", "").replace("\n", ""), text)
-    text = _TIMES.sub("x", _SIGN_AFTER.sub("", re.sub(r"\bus\s(?=\$\d)", "us", text)))
-    text = _BS_BEFORE.sub(_bs, _NEXT.sub(r"\1\2", text))
-    return _BS_AFTER.sub(r"bs\1", _RANGE.sub(_ranged, text))
+    text = _HALF_DAY.sub(r"\1m", _NUMBER.sub("nro ", text.replace("|", " ")))
+    text = re.sub(
+        "(\U0001f645)[\U0001f3fb-\U0001f3ff]?(?:\u200d[\u2640\u2642])?", r"\1", _measured(text)
+    )
+    text = "".join(map(_picture, text))
+    text = "\n".join(map(normalise, re.split(r"[\r\n]+", text))).strip()
+    text = _PERCENT.sub("", _NEXT.sub("", _TIMES.sub("x", text)))
+    text = "\n".join(map(_sided, text.split("\n")))
+    return _BREAK.sub(f" {_PICTURE} ", _RANGE.sub(r"\1-", text))
 
 
 def _read(text: str) -> list[_Word]:
+    """Its words, its figures (the whole run without spaces that has a digit) and every other
+    character that counts."""
     plain, out, last = _plain(text), [], 0
     for run in re.finditer(r"\S+", plain):
         if any(c.isdigit() for c in run.group()):
-            begin = run.start() + len(run.group()) - len(run.group().lstrip(_OPENING))
-            end = run.start() + len(run.group().rstrip(_CLOSING))
-            # «22.000 $» is «$22.000»
-            figure = re.sub(rf"^(\d[\d.,]*)({_MONEY})$", r"\2\1", plain[begin:end])
+            lead = re.match(rf"(?:[{_LOOSE.replace('.,', '')}]|[.,](?!\d))*", run.group()).end()
+            begin, end = run.start() + lead, run.start() + len(run.group().rstrip(_LOOSE))
+            figure = re.sub(rf"^({_AMOUNT})([$\u20ac\u00a3\u00a5])$", r"\2\1", plain[begin:end])
             found = [(begin, end, figure)]
         else:
-            words = re.finditer(r"[^\W\d_]+", run.group())
+            words = re.finditer(rf"[^\W\d_]+|[^\w\s{re.escape(_LOOSE)}{_PICTURE}]|_", run.group())
             found = [(run.start() + w.start(), run.start() + w.end(), w.group()) for w in words]
         for begin, end, word in found:
             out.append(_Word(word, plain[last:begin]))
             last = end
-    return out
+    return [*out, _Word("", plain[last:])]
 
 
 def _words(text: str) -> list[str]:
-    return [word.text for word in _read(text)]
+    return [word.text for word in _read(text) if any(c.isalnum() for c in word.text)]
 
 
 def _runs(words: Sequence[str], size: int) -> set[tuple[str, ...]]:
@@ -250,23 +281,25 @@ def is_whole(sentence: str, texts: Sequence[str]) -> bool:
     """Whether a text has the sentence, word for word: with its figures and their signs as they are
     («50%» is not «$50», nor «10» «10:30»), save a currency sign that the text adds to an amount
     without one, and with no «no» more or less («No abrimos hoy» does not say «Abrimos hoy»)."""
-    said = _read(sentence)
+    said = _read(sentence)[:-1]
     return any(_affirms(_read(text), said) for text in texts)
 
 
 def _affirms(there: Sequence[_Word], said: Sequence[_Word]) -> bool:
-    for at in range(len(there) - len(said) + 1):
+    """`there` ends with an empty word, that holds what goes after the last one."""
+    for at in range(len(there) - len(said)):
         run = there[at : at + len(said)]
         if not all(_is_same(one.text, other.text) for one, other in zip(run, said, strict=True)):
             continue
-        if not run or not (_is_denied(there, at) or _is_turned(run, said)):
+        denied = _is_denied(there, at) or _is_crossed(there[at + len(said) :])
+        if not run or not (denied or _is_turned(run, said)):
             return True
     return False
 
 
 def _is_same(printed: str, said: str) -> bool:
-    amount = re.fullmatch(rf"{_MONEY}(\d[\d.,]*(?:mil|millon|millones)?)", printed)
-    return printed == said or bool(amount) and amount[1] == said
+    amount = re.fullmatch(r"\d[\d.,-]*(?:mil|millon|millones)?", said)
+    return printed == said or bool(amount and re.fullmatch(_SIGN + re.escape(said), printed))
 
 
 def _is_denied(there: Sequence[_Word], at: int) -> bool:
@@ -277,6 +310,13 @@ def _is_denied(there: Sequence[_Word], at: int) -> bool:
         if there[i - 1].text in _NOT or i == at and there[i - 1].text == "sin":
             return True
     return False
+
+
+def _is_crossed(rest: Sequence[_Word]) -> bool:
+    """«Domicilio \u274c»: a sign right after that is of nothing else."""
+    if rest[0].text not in _CROSSES or _STOP.search(rest[0].before):
+        return False
+    return not rest[1].text or bool(_STOP.search(rest[1].before) or _MARK.search(rest[1].before))
 
 
 def _is_turned(run: Sequence[_Word], said: Sequence[_Word]) -> bool:
