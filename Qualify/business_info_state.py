@@ -32,6 +32,7 @@ from .business_info_provider import (
     save_address,
     save_hours,
     save_website,
+    sells_food_of,
 )
 from .catalog_vm import return_label_for, safe_return_path
 from .nav_url import back_url_script
@@ -337,7 +338,10 @@ class BusinessInfoState(rx.State):
                 payments = vm.stale_notice("lista de formas de pago", **asdict(stale.payment))
                 contact = vm.stale_notice("contacto", **asdict(stale.contact))
                 web = vm.stale_notice("página web", **asdict(stale.website))
-                menu = vm.stale_notice("menú", **asdict(stale.products))
+                if stale.products.total:  # named as the image titles it
+                    food = await asyncio.to_thread(sells_food_of, tenant_id)
+                    shown = "menú" if food else "lista de productos"
+                    menu = vm.stale_notice(shown, **asdict(stale.products))
             except Exception as exc:  # noqa: BLE001
                 logger.warning("outdated pieces not read: %s", type(exc).__name__)
         async with self:

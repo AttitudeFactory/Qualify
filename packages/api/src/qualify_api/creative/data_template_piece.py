@@ -328,7 +328,7 @@ def _menu(tenant_id: UUID, brand_id: UUID, categories: Sequence[str]) -> _Menu |
         for _, name, price, currency, section, _ in products
     )
     title = templates.TITLES[Template.MENU]
-    if not _sells_food(tenant_id, brand_id):
+    if not sells_food(tenant_id, brand_id):
         title = templates.PRODUCTS_TITLE
     ids = tuple(row[0] for row in products)
     described = tuple(row[5] for row in products)
@@ -336,7 +336,7 @@ def _menu(tenant_id: UUID, brand_id: UUID, categories: Sequence[str]) -> _Menu |
     return _Menu(dishes, ids, title, described, choice)
 
 
-def _sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
+def sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
     """By «Tu marca», as the app decides it elsewhere; in doubt, no."""
     try:
         connect = BrandKitStore().load_details(tenant_id=tenant_id, brand_id=brand_id).connect

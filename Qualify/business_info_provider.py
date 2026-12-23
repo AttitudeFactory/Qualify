@@ -17,6 +17,7 @@ from qualify_api.business_info import (
 )
 from qualify_api.business_info.stale import StalePieces, has_published_menu, stale_pieces
 from qualify_api.creative.brand_style_switch import brand_style_enabled
+from qualify_api.creative.data_template_piece import sells_food
 from qualify_api.tenancy.locale import read_business_locale
 from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
 from qualify_shared.db.session import tenant_session
@@ -82,6 +83,11 @@ def load_outdated(tenant_id: UUID) -> tuple[StalePieces, bool]:
     published."""
     brand_id = _brand(tenant_id)
     return stale_pieces(tenant_id, brand_id), has_published_menu(tenant_id, brand_id)
+
+
+def sells_food_of(tenant_id: UUID) -> bool:
+    """The rule that titles the menu: «Menú» or «Nuestros productos»."""
+    return sells_food(tenant_id, _brand(tenant_id))
 
 
 def save_hours(tenant_id: UUID, shifts: Sequence[Shift]) -> None:

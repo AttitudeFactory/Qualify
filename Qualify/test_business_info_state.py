@@ -72,6 +72,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> _Fake:
     monkeypatch.setattr(module, "save_website", fake.save_website)
     monkeypatch.setattr(module, "remove_website", fake.remove_website)
     monkeypatch.setattr(module, "load_outdated", lambda _t: (StalePieces(), False))
+    monkeypatch.setattr(module, "sells_food_of", lambda _t: True)
 
     async def tenant(_self: Any) -> UUID:
         return _T
@@ -632,3 +633,18 @@ async def test_the_toast_says_old_posts_show_the_old_website(
     events = await _run(BusinessInfoState.submit_website.fn(state))
     assert "/create/datos/contacto" in str(events[0])
     assert "con la anterior" in str(events[-1])
+
+
+@pytest.mark.parametrize(
+    ("food", "words"),
+    [(True, "tu menú anterior"), (False, "tu lista de productos anterior")],
+)
+async def test_the_old_data_notice_names_the_menu_as_the_image_does(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, food: bool, words: str
+) -> None:
+    stale = StalePieces(products=StaleCounts(pending=1))
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, False))
+    monkeypatch.setattr(module, "sells_food_of", lambda _t: food)
+    state = _new()
+    await _enter(state)
+    assert words in state.menu_stale.text
