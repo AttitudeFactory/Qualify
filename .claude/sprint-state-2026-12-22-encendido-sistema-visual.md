@@ -594,3 +594,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **15:48 · Pantallas `224b4ba7`, 5.ª revisión: todavía no**, por una sola cosa: un nombre de pago ya guardado con números no dejaba cambiar sus otros datos. Se corrige con otros tres detalles del mismo formulario en `a62755bde89d61696`. Lo demás, aprobado.
 
 **15:50 · PR 1083 fusionado** (Contacto): navegador SÍ (hoja `contacto`), código SÍ, UX SÍ; desplegando. En el navegador ahora: Menú y después horas.
+
+**15:56 · m-25397970, 2.ª revisión: NO** en `cb50d668`: un fallo que tumbaba la pieza en un caso raro (14 de 3.500 simuladas), nombres con un día («Café Domingo») y aperturas («Abrimos nuestra nueva sede el sábado») tomados por horarios. Las piezas sin límites salen idénticas. Corrige `a854e8631fe6e6fbb` con una lista cerrada de formas.
