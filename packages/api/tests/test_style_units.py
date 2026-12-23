@@ -85,7 +85,11 @@ def _drawn(result: Any) -> str:
         ("1. Lava\n2. Seca", ["Lava: Seca"]),
         ("Riega de noche\ny nunca de día", ["Riega de noche y nunca de día"]),
         ("Quiero que diga «Pan. Café.» en grande", ["Quiero que diga «Pan. Café.» en grande"]),
-        ("**Pan** <b>fresco</b> | hoy", ["Pan b fresco /b hoy"]),
+        ("**Pan** <b>fresco</b> | hoy", ["Pan fresco hoy"]),
+        ("Te esperamos <3\nVen <3!", ["Te esperamos: Ven!"]),
+        ("{Pan} -> fresco >", ["Pan - fresco"]),
+        # a measure keeps its sign: without it, it would say something else
+        ("Guárdalo a <5 °C. Pesa < 3 kg.", ["Guárdalo a <5 °C.", "Pesa < 3 kg."]),
         ("  \n ", []),
     ],
 )
@@ -328,12 +332,12 @@ def test_newer_data_has_no_labels_of_the_sentences_that_are_new() -> None:
     assert refilled(more, "idea", *kept) is None  # the new warning would be left out
     alone = {k: v for k, v in result.written.items() if k != "idea.text"}
     assert not still_stands(request, "idea", alone, result.phrases, result.labels)
-    # in a description, the new one proves nothing
+    # in a description, the new one proves nothing, and it may be a warning
     before = _request(product_description="Asiento ancho. Respaldo curvo.")
     result, _ = _run(before, _response(_hero(product__description="Respaldo curvo.")))
     kept = (result.written, result.phrases, data_behind(before), result.labels)
-    for now, stands in (("Respaldo curvo. Muy firme.", True), ("Con respaldo curvo.", False)):
-        again = refilled(_request(product_description=f"45 cm. {now}"), "product_hero", *kept)
+    for now, stands in (("Respaldo curvo.", True), ("Respaldo curvo. Muy firme.", False)):
+        again = refilled(_request(product_description=now, sector="sillas"), "product_hero", *kept)
         assert (again is not None) is stands, now
 
 
@@ -368,14 +372,20 @@ def test_a_warning_of_a_product_is_whole_or_is_not_mentioned(
         *(wrong if who == "reader" else right), other=wrong if who == "writer" else right
     )
     request = _request(product_description=described)
-    result, _ = _run(request, _response(_hero(product__description=wrote)), labels=labels)
-    assert result.recipe == "product_hero"
-    assert "description" not in result.content["product"], wrote
-    # what does not speak of it stays
+
+    def check(kwargs: dict[str, Any]) -> Any:
+        return _check(kwargs, (wrote, clean))
+
     clean = described.split(". ")[0] + "."
+    piece = _response(_hero(product__description=wrote))
+    result, _ = _run(request, piece, labels=labels, check=check)
+    assert result.recipe == "product_hero"
+    # what ours claimed is told by the owner's own words, with the warning
+    assert result.content["product"]["description"] == described, wrote
     labels = _both(*right)
-    result, _ = _run(request, _response(_hero(product__description=clean)), labels=labels)
-    assert result.content["product"]["description"] == clean
+    piece = _response(_hero(product__description=clean))
+    result, _ = _run(request, piece, labels=labels, check=check)
+    assert result.content["product"]["description"] == described
 
 
 # -- the cases for the paid run --------------------------------------------------------------

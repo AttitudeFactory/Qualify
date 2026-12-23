@@ -19,18 +19,24 @@ apart. So:
    that BOTH models gave for it.
 5. **A warning is never left out** of a piece about what the owner typed: with no room for it, or
    with no agreement on who it is for, today's design tells the idea.
+6. **A product's warning is not contradicted.** Its description does not have to be told, but a
+   text of ours that claims something about the product (`style_check.claims_something`, passed as
+   `claiming`) needs ALL the product's warnings whole beside it, in another text or in its own
+   when that is the owner's («Apta para celíacos. Puede contener trazas de gluten.»). No word says
+   whether the two are related, so nobody asks. With no room for them the text is not written.
+   What is no claim (an invitation, the kind of product) still needs the warning whose words it
+   uses: «Compártela con los niños», of «No apta para niños». So does the product's name, and all
+   of them when it denies something («Crema sin lácteos»): when they do not fit, today's design
+   draws the product.
 
 A unit that needs the one before («Si no, …») is one with it: it is enough that one model says so.
 Of an order to us, only the words that both models copied from it («diga que abrimos hoy») may be
 said, and they pass the proofs of any other text.
-
-The same labels protect the description of a product. There nothing has to be told, so what may not
-be printed is only never spoken of.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -41,9 +47,13 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     ADVICE,
     FOR_CUSTOMERS,
     FOR_US,
+    UNLABELLED,
     WARNING,
     Unit,
 )
+
+#: what a label says of a sentence that is, or may be, a warning
+_WARNS_OF = frozenset({WARNING, UNLABELLED["tipo"]})
 
 _ARTICLES = frozenset("el la los las un una unos unas mi mis tu tus su sus".split())
 #: what may join the words of a title without saying more
@@ -55,6 +65,11 @@ _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
     "it uses the words of an advice or a warning of the owner's: the program copies it whole when "
     "you mark it in `usa`, and any other text may only name its subject with its `palabras`"
+)
+WARNED = (
+    "the product has a warning that the piece does not have whole, and this text claims something "
+    "about the product or uses the words of the warning: write an invitation that claims nothing, "
+    "or mark the warning in `usa` and leave the text empty for it"
 )
 _ONLY_FOR_US = "it says something that the owner did not write for a customer to read"
 _NOT_WHOLE = "it says in part, or in other words, what the owner asks to say: write it as they do"
@@ -175,6 +190,11 @@ class Reading:
         """Whether a text is the owner's own, with an advice or a warning in it."""
         return any(self.groups[i].copied for i in self.copied_in(text))
 
+    def is_warning(self, text: str) -> bool:
+        """Whether a text is warnings of the owner's and nothing else."""
+        which = self.copied_in(text)
+        return bool(which) and all(self.groups[i].warns for i in which)
+
     def to_copy(self, texts: Iterable[str]) -> list[str]:
         """The advice that the piece uses and the warnings that the owner typed, in their order,
         and then the warnings alone, for a piece where all of it does not fit. Empty when the texts
@@ -192,12 +212,52 @@ class Reading:
         told = self._told(texts)
         return any(g.typed and g.warns and _same(g.text) not in told for g in self.groups)
 
+    @property
+    def warns_of_the_product(self) -> bool:
+        return any(g.warns and not g.typed for g in self.groups)
+
+    def warnings_beside(
+        self, texts: Iterable[str], piece: Iterable[str], claiming: Collection[str] = ()
+    ) -> tuple[int, ...]:
+        """The groups of the product's warnings that some texts need beside them: all of them
+        beside one that is `claiming`, and those whose words it uses beside any other. One that is
+        copied may need another («trazas de nuez», «trazas de soya»)."""
+        texts = list(texts)
+        told, said = self._told(piece), {w for text in texts for w in stated_words(text)}
+        every = any(text in claiming for text in texts)
+        out: set[int] = set()
+        while True:
+            more = {
+                i
+                for i, g in enumerate(self.groups)
+                if i not in out and g.warns and not g.typed and _same(g.text) not in told
+                if every or said & stated_words(g.text)
+            }
+            if not more:
+                return tuple(sorted(out))
+            out |= more
+            said |= {w for i in more for w in stated_words(self.groups[i].text)}
+
+    def copy_of(self, which: Iterable[int]) -> str | None:
+        """Some groups as the owner wrote them; None when a customer may not read one."""
+        groups = [self.groups[i] for i in sorted(set(which))]
+        if not all(g.readable for g in groups):
+            return None
+        return " ".join(dict.fromkeys(g.text for g in groups))
+
+    def described(self) -> str | None:
+        """The whole description of the product; None when a customer may not read some of it."""
+        return self.copy_of(i for i, g in enumerate(self.groups) if not g.typed)
+
     # -- our own texts
 
-    def problems(self, texts: Mapping[str, str], shown: str = "") -> dict[str, str]:
+    def problems(
+        self, texts: Mapping[str, str], shown: str = "", claiming: Collection[str] = ()
+    ) -> dict[str, str]:
         """Each text of a piece, by its slot, that uses words of what may not be said freely: why
         it cannot stay, or "" when it copies it or names it beside the copy. `shown`: what the
-        piece is about whatever the owner wrote («Nuestro horario»)."""
+        piece is about whatever the owner wrote («Nuestro horario»). `claiming`: the texts that say
+        something of the product."""
         told, out = self._told(texts.values()), {}
         free = self.known | stated_words(shown)
         for group in self.groups:
@@ -205,6 +265,12 @@ class Reading:
                 free |= stated_words(group.text)
         asked = [x for g in self.groups for x in g.says]
         for slot, text in texts.items():
+            # first of all: a warning's words are of nobody else, whoever has them too
+            every, said = text in claiming, stated_words(text)
+            warned = (g for g in self.groups if g.warns and _same(g.text) not in told)
+            if any(said & stated_words(g.text) or (every and not g.typed) for g in warned):
+                out[slot] = WARNED
+                continue
             if self.is_copy(text):
                 out[slot] = ""
                 continue
@@ -256,7 +322,12 @@ def read_units(
     if not units:
         return Reading(known=words)
     if reader is None or not writer or any(a is None or len(a) != len(units) for a in answers):
-        closed = (Group((u.text,), u.typed, False, True, False, False) for u in units)
+        # one that a model did label as a warning is one, and so may be any that nobody labelled
+        some = [a for a in answers if a is not None and len(a) == len(units)]
+        closed = []
+        for i, u in enumerate(units):
+            warns = not some or any(a[i]["tipo"] in _WARNS_OF for a in some)
+            closed.append(Group((u.text,), u.typed, False, True, warns, False))
         return Reading(tuple(closed), words, unread=True)
     # the same sentence written twice is one thing: the worst label of the two is of both
     same: dict[str, list[Mapping[str, Any]]] = {}
@@ -274,7 +345,7 @@ def read_units(
             typed=unit.typed,
             readable=kinds <= set(FOR_CUSTOMERS),
             copied=copied,
-            warns=WARNING in kinds,
+            warns=bool(kinds & _WARNS_OF),
             used=bool(writer[-1] and writer[-1][i].get("usa")),
             subject=subject & frozenset(_words(unit.text)) if copied else frozenset(),
             says=(asks[-1],) if kinds == {FOR_US} and all(a == asks[0] != "" for a in asks) else (),
@@ -301,4 +372,4 @@ def _together(first: Group, then: Group) -> Group:
     )
 
 
-__all__ = ["NOTHING", "UNREAD", "Group", "Reading", "read_units"]
+__all__ = ["NOTHING", "UNREAD", "WARNED", "Group", "Reading", "read_units"]

@@ -486,10 +486,10 @@ lo que sigue es *(nuestro)*.
   llamadas que la pieza ya hacía, y lo que cuestan sale del mismo medidor (test).
 - **El nombre del producto dice qué tiene:** es muy largo, lleva un símbolo, lleva algo que parece una
   dirección web, o no sirve como título («Envío gratis»). Ninguno se cuenta como falta de diseño.
-- **Dos motivos sin aviso todavía:** la advertencia del dueño no cabe entera en ninguna receta
-  (`warning_left_out`), o nada de lo que escribió es para un cliente (`nothing_to_tell`). Otra versión
-  terminaría igual, así que «inténtalo de nuevo» no sería cierto. Falta el texto de UX. Si los modelos
-  no pudieron etiquetar sus frases, sí se invita a intentarlo de nuevo.
+- **Dos motivos que son de las palabras del dueño:** la advertencia no cabe entera en ninguna receta
+  (`warning_left_out`), o nada de lo que escribió es para un cliente (`nothing_to_tell`). Cada uno tiene
+  su aviso y, como otra versión terminaría igual, ninguno invita a intentarlo de nuevo. Si los modelos no
+  pudieron etiquetar sus frases, sí se invita.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
   y el panel del Planificador lo dicen con un solo paso siguiente. Tienen frase propia los motivos
   que el dueño puede resolver (no hay diseño, el precio o los datos no caben, falta el logo, el
