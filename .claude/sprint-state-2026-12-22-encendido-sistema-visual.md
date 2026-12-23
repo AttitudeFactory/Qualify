@@ -539,3 +539,6 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **Pantallas de datos** `dd204f99`: tres correcciones hechas, segunda revisión en `a85517667c72fb9d1`. Ticket nuevo P1 para comprobar un patrón parecido en otras pantallas (detalle solo en Meegle).
 
 **Pantallas de datos, 2.ª revisión: todavía NO** en `dd204f99`: lo corregido resiste; faltan un mensaje en el paso 1, una carga que no terminaba si fallaba una lectura, el aviso de página web cambiada y no abrir el paso 2 sin respuestas. Corrige `a62755bde89d61696`; luego `a85517667c72fb9d1`. Ticket del patrón parecido: m-25397746.
+
+**14:15 · Despliegue de 1078 OK:** `97808958`, sitio 200, diez servicios sin errores, disco 53 %; ticket comentado (abierto solo por el examen final).
+**14:20 · En curso:** pantallas de datos `e922ca44`, tercera revisión (`a85517667c72fb9d1`); ensayo dev con el código de producción (`adc5ce35a3cf824e3`, tope US$0,45, la prueba final sigue cerrada); láminas con fotos reales (`a3bed3070da59cebf`, sin pagos); Menú (`a090cbfa4b1df3ee7`).
