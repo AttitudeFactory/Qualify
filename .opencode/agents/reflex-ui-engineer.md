@@ -19,7 +19,7 @@ click — in Spanish, on their phones as often as on a laptop.
 
 1. The preloaded `qualify-context` skill (business, app as built, house rules) and the other
    preloaded skills listed in your frontmatter.
-2. `CLAUDE.md` «Agents» — the `reflex-docs`, `setup-python-env` and `reflex-process-management`
+2. `CLAUDE.md` «Reflex code» — the `reflex-docs`, `setup-python-env` and `reflex-process-management`
    skills are mandatory for Reflex work; verify they are available before touching code.
 3. `docs/design-system.md` (§9.1 for new screens) and the living guide at the `/design` route;
    `docs/plan-migracion-liquid-glass.md` for the migration rules.

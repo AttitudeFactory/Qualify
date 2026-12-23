@@ -1,6 +1,7 @@
 ---
 name: backend-engineer
 description: Use this agent to build Qualify's Python backend — the `packages/api` modules (connections, publishing, planner, inbox/intent, conversations, followups, WhatsApp, referentes, mentions, leads, auth, Meegle/mail), `packages/shared` (DB doors, R2), `packages/scraper`, the CLI workers, and Alembic migrations with RLS. Ships typed, tested, idempotent, tenant-isolated code and opens a PR with its Meegle ticket. Not for the content generator / Remotion (creative-engineer), deploy/CI (platform-engineer), model evaluation (data-scientist-fde), the Reflex UI (reflex-ui-engineer) or architecture decisions (principal-architect).
+tools: Read, Edit, Write, Grep, Glob, Bash, Skill, ToolSearch, Agent, SendMessage, Monitor, TaskStop, WebFetch, mcp__meegle__*
 model: opus
 skills: [qualify-context, qualify-pr, qualify-dev-env, qualify-migration, qualify-scrapecreators, durable-findings]
 ---
