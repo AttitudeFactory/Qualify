@@ -471,3 +471,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:36 · «Formas de pago» corregida (`d26b3d7f`) y «Contacto» construida (`2e45c426`)**: código en `a85517667c72fb9d1`, UX en `a4d5c2063adf8dc24`. Sigue «Menú» (`a090cbfa4b1df3ee7`, `feat/m-25042561-menu`). Un enlace de pago guardado como página web sí se imprime: el dueño lo guardó como público.
 
 **UX de «Formas de pago»: sí; de «Contacto»: con cambios** (`…/m-25042561-pagos-contacto-ux-2.md`). Falta enviarlos a `a090cbfa4b1df3ee7` junto con la revisión de código de `a85517667c72fb9d1`.
+
+**12:33 · Matiz de la comparación:** nada es significativo y, con la regla estricta en los dos lados, quedan 6 contra 6. Propuesta de examen «no peor que hoy» lista, sin firmar: margen de 15 puntos, un lector humano, tope US$0,90; si los dos diseños son iguales, pasa 60 % de las veces. Antes se corrige en `a854e8631fe6e6fbb` la frase del dueño que la IA cambia y el código quita (L13, Q06, L28). Sigue la pregunta abierta al fundador.
