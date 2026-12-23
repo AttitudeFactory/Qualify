@@ -1361,3 +1361,62 @@ def test_a_quantity_or_a_note_drops_the_confirmation(node: str, said: str) -> No
     )
     context = step(BIANKI_DEMO_MENU, state, Inbound.text(said)).state.context
     assert context != state.context and CTX_ORDER_CONFIRMED not in context
+
+
+_TAP = "Cambiaste tu pedido. Para enviarlo, toca «Ver mi pedido» y confírmalo otra vez."
+_AGAIN = "Cambiaste tu pedido. Confírmalo otra vez para enviarlo."
+
+
+def _confirmed_at(node: str) -> ThreadMenuState:
+    state = _at_address()
+    context = {**state.context, CTX_LAST_ADDED: "p1"}
+    return dataclasses.replace(state, node_id=node, context=context)
+
+
+def _said(result) -> str:
+    return "\n".join(getattr(a, "body", "") for a in result.actions)
+
+
+@pytest.mark.parametrize(
+    ("node", "inbound", "notice"),
+    [
+        ("agregado", Inbound.text("3"), _TAP),  # a quantity
+        ("agregado", Inbound.text("sin cebolla"), _TAP),  # a note
+        ("resumen", Inbound.text("sin cebolla"), _AGAIN),
+    ],
+)
+def test_a_changed_confirmed_cart_says_so_once(node: str, inbound: Inbound, notice: str) -> None:
+    first = step(BIANKI_DEMO_MENU, _confirmed_at(node), inbound)
+    assert first.actions[0].body.startswith(f"{notice}\n\n")
+    assert _said(first).count("Cambiaste tu pedido") == 1
+    again = step(BIANKI_DEMO_MENU, first.state, Inbound.text("sin salsa"))
+    assert "Cambiaste tu pedido" not in _said(again)
+
+
+async def test_a_product_added_after_confirming_says_so_once() -> None:
+    h = Handler(())
+    h.at_address()
+    await _say(h, _text("menú", "wamid.menu"), _reply("prod:p1", "wamid.add"))
+    await _say(h, _reply("prod:p1", "wamid.again"))
+    bodies = json.dumps([r["payload"] for r in h.repo.outbox], ensure_ascii=False)
+    assert bodies.count(_TAP) == 1
+
+
+@pytest.mark.parametrize(
+    ("node", "inbound"),
+    [
+        ("resumen", Inbound.button_reply("cancel")),
+        ("agregado", Inbound.text("2")),  # the quantity it already had
+    ],
+)
+def test_no_notice_without_a_changed_cart(node: str, inbound: Inbound) -> None:
+    result = step(BIANKI_DEMO_MENU, _confirmed_at(node), inbound)
+    assert "Cambiaste tu pedido" not in _said(result)
+
+
+def test_no_notice_for_a_cart_never_confirmed() -> None:
+    state = _confirmed_at("agregado")
+    del state.context[CTX_ORDER_CONFIRMED]
+    result = step(BIANKI_DEMO_MENU, state, Inbound.text("3"))
+    assert result.state.context[CTX_ORDER][0]["qty"] == 3
+    assert "Cambiaste tu pedido" not in _said(result)

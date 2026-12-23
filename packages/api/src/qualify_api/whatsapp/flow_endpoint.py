@@ -107,7 +107,9 @@ NOT_SENT: Final = (
 #: Before the form is sent the bot reads the chat, so these name words every menu takes
 #: as a request for a person (`phrases.PERSON_PHRASES`), not just «escríbenos».
 _ASK_FOR_A_PERSON: Final = "escribe «hablar con una persona» en el chat."
-FORM_CLOSED: Final = f"Este formulario ya no está disponible. En su lugar, {_ASK_FOR_A_PERSON}"
+FORM_CLOSED: Final = (
+    f"Este formulario ya no está disponible. Para hacer tu pedido, {_ASK_FOR_A_PERSON}"
+)
 _NO_PRODUCTS: Final = (
     f"Por ahora no hay productos disponibles. Cierra el formulario y {_ASK_FOR_A_PERSON}"
 )
@@ -317,8 +319,8 @@ def _product_screen(products: Sequence[OfferedProduct], error: str | None = None
     message = CHOOSE_PRODUCT
     if len(offered) < len(products):
         message = (
-            f"Te mostramos {len(offered)} de {len(products)} productos. "
-            f"Si no ves el tuyo, cierra el formulario y {_ASK_FOR_A_PERSON}"
+            f"Elige un producto. Te mostramos {len(offered)} de {len(products)}: "
+            f"si no ves el tuyo, cierra el formulario y {_ASK_FOR_A_PERSON}"
         )
     options = [{"id": p.id, "title": _title(p)} | _description(p) for p in offered]
     return _screen(SCREEN_PRODUCT, {"mensaje": message, "productos": options}, error)

@@ -418,7 +418,7 @@ def test_more_products_than_a_dropdown_holds(
     )
     data = endpoint.ask({"action": "INIT", "flow_token": token})["data"]
     assert len(data["productos"]) == 200
-    assert data["mensaje"].startswith("Te mostramos 200 de 230 productos.")
+    assert data["mensaje"].startswith("Elige un producto. Te mostramos 200 de 230:")
     assert data["mensaje"].endswith("escribe «hablar con una persona» en el chat.")
     assert data["productos"][0]["title"] == "Combo famili… — $ 1.234.567,50"
     assert len(data["productos"][0]["title"]) == 30
