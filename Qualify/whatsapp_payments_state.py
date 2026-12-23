@@ -32,6 +32,8 @@ from uuid import UUID
 import reflex as rx
 
 from .auth_state import AuthState
+from .business_info_state import BusinessInfoState
+from .creative_provider import default_brand_id
 from .tenant import tenant_uuid
 from .ui.steps import settle_step
 from .whatsapp_chats_state import PhotoTooLarge, discard_photo, stage_photo
@@ -112,10 +114,17 @@ def _read(path: str) -> bytes:
     return Path(path).read_bytes()
 
 
+#: m-25017300: the panel on «Datos de tu negocio» — the session business's methods, read
+#: without a WhatsApp number. Also what `loaded_for` holds there.
+BUSINESS_SCOPE = "negocio"
+
+
 class WhatsAppPaymentsState(rx.State):
     """The list, its writes and the add/edit flow."""
 
     loaded_for: str = ""
+    #: The panel on screen is «Datos de tu negocio»'s, not a WhatsApp number's.
+    business: bool = False
     loading: bool = False
     error: str = ""
     no_brand: bool = False
@@ -224,7 +233,8 @@ class WhatsAppPaymentsState(rx.State):
             auth = await self.get_state(AuthState)
             wa = await self.get_state(WhatsAppState)
             session_tenant_id = auth.session_tenant_id
-            connection_id = wa.selected_connection_id
+            business = self.business
+            connection_id = BUSINESS_SCOPE if business else wa.selected_connection_id
             cached = self._brand_id if self.loaded_for == connection_id else ""
         tenant_id = tenant_uuid(session_tenant_id) if session_tenant_id else None
         if tenant_id is None or not connection_id:
@@ -233,6 +243,8 @@ class WhatsAppPaymentsState(rx.State):
             return None
         if cached:
             brand_id: UUID | None = UUID(cached)
+        elif business:
+            brand_id = await asyncio.to_thread(default_brand_id, tenant_id)
         else:
             brand_id = await asyncio.to_thread(brand_for_number, tenant_id, UUID(connection_id))
         if brand_id is None:
@@ -265,6 +277,7 @@ class WhatsAppPaymentsState(rx.State):
             except Exception:  # noqa: BLE001 — no router outside a request (tests)
                 params = {}
             self.return_to = chat_return_path(params)
+            self.business = False
             wa = await self.get_state(WhatsAppState)
             connection_id = wa.selected_connection_id
             if not connection_id or (
@@ -279,8 +292,26 @@ class WhatsAppPaymentsState(rx.State):
             self.loaded_for = ""
         await self._load(connection_id)
 
+    @rx.event(background=True)
+    async def ensure_business_loaded(self) -> None:
+        """The panel mounted on «Datos de tu negocio»: read the list once."""
+        async with self:
+            self.business = True
+            self.return_to = ""
+            if self.loaded_for == BUSINESS_SCOPE and not self.error and not self.load_error:
+                return
+            self.loading = True
+            self.error = ""
+            self.no_brand = False
+            self.load_error = ""
+            self._brand_id = ""
+            self.loaded_for = ""
+        await self._load(BUSINESS_SCOPE)
+
     async def _on_number(self, connection_id: str) -> bool:
         """Whether `connection_id` is still the number on screen (call inside `async with self`)."""
+        if connection_id == BUSINESS_SCOPE or self.business:
+            return self.business and connection_id == BUSINESS_SCOPE
         wa = await self.get_state(WhatsAppState)
         return wa.selected_connection_id == connection_id
 
@@ -874,6 +905,9 @@ class WhatsAppPaymentsState(rx.State):
             self._reset_form()
             name = form["name"]
             back = self.return_to
+            with_number = True
+            if self.business:
+                with_number = (await self.get_state(BusinessInfoState)).has_whatsapp
         yield WhatsAppPaymentsState.reload
         # arrived from a chat (m-24971198): the toast offers the way back to it
         extra = (
@@ -884,7 +918,9 @@ class WhatsAppPaymentsState(rx.State):
         if not_offered:
             yield rx.toast.info(not_offered, duration=_UNDO_MS, **extra)
         else:
-            yield rx.toast.success(saved_text(name, active), duration=_UNDO_MS, **extra)
+            yield rx.toast.success(
+                saved_text(name, active, with_number=with_number), duration=_UNDO_MS, **extra
+            )
 
     @rx.event
     def back_to_chat(self) -> rx.event.EventSpec | None:

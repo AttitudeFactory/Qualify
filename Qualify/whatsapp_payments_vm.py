@@ -226,8 +226,11 @@ def moved_text(name: str, position: int, total: int) -> str:
     return f"Listo: «{name}» va en el lugar {position}."
 
 
-def saved_text(name: str, active: bool) -> str:
+def saved_text(name: str, active: bool, *, with_number: bool = True) -> str:
+    """`with_number` False: there is no WhatsApp yet, so no client can choose it."""
     if active:
+        if not with_number:
+            return f"Listo: tus imágenes nuevas muestran «{name}»."
         return f"Listo: tus clientes ya pueden elegir «{name}»."
     return "Guardada. Enciéndela cuando quieras."
 
