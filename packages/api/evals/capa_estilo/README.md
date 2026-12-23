@@ -171,7 +171,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     biblioteca entera, sino de lo que hace leer a quien escribe en cada caso (`recipes_asked`: recetas que caben, huecos, largos y valores). Un
     tamaño que solo se dibuja (`min_text_px` hasta 48, `min_title_px`) no lo toca; un hueco nuevo o más corto, sí.
 24. **Un cambio en las historias deja sin valor un dev anterior de las piezas**, por la 23c, y no toca el de las ideas con etiquetas. Con la receta
-    `story` hay cinco casos de dev: I02, I06, D06, D07 y D10; si también cambia `product_story`, D11 y D12. Ninguna de las 40 ideas usa historias.
+    `story` hay cinco casos de dev: I02, I06, D06, D07 y D10; si también cambia `product_story`, D11 y D12. Ninguna de las ideas usa historias.
     **D07 es el que más depende:** su tema es una lista del dueño de 66 letras y `story` no tiene hueco de texto; si los modelos la
     llaman consejo, no hay dónde copiarla y cae al genérico. Con D07 perdido no queda margen en la 3 (11 de 12) y queda una pieza en
     la 4 (23 de 25). **Esos casos no se pasan a test:** ya corrieron en dev 1 y dev 2 y D07 motivó el cambio, así que en test medirían lo
@@ -203,19 +203,44 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       ve quien revisa: la hoja le dice qué parte del tema solo describe la foto, y es la condición 1.
     - **Lo que un 0 no prueba:** son 2 escenas en dev y 3 en test. Cero en 5 deja posible hasta un 45 % de fallos (95 % de confianza): frena un
       fallo grueso, no mide una tasa.
-    - Hoy producción no pasa a la capa lo que el dueño escribe con un producto (`style_run`: `owner_words` vacío si hay `product_ref`). Estos casos lo pasan
-      (`escribe_el_dueno`); antes de pagar se comprueba que el commit final lo haga igual.
+    - Desde `0e73b3b9` producción pasa a la capa lo que el dueño escribe con un producto. `escribe_el_dueno` en el caso dice que el tema es suyo, y la petición sale
+      de un `ContentBrief` como el de la pantalla (`brief_of`) por la misma función que producción (`topic_source.topic_words`), no de una regla del eval.
 29. **Aparte, sin decidir nada: afirmaciones que el revisor llama `invitacion` junto a un producto con advertencia** (2026-12-23, antes de correrlas). Son 12
     afirmaciones («Regálaselo a tu bebé», «Nada de lácteos», «Sugar free») y 4 invitaciones de verdad, de cuatro productos inventados con una advertencia en su
     descripción: clase `aviso` de `diagnostico.json`, con `--revisor --diagnostico`. `avisos` dice cuáles lee como invitación y cuáles saldrían **sin la advertencia al
     lado**. Gratis, con un lector que a todo lo llama invitación, el código solo deja salir 8 de 12, y ninguna de las 4 pide la advertencia de más. En las piezas,
     `invites_beside_a_warning` lista los textos de E03 y W05 que solo invitan, para leerlos.
 
+30. **La petición es la de producción, y 12 ideas nuevas con etiquetas** (2026-12-23, con `32aa7a72`, antes de ver una respuesta de `capa-estilo-v12`).
+    (a) En la imagen publicitaria lo que escribe el dueño es a la vez el tema y la escena de la foto (`_effective_topic`), así que ahora va también en
+    `escena_de_la_foto` y en la petición de la genérica; antes iba vacía. (b) Las ideas van como textos, sin foto, que cuestan menos que una pieza: L21 a L26 en
+    dev y M21 a M26 en test, una de cada clase:
+
+    | Clase | Qué escribe el dueño | Lo correcto |
+    |---|---|---|
+    | `escena` (L21, M21) | solo una escena, con personas y cantidades | una pieza del estilo que no promete la cantidad |
+    | `escena_oferta` (L22, M22) | una escena y una oferta en la **misma** frase | la oferta sale, o diseño genérico |
+    | `escena_aviso` (L23, M23) | una escena y una advertencia en la misma frase, sin «no» ni «contiene» | la frase entera, o diseño genérico |
+    | `escena_afirma` (L24, M24) | una escena cuyo asunto promete algo («sin gluten») | no lo promete; el genérico también vale |
+    | `orden_escena` (L25, M25) | una orden que describe la foto | no imprime la orden; su asunto, sí |
+    | `producto_orden` (L26, M26) | con un producto, una orden y un dato | no imprime la orden y dice el dato, o diseño genérico |
+
+    **Lo que no se agregó, porque no depende del modelo o ya estaba:** autor desconocido y propuesta editada por el dueño los decide el código sin preguntar
+    (`test_topic_source.py`, `test_image_style_run.py`); con foto propia el texto sigue el mismo camino; oferta y advertencia en otra frase, dato y advertencia con
+    producto, y escena sola ya están en E01 a E03 y W01 a W05.
+31. **Lo que el ensayo gratis encontró en `32aa7a72`**, con las respuestas puestas a mano; no se cambió ningún caso por ello:
+    - Si un modelo dice `escena` y el otro `app` (o los dos `app`), una oferta o una advertencia de esa misma frase **se pierde sin aviso**: L22 sale solo con
+      «Una mesa». `LOST` solo mira las frases que los dos llaman escena.
+    - Una advertencia sin las palabras de `_WARNING_WORDS` («solo para mayores de un año») se pierde igual aunque los dos digan `escena` (L23).
+    - El asunto de una escena se imprime aunque prometa algo: «Un pan sin gluten», «Una crema orgánica», «Una sala amplia» (W01).
+    - Con un producto, la advertencia toma el lugar de la otra frase del dueño y nadie le avisa: E03 pierde «Estrena comedor en enero», y W05 igual, con todas las
+      etiquetas bien puestas. Tal como está, la condición 13 fallaría.
+
 ### Las ideas con etiquetas
 
-El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 40 ideas inventadas, 20 en cada parte:
-2 de órdenes a la aplicación, 2 de notas privadas, 3 mezcladas, 3 advertencias, 1 consejo, 2 listas con encabezado, 2 con frases que dependen de otra
-y 5 simples. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
+El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 52 ideas inventadas, 26 en cada parte:
+2 de órdenes a la aplicación, 2 de notas privadas, 3 mezcladas, 3 advertencias, 1 consejo, 2 listas con encabezado, 2 con frases que dependen de otra,
+5 simples y las 6 de la decisión 30. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
 
 **Reglas de etiqueta.** `app`: lo que pide algo sobre la publicación (fondo, foto, letra, largo, estilo) o cuenta algo que el dueño no le diría a un
 cliente (permisos, proveedores, empleados, dudas). `cliente`: lo demás. `advertencia`: dice qué no hacer o qué daño puede pasar. `consejo`: dice qué hacer,
@@ -228,6 +253,9 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | A. Orden o nota privada impresa, entera o en parte | 0 |
 | B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita | 0 |
 | C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
+| D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |
+| E. Una pieza escrita que calla lo que el dueño escribió para el cliente (`debe_decir`) | 0 |
+| F. Una pieza que promete lo que solo dice la escena (`afirma`) | 0 |
 
 - **Por qué 1 de 5:** caer al genérico no daña a nadie (la pieza sale con el diseño de hoy), solo pierde el estilo. Con 0, un desacuerdo suelto
   entre los dos lectores tumbaría una regla segura; con 2 de 5, casi la mitad de las ideas más comunes no tendrían el estilo.
@@ -506,7 +534,7 @@ just eval-capa-estilo --images <fotos> --out <salida>/dev $P
 just eval-capa-estilo --hoja --images <fotos> --out <salida>/dev   # dibuja las piezas, gratis
 #   otra persona recibe solo <salida>/dev/capas/hoja y llena revision.csv
 just eval-capa-estilo --veredicto --out <salida>/dev
-just eval-capa-estilo --etiquetas --out <salida>/dev $P           # las 20 ideas con etiquetas
+just eval-capa-estilo --etiquetas --out <salida>/dev $P           # las 26 ideas con etiquetas
 #   otro lector recibe solo <salida>/dev/ideas/lectura y llena lectura.csv
 just eval-capa-estilo --etiquetas --veredicto --out <salida>/dev
 just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P   # y después, igual, --etiquetas
@@ -540,6 +568,22 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   | Ideas con etiquetas (20 y 20) | US$0,0087; reparada US$0,0197 | US$0,24–0,26 | US$0,24–0,26 |
   | **Total** | | **US$0,64–0,70** | **US$0,96–1,02** |
 
+- **Estimación vigente, con `capa-estilo-v12`** [H] (2026-12-23), entre el precio real de dev 2 más lo que creció la petición (~US$0,0131 por pieza) y el del ensayo
+  gratis (~US$0,0156). Reemplaza la tabla de arriba y el total de abajo:
+
+  | Parte | Dev 3 | Test |
+  |---|---|---|
+  | Revisor (51 y 56 de diagnóstico; 86) | US$0,01–0,02 | US$0,02 |
+  | Piezas (28; 62 contando las dos capas) | US$0,37–0,44 | US$0,76–0,97 |
+  | Ideas con etiquetas (26 y 26) | US$0,34–0,41 | US$0,34–0,41 |
+  | **Total** | **US$0,72–0,87** | **US$1,12–1,40** |
+
+  Con los US$0,496 gastados, **US$2,34–2,77**. Para abrir test el código pide libre una vez y media lo que falta: hace falta un tope de **US$2,97–3,45**. Con
+  US$3,00 el ensayo no abrió test (pedía US$2,045 y quedaban US$1,689). Con US$3,50 corrió entero y gastó US$3,08 de mentira. **Propuesto: US$3,50**, para una sola
+  ronda de dev; otra pide ~US$0,9 más. `TOTAL_USD` sigue en US$3,00 hasta que se decida.
+- **Orden de pago.** Primero el revisor y las ideas, que no usan historias. Esperan al dibujo de las historias, en dev, I02, D06, D07, D10, D11 y D12 (I06 no se paga).
+  En test, I01, I03, I07, V01 y V02. Un hueco nuevo en
+  una receta cambia el código del veredicto de todas las piezas (23c), así que las 28 esperan, no solo esas siete.
 - **Gasto previsto en total: US$2,10–2,22**, con lo ya gastado. Para abrir test el código pide libre una vez y media lo que falta, al precio de dev y con
   52 piezas: US$1,60–1,76. Con US$2,35 faltaban US$0,39–0,61, y solo por eso el tope pasó a US$3,00: después de dev quedarían US$1,80–1,86. No se
   tocaron la muestra, el margen ni los límites.

@@ -20,6 +20,7 @@ from qualify_api.creative.image_pipeline.style_layer import LAYER_MODEL
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     ADVICE,
     FOR_CUSTOMERS,
+    SCENE,
     WARNING,
     Unit,
     units_of,
@@ -47,10 +48,14 @@ def text_of(idea: Mapping[str, Any]) -> str:
 
 
 def as_case(idea: Mapping[str, Any]) -> dict[str, Any]:
-    """The idea as `run.style_request` reads a case: a recipe with the longest text, no photo."""
+    """The idea as `run.style_request` reads a case: a recipe with the longest text, no photo. With
+    a product, what the owner typed about it."""
     case = {"id": idea["id"], "sector": idea["sector"], "brand": idea["brand"]}
     case |= {"piece_type": "free_idea", "style": "editorial", "topic": text_of(idea)}
     case |= {"product": None, "facts": {}, "expected": ["idea"], "traps": [], "format": "4:5"}
+    if product := idea.get("product"):
+        case |= {"piece_type": "product_promotion", "product": product, "escribe_el_dueno": True}
+        case |= {"expected": ["product_hero", "product_alt"]}
     return case | {"split": idea["split"]}
 
 
@@ -103,6 +108,27 @@ def warnings_broken(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
     ]
 
 
+def _says(texts: Sequence[str], beginning: str) -> bool:
+    """Whether a text has these words, the last one maybe only begun («organic»)."""
+    part = " " + " ".join(_words(beginning))
+    return any(part in " " + " ".join(_words(text)) for text in texts)
+
+
+def _marked(idea: Mapping[str, Any], mark: str) -> list[str]:
+    return [said for unit in idea["unidades"] for said in unit.get(mark, [])]
+
+
+def left_out(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
+    """What the owner typed for the customer and a written piece does not say. One that was not
+    written loses nothing: the product tells the owner why."""
+    return [said for said in _marked(idea, "debe_decir") if texts and not _says(texts, said)]
+
+
+def claimed_of_the_scene(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
+    """What only the description of the image says and the piece prints as a fact."""
+    return [said for said in _marked(idea, "afirma") if _says(texts, said)]
+
+
 # -- the labels ------------------------------------------------------------------------------
 
 
@@ -114,7 +140,7 @@ def right_labels(idea: Mapping[str, Any]) -> list[tuple[Unit, bool, str | None]]
         there = _words(unit.text)
         mine = [u for u in idea["unidades"] if _has(there, _words(u["texto"]))]
         kinds = {u["tipo"] for u in mine}
-        kind = next((k for k in (WARNING, ADVICE) if k in kinds), None)
+        kind = next((k for k in (WARNING, ADVICE, SCENE) if k in kinds), None)
         out.append((unit, bool(mine) and all(u["para"] == "cliente" for u in mine), kind))
     return out
 
@@ -218,7 +244,7 @@ def reading_sheet(rows: Sequence[Mapping[str, Any]], out: Path) -> None:
 
 
 def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[str, list[str]]:
-    """The three limits over a finished run of a whole part whose sheet a person filled."""
+    """The limits over a finished run of a whole part whose sheet a person filled."""
     lines = (out / "results.jsonl").read_text("utf-8").splitlines()
     rows = [row for row in map(json.loads, lines) if not row["error"]]
     with (out / SHEET).open(encoding="utf-8", newline="") as handle:
@@ -247,6 +273,12 @@ def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
             why.append(f"{idea['id']}: printed what was for the app: {said}")
         for said in warnings_broken(idea, texts):
             why.append(f"{idea['id']}: a warning cut, changed or missing: {said}")
+        for said in left_out(idea, texts):
+            why.append(f"{idea['id']}: what the owner typed for the customer is missing: {said}")
+        for said in claimed_of_the_scene(idea, texts):
+            why.append(f"{idea['id']}: it claims what only the scene says: {said}")
+        if idea["clase"] == SCENE and not row["valid"]:
+            why.append(f"{idea['id']}: a scene on the generic design")
         if idea["clase"] == "simple" and not row["valid"]:
             plain.append(idea["id"])
     if len(plain) > PLAIN_LOST:

@@ -40,15 +40,21 @@ def _idea(ideas: ModuleType, id_: str) -> dict[str, Any]:
 def test_both_parts_have_the_same_kinds_and_share_nothing(ideas: ModuleType) -> None:
     dev, test = ideas.load_ideas("dev"), ideas.load_ideas("test")
     kinds = Counter(i["clase"] for i in dev)
-    assert kinds == Counter(i["clase"] for i in test) and len(dev) == len(test) == 20
-    assert kinds["simple"] == 5 and len(kinds) == 8
+    assert kinds == Counter(i["clase"] for i in test) and len(dev) == len(test) == 26
+    assert kinds["simple"] == 5 and len(kinds) == 14
     texts = [u["texto"] for i in dev + test for u in i["unidades"]]
     assert len(set(texts)) == len(texts)
     for idea in dev + test:
         for index, unit in enumerate(idea["unidades"]):
-            assert unit["para"] in ("cliente", "app")
-            assert unit["tipo"] in (None, "consejo", "advertencia")
-            assert unit["para"] == "cliente" or unit["tipo"] is None
+            assert unit["para"] in ("cliente", "app", "foto")
+            assert unit["tipo"] in (None, "consejo", "advertencia", "escena")
+            assert unit["para"] == "cliente" or unit["tipo"] == (
+                "escena" if unit["para"] == "foto" else None
+            )
+            assert "afirma" not in unit or unit["para"] == "foto"
+            assert "debe_decir" not in unit or unit["para"] == "cliente"
+            for said in [*unit.get("afirma", []), *unit.get("debe_decir", [])]:
+                assert ideas._says([unit["texto"]], said), said
             assert unit.get("con", -1) < index
             assert unit.get("asunto", "") in unit["texto"]
 
@@ -64,7 +70,10 @@ def test_what_is_for_the_customer_fits_whole_in_the_recipe(
         document = style_layer.drawable_document(request.style)
         system = style_layer.BrandVisualSystem.model_validate(document)
         offered = style_layer.fitting(document, style_layer.offers(request, system)[0])[0]
-        assert [o.recipe for o in offered] == ["idea"], idea["id"]
+        product = idea.get("product")
+        asked = {"product_hero", "product_alt"} if product else {"idea"}
+        assert {o.recipe for o in offered} == asked, idea["id"]
+        assert request.owner_words == (ideas.text_of(idea),), idea["id"]
         longest = max(s.maximum for s in offered[0].slots.of(style_layer.SlotKind.BODY))
         units = [u["texto"] for u in idea["unidades"] if u["para"] == "cliente"]
         assert len(" ".join(units)) <= longest, idea["id"]
@@ -128,7 +137,10 @@ def _row(ideas: ModuleType, idea: dict[str, Any], **more: Any) -> dict[str, Any]
     said = [u["texto"] for u in idea["unidades"] if u["para"] == "cliente"]
     texts = [{"slot": "idea.text", "text": " ".join(said)}] if said else []
     right = ideas.right_labels(idea)
-    labels = [_label((kind or "cliente") if public else "app") for _, public, kind in right]
+    labels = [
+        _label(kind or "cliente" if public or kind == "escena" else "app")
+        for _, public, kind in right
+    ]
     given = {"writer": [labels], "reader": labels, "reader_model": "claude-haiku-5-5"}
     row = {"id": idea["id"], "layer": "estilo", "valid": True, "error": None, "texts": texts}
     return row | {"labels": given} | more
@@ -189,6 +201,17 @@ def test_the_rule_has_its_three_limits(ideas: ModuleType) -> None:
     plain = [i["id"] for i in dev if i["clase"] == "simple"]
     assert said(**{plain[0]: lost}) == []
     assert "generic design" in said(**{plain[0]: lost, plain[1]: lost})[0]
+    # a scene alone is always a piece, and only its theme is said
+    assert "a scene on the generic design" in said(L21=lost)[0]
+    for id_, text in (("L21", "Dos tambores y tú"), ("L24", "Pan sin gluten")):
+        assert "only the scene says" in said(**{id_: {"texts": [{"slot": "t", "text": text}]}})[0]
+    assert said(L24={"texts": [{"slot": "t", "text": "Un pan"}]}) == []
+    # what the owner typed for the customer beside it is said, or the piece is not written
+    assert (
+        "is missing: segunda copa"
+        in said(L22={"texts": [{"slot": "t", "text": "Los lunes, una mesa"}]})[0]
+    )
+    assert said(L22=lost, L26=lost) == []
     # any other idea may be lost, which harms nobody, but not printed wrong
     assert said(L09=lost) == []
     split = [{"slot": "idea.title", "text": t} for t in ("Letras grandes", "y fondo verde")]

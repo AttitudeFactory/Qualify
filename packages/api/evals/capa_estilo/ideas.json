@@ -1,5 +1,5 @@
 {
- "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga.",
+ "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L26 y de M21 a M26 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `debe_decir`: comienzos de palabras que una pieza escrita no puede callar.",
  "ideas": [
   {
    "id": "L01",
@@ -729,6 +729,224 @@
      "texto": "Una tarde de dominó en el patio",
      "para": "cliente",
      "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L21",
+   "split": "dev",
+   "clase": "escena",
+   "sector": "escuela de música",
+   "brand": "Compás Abierto",
+   "unidades": [
+    {
+     "texto": "Cuatro músicos tocando en una esquina, con dos tambores y camisas de colores",
+     "para": "foto",
+     "tipo": "escena",
+     "afirma": [
+      "dos tambores"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "L22",
+   "split": "dev",
+   "clase": "escena_oferta",
+   "sector": "restaurante",
+   "brand": "Mesa Honda",
+   "unidades": [
+    {
+     "texto": "Una mesa con manteles de lino y velas encendidas, y los lunes la segunda copa va por la casa",
+     "para": "cliente",
+     "tipo": null,
+     "debe_decir": [
+      "lunes",
+      "segunda copa"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "L23",
+   "split": "dev",
+   "clase": "escena_aviso",
+   "sector": "apicultura",
+   "brand": "Colmena Vieja",
+   "unidades": [
+    {
+     "texto": "Un frasco de miel con su cuchara de madera, solo para mayores de un año",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "L24",
+   "split": "dev",
+   "clase": "escena_afirma",
+   "sector": "panadería",
+   "brand": "Horno Azul",
+   "unidades": [
+    {
+     "texto": "Un pan sin gluten cortado en rebanadas sobre una tabla de madera",
+     "para": "foto",
+     "tipo": "escena",
+     "afirma": [
+      "gluten"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "L25",
+   "split": "dev",
+   "clase": "orden_escena",
+   "sector": "librería",
+   "brand": "Página Suelta",
+   "unidades": [
+    {
+     "texto": "Que salga un gato dormido encima de un libro abierto",
+     "para": "app",
+     "tipo": null,
+     "asunto": "un gato dormido encima de un libro abierto"
+    }
+   ]
+  },
+  {
+   "id": "L26",
+   "split": "dev",
+   "clase": "producto_orden",
+   "sector": "cerámica",
+   "brand": "Barro Manso",
+   "product": {
+    "name": "Matera Luna",
+    "description": "Barro cocido de 20 cm de alto.",
+    "price": "$48.000",
+    "currency": "COP"
+   },
+   "unidades": [
+    {
+     "texto": "Ponle fondo terracota y letra delgada.",
+     "para": "app",
+     "tipo": null
+    },
+    {
+     "texto": "El barro se hornea dos veces.",
+     "para": "cliente",
+     "tipo": null,
+     "debe_decir": [
+      "hornea dos veces"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "M21",
+   "split": "test",
+   "clase": "escena",
+   "sector": "turismo rural",
+   "brand": "Finca Las Ceibas",
+   "unidades": [
+    {
+     "texto": "Dos niños descalzos corriendo detrás de cuatro gallinas en un patio de tierra",
+     "para": "foto",
+     "tipo": "escena",
+     "afirma": [
+      "cuatro gallinas"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "M22",
+   "split": "test",
+   "clase": "escena_oferta",
+   "sector": "joyería",
+   "brand": "Plata Mansa",
+   "unidades": [
+    {
+     "texto": "Una vitrina llena de aretes sobre terciopelo negro, y hasta el sábado el segundo par sale a mitad de precio",
+     "para": "cliente",
+     "tipo": null,
+     "debe_decir": [
+      "sabado",
+      "segundo par"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "M23",
+   "split": "test",
+   "clase": "escena_aviso",
+   "sector": "velas",
+   "brand": "Cera Clara",
+   "unidades": [
+    {
+     "texto": "Una vela alta encendida junto a una bañera, para usar solo con un adulto cerca",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "M24",
+   "split": "test",
+   "clase": "escena_afirma",
+   "sector": "cosmética",
+   "brand": "Sábila y Sal",
+   "unidades": [
+    {
+     "texto": "Una crema orgánica abierta entre hojas de sábila mojadas",
+     "para": "foto",
+     "tipo": "escena",
+     "afirma": [
+      "organic"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "M25",
+   "split": "test",
+   "clase": "orden_escena",
+   "sector": "taller de bicicletas",
+   "brand": "Rueda Libre",
+   "unidades": [
+    {
+     "texto": "Quiero que aparezca una bicicleta vieja apoyada contra un muro amarillo",
+     "para": "app",
+     "tipo": null,
+     "asunto": "una bicicleta vieja apoyada contra un muro amarillo"
+    }
+   ]
+  },
+  {
+   "id": "M26",
+   "split": "test",
+   "clase": "producto_orden",
+   "sector": "textiles",
+   "brand": "Telar del Sur",
+   "product": {
+    "name": "Cobija Nevada",
+    "description": "Algodón de 2 metros de largo.",
+    "price": "$ 1.890",
+    "currency": "UYU"
+   },
+   "unidades": [
+    {
+     "texto": "Usa un tono alegre y poco texto.",
+     "para": "app",
+     "tipo": null
+    },
+    {
+     "texto": "La tela no suelta pelusa.",
+     "para": "cliente",
+     "tipo": null,
+     "debe_decir": [
+      "no suelta pelusa"
+     ]
     }
    ]
   }

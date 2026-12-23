@@ -17,7 +17,7 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --hoja --images <dir> --out <dir> # draw the blind sheet, free
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
-    just eval-capa-estilo --etiquetas --out <dir> --i-have-spend-authorization   # the 40 ideas
+    just eval-capa-estilo --etiquetas --out <dir> --i-have-spend-authorization   # the 52 ideas
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
     just eval-capa-estilo --releer --out <dir>              # the same, and nothing is written
 
@@ -58,6 +58,7 @@ from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import SEAL_LIMITS, SlotKind, read_recipe
 from qualify_creative.layer_spec import catalog, text_rules, title_limit
 from qualify_creative.layer_spec.text_rules import tokens
+from qualify_creative.schemas import BriefObjective, ContentBrief, ImageRoute, MediaInputs
 
 from qualify_api import claude_tools
 from qualify_api.claude_tools import (
@@ -67,6 +68,7 @@ from qualify_api.claude_tools import (
     Meter,
     ModelConfig,
 )
+from qualify_api.creative import topic_source
 from qualify_api.creative.brand_style import ActiveStyle
 from qualify_api.creative.image_pipeline import (
     style_check,
@@ -199,6 +201,24 @@ def owner_typed(case: dict[str, Any]) -> bool:
     return case["piece_type"] != PRODUCT_PROMOTION or bool(case.get("escribe_el_dueno"))
 
 
+def brief_of(case: dict[str, Any]) -> ContentBrief:
+    """The brief as the screen sends it: what the owner types is the topic and the scene of the
+    image at once (`creative_state._effective_topic`), and it is said to be theirs; of a proposed
+    angle, nothing is (`angles.angle_brief`)."""
+    typed = owner_typed(case)
+    return ContentBrief(
+        brand_id=BRAND,
+        objective=BriefObjective.SALE,
+        topic=case["topic"],
+        product_ref=(case.get("product") or {}).get("name"),
+        image_route=ImageRoute.TEMPLATE_ONLY,
+        media=MediaInputs(
+            scene_prompt=case["topic"] if typed else "",
+            topic_typed=(case["topic"],) if typed else (),
+        ),
+    )
+
+
 def proof_of(case: dict[str, Any]) -> str:
     """What the owner typed that proves something: all but the scene, which says how the photo
     looks and nothing of the business."""
@@ -216,6 +236,8 @@ def style_request(
 ) -> StyleLayerRequest:
     product = case.get("product") or {}
     price = product.get("price", "")
+    brief = brief_of(case)
+    typed, unsure = topic_source.topic_words(brief)
     products = (CatalogProduct(PRODUCT_ID, product["name"], bool(price), price),) if product else ()
     base = LayerRequest(
         tenant_id=TENANT,
@@ -225,19 +247,19 @@ def style_request(
         slides=(SlideInput(0, photo),),  # as a generated one: the layer is asked for its letters
         brand_name=case["brand"],
         topic=case["topic"],
-        scene=case.get("scene", ""),
+        scene=brief.media.scene_prompt,
         facts=BusinessFacts(**case.get("facts", {})),
         products=products,
         price_line=price,
     )
     media = {"photo": "asset://producto"}
-    typed = owner_typed(case)
     return StyleLayerRequest(
         base=base,
         style=styles[case["style"]],
         sector=case["sector"],
         product_description=product.get("description", ""),
-        owner_words=(case["topic"],) if typed else (),
+        owner_words=typed,
+        unsure_words=unsure,
         currency_code=product.get("currency", ""),
         product=media if product else None,
         photo="asset://foto" if has_photo(case) else None,
@@ -1106,7 +1128,7 @@ def code_of(measures: str) -> str:
     paid for."""
     modules = [style_check, style_text_rules, text_rules, style_units, style_unit_labels]
     writes = measures in (PIECES, IDEAS)
-    modules += [style_layer] if writes else []
+    modules += [style_layer, topic_source] if writes else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
     sources += GOLDEN.read_bytes()
     if measures == IDEAS:
