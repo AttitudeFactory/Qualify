@@ -94,7 +94,8 @@ module by module, the signed decisions and the house rules.
 - **Subagents** (`.claude/agents/`, each preloads its `qualify-*` skills): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
-  research, mockups, and the mandatory local suggestions-only review before opening any PR).
+  research, mockups, and the mandatory local suggestions-only review before opening any PR
+  that is not documentation-only, see `qualify-docs-pr`).
   Ownership map: `docs/equipo-agentes.md`.
 - **Squads** are skills the founder triggers: `/qualify-team-dev`, `/qualify-team-po`,
   `/qualify-team-research`. Agent teams (experimental) are off.
@@ -111,6 +112,7 @@ module by module, the signed decisions and the house rules.
 | `qualify-context` | Any work or question about the product, clients, status |
 | `qualify-lead` | Delegating, coordinating subagents, status briefs |
 | `qualify-pr` | Opening a PR, CI failures, `.github/` |
+| `qualify-docs-pr` | A PR that changes only `docs/` or the root `README.md` |
 | `qualify-dev-env` | `just` recipes, tests, venv/uv traps, running workers locally |
 | `qualify-migration` | Any Alembic revision (RLS, numbering, reversibility) |
 | `qualify-copy-es` | Any text a client reads |
