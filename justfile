@@ -231,6 +231,12 @@ whatsapp-smoke *args:
 wa-flow-create *args:
     uv run --no-sync python -m qualify_api.whatsapp.flows_cli {{args}}
 
+# m-25389304: how each number's menu stands before moving it to the order form. Read-only,
+# no Meta call. Without --tenant it lists every business with a WhatsApp number.
+#   just wa-menu-report [--tenant <uuid>]...
+wa-menu-report *args:
+    uv run --no-sync python -m qualify_api.whatsapp.menus.report {{args}}
+
 # E-0 (m-25379650): live probe of the Flows data endpoint, TEST WABA only. `upload-key` and
 # `key-status` call real Meta and need --confirm. Guide: docs/guia-prueba-viva-flows-endpoint.md
 #   just wa-flow-probe keygen | serve [--delay 12] | upload-key ... | key-status ...
