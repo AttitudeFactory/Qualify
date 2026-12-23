@@ -285,3 +285,22 @@ def test_a_long_price_without_a_description_keeps_the_whole_width() -> None:
         (price,) = (b for b in blocks for i in b.get("items") or [] if i["type"] == "price")
         where[amount] = price["box"][2]
     assert where == {"9.999.999": 0.375, LONGEST: 0.88, "45.000": 0.88}
+
+
+@pytest.mark.parametrize("name", ["full_photo", "half_photo", "framed_photo"])
+def test_a_story_makes_room_for_a_tip_only_when_there_is_one(name: str) -> None:
+    """m-25042550: the owner's tip is copied whole; a story without one stays as it was."""
+    for version in (1, 2):
+        assert "story.text" not in json.dumps([v.recipe for v in load_library(version).variants])
+    recipe = next(v.recipe for v in load_library(3).variants if v.id == f"story.{name}")
+    (stack,) = [b for b in recipe["blocks"] if b.get("items")]
+    slots = [item["slot"] for item in stack["items"]]
+    assert slots[slots.index("story.title") + 1] == "story.text"
+    said = {"title": "Riego", "place": "@vivero"}
+
+    def box(story: dict[str, str]) -> list[float]:
+        (placed,) = [b for b in _placed(recipe["blocks"], {"story": story}) if b.get("items")]
+        return placed["box"]
+
+    assert box(said) == stack["box"]
+    assert box({**said, "text": "Riega por la mañana."}) == stack["no_price_box"] != stack["box"]

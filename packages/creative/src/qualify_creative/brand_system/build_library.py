@@ -885,6 +885,10 @@ _NOTE = _i("note", slot="idea.note", size=32, max_chars=30)
 #: Focal point of a photo taller than its frame: heads and tall products are near its top.
 _KEEP_TOP = [0.5, 0.2]
 
+#: The owner's tip, whole: up to 120 characters. A story has no price, so ``no_price_box`` is the
+#: box of a stack with a tip: without one, the story is laid out as if there was no place for it.
+_TIP = _i("body", slot="story.text", size=40, space_before=16)
+
 _V3_CHOSEN: list[dict] = [
     _variant(
         "product_hero.center",
@@ -1079,9 +1083,11 @@ _V3_CHOSEN: list[dict] = [
                 6,
                 align="left",
                 valign="center",
+                no_price_box=[0.07, 0.252, 0.86, 0.247],
                 items=[
                     _i("tag", slot="story.kicker", size=36),
                     _i("headline", slot="story.title", size=112, space_before=12),
+                    _TIP,
                     _i(
                         "flag",
                         slot="story.hours",
@@ -1110,9 +1116,11 @@ _V3_CHOSEN: list[dict] = [
                 6,
                 align="center",
                 valign="center",
+                no_price_box=[0.08, 0.252, 0.84, 0.25],
                 items=[
                     _i("tag", slot="story.kicker", size=36),
                     _i("headline", slot="story.title", size=116, space_before=12),
+                    _TIP,
                     _i(
                         "flag",
                         slot="story.hours",
@@ -1137,9 +1145,11 @@ _V3_CHOSEN: list[dict] = [
                 6,
                 align="center",
                 valign="center",
+                no_price_box=[0.08, 0.24, 0.84, 0.255],
                 items=[
                     _i("tag", slot="story.kicker", size=36),
                     _i("headline", slot="story.title", size=112, space_before=12),
+                    _TIP,
                     _i(
                         "flag",
                         slot="story.hours",

@@ -382,6 +382,31 @@ for (const face of wideFaces)
       expect(cuts.length === 0, `${variant.id}: ${values.length} texts whole in a ${shape} of ${face[0]}`, cuts);
     }
 
+// the owner's tip of an idea is copied whole into a story, in the narrowest and the widest faces;
+// a story without one is laid out as if there was no room for it
+const tips = [
+  'Riega el helecho en la mañana, con la tierra fresca, y deja que el agua escurra antes de moverlo',
+  'Riega el helecho por la mañana, con la tierra todavía fresca, y deja que el agua escurra bien antes de volver a la mesa.',
+];
+for (const variant of layouts.filter((v) => v.piece === 'story'))
+  for (const [family, weight] of [[null], ['Barlow Condensed', 500], ['Poppins', 500], ['Nunito', 700], ...wideFaces]) {
+    if (!mine()) continue;
+    const system = withRecipe(variant.piece, variant.recipe, (s) => {
+      if (family) for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+    });
+    const wrong = [];
+    for (const text of tips)
+      for (const extra of [{hours: null, place: null}, {hours: null}]) {
+        const {report} = await draw(system, variant.piece, {...content, story: {...content.story, title: 'Riego|sin apuro', ...extra, text}});
+        const why = refused(report, variant, false);
+        const body = report.layout.texts.find((t) => t.item === 'body');
+        const low = report.layout.texts.filter((t) => t.contrast !== null && t.contrast < (t.item === 'headline' ? limits.title_contrast : limits.text_contrast));
+        if (low.length) why.push(...low.map((t) => `${t.item}: contrast ${t.contrast}`));
+        if (why.length || !body || !wasRead(report.layout, 'text')) wrong.push({long: text.length, extra, why, scale: report.smallest_text_scale, body});
+      }
+    expect(wrong.length === 0, `${variant.id}: a tip of ${tips.map((t) => t.length).join(' and of ')} characters, whole in ${family ?? 'its faces'}`, wrong);
+  }
+
 // a cut-out is seen whole in every recipe with a window, whatever its shape and that of its frame,
 // and a ribbon of one phrase goes from edge to edge
 const cutouts = {

@@ -279,6 +279,9 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
      ocupar lo que sus textos dejan libre** (`fill`), salvo cuando la pieza lleva sello.
    - **El fondo no ensucia los textos:** no se dibuja la luz del centro cuando se vería como una mancha
      (`clean_ground`), ni los puntos detrás de un texto (`quiet_dots`).
+   - **Las tres historias tienen sitio para el consejo del dueño, entero** (`story.text`, hasta 120
+     caracteres, m-25042550). La caja que le hace sitio (`no_price_box`) solo se usa cuando hay consejo:
+     una historia sin él se ve igual que antes.
    - Estas últimas reglas cambiaron la v3 **antes de su primer uso**: el interruptor estaba apagado y
      ningún estilo se había guardado con ella. Desde el primero que se guarde, no se toca.
    - Una pieza de producto solo recibe recetas que muestran el producto, y ninguna receta de dos

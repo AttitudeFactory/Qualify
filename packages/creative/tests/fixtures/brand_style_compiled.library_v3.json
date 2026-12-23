@@ -720,6 +720,12 @@
       "z": 6,
       "align": "left",
       "valign": "center",
+      "no_price_box": [
+       0.07,
+       0.252,
+       0.86,
+       0.247
+      ],
       "items": [
        {
         "type": "tag",
@@ -731,6 +737,12 @@
         "slot": "story.title",
         "size": 112,
         "space_before": 12
+       },
+       {
+        "type": "body",
+        "slot": "story.text",
+        "size": 40,
+        "space_before": 16
        },
        {
         "type": "flag",
