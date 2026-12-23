@@ -137,6 +137,8 @@ class PartsStore:
         self.repo = repo
         self.videos: dict[UUID, cap.AiPartVideo] = {}
         self.reads = 0
+        #: m-25389771: parts the provider was already asked for
+        self.asked: set[UUID] = set()
         #: m-25129407: when each part's row was last written (its failure, for the wait)
         self.changed: dict[UUID, datetime] = {}
         #: files of OLDER versions of a part (the active one is in `videos`)
@@ -163,6 +165,8 @@ class PartsStore:
                     changed_at=self.changed.get(draft_id),
                     mode=brief.media.part.mode,
                     failure_detail=draft.failure_detail,
+                    own_video=brief.media.part.extend_own is not None,
+                    asked=draft_id in self.asked,
                 )
             )
         return tuple(sorted(rows, key=lambda row: row.slot))

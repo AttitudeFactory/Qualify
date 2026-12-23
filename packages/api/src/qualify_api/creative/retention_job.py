@@ -177,6 +177,7 @@ def daily_chore(tenant_ids: Iterable[UUID] | None) -> Callable[[], object]:
             logger.exception("piece purge failed; the reel windows purge still runs")
         run_reel_windows_purge(scope, execute=execute_from_env())
         run_chat_outbound_purge(scope, execute=execute_from_env())
+        run_copy_orphans_purge(scope)
         return reports
 
     return run
@@ -207,6 +208,20 @@ def run_chat_outbound_purge(tenant_ids: Iterable[UUID] | None, *, execute: bool)
         logger.exception("chat outbound purge failed")
 
 
+def run_copy_orphans_purge(tenant_ids: Iterable[UUID] | None) -> None:
+    """m-25389671: copies that never became a piece (`creative.copy_orphans`), on the
+    piece purge's scope. Its own switch plus this one. Never raises."""
+    try:
+        from qualify_api.creative.copy_orphans import (  # noqa: PLC0415
+            execute_from_env as copies_execute,
+        )
+        from qualify_api.creative.copy_orphans import run_copy_orphans  # noqa: PLC0415
+
+        run_copy_orphans(tenant_ids, execute=copies_execute())
+    except Exception:
+        logger.exception("copy orphans purge failed")
+
+
 __all__ = [
     "EXECUTE_ENV",
     "PURGE_EVERY_SECONDS",
@@ -214,6 +229,7 @@ __all__ = [
     "execute_from_env",
     "production_gate",
     "run_chat_outbound_purge",
+    "run_copy_orphans_purge",
     "run_pending_purge",
     "run_piece_purge",
     "run_reel_windows_purge",

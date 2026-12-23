@@ -20592,6 +20592,16 @@ class CreativeState(StyleGate, rx.State):
                 self.draft_history_word = word
                 self.draft_history_help = help_text
 
+    async def _waits_for_parts(self, polling_id: str) -> bool:
+        """m-25026640: the piece is a Clip whose AI parts the screen lists. It may wait days
+        for its owner's choice, so its taking long is not a time-out."""
+        if self.draft is None or self.draft.kind != "clip":
+            return False
+        from .clip_parts_wait_state import ClipPartsWaitState  # noqa: PLC0415 — imports us
+
+        waits = await self.get_state(ClipPartsWaitState)
+        return bool(getattr(waits, "shown", False)) and waits.draft_id == polling_id
+
     @rx.event(background=True)
     async def poll_draft(self) -> AsyncIterator[rx.event.EventSpec]:
         """Poll while DRAFTING. Backs off 1s → 2s → 4s, caps at 5s, gives up at 5 min
@@ -20624,7 +20634,9 @@ class CreativeState(StyleGate, rx.State):
                     started = time.monotonic()
                 if elapsed >= _POLL_BUDGET_SECONDS and not queued:
                     async with self:
-                        if self._poll_on_screen(polling_id):
+                        if self._poll_on_screen(polling_id) and not await self._waits_for_parts(
+                            polling_id
+                        ):
                             self.poll_timed_out = True
                             self.detail_error = _POLL_TIMEOUT
                     return

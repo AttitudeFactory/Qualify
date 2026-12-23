@@ -2925,6 +2925,16 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   opacity: 0.85;
 }
 
+/* m-25026640: the AI parts a Clip waits for — long labels wrap at 375 px, 44 px targets. */
+.q-clip-parts .rt-Button { height: auto; min-height: 44px; white-space: normal; }
+.q-clip-parts__mode.q-choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+}
+
 /* m-25367033: «Recortar partes» on a made Clip's detail — 44 px targets, rows that wrap at 375 px. */
 .q-made-trim .rt-Button { min-height: 44px; }
 .q-made-trim .q-tl-panel__row { flex-wrap: wrap; }
