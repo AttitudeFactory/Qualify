@@ -509,3 +509,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **13:20 · PR 1076 en `f05571b4`**: «Escribe:» y «Pon:» ya no se recortan. Última mirada en `a21cb2ccb993c4e21`; CI corriendo; texto del PR al día con el navegador. Si dice sí y CI verde: comentario en m-25042550, comprobaciones y `just merge 1076`.
 
 **13:32 · PR 1076 APROBADO** en `f05571b4` (código sin hallazgos, UX sí, navegador sí en `72b4859f`); solo falta CI. **Piezas sin estilo** en `df2e3510`: segunda revisión en `a21cb2ccb993c4e21`, navegador en `a9244efe25626b40e`, tres textos de UX en `a854e8631fe6e6fbb`. Tickets nuevos P2: m-25397734 (condición con «no» sin aviso) y m-25397735 («QUIERO» en mayúsculas). Disco del Mac 4,2 GB: midiendo.
+
+**13:34 · Disco del Mac:** llegó a 2,1 GB; borré `packages/render/node_modules/.cache` de `a3bed3070da59cebf` y `adc5ce35a3cf824e3` (agentes de esta sesión, terminados; se regenera) → 9,5 GB libres. Sin tocar: 86 `remotion-*` en TMPDIR (5,6 GB, la mayoría de noviembre, dueño sin confirmar) y worktrees que no son de esta sesión.
