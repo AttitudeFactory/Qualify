@@ -700,3 +700,6 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - m-25398026, corrección: la imagen con estilo guarda el precio impreso pero **no** el producto. Decidido (opción A): guardar `price_product_id` desde ahora, sin migración; sin ese dato, no avisa. UX aprobó los textos y añadió una frase para crear la imagen con el precio de hoy.
 
 **19:15 · m-25398026 construida** (`f95553028`, `fix/m-25398026-precio-que-cambio`, sin PR): 703 pruebas del cambio en verde, incluidas las de base de datos. En marcha: revisión de código (`a935b06ac26f2d24a`), UX (`a4d5c2063adf8dc24`) y navegador a 320 px (`a9244efe25626b40e`, hoja `precio/`). Por valorar: un precio compartido en una imagen sin estilo se compara con un producto que no se conoce con certeza.
+
+**19:15 · #1094 EN PRODUCCIÓN** (`8c0d8ee7`, diez servicios sin errores ni reinicios, sitio 200, disco 53 %). m-25398007 a Done.
+- m-25398026: UX SÍ, sin nada obligatorio. Se aplica su sugerencia 1 (botón «Crear una nueva» hacia `/create?producto=<id>` en vez de la frase de Galería). Sugerencia 2 pendiente: ofrecer «otra versión» en una por aprobar gasta una creación.
