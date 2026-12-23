@@ -547,6 +547,8 @@ class Group:
     asked_of_us: tuple[str, ...] = ()
     #: every label says that it is private
     private: bool = False
+    #: some label of some clause of it says that it is private
+    some_private: bool = False
     #: its parts that are a warning for one label and an order to us or something private for
     #: another: only the owner knows. For the rest of the piece they are warnings as any other
     perhaps: tuple[str, ...] = ()
@@ -701,12 +703,16 @@ class Reading:
         """Whether all that the owner typed for the customer is in the sentence of a scene and the
         piece does not have it. Without `texts`, whether no text may say it. False when a warning of
         theirs is lost, alone or with something else: today's design may print half of it, and here
-        it is left out whole and told. False with something private in what they typed: today's
-        design would read it, and here it is known not to be printed."""
+        it is left out whole and told; so is one of allergens or safety that both models label as
+        for the customer (`_CAUTION`). False with something private in what they typed, even for one
+        model only: today's design would read it, and here it is known not to be printed."""
         mine = [g for g in self.groups if g.typed]
-        if self.unread or self.unplaced() or any(g.ours and not g.for_us for g in mine):
+        theirs = any(g.some_private or (g.ours and not g.for_us) for g in mine)
+        if self.unread or self.unplaced() or theirs:
             return False
         missing = self.unsaid(texts or ())
+        if any(_CAUTION.search(" ".join(tokens(self.groups[i].text))) for i in missing):
+            return False
         lost = [g for i, g in enumerate(self.groups) if i in missing and self._of_a_scene(g, texts)]
         return bool(lost) and not any(g.readable for g in mine if g not in lost)
 
@@ -1166,6 +1172,11 @@ def _asked(unit: Unit, writer: Mapping[str, Any], reader: Mapping[str, Any]) -> 
 _TURNS = frozenset("sin no ni nunca casi menos excepto salvo".split())
 #: What a scene never says, and a warning does.
 _WARNING_WORDS = re.compile(r"\b(?:no|nunca|evit\w+|cuidado|alerg\w+|contien\w+|contener)\b")
+#: What is said of allergens or of safety, whatever its label: losing it keeps the style.
+_CAUTION = re.compile(
+    r"\b(?:trazas|contien\w+|contener|alerg\w+|no (?:apt[oa]s?|recomendad[oa]s?|consumir|usar)"
+    r"|fuera del alcance)\b"
+)
 
 
 def says_more(text: str) -> bool:
@@ -1279,6 +1290,7 @@ def read_units(
             for_us=len(kinds) == 1 and kinds <= {FOR_US, SCENE},
             order=kinds == {FOR_US},
             private=kinds == {PRIVATE},
+            some_private=PRIVATE in kinds,
             mixed=SCENE in kinds and len(kinds) > 1,
             ours=() if kinds & {*FOR_CUSTOMERS, UNLABELLED["tipo"]} else (unit.text,),
             asked_of_us=(unit.text,) if kinds <= _OURS and kinds != {PRIVATE} else (),
@@ -1428,6 +1440,7 @@ def _together(first: Group, then: Group) -> Group:
         scene=first.scene and then.scene,
         for_us=first.for_us and then.for_us,
         order=first.order and then.order,
+        some_private=first.some_private or then.some_private,
         ours=(*first.ours, *then.ours),
         asked_of_us=(*first.asked_of_us, *then.asked_of_us),
         perhaps=(*first.perhaps, *then.perhaps),

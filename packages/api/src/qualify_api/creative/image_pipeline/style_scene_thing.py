@@ -118,6 +118,8 @@ _WE_DO = frozenset(
     "instalamos".split()
 )
 _DONE = frozenset("la ropa en tu casa a domicilio gratis pedido pedidos".split())
+#: the words of those lists that no fact ends with: «entregamos la», «para usar con agua y sin»
+_UNFINISHED = frozenset("a con de en la ni sin solo tu un una y".split())
 #: the words of an offer that is whole without another thing that it is of
 _OFFERED = frozenset(
     "el la los las primer segundo segunda tercer tercera par unidad sale salen queda quedan va van "
@@ -255,10 +257,11 @@ def _hangs(fact: str) -> bool:
     if words[:3] == ["con", "trazas", "de"]:
         return words[-1] in _FOODS and _known(words[3:], _FOODS | {"de", "y", "o", "ni"})
     if words[:1] == ["con"]:
-        return words[-1] not in ("con", "y", "de") and _known(words[1:], _WITH)
+        return words[-1] not in _UNFINISHED and _known(words[1:], _WITH)
     if words[:2] == ["para", "usar"]:
         rest = words[3:] if words[2:3] == ["solo"] else words[2:]
-        return len(rest) > 1 and rest[0] in ("con", "sin") and _known(rest, _USE)
+        whole = len(rest) > 1 and rest[0] in ("con", "sin") and words[-1] not in _UNFINISHED
+        return whole and _known(rest, _USE)
     return False
 
 
@@ -272,7 +275,7 @@ def _is_what_we_do(fact: str) -> bool:
     if said[:1] in (["te"], ["les"]):
         said = said[1:]
     if said[:1] and said[0] in _WE_DO:
-        return _known(said[1:], _DONE)
+        return _known(said[1:], _DONE) and said[-1] not in _UNFINISHED
     known = all(w in _OFFERED or w.isdigit() for w in _AT.sub("", " ".join(said)).split())
     return known and clauses._is_said(said, dated=rest is not None)
 

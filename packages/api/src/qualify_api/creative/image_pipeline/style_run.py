@@ -371,6 +371,9 @@ def plan_style(
     todays = plan is None or (plan.version is None and plan.fallback is None)
     if todays and _left_behind(_context(producer), tenant_id, draft_id, revision):
         return StylePlan(StyleFallback(SWITCHED_OFF))
+    if plan and plan.request and revision > 1:
+        if _context(producer).shows_style(tenant_id, draft_id):
+            plan = replace(plan, request=replace(plan.request, keeps_style=True))
     if plan is not None and plan.fallback is not None and not _photo_asked():
         _kept(_context(producer), plan.fallback, tenant_id, draft_id, revision)
     return plan

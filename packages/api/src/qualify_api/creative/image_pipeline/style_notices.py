@@ -165,7 +165,6 @@ _KEPT_REASONS = {
     "warning_left_out": "tu advertencia no cabe completa en ese diseño y no quisimos cortarla",
     "warning_in_scene": _WARNING_IN_SCENE,
     "sentence_in_lines": _IN_LINES,
-    "fact_in_scene": _FACT_IN_SCENE,
     "nothing_to_tell": "no encontramos en lo que escribiste nada para contarles a tus clientes",
     "name_and_warning": _NAME_AND_WARNING,
 }

@@ -127,7 +127,6 @@ def _note(detail: DraftDetail) -> str:
         (style_run.WARNING_IN_SCENE, notices.WARNING_IN_SCENE_TEXT),
         (style_run.SENTENCE_IN_LINES, notices.SENTENCE_IN_LINES_TEXT),
         (style_run.NOTHING_TO_TELL, notices.NOTHING_TO_TELL_TEXT),
-        (style_run.FACT_IN_SCENE, notices.FACT_IN_SCENE_TEXT),
     ],
 )
 def test_the_owner_s_words_are_why(code: str, text: str) -> None:
@@ -135,6 +134,13 @@ def test_the_owner_s_words_are_why(code: str, text: str) -> None:
     assert notices.fallback_text(_params(code)) == text
     assert _detail(_params(code)).warnings == (DraftWarning(f"brand_style:{code}", text),)
     assert notices.kept_step(notices.kept_cause(code, "x")) == "Puedes seguir con ella."
+
+
+def test_a_piece_with_nothing_of_theirs_says_why() -> None:
+    """Never of a piece that is kept: another version of a styled one keeps the style."""
+    code, text = style_run.FACT_IN_SCENE, notices.FACT_IN_SCENE_TEXT
+    assert notices.fallback_text(_params(code)) == text
+    assert _detail(_params(code)).warnings == (DraftWarning(f"brand_style:{code}", text),)
 
 
 def test_the_piece_says_it_once_beside_its_other_notices() -> None:

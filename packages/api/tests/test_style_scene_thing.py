@@ -441,3 +441,22 @@ def test_the_titles_of_the_scenes_that_already_went_are_the_same() -> None:
         result, _client = _run(replace(request, scene_words=True), piece, labels=labels)
         title = result.content["idea"]["title"].replace("|", " ").strip()
         assert title == said, result.fallback_reason
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "los martes entregamos la",
+        "los martes lavamos en",
+        "los martes recogemos la ropa en tu",
+        "para usar con agua y sin",
+        "para usar solo con un",
+    ],
+)
+def test_a_fact_that_does_not_end_is_closed(fact: str) -> None:
+    assert not title_beside(["Una lámpara en la mesa"], fact, "lámpara")
+
+
+def test_the_same_facts_open_when_they_end() -> None:
+    for fact in ("los martes entregamos la ropa", "para usar con agua y sin velas"):
+        assert title_beside(["Una lámpara en la mesa"], fact, "lámpara")

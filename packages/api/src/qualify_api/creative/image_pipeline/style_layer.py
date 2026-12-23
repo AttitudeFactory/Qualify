@@ -295,6 +295,9 @@ class StyleLayerRequest:
     scene_words: bool = False
     #: some of the products above could not be read: it may warn, so the piece lacks a warning
     alike_unread: bool = False
+    #: another version of a piece that has the style: it is not left to today's design for saying
+    #: nothing that they typed for the customer
+    keeps_style: bool = False
     #: ISO code printed beside the price («COP»)
     currency_code: str = ""
     #: the product as `brand_still` takes it: {"photo": "asset://…", "cutout": …}
@@ -1064,6 +1067,7 @@ class _Rules:
         copies: bool = False,
     ) -> None:
         self._made_of = (request, system)
+        self.keeps_style = request.keeps_style
         self.reading = reading
         #: the same, for a text that is the owner's own (`Reading.is_copy`)
         self.of_copies = (
@@ -1949,7 +1953,7 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
 def _tells_nothing(offer: Offer, rules: _Rules, content: Mapping[str, Any] | None = None) -> bool:
     """Whether a piece of no product nor data of the business has none of what the owner typed for
     the customer (`Reading.tells_nothing`): the style alone is not worth that."""
-    if rules.reading is None or rules.sells or offer.recipe in _ESSENTIAL:
+    if rules.reading is None or rules.sells or rules.keeps_style or offer.recipe in _ESSENTIAL:
         return False
     return rules.reading.tells_nothing(None if content is None else strings_in(content))
 

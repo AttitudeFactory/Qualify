@@ -21,9 +21,6 @@ from qualify_api.creative.image_pipeline.style_notices import (
     FACT_NOT_HERE_TEXT,
     LEFT_OUT_PARAM,
     fallback_text,
-    kept_cause,
-    kept_reason,
-    kept_step,
     left_out_notices,
     style_notice,
 )
@@ -74,6 +71,7 @@ def test_with_nothing_left_for_the_customer_it_is_today_s_design(monkeypatch, te
     assert len(scene.claude.client.requests) == 1 and scene.still.requests == []
 
 
+_TABLE = {"linea_1": "Una mesa", "linea_2": ""}
 OFFER = "los lunes la segunda copa va por la casa"
 
 
@@ -193,14 +191,16 @@ def test_it_is_one_creation_and_one_budget(monkeypatch) -> None:
     assert len(scene.layer.requests) == 1
 
 
-def test_a_styled_piece_stays_when_its_new_version_would_say_nothing(monkeypatch) -> None:
+def test_another_version_of_a_styled_piece_keeps_the_style(monkeypatch) -> None:
     styled = Context(_style(library_version=3), shows=True)
-    scene = idea_scene(monkeypatch, LINEN, _labels(), context=styled, answers=2)
-    kept = scene.make(revision=2)
-    assert kept.media == () and kept.cause == "brand_style:fact_in_scene"
-    assert kept_step(kept_cause(style_run.FACT_IN_SCENE, "")) == "Puedes seguir con ella."
-    reason = kept_reason(style_run.FACT_IN_SCENE, "")
-    assert reason == "con ese estilo, la imagen no iba a decir lo que escribiste para tus clientes"
+    scene = idea_scene(
+        monkeypatch, LINEN, _labels(), context=styled, idea__title=_TABLE, idea__kicker=""
+    )
+    again = scene.make(revision=2)
+    assert again.failure is None and _missed(again) is None, again.media[0].params
+    assert scene.still.requests[0].content["idea"]["title"].startswith("Una mesa")
+    [note] = left_out_notices(again.media)
+    assert OFFER in note
 
 
 OPEN = "Abrimos los domingos."
@@ -252,3 +252,42 @@ def test_a_fact_with_no_room_in_the_drawing_is_today_s_design_too(monkeypatch) -
     text = "Un pan redondo en la mesa, sin huevo"
     outcome = idea_scene(monkeypatch, text, _labels(), answers=2, idea__kicker="").make()
     assert _generic(outcome) and _missed(outcome) == style_run.FACT_IN_SCENE
+
+
+DEBT = "Todavía le debemos la harina a Pedro."
+
+
+@pytest.mark.parametrize("private_one", ["writer", "reader"])
+@pytest.mark.parametrize("other", ["cliente", "consejo"])
+def test_private_for_either_model_never_reaches_today_s_writer(
+    monkeypatch, private_one: str, other: str
+) -> None:
+    """One model says «privado» and the other something for the customer: today's design would
+    read it, so the style is kept."""
+
+    def label(clause: str, who: str) -> dict[str, Any]:
+        if "Pedro" in clause:
+            return a_label("privado" if who == private_one else other)
+        return _labels()(clause, who)
+
+    scene = idea_scene(
+        monkeypatch, f"{LINEN}. {DEBT}", label, answers=2, idea__kicker="", idea__title=_TABLE
+    )
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert scene.layer.requests == []
+    assert "harina" not in str(scene.still.requests[0].content)
+
+
+@pytest.mark.parametrize(
+    "fact",
+    ["con trazas de maní", "contiene lactosa", "no apto para bebés", "fuera del alcance de niños"],
+)
+def test_allergen_or_safety_words_keep_the_style_whatever_their_label(
+    monkeypatch, fact: str
+) -> None:
+    text = f"Una mesa con manteles de lino y dos velas, {fact}"
+    scene = idea_scene(monkeypatch, text, _labels(), answers=2, idea__title=_TABLE, idea__kicker="")
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert fact in " ".join(left_out_notices(outcome.media))
