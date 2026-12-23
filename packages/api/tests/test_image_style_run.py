@@ -948,7 +948,28 @@ def test_a_styled_idea_stays_when_its_new_version_cannot_warn(monkeypatch) -> No
     labels = _all("advertencia", "la madera")
     outcome = idea_scene(monkeypatch, long, labels, context=context, answers=2).make(revision=2)
     assert outcome.media == () and outcome.cause == "brand_style:warning_left_out"
-    assert outcome.detail == "esta vez no pudimos usar el estilo de tu marca"
+    assert outcome.detail == (
+        "tu advertencia no cabe completa en ese diseño y no quisimos cortarla"
+    )
+
+
+@pytest.mark.parametrize("revision", [1, 2])
+def test_a_name_that_repeats_its_warning_has_its_own_reason(monkeypatch, revision: int) -> None:
+    warns = "Puede contener trazas de madera de pino y de cedro que no se pueden separar en nada."
+    chair = replace(CHAIR, name="Silla de madera")
+    context = Context(_style(library_version=3), shows=revision > 1)
+    scene = Scene(monkeypatch, context=context, products=(chair,))
+    scene.context.description = warns
+    scene.claude.client.labels = _all("advertencia", "la madera")
+    outcome = scene.make(revision=revision)
+    if revision == 1:
+        assert _missed(outcome) == style_run.NAME_AND_WARNING, outcome.media[0].params
+    else:
+        assert outcome.cause == "brand_style:name_and_warning"
+        assert outcome.detail == (
+            "el nombre del producto habla de lo mismo que su advertencia y no caben juntos en "
+            "ese diseño"
+        )
 
 
 @pytest.mark.parametrize("what", ["style photo", "logo", "cutout"])

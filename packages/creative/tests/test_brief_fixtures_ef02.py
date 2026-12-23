@@ -50,6 +50,9 @@ _MEDIA_DEFAULTS = {
     "price_edited": False,
     # m-25017286: «Usar mi foto» — no stored brief references an owner's photo
     "own_photo_ref": None,
+    # m-25192166: no stored brief says who wrote its topic
+    "topic_typed": None,
+    "topic_unsure": [],
 }
 _PLAN_DEFAULTS = {**_RECIPE_DEFAULTS, "transition_in": None}
 #: Brief fields main added after the fixtures were taken (`awareness_level`, 94fa4556).

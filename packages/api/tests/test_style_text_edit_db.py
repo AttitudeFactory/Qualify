@@ -515,11 +515,15 @@ def _data(piece: Piece, **brief: Any) -> dict[str, Any]:
     return style_text_edit._known(producer, piece.w.tenant, slide, design, said).evidence
 
 
-def test_a_topic_written_by_the_model_proves_nothing(piece: Piece) -> None:
-    topic = "Envío gratis a todo el país"
-    assert piece.scene.brief.product_ref
-    assert topic not in str(_data(piece, topic=topic))
-    assert topic in str(_data(piece, topic=topic, product_ref=None))  # the owner's own words
+def test_a_topic_proves_only_when_the_owner_typed_it(piece: Piece) -> None:
+    """With a product or without it: a proposal of a model's, or a brief that does not say whose
+    it is, proves nothing."""
+    topic, media = "Envío gratis a todo el país", piece.scene.brief.media
+    for product in (piece.scene.brief.product_ref, None):
+        for typed, proves in (((topic,), True), ((), False), (None, False)):
+            said = media.model_copy(update={"topic_typed": typed})
+            data = _data(piece, topic=topic, media=said, product_ref=product)
+            assert (topic in str(data)) is proves, (product, typed)
 
 
 def test_the_price_that_proves_is_the_one_printed(piece: Piece) -> None:

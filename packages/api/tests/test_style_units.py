@@ -544,6 +544,18 @@ def test_a_product_says_something_without_the_owner_s_words() -> None:
     assert _run(request, piece, labels=_both(a_label("app")))[0].fallback_reason == NOTHING
 
 
+@pytest.mark.parametrize("typed", [False, True])
+def test_only_advice_typed_for_the_piece_takes_the_place_of_a_good_text(typed: bool) -> None:
+    order, ours = "Que se vea elegante.", "Un rincón para ti."
+    words = (order, ADVICE) if typed else (order,)
+    request = _request(owner_words=words, product_description="" if typed else ADVICE)
+    kinds = {order: a_label("app"), ADVICE: a_label("consejo", usa=True)}
+    piece = _hero(product__description=ours)
+    result, _ = _run(request, _response(piece), labels=lambda text, _who: kinds[text])
+    assert result.fallback_reason is None, result.fallback_reason
+    assert result.texts["product.description"] == (ADVICE if typed else ours)
+
+
 def test_the_rounds_ask_the_checker_what_the_unseen_test_measured() -> None:
     """Byte for byte (m-25042555): what a piece adds to the prompt is not theirs. Another request
     here has not been measured."""

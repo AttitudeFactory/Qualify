@@ -56,10 +56,13 @@ product with a warning (`_Rules.claiming`) needs all its warnings beside it, who
 (`_with_warnings`); and the generic layer draws the product when it is its name that touches one
 and there is no room.
 
-**What proves a claim** is what the owner saved (catalog, business data) or typed for this piece
-(`owner_words`). The topic, scene, hook and invitation of a proposed angle are Claude's
-(`qualify_creative.angles.angle_brief`): the writer reads them, and they prove nothing. Opening
-times are proven only by the saved hours.
+**What proves a claim** is what the owner saved (catalog, business data) or typed for this piece,
+with a product or without it (`owner_words`; `creative/topic_source.py` says who wrote the topic).
+The topic, scene, hook and invitation of a proposed angle are Claude's
+(`qualify_creative.angles.angle_brief`): the writer reads them, and they prove nothing. Neither do
+words that a model may have written (`unsure_words`), but a warning in them is kept as the owner's.
+A sentence that only describes the image (`escena`) gives the theme of the title and nothing else.
+Opening times are proven only by the saved hours.
 
 **It does not raise.** A refusal, an answer that never matched its schema, no answer, no budget,
 no time (`LAYER_DEADLINE_SECONDS`, shared by every call), a topic no offered recipe tells
@@ -201,6 +204,8 @@ NAME_TOO_LONG = "the product's whole name does not fit in the title"
 NAME_REFUSED = "the product's name cannot be printed"
 #: Why an idea is told by today's design when no recipe of the style takes the owner's warning.
 WARNING_LEFT_OUT = "no recipe takes the owner's warning whole"
+#: …and when it is the product's own, which its name denies or repeats
+NAME_WARNED = "the product's name uses words of its warning, which cannot go on the piece"
 
 #: The fact a recipe exists to show: without it the recipe says nothing.
 _ESSENTIAL = {
@@ -935,8 +940,6 @@ class _Rules:
         told = [text for text in [*typed, described] if not talks_to_the_reader(text)]
         self.told = told
         self.is_idea = base.piece_type == FREE_IDEA
-        #: the owner wrote what this piece is about
-        self.typed = any(unit.typed for unit in _units(request))
         #: something they wrote has no units: no text of ours can answer for it
         self.no_units = _no_units(request)
         self.owner = OwnerData.of(
@@ -1086,7 +1089,8 @@ def _with_copies(
         fits = [s for s in offer.slots.of(SlotKind.BODY) if len(whole) <= s.maximum]
         # a text of ours that can stay gives its place only to what the owner typed for this piece
         free = [s for s in fits if not texts[s.path] or wrong.get(s.path)]
-        fits = free or (fits if rules.typed else [])
+        theirs = any(rules.reading.groups[i].typed for i in rules.reading.copied_in(whole))
+        fits = free or (fits if theirs else [])
         if fits:
             texts = {**texts, max(fits, key=lambda s: s.maximum).path: whole}
             break
@@ -1349,7 +1353,7 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
     ):
         whole = rules.reading.copy_of(which)
         if whole is None or not _room(offer, whole, rules):
-            return "the product's name uses words of its warning, which cannot go on the piece"
+            return NAME_WARNED
     # a product says something by itself, and so does the business's data
     return rules.reading.refusal(needs=not rules.names and offer.recipe not in _ESSENTIAL)
 
