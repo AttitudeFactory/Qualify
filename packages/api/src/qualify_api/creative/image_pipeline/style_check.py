@@ -606,6 +606,11 @@ def _sentences(text: str) -> list[list[str]]:
     return out
 
 
+def name_denies(name: str) -> bool:
+    """Whether a product's name says that something is not there («Crema sin lácteos»)."""
+    return bool(_NAME_DENIAL.search(" ".join(tokens(name))))
+
+
 def promises_something(text: str, names: Sequence[str]) -> bool:
     """Whether the rules, with no model, see in a text what a customer can hold the business to."""
     return bool(seen_by_rules(text, names) or promises(text, names))
@@ -1030,6 +1035,11 @@ _MOODS = frozenset(
     "prisa prisas afan afanes apuro apuros pensar pensarlo culpa culpas excusas parar salir motivo "
     "razon miedo pena reloj".split()
 )
+#: How a text says that something is not there. The model may call it an invitation («Merienda libre
+#: de lácteos»), and in a product's name it is no claim of ours, but both need its warnings.
+_ABSENT = r"\b(?:{}|libres? de|no (?:contienen?|llevan?|tienen?)|cero)\b|(?<![\w.,])0(?:[.,]0+)? %"
+_DENIAL = re.compile(_ABSENT.format(rf"sin(?! (?:{'|'.join(sorted(_MOODS))})\b)"))
+_NAME_DENIAL = re.compile(_ABSENT.format("sin"))
 #: «Pide para llevar» only invites, unless the owner says something about it.
 _TO_GO = re.compile(r"\bpara llevar\b(?=\s*(?:$|[.,;:!?·|•)]))", re.IGNORECASE)
 
@@ -1256,6 +1266,25 @@ def judge(
     return TextVerdict(not why, claims, tuple(why))
 
 
+def claims_something(
+    text: str, listed: Sequence[Any] | None, names: Sequence[str], sector: str = ""
+) -> bool:
+    """Whether a text says something of the business or what it sells, true or not: what `judge`
+    would ask to prove. `listed`: the phrases the model read; what it left out is a claim. The
+    name of the product is no claim, nor is what only says its kind or the trade («Tortas»), which
+    is the word that its name or the trade begins with: with any other («Repostería vegana») it
+    is."""
+    if not tokens(text):
+        return False
+    claims = [claim for claim, _ in _claimed(text, _phrases(listed or ()), names)]
+    claims += [*seen_by_rules(text, names), *promises(text, names)]
+    kinds = {stem for said in (*names, sector) for stem in list(_needed(tokens(said)))[:1]}
+    apart = set(_needed(masked(_one(text), names))) - kinds
+    return any(apart.intersection(_needed(tokens(_one(claim)))) for claim in claims) or bool(
+        _DENIAL.search(" ".join(tokens(_one(text))))
+    )
+
+
 def reader(model: ModelConfig = CHECK_MODEL) -> str:
     """What decides what the model lists. While it does not change, an answer already paid for can
     be judged again by new code."""
@@ -1333,6 +1362,7 @@ __all__ = [
     "Claim",
     "TextVerdict",
     "check_texts",
+    "claims_something",
     "clean_name",
     "cut_name",
     "judge",
@@ -1340,6 +1370,7 @@ __all__ = [
     "reader",
     "promise_proof",
     "promises",
+    "name_denies",
     "promises_something",
     "proof",
     "read_texts",

@@ -2332,7 +2332,9 @@ def test_a_text_the_new_data_still_proves_is_kept(
 @pytest.mark.parametrize(
     ("description", "kept"),
     [
-        ("Mide 45 cm, asiento ancho, con respaldo curvo. Madera clara.", True),
+        ("Mide 45 cm, asiento ancho, con respaldo curvo.", True),
+        # nobody has said whether the new sentence is a warning
+        ("Mide 45 cm, asiento ancho, con respaldo curvo. Madera clara.", False),
         ("Mide 45 cm, asiento ancho, con respaldo curvo, solo por encargo.", False),  # a condition
         ("Mide 45 cm, asiento ancho, con respaldo recto.", False),
         ("", False),

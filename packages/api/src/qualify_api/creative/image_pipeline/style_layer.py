@@ -51,9 +51,10 @@ label each of their sentences, on its own: for a customer, an advice, a warning,
 private. Only what both let through may be printed; advice and warnings go whole, put there by the
 code (`_with_copies`), and an idea whose warning does not fit, or whose labels are not complete, is
 left to the generic layer, like one that looks like an order to a model (`_no_units`). A product's
-piece goes on without that part of its description, unless it says any word of a warning: then the
-warning is beside it, whole (`_with_warnings`), or the text goes out, or the generic layer draws
-the product when it is its name that has the word.
+piece goes on without that part of its description. But a text of ours that claims something of a
+product with a warning (`_Rules.claiming`) needs all its warnings beside it, whole, or goes out
+(`_with_warnings`); and the generic layer draws the product when it is its name that touches one
+and there is no room.
 
 **What proves a claim** is what the owner saved (catalog, business data) or typed for this piece
 (`owner_words`). The topic, scene, hook and invitation of a proposed angle are Claude's
@@ -149,8 +150,10 @@ from qualify_api.creative.image_pipeline.style_check import (
     CHECK_PROMPT_VERSION,
     PRICE,
     UNITS_FIELD,
+    claims_something,
     clean_name,
     judge,
+    name_denies,
     promises_something,
     read_texts,
     stated_words,
@@ -183,7 +186,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     without_markup,
     without_tags,
 )
-from qualify_api.creative.image_pipeline.style_units import Reading, read_units
+from qualify_api.creative.image_pipeline.style_units import WARNED, Reading, read_units
 
 logger = logging.getLogger(__name__)
 
@@ -933,6 +936,7 @@ class _Rules:
             contact=bool(facts.contact),
         )
         self.names = names
+        self.brand, self.sector = _plain(base.brand_name), request.sector
         #: the request as `unsupported_claims` reads it: with the owner's words («incluye envío»
         #: of the description) and none of the model's
         products = tuple(
@@ -963,6 +967,21 @@ class _Rules:
         #: the style's own ribbon, drawn when the model leaves it empty
         self.ticker = [_clean(p) for p in tone.get("ticker") or []][:RIBBON_PHRASES]
         self.exclamations = 1 if system.tone.exclamations else 0
+
+    def claiming(self, texts: Iterable[str], phrases: Mapping[str, Any]) -> frozenset[str]:
+        """The texts that need every warning of the product beside them: the ones that say
+        something of it, and its name when that denies something. None when it has no warning."""
+        if self.reading is None or not self.reading.warns_of_the_product:
+            return frozenset()
+        names = [*self.names, self.brand]
+        denied = [name for name in self.names if name_denies(name)]
+        return frozenset(
+            text
+            for text in texts
+            if not self.reading.is_warning(text)
+            if claims_something(text, phrases.get(text), names, self.sector)
+            or names_in_full(text, denied)
+        )
 
     def labelled(self, reading: Reading) -> _Rules:
         return _Rules(*self._made_of, reading)
@@ -1039,14 +1058,17 @@ def _chosen(piece: Any) -> str:
     return str(piece.get("receta") or "").strip().lower() if isinstance(piece, Mapping) else ""
 
 
-def _with_copies(offer: Offer, texts: Mapping[str, Any], rules: _Rules) -> dict[str, Any]:
+def _with_copies(
+    offer: Offer, texts: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
+) -> dict[str, Any]:
     """The texts with the owner's advice and warnings as they wrote them, in the longest text of
     the piece where they fit. When they do not, the texts stay as they were: what uses the words of
     one is refused, and a piece that leaves out a warning is not drawn (`_accept`)."""
     assert rules.reading is not None
     slots = [s for s in offer.slots.written if texts[s.path]]
     said = {s.path: _joined(s, texts[s.path]) for s in slots}
-    wrong = rules.reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""))
+    claiming = rules.claiming(said.values(), phrases)
+    wrong = rules.reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
     for whole in rules.reading.to_copy(said.values()):
         fits = [s for s in offer.slots.of(SlotKind.BODY) if len(whole) <= s.maximum]
         # a text of ours that can stay gives its place only to what the owner typed for this piece
@@ -1055,32 +1077,55 @@ def _with_copies(offer: Offer, texts: Mapping[str, Any], rules: _Rules) -> dict[
         if fits:
             texts = {**texts, max(fits, key=lambda s: s.maximum).path: whole}
             break
-    return _with_warnings(offer, texts, rules)
+    return _with_warnings(offer, texts, rules, phrases)
 
 
-def _with_warnings(offer: Offer, texts: Mapping[str, Any], rules: _Rules) -> dict[str, Any]:
-    """The texts with the product's warnings that they touch, whole. For the title a warning takes
-    the place of a text of ours; for one that can be left out, only a place that nobody needs."""
-    reading, shown = rules.reading, _SAFE_TITLES.get(offer.recipe, "")
+def _with_warnings(
+    offer: Offer, texts: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The texts with the product's warnings that they need, whole (`_warnings_at`). A title that
+    says more than the product's name is left in the name when they do not fit."""
+    out = {**texts, **_warnings_at(offer, texts, rules, phrases)}
+    said = {s.path: _joined(s, out[s.path]) for s in offer.slots.written if out[s.path]}
+    titles = [said[path] for path in offer.headlines if path in said]
+    assert rules.reading is not None
+    claiming = rules.claiming(titles, phrases)
+    if offer.titles and rules.reading.warnings_beside(titles, said.values(), claiming):
+        out |= dict.fromkeys(offer.headlines, offer.titles[0])
+    return out
+
+
+def _warnings_at(
+    offer: Offer, texts: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
+) -> dict[str, str]:
+    """The slot where the warnings that the texts need fit, and what it says: after the owner's own
+    sentences where the text that needs them is, or alone in a place that nobody uses. Only for the
+    product's name do they take the place of a text of ours that could stay."""
+    reading, name = rules.reading, rules.whole_name()
     assert reading is not None
     said = {s.path: _joined(s, texts[s.path]) for s in offer.slots.written if texts[s.path]}
-    titles = {path: text for path, text in said.items() if path in offer.headlines}
-    for needing in (said, titles):
-        whole = reading.copy_of(reading.warnings_beside(needing.values(), said.values()))
-        if not whole:
-            continue
-        wrong = reading.problems({**said, "": whole}, shown)
-        standing = {path: text for path, text in needing.items() if not wrong.get(path)}
-        named = [text for path, text in standing.items() if path in titles]
-        for_the_title = reading.warnings_beside(named, said.values())
-        free = {s for s in offer.slots.written if s.path not in said or wrong.get(s.path)}
-        for slot in sorted(_room(offer, whole, rules), key=lambda s: s not in free):
-            others = [text for path, text in standing.items() if path != slot.path]
-            if not reading.warnings_beside(others, said.values()):
-                continue  # what needed it would go out to make room for it
-            if slot in free or for_the_title:
-                return {**texts, slot.path: whole}
-    return dict(texts)
+    claiming = rules.claiming([*said.values(), name], phrases)
+
+    def beside(some: Iterable[str]) -> tuple[int, ...]:
+        return reading.warnings_beside(some, said.values(), claiming)
+
+    needed = beside(said.values())
+    for slot in offer.slots.of(SlotKind.BODY):
+        if beside([said.get(slot.path, "")]):
+            own = reading.copied_in(said[slot.path])
+            for whole in (reading.copy_of([*own, *needed]) if own else None, reading.described()):
+                if whole and slot in _room(offer, whole, rules):
+                    return {slot.path: whole}
+    if whole := reading.copy_of(needed):
+        wrong = reading.problems({**said, "": whole}, _SAFE_TITLES.get(offer.recipe, ""), claiming)
+        stay = [path for path in said if not wrong.get(path)]
+        for slot in _room(offer, whole, rules):
+            if slot.path not in stay:
+                return {slot.path: whole}
+    if offer.titles and (whole := reading.copy_of(beside([name]))):
+        for slot in _room(offer, whole, rules):
+            return {slot.path: whole}
+    return {}
 
 
 def _room(offer: Offer, whole: str, rules: _Rules) -> list[Slot]:
@@ -1181,7 +1226,8 @@ def _refused(
         texts = {s: _joined(s, value) for s, value in left.items()}
         found: dict[Slot, list[str]] = {}
         said = {slot.path: text for slot, text in texts.items()}
-        near = reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""))
+        claiming = rules.claiming(said.values(), phrases)
+        near = reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
         for slot, text in texts.items():
             why = near.get(slot.path)
             if why:
@@ -1261,7 +1307,11 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
         return _NO_UNITS
     if rules.reading is None:
         return None
-    if offer.titles and (which := rules.reading.warnings_beside(rules.names, ())):
+    if offer.titles and (
+        which := rules.reading.warnings_beside(
+            rules.names, (), [name for name in rules.names if name_denies(name)]
+        )
+    ):
         whole = rules.reading.copy_of(which)
         if whole is None or not _room(offer, whole, rules):
             return "the product's name uses words of its warning, which cannot go on the piece"
@@ -1605,13 +1655,14 @@ def _write(
         if units and not by_reader and not checks.turns:
             return answer  # every text broke a free rule: nothing was asked, and nothing is drawn
         read_labels()
-        answer.texts = _with_copies(answer.offer, answer.texts, rules)
+        answer.texts = _with_copies(answer.offer, answer.texts, rules, result.phrases)
         _find_problems(answer, rules)
         drawn = {**answer.texts, **answer.ribbons}
         kept = {p: t for p, t in drawn.items() if t and p not in answer.problems}
         for slot in slots.values():  # one that only now passes the free rules was never read
             text = _joined(slot, kept.get(slot.path))
-            if text and text not in result.phrases and not rules.is_copy(text):
+            ours = text not in result.phrases and not rules.is_copy(text)
+            if text and ours and kept[slot.path] != _safe_title(answer.offer, rules):
                 answer.ribbons.pop(slot.path, None)
                 answer.problems[slot.path] = ["not checked"]
                 del kept[slot.path]
@@ -1644,10 +1695,11 @@ def _write(
                 return untold  # no other words of ours would tell it
         # only a title is worth another paid turn: the piece is drawn without any other slot. One
         # that had to be cut again is not, unless there is something else to write again with it
+        # (a text that a warning leaves out is told then, and is not worth the turn alone)
         if (
             isinstance(judged, str)
             or judged.problems.keys() & set(judged.offer.headlines)
-            or (judged.cut_again and judged.problems)
+            or (judged.cut_again and any(why != [WARNED] for why in judged.problems.values()))
         ):
             result.repairs = 1
             found = (

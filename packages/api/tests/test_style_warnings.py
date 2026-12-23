@@ -192,19 +192,24 @@ def test_the_words_of_a_warning_are_not_free(
     labels = _says(**{warning.split()[0]: WARNS})
     result, _ = _run(request, piece, piece, labels=labels)
     drawn = _drawn(result)
-    assert result.recipe and wrote.rstrip(".") not in drawn, drawn
+    assert result.recipe and (wrote.rstrip(".") not in drawn or warning in drawn), drawn
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
 def test_the_name_goes_with_the_whole_warning_or_not_at_all(fmt: str) -> None:
-    for described, wrote in (
-        (f"Pan sin gluten. {TRACES}", "Pan sin gluten."),
-        (TRACES, ""),
-        (f"Hecho en casa. {TRACES}", "Hecho en casa."),  # its place is for the warning
+    for described, wrote, drawn in (
+        (f"Hecho en casa. {TRACES}", "Hecho en casa.", f"Hecho en casa. {TRACES}"),
+        (TRACES, "", TRACES),
+        (
+            f"Hecho en casa. {TRACES}",
+            "Que no falte en tu mesa.",
+            TRACES,
+        ),  # its place is for the warning
     ):
         request, piece = _sold("Pan sin gluten", described, fmt, description=wrote)
-        result, client = _run(request, piece, labels=_says(trazas=WARNS))
-        assert result.content["product"]["description"] == TRACES, result.fallback_reason
+        check = lambda k: _check(k, ("Hecho en casa",))  # noqa: E731
+        result, client = _run(request, piece, labels=_says(trazas=WARNS), check=check)
+        assert result.content["product"]["description"] == drawn, result.fallback_reason
         assert "Pan sin gluten" in _drawn(result) and len(client.requests) == 1
     long = f"{TRACES[:-1]} {'y de otros cereales que se muelen en el mismo molino ' * 3}siempre."
     for described, labels in (
