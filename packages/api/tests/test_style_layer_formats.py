@@ -144,7 +144,7 @@ def test_the_writer_is_told_what_each_recipe_and_slot_is_for() -> None:
                 for slot in slots.written:
                     about = slot.about.replace('"', '\\"')
                     assert about[1:] in asked, slot.path
-            assert result.prompt_version == "capa-estilo-v13"
+            assert result.prompt_version == "capa-estilo-v14"
 
 
 def test_a_product_is_never_told_as_an_idea_nor_cut_by_a_full_photo() -> None:

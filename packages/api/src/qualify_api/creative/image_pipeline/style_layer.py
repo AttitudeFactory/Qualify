@@ -216,7 +216,7 @@ from qualify_api.creative.image_pipeline.style_units import (
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v13"
+STYLE_PROMPT_VERSION = "capa-estilo-v14"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -1525,14 +1525,25 @@ def _safe_title(offer: Offer, rules: _Rules) -> str | None:
     fixed = _SAFE_TITLES.get(offer.recipe)
     if not fixed and offer.titles:
         return offer.titles[0]
-    # without one of ours, the theme of the scene that the owner described
-    names = [fixed] if fixed else map(_capital, rules.reading.subjects() if rules.reading else ())
+    # without one of ours, the thing that the owner says something of, or the theme of their scene
+    about = [rules.reading.thing(), *rules.reading.subjects()] if rules.reading else ()
+    names = [fixed] if fixed else map(_capital, filter(None, about))
     for name in names:
         for slot in offer.slots.of(SlotKind.HEADLINE):
             for title in _two_lines(name, slot.maximum):
                 if not rules.slot(slot, title):
                     return title
     return None
+
+
+def _name_the_thing(answer: _Answer, rules: _Rules) -> None:
+    """What the owner says of the thing of their scene goes under its plain name («Pan redondo»),
+    not under what the model made of the scene («Un rato con un pan redondo»)."""
+    offer = answer.offer
+    if offer.titles or offer.recipe in _SAFE_TITLES:
+        return
+    if rules.reading and rules.reading.thing() and (title := _safe_title(offer, rules)):
+        answer.texts = {**answer.texts, **dict.fromkeys(offer.headlines, title)}
 
 
 def _saved_description(
@@ -1991,7 +2002,9 @@ def _accept(
     replaced = {p: NOT_BESIDE_A_WARNING for p in read if p in changed}
     result.why_dropped = broken | repeated | replaced | held
     result.program_words = [p for p, text in answer.ours.items() if drawn.get(p) == text]
-    result.safe_title = bool(safe) or bool(changed & set(headlines))
+    named = bool(rules.reading and rules.reading.thing()) and _safe_title(answer.offer, rules)
+    ours = bool(named) and any(drawn.get(path) == named for path in headlines)
+    result.safe_title = bool(safe) or ours or bool(changed & set(headlines))
     return True
 
 
@@ -2143,7 +2156,8 @@ def _read_again(
     writer, reader = [now(one) for one in saved.get("writer") or []], now(saved.get("reader"))
     if any(unit.typed and i is None for unit, i in zip(units, places, strict=True)):
         reader = None
-    return read_units(units, writer, reader, known)
+    no_product = isinstance(request, StyleLayerRequest) and not request.base.products
+    return read_units(units, writer, reader, known, no_product=no_product)
 
 
 def _still_true(
@@ -2642,7 +2656,9 @@ def _write(
     def read_labels() -> None:
         """The rules with what both models said, up to now, of the owner's sentences."""
         nonlocal rules
-        rules = rules.labelled(read_units(units, by_writer, by_reader, rules.names))
+        rules = rules.labelled(
+            read_units(units, by_writer, by_reader, rules.names, no_product=not rules.sells)
+        )
         if units:
             result.labels = _labels(units, by_writer, by_reader, checks.config.model_id)
 
@@ -2676,6 +2692,7 @@ def _write(
         if units and not by_reader and not checks.turns:
             return answer  # every text broke a free rule: nothing was asked, and nothing is drawn
         read_labels()
+        _name_the_thing(answer, rules)
         answer.texts = _with_copies(answer.offer, answer.texts, rules, result.phrases)
         _find_problems(answer, rules)
         drawn = {**answer.texts, **answer.ribbons}

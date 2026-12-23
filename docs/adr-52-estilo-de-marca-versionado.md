@@ -594,6 +594,18 @@ lo que sigue es *(nuestro)*.
   motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
+- **Lo que el dueño dice de la cosa de la foto va bajo el nombre de esa cosa** (m-25042550,
+  `style_scene_thing`; 2026-12-23). «Un pan redondo recién cortado sobre una tabla de madera, sin leche ni
+  huevo» no se imprimía: sola, «Sin leche ni huevo» no dice de qué. En el examen pagado, seis de treinta
+  imágenes salieron sin nada para el cliente por eso. Ahora el título es «Pan redondo» y la parte para el
+  cliente va entera y con sus palabras. Solo si los dos modelos coinciden en cada parte de la frase, la
+  pieza no es de un producto y no hay otra frase para el cliente. La parte tiene que colgar de la cosa («sin…»,
+  «con…», «para usar…») o decir lo que hace el negocio, con su día si lo tiene. **No la abre** una escena que
+  pone un límite (un día, una cantidad, «de noche»), que tiene dos cosas, una nota privada, ni un encargo.
+  **El título lo pone el programa** (`plain_name`): la cosa, de qué es, y solo un color o una forma. «Natural»,
+  «original» o «hipoalergénica» no pasan; si sin esa palabra el nombre mentiría («oro falso»), no se abre. Las
+  ideas que ya salían bien conservan su título. No cambió lo que se le pide a ningún modelo, pero sí lo que se
+  imprime: `capa-estilo-v14`.
 - **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
   (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las
   demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay
