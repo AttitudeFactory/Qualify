@@ -381,7 +381,7 @@ class BusinessInfoState(rx.State):
         """The page unmounted: what was not saved is dropped."""
         self.view = vm.VIEW_SUMMARY
         self.changed = ""
-        self.both = False
+        self.saving = self.both = False
         self.hours_stale = self.address_stale = vm.StaleNotice()
         self.menu_published = False
         self.leave_open = self.day_open = False
@@ -464,6 +464,11 @@ class BusinessInfoState(rx.State):
             self.leave_open = True
             return None
         return self._to_summary()
+
+    @rx.event
+    def back_to_post(self) -> rx.event.EventSpec:
+        """«Volver a tu publicación» in the ways-to-pay editor, which saves on its own."""
+        return rx.call_script(vm.return_script(self.return_to))
 
     @rx.event
     def set_leave_open(self, value: bool) -> None:
@@ -695,7 +700,10 @@ class BusinessInfoState(rx.State):
         the post, saying so when unpublished posts still show the old one."""
         async with self:
             ask_other, self.both = self.both, False
-        await self._read()
+        # `saving` stays on until the screen changes: a second tap must find it busy
+        if not await self._read():
+            async with self:
+                self.saving = False
         await self._read_outdated()
         old = {vm.HOURS_SAVED: vm.HOURS_SAVED_OLD, vm.ADDRESS_SAVED: vm.ADDRESS_SAVED_OLD}
         script = None
@@ -710,6 +718,7 @@ class BusinessInfoState(rx.State):
                 elif kind == vm.VIEW_ADDRESS and not data.info.shifts:
                     other = vm.VIEW_HOURS
             if other:
+                self.saving = False
                 self.changed = ""
                 self._show(other, 0)
                 step = self.step if other == vm.VIEW_HOURS else 0
@@ -721,7 +730,10 @@ class BusinessInfoState(rx.State):
         if other:
             yield settle_step("page")
         yield (
-            rx.toast.warning(old[message], duration=10000) if warn else rx.toast.success(message)
+            # at the top: at the bottom it covers «Siguiente» on a phone
+            rx.toast.warning(old[message], duration=10000, position="top-center")
+            if warn
+            else rx.toast.success(message)
         )
 
     async def _saved(
@@ -730,7 +742,7 @@ class BusinessInfoState(rx.State):
         async with self:
             back_to = self.return_to if leave and self.returns_to_post else ""
             if back_to:  # nothing left unsaved
-                self.saving = self._touched = False
+                self._touched = False
                 self._address_base = (self.form_address, self.form_reference)
         if back_to:
             async for event in self._go_on(kind, message, back_to):

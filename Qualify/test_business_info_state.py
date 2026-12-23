@@ -433,3 +433,39 @@ async def test_both_missing_saves_one_then_the_other_then_goes_back(fake: _Fake)
     BusinessInfoState.next_step.fn(state)
     events = await _run(BusinessInfoState.submit_hours.fn(state))
     assert fake.saved == ["address", "hours"] and "history.go" in str(events[0])
+
+
+async def test_a_second_tap_while_going_on_is_ignored(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=%2Fcreate%3Fpaso%3D2")
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    second: list[Any] = []
+
+    async def tap_again(_self: Any) -> None:
+        second.extend(await _run(BusinessInfoState.submit_address.fn(state)))
+
+    monkeypatch.setattr(BusinessInfoState, "_read_outdated", tap_again)
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert second == [] and fake.saved == ["address"]
+    assert sum("history.go" in str(e) for e in events) == 1 and state.saving
+    BusinessInfoState.leave_page.fn(state)
+    assert not state.saving
+
+
+async def test_a_failed_read_after_saving_frees_the_button(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=%2Fcreate%3Fpaso%3D2")
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    saved = fake.save_address
+
+    def save_then_break(*args: Any) -> None:
+        saved(*args)
+        fake.fail = RuntimeError("db")
+
+    monkeypatch.setattr(module, "save_address", save_then_break)
+    await _run(BusinessInfoState.submit_address.fn(state))
+    assert not state.saving

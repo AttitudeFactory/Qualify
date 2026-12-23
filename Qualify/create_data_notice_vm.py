@@ -53,13 +53,19 @@ _WHEN = (
     r"|\d{1,2}(?::\d\d)?\s*(?:a\.?\s?m\b|p\.?\s?m\b|h\b)"
     rf"|(?:a|desde|hasta)\s+las?\s+{_TIME})"
 )
-_OPENS = r"\b(?:abren?|cerrados?)\b"
+#: «abre tu regalo» is about opening a thing, not the shop.
+_OPENS = (
+    r"\b(?:abren?\b(?!\s+(?:tu|tus|su|sus|un|una|este|esta|el\s+(?:regalo|paquete|apetito))\b)"
+    r"|cerrados?\b)"
+)
 _NEAR = r"[^.!?\n]{0,30}?"
 _HOURS = re.compile(
     r"\b(?:horarios?|cerramos|estamos\s+abiert[oa]s?"
     r"|abrimos\b(?!\s+(?:el|tu|su)\s+(?:apetito|antojo))"
     r"|abiertos?\s+(?:hoy|de|desde|hasta|todos|los|24\s*horas))\b"
     rf"|\bhasta\s+las?\s+{_TIME}"
+    rf"|\batendemos\b{_NEAR}(?:{_WHEN}|\b(?:de|desde)\s+(?:las?\s+)?{_TIME}"
+    rf"\s*(?:a|hasta)\s+(?:las?\s+)?{_TIME}(?!\s+(?:personas|mesas|anos)))"
     rf"|{_OPENS}{_NEAR}{_WHEN}"
     rf"|{_WHEN}{_NEAR}{_OPENS}"
 )
@@ -71,7 +77,7 @@ _ADDRESS_WORDS = re.compile(
     r"|transversal|queda|estamos\s+en)\b|#\s*\d"
 )
 _PAYMENT = re.compile(
-    r"\b(?:(?:formas?|medios?|metodos?)\s+de\s+pago|nequi|daviplata|pago\s+movil|zelle"
+    r"\b(?:(?:formas?|medios?|metodos?)\s+de\s+pago|nequi|daviplata|pago\s*movil|zelle"
     r"|mercado\s+pago)\b"
     rf"|\b(?:aceptamos|recibimos|pagas?\s+con)\b{_NEAR}\b(?:tarjetas?|efectivo|transferencias?)\b"
 )

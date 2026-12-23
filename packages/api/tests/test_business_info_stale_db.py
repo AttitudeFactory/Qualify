@@ -14,7 +14,12 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 
 from qualify_api.auth import start_brand_kit_draft
-from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository, Shift
+from qualify_api.business_info import (
+    BusinessInfoService,
+    PostgresBusinessInfoRepository,
+    Shift,
+    stale,
+)
 from qualify_api.business_info.stale import (
     StaleCounts,
     StalePieces,
@@ -206,6 +211,22 @@ def test_a_piece_drawn_with_the_brand_style_counts_too() -> None:
     assert stale_pieces(tenant, brand) == StalePieces()
     _hours(tenant, brand, user, closes=22)
     assert stale_pieces(tenant, brand).hours == StaleCounts(pending=1)
+
+
+def test_the_scheduled_and_the_newest_are_read_and_no_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert stale.RECENT_PIECES == 200
+    monkeypatch.setattr(stale, "RECENT_PIECES", 2)
+    tenant, brand, user = _business()
+    old = _hours(tenant, brand, user, closes=23)
+    oldest_scheduled = _generated(tenant, "hours", old, "approved")
+    connection = _connection(tenant, brand, user)
+    _event(tenant, brand, user, connection, oldest_scheduled, "scheduled")
+    for _ in range(4):
+        _generated(tenant, "hours", old)
+    _hours(tenant, brand, user, closes=22)
+    assert stale_pieces(tenant, brand).hours == StaleCounts(week=1, pending=2)
 
 
 def test_only_the_current_layer_counts() -> None:

@@ -16,6 +16,7 @@ from .business_info_state import (
     REFERENCE_ID,
     BusinessInfoState,
 )
+from .catalog_vm import RETURN_LABEL
 from .ui import (
     app_shell,
     button_link,
@@ -34,6 +35,7 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.route_history import route_history
+from .whatsapp_payments_state import WhatsAppPaymentsState
 from .whatsapp_payments_vm import EMPTY_TEXT, EMPTY_TITLE
 from .whatsapp_tab_payments import payments_tab
 
@@ -611,7 +613,8 @@ def _hours() -> rx.Component:
                 step=S.step,
                 on_primary=S.next_step,
                 on_back=S.back_step,
-                primary_disabled=(S.step == 1) & (S.open_days.length() == 0),
+                # Radix: an explicit `disabled` wins over `loading`, so saving disables too
+                primary_disabled=S.saving | ((S.step == 1) & (S.open_days.length() == 0)),
                 primary_loading=S.saving,
                 reason=rx.cond((S.step == 1) & (S.open_days.length() == 0), vm.NO_DAYS, ""),
             ),
@@ -738,6 +741,18 @@ def _payments() -> rx.Component:
                     empty_title=rx.cond(S.has_whatsapp, EMPTY_TITLE, vm.NO_NUMBER_EMPTY_TITLE),
                     empty_text=rx.cond(S.has_whatsapp, EMPTY_TEXT, vm.NO_NUMBER_EMPTY_TEXT),
                     buttons_hint=S.has_whatsapp,
+                ),
+                rx.cond(
+                    # the list on screen: the editor saves on its own, without re-reading this page
+                    S.returns_to_post & (WhatsAppPaymentsState.rows.length() > 0),
+                    rx.button(
+                        RETURN_LABEL,
+                        on_click=S.back_to_post,
+                        type="button",
+                        width="100%",
+                        margin_top="0.75rem",
+                        **_BIG,
+                    ),
                 ),
                 width="100%",
                 max_width="34rem",
