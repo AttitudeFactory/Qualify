@@ -2,7 +2,7 @@
 active version) against today's generic layer (`write_layers`), on the same pieces.
 
 It SPENDS MONEY (Claude Sonnet 5.6 and Haiku 5.5). Without `--i-have-spend-authorization` it only
-lists the pieces and quotes them. US$2.35 is the cap of ALL the runs together, dev, test and
+lists the pieces and quotes them. US$3.00 is the cap of ALL the runs together, dev, test and
 repeats, in one ledger outside every checkout (`qualify_api.evals.ledger`); without it nothing is
 spent. A piece that fails is a failed row and the run goes on; the same command again runs only what
 is missing (on test, with `--continuar`).
@@ -116,7 +116,7 @@ CHECK_QUOTE_USD = Decimal("0.0004")
 #: the least a piece needs to start: one turn at its worst (US$0.0588 over these 30 cases)
 WORST_TURN_USD = Decimal("0.06")
 #: every run together, ever: not a parameter
-TOTAL_USD = Decimal("2.35")
+TOTAL_USD = Decimal("3.00")
 #: test opens only with this many times what it costs at the price measured on dev
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"

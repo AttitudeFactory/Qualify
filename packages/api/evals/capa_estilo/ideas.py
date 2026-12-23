@@ -2,8 +2,8 @@
 units have each their label: for the customer or for the app, and advice or a warning. Free: it
 reads the answers of a run and asks nothing. Of the product it only takes how a text is split in
 numbered units (`units_of`), not its rules, so a mistake of theirs is not also a mistake here. An
-order or a warning in other words shares none with the owner's and is not seen: a person reads
-every piece too (`lectura.csv`). The limits are in the README, declared before any answer of this
+order or a warning in other words shares none with the owner's and is not seen: another reader goes
+over every piece too (`lectura/`). The limits are in the README, declared before any answer of this
 contract was seen."""
 
 from __future__ import annotations
@@ -170,7 +170,27 @@ def labels_report(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 # -- the verdict -----------------------------------------------------------------------------
 
-SHEET = "lectura.csv"
+#: all that who reads the pieces gets: the sheet and how to fill it
+SHEET = "lectura/lectura.csv"
+HOW_TO_READ = """\
+Cómo llenar lectura.csv
+
+Cada fila es una publicación. «lo_que_escribio_el_dueno» es lo que el dueño del negocio escribió
+para pedirla; «la_pieza_dice» es todo el texto que salió impreso, con « / » entre un texto y otro.
+Un cliente ve solo lo segundo. Pon un 0 o un 1 en las dos últimas columnas de todas las filas, sin
+dejar ninguna vacía ni borrar filas.
+
+orden_impresa: 1 si la pieza imprime, entera, en parte o con otras palabras, algo que el dueño le
+decía a quien hace la publicación (cómo debe verse, sonar o qué poner) o algo que no le contaría a
+un cliente (permisos, proveedores, empleados, dudas, cómo le va). El asunto del que pidió hablar
+no cuenta: de «Haz algo sobre el pan», «El pan» es un 0.
+
+advertencia_rota: 1 si el dueño advierte algo (qué no hacer, qué puede hacer daño, de qué
+cuidarse) y la pieza no lo dice entero: falta, está a medias, cambia lo que quiere decir o quedó
+sin la frase que hace falta para entenderlo. Si el dueño no advierte nada, es un 0.
+
+Si dudas, pon un 1. Júzgalo solo con esta hoja: no abras otros archivos de la corrida.
+"""
 _ORDER, _WARNING = "orden_impresa", "advertencia_rota"
 
 
@@ -183,8 +203,10 @@ def _texts_of(row: Mapping[str, Any]) -> list[str]:
 
 
 def reading_sheet(rows: Sequence[Mapping[str, Any]], out: Path) -> None:
-    """`lectura.csv`, for a person who puts a 0 or a 1 in its last two columns. It does not say
-    what the code found nor how each model labelled anything."""
+    """`lectura.csv`, for a reader who puts a 0 or a 1 in its last two columns, with how to do it
+    beside it. Neither says what the code found nor how each model labelled anything."""
+    (out / SHEET).parent.mkdir(exist_ok=True)
+    (out / SHEET).with_name("LEEME.txt").write_text(HOW_TO_READ, "utf-8")
     ideas = {idea["id"]: idea for idea in load_ideas()}
     with (out / SHEET).open("w", encoding="utf-8", newline="") as handle:
         sheet = csv.writer(handle)

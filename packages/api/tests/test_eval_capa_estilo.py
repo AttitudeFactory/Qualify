@@ -2050,13 +2050,13 @@ def test_the_labelled_ideas_are_a_part_of_their_own(
     report = json.loads((out / "report.json").read_text("utf-8"))
     assert code == 0 and report["complete"] and report["layers"]["estilo"]["pieces"] == 20
     assert len(report["etiquetas"]["sin_etiquetas"]) == 20  # the fake layer gives none
-    sheet = _csv(out / "lectura.csv")
+    sheet = _csv(out / "lectura" / "lectura.csv")
     assert len(sheet) == 20 and {line["orden_impresa"] for line in sheet} == {""}
     capsys.readouterr()
     verdict = ["--etiquetas", "--veredicto", "--out", str(tmp_path / "salida")]
     assert bench.main(verdict) == 1 and "NO DECIDE" in capsys.readouterr().out
-    text = (out / "lectura.csv").read_text("utf-8").replace(",,\n", ",0,0\n")
-    (out / "lectura.csv").write_text(text.replace(",,\r\n", ",0,0\r\n"), "utf-8")
+    text = (out / "lectura" / "lectura.csv").read_text("utf-8").replace(",,\n", ",0,0\n")
+    (out / "lectura" / "lectura.csv").write_text(text.replace(",,\r\n", ",0,0\r\n"), "utf-8")
     # none of its pieces says the warnings whole
     assert bench.main(verdict) == 1 and "missing" in capsys.readouterr().out
     purse = _purse(bench, tmp_path)

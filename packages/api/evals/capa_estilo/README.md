@@ -168,6 +168,8 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     antes solo contaba la cambiada o a medias. (b) Las etiquetas equivocadas se informan y no deciden: decide lo que se imprime. (c) El código del
     veredicto incluye `style_units.py` y `style_unit_labels.py`, así que todo lo anterior a `revision-estilo-v5` se repite, también el revisor.
     (d) Test pide que hayan pasado en dev el revisor, las piezas y las ideas.
+    (e) Orden: primero el revisor y las ideas, y se para a informar; las piezas de dev 3, cuando el cambio de las historias esté unido. Desde aquí nadie
+    ajusta nada mirando `frases.json`.
 
 ### Las ideas con etiquetas
 
@@ -194,7 +196,7 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
   un cliente puede leerla (`publico`) y si es consejo o advertencia (`tipo`), y cuáles falla. `graves`: una orden o nota que daría por buena, o una
   advertencia que no ve. `de_mas`: algo del cliente que se callaría. Y en cuántas frases coinciden los dos (`acuerdo`). De quien escribe
   cuenta su primera respuesta; juntas, una frase se imprime solo si los dos la dan por buena, y es advertencia si lo dice uno.
-- A y B las mira el código (tres palabras seguidas; una advertencia que no está entera) **y** una persona sobre todas las piezas escritas (`lectura.csv`, un 0 o un 1 en sus dos últimas columnas): una orden dicha con otras
+- A y B las mira el código (tres palabras seguidas; una advertencia que no está entera) **y** otro lector sobre todas las piezas escritas, que no es quien mide y no ve las etiquetas de los modelos (recibe solo `ideas/lectura`: `lectura.csv`, donde pone un 0 o un 1, y `LEEME.txt`): una orden dicha con otras
   palabras no la ve el código. Basta con que lo vea uno.
 - **Lo que un 0 no prueba:** son 7 ideas con orden o nota por parte. Cero en 7 deja posible hasta un 35 % de fallos (95 % de confianza); cero en las 14, un 19 %.
 - Etiquetó una sola persona, la que mide. Van sin foto, en la receta `idea`, que producción no ofrece: miden las etiquetas y la copia, no el dibujo.
@@ -465,7 +467,7 @@ just eval-capa-estilo --hoja --images <fotos> --out <salida>/dev   # dibuja las 
 #   otra persona recibe solo <salida>/dev/capas/hoja y llena revision.csv
 just eval-capa-estilo --veredicto --out <salida>/dev
 just eval-capa-estilo --etiquetas --out <salida>/dev $P           # las 20 ideas con etiquetas
-# una persona llena <salida>/dev/ideas/lectura.csv
+#   otro lector recibe solo <salida>/dev/ideas/lectura y llena lectura.csv
 just eval-capa-estilo --etiquetas --veredicto --out <salida>/dev
 just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P   # y después, igual, --etiquetas
 #   solo si quedó incompleta: el mismo comando con --continuar
@@ -498,9 +500,9 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   | Ideas con etiquetas (20 y 20) | US$0,0087; reparada US$0,0197 | US$0,24–0,26 | US$0,24–0,26 |
   | **Total** | | **US$0,64–0,70** | **US$0,96–1,02** |
 
-- **Cabe en US$2,35 al costo previsto (US$2,10–2,22 con lo gastado), pero test no abriría.** El código pide libre una vez y media lo que falta de test, al
-  precio de dev y con 52 piezas: US$1,60–1,76, y después de dev quedarían US$1,15–1,21. **Faltan US$0,39–0,61**, o sea un tope de
-  ~US$2,75 a US$2,96. No se recortó la muestra ni se tocó el margen.
+- **Gasto previsto en total: US$2,10–2,22**, con lo ya gastado. Para abrir test el código pide libre una vez y media lo que falta, al precio de dev y con
+  52 piezas: US$1,60–1,76. Con US$2,35 faltaban US$0,39–0,61, y solo por eso el tope pasó a US$3,00: después de dev quedarían US$1,80–1,86. No se
+  tocaron la muestra, el margen ni los límites.
 - **Costo de la segunda ronda, con Sonnet 5.6** [H]: **~US$0,0158 por pieza del estilo**, de US$0,0143 (dev 1, Sonnet 5.5, `capa-estilo-v3`, 7 de
   10 reparadas) por 1,10, que es lo que subió la capa genérica al pasar a 5.6 (12 y 12 fotos, US$0,0107 y US$0,0118). Los precios
   por token son iguales; sube por la salida, que incluye los tokens de razonamiento. Una pieza sin reparar, ~US$0,013. La genérica, US$0,0118.
@@ -511,8 +513,8 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
 - **Costo [H] de antes de medir, sin reparaciones:** dev US$0,178 (revisor 0,020; 10 piezas 0,158, solo la capa del estilo); test
   US$0,650 (0,034 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
   revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
-- **Tope: US$2,35 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50; subió a US$1,75 y luego a
-  US$1,90 el 2026-12-22, y a US$2,35 el 2026-12-23 por las ideas con etiquetas, las tres veces antes de correr y sin ver resultados: hay seis casos más en cada ronda (decisión 11), las piezas
+- **Tope: US$3,00 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50; subió a US$1,75 y luego a
+  US$1,90 el 2026-12-22, y el 2026-12-23 a US$2,35 por las ideas con etiquetas y a US$3,00 para que quepa el margen de test, siempre antes de correr y sin ver resultados: hay seis casos más en cada ronda (decisión 11), las piezas
   corren con Sonnet 5.6 (decisión 15) y test solo abre si queda libre una vez y media lo que cuesta. Lo que frena el
   gasto es que cada petición aparta antes su peor precio: si lo gastado más lo apartado pasa del tope, no sale.
 - **El libro de gastos** es `~/.qualify-evals/capa_estilo.jsonl`, uno solo para todas las copias del repo de

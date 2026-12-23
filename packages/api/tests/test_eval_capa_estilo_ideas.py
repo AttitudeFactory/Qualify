@@ -214,7 +214,13 @@ def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> N
         return ideas.verdict(tmp_path, [], "dev")
 
     assert ideas.verdict(tmp_path, [], "dev")[0] == "NO DECIDE"  # nobody read it
-    assert "Sonnet" not in path.read_text("utf-8") and "app" not in path.read_text("utf-8")
+    # the reader gets only this folder: how to fill the sheet, and nothing of what the models said
+    assert sorted(p.name for p in path.parent.iterdir()) == ["LEEME.txt", "lectura.csv"]
+    given = path.read_text("utf-8") + ideas.HOW_TO_READ
+    assert not any(word in given for word in ("Sonnet", "Haiku", "app", "escribe:", "revisa:"))
+    told = _words_in(ideas.HOW_TO_READ)
+    for idea in ideas.load_ideas():  # nor an example taken from an idea
+        assert not any(_words_in(u["texto"]) in told for u in idea["unidades"]), idea["id"]
     assert said() == ("PASA", [])
     assert said("1")[0] == "NO PASA"
     assert said(drop=1)[0] == "NO DECIDE"
