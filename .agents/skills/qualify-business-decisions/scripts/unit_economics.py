@@ -9,8 +9,8 @@ only as strong as its weakest input, so the report states that tier next to ever
 computed over a hypothetical cost is a hypothesis, however many decimals it has.
 
 Usage (from the repo root):
-    uv run --no-sync python .agents/skills/qualify-business-decisions/scripts/unit_economics.py \
-        .agents/skills/qualify-business-decisions/references/params-planes-2026-10-24.json
+    uv run --no-sync python .claude/skills/qualify-business-decisions/scripts/unit_economics.py \
+        .claude/skills/qualify-business-decisions/references/params-planes-2026-10-24.json
 
     # what-if: another price, more businesses, a margin target, as JSON
     ... unit_economics.py PARAMS --price Básico=59 --tenants 25 --target-margin 0.3 --json

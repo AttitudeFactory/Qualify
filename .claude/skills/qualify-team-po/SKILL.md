@@ -7,7 +7,8 @@ argument-hint: "<input docs or decision, and the scope>"
 
 # Handoff squad
 
-Load `qualify-lead`, `qualify-context` and `qualify-backlog`. $ARGUMENTS names the inputs and
+Load `qualify-lead`, `qualify-context` and `qualify-backlog`. $ARGUMENTS (in a client that leaves that
+placeholder literal, the text of the invocation) names the inputs and
 scope (e.g. "docs/epica-anuncios-meta.md — entrega 1"). If empty, list the recent docs in
 `docs/index.md` «Empezar por acá» and ask which one.
 

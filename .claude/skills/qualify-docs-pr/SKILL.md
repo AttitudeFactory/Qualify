@@ -66,7 +66,7 @@ In the PR description, in place of «Sugerencias de UX» and the review notes, w
    numbers or emails. If the text states facts about production or access, check that they match
    what was verified.
 3. **CI `test` green.** `test` is required on every PR. On a docs-only PR, `ci.yml` skips lint
-   and tests and `test` passes after the secret scan alone — except when the PR touches a file the
+   and tests and `test` passes after the `scope` job alone (secret scan and generated-skills check) — except when the PR touches a file the
    tests read (the `tested` list in the `scope` job of `ci.yml`, e.g. `docs/design-system.md`),
    where the whole suite runs. A red `test` is a real failure: fix it. Never use
    `just merge --admin` from this skill.
