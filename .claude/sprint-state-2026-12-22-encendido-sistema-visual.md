@@ -516,3 +516,6 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **13:37 · Piezas sin estilo: código SÍ** en `df2e3510` (0 ofertas solas junto a su condición). Textos de UX en `27306893`; `a854e8631fe6e6fbb` cierra dos detalles (oferta y condición citadas juntas también sin estilo; dos frases que se esperaban entre sí). El tercero, en m-25397734. Falta navegador (`a9244efe25626b40e`) y mirar el último cambio.
 **UX de datos:** Formas SÍ, Contacto SÍ, Menú tras igualar los títulos de categoría; corrige `a090cbfa4b1df3ee7`. PR 1076: `db` verde, falta `test`.
+
+**13:38 · PR 1076 FUSIONADO** (`e44fcdfe`), CI verde; despliegue en curso, no fusionar otro hasta comprobarlo.
+**Piezas sin estilo:** navegador SÍ en `df2e3510` (7 casos, 320/375, modelos simulados); sin ver: el nombre del negocio como título y los textos de `27306893` en adelante. Espera los dos detalles de `a854e8631fe6e6fbb`, luego última mirada y PR.
