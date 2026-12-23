@@ -183,3 +183,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **03:04 · Aviso de lo omitido:** textos finales de UX en `…/m-25192166-aviso-omitido-ux.md`, enviados a `a854e8631fe6e6fbb`.
 
 **03:06 · Examen de textos listo** en `d098c3ab` con la regla nueva y tope US$3,50; límite aceptado de avisos innecesarios: 2 por ronda, de 11 posibles. Espera el commit de `a854e8631fe6e6fbb`, que debe exponer `StyleLayerResult.owner_left_out`, y el sí de `a21cb2ccb993c4e21`.
+
+**03:17 · Texto del dueño, segunda parte hecha** (`ae2448b3`, `…/m-25192166-texto-del-dueno-informe-2.md`; 4.207 pruebas, sin cambios de instrucciones). Decidido antes de pagar: la regla sigue estricta y el límite de avisos innecesarios sube a 6 de 11 por ronda. En marcha: revisión `a21cb2ccb993c4e21`, ensayo gratuito `adc5ce35a3cf824e3`, unión con el aviso de advertencias `aed518f61c30221b6`.
