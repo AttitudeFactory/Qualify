@@ -520,13 +520,24 @@ def ungrounded_seal(text: str, owner: OwnerData) -> list[str]:
     ]
 
 
-def names_product(text: str, product_names: Iterable[str]) -> bool:
-    """Whether a headline names one of the products, singular or plural."""
+def number_and_unit(text: str) -> bool:
+    """Whether a seal reads as one datum: a number and the word it counts, and nothing more. «45 cm
+    asiento» and «Talla única» do not."""
+    words = tokens(text)
+    number, unit = words[:-1], words[-1] if words else ""
+    counts = all(w[0].isdigit() or w in _WRITTEN or w == "/" for w in number)
+    named = unit == "%" or (unit.isalpha() and unit not in _LINKS | _JOINS)
+    return bool(number) and counts and named
 
-    def stems(value: str) -> set[str]:
-        return {w[:5] for w in tokens(value) if len(w) > 2 and w not in _SMALL}
 
-    said = stems(text)
-    names = [stems(name) for name in product_names]
-    names = [n for n in names if n]
-    return not names or any(said & n for n in names)
+def names_in_full(text: str, names: Iterable[str]) -> list[str]:
+    """The names that `text` has whole, word for word. Of «Arepa mixta» and «Arepa mixta doble»,
+    only the one it says."""
+    words, found = tokens(text), []
+    for name in sorted(dict.fromkeys(names), key=lambda n: -len(tokens(n))):
+        said = tokens(name)
+        at = next((i for i in range(len(words)) if words[i : i + len(said)] == said), None)
+        if said and at is not None:
+            words[at : at + len(said)] = ["."]
+            found.append(name)
+    return found

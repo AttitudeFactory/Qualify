@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -61,3 +62,31 @@ def test_memory_driver_isolated_and_preserves_verdict(tmp_path, status):
     assert any(call[:2] == ["rm", "-f"] and any("worker" in arg for arg in call) for call in calls)
     if status == 137:
         assert "OOM-killed" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("script", "service"),
+    [
+        ("creative-worker-memory", "creative-worker"),
+        ("local-video-memory", "creative-worker"),
+        ("recompose-memory", "creative-worker"),
+        ("local-normalize-memory", "media-worker"),
+        ("upload-preview-memory", "media-worker"),
+        ("connection-purge-worker-memory", "connection-purge-worker"),
+    ],
+)
+def test_a_measure_script_reads_its_own_service_s_cap(script: str, service: str) -> None:
+    """m-25382874: the deploy-order anchor names these services above `services:` too."""
+    yaml = pytest.importorskip("yaml")
+    compose = ROOT / "deploy" / "docker-compose.prod.yml"
+    text = (ROOT / "deploy" / "measure" / f"{script}.sh").read_text(encoding="utf-8")
+    programs = [p for p in re.findall(r"awk [^']*'([^']+)'", text) if f"  {service}:/" in p]
+    assert programs
+    read = subprocess.run(
+        ["awk", "-v", "key=mem_limit", programs[0], str(compose)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+    assert read.stdout.strip() == services[service]["mem_limit"]

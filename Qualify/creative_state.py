@@ -38,6 +38,7 @@ from pydantic import ValidationError
 from qualify_api.catalog.read import price_label
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative.brand_references import BrandReferenceError
+from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.campaigns import InvalidCampaignName, clean_name
 from qualify_api.creative.clip_avatar import ClipAvatarRefused
 from qualify_api.creative.context_ai import (
@@ -1643,6 +1644,9 @@ class CreativeState(rx.State):
     #: kit_voice_configured`): the generator flags it and sends there (§ request
     #: 2026-10-06). Read on load; a failed read never flags.
     kit_voice_missing: bool = False
+    #: One notice at a time above the form (`brand_style_choice_vm.one_notice`), for a business
+    #: with the brand's visual system on; the others keep theirs as they were (m-25042557).
+    one_notice: bool = False
     brief_objective: str = "consideration"
     #: m-25026509: «¿A quién le habla este video?» — an `AwarenessLevel` value, or ""
     #: for «Sin preferencia». Asked only for a clip (and its video by parts, whose card
@@ -2199,8 +2203,9 @@ class CreativeState(rx.State):
     _clip_avatar_cap: int = 0
     _clip_avatar_brand_ready: bool = False
     _clip_avatar_read: bool = False
-    #: the seconds an avatar's bar had when a key began to move it (Escape gives them back)
-    _clip_avatar_secs_before: dict[str, int] = {}
+    #: the seconds an avatar's bar had when a key began to move it, and whether its text
+    #: still moved them (Escape gives both back)
+    _clip_avatar_secs_before: dict[str, tuple[int, bool]] = {}
     #: m-25142725: the reference tracks under «Fotos y videos» — each item a block of
     #: «Fotos / Videos / Audios de referencia» (`clip_refs_vm`). Only with the AI parts on;
     #: kept at once, as every change. Always a new list.
@@ -4614,6 +4619,7 @@ class CreativeState(rx.State):
             text_look = None
         async with self:
             self.readiness = verdict
+            self.one_notice = brand_style_enabled(tenant_id)
             # N4 (m-24842973): back on /create (from «Agregar producto») the route the
             # owner had open stays open; only a first visit takes the type's default.
             returning = bool(self.route_options)
@@ -7789,12 +7795,21 @@ class CreativeState(rx.State):
         return self._clip_removed(track, place)
 
     def _clip_avatar_set_seconds(
-        self, block: str, seconds: int, *, side: str = "", say: bool = True
+        self,
+        block: str,
+        seconds: int,
+        *,
+        side: str = "",
+        say: bool = True,
+        began: tuple[int, bool] | None = None,
+        follow: bool = False,
     ) -> bool:
-        """The ONE way an avatar's seconds on the track change (its two bars and the keys):
-        1 to 30 s and what the video's 60 s leave. The seconds are the SCREEN's — the server
-        takes none; they are the time the avatar has to speak and how much text fits. With a
-        text the block lasts what the text lasts (`block_seconds`), whatever these say."""
+        """The ONE way the owner changes an avatar's seconds on the track (its two bars, the
+        keys and the buttons): 1 to 30 s and what the video's 60 s leave. The seconds are the
+        SCREEN's — the server takes none; they are the time the avatar has to speak and how
+        much text fits. With a text the block lasts what the text lasts (`block_seconds`),
+        whatever these say. A change marks the block as sized by hand, unless it goes back to
+        `began` (the seconds and mark before the keys) or `follow` hands it to the text."""
         entry = self._clip_avatar_entry(block)
         if not entry:
             return False
@@ -7804,8 +7819,18 @@ class CreativeState(rx.State):
             current, total, block_s=clip_avatar_vm.block_seconds(entry)
         )
         seconds = min(clip_avatar_vm.clamp_seconds(seconds), top)
+        follows = clip_avatar_vm.follows_text(entry)
+        if follow:
+            follows = True
+        elif began and seconds == began[0]:
+            follows = began[1]
+        elif seconds != current:
+            follows = False
         before = self._clip_edit_snapshot()
-        self._clip_avatar_put(block, {**entry, "seconds": str(seconds)})
+        mark = "" if follows else "1"
+        self._clip_avatar_put(
+            block, {**entry, "seconds": str(seconds), clip_avatar_vm.BY_HAND: mark}
+        )
         said = self._clip_ai_fit_joins(block, side, seconds) if side else []
         self._clip_fit_overlays()
         self._clip_effects_follow()
@@ -7827,12 +7852,14 @@ class CreativeState(rx.State):
             self._clip_avatar_secs_before.pop(block, None)
             self._clip_avatar_set_seconds(block, round(number), side=what)
         elif what == ai_block_vm.HANDLE_STEP:
-            self._clip_avatar_secs_before.setdefault(block, seconds)
-            self._clip_avatar_set_seconds(block, round(number), say=False)
+            began = self._clip_avatar_secs_before.setdefault(
+                block, (seconds, clip_avatar_vm.follows_text(entry))
+            )
+            self._clip_avatar_set_seconds(block, round(number), say=False, began=began)
         elif what == ai_block_vm.HANDLE_UNDO:
             back = self._clip_avatar_secs_before.pop(block, None)
-            if back is not None and back != seconds:
-                self._clip_avatar_set_seconds(block, back)
+            if back is not None and back[0] != seconds:
+                self._clip_avatar_set_seconds(block, back[0], began=back)
         elif what in ai_block_vm.HANDLE_SETTLE:
             began = self._clip_avatar_secs_before.pop(block, None)
             before = self._clip_edit_snapshot()
@@ -7841,7 +7868,7 @@ class CreativeState(rx.State):
                 self._clip_edit_changed(before)
             line = (
                 [clip_avatar_vm.SECONDS_LINE.format(n=self._clip_avatar_number(block), s=seconds)]
-                if began not in (None, seconds)
+                if began and began[0] != seconds
                 else []
             )
             if line or said:
@@ -7849,9 +7876,9 @@ class CreativeState(rx.State):
 
     @rx.event
     def set_clip_avatar_script(self, block: str, text: str) -> None:
-        """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling; a new
-        block that has no text yet takes its estimate as its seconds (never one it already
-        has: the owner may have stretched it)."""
+        """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling. Until
+        the owner sizes the block by hand, its seconds follow the text (`seconds_of`).
+        Said to nobody and no `_clip_edit_changed`: this runs at every pause of the typing."""
         entry = self._clip_avatar_entry(block)
         if not entry:
             return
@@ -7860,12 +7887,8 @@ class CreativeState(rx.State):
             return
         self._clip_notice_done()
         grown = {**entry, "script": words}
-        if (
-            not entry.get("script", "").strip()
-            and words.strip()
-            and entry.get("seconds") == str(clip_avatar_vm.SECONDS_DEFAULT)
-        ):
-            grown["seconds"] = str(clip_avatar_vm.start_seconds(words))
+        if clip_avatar_vm.follows_text(entry):
+            grown[clip_avatar_vm.BY_HAND] = ""  # an older entry without text now follows
         self._clip_avatar_put(block, grown)
 
     @rx.event
@@ -7880,6 +7903,22 @@ class CreativeState(rx.State):
             return  # an unknown kind, or one whose switch is off
         self._clip_notice_done()
         self._clip_avatar_put(block, {**entry, field: value[:400]})
+
+    @rx.event
+    def set_clip_avatar_voice(self, block: str, value: str) -> None:
+        """«Elige la voz» of one avatar: the recommended one or a listed public voice;
+        anything else is ignored. Neither its time nor the quota changes."""
+        entry = self._clip_avatar_entry(block)
+        if value == clip_avatar_vm.VOICE_PICK_DEFAULT:
+            voice = clip_avatar_vm.VOICE_DEFAULT_ID
+        else:
+            voice = clip_avatar_vm.voice_of({"voice": value})
+            if not voice:
+                return
+        if not entry:
+            return
+        self._clip_notice_done()
+        self._clip_avatar_put(block, {**entry, "voice": voice})
 
     @rx.event
     def step_clip_avatar_seconds(self, delta: int) -> None:
@@ -7904,7 +7943,7 @@ class CreativeState(rx.State):
         give = clip_avatar_vm.give_seconds(entry, total)
         if give:
             self._clip_avatar_secs_before.pop(block, None)
-            self._clip_avatar_set_seconds(block, give, side="end")
+            self._clip_avatar_set_seconds(block, give, side="end", follow=True)
 
     @rx.event
     def choose_clip_avatar(self, uid: str) -> list[Any]:
@@ -8336,7 +8375,6 @@ class CreativeState(rx.State):
         need = clip_avatar_vm.estimate(script)
         long_text = bool(script.strip()) and need > seconds
         kind = str(entry.get("kind") or clip_avatar_vm.PRESENTER)
-        enabled = clip_avatar_kinds()
         give = (
             clip_avatar_vm.give_seconds(entry, ai_block_vm.laid_seconds(self._clip_ai_segments()))
             if long_text
@@ -8354,8 +8392,14 @@ class CreativeState(rx.State):
             "key": f"{block}-{kind}",
             "seconds": str(seconds),
             "seconds_text": f"{seconds} s",
-            "fit": clip_avatar_vm.fit_line(seconds),
-            "used": clip_avatar_vm.USED_LINE.format(e=need, s=seconds) if script.strip() else "",
+            **clip_avatar_vm.panel_lines(entry),  # «fit», «used», «help»
+            # an estimate: the same count the server checks the quota with at «Crear»
+            "quota": (
+                clip_avatar_vm.block_use_line(clip_avatar_vm.block_seconds(entry))
+                # no video quota (unlimited, or unread): nothing is used up
+                if script.strip() and self.videos_quota > 0
+                else ""
+            ),
             "long": clip_avatar_vm.long_line(need) if long_text else "",
             "give": str(give) if give else "",
             "give_label": clip_avatar_vm.GIVE_LABEL.format(e=give) if give else "",
@@ -8367,17 +8411,16 @@ class CreativeState(rx.State):
             ),
             "not_created": clip_avatar_vm.NOT_CREATED_LINE,
             "kind": kind,
-            "kind_label": clip_avatar_vm.KIND_LABELS.get(kind, ""),
             "kind_help": clip_avatar_vm.KIND_HELP.get(kind, ""),
             "prompt": str(entry.get("prompt") or ""),
+            "voice": clip_avatar_vm.voice_of(entry) or clip_avatar_vm.VOICE_PICK_DEFAULT,
             "presenter": "1" if kind == clip_avatar_vm.PRESENTER else "",
-            "both_kinds": "1" if all(enabled.get(k) for k in clip_avatar_vm.KINDS) else "",
             "brand_ready": "1" if self._clip_avatar_brand_ready else "",
         }
 
     @rx.var
     def clip_avatar_kind_rows(self) -> list[dict[str, str]]:
-        """The kinds the chosen avatar can be (both switched on), the chosen one marked."""
+        """Both kinds; a switched-off one is marked off, the chosen one marked."""
         entry = self._clip_avatar_entry(self.clip_edit_block)
         if not entry:
             return []
@@ -8662,10 +8705,16 @@ class CreativeState(rx.State):
         if trim is None:
             return False
         part = self.clip_ai_parts[self._clip_ai_index(block_id)]
-        served = (
-            ai_block_vm.half(part.get("served_start", trim[0])),
-            ai_block_vm.half(part.get("served_end", trim[1])),
+        # read the server's stretch as the screen's is read: a part of 3.8 s left alone
+        # shows 3.5 and is not a change
+        served = ai_block_vm.trim_data(
+            {
+                "made_s": part.get("made_s"),
+                "trim_start": part.get("served_start", trim[0]),
+                "trim_end": part.get("served_end", trim[1]),
+            }
         )
+        assert served is not None  # `made_s` is the one `trim` was read with
         return abs(trim[0] - served[0]) > 1e-6 or abs(trim[1] - served[1]) > 1e-6
 
     def _clip_ai_trim_room(self, length: float) -> float:
@@ -8767,23 +8816,18 @@ class CreativeState(rx.State):
         trim = self._clip_ai_trim(block)
         if trim is None or self._clip_ai_trim_spent:  # spent: the buttons are off, say why
             return
-        start, end, _made = trim
-        step = ai_block_vm.TRIM_STEP
+        start, end, made = trim
         self.clip_ai_trim_says = {k: v for k, v in self.clip_ai_trim_says.items() if k != block}
         self.clip_ai_trim_alert = ""  # he trims again: the old refusal is old news
         self._clip_ai_trim_before.pop(block, None)
-        if action == "slide_back":
-            self._clip_ai_slide(block, start - step)
-        elif action == "slide_forward":
-            self._clip_ai_slide(block, start + step)
-        elif action == "start_less":  # «Empieza − ½ s»: it begins earlier, so it plays more
-            self._clip_ai_set_trim(block, "start", end - start + step, side="start")
-        elif action == "start_more":
-            self._clip_ai_set_trim(block, "start", end - start - step, side="start")
-        elif action == "end_less":
-            self._clip_ai_set_trim(block, "end", end - start - step, side="end")
-        elif action == "end_more":
-            self._clip_ai_set_trim(block, "end", end - start + step, side="end")
+        new_start, new_end = ai_block_vm.trim_nudge(
+            start, end, made, self._clip_ai_trim_room(end - start), action
+        )
+        if action in ai_block_vm.TRIM_NUDGE_ENDS:
+            edge = ai_block_vm.TRIM_NUDGE_ENDS[action][0]
+            self._clip_ai_set_trim(block, edge, new_end - new_start, side=edge)
+        else:
+            self._clip_ai_slide(block, new_start)
 
     def _clip_ai_trim_panel(self, block: str) -> dict[str, str]:
         """The chosen created part's trim panel in strings ({} = none): «Qué parte del video
@@ -8794,54 +8838,15 @@ class CreativeState(rx.State):
         if trim is None:
             return {}
         start, end, made = trim
-        length = end - start
-        step = ai_block_vm.TRIM_STEP
-        room = self._clip_ai_trim_room(length)
-        edit = ai_block_vm
-        start_less = (
-            edit.TRIM_START_OFF
-            if start <= 0
-            else edit.TRIM_ROOM_OFF
-            if length + step > room + 1e-6
-            else ""
+        return ai_block_vm.trim_panel(
+            start,
+            end,
+            made,
+            room=self._clip_ai_trim_room(end - start),
+            cap=local_daily_cap(),
+            spent=self._clip_ai_trim_spent,
+            says=self.clip_ai_trim_says.get(block, ""),
         )
-        end_more = (
-            edit.TRIM_END_OFF
-            if end >= made
-            else edit.TRIM_ROOM_OFF
-            if length + step > room + 1e-6
-            else ""
-        )
-        shorter_off = edit.TRIM_MIN_OFF if length - step < edit.TRIM_MIN - 1e-6 else ""
-        offs = {
-            "slide_back_off": edit.TRIM_START_OFF if start <= 0 else "",
-            "slide_forward_off": edit.TRIM_END_OFF if end >= made else "",
-            "start_less_off": start_less,
-            "start_more_off": shorter_off,
-            "end_less_off": shorter_off,
-            "end_more_off": end_more,
-        }
-        if self._clip_ai_trim_spent:
-            # the server already said today's changes are spent: every button says so
-            offs = {key: edit.TRIM_SPENT_OFF for key in offs}
-        return {
-            "label": edit.TRIM_LABEL,
-            "use": edit.trim_use(length, made),
-            "hatch": edit.TRIM_HATCH,
-            "left": f"{start / made * 100:.2f}%",
-            "width": f"{length / made * 100:.2f}%",
-            "from": timeline_vm.clock_exact(start),
-            "to": timeline_vm.clock_exact(end),
-            # the value beside each pair of buttons (ED-10 note: see what each tap did)
-            "slide_value": edit.TRIM_SPAN.format(
-                desde=timeline_vm.clock_exact(start), hasta=timeline_vm.clock_exact(end)
-            ),
-            "start_value": timeline_vm.clock_exact(start),
-            "end_value": timeline_vm.clock_exact(end),
-            **offs,
-            "free": edit.trim_free(local_daily_cap()),
-            "says": self.clip_ai_trim_says.get(block, ""),
-        }
 
     # -- m-25205615 (PR 2): reading the made Clip's parts, and saving the trim on leaving ---
 
@@ -20592,17 +20597,26 @@ class CreativeState(rx.State):
                     # still the draft on screen? then its detail is refreshed; otherwise
                     # the poll only waits for the end to say so
                     on_screen = self._poll_on_screen(polling_id)
+                    current = on_screen and not (self.draft and self.draft.viewing_previous_version)
                     if on_screen:
                         self.poll_elapsed_label = f"{int(time.monotonic() - started)} s"
                     if vm is not None:
-                        if on_screen and not (self.draft and self.draft.viewing_previous_version):
+                        if current:
                             self._apply_detail(vm)
                         if not vm.is_drafting:
                             outcome = _new_version_outcome(vm)
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
-                    if on_screen and vm is not None and vm.can_finish_gallery:
+                    if current and vm is not None:
+                        # read while `drafting`: what approving and another version use
+                        # are only true now (m-25367033)
+                        await self._load_regen_creations(tenant_id, ids[1], draft_id)
+                        await self._load_approval_videos(tenant_id, draft_id)
+                        await self._load_recreate_note(
+                            tenant_id, ids[1], draft_id, vm.video_draft.expired
+                        )
+                    elif on_screen and vm is not None and vm.can_finish_gallery:
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
                     for event in _generation_done_events(outcome, source="draft"):
                         yield event

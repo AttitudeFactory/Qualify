@@ -1107,8 +1107,8 @@ def choice_card_number(label: rx.Var | str) -> rx.Component:
 
 
 class LoadingImg(rx.el.Img):
-    """An ``<img>`` that says when it has loaded (Reflex's own declares no ``on_load``):
-    `media_thumb` draws it when a screen passes one."""
+    """An ``<img>`` that says when it has loaded or could not (Reflex's own declares neither
+    event): `media_thumb` draws it when a screen passes ``on_load`` or ``on_error``."""
 
     on_load: rx.EventHandler[rx.event.no_args_event_spec]
     on_error: rx.EventHandler[rx.event.no_args_event_spec]
@@ -1142,7 +1142,9 @@ def media_thumb(
     present = has if has is not None else (src != "" if isinstance(src, rx.Var) else bool(src))
     classes = "q-thumb q-thumb--round" if round else "q-thumb"
     frame = {"width": box_w, "height": box_h, "min_width": box_w}
-    picture = (LoadingImg.create if "on_load" in img_props else rx.image)(
+    # Reflex's own image declares neither event
+    listens = "on_load" in img_props or "on_error" in img_props
+    picture = (LoadingImg.create if listens else rx.image)(
         src=src,
         alt=alt,
         object_fit=fit,
@@ -1873,12 +1875,14 @@ def unsaved_dialog(
     on_discard: Any,
     on_save: Any,
     save_disabled: Any = None,
+    discard_disabled: Any = None,
 ) -> rx.Component:
     """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer first and on Esc, the
     save as the verb, leaving the changes as the destructive one. Stacked full-width on a
     phone (N12). Shared by Catálogo (leaving) and «Tu marca» (opening another section)."""
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     save_extra = {} if save_disabled is None else {"disabled": save_disabled}
+    discard_extra = {} if discard_disabled is None else {"disabled": discard_disabled}
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(title),
@@ -1900,6 +1904,7 @@ def unsaved_dialog(
                     variant="soft",
                     type="button",
                     on_click=on_discard,
+                    **discard_extra,
                     **T.tone_scheme("error"),
                     **big,
                 ),

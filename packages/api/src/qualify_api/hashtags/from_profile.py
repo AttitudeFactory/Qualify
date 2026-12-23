@@ -47,8 +47,9 @@ from .repository import normalize_tag
 
 #: Choosing tags for a brand is the judgement the eval set measured: Haiku fell into the
 #: trap of the neighbour niche (`#comidacallejera` for a smash-burger place) where Sonnet
-#: did not (`packages/api/evals/hashtag_ai`). Low effort: one read, no exploration.
-MODEL = "claude-sonnet-5"
+#: did not (`packages/api/evals/hashtag_ai`; measured on Sonnet 5, not re-measured on
+#: 5.6). Low effort: one read, no exploration.
+MODEL = "claude-sonnet-5-6"
 EFFORT = "low"
 #: The web wizard's per-turn output ceiling and attempts (the Alta passes its own:
 #: `qualify_api.meegle.prefill.ALTA_RUBRO_MAX_TOKENS`, m-24854322).

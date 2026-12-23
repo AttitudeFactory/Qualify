@@ -1,5 +1,8 @@
 # Claude Sonnet 5.5: «Sugerir con IA» del menú de WhatsApp
 
+> Desde el 2026-12-21 estos usos corren en [Claude Sonnet 5.6](claude-sonnet-5-6.md). Lo de abajo
+> describe lo que se midió con Sonnet 5.5.
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |
@@ -13,6 +16,8 @@
 `claude-sonnet-5-5`, esfuerzo `low`, `recorte-contorno-v2`, 12 fotos: **falló en las 12**. Deja fondo a
 la vista en todas y corta producto en 11. US$0,0099 y 5 a 14 s por foto; US$0,119384 en total. No
 sirvió en estas 12 fotos como alternativa al recorte por color. Detalle: [RECORTE-005](pruebas.md#recorte-005).
+
+**Retirado el 2026-12-22** por decisión del fundador (m-25388106): el producto ya no pide contornos.
 
 ## Uso WA-SUG-001: costo por sugerencia (m-24936838), 2026-11-04
 
@@ -150,11 +155,11 @@ Detalle: [`pruebas.md` § CAPA-004](pruebas.md#capa-004), [§ CAPA-003](pruebas.
 | Campo | Valor |
 |---|---|
 | Código | `qualify_api.creative.image_pipeline.style_layer.write_style_texts`, función de consumo `capa-de-texto`. La llama solo `style_run` (m-25192166), con `QUALIFY_BRAND_STYLE` apagado en producción |
-| Versión de prompt | `capa-estilo-v3` (2026-12-22), **sin medir**. Sobre la v2: no apura al cliente («corre», «últimas unidades», «no te lo pierdas») si el dueño no dio ese dato; no escribe frases que servirían para cualquier negocio; el título fijo de los pagos es «Así puedes pagar»; y solo se ofrecen recetas donde caben el precio y los datos. La v2 nunca se midió con piezas. El revisor no cambió |
-| Configuración | la de la capa: `claude-sonnet-5-5`, esfuerzo `low`, `max_tokens` 4.000, tope de US$0,25 por pieza compartido con la capa genérica. Herramienta estricta `escribir_receta`, con una rama cerrada (`anyOf`) por receta posible |
+| Versión de prompt | `capa-estilo-v8` (2026-12-22), **sin medir**. La v3 no pasó la primera ronda pagada de dev (receta correcta en 5 de 6 y piezas escritas en 7 de 10). La v4 pide cada dato una sola vez, un sello que sea solo un número y su unidad, una etiqueta útil o vacía y que un combo diga qué trae; y si el tema promete varias cosas que no están en los datos, titula con el asunto. La v5 pide el nombre completo del producto (los dos, en un combo de dos) y cambia los ejemplos de tema, que se parecían a dos casos de dev. La v6 ya no deja poner una parte del nombre en el título. La v7 dice para qué es cada receta y cada hueco (`RecipeSlots.about` y `Slot.about`, biblioteca v3): sin eso el modelo repetía el mismo dato en varios huecos. La v8 cambia solo la descripción de tres huecos, que viene de la biblioteca v3: `product.kicker` e `idea.text` se llenan solo con lo que está en los datos (sin datos, la etiqueta va vacía y el texto es una invitación que no afirma nada) e `idea.note` no promete nada. Las reglas (`SYSTEM`) y la herramienta son las de la v7 |
+| Configuración | la de la capa (`LAYER_MODEL`): `claude-sonnet-5-6` desde que se unió la migración (la ronda pagada de la v3 usó `claude-sonnet-5-5`), esfuerzo `low`, `max_tokens` 4.000, tope de US$0,25 por pieza compartido con la capa genérica. Herramienta estricta `escribir_receta`, con una rama cerrada (`anyOf`) por receta posible |
 | Datos | precio, horario, dirección, pagos, contacto, fotos y logo los pone el servidor; la herramienta no tiene campo para ellos |
-| Reintentos | una reparación; después se quitan los huecos opcionales que siguen mal, y un título que sigue mal se cambia por uno seguro (el nombre del producto o el título fijo de la receta). Si no hay título seguro, la pieza va a la capa genérica |
+| Reintentos | uno, y solo si el título está mal o la receta no existe. Un hueco opcional que falla, repite otro o no dice nada se quita sin otra llamada. Un combo sin descripción válida usa la que guardó el dueño, revisada por el código. Un título que sigue mal se cambia por uno seguro: el nombre completo del producto o el título fijo de la receta. Si el nombre completo no cabe en el título, o nunca se podría dibujar, la receta no se ofrece y no se paga nada. Queda guardado por qué se quitó cada texto (`layer_dropped`). Si no hay título seguro, la pieza va a la capa genérica |
 | Segunda revisión | Haiku 5.5 (`revision-estilo-v4`) dice de qué tipo es cada frase y el código busca las que afirman algo en lo que el dueño guardó o escribió, nunca en el tema que propuso Claude: ver `claude-haiku-5-5.md`, REVISION-ESTILO |
-| Fallos | nunca lanza una excepción: un error de la API, una respuesta rechazada o un estilo que no se puede leer terminan en la capa genérica, con lo gastado en el resultado (`stats` y `spent_usd`). Si falla la reparación, se conserva la primera respuesta que tenga título válido |
-| Costo esperado [H] | ~US$0,015 por pieza, como `capa-v3`, más US$0,0004 a US$0,0008 de la segunda revisión; US$0 cuando ninguna receta sirve (no se llama) |
+| Fallos | nunca lanza una excepción: un error de la API, una respuesta rechazada o que no cumple el esquema (`schema_enforcement_failed`), o un estilo que no se puede leer terminan en la capa genérica, con lo gastado en el resultado (`stats` y `spent_usd`). Una respuesta que no cumple el esquema cuenta como intento fallido y no se vuelve a pedir. Todas las llamadas de la pieza comparten un plazo de 240 s, como la capa genérica (m-25382874). Si falla la reparación, se conservan los demás huecos de la primera respuesta, con el título seguro |
+| Costo esperado [H] | ~US$0,015 por pieza, como `capa-v3`, más US$0,0004 a US$0,0008 de la segunda revisión; US$0 cuando ninguna receta sirve (no se llama). **Peor caso por pieza (cálculo, 2026-12-22):** US$0,12 con el estilo (`STYLE_BUDGET_USD`) y US$0,25 si después toma la capa genérica (`LAYER_BUDGET_USD`); el medidor baja `max_tokens` antes de pasarse. Con la salida más larga vista en la capa (824 tokens, CLAUDE-56-001): US$0,027 sin reparación y US$0,057 con una |
 | Medición pendiente | `just eval-capa-estilo` contra `capa-v5`: ~US$0,82 [H] sin reparaciones, con un tope de **US$1,50 para todas las corridas juntas**; test solo se abre si alcanza al precio medido en dev, por 1,5. La regla del veredicto y la división dev/test están escritas antes de correr en `packages/api/evals/capa_estilo/README.md`. Falta también comprobar en vivo que la API acepta el esquema con `anyOf`, y la prueba ciega del revisor (`style_check`) con textos que Haiku no ha leído |

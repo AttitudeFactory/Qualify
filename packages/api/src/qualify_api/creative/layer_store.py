@@ -41,7 +41,6 @@ OWNER_PHOTO = "owner_photo"
 
 #: catalog §1.5: payment methods shown, at most, and how they are joined.
 _PAYMENT_MAX = 4
-_PRODUCTS_MAX = 3
 
 
 class LayerWriteRefused(ValueError):
@@ -52,9 +51,13 @@ class LayerWriteRefused(ValueError):
 
 
 def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
-    """The business's saved data an info block may show. Today: the address and the
-    number of its connected WhatsApp line and its active payment methods; opening hours are
-    not stored yet (m-25017300), so an `hours` block is never offered."""
+    """The business's saved data an info block may show: the brand's address (else the one of
+    its connected WhatsApp line), its opening hours on the country's clock (m-25017300), the
+    line's number and its active payment methods. The address reference is never read here:
+    it does not go on an image."""
+    from qualify_api.business_info import PostgresBusinessInfoRepository  # noqa: PLC0415
+    from qualify_api.business_info.hours import piece_hours_text  # noqa: PLC0415
+    from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
     from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber  # noqa: PLC0415
 
     with tenant_session(tenant_id) as session:
@@ -70,8 +73,14 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
             .order_by(BrandPaymentMethod.position)
             .limit(_PAYMENT_MAX)
         ).all()
+    info = PostgresBusinessInfoRepository().get(tenant_id=tenant_id, brand_id=brand_id)
+    locale = read_business_locale(tenant_id) if info.shifts else None
+    number_address = getattr(line, "location_address", None) if line is not None else None
     return BusinessFacts(
-        location=getattr(line, "location_address", None) if line is not None else None,
+        location=info.address or number_address,
+        hours=piece_hours_text(
+            info.shifts, twenty_four_hour=locale is not None and locale.country == "UY"
+        ),
         contact=getattr(line, "display_phone_number", None) if line is not None else None,
         payment=" · ".join(m for m in methods if m) or None,
     )
@@ -80,10 +89,12 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
 def load_catalog_products(
     tenant_id: UUID, brand_id: UUID, product_ref: str | None
 ) -> tuple[CatalogProduct, ...]:
-    """The catalog products the brief names (`catalog.read._match`), each with whether
-    its price prints whole (`price_label`, the price guard's rule: whole or not at all)."""
+    """The catalog products the brief names (`catalog.read._match`), all of them, each with whether
+    its price prints whole (`price_label`, the price guard's rule: whole or not at all). Which one
+    the piece is about is `layer_run.resolve_piece_price`'s to say."""
     from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
     from qualify_api.catalog.read import _match, price_label  # noqa: PLC0415
+    from qualify_api.creative.image_pipeline.layer_run import SavedProduct  # noqa: PLC0415
 
     if not product_ref or not product_ref.strip():
         return ()
@@ -97,13 +108,14 @@ def load_catalog_products(
         )
         matches = _match(rows, product_ref.strip())
         return tuple(
-            CatalogProduct(
+            SavedProduct(
                 product_id=p.id,
                 name=p.name,
                 has_price=bool(label := price_label(p.price_amount, p.price_currency or "")),
                 price_text=label,
+                currency=p.price_currency or "",
             )
-            for p in matches[:_PRODUCTS_MAX]
+            for p in matches
         )
 
 

@@ -24,9 +24,9 @@ la lista de lo omitido en el resultado. Sin claves `LANGFUSE_*` corre sin trazas
 | `copy` | `../copy_ai/cases_niveles.json`: 7 ángulos escritos a mano (los 5 niveles en comida, 2 en inmobiliaria) | `angle_brief` de `a6667370` (siempre venta, precio siempre) + kit sin ventajas | `angle_brief` actual (objetivo por nivel; unaware sin precio) + kit con ventajas |
 | `parts` | los 5 ángulos de comida con la historia de `parts_cases` | brief y ángulo sin ventajas ni nivel | con ventajas y nivel |
 
-Modelos: los de producción — ángulos `claude-sonnet-5` @ medium (`angles_ai`), copy
-`claude-opus-5-5` @ medium (`AnthropicCopyAdapter`), partes `claude-sonnet-5` @ medium
-(`parts_ai`). Juez: `claude-haiku-5-5` @ low. Precios: tabla versionada `v9`.
+Modelos: los de producción — ángulos `claude-sonnet-5-6` @ medium (`angles_ai`), copy
+`claude-opus-5-6` @ medium (`AnthropicCopyAdapter`), partes `claude-sonnet-5-6` @ medium
+(`parts_ai`). Juez: `claude-haiku-5-5` @ low. Precios: tabla versionada `v13`.
 
 Los datos son los casos ya anonimizados del repo (nada sale de la base de datos). La
 agencia de viajes es la de `reels_ai` (Cusco, Perú): es la única marca de viajes en los

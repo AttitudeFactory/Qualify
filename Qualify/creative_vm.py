@@ -660,7 +660,7 @@ SOURCE_REEL_HINT = (
 def format_cost_label(
     total_usd: Decimal | None, voice_version: int | None, model_ids: Sequence[str]
 ) -> str:
-    """ "$0.04 · Perfil v1 · claude-opus-5" — or "Gratis" when nothing was spent.
+    """ "$0.04 · Perfil v1 · claude-opus-5-6" — or "Gratis" when nothing was spent.
 
     Cents when representable; four decimals when the spend is real but under a cent
     (rounding $0.004 to $0.00 would claim it was free).
@@ -1156,6 +1156,8 @@ CATEGORY_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     # «Ad» (the template's video) left the panel on 2026-10-14
 )
+#: The categories that make an image, which is what the brand's style draws (m-25042557).
+STYLED_CATEGORIES: tuple[str, ...] = ("image", "carousel", "template")
 #: Within Avatar, its types — (key, title, blurb, icon): the two avatar kinds.
 VIDEO_TYPE_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
     (
@@ -1263,7 +1265,7 @@ class DraftVM:
     cost_label: str = ""
     #: The spend alone («$0.06», «Gratis»): what the pill shows. `cost_label` keeps the
     #: profile and models for its hover (request 2026-10-22: an operator does not read
-    #: «Perfil v1 · claude-opus-5-5 + seedream-5-0-lite-260128»).
+    #: «Perfil v1 · claude-opus-5-6 + seedream-5-0-lite-260128»).
     cost_short: str = ""
     can_approve: bool = False
     # FSM facts for the review buttons: only a GENERATED draft can be rejected; a

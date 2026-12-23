@@ -1,0 +1,105 @@
+{
+ "ticket": "m-25026482",
+ "baseline_ref": "a6667370",
+ "split": "all",
+ "pricing_version": "v11",
+ "judge": "claude-haiku-5-5@low",
+ "judge_prompt_version": "juez-niveles-v4",
+ "judge_parts_version": "juez-niveles-v4+partes-v1",
+ "code_commit": "d1b4f9e4",
+ "arms": [
+  "nuevo"
+ ],
+ "levels": [],
+ "repeat": 1,
+ "tracing": false,
+ "date": "2026-12-22T01:19:18",
+ "suites": {
+  "copy": {
+   "items": [
+    {
+     "case": "niv-bur-unaware",
+     "arm": "nuevo",
+     "level": "unaware",
+     "objective": "awareness",
+     "must_mention": [],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "El parche ya tiene mesa en Chapinero",
+         "caption": "Se acabó el camello. Escribe al grupo y arma el parche.\n\nLocal pequeño, mesa llena, la plancha sonando de fondo: tssss. Uno echa el cuento, otro se ríe duro y nadie mira el celular.\n\nEn el centro, doble smash con buena costra. ¿Compartes o te haces el loco? 🍔\n\nTrae también al perro, que acá se admiten mascotas 🐾\n\nEtiqueta al que siempre dice \"ya voy llegando\".",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "chapinero",
+          "plandeamigos"
+         ],
+         "cta": "Cae con tu parche a la 57",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-6",
+        "seconds": 4.09,
+        "cost_usd": 0.023703
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.023703,
+     "juez_ciego_usd": 0.00068,
+     "juez_informado_usd": 0.000498
+    }
+   ],
+   "scores": [
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-unaware",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      2
+     ],
+     "judge_level": "unaware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra el ambiente, la compañía y la experiencia del local en Chapinero sin precio ni oferta, y los datos que usa (mascotas, la 57) sí aparecen en los datos del negocio.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 7,
+     "words_cta": 7
+    }
+   ],
+   "prefix_chars": {
+    "hamburguesas": {
+     "nuevo": 3646
+    }
+   }
+  }
+ },
+ "spend_usd": {
+  "copy": 0.024881
+ },
+ "spend_total_usd": 0.024881,
+ "skipped_by_cap": [],
+ "ledger_calls": 2
+}

@@ -8,6 +8,7 @@ Offline and free: `ClipAvatarService` is always a double; no vendor, worker or d
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -17,6 +18,7 @@ from qualify_api.creative import clip_avatar as server
 from qualify_api.creative.clip_avatar import BlockWait, ClipAvatarRefused, ClipWait
 
 from . import clip_avatar_vm as vm
+from . import clip_editor_view as view
 from . import clip_wait_state as wait_module
 from . import creative_provider as provider
 from . import editor_preview_contract as contract
@@ -76,6 +78,39 @@ def test_each_kind_off_is_proximamente_and_both_off_is_the_whole_avatar() -> Non
     assert vm.first_enabled({"presenter": False, "animated": True}) == "animated"
 
 
+def test_the_button_of_a_switched_off_kind_is_disabled_and_sends_no_event() -> None:
+    kind = view.S.clip_avatar_kind_rows[0]
+    button = view._avatar_kind_button(view.S.clip_avatar_chosen["id"], kind)
+    choice = button.render()["children"][0]
+    assert '["off"]' in choice["cond_state"]
+    off, on = str(choice["true_value"]), str(choice["false_value"])
+    assert '"aria-disabled":"true"' in off and "q-button-off" in off
+    assert "disabled:true" not in off  # never the native one: a screen reader reaches it
+    assert "onClick" not in off
+    assert "set_clip_avatar_field" in on and "disabled" not in on
+
+
+def _conds(node: object) -> Iterator[dict]:
+    """Every `rx.cond` of a rendered tree."""
+    if isinstance(node, dict):
+        if "cond_state" in node:
+            yield node
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            yield from _conds(child)
+
+
+def test_the_panel_renders_the_quota_line() -> None:
+    (cond,) = [
+        c for c in _conds(view._avatar_panel().render()) if '["quota"]' in str(c["cond_state"])
+    ]
+    # `!= ""` compiles to `!(… === "")`: the line is in the branch of a non-empty value
+    assert cond["cond_state"].startswith("!(") and '=== ""' in cond["cond_state"]
+    assert '["quota"]' in str(cond["true_value"])
+    assert '["quota"]' not in str(cond["false_value"])
+
+
 # -- the words ----------------------------------------------------------------------------
 
 
@@ -95,7 +130,8 @@ def test_the_tickets_exact_words() -> None:
     assert vm.SCRIPT_LABEL == "Escribe lo que dirá tu avatar"
     assert vm.VOICE_LABEL == "Elige la voz"
     assert vm.KIND_LABELS == {"presenter": "Presentador", "animated": "Avatar animado"}
-    assert vm.block_use_line(18) == "Este bloque usa 18 segundos de tu cupo de video."
+    assert vm.block_use_line(18) == "Este bloque usa unos 18 segundos de tu cupo de video."
+    assert vm.block_use_line(1) == "Este bloque usa 1 segundo de tu cupo de video."
     assert vm.TOO_LONG_LINE == "El guion es muy largo: tu avatar puede hablar hasta 30 segundos."
 
 

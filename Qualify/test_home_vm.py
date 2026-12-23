@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from uuid import uuid4
 
 import pytest
 from qualify_api.home import HomeCounts
@@ -25,6 +26,7 @@ from .home_vm import (
     drafts_to_approve_label,
     first_steps_progress_label,
     people_waiting_label,
+    style_options_label,
 )
 from .inbox_list_vm import FILTER_AWAITING, channel_from_params, filter_from_params
 from .planner_vm import gallery_filter_from_param
@@ -49,6 +51,30 @@ def test_zero_data_is_never_empty_first_steps_show() -> None:
     # Its card has no button: the pending connect step is the way out.
     assert any(x.key == "connect" and not x.done for x in vm.first_steps)
     assert not vm.week_quiet
+
+
+def test_the_style_options_go_first_until_one_is_chosen() -> None:
+    counts = HomeCounts(people_waiting=2, **_SET_UP)
+    first = build_home_vm(counts, style_options=4).today[0]
+    assert (first.key, first.label) == ("style", "4 opciones de estilo listas para elegir")
+    assert first.href == "/brand/kit/estilo?volver=%2F"
+    assert style_options_label(1) == "1 opción de estilo lista para elegir"
+    # none waiting, a style in use or the switch off: Inicio as it was
+    assert build_home_vm(counts, style_options=0) == build_home_vm(counts)
+    assert "style" not in {c.key for c in build_home_vm(counts).today}
+
+
+def test_inicio_loads_without_the_style_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    from . import brand_style_choice_provider, home_provider
+
+    def broken(*_args: object) -> object:
+        raise RuntimeError("database")
+
+    monkeypatch.setattr(brand_style_choice_provider, "default_brand_id", broken)
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
+    assert brand_style_choice_provider.options_ready(uuid4()) == 0  # nothing is read
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    assert home_provider._style_options(uuid4()) == 0
 
 
 def test_a_done_step_stays_with_its_check() -> None:

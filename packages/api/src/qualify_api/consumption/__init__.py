@@ -40,8 +40,9 @@ ANTHROPIC = "anthropic"
 SCRAPECREATORS = "scrapecreators"
 
 #: The default price-sheet provenance marker the capture points record against
-#: (the creative `JsonPricingTable`, `pricing_data/<version>.json`). `v7` is the
-#: version that carries the Anthropic token and ScrapeCreators credit rates.
+#: (the creative `JsonPricingTable`, `pricing_data/<version>.json`). `v7` carries the
+#: ScrapeCreators credit rate; Claude rows name their own version
+#: (`claude_tools.PRICING_TABLE_VERSION`).
 DEFAULT_PRICING_TABLE_VERSION = "v7"
 
 

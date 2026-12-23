@@ -69,12 +69,20 @@ def test_every_case_can_be_answered_right(bench: ModuleType, cases: list[dict[st
     styles = bench.load_styles(EVAL / "styles.json")
     assert len({c["id"] for c in cases}) == len(cases) >= 20
     assert len({c["sector"] for c in cases}) >= 8
+    unnamed = []
     for case in cases:
         request = bench.style_request(case, styles, None)
         system = BrandVisualSystem.model_validate(drawable_document(request.style))
-        offered = {o.recipe for o in offers(request, system)[0]}
+        found, refused = offers(request, system)
+        offered = {o.recipe for o in found}
+        if not offered and any("whole name does not fit" in why for why in refused.values()):
+            unnamed.append(case["id"])
+            continue
         assert offered, case["id"]
         assert set(case["expected"]) <= {*offered, NO_RECIPE}, (case["id"], offered)
+    # its product's name fits in no title, and a name is never cut: today's layer writes the
+    # piece, whatever the case expects (README.md)
+    assert unnamed == ["P04-nombre-largo"]
 
 
 def test_the_split_is_fixed_and_the_cases_that_decide_are_known(
@@ -259,7 +267,7 @@ def test_a_repair_the_cap_does_not_let_through_is_an_error_not_a_result(
 ) -> None:
     monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
     calls: list[Any] = []
-    broken = {**HERO, "product__description": "Con 9 patas."}
+    broken = {**HERO, "product__title": {"linea_1": "", "linea_2": ""}}
 
     def go(total: str) -> dict[str, Any]:
         (row, *_) = bench.run(

@@ -13,9 +13,13 @@ from . import inbox_provider
 from .brand_style_vm import style_rows
 from .creative_provider import default_brand_id
 
+#: `brand_style_versions.schema_version` of a style that was loaded, not proposed.
+OWN_SCHEMA = "ported_v0"
+
 
 def load_styles(tenant_id: UUID) -> tuple[dict[str, str], list[dict[str, str]]]:
-    """(the style in use, the previous ones) of the business's brand; ({}, []) with none."""
+    """(the style in use, the previous ones) of the business's brand; ({}, []) with none.
+    `proposed` marks one the AI proposed: only then there are others to see (m-25042557)."""
     brand_id = default_brand_id(tenant_id)
     if brand_id is None:
         return {}, []
@@ -23,7 +27,16 @@ def load_styles(tenant_id: UUID) -> tuple[dict[str, str], list[dict[str, str]]]:
     if not history:
         return {}, []
     zone = inbox_provider.tenant_zone(tenant_id)
-    return style_rows(history, zone, datetime.now(UTC).astimezone(zone).date())
+    current, previous = style_rows(history, zone, datetime.now(UTC).astimezone(zone).date())
+    active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
+    if active is not None and not is_own_style(active):
+        current = {**current, "proposed": "1"}
+    return current, previous
+
+
+def is_own_style(active: brand_style.ActiveStyle) -> bool:
+    """The brand's own style, loaded by hand: it is never offered another (m-25042557)."""
+    return active.schema_version == OWN_SCHEMA
 
 
 def go_back(tenant_id: UUID, version_id: UUID, *, request_key: str, auth_user_id: str) -> None:

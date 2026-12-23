@@ -69,8 +69,10 @@ class CopyConfig:
     effort: str
 
 
-#: The candidates of the first experiment (plan §7). The first is the production default.
+#: The production default first (claude-opus-5-6 since 2026-12-21), then the candidates of
+#: the first experiment (plan §7), whose first one was the default until that day.
 CONFIGS: Mapping[str, CopyConfig] = {
+    "opus-5.6@medium": CopyConfig("claude-opus-5-6", "medium"),
     "opus-5.5@medium": CopyConfig("claude-opus-5-5", "medium"),
     "opus-5.5@low": CopyConfig("claude-opus-5-5", "low"),
     "sonnet-5.5@medium": CopyConfig("claude-sonnet-5-5", "medium"),

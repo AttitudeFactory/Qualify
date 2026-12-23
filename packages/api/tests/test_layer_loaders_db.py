@@ -5,18 +5,21 @@ whole) — and that one business never reads another's data, regeneration claims
 
 from __future__ import annotations
 
+from datetime import time
 from uuid import UUID, uuid4
 
 import pytest
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select
 
+from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository, Shift
 from qualify_api.creative.layer_store import (
     claim_base_regeneration,
     load_business_facts,
     load_catalog_products,
 )
 from qualify_api.creative.models import PieceBaseRegeneration
+from qualify_api.tenancy.models import Brand, Tenant
 from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
 
 from .test_piece_layers_db import _piece
@@ -60,7 +63,65 @@ def test_the_saved_data_is_the_line_and_the_active_payment_methods(seeded) -> No
     assert facts.location == "C.C. Las Palmas, local 5"
     assert facts.contact == "+57 300 000 0015"
     assert facts.payment == "Efectivo · Nequi · Daviplata · Transferencia"  # active, ≤ 4
-    assert facts.hours is None and facts.products is None  # not stored yet
+    assert facts.hours is None and facts.products is None  # no hours saved
+
+
+def _save(brand: UUID, *, address: str = "", days: tuple[int, ...] = ()) -> None:
+    service = BusinessInfoService(PostgresBusinessInfoRepository())
+    keys = {"tenant_id": TENANT, "brand_id": brand, "user_id": None}
+    service.save_address(**keys, address=address, reference="Frente al parque" if address else "")
+    service.save_hours(**keys, shifts=[Shift(d, time(17), time(23)) for d in days])
+
+
+@pytest.fixture
+def saved_info(seeded):  # noqa: ANN001, ANN201
+    """The line has an address; whatever the test saves in `business_info` is cleared after."""
+    with tenant_session(TENANT) as session:
+        session.get(WhatsAppPhoneNumber, seeded["phone"]).location_address = "Local del número"
+    yield seeded
+    _save(seeded["brand"])
+    with tenant_session(TENANT) as session:
+        session.get(Tenant, TENANT).country = "CO"
+
+
+@pytest.mark.parametrize(
+    ("country", "hours"),
+    [
+        ("CO", "Mar y mié 5 p. m. a 11 p. m."),
+        ("VE", "Mar y mié 5 p. m. a 11 p. m."),
+        ("UY", "Mar y mié 17:00 a 23:00"),
+    ],
+)
+def test_the_brand_s_address_wins_and_hours_follow_the_country(
+    saved_info,
+    country: str,
+    hours: str,  # noqa: ANN001
+) -> None:
+    with tenant_session(TENANT) as session:
+        session.get(Tenant, TENANT).country = country
+    _save(saved_info["brand"], address="Calle 10 # 5-20", days=(2, 3))
+    facts = load_business_facts(TENANT, saved_info["brand"])
+    assert facts.location == "Calle 10 # 5-20"  # never the reference
+    assert facts.hours == hours
+
+
+def test_without_a_brand_address_the_number_s_is_used(saved_info) -> None:  # noqa: ANN001
+    facts = load_business_facts(TENANT, saved_info["brand"])
+    assert facts.location == "Local del número" and facts.hours is None
+
+
+def test_another_brand_and_another_business_never_read_the_info(saved_info) -> None:  # noqa: ANN001
+    _save(saved_info["brand"], address="Calle 10 # 5-20", days=(2,))
+    with tenant_session(TENANT) as session:
+        other = Brand(tenant_id=TENANT, name=f"otra-{uuid4().hex[:6]}")
+        session.add(other)
+        session.flush()
+        other_id = other.id
+    for facts in (
+        load_business_facts(TENANT, other_id),
+        load_business_facts(OTHER_TENANT, saved_info["brand"]),
+    ):
+        assert facts.location is None and facts.hours is None
 
 
 def test_a_business_without_saved_data_has_none(seeded) -> None:  # noqa: ANN001
@@ -89,8 +150,14 @@ def test_the_products_a_brief_names_with_whether_their_price_prints(seeded) -> N
     # m-25040499: the compositor prints the catalog's own label, whole (price_label)
     assert all(bool(p.price_text) == p.has_price for p in prefix)
     assert prefix[1].price_text == ""
+    assert [getattr(p, "currency", None) for p in prefix] == ["COP", "COP"]
     assert load_catalog_products(TENANT, seeded["brand"], "Descontinuado") == ()  # inactive
     assert load_catalog_products(TENANT, seeded["brand"], " ") == ()
+    # every match: a price that only one of three has may be that of a fourth too
+    with tenant_session(TENANT) as session:
+        for position, name in enumerate(("Shawarma XL", "Shawarma mini"), start=5):
+            _product(session, TENANT, seeded["brand"], name, position=position)
+    assert len(load_catalog_products(TENANT, seeded["brand"], "shawarma")) == 4
 
 
 def test_another_business_cannot_read_a_regeneration_claim(

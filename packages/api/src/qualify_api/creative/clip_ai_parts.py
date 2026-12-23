@@ -124,6 +124,7 @@ from qualify_api.creative.video_pipeline.ai_parts import (
     ai_part_slots,
     references_for_parts,
 )
+from qualify_api.planner.publishable import video_seconds_of
 
 logger = logging.getLogger(__name__)
 
@@ -359,6 +360,13 @@ class AiPartsStore(Protocol):
         asset's `params.part` (`trim_start_s` / `trim_end_s`, what `part_span` reads)."""
         ...
 
+    def restore_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float | None, end_s: float | None
+    ) -> None:
+        """m-25388633: the interval as it was before a trim that did not come out (None:
+        that end was not set)."""
+        ...
+
     def played(self, *, tenant_id: UUID, clip_id: UUID, keys: Sequence[str]) -> dict[str, UUID]:
         """m-25129407: of `keys`, the ones that are a video (of any version) of one of the
         Clip's AI parts → that part's id."""
@@ -449,11 +457,12 @@ class PostgresAiPartsStore:
         if row is None:
             return None
         params = row.params if isinstance(row.params, Mapping) else {}
-        seconds = params.get("duration_seconds")
-        if not isinstance(seconds, int | float) or isinstance(seconds, bool) or seconds <= 0:
+        # Seedance answers the length as text ("5") and the row keeps it that way
+        seconds = video_seconds_of(params.get("duration_seconds"))
+        if seconds is None:
             return None
         return AiPartVideo(
-            asset_id=row.id, object_key=str(row.object_key), seconds=float(seconds), params=params
+            asset_id=row.id, object_key=str(row.object_key), seconds=seconds, params=params
         )
 
     def set_part_trim(
@@ -473,6 +482,29 @@ class PostgresAiPartsStore:
                 WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
             """),
                 {"a": asset_id, "s": round(start_s, 3), "e": round(end_s, 3)},
+            )
+
+    def restore_part_trim(
+        self, *, tenant_id: UUID, asset_id: UUID, start_s: float | None, end_s: float | None
+    ) -> None:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        ends = {"trim_start_s": start_s, "trim_end_s": end_s}
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("""
+                UPDATE image_assets
+                SET params = jsonb_set(
+                    params, '{part}',
+                    ((params->'part') - 'trim_start_s' - 'trim_end_s') || CAST(:ends AS jsonb)
+                )
+                WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
+            """),
+                {
+                    "a": asset_id,
+                    "ends": json.dumps({k: v for k, v in ends.items() if v is not None}),
+                },
             )
 
 

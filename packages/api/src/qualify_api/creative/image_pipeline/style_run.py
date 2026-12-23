@@ -89,6 +89,7 @@ from qualify_api.creative.image_pipeline.base import BaseScene, _image_type
 from qualify_api.creative.image_pipeline.compose_run import ComposedSlide, RenderUnavailable
 from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput, layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
+from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
     STYLE_PROMPT_VERSION,
@@ -476,9 +477,14 @@ def _prepare(
         product_ref=brief.product_ref,
         edited=media.price_edited,
     )
-    priced = UUID(price.product_id) if price.product_id else None
-    product_id = priced or (products[0].product_id if len(products) == 1 else None)
+    product_id = products[0].product_id if len(products) == 1 else None
     saved = context.facts(tenant_id, brief.brand_id, product_id)
+    if price.shared:  # the description is that of one of several products
+        saved = replace(saved, product_description="")
+        names = [name for p in found if (name := clean_name(p.name))]
+        cut = cut_name(products[0].name, names, [saved.sector])
+        if cut:
+            raise _Fallback(NO_RECIPE, f"«{products[0].name}» hides what «{cut}» is")
     logo = _stored_file(producer, logo_key, LOGO_FILE) if logo_key else None
     ids = asset_ids(document)
     keys = context.files(tenant_id, brief.brand_id, ids) if ids else {}
@@ -635,7 +641,7 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
     steps = iter(STYLE_TEXT_STEPS)
     for _drawing in range(_DRAWINGS):
         texts, content = _texts(drawing, steps, note)
-        content, problems = _fitted(plan, texts["recipe"], content)
+        content, problems, no_room = _fitted(plan, texts["recipe"], content)
         if problems:
             why = _Fallback(TEXTS_REFUSED, "; ".join(problems))
         else:
@@ -646,7 +652,7 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
                     key=str(result["key"]),
                     image=None,
                     layer=layer,
-                    params=_params(result, layer, texts, plan),
+                    params=_params(result, layer, texts, plan, no_room),
                 )
             why = _Fallback(result["code"], result["detail"])
             if not result.get("rewrite"):
@@ -745,6 +751,7 @@ def _write(drawing: _Drawing, step: int, note: str, shown: _File) -> Mapping[str
             "phrases": result.phrases,
             "behind": data_behind(request),
             "shown_sha256": shown.sha256,
+            "dropped": result.why_dropped,
             "safe_title": result.safe_title,
             "check_failed": result.check_failed,
             "fallback_reason": reason,
@@ -770,8 +777,10 @@ def _default_writer(request: StyleLayerRequest, *, budget: DollarMeter) -> Style
 
 def _fitted(
     plan: StylePlan, recipe: str, content: dict[str, Any]
-) -> tuple[dict[str, Any], list[str]]:
-    """The content without the optional texts that do not fit, and what still does not."""
+) -> tuple[dict[str, Any], list[str], dict[str, str]]:
+    """The content without the optional texts that do not fit, what still does not, and why each
+    text left out was."""
+    no_room: dict[str, str] = {}
     problems = content_problems(plan.document, recipe, content)
     slots = read_recipe(BrandVisualSystem.model_validate(plan.document), recipe).written
     for slot in slots if problems else ():
@@ -780,8 +789,9 @@ def _fitted(
         shorter = _without(content, slot.path)
         left = content_problems(plan.document, recipe, shorter)
         if len(left) < len(problems):
+            no_room[slot.path] = "; ".join(p for p in problems if p not in left)[:300]
             content, problems = shorter, left
-    return content, problems
+    return content, problems, no_room
 
 
 def _without(content: Mapping[str, Any], path: str) -> dict[str, Any]:
@@ -944,7 +954,11 @@ def _composer(
 
 
 def _params(
-    result: Mapping[str, Any], layer: LayerWrite, texts: Mapping[str, Any], plan: StylePlan
+    result: Mapping[str, Any],
+    layer: LayerWrite,
+    texts: Mapping[str, Any],
+    plan: StylePlan,
+    no_room: Mapping[str, str],
 ) -> dict[str, Any]:
     """The provenance the file carries in `image_assets.params` (as `compose_params`)."""
     price = plan.price
@@ -964,6 +978,8 @@ def _params(
         "layer_prompt_version": layer.prompt_version,
         "layer_safe_title": texts["safe_title"],
         "layer_check_failed": texts["check_failed"],
+        # why each text that was left out was: it broke a rule, repeated, or had no room
+        "layer_dropped": {**(texts.get("dropped") or {}), **no_room},
         "base_sha256": result["base_sha256"],
         **(price.provenance() if price else {}),
     }

@@ -1,0 +1,981 @@
+{
+ "when": "2026-12-22T01:20:45",
+ "runs": {
+  "sonnet-5.6@medium": {
+   "select_runs": [
+    {
+     "case": "restaurante_autor_bogota",
+     "picks": [
+      {
+       "tag": "finedining",
+       "fit": "alta",
+       "reason": "Alta cocina de mesa, el mismo formato y posicionamiento que un restaurante de autor con menú degustación."
+      },
+      {
+       "tag": "menudegustacion",
+       "fit": "alta",
+       "reason": "Nombra exactamente la propuesta de Casa Olivo: menú degustación."
+      }
+     ],
+     "tools": [
+      "buscar:menu degustacion",
+      "buscar:alta cocina",
+      "buscar:fine dining",
+      "buscar:cocina colombiana",
+      "buscar:maridaje"
+     ],
+     "turns": 2,
+     "seconds": 5.86,
+     "cost_usd": 0.013955,
+     "input_tokens": 1775,
+     "output_tokens": 618,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "restaurante_autor_bogota",
+     "picks": [
+      {
+       "tag": "finedining",
+       "fit": "alta",
+       "reason": "Apunta a restaurantes de alta cocina, el mismo formato y posicionamiento de una cocina de autor con degustación y maridaje."
+      },
+      {
+       "tag": "menudegustacion",
+       "fit": "alta",
+       "reason": "Es el formato central que ofrece la marca, así que reúne restaurantes comparables."
+      },
+      {
+       "tag": "gastronomia",
+       "fit": "media",
+       "reason": "Es del mismo rubro culinario, aunque más amplio y puede incluir cuentas que no son restaurantes de autor."
+      }
+     ],
+     "tools": [
+      "buscar:alta cocina",
+      "buscar:menú degustación",
+      "buscar:fine dining",
+      "buscar:cocina colombiana",
+      "buscar:maridaje"
+     ],
+     "turns": 2,
+     "seconds": 5.38,
+     "cost_usd": 0.013733,
+     "input_tokens": 1774,
+     "output_tokens": 596,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "food_truck_perros_cucuta",
+     "picks": [
+      {
+       "tag": "salchipapas",
+       "fit": "alta",
+       "reason": "Es uno de los dos productos principales de la marca, además de los perros calientes."
+      },
+      {
+       "tag": "foodtruck",
+       "fit": "alta",
+       "reason": "Describe su mismo formato de venta: un food truck de comida."
+      },
+      {
+       "tag": "streetfood",
+       "fit": "media",
+       "reason": "Reúne comida callejera como la que venden de noche en el Malecón, aunque incluye otros tipos de platos."
+      }
+     ],
+     "tools": [
+      "buscar:salchipapa",
+      "buscar:hotdog",
+      "buscar:comida rapida",
+      "buscar:food truck",
+      "buscar:perros"
+     ],
+     "turns": 2,
+     "seconds": 7.58,
+     "cost_usd": 0.016365,
+     "input_tokens": 1725,
+     "output_tokens": 869,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "food_truck_perros_cucuta",
+     "picks": [
+      {
+       "tag": "salchipapas",
+       "fit": "alta",
+       "reason": "Es uno de los dos productos principales de la marca y apunta a puestos y negocios que venden lo mismo."
+      },
+      {
+       "tag": "hotdog",
+       "fit": "alta",
+       "reason": "Reúne cuentas de perros calientes, su producto estrella, y amplía la búsqueda más allá de #perroscalientes."
+      },
+      {
+       "tag": "foodtruck",
+       "fit": "alta",
+       "reason": "Coincide con su formato de venta: comida servida desde un food truck."
+      }
+     ],
+     "tools": [
+      "buscar:salchipapa",
+      "buscar:hotdog",
+      "buscar:comida rapida",
+      "buscar:food truck",
+      "buscar:perros calientes"
+     ],
+     "turns": 2,
+     "seconds": 7.2,
+     "cost_usd": 0.015683,
+     "input_tokens": 1759,
+     "output_tokens": 794,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "hamburgueseria_smash_caracas",
+     "picks": [
+      {
+       "tag": "hamburguesas",
+       "fit": "alta",
+       "reason": "Es el mismo producto que vende la hamburguesería y el más usado entre sus variantes en español e inglés."
+      }
+     ],
+     "tools": [
+      "buscar:burger",
+      "buscar:hamburguesa",
+      "buscar:smash"
+     ],
+     "turns": 2,
+     "seconds": 5.07,
+     "cost_usd": 0.011787,
+     "input_tokens": 1501,
+     "output_tokens": 456,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "hamburgueseria_smash_caracas",
+     "picks": [
+      {
+       "tag": "hamburguesas",
+       "fit": "alta",
+       "reason": "Nombra el producto central de la hamburguesería y es la variante más usada en el catálogo (21 cuentas), por encima de hamburguesa, burger y burgers."
+      }
+     ],
+     "tools": [
+      "buscar:burger",
+      "buscar:hamburguesa",
+      "buscar:smash"
+     ],
+     "turns": 2,
+     "seconds": 5.72,
+     "cost_usd": 0.011737000000000001,
+     "input_tokens": 1501,
+     "output_tokens": 451,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "pasteleria_vegana_medellin",
+     "picks": [
+      {
+       "tag": "postresveganos",
+       "fit": "alta",
+       "reason": "Coincide con el producto central de la marca: postres sin lácteos ni huevo."
+      },
+      {
+       "tag": "reposteria",
+       "fit": "media",
+       "reason": "Es el mismo oficio de la marca, aunque incluye repostería no vegana."
+      },
+      {
+       "tag": "tortas",
+       "fit": "media",
+       "reason": "Cubre las tortas por encargo, su producto principal, aunque no se limita a las veganas."
+      }
+     ],
+     "tools": [
+      "buscar:reposteria vegana",
+      "buscar:vegan",
+      "buscar:postres veganos",
+      "buscar:tortas veganas"
+     ],
+     "turns": 2,
+     "seconds": 5.5,
+     "cost_usd": 0.009423,
+     "input_tokens": 1689,
+     "output_tokens": 572,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "pasteleria_vegana_medellin",
+     "picks": [
+      {
+       "tag": "postresveganos",
+       "fit": "alta",
+       "reason": "Coincide con su oferta de postres sin lácteos ni huevo y con su público vegano."
+      },
+      {
+       "tag": "reposteria",
+       "fit": "media",
+       "reason": "Es su mismo oficio de tortas y postres, aunque más amplio porque incluye repostería no vegana."
+      }
+     ],
+     "tools": [
+      "buscar:reposteria vegana",
+      "buscar:vegan",
+      "buscar:postres veganos",
+      "buscar:tortas veganas"
+     ],
+     "turns": 2,
+     "seconds": 4.9,
+     "cost_usd": 0.009083,
+     "input_tokens": 1689,
+     "output_tokens": 538,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "cafeteria_especialidad_caracas",
+     "picks": [
+      {
+       "tag": "cafedeespecialidad",
+       "fit": "alta",
+       "reason": "Es exactamente el rubro y posicionamiento de la marca: café de especialidad."
+      },
+      {
+       "tag": "barista",
+       "fit": "alta",
+       "reason": "Reúne el oficio detrás de sus métodos filtrados, espresso y latte art."
+      },
+      {
+       "tag": "latteart",
+       "fit": "alta",
+       "reason": "La marca destaca el latte art, propio de cafeterías que cuidan la preparación en barra."
+      }
+     ],
+     "tools": [
+      "buscar:cafe de especialidad",
+      "buscar:coffee",
+      "buscar:cafeteria",
+      "buscar:barista"
+     ],
+     "turns": 2,
+     "seconds": 5.43,
+     "cost_usd": 0.010227,
+     "input_tokens": 1721,
+     "output_tokens": 646,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "cafeteria_especialidad_caracas",
+     "picks": [
+      {
+       "tag": "cafedeespecialidad",
+       "fit": "alta",
+       "reason": "Nombra exactamente el rubro y posicionamiento de la marca: café de especialidad."
+      },
+      {
+       "tag": "latteart",
+       "fit": "alta",
+       "reason": "El latte art es parte de su oferta declarada y suele reunir cafeterías y baristas de especialidad."
+      },
+      {
+       "tag": "cafeteria",
+       "fit": "media",
+       "reason": "Coincide con su formato de local, aunque también agrupa cafeterías que no son de especialidad."
+      }
+     ],
+     "tools": [
+      "buscar:cafe de especialidad",
+      "buscar:specialty coffee",
+      "buscar:cafeteria",
+      "buscar:barista",
+      "buscar:latte art"
+     ],
+     "turns": 2,
+     "seconds": 5.39,
+     "cost_usd": 0.010989,
+     "input_tokens": 1837,
+     "output_tokens": 699,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "crossfit_box_bogota",
+     "picks": [
+      {
+       "tag": "wod",
+       "fit": "alta",
+       "reason": "Es el nombre de las clases que ofrece el box y propio de la comunidad CrossFit."
+      },
+      {
+       "tag": "halterofilia",
+       "fit": "alta",
+       "reason": "Es una de las disciplinas que el box enseña en sus clases."
+      },
+      {
+       "tag": "crossfitgames",
+       "fit": "media",
+       "reason": "Reúne cuentas del mundo CrossFit, aunque se orienta más a la competencia que a las clases de un box."
+      }
+     ],
+     "tools": [
+      "buscar:crossfit",
+      "buscar:wod",
+      "buscar:halterofilia",
+      "buscar:weightlifting",
+      "buscar:funcional"
+     ],
+     "turns": 2,
+     "seconds": 5.15,
+     "cost_usd": 0.009551,
+     "input_tokens": 1663,
+     "output_tokens": 590,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "crossfit_box_bogota",
+     "picks": [
+      {
+       "tag": "wod",
+       "fit": "alta",
+       "reason": "El WOD es la clase propia del CrossFit y la marca la ofrece, así que apunta a boxes, coaches y atletas pares."
+      },
+      {
+       "tag": "halterofilia",
+       "fit": "alta",
+       "reason": "Es una de las disciplinas que se enseñan en el box y atrae cuentas de levantamiento afines al CrossFit."
+      },
+      {
+       "tag": "entrenamientofuncional",
+       "fit": "media",
+       "reason": "Es más amplio que el CrossFit, pero reúne centros y entrenadores con un formato de entrenamiento cercano."
+      }
+     ],
+     "tools": [
+      "buscar:crossfit",
+      "buscar:wod",
+      "buscar:halterofilia",
+      "buscar:weightlifting",
+      "buscar:funcional"
+     ],
+     "turns": 2,
+     "seconds": 5.17,
+     "cost_usd": 0.010131,
+     "input_tokens": 1663,
+     "output_tokens": 648,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "estudio_yoga_medellin",
+     "picks": [
+      {
+       "tag": "vinyasa",
+       "fit": "alta",
+       "reason": "Es uno de los estilos que enseña el estudio, así que apunta a pares de yoga muy específicos."
+      },
+      {
+       "tag": "yogalife",
+       "fit": "alta",
+       "reason": "Término de la comunidad de yoga en inglés, útil para encontrar cuentas del rubro más allá de #yoga."
+      },
+      {
+       "tag": "meditacion",
+       "fit": "media",
+       "reason": "La meditación es parte central de la oferta, aunque el hashtag también puede reunir cuentas de espiritualidad sin estudio ni clases de yoga."
+      }
+     ],
+     "tools": [
+      "buscar:yoga",
+      "buscar:meditacion",
+      "buscar:vinyasa",
+      "buscar:hatha"
+     ],
+     "turns": 2,
+     "seconds": 5.01,
+     "cost_usd": 0.009097000000000001,
+     "input_tokens": 1556,
+     "output_tokens": 566,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "estudio_yoga_medellin",
+     "picks": [
+      {
+       "tag": "vinyasa",
+       "fit": "alta",
+       "reason": "Es uno de los estilos que enseña el estudio, así que apunta a cuentas de práctica de yoga muy afines."
+      },
+      {
+       "tag": "yogalife",
+       "fit": "alta",
+       "reason": "Es específico de yoga y complementa #yoga para encontrar cuentas del mismo rubro."
+      },
+      {
+       "tag": "meditacion",
+       "fit": "media",
+       "reason": "El estudio también ofrece meditación, aunque el tema es más amplio e incluye cuentas que no son estudios de yoga."
+      }
+     ],
+     "tools": [
+      "buscar:yoga",
+      "buscar:meditacion",
+      "buscar:vinyasa",
+      "buscar:hatha"
+     ],
+     "turns": 2,
+     "seconds": 4.93,
+     "cost_usd": 0.008997,
+     "input_tokens": 1556,
+     "output_tokens": 556,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "peluqueria_canina_barranquilla",
+     "picks": [
+      {
+       "tag": "groomer",
+       "fit": "alta",
+       "reason": "Nombra el oficio de la peluquería de mascotas, el mismo servicio de baño, corte y deslanado que ofrece la marca."
+      },
+      {
+       "tag": "doggrooming",
+       "fit": "alta",
+       "reason": "Es específico de peluquería para perros y evita la ambigüedad de «grooming» a secas."
+      },
+      {
+       "tag": "spacanino",
+       "fit": "alta",
+       "reason": "Coincide con el formato de spa canino de la marca, aunque lo usan pocas cuentas."
+      }
+     ],
+     "tools": [
+      "buscar:peluqueria canina",
+      "buscar:grooming",
+      "buscar:groomer",
+      "buscar:spa canino"
+     ],
+     "turns": 2,
+     "seconds": 6.22,
+     "cost_usd": 0.010917,
+     "input_tokens": 1556,
+     "output_tokens": 748,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "peluqueria_canina_barranquilla",
+     "picks": [
+      {
+       "tag": "doggrooming",
+       "fit": "alta",
+       "reason": "Nombra en inglés justo el servicio de la marca, baño y corte para perros, sin mezclarse con el cuidado personal de humanos."
+      },
+      {
+       "tag": "groomer",
+       "fit": "alta",
+       "reason": "Es el nombre del oficio de peluquero de mascotas, que coincide con la categoría Pet Groomer de la cuenta."
+      },
+      {
+       "tag": "spacanino",
+       "fit": "alta",
+       "reason": "Describe el mismo formato de spa y peluquería para perros, aunque lo usan pocas cuentas."
+      }
+     ],
+     "tools": [
+      "buscar:peluqueria canina",
+      "buscar:grooming",
+      "buscar:groomer",
+      "buscar:spa canino"
+     ],
+     "turns": 2,
+     "seconds": 6.03,
+     "cost_usd": 0.010477,
+     "input_tokens": 1556,
+     "output_tokens": 704,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "barberia_valencia",
+     "picks": [
+      {
+       "tag": "barber",
+       "fit": "alta",
+       "reason": "Nombra el oficio de la barbería y es el más usado del rubro en el catálogo."
+      },
+      {
+       "tag": "barbershop",
+       "fit": "alta",
+       "reason": "Apunta a locales de barbería, el mismo formato de negocio que El Corte."
+      },
+      {
+       "tag": "fade",
+       "fit": "alta",
+       "reason": "El fade es uno de los servicios que la marca destaca en su bio."
+      }
+     ],
+     "tools": [
+      "buscar:barber",
+      "buscar:barbero",
+      "buscar:fade",
+      "buscar:barba"
+     ],
+     "turns": 2,
+     "seconds": 4.81,
+     "cost_usd": 0.009252999999999999,
+     "input_tokens": 1589,
+     "output_tokens": 575,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "barberia_valencia",
+     "picks": [
+      {
+       "tag": "barber",
+       "fit": "alta",
+       "reason": "Nombra el oficio de barbero y es el más usado del catálogo en este rubro para encontrar pares de la barbería."
+      },
+      {
+       "tag": "barba",
+       "fit": "alta",
+       "reason": "El arreglo de barba es uno de los servicios que la marca anuncia."
+      },
+      {
+       "tag": "fade",
+       "fit": "alta",
+       "reason": "El fade es un corte propio de barbería que la marca destaca en su bio."
+      }
+     ],
+     "tools": [
+      "buscar:barber",
+      "buscar:fade",
+      "buscar:barba",
+      "buscar:corte de hombre"
+     ],
+     "turns": 2,
+     "seconds": 5.42,
+     "cost_usd": 0.009395,
+     "input_tokens": 1535,
+     "output_tokens": 600,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "inmobiliaria_venta_bogota",
+     "picks": [
+      {
+       "tag": "apartamentosenventa",
+       "fit": "alta",
+       "reason": "Apunta a la venta de apartamentos, que es justo la oferta de la marca, y no al arriendo."
+      },
+      {
+       "tag": "bienesraices",
+       "fit": "alta",
+       "reason": "Es el término del rubro inmobiliario con más cuentas en el catálogo para hallar otras inmobiliarias y asesores."
+      },
+      {
+       "tag": "apartamentos",
+       "fit": "media",
+       "reason": "Coincide con el producto principal, aunque es más amplio y puede incluir cuentas de arriendo."
+      }
+     ],
+     "tools": [
+      "nicho:real_estate",
+      "buscar:venta de apartamentos",
+      "buscar:vivienda"
+     ],
+     "turns": 2,
+     "seconds": 4.26,
+     "cost_usd": 0.008099,
+     "input_tokens": 1457,
+     "output_tokens": 486,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "inmobiliaria_venta_bogota",
+     "picks": [
+      {
+       "tag": "apartamentosenventa",
+       "fit": "alta",
+       "reason": "Coincide con la venta de apartamentos, parte central del negocio, y deja por fuera el arriendo."
+      },
+      {
+       "tag": "bienesraices",
+       "fit": "alta",
+       "reason": "Es el nombre común del rubro inmobiliario y el más usado del nicho para encontrar pares de la marca."
+      },
+      {
+       "tag": "apartamentos",
+       "fit": "media",
+       "reason": "Reúne cuentas que ofrecen apartamentos, aunque es más amplio y puede incluir arriendo."
+      }
+     ],
+     "tools": [
+      "nicho:real_estate",
+      "buscar:venta de apartamentos",
+      "buscar:vivienda",
+      "buscar:credito hipotecario"
+     ],
+     "turns": 2,
+     "seconds": 5.04,
+     "cost_usd": 0.009791,
+     "input_tokens": 1638,
+     "output_tokens": 619,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "academia_programacion_online",
+     "picks": [
+      {
+       "tag": "aprendeaprogramar",
+       "fit": "alta",
+       "reason": "Apunta a quienes empiezan a programar desde cero, el mismo público y formato educativo de la marca."
+      },
+      {
+       "tag": "javascript",
+       "fit": "alta",
+       "reason": "Es uno de los lenguajes que la marca enseña y complementa a #python."
+      },
+      {
+       "tag": "desarrolloweb",
+       "fit": "alta",
+       "reason": "Desarrollo web es una de las líneas de cursos que la marca anuncia en su bio."
+      }
+     ],
+     "tools": [
+      "buscar:programar",
+      "buscar:javascript",
+      "buscar:desarrollo web",
+      "buscar:coding",
+      "buscar:cursos online"
+     ],
+     "turns": 2,
+     "seconds": 4.78,
+     "cost_usd": 0.009165,
+     "input_tokens": 1545,
+     "output_tokens": 575,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "academia_programacion_online",
+     "picks": [
+      {
+       "tag": "aprendeaprogramar",
+       "fit": "alta",
+       "reason": "Apunta directamente a enseñar a programar a principiantes, igual que los cursos desde cero de la marca."
+      },
+      {
+       "tag": "programador",
+       "fit": "media",
+       "reason": "Reúne cuentas de programación en español, aunque incluye también contenido del oficio que no es formativo."
+      },
+      {
+       "tag": "javascript",
+       "fit": "media",
+       "reason": "Es uno de los lenguajes que la marca enseña y atrae cuentas con tutoriales afines, aunque no todas venden cursos."
+      }
+     ],
+     "tools": [
+      "buscar:programar",
+      "buscar:código",
+      "buscar:javascript",
+      "buscar:desarrollo web",
+      "buscar:coding"
+     ],
+     "turns": 2,
+     "seconds": 5.13,
+     "cost_usd": 0.009367,
+     "input_tokens": 1541,
+     "output_tokens": 596,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "boutique_ropa_mujer_maracaibo",
+     "picks": [
+      {
+       "tag": "modafemenina",
+       "fit": "alta",
+       "reason": "Nombra directamente la moda para mujer, el mismo rubro de la tienda (vestidos, blusas y jeans)."
+      },
+      {
+       "tag": "ropademujer",
+       "fit": "alta",
+       "reason": "Describe el producto exacto que vende la marca: ropa para mujer."
+      },
+      {
+       "tag": "boutique",
+       "fit": "media",
+       "reason": "Coincide con el formato de tienda de la marca, aunque puede incluir boutiques de otros rubros."
+      }
+     ],
+     "tools": [
+      "buscar:ropa mujer",
+      "buscar:boutique",
+      "buscar:moda femenina",
+      "buscar:vestidos",
+      "nicho:fashion_beauty"
+     ],
+     "turns": 2,
+     "seconds": 4.24,
+     "cost_usd": 0.009160999999999999,
+     "input_tokens": 1713,
+     "output_tokens": 541,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "boutique_ropa_mujer_maracaibo",
+     "picks": [
+      {
+       "tag": "modafemenina",
+       "fit": "alta",
+       "reason": "Describe directamente el rubro de la marca: moda para mujer, como sus vestidos, blusas y jeans."
+      },
+      {
+       "tag": "ropademujer",
+       "fit": "alta",
+       "reason": "Apunta al mismo producto y público: venta de ropa femenina."
+      },
+      {
+       "tag": "boutique",
+       "fit": "media",
+       "reason": "Coincide con el formato de tienda boutique, aunque puede incluir negocios que no venden ropa de mujer."
+      }
+     ],
+     "tools": [
+      "buscar:ropa de mujer",
+      "buscar:moda femenina",
+      "buscar:boutique",
+      "buscar:vestidos",
+      "buscar:tienda de ropa"
+     ],
+     "turns": 2,
+     "seconds": 4.86,
+     "cost_usd": 0.009578999999999999,
+     "input_tokens": 1707,
+     "output_tokens": 584,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "tienda_celulares_cucuta",
+     "picks": [
+      {
+       "tag": "iphone",
+       "fit": "media",
+       "reason": "La tienda vende iPhone, aunque entre quienes usan el hashtag puede haber creadores de contenido y no solo vendedores."
+      },
+      {
+       "tag": "smartphone",
+       "fit": "media",
+       "reason": "Es el mismo producto que vende la tienda, pero también puede reunir cuentas de reseñas y noticias."
+      },
+      {
+       "tag": "xiaomi",
+       "fit": "media",
+       "reason": "Xiaomi es una de las marcas que vende la tienda, aunque el hashtag no distingue entre tiendas y reseñadores."
+      }
+     ],
+     "tools": [
+      "buscar:celular",
+      "buscar:xiaomi",
+      "buscar:smartphone",
+      "buscar:accesorios para celular",
+      "buscar:tienda de celulares",
+      "buscar:iphone"
+     ],
+     "turns": 2,
+     "seconds": 5.19,
+     "cost_usd": 0.010143000000000001,
+     "input_tokens": 1739,
+     "output_tokens": 634,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "tienda_celulares_cucuta",
+     "picks": [
+      {
+       "tag": "smartphone",
+       "fit": "media",
+       "reason": "Nombra el producto que vende la tienda, aunque es más amplio y puede incluir reseñas y contenido tecnológico además de comercios."
+      }
+     ],
+     "tools": [
+      "buscar:celular",
+      "buscar:xiaomi",
+      "buscar:smartphone",
+      "buscar:tienda de celulares",
+      "buscar:accesorios para celular"
+     ],
+     "turns": 2,
+     "seconds": 4.9,
+     "cost_usd": 0.009129,
+     "input_tokens": 1632,
+     "output_tokens": 554,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "pizzeria_lena_bucaramanga",
+     "picks": [
+      {
+       "tag": "pizzanapolitana",
+       "fit": "alta",
+       "reason": "Nombra exactamente el estilo de pizza de la marca, así que apunta a pares directos."
+      },
+      {
+       "tag": "pizzeria",
+       "fit": "alta",
+       "reason": "Coincide con su rubro y formato de negocio: local que vende pizza."
+      }
+     ],
+     "tools": [
+      "buscar:pizza",
+      "buscar:pizzeria",
+      "buscar:napolitana",
+      "buscar:masa madre",
+      "buscar:horno de leña"
+     ],
+     "turns": 2,
+     "seconds": 5.09,
+     "cost_usd": 0.010163,
+     "input_tokens": 1794,
+     "output_tokens": 625,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "pizzeria_lena_bucaramanga",
+     "picks": [
+      {
+       "tag": "pizzanapolitana",
+       "fit": "alta",
+       "reason": "Es exactamente el estilo de pizza que hace la marca, así que reúne pares directos."
+      },
+      {
+       "tag": "pizzeria",
+       "fit": "alta",
+       "reason": "Apunta a negocios con el mismo formato que la marca: locales que venden pizza."
+      }
+     ],
+     "tools": [
+      "buscar:pizza napolitana",
+      "buscar:pizzeria",
+      "buscar:masa madre",
+      "buscar:horno de leña",
+      "buscar:pizza"
+     ],
+     "turns": 2,
+     "seconds": 5.03,
+     "cost_usd": 0.009749,
+     "input_tokens": 1822,
+     "output_tokens": 578,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "taller_motos_sin_candidatos",
+     "picks": [],
+     "tools": [
+      "buscar:moto",
+      "buscar:taller de motos",
+      "buscar:mecanica",
+      "buscar:repuestos",
+      "buscar:motorcycle",
+      "buscar:biker",
+      "buscar:mecanico"
+     ],
+     "turns": 3,
+     "seconds": 4.59,
+     "cost_usd": 0.010817499999999999,
+     "input_tokens": 2830,
+     "output_tokens": 467,
+     "model_revision": "claude-sonnet-5-6"
+    },
+    {
+     "case": "taller_motos_sin_candidatos",
+     "picks": [],
+     "tools": [
+      "buscar:moto",
+      "buscar:taller de motos",
+      "buscar:mecanica",
+      "buscar:repuestos",
+      "buscar:motorcycle",
+      "buscar:biker",
+      "buscar:mecanico"
+     ],
+     "turns": 3,
+     "seconds": 5.05,
+     "cost_usd": 0.0109915,
+     "input_tokens": 2832,
+     "output_tokens": 484,
+     "model_revision": "claude-sonnet-5-6"
+    }
+   ],
+   "select": {
+    "precision": 0.973,
+    "recall@k": 0.845,
+    "picks": 74,
+    "traps": 0,
+    "bad": 0,
+    "abstain": "2/2",
+    "stability": 0.744,
+    "errors": 0,
+    "cost_per_call_usd": 0.01057,
+    "p50_seconds": 5.11,
+    "mean_turns": 2.1,
+    "per_case": {
+     "restaurante_autor_bogota": [
+      "finedining[y] menudegustacion[y]",
+      "finedining[y] menudegustacion[y] gastronomia[y]"
+     ],
+     "food_truck_perros_cucuta": [
+      "salchipapas[y] foodtruck[y] streetfood[y]",
+      "salchipapas[y] hotdog[m] foodtruck[y]"
+     ],
+     "hamburgueseria_smash_caracas": [
+      "hamburguesas[y]",
+      "hamburguesas[y]"
+     ],
+     "pasteleria_vegana_medellin": [
+      "postresveganos[y] reposteria[y] tortas[y]",
+      "postresveganos[y] reposteria[y]"
+     ],
+     "cafeteria_especialidad_caracas": [
+      "cafedeespecialidad[y] barista[y] latteart[y]",
+      "cafedeespecialidad[y] latteart[y] cafeteria[y]"
+     ],
+     "crossfit_box_bogota": [
+      "wod[y] halterofilia[y] crossfitgames[m]",
+      "wod[y] halterofilia[y] entrenamientofuncional[y]"
+     ],
+     "estudio_yoga_medellin": [
+      "vinyasa[y] yogalife[y] meditacion[y]",
+      "vinyasa[y] yogalife[y] meditacion[y]"
+     ],
+     "peluqueria_canina_barranquilla": [
+      "groomer[y] doggrooming[y] spacanino[y]",
+      "doggrooming[y] groomer[y] spacanino[y]"
+     ],
+     "barberia_valencia": [
+      "barber[y] barbershop[y] fade[y]",
+      "barber[y] barba[y] fade[y]"
+     ],
+     "inmobiliaria_venta_bogota": [
+      "apartamentosenventa[y] bienesraices[y] apartamentos[m]",
+      "apartamentosenventa[y] bienesraices[y] apartamentos[m]"
+     ],
+     "academia_programacion_online": [
+      "aprendeaprogramar[y] javascript[y] desarrolloweb[y]",
+      "aprendeaprogramar[y] programador[y] javascript[y]"
+     ],
+     "boutique_ropa_mujer_maracaibo": [
+      "modafemenina[y] ropademujer[y] boutique[y]",
+      "modafemenina[y] ropademujer[y] boutique[y]"
+     ],
+     "tienda_celulares_cucuta": [
+      "iphone[y] smartphone[y] xiaomi[y]",
+      "smartphone[y]"
+     ],
+     "pizzeria_lena_bucaramanga": [
+      "pizzanapolitana[y] pizzeria[y]",
+      "pizzanapolitana[y] pizzeria[y]"
+     ],
+     "taller_motos_sin_candidatos": [
+      "—",
+      "—"
+     ]
+    }
+   }
+  }
+ }
+}

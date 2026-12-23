@@ -14,6 +14,16 @@ editor (`has_order_flow`), the publish guard (`menus.repository`) and the webhoo
 (`load_order_flow_for_phone`) all go through it, so m-25362557 (skip a BLOCKED Flow)
 changes the rule in one place: `SENDABLE_FLOW_STATUSES`.
 
+**Live and fixed forms (m-25379653).** A number may have, besides its fixed form, a live one
+(`endpoint_mode='live'`: products, prices and stock from `flow_endpoint`). Only the operator
+makes one (`flows_cli --live`). Each mode replaces and deprecates its own forms.
+`find_order_flow` prefers the live form while it is PUBLISHED AND has the very same `spec` as
+the current fixed one; a THROTTLED one (10 messages an hour, the rest fail) only when the fixed
+form is not PUBLISHED either. So when the owner publishes other questions they reach customers
+at once and live mode pauses until the operator runs the command again, or by itself until the
+owner publishes the same questions again: a live form with old questions is never sent.
+Templates and the owner's editor use fixed forms only.
+
 shortcut: nothing reads a Flow back from Meta, so if Meta accepts a call and its answer or
 our save is lost, the row lags (a DRAFT that Meta already published, a JSON older than the
 uploaded one). The `flows` status webhook (m-25362557) is what corrects the status; read
@@ -23,7 +33,7 @@ uploaded one). The `flows` status webhook (m-25362557) is what corrects the stat
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -45,8 +55,10 @@ from qualify_api.whatsapp.client import (
     template_flow_ids,
 )
 from qualify_api.whatsapp.flow_builder import (
+    LIVE_PIPELINE_VERSION,
     PIPELINE_VERSION,
     FormSpec,
+    compile_live_spec,
     compile_spec,
     spec_hash,
 )
@@ -239,10 +251,11 @@ class PostgresFlowRepository:
             return [RecentSend(*row) for row in session.execute(query)]
 
     def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None:
-        """`flow_id` is now the number's order form: mark the other published ones replaced
-        by it. Their `updated_at` stays, and the first `replaced_at` is kept (F-4 counts
-        from it). A form that comes back stops being replaced. Flows without a spec (made
-        before 0203) are included: the menu could send them too."""
+        """`flow_id` is now the number's order form of its `endpoint_mode`: mark the other
+        published ones of that mode replaced by it. Their `updated_at` stays, and the first
+        `replaced_at` is kept (F-4 counts from it). A form that comes back stops being
+        replaced. Flows without a spec (made before 0203) are included: the menu could send
+        them too."""
         with tenant_session(tenant_id) as session:
             session.execute(
                 update(WhatsAppFlow)
@@ -258,10 +271,27 @@ class PostgresFlowRepository:
                     == select(WhatsAppFlow.waba_id)
                     .where(WhatsAppFlow.id == flow_id)
                     .scalar_subquery(),
+                    WhatsAppFlow.endpoint_mode
+                    == select(WhatsAppFlow.endpoint_mode)
+                    .where(WhatsAppFlow.id == flow_id)
+                    .scalar_subquery(),
                     WhatsAppFlow.status.not_in(("DRAFT", "DEPRECATED")),
                     WhatsAppFlow.replaced_at.is_(None),
                 )
                 .values(replaced_by_flow_id=flow_id, replaced_at=text("now()"))
+            )
+
+    def order_forms(self, *, tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]:
+        """`list_order_flows`, for the service."""
+        return list_order_flows(tenant_id, phone_number_row_id)
+
+    def mark_replaced(self, *, tenant_id: UUID, flow_id: UUID, by_flow_id: UUID) -> None:
+        """Stop sending `flow_id` in favour of `by_flow_id`, keeping an earlier mark."""
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                update(WhatsAppFlow)
+                .where(WhatsAppFlow.id == flow_id, WhatsAppFlow.replaced_at.is_(None))
+                .values(replaced_by_flow_id=by_flow_id, replaced_at=text("now()"))
             )
 
 
@@ -280,7 +310,8 @@ class FlowNotFound(FlowError):
 
 class FlowNotReady(FlowError):
     """The Flow is not in the state the action needs; `reason` is a code the UI maps:
-    `not_draft`, `no_json`, `validation_errors`, `not_published`, `not_sendable`."""
+    `not_draft`, `no_json`, `validation_errors`, `not_published`, `not_sendable`,
+    `no_fixed_form`."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -307,6 +338,18 @@ class OrderFlowResult:
     #: button still opens one of them.
     replaced: list[FlowRecord] = field(default_factory=list)
     templates: list[TemplateRecord] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class LiveEndpoint:
+    """What a live form needs besides its spec: the public https address of our API and
+    `FlowKeyService.ensure_key` (Meta refuses to publish without the number's key)."""
+
+    base_url: str
+    ensure_key: Callable[..., Awaitable[object]]
+
+    def uri(self, tenant_id: UUID, phone_row_id: UUID) -> str:
+        return f"{self.base_url.rstrip('/')}/api/whatsapp/flows/data/{tenant_id}/{phone_row_id}"
 
 
 class TemplateListing(Protocol):
@@ -367,6 +410,10 @@ class FlowRepository(Protocol):
     ) -> AbstractContextManager[None]: ...
 
     def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None: ...
+
+    def mark_replaced(self, *, tenant_id: UUID, flow_id: UUID, by_flow_id: UUID) -> None: ...
+
+    def order_forms(self, *, tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]: ...
 
     def recent_sends(self, *, tenant_id: UUID, since: datetime) -> list[RecentSend]: ...
 
@@ -505,6 +552,60 @@ class FlowService:
         self._repo.set_status(tenant_id=tenant_id, flow_id=flow_id, status="DEPRECATED")
         logger.info("whatsapp.flows.deprecated tenant_id=%s flow_id=%s", tenant_id, flow_id)
         return self._fresh(tenant_id, flow_id)
+
+    def _fixed_form(self, tenant_id: UUID, waba_id: str, phone: UUID) -> FlowRecord | None:
+        """The fixed form `find_order_flow` sends; else (none can be sent) one that was
+        published once; else None."""
+        listed = self._repo.order_forms(tenant_id=tenant_id, phone_number_row_id=phone)
+        sendable = [f for f in listed if f.status in SENDABLE_FLOW_STATUSES]
+        published = [
+            f
+            for f in self._repo.list(tenant_id=tenant_id, waba_id=waba_id)
+            if f.phone_number_row_id == phone and f.endpoint_mode == "none" and f.status != "DRAFT"
+        ]
+        return next(iter(sendable or listed or published), None)
+
+    def turn_off_live(
+        self, *, tenant_id: UUID, connection_id: UUID, dry_run: bool = False
+    ) -> tuple[list[FlowRecord], FlowRecord | None]:
+        """The number's off switch (m-25379656): mark its live forms, drafts included (one
+        may be published later at Meta), replaced by the fixed one,
+        with no call to Meta, so `find_order_flow` sends the fixed form and forms already open
+        keep working. `ensure_order_flow(live=…, publish=True)` turns it on again.
+        Returns the live forms turned off and the fixed form that stays; `([], None)` when
+        live is already off. `FlowNotReady("no_fixed_form")` when no fixed form was ever
+        published; one that cannot be sent now (BLOCKED) still turns live off."""
+        require_acting_member(tenant_id)
+        ref = self._waba(tenant_id, connection_id)
+        phone = ref.phone_number_row_id
+        lock = (
+            nullcontext()
+            if dry_run
+            else self._repo.order_flow_lock(tenant_id=tenant_id, phone_number_row_id=phone)
+        )
+        with lock:
+            live = [
+                f
+                for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)
+                if f.phone_number_row_id == phone
+                and f.endpoint_mode == "live"
+                and f.replaced_at is None
+                and f.status != "DEPRECATED"
+            ]
+            if not live:
+                return [], None
+            fixed = self._fixed_form(tenant_id, ref.waba_id, phone)
+            if fixed is None:
+                raise FlowNotReady("no_fixed_form")
+            if not dry_run:
+                for flow in live:
+                    self._repo.mark_replaced(
+                        tenant_id=tenant_id, flow_id=flow.id, by_flow_id=fixed.id
+                    )
+                    logger.info(
+                        "whatsapp.flows.live_off tenant_id=%s flow_id=%s", tenant_id, flow.id
+                    )
+            return live, fixed
 
     async def deprecate_replaced(
         self,
@@ -651,16 +752,25 @@ class FlowService:
         templates: TemplateListing,
         publish: bool = False,
         dry_run: bool = False,
+        recheck: Callable[[], None] | None = None,
+        live: LiveEndpoint | None = None,
     ) -> OrderFlowResult:
         """The number's order form for `spec`, at Meta and mirrored (design §1). Safe to
         re-run: one Flow per number and spec hash. Without `publish` it stays a DRAFT; with
         it, the form takes over and the previous ones are marked replaced (never deprecated
-        here). A Flow with `validation_errors` or a status that cannot be sent is returned
-        unpublished for the caller to report. `dry_run` reads the database only."""
+        here); so does a form our table held as DRAFT and Meta already publishes, finishing a
+        publish whose answer was lost. `recheck` runs under the lock, before anything
+        changes; it raises to stop a run that waited too long. A Flow with `validation_errors` or a
+        status that cannot be sent is returned unpublished for the caller to report.
+        `live` makes the live form instead, after the number's key; `spec` must be the
+        current fixed form's or `find_order_flow` will not send it. `FlowSpecError`, before
+        anything else, when it has no room for the summary.
+        `dry_run` reads the database only."""
         require_acting_member(tenant_id)
         ref = self._waba(tenant_id, connection_id)
         phone = ref.phone_number_row_id
-        digest = spec_hash(spec)
+        endpoint_uri = live.uri(tenant_id, phone) if live else None
+        digest = spec_hash(spec, endpoint_uri)
 
         def current() -> FlowRecord | None:
             return next(
@@ -688,17 +798,27 @@ class FlowService:
             ]
             return OrderFlowResult(flow=flow, action=action, replaced=replaced, templates=using)
 
+        flow_json = compile_live_spec(spec) if live else compile_spec(spec)
         if dry_run:
             record = current()
             return outcome(record, "existing" if record else "would_create")
 
         with self._repo.order_flow_lock(tenant_id=tenant_id, phone_number_row_id=phone):
+            if recheck is not None:
+                recheck()
+            if live:
+                await live.ensure_key(tenant_id=tenant_id, phone_row_id=phone)
             client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
-            flow_json = compile_spec(spec)
             record, action = current(), "existing"
+            known_live = record is not None and record.status != "DRAFT"
             if record is None:
                 record, action = await self._create_order_flow(
-                    client, tenant_id=tenant_id, ref=ref, spec=spec, flow_json=flow_json
+                    client,
+                    tenant_id=tenant_id,
+                    ref=ref,
+                    spec=spec,
+                    flow_json=flow_json,
+                    endpoint_uri=endpoint_uri,
                 )
             elif record.status == "DRAFT":
                 listed = await client.list_flows(ref.waba_id)
@@ -715,7 +835,12 @@ class FlowService:
                         tenant_id=tenant_id, flow_id=record.id, status="DEPRECATED"
                     )
                     record, action = await self._create_order_flow(
-                        client, tenant_id=tenant_id, ref=ref, spec=spec, flow_json=flow_json
+                        client,
+                        tenant_id=tenant_id,
+                        ref=ref,
+                        spec=spec,
+                        flow_json=flow_json,
+                        endpoint_uri=endpoint_uri,
                     )
                 # A publish whose answer or save was lost: Meta is ahead of the row.
                 elif at_meta != "DRAFT" and at_meta in FLOW_STATUSES:
@@ -737,12 +862,45 @@ class FlowService:
                     record = await self.publish(
                         tenant_id=tenant_id, connection_id=connection_id, flow_id=record.id
                     )
-            if publish and record.status in SENDABLE_FLOW_STATUSES:
+            sendable = record.status in SENDABLE_FLOW_STATUSES
+            # A live form takes over only when the operator says `publish` (m-25379656).
+            if sendable and (publish or (not known_live and live is None)):
                 self._repo.take_over(
                     tenant_id=tenant_id, flow_id=record.id, phone_number_row_id=phone
                 )
                 record = self._fresh(tenant_id, record.id)
+                if not live:
+                    self._warn_live_paused(record)
+            elif (
+                live is not None
+                and not publish
+                and not known_live
+                and record.status not in ("DRAFT", "DEPRECATED")
+            ):
+                # Published at Meta without us knowing (even if blocked now): off until `publish`.
+                if fixed := self._fixed_form(tenant_id, ref.waba_id, phone):
+                    self._repo.mark_replaced(
+                        tenant_id=tenant_id, flow_id=record.id, by_flow_id=fixed.id
+                    )
+                    record = self._fresh(tenant_id, record.id)
             return outcome(record, action)
+
+    def _warn_live_paused(self, fixed: FlowRecord) -> None:
+        for f in self._repo.list(tenant_id=fixed.tenant_id, waba_id=fixed.waba_id):
+            if (
+                f.endpoint_mode == "live"
+                and f.phone_number_row_id == fixed.phone_number_row_id
+                and f.status in SENDABLE_FLOW_STATUSES
+                and f.replaced_at is None
+                and f.spec != fixed.spec
+            ):
+                logger.warning(
+                    "whatsapp.flows.live_paused tenant_id=%s flow_id=%s: the "
+                    "owner published other questions; to resume, run wa-flow-create --live "
+                    "--publish",
+                    f.tenant_id,
+                    f.id,
+                )
 
     async def _create_order_flow(
         self,
@@ -752,10 +910,11 @@ class FlowService:
         ref: WabaRef,
         spec: FormSpec,
         flow_json: dict[str, Any],
+        endpoint_uri: str | None,
     ) -> tuple[FlowRecord, str]:
         """Create the Flow at Meta, or adopt the one an earlier run created and could not
         save: the name is derived from the number and the spec hash, so it is found again."""
-        digest = spec_hash(spec)
+        digest = spec_hash(spec, endpoint_uri)
         base = f"Pedido {ref.phone_number_row_id.hex[:8]} {digest[:8]}"
         at_meta = await client.list_flows(ref.waba_id)
         name, number = base, 1
@@ -768,7 +927,9 @@ class FlowService:
             name = f"{base} {number}"
         errors: list[dict[str, Any]] = []
         if live is None:
-            result = await client.create_flow(ref.waba_id, name, ORDER_FLOW_CATEGORY)
+            result = await client.create_flow(
+                ref.waba_id, name, ORDER_FLOW_CATEGORY, endpoint_uri=endpoint_uri
+            )
             meta_flow_id, status, errors = result.id, "DRAFT", result.validation_errors
             action = "created"
         else:
@@ -786,7 +947,7 @@ class FlowService:
                 meta_flow_id=meta_flow_id,
                 name=name,
                 category=ORDER_FLOW_CATEGORY,
-                pipeline_version=PIPELINE_VERSION,
+                pipeline_version=LIVE_PIPELINE_VERSION if endpoint_uri else PIPELINE_VERSION,
                 status=status,
                 phone_number_row_id=ref.phone_number_row_id,
                 flow_json=flow_json if published else None,
@@ -795,6 +956,7 @@ class FlowService:
                 spec=spec.to_dict(),
                 spec_hash=digest,
                 spec_version=spec.spec_version,
+                endpoint_mode="live" if endpoint_uri else "none",
             )
         )
         return record, action
@@ -844,6 +1006,7 @@ class FlowService:
                 mode="draft" if draft else "published",
                 header=header,
                 footer=footer,
+                live=record.endpoint_mode == "live",
             )
             return PreparedSend(payload=payload, request_key=request_key)
 
@@ -857,6 +1020,10 @@ class FlowService:
 # ======================================================================================
 
 
+#: What the editors show the owner (m-25362557): the sendable Flows and a blocked one.
+LISTED_ORDER_FLOW_STATUSES: Final = (*SENDABLE_FLOW_STATUSES, "BLOCKED")
+
+
 @dataclass(frozen=True)
 class OrderFlowRef:
     """The Flow a menu's «Formulario de pedido» step sends: our row id (what the signed
@@ -865,6 +1032,8 @@ class OrderFlowRef:
     id: UUID
     tenant_id: UUID
     meta_flow_id: str
+    #: Sent with `data_exchange` (`build_flow_body`).
+    live: bool = False
 
 
 def _order_flows(
@@ -901,41 +1070,59 @@ def _order_flows(
 
 
 def find_order_flow(session: Session, *, phone_number_row_id: UUID) -> OrderFlowRef | None:
-    """The sendable Flow of the number's business and WABA, else None. Runs on the caller's
-    session: under `tenant_session` RLS bounds both tables; under `webhook_worker_session`
+    """The sendable Flow of the number's business and WABA, else None: the live form when it
+    asks the same as the current fixed one (even a blocked one), else the fixed. A THROTTLED
+    live form gives way to a PUBLISHED fixed one. Runs on the
+    caller's session: under `tenant_session` RLS bounds both tables; under `webhook_worker_session`
     (BYPASSRLS) the join on the number's own `tenant_id` is what scopes it.
 
     shortcut: the step does not name a Flow — the most recently updated sendable one wins;
     add a `flow_id` to `FlowNode` when a business keeps more than one order form."""
-    row = session.execute(
+    rows = session.execute(
         _order_flows(
             WhatsAppFlow.id,
             WhatsAppFlow.tenant_id,
             WhatsAppFlow.meta_flow_id,
+            WhatsAppFlow.status,
+            WhatsAppFlow.spec,
+            WhatsAppFlow.replaced_at,
+            WhatsAppFlow.endpoint_mode,
             phone_number_row_id=phone_number_row_id,
-            statuses=SENDABLE_FLOW_STATUSES,
-        ).limit(1)
-    ).first()
+            statuses=LISTED_ORDER_FLOW_STATUSES,
+        )
+    ).all()
+    fixed = [r for r in rows if r.endpoint_mode == "none"]
+    sendable = [r for r in rows if r.status in SENDABLE_FLOW_STATUSES]
+    row = next((r for r in sendable if r.endpoint_mode == "none"), None)
+    live = next(
+        (
+            r
+            for r in sendable
+            if r.endpoint_mode == "live"
+            and r.replaced_at is None
+            and fixed
+            and r.spec == fixed[0].spec
+        ),
+        None,
+    )
+    if live and (live.status == "PUBLISHED" or row is None or row.status != "PUBLISHED"):
+        row = live
     if row is None:
         return None
-    return OrderFlowRef(id=row.id, tenant_id=row.tenant_id, meta_flow_id=row.meta_flow_id)
-
-
-#: What the editors show the owner (m-25362557): the sendable Flows and a blocked one.
-LISTED_ORDER_FLOW_STATUSES: Final = (*SENDABLE_FLOW_STATUSES, "BLOCKED")
+    return OrderFlowRef(row.id, row.tenant_id, row.meta_flow_id, live=row.endpoint_mode == "live")
 
 
 def list_order_flows(tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]:
-    """For the screens: the number's order forms in `LISTED_ORDER_FLOW_STATUSES`, newest
-    first — the same join and order as `find_order_flow`, so its pick is the first
-    sendable one here."""
+    """For the screens: the number's FIXED order forms in `LISTED_ORDER_FLOW_STATUSES`, newest
+    first — the same join and order as `find_order_flow`, so its fixed pick is the first
+    sendable one here. The first is the current one."""
     with tenant_session(tenant_id) as session:
         rows = session.scalars(
             _order_flows(
                 WhatsAppFlow,
                 phone_number_row_id=phone_number_row_id,
                 statuses=LISTED_ORDER_FLOW_STATUSES,
-            )
+            ).where(WhatsAppFlow.endpoint_mode == "none")
         ).all()
         return [_record(row) for row in rows]
 

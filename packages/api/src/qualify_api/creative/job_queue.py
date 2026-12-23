@@ -68,10 +68,14 @@ KIND_STICKER_CHARACTER = "sticker_character"
 #: `enqueue_business_character_job`, on the same Seedream pool as the sticker characters.
 KIND_BUSINESS_CHARACTER = "business_character"
 #: m-25042551 (0205): one paid attempt at cutting out a product photo — ONE synchronous
-#: call (Seedream 5.0 pro, or Claude for the outline) whose subject is `product_cutout_id`.
-#: Enqueued only by `enqueue_product_cutout_job`, on the same Seedream pool: an outline takes
-#: a slot for ~10 s instead of a pool of its own.
+#: call (Seedream 5.0 pro) whose subject is `product_cutout_id`. Enqueued only by
+#: `enqueue_product_cutout_job`, on the same Seedream pool.
 KIND_PRODUCT_CUTOUT = "product_cutout"
+#: m-25042555 (0209): one round of brand style proposals — ONE synchronous Claude call whose
+#: subject is `brand_style_round_id`, then its drawings. Enqueued only by
+#: `enqueue_brand_style_round_job`, on the Seedream pool like the outlines: at most one round
+#: per brand is open, and it takes a slot for 2-4 minutes.
+KIND_BRAND_STYLE_ROUND = "brand_style_round"
 
 LANE_IMMEDIATE = "immediate"
 LANE_NIGHTLY = "nightly"
@@ -464,6 +468,78 @@ def enqueue_product_cutout_job(
         params,
     ).scalar_one()
     return Enqueued(job_id=existing, created=False)
+
+
+def enqueue_brand_style_round_job(
+    session: Session,
+    *,
+    tenant_id: UUID,
+    round_id: UUID,
+    pricing_version: str,
+    pipeline_version: str,
+    automatic: bool = False,
+) -> Enqueued:
+    """Queue the ONE job of a round of brand styles (m-25042555), inside the transaction that
+    inserts the round — once: `uq_creative_jobs_brand_style_round` makes a second call return
+    the existing job. An `automatic` round, which nobody is waiting for, goes in the queue's
+    lowest lane: everything an owner asked for is claimed first."""
+    params = {"tenant_id": tenant_id, "round": round_id}
+    created = session.execute(
+        text(
+            """
+            INSERT INTO creative_jobs (
+                tenant_id, draft_id, brand_style_round_id, kind, revision, position,
+                vendor_model, lane, priority, not_before, pricing_version, pipeline_version
+            ) VALUES (
+                :tenant_id, NULL, :round, :kind, :revision, 0, :vendor_model, :lane, 0,
+                now(), :pricing_version, :pipeline_version
+            )
+            ON CONFLICT (tenant_id, brand_style_round_id)
+                WHERE brand_style_round_id IS NOT NULL DO NOTHING
+            RETURNING id
+            """
+        ),
+        {
+            **params,
+            "kind": KIND_BRAND_STYLE_ROUND,
+            "revision": SEASONAL_JOB_REVISION,
+            "vendor_model": SEEDREAM_PRO_POOL,
+            "lane": LANE_NIGHTLY if automatic else LANE_IMMEDIATE,
+            "pricing_version": pricing_version,
+            "pipeline_version": pipeline_version,
+        },
+    ).scalar_one_or_none()
+    if created is not None:
+        return Enqueued(job_id=created, created=True)
+    existing = session.execute(
+        text(
+            "SELECT id FROM creative_jobs WHERE tenant_id = :tenant_id"
+            " AND brand_style_round_id = :round"
+        ),
+        params,
+    ).scalar_one()
+    return Enqueued(job_id=existing, created=False)
+
+
+def expedite_brand_style_round_job(session: Session, round_id: UUID) -> bool:
+    """The owner now waits for an automatic round (m-25042555): its job, if nobody started it,
+    moves to the lane of what owners ask for and keeps its place in time. One UPDATE of the row
+    a claim locks, so a worker taking it at this moment either wins (nothing changes) or takes
+    it already moved."""
+    return (
+        session.execute(
+            text(
+                """
+                UPDATE creative_jobs SET lane = :immediate
+                WHERE brand_style_round_id = :round AND lane = :nightly
+                  AND status = 'queued' AND vendor_task_id IS NULL
+                RETURNING id
+                """
+            ),
+            {"round": round_id, "immediate": LANE_IMMEDIATE, "nightly": LANE_NIGHTLY},
+        ).scalar_one_or_none()
+        is not None
+    )
 
 
 def cancel_job(session: Session, job_id: UUID) -> bool:
@@ -887,9 +963,9 @@ def queue_snapshot(
     - `in_flight`: every job holding a slot or claimed — of EVERY business, even in a
       scoped run, because the cap and the reserved slots belong to the vendor account.
     - `waiting`: the due queued jobs of the scope, but only the `heads` oldest of each
-      business and class (lane × final × «now» priority) plus every job holding a slot:
-      the fair pick only ever looks at a business's oldest jobs of a class, so a business
-      with 500 jobs queued does not make the snapshot 500 rows."""
+      business and class (lane × final × round of styles × «now» priority) plus every
+      job holding a slot: the fair pick only ever looks at a business's oldest jobs of a
+      class, so a business with 500 jobs queued does not make the snapshot 500 rows."""
     scope = _scope(tenant_ids)
     in_flight = session.execute(
         text(
@@ -915,6 +991,7 @@ def queue_snapshot(
                        (s.slot_no IS NOT NULL) AS holds_slot,
                        row_number() OVER (
                            PARTITION BY j.tenant_id, j.lane, (j.kind = 'final'),
+                                        (j.kind = 'brand_style_round'),
                                         (j.priority >= :now_priority),
                                         (j.kind = 'final' AND
                                          j.deadline < :now + interval '24 hours')
@@ -1005,6 +1082,8 @@ class JobRow:
     business_character_id: UUID | None = None
     #: m-25042551 (0205): a `product_cutout` job's subject.
     product_cutout_id: UUID | None = None
+    #: m-25042555 (0209): a `brand_style_round` job's subject.
+    brand_style_round_id: UUID | None = None
 
 
 def load_job(session: Session, job_id: UUID) -> JobRow | None:
@@ -1015,7 +1094,8 @@ def load_job(session: Session, job_id: UUID) -> JobRow | None:
             SELECT id, tenant_id, draft_id, kind, revision, position, vendor_model, lane,
                    priority, status, claim_token, vendor_task_id, queued_at, deadline,
                    attempts, seasonal_media_id, attempt, pricing_version, submitted_at,
-                   sticker_character_id, business_character_id, product_cutout_id
+                   sticker_character_id, business_character_id, product_cutout_id,
+                   brand_style_round_id
             FROM creative_jobs WHERE id = :id
             """
         ),
@@ -1046,6 +1126,7 @@ def load_job(session: Session, job_id: UUID) -> JobRow | None:
         sticker_character_id=row.sticker_character_id,
         business_character_id=row.business_character_id,
         product_cutout_id=row.product_cutout_id,
+        brand_style_round_id=row.brand_style_round_id,
     )
 
 

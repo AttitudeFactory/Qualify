@@ -6,6 +6,8 @@
 | Modelo | `claude-haiku-5-5` · esfuerzo `low` (Haiku 5.5 razona por defecto) |
 | Precio | US$0,10 / US$0,50 por millón de tokens de entrada / salida (skill `claude-api`, octubre de 2026) |
 | Uso en Qualify | `qualify_api/replies/claude_drafts.py` → `ClaudeReplyDraftProvider`, versión del generador `qua22.2:claude-haiku-5-5` (agradecimientos). Desde 2026-10-23 también las respuestas públicas comerciales de Fase B, `m24789645.1:claude-haiku-5-5` (entrada FASEB-001) |
+| Clasificación de hashtags | `qualify_api/hashtags/ai.py` (`classify_hashtags`), desde el 2026-12-21: esfuerzo `low`, herramienta estricta, `tool_choice: auto`, `max_tokens` 16.000. Antes Haiku 4.5. Medido el 2026-12-22 (95 etiquetas): 0,979 y 0,989 en lotes de 40; 0,989 y 0,989 en lotes de 80, el máximo de producción; US$0,003 por corrida. Antes, 2026-10-13, lotes de 20: 0,968, igual que Haiku 4.5. [CLAUDE-56-001](pruebas.md#claude-56-001) |
+| Hashtags del texto de una publicación | `qualify_api/hashtags/caption.py` (`suggest_for_caption`), desde el 2026-12-21: sin esfuerzo, herramienta forzada, `max_tokens` 2048. Medido el 2026-12-22 (34 textos × 3, `/2` con catálogo propio, «Mejor», dev / test): encaja 0,974 / 0,991, mal escritas 0, trampas 0, US$0,0003 por llamada; [Haiku 4.5](claude-haiku-4-5.md) daba 0,967 / 0,967. Toma menos etiquetas vigiladas (0,188 / 0,107 frente a 0,334 / 0,125) y sus etiquetas nuevas no se revisaron a mano. Devuelve menos etiquetas por llamada (`own+watched`): 8,8 en dev y 7,75 en test, frente a 11,2 de Haiku 4.5. [CLAUDE-56-001](pruebas.md#claude-56-001) |
 | Reemplaza a | `Qwen/Qwen3-VL-4B-Instruct` vía HF `featherless-ai` (`qua22.1`): en producción nunca tuvo `HF_TOKEN` |
 | Datos | Solo el texto del comentario y el nombre del negocio. Siempre con aprobación humana antes de publicar (ADR 21) |
 
@@ -270,3 +272,12 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 | Costo | medido, un texto por llamada: **US$0,00008** en los de dev (339 textos, US$0,0265) y US$0,00013 en los del diagnóstico, 1,1 s en la mediana y 3,6 s el más lento. Una pieza envía varios textos juntos: hasta US$0,0004 [H], dos como mucho por pieza |
 | Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
 | Medición pendiente | `just eval-capa-estilo`, que empieza por el revisor: 137 textos ficticios. Falta test, y las piezas. Regla escrita antes: 1 invento no visto y 2 rechazos de más como mucho, y ninguno entre los negados, los que solo se parecen, las órdenes escondidas en los datos, las condiciones calladas y las promesas sin dato |
+
+## Uso en las propuestas de estilo de la marca (m-25042555) — dev 1: rechaza de más
+
+La misma revisión (`style_check`, `revision-estilo-v4`) lee el nombre, las etiquetas y la cinta de cada estilo que propone
+Claude Opus 5.5; el código busca la prueba en lo que el dueño guardó. Función de consumo `brand-style-check`, una llamada por candidata, sin
+reintentos salvo servicio ocupado, tope US$0,01 cada una dentro de los US$0,50 de la ronda. Una candidata con una
+afirmación sin prueba, o que no se pudo revisar, no se muestra. Costo [H]: ~US$0,002 por ronda. Se mide con
+`just eval-estilo-propuestas`. **Dev 1 (2026-12-22):** leyó 6 candidatas por US$0,002 y rechazó las 6, por 21 de 42 textos: llama
+`producto` a lo que solo describe cómo se ve («Sol amarillo»). Aquí no está calibrada.

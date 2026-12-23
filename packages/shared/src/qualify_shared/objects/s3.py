@@ -126,6 +126,19 @@ class R2ObjectStore:
             ContentType=content_type,
         )
 
+    def copy(self, source_key: str, destination_key: str) -> None:
+        """Server-side `CopyObject` within the bucket; the default metadata directive
+        keeps the source's content type and metadata. One request covers objects up to
+        5 GB, far above what `ObjectGate` lets in, so no multipart copy."""
+        try:
+            self._client.copy_object(
+                Bucket=self._settings.bucket,
+                Key=destination_key,
+                CopySource={"Bucket": self._settings.bucket, "Key": source_key},
+            )
+        except ClientError as exc:
+            _raise_not_found_or_reraise(exc, source_key)
+
     def open(self, key: str) -> IO[bytes]:
         # `response["Body"]` is a boto3 `StreamingBody` — it inherits `io.IOBase.seek()`
         # unoverridden, which raises `io.UnsupportedOperation` (a `ValueError` subclass) the

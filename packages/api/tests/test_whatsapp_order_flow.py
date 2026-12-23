@@ -24,6 +24,7 @@ from qualify_api.whatsapp.client import (
 )
 from qualify_api.whatsapp.flow_builder import compile_spec, load_default_spec, spec_hash
 from qualify_api.whatsapp.flows import (
+    LISTED_ORDER_FLOW_STATUSES,
     FlowBusy,
     FlowNotReady,
     FlowRecord,
@@ -76,13 +77,30 @@ class Repo:
             self.locked = False
 
     def take_over(self, *, tenant_id: UUID, flow_id: UUID, phone_number_row_id: UUID) -> None:
+        mode = self.rows[flow_id].endpoint_mode
         for row in list(self.rows.values()):
+            if row.endpoint_mode != mode:
+                continue
             if row.id == flow_id:
                 self.rows[row.id] = replace(row, replaced_by_flow_id=None, replaced_at=None)
             elif row.status not in ("DRAFT", "DEPRECATED") and row.replaced_at is None:
                 self.rows[row.id] = replace(
                     row, replaced_by_flow_id=flow_id, replaced_at=datetime.now(UTC)
                 )
+
+    def order_forms(self, *, tenant_id: UUID, phone_number_row_id: UUID) -> list[FlowRecord]:
+        rows = [
+            r
+            for r in self.rows.values()
+            if r.endpoint_mode == "none" and r.status in LISTED_ORDER_FLOW_STATUSES
+        ]
+        return sorted(rows, key=lambda r: r.replaced_at is not None)
+
+    def mark_replaced(self, *, tenant_id: UUID, flow_id: UUID, by_flow_id: UUID) -> None:
+        if self.rows[flow_id].replaced_at is None:
+            self.rows[flow_id] = replace(
+                self.rows[flow_id], replaced_by_flow_id=by_flow_id, replaced_at=datetime.now(UTC)
+            )
 
 
 class Meta:
@@ -92,6 +110,7 @@ class Meta:
         self.flows: list[FlowInfo] = []
         self.statuses: dict[str, str] = {}  # by id, for Flows the list omits
         self.calls: list[str] = []
+        self.endpoints: list[str | None] = []
         self.upload_errors: list[dict[str, Any]] = []
         self.fail: str | None = None
 
@@ -111,9 +130,12 @@ class Meta:
         self._call("get")
         return self.statuses.get(flow_id)
 
-    async def create_flow(self, waba_id: str, name: str, category: str) -> FlowCreateResult:
+    async def create_flow(
+        self, waba_id: str, name: str, category: str, *, endpoint_uri: str | None = None
+    ) -> FlowCreateResult:
         await asyncio.sleep(0)  # let a concurrent run in
         self._call("create")
+        self.endpoints.append(endpoint_uri)
         self.flows.append(FlowInfo(str(len(self.flows) + 1), name, "DRAFT"))
         return FlowCreateResult(self.flows[-1].id)
 
@@ -234,6 +256,19 @@ def test_a_publish_meta_accepted_but_we_never_saved_is_not_repeated() -> None:
     world.meta.flows = [replace(world.meta.flows[0], status="PUBLISHED")]
     assert world.run(publish=True).flow.status == "PUBLISHED"
     assert "publish" not in world.meta.calls
+
+
+def test_trying_a_form_whose_publish_answer_was_lost_finishes_the_take_over() -> None:
+    world = World()
+    old = world.run(publish=True).flow
+    new = world.run(_other_spec()).flow
+    world.meta.flows = [replace(f, status="PUBLISHED") for f in world.meta.flows]
+    for _ in range(2):  # the second run changes nothing
+        result = world.run(_other_spec())
+        assert (result.flow.id, result.flow.status) == (new.id, "PUBLISHED")
+        assert [(f.id, f.replaced_by_flow_id) for f in result.replaced] == [(old.id, new.id)]
+    # Trying the replaced form again does not bring it back.
+    assert [f.id for f in world.run().replaced] == [old.id]
 
 
 def test_a_new_form_replaces_the_old_only_once_published() -> None:

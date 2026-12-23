@@ -196,11 +196,12 @@ class FlowListing(Protocol):
 
 
 def published_flows(flows: FlowListing, *, tenant_id: UUID, waba_id: str) -> dict[str, Any]:
-    """Meta flow id → `FlowRecord` for the tenant's sendable Flows of this WABA."""
+    """Meta flow id → `FlowRecord` for the tenant's sendable Flows of this WABA. Never a live
+    form (m-25379653): a button opens it with `navigate`, without its products."""
     return {
         f.meta_flow_id: f
         for f in flows.list(tenant_id=tenant_id, waba_id=waba_id)
-        if f.status in SENDABLE_FLOW_STATUSES
+        if f.status in SENDABLE_FLOW_STATUSES and f.endpoint_mode == "none"
     }
 
 

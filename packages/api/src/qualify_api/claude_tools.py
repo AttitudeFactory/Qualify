@@ -4,15 +4,21 @@ Every `qualify_api` Claude call goes through `create_turn` (or `messages_create`
 each answered call is booked to the business and function its REQUIRED `Attribution`
 names (m-24955649) — `test_claude_attribution.py` walks every caller.
 
-API facts pinned from the `claude-api` skill (2026-09), not from memory:
+API facts pinned from the `claude-api` skill (2026-09) and Anthropic's Sonnet 5.6 and
+Haiku 5.5 migration guides (read 2026-12-21), not from memory:
 
-- Model ids are the bare aliases (`claude-haiku-4-5`, `claude-sonnet-5`), never dated.
-- Tools are `strict: true` (arguments guaranteed to match the schema).
-- `effort` lives in `output_config` and is rejected by Haiku 4.5; Sonnet 5 runs adaptive
-  thinking when `thinking` is omitted. A thinking model gets `tool_choice: auto` and the
-  caller checks the expected tool was called; a forced tool is used only without
-  thinking. No sampling parameters are sent (Sonnet 5 rejects them).
-- A refusal is an HTTP 200 with `stop_reason == "refusal"`: checked before `content`.
+- Model ids are the bare aliases (`claude-haiku-5-5`, `claude-sonnet-5-6`), never dated.
+- Tools are `strict: true` (arguments checked against the schema; see the last stop reason
+  below).
+- `effort` lives in `output_config`. Sonnet 5.6 always thinks and rejects a forced
+  `tool_choice`, so a config with an effort gets `tool_choice: auto` and the caller checks
+  the expected tool was called; a forced tool is used only by a config without effort
+  (Haiku 5.5 accepts it and skips thinking). No sampling parameters are sent (Sonnet 5.6
+  rejects them).
+- A refusal is an HTTP 200 with `stop_reason == "refusal"`: checked before `content`. So is
+  `"schema_enforcement_failed"` (Sonnet 5.6 and Opus 5.6, strict tools and
+  `output_config.format`): the output does not match the schema, and no tool call from that
+  answer may run.
 - 16000 is the ceiling the SDK accepts for `max_tokens` without streaming.
 - The client is always built with an explicit `api_key` (`QUALIFY_ANTHROPIC_API_KEY`):
   the no-arg constructor would fall back to ambient credentials and bill the wrong
@@ -28,6 +34,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_FLOOR, ROUND_HALF_EVEN, Decimal
@@ -43,30 +51,41 @@ API_KEY_ENV = "QUALIFY_ANTHROPIC_API_KEY"
 #: The non-streaming `max_tokens` ceiling (larger values make the SDK demand streaming).
 MAX_NON_STREAMING_TOKENS = 16000
 
+#: The stop reason of an answer that never matched its schema (an HTTP 200, like a refusal):
+#: its content may be cut or absent and no tool call from it may run.
+SCHEMA_FAILED_STOP_REASON = "schema_enforcement_failed"
+
 #: $ per million tokens (input, output), from the `claude-api` skill's model table
-#: (cached 2026-06-24; Haiku 5.5 added 2026-10-08; Opus 5.5 and Sonnet 5.5 2026-10-13).
+#: (cached 2026-06-24; Haiku 5.5 added 2026-10-08; Opus 5.5 and Sonnet 5.5 2026-10-13) and,
+#: for Sonnet 5.6 and Opus 5.6, the official pricing page (read 2026-12-21).
 #: Reported per run (`CallStats.cost_usd`, Langfuse) and the base of the Alta prefill's
 #: cost cap (`qualify_api.meegle.prefill`). Haiku 5.5 is its <=100K-token-prompt card
-#: ($0.50 / $2.50 above that); no Qualify prompt comes near it.
+#: ($0.50 / $2.50 above that); no Qualify prompt comes near it. Rows of models no longer
+#: called stay: they price what is already recorded and the copy call's fallback targets.
 PRICES: dict[str, tuple[float, float]] = {
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.0, 5.0),
+    "claude-sonnet-5-6": (2.0, 10.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-sonnet-5": (2.0, 10.0),
+    "claude-opus-5-6": (4.0, 20.0),
     "claude-opus-5-5": (4.0, 20.0),
     "claude-opus-5": (5.0, 25.0),
 }
 
 #: $ per million cache-read tokens ("Cache hits and refreshes"). Not one multiplier: 0.1x
-#: input on most models, 0.05x on Opus 5.5 and Sonnet 5.5. Source: the official pricing
-#: table, https://platform.claude.com/docs/en/about-claude/pricing (read 2026-10-25,
-#: m-24852539) — every row below checked against it. The `claude-api` skill (cached
-#: 2026-10-06) still says $0.20 for Sonnet 5.5; the live page's $0.10 wins.
+#: input on most models, 0.05x on Opus 5.6, Opus 5.5, Sonnet 5.6 and Sonnet 5.5. Source:
+#: the official pricing table, https://platform.claude.com/docs/en/about-claude/pricing
+#: (read 2026-10-25, m-24852539; the 5.6 rows 2026-12-21) — every row below checked
+#: against it. The `claude-api` skill (cached 2026-10-06) still says $0.20 for Sonnet 5.5;
+#: the live page's $0.10 wins.
 CACHE_READ_PRICES: dict[str, float] = {
     "claude-haiku-5-5": 0.01,
     "claude-haiku-4-5": 0.10,
+    "claude-sonnet-5-6": 0.10,
     "claude-sonnet-5-5": 0.10,
     "claude-sonnet-5": 0.20,
+    "claude-opus-5-6": 0.20,
     "claude-opus-5-5": 0.20,
     "claude-opus-5": 0.50,
 }
@@ -98,11 +117,18 @@ class MissingAPIKey(ClaudeToolError):
     """`QUALIFY_ANTHROPIC_API_KEY` is not set — callers fall back to their rule path."""
 
 
+class SchemaNotMatched(ClaudeToolError):
+    """The answer never matched its schema (`SCHEMA_FAILED_STOP_REASON`): a fault of that
+    one generation, so the same request may work if it is sent again."""
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     model_id: str
-    #: `output_config.effort` — None for models that reject it (Haiku 4.5), which are
-    #: also the ones that run without thinking and so accept a forced tool choice.
+    #: `output_config.effort` — None sends none, and the run then forces its tool
+    #: (`forced_or_auto`): Haiku 5.5 accepts a forced tool call and skips thinking on it
+    #: (Haiku 4.5 rejects `effort` altogether). Sonnet 5.6 and Opus 5.6 reject a forced
+    #: tool call, so their configs always name an effort.
     effort: str | None = None
 
     @property
@@ -168,9 +194,9 @@ def cost_breakdown(
 # --------------------------------------------------------------------------------------
 
 #: The price sheet `PRICES` / `CACHE_READ_PRICES` mirror (`qualify_creative/pricing_data/
-#: v7.json`, the Anthropic entries; a test pins that they agree). Recorded on every row as
+#: v13.json`, the Anthropic entries; a test pins that they agree). Recorded on every row as
 #: its provenance, so a `cost_usd` stays reproducible after Anthropic reprices.
-PRICING_TABLE_VERSION = "v7"
+PRICING_TABLE_VERSION = "v13"
 
 _logger = logging.getLogger(__name__)
 
@@ -692,12 +718,86 @@ def _system_text(system: Any) -> Any:
     return system
 
 
+class Deadline:
+    """One time budget shared by the turns that receive it (m-25382874): each attempt gets
+    the lesser of `attempt_seconds` and what is left, and the retries are made here so that
+    their waits count too. The client handed in must not retry by itself
+    (`with_options(max_retries=0)`): the SDK's retries know nothing of a deadline. The SDK
+    applies the timeout to each network phase, not to the whole request."""
+
+    #: The SDK's own default.
+    MAX_RETRIES = 2
+
+    def __init__(
+        self,
+        seconds: float,
+        attempt_seconds: float,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._at = clock() + seconds
+        self._attempt_seconds = attempt_seconds
+        self._clock, self._sleep = clock, sleep
+
+    def left(self) -> float:
+        return self._at - self._clock()
+
+    def create(self, client: Any, kwargs: Mapping[str, Any]) -> Any:
+        """`client.messages.create(**kwargs)` inside the time left. A retry whose wait does
+        not fit is not made: the last error is raised."""
+        import anthropic  # noqa: PLC0415 — lazy: optional dependency
+
+        attempt = 0
+        while True:
+            seconds = min(self._attempt_seconds, self.left())
+            timeout = anthropic.Timeout(seconds, connect=min(5.0, seconds))
+            try:
+                return client.messages.create(**kwargs, timeout=timeout)
+            except Exception as exc:
+                wait = _retry_wait(exc, attempt)
+                if wait is None or attempt >= self.MAX_RETRIES or wait >= self.left():
+                    raise
+                self._sleep(wait)
+                attempt += 1
+
+
+def _retry_wait(exc: Exception, attempt: int) -> float | None:
+    """Seconds to wait before trying again, or None: the SDK's retry policy (connection
+    errors and timeouts, 408, 409, 429, 5xx, its `x-should-retry` and `retry-after`)."""
+    import anthropic  # noqa: PLC0415
+
+    headers: Mapping[str, str] = {}
+    if isinstance(exc, anthropic.APIStatusError):
+        headers = exc.response.headers
+        verdict = headers.get("x-should-retry")
+        transient = exc.status_code in (408, 409, 429) or exc.status_code >= 500
+        if verdict == "false" or (verdict != "true" and not transient):
+            return None
+    elif not isinstance(exc, anthropic.APIConnectionError):
+        return None
+    for name, unit in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
+        try:
+            asked = float(headers.get(name, "")) / unit
+        except ValueError:
+            continue
+        if asked > 0:
+            return asked
+    return min(0.5 * 2**attempt, 8.0) * (1 - 0.25 * random.random())
+
+
 def messages_create(
-    client: Any, config: ModelConfig, *, attribution: Attribution, **kwargs: Any
+    client: Any,
+    config: ModelConfig,
+    *,
+    attribution: Attribution,
+    deadline: Deadline | None = None,
+    **kwargs: Any,
 ) -> Any:
     """`client.messages.create(**kwargs)`, recorded as one Langfuse generation: the
     request (files replaced by markers), the answer, the tokens and their price. A
-    refusal or a truncation is marked on it; the caller still decides what it means.
+    refusal, a truncation or a schema failure is marked on it; the caller still decides
+    what it means.
 
     THE interceptor of m-24955649: every answered call is booked to `attribution` (the
     consumption ledger, `_book_consumption`) — the one point every paid Claude call of
@@ -712,7 +812,10 @@ def messages_create(
         },
         metadata={"effort": config.effort, "max_tokens": kwargs.get("max_tokens")},
     ) as observation:
-        response = client.messages.create(**kwargs)
+        if deadline is None:
+            response = client.messages.create(**kwargs)
+        else:  # its retries stay under this one generation, booking and reservation
+            response = deadline.create(client, kwargs)
         model = getattr(response, "model", None) or config.model_id
         try:
             usage = _usage_tokens(response)
@@ -737,7 +840,7 @@ def messages_create(
             cost=cost,
             metadata={"stop_reason": response.stop_reason},
         )
-        if response.stop_reason in ("refusal", "max_tokens"):
+        if response.stop_reason in ("refusal", "max_tokens", SCHEMA_FAILED_STOP_REASON):
             observation.fail(ClaudeToolError(f"stop_reason={response.stop_reason}"))
         return response
 
@@ -755,9 +858,11 @@ def create_turn(
     attribution: Attribution,
     budget: DollarMeter | None = None,
     input_ceiling: int | None = None,
+    deadline: Deadline | None = None,
 ) -> Any:
     """One `messages.create` with the stable system prompt cached, metered, and a
-    refusal or truncation turned into `ClaudeToolError` before `content` is read.
+    refusal, truncation or schema failure turned into `ClaudeToolError` before `content`
+    is read.
 
     With a `budget` (the Alta prefill, m-24854322) the turn is priced first
     (`DollarMeter.fit_turn` over `turn_input_ceiling`): it goes as asked, with a lower
@@ -770,7 +875,9 @@ def create_turn(
     nothing useful about its tokens (m-24936840). Only for a fresh single-turn request.
 
     `attribution` (required, m-24955649) is who pays and for what: the call is booked in
-    the consumption ledger by `messages_create`."""
+    the consumption ledger by `messages_create`.
+
+    `deadline` bounds the call and its retries in time (`Deadline`)."""
     reservation: Decimal | None = None
     sent = ceiling = 0
     if budget is not None:
@@ -794,7 +901,9 @@ def create_turn(
     if config.effort:
         kwargs["output_config"] = {"effort": config.effort}
     try:
-        response = messages_create(client, config, attribution=attribution, **kwargs)
+        response = messages_create(
+            client, config, attribution=attribution, deadline=deadline, **kwargs
+        )
     except BaseException:
         if budget is not None and reservation is not None:
             budget.settle_turn(config.model_id, reservation, None)
@@ -813,6 +922,11 @@ def create_turn(
         raise ClaudeToolError(f"{config.model_id} refused the request", stats=meter.stats())
     if response.stop_reason == "max_tokens":
         raise ClaudeToolError(f"{config.model_id} hit max_tokens={max_tokens}", stats=meter.stats())
+    if response.stop_reason == SCHEMA_FAILED_STOP_REASON:
+        raise SchemaNotMatched(
+            f"{config.model_id} answer did not match the schema ({SCHEMA_FAILED_STOP_REASON})",
+            stats=meter.stats(),
+        )
     return response
 
 

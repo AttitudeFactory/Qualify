@@ -335,7 +335,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v3" and layer.model_id == "claude-sonnet-5-5"
+    assert layer.prompt_version == "capa-estilo-v8" and layer.model_id == "claude-sonnet-5-6"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -348,7 +348,33 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert scene.files.files[write.object_key].startswith(b"styled:")
     # the choice and its check are booked with the piece
     models = [u.model_id for u in outcome.usage]
-    assert models.count("claude-sonnet-5-5") == models.count("claude-haiku-5-5") == 1
+    assert models.count("claude-sonnet-5-6") == models.count("claude-haiku-5-5") == 1
+
+
+def test_the_piece_keeps_why_each_text_was_left_out(monkeypatch) -> None:
+    told = {
+        **HERO,
+        "product__description": "Dura 9 años.",
+        "product__stamp": {"grande": "7", "chico": "cm"},
+    }
+    scene = Scene(monkeypatch, _response(told))
+    [write] = scene.make().media
+    dropped = write.params["layer_dropped"]
+    assert set(dropped) >= {"product.description", "product.stamp"} and all(dropped.values())
+    assert "description" not in write.layer.spec["content"]["product"]
+
+
+def test_a_text_with_no_room_goes_and_the_piece_says_why(monkeypatch) -> None:
+    def narrow(document: Any, recipe: str, content: dict[str, Any]) -> list[str]:
+        long = "description" in content["product"]
+        return ["product.description has 40 characters > 20"] if long else []
+
+    monkeypatch.setattr(style_run, "content_problems", narrow)
+    [write] = Scene(monkeypatch).make().media
+    assert "description" not in write.layer.spec["content"]["product"]
+    assert write.params["layer_dropped"] == {
+        "product.description": "product.description has 40 characters > 20"
+    }
 
 
 def test_two_photos_are_two_render_jobs(monkeypatch) -> None:
@@ -613,7 +639,7 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v3+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v8+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 
@@ -671,6 +697,96 @@ def test_a_recipe_where_the_price_does_not_fit_is_not_offered(monkeypatch) -> No
     assert len(scene.claude.requests) == 1
     [sent] = scene.claude.client.requests
     assert "product_alt" in str(sent["tools"]) and "product_hero" not in str(sent["tools"])
+
+
+OAK = CatalogProduct(UUID(int=5), "Silla Roble", has_price=True, price_text="$90.000")
+
+
+def _any_chair(**media: Any) -> Any:
+    return flyer(**media).model_copy(update={"product_ref": "Silla"})
+
+
+@pytest.mark.parametrize("products", [(CHAIR, OAK), (OAK, CHAIR)])
+def test_the_title_is_that_of_the_product_whose_price_is_drawn(
+    monkeypatch: pytest.MonkeyPatch, products: tuple[CatalogProduct, ...]
+) -> None:
+    other = {**copy.deepcopy(HERO), "product__title": {"linea_1": "Silla Roble", "linea_2": ""}}
+    answers = [_response(copy.deepcopy(other)) for _ in range(2)]
+    scene = Scene(monkeypatch, *answers, products=products, brief=_any_chair())
+    [write] = scene.make().media
+    assert write.params["composer"] == "brand_still"
+    drawn = scene.still.requests[0].content["product"]
+    assert drawn["title"].replace("|", " ") == "Silla Nogal"
+    assert drawn["price"]["amount"] == "22.000"
+    asked = str(scene.claude.client.requests[0])
+    assert "Silla Nogal" in asked and "Silla Roble" not in asked
+
+
+PINE = replace(OAK, product_id=UUID(int=6), name="Silla Pino", price_text="$22.000")
+
+
+@pytest.mark.parametrize(
+    ("products", "line", "edited"),
+    [
+        ((CHAIR, PINE), "$22.000", False),
+        ((replace(CHAIR, name="Silla"), replace(PINE, name="Silla")), "$22.000", False),
+        ((CHAIR, OAK), "$25.000", True),
+    ],
+)
+def test_a_price_true_of_several_products_is_drawn_with_the_name_the_owner_chose(
+    monkeypatch: pytest.MonkeyPatch,
+    products: tuple[CatalogProduct, ...],
+    line: str,
+    edited: bool,
+) -> None:
+    brief = _any_chair(price_line=line, price_edited=edited)
+    of_one = {"product__description": "", "product__stamp": {"grande": "", "chico": ""}}
+    answer = _response({**copy.deepcopy(HERO), **of_one})
+    scene = Scene(monkeypatch, answer, answer, products=products, brief=brief)
+    [write] = scene.make().media
+    drawn = scene.still.requests[0].content["product"]
+    assert write.params["composer"] == "brand_still"
+    assert drawn["price"]["amount"] == line.strip("$")
+    if products[0].name != "Silla":
+        assert drawn["title"] == "Silla"  # «Silla Nogal» of the model is one of them
+    # neither the names of the candidates nor what the owner wrote of one of them
+    asked = str(scene.claude.client.requests[0])
+    assert not any(name in asked for name in ("Nogal", "Pino", "Roble", "respaldo curvo"))
+
+    # and in today's piece
+    today = Scene(monkeypatch, products=products, brief=brief, context=Context(None))
+    assert _missed(today.make()) is None
+    [sent] = today.layer.requests
+    assert sent.price_line == line and [p.name for p in sent.products] == ["Silla"]
+    assert today.composer.requests[0].price_text == line
+
+
+def test_the_name_the_owner_chose_never_hides_what_a_candidate_is(monkeypatch) -> None:
+    golds = tuple(
+        CatalogProduct(UUID(int=i), f"Cadena de oro {end}", True, "$22.000")
+        for i, end in enumerate(("18k", "laminada"), start=7)
+    )
+    brief = flyer().model_copy(update={"product_ref": "Cadena de oro"})
+    scene = Scene(monkeypatch, products=golds, brief=brief)
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.NO_RECIPE
+    assert scene.claude.requests == [] and scene.composer.requests[0].price_text == "$22.000"
+
+
+@pytest.mark.parametrize("line", ["$15.000", ""])
+def test_a_reference_to_several_products_names_and_prices_none(
+    monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    scene = Scene(monkeypatch, products=(CHAIR, OAK), brief=_any_chair(price_line=line))
+    asked: list[Any] = []
+    facts = scene.context.facts
+    scene.context.facts = lambda *args: (asked.append(args[-1]), facts(*args))[1]
+    outcome = scene.make()
+    assert asked == [None]  # the description of none
+    assert _generic(outcome) and _missed(outcome) == style_run.NO_RECIPE
+    assert scene.claude.requests == []
+    # today's piece is not told their names either: it would pick one
+    assert scene.layer.requests[0].products == () and scene.layer.requests[0].price_line == ""
 
 
 def test_an_unknown_error_is_today_s_piece(monkeypatch) -> None:
@@ -958,7 +1074,7 @@ def test_an_answer_that_was_paid_is_kept_when_the_photo_cannot_be_made_again(mon
     monkeypatch.setattr(scene.producer, "_layer_claim", broken)
     outcome = scene.in_queue(rows)
     assert _missed(outcome) == style_run.TEXTS_REFUSED
-    assert [u.model_id for u in outcome.usage].count("claude-sonnet-5-5") == 1
+    assert [u.model_id for u in outcome.usage].count("claude-sonnet-5-6") == 1
 
 
 def test_off_asks_nothing_new_in_the_first_pass_and_one_step_in_a_retry(monkeypatch) -> None:
@@ -1035,7 +1151,7 @@ def test_off_in_the_middle_of_a_styled_piece_says_so_too(monkeypatch) -> None:
     monkeypatch.setenv("QUALIFY_BRAND_STYLE", "off")
     outcome = scene.in_queue(rows, revision=2)
     assert outcome.failure is None and _missed(outcome) == style_run.SWITCHED_OFF
-    assert [u.model_id for u in outcome.usage].count("claude-sonnet-5-5") == 1
+    assert [u.model_id for u in outcome.usage].count("claude-sonnet-5-6") == 1
 
 
 @pytest.mark.parametrize("own_photo", [False, True])
@@ -1056,7 +1172,7 @@ def test_the_styled_piece_stays_when_its_new_version_misses_the_style(
         assert outcome.usage == () and scene.vendor.requests == []  # and nothing was paid
     else:
         assert outcome.cause == "brand_style:render_failed"
-        assert "claude-sonnet-5-5" in [u.model_id for u in outcome.usage]
+        assert "claude-sonnet-5-6" in [u.model_id for u in outcome.usage]
 
 
 @pytest.mark.parametrize("revision", [1, 2])
@@ -1078,7 +1194,7 @@ def test_a_photo_paid_before_the_style_failed_is_recorded_with_the_piece_kept(mo
     outcome = scene.in_queue(rows, revision=2)
     assert outcome.cause == "brand_style:file_missing:logo" and outcome.media == ()
     models = [u.model_id for u in outcome.usage]
-    assert models.count(SEEDREAM_MODEL) == models.count("claude-sonnet-5-5") == 1
+    assert models.count(SEEDREAM_MODEL) == models.count("claude-sonnet-5-6") == 1
     assert len(scene.vendor.requests) == 1
 
 
@@ -1195,7 +1311,7 @@ def test_the_version_that_missed_the_style_keeps_its_reason_and_its_cost() -> No
 
     paid = MediaUsage(
         provider="anthropic",
-        model_id="claude-sonnet-5-5",
+        model_id="claude-sonnet-5-6",
         unit="token",
         quantity=1,
         cost_usd=Decimal("0.0114"),

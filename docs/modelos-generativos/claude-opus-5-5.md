@@ -1,5 +1,8 @@
 # Claude Opus 5.5: el copy del generador (piezas, clips y videos por partes)
 
+> Desde el 2026-12-21 el copy corre en [Claude Opus 5.6](claude-opus-5-6.md). Las propuestas de
+> estilo de la marca siguen en Opus 5.5. Lo de abajo describe lo que se midió con Opus 5.5.
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |
@@ -8,6 +11,25 @@
 | Precio | US$4 de entrada / US$20 de salida por millón; escritura de caché (5 min) US$5, lectura US$0,20. Tablas versionadas `v8` (la que usa `composition.PRICING_VERSION`) y `v9`, con las mismas cifras. Coincide con `claude_tools.PRICES` y con la página de precios leída el 2026-11-13. El respaldo `claude-opus-4-8` cuesta US$5 / US$25 |
 | Uso en Qualify | `AnthropicCopyAdapter()` en `qualify_api.creative.composition` (proveedor `anthropic`): gancho, texto, CTA, etiquetas y, en los videos, el guion o las tomas de cada pieza. Prompt `brand.render.render_prompt`: un prefijo estable en caché (kit, voz, ventajas del negocio) y un sufijo con el encargo (nivel de consciencia incluido) |
 | Datos | El kit de marca, la voz, las ventajas que escribió el dueño y el brief de la pieza. Cada pieza la aprueba el dueño antes de publicarla |
+
+## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): dev 1 no pasó, 0 de 8
+
+- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v3`
+  (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
+  `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.
+- **Datos que recibe:** nombre, rubro, país, colores, logo y hasta tres fotos del catálogo con su
+  nombre y descripción. No recibe precios ni teléfonos; desde `estilo-marca-v2`, sí cuántos caracteres
+  tiene el precio más largo y cuántos admite cada receta, para que no elija una que no lo dibuja entero
+  (con `v1`, desde 10.000.000 todo diseño con `side` se descartaba ya pagado). `v1` nunca se corrió.
+- **`v3` (2026-12-22, por la revisión de UX):** ya no pide «una invitación o una sensación» en etiquetas y cinta, que
+  llevaba a frases de relleno repetidas en cada pieza. Pide tratar de tú, no apurar, y nombres sencillos. `v2` nunca se
+  corrió.
+- **Costo [H]:** ~US$0,24 por ronda, por lo medido en SISVIS-003 con una petición casi igual
+  (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`), que incluye US$0,04 apartados para revisar los
+  textos con Haiku 5.5. Costo nuestro.
+- **Medido en dev (2026-12-22, dos negocios reales, `v3`):** US$0,255 por ronda con la revisión de textos y 109–113 s
+  por llamada; **0 de 8 candidatas válidas**: 6 las descartó la revisión de los textos y 2 el contraste. Las ocho se dibujan
+  bien si se saltan esos controles. Detalle en `packages/api/evals/estilo_propuestas/README.md`. Test no se ha abierto.
 
 ## Uso COPY-EVAL (2026-10-13 y 2026-11-04): por qué Opus 5.5 @ medium
 

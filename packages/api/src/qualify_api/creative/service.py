@@ -85,6 +85,7 @@ from qualify_creative.schemas import (
     ContentBrief,
     CopyPayload,
     HardFailure,
+    OwnerRebuild,
 )
 from qualify_shared import observability
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
@@ -137,6 +138,7 @@ from qualify_api.creative.media import (
     BRAND_FONT_DEFAULT,
     KEPT_FROM_REVISION,
     RESUMED_VIDEO_FAILED_TEXT,
+    UNAVAILABLE_TEXT,
     BasePhoto,
     FinalOutcome,
     MediaProducer,
@@ -148,7 +150,12 @@ from qualify_api.creative.media import (
     gallery_slide_is_paid,
 )
 from qualify_api.creative.pieces import orm_top_level_piece
-from qualify_api.creative.pipeline import current_preparation, frozen_inputs, pipeline_assembly
+from qualify_api.creative.pipeline import (
+    current_preparation,
+    frozen_inputs,
+    has_paid_steps,
+    pipeline_assembly,
+)
 from qualify_api.creative.queue_dispatch import (
     CheckpointError,
     QueueDispatcher,
@@ -771,6 +778,15 @@ class ContentRepository(Protocol):
     def bump_revision(
         self, *, tenant_id: UUID, draft_id: UUID, pipeline_version: str | None = None
     ) -> int: ...
+
+    def restore_brief(
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID, note: str
+    ) -> bool:
+        """m-25388633: after `revision` kept the previous version, give the draft back
+        `brief_id`, the brief it had just before, with `note` for its owner. False (nothing
+        written) when the draft moved past `revision`, that revision did come out or the
+        brief is not this business's. Optional: read through `getattr`."""
+        ...
 
     def update_post(
         self,
@@ -1552,6 +1568,10 @@ class PostgresContentRepository:
                     orm.ContentDraft.brand_id == brand_id,
                     # VE-08: a part carries a copy of its parent's text — not another one
                     orm_top_level_piece(orm.ContentDraft),
+                    # m-25388633: a text copied from another variant is not another one,
+                    # until its owner edits it
+                    orm.CopyVariant.fidelity["inherited_from"].astext.is_(None)
+                    | orm.CopyVariant.edited_copy.is_not(None),
                 )
                 .order_by(orm.CopyVariant.created_at.desc())
                 .limit(limit)
@@ -1875,6 +1895,28 @@ class PostgresContentRepository:
             if pipeline_version is not None:
                 draft.pipeline_version = pipeline_version
             return draft.revision
+
+    def restore_brief(
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int, brief_id: UUID, note: str
+    ) -> bool:
+        with tenant_session(tenant_id) as session:
+            draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+            if (
+                draft is None
+                or draft.revision != revision
+                or draft.status != GENERATED
+                or draft.active_version_id is None
+            ):
+                return False
+            shown = session.get(orm.PieceVersion, draft.active_version_id)
+            if shown is None or shown.revision == revision:
+                return False
+            previous = session.get(orm.ContentBrief, brief_id)  # RLS: this business's
+            if previous is None or previous.brand_id != draft.brand_id:
+                return False
+            draft.brief_id = brief_id
+            draft.failure_detail = note
+            return True
 
     def update_post(
         self,
@@ -2813,6 +2855,8 @@ class ContentService:
                         "brand_application_version": 0,
                         # m-25119867: server-owned provenance, never the caller's
                         "derived_from_brief_id": None,
+                        # m-25388633: server-owned too
+                        "owner_rebuild": None,
                         "prompt_compiler_version": 0,
                         "script_word_budget": None,
                         "script_rewrites": 0,
@@ -4331,7 +4375,19 @@ class ContentService:
         tasks = self._tasks_of(tenant_id, draft)
         waiting = self._binding(tenant_id, draft, tasks, {})
         stage: tuple[list[VariantWrite], list[UsageWrite], Decimal, bool] | None
-        if resumable(tasks) and self._media is not None and waiting is not None:
+        # m-25379642: every key the media needs, before the first paid step. Not for a
+        # run that already paid one (a vendor task, a queue checkpoint): it goes on.
+        check = getattr(self._media, "missing_key", None)
+        missing = (
+            check(tenant_id, brief, kept.slides if kept is not None else ())
+            if callable(check) and not tasks and not has_paid_steps()
+            else None
+        )
+        if missing is not None:
+            logger.warning("draft %s: no platform key for %s; nothing made", draft.id, missing)
+            media_failure, media_detail = FailureReason.PROVIDER_ERROR.value, UNAVAILABLE_TEXT
+            stage = ([], [], Decimal(0), False)
+        elif resumable(tasks) and self._media is not None and waiting is not None:
             # m-24852154: an earlier run of this revision left a vendor task pending —
             # its copy is reused (the video was made from it) and the task is waited for
             # before anything is paid again; never submitted a second time
@@ -4363,6 +4419,9 @@ class ContentService:
         elif kept is not None:
             # the copy the kept slides were made with — never written (nor paid) again
             stage = (list(kept.variants), [], Decimal(0), kept.copy_passed)
+        elif (own_text := self._kept_text(tenant_id, draft, brief)) is not None:
+            # m-25388633: its owner changed the video of a made Clip — the text shown stays
+            stage = own_text
         elif draft.parent_draft_id is not None or draft.try_key is not None:
             # VE-08: a part of a video by parts asks Claude nothing — it carries one of
             # its parent's texts (cost 0), which its approval with the parent selects
@@ -4584,6 +4643,48 @@ class ContentService:
             model_revision=chosen.model_revision,
         )
         return [write], [], Decimal(0), True
+
+    def _kept_text(
+        self, tenant_id: UUID, draft: DraftRecord, brief: ContentBrief
+    ) -> tuple[list[VariantWrite], list[UsageWrite], Decimal, bool] | None:
+        """m-25388633: the texts of the version shown, each as it reads now, for the ONE
+        revision its owner's change marked (`media.owner_rebuild`). The selected one (else
+        the first that passed) goes first: the video prints it. No vendor call, no usage
+        row, cost 0. None: not such a revision, or no text to keep."""
+        mark = brief.media.owner_rebuild
+        if (
+            mark is None
+            or mark.revision != draft.revision
+            or draft.parent_draft_id is not None
+            or draft.try_key is not None
+        ):
+            return None
+
+        def passed(variant: VariantRecord) -> bool:
+            # an edit is only ever stored when it passes the hard rules
+            return variant.edited_copy is not None or bool((variant.fidelity or {}).get("passed"))
+
+        variants = self._repo.variants_for(tenant_id=tenant_id, draft_id=draft.id)
+        chosen = next((v for v in variants if v.id == draft.selected_variant_id), None) or next(
+            (v for v in variants if passed(v)), None
+        )
+        if chosen is None:
+            return None
+        writes = []
+        for variant in (chosen, *(v for v in variants if v.id != chosen.id)):
+            fidelity = {**(variant.fidelity or {}), "inherited_from": str(variant.id)}
+            if passed(variant):
+                fidelity.update(passed=True, hard_failures=[])
+            writes.append(
+                VariantWrite(
+                    ordinal=variant.ordinal,
+                    copy={**dict(variant.copy), **dict(variant.edited_copy or {})},
+                    fidelity=fidelity,
+                    model_id=variant.model_id,
+                    model_revision=variant.model_revision,
+                )
+            )
+        return writes, [], Decimal(0), True
 
     def _copy_stage(
         self,
@@ -5050,21 +5151,84 @@ class ContentService:
         note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior."
         if step := kept_step(cause):
             note = f"{note} {step}"
-        self._finish_generation(
-            draft,
-            tenant_id=tenant_id,
-            draft_id=draft.id,
-            brand_id=draft.brand_id,
-            new_status=apply_transition(DRAFTING, DraftTrigger.GENERATE_OK),
-            failure_reason=None,
-            variants=(),
-            usage=tuple(usage),
-            spent_usd=spent,
-            failure_detail=note[:500],
-            template_run=template_run,
-            **({"version_cause": cause} if cause else {}),
-        )
+        # m-25388633: a trim, rearrangement or placed block that did not come out is undone
+        # in the same transaction, so asking it again builds it again
+        mark = self._rebuild_to_undo(tenant_id, draft)
+        unit: Any = nullcontext()
+        if mark is not None and isinstance(self._repo, PostgresContentRepository):
+            unit = tenant_unit_of_work(tenant_id)
+        with unit:
+            self._finish_generation(
+                draft,
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                brand_id=draft.brand_id,
+                new_status=apply_transition(DRAFTING, DraftTrigger.GENERATE_OK),
+                failure_reason=None,
+                variants=(),
+                usage=tuple(usage),
+                spent_usd=spent,
+                failure_detail=note[:500],
+                template_run=template_run,
+                **({"version_cause": cause} if cause else {}),
+            )
+            if mark is not None:
+                # only a change really undone is told as such
+                undone = (
+                    f"{KEPT_PREVIOUS_PREFIX} {reason[:300]}. Tu video y tu texto siguen como "
+                    "antes del cambio. Para intentarlo otra vez, vuelve a hacer el cambio."
+                )
+                self._undo_owner_rebuild(tenant_id, draft, mark, undone[:500])
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
+
+    def _rebuild_to_undo(self, tenant_id: UUID, draft: DraftRecord) -> OwnerRebuild | None:
+        """The owner's change to undo when this revision of a made Clip did not come out.
+        Read before the closing transaction: a brief that cannot be read is logged and
+        the failure closes without undoing anything, never leaving the Clip `drafting`."""
+        if draft.parent_draft_id is not None or draft.try_key is not None:
+            return None
+        try:
+            brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
+        except Exception:
+            logger.exception("draft %s: brief unreadable, nothing is undone", draft.id)
+            return None
+        if brief is None or brief.kind is not ContentKind.CLIP:
+            return None
+        mark = brief.media.owner_rebuild
+        if mark is None or not mark.restore_on_failure or mark.revision != draft.revision:
+            return None
+        return mark
+
+    def _undo_owner_rebuild(
+        self, tenant_id: UUID, draft: DraftRecord, mark: OwnerRebuild, note: str
+    ) -> None:
+        """The brief and the parts' kept intervals back to those just before the change,
+        `note` telling its owner so."""
+        restore = getattr(self._repo, "restore_brief", None)
+        if (
+            restore is None
+            or mark.previous_brief_id is None
+            or not restore(
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                revision=draft.revision,
+                brief_id=mark.previous_brief_id,
+                note=note,
+            )
+        ):
+            return
+        if not mark.trims:
+            return
+        from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore  # noqa: PLC0415
+
+        store = self._clip_ai_parts_store or PostgresAiPartsStore()
+        for trim in mark.trims:
+            store.restore_part_trim(
+                tenant_id=tenant_id,
+                asset_id=trim.asset_id,
+                start_s=trim.start_s,
+                end_s=trim.end_s,
+            )
 
     @staticmethod
     def _trace_spend(
@@ -5172,7 +5336,6 @@ class ContentService:
                 draft=draft,
                 usage=list(usage),
                 spent=spent,
-                detail="No se pudo generar la nueva versi\u00f3n",
             )
             return
         new_status = apply_transition(
@@ -6281,6 +6444,7 @@ class ContentService:
             child_final_key,
             child_final_state,
             final_brief,
+            final_seconds,
             final_write,
             preview_key_of,
         )
@@ -6314,8 +6478,6 @@ class ContentService:
                 if state != "kept" or key is None or preview is None:
                     logger.info("clip %s: child %s final is %s; waits", clip_id, child.id, state)
                     return False
-                raw = (draft_state(asset.params) or {}).get("raw_final")
-                seconds = raw.get("duration_seconds") if isinstance(raw, Mapping) else None
                 finals.append(
                     ChildFinal(
                         kind=child.kind,
@@ -6325,14 +6487,7 @@ class ContentService:
                         asset_id=asset.id,
                         preview_key=preview,
                         final_key=key,
-                        seconds=(
-                            float(seconds)
-                            if child.kind == "ai_part"
-                            and isinstance(seconds, int | float)
-                            and not isinstance(seconds, bool)
-                            and seconds > 0
-                            else None
-                        ),
+                        seconds=final_seconds(asset.params) if child.kind == "ai_part" else None,
                         params=asset.params or {},
                     )
                 )

@@ -37,6 +37,7 @@ from qualify_api.whatsapp.orders import (
     FLOW_ENGINE_VERSION,
     MAX_RAW_TEXT_CHARS,
     SOURCE_FLOW,
+    CartProduct,
     flow_order_from_response,
     flow_raw_text,
     read_order,
@@ -81,6 +82,14 @@ class World:
         self.spec_reads: list[tuple[UUID, UUID]] = []
         self.repo = MemoryWhatsAppInboxRepository()
         self.menu_calls = 0
+        #: The receiving brand's Galería, by id; the ids asked for.
+        self.products: dict[str, CartProduct] = {}
+        self.product_reads: list[Any] = []
+
+        def product_loader(phone_row_id: UUID, ids: Any) -> dict[str, CartProduct]:
+            assert phone_row_id == PHONE_ROW
+            self.product_reads.append(tuple(ids))
+            return {str(i): self.products[str(i)] for i in ids if str(i) in self.products}
 
         def menu_loader(phone_row_id: UUID) -> PublishedMenu:
             self.menu_calls += 1
@@ -95,6 +104,7 @@ class World:
             repo=self.repo,
             menu_loader=menu_loader,
             flow_spec_loader=spec_loader,
+            cart_product_loader=product_loader,
             clock=lambda: NOW,
         )
 
@@ -550,3 +560,73 @@ def test_production_reads_the_spec_of_the_answered_flow(monkeypatch: pytest.Monk
     processor.production_processor(worker_id="test")
 
     assert wired["flow_spec_loader"] is load_flow_spec
+
+
+# --- the live form: a linked order (m-25379654) ----------------------------------------
+
+AREPA = "e0000000-0000-4000-8000-000025379654"
+LIVE = {"cantidad": "2", "product_id": AREPA, "unit_price": "6000.00", "currency": "COP"}
+
+
+async def _live_order(response: dict[str, Any], *, price: str | None = "6000") -> Any:
+    world, thread_id = await _world_with_thread()
+    amount = None if price is None else Decimal(price)
+    world.products[AREPA] = CartProduct(AREPA, "Arepa rellena", amount, "COP")
+    await world.deliver(_value(token=_token(thread_id), response=LIVE | response))
+    assert world.repo.outbox == []
+    order = read_order(world.state().context)
+    assert order is not None
+    return order
+
+
+async def test_a_live_order_carries_product_price_and_total() -> None:
+    order = await _live_order({})
+    (line,) = order.lines
+    assert (line.product_id, line.name, line.qty) == (AREPA, "Arepa rellena", 2)
+    assert (line.unit_price, line.currency) == (Decimal("6000.00"), "COP")
+    assert line.linked and not line.price_mismatch
+    assert (order.total, order.currency) == (Decimal("12000.00"), "COP")
+    assert order.confirmable and order.owner_confirmed_at is None
+
+
+@pytest.mark.parametrize(
+    ("response", "price", "seen"),
+    [
+        ({}, "7000", Decimal("6000.00")),  # changed after the customer opened the form
+        ({"unit_price": "1"}, "6000", Decimal("1.00")),  # tampered
+        ({"currency": "USD"}, "6000", Decimal("6000.00")),
+        ({}, None, Decimal("6000.00")),  # the price was removed
+        ({"unit_price": "-5"}, "6000", None),
+        ({"unit_price": "1E-9"}, "6000", None),
+        ({"unit_price": "NaN"}, "6000", None),
+        ({"unit_price": {"a": 1}}, "6000", None),
+        ({"unit_price": None}, "6000", None),  # it had no price then
+    ],
+)
+async def test_a_price_that_is_not_the_catalogues_is_flagged(
+    response: dict, price: str | None, seen: Decimal | None
+) -> None:
+    (line,) = (await _live_order(response, price=price)).lines
+    assert line.linked and line.price_mismatch and line.unit_price == seen
+    assert line.gallery_unit_price == (None if price is None else Decimal(price))
+
+
+async def test_a_product_without_a_price_is_not_a_mismatch() -> None:
+    order = await _live_order({"unit_price": None, "currency": None}, price=None)
+    assert order.confirmable and not order.lines[0].price_mismatch and not order.has_prices
+
+
+@pytest.mark.parametrize("product_id", [str(uuid4()), "1; DROP TABLE", "", 7, None, ["x"]])
+async def test_an_unknown_product_leaves_a_readable_unlinked_order(product_id: Any) -> None:
+    order = await _live_order({"product_id": product_id})
+    (line,) = order.lines
+    assert (line.name, line.qty, line.linked, line.unit_price) == ("Arepa", 2, False, None)
+    assert order.total == Decimal("0") and not order.confirmable
+
+
+async def test_a_fixed_form_order_reads_no_product_and_is_not_confirmable() -> None:
+    world, thread_id = await _world_with_thread()
+    await world.deliver(_value(token=_token(thread_id)))
+    order = read_order(world.state().context)
+    assert order is not None and not order.confirmable
+    assert world.product_reads == []

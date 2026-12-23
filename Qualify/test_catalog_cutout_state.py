@@ -17,6 +17,7 @@ from qualify_creative.product_cutout import ProductCut
 from . import catalog_cutout_provider as provider
 from . import catalog_cutout_state as module
 from . import catalog_cutout_vm as vm
+from .brand_style_choice_vm import STARTED_BY_PHOTO
 from .catalog_cutout_state import CatalogCutoutState
 from .catalog_state import CatalogState
 from .catalog_vm import ProductMediaVM, ProductVM
@@ -168,6 +169,24 @@ async def test_nothing_is_decided_before_both_images_load(world: World) -> None:
     assert state.create_href == f"/create?producto={state.shown.product_id}"
 
 
+async def test_an_approval_that_starts_the_styles_says_so(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25042552."""
+    asked: list[tuple[UUID, UUID]] = []
+    answer = [True, False]
+    monkeypatch.setattr(
+        provider, "start_style_round", lambda t, b: asked.append((t, b)) or answer.pop(0)
+    )
+    for name, said in (("Uno", True), ("Dos", False)):
+        state = await _opened(world.ready(name))
+        _load(state)
+        events = await _decide(CatalogCutoutState.solid_action, state)
+        assert state.ended == vm.END_APPROVED
+        assert (STARTED_BY_PHOTO in str(events)) is said
+    assert asked == [(TENANT, BRAND)] * 2
+
+
 async def test_a_double_tap_never_approves_the_next_photo(world: World) -> None:
     first, second = world.ready("Uno"), world.ready("Dos")
     state = CatalogCutoutState()
@@ -210,8 +229,8 @@ async def test_the_other_way_from_the_queue_moves_on_and_comes_back(world: World
     world.finish(first)  # the second way is ready before the queue ends
     _load(state)
     await _decide(CatalogCutoutState.solid_action, state)
-    assert state.shown.media_id == first and state.shown.state == pc.STATE_SECOND_READY
-    assert state.body == vm.SECOND_READY and state.soft_label == vm.USE_WHOLE
+    assert state.shown.media_id == first and state.shown.state == pc.STATE_READY
+    assert state.body == vm.COMPARE and state.soft_label == vm.USE_WHOLE
     _load(state)
     await _decide(CatalogCutoutState.soft_action, state)
     assert world.view(first).state == pc.STATE_REJECTED and state.ended == vm.END_QUEUE_DONE
@@ -222,7 +241,39 @@ async def test_the_other_way_on_one_photo_waits_on_it(world: World) -> None:
     state = await _opened(media)
     _load(state)
     await _decide(CatalogCutoutState.soft_action, state)
-    assert state.kind == "working" and state.body == vm.WORKING_SECOND
+    assert state.kind == "working" and state.body == vm.WORKING_ONE
+
+
+async def test_a_failed_other_way_stays_on_screen_and_says_so(world: World) -> None:
+    media = world.ready()
+    state = await _opened(media)
+    assert state.body == vm.COMPARE
+    _load(state)
+    await _decide(CatalogCutoutState.soft_action, state)
+    world.service.mark_failed(TENANT, world.pending(media), "no_key")
+    state = await _opened(media)
+    assert state.body == vm.OTHER_WAY_FAILED and state.soft_label == vm.USE_WHOLE
+    _load(state)
+    await _decide(CatalogCutoutState.soft_action, state)
+    assert state.ended == vm.END_WHOLE and state.body != vm.OTHER_WAY_FAILED
+    assert world.view(media).state == pc.STATE_REJECTED
+
+
+async def test_a_failed_other_way_returns_to_the_queue_before_it_closes(world: World) -> None:
+    first, second = world.ready("Uno"), world.ready("Dos")
+    state = CatalogCutoutState()
+    await _run(CatalogCutoutState.open_queue, state)
+    _load(state)
+    await _decide(CatalogCutoutState.soft_action, state)  # «Probar de otra forma»
+    world.service.mark_failed(TENANT, world.pending(first), "no_key")
+    assert state.shown.media_id == second
+    _load(state)
+    await _decide(CatalogCutoutState.solid_action, state)
+    assert state.shown.media_id == first and not state.ended
+    assert state.body == vm.OTHER_WAY_FAILED
+    _load(state)
+    await _decide(CatalogCutoutState.soft_action, state)
+    assert state.ended == vm.END_QUEUE_DONE
 
 
 async def test_dejar_de_usarlo_and_changing_their_mind(world: World) -> None:
@@ -285,7 +336,6 @@ async def test_working_turns_into_ready_by_itself(
 
 async def test_nothing_worked_and_a_removed_photo(world: World) -> None:
     media = world.working()
-    world.service.mark_failed(TENANT, world.pending(media), "vendor_failed")
     world.service.mark_failed(TENANT, world.pending(media), "vendor_failed")
     state = await _opened(media)
     assert state.kind == "nothing" and state.body == vm.NOTHING_WORKED

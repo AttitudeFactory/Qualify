@@ -1024,8 +1024,12 @@ def page_header(
     kicker: rx.Component | None = None,
     title_size: str = "6",
     show_session: bool = False,
+    title_id: str = "",
 ) -> rx.Component:
     """Title row of a business page.
+
+    ``title_id``: an id for the ``h1``, which can then take the focus (a page whose body is
+    read again keeps its title on screen).
 
     ``actions`` render right-aligned, in the order given, before the colour-mode toggle.
     On a phone (≤ 640 px) only the line with the title, the badge, the actions and the
@@ -1058,8 +1062,9 @@ def page_header(
     #   the other width, so a page reads and tabs through one of them only.
     # Layout lives in the stylesheet, not in props: a prop would outrank the media query.
     described = {"aria-describedby": SUBTITLE_ID} if subtitle is not None else {}
+    focusable = {"id": title_id, "tab_index": -1} if title_id else {}
     title_row = rx.hstack(
-        rx.heading(title, size=title_size, as_="h1", custom_attrs=described),
+        rx.heading(title, size=title_size, as_="h1", custom_attrs=described, **focusable),
         *([badge] if badge is not None else []),
         align="center",
         spacing="2",
@@ -1325,20 +1330,29 @@ ASSIST_LANDMARK = "Sugerencias de Qualify"
 ASSIST_CLOSE_LABEL = "Cerrar sugerencias"
 ASSIST_BODY_ID = "q-assist-body"
 
-# A phone's bottom bar hides while the focus is in an edit's buttons (qualify.css): a tap
-# that starts with no field focused would hide it under the finger, move the buttons and
-# lose the tap. So that press leaves the focus where it is. With a field focused the focus
-# must move (the field sends its last letters on blur), and the bar is already hidden.
+# A press that focuses a button can move it from under the pointer, and the click is lost
+# (qualify.css reacts to where the focus is).
+# · Review's edit bar, any pointer: the press leaves the focus where it is, so a sheet
+#   folded by a focused field stays folded. The field is blurred on the click, before the
+#   button's own handler, so it still sends its last letters first.
+# · Tu marca's open section, on touch: the bar hides while the focus is in its buttons, so a
+#   tap that starts with no field focused leaves the focus where it is. With a field focused
+#   the focus must move, and the bar is already hidden.
 _KEEP_BAR_STILL = """
 if (!window.__qKeepBarStill) {
   window.__qKeepBarStill = true;
+  var typing = function (a) {
+    return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  };
   document.addEventListener('mousedown', function (e) {
-    if (!window.matchMedia('(pointer: coarse)').matches || !e.target.closest) return;
-    var a = document.activeElement;
-    if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
-    if (e.target.closest('.q-rv-editbar button, .q-kit-section--open button')) {
-      e.preventDefault();
-    }
+    if (!e.target.closest) return;
+    if (e.target.closest('.q-rv-editbar button')) { e.preventDefault(); return; }
+    if (!window.matchMedia('(pointer: coarse)').matches || typing(document.activeElement)) return;
+    if (e.target.closest('.q-kit-section--open button')) e.preventDefault();
+  }, true);
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('.q-rv-editbar button')) return;
+    if (typing(document.activeElement)) document.activeElement.blur();
   }, true);
 }
 """
