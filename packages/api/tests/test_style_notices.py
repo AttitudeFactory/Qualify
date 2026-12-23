@@ -306,12 +306,14 @@ def test_the_owner_reads_what_the_image_does_not_say(entries: Any, text: str) ->
 
 
 def test_a_long_sentence_is_cut_between_words() -> None:
-    text = "Una mesa con copas y frutas cortadas, y los martes la segunda ronda va por nosotros."
+    text = "Una mesa con copas, y los martes la segunda ronda va por nosotros."
+    assert f"«{text[:-1]}»" in _note(_detail(_left((text, True))))  # whole while it fits
+    text = f"Una mesa con copas y frutas cortadas, {'velas, ' * 11}y los martes la segunda ronda."
     note = _note(_detail(_left((text, True))))
     quote = note.split("«")[1].split("»")[0]
-    assert quote == "Una mesa con copas y frutas cortadas, y los martes la…"
-    assert len(quote) <= notices.QUOTE_MAX
-    assert "«" + "a" * 59 + "…»" in _note(_detail(_left(("a" * 80, True))))
+    assert quote.endswith(" y los martes la segunda…") and text.startswith(quote[:-1])
+    assert len(quote) <= notices.QUOTE_MAX == 140
+    assert "«" + "a" * 139 + "…»" in _note(_detail(_left(("a" * 180, True))))
 
 
 def test_a_piece_without_the_style_says_only_that() -> None:
@@ -442,7 +444,7 @@ def test_a_long_one_in_lines_is_quoted_whole() -> None:
     text = "No contiene gluten\nLeche entera, huevo, maní y otros " + "ingredientes, " * 9
     for media in (_left((text, True)), _warning(text)):
         quote = _note(_detail(media)).split("«")[1].split("»")[0]
-        assert quote == text.strip().replace("\n", " / ") and len(quote) > notices.QUOTE_WHOLE_MAX
+        assert quote == text.strip().replace("\n", " / ") and len(quote) > notices.QUOTE_MAX
 
 
 def test_each_kind_of_notice_has_its_box_and_the_product_s_goes_first() -> None:

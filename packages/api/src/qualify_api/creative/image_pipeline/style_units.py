@@ -79,6 +79,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     ADVICE,
     FOR_CUSTOMERS,
     FOR_US,
+    PRIVATE,
     SCENE,
     UNLABELLED,
     WARNING,
@@ -108,6 +109,24 @@ _QUALITY = re.compile(
 #: a clause that begins with one of them says how or where the scene is, not what it is of
 _BESIDE = _ABOUT | _PLACED | {"sin", "desde", "hacia", "tras"}
 _POINTS = '.,;:!?¡¿«»"()'
+#: how a scene says where a thing is or with what of its own, and never what it is
+_PLACE = re.compile(
+    r"(?:encima|debajo|dentro|delante|detras|al lado|al fondo|al borde) del?\b"
+    r"|(?:junto|frente) al?\b|(?:en|sobre) (?:el|la|los|las|un|una|unos|unas|su|sus)\b|con sus?\b"
+)
+_SET = re.compile(r"(?:apilad|puest|colocad|acomodad|servid)[oa]s?")
+_SPEAKS = frozenset(
+    "libro libros cuento cuentos poema poemas charla charlas taller talleres curso cursos clase "
+    "clases video videos pelicula peliculas documental documentales".split()
+)
+#: an order about what the photo shows, and one of words to write
+_SHOWS = re.compile(
+    r"\b(?:salgan?|aparezcan?|vean?|ver|muestr\w+|mostrar|fotos?|imagen|imagenes)"
+    r"(?: (?:de|con|a))?(?: (?:el|la|los|las|un|una|unos|unas))?\W*$"
+)
+_WRITES = re.compile(
+    r"[«“\"]|\b(?:dig[ao]n?|escrib\w+|t[ií]tulos?|textos?|letreros?|letras?|frases?)\b"
+)
 
 UNREAD = "the owner's sentences were not labelled by both models"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
@@ -459,6 +478,14 @@ class Group:
     order: bool = False
     #: it was in the middle of a sentence of the scene, so it has no capital of its own
     from_the_middle: bool = False
+    #: its parts that no label says a customer may read: a scene, an order to us or something of
+    #: the business's own
+    ours: tuple[str, ...] = ()
+    #: every label says that it is private
+    private: bool = False
+    #: its parts that are a warning for one label and an order to us or something private for
+    #: another: only the owner knows. For the rest of the piece they are warnings as any other
+    perhaps: tuple[str, ...] = ()
 
     @property
     def in_doubt(self) -> bool:
@@ -553,6 +580,16 @@ class Reading:
         warning nor one that denies."""
         about = {w for g in self.groups if g.unplaced for w in g.warned_words}
         return [x for x in self.subjects() if not (about & stated_words(x) or name_denies(x))]
+
+    def in_its_place(self, title: str) -> str:
+        """The thing that a title names with where the photo has it («Un gato dormido encima de un
+        libro»): the theme of a scene, or what an order about the photo is of. "" for any other
+        title, and for the words of a sentence for the customer."""
+        name, said = without_its_place(title), _words(title)
+        if not name or any(g.readable and _at(_words(g.text), said) for g in self.groups):
+            return ""
+        orders = [x for g in self.groups if g.typed and g.order for x in g.says]
+        return name if _bare(name) in map(_bare, [*self.subjects(), *orders]) else ""
 
     def subject(self) -> str:
         """What the first scene that the owner describes is of; "" without one."""
@@ -809,6 +846,8 @@ def _themes(subject: str) -> list[str]:
     ends = [at + 1]
     while _joins(words, ends[-1]):
         next_one = ends[-1] + 1
+        if words[ends[-1]] == "con" and words[next_one : next_one + 1] in (["su"], ["sus"]):
+            break  # «un frasco de miel con su cuchara»
         while next_one < len(words) and words[next_one] in _ARTICLES:
             next_one += 1
         if next_one >= len(words) or not (
@@ -818,6 +857,32 @@ def _themes(subject: str) -> list[str]:
         ends.append(next_one + 1)
     names = (" ".join(raw[begin:end]).strip(_POINTS) for end in reversed(ends))
     return [name for name in names if not says_more(name)]
+
+
+def thing_shown(order: str, asked: str) -> str:
+    """Of an order about the photo («Que salga un gato dormido encima de un libro»), only the thing
+    in the words that both models gave; the same words of one that asks to write them («Ponle “Un
+    café en la playa”») or that does not say which of the two it is."""
+    before = order.casefold().partition(asked.casefold())[0]
+    if not _SHOWS.search(normalise(before)) or _WRITES.search(order.casefold()):
+        return asked
+    return without_its_place(asked) or asked
+
+
+def without_its_place(text: str) -> str:
+    """What goes before the first words that say where a thing is, on what or beside what of its
+    own; "" when there are none. «En polvo», «para manos» and «sobre plantas» say what it is, so
+    «en» and «sobre» only count with an article, and the second never of what may be about
+    something («un libro sobre el mar»)."""
+    raw = text.split()
+    words = [" ".join(_words(word)) for word in raw]
+    for at in range(1, len(words)):
+        place = _PLACE.match(" ".join(words[at:]))
+        if not place or (place[0].startswith("sobre") and _SPEAKS.intersection(words[:at])):
+            continue
+        name = " ".join(raw[: at - 1 if _SET.fullmatch(words[at - 1]) else at]).strip(_POINTS)
+        return name if stated_words(name) else ""
+    return ""
 
 
 def _joins(words: Sequence[str], at: int) -> bool:
@@ -927,6 +992,7 @@ def read_units(
             says = (
                 (asks[-1],) if kinds == {FOR_US} and all(a == asks[0] != "" for a in asks) else ()
             )
+            says = tuple(thing_shown(unit.text, x) for x in says)
         one = Group(
             parts=(unit.text,),
             typed=unit.typed,
@@ -940,7 +1006,10 @@ def read_units(
             scene=scene,
             for_us=len(kinds) == 1 and kinds <= {FOR_US, SCENE},
             order=kinds == {FOR_US},
+            private=kinds == {PRIVATE},
             mixed=SCENE in kinds and len(kinds) > 1,
+            ours=() if kinds & {*FOR_CUSTOMERS, UNLABELLED["tipo"]} else (unit.text,),
+            perhaps=(unit.text,) if WARNING in kinds and kinds & {FOR_US, PRIVATE} else (),
         )
         if one.in_doubt:  # never printed, not even in part, and always quoted
             one = replace(one, says=(), subject=frozenset(), for_us=False)
@@ -968,7 +1037,15 @@ def _of_a_sentence(
     sentence is closed: nothing of it is printed but the theme of the scene, and the owner reads all
     of it. `leans`: it is one with the sentence before."""
     every = [group for group, _ in clauses]
-    one = replace(reduce(_together, every), parts=(whole,))
+    warned = [group for group in every if group.warns]
+    # beside something private, a clause that warns («Ojo») may be of it
+    doubted = any(g.private for g in every) or all(g.perhaps for g in warned)
+    one = replace(
+        reduce(_together, every),
+        parts=(whole,),
+        ours=(whole,) if all(g.ours for g in every) else (),
+        perhaps=(whole,) if warned and doubted else (),
+    )
     scene = [i for i, g in enumerate(every) if g.scene]
     ours = [i for i, g in enumerate(every) if g.readable]
     if len(ours) == len(every):
@@ -993,7 +1070,7 @@ def _of_a_sentence(
             before, said, after
         ):
             alone = reduce(_together, (every[i] for i in ours))
-            alone = replace(alone, parts=(said,), from_the_middle=ours[0] > 0)
+            alone = replace(alone, parts=(said,), ours=(), perhaps=(), from_the_middle=ours[0] > 0)
             return [theme, alone]  # what comes next may depend on it, never on the scene
     closed = replace(one, readable=False, says=(), subject=frozenset())
     return [replace(theme, parts=()), closed]
@@ -1026,6 +1103,8 @@ def _together(first: Group, then: Group) -> Group:
         scene=first.scene and then.scene,
         for_us=first.for_us and then.for_us,
         order=first.order and then.order,
+        ours=(*first.ours, *then.ours),
+        perhaps=(*first.perhaps, *then.perhaps),
     )
 
 
@@ -1042,4 +1121,5 @@ __all__ = [
     "read_units",
     "says_more",
     "says_whole",
+    "without_its_place",
 ]
