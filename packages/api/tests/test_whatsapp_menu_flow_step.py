@@ -18,6 +18,7 @@ import pytest
 from pydantic import ValidationError
 
 from qualify_api.webhooks.repository import ClaimedEvent
+from qualify_api.whatsapp import flow_endpoint
 from qualify_api.whatsapp.flow_token import SECRET_ENV, verify_flow_token
 from qualify_api.whatsapp.flows import OrderFlowRef
 from qualify_api.whatsapp.handler import (
@@ -123,6 +124,16 @@ def test_typed_text_at_the_step_sends_the_form_again_then_a_person() -> None:
     second = step(MENU, first.state, Inbound.text("hola?"))
     third = step(MENU, second.state, Inbound.text("???"))
     assert third.handed_off and any(isinstance(a, Handoff) for a in third.actions)
+
+
+@pytest.mark.parametrize(
+    "told", [flow_endpoint.FORM_CLOSED, flow_endpoint._NO_PRODUCTS], ids=["closed", "empty"]
+)
+def test_the_words_the_form_names_reach_a_person_from_the_step(told: str) -> None:
+    # m-25397971: this menu declares no «persona» keyword.
+    words = told.split("«")[1].split("»")[0]
+    result = step(MENU, ThreadMenuState(node_id="pedido"), Inbound.text(words))
+    assert result.handed_off and result.state.paused
 
 
 def test_a_keyword_still_leaves_the_step() -> None:

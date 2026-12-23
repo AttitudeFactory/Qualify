@@ -49,7 +49,9 @@ Rules (backlog WA-14/WA-15, plan §5.3):
   emptied meanwhile) shows the categories list — never an error.
 - `order_summary` renders the order lines, `{total}`, and the three fixed buttons.
   `confirm` marks `context["order_confirmed"]` and follows `confirm_next` (a handoff,
-  possibly through `collect`/`text` nodes); `cancel` clears the order.
+  possibly through `collect`/`text` nodes); `cancel` clears the order. Changing the
+  cart afterwards (a product, a quantity, a note) drops the confirmation and the payment
+  step: nothing is recorded until «Confirmar» is pressed again.
 - `collect` validates (`text` / `phone` / `yes_no`) and stores under
   `context["collected"][field]`; an invalid answer counts as unknown input.
 - Unknown input re-renders the current node prefixed with a short help line, at most
@@ -208,6 +210,11 @@ MENU_CHANGED_NOTICE: Final = (
 MENU_CHANGED_NO_SUMMARY: Final = "Actualizamos el menú y tu pedido sigue guardado:"
 #: Over the summary shown in place of the form (m-25396782).
 OPEN_ORDER_NOTICE: Final = "Ya tienes un pedido empezado. Confírmalo o cancélalo para hacer otro."
+#: Told once when a change to a confirmed cart drops the confirmation (m-25397971).
+CART_CHANGED_NOTICE: Final = "Cambiaste tu pedido. Confírmalo otra vez para enviarlo."
+CART_CHANGED_TAP_NOTICE: Final = (
+    "Cambiaste tu pedido. Para enviarlo, toca «{label}» y confírmalo otra vez."
+)
 #: Set by `expire_stale_order`; `step` tells the customer once and drops it.
 CTX_ORDER_EXPIRED: Final = "order_expired"
 #: An unfinished cart is dropped after this long without a customer message.
@@ -554,6 +561,7 @@ def _order_lines(order: Sequence[dict[str, Any]]) -> list[str]:
 
 
 def _add_to_order(context: dict[str, Any], item: CatalogItem) -> None:
+    _unconfirm(context)  # not what «Confirmar» showed any more
     order: list[dict[str, Any]] = context.setdefault(CTX_ORDER, [])
     context[CTX_LAST_ADDED] = item.product_id
     for line in order:
@@ -2055,6 +2063,7 @@ def _set_quantity(
     if not 1 <= qty <= MAX_LINE_QTY:
         said = QTY_OUT_OF_RANGE.format(most=MAX_LINE_QTY)
     else:
+        _unconfirm(context)
         line["qty"] = qty  # sets how many (it does not add): the message says the total
         said = QTY_SET.format(qty=qty, name=line.get("name", ""))
     result = render_node(definition, state.node_id, replace(state, context=context), catalog)
@@ -2107,6 +2116,7 @@ def _take_note(
     previous = context.get(CTX_ORDER_NOTE)
     joined = f"{previous}; {note}" if isinstance(previous, str) and previous else note
     context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
+    _unconfirm(context)
     assert state.node_id is not None
     said = NOTE_TAKEN.format(note=note)
     label = _add_more_label(definition, state.node_id)
@@ -2258,6 +2268,20 @@ def _merge_welcome(welcome: str, actions: list[OutboundAction]) -> list[Outbound
         if len(body) <= BODY_MAX_LEN:
             return [replace(first, body=body), *actions[1:]]
     return [SendText(welcome), *actions]
+
+
+def _cart_changed_notice(definition: MenuDefinition, node_id: str | None) -> str:
+    """Names the button on this step that opens the summary, when it has one."""
+    node = definition.nodes.get(node_id) if node_id else None
+    options: list[tuple[str, str]] = []
+    if isinstance(node, ButtonsNode):
+        options = [(o.label, o.next) for o in node.options]
+    elif isinstance(node, ListNode):
+        options = [(r.title, r.next) for s in node.sections for r in s.rows]
+    for label, target in options:
+        if isinstance(definition.nodes.get(target), OrderSummaryNode):
+            return CART_CHANGED_TAP_NOTICE.format(label=label)
+    return CART_CHANGED_NOTICE
 
 
 def step(
@@ -2413,6 +2437,16 @@ def _step(
         context.pop(CTX_MENU_CHANGED)
         result = replace(result, state=replace(result.state, context=context))
     actions = list(result.actions)
+    context = result.state.context
+    if (
+        before.get(CTX_ORDER_CONFIRMED)
+        and not context.get(CTX_ORDER_CONFIRMED)
+        and context.get(CTX_ORDER)
+        and any(context.get(k) != before.get(k) for k in (CTX_ORDER, CTX_ORDER_NOTE))
+        and not result.state.paused
+        and not any(isinstance(a, Handoff) for a in actions)
+    ):
+        actions = _merge_welcome(_cart_changed_notice(definition, result.state.node_id), actions)
     if expired:  # told once, before the answer (review of m-25192036)
         actions.insert(0, SendText(ORDER_EXPIRED_NOTICE))
     if result.state.context != before:
