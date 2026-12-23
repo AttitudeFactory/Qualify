@@ -31,6 +31,7 @@ from qualify_api.connections.fsm import ConnectionStatus
 from qualify_api.connections.models import SocialConnection
 from qualify_api.tenancy.models import Tenant
 from qualify_api.whatsapp.catalog import to_catalog_items
+from qualify_api.whatsapp.flow_endpoint import products_on_sale
 from qualify_api.whatsapp.flows import find_order_flow
 from qualify_api.whatsapp.menus.schema import (
     FlowNode,
@@ -67,6 +68,7 @@ class NumberFacts:
     has_business: bool = True
     connected: bool = True  # the sender only claims rows of an `active` connection
     products_on_sale: bool = True  # what the menu's products step would list
+    form_has_products: bool = True  # the live form's own rule; a fixed form needs none
     #: Active payment methods as `(has_qr, pay_on_delivery)`.
     methods: tuple[tuple[bool, bool], ...] = ()
 
@@ -109,7 +111,13 @@ def build_report(definition: object, facts: NumberFacts) -> NumberReport:
         lines.append("No se pudo leer esta versión del menú (es antigua o está dañada).")
         missing.append("revisar el menú publicado")
 
-    lines.append(f"Formulario de pedido publicado: {f'sí, {facts.form}' if facts.form else 'no'}")
+    empty_form = facts.form == "en vivo" and not facts.form_has_products
+    usable_form = facts.form is not None and not empty_form
+    state = f"sí, {facts.form}" if facts.form else "no"
+    if empty_form:
+        state += ", pero no se puede usar: no hay productos disponibles"
+        missing.append("poner productos a la venta")
+    lines.append(f"Formulario de pedido publicado: {state}")
     if facts.form is None:
         missing.append("publicar el formulario de pedido")
 
@@ -123,15 +131,16 @@ def build_report(definition: object, facts: NumberFacts) -> NumberReport:
             way
             for way, works in (
                 (BY_MENU, by_menu and facts.products_on_sale),
-                (BY_FORM, by_form and facts.form is not None),
+                (BY_FORM, by_form and usable_form),
             )
             if works
         ]
         notes = []
         if by_menu and not facts.products_on_sale:
             notes.append("no hay productos a la venta")
-            missing.append("poner productos a la venta")
-        if by_form and facts.form is None:
+            if "poner productos a la venta" not in missing:
+                missing.append("poner productos a la venta")
+        if by_form and not usable_form:
             notes.append(f"{BY_FORM} (no disponible)")
         how = " y ".join(ways) or "no puede pedir"
         if notes:
@@ -176,7 +185,7 @@ def build_report(definition: object, facts: NumberFacts) -> NumberReport:
             missing.append(f"subir el QR de {qr_due} {forms} de pago")
 
     if not unreadable:
-        runs = bool(active) and BY_MENU in ways and not facts.paused
+        runs = facts.connected and bool(active) and BY_MENU in ways and not facts.paused
         lines.append(f"Paso de pago después del pedido: {'sí' if runs else 'no'}")
     if menu is not None:
         if lost:
@@ -253,6 +262,7 @@ def read_tenant(tenant_id: UUID) -> tuple[str, list[tuple[str, UUID, object, Num
                 has_business=phone.brand_id is not None,
                 connected=phone.status == ConnectionStatus.ACTIVE,
                 products_on_sale=bool(to_catalog_items(products)),
+                form_has_products=bool(products_on_sale(session, phone.brand_id)),
                 methods=tuple((bool(qr), bool(cash)) for qr, cash in methods),
             )
             definition = menu.definition if menu else None

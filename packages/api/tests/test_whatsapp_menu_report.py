@@ -169,3 +169,20 @@ def test_the_persona_handoff_is_reached_by_typing() -> None:
     nodes = {**REALTOR["nodes"], "persona": {**_PERSON, "title": "Hablar con alguien"}}
     out = _report(_definition(nodes))
     assert "Pasos a los que nadie llega: Promo vieja\n" in out
+
+
+def test_a_disconnected_number_runs_no_payment_step() -> None:
+    out = _report(FOOD, methods=((True, False),), connected=False)
+    assert "Paso de pago después del pedido: no" in out
+
+
+def test_a_live_form_needs_something_to_sell() -> None:
+    empty = _report(TRAVEL, form="en vivo", methods=((True, False),), form_has_products=False)
+    assert "sí, en vivo, pero no se puede usar: no hay productos disponibles" in empty
+    assert "Cómo pide un cliente: no puede pedir: formulario (no disponible)" in empty
+    assert empty.endswith("Falta poner productos a la venta.")
+    stocked = _report(TRAVEL, form="en vivo", methods=((True, False),))
+    assert "Cómo pide un cliente: formulario\n" in stocked
+    fixed = _report(TRAVEL, form="fijo", methods=((True, False),), form_has_products=False)
+    assert "Cómo pide un cliente: formulario\n" in fixed
+    assert fixed.endswith("No falta nada.")
