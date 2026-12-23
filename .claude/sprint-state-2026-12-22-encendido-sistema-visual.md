@@ -747,3 +747,8 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **Revisión de código del arreglo, parte A (opus): NO lista, 5 defectos obligatorios.** El programa acortaba el nombre y la oferta quedaba más amplia («pizza personal… con bebida gratis» → «Pizza»), leía «uñas» como «unas», atribuía el dato a una persona o animal, dejaba abiertas escenas con dos cosas y podía afirmar un material que el dueño niega.
 - **Decidido:** solo se abre si se reconocen todas las palabras; lo desconocido cierra y actúa la red. Con quien construye, en un commit aparte; también 6, 7, 8, 9 y 10. El 11 se deja.
 - Los avisos privados, los límites con día o número y las piezas sin frase mezclada resistieron (6.000 combinaciones). Falta: segunda revisión de todo antes de la prueba pagada.
+
+**Arreglo de frases mezcladas completo en `045558479`** (`afe767bbd` red sin advertencias y avisos de UX; `045558479` correcciones de la revisión). 4.044 pruebas de estilo bien, sin las de base de datos. Las seis ideas siguen abriéndose; además L27 (advertencia) y L22 (diseño de hoy).
+- Aceptado por coordinación: título «Vela alta» (palabras del dueño); una advertencia que no cabe conserva el estilo con aviso; cualquier otra frase del dueño cierra la mezcla.
+- **Costo de la prudencia:** frases correctas como «torta de cumpleaños» salen con el diseño de hoy. Las listas se escribieron conociendo las ideas: solo las 20 nuevas miden de verdad.
+- En marcha: segunda revisión de código (`a85517667c72fb9d1`, opus) y protocolo de la prueba pagada (`adc5ce35a3cf824e3`, sin pagar aún; tope US$0,40).
