@@ -5552,7 +5552,8 @@ class BrandConnectState(rx.State):
             if ids is not None:
                 saved = await asyncio.to_thread(load_saved, ids[0], ids[1])
         except Exception as exc:  # noqa: BLE001 — whatever failed, the wait has to end
-            logger.warning("brand kit details unreadable: %s", type(exc).__name__)
+            known = ids[:2] if ids else ()
+            logger.warning("brand kit details unreadable: %s %s", type(exc).__name__, known)
         if saved is None:
             async with self:
                 self.details_loaded = True  # nothing to read: the editor must not wait on it

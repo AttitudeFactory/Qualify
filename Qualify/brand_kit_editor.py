@@ -1922,7 +1922,8 @@ def brand_edit_index() -> rx.Component:
             rx.vstack(
                 rx.cond(
                     (CreativeState.kit_error != "")
-                    & ~CreativeState.kit_load_failed  # it has its own card below
+                    # a failed read has its own card below; no brand to read, only this
+                    & (~CreativeState.kit_load_failed | CreativeState.kit_missing)
                     & (BrandEditState.open_section != "anuncios"),
                     callout(CreativeState.kit_error, "error"),
                 ),
@@ -1942,7 +1943,11 @@ def brand_edit_index() -> rx.Component:
                         aria_label="Cargando tu marca",
                         aria_busy=True,
                     ),
-                    rx.cond(_load_failed(), kit_load_failed_card(), _summary_view()),
+                    rx.cond(
+                        _load_failed(),
+                        rx.cond(~CreativeState.kit_missing, kit_load_failed_card()),
+                        _summary_view(),
+                    ),
                 ),
                 _open_dialog(),
                 spacing="4",

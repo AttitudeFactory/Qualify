@@ -1559,6 +1559,9 @@ class CreativeState(rx.State):
     # m-25249767: the last `load_brand` could not read the kit — the brand pages show
     # «Reintentar» instead of empty steps (a save over them would erase the saved kit)
     kit_load_failed: bool = False
+    #: Nothing failed: there is no brand (or session) to read, `kit_error` says which and
+    #: trying again would not help. «Tu marca» shows that instead of «Reintentar».
+    kit_missing: bool = False
     kit_notice: str = ""
     #: Draft vs. finalized (request 2026-09-08): the `brand_kits` row `load_brand`
     #: reads and `save_kit_form` writes is the ONE finalized copy — there is
@@ -4370,18 +4373,22 @@ class CreativeState(rx.State):
                 self._process = PROCESS
             self.kit_loading = True
             self.kit_error = ""
-            self.kit_load_failed = False
+            self.kit_load_failed = self.kit_missing = False
             self.kit_notice = ""
             already_loaded = self._kit_draft_loaded
-        ids = await self._session_ids()
-        if ids is None:
-            async with self:
-                self.kit_loading = False
-                self.kit_error = _NO_SESSION if not self._brand_id else _NO_BRAND
-                self.kit_load_failed = True
-            return
-        tenant_id, brand_id, _ = ids
+        tenant_id = brand_id = None
         try:
+            ids = await self._session_ids()
+            if ids is None:
+                async with self:
+                    self.kit_loading = False
+                    if not brand_tenant_id(await self.get_state(AuthState)):
+                        self.kit_error = _NO_SESSION
+                    else:
+                        self.kit_error = _NO_USER if self._brand_id else _NO_BRAND
+                    self.kit_load_failed = self.kit_missing = True
+                return
+            tenant_id, brand_id, _ = ids
             verdict = await asyncio.to_thread(brand_readiness, tenant_id, brand_id)
             form = (
                 None
@@ -4389,11 +4396,14 @@ class CreativeState(rx.State):
                 else await asyncio.to_thread(load_kit_form, tenant_id, brand_id)
             )
         except Exception as exc:  # noqa: BLE001 — never left on `kit_loading`
-            logger.error("brand load failed: %s", type(exc).__name__)
             async with self:
                 self.kit_loading = False
                 self.kit_error = _DB_ERROR
                 self.kit_load_failed = True
+                known = tenant_id or brand_tenant_id(await self.get_state(AuthState))
+                brand = brand_id or self._brand_id
+            # the type and the ids only: a trace would carry what the brand wrote
+            logger.error("brand load failed: %s %s %s", type(exc).__name__, known, brand)
             return
         async with self:
             self.readiness = verdict
