@@ -313,7 +313,8 @@ async def test_a_long_menu_goes_back_to_the_categories(fake: _Fake) -> None:
     fake.result = Unavailable("menu_too_long")
     await _create(state)
     assert state.step == 1 and state.categories == ["Platos", "Bebidas"]
-    assert state.error_actions[0].label == "Elegir categorías"
+    # the categories are on screen: the message, and no button that would do nothing
+    assert state.error_text == vm.MENU_TOO_LONG and state.error_actions == []
 
 
 async def test_several_stories_are_offered_in_order(fake: _Fake) -> None:
@@ -583,3 +584,191 @@ async def test_a_brand_not_read_ends_creating_in_an_error(
 def test_a_menu_refusal_names_what_to_fix_in_the_gallery(code: str) -> None:
     assert "«Uno»" in vm.error_text(code, "Uno")
     assert [a.label for a in vm.error_actions(code, vm.MENU)] == [vm.GO_TO_GALLERY]
+
+
+# -- every datum, step and happening -------------------------------------------------------
+
+_TWO_STEPS = ("contact", "menu")
+_DATA = ("hours", "location", "payments", "contact", "menu", "menu1")  # menu1: one category
+_HAPPENINGS = (
+    "created",
+    "refused",
+    "crashed",
+    "vanished",
+    "renamed_after_error",  # refused, fixed in its editor, back to the screen
+    "changed",
+    "read_failed",
+    "reload",
+    "back",
+    "typed",
+)
+_BOTH = ((_PHONE, "+57 300 1"), (_SECOND, "+57 311 2"))
+_REFUSED = {
+    "hours": "hours_too_long",
+    "location": "too_long",
+    "payments": "payments_too_long",
+    "contact": "contact_too_long",
+    "menu": "menu_too_long",
+    "menu1": "menu_name",
+}
+_GONE = {
+    "hours": ("no_hours", {"hours": "", "hours_lines": ()}),
+    "location": ("no_address", {"address": ""}),
+    "payments": ("no_payments", {"offered": (), "has_payments": False}),
+    "contact": ("contact_gone", {"phones": _BOTH[1:]}),
+    "menu": ("no_products", {"products": (_product("Fuertes", "Uno"), _product("Bebidas", "A"))}),
+    "menu1": ("no_products", {"products": (_product("Fuertes", "Uno"),)}),
+}
+_CHANGED = {
+    "hours": {"hours_lines": ("Sábado: 9 a 12",)},
+    "location": {"address": "Calle 9"},
+    "payments": {"offered": (vm.Method("Nequi", "", False),)},
+    "contact": {"website": "otra.com"},
+    "menu": {"products": (_product("Platos", "Uno"), _product("Nueva", "Dos"))},
+    "menu1": {"products": (_product("Platos", "Uno"), _product("Platos", "Dos"))},
+}
+
+
+async def _follow(state: DataPostState, path: str, events: list[Any]) -> None:
+    """The «popstate» of the program's own «back», as the page sends it: same load."""
+    if "history.back" in str(events):
+        await _enter(state, path)
+
+
+async def _press_create(state: DataPostState, path: str) -> None:
+    if state.two_steps and state.step == 1:
+        DataPostState.next_step.fn(state)
+    await _follow(state, path, await _create(state))
+
+
+def _check(state: DataPostState, datum: str, *, wrong: bool, answered: bool) -> None:
+    assert not state.creating and not state.slow, "a wait stays open"
+    if state.load_error:
+        return  # the message, and its «Reintentar»
+    assert state.loaded, "loading stays"
+    if state.missing:
+        assert state.missing_text and state.missing_actions
+        return
+    message = state.error_text or state.web_changed or state.reason
+    assert message or not wrong, "no message"
+    on_step_one = state.two_steps and state.step == 1
+    if not on_step_one:  # no place for a reason there: «Crear» is open
+        assert state.reason == "", "«Crear» is off"
+    assert not (on_step_one and any(a.event == "choose" for a in state.error_actions)), (
+        "a button that does nothing"
+    )
+    if datum == "menu1":
+        assert state.categories == vm.categories_of(state._snap.products), "one is marked"
+    elif answered and datum == "menu":
+        assert set(state.categories) <= {"Platos"}, "marked for the owner"
+    elif answered and datum == "contact":
+        assert state.whatsapp in (_PHONE, ""), "marked for the owner"
+        assert state.instagram == vm.NONE and not state.website, "marked for the owner"
+
+
+async def _retry_works(state: DataPostState, fake: _Fake) -> None:
+    if state.load_error or state.missing or state.reason:
+        return
+    if not any(a.event == "retry" for a in state.error_actions):
+        return
+    fake.result = fake.error = None
+    made = len(fake.made)
+    events = DataPostState.error_event.fn(state, "retry")
+    assert "submit" in str(events)
+    await _create(state)
+    assert len(fake.made) == made + 1, "«Reintentar» does nothing"
+
+
+@pytest.mark.parametrize(
+    ("datum", "step", "happening"),
+    [
+        (datum, step, happening)
+        for datum in _DATA
+        for step in ((1, 2) if datum in _TWO_STEPS else (1,))
+        for happening in _HAPPENINGS
+    ],
+)
+async def test_every_datum_step_and_happening(
+    fake: _Fake, datum: str, step: int, happening: str
+) -> None:
+    if datum == "contact":
+        fake.snaps[_T] = _snap(phones=_BOTH)
+    if datum == "menu1":
+        fake.snaps[_T] = _snap(products=(_product("Platos", "Uno"),))
+    screens = {"hours": vm.HOURS, "location": vm.LOCATION, "payments": vm.PAYMENTS}
+    screens |= {"contact": vm.CONTACT, "menu": vm.MENU, "menu1": vm.MENU}
+    path = f"/{screens[datum]}"
+    address = f"{path}?paso=2" if step == 2 else path
+    state = _new()
+    answered = not (happening == "typed" and step == 1)
+    await _enter(state, path)
+    if answered and datum == "contact":
+        DataPostState.pick_whatsapp.fn(state, _PHONE)
+        DataPostState.toggle_instagram.fn(state, _IG)
+        DataPostState.toggle_website.fn(state)
+    if answered and datum == "menu":
+        DataPostState.toggle_category.fn(state, "Bebidas")
+    if step == 2:
+        DataPostState.next_step.fn(state)
+        assert state.step == 2
+    wrong = False
+
+    if happening == "created":
+        await _press_create(state, path)
+        assert len(fake.made) == 1 and not state.error_text
+    elif happening in ("refused", "crashed"):
+        wrong = True
+        if happening == "refused":
+            fake.result = Unavailable(_REFUSED[datum], name="Uno")
+        else:
+            fake.error = RuntimeError("down")
+        await _press_create(state, path)
+        if step == 1 and datum in _TWO_STEPS:  # «back» on the phone, to step 1
+            await _enter(state, path)
+            assert state.step == 1
+        assert state.error_text, "the message is gone"
+    elif happening == "vanished":
+        wrong = datum != "menu1"
+        code, changes = _GONE[datum]
+        fake.snaps[_T] = replace(fake.snaps[_T], **changes)
+        if step == 2 or datum not in _TWO_STEPS:
+            wrong, fake.result = True, Unavailable(code)
+            await _press_create(state, path)
+            assert state._snap == fake.snaps[_T], "the screen shows what is gone"
+        else:
+            await _enter(state, address, "d2")
+    elif happening == "renamed_after_error":
+        fake.result = Unavailable(_REFUSED[datum], name="Uno")
+        await _press_create(state, path)
+        DataPostState.leave_page.fn(state)
+        fake.result = None
+        fake.snaps[_T] = replace(fake.snaps[_T], **_GONE[datum][1])
+        await _enter(state, path, "d2")
+        wrong = datum in ("hours", "location", "payments", "contact", "menu")
+    elif happening == "changed":
+        fake.snaps[_T] = replace(fake.snaps[_T], **_CHANGED[datum])
+        await _enter(state, address, "d2")
+    elif happening == "read_failed":
+        snap = fake.snaps.pop(_T)
+        await _enter(state, address, "d2")
+        assert state.load_error == vm.LOAD_FAILED
+        _check(state, datum, wrong=True, answered=answered)
+        fake.snaps[_T] = snap
+        await _run(DataPostState.retry_load.fn(state))
+        assert state.loaded and state.step == 1
+    elif happening == "reload":
+        await _enter(state, address, "d2")
+        assert state.step == step
+    elif happening == "back":
+        if step == 2:
+            await _enter(state, path)
+        else:
+            DataPostState.leave_page.fn(state)
+            await _enter(state, path)
+        assert state.step == 1
+    elif happening == "typed":
+        await _enter(state, f"{path}?paso=2", "d2")
+        assert state.step == (2 if step == 2 else 1)
+
+    _check(state, datum, wrong=wrong, answered=answered)
+    await _retry_works(state, fake)

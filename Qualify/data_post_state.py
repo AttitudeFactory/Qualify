@@ -33,6 +33,19 @@ from .ui.steps import settle_step
 
 logger = logging.getLogger(__name__)
 
+#: Refusals that say the screen shows what is no longer so: it is read again.
+_STALE_SCREEN = (
+    "no_style",
+    "no_hours",
+    "no_address",
+    "no_payments",
+    "no_contact",
+    "no_products",
+    "contact_gone",
+)
+#: Those, and the one the owner settles by choosing again, are answered in step 1.
+_STEP_ONE = ("contact_gone", "no_products", "menu_too_long")
+
 
 class DataPostState(rx.State):
     #: False until the switch was checked: nothing of the screen is drawn before.
@@ -244,7 +257,10 @@ class DataPostState(rx.State):
     def error_actions(self) -> list[vm.Action]:
         if not self.error_code:
             return []
-        return vm.error_actions(self.error_code, self.datum, one_category=not self.two_steps)
+        actions = vm.error_actions(self.error_code, self.datum, one_category=not self.two_steps)
+        if self.two_steps and self.step == 1:  # there already
+            return [a for a in actions if a.event != "choose"]
+        return actions
 
     @rx.var
     def stories_title(self) -> str:
@@ -365,7 +381,6 @@ class DataPostState(rx.State):
             if same:  # a step of this screen
                 self.step = self._reachable(asked)
                 back = asked == 2 and self.step == 1
-                self.error_code = ""
             else:
                 self._visit, self.step = uuid4().hex, 1
                 self.loaded = self.creating = self.slow = False
@@ -427,7 +442,7 @@ class DataPostState(rx.State):
         if tenant_id is None or not brand_style_enabled(tenant_id):
             return
         async with self:
-            self.step, visit, datum = 1, self._visit, self.datum
+            self.step, visit, datum, self.error_code = 1, self._visit, self.datum, ""
         yield rx.call_script(back_url_script(vm.screen_path(datum)))
         if await self._read(tenant_id, visit) is not None and not datum:
             await self._read_stale(tenant_id, visit)
@@ -505,13 +520,12 @@ class DataPostState(rx.State):
         if not self.two_steps or self.reason:
             return None
         self._accept_shown()
-        self.step, self.error_code = 2, ""
+        self.step = 2
         url = f"{vm.screen_path(self.datum)}?paso=2"
         return [rx.call_script(bvm.push_script(url)), settle_step("page")]
 
     @rx.event
     def back_step(self) -> list[rx.event.EventSpec]:
-        self.error_code = ""
         return self._to_first_step()
 
     def _to_first_step(self) -> list[rx.event.EventSpec]:
@@ -608,7 +622,7 @@ class DataPostState(rx.State):
     async def _refused(
         self, tenant_id: UUID, visit: str, result: Unavailable
     ) -> AsyncIterator[rx.event.EventSpec]:
-        if result.code in ("no_style", "contact_gone"):
+        if result.code in _STALE_SCREEN:
             read = await self._read(tenant_id, visit)
             if read is None or result.code == "no_style":  # the block takes the screen's place
                 return
@@ -616,9 +630,7 @@ class DataPostState(rx.State):
             if visit != self._visit or await self._held_tenant() != tenant_id:
                 return
             self.error_code, self._error_name = result.code, result.name
-            back = result.code == "contact_gone" or (
-                result.code == "menu_too_long" and self.two_steps
-            )
+            back = result.code in _STEP_ONE and self.two_steps
             events = self._to_first_step() if back else []
         for event in events:
             yield event
@@ -627,9 +639,11 @@ class DataPostState(rx.State):
     def error_event(self, name: str) -> list[rx.event.EventSpec] | rx.event.EventSpec | None:
         """The button under an error that is not a link."""
         if name == "retry":
+            if self.two_steps and self.step == 1:  # «Crear» lives in step 2
+                forward = self.next_step()
+                return [*forward, DataPostState.submit] if forward else None
             return DataPostState.submit
         if name == "choose":
-            self.error_code = ""
             return self._to_first_step()
         return None
 

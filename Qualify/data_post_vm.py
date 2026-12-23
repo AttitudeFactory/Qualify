@@ -279,6 +279,11 @@ def reconcile(
             bool(now.website),
         )
     known = categories_of(before.products)
+    marked = tuple(
+        c
+        for c in categories
+        if c in choice.categories or (c not in known and "categories" not in answered)
+    )
 
     def network(kind: str, value: str, old: Sequence, new: Sequence) -> str:
         if kind in answered:
@@ -290,11 +295,8 @@ def reconcile(
     else:
         website = bool(now.website) and "website" not in answered
     return Choice(
-        tuple(
-            c
-            for c in categories
-            if c in choice.categories or (c not in known and "categories" not in answered)
-        ),
+        # one category leaves nothing to choose: it is always marked
+        tuple(categories) if len(categories) == 1 else marked,
         network("whatsapp", choice.whatsapp, before.phones, now.phones),
         network("instagram", choice.instagram, before.accounts, now.accounts),
         website,
