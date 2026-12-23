@@ -752,3 +752,8 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - Aceptado por coordinación: título «Vela alta» (palabras del dueño); una advertencia que no cabe conserva el estilo con aviso; cualquier otra frase del dueño cierra la mezcla.
 - **Costo de la prudencia:** frases correctas como «torta de cumpleaños» salen con el diseño de hoy. Las listas se escribieron conociendo las ideas: solo las 20 nuevas miden de verdad.
 - En marcha: segunda revisión de código (`a85517667c72fb9d1`, opus) y protocolo de la prueba pagada (`adc5ce35a3cf824e3`, sin pagar aún; tope US$0,40).
+
+**Segunda revisión del arreglo (opus, `045558479`): dos defectos obligatorios, ambos en la red.** Los cinco anteriores quedaron cerrados.
+1. Una nota que solo un modelo llama privada podía llegar al redactor de hoy (llegaba al pedido; no se demostró que se imprimiera).
+2. Otra versión de una pieza ya con estilo quedaba bloqueada. **Decidido:** conserva el estilo, con título y aviso, como hoy en main.
+- Corrige `a62755bde89d61696` (programador, sonnet) en la misma rama; también advertencias marcadas «cliente», frases sin final y el ADR. Después, revisión corta y prueba pagada.
