@@ -542,3 +542,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **14:15 · Despliegue de 1078 OK:** `97808958`, sitio 200, diez servicios sin errores, disco 53 %; ticket comentado (abierto solo por el examen final).
 **14:20 · En curso:** pantallas de datos `e922ca44`, tercera revisión (`a85517667c72fb9d1`); ensayo dev con el código de producción (`adc5ce35a3cf824e3`, tope US$0,45, la prueba final sigue cerrada); láminas con fotos reales (`a3bed3070da59cebf`, sin pagos); Menú (`a090cbfa4b1df3ee7`).
+
+**14:25 · Menú corregido** `73e7bec5` (Formas `e0d5e8ca`, Contacto `f5c2af8a`): segunda revisión en `a85517667c72fb9d1`, UX en `a4d5c2063adf8dc24`. **Formas** en el navegador (`a9244efe25626b40e`, hoja `formas`); si pasa y el código dice sí, se abre su PR primero. Pantallas: `a62755bde89d61696` une Menú y main.
