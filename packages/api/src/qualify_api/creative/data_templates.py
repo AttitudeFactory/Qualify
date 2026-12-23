@@ -740,6 +740,12 @@ def even_columns(
 
 #: The most one piece is drawn. A piece that reaches it has nothing left worth trying.
 MAX_DRAWINGS = 30
+#: A menu has many pages: its limit follows its products, up to this.
+MENU_MAX_DRAWINGS = 90
+
+
+def menu_drawing_limit(products: int) -> int:
+    return min(MAX_DRAWINGS + products, MENU_MAX_DRAWINGS)
 
 
 def keeps_sizes(before: PieceReport, after: PieceReport) -> bool:
