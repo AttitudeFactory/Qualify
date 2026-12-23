@@ -449,6 +449,30 @@ def test_the_cost_is_one_line(previews: Any, line: str) -> None:
     assert vm.redo_cost_line(previews, cap=10) == (line, False)
 
 
+def test_after_a_logout_an_earlier_remaking_never_writes_on_the_new_screen(
+    world: _World, storage: list[str]
+) -> None:
+    """`reset()` rewinds every var: the screen and panel identities are never counters."""
+    world.refusal = "No."
+    state = _opened()
+    ClipMadeEditState.begin_upload.fn(state)
+
+    def logout_and_back() -> None:
+        world.on_action = None
+        state.reset()
+        asyncio.run(ClipMadeEditState.load_for.fn(state, str(_CLIP)))
+        _events(ClipMadeEditState.open_redo, state, _A)
+
+    state.uploading = False
+    old_upload = state._upload_for
+    world.on_action = logout_and_back
+    events = _redo(state)
+    assert events == [] and state.redo_errors == {} and state.panel_part == _A
+    state._upload_for = old_upload  # the earlier panel's photo arrives now
+    asyncio.run(ClipMadeEditState.upload_photos.fn(state, [_upload()]))
+    assert storage == [] and state.selected == [_PHOTO]
+
+
 def test_the_screen_moved_on_is_read_from_the_route() -> None:
     state = SimpleNamespace(_route_draft_id=lambda: _OTHER)
     assert CreativeState._moved_on(state, _CLIP)  # type: ignore[arg-type]

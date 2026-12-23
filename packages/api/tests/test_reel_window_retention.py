@@ -159,6 +159,7 @@ def _quiet_chore(monkeypatch: pytest.MonkeyPatch) -> None:
     import qualify_api.creative.brand_prefill_media as prefill
 
     monkeypatch.setattr(prefill, "run_cleanup", lambda scope, execute: None)
+    monkeypatch.setattr(retention_job, "run_copy_orphans_purge", lambda scope: None)
 
 
 def test_a_failing_piece_purge_does_not_stop_the_window_purge(

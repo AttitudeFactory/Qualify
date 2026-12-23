@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import reflex as rx
 from qualify_creative.schemas import CLIP_MAX_IMAGES
@@ -89,12 +89,13 @@ class PartPanelMixin(rx.State, mixin=True):
     _initial: list[str] = []
     _all_keys: list[str] = []
     _initial_description: str = ""
-    #: Grows each time a panel closes: a photo of an earlier one never lands on this one.
-    _panel_seq: int = 0
-    _upload_for: int = -1
+    #: New each time a panel closes: a photo of an earlier one never lands on this one. Never
+    #: a counter: a logout's `reset()` would rewind it and hand out an old value again.
+    _panel_seq: str = ""
+    _upload_for: str = ""
 
     def _close_panel(self) -> None:
-        self._panel_seq += 1
+        self._panel_seq = str(uuid4())
         self.panel_part = ""
         self.panel_kind = ""
         self.description = ""
@@ -172,7 +173,7 @@ class PartPanelMixin(rx.State, mixin=True):
     def stop_upload(self) -> None:
         """«Dejar de subir» (the browser aborts the request beside this): what arrives of
         it anyway is left out. What he wrote stays."""
-        self._upload_for = -1
+        self._upload_for = "stopped"  # no panel's value
         self._end_upload()
 
     def _end_upload(self, status: str = "") -> None:

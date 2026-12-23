@@ -18,7 +18,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Sequence
 from typing import Any, Final
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import reflex as rx
 from qualify_api.creative.local_cap import local_daily_cap
@@ -158,8 +158,9 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
     #: The part being opened or made again ("" = none), and the last refusal by part.
     redoing_part: str = ""
     redo_errors: dict[str, str] = {}
-    #: Grows each time the screen starts over: a save from before never lands on it.
-    _generation: int = 0
+    #: New each time the screen starts over: a save from before never lands on it. Never a
+    #: counter: a logout's `reset()` would rewind it and hand out an old value again.
+    _generation: str = ""
     #: The pieces with a save or a remaking in flight (kept across the screen's resets).
     _in_flight: list[str] = []
 
@@ -287,7 +288,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             self._close_panel()
 
     def _reset_screen(self, draft_id: str = "") -> None:
-        self._generation += 1
+        self._generation = str(uuid4())
         self.draft_id = draft_id
         self.editing = False
         self.saving = draft_id in self._in_flight
