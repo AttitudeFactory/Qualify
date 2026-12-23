@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from uuid import UUID
 
 from qualify_creative.enums import FailureReason
+from qualify_creative.layer_spec import InfoKind
 from qualify_creative.layer_spec.schema import catalog
 from qualify_creative.photo.normalize import to_meta_jpeg
 from qualify_creative.render.client import RenderServiceError, RenderTimeout
@@ -85,7 +86,7 @@ from qualify_api.creative.image_pipeline.program_title import (
     PROGRAM_TITLE_PARAM,
     PROGRAM_TITLE_SUFFIX,
 )
-from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM
+from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM, SAYS_PARAM
 from qualify_api.creative.image_pipeline.style_units import is_told
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
 from qualify_api.creative.queue_dispatch import CheckpointError
@@ -299,10 +300,12 @@ def _compose_slides(
         if position in misplaced:
             refused[position] = misplaced[position]  # never drawn without (or twice with) it
             continue
-        result = _compose(piece, position, 0, layers[position], outcome.scenes[position])
+        layers[position], result = _drawn(piece, outcome, position, 0, layers[position])
         (drawn if result["status"] == "composed" else refused)[position] = result
     if refused:
         notes = {p: r.get("note") or _note(r, layers[p], required) for p, r in refused.items()}
+        for position in refused:  # it is of the layer that is written again
+            outcome.spare.pop(position, None)
         try:
             rewritten = rewrite_layers(producer, outcome, notes)
         except QUEUE_SIGNALS:
@@ -326,14 +329,15 @@ def _compose_slides(
         if still_refused:  # nothing more is drawn for a piece that already failed
             raise _refusal_failure(still_refused, layers)
         for position in sorted(refused):
-            layer = rewritten[position]
-            result = _compose(piece, position, 1, layer, outcome.scenes[position])
+            layers[position], result = _drawn(piece, outcome, position, 1, rewritten[position])
             if result["status"] == "composed":
                 drawn[position] = result
             else:
                 still_refused[position] = result
         if still_refused:
             raise _refusal_failure(still_refused, layers)
+    # the notice of a day that is not on an image looks for it in what the others say
+    tells = any(outcome.days.values())
     out: dict[int, ComposedSlide] = {}
     for position, result in sorted(drawn.items()):
         image = result.pop("_image", None)  # the JPEG just stored, when this pass made it
@@ -350,21 +354,52 @@ def _compose_slides(
                 compose_params(result, layers[position], piece.price),
                 layers[position],
                 outcome.days.get(position, ()),
+                tells=tells,
             ),
         )
     _last_wait_log.pop((tenant_id, draft_id, revision), None)  # it stopped waiting
     return out
 
 
+def _drawn(
+    piece: _Piece, outcome: LayerOutcome, position: int, round_: int, layer: LayerWrite
+) -> tuple[LayerWrite, dict[str, Any]]:
+    """The slide's compose result and the layer that it is of. One that was corrected only for its
+    days and is refused is drawn as its first answer without them (`LayerOutcome.spare`)."""
+    scene = outcome.scenes[position]
+    result = _compose(piece, position, round_, layer, scene)
+    spare, days = outcome.spare.pop(position, (None, []))
+    if result["status"] == "composed" or spare is None:
+        return layer, result
+    if outcome.settle is not None:
+        spare = outcome.settle(spare)
+    if spare is None or spare.spec.get("price_ref") != layer.spec.get("price_ref"):
+        return layer, result
+    again = _compose(piece, position, round_, spare, scene, first_step=MAX_ATTEMPTS)
+    if again["status"] != "composed":
+        return layer, result
+    outcome.days[position] = list(dict.fromkeys([*outcome.days.get(position, ()), *days]))
+    return spare, again
+
+
 def _with_its_days(
-    params: dict[str, Any], layer: LayerWrite, sentences: Sequence[str]
+    params: dict[str, Any], layer: LayerWrite, sentences: Sequence[str], *, tells: bool = True
 ) -> dict[str, Any]:
     """The params of a slide and, for the notice of what is missing, the owner's `sentences` whose
-    days it does not have because it cannot say their limit (m-25397970)."""
+    days it does not have because it cannot say their limit (m-25397970). `tells`: some slide of
+    the piece has one, so each of them keeps what it says."""
     said = printed_texts(layer.spec, params)
-    told = [{"text": sentence, "fits": False, "todays": True} for sentence in sentences]
+    told = [{"text": one, "fits": False, "todays": True, "days": True} for one in sentences]
     left = [entry for entry in told if not is_told(entry, said)]
-    return params | ({LEFT_OUT_PARAM: left} if left else {})
+    more = {SAYS_PARAM: what_it_says(layer.spec, params)} if tells else {}
+    return params | more | ({LEFT_OUT_PARAM: left} if left else {})
+
+
+def what_it_says(spec: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
+    """What a customer reads on a composed slide: its texts and the business's saved hours."""
+    blocks = spec.get("info_blocks") or ()
+    hours = next((str(b["value"]) for b in blocks if b.get("kind") == InfoKind.HOURS.value), "")
+    return {"texts": printed_texts(spec, params), "hours": hours}
 
 
 def _price_problems(
@@ -484,14 +519,21 @@ def _request(
 
 
 def _compose(
-    piece: _Piece, position: int, round_: int, layer: LayerWrite, scene: BaseScene
+    piece: _Piece,
+    position: int,
+    round_: int,
+    layer: LayerWrite,
+    scene: BaseScene,
+    *,
+    first_step: int = 0,
 ) -> dict[str, Any]:
     """The slide's compose result — `composed` (stored), or `refused` — read back when an
-    earlier pass has it. Raises `_MediaFailed` / `CheckpointError` (see the module)."""
+    earlier pass has it. `first_step`: where the steps of its attempts start. Raises
+    `_MediaFailed` / `CheckpointError` (see the module)."""
     run = pipeline.current_preparation()
     store = pipeline.PipelineStore() if run is not None else None
     for attempt in range(MAX_ATTEMPTS):
-        step = attempt_step(position, round_, attempt)
+        step = attempt_step(position, round_, first_step + attempt)
         request, read_media = _request(piece, position, layer, scene, attempt)
         if run is not None and store is not None:
             row = store.load_step(run, step)

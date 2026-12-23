@@ -115,7 +115,8 @@ def without_the_scene(
     ones when it was never to have one, or when no model read its words."""
     if styled is not None and styled.fallback is not None:
         # `style_missed` tells what is not on the image, with what the two models read
-        outcome = replace(outcome, days={}, owner_words="")
+        spare = {position: (one, []) for position, (one, _days) in outcome.spare.items()}
+        outcome = replace(outcome, days={}, owner_words="", spare=spare)
     request = outcome.request
     labels = [found for answer in spend.answers.values() if (found := answer.get("labels"))]
     if styled is None or styled.fallback is None or request is None or not labels:

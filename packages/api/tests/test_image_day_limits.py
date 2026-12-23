@@ -4,21 +4,38 @@ out and the owner is told. With the style on or off."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
-from qualify_creative.enums import ContentKind
+from qualify_creative.enums import ContentKind, SlideSource
+from qualify_creative.schemas import CarouselSlide
 
+from qualify_api.claude_tools import DollarMeter
 from qualify_api.creative.image_pipeline import layer_run
 from qualify_api.creative.image_pipeline.base import BaseScene
-from qualify_api.creative.image_pipeline.compose_run import _with_its_days
-from qualify_api.creative.image_pipeline.layer import FREE_IDEA, BusinessFacts, write_layers
+from qualify_api.creative.image_pipeline.compose_run import (
+    _with_its_days,
+    compose_slides,
+    require_price_drawn,
+)
+from qualify_api.creative.image_pipeline.layer import (
+    FREE_IDEA,
+    LAYER_BUDGET_USD,
+    BusinessFacts,
+    CatalogProduct,
+    write_layers,
+)
 from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_SUFFIX
 from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM, left_out_notices
+from qualify_api.creative.media import _Saver
 
 from .test_creative_media_byteplus import _brief
+from .test_image_compose_run import ON, _kit, _producer
 from .test_image_layer import (  # noqa: F401 - `no_ledger` is autouse
     FakeClient,
     _request,
@@ -27,7 +44,7 @@ from .test_image_layer import (  # noqa: F401 - `no_ledger` is autouse
     _slide,
     no_ledger,
 )
-from .test_image_layer_run import _stage
+from .test_image_layer_run import COPY, DRAFT, TENANT_ID, Composer, _stage
 from .test_image_style_run import no_generation, on  # noqa: F401 - autouse
 from .test_style_lost_sentences import _all, _lost, _notes, _written
 
@@ -66,6 +83,39 @@ def test_when_it_fails_again_only_that_text_goes_out() -> None:
     assert result.program_titled == [] and result.failed == {}
 
 
+@pytest.mark.parametrize(
+    "worse",
+    [
+        {"title": "Un título tan largo que no cabe " * 4, "subtitle": ""},
+        {"subtitle": "Atendemos los sábados con descuento"},
+        {"title": "Abierto los sábados", "subtitle": ""},
+        {"layout_id": "info_card", "subtitle": ""},  # with no data
+        None,
+    ],
+)
+def test_a_correction_that_is_worse_is_not_taken(worse: dict[str, Any] | None) -> None:
+    fixed = _response(None) if worse is None else _layer(**worse)
+    result, client = _run(_idea(), _layer(), fixed)
+    assert _texts(result) == ("Ven a visitarnos", None, "Te esperamos")
+    assert len(client.requests) == 2 and result.failed == {} and result.spare is None
+    assert result.days_left_out == {0: [SENTENCE]}
+
+
+def test_a_day_that_only_the_correction_names_is_told_too() -> None:
+    first = _layer(title="Un título tan largo que no cabe " * 4, subtitle="")
+    result, _client = _run(_idea(), first, _layer())
+    assert _texts(result) == ("Ven a visitarnos", None, "Te esperamos")
+    assert result.days_left_out == {0: [SENTENCE]} and result.spare is None
+
+
+def test_with_no_room_for_the_rewrite_the_correction_is_not_asked_for() -> None:
+    client = FakeClient(_layer())
+    budget = DollarMeter(LAYER_BUDGET_USD, spent_usd=LAYER_BUDGET_USD - Decimal("0.10"))
+    result = write_layers(_idea(), api_key="k", client_factory=lambda _key: client, budget=budget)
+    assert len(client.requests) == 1 and result.days_left_out == {0: [SENTENCE]}
+    assert _texts(result) == ("Ven a visitarnos", None, "Te esperamos")
+
+
 def test_a_title_gives_its_place_to_one_of_the_program_s() -> None:
     wrong = {"title": "Te esperamos de martes a sábado", "subtitle": "Los sábados, menos horas"}
     result, _client = _run(_idea(), _layer(**wrong), _layer(**wrong))
@@ -97,6 +147,8 @@ def test_a_last_day_may_be_written() -> None:
         ("Pide el lunes y llega en 2 horas", "Pide el lunes"),
         ("Taller de pan el sábado a las 10 a. m.", "Taller de pan este sábado"),
         ("Domingo de tango\norquesta en vivo", "Este domingo, con orquesta en vivo"),
+        ("Domingo de tango desde las 8 p. m.", "Domingo de tango"),
+        ("Música en vivo los viernes desde las 8", "Música en vivo los viernes"),
     ],
 )
 def test_the_other_pieces_ask_for_nothing_more(topic: str, subtitle: str) -> None:
@@ -143,9 +195,18 @@ def test_without_a_style_the_owner_is_told_by_the_same_notice() -> None:
     outcome = _piece(TOPIC, _layer(), _layer())
     assert outcome.layers[0].spec["subtitle"] is None
     [note] = _told(outcome)
-    assert "No pusimos en la imagen esto que escribiste" in note and "2 p. m" in note
+    assert (
+        "No pusimos en la imagen esto que escribiste" in note
+        and "hasta las 2 p. m.». Si es" in note
+    )
     assert "al texto de la publicación con «Editar texto»" in note
     assert _told(outcome, TOPIC) == ()  # it is there already
+
+
+def test_the_caption_may_say_the_hours_in_other_words() -> None:
+    outcome = _piece(TOPIC, _layer(), _layer())
+    assert _told(outcome, "Ven a vernos.\nLos sábados cerramos a las 2 p. m.") == ()
+    assert len(_told(outcome, "Ven a vernos el sábado")) == 1
 
 
 def test_a_piece_without_the_problem_has_no_notice() -> None:
@@ -168,6 +229,134 @@ def test_what_the_checkpoint_keeps_is_the_same() -> None:
     assert layer is not None and layer.prompt_version.endswith(PROGRAM_TITLE_SUFFIX)
     plain, _client = _run(_idea(topic="Pan"), _layer(subtitle=""))
     assert not {"days_left_out", "program_titled"} & layer_run._result_json(plain).keys()
+
+
+# -- the whole piece: it comes out as it does today ----------------------------------------------
+
+PRICED = CatalogProduct(uuid4(), "Shawarma mixto", has_price=True, price_text="$18.000")
+HOURS = "Mar-Vie 9-18, sáb 9-14"
+
+
+def _made(
+    *answers: list[dict[str, Any]], script: dict[int, list[str]] | None = None, price: str = ""
+) -> tuple[dict[int, Any], FakeClient, Composer]:
+    """A piece of as many images as the first answer has, by the real writer and compositor."""
+    count, composer = len(answers[0]), Composer(script)
+    client = FakeClient(*map(_response, answers))
+    producer = _producer(composer)
+
+    def writer(request: Any, *, budget: Any) -> Any:
+        factory = lambda _key: client  # noqa: E731
+        return write_layers(request, api_key="k", client_factory=factory, budget=budget)
+
+    producer._layer_writer = writer
+    products = (PRICED,) if price else ()
+    producer._layer_context = lambda *_: (BusinessFacts(hours=HOURS), products)
+    several: dict[str, Any] = {}
+    if count > 1:
+        slide = CarouselSlide(source=SlideSource.GENERATED)
+        several = {"slides": tuple(slide for _ in range(count))}
+    brief = _brief(ContentKind.CAROUSEL if several else ContentKind.STATIC_FLYER, **several)
+    media = brief.media.model_copy(update={"price_line": price})
+    ref = PRICED.name if price else None
+    brief = brief.model_copy(update={"topic": TOPIC, "media": media, "product_ref": ref})
+    outcome = layer_run.run_layer_stage(
+        producer,
+        tenant_id=TENANT_ID,
+        draft_id=DRAFT,
+        revision=1,
+        brief=brief,
+        copy=COPY,
+        brand="Korner",
+        scenes={p: BaseScene(b"photo", "p") for p in range(count)},
+        regenerate=lambda _position: None,
+        price_line=price,
+        gallery=count > 1,
+        slide_count=count if count > 1 else None,
+        env=ON,
+    )
+    made = compose_slides(
+        producer,
+        outcome=outcome,
+        tenant_id=TENANT_ID,
+        draft_id=DRAFT,
+        revision=1,
+        kit=_kit(),
+        brand_name="Korner",
+        logo_key=None,
+        save=_Saver(producer._store, TENANT_ID, DRAFT, 1),
+        env=ON,
+    )
+    require_price_drawn(outcome, made)
+    return made, client, composer
+
+
+def _image(position: int = 0, priced: bool = False, **over: Any) -> dict[str, Any]:
+    texts = {"title": "Ven a visitarnos", "subtitle": "Te esperamos", "call_phrase": ""}
+    ref = str(PRICED.product_id) if priced else ""
+    return _slide(position=position, **{**texts, "price_product_id": ref, **over})
+
+
+def _closing(**over: Any) -> dict[str, Any]:
+    fill = {"layout_id": "brand_fill", "anchor": "none", "subtitle": "", "container_color": "none"}
+    return _image(2, **{**fill, **over})
+
+
+def _notes_of(made: dict[int, Any], caption: str = "") -> tuple[str, ...]:
+    return left_out_notices([SimpleNamespace(params=s.params) for s in made.values()], [caption])
+
+
+@pytest.mark.parametrize("price", ["", "$18.000"])
+@pytest.mark.parametrize("refused", ["refuse_price", "refuse"])
+def test_a_corrected_image_that_cannot_be_drawn_gives_way_to_the_first(
+    price: str, refused: str
+) -> None:
+    wrong = [_image(priced=bool(price), subtitle=WRONG)]
+    fixed = [_image(priced=bool(price), title="De martes a viernes", subtitle="")]
+    made, client, composer = _made(wrong, fixed, script={0: [refused]}, price=price)
+    assert made[0].layer.spec["title"] == "Ven a visitarnos"
+    assert made[0].layer.spec["subtitle"] is None
+    assert len(client.requests) == 2 and len(composer.requests) == 2  # nothing more is paid
+    assert len(_notes_of(made)) == 1
+    made, _client, _composer = _made(wrong, fixed, price=price)
+    assert made[0].layer.spec["title"] == "De martes a viernes"
+
+
+def test_a_correction_that_gives_up_the_price_is_not_taken() -> None:
+    wrong, fixed = [_image(priced=True, subtitle=WRONG)], [_image()]
+    made, client, _composer = _made(wrong, fixed, price="$18.000")
+    assert made[0].layer.spec["price_ref"] and made[0].layer.spec["subtitle"] is None
+    assert len(client.requests) == 2
+
+
+@pytest.mark.parametrize("price", ["", "$18.000"])
+def test_a_carousel_comes_out_whole_and_with_its_price_once(price: str) -> None:
+    priced = bool(price)
+    first = [_image(), _image(1, priced, subtitle=WRONG), _closing()]
+    made, client, _composer = _made(first, [_image(1, subtitle="Pasa")], price=price)
+    asked = client.requests[1]["messages"][-1]["content"][0]["content"]
+    assert "imagen 1" in asked and "imagen 0" not in asked and "imagen 2" not in asked
+    assert [bool(s.layer.spec["price_ref"]) for s in made.values()] == [False, priced, False]
+    assert made[1].layer.spec["subtitle"] == (None if priced else "Pasa")
+    assert len(_notes_of(made)) == 1
+
+
+def test_another_image_of_the_carousel_may_say_the_hours() -> None:
+    first = [_image(), _image(1, subtitle=WRONG), _closing()]
+    made, _client, _composer = _made([*first[:2], _closing(info_blocks=["hours"])], [first[1]])
+    assert made[1].layer.spec["subtitle"] is None and _notes_of(made) == ()
+    made, _client, _composer = _made(first, [first[1]])
+    assert len(_notes_of(made)) == 1
+    assert _notes_of(made, "Sábados: hasta las 2 p. m.") == ()
+
+
+def test_a_replay_keeps_what_the_correction_replaced() -> None:
+    fixed = _layer(title="De martes a viernes", subtitle="")
+    result, _client = _run(_idea(), _layer(), fixed)
+    assert result.spare is not None and result.spare.specs[0].title == "Ven a visitarnos"
+    again = layer_run._result_from_json(json.loads(json.dumps(layer_run._result_json(result))))
+    assert again.spare is not None and again.spare.specs == result.spare.specs
+    assert again.spare.days_left_out == {0: [SENTENCE]}
 
 
 # -- with the style ----------------------------------------------------------------------------

@@ -172,7 +172,10 @@ def test_an_optional_text_can_be_removed() -> None:
         ({"title": ""}, "no puede quedar vacío"),
         ({"title": "Shawarma a $18.000"}, "no escribas precios"),
         ({"title": "Pide al 300 123 4567"}, "no escribas teléfonos"),
-        ({"title": "Abrimos 8:00"}, "no escribas horas"),
+        (
+            {"title": "Abrimos 8:00"},
+            "no escribas horas. Las horas van en el texto de la publicación, con «Editar texto»",
+        ),
         ({"title": "Ven YA MISMO HOYOTE"}, "mayúsculas"),
         ({"title": "a" * 200}, "como máximo"),
     ],
@@ -215,6 +218,15 @@ def test_a_warning_the_image_lacked_leaves_its_notice_once_it_says_it() -> None:
     made_of = slide(spec(), layer_left_out=warns[:1])
     _key, params = compose(Producer(Composer()), made_of, {"subtitle": "Contiene maní"})
     assert "layer_left_out" not in params
+
+
+def test_what_the_edited_image_says_is_kept_for_the_notice_of_another_one() -> None:
+    """m-25397970: the hours that another image left out may be on this one now."""
+    made_of = slide(spec(), layer_says={"texts": ["Tu shawarma"], "hours": ""})
+    _key, params = compose(Producer(Composer()), made_of, {"title": "Hoy sí hay"})
+    assert "Hoy sí hay" in params["layer_says"]["texts"]
+    _key, params = compose(Producer(Composer()), slide(spec()), {"title": "Hoy sí hay"})
+    assert "layer_says" not in params
 
 
 @pytest.mark.parametrize(

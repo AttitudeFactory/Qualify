@@ -89,11 +89,16 @@ from qualify_api.creative.image_pipeline.compose_run import (
     compose_brand,
     compose_params,
     printed_texts,
+    what_it_says,
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_PARAM
 from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
-from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM, WARNINGS_PARAM
+from qualify_api.creative.image_pipeline.style_notices import (
+    LEFT_OUT_PARAM,
+    SAYS_PARAM,
+    WARNINGS_PARAM,
+)
 from qualify_api.creative.image_pipeline.style_units import not_told
 from qualify_api.creative.layer_store import (
     OWNER_EDIT,
@@ -187,7 +192,7 @@ _FREE_TEXT_PROBLEMS = {
     "currency": _PRICE_PROBLEM,
     "price figure": _PRICE_PROBLEM,
     "phone number": "no escribas teléfonos.",
-    "hour": "no escribas horas.",
+    "hour": "no escribas horas. Las horas van en el texto de la publicación, con «Editar texto».",
     "hashtag": "no uses etiquetas con #.",
     "emoji": "no uses emoticones.",
     "sustained capitals": "no escribas palabras enteras en mayúsculas.",
@@ -756,6 +761,8 @@ def _compose(
     left = (not_told(one, said) for one in params.pop(LEFT_OUT_PARAM, None) or ())
     if missing := [one for one in left if one]:
         params[LEFT_OUT_PARAM] = missing
+    if SAYS_PARAM in params:
+        params[SAYS_PARAM] = what_it_says(layer.spec, params)
     return key, params
 
 

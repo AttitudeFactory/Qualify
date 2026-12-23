@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from qualify_creative.layer_spec.day_limits import lost_limits
+from qualify_creative.layer_spec.day_limits import limits_are_told, lost_limits
 
 SPLIT = "De lunes a viernes de 8 a. m. a 12 m. y de 2 p. m. a 6 p. m."
 TWO = "Lunes a viernes de 9 a 6, sábados de 9 a 2"
@@ -31,7 +31,13 @@ def _lost(owner: str, text: str, **more: Any) -> list[str]:
         ("Los viernes hasta el mediodía", "Los viernes", "viernes"),
         ("Sábados 9:00-14:00", "Sábados", "sabados"),
         ("Cerramos los sábados a las 2 p. m.", "Ven el sábado", "sabado"),
-        ("Entregas los sábados de 9 a. m. a 12 m.", "Entregas los sábados", "sabados"),
+        ("Entregas los sábados hasta las 12 m.", "Entregas los sábados", "sabados"),
+        ("Atendemos de martes a viernes · los sábados de 9 a 2", "Ven el sábado", "sabado"),
+        ("Horario: martes a viernes. Sábados de 9 a 2.", "Pan los sábados", "sabados"),
+        ("Cerramos los lunes a las 6 p. m.", "Te esperamos el lunes", "lunes"),
+        # until when, whatever it is about
+        ("Taller de pan los sábados hasta las 12 m.", "Taller los sábados", "sabados"),
+        ("Música en vivo los viernes desde las 8 hasta las 11", "Música los viernes", "viernes"),
         ("Hoy abrimos hasta las 3 p. m.", "Te esperamos hoy", "hoy"),
         ("Abrimos todos los días hasta las 8 p. m.", "Abierto todos los días", "todos los dias"),
         (
@@ -46,7 +52,6 @@ def _lost(owner: str, text: str, **more: Any) -> list[str]:
         ("20 % de descuento hasta el viernes", "20 % de descuento este viernes", "viernes"),
         ("2x1 los martes hasta el 30 de junio", "2x1 los martes", "martes"),
         ("2x1 los martes hasta fin de mes", "2x1 los martes", "martes"),
-        ("La promo vence el viernes", "Promo el viernes", "viernes"),
         ("Promo desde el lunes hasta el viernes", "Promo desde el lunes", "lunes"),
     ],
 )
@@ -88,6 +93,16 @@ def test_a_day_without_what_limits_it(owner: str, text: str, said: str) -> None:
         # the days of the owner's with no limit
         ("Los jueves el aspirado va incluido. Abrimos desde las 7 a. m.", "Jueves con aspirado"),
         ("Este viernes, cupo para doce", "Taller este viernes"),
+        # when something starts that is not the business's hours: the image only says less
+        ("Domingo de tango desde las 8 p. m.", "Domingo de tango"),
+        ("Música en vivo los viernes desde las 8", "Música en vivo los viernes"),
+        ("Noche de tango. Viernes de 8 a 11.", "Viernes de tango"),
+        ("Horario de clases: sábados de 9 a 12", "Clases los sábados"),
+        ("El show abre a las 8 p. m. el viernes", "Show este viernes"),
+        ("Brunch los domingos desde las 10 a. m.", "Brunch los domingos"),
+        ("Abrimos los martes, tango en vivo el viernes a las 8 p. m.", "Tango el viernes"),
+        ("Atendemos de 9 a 6. Concierto el sábado a las 8 p. m.", "Concierto este sábado"),
+        ("Entregas los sábados de 9 a. m. a 12 m.", "Entregas los sábados"),
     ],
 )
 def test_what_leaves_nothing_out(owner: str, text: str) -> None:
@@ -125,3 +140,29 @@ def test_a_product_s_name_is_no_day() -> None:
 
 def test_a_very_long_number_is_no_date() -> None:
     assert _lost(f"Hasta el {'9' * 9000} de enero los sábados", "Los sábados") == []
+
+
+@pytest.mark.parametrize(
+    ("said", "told"),
+    [
+        (["Los sábados cerramos a las 2 p. m."], True),
+        (["Martes a viernes de 9 a 6, sábados de 9 a 2"], True),
+        (["Horario:", "los sábados", "hasta las 14:00"], True),
+        (["Te esperamos el sábado"], False),
+        (["Los viernes hasta las 2 p. m."], False),
+        (["Los sábados hasta las 3 p. m."], False),
+        (["Los sábados no abrimos hasta las 2 p. m."], False),
+        ([], False),
+    ],
+)
+def test_the_hours_may_be_read_elsewhere_in_other_words(said: list[str], told: bool) -> None:
+    assert limits_are_told(LINES, said) is told
+
+
+def test_what_else_tells_a_limit() -> None:
+    assert limits_are_told(LINES, [], ["", "Mar-Vie 9-18, sáb 9-14"])
+    assert not limits_are_told(LINES, [], ["Mar-Sáb 9-18"])
+    promo = "20 % de descuento en tortas hasta el viernes"
+    assert limits_are_told(promo, ["Tortas con descuento: vence el viernes"])
+    assert not limits_are_told(promo, ["Pide tu caja hasta el viernes"])  # another thing
+    assert not limits_are_told("Te esperamos", ["Te esperamos"])  # it has none
