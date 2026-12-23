@@ -231,3 +231,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **05:00 · PR #1067 FUSIONADO** (`bfa38a32`), desplegando. No fusionar nada más hasta comprobarlo. Después: m-25042555 a Done.
 
 **05:10 · Revisión final de la unión `86a39f0c`: examen SÍ, PR SÍ** (apagado, sin migraciones; `…/m-25192166-union-generador-revision.md`). `aed518f61c30221b6` corrige tres detalles y suma main; después PR de m-25192166 + m-25042550. El primer paso pagado (etiquetas y revisor) puede empezar en cuanto `adc5ce35a3cf824e3` entregue el ensayo: esos detalles no cambian ninguna petición a los modelos.
+
+**05:12 · #1067 EN PRODUCCIÓN** (`bfa38a32`, diez servicios, sitio 200, disco 54 %; sin errores nuevos). m-25042555 a Done. Vía libre para la siguiente fusión.
