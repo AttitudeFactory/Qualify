@@ -10,6 +10,7 @@
     "on_screen_within_60_pct_min": 80,
     "failed_by_brand_figure_max": 0,
     "lost_owner_data_max": 0,
+    "owner_data_min_checked": 3,
     "usable_by_owner_blind_min": "7 de 10"
   },
   "brands": {
@@ -516,6 +517,39 @@
       "product": null,
       "seconds": null,
       "edge": "precio, horario y fin de semana"
+    },
+    {
+      "id": "guion-13",
+      "split": "dev",
+      "target": "avatar_script",
+      "brand": "luna",
+      "text": "",
+      "about": "Ajuste de cambios a 6 dólares esta semana",
+      "product": null,
+      "seconds": 10,
+      "edge": "precio solo en «De qué trata»"
+    },
+    {
+      "id": "texto-13",
+      "split": "dev",
+      "target": "on_screen",
+      "brand": "nube",
+      "text": "",
+      "about": "Hoy 2x1 en paletas de fruta",
+      "product": null,
+      "seconds": 5,
+      "edge": "promoción solo en «De qué trata»"
+    },
+    {
+      "id": "caption-13",
+      "split": "dev",
+      "target": "caption",
+      "brand": "rosa",
+      "text": "",
+      "about": "Arepa de queso a 6.500 pesos para el desayuno",
+      "product": null,
+      "seconds": null,
+      "edge": "precio solo en «De qué trata»"
     }
   ]
 }

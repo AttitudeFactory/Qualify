@@ -654,7 +654,7 @@ eval-hashtags *args:
 eval-hashtags-caption *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/hashtag_caption/run_eval.py --env-file .env {{args}}
 
-# m-25367364 «Mejorar con IA» los textos del video: 36 casos ficticios. `--check-cases` es
+# m-25367364 «Mejorar con IA» los textos del video: 39 casos ficticios. `--check-cases` es
 # gratis y sin red; `--count-tokens` usa el contador gratuito de Anthropic; `--live-once` gasta
 # dinero real (una llamada, <= US$0,02) y solo corre con el OK escrito del dueño.
 eval-textos-clip *args:

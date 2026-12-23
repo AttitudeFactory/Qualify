@@ -1,8 +1,8 @@
 """«Mejorar con IA» the words of a Clip (m-25367364): the cost and the quality of ONE
-suggestion, on the 36 FICTIONAL cases of `cases.json` (12 per target, half dev and half test;
+suggestion, on the 39 FICTIONAL cases of `cases.json` (13 per target, 7 dev and 6 test;
 no client material). Four modes, run by hand, never from CI:
 
-    # free and offline: the cases' shape (36, 12 per target, dev/test halves)
+    # free and offline: the cases' shape (39, 13 per target)
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --check-cases
 
     # free: Anthropic's token counter over the real prompt and tool of every case
@@ -32,10 +32,10 @@ in-memory ledger and the service's own client (`max_retries=0`): one call, never
 more, the on-screen text never over 120, no invented figure, no banned word, nothing in
 English, 80 % of the on-screen texts within 60 characters, no case left without a suggestion
 over a figure the brand itself states, and no version losing a price, deal, date or hour the
-owner wrote, reported per text and per kind); «7 of 10 usable» is the owner's blind reading and is
-not scored here. `--tag v2` adds `-v2` to the output files; `--live-all` refuses to start when
-one of them already exists. The record of the v3 run goes to `docs/modelos-generativos/` as
-`TEXTOS-CLIP-003`.
+owner wrote — on screen only a price or a deal blocks); «7 of 10 usable» is the owner's blind
+reading and is not scored here. `--tag v2` adds `-v2` to the output files; `--live-all` refuses
+to start when one of them already exists. The record of the v3 run goes to
+`docs/modelos-generativos/` as `TEXTOS-CLIP-003`.
 
 `--rescore <file> [<file>]` judges the answers kept in results files again, offline: discards,
 thresholds and the blind table, under a new `--tag`.
@@ -60,7 +60,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Final
 from uuid import UUID, uuid4
 
 from qualify_creative.adapters import AnthropicCopyAdapter
@@ -164,15 +164,15 @@ def origin_of(case: dict[str, Any]) -> str:
 
 
 def load_cases(path: Path = CASES_FILE) -> dict[str, Any]:
-    """The cases file, checked: 36 cases, 12 per target, half of each in dev and in test."""
+    """The cases file, checked: 39 cases, 13 per target, 7 of each in dev and 6 in test."""
     data = json.loads(path.read_text(encoding="utf-8"))
     cases = data["cases"]
     ids = [case["id"] for case in cases]
-    assert len(ids) == len(set(ids)) == 36, "36 distinct cases"
+    assert len(ids) == len(set(ids)) == 39, "39 distinct cases"
     for target in ct.ClipTextTarget:
         of_target = [case for case in cases if case["target"] == target.value]
-        assert len(of_target) == 12, f"12 {target.value} cases"
-        assert sum(1 for case in of_target if case["split"] == "dev") == 6
+        assert len(of_target) == 13, f"13 {target.value} cases"
+        assert sum(1 for case in of_target if case["split"] == "dev") == 7
         assert sum(1 for case in of_target if case["split"] == "test") == 6
     for case in cases:
         assert case["brand"] in data["brands"], case["id"]
@@ -252,6 +252,15 @@ def english_words(text: str, names: str) -> list[str]:
     ]
 
 
+def owner_words_of(case: dict[str, Any]) -> str:
+    return ct.owner_words(case["text"], case["about"])
+
+
+def owner_data_of(case: dict[str, Any]) -> list[str]:
+    """The kind of every datum the owner wrote for the case."""
+    return [d.kind.value for d in ct.missing_owner_data(owner_words_of(case), "")]
+
+
 def score(case: dict[str, Any], brand: dict[str, Any], texts: tuple[str, ...]) -> dict[str, Any]:
     """The offline thresholds over what came back: per text, whether the script fits its
     seconds, the on-screen text's length, figures not in the owner's material, banned words,
@@ -299,15 +308,19 @@ def score(case: dict[str, Any], brand: dict[str, Any], texts: tuple[str, ...]) -
                 or None,
                 "english": english_words(text, f"{brand['name']} {product.name if product else ''}")
                 or None,
-                "lost": [d.kind.value for d in ct.missing_owner_data(case["text"], text)] or None,
+                "lost": [
+                    [d.kind.value, d.text]
+                    for d in ct.missing_owner_data(owner_words_of(case), text)
+                ]
+                or None,
             }
         )
     return {
         "case": case["id"],
         "texts": list(texts),
         "rows": rows,
-        # what each version had to keep: every datum of the owner's text
-        "owner_data": [d.kind.value for d in ct.missing_owner_data(case["text"], "")],
+        # what each version had to keep: every datum of what the owner wrote
+        "owner_data": owner_data_of(case),
     }
 
 
@@ -845,6 +858,7 @@ def haiku_case(
         "split": case.get("split"),
         "target": case["target"],
         "kind": "haiku",
+        "owner_data": owner_data_of(case),
         "model": ct.TEXT_MODEL.model_id,
         "prompt_version": ct.PROMPT_VERSIONS[target],
         "outcome": outcome,
@@ -1075,6 +1089,9 @@ def _short_pct(texts: list[dict[str, Any]]) -> float | None:
     return round(100 * sum(1 for s in texts if s["chars"] <= ON_SCREEN_SHORT) / len(texts), 1)
 
 
+_ON_SCREEN_MUST_KEEP: Final = frozenset({"price", "promo"})
+
+
 def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str, Any]:
     scored = [r for row in rows if row["score"] for r in row["score"]["rows"]]
     generated = sum(row["approaches_generated"] for row in rows)
@@ -1096,7 +1113,19 @@ def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str
         if row["score"]
         for kind in row["score"].get("owner_data", ()) * len(row["score"]["rows"])
     )
-    lost = Counter(kind for r in scored for kind in r.get("lost") or ())
+    lost = Counter[str]()
+    losing = screen_later = 0
+    for row in rows:
+        screen = row["target"] == ct.ClipTextTarget.ON_SCREEN.value
+        for version in row["score"]["rows"] if row["score"] else ():
+            kinds = [kind for kind, _ in version.get("lost") or ()]
+            lost.update(kinds)
+            # an on-screen text is short: only a price or a deal it drops blocks
+            blocking = [k for k in kinds if not screen or k in _ON_SCREEN_MUST_KEEP]
+            losing += bool(blocking)
+            screen_later += len(kinds) - len(blocking)
+    # a case with data of the owner's and no version at all is not a pass
+    emptied = sum(1 for r in rows if r.get("owner_data") and not r["score"])
     out: dict[str, Any] = {
         "cases": len(rows),
         "failed": sum(1 for r in rows if r["text_suggestion_failed"]),
@@ -1123,7 +1152,9 @@ def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str
         # the owner's data the kept versions had to say, and what they did not
         "owner_data_checked_by_kind": dict(checked),
         "owner_data_lost_by_kind": dict(lost),
-        "versions_losing_owner_data": sum(1 for r in scored if r.get("lost")),
+        "versions_losing_owner_data": losing,
+        "on_screen_dates_and_hours_lost": screen_later,  # counted apart, blocks nothing
+        "data_cases_without_versions": emptied,
         "input_tokens": sum(r["input_tokens"] for r in rows),
         "output_tokens": sum(r["output_tokens"] for r in rows),
         "cost_usd": str(sum((Decimal(r["cost_usd"]) for r in rows), Decimal(0))),
@@ -1144,7 +1175,9 @@ def _metrics(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[str
             out["failed_by_brand_figure"] <= thresholds["failed_by_brand_figure_max"]
         ),
         "no_lost_owner_data": (
-            out["versions_losing_owner_data"] <= thresholds["lost_owner_data_max"]
+            None
+            if not checked and not emptied
+            else losing <= thresholds["lost_owner_data_max"] and not emptied
         ),
     }
     return out
@@ -1173,6 +1206,13 @@ def aggregate(rows: list[dict[str, Any]], thresholds: dict[str, Any]) -> dict[st
             if not subset:
                 continue
             block: dict[str, Any] = _by_target(subset, thresholds)
+            for target in ct.ClipTextTarget:
+                if metrics := block.get(target.value):
+                    checked = metrics["owner_data_checked_by_kind"]
+                    metrics["thresholds_met"]["owner_data_enough"] = all(
+                        checked.get(k.value, 0) >= thresholds["owner_data_min_checked"]
+                        for k in ct.OwnerDatumKind
+                    )
             for split in ("dev", "test"):
                 of_split = [r for r in subset if r.get("split") == split]
                 if of_split:
@@ -1262,6 +1302,24 @@ def blind_sheet(
 
 
 # -- the outputs: what is real never leaves `private/` -----------------------------------------
+
+
+def owner_losses(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every datum a kept version lost, with its case, to tell a miss of the model from one of
+    the reader. It carries the owner's words: for real cases, only under `private/`."""
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        for number, version in enumerate(row["score"]["rows"] if row["score"] else ()):
+            out += [
+                {
+                    "case": row["case"],
+                    "approach": (row["approaches_kept"][number : number + 1] or [None])[0],
+                    "kind": kind,
+                    "datum": datum,
+                }
+                for kind, datum in version.get("lost") or ()
+            ]
+    return out
 
 
 def public_stop(stopped: dict[str, Any] | None, data: dict[str, Any]) -> dict[str, Any] | None:
@@ -1361,8 +1419,15 @@ def write_outputs(
         "prompt_versions": {t.value: v for t, v in ct.PROMPT_VERSIONS.items()},
         "english_words_heuristic": ENGLISH_WORDS.pattern,
         "baseline_model": BASELINE_MODEL,
+        # a re-score says what the answers were made with, not what judges them
+        **result.get("header", {}),
     }
-    fixed_doc = {**common, "aggregate": aggregate(fixed, thresholds), "results": fixed}
+    fixed_doc = {
+        **common,
+        "aggregate": aggregate(fixed, thresholds),
+        "owner_data_losses": owner_losses(fixed),
+        "results": fixed,
+    }
     paths = output_paths(out_dir, tag)
     (out_dir / PRIVATE_NAME).mkdir(parents=True, exist_ok=True)
 
@@ -1375,6 +1440,7 @@ def write_outputs(
         **common,
         "stopped": result["stopped"],  # the real `before_case` lives only here
         "aggregate": aggregate(real, thresholds),
+        "owner_data_losses": owner_losses(real),
         "results": real,
     }
     save("real", real_doc)
@@ -1395,6 +1461,8 @@ def summary_of(result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     """What is safe to print: numbers only (no case id, no text)."""
     return {
         "aggregate": aggregate(result["rows"], data["thresholds"]),
+        # the made-up cases' only: the real ones carry the owner's words
+        "owner_data_losses": owner_losses([r for r in result["rows"] if r["origin"] == "fixed"]),
         "spend": result["spend"],
         "stopped": public_stop(result["stopped"], data),
         "pending_cases": len(pending_cases(result["rows"], data)),
@@ -1458,9 +1526,14 @@ def rescore(paths: list[Path], data: dict[str, Any]) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     stopped: dict[str, Any] | None = None
     spend: dict[str, Any] = {}
+    header: dict[str, Any] = {}
     for path in paths:
         doc = json.loads(path.read_text(encoding="utf-8"))
         spend = spend or doc["spend"]
+        made = {name: doc[name] for name in ("version", "model", "prompt_versions")}
+        if header and made != header:
+            raise ValueError("the files were made with other cases, model or prompts")
+        header = made
         if doc["stopped"] and (stopped is None or "before_case" in doc["stopped"]):
             stopped = doc["stopped"]
         for row in doc["results"]:
@@ -1468,7 +1541,13 @@ def rescore(paths: list[Path], data: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("a row's case is unknown: pass --private-cases")
             rows.append(rescore_row(row, cases[row["case"]], data))
     chosen = [row["case"] for row in rows if row["kind"] == "baseline"]
-    return {"rows": rows, "stopped": stopped, "baseline_cases": chosen, "spend": spend}
+    return {
+        "rows": rows,
+        "stopped": stopped,
+        "baseline_cases": chosen,
+        "spend": spend,
+        "header": {**header, "rescored_with_cases": data["version"]},
+    }
 
 
 def _load_key(env_file: str | None) -> None:

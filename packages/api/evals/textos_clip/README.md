@@ -1,8 +1,8 @@
 # «Mejorar con IA» los textos del video — medición
 
 m-25367364. `run_once.py` mide UNA sugerencia (tres enfoques) del guion del avatar, del texto
-en pantalla o de la descripción de un Clip, sobre los 36 casos de `cases.json`: 12 por tipo,
-6 de desarrollo y 6 de prueba. Los negocios, productos y textos son INVENTADOS: aquí no hay
+en pantalla o de la descripción de un Clip, sobre los 39 casos de `cases.json`: 13 por tipo,
+7 de desarrollo y 6 de prueba. Los negocios, productos y textos son INVENTADOS: aquí no hay
 datos de clientes. Prompts: `clip-guion-v3`, `clip-texto-pantalla-v3`, `clip-caption-v3`;
 modelo `claude-haiku-5-5` con esfuerzo bajo.
 
@@ -52,10 +52,8 @@ Umbrales (plan): el guion cabe en el 95 % o más; el texto en pantalla nunca pas
 cifra inventada (las que la marca dice en su nombre, posicionamiento, audiencia o categoría no
 lo son cuando se usan como la marca las usa: ver abajo); ninguna palabra
 prohibida; nada en inglés; el 80 % o más de los textos en pantalla con 60 caracteres o menos;
-ningún caso sin sugerencia por una cifra que sí está en la marca; ninguna versión pierde un
-precio, promoción, fecha u horario que escribió el dueño (`ct.missing_owner_data`, sin IA; se
-informa por tipo de texto y por tipo de dato: `versions_losing_owner_data`,
-`owner_data_lost_by_kind` sobre `owner_data_checked_by_kind`) (se leen sin red); y que 7 de
+ningún caso sin sugerencia por una cifra que sí está en la marca; y los datos del dueño, ver
+abajo (todo se lee sin red); y que 7 de
 10 sean usables según el dueño, a ciegas (se lee a mano). Línea de base del caption: el actual,
 hecho con Opus. El resultado de la corrida en vivo de la v3 se documenta como `TEXTOS-CLIP-003` en
 `docs/modelos-generativos/`; el interruptor `QUALIFY_CLIP_TEXT_AI` no se enciende sin esa medición.
@@ -70,9 +68,30 @@ privados se valida al cargarlo (`split`, ids únicos, claves de marca propias).
 Textos reales anonimizados: van en un archivo local con el mismo formato bajo `private/`
 (ignorado por git) y se pasan con `--private-cases`; nunca se suben al repositorio.
 
+**Datos del dueño.** `clip_text_data` lee precios, promociones, horas y fechas con su
+significado, y `ct.missing_owner_data` compara. «Lo que escribió el dueño» es su texto y, si no
+escribió ninguno, «De qué trata». Umbral: en guion y descripción, ninguna versión pierde nada;
+en pantalla, ningún precio ni promoción (fechas y horarios perdidos se cuentan aparte,
+`on_screen_dates_and_hours_lost`, sin bloquear). Es `null` si no se comprobó ningún dato y falla
+si un caso con datos queda sin versiones; `owner_data_enough` pide al menos 3 versiones
+comprobadas por tipo de texto y de dato. Cada pérdida queda con su caso y su dato en
+`owner_data_losses` (lo real, solo en `private/`): léelas para separar un fallo del modelo de
+uno del lector. `--rescore` conserva la cabecera (casos, modelo y prompts) de lo que produjo las
+respuestas y anota `rescored_with_cases`.
+
+**Lo que el lector no ve** (límites):
+
+- Precios intercambiados entre productos, o repetidos: se comparan valores, no a qué producto van.
+- Un precio pequeño sin moneda ni palabra de precio («Corte a 8»).
+- «24/7», «lun a vie» y otras abreviaturas; «hoy», «mañana» o un mes sin día.
+- Un rango de horas sin ninguna señal de hora y que sube («de 6 a 8» a secas), o escrito con
+  guion («8-5»).
+- El contexto es por frase: «mesa de 4 a 6 el sábado» se leería como horario.
+
 **Cifras que solo están en la marca.** Los minutos en letras («seis y media», «y cuarto», «seis
 y treinta») se leen como hora con minutos, y una palabra de descuento junto a la cifra la
-descarta. Un precio que el dueño no escribió se descarta aunque esté en la marca. Se aceptan cuando cuentan lo mismo («veinte sabores» y «20
+descarta. «Desde AÑO» solo es estricto con un múltiplo de 50
+(«desde 2000»). Un precio que el dueño no escribió se descarta aunque esté en la marca. Se aceptan cuando cuentan lo mismo («veinte sabores» y «20
 sabores»), cuando en las dos son una hora («de seis a ocho» y «de 6 a 8») o cuando son parte del
 nombre del negocio o de la categoría. También tras la misma palabra («calle 10»; «desde 1990» y
 «fundada en 1990», solo años de 1800 al actual), o cuando la expresión está igual en la marca

@@ -429,7 +429,7 @@ def test_the_prompt_never_carries_a_price_or_the_palette() -> None:
     sent = factory.messages.calls[0]
     text = sent["messages"][0]["content"] + str(sent["system"])
     assert "precio:" not in text.lower() and "palette" not in text.lower()
-    assert "Si no escribió un precio, no digas ninguno" in str(sent["system"])
+    assert "Si el dueño no escribió un precio, no digas ninguno" in str(sent["system"])
 
 
 @pytest.mark.parametrize("target", list(ct.ClipTextTarget))
@@ -698,7 +698,8 @@ def test_a_figure_that_is_not_in_the_owners_material_drops_the_approach() -> Non
 def test_a_figure_the_owner_gave_is_allowed_and_a_currency_symbol_is_not() -> None:
     assert ct.invented_figure("Son 22.000 pesos", "La copa vale 22 000") == ""
     assert ct.invented_figure("Son 22 mil", "La copa vale 22000") == ""
-    assert ct.invented_figure("Son $5", "La copa vale 5") == "currency"
+    assert ct.invented_figure("Son $5", "Hay 5 copas") == "currency"
+    assert ct.invented_figure("Son $5", "La copa vale 5") == ""  # «$» says no other currency
     assert ct.invented_figure("Abrimos a las 7", "Abrimos temprano") == "7"
 
 
@@ -1031,9 +1032,14 @@ def test_every_prompt_asks_to_keep_the_owners_data_and_to_name_the_business(
     target: ct.ClipTextTarget,
 ) -> None:
     prompt = ct.SYSTEM_PROMPTS[target]
-    assert "consérvalo igual en las tres versiones" in prompt
-    assert "Cada versión nombra el producto, el servicio o lo que hace el negocio" in prompt
-    assert ("primero el precio o la promoción" in prompt) is (target is ct.ClipTextTarget.ON_SCREEN)
+    screen = target is ct.ClipTextTarget.ON_SCREEN
+    # one rule or the other, never both: an on-screen text has one order of what goes in
+    assert ("consérvalo igual en las tres versiones" in prompt) is not screen
+    named = "Cada versión nombra el producto, el servicio o lo que hace el negocio"
+    assert (named in prompt) is not screen
+    order = "primero el precio o la promoción, luego la fecha o el horario, luego el producto"
+    assert (order in prompt) is screen
+    assert "si no escribió ninguno, lo que cuenta de su video" in prompt
 
 
 def _missing(owner: str, version: str) -> list[tuple[str, str]]:
@@ -1081,7 +1087,7 @@ def test_the_same_datum_however_written_is_not_missing(owner: str, version: str)
         ("Este fin de semana", [("date", "fin de semana")]),
         ("Abrimos a las seis y media", [("schedule", "seis y media")]),
         ("Atendemos 6 p. m.", [("schedule", "6 p. m.")]),
-        ("De 8 a 5", [("schedule", "8"), ("schedule", "5")]),
+        ("De 8 a 5", [("schedule", "8 a 5")]),
     ],
 )
 def test_a_datum_a_version_does_not_say_is_listed_as_the_owner_wrote_it(

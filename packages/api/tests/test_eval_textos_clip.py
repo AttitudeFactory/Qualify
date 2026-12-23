@@ -1,4 +1,4 @@
-"""The eval of «Mejorar con IA» the Clip's texts (m-25367364): its 36 FICTIONAL cases are
+"""The eval of «Mejorar con IA» the Clip's texts (m-25367364): its 39 FICTIONAL cases are
 well formed and its offline scorer reads the plan's thresholds. No network, no key."""
 
 from __future__ import annotations
@@ -29,9 +29,9 @@ def runner() -> Any:
     return module
 
 
-def test_the_36_cases_are_split_twelve_per_target_and_half_dev_half_test(runner: Any) -> None:
+def test_the_39_cases_are_split_thirteen_per_target(runner: Any) -> None:
     data = runner.load_cases()
-    assert len(data["cases"]) == 36
+    assert len(data["cases"]) == 39
     assert data["version"] == "textos-clip-casos-v3"
     assert data["_note"].startswith("FICTIONAL")
 
@@ -257,10 +257,10 @@ def test_the_baseline_shares_the_meter_and_stops_at_the_same_ceiling(runner: Any
         baseline_client=baseline_factory(calls),
     )
     base = [r for r in result["rows"] if r["kind"] == "baseline"]
-    assert len(base) == 3 and len(calls) == 3 and spend.calls == 36 + 3
+    assert len(base) == 3 and len(calls) == 3 and spend.calls == 39 + 3
     assert all(r["model"] == "claude-opus-5-6" and r["texts"] == [CAPTION] for r in base)
     assert Decimal(base[0]["cost_usd"]) == Decimal("0.020000")  # 2000 x 4 + 600 x 20, per MTok
-    # the whole 36 cases fit under 0.03, one baseline caption (worst ~0.07) does not
+    # the whole 39 cases fit under 0.03, one baseline caption (worst ~0.07) does not
     calls.clear()
     tight = runner.Spend(Decimal("0.03"))
     result = runner.live_all(
@@ -520,9 +520,9 @@ def test_the_aggregate_fails_a_long_on_screen_text_a_figure_a_banned_and_an_engl
         "invented_figure": "15",
         "banned_word": ["light"],
         "english": ["free"],
-        "lost": ["price"],
+        "lost": [["price", "$5"]],
     }
-    rows = [_row("fixed", "on_screen", score={"rows": [bad]})]
+    rows = [_row("fixed", "on_screen", score={"rows": [bad], "owner_data": ["price"]})]
     met = runner.aggregate(rows, th)["haiku"]["fixed"]["on_screen"]["thresholds_met"]
     assert met == {
         "script_fits": None,
@@ -533,6 +533,7 @@ def test_the_aggregate_fails_a_long_on_screen_text_a_figure_a_banned_and_an_engl
         "on_screen_within_60": False,
         "no_failed_by_brand_figure": True,
         "no_lost_owner_data": False,
+        "owner_data_enough": False,
     }
     clean = runner.aggregate([_row("fixed", "on_screen")], th)["haiku"]["fixed"]["all"]
     assert all(v is not False for v in clean["thresholds_met"].values())
@@ -688,7 +689,7 @@ def test_without_baseline_captions_only_haiku_runs(runner: Any) -> None:
         baseline_client=baseline_factory(calls),
     )
     assert calls == [] and result["baseline_cases"] == []
-    assert {r["kind"] for r in result["rows"]} == {"haiku"} and len(result["rows"]) == 36
+    assert {r["kind"] for r in result["rows"]} == {"haiku"} and len(result["rows"]) == 39
 
 
 def test_a_tag_keeps_the_earlier_files_and_the_leak_check(runner: Any, tmp_path: Path) -> None:
@@ -794,8 +795,8 @@ def test_on_screen_cases_run_before_the_rest_of_their_set(runner: Any, tmp_path:
     data = runner.with_private_cases(data, path)
     result = runner.live_all(data, runner.Spend(Decimal("1")), haiku_client=haiku_factory())
     order = [r["case"] for r in result["rows"]]
-    assert order[:12] == [f"texto-{n:02d}" for n in range(1, 13)]
-    assert order[36] == "real-texto-01"
+    assert order[:13] == [f"texto-{n:02d}" for n in range(1, 14)]
+    assert order[39] == "real-texto-01"
 
 
 def test_the_added_facts_are_kept_and_a_brands_one_counts(runner: Any) -> None:
@@ -965,7 +966,7 @@ def test_two_unavailable_first_calls_stop_the_run_and_keep_only_the_kind_of_erro
     assert result["rows"][0]["error"] == {"type": "APIStatusError", "status": 529}
     assert "secret" not in json.dumps(result["rows"])
     notice = runner.run_notice(result, data, "v2")
-    assert "faltan 36 de 36" in notice and "dos primeras" in notice and "--resume v2" in notice
+    assert "faltan 39 de 39" in notice and "dos primeras" in notice and "--resume v2" in notice
 
 
 def test_resume_pays_only_what_is_missing_and_keeps_the_earlier_spend(
@@ -1069,13 +1070,18 @@ def test_lost_owner_data_is_reported_by_text_and_by_kind(runner: Any) -> None:
     full = "Este domingo arepa rellena a 7 mil y jugo gratis, de 7 a 12."
     score = runner.score(case, brand, (full, "Arepa rellena en Arepas Doña Rosa."))
     assert score["rows"][0]["lost"] is None
-    assert sorted(score["rows"][1]["lost"]) == ["date", "price", "promo", "schedule", "schedule"]
+    assert sorted(kind for kind, _ in score["rows"][1]["lost"]) == [
+        "date",
+        "price",
+        "promo",
+        "schedule",
+    ]
     out = runner.aggregate([_row("fixed", "caption", score=score)], data["thresholds"])["haiku"][
         "fixed"
     ]["caption"]
     assert out["versions_losing_owner_data"] == 1
-    assert out["owner_data_lost_by_kind"] == {"date": 1, "price": 1, "promo": 1, "schedule": 2}
-    assert out["owner_data_checked_by_kind"] == {"date": 2, "price": 2, "promo": 2, "schedule": 4}
+    assert out["owner_data_lost_by_kind"] == {"date": 1, "price": 1, "promo": 1, "schedule": 1}
+    assert out["owner_data_checked_by_kind"] == {"date": 2, "price": 2, "promo": 2, "schedule": 2}
     assert out["thresholds_met"]["no_lost_owner_data"] is False
 
 
@@ -1101,3 +1107,50 @@ def test_an_interrupted_call_books_its_worst_case(runner: Any) -> None:
     with pytest.raises(KeyboardInterrupt):
         runner.haiku_case(data["cases"][0], data, spend, client_factory=factory)
     assert spend.spent == ct.TEXT_MAX_USD and spend.assumed_calls == 1
+
+
+def test_on_screen_only_a_price_or_a_deal_blocks_and_no_data_is_not_a_pass(runner: Any) -> None:
+    data = runner.load_cases()
+    th = data["thresholds"]
+    case = next(c for c in data["cases"] if c["id"] == "caption-09")
+    brand = data["brands"][case["brand"]]
+    score = runner.score(case, brand, ("Arepa a 7 mil y jugo gratis.",))  # no day, no hours
+    for target, blocks in (("on_screen", False), ("caption", True)):
+        row = _row("fixed", target, score=score, owner_data=score["owner_data"])
+        got = runner.aggregate([row], th)["haiku"]["fixed"][target]
+        assert got["thresholds_met"]["no_lost_owner_data"] is not blocks
+        assert got["on_screen_dates_and_hours_lost"] == (0 if blocks else 2)
+    plain = runner.aggregate([_row("fixed", "caption")], th)["haiku"]["fixed"]["caption"]
+    assert plain["thresholds_met"]["no_lost_owner_data"] is None
+    emptied = _row("fixed", "caption", score=None, texts=[], owner_data=["price"])
+    got = runner.aggregate([emptied], th)["haiku"]["fixed"]["caption"]
+    assert got["thresholds_met"]["no_lost_owner_data"] is False
+    assert got["data_cases_without_versions"] == 1
+    losses = runner.owner_losses([_row("fixed", "caption", score=score)])
+    assert {"case": "c", "approach": "a", "kind": "date", "datum": "domingo"} in losses
+
+
+def test_the_made_up_cases_check_every_kind_of_datum_in_every_text(runner: Any) -> None:
+    data = runner.load_cases()
+    for target in ct.ClipTextTarget:
+        cases = [c for c in data["cases"] if c["target"] == target.value]
+        kinds = [k for c in cases for k in runner.owner_data_of(c)]
+        for kind in ct.OwnerDatumKind:  # three versions of one case reach the minimum
+            assert kinds.count(kind.value) * 3 >= data["thresholds"]["owner_data_min_checked"]
+        assert any(not c["text"] and runner.owner_data_of(c) for c in cases)
+
+
+def test_a_rescore_keeps_the_header_of_what_made_the_answers(runner: Any, tmp_path: Path) -> None:
+    data = runner.load_cases()
+    spend = runner.Spend(Decimal("1"))
+    result = runner.live_all(data, spend, haiku_client=haiku_factory())
+    runner.write_outputs(result, data, tmp_path, "v2")
+    path = tmp_path / "results_fixed-v2.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    old = dict.fromkeys(doc["prompt_versions"], "clip-guion-v2")
+    doc.update(version="textos-clip-casos-v2", prompt_versions=old)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    runner.write_outputs(runner.rescore([path], data), data, tmp_path, "again")
+    again = json.loads((tmp_path / "results_fixed-again.json").read_text(encoding="utf-8"))
+    assert again["version"] == "textos-clip-casos-v2" and again["prompt_versions"] == old
+    assert again["rescored_with_cases"] == data["version"]
