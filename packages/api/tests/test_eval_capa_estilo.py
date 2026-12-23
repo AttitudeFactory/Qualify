@@ -203,9 +203,11 @@ def _priced(bench: ModuleType, measures: str, usd: str, key: str = "dev") -> Non
 
 
 def _pass(bench: ModuleType, *runs: tuple[str, str], said: str = "PASA") -> None:
-    """The pieces of dev go with the labelled ideas: test needs both."""
+    """The pieces of dev go with the labelled ideas, those of dev and the new ones: test needs
+    all of them."""
     purse = bench.Purse(bench.LEDGER, Decimal(1))
-    for measures, split in [*runs, *([("ideas", "dev")] if ("capas", "dev") in runs else [])]:
+    ideas = [("ideas", "dev"), ("ideas", "nuevas")] if ("capas", "dev") in runs else []
+    for measures, split in [*runs, *ideas]:
         if split == "dev":  # and what it cost
             _priced(bench, measures, PRICES[measures])
         purse.note("veredicto", {**bench._versions(measures, split), "veredicto": said})
@@ -1834,6 +1836,8 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     monkeypatch.setattr(bench, "photo_problems", lambda folder, cases: [])
     for measures in ("revisor", "capas", "ideas"):  # passed, and nothing says what it cost
         purse.note("veredicto", {**bench._versions(measures, "dev"), "veredicto": "PASA"})
+    refused(go, "ideas nuevas has not passed with this code")
+    purse.note("veredicto", {**bench._versions("ideas", "nuevas"), "veredicto": "PASA"})
     refused(go, "revisor has no price measured on dev")
     _priced(bench, "revisor", "0.0004")
     refused(go, "capas has no price measured on dev")
@@ -2331,6 +2335,46 @@ def test_today_s_writer_is_asked_only_for_what_ended_on_its_design(
     assert bench.main([*go, "--hoy", "--i-have-spend-authorization"]) == 0
     assert bench.main([*go, "--repuntuar"]) == 0 and purse.spent == spent
     assert "was not asked yet (--hoy): none" in capsys.readouterr().out
+
+
+def test_the_new_ideas_are_paid_apart_and_judged_as_dev_is(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """README, decision 56."""
+    sent: list[str] = []
+
+    def answered(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content)["tools"][0]["name"])
+        return _answered(request)
+
+    http = httpx2.Client(transport=httpx2.MockTransport(answered))
+    paid = anthropic.Anthropic(api_key="secret-key", http_client=http)
+    monkeypatch.setattr(claude_tools, "default_client", lambda key: paid)
+    monkeypatch.setenv(claude_tools.API_KEY_ENV, "secret-key")
+    purse, out = _purse(bench, tmp_path), tmp_path / "n"
+    new = ["--split", "nuevas", "--out", str(out)]
+    go = ["--etiquetas", *new, "--i-have-spend-authorization"]
+    assert bench.main(new) == 2 == bench.main(["--etiquetas", "--repuntuar", *new])
+    assert bench.main(go) == 2 and not sent  # the checker first
+    assert "revisor dev has not passed" in capsys.readouterr().out
+    _pass(bench, ("revisor", "dev"))
+    assert bench.main(["--etiquetas", *new]) == 0 and not sent
+    assert "nuevas: 0 texts to check, then 10 pieces" in capsys.readouterr().out
+    assert bench.main(go) == 0 and set(sent) == {style_layer.STYLE_TOOL, style_check.CHECK_TOOL}
+    assert not (out / "revisor").exists() and purse.notes("test") == []
+    rows = (out / "ideas" / "results.jsonl").read_text("utf-8").splitlines()
+    assert sorted(json.loads(r)["id"] for r in rows) == [f"Q{n:02}" for n in range(1, 11)]
+    assert len(purse.booked("ideas nuevas ")) == 10 and not purse.booked("ideas dev ")
+
+    monkeypatch.setattr(bench.ideas, "verdict", lambda out, cases, split: (split, []))
+    monkeypatch.setattr(bench.ideas, "opens_test", lambda out, split: split == "nuevas")
+    assert bench.main(["--etiquetas", "--veredicto", *new]) == 1
+    note = purse.notes("veredicto")[-1]
+    assert (note["split"], note["abre_test"]) == ("nuevas", "si") == (note["veredicto"], "si")
+    assert bench._opens(purse, "ideas", "nuevas") and not bench._opens(purse, "ideas", "dev")
 
 
 def test_an_answer_already_paid_for_costs_nothing_again(bench: ModuleType, tmp_path: Path) -> None:

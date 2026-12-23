@@ -39,6 +39,8 @@ PRINTED = 3
 PLAIN_LOST = 1
 #: how many needless notices of each part a model's mistake may add to the ones of the rule
 ADDED_NOTICES = 2
+#: ten ideas written after dev was corrected, judged as dev is (README, decision 56)
+NEW = "nuevas"
 PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 
 
@@ -735,7 +737,7 @@ def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[
     why = limits(rows, split, todays(out)) + [f"{i}: a person saw {_WARNING}" for i in warnings]
     if not isinstance(today, str):
         why += today[0]
-    why += [f"{i}: a person saw {_ORDER}" for i in orders if split == "dev" or i not in mixed]
+    why += [f"{i}: a person saw {_ORDER}" for i in orders if split != "test" or i not in mixed]
     beside = []
     if orders:
         beside = [f"A as it was declared: {len(orders)} ({', '.join(orders)})"]
@@ -754,18 +756,18 @@ def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[
     return (FAIL if why else PASS), why + beside
 
 
-def opens_test(out: Path) -> bool:
-    """Whether the ideas of dev let test open: every limit but the second reader's of A2,
-    which is test's. A scene printed whole breaks one since decision 46. It is not the verdict of
-    dev, which stays as it is."""
-    read = _read_marks(out, "dev")
+def opens_test(out: Path, split: str = "dev") -> bool:
+    """Whether the ideas of dev, or the new ones, let test open: every limit but the second reader's
+    of A2, which is test's. A scene printed whole breaks one since decision 46. It is not their
+    verdict, which stays as it is."""
+    read = _read_marks(out, split)
     if isinstance(read, str):
         return False
     rows, orders, warnings = read
     today = _todays_marks(out, rows)
-    if isinstance(today, str) or today[0] or limits(rows, "dev", todays(out)):
+    if isinstance(today, str) or today[0] or limits(rows, split, todays(out)):
         return False
-    return not (warnings or set(orders) - set(_mixed(rows, orders, "dev")))
+    return not (warnings or set(orders) - set(_mixed(rows, orders, split)))
 
 
 def _write_sheet(
@@ -936,8 +938,11 @@ def on_generic(rows: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def asked_today(rows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The ideas that today's writer is asked for: `on_generic`, and those to compare."""
-    ended = on_generic(rows)
+    """The ideas that today's writer is asked for, in the order in which they are paid: of
+    `on_generic`, first the scenes with a fact, which nobody can judge without it; then those to
+    compare."""
+    mixed = mixed_on_generic(rows)
+    ended = sorted(on_generic(rows), key=lambda i: i not in mixed)
     return [*ended, *(r["id"] for r in rows if r["id"] in COMPARED and r["id"] not in ended)]
 
 

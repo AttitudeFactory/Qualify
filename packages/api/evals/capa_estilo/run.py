@@ -18,6 +18,7 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --hoja --images <dir> --out <dir> # draw the blind sheet, free
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
     just eval-capa-estilo --etiquetas --out <dir> --i-have-spend-authorization   # the 54 ideas
+    just eval-capa-estilo --etiquetas --split nuevas --out <dir>   # the ten written after dev
     just eval-capa-estilo --etiquetas --hoy --out <dir>     # today's writer: price; paid, the flag
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
     just eval-capa-estilo --releer --out <dir>              # the same, and nothing is written
@@ -902,7 +903,7 @@ def run(
         request = style_request(case, styles, photo)
         pieces.append((case, request, decides(case, request)))
     rows: list[dict[str, Any]] = []
-    booked = {split: _booking(measures, split) for split in ("dev", "test")}
+    booked = {split: _booking(measures, split) for split in ("dev", "test", ideas.NEW)}
     for case, request, choice in pieces:
         for layer in _shuffled(seed, case["id"], layers):
             if (case["id"], layer) in done:
@@ -1329,9 +1330,9 @@ def passed(purse: Purse, measures: str, split: str) -> bool:
 def _opens(purse: Purse, measures: str, split: str) -> bool:
     """The ideas of dev keep the verdict they had, and still let test open when all that failed is
     A2 (README, decision 43)."""
-    if (measures, split) != (IDEAS, "dev"):
+    if (measures, split) not in ((IDEAS, "dev"), (IDEAS, ideas.NEW)):
         return False
-    now = _versions(IDEAS, "dev")
+    now = _versions(IDEAS, split)
     mine = [n for n in purse.notes("veredicto") if {**n, **now} == n]
     return bool(mine) and mine[-1].get("abre_test") == "si"
 
@@ -1378,12 +1379,14 @@ def refusal(
     purse: Purse, measures: str, split: str, texts: list[str], out: Path, *, goes_on: bool = False
 ) -> str | None:
     """Why this run may not spend."""
+    on_dev = [(PIECES, "dev"), (IDEAS, "dev"), (IDEAS, ideas.NEW)]
     first = {
         (PIECES, "dev"): [(CHECKER, "dev")],
         (IDEAS, "dev"): [(CHECKER, "dev")],
-        (CHECKER, "test"): [(CHECKER, "dev"), (PIECES, "dev"), (IDEAS, "dev")],
-        (PIECES, "test"): [(CHECKER, "test"), (PIECES, "dev"), (IDEAS, "dev")],
-        (IDEAS, "test"): [(CHECKER, "test"), (PIECES, "dev"), (IDEAS, "dev")],
+        (IDEAS, ideas.NEW): [(CHECKER, "dev")],
+        (CHECKER, "test"): [(CHECKER, "dev"), *on_dev],
+        (PIECES, "test"): [(CHECKER, "test"), *on_dev],
+        (IDEAS, "test"): [(CHECKER, "test"), *on_dev],
     }.get((measures, split), [])
     for other, before in first:
         if not (passed(purse, other, before) or _opens(purse, other, before)):
@@ -1490,7 +1493,7 @@ def session(
             "spent_usd": round(sum(r["cost_usd"] for r in rows), 6),
             "rows": len(rows),
             "errors": sum(bool(r["error"]) for r in rows),
-            **(finish(rows, run_["seed"]) if whole or split == "dev" else {}),
+            **(finish(rows, run_["seed"]) if whole or split != "test" else {}),
         }
         text = json.dumps(report_, ensure_ascii=False, indent=2)
         (out / "report.json").write_text(text, "utf-8")
@@ -1698,7 +1701,7 @@ def _todays_pieces(args: argparse.Namespace, purse: Purse) -> int:
         cases = {i["id"]: ideas.as_case(i) for i in ideas.load_ideas(args.split)}
         with purse.alone(), one_try(), (out / ideas.TODAY).open("a", encoding="utf-8") as handle:
             client = _paid_client(args.out)
-            for idea in left:
+            for number, idea in enumerate(left, 1):
                 if purse.left < WORST_TURN_USD:
                     print(f"budget: US${purse.left} left, not enough for another piece; stopping")
                     break
@@ -1708,7 +1711,7 @@ def _todays_pieces(args: argparse.Namespace, purse: Purse) -> int:
                 handle.write(json.dumps(piece, ensure_ascii=False) + "\n")
                 handle.flush()
                 note = f" ERROR {piece['error']}" if piece["error"] else ""
-                print(f"{idea} US${piece['cost_usd']:.4f}{note}")
+                print(f"{number}/{len(left)} {idea} US${piece['cost_usd']:.4f}{note}")
     ideas.todays_sheet(rows, out, ran["seed"])
     ideas.compared_sheet(rows, out, ran["seed"])
     print(f"US${purse.spent} spent; missing: {', '.join(missing()) or 'none'}; {out}")
@@ -1837,7 +1840,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--create-ledger", action="store_true", help="once per machine; free")
     parser.add_argument("--layer", choices=[*LAYERS, "ambas"], help="dev: estilo; test: ambas")
-    parser.add_argument("--split", choices=["dev", "test"], default="dev")
+    parser.add_argument("--split", choices=["dev", "test", ideas.NEW], default="dev")
     parser.add_argument("--only", nargs="*", help="beginnings of case ids")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--i-have-spend-authorization", action="store_true")
@@ -1857,6 +1860,9 @@ def main(argv: list[str] | None = None) -> int:
         print("--etiquetas runs its whole part, with the style's layer, and draws nothing")
         return 2
 
+    if args.split == ideas.NEW and (not args.etiquetas or args.repuntuar):
+        print(f"--split {ideas.NEW} goes with --etiquetas, and is not judged again")
+        return 2
     purse = Purse(LEDGER, TOTAL_USD)
     if args.create_ledger:
         purse.create()
@@ -1911,6 +1917,7 @@ def main(argv: list[str] | None = None) -> int:
         return _rescore(purse, args.out, golden, args.split, model)
     diagnostic = load_golden(DIAGNOSTICS)
     checked = [c for c in golden["textos"] if c["split"] == args.split]
+    of_checker = "dev" if args.split == ideas.NEW else args.split  # which has no texts of its own
     second = IDEAS if args.etiquetas else PIECES
     calls = {CHECKER: len(checked), second: 0 if args.revisor else len(cases) * len(layers)}
     checks = len(checked) + 2 * len(cases) * ("estilo" in layers and not args.revisor)
@@ -1922,8 +1929,8 @@ def main(argv: list[str] | None = None) -> int:
         f"~US${quote:.3f} [H] without repairs; "
         f"{left} of US${TOTAL_USD} for every run together"
     )
-    ideal = rehearse(golden, args.split, reads=True)
-    silent = rehearse(golden, args.split, reads=False)
+    ideal = rehearse(golden, of_checker, reads=True)
+    silent = rehearse(golden, of_checker, reads=False)
     print(
         f"free rehearsal: a perfect reader misses {len(ideal['missed'])} and refuses "
         f"{len(ideal['refused'])} ({ideal['verdict']}); one that calls all of it an invitation "
@@ -1960,8 +1967,9 @@ def main(argv: list[str] | None = None) -> int:
             _run_diagnostic(diagnostic, args.out / DIAGNOSTIC, purse, client, model)
             return 0
         for measures in (CHECKER, second)[: 1 if args.revisor else 2]:
-            if measures == CHECKER and not args.revisor and passed(purse, CHECKER, args.split):
-                continue  # already paid for
+            if measures == CHECKER and not args.revisor:
+                if args.split == ideas.NEW or passed(purse, CHECKER, args.split):
+                    continue  # already paid for; `refusal` asks the new ideas for dev's
             out = args.out / measures
             texts = (
                 [c["texto"] for c in checked]
@@ -2034,8 +2042,8 @@ def _record_verdict(
             print(f"this test already has its verdict: {given[-1]['veredicto']}")
             return 2
         paid = {"pagado_con": ran["pagado_con"]} if "pagado_con" in ran else {}
-        if (measures, split) == (IDEAS, "dev"):
-            paid["abre_test"] = "si" if ideas.opens_test(out) else "no"
+        if measures == IDEAS and split != "test":
+            paid["abre_test"] = "si" if ideas.opens_test(out, split) else "no"
             print(f"does it let test open: {paid['abre_test']}")
         _record(purse, measures, split, said, why, **paid)
     return 0 if said == PASS else 1
