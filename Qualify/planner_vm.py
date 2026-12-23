@@ -395,6 +395,7 @@ DATA_TEMPLATE_LABELS: dict[str, str] = {
     "data_template.payments": "Formas de pago",
     "data_template.contact": "Contacto",
     "data_template.menu": "Menú",
+    "data_template.products": "Productos",
 }
 
 

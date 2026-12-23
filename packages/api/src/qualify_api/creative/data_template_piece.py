@@ -59,11 +59,13 @@ from qualify_api.catalog.read import price_label
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative import fsm as draft_fsm
 from qualify_api.creative import models as orm
+from qualify_api.creative.brand_kit_store import BrandKitStore
 from qualify_api.creative.brand_names import DbBrandNames
 from qualify_api.creative.brand_service import BrandKitService
 from qualify_api.creative.brand_style import StyleVersion, active_style
 from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.data_templates import ContactChoice, Template, Unavailable
+from qualify_api.creative.food import is_food_business
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_document
 from qualify_api.creative.layer_store import add_template_layer, load_menu, load_public_contacts
@@ -106,6 +108,7 @@ class _Data:
     rows: tuple[templates.Row, ...] = ()
     #: «1 de 3», on a page of a menu that has several
     marker: str = ""
+    title: str = ""  # "": the template's own
 
 
 @dataclass(frozen=True)
@@ -114,6 +117,7 @@ class _Menu:
 
     dishes: tuple[templates.Dish, ...]
     ids: tuple[str, ...]
+    title: str
 
 
 @dataclass(frozen=True)
@@ -132,9 +136,10 @@ class _Drawn:
 
 
 class _Refused(Exception):
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, name: str = "") -> None:
         super().__init__(code)
         self.code = code
+        self.name = name  # what its text quotes; never logged
 
 
 def piece_request_key(
@@ -201,7 +206,7 @@ def make_template(
         else:
             pages = [(data, drawn_as(data))]
     except _Refused as refusal:
-        return Unavailable(_owners_code(template, refusal.code, data))
+        return Unavailable(_owners_code(template, refusal.code, data), name=refusal.name)
 
     slides = [_stored_slide(tenant_id, draft_id, page, drawn, gate) for page, drawn in pages]
     # a carousel holds every page; a story is one page
@@ -232,8 +237,6 @@ def _owners_code(template: Template, code: str, data: _Data | _Menu) -> str:
             "too_long": "payments_too_long",
             "missing_characters": "payments_symbol",
         }.get(code, code)
-    if template is Template.MENU:
-        return {"missing_characters": "menu_symbol"}.get(code, code)
     return code  # those words are the address's
 
 
@@ -257,6 +260,7 @@ def _stored_slide(
             "sources": dict(data.sources),
             # what the owner chose, so that a remake prints the same
             **({"choice": data.choice} if data.choice else {}),
+            **({"title": data.title} if data.title else {}),
         },
     }
     return _Slide(object_key, params, drawn.layer)
@@ -282,7 +286,23 @@ def _menu(tenant_id: UUID, brand_id: UUID, categories: Sequence[str]) -> _Menu |
         templates.Dish(section, _plain(name), price_label(price, currency or home))
         for _, name, price, currency, section in products
     )
-    return _Menu(dishes, tuple(row[0] for row in products))
+    title = templates.TITLES[Template.MENU]
+    if not _sells_food(tenant_id, brand_id):
+        title = templates.PRODUCTS_TITLE
+    return _Menu(dishes, tuple(row[0] for row in products), title)
+
+
+def _sells_food(tenant_id: UUID, brand_id: UUID) -> bool:
+    """By «Tu marca», as the app decides it elsewhere; in doubt, no."""
+    try:
+        connect = BrandKitStore().load_details(tenant_id=tenant_id, brand_id=brand_id).connect
+    except Exception as exc:  # noqa: BLE001 - only the title depends on it
+        logger.warning("brand's sector not read: %s", type(exc).__name__)
+        return False
+    connect = connect if isinstance(connect, dict) else {}
+    return is_food_business(
+        str(connect.get("sector") or "").strip(), str(connect.get("rubro_text") or "").strip()
+    )
 
 
 def _menu_drawn(
@@ -308,6 +328,7 @@ def _menu_drawn(
                     {"brand_products": list(menu.ids[start - count : start])},
                     rows=rows,
                     marker=f"{n + 1} de {len(pages)}" if len(pages) > 1 else "",
+                    title=menu.title,
                 )
                 done.append((page, draw(page)))
         except _Refused as refusal:
@@ -535,7 +556,9 @@ def _draw_styled(
         look = templates.styled_document(brand_look, template, fmt, fit, data.rows)
         if data.rows:
             place = " · ".join(x for x in (fit.name, data.marker) if x)
-            content = templates.rows_content(template, data.rows, logo_ref, place, tied=tied)
+            content = templates.rows_content(
+                template, data.rows, logo_ref, place, tied=tied, title=data.title
+            )
         else:
             content = templates.location_content(
                 address, logo_ref, fit.name, glued=fit.glued, tied=fit.tied
@@ -558,6 +581,17 @@ def _draw_styled(
                 if sign and sign["label"] != "WhatsApp":
                     kind = "website" if sign["kind"] == "website" else "instagram"
                     raise _Refused(f"contact_symbol_{kind}")
+            if template is Template.MENU:
+                held = next(
+                    (
+                        block["label"]
+                        for block in data.blocks
+                        if any(c in block["value"] for c in missing)
+                    ),
+                    None,
+                )
+                if held:
+                    raise _Refused("menu_symbol", held)
             # the name's signs cost only the name
             return (still, content, look), "missing_characters", bool(fit.name)
         recipe = look["recipes"][templates.recipe_name(template)]
@@ -715,7 +749,7 @@ def _write_piece(
     """The brief, the draft (waiting for approval), its version, an empty caption, and the
     files with their layers."""
     category, content_format = _SHAPES[fmt]
-    title = templates.TITLES[template]
+    title = slides[0].params["data_template"].get("title") or templates.TITLES[template]
     object_key = slides[0].object_key
     content_type = ContentType.MENU if template is Template.MENU else ContentType.HOURS_LOCATION
     brief = orm.ContentBrief(

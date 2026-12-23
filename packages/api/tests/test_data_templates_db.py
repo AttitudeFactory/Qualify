@@ -676,3 +676,21 @@ def test_a_menu_that_cannot_be_whole_is_not_made(world, drawn) -> None:  # noqa:
     made = _make(w, store, template=Template.MENU, categories=["Platos"])
     assert made == Unavailable("menu_too_long")
     assert not drawn and not store.objects
+
+
+@pytest.mark.parametrize(
+    ("sector", "title"), [("food_drink", "Nuestro menú"), ("", "Nuestros productos")]
+)
+def test_the_title_says_menu_only_for_a_food_business(
+    world, drawn, monkeypatch: pytest.MonkeyPatch, sector: str, title: str  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    _dish(w, "Arepa", "1000")
+    details = SimpleNamespace(connect={"sector": sector})
+    monkeypatch.setattr(making.BrandKitStore, "load_details", lambda self, **_: details)
+    made = _make(w, store, template=Template.MENU)
+    assert isinstance(made, TemplatePiece)
+    assert drawn[0].content["menu"]["title"] == title
+    with tenant_session(w.tenant) as session:
+        assert session.get(orm.ContentDraft, made.draft_id).title == title

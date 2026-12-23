@@ -49,6 +49,8 @@ TITLES = {
     Template.CONTACT: "Contacto",
     Template.MENU: "Nuestro menú",
 }
+#: The menu's title for a business that does not sell food, or that did not say.
+PRODUCTS_TITLE = "Nuestros productos"
 
 #: Why a template cannot be made, in the owner's words (`qualify-copy-es`).
 REFUSALS = {
@@ -84,15 +86,16 @@ REFUSALS = {
     "mostrar. Compártela en el texto de una publicación.",
     "contact_symbol_instagram": "Tu usuario de Instagram tiene un símbolo que tu tipo de letra "
     "no puede mostrar. Compártelo en el texto de una publicación.",
-    "no_products": "Agrega tus productos en «Tus productos» para crear esta publicación.",
-    "menu_currency": "Hay precios en otra moneda: {name}. Cambia su moneda en «Tus productos» "
-    "y vuelve a crear la publicación.",
-    "menu_too_long": "Tu menú es muy largo para una sola publicación. Elige algunas categorías "
-    "y vuelve a crearla.",
-    "menu_name": "El nombre «{name}» es muy largo para la publicación. Acórtalo en «Tus "
-    "productos» y vuelve a crearla.",
-    "menu_symbol": "Un nombre de tu menú tiene un símbolo que tu tipo de letra no puede "
-    "mostrar. Cámbialo en «Tus productos» y vuelve a crear la publicación.",
+    "no_products": "Agrega tus productos en Galería para crear esta publicación.",
+    "menu_currency": "Hay precios en otra moneda: {name}. En Galería, escribe su precio en la "
+    "moneda de tu negocio y vuelve a crear la publicación.",
+    # no screen lets the owner pick categories yet: a must for «Plantillas» (m-25042563)
+    "menu_too_long": "Son demasiados productos para una sola publicación. Elige menos "
+    "categorías y vuelve a crearla.",
+    "menu_name": "El nombre «{name}» es muy largo para la publicación. Acórtalo en Galería y "
+    "vuelve a crearla.",
+    "menu_symbol": "El nombre «{name}» tiene un símbolo que tu tipo de letra no puede mostrar. "
+    "Cámbialo en Galería y vuelve a crear la publicación.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
 }
 
@@ -578,12 +581,13 @@ def rows_content(
     name: str = "",
     *,
     tied: bool = True,
+    title: str = "",
 ) -> dict[str, Any]:
     """The slot data of a template made of rows. `tied` holds «7 a. m.», each range and
     «lunes a viernes» on one line."""
     content: dict[str, Any] = {"brand": {"logo": logo}} if logo else {}
     week: dict[str, str] = {
-        "title": TITLES[template],
+        "title": title or TITLES[template],
         **({"place": name} if name else {}),
     }
     for n, row in enumerate(row for column in columns(rows) for row in column):
