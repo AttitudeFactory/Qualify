@@ -28,6 +28,7 @@ completo probado en local a ancho de teléfono.
 | 2026-12-22 | m-25042550, textos ronda dev 2 (25 piezas, `capa-estilo-v8`, **NO PASA**: receta 9/12 y escritas 22/25; el resto pasa; US$0,0124 por pieza) | 0,310 | 3,34 |
 | 2026-12-22 | m-25042555, ensayo del generador 2 (2 negocios, 8 opciones, **8 de 8 válidas**; US$0,231 y 0,244 por ronda) | 0,475 | 3,81 |
 | 2026-12-23 | m-25042555, pregunta `encaje-frases-v1` (ENCAJE-001: 16 llamadas, 73 frases; pierde 2 de 47 buenas, deja pasar 1 de 26 trampas, que otra regla ya rechaza) | 0,005 | 3,82 |
+| 2026-12-23 | m-25042555, **prueba final del generador** (4 negocios no vistos, 16 propuestas, **16 válidas**, 0 diseños repetidos, 101–110 s; US$0,253 por ronda de media) | 1,013 | 4,83 |
 
 Presupuesto previsto: RECORTE-004 US$1 (gastó 0,81) · SISVIS-003 US$1,50 (gastó 0,74) · RECORTE-005 US$1,20 (gastó 0,79) · m-25042550 US$1 · m-25042555 US$2 ·
 primera ronda del encendido ~US$2 (producción, 2026-12-22: 13 negocios, 5 con logo; 20 fotos de
@@ -149,3 +150,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **02:09 · Textos (m-25042550): listos para el examen pagado** en `081f271e` (`…/m-25042550-revision-v10.md`), sin bloqueos. Antes, `aed518f61c30221b6` (sonnet) corrige que la advertencia reemplace la descripción cuando caben las dos. En el examen contar aparte los textos que el revisor llame `invitacion` y afirmen algo («Regálaselo a tu bebé», «Nada de lácteos», «Sugar free»): esos aún saldrían sin la advertencia.
 
 **02:07 · m-25192166, UX:** aprueba con dos textos obligatorios antes del PR y uno sugerido (aviso al quitar una advertencia); los tres van a `aed518f61c30221b6` (`…/m-25192166-union-ux-2.md`). La descripción omitida no se avisa. Falta la revisión de código (`a21cb2ccb993c4e21`).
+
+**02:15 · Generador (m-25042555), prueba final corrida** (`…/m-25042555-no-visto.md`, rama `test/m-25042555-no-visto`, `396bcd5b`): pasan todas las metas que mide el código. **Hallazgo:** el código quitó las 67 frases (etiquetas y cintas); 36 eran invitaciones según Haiku y las rechazó la lista cerrada de momentos, hecha con frases de comida. Los estilos salen bien, sin frases. Califican a ciegas `aa36d2733845a0d7e` y UX `a4d5c2063adf8dc24`. `aea248b905fa91818` (opus) rediseña la decisión en `fix/m-25042555-frases-rubros`, aparte. El PR 1067 no espera esa rama si las calificaciones pasan: apagado, y sin frases es seguro.
