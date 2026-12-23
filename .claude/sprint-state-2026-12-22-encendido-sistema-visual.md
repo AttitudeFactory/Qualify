@@ -441,3 +441,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **11:42 · PR 1075 abierto** («Horarios», `28b36faa`), espera CI. **«Formas de pago» construida** (`8658338c`): código en `a85517667c72fb9d1`, UX en `a4d5c2063adf8dc24`. **«Contacto»** empezada (`a090cbfa4b1df3ee7`). **Arreglos del ensayo** en `53ddc1d8`: tercera revisión en `a21cb2ccb993c4e21`.
 
 **«Formas de pago», UX: con cambios** (`…/m-25042561-pagos-ux.md`): no repetir «al recibir», rechazo que dice dónde corregir, monedas con su nombre. Se envían a `a090cbfa4b1df3ee7` junto con la revisión de código de `a85517667c72fb9d1`. **m-25397510 y m-25397511** corregidos (`faaaff5b`): código en `a935b06ac26f2d24a`, navegador en `a9244efe25626b40e`.
+
+**Tercera revisión de los arreglos del ensayo (`53ddc1d8`): NO.** La regla de los días aguanta (0 de 554). Bloqueo nuevo: «Que se lea No apto para niños» se pierde sin aviso; en main sí sale. `a854e8631fe6e6fbb` lo corrige con una red general: toda frase con «no» que no se imprime se cita. Después, cuarta revisión (`a21cb2ccb993c4e21`). **m-25397510/11:** código aprobado; faltan navegador y UX; PR redactado.
