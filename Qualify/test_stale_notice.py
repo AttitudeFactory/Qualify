@@ -13,11 +13,14 @@ import pytest
 from qualify_api.business_info import stale
 from qualify_api.business_info.stale import StalePiece
 
+from . import creative_pages
 from . import stale_notice as module
 from .planner_vm import notice_when
 from .stale_notice import (
     StaleNoticeState,
     WeekRow,
+    approved_notice,
+    approved_text,
     new_href,
     review_notice,
     review_text,
@@ -124,6 +127,55 @@ async def test_the_state_warns_and_says_nothing_with_the_style_off(
 
 
 def test_the_components_say_their_words() -> None:
-    page = str(week_notice()) + str(review_notice())
+    page = str(week_notice()) + str(review_notice()) + str(approved_notice())
     for words in ("Ver cuáles", "Ocultar", "Ver publicación", "Crear una nueva"):
         assert json.dumps(words)[1:-1] in page, words
+
+
+def test_an_approved_or_scheduled_piece_says_what_can_still_be_done() -> None:
+    assert approved_text(_piece("hours", where="approved")) == (
+        "La imagen muestra tu horario anterior. Si la publicas, sale así. Puedes crear una "
+        "nueva con los datos de hoy y descartar esta en Aprobados."
+    )
+    assert approved_text(_piece("hours", where="week")) == (
+        "La imagen muestra tu horario anterior. Está programada y va a salir así. Puedes "
+        "crear una nueva con los datos de hoy y cancelar esta en Tu semana."
+    )
+    ai = _piece("hours", "payment", where="week", from_data=False)
+    assert approved_text(ai) == (
+        "La imagen muestra datos que ya cambiaste. Está programada y va a salir así. Si no la "
+        "quieres así, cancélala en Tu semana."
+    )
+    assert approved_text(_piece("hours", where="approved", from_data=False)) == (
+        "La imagen muestra tu horario anterior. Si la publicas, sale así. Si no la quieres "
+        "así, descártala en Aprobados."
+    )
+
+
+def test_one_notice_at_a_time_above_the_campaign_or_before_the_decision() -> None:
+    before, after = str(review_notice()), str(approved_notice())
+    assert '=== "generated"' in before and "piece_approved_text" not in before
+    assert '=== "approved"' in after and '=== "staged"' in after
+    assert '=== "generated"' not in after and "piece_approved_text" in after
+    assert "published" not in before + after
+    page = str(creative_pages._single_piece_detail())
+    first, second = page.index("piece_approved_text"), page.rindex("piece_text_rx")
+    assert first < page.index("Campa\\u00f1a") < second
+
+
+@pytest.mark.parametrize("where", ["approved", "week", None])
+async def test_the_state_keeps_the_later_words_only_for_an_old_piece(
+    monkeypatch: pytest.MonkeyPatch, where: str | None
+) -> None:
+    async def tenant(_self: Any) -> UUID:
+        return _T
+
+    piece = _piece("hours", where=where) if where else None  # None: published or not old
+    monkeypatch.setattr(StaleNoticeState, "_tenant", tenant)
+    monkeypatch.setattr(module, "piece_of", lambda _t, _d: piece)
+    monkeypatch.setattr(StaleNoticeState, "draft_id", str(uuid4()), raising=False)
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    state = StaleNoticeState(_reflex_internal_init=True)
+    await StaleNoticeState.load_piece.fn(state)
+    assert state.piece_approved_text == (approved_text(piece) if piece else "")
+    assert bool(state.piece_text) is bool(piece)

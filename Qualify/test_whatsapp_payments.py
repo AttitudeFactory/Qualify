@@ -7,6 +7,7 @@ on the CLASS. Background handlers run through `.fn(state)`.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 from types import SimpleNamespace
@@ -816,3 +817,81 @@ def test_the_refusal_in_the_callout_keeps_the_id_the_name_field_names() -> None:
     own = field.split('id:"q-pay-name-error"')[0].rsplit("pyAnd(", 1)[1]
     assert own.startswith("!(") and refusal in own
     assert refusal in footer.split('id:"q-pay-name-error"')[0]
+
+
+def test_the_refusal_brings_the_name_field_into_view_and_focuses_it(fake) -> None:
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name("mpago.la/abc")
+    event = str(state.next_step())
+    assert "q-pay-name" in event and "scrollIntoView" in event and "focus" in event
+    state.set_f_name("")
+    assert state.next_step() is None
+
+
+@pytest.mark.parametrize(("name", "taken"), [("mpago.la/abc", False), ("Nequi", True), ("", False)])
+async def test_a_name_refused_by_guardar_takes_the_focus(fake, name: str, taken: bool) -> None:
+    if taken:
+        fake.taken = {name}
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name(name)
+    state.set_f_instructions("Al entregar")
+    state.step = 4
+    events = str(await _drain(WhatsAppPaymentsState.save_flow.fn(state)))
+    assert state.step == 1 and state.f_error and "q-pay-name" in events and "focus" in events
+
+
+async def test_a_refusal_that_is_not_the_name_s_leaves_the_focus(fake) -> None:
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name("Nequi")
+    state.step = 4
+    events = str(await _drain(WhatsAppPaymentsState.save_flow.fn(state)))
+    assert state.f_error == INCOMPLETE and "q-pay-name" not in events
+
+
+def _locked(monkeypatch) -> None:
+    """The background event's lock as it behaves live: letting it go lets another run."""
+    lock = asyncio.Lock()
+
+    async def enter(self: WhatsAppPaymentsState) -> WhatsAppPaymentsState:
+        await lock.acquire()
+        return self
+
+    async def leave(self: WhatsAppPaymentsState, *_exc: object) -> None:
+        lock.release()
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(WhatsAppPaymentsState, "__aenter__", enter)
+    monkeypatch.setattr(WhatsAppPaymentsState, "__aexit__", leave)
+
+
+async def test_two_guardar_at_once_save_one(fake, monkeypatch) -> None:
+    _locked(monkeypatch)
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name("Zelle")
+    state.set_f_instructions("Al correo")
+    state.step = 4
+    await asyncio.gather(
+        _drain(WhatsAppPaymentsState.save_flow.fn(state)),
+        _drain(WhatsAppPaymentsState.save_flow.fn(state)),
+    )
+    assert fake.calls.count("create") == 1 and len(fake.methods) == 1
+    assert state.saving is False
+
+
+async def test_a_refusal_leaves_it_ready_to_be_saved_once_corrected(fake, monkeypatch) -> None:
+    _locked(monkeypatch)
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name("mpago.la/abc")
+    state.set_f_instructions("Al correo")
+    state.step = 4
+    events = str(await _drain(WhatsAppPaymentsState.save_flow.fn(state)))
+    assert state.step == 1 and state.saving is False and "q-pay-name" in events
+    state.set_f_name("Zelle")
+    state.step = 4
+    await _drain(WhatsAppPaymentsState.save_flow.fn(state))
+    assert [m["name"] for m in fake.methods] == ["Zelle"] and state.saving is False
