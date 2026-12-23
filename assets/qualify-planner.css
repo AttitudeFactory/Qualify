@@ -429,7 +429,7 @@
 .q-tl-card:hover { box-shadow: inset 0 1px 0 var(--q-card-hi), 0 10px 26px -16px var(--kind), var(--q-elev-island); }
 @container (max-width: 34rem) {
   .q-tl::before { display: none; }
-  .q-tl-item { grid-template-columns: 1fr; gap: 0.4rem; }
+  .q-tl-item { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
   .q-tl-when { flex-direction: row !important; align-items: baseline !important; gap: 0.5rem !important; }
   .q-tl-node { display: none; }
   .q-tl-card { flex-direction: column; }
@@ -926,13 +926,12 @@
   /* «Nueva publicación» foot: what is chosen on top, then Cancelar | Atrás · Continuar. */
   .q-assign-foot { flex-wrap: wrap; row-gap: 0.6rem; }
   .q-assign-foot-status { order: -1; flex: 1 0 100% !important; }
-  /* m-25397511: the buttons wrap and the main one takes the whole line. Two classes: the
-     component's own flex-shrink: 0 must lose. */
-  .q-assign-foot .q-assign-foot-nav {
-    flex: 1 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end;
-  }
+  /* m-25397511: the nav's buttons join «Cancelar» in the foot's own wrapping row; the main
+     one grows and, when it does not fit, goes whole to the next line. A hidden nav stays
+     hidden (its `display: none` is !important). */
+  .q-assign-foot .q-assign-foot-nav { display: contents; }
   .q-assign-foot .rt-Button { padding-inline: 0.85rem; min-height: var(--q-tap); }
-  .q-assign-foot .q-cta { flex: 1 0 100%; }
+  .q-assign-foot .q-cta { flex: 1 0 auto; }
   /* Event panel foot: the two actions stacked, full width — easy to tap. */
   .q-panel-actions { grid-template-columns: 1fr; }
   /* Draft review: the sticky save bar and the decision cards breathe less. */
