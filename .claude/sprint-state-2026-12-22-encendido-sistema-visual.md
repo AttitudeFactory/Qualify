@@ -636,3 +636,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:56 · Pantallas: UX SÍ, sin nada obligatorio.** Se aplican cuatro mejoras en `a62755bde89d61696`; después, confirmación corta de código, mirada en el navegador y PR. **Antes de encender el estilo, probar:** aviso en «Tu semana» con una publicación programada, y «Crear historias» con un menú largo.
 
 **16:58 · m-25397746 `33d1fe06`** construido (26 archivos); revisión de código con Opus en `a85517667c72fb9d1`. Después: navegador (uso normal de esas pantallas, sin cambios visibles) y PR.
+
+**17:02 · Pantallas `9720ba53`**: cuatro mejoras de UX y prueba permanente con base de datos. Confirmación corta de código en `a935b06ac26f2d24a` (sonnet); última mirada en el navegador después de las horas, con los dos casos que nadie ha visto (programada en «Tu semana» y varias historias).
