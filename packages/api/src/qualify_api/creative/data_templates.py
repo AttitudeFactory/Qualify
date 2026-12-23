@@ -356,13 +356,17 @@ class Dish:
 
 
 def menu_pages(
-    dishes: Sequence[Dish], capacity: int, *, long_names: bool = False
+    dishes: Sequence[Dish],
+    capacity: int,
+    *,
+    long_names: bool = False,
+    titled: bool | None = None,
 ) -> tuple[tuple[Row, ...], ...]:
     """The dishes in their order, in pages of about `capacity` lines. A section that goes on
     repeats its title, and a title is never left without a dish. «Otros» alone needs none.
     A dish counts as one line; with `long_names`, for a page that did not fit, a long one
-    counts as two."""
-    titled = len({dish.category for dish in dishes}) > 1
+    counts as two. `titled` says so for a part of a longer menu."""
+    titled = _titled(dishes) if titled is None else titled
     pages: list[list[tuple[str, list[str]]]] = [[]]
     used = 0
     for dish in dishes:
@@ -381,6 +385,41 @@ def menu_pages(
         page[-1][1].append(dish.line)
         used += need
     return tuple(tuple(Row(title, tuple(lines)) for title, lines in page) for page in pages if page)
+
+
+#: A last page with fewer dishes than this looks forgotten.
+_LAST_PAGE_LEAST = 3
+
+
+def evened_pages(
+    dishes: Sequence[Dish],
+    pages: Sequence[Sequence[Row]],
+    capacity: int,
+    *,
+    long_names: bool = False,
+) -> tuple[tuple[Row, ...], ...] | None:
+    """`pages` with the dishes shared evenly among as many, when the last one holds only one
+    or two. `None` where there is nothing to share or an even page would not be a page."""
+    if len(pages) < 2 or sum(len(row.lines) for row in pages[-1]) >= _LAST_PAGE_LEAST:
+        return None
+    share, over = divmod(len(dishes), len(pages))
+    evened: list[tuple[Row, ...]] = []
+    start = 0
+    for n in range(len(pages)):
+        end = start + share + (n < over)
+        # one page of them, or it does not fit
+        whole = menu_pages(
+            dishes[start:end], capacity, long_names=long_names, titled=_titled(dishes)
+        )
+        if len(whole) != 1:
+            return None
+        evened.append(whole[0])
+        start = end
+    return tuple(evened)
+
+
+def _titled(dishes: Sequence[Dish]) -> bool:
+    return len({dish.category for dish in dishes}) > 1
 
 
 def menu_blocks(dishes: Sequence[Dish]) -> list[dict[str, str]]:
