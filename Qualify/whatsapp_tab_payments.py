@@ -539,10 +539,11 @@ def _footer() -> rx.Component:
     )
     return rx.vstack(
         # step 1's problems are the name's: they show under the name field, but the long one
-        # goes here, where a phone always has it in view
+        # goes here, where a phone always has it in view, with the id the field names
         rx.cond(
-            (P.f_error != "") & ((P.step != 1) | (P.f_error == _UNPRINTABLE)),
-            callout(P.f_error, "warn"),
+            (P.step == 1) & (P.f_error == _UNPRINTABLE),
+            callout(P.f_error, "warn", id="q-pay-name-error", role="alert"),
+            rx.cond((P.f_error != "") & (P.step != 1), callout(P.f_error, "warn")),
         ),
         rx.hstack(
             rx.cond((P.step > 1) & ~(P.editing & (P.step == STEPS)), back),

@@ -802,3 +802,17 @@ def test_a_saved_name_does_not_hold_step_one(fake) -> None:
     state.set_f_name("Nequi 300 123 4568")
     state.next_step()
     assert state.step == 1 and state.f_error == PaymentNameUnprintable.message
+
+
+def test_the_refusal_in_the_callout_keeps_the_id_the_name_field_names() -> None:
+    footer = str(whatsapp_tab_payments._footer())
+    field = str(whatsapp_tab_payments._step_name())
+    assert "q-pay-name-count q-pay-name-error" in field
+    # one element in each place, under conditions that exclude each other
+    assert footer.count('id:"q-pay-name-error"') == 1
+    assert field.count('id:"q-pay-name-error"') == 1
+    # the field's own text is drawn for every message but that one, the callout only for it
+    refusal = json.dumps(PaymentNameUnprintable.message)[1:-1]
+    own = field.split('id:"q-pay-name-error"')[0].rsplit("pyAnd(", 1)[1]
+    assert own.startswith("!(") and refusal in own
+    assert refusal in footer.split('id:"q-pay-name-error"')[0]
