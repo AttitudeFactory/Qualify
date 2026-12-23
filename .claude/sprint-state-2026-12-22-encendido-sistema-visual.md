@@ -477,3 +477,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:30 · PR 1076 con CI en verde**; solo le falta el resultado del navegador (`a9244efe25626b40e`, casos 7 y 8). m-25397510/11: UX sí, sin must; mirada corta de código en `a935b06ac26f2d24a`; texto del PR listo salvo `@@NAVEGADOR@@`.
 
 **12:32 · PR 1077 abierto** (`8f2a0936`, m-25397510 y m-25397511): código sí (`a935b06ac26f2d24a`), UX sí. Falta CI y las medidas del navegador (`a9244efe25626b40e`), que se anotan en el PR antes de fusionar. Orden de fusión: 1076 y luego 1077.
+
+**12:38 · Navegador:** PR 1077 PASA (1, 4 y 12 publicaciones; 320, 360, 375 y 1280 px). PR 1076 NO: una indicación sobre la foto tapa el límite; corrige `a854e8631fe6e6fbb` en `fix/m-25042550-frases-perdidas`; luego mirada de código (`a21cb2ccb993c4e21`), CI y repetir los casos 2, 5 y 6. Primero se fusiona 1077.
