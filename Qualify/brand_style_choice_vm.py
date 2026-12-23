@@ -42,7 +42,6 @@ STYLE_PARAM: Final = "estilo"
 CATALOG_WIDTH: Final = 1080
 
 # --- what the page is showing (`Screen.kind`) ------------------------------------------------
-OWN: Final = "own"
 NO_LOGO: Final = "no_logo"
 NO_PHOTO: Final = "no_photo"
 #: nothing is missing and no round was ever asked for
@@ -54,6 +53,9 @@ FAILED_LOGO: Final = "failed_logo"
 FAILED_PHOTO: Final = "failed_photo"
 #: trying again does not help: somebody has to look
 PAUSED: Final = "paused"
+#: The states before anything was asked for: a brand whose style was loaded (`Screen.own`) is
+#: asked first whether it wants options at all (m-25389267).
+NOTHING_ASKED: Final = frozenset({NO_LOGO, NO_PHOTO, START})
 #: The states whose button asks for a round.
 CAN_ASK: Final = frozenset({FAILED, FAILED_LOGO})
 #: The states that ask for the photo of a product, step by step.
@@ -115,8 +117,12 @@ WAIT_SLOW_TEXT: Final = "Está tardando más de lo normal. Puedes salir y volver
 REFRESH: Final = "Actualizar"
 ELSEWHERE: Final = "Seguir con otra cosa"
 READY_ANNOUNCED: Final = "Tus opciones de estilo están listas."
+#: The same away from the page, to a brand with a loaded style: nothing else there names them.
+OWN_READY: Final = f"{READY_ANNOUNCED} Míralas en Tu marca."
 
 IN_USE: Final = "En uso"
+#: Over the newest ones, when there are others below.
+NEWEST_TITLE: Final = "Las más nuevas"
 LIKED_TITLE: Final = "Las que te gustaron"
 LIKE: Final = "Me gusta"
 LIKE_FAILED: Final = "No pudimos guardar tu «Me gusta». Inténtalo de nuevo."
@@ -126,6 +132,12 @@ MORE_LABEL: Final = "Preparar otras opciones"
 NONE_LEFT_TEXT: Final = (
     "Ya viste todas las opciones. Elige la que más se acerque: puedes cambiarla cuando quieras."
 )
+#: m-25389264: the same with the earlier ones in `EARLIER_TITLE`.
+NONE_LEFT_EARLIER: Final = (
+    "Ya no quedan opciones por preparar. Puedes elegir cualquiera, también de las anteriores, y "
+    "cambiarla cuando quieras."
+)
+EARLIER_TITLE: Final = "Ver las anteriores"
 HELP_TEXT: Final = "No pudimos preparar más opciones por ahora. Escríbenos y lo revisamos contigo."
 HELP: Final = "Pedir ayuda"
 #: What the help drawer opens with, in the owner's words.
@@ -209,7 +221,18 @@ PHOTO_IS_VIDEO: Final = "Eso es un video. Elige una foto."
 PHOTO_NOT_SENT: Final = "No pudimos subir tu foto. Revisa tu conexión e inténtalo de nuevo."
 
 OWN_TITLE: Final = "Tu marca ya tiene su estilo"
-OWN_TEXT: Final = "Tus imágenes nuevas salen con él. No tienes que hacer nada."
+OWN_TEXT: Final = (
+    "Tus imágenes nuevas salen con él. Si quieres comparar, te preparamos cuatro opciones más. "
+    "El tuyo sigue en uso hasta que elijas otra."
+)
+OWN_NOTE: Final = "Tardan unos dos minutos y no usan tus creaciones."
+OWN_LOGO_TEXT: Final = "Sube tu logo y te preparamos otras opciones."
+#: While they are prepared, and when it failed.
+OWN_KEPT: Final = "Tu estilo de ahora sigue en uso."
+#: Above the options, when the one in use is not among those on view.
+IN_USE_ELSEWHERE: Final = "Tu estilo de ahora sigue en uso hasta que elijas otra."
+#: Inicio says nothing of them to a brand that has a style.
+OWN_WAIT_DETAIL: Final = f"Tarda unos dos minutos. Puedes salir: las encuentras aquí. {OWN_KEPT}"
 GO_TO_BRAND: Final = "Ir a Tu marca"
 
 PREVIOUS: Final = "Anterior"
@@ -235,7 +258,7 @@ ASK_TITLE: Final = "¿Preparamos otras opciones?"
 ASK_NO_FAVORITE: Final = "Todavía no marcaste ninguna. Si alguna te gusta, márcala antes."
 ASK_BODY: Final = (
     "Tardan unos dos minutos y no usan tus creaciones. Las que marcaste con «Me gusta» se "
-    "quedan aquí; las demás dejan de verse."
+    "quedan aquí; las demás las guardamos aparte."
 )
 ASK: Final = "Preparar otras"
 
@@ -394,7 +417,11 @@ class Screen:
     #: the newest round, then the ones the owner marked in earlier rounds
     options: list[OptionRow] = field(default_factory=list)
     liked: list[OptionRow] = field(default_factory=list)
+    #: the rest of the earlier rounds, once no more can be asked for (m-25389264)
+    earlier: list[OptionRow] = field(default_factory=list)
     active_id: str = ""
+    #: the style in use is one that was loaded, not an option of any round
+    own: bool = False
     #: when the round being prepared was asked for (epoch seconds; 0: none)
     preparing_since: float = 0.0
     #: how many of the newest round are not there («Esta vez te mostramos 3…»)
@@ -464,10 +491,13 @@ def screen(
     *,
     active_id: str = "",
     missing: tuple[str, ...] = (),
+    places: Mapping[str, bool] | None = None,
     link: Callable[[str], str],
 ) -> Screen:
-    """What the page shows of a brand without a style of its own. `missing` counts only while
-    there is nothing else to show; `link` gives a drawing its address."""
+    """What the page shows of a brand's rounds. `missing` counts only while
+    there is nothing else to show; `link` gives a drawing its address.
+    `places`: the options already on view -> whether they are among the marked ones; with the
+    earlier ones on view too, each stays where the owner saw it."""
     since = options.preparing.created_at.timestamp() if options.preparing else 0.0
     seen = str(options.newest or "")
     failure = _failure(options.failed.problem) if options.failed else ""
@@ -491,17 +521,28 @@ def screen(
 
     newest = options.proposals[0].round_id
     last = [p for p in options.proposals if p.round_id == newest]
-    liked = [p for p in options.proposals if p.round_id != newest and p.favorite]
-    total = len(last) + len(liked)
-    rows = [
-        _row(p, number, total, active_id=active_id, link=link)
-        for number, p in enumerate([*last, *liked], 1)
-    ]
     footer = "" if since else PAUSED if stopped else MORE if options.rounds_left else NONE_LEFT
+    over = footer in (PAUSED, NONE_LEFT)
+    where = (places or {}) if over else {}
+    liked: list[StyleProposal] = []
+    earlier: list[StyleProposal] = []
+    for one in options.proposals:
+        if one.round_id != newest:
+            marked = where.get(str(one.version_id), one.favorite)
+            (liked if marked else earlier).append(one)
+
+    def rows(shown: list[StyleProposal]) -> list[OptionRow]:
+        return [
+            _row(p, number, len(shown), active_id=active_id, link=link)
+            for number, p in enumerate(shown, 1)
+        ]
+
+    first = rows([*last, *liked])
     return Screen(
         OPTIONS,
-        options=rows[: len(last)],
-        liked=rows[len(last) :],
+        options=first[: len(last)],
+        liked=first[len(last) :],
+        earlier=rows(earlier) if over else [],
         active_id=active_id,
         preparing_since=since,
         count_note=count_note(len(last)),
