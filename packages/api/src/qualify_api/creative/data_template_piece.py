@@ -45,17 +45,13 @@ from qualify_creative.render.brand_still import (
     compose_brand_still,
 )
 from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
-from qualify_creative.render.layer_compose import (
-    LayerComposeRequest,
-    LayerRefused,
-    compose_layer,
-)
 from qualify_creative.schemas import BrandKit, CopyPayload
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
 from sqlalchemy import select, text
 
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
+from qualify_api.business_info.hours import piece_hours_text
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative import fsm as draft_fsm
 from qualify_api.creative import models as orm
@@ -64,11 +60,11 @@ from qualify_api.creative.brand_service import BrandKitService
 from qualify_api.creative.brand_style import StyleVersion, active_style
 from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.data_templates import Template, Unavailable
-from qualify_api.creative.image_pipeline.compose_run import compose_brand
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_document
 from qualify_api.creative.layer_store import add_template_layer
 from qualify_api.creative.media import LayerWrite
+from qualify_api.tenancy.locale import read_business_locale
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +83,17 @@ _SHAPES = {
 class TemplatePiece:
     draft_id: UUID
     created: bool  # False: this click already had its piece (nothing drawn nor written)
+
+
+@dataclass(frozen=True)
+class _Data:
+    """What one template prints, as saved."""
+
+    template: Template
+    blocks: list[dict[str, str]]  # `info_blocks`: what the old-data notice compares
+    hashed: Mapping[str, str]
+    address: str = ""
+    rows: tuple[templates.HoursRow, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -132,27 +139,22 @@ def make_template(
     if existing is not None:
         return TemplatePiece(existing, created=False)
 
-    info = BusinessInfoService(PostgresBusinessInfoRepository()).get(
-        tenant_id=tenant_id, brand_id=brand_id
-    )
-    # only the saved one: no number's address, nothing guessed
-    if not templates.readable(_plain(info.address or "")):
-        return Unavailable("no_address")
+    style = active_style(tenant_id=tenant_id, brand_id=brand_id)
+    if style is None:  # offered only with the brand's style: nothing is drawn nor stored
+        return Unavailable("no_style")
+    data = _data(tenant_id, brand_id, template)
+    if data is None:
+        return Unavailable("no_address" if template is Template.LOCATION else "no_hours")
     # from the click alone: a repeated or crashed call draws into the same place
     draft_id = uuid5(_NAMESPACE, f"draft|{key}")
     kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
-    style = active_style(tenant_id=tenant_id, brand_id=brand_id)
     try:
-        if style is None:
-            drawn = _draw_info_card(
-                tenant_id, brand_id, draft_id, info.address, fmt, kit, gate, render
-            )
-        else:
-            drawn = _draw_styled(
-                tenant_id, brand_id, draft_id, info.address, fmt, style, kit, gate, render
-            )
+        drawn = _draw_styled(tenant_id, brand_id, draft_id, data, fmt, style, kit, gate, render)
     except _Refused as refusal:
-        return Unavailable(refusal.code)
+        code = refusal.code
+        if template is Template.HOURS:  # those words are the address's
+            code = {"too_long": "hours_too_long", "missing_characters": "not_drawn"}.get(code, code)
+        return Unavailable(code)
 
     # the render's job id is a digest of everything drawn: one drawing, one key
     digest = hashlib.sha256(str(drawn.drawing["job_id"]).encode()).hexdigest()[:16]
@@ -166,7 +168,7 @@ def make_template(
         "data_template": {
             "template": template.value,
             "recipes_version": templates.RECIPES_VERSION,
-            "data_sha256": templates.data_sha256(template, {"address": info.address}),
+            "data_sha256": templates.data_sha256(template, data.hashed),
             "sources": {"brand_business_info": str(brand_id)},
         },
     }
@@ -182,6 +184,30 @@ def make_template(
         params=params,
         layer=drawn.layer,
     )
+
+
+def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | None:
+    """Only what the business saved: no number's address, nothing guessed. `None`: not set."""
+    info = BusinessInfoService(PostgresBusinessInfoRepository()).get(
+        tenant_id=tenant_id, brand_id=brand_id
+    )
+    if template is Template.LOCATION:
+        if not templates.readable(_plain(info.address or "")):
+            return None
+        return _Data(
+            template,
+            templates.info_blocks(info.address),
+            {"address": info.address},
+            address=info.address,
+        )
+    if not info.shifts:
+        return None
+    locale = read_business_locale(tenant_id)
+    uy = locale is not None and locale.country == "UY"  # the clock the app shows them on
+    text_ = piece_hours_text(info.shifts, twenty_four_hour=uy) or ""
+    rows = templates.hours_rows(info.shifts, twenty_four_hour=uy)
+    hashed = {"hours": text_, "rows": repr(rows)}
+    return _Data(template, templates.hours_blocks(text_), hashed, rows=rows)
 
 
 def _read(gate: ObjectGate, tenant_id: UUID, key: str) -> bytes:
@@ -231,9 +257,9 @@ def _content_type(data: bytes) -> str:
 def _attempt[T](call: Callable[[], T]) -> T:
     try:
         return call()
-    except (BrandStillRefused, LayerRefused) as exc:
+    except BrandStillRefused as exc:
         logger.warning("template refused by the render: %s", exc)
-        raise _Refused("too_long" if isinstance(exc, LayerRefused) else "not_drawn") from exc
+        raise _Refused("not_drawn") from exc
     except RenderServiceError as exc:
         logger.warning("template not drawn: %s", type(exc).__name__)
         raise _Refused("not_drawn") from exc
@@ -243,16 +269,17 @@ def _draw_styled(
     tenant_id: UUID,
     brand_id: UUID,
     draft_id: UUID,
-    address: str,
+    data: _Data,
     fmt: str,
     style: StyleVersion,
     kit: BrandKit | None,
     gate: ObjectGate,
     render: RemotionRenderClient,
 ) -> _Drawn:
-    template = Template.LOCATION
+    template = data.template
     brand_look = drawable_document(style)
-    document = templates.styled_document(brand_look, template, fmt)
+    address = _plain(data.address)
+    document = templates.styled_document(brand_look, template, fmt, rows=data.rows)
     files: dict[str, tuple[str, str, bytes]] = {}  # asset id -> (role, store key, bytes)
     for asset, key in DbStyleContext().files(tenant_id, brand_id, asset_ids(document)).items():
         files[asset] = ("style", key, _read(gate, tenant_id, key))
@@ -281,14 +308,20 @@ def _draw_styled(
         )
 
     def attempt(
-        fit: templates.Fit,
+        fit: templates.Fit, tied: bool = True
     ) -> tuple[tuple[ComposedBrandStill, dict[str, Any]], str | None, bool]:
-        look = templates.styled_document(brand_look, template, fmt, fit)
-        content = templates.location_content(
-            _plain(address), logo_ref, fit.name, glued=fit.glued, tied=fit.tied
-        )
+        look = templates.styled_document(brand_look, template, fmt, fit, data.rows)
+        if template is Template.HOURS:
+            content = templates.hours_content(data.rows, logo_ref, fit.name, tied=tied)
+        else:
+            content = templates.location_content(
+                address, logo_ref, fit.name, glued=fit.glued, tied=fit.tied
+            )
         still = draw(look, content)
-        if templates.NO_BREAK_DASH in still.report.get("missing_characters", ()):
+        evened = templates.even_columns(look, still.piece_report, fmt)
+        if evened:
+            look, still = evened, draw(evened, content)
+        if data.address and templates.NO_BREAK_DASH in still.report.get("missing_characters", ()):
             # a face without that dash: the plain one, rather than no publication
             printed = content[template.value]
             printed["address"] = printed["address"].replace(templates.NO_BREAK_DASH, "-")
@@ -296,14 +329,17 @@ def _draw_styled(
         if still.report.get("missing_characters"):
             # the name's signs cost only the name
             return (still, content), "missing_characters", bool(fit.name)
-        problem = templates.layout_problem(still.piece_report, fmt)
+        problem = templates.layout_problem(still.piece_report, fmt, look["recipes"][template.value])
         return (still, content), problem, templates.name_wraps(still.piece_report)
 
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
-    fit, (still, content), problem = templates.fit_drawing(
-        name, attempt, lambda fit: templates.ties(_plain(address), fit)
-    )
+    if template is Template.HOURS:
+        fit, (still, content), problem = templates.fit_hours(name, attempt, data.rows)
+    else:
+        fit, (still, content), problem = templates.fit_drawing(
+            name, attempt, lambda fit: templates.ties(address, fit)
+        )
     if problem:
         logger.warning("template drawing refused: %s", problem)
         raise _Refused(problem)
@@ -319,7 +355,7 @@ def _draw_styled(
         "content": content,
         "title_size": fit.title_size,
         "files": {asset: {"key": key, "role": role} for asset, (role, key, _) in files.items()},
-        "info_blocks": templates.info_blocks(address),
+        "info_blocks": data.blocks,
     }
     layer = LayerWrite(
         spec=spec,
@@ -336,60 +372,6 @@ def _draw_styled(
         to_meta_jpeg(still.png),
         layer,
         {"provider": "remotion", "template": "brand_still", "job_id": still.job_id},
-    )
-
-
-def _draw_info_card(
-    tenant_id: UUID,
-    brand_id: UUID,
-    draft_id: UUID,
-    address: str,
-    fmt: str,
-    kit: BrandKit | None,
-    gate: ObjectGate,
-    render: RemotionRenderClient,
-) -> _Drawn:
-    if not templates.plain_characters(address):
-        raise _Refused("missing_characters")
-    try:
-        spec = templates.info_card_spec(address, fmt)
-    except ValueError as exc:  # pydantic's too: the value does not fit the layout
-        raise _Refused("too_long") from exc
-    layer = LayerWrite(
-        spec=spec.model_dump(mode="json"),
-        spec_sha256=spec.spec_sha256(),
-        layout_id=spec.layout_id.value,
-        layout_version=spec.layout_version,
-        model_id="",  # no model: `add_template_layer` stores none
-        prompt_version="",
-    )
-    name = DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id)
-    logo = _logo(gate, tenant_id, kit)
-    request = LayerComposeRequest(
-        tenant_id=str(tenant_id),
-        draft_id=str(draft_id),
-        version_id=f"{draft_id}/r1",
-        layer_id=layer.spec_sha256,
-        position=0,
-        spec=layer.spec,
-        # a business with no kit yet: the render's own palette and faces
-        brand=compose_brand(kit, name) if kit else {"name": name, "palette": [], "fonts": {}},
-        logo_key=logo[0] if logo else None,
-        spec_digest=layer.spec_sha256,
-    )
-
-    def read_media(key: str) -> bytes:
-        if logo is None or key != logo[0]:
-            raise KeyError("compose read an unexpected key")
-        return logo[1]
-
-    still = _attempt(
-        lambda: compose_layer(render, request, read_media=read_media, renew_failed=True)
-    )
-    return _Drawn(
-        to_meta_jpeg(still.png),
-        layer,
-        {"provider": "remotion", "template": "layer_still", "job_id": still.job_id},
     )
 
 

@@ -3,7 +3,7 @@ model. Pure: which templates there are, their fixed words and what each one puts
 `data_template_piece` reads, draws and stores.
 
 A template's recipes are the system's (`data_recipes.v1.json`, one per format) and take the
-colours, faces and components of the brand's style; without a style it is today's `info_card`.
+colours, faces and components of the brand's style: without a style there is no template.
 Nothing is written that is not saved: no «cerca de», no map, no city, no ticker phrases.
 """
 
@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cache
@@ -20,14 +20,9 @@ from importlib import resources
 from typing import Any
 
 from qualify_creative.brand_system.render_gate import PieceReport
-from qualify_creative.layer_spec import (
-    LAYOUT_VERSION,
-    SPEC_VERSION,
-    InfoKind,
-    LayerSpec,
-    LayoutId,
-    catalog,
-)
+from qualify_creative.layer_spec import InfoKind, catalog
+
+from qualify_api.business_info.hours import Shift, clock_text, days_text, hours_groups
 
 #: `piece_layers.pipeline_version` and `content_drafts.pipeline_version` of these pieces.
 PIPELINE_VERSION = "data-template-v1"
@@ -39,19 +34,25 @@ FORMATS = ("4:5", "9:16")
 
 class Template(StrEnum):
     LOCATION = "location"
+    HOURS = "hours"
 
 
-TITLES = {Template.LOCATION: "Dónde estamos"}
+TITLES = {Template.LOCATION: "Dónde estamos", Template.HOURS: "Nuestro horario"}
 
 #: Why a template cannot be made, in the owner's words (`qualify-copy-es`).
 REFUSALS = {
     "off": "Las plantillas todavía no están disponibles.",
+    "no_style": "Elige el estilo de tu marca en «Tu marca» para crear esta publicación.",
     "no_address": "Agrega tu dirección en «Datos de tu negocio» para crear esta publicación.",
     "too_long": "Tu dirección es muy larga para este diseño. Escríbela más corta en «Datos de "
     "tu negocio» y vuelve a crearla.",
     "missing_characters": "Tu dirección tiene un símbolo que tu tipo de letra no puede "
     "mostrar. Quítalo en «Datos de tu negocio» y vuelve a crearla.",
     "not_drawn": "No pudimos crear la publicación. Inténtalo de nuevo.",
+    # a week of many different shifts, in a wide face: nothing to shorten but the week itself
+    "hours_too_long": "Tu horario tiene tantos turnos distintos que no cabe en una sola "
+    "publicación con la letra de tu marca.",
+    "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
 }
 
 #: The least air between the logo and the title, px: what 4:5 leaves between their boxes.
@@ -59,9 +60,6 @@ LOGO_GAP = 54
 #: What a story keeps free for Instagram's own buttons, px of 1920.
 _STORY_SAFE = (270, 1536)
 _CANVAS = {"4:5": (1080, 1350), "9:16": (1080, 1920)}
-#: Beyond Latin-1, the signs every text face draws. Without a style the render does not report
-#: what a face lacks, so only these are let through.
-_PLAIN_SIGNS = frozenset("\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u2022\u20ac")
 #: Words of an address that never part from the number or letter that follows them.
 _PAIRED = frozenset(
     "apartamento apto av avenida bloque bodega calle carrera casa cl cra diagonal etapa int "
@@ -109,31 +107,142 @@ def readable(address: str) -> bool:
     return any(c.isalnum() for c in address)
 
 
-def plain_characters(address: str) -> bool:
-    return all(
-        0x20 <= ord(c) <= 0x7E or 0xA0 <= ord(c) <= 0xFF or c in _PLAIN_SIGNS for c in address
-    )
-
-
 Area = tuple[float, float, float, float]  # x, y, w, h in px of the canvas
 
 
-def _box(fmt: str, kind: str) -> Area:
-    """The box of one block of the recipe: the pin's (the render does not measure it), or the
-    one holding the item of that type."""
+#: Above this many lines the hours go in two columns, and above that many in one of them, in
+#: the dense recipe: smaller logo and title, so a week of broken days still fits one piece.
+_ONE_COLUMN_LINES = 7
+_COLUMN_LINES = 12
+#: A closed day, as the owner's own screen says it (`business_info_vm`).
+CLOSED = "Cerrado"
+
+
+@dataclass(frozen=True)
+class HoursRow:
+    days: str  # «Lunes a viernes»
+    hours: tuple[str, ...]  # one range each, or «Cerrado»
+
+
+def _held(text: str) -> str:
+    """«lunes a viernes» and «y sábado» never part, so no line ends on one short word."""
+    return text.replace(" a ", f"{_NBSP}a{_NBSP}").replace(" y ", f" y{_NBSP}")
+
+
+def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tuple[HoursRow, ...]:
+    """The saved week: the days with the same hours together, then the closed ones (the days
+    the owner left unmarked, which the screen told them count as closed). No hours, no rows."""
+    groups = hours_groups(shifts)
+    rows = []
+    for group in groups:
+        ranges = []
+        for opens, closes in group.ranges:
+            if opens == closes:  # 00:00 to 00:00, the only equal pair that is saved
+                ranges.append("24 horas" if len(group.days) == 7 else "Todo el día")
+                continue
+            start, end = (
+                clock_text(t, twenty_four_hour=twenty_four_hour).replace(" ", _NBSP)
+                for t in (opens, closes)
+            )
+            ranges.append(f"{start}{_NBSP}a{_NBSP}{end}")
+        rows.append(HoursRow(_capital(days_text(group.days)), tuple(ranges)))
+    closed = [d for d in range(1, 8) if not any(d in g.days for g in groups)]
+    if rows and closed:
+        rows.append(HoursRow(_capital(days_text(closed)), (CLOSED,)))
+    return tuple(rows)
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _lines(rows: Sequence[HoursRow]) -> int:
+    return sum(1 + len(row.hours) for row in rows)
+
+
+def columns(rows: Sequence[HoursRow]) -> tuple[tuple[HoursRow, ...], ...]:
+    """One column, or the two whose longer one is the shortest, in the same order."""
+    if _lines(rows) <= _ONE_COLUMN_LINES or len(rows) < 2:
+        return (tuple(rows),)
+    at = min(range(1, len(rows)), key=lambda n: (max(_lines(rows[:n]), _lines(rows[n:])), -n))
+    return (tuple(rows[:at]), tuple(rows[at:]))
+
+
+def _recipe(
+    template: Template, fmt: str, rows: Sequence[HoursRow], dense: bool = False
+) -> dict[str, Any]:
+    """The system recipe of this data, at its own sizes: for the hours, a column's pair of
+    items (days, hours) once per group of days."""
+    name = template.value
+    split = columns(rows) if template is Template.HOURS else ()
+    if len(split) == 2:
+        dense = dense or max(_lines(column) for column in split) > _COLUMN_LINES
+        name = "hours_dense" if dense else "hours_columns"
+    recipe = json.loads(json.dumps(_recipes()[name][fmt]))
+    if not split:
+        return recipe
+    stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
+    n = 0
+    for block, column in zip(stacks, split, strict=True):
+        days, hours = block["items"]
+        block["items"] = []
+        for row in column:
+            first = {"space_before": 0} if not block["items"] else {}
+            block["items"].append({**days, "slot": f"hours.days{n}", **first})
+            block["items"].append({**hours, "slot": f"hours.time{n}"})
+            n += 1
+    return recipe
+
+
+def fit_hours[Drawn](
+    name: str,
+    draw: Callable[[Fit, bool], tuple[Drawn, str | None, bool]],
+    rows: Sequence[HoursRow],
+) -> tuple[Fit, Drawn, str | None]:
+    """`fit_drawing` for the hours, giving up only what would otherwise refuse the piece:
+    first the no-break spaces, then, in two columns, the airy recipe for the dense one."""
+    split = columns(rows)
+    airy = len(split) == 2 and max(map(_lines, split)) <= _COLUMN_LINES
+    for dense in (False, True) if airy else (False,):
+        for tied in (True, False):
+            fit, drawn, problem = fit_drawing(
+                name,
+                lambda fit: draw(fit, tied),
+                start=Fit(glued=False, dense=dense),  # hours have no commas to hold
+                sizes=_HOURS_SIZES,
+            )
+            if not problem:
+                return fit, drawn, None
+    return fit, drawn, problem
+
+
+def hours_content(
+    rows: Sequence[HoursRow], logo: str | None, name: str = "", *, tied: bool = True
+) -> dict[str, Any]:
+    """The slot data of «Horarios». `tied` holds «7 a. m.», each range and «lunes a viernes»
+    on one line."""
+    content: dict[str, Any] = {"brand": {"logo": logo}} if logo else {}
+    week: dict[str, str] = {
+        "title": TITLES[Template.HOURS],
+        **({"place": name} if name else {}),
+    }
+    for n, row in enumerate(row for column in columns(rows) for row in column):
+        days, hours = _held(row.days), "\n".join(row.hours)
+        if not tied:
+            days, hours = (x.replace(_NBSP, " ") for x in (days, hours))
+        week[f"days{n}"], week[f"time{n}"] = f"**{days}**", hours
+    content[Template.HOURS.value] = week
+    return content
+
+
+def _blocks_with(recipe: Mapping[str, Any], item: str) -> list[dict[str, Any]]:
+    return [b for b in recipe["blocks"] if any(i["type"] == item for i in b.get("items", ()))]
+
+
+def _area(fmt: str, block: Mapping[str, Any]) -> Area:
     width, height = _CANVAS[fmt]
-    blocks = _recipes()[Template.LOCATION.value][fmt]["blocks"]
-    [x, y, w, h] = next(
-        b["box"]
-        for b in blocks
-        if b["type"] == kind or any(i["type"] == kind for i in b.get("items", ()))
-    )
+    x, y, w, h = block["box"]
     return (x * width, y * height, w * width, h * height)
-
-
-def _base_size(fmt: str) -> int:
-    blocks = _recipes()[Template.LOCATION.value][fmt]["blocks"]
-    return next(i["size"] for b in blocks for i in b.get("items", ()) if i["type"] == "body")
 
 
 def _overlap(a: Area, b: Area) -> bool:
@@ -143,24 +252,73 @@ def _overlap(a: Area, b: Area) -> bool:
     )
 
 
-def layout_problem(report: PieceReport, fmt: str) -> str | None:
+def _by_column(
+    texts: Sequence[Any], fmt: str, recipe: Mapping[str, Any]
+) -> tuple[list[Area], list[list[Any]]]:
+    """The boxes of the datum's stacks, and the datum's measured texts in each."""
+    rooms = [_area(fmt, block) for block in _blocks_with(recipe, "body")]
+    held: list[list[Any]] = [[] for _ in rooms]
+    for text in texts:
+        if text.item == "body":
+            middle = text.box[0] + text.box[2] / 2
+            column = min(
+                range(len(rooms)), key=lambda n: abs(rooms[n][0] + rooms[n][2] / 2 - middle)
+            )
+            held[column].append(text)
+    return rooms, held
+
+
+def even_columns(
+    document: Mapping[str, Any], report: PieceReport, fmt: str
+) -> dict[str, Any] | None:
+    """The same drawing with both columns at the size of the smaller one: each stack grows on
+    its own, and one week reads at one size. `None` when there is nothing to even out."""
+    [(name, recipe)] = document["recipes"].items()
+    if report.layout is None:
+        return None
+    _, held = _by_column(report.layout.texts, fmt, recipe)
+    least = [min(t.px for t in column) for column in held if column]
+    if len(least) < 2 or max(least) - min(least) <= 1:
+        return None
+    recipe = json.loads(json.dumps(recipe))
+    items = [i for b in _blocks_with(recipe, "body") for i in b["items"]]
+    label = items[0]  # the days, the smallest text of a column
+    if "grow_to" not in label or label["grow_to"] <= label["size"]:
+        return None
+    share = min(1.0, max(0.0, (min(least) - label["size"]) / (label["grow_to"] - label["size"])))
+    for item in items:
+        top = item.pop("grow_to", item["size"])
+        item["size"] += int((max(top, item["size"]) - item["size"]) * share)
+    return {**document, "recipes": {name: recipe}}
+
+
+def layout_problem(
+    report: PieceReport, fmt: str, recipe: Mapping[str, Any] | None = None
+) -> str | None:
     """Why this drawing is not shown, from what the render measured. `too_long` and
-    `too_wide` are the address's doing (under its recipe's size, or past its box);
-    `not_drawn` is anything else: a title that does not fit, something on top of something."""
+    `too_wide` are the datum's doing (under its recipe's size, or past its box);
+    `not_drawn` is anything else: a title that does not fit, something on top of something.
+    `recipe` is the one drawn, `None` for «Ubicación»'s."""
     layout = report.layout
     if layout is None:
         return "not_drawn"
     width, height = _CANVAS[fmt]
-    room = _box(fmt, "body")
-    body = next((t for t in layout.texts if t.item == "body"), None)
-    if body and body.box[2] > room[2] + 1:
-        return "too_wide"
+    recipe = recipe or _recipes()[Template.LOCATION.value][fmt]
+    least = min(
+        i["size"] for b in _blocks_with(recipe, "body") for i in b["items"] if i["type"] == "body"
+    )
+    rooms, held = _by_column(layout.texts, fmt, recipe)
+    datum = [t for column in held for t in column]
+    for room, column in zip(rooms, held, strict=True):
+        if any(t.box[2] > room[2] + 1 for t in column):
+            return "too_wide"
     shrunk = report.smallest_text_scale < 0.999  # no text goes under its recipe's size
-    if body and (
-        body.cut > 0
-        or body.px < _base_size(fmt) - 0.5
-        or (shrunk and body.box[3] >= 0.92 * room[3])
-    ):
+    full = any(
+        max(t.box[1] + t.box[3] for t in column) - min(t.box[1] for t in column) >= 0.92 * room[3]
+        for column, room in zip(held, rooms, strict=True)
+        if column
+    )
+    if any(t.cut > 0 or t.px < least - 0.5 for t in datum) or (shrunk and full):
         return "too_long"
     if shrunk:
         return "not_drawn"
@@ -171,15 +329,18 @@ def layout_problem(report: PieceReport, fmt: str) -> str | None:
     titles = [t.box[1] for t in layout.texts if t.item == "headline"]
     if layout.logo and titles and min(titles) - (layout.logo[1] + layout.logo[3]) < LOGO_GAP:
         return "not_drawn"
-    areas: list[Area] = [t.box for t in layout.texts]
-    areas += [layout.logo] if layout.logo else []
+    areas: list[tuple[str, Area]] = [(t.item, t.box) for t in layout.texts]
+    areas += [("logo", layout.logo)] if layout.logo else []
     if fmt == "9:16":
         top, bottom = _STORY_SAFE
-        if any(y < top or y + h > bottom for _, y, _, h in areas):
+        if any(y < top or y + h > bottom for _, (_, y, _, h) in areas):
             return "not_drawn"
-    areas.append(_box(fmt, "icon_feature"))
-    if any(_overlap(a, b) for n, a in enumerate(areas) for b in areas[n + 1 :]):
-        return "not_drawn"
+    areas += [("icon", _area(fmt, b)) for b in recipe["blocks"] if b["type"] == "icon_feature"]
+    for n, (kind, a) in enumerate(areas):
+        for other, b in areas[n + 1 :]:
+            # the datum's own lines are the render's to space
+            if not kind == other == "body" and _overlap(a, b):
+                return "not_drawn"
     return None
 
 
@@ -222,6 +383,8 @@ class Fit:
     glued: bool = True
     #: hold «N° 12» and «15 - 20» too (`no_break`)
     tied: bool = True
+    #: two columns of hours in the dense recipe, however few lines they are
+    dense: bool = False
 
 
 #: Tried in order; the last one is the least a title is read at.
@@ -230,40 +393,60 @@ TITLE_SIZES = (100, 90, 80, 72, 64)
 GROW_SIZES = (100, 90, 80, 70, 1)
 #: Past this many characters an address breaks wherever it balances best.
 _SHORT = 40
+#: The hours' ceilings, finer at the low end: their long lines seldom reach the address's.
+_HOURS_SIZES = (100, 90, 80, 70, 60, 52, 46, 40, 1)
 
 
 def fit_drawing[Drawn](
     name: str,
     draw: Callable[[Fit], tuple[Drawn, str | None, bool]],
     differs: Callable[[Fit], bool] = lambda _: False,
+    *,
+    start: Fit = Fit(),
+    sizes: tuple[int, ...] = GROW_SIZES,
 ) -> tuple[Fit, Drawn, str | None]:
     """Draw until nothing is wrong or there is nothing left to give. `draw` answers the
     drawing, its `layout_problem` and whether the name wrapped; `differs`, whether `tied`
     changes the text. Where it does, a size that fails is tried again without it before any
-    other change, so it never costs a piece nor a letter size."""
-    fit = Fit(name=name)
+    other change, so it never costs a piece. It can cost one step of letter size, always
+    above the recipe's own."""
+    fit = replace(start, name=name)
+    probed = False
     while True:
         drawn, problem, wrapped = draw(fit)
         if wrapped and fit.name:
-            fit = Fit()
-        elif problem and problem != "missing_characters" and fit.tied and differs(fit):
+            fit = start
+            continue
+        if problem and problem != "missing_characters" and fit.tied and differs(fit):
             fit = replace(fit, tied=False)
-        elif problem == "too_wide" and fit.grow_to != GROW_SIZES[-1]:
-            fit = replace(fit, grow_to=GROW_SIZES[GROW_SIZES.index(fit.grow_to) + 1], tied=True)
+            continue
+        if problem == "too_wide" and not probed:
+            # one look at the loosest and smallest: if not even that, no size in between
+            probed = True
+            least = replace(start, grow_to=sizes[-1], glued=False, tied=False)
+            last, at_least, _ = draw(least)
+            if at_least in ("too_long", "too_wide"):
+                return least, last, "too_long"
+        if problem == "too_wide" and fit.grow_to != sizes[-1]:
+            fit = replace(fit, grow_to=sizes[sizes.index(fit.grow_to) + 1], tied=True)
         elif problem == "too_wide" and fit.glued:
-            fit = replace(fit, grow_to=GROW_SIZES[0], glued=False, tied=True)
+            fit = replace(fit, grow_to=sizes[0], glued=False, tied=True)
         elif problem == "not_drawn" and fit.title_size != TITLE_SIZES[-1]:
             fit = replace(
                 fit, title_size=TITLE_SIZES[TITLE_SIZES.index(fit.title_size) + 1], tied=True
             )
         elif problem in ("too_long", "not_drawn", "too_wide") and fit.name:
-            fit = Fit()
+            fit = start
         else:
             return fit, drawn, "too_long" if problem == "too_wide" else problem
 
 
 def styled_document(
-    style_document: Mapping[str, Any], template: Template, fmt: str, fit: Fit = Fit()
+    style_document: Mapping[str, Any],
+    template: Template,
+    fmt: str,
+    fit: Fit = Fit(),
+    rows: Sequence[HoursRow] = (),
 ) -> dict[str, Any]:
     """The brand's drawable document with the template's recipe as its only one: the style
     keeps its look, and nothing of its own recipes or fixed phrases reaches the piece.
@@ -273,12 +456,12 @@ def styled_document(
     lets the address grow and the drawing be measured."""
     rules = dict(style_document.get("legibility") or {})
     rules.update(contain_logo=True, balance_title=True, min_text_px=rules.get("min_text_px") or 30)
-    recipe = json.loads(json.dumps(_recipes()[template.value][fmt]))
+    recipe = _recipe(template, fmt, rows, fit.dense)
     for item in (i for block in recipe["blocks"] for i in block.get("items", ())):
         if item["type"] == "headline":
             item["size"] = fit.title_size
-        if "grow_to" in item:
-            item["grow_to"] = fit.grow_to
+        if "grow_to" in item:  # each keeps its own ceiling
+            item["grow_to"] = min(item["grow_to"], fit.grow_to)
     return {**style_document, "legibility": rules, "recipes": {template.value: recipe}}
 
 
@@ -308,19 +491,10 @@ def info_blocks(address: str) -> list[dict[str, str]]:
     return [{"kind": InfoKind.LOCATION.value, "label": label, "value": address}]
 
 
-def info_card_spec(address: str, fmt: str) -> LayerSpec:
-    """«Ubicación» for a business with no style. Raises `ValueError` when the address does
-    not fit the layout: it is never cut. No title: the block's own label says what it is."""
-    return LayerSpec.model_validate(
-        {
-            "spec_version": SPEC_VERSION,
-            "layout_id": LayoutId.INFO_CARD,
-            "layout_version": LAYOUT_VERSION,
-            "format": fmt,
-            "container_color": "surface",
-            "info_blocks": info_blocks(address),
-        }
-    )
+def hours_blocks(hours: str) -> list[dict[str, str]]:
+    """The same for the hours, in the words `load_business_facts` compares them by."""
+    label = catalog()["info_blocks"][InfoKind.HOURS.value]["label"]
+    return [{"kind": InfoKind.HOURS.value, "label": label, "value": hours}]
 
 
 def data_sha256(template: Template, data: Mapping[str, str]) -> str:

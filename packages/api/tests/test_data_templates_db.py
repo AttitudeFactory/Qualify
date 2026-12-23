@@ -1,9 +1,10 @@
-"""m-25042561: making «Ubicación» on the real schema, with a fake render and bucket."""
+"""m-25042561: making a data template on the real schema, with a fake render and bucket."""
 
 from __future__ import annotations
 
 import io
 from collections.abc import Iterator
+from datetime import time
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -16,12 +17,13 @@ from qualify_shared.objects.memory import MemoryObjectStore
 from sqlalchemy import select, text
 
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
+from qualify_api.business_info.hours import Shift
 from qualify_api.business_info.stale import StaleCounts, StalePieces, stale_pieces
 from qualify_api.creative import data_template_piece as making
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative import models as orm
 from qualify_api.creative.data_template_piece import TemplatePiece, make_template
-from qualify_api.creative.data_templates import Template, Unavailable
+from qualify_api.creative.data_templates import REFUSALS, Template, Unavailable
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.service import TemplatePieceLocked
 
@@ -55,13 +57,8 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[object]]:
         report = SimpleNamespace(smallest_text_scale=1.0, layout=None)
         return _Still(png=_png(), job_id="job-1", report={}, piece_report=report)
 
-    def plain(_client: object, request: object, **_: object) -> _Still:
-        requests.append(request)
-        return _Still(png=_png(), job_id="job-2")
-
     monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
     monkeypatch.setattr(making, "compose_brand_still", styled)
-    monkeypatch.setattr(making, "compose_layer", plain)
     monkeypatch.setattr(making, "check_render", lambda *_, **__: [])
     monkeypatch.setattr(templates, "layout_problem", lambda *_: None)
     monkeypatch.setattr(templates, "name_wraps", lambda *_: False)
@@ -74,6 +71,21 @@ def _address(w: Business, address: str) -> None:
     )
 
 
+def _hours(w: Business, opens: int = 8) -> None:
+    BusinessInfoService(PostgresBusinessInfoRepository()).save_hours(
+        tenant_id=w.tenant,
+        brand_id=w.brand,
+        shifts=[Shift(day, time(opens), time(18)) for day in range(1, 6)],
+        user_id=w.user,
+    )
+
+
+def _styled(w: Business) -> UUID:
+    version = _version(w)
+    _use(w, version)
+    return version
+
+
 def _make(
     w: Business,
     store: MemoryObjectStore,
@@ -81,12 +93,13 @@ def _make(
     brand: UUID | None = None,
     fmt: str = "4:5",
     key: UUID | None = None,
+    template: Template = Template.LOCATION,
 ) -> TemplatePiece | Unavailable:
     return make_template(
         tenant_id=w.tenant,
         brand_id=brand or w.brand,
         user_id=w.user,
-        template=Template.LOCATION,
+        template=template,
         fmt=fmt,
         request_key=key or uuid4(),
         gate=ObjectGate(store),
@@ -112,17 +125,31 @@ def test_without_a_saved_address_there_is_no_piece_and_another_s_is_never_read(
     drawn,
 ) -> None:
     a, b, store = world["a"], world["b"], MemoryObjectStore()
+    _styled(a)
+    _styled(b)
     assert _make(a, store) == Unavailable("no_address")
     _address(a, ADDRESS)
-    assert _make(b, store, brand=a.brand) == Unavailable("no_address")
+    assert _make(b, store, brand=a.brand) == Unavailable("no_style")  # nothing of a's
     assert not drawn and not store.objects and _count(b, "content_drafts") == 0
 
 
-def test_without_a_style_it_waits_for_approval_once_and_costs_nothing(world, drawn) -> None:  # noqa: F811
+@pytest.mark.parametrize("template", list(Template))
+def test_without_a_style_nothing_is_drawn_or_stored(world, drawn, template: Template) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _address(w, ADDRESS)
+    _hours(w)
+    assert _make(w, store, template=template) == Unavailable("no_style")
+    assert REFUSALS["no_style"].startswith("Elige el estilo de tu marca")
+    assert not drawn and not store.objects and _count(w, "content_drafts") == 0
+
+
+def test_it_waits_for_approval_once_and_costs_nothing(world, drawn) -> None:  # noqa: F811
     w, store, key = world["a"], MemoryObjectStore(), uuid4()
     _address(w, ADDRESS)
+    _styled(w)
     made = _make(w, store, key=key)
     assert isinstance(made, TemplatePiece) and made.created
+    _use(w, _version(w))  # a later style does not redraw what is already made
     assert _make(w, store, key=key) == TemplatePiece(made.draft_id, created=False)
     assert len(drawn) == 1 and len(store.objects) == 1
     other = _make(w, store, fmt="9:16", key=key)
@@ -141,32 +168,23 @@ def test_without_a_style_it_waits_for_approval_once_and_costs_nothing(world, dra
     assert _count(w, "creation_charges") == 0 and _count(w, "consumption_ledger") == 0
 
 
-@pytest.mark.parametrize(
-    ("address", "code"), [("|| --", "no_address"), ("Calle \u2192 5", "missing_characters")]
-)
-def test_an_address_that_cannot_be_printed_is_refused(
-    world,  # noqa: F811
-    drawn,
-    address: str,
-    code: str,
-) -> None:
+@pytest.mark.parametrize("address", ["|| --", "   "])
+def test_an_address_that_says_nothing_is_refused(world, drawn, address: str) -> None:  # noqa: F811
     w, store = world["a"], MemoryObjectStore()
     _address(w, address)
-    assert _make(w, store) == Unavailable(code)
+    _styled(w)
+    assert _make(w, store) == Unavailable("no_address")
     assert not drawn and not store.objects and _count(w, "content_drafts") == 0
 
 
-@pytest.mark.parametrize("styled", [False, True])
 def test_a_call_that_crashed_before_the_row_leaves_no_second_file(
     world,  # noqa: F811
     drawn,
     monkeypatch,
-    styled: bool,
 ) -> None:
     w, store, key = world["a"], MemoryObjectStore(), uuid4()
     _address(w, ADDRESS)
-    if styled:
-        _use(w, _version(w))
+    _styled(w)
     write = making._write_piece
 
     def crash(**_: object) -> TemplatePiece:
@@ -179,13 +197,6 @@ def test_a_call_that_crashed_before_the_row_leaves_no_second_file(
     made = _make(w, store, key=key)
     assert isinstance(made, TemplatePiece) and made.created
     assert list(store.objects) == store.puts and len(store.puts) == 1
-
-
-def test_an_address_the_card_cannot_hold_is_refused_not_cut(world, drawn) -> None:  # noqa: F811
-    w, store = world["a"], MemoryObjectStore()
-    _address(w, "Carrera " + "larga " * 12)
-    assert _make(w, store) == Unavailable("too_long")
-    assert not drawn and not store.objects and _count(w, "content_drafts") == 0
 
 
 def test_a_render_that_fails_the_gate_writes_nothing(world, drawn, monkeypatch) -> None:  # noqa: F811
@@ -259,6 +270,7 @@ def test_with_a_style_the_layer_pins_it_and_the_old_address_is_noticed(world, dr
 def test_it_is_approved_like_any_piece_and_never_regenerated(world, drawn) -> None:  # noqa: F811
     w, store = world["a"], MemoryObjectStore()
     _address(w, ADDRESS)
+    _styled(w)
     made = _make(w, store)
     assert isinstance(made, TemplatePiece)
     service = _service(Composer(), MemoryStore())
@@ -289,3 +301,46 @@ def test_it_is_approved_like_any_piece_and_never_regenerated(world, drawn) -> No
         user_id=w.user,
     )
     assert approved.status == APPROVED
+
+
+def test_the_hours_are_printed_as_saved_and_their_change_is_noticed(world, drawn) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    assert _make(w, store, template=Template.HOURS) == Unavailable("no_hours")
+    assert not drawn and not store.objects
+    _hours(w)
+    made = _make(w, store, template=Template.HOURS)
+    assert isinstance(made, TemplatePiece) and made.created
+    [request] = drawn
+    printed = {k: v.replace("\u00a0", " ").strip("*") for k, v in request.content["hours"].items()}
+    assert printed["title"] == "Nuestro horario" and printed["place"]
+    assert printed["days0"] == "Lunes a viernes" and printed["time0"] == "8 a. m. a 6 p. m."
+    assert printed["days1"] == "Sábado y domingo" and printed["time1"] == "Cerrado"
+    with tenant_session(w.tenant) as session:
+        draft = session.get(orm.ContentDraft, made.draft_id)
+        assert (draft.title, draft.pipeline_version) == ("Nuestro horario", "data-template-v1")
+
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    _hours(w, opens=9)
+    assert stale_pieces(w.tenant, w.brand) == StalePieces(hours=StaleCounts(pending=1))
+
+
+def test_the_spaces_that_hold_a_time_are_given_up_before_refusing(
+    world,  # noqa: F811
+    drawn,
+    monkeypatch,
+) -> None:
+    w, store = world["a"], MemoryObjectStore()
+    _hours(w)
+    _styled(w)
+
+    def held_is_too_wide(*_: object) -> str | None:
+        return "too_wide" if "\u00a0" in drawn[-1].content["hours"]["time0"] else None
+
+    monkeypatch.setattr(templates, "layout_problem", held_is_too_wide)
+    made = _make(w, store, template=Template.HOURS)
+    assert isinstance(made, TemplatePiece)
+    [layer] = _layers(w, made.draft_id)
+    assert layer.spec["content"]["hours"]["time0"] == "8 a. m. a 6 p. m."
+    monkeypatch.setattr(templates, "layout_problem", lambda *_: "too_long")
+    assert _make(w, store, template=Template.HOURS) == Unavailable("hours_too_long")
