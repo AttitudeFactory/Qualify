@@ -25,6 +25,7 @@ from .ui import (
     drawer,
     dropzone,
     empty_state,
+    fold,
     form_field,
     loading_spinner,
     media_thumb,
@@ -164,10 +165,10 @@ def _option(row: rx.Var) -> rx.Component:
     )
 
 
-def _grid(rows: rx.Var, label: str) -> rx.Component:
-    # a real list; `card_grid` lays the options out, two columns on a phone
+def _grid(rows: rx.Var, label: str | rx.Var[str]) -> rx.Component:
+    # a real list; `card_grid` lays the options out, two columns on a phone, folded too
     return rx.el.ul(
-        card_grid(rx.foreach(rows, _option), min_col="9rem", display="grid"),
+        card_grid(rx.foreach(rows, _option), min_col="min(9rem, 45%)", display="grid"),
         list_style="none",
         padding="0",
         margin="0",
@@ -228,7 +229,11 @@ def _footer() -> rx.Component:
         (
             vm.NONE_LEFT,
             rx.vstack(
-                rx.text(vm.NONE_LEFT_TEXT, size="2", color=T.TEXT_STRONG),
+                rx.text(
+                    rx.cond(S.has_earlier, vm.NONE_LEFT_EARLIER, vm.NONE_LEFT_TEXT),
+                    size="2",
+                    color=T.TEXT_STRONG,
+                ),
                 _help(vm.HELP_NONE_LEFT),
                 spacing="3",
                 align_items="start",
@@ -266,7 +271,13 @@ def _options() -> rx.Component:
         rx.cond(S.extra != "", _extra_failed()),
         rx.cond(S.count_note != "", rx.text(S.count_note, size="2", color=T.TEXT_STRONG)),
         _logo_changed(),
-        _grid(S.options, vm.TITLE),
+        rx.cond(S.in_use_elsewhere, callout(vm.IN_USE_ELSEWHERE, "info")),
+        rx.vstack(
+            rx.cond(S.has_more, rx.heading(vm.NEWEST_TITLE, size="3", as_="h2")),
+            _grid(S.options, rx.cond(S.has_more, vm.NEWEST_TITLE, vm.TITLE)),
+            spacing="3",
+            width="100%",
+        ),
         rx.cond(
             S.has_liked,
             rx.vstack(
@@ -276,6 +287,7 @@ def _options() -> rx.Component:
                 width="100%",
             ),
         ),
+        rx.cond(S.has_earlier, fold(S.earlier_title, _grid(S.earlier, vm.EARLIER_TITLE))),
         _footer(),
         spacing="5",
         width="100%",
@@ -429,7 +441,11 @@ def _ask_dialog() -> rx.Component:
 
 def _waiting() -> rx.Component:
     return rx.vstack(
-        progress_panel(vm.WAIT_TITLE, vm.WAIT_DETAIL, creep_seconds=120),
+        rx.cond(
+            S.own,
+            progress_panel(vm.WAIT_TITLE, vm.OWN_WAIT_DETAIL, creep_seconds=120),
+            progress_panel(vm.WAIT_TITLE, vm.WAIT_DETAIL, creep_seconds=120),
+        ),
         rx.cond(S.wait != "", callout(vm.WAIT_SLOW_TEXT, "info", icon="clock")),
         _logo_changed(vm.LOGO_CHANGED_PREPARING),
         rx.flex(
@@ -446,9 +462,26 @@ def _waiting() -> rx.Component:
 
 
 def _own() -> rx.Component:
+    """A brand whose style was loaded: options are prepared only if its owner wants them."""
     return empty_state(
-        "circle-check", vm.OWN_TITLE, vm.OWN_TEXT, _link(vm.GO_TO_BRAND, vm.BRAND_ROUTE)
+        "circle-check",
+        vm.OWN_TITLE,
+        rx.text.span(vm.OWN_TEXT, color=T.TEXT_STRONG),
+        rx.vstack(
+            _actions(
+                _button(vm.MORE_LABEL, S.want_options),
+                _link(vm.GO_TO_BRAND, vm.BRAND_ROUTE, soft=True),
+            ),
+            rx.text(vm.OWN_NOTE, size="2", color=T.TEXT_STRONG, text_align="center"),
+            spacing="3",
+            align="center",
+        ),
     )
+
+
+def _still(text: str) -> rx.Var[str]:
+    """What failed changed nothing: a brand with a loaded style goes on with it."""
+    return rx.cond(S.own, f"{text} {vm.OWN_KEPT}", text)
 
 
 def _done() -> rx.Component:
@@ -495,27 +528,40 @@ def _ask_button(label: str, *, soft: bool = False) -> rx.Component:
 
 
 def _content() -> rx.Component:
+    return rx.cond(S.inviting, _own(), _by_kind())
+
+
+def _by_kind() -> rx.Component:
     return rx.match(
         S.kind,
         (vm.OPTIONS, _options()),
         (vm.PREPARING, _waiting()),
-        (vm.OWN, _own()),
         (
             vm.FAILED,
-            empty_state("triangle-alert", vm.FAILED_TITLE, vm.FAILED_TEXT, _ask_button(vm.RETRY)),
+            empty_state(
+                "triangle-alert",
+                vm.FAILED_TITLE,
+                _still(vm.FAILED_TEXT),
+                _ask_button(vm.RETRY),
+            ),
         ),
         (
             vm.FAILED_LOGO,
             empty_state(
                 "triangle-alert",
                 vm.FAILED_TITLE,
-                vm.FAILED_LOGO_TEXT,
+                _still(vm.FAILED_LOGO_TEXT),
                 _actions(_link(vm.UPLOAD_LOGO, S.logo_href), _ask_button(vm.RETRY, soft=True)),
             ),
         ),
         (
             vm.PAUSED,
-            empty_state("life-buoy", vm.FAILED_TITLE, vm.NONE_HELP_TEXT, _help(vm.HELP_NONE_READY)),
+            empty_state(
+                "life-buoy",
+                vm.FAILED_TITLE,
+                _still(vm.NONE_HELP_TEXT),
+                _help(vm.HELP_NONE_READY),
+            ),
         ),
         rx.fragment(),
     )
@@ -717,6 +763,15 @@ def _check_body(
 
 def _pick_body() -> rx.Component:
     return rx.vstack(
+        rx.cond(
+            S.own,
+            rx.match(
+                S.kind,
+                (vm.NO_PHOTO, _line(vm.PHOTO_MISSING)),
+                (vm.FAILED_PHOTO, _line(vm.OWN_KEPT)),
+                rx.fragment(),
+            ),
+        ),
         _line(vm.PICK_TEXT),
         _step_note(rx.cond(S.photo_error != "", S.photo_error, S.photo_note)),
         dropzone(
@@ -868,7 +923,7 @@ def _steps() -> rx.Component:
         _step_note(S.notice, "error"),
         rx.match(
             S.photo_step,
-            (vm.STEP_LOGO, _line(vm.LOGO_TEXT)),
+            (vm.STEP_LOGO, _line(rx.cond(S.own, vm.OWN_LOGO_TEXT, vm.LOGO_TEXT))),
             (
                 vm.STEP_CHECK,
                 _check_body(
@@ -981,7 +1036,8 @@ def _page() -> rx.Component:
             _ask_dialog(),
             rx.cond(S.notice != "", callout(S.notice, "error")),
             rx.cond(
-                S.loading,
+                # a brand with a loaded style, from Tu marca: what is missing is still being read
+                S.loading | (S.inviting & ~S.needs_known & (S.load_error == "")),
                 skeleton_grid(4, lines=2, columns="2"),
                 rx.cond(
                     S.load_error != "",

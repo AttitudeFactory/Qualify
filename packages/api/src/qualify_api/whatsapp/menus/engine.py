@@ -111,9 +111,11 @@ from qualify_api.whatsapp.menus.phrases import (
     asks_for_payment,
     asks_for_person,
     is_address_field,
+    is_reference_number,
     note_text,
     picks_up,
     quantity,
+    says_paid,
 )
 from qualify_api.whatsapp.menus.schema import (
     BODY_MAX_LEN,
@@ -145,6 +147,7 @@ from qualify_api.whatsapp.menus.starter import (
     PICKUP_CONFIRMED_MESSAGE,
     composed_payment_text,
     find_gaps,
+    gives_payment_data,
     is_payment_answer,
 )
 
@@ -184,6 +187,9 @@ CTX_CATEGORIES_PAGE: Final = "products_categories_page"
 # m-24955648: the payment step.
 CTX_PAYMENT: Final = "payment"
 CTX_PAYMENT_HANDOFF: Final = "payment_handoff"
+#: m-25389784: a method's data went out with no order, so a receipt may follow. Dropped
+#: when a person gets the chat; the handler expires it.
+CTX_PAYMENT_INFO: Final = "payment_info"
 _PRODUCTS_VIEW_KEYS: Final = (CTX_PRODUCTS_PAGE, CTX_PRODUCTS_CATEGORY, CTX_CATEGORIES_PAGE)
 # The cart's lifecycle (Bianki, 2026-11-30): the last customer step that found a cart
 # (ISO instant, stamped by `touch_order`) and the notice about lines the live catalog
@@ -224,6 +230,10 @@ PERSON_REQUEST_MESSAGE: Final = "Te paso con una persona del equipo; en un momen
 PERSON_REQUEST_REASON: Final = "customer_request"
 #: Option ids that cancel the order wherever they sit (the starter's `cancelar`).
 _CANCEL_OPTION_IDS: Final = frozenset({"cancel", "cancelar", "cancelar_pedido", "cancel_order"})
+
+#: Inbound message types that can carry a payment proof (a photo or PDF of the receipt).
+#: A sticker is not one: nothing in it to review.
+PROOF_MEDIA_TYPES: Final = frozenset({"image", "document", "video", "audio"})
 
 _YES_WORDS: Final = frozenset({"si", "s", "yes", "y", "claro", "dale", "ok", "confirmo"})
 _NO_WORDS: Final = frozenset({"no", "n", "nop", "nope"})
@@ -1091,6 +1101,7 @@ def render_node(
         node: Node = definition.node(current)
         if isinstance(node, TextNode):
             body = node.body
+            offered: Sequence[PaymentOption] = ()
             if is_payment_answer(current, node):
                 # m-24955648 §6: the starter's «Formas de pago» reads the methods offered
                 # NOW; the owner's stored text only when there are none. Read lazily:
@@ -1100,7 +1111,11 @@ def render_node(
                     body = composed_payment_text(offered)
                 elif find_gaps(body):  # published while offered; none offered now
                     body = PAYMENT_ANSWER_UNSET
-            actions.append(SendText(_with_help(body, help_line)))
+            actions.append(
+                payment_info_question(offered, help_line)
+                if offered and node.offers_payment_data
+                else SendText(_with_help(body, help_line))
+            )
             help_line = None
             if node.next is None:
                 _clear_view(context)
@@ -1250,6 +1265,28 @@ CURRENCY_WORDS: Final[dict[str, str]] = {
     "USDT": "USDT",
 }
 MAX_PAYMENT_BUTTONS: Final = 3
+
+# A method's data with no order (m-25389784). Ids of their own: `pay:` answers the order's
+# payment step and `fpay:` a form order's question (`handler.FLOW_PAY_PREFIX`).
+PAYMENT_INFO_PREFIX: Final = "ipay:"
+PAYMENT_INFO_CLOSING: Final = (
+    "Si aún no sabes cuánto pagar, no pagues todavía: escribe *hablar con alguien*. Cuando "
+    "pagues, envíanos el comprobante o el número de referencia por aquí. Una persona del "
+    "equipo lo revisa."
+)
+#: With long instructions: `payments.MAX_INSTRUCTIONS_CHARS` + this fit in a caption.
+PAYMENT_INFO_SHORT_CLOSING: Final = (
+    "Si no sabes cuánto pagar, escribe *hablar con alguien*. Luego envíanos el comprobante por "
+    "aquí."
+)
+PAYMENT_INFO_ON_DELIVERY_CLOSING: Final = "Pagas al recibir tu pedido."
+#: Added to either closing only where typing «menú» really opens this menu.
+PAYMENT_INFO_ORDER_HINT: Final = " Para pedir, escribe *menú*."
+PAYMENT_INFO_GONE: Final = "Esa forma de pago ya no está disponible."
+PAYMENT_PROOF_REASON: Final = "payment_proof"
+PAYMENT_PROOF_MESSAGE: Final = (
+    "Gracias, lo recibimos. Una persona del equipo lo revisa y te responde por aquí."
+)
 MAX_CAPTION_LEN: Final = 1024
 
 
@@ -1265,6 +1302,7 @@ def payment_card_caption(
     order_currency: str | None = None,
     totals: dict[str, Decimal] | None = None,
     limit: int = MAX_CAPTION_LEN,
+    closing: str | None = None,
 ) -> str:
     """The card's text (spec §3): instructions, «Total: …» (when there is an order),
     «Te confirmamos el monto en …» when the method's currency is not the order's (never
@@ -1277,12 +1315,14 @@ def payment_card_caption(
     58.000 + USD 7») — the customer sees what they ordered, never a made-up sum — and
     the closing becomes «Antes de pagar, espera un momento: …» (UX review of m-25192036):
     one method cannot take two currencies at once, so a person tells the customer how
-    much to pay before they pay (nothing is converted)."""
+    much to pay before they pay (nothing is converted). `closing` replaces the default
+    ending of a card with no total."""
     if totals is None and total is not None:
         totals = {(order_currency or "").strip().upper(): total}
     tail: list[str] = []
     method_currency = (option.currency or "").strip().upper()
-    closing = PAYMENT_ON_DELIVERY_CLOSING if option.pay_on_delivery else PAYMENT_CLOSING
+    if closing is None:
+        closing = PAYMENT_ON_DELIVERY_CLOSING if option.pay_on_delivery else PAYMENT_CLOSING
     if totals:
         tail.append(PAYMENT_TOTAL_LINE.format(total=format_totals(totals)))
         if len(totals) > 1:
@@ -1307,11 +1347,12 @@ def payment_card(
     total: Decimal | None = None,
     order_currency: str | None = None,
     totals: dict[str, Decimal] | None = None,
+    closing: str | None = None,
 ) -> SendPaymentCard:
     return SendPaymentCard(
         method_id=option.id,
         caption=payment_card_caption(
-            option, total=total, order_currency=order_currency, totals=totals
+            option, total=total, order_currency=order_currency, totals=totals, closing=closing
         ),
         qr_media_key=option.qr_media_key,
         brand_id=option.brand_id,
@@ -1356,6 +1397,75 @@ def payment_question(
         body=body,
         button_label=PAYMENT_LIST_BUTTON,
         sections=(ListSectionOut(PAYMENT_SECTION_TITLE, tuple(rows)),),
+    )
+
+
+def payment_info_question(
+    options: Sequence[PaymentOption], help_line: str | None = None
+) -> SendButtons | SendList:
+    """«Formas de pago» with the methods to pick from (m-25389784)."""
+    body = _with_help(composed_payment_text(options, gives_data=True), help_line)
+    return payment_question(body, options, prefix=PAYMENT_INFO_PREFIX)
+
+
+def _payment_info_tap(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    inbound: Inbound,
+    catalog: Sequence[CatalogItem],
+    options: Sequence[PaymentOption],
+) -> RenderResult | None:
+    """m-25389784: a tap on «Formas de pago» sends that method's card, with no total. The
+    customer stays where they were, cart included; the order's own payment step is never
+    answered by it. `None` when it is not such a tap or this menu does not offer it."""
+    if not inbound.is_reply or not inbound.value.startswith(PAYMENT_INFO_PREFIX):
+        return None
+    if not gives_payment_data(definition):
+        return None
+    at_payment = state.node_id == PAYMENT_NODE_ID
+    if not options:
+        return None if at_payment else _person_handoff(definition, state, catalog)
+    picked = inbound.value.removeprefix(PAYMENT_INFO_PREFIX)
+    option = next((o for o in options if o.id == picked), None)
+    if option is not None:
+        closings = [PAYMENT_INFO_CLOSING, PAYMENT_INFO_SHORT_CLOSING]
+        if option.pay_on_delivery:
+            closings = [PAYMENT_INFO_ON_DELIVERY_CLOSING]
+        else:
+            # The handler, which has the clock, replaces `True` with the card's time.
+            state = replace(state, context={**state.context, CTX_PAYMENT_INFO: True})
+        if is_menu_entry(definition, Inbound.text("menú")):
+            closings.insert(0, closings[0] + PAYMENT_INFO_ORDER_HINT)
+        # The first that leaves the owner's instructions whole: an account number may end them.
+        room = MAX_CAPTION_LEN - len(option.instructions.strip()) - 2
+        closing = next((c for c in closings if len(c) <= room), closings[-1])
+        return RenderResult([payment_card(option, closing=closing)], state)
+    if at_payment:
+        return RenderResult([_payment_question(state, options, PAYMENT_HELP_LINE)], state)
+    if picked == PAYMENT_CHOICE_OTHER:
+        return _person_handoff(definition, state, catalog)
+    return RenderResult([payment_info_question(options, PAYMENT_INFO_GONE)], state)
+
+
+def _says_paid(state: ThreadMenuState, inbound: Inbound, *, number_alone: bool) -> bool:
+    """A typed receipt, only after a method's data was sent. `number_alone`: a message
+    that is just a number counts too."""
+    if CTX_PAYMENT_INFO not in state.context or inbound.kind != "text":
+        return False
+    return says_paid(inbound.value) or (number_alone and is_reference_number(inbound.value))
+
+
+def _proof_handoff(state: ThreadMenuState) -> RenderResult:
+    """A receipt or a reference after a method's data: a person reviews it. Nothing is
+    marked as paid. A cart not confirmed yet is kept; an order already confirmed is recorded
+    as it stands (at the address step, with no address: the person asks for it)."""
+    paused = replace(state, node_id=None, paused=True, attempts=0)
+    return RenderResult(
+        [
+            SendText(PAYMENT_PROOF_MESSAGE),
+            Handoff(PAYMENT_PROOF_REASON, _summary(paused, state.node_id or "")),
+        ],
+        paused,
     )
 
 
@@ -1764,21 +1874,42 @@ def _assisted(
     """m-25192040: a typed request for a person hands the chat to the team; a request for
     the payment data answers with the methods offered now (or hands over when none is).
     Where free text is the expected answer (an address, a note) only a short message
-    counts. `None` when the text is neither."""
+    counts. m-25389784: so does a tap on a «Formas de pago» method, and the receipt that
+    follows it. `None` when it is none of these."""
+    info = _payment_info_tap(definition, state, inbound, catalog, payment_methods)
+    if info is not None:
+        return info
+    if (
+        CTX_PAYMENT_INFO in state.context
+        and inbound.kind == "unsupported"
+        and inbound.value in PROOF_MEDIA_TYPES
+    ):
+        return _proof_handoff(state)
     if inbound.kind != "text":
         return None
     at_payment = state.node_id == PAYMENT_NODE_ID
     free = at_payment or _free_text_expected(definition, state.node_id)
     if asks_for_person(inbound.value, free_text_expected=free):
         return _person_handoff(definition, state, catalog)
-    if at_payment or not asks_for_payment(inbound.value, free_text_expected=free):
+    if at_payment:
+        return None
+    # Before the step takes the text as its answer. No address is just a number of four
+    # digits or more, but another question's answer (an ID card, a phone) may be.
+    node = definition.nodes.get(state.node_id) if state.node_id else None
+    at_address = isinstance(node, CollectNode) and is_address_field(node.field)
+    if _says_paid(state, inbound, number_alone=at_address):
+        return _proof_handoff(state)
+    if not asks_for_payment(inbound.value, free_text_expected=free):
         return None
     if not payment_methods:
         return _person_handoff(definition, state, catalog)
     # The answer only: the customer stays where they were (their buttons still work).
-    return RenderResult(
-        [SendText(composed_payment_text(payment_methods))], replace(state, attempts=0)
+    answer = (
+        payment_info_question(payment_methods)
+        if gives_payment_data(definition)
+        else SendText(composed_payment_text(payment_methods))
     )
+    return RenderResult([answer], replace(state, attempts=0))
 
 
 def _set_quantity(
@@ -2078,6 +2209,13 @@ def _step(
         elif assisted is not None:
             result = assisted
             hold = False  # a request for a person is never held for the payment step
+        elif (
+            state.node_id == PAYMENT_NODE_ID
+            and _says_paid(state, inbound, number_alone=True)
+            and _pick(inbound, _payment_choices(payment_methods)) is None
+        ):
+            result = _proof_handoff(state)
+            hold = False
         elif state.node_id == PAYMENT_NODE_ID:
             result = _at_payment(definition, state, inbound, catalog, payment_methods)
         else:
@@ -2087,6 +2225,11 @@ def _step(
                 local = _handle_at_node(definition, state, node, inbound, catalog)
             if local is None:
                 local = _stale_reply(definition, state, inbound, catalog)
+            # A question that refused the number («123456» as a phone) shows its own error.
+            number_alone = not isinstance(node, CollectNode)
+            if local is None and _says_paid(state, inbound, number_alone=number_alone):
+                local = _proof_handoff(state)
+                hold = False
             if local is None and node is not None:
                 local = _take_note(definition, state, inbound, catalog)
             if local is not None:
@@ -2113,6 +2256,10 @@ def _step(
         # A number counts as a quantity only right after the pick.
         context = copy.deepcopy(result.state.context)
         context.pop(CTX_LAST_ADDED, None)
+        result = replace(result, state=replace(result.state, context=context))
+    if result.state.paused and CTX_PAYMENT_INFO in result.state.context:
+        context = copy.deepcopy(result.state.context)
+        context.pop(CTX_PAYMENT_INFO)
         result = replace(result, state=replace(result.state, context=context))
     actions = list(result.actions)
     if expired:  # told once, before the answer (review of m-25192036)
@@ -2159,6 +2306,10 @@ __all__ = [
     "UNKNOWN_INPUT_REASON",
     "CTX_PAYMENT",
     "CTX_PAYMENT_HANDOFF",
+    "CTX_PAYMENT_INFO",
+    "PAYMENT_INFO_PREFIX",
+    "PAYMENT_PROOF_REASON",
+    "PROOF_MEDIA_TYPES",
     "PAYMENT_NODE_ID",
     "PAYMENT_OTHER_ID",
     "PAYMENT_ROW_PREFIX",

@@ -69,7 +69,11 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
 from qualify_api.conversations.repository import NOT_ONLY_UNSENT_SQL
-from qualify_api.inbox.awaiting import awaiting_reply_sql, expired_unanswered_sql
+from qualify_api.inbox.awaiting import (
+    awaiting_reply_sql,
+    expired_unanswered_sql,
+    payment_proof_sql,
+)
 from qualify_api.inbox.channels import (
     CHANNEL_INSTAGRAM_DM,
     CHANNEL_WHATSAPP,
@@ -217,6 +221,9 @@ class InboxRow:
     assigned_agent_id: UUID | None = None
     window_expired_unanswered: bool = False
     window_expired_at: datetime | None = None
+    #: m-25389784: the menu handed the chat over because the customer sent a payment
+    #: receipt with no order behind it, and no person has taken it since.
+    payment_proof: bool = False
 
     @property
     def cursor(self) -> InboxCursor:
@@ -377,6 +384,7 @@ SELECT t.id, t.channel, t.connection_id, t.status, t.last_message_at, t.last_inb
        END AS automation_paused,
        CASE WHEN t.channel = '{whatsapp}' THEN s.context->'_payment'->>'status'
        END AS payment_status,
+       {payment_proof} AS payment_proof,
        lm.text AS last_text, lm.direction AS last_direction, lm.kind AS last_kind,
        {awaiting} AS awaiting_reply,
        {expired} AS window_expired_unanswered
@@ -468,6 +476,7 @@ def _list_sql(filter: str, cursor: InboxCursor | None, *, account: bool = False)
         n_instant=_INSTANT.format(m="n"),
         m_instant=_INSTANT.format(m="m"),
         awaiting=awaiting,
+        payment_proof=payment_proof_sql("s"),
         expired=expired,
     )
 
@@ -513,6 +522,7 @@ def _row(r: Any, now: datetime) -> InboxRow:
         assigned_agent_id=r.assigned_agent_id,
         window_expired_unanswered=bool(r.window_expired_unanswered),
         window_expired_at=_window_expired_at(r),
+        payment_proof=bool(r.payment_proof),
     )
 
 

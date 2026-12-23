@@ -208,15 +208,16 @@ def _refuse_unsupported(family: ClipFamily) -> None:
             or "character_scenes" in laid
         ):
             raise ClipCopyRefused(CopyRefusal.CHARACTER_SCENES)
+    # what can never be copied, before what only has to be waited for
+    brief = family.clip.brief
+    if brief.kind is not ContentKind.CLIP or brief.media.clip_reference_mode != "local":
+        raise ClipCopyRefused(CopyRefusal.NOT_LOCAL_CLIP)
     for part in family.parts:
         block = draft_state(part.params)
         if block is not None and (
             block.get("status") != PART_FINAL or not block.get("part_final_key")
         ):
             raise ClipCopyRefused(CopyRefusal.PART_FINAL_NOT_READY)
-    brief = family.clip.brief
-    if brief.kind is not ContentKind.CLIP or brief.media.clip_reference_mode != "local":
-        raise ClipCopyRefused(CopyRefusal.NOT_LOCAL_CLIP)
 
 
 def _preview_of(clip: PieceSource) -> tuple[dict[str, Any], str]:

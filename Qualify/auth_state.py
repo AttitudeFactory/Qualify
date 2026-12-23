@@ -301,11 +301,13 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
     from .clip_made_edit_state import ClipMadeEditState
+    from .clip_parts_wait_state import ClipPartsWaitState
     from .clip_wait_state import ClipWaitState
     from .connections_state import ConnectionsState
     from .contact_sheet_panel import ContactSheetState
     from .conversations_pick_state import InstagramPickState
     from .conversations_state import ConversationsState
+    from .create_data_notice import CreateDataNoticeState
     from .create_gallery_state import CreateGalleryState
     from .creative_state import CreativeState
     from .creative_wizard_pages import BrandConnectState, BrandWizardState
@@ -400,6 +402,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         CreativeState,
         # m-25367033: the AI parts of a made Clip being trimmed on its detail
         ClipMadeEditState,
+        # m-25026640: a Clip waiting for its AI parts, on its detail
+        ClipPartsWaitState,
         # m-24921082 UI-7: the rows of a video by parts
         PartProgressState,
         # m-25026643 ED-09: the editor's video whose 480p copy failed (a tenant key)
@@ -475,6 +479,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # m-24955926 «Elegir para una publicación»: the media on screen and the choice
         CatalogChooseState,
         # m-24955928 «Crear» with Galería media: the chosen media and the request key
+        CreateDataNoticeState,
         CreateGalleryState,
         # m-24803289 «Variaciones»: the chosen catalog product, its presets and the
         # angles under review (with the brand id cached behind them)

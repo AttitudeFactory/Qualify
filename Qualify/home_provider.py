@@ -114,7 +114,8 @@ def load_home(tenant_id: UUID, *, brand_done: bool = True) -> HomeVM:
         brand_done=brand_done,
         brand_label=brand_label,
         style_options=_style_options(tenant_id),
-        invite=_invite(tenant_id),
+        # m-25389777: an unfinished brand has «Termina tu marca» first, and nothing above it
+        invite=_invite(tenant_id) if brand_done else None,
     )
 
 

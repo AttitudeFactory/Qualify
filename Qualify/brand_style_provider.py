@@ -18,8 +18,7 @@ OWN_SCHEMA = "ported_v0"
 
 
 def load_styles(tenant_id: UUID) -> tuple[dict[str, str], list[dict[str, str]]]:
-    """(the style in use, the previous ones) of the business's brand; ({}, []) with none.
-    `proposed` marks one the AI proposed: only then there are others to see (m-25042557)."""
+    """(the style in use, the previous ones) of the business's brand; ({}, []) with none."""
     brand_id = default_brand_id(tenant_id)
     if brand_id is None:
         return {}, []
@@ -27,15 +26,12 @@ def load_styles(tenant_id: UUID) -> tuple[dict[str, str], list[dict[str, str]]]:
     if not history:
         return {}, []
     zone = inbox_provider.tenant_zone(tenant_id)
-    current, previous = style_rows(history, zone, datetime.now(UTC).astimezone(zone).date())
-    active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
-    if active is not None and not is_own_style(active):
-        current = {**current, "proposed": "1"}
-    return current, previous
+    return style_rows(history, zone, datetime.now(UTC).astimezone(zone).date())
 
 
 def is_own_style(active: brand_style.ActiveStyle) -> bool:
-    """The brand's own style, loaded by hand: it is never offered another (m-25042557)."""
+    """The brand's own style, loaded by hand: others are prepared only when the owner asks for
+    them (m-25389267)."""
     return active.schema_version == OWN_SCHEMA
 
 

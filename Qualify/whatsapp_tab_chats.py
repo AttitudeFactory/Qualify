@@ -373,6 +373,10 @@ def _conversation_header() -> rx.Component:
         window=window_text(thread.window_line, thread.window_line_tone),
         pills=(
             state_pill(S.payment.label, S.payment.tone),
+            # «Pago por revisar» already says it (an order's receipt).
+            rx.cond(
+                S.payment.status == "review", rx.fragment(), state_pill(thread.proof_label, "warn")
+            ),
             state_pill(thread.mode_label, thread.mode_tone),
         ),
         is_closed=thread.is_closed,

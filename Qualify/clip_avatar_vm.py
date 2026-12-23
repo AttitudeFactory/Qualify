@@ -620,13 +620,18 @@ def wait_until_line(when: datetime | None) -> str:
     avatares.»"""
     if when is None:
         return ""
+    return (
+        f"Si no eliges antes del {day_time_text(when)}, no armamos "
+        "este video y no se cobran los avatares."
+    )
+
+
+def day_time_text(when: datetime) -> str:
+    """«sábado 28 de noviembre a las 3:40 p. m.» (`when` already in the business's zone)."""
     hour = when.hour % 12 or 12
     half = "a. m." if when.hour < 12 else "p. m."
     day = f"{_WEEKDAYS[when.weekday()]} {when.day} de {_MONTHS[when.month - 1]}"
-    return (
-        f"Si no eliges antes del {day} a las {hour}:{when.minute:02d} {half}, no armamos "
-        "este video y no se cobran los avatares."
-    )
+    return f"{day} a las {hour}:{when.minute:02d} {half}"
 
 
 def retry_cost(cap: int) -> str:
