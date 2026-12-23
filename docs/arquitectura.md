@@ -17,6 +17,8 @@
 
 ## 2. Vista de contenedores
 
+> **Estado a 2026-12-23: este diagrama es un objetivo, no lo construido.** No existen en el código Celery, las colas sobre Redis, LangGraph, ClickHouse, n8n ni la tabla `agent_runs`. Hoy corre un monolito en Python con un solo Postgres; el trabajo en segundo plano son procesos de línea de comandos que leen colas guardadas en Postgres, y Redis solo guarda datos efímeros. Las reglas vigentes para escribir código están en [`reglas-desarrollo.md`](reglas-desarrollo.md).
+
 ```mermaid
 graph TB
     subgraph Cliente
@@ -101,6 +103,8 @@ Marca perfil como "parcial" + reintento programado con backoff
 - Cada fuente escribe con `source` y `fetched_at` — el merge es por prioridad de fuente + frescura, nunca sobrescritura ciega.
 
 ### 3.3 Social Listening & Ingesta (workers + Postgres analítico) — *Fase 1, en curso*
+> **Estado a 2026-12-23: este pipeline no está construido.** No hay Celery Beat, ni schemas `ingestion`/`search`/`signals`, ni evento `trend.spike`; lo que sigue es el diseño.
+
 Implementado como el pipeline de ingesta descrito en [plan-ingesta-social.md](plan-ingesta-social.md):
 
 - **Descubrimiento:** scheduler (Celery Beat) monitorea cuentas/hashtags configurados.
@@ -128,6 +132,8 @@ Resuelve el punto ciego del ~70% de menciones sin texto. Cada filtro descarta ca
 > **Regla que se deriva y que aplica más allá de esta tabla:** una etapa de cascada no puede reclamar una tasa de descarte en documentación hasta que exista (a) el componente que la produce y (b) una medición sobre el golden set. Mientras falte cualquiera de las dos, la cifra va marcada como objetivo.
 
 ### 3.5 Orquestador Agentivo (LangGraph)
+> **Estado a 2026-12-23: no existe.** No hay LangGraph, ni grafos, ni `agent_runs`, ni otro registro de ejecuciones y pasos. El único bucle en el que un modelo elige herramientas es `select_hashtags` (`packages/api/src/qualify_api/hashtags/ai.py`), y no envía ni publica nada. «Workflows autónomos» no autoriza envíos sin aprobación humana: rige ADR 21(c). Traer un motor de agentes pide tabla de opciones y decisión del fundador.
+
 El "Bucle de Acción": convierte eventos en workflows autónomos.
 
 - **Grafo por workflow:** p. ej. *Prospección Autónoma*: `trend.spike` → buscar creadores del nicho → enriquecer (waterfall) → calificar (score fit/tracción) → encontrar email → redactar propuesta personalizada (LLM con contexto del media analizado) → insertar en etapa "Prospección" del CRM → (opcional) encolar outreach.
@@ -149,6 +155,8 @@ Principio "buy, don't build": el envío se delega a Instantly/HeyReach vía API;
 ---
 
 ## 4. Esquemas de datos (nivel entidad)
+
+> **Estado a 2026-12-23: estas listas son el diseño original, no el esquema real** (`agent_runs`, por ejemplo, no existe). El esquema real son las migraciones de `migrations/postgres/versions/`.
 
 ### PostgreSQL (transaccional)
 ```
@@ -223,6 +231,8 @@ CREATE INDEX ON crm.creator_centroids_text
 ---
 
 ## 5. Flujo end-to-end: del listening a la venta
+
+> **Estado a 2026-12-23: este flujo no está construido;** no existen el orquestador ni la cascada en ejecución (§2 y §3.5).
 
 ```mermaid
 sequenceDiagram

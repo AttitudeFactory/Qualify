@@ -3,7 +3,8 @@
 Mapa de los once roles de Qualify y sus skills compartidas en `.agents/skills/`.
 Los adaptadores nuevos de Codex viven en `.codex/agents/`; Claude conserva sus agentes
 y skills originales en `.claude/`.
-Documento vivo de organización interna, no de producto.
+Documento vivo de organización interna, no de producto. Las reglas comunes a personas y agentes están en
+[`reglas-desarrollo.md`](reglas-desarrollo.md).
 
 **Actualizado 2026-12-20**: `programador` y `lector` pasan a ser roles transversales (también en Codex), comprobación de arranque y regla «¿hay decisión de diseño?» para elegir agente y modelo. Antes, 2026-10-28: incorporación de instrucciones transversales entre proveedores.
 
