@@ -503,3 +503,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **13:20 · Tarjeta «Página web» construida** (`0aa962df`, `feat/m-25396352-tarjeta-pagina-web`, sobre la rama de Menú). Código en `a935b06ac26f2d24a`, dos textos en UX. Se fusiona solo junto con las pantallas de datos: antes prometería algo que no existe.
 
 **13:12 · Tarjeta «Página web»: código SÍ y UX SÍ** (`0aa962df`), con una condición: se fusiona solo con las pantallas de datos. Falta navegador. PR 1076 en `98173d00`: revisión en `a21cb2ccb993c4e21` y CI corriendo.
+
+**13:16 · PR 1076: código NO todavía** en `98173d00`: los dos puntos están bien, pero «Escribe: Hola y te enviamos el menú» se recortaba. Decidido: «Escribe/Pon» solo se quitan si nombran la imagen. Corrige `a854e8631fe6e6fbb`; luego `a21cb2ccb993c4e21` y CI.
