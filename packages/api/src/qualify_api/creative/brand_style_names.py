@@ -6,9 +6,10 @@ called by what the eye sees: its main colour and the character of its letters (�
 «Noche …» if it is dark (`neutral_names`). A proposal is never lost for its name.
 
 `only_looks` is the closed vocabulary of a name that states nothing whatever the check calls it.
-No word of it is also something a business sells or how it is made («crema», «menta», «caramelo»,
-«brasa», «naranja», «vino») nor a quality of it («fresco», «puro», «dulce»): a food business called
-«Caramelo rosado» would say more than a colour.
+No word of it is also something a business sells or how it is made («menta», «caramelo», «brasa»,
+«naranja», «vino») nor a quality of it («fresco», «puro», «dulce»): a food business called «Caramelo
+rosado» would say more than a colour. «Crema» is the exception: it is how anybody calls that colour,
+and «blanco» is not what the eye sees.
 """
 
 from __future__ import annotations
@@ -30,12 +31,12 @@ _LOOKS = frozenset(
     "rojo roja rojos rojas amarillo amarilla amarillos amarillas anaranjado anaranjada verde "
     "verdes turquesa turquesas celeste celestes azul azules morado morada morados moradas "
     "violeta violetas lila lilas rosado rosada rosados rosadas "
-    "rosa fucsia blanco blanca blancos blancas negro negra negros negras gris grises marron beige "
-    "claro clara claros claras oscuro oscura oscuros oscuras intenso intensa palido palida color "
-    "colores fondo rayos rayas lineas puntos lunares anillos ondas olas cuadros curvas confeti "
-    "franjas circulo circulos arco arcos marco marcos sol luna cielo noche amanecer atardecer luz "
-    "sombra letra letras redonda redondas redondo redondos gruesa gruesas fina finas mediodia "
-    "tarde burbuja burbujas neon fiesta alegre alegres suave suaves firme firmes elegante "
+    "rosa fucsia crema blanco blanca blancos blancas negro negra negros negras gris grises marron "
+    "beige claro clara claros claras oscuro oscura oscuros oscuras intenso intensa palido palida "
+    "color colores fondo rayos rayas lineas puntos lunares anillos ondas olas cuadros curvas "
+    "confeti franjas circulo circulos arco arcos marco marcos sol luna cielo noche amanecer "
+    "atardecer luz sombra letra letras redonda redondas redondo redondos gruesa gruesas fina finas "
+    "mediodia tarde burbuja burbujas neon fiesta alegre alegres suave suaves firme firmes elegante "
     "elegantes moderno moderna retro amable amables tranquilo tranquila sereno serena vivo viva "
     "brillante brillantes".split()
 )
@@ -108,6 +109,8 @@ def colour_name(value: str) -> str:
     red, green, blue = (int(value[i : i + 2], 16) / 255 for i in (1, 3, 5))
     hue, light, _ = colorsys.rgb_to_hls(red, green, blue)
     degrees, chroma = hue * 360, max(red, green, blue) - min(red, green, blue)
+    if light >= 0.86 and 20 <= degrees < 68 and 0.04 <= chroma < 0.25:
+        return "crema"
     if light >= 0.93:
         return "blanco"
     if light <= 0.1:
@@ -140,8 +143,8 @@ def _characters(raw: Mapping[str, Any]) -> Iterator[str]:
     telling = [name for name in names if name not in _NEUTRALS] or names
     letters = character(str((raw.get("typography") or {}).get("display", {}).get("family")))
     pattern = _PATTERNS.get((raw.get("background") or {}).get("variant", ""), "")
-    if full[0].endswith("oscuro"):
-        yield f"noche {_NIGHT.get(names[0], names[0])}"
+    if full[0].endswith(("oscuro", "negro")):
+        yield f"noche {_NIGHT.get(telling[0], telling[0])}"
     if names[0] in ("negro", "gris"):
         yield from (f"{names[0]} y {name}" for name in telling[:1])
     yield from (f"{name} {letters}" for name in telling[:1])

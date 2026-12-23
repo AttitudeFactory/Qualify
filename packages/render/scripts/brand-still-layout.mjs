@@ -132,6 +132,7 @@ for (const variant of layouts) {
     const name = `${variant.id}${cutout ? ' (cut-out)' : ''}`;
     expect(layout && layout.logo && layout.texts.length > 1, `${name}: measured`, report);
     if (!layout) continue;
+    if (/^(story|idea)/.test(variant.piece)) expect(layout.texts.every((t) => t.item !== 'tag'), `${name}: no tag, it names no product`, layout.texts);
     expect(apart(layout), `${name}: no text on another and no ornament on a text`, {overlaps: layout.overlaps, ornaments: layout.ornaments});
     const crossing = layout.texts.filter((t) => t.on_logo > limits.text_on_logo || (t.item === 'stamp' ? t.on_product > limits.stamp_on_product : t.on_product > limits.text_on_product || t.crossed > limits.crossed_text));
     expect(crossing.length === 0, `${name}: nothing on the logo or the product`, crossing);
@@ -299,6 +300,13 @@ for (const variant of layouts.filter(isProduct)) {
     rooms.push({says: Object.keys(missing), photo: w / 1080, empty: 1 - low / HEIGHT[variant.format], clean: clean(report)});
   }
   if (least) expect(rooms.every((r) => r.clean && r.photo >= least[variant.id.split('.')[1]] && r.empty <= 0.15), `${variant.id}: the photo takes the room of a missing price or text`, rooms);
+  const [foot, ribbon] = [variant.recipe.blocks.some((b) => b.fill) && variant.recipe.blocks.some((b) => b.type === 'text_stack' && b.valign === 'center' && b.no_text_box), variant.recipe.blocks.some((b) => b.type === 'ticker')];
+  if (foot && ribbon) {
+    const [under, bare] = [ticker, []].map((phrases) => draw(withRecipe(variant.piece, variant.recipe), variant.piece, {...content, ticker: phrases, product: {...price('45.000'), description, kicker, photo: upright}}));
+    const [a, b] = [(await under).report, (await bare).report];
+    const low = Math.max(...b.layout.texts.map((t) => t.box[1] + t.box[3]));
+    expect(clean(a) && clean(b) && areaOf(b.layout.product) > 1.05 * areaOf(a.layout.product) && low <= HEIGHT[variant.format] - 60, `${variant.id}: without a ribbon the photo takes its room too`, [a.layout.product, b.layout.product, low]);
+  }
   if (!least && variant.recipe.blocks.some((b) => b.alone_box)) {
     const [lone, sold] = [await of({title, photo: upright}), await of({...price('45.000'), photo: upright})].map(({layout}) => layout.product);
     expect(areaOf(lone) > 1.15 * areaOf(sold) && Math.abs(lone[0] + lone[2] / 2 - 540) < 30, `${variant.id}: a product alone is large and in the middle`, [lone, sold]);
@@ -388,6 +396,7 @@ const tips = [
   'Riega el helecho en la mañana, con la tierra fresca, y deja que el agua escurra antes de moverlo',
   'Riega el helecho por la mañana, con la tierra todavía fresca, y deja que el agua escurra bien antes de volver a la mesa.',
 ];
+const RIBBON_AIR = 44; // between the last line of a story and its ribbon, in any face
 for (const variant of layouts.filter((v) => v.piece === 'story'))
   for (const [family, weight] of [[null], ['Barlow Condensed', 500], ['Poppins', 500], ['Nunito', 700], ...wideFaces]) {
     if (!mine()) continue;
@@ -400,6 +409,10 @@ for (const variant of layouts.filter((v) => v.piece === 'story'))
         const {report} = await draw(system, variant.piece, {...content, story: {...content.story, title: 'Riego|sin apuro', ...extra, text}});
         const why = refused(report, variant, false);
         const body = report.layout.texts.find((t) => t.item === 'body');
+        if (report.layout.texts.some((t) => t.item === 'tag')) why.push('a tag over a tip');
+        const ribbon = report.layout.texts.find((t) => t.item === 'ticker');
+        const air = ribbon ? ribbon.box[1] - Math.max(...report.layout.texts.filter((t) => t !== ribbon).map((t) => t.box[1] + t.box[3])) : RIBBON_AIR;
+        if (air < RIBBON_AIR) why.push(`${air} px over the ribbon`);
         const low = report.layout.texts.filter((t) => t.contrast !== null && t.contrast < (t.item === 'headline' ? limits.title_contrast : limits.text_contrast));
         if (low.length) why.push(...low.map((t) => `${t.item}: contrast ${t.contrast}`));
         if (why.length || !body || !wasRead(report.layout, 'text')) wrong.push({long: text.length, extra, why, scale: report.smallest_text_scale, body});

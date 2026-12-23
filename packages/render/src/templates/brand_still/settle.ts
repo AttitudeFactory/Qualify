@@ -35,6 +35,23 @@ const rise = (stage: HTMLElement): void =>
     if (up > 0) el.style.translate = `0 ${-up}px`;
   });
 
+/** Air between the texts under a photo that grows and the ribbon, px. */
+const RIBBON_AIR = 32;
+/** The texts under a photo that grows, and how far down they may go for it: to the ribbon or, if
+ * the style has none, to the foot of the canvas. */
+const footOf = (stage: HTMLElement, middle: number): {el: HTMLElement; room: number} | null => {
+  for (const el of stage.querySelectorAll<HTMLElement>('[data-foot]')) {
+    // a price on a banner tilts past its line
+    const area = areaOf([...el.querySelectorAll('[data-part="text"], [data-part="text"] *')]);
+    if (!area || area.top < middle) continue;
+    const under = [...stage.querySelectorAll('[data-part]')].filter((o) => !el.contains(o)).flatMap((o) => areaOf([o]) ?? []);
+    const tops = under.filter((a) => a.bottom > area.top && across(a, area)).map((a) => a.top - RIBBON_AIR);
+    const room = Math.min(stage.getBoundingClientRect().bottom - FILL_SIDE, ...tops) - area.bottom;
+    if (room > 0) return {el, room};
+  }
+  return null;
+};
+
 /** `fill`: the photo takes the height its texts left free, whole and as it is framed. A piece with
  * a seal keeps it where the recipe put both. */
 const fill = (stage: HTMLElement): void =>
@@ -45,7 +62,11 @@ const fill = (stage: HTMLElement): void =>
     const canvas = stage.getBoundingClientRect();
     const box = el.getBoundingClientRect();
     const middle = (own.top + own.bottom) / 2;
-    const texts = [...stage.querySelectorAll<HTMLElement>('[data-part="text"], [data-part="logo"]')].flatMap((t) => areaOf([t]) ?? []);
+    const foot = footOf(stage, middle);
+    const texts = [...stage.querySelectorAll<HTMLElement>('[data-part="text"], [data-part="logo"]')].flatMap((t) => {
+      const a = areaOf([t]);
+      return !a ? [] : foot?.el.contains(t) ? {...a, top: a.top + foot.room, bottom: a.bottom + foot.room} : a;
+    });
     const above = texts.filter((a) => a.bottom <= middle).map((a) => a.bottom + FILL_AIR);
     const below = texts.filter((a) => a.top >= middle).map((a) => a.top - FILL_AIR);
     const top = Math.min(own.top, Math.max(canvas.top + FILL_SIDE, ...above));
@@ -58,7 +79,11 @@ const fill = (stage: HTMLElement): void =>
     if (k < LEAST) return;
     // it is scaled about the middle of its box
     const [cx, cy] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
-    const wanted = Math.min(bottom - ((own.bottom - own.top) * k) / 2, Math.max(top + ((own.bottom - own.top) * k) / 2, (top + bottom) / 2));
+    // the texts only go down what the photo takes
+    const spare = bottom - top - (own.bottom - own.top) * k;
+    const kept = Math.min(foot?.room ?? 0, spare);
+    if (foot) foot.el.style.translate = `0 ${foot.room - kept}px`;
+    const wanted = Math.min(bottom - kept - ((own.bottom - own.top) * k) / 2, Math.max(top + ((own.bottom - own.top) * k) / 2, (top + bottom - kept) / 2));
     el.style.scale = String(k);
     el.style.translate = `${centre - cx - (centre - cx) * k}px ${wanted - cy - (middle - cy) * k}px`;
   });

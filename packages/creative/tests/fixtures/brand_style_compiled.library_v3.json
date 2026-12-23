@@ -715,28 +715,22 @@
        0.07,
        0.25,
        0.86,
-       0.235
+       0.23
       ],
       "z": 6,
       "align": "left",
       "valign": "center",
       "no_price_box": [
        0.07,
-       0.252,
+       0.25,
        0.86,
-       0.247
+       0.228
       ],
       "items": [
        {
-        "type": "tag",
-        "slot": "story.kicker",
-        "size": 36
-       },
-       {
         "type": "headline",
         "slot": "story.title",
-        "size": 112,
-        "space_before": 12
+        "size": 118
        },
        {
         "type": "body",
@@ -1229,15 +1223,9 @@
       "valign": "center",
       "items": [
        {
-        "type": "tag",
-        "slot": "idea.kicker",
-        "size": 36
-       },
-       {
         "type": "headline",
         "slot": "idea.title",
-        "size": 160,
-        "space_before": 16
+        "size": 160
        },
        {
         "type": "body",
@@ -1344,15 +1332,9 @@
       "valign": "center",
       "items": [
        {
-        "type": "tag",
-        "slot": "idea.kicker",
-        "size": 36
-       },
-       {
         "type": "headline",
         "slot": "idea.title",
-        "size": 130,
-        "space_before": 16
+        "size": 130
        },
        {
         "type": "body",
@@ -1483,15 +1465,9 @@
       "valign": "center",
       "items": [
        {
-        "type": "tag",
-        "slot": "idea.kicker",
-        "size": 36
-       },
-       {
         "type": "headline",
         "slot": "idea.title",
-        "size": 108,
-        "space_before": 16
+        "size": 108
        },
        {
         "type": "body",
@@ -1591,15 +1567,9 @@
       "valign": "center",
       "items": [
        {
-        "type": "tag",
-        "slot": "idea.kicker",
-        "size": 36
-       },
-       {
         "type": "headline",
         "slot": "idea.title",
-        "size": 92,
-        "space_before": 16
+        "size": 92
        },
        {
         "type": "body",

@@ -873,9 +873,10 @@ def _either(box: list) -> dict[str, list]:
 
 
 def _idea(title: int, text: int, gap: int) -> list[dict]:
+    """An idea has no tag, nor has a story led by a photo: only a piece that shows a product by its
+    name does. «Tu almuerzo para llevar» over «Un consejo para tu casa» misleads (m-25042555)."""
     return [
-        _i("tag", slot="idea.kicker", size=36),
-        _i("headline", slot="idea.title", size=title, space_before=16),
+        _i("headline", slot="idea.title", size=title),
         _i("body", slot="idea.text", size=text, space_before=gap),
     ]
 
@@ -884,6 +885,9 @@ _NOTE = _i("note", slot="idea.note", size=32, max_chars=30)
 
 #: Focal point of a photo taller than its frame: heads and tall products are near its top.
 _KEEP_TOP = [0.5, 0.2]
+
+#: Just under the size from which a second line is drawn as an outline: over a tip it reads less.
+_STORY_TITLE = OUTLINE_MIN_PX - 2
 
 #: The owner's tip, whole: up to 120 characters. A story has no price, so ``no_price_box`` is the
 #: box of a stack with a tip: without one, the story is laid out as if there was no place for it.
@@ -1079,14 +1083,13 @@ _V3_CHOSEN: list[dict] = [
             _logo((0.07, 0.146, 0.17, 0.096), [0.07, 0.15, 0.5, 0.055], [0.07, 0.146, 0.14, 0.105]),
             _b(
                 "text_stack",
-                (0.07, 0.25, 0.86, 0.235),
+                (0.07, 0.25, 0.86, 0.23),
                 6,
                 align="left",
                 valign="center",
-                no_price_box=[0.07, 0.252, 0.86, 0.247],
+                no_price_box=[0.07, 0.25, 0.86, 0.228],  # the ribbon starts at 0.505
                 items=[
-                    _i("tag", slot="story.kicker", size=36),
-                    _i("headline", slot="story.title", size=112, space_before=12),
+                    _i("headline", slot="story.title", size=_STORY_TITLE),
                     _TIP,
                     _i(
                         "flag",
@@ -1116,10 +1119,9 @@ _V3_CHOSEN: list[dict] = [
                 6,
                 align="center",
                 valign="center",
-                no_price_box=[0.08, 0.252, 0.84, 0.25],
+                no_price_box=[0.08, 0.252, 0.84, 0.24],
                 items=[
-                    _i("tag", slot="story.kicker", size=36),
-                    _i("headline", slot="story.title", size=116, space_before=12),
+                    _i("headline", slot="story.title", size=_STORY_TITLE),
                     _TIP,
                     _i(
                         "flag",
@@ -1145,10 +1147,9 @@ _V3_CHOSEN: list[dict] = [
                 6,
                 align="center",
                 valign="center",
-                no_price_box=[0.08, 0.24, 0.84, 0.255],
+                no_price_box=[0.08, 0.24, 0.84, 0.246],
                 items=[
-                    _i("tag", slot="story.kicker", size=36),
-                    _i("headline", slot="story.title", size=112, space_before=12),
+                    _i("headline", slot="story.title", size=_STORY_TITLE),
                     _TIP,
                     _i(
                         "flag",

@@ -1448,7 +1448,7 @@ const BlockView: React.FC<{ctx: Ctx; block: Block; index: number}> = ({ctx, bloc
       );
     case 'text_stack':
       return (
-        <div data-rise={block.rise ? '' : undefined} style={{...style, ...rot}}>
+        <div data-rise={block.rise ? '' : undefined} data-foot={block.valign === 'center' ? '' : undefined} style={{...style, ...rot}}>
           <TextStack ctx={ctx} block={block} boxPx={boxPx} />
         </div>
       );

@@ -130,11 +130,16 @@ def test_when_none_fits_each_reason_says_how_many_characters_do() -> None:
 
 def test_a_tag_and_a_handle_are_measured_too() -> None:
     document = _in("Syne", 800, "story")
-    story = {"kicker": "Superextraordinariamente recién horneado", "place": "@" + "m" * 30}
+    long = {"title": "Flan", "kicker": "Superextraordinariamente recién horneado"}
+    fits = fitting_recipes(_in("Syne", 800), "product_hero", {"product": long})
+    assert {r for r, why in fits.items() if "product.kicker" in "".join(why)} == {
+        "product_hero.side",
+        "product_hero.title_top",
+    }, fits
+    story = {"place": "@" + "m" * 30}
     fits = fitting_recipes(document, "story", {"story": story})
-    assert all("story.kicker" in "".join(problems) for problems in fits.values()), fits
     assert all("story.place" in "".join(problems) for problems in fits.values()), fits
-    usual = {"title": LONG, "kicker": "Recién hechas", "place": "@panaderia.inventada"}
+    usual = {"title": LONG, "place": "@panaderia.inventada"}
     assert not any(fitting_recipes(document, "story", {"story": usual}).values())
 
 
@@ -303,4 +308,8 @@ def test_a_story_makes_room_for_a_tip_only_when_there_is_one(name: str) -> None:
         return placed["box"]
 
     assert box(said) == stack["box"]
+    # with a tip or without it, the last line never sits against the ribbon
+    for top, height in ((b[1], b[3]) for b in (stack["box"], stack["no_price_box"])):
+        for ribbon in (b for b in recipe["blocks"] if b["type"] == "ticker"):
+            assert (ribbon["box"][1] - top - height) * 1920 >= 44
     assert box({**said, "text": "Riega por la mañana."}) == stack["no_price_box"] != stack["box"]

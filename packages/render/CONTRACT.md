@@ -329,7 +329,8 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   a smudge (`tone.ts`, `smudges`), and `quiet_dots` the dots behind a text. Two marks of a recipe
   block are applied on the page before measuring it (`settle.ts`): `rise` takes a stack of texts up to
   the text over it, and `fill` lets the photo grow, whole, into the height its texts left free (up to
-  half as much again; not in a piece with a seal).
+  half as much again; not in a piece with a seal). A stack with `valign: center` under that photo goes
+  down to the ribbon, or to the foot of the canvas without one, only as far as the photo grows.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
   `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,

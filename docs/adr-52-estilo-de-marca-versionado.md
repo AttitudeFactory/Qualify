@@ -262,6 +262,10 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
      en la foto.
    - **La etiqueta de producto se escribe para cada pieza** (`product.kicker`) o no está; antes era la
      misma del estilo en todas. `tone.tags` queda sin uso en las recetas de producto.
+   - **La etiqueta solo va en la pieza que muestra un producto por su nombre** (m-25042555). Las ideas, los
+     consejos y las historias con foto no tienen sitio para ella, en ningún formato: «Tu almuerzo para
+     llevar» sobre «Un consejo para tu casa» confunde. Ese espacio es del título y del texto. La cinta sigue,
+     porque describe el negocio.
    - **En una historia, las palabras van arriba y la foto baja hasta el final** (las tres de `story` y
      las tres de `product_story`). Con el texto debajo de la foto, el color tapaba la mitad del
      producto y quedaban unos 400 px vacíos, porque bajo 1536 no puede ir texto; el medio círculo
@@ -276,12 +280,13 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    - **Las cifras de un precio nunca se tocan** (`digit_air`): el espacio entre ellas se abre lo que
      pida cada letra. Con Fredoka se pegaban.
    - **La descripción sube hasta el título en la historia de producto** (`rise`) y **la foto crece hasta
-     ocupar lo que sus textos dejan libre** (`fill`), salvo cuando la pieza lleva sello.
+     ocupar lo que sus textos dejan libre** (`fill`), salvo cuando la pieza lleva sello. Los textos
+     que van debajo de ella bajan hasta la cinta o, si el estilo no tiene, hasta el pie, y la foto gana ese alto.
    - **El fondo no ensucia los textos:** no se dibuja la luz del centro cuando se vería como una mancha
      (`clean_ground`), ni los puntos detrás de un texto (`quiet_dots`).
    - **Las tres historias tienen sitio para el consejo del dueño, entero** (`story.text`, hasta 120
      caracteres, m-25042550). La caja que le hace sitio (`no_price_box`) solo se usa cuando hay consejo:
-     una historia sin él se ve igual que antes.
+     una historia sin él no reserva ese lugar. La última línea queda siempre a 44 px o más de la cinta.
    - Estas últimas reglas cambiaron la v3 **antes de su primer uso**: el interruptor estaba apagado y
      ningún estilo se había guardado con ella. Desde el primero que se guarde, no se toca.
    - Una pieza de producto solo recibe recetas que muestran el producto, y ninguna receta de dos
@@ -630,7 +635,7 @@ producción.
   Haiku.
 - **El nombre** no se dibuja en ninguna pieza, pero el dueño lo lee: pasa por el mismo control que las frases, código y
   Haiku. Se queda si solo dice cómo se ve, con palabras de una lista cerrada («Sol amarillo», «Noche morada»), o si lo prueba
-  un dato del dueño. Si falla, o si Haiku no contesta, el código le pone uno neutro sacado de sus colores, su fondo o su marco
+  un dato del dueño. Un fondo crema se llama «crema», no «blanco», y uno oscuro es «Noche» con su color. Si falla, o si Haiku no contesta, el código le pone uno neutro sacado de sus colores, su fondo o su marco
   («Rojo y amarillo», «Azul con rayos»), distinto de los demás de la ronda y de los ya vistos (`brand_style_names`). Una
   propuesta nunca se pierde por su nombre. Así «Sin azúcar», «Dos x uno» o el nombre de otra marca no llegan al dueño, sin
   depender de una lista de marcas; el costo es que un nombre bonito y cierto como «Mantel claro» también se cambia.

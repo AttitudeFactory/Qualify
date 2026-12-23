@@ -290,8 +290,8 @@ def test_a_neutral_name_says_the_colour_the_eye_sees_and_the_character_of_the_le
     ]
     assert neutral_names(food) == [
         "Rojo firme",
-        "Blanco y rojo",  # another style is red already
-        "Negro y amarillo",
+        "Crema alegre",
+        "Noche amarilla",
         "Amarillo retro",
     ]
     violet, teal = "#2a0f3a", "#0e7c7b"
@@ -314,7 +314,10 @@ def test_how_alike_two_styles_look() -> None:
     [
         ("#c5113e", "rojo"),
         ("#fece00", "amarillo"),
-        ("#fff8ec", "blanco"),
+        ("#fff8ec", "crema"),
+        ("#fdeec4", "crema"),
+        ("#fffdfa", "blanco"),
+        ("#f4f6f8", "blanco"),
         ("#1e0a0f", "negro"),
         ("#762597", "morado"),
         ("#0b1f3a", "azul oscuro"),

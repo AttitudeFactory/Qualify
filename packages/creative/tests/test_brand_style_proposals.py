@@ -167,8 +167,20 @@ def test_a_tag_is_only_asked_for_where_a_recipe_draws_it() -> None:
     ) in asked
     for recipe in ("side", "title_top"):
         assert f"con product_hero.{recipe} en" not in asked
-    chosen = load_library(LIBRARY_VERSION).variants
-    assert all(bp.draws_tag(v.recipe) for v in chosen if v.piece == "story")
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_a_tag_is_drawn_only_over_the_name_of_a_product(version: int) -> None:
+    """«Tu almuerzo para llevar» over «Un consejo para tu casa» misleads (m-25042555): an idea, a
+    tip and a story led by a photo have no tag in any format. What is published stays."""
+    library = load_library(version)
+    layouts = (*library.variants, *library.companions)
+    unnamed = [v for v in layouts if v.piece.startswith(("idea", "story"))]
+    assert {bp.draws_tag(v.recipe) for v in unnamed} == {version < 3}
+    if version == 3:
+        assert {v.format for v in unnamed} == {"1:1", "4:5", "9:16"}
+        ribbons = [b for v in unnamed for b in v.recipe["blocks"] if b["type"] == "ticker"]
+        assert len(ribbons) == 5  # the ribbon describes the business: it stays
 
 
 def test_the_request_says_what_was_already_shown() -> None:
