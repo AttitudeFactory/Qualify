@@ -334,7 +334,7 @@ qué evidencia.
   motivo, vuelven las vistas previas de sus escenas con personaje y de sus partes con IA, también
   las que sí salieron: el dueño no recibió video. Nunca se devuelve un cobro de aprobación.
 - **Límites de la excepción (m-25389799):** un Clip que ya había entregado una versión conserva el
-  cobro de lo que entregó (solo vuelven las escenas y partes que nunca entregaron un video propio),
+  cobro de lo que entregó (solo vuelve la vista previa de un intento que falló sin entregar video),
   y cancelar un video que está en la cola deja cobradas las vistas previas de las escenas.
 - **Quién:** fundador, 2026-10-24.
 - **Por qué hace falta:** D6 hace gratis probar desde el punto de vista del dueño; alguien tiene

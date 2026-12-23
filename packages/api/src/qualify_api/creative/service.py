@@ -3483,14 +3483,14 @@ class ContentService:
         self, tenant_id: UUID, clip: DraftRecord, children: Sequence[tuple[UUID, int]]
     ) -> list[tuple[UUID, int]]:
         """The rule of `refund_clip_previews_in_session` without a database: of a failed
-        Clip's `children`, every one when it never delivered a version; else only those
-        that never delivered a video of their own."""
+        Clip's `children` (each at its current revision), every one when it never delivered
+        a version; else only those `failed` there, which can no longer deliver it."""
         if clip.active_version_id is None:
             return list(children)
         never: list[tuple[UUID, int]] = []
         for child_id, revision in children:
             child = self._repo.get_draft(tenant_id=tenant_id, draft_id=child_id)
-            if child is None or child.active_version_id is None:
+            if child is not None and child.status == FAILED and child.revision == revision:
                 never.append((child_id, revision))
         return never
 
@@ -3660,8 +3660,9 @@ class ContentService:
         parts: Sequence[Any],
     ) -> None:
         """A waiting Clip fails and the vistas previa of its AI parts (`parts`: all of them,
-        or those never delivered when the Clip had delivered a version, m-25389799) come
-        back in the SAME write (ADR 50 §13, §14.4; the avatars were charged nothing).
+        or only what can no longer be delivered when the Clip had delivered a version,
+        m-25389799) come back in the SAME write (ADR 50 §13, §14.4; the avatars were charged
+        nothing).
         The failure and every give-back are ONE write: rolled back together, the run is
         tried again — never a Clip failed some other way with its parts' vistas previas
         kept (review of m-25129406)."""
@@ -4141,7 +4142,8 @@ class ContentService:
         72 h out, or a scene that is ours to blame (never created, made without its video),
         fail the Clip (None): its creations come back with the run's refund, and the
         vistas previas of its scenes in the same write as the failure — all of them, or
-        only those never delivered when the Clip had delivered a version (m-25389799)."""
+        only what can no longer be delivered when the Clip had delivered a version
+        (m-25389799)."""
         from qualify_api.creative.character_scene import (  # noqa: PLC0415
             SCENE_BROKEN,
             SCENE_BROKEN_TEXT,

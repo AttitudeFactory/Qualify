@@ -1067,9 +1067,12 @@ def refund_clip_previews_in_session(
     """A Clip that ends failed: the vistas previas still charged on its children come back
     in the caller's transaction — its character scenes' always, its AI parts' when
     `ai_parts` — but only for what the owner never got (m-25389799). A Clip that never
-    delivered a version: every child's, made ones included. A Clip that had delivered one:
-    only the children that never delivered a video of their own; the delivered version can
-    be restored and approved, and `charge_videos_many` charges only rows still `charged`.
+    delivered a version: every child's, made ones included. A Clip that had delivered one
+    can be restored and approved, and `charge_videos_many` charges only rows still
+    `charged`, so it goes row by row: only a revision its child can no longer deliver (the
+    child is `failed` and no `active` version has that revision — a run that did not come
+    out leaves a `failed` one). A delivered revision stays charged, and so does a child
+    still `drafting`: it can still deliver, and its own run refunds it if it does not.
     Never an approval charge (`videos > 0`). The Clip's row is locked here (a no-op for a
     caller that already holds it) and then its children's: parent, then children, so the
     revision given back is the current one. Returns how many rows turned; a second call
@@ -1086,7 +1089,11 @@ def refund_clip_previews_in_session(
         JOIN content_briefs b ON b.id = c.brief_id
         WHERE c.parent_draft_id = :d AND cc.status = 'charged'
           AND (cc.previews > 0 OR cc.weight > 0) AND cc.videos = 0
-          AND (p.active_version_id IS NULL OR c.active_version_id IS NULL)
+          AND (p.active_version_id IS NULL
+               OR (c.status = 'failed' AND NOT EXISTS (
+                     SELECT 1 FROM piece_versions v
+                     WHERE v.draft_id = c.id AND v.revision = cc.revision
+                       AND v.status = 'active')))
           AND (b.kind = 'character_scene'
                OR (:parts AND jsonb_typeof(b.media->'part') = 'object'))
     """),

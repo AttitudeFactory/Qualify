@@ -742,6 +742,8 @@ def test_a_delivered_clip_failing_gives_back_only_the_child_never_delivered(
         tenant_id=tenant, draft_id=clip_id, reason="otra", user_id=world["user"], regenerate=True
     )
 
+    if path != "broken_scenes":
+        _set_failed(tenant, scenes[2])  # its run failed it and never wrote its refund
     if path == "broken_scenes":
         content._fail_waiting_clip(  # noqa: SLF001
             tenant,
@@ -763,6 +765,21 @@ def test_a_delivered_clip_failing_gives_back_only_the_child_never_delivered(
     assert [_rows_of(tenant, s).status for s in scenes] == ["charged", "charged", "refunded"]
 
 
+def test_a_child_never_delivered_but_still_drafting_stays_charged_under_the_reaper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _delivered_scene_clip(monkeypatch, extra=1)
+    tenant, clip_id, scenes = world["tenant"], world["clip_id"], world["scene_ids"]
+    world["content"].reject(
+        tenant_id=tenant, draft_id=clip_id, reason="otra", user_id=world["user"], regenerate=True
+    )
+    _make_stale(tenant, clip_id)
+
+    assert reap_stale_drafts(tenant_id=tenant) == 1
+
+    assert [_rows_of(tenant, s).status for s in scenes] == ["charged", "charged", "charged"]
+
+
 def test_a_delivered_clips_ai_part_never_delivered_comes_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -774,6 +791,7 @@ def test_a_delivered_clips_ai_part_never_delivered_comes_back(
         made.clip_id,
         _video(_key(tenant, made.clip_id), "seedance", {"duration_seconds": 10.0}),
     )
+    _set_failed(tenant, made.part_ids[1])
     _set_failed(tenant, made.clip_id)
 
     content._refund_if_not_delivered(  # noqa: SLF001
@@ -781,6 +799,104 @@ def test_a_delivered_clips_ai_part_never_delivered_comes_back(
     )
 
     assert _statuses(world) == {"parts": ["charged", "refunded"], "avatar": ["charged"]}
+
+
+def _charges_of(tenant: UUID, draft: UUID) -> list[tuple[int, str]]:
+    with tenant_session(tenant) as session:
+        rows = session.execute(
+            text("SELECT revision, status FROM creation_charges WHERE draft_id = :d ORDER BY 1"),
+            {"d": draft},
+        ).all()
+    return [(row.revision, row.status) for row in rows]
+
+
+def _remaking_a_delivered_part(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A mixed Clip delivered (every child made), then «Rehacer esta parte» of its first AI
+    part: the part and the Clip are `drafting` at revision 2."""
+    from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
+
+    world = _made(monkeypatch)
+    tenant, made, content, repo = world["tenant"], world["made"], world["content"], world["repo"]
+    _assembled(world)
+    part = made.part_ids[0]
+    versions = {
+        draft: repo.get_draft(tenant_id=tenant, draft_id=draft).active_version_id
+        for draft in (made.clip_id, part)
+    }
+    ClipAiPartActions(content).redo_part(
+        tenant_id=tenant, user_id=world["user"], clip_id=made.clip_id, part_id=part
+    )
+    assert _charges_of(tenant, part) == [(1, "charged"), (2, "charged")]
+    return {**world, "part": part, "versions": versions}
+
+
+def test_a_part_stopped_while_made_again_gives_back_the_new_attempt_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The delivered revision stays charged, so restoring and approving still bills it."""
+    world = _remaking_a_delivered_part(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    part, user = world["part"], world["user"]
+
+    content._fail_waiting_clip(  # noqa: SLF001
+        tenant,
+        world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id),
+        reason=ca.AVATAR_BLOCK_FAILED,
+        detail=ca.AVATAR_BLOCK_FAILED_TEXT,
+        stop_children=True,
+    )
+    assert _charges_of(tenant, part) == [(1, "charged"), (2, "refunded")]
+    assert _charges_of(tenant, made.part_ids[1]) == [(1, "charged")]
+
+    for draft, version in world["versions"].items():  # the Clip, then the stopped part
+        content.restore_version(tenant_id=tenant, draft_id=draft, version_id=version)
+    (variant,) = world["repo"].variants_for(tenant_id=tenant, draft_id=made.clip_id)
+    content.approve(tenant_id=tenant, draft_id=made.clip_id, variant_id=variant.id, user_id=user)
+
+    for child in made.part_ids:
+        row = _rows_of(tenant, child)
+        assert (row.videos, row.video_seconds) == (1, 5)
+
+
+def test_a_part_whose_new_attempt_did_not_come_out_gets_it_back_with_the_clip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run that did not come out wrote a `failed` version at its revision and, say,
+    died before its refund: that revision was never delivered."""
+    world = _remaking_a_delivered_part(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    part = world["part"]
+    world["repo"].finish_generation(
+        tenant_id=tenant,
+        draft_id=part,
+        brand_id=world["brand"],
+        new_status="failed",
+        failure_reason="provider_error",
+        variants=(),
+        usage=(),
+        spent_usd=Decimal(0),
+    )
+    _set_failed(tenant, made.clip_id)
+
+    content._refund_if_not_delivered(  # noqa: SLF001
+        tenant_id=tenant, draft_id=made.clip_id, revision=2
+    )
+
+    assert _charges_of(tenant, part) == [(1, "charged"), (2, "refunded")]
+
+
+def test_a_part_still_being_made_again_stays_charged_under_the_reaper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It can still deliver: refunded now, approving what it delivers would bill nothing."""
+    world = _remaking_a_delivered_part(monkeypatch)
+    tenant, made, part = world["tenant"], world["made"], world["part"]
+    _make_stale(tenant, made.clip_id)  # the Clip alone: the part's job is still queued
+
+    assert reap_stale_drafts(tenant_id=tenant) == 1
+
+    assert world["repo"].get_draft(tenant_id=tenant, draft_id=part).status == "drafting"
+    assert _charges_of(tenant, part) == [(1, "charged"), (2, "charged")]
 
 
 def test_the_tail_of_a_run_never_turns_an_approval_charge(

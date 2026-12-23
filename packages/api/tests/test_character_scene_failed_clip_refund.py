@@ -177,29 +177,36 @@ def test_the_real_local_assembly_failing(own_video_kept: bool, detail: str) -> N
     assert _previews_used(world) == 0
 
 
-@pytest.mark.parametrize("path", ["run", "waiting"])
-def test_a_clip_already_delivered_keeps_what_it_delivered(path: str) -> None:
-    """A delivered version can be restored and approved: only a scene that never delivered a
-    video of its own comes back."""
+@pytest.mark.parametrize(
+    ("path", "state", "other"),
+    [
+        ("tail", FAILED, (REFUNDED, 0)),
+        ("tail", DRAFTING, (CHARGED, 1)),  # it can still deliver
+        ("waiting", DRAFTING, (REFUNDED, 0)),  # stopped with the Clip: it no longer can
+    ],
+)
+def test_a_clip_already_delivered_keeps_what_it_delivered(
+    path: str, state: str, other: tuple[str, int]
+) -> None:
+    """A delivered version can be restored and approved: only an attempt that can no longer
+    be delivered comes back."""
     media = SceneThenClip(lambda: MediaOutcome(media=(SCENE_MEDIA,)))
     world = _world(media=media)
     made = _create(world, _clip(_item(start=0.0), _item(start=10.0)))
     _deliver_scenes(world, made)
     _run(world, made.clip_id)
-    delivered, never = made.scene_ids
+    delivered, again = made.scene_ids
     clip = world.repo.drafts[made.clip_id]
     assert clip.status == GENERATED and clip.active_version_id is not None
-    world.repo.drafts[never] = replace(world.repo.drafts[never], active_version_id=None)
-    world.repo.drafts[made.clip_id] = replace(clip, status=DRAFTING)
+    world.repo.drafts[again] = replace(world.repo.drafts[again], status=state)
 
-    if path == "run":
-
-        def explode() -> MediaOutcome:
-            raise RuntimeError("boom")
-
-        media.clip = explode
-        _run(world, made.clip_id)
+    if path == "tail":
+        world.repo.drafts[made.clip_id] = replace(clip, status=FAILED)
+        world.content._refund_if_not_delivered(  # noqa: SLF001
+            tenant_id=TENANT_ID, draft_id=made.clip_id, revision=1
+        )
     else:
+        world.repo.drafts[made.clip_id] = replace(clip, status=DRAFTING)
         world.content._fail_waiting_clip(  # noqa: SLF001
             TENANT_ID,
             world.repo.drafts[made.clip_id],
@@ -210,7 +217,7 @@ def test_a_clip_already_delivered_keeps_what_it_delivered(path: str) -> None:
         )
 
     assert world.repo.drafts[made.clip_id].status == FAILED
-    assert [_charge(world, s) for s in (delivered, never)] == [(CHARGED, 1), (REFUNDED, 0)]
+    assert [_charge(world, s) for s in (delivered, again)] == [(CHARGED, 1), other]
 
 
 def test_creating_it_again_after_a_failure_holds_only_the_new_vista_previa() -> None:
