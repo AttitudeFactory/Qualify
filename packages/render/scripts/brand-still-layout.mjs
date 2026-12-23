@@ -568,10 +568,13 @@ if (mine()) {
 // the same layouts broken on purpose: the measure has to notice
 if (mine()) {
   const headline = (layout) => layout.texts.find((t) => t.item === 'headline');
+  // the photo here is landscape: the box moved on purpose has to be the one that is drawn
+  const ownBoxes = (blocks) => blocks.forEach((b) => (b.wide_photo_box = null));
   const onLogo = await draw(withRecipe('product_hero', recipeOf('product_hero.title_top'), (_, blocks) => (blocks.find((b) => b.type === 'logo').box = [0.25, 0.1, 0.14, 0.112])), 'product_hero', content);
   expect(headline(onLogo.report.layout).on_logo > 0.05, 'a title over the logo is measured', onLogo.report.layout);
   const onProduct = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (s, blocks) => {
     s.components.product_frame.variant = 'disc';
+    ownBoxes(blocks);
     blocks.find((b) => b.type === 'product').box = [0.3, 0.1, 0.6, 0.48];
   }), 'product_hero', content);
   expect(headline(onProduct.report.layout).crossed > 0.1, 'a title over the product is measured', onProduct.report.layout);
@@ -579,7 +582,10 @@ if (mine()) {
   // a tag, a seal and a sparkle put on a text on purpose
   const nearTag = await draw(withRecipe('hours', recipeOf('hours.icon_corner'), (_, blocks) => blocks.push({type: 'text_stack', box: [0.07, 0.3, 0.5, 0.1], z: 9, items: [{type: 'tag', text: 'Encima', size: 36}]})), 'hours', content);
   expect(nearTag.report.layout.overlaps?.some((o) => o.text === 'headline line 1' && o.over === 'tag'), 'a tag over the first line of a title is measured', nearTag.report.layout.overlaps);
-  const onTitle = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => (blocks.find((b) => b.type === 'stamp').box = [0.3, 0.1, 0.19, 0.152])), 'product_hero', content);
+  const onTitle = await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => {
+    ownBoxes(blocks);
+    blocks.find((b) => b.type === 'stamp').box = [0.3, 0.1, 0.19, 0.152];
+  }), 'product_hero', content);
   expect(onTitle.report.layout.overlaps?.some((o) => o.text.startsWith('headline') && o.over === 'stamp'), 'a seal over a title is measured', onTitle.report.layout.overlaps);
   // a text over the notch, a star cut short, a product half out of the canvas or under the seal
   const overNotch = await draw(withRecipe('product_hero', recipeOf('product_hero.center'), (s, blocks) => {
@@ -593,6 +599,7 @@ if (mine()) {
   }), 'product_hero', {...content, product: {...content.product, photo: cutouts.square, cutout: true}, late: {stamp: {big: '40', small: 'cm'}}});
   expect(sealed.report.layout.cutout.hidden === 0, 'a seal in the middle of the window moves the product', sealed.report.layout.cutout);
   const sparkles = async (box) => (await draw(withRecipe('product_hero', recipeOf('product_hero.side'), (_, blocks) => {
+    ownBoxes(blocks);
     blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type !== 'sparkle'), {type: 'sparkle', box, z: 5});
   }), 'product_hero', content)).report.layout;
   const [free, crowded] = [await sparkles([0.02, 0.86, 0.04, 0.03]), await sparkles([0.1, 0.62, 0.06, 0.048])];
