@@ -312,3 +312,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **07:08 · «Ubicación», revisión de código: PR no** (`…/m-25042561-ubicacion-revision.md`): un logo angosto tapa el título y la puerta lo deja pasar; cinco menores. Migración 0213, aislamiento y apagado: bien. Todo enviado a `a090cbfa4b1df3ee7`. **Incidente menor:** el revisor dibujó por error con el render local de esa agente; pudo quedar el logo de Bianki en una carpeta local sin seguimiento, y le pedí borrarla. La rama no contiene imágenes (comprobado).
 
 **07:11 · Avisos de advertencias, UX: sí con cambios** (`…/m-25042550-escenas-ux.md`), todos aceptados y enviados a `a854e8631fe6e6fbb`: textos y dos recuadros separados, la advertencia primero.
+
+**07:19 · «Ubicación» `007e854d`:** UX sí para este PR; pendientes de enviar a `a090cbfa4b1df3ee7` junto con lo que diga el código: cortar el renglón en la coma («Calle 10 # 5-20, / Centro»). Antes de abrir «Plantillas»: no crear la tarjeta sin estilo (pregunta 2). Segunda revisión de código en curso (`a85517667c72fb9d1`). Borré 303 dibujos de prueba de esa agente (339 MB), que podían llevar el logo de Bianki.
