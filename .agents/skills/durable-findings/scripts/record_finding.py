@@ -6,7 +6,7 @@ read or rewritten, so any agent may record a finding into a file whose other
 sections belong to someone else without risking a clobber.
 
 Usage:
-    uv run .agents/skills/durable-findings/scripts/record_finding.py \
+    uv run .claude/skills/durable-findings/scripts/record_finding.py \
         --file .claude/sprint-state-2026-07-26-c04-inflight.md \
         --agent pipeline \
         --title "Meta soft-404 on /documentation/graph-api/*" \

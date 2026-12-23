@@ -541,6 +541,11 @@ lint:
 fmt:
     uv run ruff format .
 
+# Regenerate .agents/skills (from .claude/skills, the single source) and .codex/agents;
+# `just agents-sync --check` only reports drift, as the `scope` job of CI does (m-25397975).
+agents-sync *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" infra/agents/sync.py {{args}}
+
 # --- CI mirrors (.github/workflows/ci.yml) ------------------------------------------
 # Same commands the workflow runs, so a red job can be reproduced here before pushing.
 

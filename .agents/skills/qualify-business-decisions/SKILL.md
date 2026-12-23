@@ -75,8 +75,8 @@ table), **per business** (voice slot, storage, scraping at the Alta, emails, *te
 and quotas — never blend them. Run the calculator on a copy of the parameters file:
 
 ```bash
-cp .agents/skills/qualify-business-decisions/references/params-planes-2026-10-24.json /tmp/params.json  # edit the copy
-uv run --no-sync python .agents/skills/qualify-business-decisions/scripts/unit_economics.py /tmp/params.json \
+cp .claude/skills/qualify-business-decisions/references/params-planes-2026-10-24.json /tmp/params.json  # edit the copy
+uv run --no-sync python .claude/skills/qualify-business-decisions/scripts/unit_economics.py /tmp/params.json \
     [--price Básico=59] [--tenants 25] [--target-margin 0.3] [--json]
 ```
 
@@ -171,4 +171,4 @@ trigger (as `modelo-cobro-generacion.md` §8). Ship per `qualify-pr`.
 - `references/params-planes-2026-10-24.json` — parameters of the 2026-10-24 plans; copy it for
   a new decision (it is also the calculator test's fixture — do not edit it in place).
 - `scripts/unit_economics.py` — the calculator (run it, no need to read it). Tests:
-  `uv run --no-sync pytest .agents/skills/qualify-business-decisions/scripts -q`.
+  `uv run --no-sync pytest .claude/skills/qualify-business-decisions/scripts -q`.
