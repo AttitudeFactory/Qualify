@@ -522,3 +522,6 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **13:48 · Publicaciones de datos, código:** Formas SÍ, Contacto SÍ, **Menú NO** en `a857e004`: aviso falso de «menú publicado» para todos, historias guardadas en la misma carpeta (borrar una borraba las otras) y más de 8 elementos por página. Corrige `a090cbfa4b1df3ee7`; repetir revisión con `a85517667c72fb9d1`. El aviso de datos viejos irá también en «Revisar publicación» (solo avisa).
 **Piezas sin estilo** `f9f8608e`: última mirada de código y navegador en curso; texto del PR en `coord/pr-25042550-3.md`.
+
+**13:46 · Despliegue de 1076 OK:** `e44fcdfe`, sitio 200, diez servicios sin errores, disco 53 %; ticket comentado (sigue abierto).
+**13:55 · Pantallas de datos** `a7ec5fda` (`a62755bde89d61696`): lista, cinco pantallas, aviso de productos sin precio y clave nueva. Faltan los avisos de datos viejos en «Tu semana» y «Revisar publicación»; textos en UX (`a4d5c2063adf8dc24`). Sin navegador.
