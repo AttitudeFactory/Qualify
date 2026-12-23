@@ -374,7 +374,8 @@ def test_the_dense_recipe_is_tried_only_after_the_airy_one() -> None:
 
     fit, _, refused = templates.fit_hours("", draw, rows)
     assert refused is None and fit.dense
-    assert tried == [(False, True), (False, False), (True, True)]
+    # each airy pass: the first drawing and one look at the least, then on to the next
+    assert tried == [(False, True)] * 2 + [(False, False)] * 2 + [(True, True)]
 
 
 def test_two_columns_are_drawn_at_the_size_of_the_smaller_one() -> None:
@@ -399,3 +400,32 @@ def test_two_columns_are_drawn_at_the_size_of_the_smaller_one() -> None:
     items = [i for b in recipe["blocks"] for i in b.get("items", ()) if i["type"] == "body"]
     assert not any("grow_to" in i for i in items)
     assert {i["size"] for i in items if i["slot"].startswith("hours.time")} == {40}
+
+
+def test_hours_grown_past_their_box_get_smaller_before_being_refused() -> None:
+    rows = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
+
+    def draw(fit: templates.Fit, tied: bool) -> tuple[None, str | None, bool]:
+        return None, "too_long" if fit.grow_to > 70 else None, False
+
+    fit, _, refused = templates.fit_hours("", draw, rows)
+    assert refused is None and fit.grow_to == 70
+
+
+def test_a_short_week_goes_in_two_columns_before_it_is_refused() -> None:
+    rows = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
+    assert len(templates.columns(rows)) == 1
+    tried: list[tuple[bool, bool]] = []
+
+    def draw(fit: templates.Fit, tied: bool) -> tuple[None, str | None, bool]:
+        tried.append((fit.two, fit.dense))
+        return None, None if fit.two else "too_long", False
+
+    fit, _, refused = templates.fit_hours("", draw, rows)
+    assert refused is None and (fit.two, fit.dense) == (True, False)
+    assert tried[-1] == (True, False) and (True, True) not in tried
+    document = templates.styled_document(
+        drawable_document(_style()), Template.HOURS, "9:16", fit, rows
+    )
+    [recipe] = document["recipes"].values()
+    assert sum(b["type"] == "text_stack" for b in recipe["blocks"]) == 4  # title, name, two

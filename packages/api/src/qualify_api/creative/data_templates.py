@@ -160,21 +160,26 @@ def _lines(rows: Sequence[HoursRow]) -> int:
     return sum(1 + len(row.hours) for row in rows)
 
 
-def columns(rows: Sequence[HoursRow]) -> tuple[tuple[HoursRow, ...], ...]:
-    """One column, or the two whose longer one is the shortest, in the same order."""
-    if _lines(rows) <= _ONE_COLUMN_LINES or len(rows) < 2:
+def columns(rows: Sequence[HoursRow], *, two: bool = False) -> tuple[tuple[HoursRow, ...], ...]:
+    """One column, or the two whose longer one is the shortest, in the same order. `two`
+    splits a short week too."""
+    if (_lines(rows) <= _ONE_COLUMN_LINES and not two) or len(rows) < 2:
         return (tuple(rows),)
     at = min(range(1, len(rows)), key=lambda n: (max(_lines(rows[:n]), _lines(rows[n:])), -n))
     return (tuple(rows[:at]), tuple(rows[at:]))
 
 
 def _recipe(
-    template: Template, fmt: str, rows: Sequence[HoursRow], dense: bool = False
+    template: Template,
+    fmt: str,
+    rows: Sequence[HoursRow],
+    two: bool = False,
+    dense: bool = False,
 ) -> dict[str, Any]:
     """The system recipe of this data, at its own sizes: for the hours, a column's pair of
     items (days, hours) once per group of days."""
     name = template.value
-    split = columns(rows) if template is Template.HOURS else ()
+    split = columns(rows, two=two or dense) if template is Template.HOURS else ()
     if len(split) == 2:
         dense = dense or max(_lines(column) for column in split) > _COLUMN_LINES
         name = "hours_dense" if dense else "hours_columns"
@@ -200,16 +205,24 @@ def fit_hours[Drawn](
     rows: Sequence[HoursRow],
 ) -> tuple[Fit, Drawn, str | None]:
     """`fit_drawing` for the hours, giving up only what would otherwise refuse the piece:
-    first the no-break spaces, then, in two columns, the airy recipe for the dense one."""
-    split = columns(rows)
-    airy = len(split) == 2 and max(map(_lines, split)) <= _COLUMN_LINES
-    for dense in (False, True) if airy else (False,):
+    first the no-break spaces; then one column for two, for the faces that draw large; and
+    last the airy recipe for the dense one."""
+    natural = columns(rows)
+    levels = [(False, False)]
+    if len(rows) > 1:
+        if len(natural) == 1:
+            levels.append((True, False))
+        if max(map(_lines, natural)) <= _COLUMN_LINES or len(natural) == 1:
+            levels.append((True, True))
+    for two, dense in levels:
         for tied in (True, False):
             fit, drawn, problem = fit_drawing(
                 name,
                 lambda fit: draw(fit, tied),
-                start=Fit(glued=False, dense=dense),  # hours have no commas to hold
+                start=Fit(glued=False, two=two, dense=dense),  # hours have no commas to hold
                 sizes=_HOURS_SIZES,
+                # several lines grow in height too, and some faces then fill their box
+                smaller_on=("too_wide", "too_long"),
             )
             if not problem:
                 return fit, drawn, None
@@ -385,7 +398,9 @@ class Fit:
     glued: bool = True
     #: hold «N° 12» and «15 - 20» too (`no_break`)
     tied: bool = True
-    #: two columns of hours in the dense recipe, however few lines they are
+    #: two columns of hours, however few lines they are
+    two: bool = False
+    #: and those in the dense recipe
     dense: bool = False
 
 
@@ -406,12 +421,13 @@ def fit_drawing[Drawn](
     *,
     start: Fit = Fit(),
     sizes: tuple[int, ...] = GROW_SIZES,
+    smaller_on: tuple[str, ...] = ("too_wide",),
 ) -> tuple[Fit, Drawn, str | None]:
     """Draw until nothing is wrong or there is nothing left to give. `draw` answers the
     drawing, its `layout_problem` and whether the name wrapped; `differs`, whether `tied`
     changes the text. Where it does, a size that fails is tried again without it before any
     other change, so it never costs a piece. It can cost one step of letter size, always
-    above the recipe's own."""
+    above the recipe's own. `smaller_on`: the problems a lower ceiling can cure."""
     fit = replace(start, name=name)
     probed = False
     while True:
@@ -422,14 +438,14 @@ def fit_drawing[Drawn](
         if problem and problem != "missing_characters" and fit.tied and differs(fit):
             fit = replace(fit, tied=False)
             continue
-        if problem == "too_wide" and not probed:
+        if problem in smaller_on and not probed:
             # one look at the loosest and smallest: if not even that, no size in between
             probed = True
             least = replace(start, grow_to=sizes[-1], glued=False, tied=False)
             last, at_least, _ = draw(least)
             if at_least in ("too_long", "too_wide"):
                 return least, last, "too_long"
-        if problem == "too_wide" and fit.grow_to != sizes[-1]:
+        if problem in smaller_on and fit.grow_to != sizes[-1]:
             fit = replace(fit, grow_to=sizes[sizes.index(fit.grow_to) + 1], tied=True)
         elif problem == "too_wide" and fit.glued:
             fit = replace(fit, grow_to=sizes[0], glued=False, tied=True)
@@ -458,7 +474,7 @@ def styled_document(
     lets the address grow and the drawing be measured."""
     rules = dict(style_document.get("legibility") or {})
     rules.update(contain_logo=True, balance_title=True, min_text_px=rules.get("min_text_px") or 30)
-    recipe = _recipe(template, fmt, rows, fit.dense)
+    recipe = _recipe(template, fmt, rows, fit.two, fit.dense)
     for item in (i for block in recipe["blocks"] for i in block.get("items", ())):
         if item["type"] == "headline":
             item["size"] = fit.title_size
