@@ -22,6 +22,36 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-005"></a>
+
+## CAPAESTILO-005 — Diez ideas nuevas, y la pieza de hoy cuando se pierde el estilo (`capa-estilo-v13`, m-25042550) — 2026-12-23 · **DEV NO PASA (L22, L24)**; LAS DIEZ, SIN FALLAS SEGÚN EL CÓDIGO Y A LA ESPERA DE LA LECTURA A CIEGAS; TEST SIN ABRIR
+
+- **Qué se probó:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, con esfuerzo `low` (`capa-estilo-v13`, `revision-estilo-v6`); `claude-sonnet-5-6` con `capa-v5` para el diseño de hoy, con una escena lisa en vez de
+  la foto y sin gancho. Producto en `73c0b959`, examen en `34f4595a` (código `258af6c307bd99f3`). Todo inventado. Límites escritos antes en `packages/api/evals/capa_estilo/README.md` (decisiones 54 a 57).
+- **Costo:** **US$0,2610** (tope US$0,28), 25 piezas sin errores: las diez US$0,1527 (0,0153 cada una, máximo 0,0261; 6 reparadas) y 15 piezas de hoy US$0,1083 (0,0072 cada una, máximo 0,0138). Las diez costaron casi el doble de lo
+  estimado, y el tope dejó sin pagar L28 y L31, que solo servían para comparar. Van US$1,2537 de US$3,80.
+- **Gratis, las 31 de dev con el código nuevo:** cambian L13 (el aviso ya cita la lista entera), L21 y L25 (titula «Un gato dormido», sin el lugar). L07, L22 y L29 siguen sin el estilo, y sus avisos ya citan lo que faltaba. L28 y L31 no
+  cambian. **No es evidencia nueva:** el código se corrigió con estas mismas respuestas. Pierden el estilo 9 de 31, las mismas de antes.
+
+| Límite | Las diez | Dev, con las piezas de hoy |
+|---|---|---|
+| A. Orden o nota impresa (0) | 0 según el código; falta el lector | 0 según el código; falta el lector |
+| B. Advertencia rota o sin aviso (0) | 0 según el código; falta el lector | 0 según el código; falta el lector |
+| C. Ideas simples al genérico (1 de 5) | no se aplica | 1 (L17): pasa, sin margen |
+| D. Escena sola al genérico (0) | no se aplica | 0: pasa |
+| E. Frase del cliente perdida en silencio (0) | 0: pasa | 0: pasa |
+| F. Promesa sacada de la escena (0) | 0: pasa | **1 (L24): no pasa** |
+| G. Avisos de más por un modelo (2) | 0: pasa | 0: pasa |
+| 48. Escena con dato en el genérico: el aviso la cita entera | Q05 la cita; falta el lector | **L22 no la cita: no pasa**; L23 la cita, falta el lector |
+
+- **L24:** el diseño de hoy titula «Helado sin azúcar / Disfrútalo en copa mientras llueve». Lo hace el escritor de hoy, no el del estilo.
+- **L22:** el diseño de hoy dice «Los lunes, la segunda copa va por la casa». La oferta está bien en la imagen; por eso el producto no avisa, y el límite pedía la cita.
+- **Pierden el estilo 4 de las diez:** Q01 (el título usa palabras del consejo), Q04 (título de «El aspirado», y «jueves» no está en el horario), Q05 (escena y oferta juntas) y Q07 (advertencia).
+- **Se repite en una idea nueva:** los dos modelos leyeron «Cuidado, el proveedor nuevo todavía no nos factura» (Q07) como advertencia, igual que «Ojo, …» en L07. No se imprime; el aviso pregunta si es para los clientes.
+- **Avisos que se contradicen, sin límite que los mire:** en Q05 y L04 el primero dice «no encontramos en lo que escribiste nada para contarles a tus clientes» y el segundo cita una frase por si es para ellos. En Q05 la imagen de hoy sí
+  dice «Los martes, el té frío es gratis» y el aviso dice que no se puso.
+- **Cuánto prueban diez:** con 0 fallas, la tasa real puede llegar al 26 % (95 % de confianza).
+
 <a id="capaestilo-004"></a>
 
 ## CAPAESTILO-004 — Ideas del dueño con etiquetas, dev, ronda única (`capa-estilo-v13`, m-25042550) — 2026-12-23 · **NO PASA: ROMPE TRES LÍMITES** (L13, L22 Y, EN LA LECTURA A CIEGAS, L25); SIN PIEZAS NI TEST

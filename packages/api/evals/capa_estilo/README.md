@@ -487,6 +487,14 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Orden del paso:** las diez, las piezas de hoy de las que pierdan el estilo (primero las mezcladas) y, al final, las 4 que solo se comparan: si el dinero se acaba, faltan esas. **Estimado [H]: US$0,21 a 0,26.**
     - **Se paga una sola vez**, con las piezas de hoy de la 54, tope duro US$0,28 en total, sobre el código ya revisado. El tope del examen sigue en US$3,80. Diez ideas son pocas: con 0 fallos, la tasa real puede llegar al
       26 % (95 % de confianza).
+57. **El paso pagado de las 54 y 56, sobre el producto en `73c0b959`** (2026-12-23; lo autorizó la coordinación). Ningún límite, idea ni etiqueta cambió después de verlo.
+    - **Las diez: el código no ve ningún límite roto.** Falta la lectura a ciegas; sin ella NO DECIDE. Pierden el estilo 4 (Q01, Q04, Q05, Q07).
+    - **Dev no pasa, y basta para no abrir test.** Las dos fallas están en la pieza con el diseño de hoy, que hasta la 54 no se leía:
+      L24 (F) titula «Helado sin azúcar», algo que el dueño solo puso en la escena; L22 (48) dice la oferta de los lunes en la imagen, pero su aviso no cita la frase, y el 48 pide la cita.
+      El límite se aplica como está escrito. Si una oferta que ya sale en la imagen necesita además la cita lo decide la coordinación, no quien mide.
+    - **La repuntuación no es evidencia nueva:** L13, L22 y L25 ya no fallan donde fallaban, con las mismas respuestas.
+    - **El estimado de las diez estaba mal:** cerca de US$0,08, y costaron US$0,153 (6 de 10 con reparación; en dev, 7 de 31). El tope frenó el paso en US$0,261 y **L28 y L31 quedaron sin pieza de hoy**: `comparar`
+      tiene 2 filas y no 4. No decide nada. Van US$1,2537 de US$3,80. Detalle: `CAPAESTILO-005` en `docs/modelos-generativos/pruebas.md`.
 
 ### Las ideas con etiquetas
 
