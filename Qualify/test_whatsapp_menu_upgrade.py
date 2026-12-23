@@ -8,6 +8,7 @@ import asyncio
 import copy
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -21,7 +22,7 @@ from sqlalchemy.exc import OperationalError
 from . import whatsapp_menu_state as module
 from . import whatsapp_menu_upgrade_state as upgrade_module
 from . import whatsapp_menu_upgrade_vm as vm
-from .test_whatsapp_menu_publish import V1, V2, _run, _summary, _version
+from .test_whatsapp_menu_publish import V1, V2, _run, _run_plain, _summary, _version
 from .test_whatsapp_menu_publish import _state as _published_state
 from .whatsapp_menu_provider import MenuDetail
 from .whatsapp_menu_state import WhatsAppMenuState
@@ -245,7 +246,7 @@ def test_every_change_has_its_row_in_plain_words(monkeypatch: pytest.MonkeyPatch
     add_more = next(r for t, r in rows.items() if t.startswith("«Agregar más»"))
     assert (
         add_more.before == "«Saludo»"
-        and add_more.after == rows["«Ver menú y pedir», en «Saludo»"].before
+        and add_more.after == "«Ver menú y pedir», para que pueda sumar más productos"
     )
     assert rows["La respuesta «Formas de pago»"].after == vm.PAYMENT_AFTER
     assert len(rows) == 6
@@ -395,6 +396,199 @@ async def test_a_failure_is_said_inside_and_can_be_retried(
     saved = _fake(monkeypatch)
     await _save(state)
     assert len(saved) == 1 and state.upgrade_step == ""
+
+
+# --- what can happen while it saves ---------------------------------------------------------
+
+
+def _during(monkeypatch: pytest.MonkeyPatch, when: str, happens: Callable[[], None]) -> None:
+    """`happens` while the provider is reading the menu, or while it is writing it."""
+    where, name = (upgrade_module, "menu_detail") if when == "read" else (module, "save_version")
+    original = getattr(where, name)
+
+    def call(*args: Any) -> MenuDetail:
+        happens()
+        return original(*args)
+
+    monkeypatch.setattr(where, name, call)
+
+
+@pytest.mark.parametrize("newest", [V1, V2])
+async def test_an_edit_during_the_read_stops_the_save(
+    monkeypatch: pytest.MonkeyPatch, newest: str
+) -> None:
+    saved = _fake(monkeypatch, newest=newest)
+    state = _state(monkeypatch)
+    _to_review(state)
+    _during(monkeypatch, "read", lambda: state.set_welcome("Un texto que llegó tarde."))
+    await _save(state)
+    assert saved == [] and not state.saving and state.upgrade_step == ""
+    assert state.dirty and state.welcome == "Un texto que llegó tarde."
+    assert state.banner == vm.CHANGED_HERE and state.editing_version_id == V1
+
+
+@pytest.mark.parametrize("text", ["Un texto que llegó tarde.", ""])  # "" = not valid yet
+async def test_an_edit_during_the_write_stays_and_is_said(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    saved = _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+    _during(monkeypatch, "write", lambda: state.set_node_field("body", text))
+    await _save(state)
+    assert len(saved) == 1 and not state.saving and state.upgrade_step == ""
+    assert state.dirty and state.nodes[state.selected_node].body == text
+    assert (
+        not state._valid_payload
+        or not find_doors(MenuDefinition.model_validate(state._valid_payload)).uses_form
+    )
+    assert [v.version_id for v in state.versions] == [V2, V1]
+    assert state.banner == vm.SAVED_WITHOUT_EDIT.format(n="2") and state.banner_tone == "warn"
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("what", ["number", "menu"])
+@pytest.mark.parametrize("when", ["read", "write"])
+async def test_another_number_or_menu_on_screen_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch, when: str, what: str, fails: bool
+) -> None:
+    saved = _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+    other = _detail(_menu(_no_list), str(uuid4()))
+    other = replace(other, summary=replace(other.summary, menu_id=str(uuid4())))
+
+    async def other_number(self: object) -> str:
+        return str(uuid4())
+
+    def switch() -> None:
+        if what == "number":
+            monkeypatch.setattr(WhatsAppMenuState, "_connection_id", other_number)
+            state._reset_number_scoped()
+        else:
+            state._show_detail(other, load_form=True)
+        state.banner = "de la otra pantalla"
+        if fails:
+            raise OperationalError("x", {}, Exception())
+
+    _during(monkeypatch, when, switch)
+    await _save(state)
+    assert len(saved) == (1 if when == "write" and not fails else 0)
+    assert not state.saving and state.banner == "de la otra pantalla"
+    if what == "number":
+        assert state.menus == [] and state.nodes == [] and not state.has_menu
+    else:
+        assert state.menu.menu_id == other.summary.menu_id
+        assert state.versions == other.versions
+        assert state._valid_payload == next(iter(other.payloads.values()))
+
+
+async def test_a_number_switched_before_its_tab_reloads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shell already shows another number; this tab still holds the old one's menu."""
+    _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+
+    async def other_number(self: object) -> str:
+        return str(uuid4())
+
+    _during(
+        monkeypatch,
+        "write",
+        lambda: monkeypatch.setattr(WhatsAppMenuState, "_connection_id", other_number),
+    )
+    await _save(state)
+    assert not state.saving and state.banner == ""
+    assert [v.version_id for v in state.versions] == [V1]
+
+
+async def test_the_plain_save_keeps_a_late_edit_and_another_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """«Guardar sin publicar» of the editor goes through the same write."""
+    _fake(monkeypatch)
+    state = _state(monkeypatch)
+    state.set_welcome("Hola, vecino.")
+    _during(monkeypatch, "write", lambda: state.set_welcome("Hola, vecina."))
+    await _run_plain(WhatsAppMenuState.save_current_version, state)
+    assert state.dirty and state.welcome == "Hola, vecina." and not state.saving
+
+    _fake(monkeypatch)
+    _during(monkeypatch, "write", state._reset_number_scoped)
+    await _run_plain(WhatsAppMenuState.save_current_version, state)
+    assert not state.saving and state.menus == [] and state.banner == ""
+
+
+def test_not_while_a_text_is_being_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch)
+    state.suggest_busy = "greeting"
+    state.open_upgrade()
+    assert state.upgrade_step == ""
+
+
+@pytest.mark.parametrize("when", ["read", "write"])
+async def test_an_unexpected_error_never_locks_the_dialog(
+    monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    def broken() -> None:
+        raise RuntimeError("boom")
+
+    _fake(monkeypatch)
+    _during(monkeypatch, when, broken)
+    state = _state(monkeypatch)
+    _to_review(state)
+    await _save(state)
+    assert not state.saving and state.upgrade_error == vm.FAILED
+    state.set_upgrade_open(False)
+    assert state.upgrade_step == ""
+
+
+async def test_a_plan_that_fails_leaves_nothing_saving(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch)
+    _to_review(state)
+
+    def broken(*a: Any, **k: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(vm, "make_plan", broken)
+    with pytest.raises(RuntimeError):
+        await _save(state)
+    assert not state.saving
+
+
+async def test_a_retry_finds_the_version_it_already_wrote(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+    write = module.save_version
+
+    def written_but_not_read_back(*args: Any) -> MenuDetail:
+        write(*args)
+        raise OperationalError("x", {}, Exception())
+
+    monkeypatch.setattr(module, "save_version", written_but_not_read_back)
+    await _save(state)
+    assert state.upgrade_error == vm.FAILED and len(saved) == 1
+
+    ours = _detail(MenuDefinition.model_validate(saved[0]), V2, V1)
+    monkeypatch.setattr(upgrade_module, "menu_detail", lambda *a: ours)
+    await _save(state)
+    assert len(saved) == 1 and not state.saving and not state.dirty
+    assert state.editing_version_id == V2 and state._valid_payload == saved[0]
+    assert state.banner == vm.SAVED.format(n="2") and state.upgrade_step == ""
+
+
+def test_going_back_keeps_the_other_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch)
+    _to_review(state)
+    state.set_upgrade_rename(True)
+    state.upgrade_back()
+    state.upgrade_next()
+    assert state.upgrade_rename
+    state.upgrade_back()
+    state.set_upgrade_mode(vm.MODE_REPLACE)  # there the name is not proposed
+    state.upgrade_next()
+    assert not state.upgrade_rename
 
 
 # --- the words ------------------------------------------------------------------------------

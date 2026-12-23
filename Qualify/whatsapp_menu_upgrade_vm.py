@@ -12,6 +12,7 @@ from typing import Final
 
 from qualify_api.whatsapp.menus.order_form_upgrade import (
     Door,
+    DoorChange,
     DoorSearch,
     UpgradeChanges,
     UpgradeMode,
@@ -44,7 +45,10 @@ OFFER_TEXT: Final = (
     "antes de guardar, y tus clientes no ven nada nuevo hasta que publiques."
 )
 OFFER_BUTTON: Final = "Usar mi formulario de pedido"
-OFFER_UNSAVED: Final = "Tienes cambios sin guardar. Guárdalos primero para seguir."
+OFFER_UNSAVED: Final = (
+    "Tienes cambios sin guardar. Guárdalos primero para seguir; tus clientes no los ven hasta "
+    "que publiques."
+)
 OFFER_SAVE: Final = "Guardar mis cambios"
 
 TITLES: Final[dict[str, str]] = {
@@ -58,10 +62,15 @@ HELP: Final[dict[str, str]] = {
         "El formulario se abre desde un botón o una opción de tu menú, y este no tiene "
         "ninguno. Agrega una respuesta, por ejemplo «Hacer un pedido», guarda y vuelve aquí."
     ),
-    STEP_DOORS: "Marca lo que debe llevar a tu formulario de pedido. Puedes marcar más de uno.",
-    STEP_MODE: "Es para lo que tus clientes tocan o escriben cuando quieren pedir.",
+    STEP_DOORS: "Marca lo que debe abrir tu formulario de pedido. Puedes marcar más de uno.",
+    STEP_MODE: "Elige qué verá tu cliente cuando quiera hacer un pedido.",
     STEP_REVIEW: "Lo demás queda igual. Tus clientes no ven nada de esto hasta que publiques.",
 }
+#: Without an order list, any answer of the menu is shown, even if none is for ordering.
+HELP_DOORS_NO_LIST: Final = (
+    f"{HELP[STEP_DOORS]} Si ninguno es para pedir, cancela y agrega una respuesta "
+    "«Hacer un pedido»."
+)
 ADD_ANSWER: Final = "Agregar una respuesta"
 DOORS_PICK_ONE: Final = "Marca al menos una opción para seguir."
 DOOR_FOLLOWS: Final = "Cambia junto con lo que marcaste."
@@ -74,17 +83,20 @@ WHY_BOTH: Final = (
     "Te recomendamos dejar los dos: tu formulario no muestra precios y recibe un producto "
     "por pedido. En la lista tu cliente ve los precios y pide varios."
 )
-WHY_REPLACE: Final = "Te recomendamos solo el formulario: ya muestra tus productos con sus precios."
+WHY_REPLACE: Final = (
+    "Te recomendamos solo el formulario: ya muestra tus productos con sus precios. Recibe un "
+    "producto por pedido; si tus clientes suelen pedir varios, deja también la lista."
+)
 BEFORE: Final = "Hoy"
 AFTER: Final = "Después"
 AFTER_FORM: Final = "Se abre tu formulario de pedido"
 AFTER_CHOICE: Final = "Tu cliente elige entre el formulario y la lista"
+AFTER_ADD_MORE: Final = "{step}, para que pueda sumar más productos"
 PAYMENT_BEFORE: Final = "Dice qué formas de pago aceptas"
 PAYMENT_AFTER: Final = (
     "Tu cliente también elige una de las formas de pago que cargaste y recibe los datos para pagar"
 )
 LABEL_PROPOSAL: Final = "Hacer un pedido"
-SAVE_BUTTON: Final = "Guardar el menú nuevo"
 NEXT_BUTTON: Final = "Siguiente"
 BACK_BUTTON: Final = "Atrás"
 
@@ -92,6 +104,11 @@ SAVED: Final = (
     "Guardamos la versión {n} con tu formulario de pedido. Todavía no la ven tus clientes: "
     "pruébala y toca «Publicar en mi WhatsApp» cuando quieras. La versión anterior sigue "
     "guardada."
+)
+SAVED_WITHOUT_EDIT: Final = (
+    "Guardamos la versión {n} con tu formulario de pedido, sin publicar. Tus últimos cambios no "
+    "entraron en esa versión: siguen aquí sin guardar. Guárdalos y toca otra vez «Usar mi "
+    "formulario de pedido» para tener las dos cosas."
 )
 CHANGED_ELSEWHERE: Final = (
     "Este menú cambió en otra pestaña o en otro equipo, así que no guardamos el cambio al "
@@ -218,7 +235,7 @@ def _label_proposal(definition: MenuDefinition, changes: UpgradeChanges) -> Labe
     taken = {normalize_keyword(label) for label in _step_labels(definition, door.step or "")}
     if normalize_keyword(LABEL_PROPOSAL) in taken:
         return None
-    return LabelVM(door, f"Cambiar el nombre de «{door.label}» por «{LABEL_PROPOSAL}»")
+    return LabelVM(door, f"Opcional: cambiar el nombre de «{door.label}» por «{LABEL_PROPOSAL}»")
 
 
 def _rename(definition: MenuDefinition, door: Door) -> MenuDefinition:
@@ -251,13 +268,16 @@ def make_plan(
 def change_rows(definition: MenuDefinition, plan: Plan) -> list[ChangeVM]:
     names = _names(definition)
 
-    def after(node_id: str) -> str:
-        if isinstance(plan.definition.nodes[node_id], FlowNode):
+    def after(change: DoorChange) -> str:
+        if isinstance(plan.definition.nodes[change.after], FlowNode):
             return AFTER_FORM
-        return f"«{names[node_id]}»" if node_id in names else AFTER_CHOICE
+        if change.after not in names:
+            return AFTER_CHOICE
+        step = f"«{names[change.after]}»"
+        return AFTER_ADD_MORE.format(step=step) if change.door.kind == "add_more" else step
 
     rows = [
-        ChangeVM(_title(c.door, names), f"«{names.get(c.before, '')}»", after(c.after))
+        ChangeVM(_title(c.door, names), f"«{names.get(c.before, '')}»", after(c))
         for c in plan.changes.doors
     ]
     if plan.changes.payment_data == "turned_on":

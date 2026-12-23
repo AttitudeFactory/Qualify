@@ -3,7 +3,8 @@ the changes before they are saved. Part of `WhatsAppMenuState`, which owns the m
 and the one way to save it (`_save_outside_lock`). Nothing here publishes.
 
 The assistant works on `_upgrade_base`, the menu as it was when it opened. Saving checks that
-the editor and the database still hold that menu; if not, nothing is written."""
+the editor and the database still hold that menu; if not, nothing is written. Things can still
+change while it waits: another number or menu on screen is left alone, and an edit is kept."""
 
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from qualify_api.whatsapp.menus.schema import MenuDefinition
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_upgrade_vm as vm
-from .whatsapp_menu_provider import menu_detail
+from .whatsapp_menu_provider import MenuDetail, menu_detail
 
 logger = logging.getLogger(__name__)
 
@@ -72,8 +73,21 @@ class OrderFormUpgrade(rx.State, mixin=True):
 
     def _upgrade_busy(self) -> bool:
         return bool(
-            self.saving or self.publishing or self.opening or self.pausing or self.card_busy
+            self.saving
+            or self.publishing
+            or self.opening
+            or self.pausing
+            or self.card_busy
+            or self.suggest_busy  # its text would land in the menu being changed
         )
+
+    def _upgrade_edited(self, base: dict[str, Any]) -> bool:
+        return self.dirty or self._valid_payload != base
+
+    def _stop_for_edit(self, text: str) -> None:
+        """The menu was edited under the assistant: the edit stays on screen, unsaved."""
+        self._drop_upgrade()
+        self.banner, self.banner_tone = text, "warn"
 
     def _upgrade_menu(self) -> MenuDefinition:
         return MenuDefinition.model_validate(self._upgrade_base)
@@ -83,8 +97,9 @@ class OrderFormUpgrade(rx.State, mixin=True):
             menu = self._upgrade_menu()
             plan = vm.make_plan(menu, self.upgrade_mode, self.upgrade_picked)
             self.upgrade_rows = vm.change_rows(menu, plan)
-            self.upgrade_label_text = plan.label.text if plan.label else ""
-            self.upgrade_rename = False
+            text = plan.label.text if plan.label else ""
+            if text != self.upgrade_label_text:
+                self.upgrade_label_text, self.upgrade_rename = text, False
         self.upgrade_error = ""
         self.upgrade_step = step
         return _focus(HEADING_ID)
@@ -154,60 +169,92 @@ class OrderFormUpgrade(rx.State, mixin=True):
         from .whatsapp_menu_state import MENUS_HEADING_ID  # noqa: PLC0415 — cycle
 
         async with self:
-            # `saving` is taken before anything is awaited: a second tap stops here.
+            # `saving` is taken before the lock is released: a second tap stops here.
             if self.upgrade_step != vm.STEP_REVIEW or self._upgrade_busy():
                 return
             scope = self._scope_value()
             if scope is None:
                 return
-            if self.dirty or self._valid_payload != self._upgrade_base:
-                self._drop_upgrade()
-                self.banner, self.banner_tone = vm.CHANGED_HERE, "warn"
+            if self._upgrade_edited(self._upgrade_base):
+                self._stop_for_edit(vm.CHANGED_HERE)
                 return
-            self.saving = True
-            self.upgrade_error = self.banner = ""
-            self.just_published = False
+            base, newest = self._upgrade_base, self._upgrade_newest
             plan = vm.make_plan(
                 self._upgrade_menu(),
                 self.upgrade_mode,
                 self.upgrade_picked,
                 rename=self.upgrade_rename,
             )
-            menu_id, newest = self.menu.menu_id, self._upgrade_newest
+            payload = plan.definition.model_dump(mode="json")
+            menu_id = self.menu.menu_id
+            connection_id = await self._connection_id()
             _tenant, tenant_id, _email = await self._session()
             if tenant_id is None:
-                self.saving = False
                 self.upgrade_error = vm.NO_SESSION
                 return
-        # shortcut: read, then write — two saves within the same instant both land (as two
-        # versions, nothing lost); pass the expected version to `save_version` if it matters.
+            self.saving = True
+            self.upgrade_error = self.banner = ""
+            self.just_published = False
         try:
-            stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
-        except (SQLAlchemyError, MenuNotFound, ValidationError) as exc:
-            logger.error("whatsapp menu upgrade check failed: %s", type(exc).__name__)
-            async with self:
-                self.saving = False
-                self.upgrade_error = vm.GONE if isinstance(exc, MenuNotFound) else vm.FAILED
-            return
-        if (stored.versions[0].version_id if stored.versions else "") != newest:
-            async with self:
-                self.saving = False
-                self._show_detail(stored, load_form=True)  # closes the assistant
-                self.banner, self.banner_tone = vm.CHANGED_ELSEWHERE, "warn"
-            yield _focus(MENUS_HEADING_ID)
-            return
-        payload = plan.definition.model_dump(mode="json")
-        detail = await self._save_outside_lock(tenant_id, scope, menu_id, payload)
-        async with self:
-            if detail is None:
-                self.banner = ""  # said inside the assistant, which covers the banner
-                self.upgrade_error = vm.FAILED
+            # shortcut: read, then write — two saves within the same instant both land (as two
+            # versions, nothing lost); pass the expected version to `save_version` if it matters.
+            try:
+                stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
+            except (SQLAlchemyError, MenuNotFound, ValidationError) as exc:
+                logger.error("whatsapp menu upgrade check failed: %s", type(exc).__name__)
+                async with self:
+                    self.saving = False
+                    if await self._still_on(connection_id, menu_id):
+                        self.upgrade_error = vm.GONE if isinstance(exc, MenuNotFound) else vm.FAILED
                 return
-            saved = detail.versions[0]
-            if self._open_version(saved.version_id):  # closes the assistant
+            found = stored.versions[0].version_id if stored.versions else ""
+            # A save that landed but could not be read back: this retry finds its own version.
+            landed = found != newest and stored.payloads.get(found) == payload
+            async with self:
+                if not await self._still_on(connection_id, menu_id):
+                    self.saving = False
+                    return
+                if landed:
+                    self.saving = False
+                    self._show_detail(stored, load_form=False)
+                elif self._upgrade_edited(base):
+                    self.saving = False
+                    self._stop_for_edit(vm.CHANGED_HERE)
+                    return
+                elif found != newest:
+                    self.saving = False
+                    self._show_detail(stored, load_form=True)  # closes the assistant
+                    self.banner, self.banner_tone = vm.CHANGED_ELSEWHERE, "warn"
+            if found != newest and not landed:
+                yield _focus(MENUS_HEADING_ID)
+                return
+            detail: MenuDetail | None = stored
+            if not landed:
+                detail = await self._save_outside_lock(
+                    tenant_id, scope, connection_id, menu_id, payload, editor=base
+                )
+            async with self:
+                if not await self._still_on(connection_id, menu_id):
+                    return
+                if detail is None:
+                    self.banner = ""  # said inside the assistant, which covers the banner
+                    self.upgrade_error = vm.FAILED
+                    return
+                saved = detail.versions[0]
                 number = saved.label.lower().removeprefix("versión ").strip()
-                self.banner, self.banner_tone = vm.SAVED.format(n=number), "ok"
-        yield _focus(MENUS_HEADING_ID)
+                if self._upgrade_edited(base):  # the edit stays; the new version waits
+                    self.editing_version_id = saved.version_id
+                    self._rebuild_cards()
+                    self._stop_for_edit(vm.SAVED_WITHOUT_EDIT.format(n=number))
+                elif self._open_version(saved.version_id):  # closes the assistant
+                    self.banner, self.banner_tone = vm.SAVED.format(n=number), "ok"
+            yield _focus(MENUS_HEADING_ID)
+        except Exception as exc:  # noqa: BLE001 — a dialog that waits forever cannot be closed
+            logger.error("whatsapp menu upgrade failed: %s", type(exc).__name__)
+            async with self:
+                self.saving = False
+                if self.upgrade_step:
+                    self.upgrade_error = vm.FAILED
 
 
 __all__ = ["HEADING_ID", "OrderFormUpgrade"]

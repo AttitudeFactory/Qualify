@@ -2751,12 +2751,25 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
     def dismiss_next_step(self) -> None:
         self.just_published = False
 
+    async def _still_on(self, connection_id: str, menu_id: str) -> bool:
+        """Inside the lock, after an await: the screen still shows this number and menu."""
+        return self.menu.menu_id == menu_id and await self._connection_id() == connection_id
+
     async def _save_outside_lock(
-        self, tenant_id: UUID, scope: NumberScope, menu_id: str, payload: dict[str, Any]
+        self,
+        tenant_id: UUID,
+        scope: NumberScope,
+        connection_id: str,
+        menu_id: str,
+        payload: dict[str, Any],
+        *,
+        editor: dict[str, Any] | None = None,
     ) -> MenuDetail | None:
         """Write `payload` as the menu's next version (outside the state lock). On success
-        the new version is on screen and the editor is clean; on failure the banner says
-        so, `saving` is cleared and None comes back."""
+        the new version is on screen; on failure the banner says so and None comes back.
+        `saving` is cleared either way. The editor is clean only if it still holds `editor`
+        (default `payload`): an edit made meanwhile is not in the version. With another
+        number or menu on screen by then, nothing else is touched."""
         try:
             detail = await asyncio.to_thread(save_version, tenant_id, scope, UUID(menu_id), payload)
         except ValidationError:
@@ -2764,17 +2777,22 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
             # schema disagree — never Meta's text, never the payload.
             async with self:
                 self.saving = False
-                self.banner, self.banner_tone = _SAVE_FAILED, "warn"
+                if await self._still_on(connection_id, menu_id):
+                    self.banner, self.banner_tone = _SAVE_FAILED, "warn"
             return None
         except (SQLAlchemyError, MenuNotFound) as exc:
             logger.error("whatsapp menu save failed: %s", type(exc).__name__)
             async with self:
                 self.saving = False
-                self.banner, self.banner_tone = _SAVE_FAILED, "error"
+                if await self._still_on(connection_id, menu_id):
+                    self.banner, self.banner_tone = _SAVE_FAILED, "error"
             return None
         async with self:
             self.saving = False
-            self.dirty = False
+            if not await self._still_on(connection_id, menu_id):
+                return detail
+            if self._valid_payload == (payload if editor is None else editor):
+                self.dirty = False
             self._forget_answer_moves()  # the database has this order now
             self._show_detail(detail, load_form=False)
             newest = detail.versions[0] if detail.versions else None
@@ -2871,16 +2889,19 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
             self.just_published = False
             payload = dict(self._valid_payload)
             menu_id = self.menu.menu_id
+            connection_id = await self._connection_id()
             _tenant, tenant_id, _email = await self._session()
         if tenant_id is None:
             async with self:
                 self.saving = False
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return False
-        detail = await self._save_outside_lock(tenant_id, scope, menu_id, payload)
+        detail = await self._save_outside_lock(tenant_id, scope, connection_id, menu_id, payload)
         if detail is None:
             return False
         async with self:
+            if not await self._still_on(connection_id, menu_id):
+                return False
             label = detail.versions[0].label.lower() if detail.versions else ""
             number = label.removeprefix("versión ").strip()
             self.banner, self.banner_tone = _SAVED.format(n=number), "ok"
@@ -2913,7 +2934,9 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return
         if must_save:
-            detail = await self._save_outside_lock(tenant_id, scope, menu_id, payload)
+            detail = await self._save_outside_lock(
+                tenant_id, scope, connection_id, menu_id, payload
+            )
             if detail is None or not detail.versions:
                 async with self:
                     self.publishing = False

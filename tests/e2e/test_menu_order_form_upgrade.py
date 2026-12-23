@@ -97,6 +97,10 @@ def test_the_owner_takes_a_menu_to_the_form(chats_page, width: int) -> None:  # 
         dialog.get_by_role("checkbox", name=re.compile("«Pedir», en")).press("Space")
         dialog.get_by_role("checkbox", name=re.compile("«Ver menú y pedir», en")).click()
         expect(dialog.get_by_text("Cambia junto con lo que marcaste.").first).to_be_visible()
+        follows = dialog.get_by_role("checkbox", name=re.compile("escribe «menu»"))
+        follows.press("Space")  # the keyboard reaches it, but it is not a choice
+        expect(follows).to_be_focused()
+        expect(follows).to_have_attribute("aria-checked", "true")
         _shot(page, f"{width}-1-donde")
         following.click()
     expect(dialog.get_by_role("heading", name="¿Cómo quieres que pidan?")).to_be_focused()
@@ -113,7 +117,7 @@ def test_the_owner_takes_a_menu_to_the_form(chats_page, width: int) -> None:  # 
         box = button.bounding_box()
         assert box and box["height"] >= 43.5, button.inner_text()
 
-    dialog.get_by_role("button", name="Guardar el menú nuevo").dblclick()
+    dialog.get_by_role("button", name="Guardar sin publicar").dblclick()
     expect(dialog).to_have_count(0, timeout=60_000)
     expect(page.get_by_text("Guardamos la versión 2 con tu formulario")).to_be_visible()
     expect(offer).to_have_count(0)

@@ -13,7 +13,7 @@ from .ui import tokens as T
 from .ui.steps import step_progress
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import HEADING_ID
-from .whatsapp_menu_vm import CANCEL_BUTTON
+from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
 
 _COLUMN = {"spacing": "3", "width": "100%", "align_items": "start"}
 _PICK_ID = "whatsapp-menu-upgrade-pick"
@@ -49,7 +49,12 @@ def order_form_offer() -> rx.Component:
                     vm.OFFER_BUTTON,
                     S.open_upgrade,
                     variant="soft",
-                    disabled=S.saving | S.publishing | S.opening | S.pausing | (S.card_busy != ""),
+                    disabled=S.saving
+                    | S.publishing
+                    | S.opening
+                    | S.pausing
+                    | (S.card_busy != "")
+                    | (S.suggest_busy != ""),
                 ),
             ),
             spacing="2",
@@ -97,7 +102,7 @@ def _door(door: rx.Var[vm.DoorVM]) -> rx.Component:
         rx.cond(door.follows, vm.DOOR_FOLLOWS, door.detail),
         selected=S.upgrade_picked.contains(door.index) | door.follows,
         role="checkbox",
-        disabled=door.follows,
+        soft_off=door.follows,
         on_select=S.toggle_upgrade_door(door.index),
     )
 
@@ -204,7 +209,7 @@ def _foot() -> rx.Component:
         rx.match(
             S.upgrade_step,
             (vm.STEP_NO_DOORS, _button(vm.ADD_ANSWER, S.upgrade_add_answer)),
-            (vm.STEP_REVIEW, _button(vm.SAVE_BUTTON, S.save_upgrade, loading=S.saving)),
+            (vm.STEP_REVIEW, _button(SAVE_ONLY_BUTTON, S.save_upgrade, loading=S.saving)),
             _button(
                 vm.NEXT_BUTTON,
                 S.upgrade_next,
@@ -220,9 +225,12 @@ def _foot() -> rx.Component:
 
 
 def order_form_dialog() -> rx.Component:
-    def words(by_step: dict[str, str]) -> rx.Var:
+    def words(by_step: dict[str, Any]) -> rx.Var:
         return rx.match(S.upgrade_step, *by_step.items(), "")
 
+    doors_help = rx.cond(
+        S.upgrade_steps.contains(vm.STEP_MODE), vm.HELP[vm.STEP_DOORS], vm.HELP_DOORS_NO_LIST
+    )
     return rx.dialog.root(
         rx.dialog.content(
             rx.vstack(
@@ -238,7 +246,9 @@ def order_form_dialog() -> rx.Component:
                     # the title takes the focus on each step; as kwargs these become CSS
                     custom_attrs={"size": "4", "tabIndex": -1, "aria-describedby": _COUNT_ID},
                 ),
-                rx.dialog.description(words(vm.HELP), size="2", color=T.TEXT_MUTED),
+                rx.dialog.description(
+                    words({**vm.HELP, vm.STEP_DOORS: doors_help}), size="2", color=T.TEXT_MUTED
+                ),
                 rx.match(
                     S.upgrade_step,
                     (vm.STEP_DOORS, _doors()),
