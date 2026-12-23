@@ -387,3 +387,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **09:26 · Página web, guardado construido** (m-25396352, `5939ecf5`, migración 0214, 774 + 57 pruebas): en revisión de código (`a860d0b687e8cc001`) y de textos (`a4d5c2063adf8dc24`). Para «Contacto»: el aviso de dato anterior espera un bloque `website`; falta su `InfoKind` y su lugar en la receta.
 
 **09:30 · Página web:** revisión de código y de textos con sí; tres arreglos menores en `ae7c95c40edd54b8d` (que la huella de las piezas no cambie, más enlaces de redes, caracteres invisibles). PR redactado (`coord/pr-25396352.md`).
+
+**09:30 · «Ubicación» EN PRODUCCIÓN** (`89bb7890`, migración 0213 aplicada, sitio 200, diez procesos sin errores, disco 54 %); el ticket sigue en curso. **PR 1072 abierto** (m-25396352, `3e94c4d6`, migración 0214, 1.572 pruebas): espera CI.
