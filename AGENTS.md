@@ -56,9 +56,8 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - Inherit the active session's model, provider, tools and permissions. Claude model aliases
   apply only to Claude adapters. Tool names and plugin skills depend on the client; use
   available equivalents and disclose capabilities that prevent completing a task.
-- Before changing Reflex code, load `reflex-docs`, `setup-python-env` and
-  `reflex-process-management`. If missing, install with `npx skills add reflex-dev/agent-skills`
-  or follow the Reflex installation instructions in `.claude/rules/reflex.md` before editing.
+- Before changing Reflex code, load `qualify-reflex` (`.agents/skills/qualify-reflex/SKILL.md`;
+  committed, nothing to install). Never run `reflex init`.
 
 ## How to work here
 
