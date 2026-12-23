@@ -26,6 +26,11 @@ problems (like the copy adapter's length repair). Still broken: the invitation p
 then the subtitle, are dropped (catalog §1.7: the title is never dropped); still broken,
 that slide has no layer (`LayerResult.failed`), never a guessed one.
 
+**A day goes with its limit** (m-25397970): a text that names a day of the owner's without the hour
+or the last day that they put to it (`day_limits`) is such a problem, and after the repair the image
+leaves that text out, a title for one of the program's. The model may not write an hour, so an hour
+is on the image only as the saved hours. `LayerResult.days_left_out`: what the owner is told.
+
 **The base check folded in** (ADR 49 §8.2, founder decision 2): `base_has_invented_text`
 is part of this same answer. `LayerResult.invented_text` lists the positions whose
 Seedream base shows invented letters, buttons or a logo; the caller regenerates that base
@@ -67,6 +72,7 @@ from qualify_creative.layer_spec import (
     is_script_family,
     title_limit,
 )
+from qualify_creative.layer_spec.day_limits import LostLimit, lost_limits
 from qualify_creative.layer_spec.text_rules import ContextSupport, claims_in
 from qualify_shared import observability
 
@@ -85,6 +91,8 @@ from qualify_api.claude_tools import (
     strict_tool,
     tool_uses,
 )
+from qualify_api.creative.image_pipeline.program_title import program_titles
+from qualify_api.creative.image_pipeline.style_unit_labels import sentences_in
 
 logger = logging.getLogger(__name__)
 
@@ -368,6 +376,10 @@ class LayerResult:
     model_id: str = LAYER_MODEL.model_id
     prompt_version: str = LAYER_PROMPT_VERSION
     repairs: int = 0
+    #: m-25397970: the positions whose title is the program's (`program_titles`), and the owner's
+    #: sentences whose days a text named without their limit and are not on the image
+    program_titled: list[int] = field(default_factory=list)
+    days_left_out: dict[int, list[str]] = field(default_factory=dict)
 
 
 # -- the tool -----------------------------------------------------------------------------
@@ -764,6 +776,37 @@ def unsupported_claims(text: str, request: LayerRequest) -> list[str]:
     ]
 
 
+_SLOTS = ("title", "subtitle", "call_phrase")
+
+
+def days_without_their_limit(
+    raw: Mapping[str, Any], request: LayerRequest
+) -> dict[str, list[LostLimit]]:
+    """The texts of an answer, by slot, that name a day of the owner's and not the hour nor the
+    last day that they wrote with it, when nothing else on the image says it (m-25397970)."""
+    texts = {slot: text for slot in _SLOTS if (text := _text(raw.get(slot)))}
+    shown = InfoKind.HOURS.value in (raw.get("info_blocks") or ())
+    owner = sentences_in(request.topic)
+    found = {
+        slot: lost_limits(
+            text,
+            owner,
+            beside=[other for name, other in texts.items() if name != slot],
+            hours_shown=(request.facts.value(InfoKind.HOURS) or "") if shown else "",
+            product_names=[p.name for p in request.products],
+        )
+        for slot, text in texts.items()
+    }
+    return {slot: lost for slot, lost in found.items() if lost}
+
+
+def _day_problem(lost: LostLimit) -> str:
+    what = f"it says «{lost.said}» without the limit in «{lost.sentence}»"
+    if lost.dated:
+        return f"{what}: say that last day as it is there, or name no day here"
+    return f"{what}: an hour never goes in a free text, so name no day here"
+
+
 def spec_from_answer(raw: dict[str, Any], request: LayerRequest, slide: SlideInput) -> LayerSpec:
     """One slide of the tool's answer → a validated `LayerSpec`. Raises `ValueError` (a
     `ValidationError` included) naming every broken rule."""
@@ -840,10 +883,12 @@ def spec_from_answer(raw: dict[str, Any], request: LayerRequest, slide: SlideInp
         accent = None if accent in (None, -1) else int(accent)
     except (TypeError, KeyError, ValueError, AttributeError) as exc:
         raise ValueError(f"malformed answer: {type(exc).__name__}: {exc}") from exc
-    for slot in ("title", "subtitle", "call_phrase"):
+    for slot in _SLOTS:
         text = _text(raw.get(slot))
         if text:
             problems.extend(f"{slot}: {p}" for p in unsupported_claims(text, request))
+    for slot, lost in days_without_their_limit(raw, request).items():
+        problems.extend(f"{slot}: {_day_problem(one)}" for one in lost)
     title = _text(raw.get("title"))
     if title and is_script_family(request.title_font) and layout in catalog()["layouts"]:
         # 2026-11-15: a script title face fits fewer characters (the render refuses more);
@@ -901,6 +946,47 @@ def _trimmed(raw: dict[str, Any], request: LayerRequest, slide: SlideInput) -> L
         except ValueError:
             continue
     return None
+
+
+def _without_those_days(
+    raw: dict[str, Any], request: LayerRequest, slide: SlideInput
+) -> tuple[LayerSpec, bool] | None:
+    """A slide that still names a day without its limit, without those texts: a title gives its
+    place to one of the program's. The layer, and whether it has that title. None when no text
+    does it, or when it cannot be drawn like that."""
+    lost = days_without_their_limit(raw, request)
+    if not lost:
+        return None
+    attempt = {**raw, **dict.fromkeys(lost, "")}
+    titles = [str(raw.get("title") or "")]
+    if "title" in lost:
+        attempt["accent_word"] = -1
+        beside = [str(attempt.get(slot) or "") for slot in _SLOTS]
+        product = request.products[0].name if len(request.products) == 1 else ""
+        titles = list(program_titles(product, request.brand_name, beside))
+    for title in titles:
+        fields = {**attempt, "title": title}
+        try:
+            spec = spec_from_answer(fields, request, slide)
+        except ValueError:
+            spec = _trimmed(fields, request, slide)
+        if spec is not None:
+            return spec, "title" in lost
+    return None
+
+
+def _still_lost(spec: LayerSpec, lost: Mapping[str, Sequence[LostLimit]]) -> list[str]:
+    """The owner's sentences whose limit the drawn layer does not say: after the repair it may."""
+    texts = [text for slot in _SLOTS if (text := getattr(spec, slot))]
+    shown = next((b.value for b in spec.info_blocks if b.kind is InfoKind.HOURS), "")
+    return list(
+        dict.fromkeys(
+            one.sentence
+            for some in lost.values()
+            for one in some
+            if lost_limits(one.said, [one.sentence], beside=texts, hours_shown=shown)
+        )
+    )
 
 
 # -- the call -----------------------------------------------------------------------------
@@ -1025,6 +1111,7 @@ def write_layers(
             raw_of[position] = raw
     result = LayerResult(specs={}, invented_text=[], failed={}, stats=None)
     broken: dict[int, str] = {}
+    named: dict[int, dict[str, list[LostLimit]]] = {}  # the days without their limit
     for position, slide in by_position.items():
         raw = raw_of.get(position)
         if raw is None:
@@ -1034,6 +1121,7 @@ def write_layers(
             result.specs[position] = spec_from_answer(raw, request, slide)
         except ValueError as exc:
             broken[position] = str(exc)
+            named[position] = days_without_their_limit(raw, request)
     if not request.rewrite_note:  # a rewrite sees a few images: the compositor checks the piece
         priced_now = {p for p, spec in result.specs.items() if spec.price_ref is not None}
         for position, why in piece_price_problems(request, priced_now, set(raw_of)).items():
@@ -1081,7 +1169,11 @@ def write_layers(
                     spec = spec_from_answer(raw, request, slide)
                 except ValueError as exc:
                     why = str(exc)
-                    spec = _trimmed(raw, request, slide)
+                    if without := _without_those_days(raw, request, slide):
+                        spec, titled = without
+                        result.program_titled += [position] if titled else []
+                    else:
+                        spec = _trimmed(raw, request, slide)
             if spec is None:
                 result.failed[position] = why[:500]
             else:
@@ -1093,6 +1185,10 @@ def write_layers(
         and spec.photo.base_has_invented_text
         and not by_position[position].owner_photo
     )
+    for position, lost in named.items():
+        if position in result.specs:
+            left = _still_lost(result.specs[position], lost)
+            result.days_left_out |= {position: left} if left else {}
     result.stats = meter.stats()
     return result
 

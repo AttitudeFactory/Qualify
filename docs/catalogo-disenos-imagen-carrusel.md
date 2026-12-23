@@ -196,6 +196,21 @@ medición la vean. Un `plate` con tipografía de títulos manuscrita que no cabe
     a un número, solo pasa si ese fragmento está en el encargo o en la dirección guardada. No se
     detectan una vía sin número («avenida Libertador»), un piso suelto («apartamento en el piso
     14») ni un número seguido de lo que cuenta («apartamento 3 alcobas»).
+- **Un día no va sin su hora ni su fecha límite** (`layer_spec/day_limits.py`, m-25397970). Si el dueño
+  escribió «los sábados hasta las 2 p. m.», la imagen no dice «los sábados» a secas. Es una revisión del
+  código; las instrucciones al modelo no cambian.
+  - **Qué se mira:** la frase o el renglón del dueño. Su hora («hasta las 2», «de 9 a 2», «desde las 7»)
+    o su último día («hasta el viernes», «vence el 30 de junio») vale para todos los días de esa frase.
+  - **Cuándo está dicha:** el último día, en cualquier texto de la imagen. La hora, solo si la imagen
+    lleva el bloque de horario guardado y dice lo mismo, porque el modelo no escribe horas.
+  - **Si falta:** se usa la misma corrección de siempre. Si vuelve a fallar, sale solo ese texto; si es el
+    título, va uno del programa (`program_title`). El dueño lo lee en el aviso de lo que no está en la
+    imagen, también sin el estilo de su marca, y solo si la frase es suya.
+  - **No cuenta como límite:** «24 horas», «hasta tarde», lo que tarda algo («llega en 2 horas», «en 24
+    horas») ni la hora de un evento («taller el sábado a las 10»).
+  - **No se ve:** una hora en otra frase que no nombra el día («Ven el sábado. Abrimos hasta las 2»),
+    una condición que no es hora ni fecha («los lunes, solo para socios»), el texto de la publicación,
+    ni una imagen hecha sin esta capa de texto.
 
 - Un bloque de datos solo se ofrece si su valor cabe en el diseño más estrecho permitido (44
   caracteres en 1:1, 60 en los demás); el valor completo sigue sirviendo para comprobar el texto.

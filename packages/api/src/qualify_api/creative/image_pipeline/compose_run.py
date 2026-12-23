@@ -46,7 +46,7 @@ import hashlib
 import logging
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -85,6 +85,8 @@ from qualify_api.creative.image_pipeline.program_title import (
     PROGRAM_TITLE_PARAM,
     PROGRAM_TITLE_SUFFIX,
 )
+from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM
+from qualify_api.creative.image_pipeline.style_units import is_told
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
 from qualify_api.creative.queue_dispatch import CheckpointError
 
@@ -344,10 +346,25 @@ def _compose_slides(
             key=str(result["key"]),
             image=image,
             layer=layers[position],
-            params=compose_params(result, layers[position], piece.price),
+            params=_with_its_days(
+                compose_params(result, layers[position], piece.price),
+                layers[position],
+                outcome.days.get(position, ()),
+            ),
         )
     _last_wait_log.pop((tenant_id, draft_id, revision), None)  # it stopped waiting
     return out
+
+
+def _with_its_days(
+    params: dict[str, Any], layer: LayerWrite, sentences: Sequence[str]
+) -> dict[str, Any]:
+    """The params of a slide and, for the notice of what is missing, the owner's `sentences` whose
+    days it does not have because it cannot say their limit (m-25397970)."""
+    said = printed_texts(layer.spec, params)
+    told = [{"text": sentence, "fits": False, "todays": True} for sentence in sentences]
+    left = [entry for entry in told if not is_told(entry, said)]
+    return params | ({LEFT_OUT_PARAM: left} if left else {})
 
 
 def _price_problems(
