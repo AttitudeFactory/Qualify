@@ -695,3 +695,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 
 **19:06 · PR 1094 FUSIONADO** (`8c0d8ee7`, m-25398007), desplegando. Navegador a 320 px: pasan los cinco puntos (hoja `dato/hoja.png`).
 - **HUECO ENCONTRADO:** una imagen corriente con estilo que muestra un precio no recibe el aviso cuando el precio cambia; solo lo reciben las de «Horario, menú y más». La decisión de las 08:54 dice «precios» sin distinguir. Lector `a9a3e86ac2bbf2208` busca la causa; después, ticket y arreglo **antes de encender**.
+
+**19:10 · m-25398026 (P1, antes de encender): la imagen de un producto avisa si su precio cambió.** Causa: `stale.py` solo compara precios en las plantillas de datos; cada imagen ya guarda el precio impreso y su producto. Construye `a62755bde89d61696` (`fix/m-25398026-precio-que-cambio`); textos en UX (`a4d5c2063adf8dc24`). Decidido: si el dueño escribió el precio a mano para esa publicación, no se compara. Después: revisión de código, navegador y PR; entra antes del recorrido completo.
