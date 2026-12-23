@@ -626,3 +626,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:26 · m-25397746, paso 1 hecho**: el detalle está solo en Meegle. Arreglo decidido y en construcción (`a1a3346b263d1070c`, sonnet); revisión de código con Opus y navegador antes de fusionar.
 
 **16:28 · PR del horario abierto** (m-25397970, `4f869cc4`): código SÍ, UX SÍ con sus dos textos puestos; falta CI y navegador (al final de la fila, versión `4f869cc4`).
+
+**16:46 · Pantallas `ec3f0114`** (main `988f0d11` unido): una lectura pasó a los servicios por la regla nueva de main (m-25397974), y el aviso dice «menú» solo en comida; 12.165 pruebas pasan. Vuelve a código en `a85517667c72fb9d1`. PR 1090: CI en verde y cumple las reglas nuevas; espera navegador.
