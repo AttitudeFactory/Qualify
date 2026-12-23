@@ -359,3 +359,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **08:50 · Diseño del campo de página web listo** (m-25396352, `eval-out/specs/m-25396352-ux.md`, con mis ajustes). La tarjeta queda oculta hasta que «Contacto» se pueda crear. En cola: programador (sonnet) cuando se libere un lugar y la 0213 esté en main.
 
 **08:54 · DECISIÓN de Herwin: «Sí, avisar».** También se avisa cuando una publicación programada muestra pagos, contacto o precios que cambiaron; solo avisa. En el ticket y en `a090cbfa4b1df3ee7`, cada uno en la parte de su pieza. **No quedan preguntas abiertas que frenen algo.**
+
+**08:58 · m-25389266 construido** (`24c04e2e`, 545 pruebas): última revisión en `aa4eb476b9f355e1f`; PR redactado (`coord/pr-25389266.md`), UX aplicada. **Producción, solo lectura:** 0 archivos con el título reservado, 0 referencias de imágenes del estilo, 0 negocios con más de 50 lugares usados; nada que corregir antes de publicar.
