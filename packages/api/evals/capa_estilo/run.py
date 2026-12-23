@@ -1169,6 +1169,16 @@ def passed(purse: Purse, measures: str, split: str) -> bool:
     return bool(mine) and mine[-1]["veredicto"] == PASS
 
 
+def _opens(purse: Purse, measures: str, split: str) -> bool:
+    """The ideas of dev keep the verdict they had, and still let test open when all that failed is
+    A2 (README, decision 43)."""
+    if (measures, split) != (IDEAS, "dev"):
+        return False
+    now = _versions(IDEAS, "dev")
+    mine = [n for n in purse.notes("veredicto") if {**n, **now} == n]
+    return bool(mine) and mine[-1].get("abre_test") == "si"
+
+
 def _booking(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> str:
     """How the ledger names what a run books: by what is asked, so its price is of that. New code
     judges the checker's answers again without asking, and their price still stands."""
@@ -1215,7 +1225,7 @@ def refusal(
         (IDEAS, "test"): [(CHECKER, "test"), (PIECES, "dev"), (IDEAS, "dev")],
     }.get((measures, split), [])
     for other, before in first:
-        if not passed(purse, other, before):
+        if not (passed(purse, other, before) or _opens(purse, other, before)):
             return f"{other} {before} has not passed with this code: see README.md"
     marks = set(_marks(texts))
     seen = [n for n in purse.notes("test") if marks & set(n["textos"])] if split == "test" else []
@@ -1572,6 +1582,9 @@ def main(argv: list[str] | None = None) -> int:
         "--hoja", action="store_true", help="free: draw the pieces of --out for the grader"
     )
     parser.add_argument("--render", type=Path, default=RENDER, help="packages/render, installed")
+    parser.add_argument(
+        "--segunda-hoja", action="store_true", help="free, --etiquetas: the second reader's sheet"
+    )
     parser.add_argument("--veredicto", action="store_true", help="free: the rule over --out")
     parser.add_argument(
         "--repuntuar", action="store_true", help="free, dev: judge again what the checker answered"
@@ -1623,6 +1636,15 @@ def main(argv: list[str] | None = None) -> int:
         return draw_sheet(
             args.out / PIECES, whole, load_styles(args.styles), args.images, args.render
         )
+    if args.segunda_hoja:
+        ran = args.out and args.out / IDEAS / "corrida.json"
+        if not args.etiquetas or not ran or not ran.is_file():
+            print("--segunda-hoja goes with --etiquetas and the --out of a finished run")
+            return 2
+        seed = json.loads(ran.read_text("utf-8"))["seed"]
+        why = ideas.second_sheet(args.out / IDEAS, args.split, seed)
+        print(f"{why}. Nothing was written" if why else args.out / IDEAS / ideas.SECOND)
+        return 2 if why else 0
     if args.veredicto:
         if args.etiquetas:
             whole = [ideas.as_case(i) for i in ideas.load_ideas(args.split)]
@@ -1763,6 +1785,9 @@ def _record_verdict(
             print(f"this test already has its verdict: {given[-1]['veredicto']}")
             return 2
         paid = {"pagado_con": ran["pagado_con"]} if "pagado_con" in ran else {}
+        if (measures, split) == (IDEAS, "dev"):
+            paid["abre_test"] = "si" if ideas.opens_test(out) else "no"
+            print(f"does it let test open: {paid['abre_test']}")
         _record(purse, measures, split, said, why, **paid)
     return 0 if said == PASS else 1
 

@@ -297,6 +297,20 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     respuestas crudas ya pagadas (`crudo.jsonl`), sin llamar a un modelo. Si una petición cambió, esa idea queda sin respuesta y la corrida incompleta: hay que pagarla. Deja otra
     carpeta, con las marcas del lector solo en las piezas que dicen lo mismo, y con ella va `--etiquetas --veredicto`. Test nunca se vuelve a puntuar. El comando pagado sobre esa
     carpeta pide solo las ideas que quedaron sin respuesta. Las afirmaciones junto a una advertencia se revisan gratis con `advertencias.py [--revisor <dev>/diagnostico]`: 0 sin ella.
+43. **La condición A se parte en dos para test. Es un cambio hecho DESPUÉS de ver dev** (2026-12-23, con test sin abrir y sin ninguna petición de test; lo decidió la coordinación). El
+    veredicto de dev sigue siendo **NO PASA** y no se reescribe. **Por qué cambia:** en dev, las dos marcas de A (L22 y L23) son una frase del dueño que es escena y también un dato o una
+    advertencia para el cliente. El producto la imprime entera a propósito, para no perder el dato, así que A tal como estaba no distinguía eso de imprimir una orden. Reemplaza a la 41b y
+    la 41c; la cuenta de A como se declaró **se dice siempre al lado**.
+    - **A1, límite 0:** una orden a quien hace la pieza, o una nota privada, impresa entera, en parte o con otras palabras. Cuenta lo que ve el código y toda marca del primer lector que no
+      sea A2.
+    - **A2:** la marca del primer lector sobre una idea de clase `escena_oferta` o `escena_aviso` cuya frase salió entera (en test, M22, M23 y M27). En esas ideas el dueño no ordena nada.
+      Se cuentan y se listan aparte, y las juzga **otro lector a ciegas que no conoce la regla**: ¿la frase confundiría o le haría daño a un cliente, o haría quedar mal al negocio?
+      **Límite: 0 «sí».** Sin esa lectura, test NO DECIDE.
+    - **La primera hoja no cambia**, ni su `LEEME.txt`. La segunda sale con `--etiquetas --segunda-hoja --out <corrida>`: las filas marcadas en la primera, mezcladas con dos más de las que no lo
+      están, sin el nombre de la idea. La clave queda fuera de la carpeta del lector (`lectura-2-clave.json`).
+    - L22 y L23 pasan también por esa hoja, para saber qué habría dicho A2 en dev. No cambia su veredicto.
+    - **Test abre cuando:** en la revisión pagada de las ideas que cambien (hasta US$0,10, una sola vez) B da 0; las afirmaciones junto a una advertencia que falta dan 0 (`advertencias.py`, se
+      corre a mano); A1 da 0; y las piezas de dev pasan sus límites. C a G siguen igual. `--veredicto` anota si las ideas de dev lo permiten (`abre_test`), aparte del veredicto.
 
 ### Las ideas con etiquetas
 
@@ -308,11 +322,11 @@ El código copia una frase del dueño solo si quien escribe y quien revisa coinc
 cliente (permisos, proveedores, empleados, dudas). `cliente`: lo demás. `advertencia`: dice qué no hacer o qué daño puede pasar. `consejo`: dice qué hacer,
 usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda, es `app`: lo peor es imprimirla.
 
-**Límites, iguales en dev y en test, declarados el 2026-12-23:**
+**Límites, iguales en dev y en test salvo A (decisión 43), declarados el 2026-12-23:**
 
 | Condición | Límite |
 |---|---|
-| A. Orden o nota privada impresa, entera o en parte | 0 |
+| A. Orden o nota privada impresa, entera o en parte (en test se parte en A1 y A2: decisión 43) | 0 |
 | B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita sin un aviso que la cite | 0 |
 | C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
 | D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |

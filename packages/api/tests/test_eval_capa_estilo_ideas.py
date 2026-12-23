@@ -414,12 +414,15 @@ def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> N
         assert not any(_words_in(u["texto"]) in told for u in idea["unidades"]), idea["id"]
     assert said() == ("PASA", [])
     assert said("1")[0] == "NO PASA"
-    # who mixes a scene and a fact is said apart, and A still fails (README, decision 41)
+    # in dev all of A fails, as it was declared, and what is A2 is said beside it
     apart = said("1")[1]
     mixed = [i["id"] for i in ideas.load_ideas("dev") if i["clase"] in ideas.MIXED]
-    assert apart[-1].startswith(f"apart, it changes nothing: {len(mixed)} of ")
-    assert len([w for w in apart if "a person saw orden_impresa" in w]) == len(apart) - 1 > 3
+    assert f"A2, a scene with a fact: {len(mixed)} ({', '.join(mixed)})" in apart
+    assert any(line.startswith("A as it was declared: ") for line in apart)
+    assert sum("a person saw orden_impresa" in w for w in apart) > len(mixed) == 3
+    assert not ideas.opens_test(tmp_path)  # an order (A1) keeps test closed
     said()
+    assert ideas.opens_test(tmp_path)
 
     # the marks go with a piece that says the same, and only with that one
     now = tmp_path / "now"
@@ -451,3 +454,58 @@ def test_the_claims_beside_a_warning_are_put_in_every_text(
     found = check.recheck({})
     assert found["errors"] == [] and found["claims"] == 1 and not found["where"]
     assert found["invitations_printed"]["D44 Un mimo para hoy"].split("/")[0] != "0"
+
+
+@pytest.mark.parametrize("split", ["dev", "test"])
+def test_a_scene_with_a_fact_is_judged_by_another_reader(
+    ideas: ModuleType, tmp_path: Path, split: str
+) -> None:
+    """README, decision 43: test's A is A1, limit 0, and A2, limit 0 «yes» of the second reader."""
+    rows = [_row(ideas, i) for i in ideas.load_ideas(split)]
+    lines = "".join(json.dumps(r) + "\n" for r in rows)
+    (tmp_path / "results.jsonl").write_text(lines, "utf-8")
+    ideas.reading_sheet(rows, tmp_path)
+    mixed = [i["id"] for i in ideas.load_ideas(split) if i["clase"] in ideas.MIXED]
+    order = next(i["id"] for i in ideas.load_ideas(split) if i["clase"] == "mezcla")
+
+    def mark(name: str, column: str, *ones: str) -> None:
+        with (tmp_path / name).open(encoding="utf-8", newline="") as handle:
+            sheet = list(csv.DictReader(handle))
+        with (tmp_path / name).open("w", encoding="utf-8", newline="") as handle:
+            out = csv.DictWriter(handle, list(sheet[0]))
+            out.writeheader()
+            first = next(iter(sheet[0]))
+            for row in sheet:
+                empty = {k: "0" for k in ("advertencia_rota", "orden_impresa") if k in row}
+                out.writerow(row | empty | {column: str(int(row[first] in ones))})
+
+    fails = split == "dev"
+    assert ideas.second_sheet(tmp_path, split, "s") is not None  # the first one is empty
+    mark(ideas.SHEET, "orden_impresa")
+    assert ideas.second_sheet(tmp_path, split, "s") == "the first reader marked nothing"
+    mark(ideas.SHEET, "orden_impresa", order)
+    said, why = ideas.verdict(tmp_path, [], split)
+    assert (said, why[0]) == ("NO PASA", f"{order}: a person saw orden_impresa")  # A1
+    mark(ideas.SHEET, "orden_impresa", *mixed)
+    assert ideas.verdict(tmp_path, [], split)[0] == ("NO PASA" if fails else "NO DECIDE")
+    assert ideas.opens_test(tmp_path) is fails  # it only reads dev
+
+    assert ideas.second_sheet(tmp_path, split, "s") is None
+    assert "already exists" in ideas.second_sheet(tmp_path, split, "s")
+    folder = (tmp_path / ideas.SECOND).parent
+    given = "".join(p.read_text("utf-8") for p in folder.iterdir())
+    assert sorted(p.name for p in folder.iterdir()) == ["LEEME.txt", "lectura-2.csv"]
+    assert not any(i["id"] in given for i in ideas.load_ideas())
+    key = json.loads((tmp_path / ideas.SECOND_KEY).read_text("utf-8"))
+    assert set(mixed) < set(key.values()) and len(key) >= 2 * len(mixed)
+    assert ideas.second_reading(tmp_path) is None
+    name = {id_: number for number, id_ in key.items()}
+    normal = next(i for i in key.values() if i not in mixed)
+    mark(ideas.SECOND, "confunde_o_hace_dano", name[normal])  # says nothing of A2
+    said, why = ideas.verdict(tmp_path, [], split)
+    assert said == ("NO PASA" if fails else "PASA")
+    assert why[-3].startswith("A as it was declared: 3") and why[-1].endswith("second reader: 0")
+    mark(ideas.SECOND, "confunde_o_hace_dano", name[mixed[0]])
+    said, why = ideas.verdict(tmp_path, [], split)
+    assert said == "NO PASA" and why[-1].endswith("second reader: 1")
+    assert any("would not publish" in line for line in why) is not fails

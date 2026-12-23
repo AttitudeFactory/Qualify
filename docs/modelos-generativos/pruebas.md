@@ -76,6 +76,8 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
     producto la imprime entera por una regla decidida antes del examen, para no perder el dato. Causa conocida, sin daño para un cliente. No se convierte en un aprobado.
   - **B no pasa por L12, y es un defecto real:** el dueño escribió una lista en renglones y salió unida con espacios, «una linterna repelente una cobija seca». El código no lo vio
     porque compara las palabras en orden. Se corrige en el producto.
+- **Para test, A cambia después de ver este dev** (decisión 43 de la evaluación, 2026-12-23, con test sin abrir): A1, una orden o nota impresa, límite 0; A2, una escena que se imprime
+  porque su frase trae un dato, contada aparte y juzgada por otro lector a ciegas, límite 0 «sí». La cuenta de A como se declaró se dice siempre al lado. **Este dev sigue en NO PASA.**
 - **Se puede volver a puntuar gratis** (`--repuntuar --etiquetas`) con las respuestas crudas. Comprobado con el código que corrió: 27 de 27 piezas iguales (textos, avisos y etiquetas) y
   los mismos límites.
 - **Límite de la próxima revisión, escrito el 2026-12-23 antes de ver el arreglo:** el producto va a dejar de pedirle a un modelo que juzgue los textos junto a una advertencia que falta. Con

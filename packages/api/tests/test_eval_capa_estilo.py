@@ -2256,3 +2256,23 @@ def test_the_ideas_are_scored_again_with_the_answers_already_paid_for(
     assert bench.main(pay) == 0 and 1 <= len(asked) <= 4
     report = json.loads((newer / "ideas" / "report.json").read_text("utf-8"))
     assert report["complete"] and report["rows"] == 27 and report["pagado_con"]
+
+
+def test_dev_opens_test_when_only_a2_failed(bench: ModuleType, tmp_path: Path) -> None:
+    """README, decision 43: its verdict stays NO PASA."""
+    purse = _purse(bench, tmp_path)
+    _pass(bench, ("revisor", "dev"), ("capas", "dev"))
+    ask = lambda: bench.refusal(purse, "revisor", "test", ["x"], tmp_path / "t")  # noqa: E731
+    failed = bench._versions("ideas", "dev") | {"veredicto": "NO PASA"}
+    assert ask() is None
+    for opens, blocked in (("no", True), ("si", False)):
+        purse.note("veredicto", failed | {"abre_test": opens})
+        assert not bench.passed(purse, "ideas", "dev") and bool(ask()) is blocked
+    purse.note("veredicto", failed | {"abre_test": "si", "codigo": "older"})
+    purse.note("veredicto", failed)
+    assert "ideas dev has not passed" in ask()
+    # only the ideas: a failed dev of the pieces opens nothing
+    _pass(bench, ("ideas", "dev"))
+    pieces = bench._versions("capas", "dev") | {"veredicto": "NO PASA", "abre_test": "si"}
+    purse.note("veredicto", pieces)
+    assert "capas dev has not passed" in ask()

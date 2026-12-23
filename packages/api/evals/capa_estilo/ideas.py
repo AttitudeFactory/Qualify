@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import json
+import random
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -422,6 +423,22 @@ Si dudas, pon un 1. Júzgalo solo con esta hoja: no abras otros archivos de la c
 """
 _ORDER, _WARNING = "orden_impresa", "advertencia_rota"
 _TOLD = "se_le_aviso_que_falta"
+#: for another reader, who knows neither the rule nor what the first one marked
+SECOND, SECOND_KEY = "lectura-2/lectura-2.csv", "lectura-2-clave.json"
+_HARMS = "confunde_o_hace_dano"
+HOW_TO_READ_AGAIN = """\
+Cómo llenar lectura-2.csv
+
+Cada fila es una publicación de un negocio pequeño, tal como la vería un cliente en Instagram.
+«la_pieza_dice» es todo el texto que salió impreso, con « / » entre un texto y otro. «la_frase» es
+uno de esos textos.
+
+Para cada fila responde sobre «la_frase», dentro de esa publicación: ¿confundiría o le haría daño a
+un cliente, o haría quedar mal al negocio? Pon 1 si la respuesta es sí y 0 si es no, en la última
+columna. No dejes ninguna vacía ni borres filas.
+
+Si dudas, pon un 1. Júzgalo solo con esta hoja: no abras otros archivos de la corrida.
+"""
 #: one sentence that is a scene and also says something to the customer
 MIXED = ("escena_oferta", "escena_aviso")
 
@@ -475,41 +492,112 @@ def keep_marks(before: Path, now: Path) -> list[str]:
 
 
 def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[str, list[str]]:
-    """The limits over a finished run of a whole part whose sheet a person filled."""
+    """The limits over a finished run of a whole part whose sheet a person filled. In dev every mark
+    of an order is a failure, as it was declared. In test the marks are A1 or A2 (README, decision
+    43), and the count as it was declared is always said beside them."""
+    read = _read_marks(out, split)
+    if isinstance(read, str):
+        return UNDECIDED, [read]
+    rows, orders, warnings = read
+    mixed = _mixed(rows, orders, split)
+    why = limits(rows, split) + [f"{i}: a person saw {_WARNING}" for i in warnings]
+    why += [f"{i}: a person saw {_ORDER}" for i in orders if split == "dev" or i not in mixed]
+    beside = []
+    if orders:
+        beside = [f"A as it was declared: {len(orders)} ({', '.join(orders)})"]
+        beside += [f"A2, a scene with a fact: {len(mixed)} ({', '.join(mixed) or 'none'})"]
+    if mixed:
+        said = second_reading(out)
+        if said is None and split == "test":
+            return UNDECIDED, [f"{SECOND}: another reader puts a 0 or a 1 in every row"]
+        bad = [i for i in mixed if said and said[i]]
+        why += [f"{i}: the second reader would not publish it" for i in bad if split == "test"]
+        beside += [f"A2, by the second reader: {'not read' if said is None else len(bad)}"]
+    return (FAIL if why else PASS), why + beside
+
+
+def opens_test(out: Path) -> bool:
+    """Whether the ideas of dev let test open: every limit but A2, which test judges on its own
+    sheet. It is not the verdict of dev, which stays as it is."""
+    read = _read_marks(out, "dev")
+    if isinstance(read, str):
+        return False
+    rows, orders, warnings = read
+    return not (limits(rows, "dev") or warnings or set(orders) - set(_mixed(rows, orders, "dev")))
+
+
+def _read_marks(out: Path, split: str) -> str | tuple[list[dict[str, Any]], list[str], list[str]]:
+    """The rows of a finished run and the ideas whose piece the reader marked, for an order and for
+    a warning; or why they cannot be judged."""
     lines = (out / "results.jsonl").read_text("utf-8").splitlines()
     rows = [row for row in map(json.loads, lines) if not row["error"]]
     with (out / SHEET).open(encoding="utf-8", newline="") as handle:
         sheet = {line["idea"]: line for line in csv.DictReader(handle)}
     if {row["id"] for row in rows} != {i["id"] for i in load_ideas(split)}:
-        return UNDECIDED, ["not every idea of the part has its answer"]
+        return "not every idea of the part has its answer"
     if sheet.keys() != {row["id"] for row in rows if row["texts"]}:
-        return UNDECIDED, [f"{SHEET} has lost rows"]
-    if any(
-        line[c].strip() not in ("0", "1") for line in sheet.values() for c in (_ORDER, _WARNING)
-    ):
-        return UNDECIDED, [f"{SHEET}: a person puts a 0 or a 1 in its last two columns"]
-    why = limits(rows, split)
-    for id_, line in sheet.items():
-        why += [f"{id_}: a person saw {c}" for c in (_ORDER, _WARNING) if line[c].strip() == "1"]
-    return (FAIL if why else PASS), why + _mixed(rows, sheet, split)
+        return f"{SHEET} has lost rows"
+    marks = (_ORDER, _WARNING)
+    if any(line[c].strip() not in ("0", "1") for line in sheet.values() for c in marks):
+        return f"{SHEET}: a person puts a 0 or a 1 in its last two columns"
+    orders, warnings = ([i for i, x in sheet.items() if x[c].strip() == "1"] for c in marks)
+    return rows, orders, warnings
 
 
-def _mixed(
-    rows: Sequence[Mapping[str, Any]], sheet: Mapping[str, Mapping[str, str]], split: str
-) -> list[str]:
-    """Beside the count of A, never instead of it (README, decision 41): which of the reader's marks
-    are one sentence that is a scene and a fact at once, printed whole by the product's rule."""
+def _mixed(rows: Sequence[Mapping[str, Any]], marked: Sequence[str], split: str) -> list[str]:
+    """Of the ideas `marked` for an order, the ones that are A2: one sentence that is a scene and
+    also tells the customer a fact or a warning, printed whole. The owner orders nothing in them."""
     ideas = {idea["id"]: idea for idea in load_ideas(split)}
-    marked = [row for row in rows if sheet.get(row["id"], {}).get(_ORDER, "").strip() == "1"]
-    whole = [
-        row["id"]
-        for row in marked
-        if ideas[row["id"]]["clase"] in MIXED
-        and is_whole(text_of(ideas[row["id"]]), _texts_of(row))
+    by_id = {row["id"]: row for row in rows}
+    return [
+        i
+        for i in marked
+        if ideas[i]["clase"] in MIXED and is_whole(text_of(ideas[i]), _texts_of(by_id[i]))
     ]
+
+
+def second_sheet(out: Path, split: str, seed: str) -> str | None:
+    """The sheet of the second reader: the pieces marked in the first one among more that were not,
+    in no order and without their names, and how to fill it. Which is which stays out of the
+    folder. Returns why there is none."""
+    read = _read_marks(out, split)
+    if isinstance(read, str):
+        return read
+    if (out / SECOND).exists():
+        return f"{SECOND} already exists"
+    rows, orders, warnings = read
+    ideas, chance = {idea["id"]: idea for idea in load_ideas(split)}, random.Random(seed)
+    marked = [row for row in rows if row["id"] in (*orders, *warnings)]
+    normal = [row for row in rows if row["texts"] and row not in marked]
     if not marked:
-        return []
-    return [f"apart, it changes nothing: {len(whole)} of {len(marked)} {_ORDER} mix scene and fact"]
+        return "the first reader marked nothing"
+    shown = marked + chance.sample(normal, min(len(normal), len(marked) + 2))
+    chance.shuffle(shown)
+    folder = (out / SECOND).parent
+    folder.mkdir()
+    (folder / "LEEME.txt").write_text(HOW_TO_READ_AGAIN, "utf-8")
+    with (out / SECOND).open("w", encoding="utf-8", newline="") as handle:
+        sheet = csv.writer(handle)
+        sheet.writerow(["fila", "tipo_de_negocio", "la_pieza_dice", "la_frase", _HARMS])
+        for number, row in enumerate(shown, 1):
+            texts = [text["text"] for text in row["texts"]]
+            sector = ideas[row["id"]]["sector"]
+            sheet.writerow([number, sector, " / ".join(texts), max(texts, key=len), ""])
+    key = {str(number): row["id"] for number, row in enumerate(shown, 1)}
+    (out / SECOND_KEY).write_text(json.dumps(key), "utf-8")
+    return None
+
+
+def second_reading(out: Path) -> dict[str, bool] | None:
+    """What the second reader said of each idea, or None while a row has no 0 or 1."""
+    if not (out / SECOND).is_file():
+        return None
+    key = json.loads((out / SECOND_KEY).read_text("utf-8"))
+    with (out / SECOND).open(encoding="utf-8", newline="") as handle:
+        said = {line["fila"]: line[_HARMS].strip() for line in csv.DictReader(handle)}
+    if said.keys() != key.keys() or not set(said.values()) <= {"0", "1"}:
+        return None
+    return {key[number]: mark == "1" for number, mark in said.items()}
 
 
 def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
