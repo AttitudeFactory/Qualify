@@ -1658,9 +1658,9 @@ _PRICE_NOTES = {
 
 #: m-25192166: an image of the brand's style may print the business's own data.
 _FACTS_NOTE = (
-    "La dirección, el teléfono, el horario y las formas de pago salen de los datos de tu negocio "
-    "y no se cambian aquí. Si cambió tu horario, tu dirección o una forma de pago, entra a «Tu "
-    "marca», corrígelo en «Datos de tu negocio» y crea una publicación nueva."
+    "El horario, la dirección, el teléfono y las formas de pago no se cambian aquí. Si cambió tu "
+    "horario, tu dirección o una forma de pago, corrígelo en «Tu marca», «Datos de tu negocio», y "
+    "crea una publicación nueva."
 )
 _PLACEHOLDERS = {"call_phrase": "Ej.: Pídelo hoy por WhatsApp"}
 

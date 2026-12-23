@@ -137,7 +137,7 @@ NOT_DRAWN_TEXT = (
     "Prueba con otro texto."
 )
 MARKUP_TEXT = "no uses símbolos como * o |, enlaces ni cuentas con @."
-NEEDS_TITLE_TEXT = "Título: este diseño lo necesita, no puede quedar vacío."
+NEEDS_TITLE_TEXT = "Título: este diseño lo necesita. Escribe al menos una palabra."
 SEAL_ALONE_TEXT = "Sello: escribe también el texto grande, o deja los dos vacíos."
 NO_EXCLAMATIONS_TEXT = "El estilo de tu marca no usa «¡…!». Quita esos signos."
 ONE_EXCLAMATION_TEXT = "Usa «¡…!» una sola vez en la imagen."

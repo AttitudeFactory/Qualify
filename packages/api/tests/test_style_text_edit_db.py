@@ -264,8 +264,14 @@ def test_an_edit_draws_the_cutout_the_piece_was_made_with(world, monkeypatch) ->
 @pytest.mark.parametrize(
     ("texts", "said"),
     [
-        ({LINE_1: "", LINE_2: ""}, "Título: este diseño lo necesita, no puede quedar vacío."),
-        ({LINE_1: "…", LINE_2: "!"}, "Título: este diseño lo necesita, no puede quedar vacío."),
+        (
+            {LINE_1: "", LINE_2: ""},
+            "Título: este diseño lo necesita. Escribe al menos una palabra.",
+        ),
+        (
+            {LINE_1: "…", LINE_2: "!"},
+            "Título: este diseño lo necesita. Escribe al menos una palabra.",
+        ),
         ({LINE_1: "Una silla con un nombre larguísimo"}, "Título, línea 1: admite como máximo"),
         ({BODY: "Por solo $18.000."}, "Texto: no escribas precios aquí"),
         ({BODY: "Escribe al 300 123 4567."}, "Texto: no escribas teléfonos."),

@@ -13,6 +13,9 @@ the template draws them (``BrandStill.tsx``: ``Headline``, ``Tag``, ``bannerWidt
 A title with a least size (``legibility.min_title_px``, library v3) takes up to ``title_lines``
 lines, so its height counts too: it is added to what the rest of its stack needs.
 
+A style with no least sizes at all (library v1, a ported one) has one measure: each line of its
+title, which the template shrinks to ``_LEAST_SHARE`` of its size and no further.
+
 NOT covered, only the render gate knows: the texts of a ``body`` item (a product's description,
 which a model writes to a length of its own, and the address of the hours recipes), a font file of
 the brand and, up to v2, a stack that is too tall although each of its lines fits.
@@ -39,8 +42,10 @@ _HEIGHT = {"4:5": 1350, "1:1": 1080, "9:16": 1920}
 _STACK_SCALE = 0.85
 #: Kerning and rounding, which the width of each letter does not know.
 _MARGIN = 1.02
+#: What a title without a least size keeps of its own (``Headline``: ``size * 0.4``).
+_LEAST_SHARE = 0.4
 #: Default sizes of the items measured here (``DEFAULT_SIZE``) and gaps (``DEFAULT_GAP``).
-_SIZE = {"tag": 30, "note": 30, "body": 38, "price": 96, "flag": 84}
+_SIZE = {"headline": 112, "tag": 30, "note": 30, "body": 38, "price": 96, "flag": 84}
 _GAP = {"headline": 24, "body": 20, "price": 40, "flag": 40, "note": 30}
 #: Height of an item, in sizes of its text, and of each more line of a tag.
 _TALL = {"tag": 2.2, "price": 1.45, "flag": 1.5}
@@ -152,6 +157,31 @@ def _title_fits(width: Callable[[str, float], float], room: float, size: float) 
         return any(all(width(line, size) <= room for line in way) for way in ways)
 
     return fits
+
+
+def _split_title(text: str, how: str) -> list[str]:
+    """The lines of a title as the template splits it (``splitTitle``)."""
+    halves = [h.strip() for h in text.split("|")]
+    words = text.split()
+    if len(halves) != 2:
+        at = {"none": len(words), "last_word": max(1, len(words) - 1)}.get(how, 1)
+        halves = [" ".join(words[:at]), " ".join(words[at:])]
+    return [line for line in halves if line]
+
+
+def _shrunk_title_fits(
+    item: Mapping[str, Any], block: Mapping[str, Any], document: Mapping[str, Any]
+) -> Callable[[str], bool] | None:
+    """Whether each line of a title fits in a style that asks for no least size."""
+    face = document["typography"]["display"]
+    spacing = face.get("letter_spacing_em") or 0
+    width = _measure(face, face["weight"], spacing, upper=bool(face.get("uppercase")))
+    if width is None:
+        return None
+    size = _LEAST_SHARE * (item.get("size") or _SIZE["headline"])
+    room = block["box"][2] * _CANVAS
+    how = ((document.get("components") or {}).get("headline") or {}).get("split") or "first_word"
+    return lambda text: all(width(line, size) <= room for line in _split_title(text, how))
 
 
 def _tag_fits(width: Callable[[str, float], float], room: float, size: float) -> Any:
@@ -383,7 +413,7 @@ def content_problems(
     """Why ``recipe`` of a compiled style cannot draw ``content``; empty = its values fit.
 
     Each reason says how many characters do fit. A recipe without limits (a ported style, library
-    v1) has nothing to say.
+    v1) only speaks of its title.
     """
     problems = []
 
@@ -417,6 +447,11 @@ def content_problems(
                     check(slot, _at(content, slot), item.get("max_chars"))
                 text = _text(_at(content, slot) if slot else item.get("text"))
                 fits = _fit_of(item, block, document, content, fmt) if text else None
+                if fits and not fits(text):
+                    refuse(slot or item["type"], text, _longest(text, fits))
+            elif item["type"] == "headline":
+                text = _text(_at(content, slot) if slot else item.get("text"))
+                fits = _shrunk_title_fits(item, block, document) if text else None
                 if fits and not fits(text):
                     refuse(slot or item["type"], text, _longest(text, fits))
     return problems

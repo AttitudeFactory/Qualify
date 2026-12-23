@@ -5156,7 +5156,8 @@ class ContentService:
         draft is `generated` again with a note saying the new version did not come out.
         `cause`: a code kept with that version, for the team."""
         reason = detail.rstrip(". ") if detail else "algo falló al generarla"
-        note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior."
+        free = " y no gastaste creaciones" if self._costs_nothing_kept(tenant_id, draft) else ""
+        note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior{free}."
         if step := kept_step(cause):
             note = f"{note} {step}"
         # m-25388633: a trim, rearrangement or placed block that did not come out is undone
@@ -5188,6 +5189,24 @@ class ContentService:
                 )
                 self._undo_owner_rebuild(tenant_id, draft, mark, undone[:500])
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
+
+    def _costs_nothing_kept(self, tenant_id: UUID, draft: DraftRecord) -> bool:
+        """Whether asking for this revision costs nothing when the version before stays: its
+        own charge is all there is, and `_refund_if_not_delivered` gives it back. A Clip and a
+        video by parts are made of parts with charges of their own, which come back only when
+        the whole fails: nothing is said of theirs."""
+        if self._creations is None:
+            return False
+        try:
+            brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
+        except Exception:
+            logger.exception("draft %s: brief unreadable, its creations are not said", draft.id)
+            return False
+        return (
+            brief is not None
+            and brief.kind is not ContentKind.CLIP
+            and not brief.kind.is_parts_parent
+        )
 
     def _rebuild_to_undo(self, tenant_id: UUID, draft: DraftRecord) -> OwnerRebuild | None:
         """The owner's change to undo when this revision of a made Clip did not come out.

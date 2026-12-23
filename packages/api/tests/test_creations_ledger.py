@@ -250,6 +250,9 @@ def test_another_version_is_charged_and_refunded_alone_when_it_does_not_come_out
     media.outcome = MediaOutcome(failure="provider_error", detail="No pudimos guardar la pieza.")
     service.run_generation(tenant_id=TENANT_ID, draft_id=draft_id)
     assert repo.drafts[draft_id].status == GENERATED  # the previous version stays
+    assert (repo.drafts[draft_id].failure_detail or "").endswith(
+        "Se mantiene la versión anterior y no gastaste creaciones."
+    )
     assert ledger.rows[(draft_id, 1)].status == CHARGED
     assert ledger.rows[(draft_id, 2)].status == REFUNDED
     assert dispatcher.calls[-1] == (TENANT_ID, draft_id)
