@@ -78,6 +78,7 @@ from ..claude_tools import Attribution, CallStats, ClaudeToolError, MissingAPIKe
 from . import models as orm
 from .angles_ai import FEATURE as ANGLES_FEATURE
 from .angles_ai import AnglesProviderError
+from .brand_style_gate import StyleChoiceRequired, require_style_choice
 from .creations import CreationsLedger, NotEnoughCreations, not_enough_text
 from .service import (
     ApprovalBlocked,
@@ -497,6 +498,7 @@ class DraftEngine(Protocol):
         brief: Any,
         user_id: UUID,
         request_key: UUID | None = None,
+        keeps_design: bool = False,
     ) -> UUID: ...
 
     def draft_for_request(self, *, tenant_id: UUID, request_key: UUID) -> UUID | None: ...
@@ -962,6 +964,7 @@ class AngleSetService:
         gone), `UnknownPreset`, `PresetNotAvailable` (all three before anything is
         stored or paid) or `AngleGenerationFailed` — and once the set exists it never
         stays `drafting`: any failure of the call leaves it `failed` with the reason."""
+        require_style_choice(tenant_id, brand_id)  # m-25195547: before anything is paid
         count = max(MIN_ANGLE_COUNT, min(MAX_ANGLE_COUNT, int(count)))
         preset = preset_by_key(preset_key)
         product = self._catalog.get_product(tenant_id=tenant_id, product_id=product_id)
@@ -1290,6 +1293,7 @@ class AngleSetService:
                 context,
                 from_statuses=(ANGLE_QUEUED,),
                 request_key=uuid4(),
+                keeps_design=True,  # m-25195547: «Pedir otra versión» of a piece
             )
         except _Unresolved as exc:
             raise AngleNotActionable(
@@ -1346,6 +1350,7 @@ class AngleSetService:
         ]
         if not targets:
             return GenerationOutcome(campaign_id=record.campaign_id)
+        require_style_choice(tenant_id, record.brand_id)  # m-25195547
         # CREAR-5: the whole batch or nothing — never some pieces and a «te faltan»
         self._ensure_creations(tenant_id, record.brand_id, len(targets))
         context = self._context(tenant_id, record)
@@ -1415,6 +1420,7 @@ class AngleSetService:
                 request_key = angle.request_key
         elif angle.status != ANGLE_PROPOSED:
             raise AngleNotActionable("Esa propuesta no se puede reintentar.")
+        require_style_choice(tenant_id, record.brand_id)  # m-25195547: a new piece
         self._ensure_creations(tenant_id, record.brand_id, 1)
         context = self._context(tenant_id, record)
         campaign_id = self._ensure_campaign(tenant_id, record, user_id)
@@ -1508,6 +1514,7 @@ class AngleSetService:
         *,
         from_statuses: Sequence[str],
         request_key: UUID,
+        keeps_design: bool = False,
     ) -> tuple[UUID, str | None]:
         """Reserve → brief → draft (idempotent by `request_key`) → queued → campaign.
         Returns the draft id and a warning (the campaign could not be assigned). Raises
@@ -1538,7 +1545,13 @@ class AngleSetService:
                 brief=brief,
                 user_id=user_id,
                 request_key=request_key,
+                **({"keeps_design": True} if keeps_design else {}),
             )
+        except StyleChoiceRequired as exc:  # they became ready after the check above
+            self._fail_reserved(
+                tenant_id, angle, request_key, FailureReason.INVALID_PARAMETERS.value, str(exc)
+            )
+            raise AngleNotActionable("Antes de crear, elige cómo se verá tu marca.") from exc
         except ValidationError as exc:
             self._fail_reserved(
                 tenant_id, angle, request_key, FailureReason.INVALID_PARAMETERS.value, str(exc)
