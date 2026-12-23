@@ -174,6 +174,26 @@ respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
   «Pago por revisar» (§4), que es el comprobante de un pedido y se confirma con «Pago recibido»; si
   están los dos, se ve ese.
 
+### 3.3 Pasar un menú que ya existe al formulario de pedido (m-25362551)
+
+En «Tu menú de bienvenida», el botón **«Usar mi formulario de pedido»** aparece cuando el menú abierto
+no tiene nada por corregir, todavía no abre el formulario y el negocio tiene uno publicado. Sirve para
+cualquier negocio y solo mueve los caminos que calcula `menus/order_form_upgrade.py`. Con cambios sin
+guardar, en su lugar se ofrece «Guardar mis cambios»: Qualify no los guarda ni los pierde por su cuenta.
+
+1. **«¿Dónde piden tus clientes?»** Solo si no está claro. Nada viene marcado y se puede marcar más de
+   uno; lo que cambia junto con lo marcado (por ejemplo, escribir «pedir») se muestra sin poder tocarlo.
+   Sin botones ni opciones en el menú, lo dice y lleva a «Agregar una respuesta».
+2. **«¿Cómo quieres que pidan?»** Solo si el menú tiene lista. «Formulario y lista» es lo recomendado
+   con el formulario sin precios; «Solo el formulario», con el que muestra productos y precios al día.
+3. **«Así va a cambiar tu menú».** Una fila por cambio, con «Hoy» y «Después», incluidos «Agregar más» y
+   «Formas de pago». Si queda la lista y un solo botón que cambia nombra el menú («Ver menú y pedir»),
+   propone «Hacer un pedido»; el dueño lo marca o lo deja como está.
+
+**«Guardar el menú nuevo»** crea otra versión, la abre y reinicia la prueba. **Nunca publica:** los
+clientes siguen con la versión publicada, y la anterior queda guardada. «Cancelar» no cambia nada. Si el
+menú cambió en otra pestaña mientras tanto, no guarda, abre la versión más nueva y lo explica.
+
 ## 4. Lo que ve el dueño en Chats
 
 - **Estados** (`signal_pill`, texto + tono, en la fila de la lista y en la cabecera junto a «Respondes

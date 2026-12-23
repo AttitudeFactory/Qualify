@@ -1,0 +1,415 @@
+"""m-25362551 — «Usar mi formulario de pedido»: when it is offered, the decisions each menu
+needs, what the owner reads before saving, and a save that is always a new version, never
+published. No database, no Graph: the provider calls are faked."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import re
+from collections.abc import Callable
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from qualify_api.whatsapp.menus import MenuNotFound
+from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
+from qualify_api.whatsapp.menus.schema import BUTTON_TITLE_MAX_LEN, MenuDefinition
+from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
+from sqlalchemy.exc import OperationalError
+
+from . import whatsapp_menu_state as module
+from . import whatsapp_menu_upgrade_state as upgrade_module
+from . import whatsapp_menu_upgrade_vm as vm
+from .test_whatsapp_menu_publish import V1, V2, _run, _summary, _version
+from .test_whatsapp_menu_publish import _state as _published_state
+from .whatsapp_menu_provider import MenuDetail
+from .whatsapp_menu_state import WhatsAppMenuState
+
+Change = Callable[[dict[str, Any]], None]
+
+
+def _menu(change: Change | None = None) -> MenuDefinition:
+    data = build_starter_menu(StarterFacts(business_name="La Esquina")).model_dump(mode="json")
+    del data["nodes"]["pagos"]["offers_payment_data"]  # as it was published before m-25389784
+    if change is not None:
+        change(data)
+    return MenuDefinition.model_validate(data)
+
+
+def _two_buttons(data: dict[str, Any]) -> None:
+    data["nodes"]["inicio"]["options"][1] = {"id": "pedir", "label": "Pedir", "next": "productos"}
+
+
+def _uses_form(data: dict[str, Any]) -> None:
+    data["nodes"]["f"] = {"kind": "flow", "body": "Pide aquí.", "cta": "Pedir"}
+    data["nodes"]["inicio"]["options"][0]["next"] = "f"
+
+
+def _only_text(data: dict[str, Any]) -> None:
+    data.clear()
+    data.update(start_node="a", entry={}, nodes={"a": {"kind": "text", "body": "Hola."}})
+
+
+def _no_list(data: dict[str, Any]) -> None:
+    buttons = {
+        "kind": "buttons",
+        "title": "Saludo",
+        "body": "Hola.",
+        "options": [{"id": "x", "label": "Horario", "next": "b"}],
+    }
+    text = {"kind": "text", "title": "Horario", "body": "De 9 a 5."}
+    data.clear()
+    data.update(start_node="a", entry={}, nodes={"a": buttons, "b": text})
+
+
+def _detail(menu: MenuDefinition, *versions: str, published: bool = False) -> MenuDetail:
+    rows = [_version(v, len(versions) - i) for i, v in enumerate(versions)]
+    payload = menu.model_dump(mode="json")
+    return MenuDetail(
+        summary=_summary(published=published),
+        versions=rows,
+        latest=menu,
+        payloads={v: payload for v in versions},
+    )
+
+
+def _state(
+    monkeypatch: pytest.MonkeyPatch,
+    change: Change | None = None,
+    *,
+    live: bool = False,
+    published: bool = False,
+) -> WhatsAppMenuState:
+    state = _published_state(monkeypatch)
+    state._show_detail(_detail(_menu(change), V1, published=published), load_form=True)
+    state.order_form_ready = True
+    state.order_form_live = live
+    return state
+
+
+def _fake(
+    monkeypatch: pytest.MonkeyPatch, *, newest: str = V1, published: bool = False
+) -> list[dict[str, Any]]:
+    """The provider: what another read finds, and what is saved."""
+    saved: list[dict[str, Any]] = []
+
+    def save(tenant_id: Any, scope: Any, menu_id: Any, payload: dict[str, Any]) -> MenuDetail:
+        saved.append(copy.deepcopy(payload))
+        menu = MenuDefinition.model_validate(payload)
+        return _detail(menu, V2, V1, published=published)
+
+    monkeypatch.setattr(module, "save_version", save)
+    monkeypatch.setattr(upgrade_module, "menu_detail", lambda *a: _detail(_menu(), newest))
+
+    async def publish(*a: Any, **k: Any) -> None:
+        raise AssertionError("the assistant never publishes")
+
+    monkeypatch.setattr(module, "publish_version", publish)
+    return saved
+
+
+def _to_review(state: WhatsAppMenuState) -> None:
+    state.open_upgrade()
+    while state.upgrade_step != vm.STEP_REVIEW:
+        before = state.upgrade_step
+        state.upgrade_next()
+        assert state.upgrade_step != before
+
+
+async def _save(state: WhatsAppMenuState) -> None:
+    await _run(WhatsAppMenuState.save_upgrade, state)
+
+
+# --- the offer ------------------------------------------------------------------------------
+
+
+def test_it_is_offered_only_when_the_menu_can_start_using_the_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(monkeypatch)
+    assert state.offers_order_form
+    state.order_form_ready = False
+    assert not state.offers_order_form
+    state.open_upgrade()
+    assert state.upgrade_step == ""
+
+    assert not _state(monkeypatch, _uses_form).offers_order_form
+
+    broken = _state(monkeypatch)
+    broken.set_node_field("body", "")
+    assert broken.error_count and not broken.offers_order_form
+
+    broken._reset_number_scoped()
+    assert not broken.offers_order_form and not broken.takes_order_form
+
+
+def test_unsaved_changes_are_neither_lost_nor_saved_for_the_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saved = _fake(monkeypatch)
+    state = _state(monkeypatch)
+    state.set_welcome("Hola, vecino.")
+    state.open_upgrade()
+    assert state.offers_order_form  # the offer says to save first
+    assert state.upgrade_step == "" and state.dirty and state.welcome == "Hola, vecino."
+    assert saved == []
+
+
+# --- step 1: where --------------------------------------------------------------------------
+
+
+def test_a_recognised_menu_is_not_asked_where(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch)
+    state.open_upgrade()
+    assert state.upgrade_steps == [vm.STEP_MODE, vm.STEP_REVIEW]
+    assert state.upgrade_step == vm.STEP_MODE and state.upgrade_number == 1
+
+
+def test_an_unclear_menu_makes_the_owner_choose(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch, _two_buttons)
+    state.open_upgrade()
+    assert state.upgrade_steps == [vm.STEP_DOORS, vm.STEP_MODE, vm.STEP_REVIEW]
+    assert state.upgrade_picked == []
+    state.upgrade_next()
+    assert state.upgrade_step == vm.STEP_DOORS  # nothing chosen, nothing guessed
+    first, second = state.upgrade_doors[:2]
+    assert (first.title, second.title) == (
+        "«Ver menú y pedir», en «Saludo»",
+        "«Pedir», en «Saludo»",
+    )
+    assert state.upgrade_doors[2].title == "Cuando tu cliente escribe «menu»"
+
+    state.toggle_upgrade_door(1)
+    assert not any(d.follows for d in state.upgrade_doors)
+    state.toggle_upgrade_door(0)  # no other answer opens the list: what they write follows
+    assert [d.follows for d in state.upgrade_doors[:3]] == [False, False, True]
+    state.toggle_upgrade_door(2)
+    state.toggle_upgrade_door(99)
+    state.toggle_upgrade_door(0)
+    assert state.upgrade_picked == [1]
+
+    state.upgrade_next()
+    state.upgrade_next()
+    assert [r.title for r in state.upgrade_rows][0] == "«Pedir», en «Saludo»"
+    state.upgrade_back()
+    state.upgrade_back()
+    assert state.upgrade_step == vm.STEP_DOORS and state.upgrade_picked == [1]
+
+
+def test_a_menu_without_buttons_says_so_and_where_to_go(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch, _only_text)
+    state.open_upgrade()
+    assert state.upgrade_step == vm.STEP_NO_DOORS
+    state.upgrade_next()
+    assert state.upgrade_step == vm.STEP_NO_DOORS
+    state.upgrade_add_answer()
+    assert state.upgrade_step == "" and state.guided_step == 2 and not state.dirty
+
+
+# --- step 2: how ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("live", "mode"), [(False, vm.MODE_BOTH), (True, vm.MODE_REPLACE)])
+def test_the_recommendation_depends_on_the_form(
+    monkeypatch: pytest.MonkeyPatch, live: bool, mode: str
+) -> None:
+    state = _state(monkeypatch, live=live)
+    state.open_upgrade()
+    assert state.upgrade_mode == mode
+
+
+def test_without_an_order_list_there_is_nothing_to_ask(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch, _no_list)
+    state.open_upgrade()
+    assert state.upgrade_steps == [vm.STEP_DOORS, vm.STEP_REVIEW]
+    state.toggle_upgrade_door(0)
+    state.set_upgrade_mode(vm.MODE_BOTH)  # not on this step
+    state.upgrade_next()
+    assert state.upgrade_mode == vm.MODE_REPLACE
+    assert [(r.before, r.after) for r in state.upgrade_rows] == [("«Horario»", vm.AFTER_FORM)]
+
+
+# --- step 3: before and after ---------------------------------------------------------------
+
+
+def test_every_change_has_its_row_in_plain_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    def straight(data: dict[str, Any]) -> None:
+        data["nodes"]["resumen"]["add_more_next"] = "inicio"
+
+    state = _state(monkeypatch, straight, live=True)
+    _to_review(state)
+    rows = {r.title: r for r in state.upgrade_rows}
+    assert rows["«Ver menú y pedir», en «Saludo»"].after == vm.AFTER_FORM
+    assert "Cuando tu cliente escribe «pedir»" in rows
+    add_more = next(r for t, r in rows.items() if t.startswith("«Agregar más»"))
+    assert (
+        add_more.before == "«Saludo»"
+        and add_more.after == rows["«Ver menú y pedir», en «Saludo»"].before
+    )
+    assert rows["La respuesta «Formas de pago»"].after == vm.PAYMENT_AFTER
+    assert len(rows) == 6
+    ids = set(state._valid_payload["nodes"]) - {"productos", "inicio", "resumen"}
+    text = " ".join(f"{r.title} {r.before} {r.after}" for r in state.upgrade_rows)
+    assert not [i for i in ids if re.search(rf"«{re.escape(i)}»", text)]
+    assert "-1" not in text
+
+
+async def test_the_button_can_get_another_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    for accept in (False, True):
+        saved = _fake(monkeypatch)
+        state = _state(monkeypatch)
+        _to_review(state)
+        assert "«Ver menú y pedir»" in state.upgrade_label_text and not state.upgrade_rename
+        state.set_upgrade_rename(accept)
+        await _save(state)
+        option = saved[0]["nodes"]["inicio"]["options"][0]
+        assert option["label"] == (vm.LABEL_PROPOSAL if accept else "Ver menú y pedir")
+        assert option["id"] == "ver_menu"
+    assert len(vm.LABEL_PROPOSAL) <= BUTTON_TITLE_MAX_LEN
+
+
+def test_no_other_name_when_it_says_nothing_new(monkeypatch: pytest.MonkeyPatch) -> None:
+    replaced = _state(monkeypatch)
+    replaced.open_upgrade()
+    replaced.set_upgrade_mode(vm.MODE_REPLACE)
+    replaced.upgrade_next()
+    assert replaced.upgrade_label_text == ""
+
+    def renamed(label: str) -> Change:
+        def change(data: dict[str, Any]) -> None:
+            data["nodes"]["inicio"]["options"][0]["label"] = label
+
+        return change
+
+    def taken(data: dict[str, Any]) -> None:
+        data["nodes"]["inicio"]["options"][1]["label"] = "Hacer un pedido"
+
+    for change in (renamed("Pedir"), taken):
+        state = _state(monkeypatch, change)
+        _to_review(state)
+        assert state.upgrade_label_text == ""
+
+
+# --- saving ---------------------------------------------------------------------------------
+
+
+def test_cancel_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _fake(monkeypatch)
+    state = _state(monkeypatch)
+    before = copy.deepcopy(state._valid_payload)
+    _to_review(state)
+    state.set_upgrade_open(False)
+    assert state.upgrade_step == "" and state._upgrade_base == {}
+    assert state._valid_payload == before and not state.dirty
+    assert state.editing_version_id == V1 and saved == []
+
+
+async def test_it_saves_a_new_version_that_is_not_published(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saved = _fake(monkeypatch, published=True)
+    state = _state(monkeypatch, published=True)
+    state.guided_step = 3
+    state.preview_choose("list", "ver_menu", "Ver menú y pedir")
+    assert state.preview_messages
+    _to_review(state)
+    await _save(state)
+
+    assert len(saved) == 1
+    assert find_doors(MenuDefinition.model_validate(saved[0])).uses_form
+    assert state.upgrade_step == "" and not state.saving and not state.dirty
+    assert state.editing_version_id == V2 and state._valid_payload == saved[0]
+    assert [v.version_id for v in state.versions] == [V2, V1]
+    assert state.menu.is_published and not state.just_published
+    assert state.preview_messages == [] and state._preview_payload == saved[0]
+    assert state.guided_step == 3 and not state.offers_order_form
+    assert state.banner == vm.SAVED.format(n="2") and state.banner_tone == "ok"
+
+
+async def test_a_second_tap_saves_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+    await asyncio.gather(_save(state), _save(state))
+    await _save(state)
+    assert len(saved) == 1
+
+
+async def test_escape_while_saving_does_not_hide_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch)
+    _to_review(state)
+    state.saving = True
+    state.set_upgrade_open(False)
+    state.upgrade_back()
+    assert state.upgrade_step == vm.STEP_REVIEW
+
+
+async def test_a_menu_changed_in_another_tab_is_not_overwritten(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    newer = str(uuid4())
+    saved = _fake(monkeypatch, newest=newer)
+    state = _state(monkeypatch)
+    _to_review(state)
+    await _save(state)
+    assert saved == [] and not state.saving and state.upgrade_step == ""
+    assert state.editing_version_id == newer and state.banner == vm.CHANGED_ELSEWHERE
+
+
+async def test_a_menu_changed_here_meanwhile_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+    state.set_welcome("Un texto que llegó tarde.")  # «Escribirlo por mí» settling
+    await _save(state)
+    assert saved == [] and state.dirty and state.welcome == "Un texto que llegó tarde."
+    assert state.banner == vm.CHANGED_HERE and state.upgrade_step == ""
+
+
+@pytest.mark.parametrize(
+    ("where", "error", "text"),
+    [
+        ("read", OperationalError("x", {}, Exception()), vm.FAILED),
+        ("read", MenuNotFound(uuid4()), vm.GONE),
+        ("save", OperationalError("x", {}, Exception()), vm.FAILED),
+    ],
+)
+async def test_a_failure_is_said_inside_and_can_be_retried(
+    monkeypatch: pytest.MonkeyPatch, where: str, error: Exception, text: str
+) -> None:
+    _fake(monkeypatch)
+
+    def fail(*a: Any) -> None:
+        raise error
+
+    if where == "read":
+        monkeypatch.setattr(upgrade_module, "menu_detail", fail)
+    else:
+        monkeypatch.setattr(module, "save_version", fail)
+    state = _state(monkeypatch)
+    _to_review(state)
+    await _save(state)
+    assert state.upgrade_step == vm.STEP_REVIEW and state.upgrade_error == text
+    assert not state.saving and state.banner == "" and state.editing_version_id == V1
+    saved = _fake(monkeypatch)
+    await _save(state)
+    assert len(saved) == 1 and state.upgrade_step == ""
+
+
+# --- the words ------------------------------------------------------------------------------
+
+
+def test_the_owner_never_reads_our_words() -> None:
+    texts = [v for k, v in vars(vm).items() if k.isupper() and isinstance(v, str)]
+    texts += [*vm.TITLES.values(), *vm.HELP.values()]
+    for text in texts:
+        assert not re.search(r"\b(nodo|flow|borrador|json|puerta)\b", text, re.I), text
+
+
+def test_the_dialog_and_the_offer_are_on_the_screen() -> None:
+    from . import whatsapp_tab_menu
+
+    rendered = str(whatsapp_tab_menu.menu_tab())
+    for name in ("offers_order_form", "upgrade_step", "save_upgrade", "set_upgrade_rename"):
+        assert name in rendered, name

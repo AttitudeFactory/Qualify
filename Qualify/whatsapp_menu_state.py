@@ -71,6 +71,7 @@ from qualify_api.whatsapp.menus import (
     MenuVersionNotFound,
 )
 from qualify_api.whatsapp.menus.engine import CatalogItem, Inbound, ThreadMenuState
+from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
 from qualify_api.whatsapp.menus.schema import MAX_COMMANDS, MAX_ICE_BREAKERS, MenuDefinition
 from qualify_api.whatsapp.menus.starter import (
     MenuHasGaps,
@@ -127,6 +128,7 @@ from .whatsapp_menu_provider import (
     suggest_text,
     user_id_for,
 )
+from .whatsapp_menu_upgrade_state import OrderFormUpgrade
 from .whatsapp_menu_vm import (
     ANSWER_NAME_NEEDS_FIX,
     CATALOG_FIX_FIRST,
@@ -484,7 +486,7 @@ def _catalog_items(rows: list[dict[str, Any]]) -> tuple[CatalogItem, ...]:
     )
 
 
-class WhatsAppMenuState(rx.State):
+class WhatsAppMenuState(OrderFormUpgrade, rx.State):
     """State for the Menú tab of `/whatsapp`."""
 
     # -- menus of the number -------------------------------------------------------------
@@ -1008,6 +1010,9 @@ class WhatsAppMenuState(rx.State):
         self._valid_payload = (
             result.definition.model_dump(mode="json") if result.definition is not None else {}
         )
+        self.takes_order_form = (
+            result.definition is not None and not find_doors(result.definition).uses_form
+        )
         self._refresh_answers(annotated, result.definition)
         self.preview_available = bool(self._valid_payload)
         # Stale = a snapshot exists and differs from the editor. While the form is invalid
@@ -1070,6 +1075,7 @@ class WhatsAppMenuState(rx.State):
         self._guided_used_advanced = self.advanced_open
         self._drop_all_suggestions()
         self._drop_import()
+        self._drop_upgrade()
         self._restore_flow_step()
 
     def _zone_info(self) -> ZoneInfo:
@@ -1162,7 +1168,7 @@ class WhatsAppMenuState(rx.State):
         self._zone = "UTC"
         self._catalog = []
         self.catalog = []
-        self.order_form_ready = False
+        self.order_form_ready = self.order_form_live = self.takes_order_form = False
         self.order_form_notice = ""
         self._payloads = {}
         self.catalog_text = ""
@@ -1184,6 +1190,7 @@ class WhatsAppMenuState(rx.State):
         self.strip_confirm_open = False
         self._drop_all_suggestions()
         self._drop_import()
+        self._drop_upgrade()
         self._restart_preview()
 
     # ==================================================================================
@@ -1257,6 +1264,7 @@ class WhatsAppMenuState(rx.State):
             self._payment_options = list(options) if options is not None else []
             self.payments_offered = len(options) if options is not None else -1
             self.order_form_ready = form_ready
+            self.order_form_live = live_notice is not None
             self.order_form_notice = (
                 order_form_notice(forms) if live_notice is None else live_notice
             )
