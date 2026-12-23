@@ -31,6 +31,7 @@ from .creative_provider import (
     trim_clip_ai_parts,
 )
 from .creative_state import CreativeState
+from .fresh_mark import fresh_mark, mark_field
 from .pending_state import PendingState
 from .tenant import tenant_uuid
 
@@ -133,7 +134,7 @@ class ClipMadeEditState(rx.State):
     open_part: str = ""
     parts: list[dict[str, Any]] = []
     #: Grows each time the screen starts over: a save from before never lands on it.
-    _generation: int = 0
+    _generation: int = mark_field()
     #: The pieces with a save in flight (kept across the screen's resets).
     _in_flight: list[str] = []
 
@@ -178,7 +179,7 @@ class ClipMadeEditState(rx.State):
         return next((p for p in self.parts if p["id"] == self.open_part), None)
 
     def _reset_screen(self, draft_id: str = "") -> None:
-        self._generation += 1
+        self._generation = fresh_mark()
         self.draft_id = draft_id
         self.editing = False
         self.saving = draft_id in self._in_flight

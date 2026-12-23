@@ -25,6 +25,7 @@ from .brand_style_choice_vm import CatalogPhoto, OptionRow
 from .brand_style_photo_state import StylePhotoSteps
 from .brand_style_state import _session
 from .brand_style_vm import UNCONFIRMED
+from .fresh_mark import fresh_mark, mark_field
 from .tenant import tenant_uuid
 from .ui.route_history import visit_document
 from .ui.steps import settle_step
@@ -116,14 +117,14 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     #: the business whose options are on screen
     _tenant: str = ""
     #: one per reading: only the newest one is shown
-    _reading: int = 0
+    _reading: int = mark_field()
     _since: float = 0.0
     #: the options that arrived were on screen in their own page, or announced elsewhere
     _told: bool = False
     #: one per `watch_round`: only the newest one goes on
-    _watch: int = 0
+    _watch: int = mark_field()
     #: one per visit: what is saved after leaving does not change the next one
-    _visit: int = 0
+    _visit: int = mark_field()
     #: The open option has its own step in the browser's history. Until the browser says so, an
     #: address without it is only one read before the tap, never «atrás».
     _in_address: bool = False
@@ -266,7 +267,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     # --- reading ----------------------------------------------------------------------------
 
     def _clear(self) -> None:
-        self._reading += 1
+        self._reading = fresh_mark()
         self.kind = self.load_error = self.active_id = self.count_note = self.extra = ""
         self.photo_note = self.footer = self.left_note = self.wait = self.announced = ""
         self.notice = self.seen = self._tenant = ""
@@ -331,7 +332,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         cannot be read; None (nothing written) when the session is no longer that business's, or
         a newer reading started."""
         async with self:
-            self._reading += 1
+            self._reading = fresh_mark()
             mine = self._reading
             # the photo being asked about stays the one asked about
             first = self.photo.media_id if self.checking else ""
@@ -444,7 +445,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             tenant_id, _login = await _session(self)
             if tenant_id is None or not (self.preparing or self._held()):
                 return
-            self._watch += 1
+            self._watch = fresh_mark()
             mine, began = self._watch, time.time()
 
         def over() -> bool:
@@ -570,7 +571,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     @rx.event
     def leave(self) -> None:
         """The page is gone: the next visit starts on the options, not on «Listo»."""
-        self._visit += 1
+        self._visit = fresh_mark()
         self.done, self.chosen, self.notice, self.announced = False, OptionRow(), "", ""
         self.loaded, self._step_in = [], ""
         self._close_gallery()
