@@ -141,6 +141,15 @@ def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
     )
 
 
+def has_products(tenant_id: UUID, brand_id: UUID) -> bool:
+    """Any product at all, offered today or not (m-25042561)."""
+    from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
+
+    with tenant_session(tenant_id) as session:
+        query = select(BrandProduct.id).where(BrandProduct.brand_id == brand_id).limit(1)
+        return session.scalar(query) is not None
+
+
 def load_menu(
     tenant_id: UUID, brand_id: UUID
 ) -> list[tuple[str, str, Decimal | None, str, str, bool]]:

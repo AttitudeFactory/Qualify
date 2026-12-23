@@ -30,6 +30,7 @@ from typing import Any
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.creative.data_templates import printable_name
 
 from .auth_state import AuthState
 from .business_info_state import BusinessInfoState
@@ -42,10 +43,12 @@ from .whatsapp_payments_provider import (
     PaymentMethodError,
     PaymentMethodNotFound,
     PaymentNameTaken,
+    PaymentNameUnprintable,
     PaymentTooManyActive,
     acting_user_id,
     brand_for_number,
     business_currency,
+    check_name,
     create_method,
     delete_method,
     example_amount,
@@ -703,9 +706,15 @@ class WhatsAppPaymentsState(rx.State):
         self.f_active = bool(value)
         self.f_error = ""
 
+    def _unprintable_problem(self) -> str:
+        """The service's refusal, said before going on: only for a new or changed name."""
+        name = " ".join(self.f_name.split())
+        saved = next((m["name"] for m in self._methods if m["method_id"] == self.editing_id), None)
+        return "" if name == saved or printable_name(name) else PaymentNameUnprintable.message
+
     def _step_problem(self, step: int) -> str:
         if step == 1:
-            return name_problem(self.f_name)
+            return name_problem(self.f_name) or self._unprintable_problem()
         if step == 2:
             return instructions_problem(self.f_instructions, instruction_gaps(self.f_instructions))
         return ""
@@ -845,6 +854,8 @@ class WhatsAppPaymentsState(rx.State):
             if editing:
                 method_id = editing
                 if was_active and not active:
+                    # a refused name must not leave it switched off and unsaved
+                    await asyncio.to_thread(check_name, tenant_id, brand_id, editing, form["name"])
                     await asyncio.to_thread(set_active, *ids, editing, False)
                     wrote = True
                 # ONE save for the fields and the QR: the service validates the final
@@ -939,7 +950,7 @@ class WhatsAppPaymentsState(rx.State):
                 self.flow_open = False
                 self._reset_form()
                 self.error = _message(exc)
-            elif isinstance(exc, PaymentNameTaken):
+            elif isinstance(exc, PaymentNameTaken | PaymentNameUnprintable):
                 self.step = 1  # the name lives on step 1: the message goes there
                 self.f_error = _message(exc)
             elif wrote and isinstance(exc, PaymentMethodError):
