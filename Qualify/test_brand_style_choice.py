@@ -1169,3 +1169,20 @@ async def test_only_reaching_the_styles_answers_the_message_of_inicio(
     monkeypatch.setattr(provider, "close_invite", closed.append)
     _ = [e async for e in StyleChoiceState.load.fn(world.state)]
     assert closed == ([_TENANT] if closes else [])
+
+
+@pytest.mark.parametrize("from_card", [False, True])
+async def test_a_read_that_fails_leaves_the_message_until_the_retry_works(
+    monkeypatch: pytest.MonkeyPatch, from_card: bool
+) -> None:
+    world = _World(monkeypatch, _options())
+    closed: list[UUID] = []
+    monkeypatch.setattr(provider, "close_invite", closed.append)
+    if from_card:  # the card of «Tu marca» read it; the page's own read is the one that fails
+        _ = [e async for e in StyleChoiceState.load_card.fn(world.state)]
+    world.unreadable = True
+    _ = [e async for e in StyleChoiceState.load.fn(world.state)]
+    assert world.state.load_error and closed == []
+    world.unreadable = False
+    _ = [e async for e in StyleChoiceState.load.fn(world.state)]  # «Reintentar»
+    assert not world.state.load_error and closed == [_TENANT]

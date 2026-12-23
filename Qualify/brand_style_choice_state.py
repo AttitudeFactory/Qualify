@@ -348,6 +348,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             # m-25042560, m-25389777: only really reaching the styles answers Inicio's message;
             # an unfinished brand is sent away, and without a logo the page only asks for it
             reached = signed_in and brand_done and self.kind not in ("", vm.NO_LOGO)
+            reached = reached and not self.load_error  # only an error on screen: still due
         if reached:
             await asyncio.to_thread(provider.close_invite, tenant_id)
         async with self:
