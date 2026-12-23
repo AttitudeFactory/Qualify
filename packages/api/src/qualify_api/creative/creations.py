@@ -1056,6 +1056,38 @@ def refund_in_session(
     return turned
 
 
+def refund_clip_previews_in_session(
+    session: Session,
+    clip_id: UUID,
+    reason: str,
+    *,
+    ai_parts: bool,
+    now: datetime | None = None,
+) -> int:
+    """A Clip that ends failed: the vistas previas still charged on its children come back
+    in the caller's transaction — its character scenes' always (m-25389799: the owner got
+    no video, made scenes included), its AI parts' when `ai_parts`. Never an approval charge
+    (`videos > 0`). The caller holds (or is writing) the Clip's row, and the children are
+    locked here before the charges are read: parent, then children, so the revision given
+    back is the current one. Returns how many rows turned; a second call turns none."""
+    session.execute(
+        text("SELECT id FROM content_drafts WHERE parent_draft_id = :d FOR UPDATE"), {"d": clip_id}
+    )
+    charged = session.execute(
+        text("""
+        SELECT cc.draft_id, cc.revision FROM creation_charges cc
+        JOIN content_drafts c ON c.id = cc.draft_id
+        JOIN content_briefs b ON b.id = c.brief_id
+        WHERE c.parent_draft_id = :d AND cc.status = 'charged'
+          AND (cc.previews > 0 OR cc.weight > 0) AND cc.videos = 0
+          AND (b.kind = 'character_scene'
+               OR (:parts AND jsonb_typeof(b.media->'part') = 'object'))
+    """),
+        {"d": clip_id, "parts": ai_parts},
+    ).all()
+    return refund_in_session(session, [(r.draft_id, int(r.revision)) for r in charged], reason, now)
+
+
 @dataclass
 class _MemoryRow:
     brand_id: UUID

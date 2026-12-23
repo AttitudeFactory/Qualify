@@ -1,9 +1,5 @@
-"""Confirmation test, not a fix: which creations come back when a Clip with character scenes
-fails after its scenes were delivered.
-
-These assertions describe CURRENT behaviour and document the gap under discussion: the scenes'
-vistas previas come back only when the Clip's `failure_detail` is `SCENE_BROKEN_TEXT`. Whoever
-changes that rule changes these assertions.
+"""m-25389799 (decided 2026-12-22): a Clip with character scenes that ends failed, for any
+reason, gives back every scene's vista previa, made scenes included — the owner got no video.
 
 Offline only: «Crear», the runs and the refunds are the real code over the in-memory repository
 and ledger; no vendor is called."""
@@ -106,55 +102,54 @@ def _two_scene_clip(clip: Callable[[], MediaOutcome]) -> tuple[World, cs.ClipWit
     return world, made
 
 
-def _assert_scenes_stay_charged(world: World, made: cs.ClipWithScenes) -> None:
-    assert _charge(world, made.clip_id) == (REFUNDED, 0)  # the only refund, worth nothing
-    assert [_charge(world, s) for s in made.scene_ids] == [(CHARGED, 1), (CHARGED, 1)]
-    assert _previews_used(world) == 2
+def _assert_scenes_come_back(world: World, made: cs.ClipWithScenes) -> None:
+    assert world.ledger is not None
+    assert _charge(world, made.clip_id) == (REFUNDED, 0)
+    assert [_charge(world, s) for s in made.scene_ids] == [(REFUNDED, 0), (REFUNDED, 0)]
+    assert _previews_used(world) == 0
+    reason = world.repo.drafts[made.clip_id].failure_reason
+    assert [world.ledger.rows[(s, 1)].reason for s in made.scene_ids] == [reason, reason]
 
 
-def test_an_unexpected_exception_leaves_every_scenes_vista_previa_charged() -> None:
+def test_an_unexpected_exception_gives_every_scenes_vista_previa_back() -> None:
     def explode() -> MediaOutcome:
         raise RuntimeError("boom")
 
     world, made = _two_scene_clip(explode)
     clip = world.repo.drafts[made.clip_id]
     assert clip.failure_reason == "provider_error" and clip.failure_detail is None
-    _assert_scenes_stay_charged(world, made)
-    # a scene's brief has no `part`: `PostgresAiPartsStore.parts_of` (which gives back on ANY
-    # Clip failure, and is not reached with this repository) would not pick it up either
-    for scene_id in made.scene_ids:
-        assert world.repo.briefs[world.repo.drafts[scene_id].brief_id].media.part is None
+    _assert_scenes_come_back(world, made)
+    # never twice
+    world.content._give_back_scenes_of_failed_clip(TENANT_ID, clip)  # noqa: SLF001
+    _assert_scenes_come_back(world, made)
 
 
-def test_a_logo_shaped_failure_leaves_every_scenes_vista_previa_charged() -> None:
+def test_a_logo_shaped_failure_gives_every_scenes_vista_previa_back() -> None:
     """The effect only: a Clip with scenes is `local`, and `_produce` returns `_local_clip`
     before the logo code of `_clip` can run."""
     world, made = _two_scene_clip(lambda: MediaOutcome(failure="provider_error", detail=LOGO_TEXT))
     assert world.repo.drafts[made.clip_id].failure_detail == LOGO_TEXT
-    _assert_scenes_stay_charged(world, made)
+    _assert_scenes_come_back(world, made)
 
 
-def test_control_scene_broken_gives_every_scenes_vista_previa_back() -> None:
+def test_scene_broken_gives_every_scenes_vista_previa_back() -> None:
     world, made = _two_scene_clip(
         lambda: MediaOutcome(failure="render_error", detail=cs.SCENE_BROKEN_TEXT)
     )
-    assert [_charge(world, s) for s in made.scene_ids] == [(REFUNDED, 0), (REFUNDED, 0)]
-    assert _previews_used(world) == 0
+    _assert_scenes_come_back(world, made)
 
 
 @pytest.mark.parametrize(
-    ("own_video_kept", "detail", "previews_kept"),
+    ("own_video_kept", "detail"),
     [
-        # the owner's own video is gone at assembly: not SCENE_BROKEN, both stay
-        (False, local.LOCAL_MISSING_TEXT, 2),
-        # the control through the same real assembly: the scenes' files cannot be read
-        (True, cs.SCENE_BROKEN_TEXT, 0),
+        # the owner's own video is gone at assembly
+        (False, local.LOCAL_MISSING_TEXT),
+        # through the same real assembly: the scenes' files cannot be read
+        (True, cs.SCENE_BROKEN_TEXT),
     ],
-    ids=["own_video_missing", "control_scene_files_missing"],
+    ids=["own_video_missing", "scene_files_missing"],
 )
-def test_the_real_local_assembly_failing(
-    own_video_kept: bool, detail: str, previews_kept: int
-) -> None:
+def test_the_real_local_assembly_failing(own_video_kept: bool, detail: str) -> None:
     """The Clip's run uses the real `MediaProducer` and `produce_local`."""
     world = _world(media=SceneThenClip(MediaOutcome))  # delivers the scenes only
     brief = _clip(
@@ -179,12 +174,12 @@ def test_the_real_local_assembly_failing(
     assert OWN_KEY in store.reads
     clip = world.repo.drafts[made.clip_id]
     assert clip.status == FAILED and clip.failure_detail == detail
-    assert _previews_used(world) == previews_kept
+    assert _previews_used(world) == 0
 
 
-def test_creating_it_again_charges_a_new_vista_previa_for_the_same_scene() -> None:
+def test_creating_it_again_after_a_failure_holds_only_the_new_vista_previa() -> None:
     """ADR 50 §12.2 says an unchanged scene is reused; today «Crear» makes and charges a new
-    one, so the preview kept by the failed Clip buys nothing."""
+    one — the failed Clip's preview already came back, so the month holds one."""
 
     def explode() -> MediaOutcome:
         raise RuntimeError("boom")
@@ -193,7 +188,7 @@ def test_creating_it_again_charges_a_new_vista_previa_for_the_same_scene() -> No
     first = _create(world)
     _deliver_scenes(world, first)
     _run(world, first.clip_id)
-    assert world.repo.drafts[first.clip_id].status == FAILED and _previews_used(world) == 1
+    assert world.repo.drafts[first.clip_id].status == FAILED and _previews_used(world) == 0
     again = _create(world)
     assert set(again.scene_ids).isdisjoint(first.scene_ids)
-    assert _previews_used(world) == 2
+    assert _previews_used(world) == 1
