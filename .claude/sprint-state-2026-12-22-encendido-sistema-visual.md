@@ -395,3 +395,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **09:45 · PR 1072 FUSIONADO** (`a2faf862`, migración 0214), desplegando. **m-25392157** en `592c8a17`: código y UX con sí, falta el navegador; PR redactado (`coord/pr-25392157.md`).
 
 **09:48 · Avisos, versión `934e6a64`:** una sola comprobación al final cubre todas las salidas al diseño de hoy; el título junto a una advertencia que falta es el nombre del producto; la descripción ya no se cita como escrita. Sexta revisión en `a21cb2ccb993c4e21`, con la pregunta expresa de que apagado nada cambie.
+
+**09:53 · Guardado de la página web EN PRODUCCIÓN** (`a2faf862`, migración 0214 aplicada, sitio 200, diez procesos sin errores, disco 53 %). Ningún negocio ha guardado todavía datos en «Datos de tu negocio» (0 filas).
