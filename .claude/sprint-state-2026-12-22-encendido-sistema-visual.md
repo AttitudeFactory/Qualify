@@ -209,3 +209,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **04:05 · PR #1067 en rojo** (`1bf5c525`, `brand-still-layout` 16–20): el precio más largo en Unbounded, en `product_hero.side` con placa, se encoge a 0,808 (mínimo 0,85). Defecto real del aire nuevo alrededor del precio. Lo corrige `a3bed3070da59cebf` antes de seguir con la unión, sin tocar el límite.
 
 **04:10 · Revisión de código del redibujo: PR sí, sin bloqueos** (`…/m-25042555-redibujo-revision.md`; v1, v2 y las piezas portadas, idénticas a main). Dos detalles (sello sobre foto apaisada; logo diminuto ampliado) van en el mismo envío que el arreglo de la placa. Regla única de cifras y signos para «¿está impresa?», en producto y examen (`a30f34e1`).
+
+**04:20 · Rama de textos cerrada en `2df58bd8`** (2.739 pruebas): cifras con signos, negaciones y avisos del último paso de «Crear». Examen en `2e1e1c93` con la misma regla. UX mira esos avisos (`a4d5c2063adf8dc24`). En marcha `a3bed3070da59cebf`: arreglo de la placa en el PR #1067 y después la unión.
