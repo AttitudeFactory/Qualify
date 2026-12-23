@@ -25,7 +25,7 @@ from qualify_creative.angles import (
     preset_by_key,
     price_conflicts,
 )
-from qualify_creative.enums import DraftStatus
+from qualify_creative.enums import DraftStatus, FailureReason
 from qualify_creative.schemas import BrandKit, ToneAxes
 
 from qualify_api.catalog.service import MediaRecord, ProductRecord, UnknownProduct
@@ -50,6 +50,7 @@ from qualify_api.creative.angle_sets import (
     AngleSetService,
     AngleSetWrite,
     PresetNotAvailable,
+    _spanish_failure,
     brand_fingerprint,
     campaign_name,
     product_facts,
@@ -554,9 +555,9 @@ def test_still_short_after_the_top_up_the_set_says_so_but_is_usable() -> None:
 @pytest.mark.parametrize(
     ("error", "reason_word"),
     [
-        (MissingAPIKey("no key"), "Anthropic"),
-        (ClaudeToolError("claude-sonnet-5 refused the request"), "rechazó"),
-        (ClaudeToolError("claude-sonnet-5 hit max_tokens=6000"), "cortó"),
+        (MissingAPIKey("no key"), "nuestro lado"),
+        (ClaudeToolError("claude-sonnet-5 refused the request"), "en tu catálogo"),
+        (ClaudeToolError("claude-sonnet-5 hit max_tokens=6000"), "esta vez"),
     ],
 )
 def test_a_failed_angles_call_leaves_a_failed_set_and_a_spanish_detail(
@@ -992,7 +993,58 @@ def test_an_unexpected_error_in_the_angles_call_never_leaves_the_set_drafting() 
 
 
 @pytest.mark.parametrize(
-    ("retryable", "words"), [(True, "Inténtalo en unos minutos"), (False, "rechazó")]
+    ("error", "reason", "detail"),
+    [
+        (
+            MissingAPIKey("no key"),
+            FailureReason.CREDENTIAL_INVALID,
+            "No pudimos preparar tus ideas por un problema de nuestro lado. "
+            "Escríbenos y lo revisamos contigo.",
+        ),
+        (
+            AnglesProviderError("anthropic answered HTTP 529", status=529, retryable=True),
+            FailureReason.PROVIDER_ERROR,
+            "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo en unos minutos.",
+        ),
+        (
+            AnglesProviderError("anthropic answered HTTP 400", status=400, retryable=False),
+            FailureReason.PROVIDER_ERROR,
+            "No pudimos preparar tus ideas por un problema de nuestro lado. "
+            "Escríbenos y lo revisamos contigo.",
+        ),
+        (
+            ClaudeToolError("claude-sonnet-5 refused the request"),
+            FailureReason.REFUSAL,
+            "No pudimos preparar ideas para este producto. "
+            "Revisa su nombre y descripción en tu catálogo e inténtalo de nuevo.",
+        ),
+        (
+            ClaudeToolError("claude-sonnet-5 hit max_tokens=6000"),
+            FailureReason.PROVIDER_ERROR,
+            "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo.",
+        ),
+        (
+            ClaudeToolError("claude-sonnet-5 did not call the angles tool"),
+            FailureReason.PROVIDER_ERROR,
+            "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo.",
+        ),
+        (
+            TypeError("unexpected kw"),
+            FailureReason.PROVIDER_ERROR,
+            "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo.",
+        ),
+    ],
+)
+def test_the_owner_never_reads_vendor_words_when_the_angles_call_fails(
+    error: Exception, reason: FailureReason, detail: str
+) -> None:
+    assert _spanish_failure(error) == (reason.value, detail)
+    for word in ("anthropic", "claude", "modelo", "clave", "proveedor"):
+        assert word not in detail.lower()
+
+
+@pytest.mark.parametrize(
+    ("retryable", "words"), [(True, "en unos minutos"), (False, "nuestro lado")]
 )
 def test_anthropic_not_answering_is_a_failed_set_with_a_clear_reason(
     retryable: bool, words: str
@@ -1345,13 +1397,18 @@ def test_a_failed_top_up_keeps_the_first_batch_and_its_cost() -> None:
     assert record.failure_detail is not None and "Solo 8" in record.failure_detail
 
 
-def test_a_set_with_no_usable_angles_is_failed_not_ready() -> None:
+def test_a_set_with_no_usable_angles_is_failed_not_ready(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     # R7: both calls came back empty
     service, repo, *_ = _service(generator=FakeGenerator((), ()))
-    with pytest.raises(AngleGenerationFailed, match="utilizables"):
+    with pytest.raises(AngleGenerationFailed) as caught:
         _create(service)
+    assert caught.value.detail == ("No pudimos preparar tus ideas esta vez. Inténtalo de nuevo.")
+    assert "got no usable angles" in caplog.text  # the operator keeps the diagnosis
     (record,) = repo.sets.values()
     assert record.status == SET_FAILED and record.input_tokens == 2000  # both calls recorded
+    assert record.failure_detail == caught.value.detail
 
 
 def test_a_database_error_on_one_angle_does_not_stop_the_batch() -> None:

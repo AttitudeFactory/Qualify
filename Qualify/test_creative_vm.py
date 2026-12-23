@@ -17,6 +17,7 @@ Pins:
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 from qualify_creative.enums import ContentType, DraftStatus, FailureReason, ImageRoute
@@ -245,6 +246,19 @@ def test_an_own_video_parts_failure_has_its_short_label_after_the_ux_review() ->
     assert past_end.label == "El video que subiste termina antes del tramo"
     for vm in (short, past_end):
         assert vm.action_label == "" and vm.action_route == ""
+
+
+def test_a_provider_error_reads_plainly_and_claims_nothing_about_charging() -> None:
+    vm = failure_vm("provider_error")
+    assert vm is not None
+    assert vm.label == "No pudimos crear tu publicación. Créala otra vez cuando quieras."
+    assert vm.action_label == "Crear otra publicación"
+    assert vm.action_route == "/create"
+    words = f"{vm.label} {vm.action_label}".lower()
+    assert "proveedor" not in words and "encargo" not in words
+    assert re.search(r"\bia\b", words) is None
+    # a Clip with character scenes can keep its vistas previas charged
+    assert "cobr" not in words and "devolvimos" not in words
 
 
 def test_failure_vm_none_and_unknown() -> None:

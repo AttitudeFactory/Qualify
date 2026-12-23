@@ -117,9 +117,13 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "Escríbenos para revisarlo",
         "",
     ),
+    # Deliberately NOT «Esta no se te cobró» (unlike `compose_unavailable`): a Clip with
+    # character scenes that fails for a reason other than SCENE_BROKEN keeps its scenes'
+    # vistas previas charged (`_refund_if_not_delivered` / `_give_back_broken_scenes` in
+    # creative/service.py).
     "provider_error": (
-        "El proveedor de IA falló al generar.",
-        "Crea un nuevo encargo para reintentar",
+        "No pudimos crear tu publicación. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     "fidelity_rejected": (

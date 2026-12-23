@@ -134,6 +134,13 @@ _NOT_EDITABLE: Mapping[str, str] = {
     ANGLE_APPROVED: "Una pieza aprobada ya no se edita.",
 }
 _BAD_SCENE = "La escena no puede estar vacía ni superar los límites de la propuesta."
+#: What the owner reads when the angles call gives nothing to show: never a vendor or a
+#: technical word (the diagnosis goes to the log).
+_GENERIC_FAILURE = "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo."
+_OUR_SIDE_FAILURE = (
+    "No pudimos preparar tus ideas por un problema de nuestro lado. "
+    "Escríbenos y lo revisamos contigo."
+)
 
 
 class UnknownAngleSet(Exception):
@@ -146,7 +153,8 @@ class UnknownAngle(Exception):
 
 class AngleGenerationFailed(Exception):
     """Claude could not propose the angles (no key, refusal, truncation, no tool call,
-    Anthropic not answering). `detail` is for the operator, in Spanish."""
+    Anthropic not answering). `detail` is what the owner reads on screen: Spanish, with no
+    vendor or technical words."""
 
     def __init__(self, detail: str, *, reason: str) -> None:
         super().__init__(detail)
@@ -853,32 +861,23 @@ def brand_fingerprint(brand: AngleBrand) -> str:
 
 
 def _spanish_failure(exc: Exception) -> tuple[str, str]:
-    """(reason, operator detail) for an angles call that did not come back."""
+    """(reason, detail the owner reads) for an angles call that did not come back."""
     if isinstance(exc, MissingAPIKey):
-        return (
-            FailureReason.CREDENTIAL_INVALID.value,
-            "La clave de Anthropic no está configurada en este entorno.",
-        )
+        return (FailureReason.CREDENTIAL_INVALID.value, _OUR_SIDE_FAILURE)
     if isinstance(exc, AnglesProviderError):
         if exc.retryable:
             return (
                 FailureReason.PROVIDER_ERROR.value,
-                "Anthropic no respondió (saturado o sin conexión). Inténtalo en unos minutos.",
+                "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo en unos minutos.",
             )
+        return (FailureReason.PROVIDER_ERROR.value, _OUR_SIDE_FAILURE)
+    if isinstance(exc, ClaudeToolError) and "refused" in str(exc):
         return (
-            FailureReason.PROVIDER_ERROR.value,
-            "Anthropic rechazó la solicitud de ángulos. Revisa la configuración.",
+            FailureReason.REFUSAL.value,
+            "No pudimos preparar ideas para este producto. "
+            "Revisa su nombre y descripción en tu catálogo e inténtalo de nuevo.",
         )
-    if isinstance(exc, ClaudeToolError):
-        text = str(exc)
-        if "refused" in text:
-            return (FailureReason.REFUSAL.value, "El modelo rechazó la solicitud de ángulos.")
-        if "max_tokens" in text:
-            return (
-                FailureReason.PROVIDER_ERROR.value,
-                "La respuesta del modelo se cortó. Inténtalo de nuevo.",
-            )
-    return (FailureReason.PROVIDER_ERROR.value, "No se pudieron proponer los ángulos.")
+    return (FailureReason.PROVIDER_ERROR.value, _GENERIC_FAILURE)
 
 
 # ---------------------------------------------------------------------------
@@ -1021,7 +1020,8 @@ class AngleSetService:
                 short_note = "No se pudieron completar los ángulos que faltaban."
         provenance = _provenance(stats, fingerprint)
         if not angles:
-            detail = "Claude no propuso ángulos utilizables. Inténtalo de nuevo."
+            logger.warning("angle set %s got no usable angles", set_id)
+            detail = _GENERIC_FAILURE
             reason = FailureReason.PROVIDER_ERROR.value
             self._fail_set(tenant_id, set_id, None, reason=reason, detail=detail, **provenance)
             raise AngleGenerationFailed(detail, reason=reason)

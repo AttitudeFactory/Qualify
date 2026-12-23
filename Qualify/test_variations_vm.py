@@ -308,7 +308,13 @@ def test_the_outcome_of_a_generation_in_one_line() -> None:
 @pytest.mark.parametrize(
     ("error", "words"),
     [
-        (AngleGenerationFailed("Anthropic no respondió.", reason="provider_error"), "Anthropic"),
+        (
+            AngleGenerationFailed(
+                "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo en unos minutos.",
+                reason="provider_error",
+            ),
+            "en unos minutos",
+        ),
         (AngleNotActionable("Esa propuesta ya se está generando."), "ya se está generando"),
         (PresetNotAvailable("La plantilla necesita una foto."), "foto"),
         (UnknownProduct("x"), "catálogo"),
