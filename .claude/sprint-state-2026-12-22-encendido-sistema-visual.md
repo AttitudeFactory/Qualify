@@ -429,3 +429,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **11:03 · Arreglos del ensayo corregidos** (`da2a4d84`): 6.000 piezas al azar contra la versión anterior, 57 frases nuevas (todas con día o fecha del dueño) y 111 títulos recortados (solo los casos permitidos). Ninguna petición a la IA cambia. Segunda revisión en `a21cb2ccb993c4e21`.
 
 **11:12 · Segunda revisión de `da2a4d84`: NO, un bloqueo** (`…/m-25042550-cinco-arreglos-revision-2.md`): «Los lunes hay sopa. Solo para socios.» imprimía solo lo primero. **Regla nueva, sin excepciones:** una frase con día o fecha del dueño se imprime solo si no queda fuera nada más de lo que escribió para el cliente. En `a854e8631fe6e6fbb`.
+
+**11:14 · «Horarios»: código SÍ** (`893f85d9`, `…/m-25042561-horarios-revision.md`): 60.000 semanas al azar exactas, 385 combinaciones dibujadas, «Ubicación» sin cambios. Cuatro correcciones menores en `a090cbfa4b1df3ee7` y luego PR; después empieza «Formas de pago».
