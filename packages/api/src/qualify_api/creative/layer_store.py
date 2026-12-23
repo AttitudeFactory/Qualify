@@ -93,16 +93,15 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
 
 @dataclass(frozen=True)
 class PublicContacts:
-    """How a customer reaches the business, as saved: "" where there is nothing."""
+    """The ways a customer can be shown to reach the business today, as saved, each with the
+    id the owner chooses it by. Candidates only: nothing is printed for being here."""
 
-    phone: str = ""
-    phone_id: str = ""
-    instagram: str = ""
-    connection_id: str = ""
+    phones: tuple[tuple[str, str], ...] = ()  # (WhatsApp number row, number)
+    accounts: tuple[tuple[str, str], ...] = ()  # (Instagram connection, user)
 
 
 def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
-    """The brand's connected WhatsApp number and Instagram user (m-25042561)."""
+    """The brand's connected WhatsApp numbers and Instagram users (m-25042561)."""
     from qualify_api.connections.models import SocialConnection  # noqa: PLC0415
     from qualify_api.whatsapp.models import WhatsAppPhoneNumber  # noqa: PLC0415
 
@@ -111,7 +110,7 @@ def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
         SocialConnection.purge_started_at.is_(None),
     )
     with tenant_session(tenant_id) as session:
-        line = session.execute(
+        lines = session.execute(
             select(
                 WhatsAppPhoneNumber.id,
                 WhatsAppPhoneNumber.display_phone_number,
@@ -120,9 +119,8 @@ def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
             .join(SocialConnection, SocialConnection.id == WhatsAppPhoneNumber.connection_id)
             .where(WhatsAppPhoneNumber.brand_id == brand_id, *connected)
             .order_by(WhatsAppPhoneNumber.created_at)
-            .limit(1)
-        ).first()
-        account = session.execute(
+        ).all()
+        accounts = session.execute(
             select(SocialConnection.id, SocialConnection.external_username)
             .where(
                 SocialConnection.brand_id == brand_id,
@@ -130,14 +128,15 @@ def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
                 SocialConnection.external_username.is_not(None),
                 *connected,
             )
-            .order_by(SocialConnection.connected_at.desc())
-            .limit(1)
-        ).first()
+            .order_by(SocialConnection.connected_at)
+        ).all()
+    numbers = (
+        (str(row.id), phone_number(row.display_phone_number, row.phone_number_id)) for row in lines
+    )
+    users = ((str(row.id), row.external_username.strip().lstrip("@")) for row in accounts)
     return PublicContacts(
-        phone=phone_number(line.display_phone_number, line.phone_number_id) if line else "",
-        phone_id=str(line.id) if line else "",
-        instagram=(account.external_username or "").strip().lstrip("@") if account else "",
-        connection_id=str(account.id) if account else "",
+        phones=tuple((key, number) for key, number in numbers if number),
+        accounts=tuple((key, user) for key, user in users if user),
     )
 
 

@@ -60,7 +60,7 @@ from qualify_api.creative.brand_names import DbBrandNames
 from qualify_api.creative.brand_service import BrandKitService
 from qualify_api.creative.brand_style import StyleVersion, active_style
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.data_templates import Template, Unavailable
+from qualify_api.creative.data_templates import ContactChoice, Template, Unavailable
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_document
 from qualify_api.creative.layer_store import add_template_layer, load_public_contacts
@@ -97,6 +97,7 @@ class _Data:
     #: the rows it was read from (`params.data_template.sources`)
     sources: Mapping[str, Any]
     address: str = ""
+    choice: Mapping[str, Any] | None = None
     rows: tuple[templates.Row, ...] = ()
 
 
@@ -114,8 +115,10 @@ class _Refused(Exception):
         self.code = code
 
 
-def piece_request_key(brand_id: UUID, template: Template, fmt: str, request_key: UUID) -> UUID:
-    return uuid5(_NAMESPACE, f"{brand_id}|{template.value}|{fmt}|{request_key}")
+def piece_request_key(
+    brand_id: UUID, template: Template, fmt: str, request_key: UUID, choice: str = ""
+) -> UUID:
+    return uuid5(_NAMESPACE, f"{brand_id}|{template.value}|{fmt}|{request_key}{choice}")
 
 
 def make_template(
@@ -128,6 +131,7 @@ def make_template(
     request_key: UUID,
     gate: ObjectGate,
     render: RemotionRenderClient,
+    contact: ContactChoice | None = None,
 ) -> TemplatePiece | Unavailable:
     """One publication of `template` in `fmt` («4:5» or «9:16»), or why not. It raises for
     what is not the owner's to fix (a brand that is not the tenant's, the store down)."""
@@ -135,7 +139,9 @@ def make_template(
         raise ValueError(f"a template is made in {templates.FORMATS}, not {fmt!r}")
     if not brand_style_enabled(tenant_id):
         return Unavailable("off")
-    key = piece_request_key(brand_id, template, fmt, request_key)
+    choice = contact or ContactChoice()
+    chosen = f"|{choice.as_params()}" if template is Template.CONTACT else ""
+    key = piece_request_key(brand_id, template, fmt, request_key, chosen)
     with tenant_session(tenant_id) as session:
         existing = session.scalar(
             select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == key)
@@ -146,7 +152,7 @@ def make_template(
     style = active_style(tenant_id=tenant_id, brand_id=brand_id)
     if style is None:  # offered only with the brand's style: nothing is drawn nor stored
         return Unavailable("no_style")
-    data = _data(tenant_id, brand_id, template)
+    data = _data(tenant_id, brand_id, template, choice)
     if isinstance(data, Unavailable):
         return data
     # from the click alone: a repeated or crashed call draws into the same place
@@ -186,6 +192,8 @@ def make_template(
             "recipes_version": templates.RECIPES_VERSION,
             "data_sha256": templates.data_sha256(template, data.hashed),
             "sources": dict(data.sources),
+            # what the owner chose, so that a remake prints the same
+            **({"choice": data.choice} if data.choice else {}),
         },
     }
     return _write_piece(
@@ -202,7 +210,9 @@ def make_template(
     )
 
 
-def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavailable:
+def _data(
+    tenant_id: UUID, brand_id: UUID, template: Template, choice: ContactChoice
+) -> _Data | Unavailable:
     """Only what the business saved: no number's address, nothing guessed."""
     if template is Template.PAYMENTS:
         return _payments(tenant_id, brand_id)
@@ -211,7 +221,7 @@ def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavai
     )
     sources = {"brand_business_info": str(brand_id)}
     if template is Template.CONTACT:
-        return _contact(tenant_id, brand_id, info.website or "", sources)
+        return _contact(tenant_id, brand_id, info.website or "", choice)
     if template is Template.LOCATION:
         if not templates.readable(_plain(info.address or "")):
             return Unavailable("no_address")
@@ -238,24 +248,39 @@ def _home_currency(tenant_id: UUID) -> str:
 
 
 def _contact(
-    tenant_id: UUID, brand_id: UUID, website: str, sources: Mapping[str, str]
+    tenant_id: UUID, brand_id: UUID, website: str, choice: ContactChoice
 ) -> _Data | Unavailable:
+    """Only what the owner chose, and only if it is still theirs to show."""
     saved = load_public_contacts(tenant_id, brand_id)
-    rows = templates.contact_rows(saved.phone, saved.instagram, website)
-    if not rows:
+    if not (saved.phones or saved.accounts or website):
         return Unavailable("no_contact")
+    if not choice:
+        return Unavailable("contact_choose")
+    phones, accounts = dict(saved.phones), dict(saved.accounts)
+    phone = phones.get(str(choice.whatsapp), "") if choice.whatsapp else ""
+    user = accounts.get(str(choice.instagram), "") if choice.instagram else ""
+    if (
+        (choice.whatsapp and not phone)
+        or (choice.instagram and not user)
+        or (choice.website and not website)
+    ):
+        return Unavailable("contact_gone")
+    web = website if choice.website else ""
+    rows = templates.contact_rows(phone, user, web)
     if not all(templates.printable_value(line) for row in rows for line in row.lines):
         return Unavailable("contact_symbol")
-    blocks = templates.contact_blocks(saved.phone, saved.instagram, website)
-    ids = {
-        "whatsapp_phone_numbers": saved.phone_id,
-        "social_connections": saved.connection_id,
-    }
+    blocks = templates.contact_blocks(phone, user, web)
+    sources = {"brand_business_info": str(brand_id)} if web else {}
+    if phone:
+        sources["whatsapp_phone_numbers"] = str(choice.whatsapp)
+    if user:
+        sources["social_connections"] = str(choice.instagram)
     return _Data(
         Template.CONTACT,
         blocks,
         {block["label"]: block["value"] for block in blocks},
-        {**(sources if website else {}), **{key: value for key, value in ids.items() if value}},
+        sources,
+        choice=choice.as_params(),
         rows=rows,
     )
 

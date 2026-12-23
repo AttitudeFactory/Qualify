@@ -26,7 +26,12 @@ from qualify_api.creative import data_template_piece as making
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative import models as orm
 from qualify_api.creative.data_template_piece import TemplatePiece, make_template
-from qualify_api.creative.data_templates import REFUSALS, Template, Unavailable
+from qualify_api.creative.data_templates import (
+    REFUSALS,
+    ContactChoice,
+    Template,
+    Unavailable,
+)
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.service import TemplatePieceLocked
 from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
@@ -99,6 +104,7 @@ def _make(
     fmt: str = "4:5",
     key: UUID | None = None,
     template: Template = Template.LOCATION,
+    contact: ContactChoice | None = None,
 ) -> TemplatePiece | Unavailable:
     return make_template(
         tenant_id=w.tenant,
@@ -109,6 +115,7 @@ def _make(
         request_key=key or uuid4(),
         gate=ObjectGate(store),
         render=None,  # type: ignore[arg-type] - the composers are faked
+        contact=contact,
     )
 
 
@@ -505,16 +512,18 @@ def _number(w: Business, connection: UUID) -> None:
         )
 
 
-def test_the_contact_prints_what_exists_and_a_change_is_noticed(world, drawn) -> None:  # noqa: F811
+def test_the_contact_prints_what_was_chosen_and_a_change_is_noticed(world, drawn) -> None:  # noqa: F811
     w, store = world["a"], MemoryObjectStore()
     _styled(w)
-    assert _make(w, store, template=Template.CONTACT) == Unavailable("no_contact")
-    assert not drawn and not store.objects
+    web = ContactChoice(website=True)
+    assert _make(w, store, template=Template.CONTACT, contact=web) == Unavailable("no_contact")
     info = BusinessInfoService(PostgresBusinessInfoRepository())
     info.save_website(
         tenant_id=w.tenant, brand_id=w.brand, website="https://MiNegocio.com/", user_id=w.user
     )
-    made = _make(w, store, template=Template.CONTACT)
+    assert _make(w, store, template=Template.CONTACT) == Unavailable("contact_choose")
+    assert not drawn and not store.objects
+    made = _make(w, store, template=Template.CONTACT, contact=web)
     assert isinstance(made, TemplatePiece) and made.created
     [request] = drawn
     assert request.content["contact"]["time0"] == "__minegocio.com__"
@@ -523,23 +532,51 @@ def test_the_contact_prints_what_exists_and_a_change_is_noticed(world, drawn) ->
     assert stale_pieces(w.tenant, w.brand) == StalePieces(website=StaleCounts(pending=1))
 
 
-def test_the_connected_number_and_instagram_go_and_leaving_is_noticed(world, drawn) -> None:  # noqa: F811
+def _number_id(w: Business) -> UUID:
+    with tenant_session(w.tenant) as session:
+        return session.scalar(select(WhatsAppPhoneNumber.id))
+
+
+def _account_id(w: Business) -> UUID:
+    with tenant_session(w.tenant) as session:
+        return session.scalar(
+            select(SocialConnection.id).where(SocialConnection.external_username == "mi.negocio")
+        )
+
+
+def test_only_the_chosen_number_and_account_go_and_leaving_is_noticed(world, drawn) -> None:  # noqa: F811
     w, other, store = world["a"], world["b"], MemoryObjectStore()
     _styled(w)
     _styled(other)
     connection = _connection(w.tenant, w.brand, w.user)
     _number(w, connection)
     _instagram(w, connection)
-    made = _make(w, store, template=Template.CONTACT)
+    number, account, key = _number_id(w), _account_id(w), uuid4()
+    only = ContactChoice(whatsapp=number)
+    made = _make(w, store, template=Template.CONTACT, contact=only, key=key)
     assert isinstance(made, TemplatePiece) and made.created
     [request] = drawn
     printed = request.content["contact"]
-    assert "+57 300 000 0000" in printed["time0"] and printed["time1"] == "__@mi.negocio__"
-    assert _make(other, store, template=Template.CONTACT) == Unavailable("no_contact")
+    assert "+57 300 000 0000" in printed["time0"] and "time1" not in printed
+    assert _make(w, store, template=Template.CONTACT, contact=only, key=key) == TemplatePiece(
+        made.draft_id, created=False
+    )
+    # the same click with another choice is another publication, and keeps its choice
+    both = ContactChoice(whatsapp=number, instagram=account)
+    second = _make(w, store, template=Template.CONTACT, contact=both, key=key)
+    assert isinstance(second, TemplatePiece) and second.draft_id != made.draft_id
+    with tenant_session(w.tenant) as session:
+        params = session.scalar(
+            text("SELECT params FROM image_assets WHERE draft_id = :id"), {"id": second.draft_id}
+        )
+    assert params["data_template"]["choice"] == both.as_params()
+    # another business's choice finds nothing of this one
+    assert _make(other, store, template=Template.CONTACT, contact=both) == Unavailable("no_contact")
     assert stale_pieces(w.tenant, w.brand) == StalePieces()
     with tenant_session(w.tenant) as session:
         session.execute(
             text("UPDATE social_connections SET status = 'revoked' WHERE id = :id"),
             {"id": connection},
         )
-    assert stale_pieces(w.tenant, w.brand).contact == StaleCounts(pending=1)
+    assert stale_pieces(w.tenant, w.brand).contact == StaleCounts(pending=2)
+    assert _make(w, store, template=Template.CONTACT, contact=only) == Unavailable("contact_gone")

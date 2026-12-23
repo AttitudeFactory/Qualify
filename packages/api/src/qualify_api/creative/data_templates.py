@@ -19,6 +19,7 @@ from enum import StrEnum
 from functools import cache
 from importlib import resources
 from typing import Any, Protocol
+from uuid import UUID
 
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.layer_spec import InfoKind, catalog
@@ -71,6 +72,10 @@ REFUSALS = {
     "no puede mostrar. Quítalo en «Datos de tu negocio» y vuelve a crearla.",
     "no_contact": "Conecta tu WhatsApp o tu Instagram en «Tus redes», o agrega tu página web en "
     "«Datos de tu negocio», para crear esta publicación.",
+    "contact_choose": "Elige qué datos quieres mostrar en la publicación: tu WhatsApp, tu "
+    "Instagram o tu página web.",
+    "contact_gone": "Uno de los datos que elegiste ya no está disponible. Revisa tus datos y "
+    "vuelve a crear la publicación.",
     "contact_too_long": "Tu página web es muy larga para esta publicación. Revisa en «Datos de "
     "tu negocio» que esté bien escrita. Si lo está, compártela en el texto de una publicación.",
     "contact_symbol": "Tu página web o tu usuario de Instagram tiene un símbolo que no se "
@@ -292,6 +297,26 @@ _MARKUP = re.compile(r"\[\[.+\]\]|\*\*.+\*\*|__.+__|[<>|]")
 
 def printable_value(value: str) -> bool:
     return not _MARKUP.search(value)
+
+
+@dataclass(frozen=True)
+class ContactChoice:
+    """What the owner chose to show in one «Contacto»: nothing is printed for being connected."""
+
+    #: the WhatsApp number's row, and the Instagram connection
+    whatsapp: UUID | None = None
+    instagram: UUID | None = None
+    website: bool = False
+
+    def __bool__(self) -> bool:
+        return bool(self.whatsapp or self.instagram or self.website)
+
+    def as_params(self) -> dict[str, Any]:
+        return {
+            "whatsapp": str(self.whatsapp) if self.whatsapp else None,
+            "instagram": str(self.instagram) if self.instagram else None,
+            "website": self.website,
+        }
 
 
 def phone_number(display: str, internal_id: str) -> str:

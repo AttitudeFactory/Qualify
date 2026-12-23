@@ -226,7 +226,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
         listed = payments_value(payment_rows(active_payment_methods(tenant_id, brand_id), home))
         saved = load_public_contacts(tenant_id, brand_id)
         reached = frozenset(
-            value for value in (saved.phone, saved.instagram and f"@{saved.instagram}") if value
+            [number for _, number in saved.phones] + [f"@{user}" for _, user in saved.accounts]
         )
         stale: dict[UUID, set[str]] = {}
         for found, payment, contact in (
