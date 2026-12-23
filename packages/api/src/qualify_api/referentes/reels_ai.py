@@ -49,7 +49,7 @@ from .ai import BrandBrief, _brand_block, _clip
 
 #: The same model and effort as the referentes review (`ai.REVIEW_MODEL`): the same
 #: judgement — does this belong to the brand's rubro — over shorter evidence.
-REVIEW_MODEL = "claude-sonnet-5"
+REVIEW_MODEL = "claude-sonnet-5-6"
 REVIEW_EFFORT: str | None = "low"
 
 #: m-24820837: the version of the replication analysis a replica records on its brief

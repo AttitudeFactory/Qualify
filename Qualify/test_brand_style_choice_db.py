@@ -322,6 +322,25 @@ def test_a_photo_a_round_failed_for_is_never_proposed_again(
     assert needs.photo.media_id == "" and len(needs.products) == 1
 
 
+def test_a_failed_pair_of_photos_loses_neither_on_the_photo_step(
+    brand: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25389259: which of the two failed is not stored."""
+    monkeypatch.setattr(provider, "cut_view_path", lambda *_key: "/r2seasonal/cut")
+    both = [p.media_id for p in samples.read_material(TENANT, brand).photos[:2]]
+    seen = [UUID(i) for i in both]
+    service = rounds.BrandStyleRounds()
+    first = service.request_automatic(TENANT, brand, reviewed_photos=seen)
+    assert {p.media_id for p in first.inputs.photos.values()} == set(both)
+    rounds_db.REPO.settle(
+        TENANT, first.id, status="failed", reason=rounds.PHOTO_UNREADABLE, at=datetime.now(UTC)
+    )
+    for photo_id in both:
+        assert provider.read_needs(TENANT, first=photo_id).photo.media_id == photo_id
+    again = service.request_automatic(TENANT, brand, reviewed_photos=seen)
+    assert len({p.media_id for p in again.inputs.photos.values()}) == 1
+
+
 def test_a_picked_photo_becomes_a_product_and_the_main_photo_of_the_round(
     brand: UUID, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

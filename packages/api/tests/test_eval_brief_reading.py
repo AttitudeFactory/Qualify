@@ -141,7 +141,9 @@ def test_the_task_runs_productions_reader_with_a_fake_model(items: list[dict[str
     )
     client = SimpleNamespace(messages=SimpleNamespace(create=lambda **_: response))
 
-    output = read(case, CONFIGS["sonnet-5@medium"], api_key="k", client_factory=lambda key: client)
+    output = read(
+        case, CONFIGS["sonnet-5.6@medium"], api_key="k", client_factory=lambda key: client
+    )
 
     assert set(output["proposals"]) == {"positioning", "cta_patterns", "banned_words"}
     assert all(p["verified"] for p in output["proposals"].values())

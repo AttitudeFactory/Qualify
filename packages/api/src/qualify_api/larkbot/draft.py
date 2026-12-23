@@ -58,7 +58,7 @@ CRITERIA_HEADING: Final = "**Criterios de aceptación**"
 MAX_TITLE: Final = 120
 MAX_DESCRIPTION: Final = 6000  # a card holds ~30 KB; the draft travels in it twice
 
-DRAFT_MODEL: Final = ModelConfig("claude-sonnet-5-5", effort="low")
+DRAFT_MODEL: Final = ModelConfig("claude-sonnet-5-6", effort="low")
 PROMPT_VERSION: Final = "lark-ticket.1"
 TOOL_NAME: Final = "proponer_ticket"
 MAX_TOKENS: Final = 4000

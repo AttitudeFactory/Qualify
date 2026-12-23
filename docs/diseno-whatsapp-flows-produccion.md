@@ -171,6 +171,11 @@ queda en Meta como `DRAFT` (uno por versión distinta; probar la misma no crea o
 cliente puede recibirlo y hoy nada lo borra. Que un `DRAFT` se pueda mandar a cualquier teléfono
 con `mode: draft` sale de la documentación: **sin verificar en vivo**.
 
+**La pantalla (`Qualify/whatsapp_form_*.py`).** Un panel sobre el paso «Formulario de pedido» del
+menú: armar → «Siguiente: probarlo» → «Siguiente: publicarlo» → «Publicar mi formulario». Probar no
+es obligatorio. Si otra pestaña guardó primero, los cambios del dueño quedan en pantalla y él elige.
+«Tus clientes ya lo ven en el menú» solo se dice si el menú publicado y activo usa el formulario.
+
 ## 3. Flows con endpoint: precios y stock en vivo
 
 ### 3.1 Lo que exige Meta (verificado en la documentación el 2026-12-21)

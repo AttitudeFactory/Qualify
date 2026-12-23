@@ -44,7 +44,7 @@ from .brief_ai import _IMAGE_TYPES, _image_block
 
 logger = logging.getLogger(__name__)
 
-FONT_MODEL = "claude-sonnet-5"
+FONT_MODEL = "claude-sonnet-5-6"
 FONT_EFFORT = "medium"
 DETECT_TOOL = "identificar_tipografia"
 #: How many logo versions travel with one request — the fullest mark and one more is

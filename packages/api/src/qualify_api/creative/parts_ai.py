@@ -17,14 +17,16 @@ reel — Claude proposes 3 to `PARTS_MAX` parts from what the owner wants to tel
   the template or not at all, never by a generated clip), no gender or age assumed
   (`parts.neutral_people`), nobody talking to the camera (presenters are VE-17).
 
-Model: Claude Sonnet 5 at medium effort, the same judgement tier as the visual angles
-(`angles_ai`). Measured on 20 real briefs (PARTES-001 in `docs/modelos-generativos/
-pruebas.md`, v1, v2, v3 then v3.1): v2 set the plan's rules; v3 (m-24973463) asks for
-them in everyday words — no film vocabulary («toma», «primer plano», «cenital»…), which
-`film_words` also checks in code; v3.1 closes on the customer getting the product, keeps
-each description to one sentence of `DESCRIPTION_WORDS_MAX` words (checked in code) and
-describes no sound (`sound_words` checks it in code since m-24975762, same corrective
-turn, same prompt). Invented components are left to fuller catalog descriptions.
+Model: Claude Sonnet 5.6 at medium effort, the same judgement tier as the visual angles
+(`angles_ai`). On 5.6 only the video-parts suite of `niveles_consciencia` was run
+(CLAUDE-56-001, inconclusive); the prompt was measured on Sonnet 5 over 20 real
+briefs (PARTES-001 in `docs/modelos-generativos/pruebas.md`, v1, v2, v3 then v3.1): v2
+set the plan's rules; v3 (m-24973463) asks for them in everyday words — no film vocabulary
+(«toma», «primer plano», «cenital»…), which `film_words` also checks in code; v3.1 closes
+on the customer getting the product, keeps each description to one sentence of
+`DESCRIPTION_WORDS_MAX` words (checked in code) and describes no sound (`sound_words`
+checks it in code since m-24975762, same corrective turn, same prompt). Invented
+components are left to fuller catalog descriptions.
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ from ..claude_tools import (
     DollarMeter,
     Meter,
     ModelConfig,
+    SchemaNotMatched,
     api_key_from_env,
     create_turn,
     default_client,
@@ -83,13 +86,13 @@ logger = logging.getLogger(__name__)
 PROPOSE_PARTS_PROMPT_VERSION = "proponer-partes-v3.5"
 PROPOSE_TOOL = "proponer_partes_video"
 
-PROPOSE_MODEL = "claude-sonnet-5"
+PROPOSE_MODEL = "claude-sonnet-5-6"
 PROPOSE_EFFORT = "medium"
 #: Six short descriptions are a few hundred tokens; the rest is room for thinking.
 MAX_TOKENS = 4000
 #: The pricing table the guard reads — the generator's current one
 #: (`composition.PRICING_VERSION`; a test pins they agree).
-PRICING_VERSION = "v8"
+PRICING_VERSION = "v13"
 #: What one proposal may spend, both turns together (≈ USD 0.03-0.05 expected, [H]).
 PROPOSE_BUDGET_USD = Decimal("0.12")
 
@@ -737,7 +740,10 @@ def propose_parts(
         except BudgetExhausted as exc:
             raise PartsProposalUnavailable(str(exc), stats=exc.stats) from exc
         except ClaudeToolError as exc:
-            raise PartsProposalUnavailable(str(exc), stats=exc.stats) from exc
+            # only a schema failure is worth the owner's resend; nothing resends by itself
+            raise PartsProposalUnavailable(
+                str(exc), retryable=isinstance(exc, SchemaNotMatched), stats=exc.stats
+            ) from exc
         except Exception as exc:
             typed = _provider_error(exc)
             if typed is None:
