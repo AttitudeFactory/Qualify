@@ -341,3 +341,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **08:26 · «Ubicación»: tercera revisión, PR sí** (`dbbae3b4`, 352 de 352 dibujos sin cortes). Dos detalles menores en `ad266d746edcc4921` (sonnet). Texto del PR listo en `coord/pr-25042561-1.md`; abrir al llegar el commit, con la migración 0213.
 
 **08:27 · PR 1070 abierto** (m-25042561, «Ubicación», `0a367f43`, migración 0213, sin etiquetas). Esperando CI y una mirada corta de `a85517667c72fb9d1` al último commit. Ticket comentado; sigue In Progress (1 de 5).
+
+**08:30 · En marcha:** `a090cbfa4b1df3ee7` (opus) construye la parte 2 de m-25042561, Horarios, sobre `0a367f43` (rama `feat/m-25042561-plantilla-horarios`, sin migración); `a854e8631fe6e6fbb` los renglones y las advertencias mezcladas. PR 1070 con CI corriendo. **Disco del Mac:** 6,8 → 8,1 GB tras borrar 1.506 dibujos de prueba y ocho bases temporales apagadas, todo de este trabajo.
