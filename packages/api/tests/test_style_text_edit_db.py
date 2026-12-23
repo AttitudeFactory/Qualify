@@ -17,7 +17,11 @@ from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import httpx2
 import pytest
+from anthropic import Anthropic
+from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
+from qualify_creative.brand_system.slots import read_recipe
 from qualify_creative.render.brand_still import BrandStillRefused
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
@@ -39,6 +43,7 @@ from qualify_api.creative.image_pipeline import (
     text_edit,
 )
 from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
+from qualify_api.creative.image_pipeline.style_layer import drawable_document
 from qualify_api.creative.layer_store import OWNER_EDIT
 from qualify_api.creative.media import MediaOutcome
 from qualify_api.creative.service import ContentService
@@ -61,12 +66,15 @@ from .test_piece_style_db import (
     world,  # noqa: F401 - a fixture
 )
 from .test_style_layer import FakeClient
+from .test_style_layer_formats import _with_library
 from .test_text_edit_db import Business, _approve, _event, _seen, _shown, _state
 from .test_v9_flyer_consumer import PHOTO, no_generation  # noqa: F401 - autouse
 
 pytestmark = pytest.mark.db
 
 LINE_1, LINE_2 = "product.title#0", "product.title#1"
+#: 21 letters, one word, none of them narrow
+_WIDE = "Mammothwommwmammommaw"
 BODY, BIG, SMALL = "product.description#0", "product.stamp#0", "product.stamp#1"
 
 
@@ -257,6 +265,7 @@ def test_an_edit_draws_the_cutout_the_piece_was_made_with(world, monkeypatch) ->
     ("texts", "said"),
     [
         ({LINE_1: "", LINE_2: ""}, "Título: este diseño lo necesita, no puede quedar vacío."),
+        ({LINE_1: "…", LINE_2: "!"}, "Título: este diseño lo necesita, no puede quedar vacío."),
         ({LINE_1: "Una silla con un nombre larguísimo"}, "Título, línea 1: admite como máximo"),
         ({BODY: "Por solo $18.000."}, "Texto: no escribas precios aquí"),
         ({BODY: "Escribe al 300 123 4567."}, "Texto: no escribas teléfonos."),
@@ -308,6 +317,50 @@ def test_a_text_with_no_room_in_the_design_is_refused_before_the_check(
     refused = piece.refused({BODY: "Una silla ancha.", LINE_2: "para ti"})
     assert refused == "Texto: no cabe en la imagen. Escríbelo más corto."
     assert piece.haiku.checks == [] and piece.still.requests == []
+
+
+def test_a_whole_name_that_does_not_fit_is_refused_before_the_check(
+    piece: Piece, monkeypatch
+) -> None:
+    """Each line is short enough by its letters; the measure of the newest library says no."""
+    read, document = style_text_edit.read_design, drawable_document(_with_library())
+
+    def newest(*args: Any) -> style_text_edit.Design:
+        system = BrandVisualSystem.model_validate(document)
+        slots = read_recipe(system, "product_hero")
+        return replace(read(*args), document=document, system=system, slots=slots)
+
+    monkeypatch.setattr(style_text_edit, "read_design", newest)
+    with tenant_session(piece.w.tenant) as session:
+        session.scalar(select(BrandProduct)).name = f"Silla Nogal {_WIDE}"
+    refused = piece.refused({LINE_1: "Silla Nogal", LINE_2: _WIDE})
+    assert refused == "Título: no cabe en la imagen. Escríbelo más corto."
+    assert piece.haiku.checks == [] and piece.still.requests == []
+
+
+def test_a_name_without_its_end_is_refused_before_the_check(piece: Piece) -> None:
+    """The product is called something else since: what the title says hides what it is."""
+    with tenant_session(piece.w.tenant) as session:
+        session.scalar(select(BrandProduct)).name = "Silla Nogal en chapilla laminada"
+    assert piece.refused({LINE_2: "para ti"}) == (
+        "Título: escribe completo el nombre «Silla Nogal en chapilla laminada» o no lo menciones."
+    )
+    assert piece.haiku.checks == [] and piece.still.requests == []
+
+
+def test_a_price_of_several_products_brings_no_description(piece: Piece) -> None:
+    """Two chairs with the same name and price: the description of one proves nothing."""
+    with tenant_session(piece.w.tenant) as session:
+        chair = session.scalar(select(BrandProduct))
+        chair.description += f" {_CLAIM}"
+        same = ("tenant_id", "brand_id", "name", "price_amount", "price_currency", "status")
+        copied = {k: getattr(chair, k) for k in same if hasattr(chair, k)}
+        other = BrandProduct(**copied, slug="otra", description="Asiento de 45 cm, de cuero.")
+        session.add(other)
+    data = _data(piece)
+    assert "descripcion_del_producto" not in data and data["productos"] == ["Silla Nogal"]
+    said = piece.refused({BODY: _CLAIM})
+    assert said.endswith("no está en los datos de tu negocio. Escribe otra cosa.")
 
 
 def test_only_the_texts_that_changed_are_read(piece: Piece) -> None:
@@ -428,7 +481,7 @@ def _data(piece: Piece, **brief: Any) -> dict[str, Any]:
     producer, slide = piece.scene.producer, _slide(piece)
     design = style_text_edit.read_design(producer, piece.w.tenant, slide)
     said = piece.scene.brief.model_copy(update=brief)
-    return style_text_edit._evidence(producer, piece.w.tenant, slide, design, said)[0]
+    return style_text_edit._known(producer, piece.w.tenant, slide, design, said).evidence
 
 
 def test_a_topic_written_by_the_model_proves_nothing(piece: Piece) -> None:
@@ -645,6 +698,40 @@ def test_a_check_nobody_answered_counts(piece: Piece) -> None:
     assert piece.refused({LINE_2: "para ti"}) == style_text_edit.NOT_CHECKED_TEXT
     assert piece.refused({LINE_2: "para ti"}) == style_text_edit.PUBLICATION_LIMIT_TEXT
     assert len(piece.haiku.checks) == 1
+
+
+def test_without_a_key_nothing_is_reserved(piece: Piece) -> None:
+    """Nothing was sent, so no check of the day is gone; what is already read is still judged."""
+    piece.refused({BODY: _CLAIM})
+    before = len(_rows(piece.w))
+
+    def no_key() -> Any:
+        raise RuntimeError("no key")
+
+    piece.scene.producer._text_check_client = no_key
+    assert piece.refused({LINE_2: "para ti"}) == style_text_edit.NOT_CHECKED_TEXT
+    assert "no está en los datos" in piece.refused({BODY: _CLAIM})
+    assert len(_rows(piece.w)) == before
+    piece.scene.producer._text_check_client = lambda: piece.haiku
+    assert piece.edit({LINE_2: "para ti"}).changed  # and its words wait for nobody
+
+
+def test_a_failed_call_is_not_repeated_by_itself(piece: Piece, monkeypatch) -> None:
+    """One attempt of the owner, one call: the real client over a service that is down."""
+    sent: list[httpx2.Request] = []
+
+    def down(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(529, json={"error": {"type": "overloaded_error", "message": "x"}})
+
+    http = httpx2.Client(transport=httpx2.MockTransport(down))
+    monkeypatch.setattr(style_text_edit, "api_key_from_env", lambda: "test")
+    monkeypatch.setattr(
+        style_text_edit, "default_client", lambda key: Anthropic(api_key=key, http_client=http)
+    )
+    piece.scene.producer._text_check_client = None
+    assert piece.refused({LINE_2: "para ti"}) == style_text_edit.NOT_CHECKED_TEXT
+    assert len(sent) == 1
 
 
 def test_a_check_in_flight_counts(piece: Piece) -> None:

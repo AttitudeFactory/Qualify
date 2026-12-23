@@ -9,9 +9,10 @@ module only knows what a STYLED one is made of.
 - **The fields are the recipe's written slots** (`read_recipe`), one per line the image draws.
   Price, hours, address, payment methods and phone are the owner's data: they have no field and
   stay as printed.
-- **Checked before anything is held or drawn**, cheapest first: lengths and the rules of a free
-  text, the fit in the design (`content_problems`), and last the text checker (`style_check`,
-  Haiku, one call for the texts that changed and nobody asked about before:
+- **Checked before anything is held or drawn**, cheapest first: a title there must be, lengths and
+  the rules of a free text, a product's name left without its end (`cut_name`), the fit in the
+  design (`content_problems`), and last the text checker (`style_check`, Haiku, one call that is
+  never repeated by itself, for the texts that changed and nobody asked about before:
   `style_checked_texts`). What it cannot prove with the owner's saved data
   goes back to the owner with the phrase quoted; without its answer nothing changes.
 - **No image model and no creation.** The owner's words are never rewritten (founder D1).
@@ -24,7 +25,7 @@ import hashlib
 import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -71,6 +72,8 @@ from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
+    clean_name,
+    cut_name,
     judge,
     listed_phrases,
 )
@@ -95,10 +98,10 @@ logger = logging.getLogger(__name__)
 
 #: What one change may spend on its check [H]: a call costs about US$0.001.
 CHECK_BUDGET_USD = Decimal("0.01")
-#: The owner waits for the check: one short try and one more.
+#: The owner waits for the check: one short try, and only they ask for another.
 CHECK_SECONDS = 15.0
-#: How long the same words wait for that answer: its two tries, and room for the write.
-_ASKING_SECONDS = 2 * CHECK_SECONDS + 10
+#: How long the same words wait for that answer: the try, and room for the write.
+_ASKING_SECONDS = CHECK_SECONDS + 10
 
 #: What the owner reads (qualify-copy-es).
 _NAMES = {
@@ -313,7 +316,7 @@ def _own_problems(
     slot: Slot, name: str, parts: Sequence[str], products: Sequence[str]
 ) -> list[str]:
     """What is wrong with one changed text by itself, for free: its lines as they were typed."""
-    if slot.kind is SlotKind.HEADLINE and not any(parts):
+    if slot.kind is SlotKind.HEADLINE and not any(c.isalnum() for c in "".join(parts)):
         return [NEEDS_TITLE_TEXT]
     if slot.kind is SlotKind.SEAL and parts[1] and not parts[0]:
         return [SEAL_ALONE_TEXT]
@@ -362,15 +365,29 @@ def _fit(
     return found or list(changed)
 
 
-def _evidence(
+@dataclass(frozen=True)
+class _Known:
+    """What the owner saved about the piece."""
+
+    #: as the text checker reads it
+    evidence: dict[str, Any]
+    #: how the products of the piece are called
+    names: tuple[str, ...]
+    #: every name that none of its texts may leave without its end
+    whole: tuple[str, ...]
+    sector: str
+    #: one product's description is in the evidence
+    described: bool
+
+
+def _known(
     producer: Any,
     tenant_id: UUID,
     slide: _Slide,
     design: Design,
     brief: ContentBrief,
-) -> tuple[dict[str, Any], tuple[str, ...], bool]:
-    """What the owner saved, as the text checker reads it, the products' names, and whether one
-    product's description is in it."""
+) -> _Known:
+    """As `style_run._prepare` reads it for a new piece."""
     _writer, _claim, layer_context = layer_run._seams(producer)
     facts, found = layer_context(tenant_id, slide.brand_id, brief.product_ref)
     products, price = layer_run.resolve_piece_price(
@@ -379,10 +396,10 @@ def _evidence(
         product_ref=brief.product_ref,
         edited=brief.media.price_edited,
     )
-    product_id = UUID(price.product_id) if price.product_id else None
-    if product_id is None and len(products) == 1:
-        product_id = products[0].product_id
+    product_id = products[0].product_id if len(products) == 1 else None
     saved = _context(producer).facts(tenant_id, slide.brand_id, product_id)
+    if price.shared:  # the description is that of one of several products
+        saved = replace(saved, product_description="")
     request = StyleLayerRequest(
         base=LayerRequest(
             tenant_id=tenant_id,
@@ -402,17 +419,24 @@ def _evidence(
         style=design.version,
         sector=saved.sector,
         product_description=saved.product_description,
-        # as `style_run._prepare`: the topic of a product's piece was written by Claude
+        # the topic of a product's piece was written by Claude
         owner_words=() if brief.product_ref else (brief.topic,),
         currency_code=saved.currency_code,
     )
     rules = _Rules(request, design.system)
-    return rules.evidence, tuple(rules.names), product_id is not None
+    alike = [name for p in found if (name := clean_name(p.name))] if price.shared else ()
+    return _Known(
+        evidence=rules.evidence,
+        names=tuple(rules.names),
+        whole=tuple(alike) or tuple(rules.names),
+        sector=saved.sector,
+        described=product_id is not None and not price.shared,
+    )
 
 
 def _client() -> Any:
     client = default_client(api_key_from_env())
-    return client.with_options(timeout=CHECK_SECONDS, max_retries=1)
+    return client.with_options(timeout=CHECK_SECONDS, max_retries=0)
 
 
 def _read_by_checker(
@@ -423,6 +447,11 @@ def _read_by_checker(
     if not texts:
         return {}, {}
     try:
+        client = (getattr(producer, "_text_check_client", None) or _client)()
+    except Exception as exc:  # noqa: BLE001 - no key: only what is already read can be judged
+        logger.warning("text check unavailable: %s", type(exc).__name__)
+        client = None
+    try:
         claim = style_checked_texts.claim(
             tenant_id,
             slide.asset_id,
@@ -430,7 +459,10 @@ def _read_by_checker(
             draft_id=draft_id,
             brand_id=slide.brand_id,
             seconds=_ASKING_SECONDS,
+            can_ask=client is not None,
         )
+    except style_checked_texts.NobodyToAsk as exc:
+        raise text_edit.TextEditRefused(NOT_CHECKED_TEXT) from exc
     except style_checked_texts.BeingChecked as exc:
         raise text_edit.TextEditRefused(BEING_CHECKED_TEXT) from exc
     except style_checked_texts.DailyLimit as exc:
@@ -449,7 +481,7 @@ def _read_by_checker(
                 draft_id=draft_id,
                 reserved_key=claim.reserved_key,
             )
-            listed, spent = _ask(producer, who, asked)
+            listed, spent = _ask(client, who, asked)
     finally:
         if asked:
             try:
@@ -464,15 +496,10 @@ def _read_by_checker(
 
 
 def _ask(
-    producer: Any, attribution: Attribution, texts: Mapping[str, str]
+    client: Any, attribution: Attribution, texts: Mapping[str, str]
 ) -> tuple[dict[str, style_checked_texts.Listed], Decimal]:
     """The paid call. `TextEditRefused` without a complete answer."""
     budget, meter = DollarMeter(CHECK_BUDGET_USD), Meter(CHECK_MODEL)
-    try:
-        client = (getattr(producer, "_text_check_client", None) or _client)()
-    except Exception as exc:  # noqa: BLE001 - no key: nothing can be checked
-        logger.warning("text check unavailable: %s", type(exc).__name__)
-        raise text_edit.TextEditRefused(NOT_CHECKED_TEXT) from exc
     try:
         listed = listed_phrases(texts, client, attribution, budget, meter)
     except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked
@@ -492,6 +519,10 @@ def _quoted(text: str, claims: Sequence[str]) -> list[str]:
         if any(claim and f" {claim} " in f" {' '.join(tokens(s))} " for claim in said)
     ]
     return [s.rstrip(".") for s in found or [text]]
+
+
+def _cut(name: str, product: str) -> str:
+    return f"{name}: escribe completo el nombre «{product}» o no lo menciones."
 
 
 def _unproven(name: str, text: str, claims: Sequence[str], *, described: bool) -> str:
@@ -536,11 +567,11 @@ def new_edit(
         return None
     numbers = _numbered(design.slots.written)
     names = {s.path: _WHOLE_NAMES[s.kind] + numbers[s.path] for s in changed}
-    evidence, products, described = _evidence(producer, tenant_id, slide, design, brief)
+    known = _known(producer, tenant_id, slide, design, brief)
     problems = [
         problem
         for slot, parts in changed.items()
-        for problem in _own_problems(slot, names[slot.path], parts, products)
+        for problem in _own_problems(slot, names[slot.path], parts, known.names)
     ]
     most = 1 if design.system.tone.exclamations else 0
     said = _exclamations(design, content)
@@ -548,6 +579,11 @@ def new_edit(
         problems.append(ONE_EXCLAMATION_TEXT if most else NO_EXCLAMATIONS_TEXT)
     joined = {s: _joined(s, value) for s in design.slots.written if (value := _at(content, s.path))}
     problems += text_edit.forbidden_words(joined.values(), kit)
+    problems += [
+        _cut(names[slot.path], cut)
+        for slot in changed
+        if slot in joined and (cut := cut_name(joined[slot], known.whole, [known.sector]))
+    ]
     if not problems:
         unfit = _fit(design, slide.spec["content"], content, tuple(changed))
         problems += [f"{names[slot.path]}: {_TOO_LONG}" for slot in unfit]
@@ -558,11 +594,11 @@ def new_edit(
         producer, tenant_id, draft_id, slide, {k: text for k, (_, text) in asked.items()}
     )
     for key, (slot, text) in asked.items():
-        verdict = judge(text, listed[key], evidence)
+        verdict = judge(text, listed[key], known.evidence)
         if verdict.accepted:
             continue
         claims = [c.text for c in verdict.claims if c.datum is None]
-        problems.append(_unproven(names[slot.path], text, claims, described=described))
+        problems.append(_unproven(names[slot.path], text, claims, described=known.described))
     if problems:
         raise text_edit.TextEditRefused(" ".join(problems))
     spec = {**slide.spec, "content": content}

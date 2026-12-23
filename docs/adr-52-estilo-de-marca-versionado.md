@@ -454,6 +454,11 @@ lo que sigue es *(nuestro)*.
 - **Antes de dibujar:** las reglas de texto de la receta, que quepa y el revisor de textos
   (`style_check`). Un rechazo dice qué texto y por qué, y la publicación queda como estaba. Si el
   revisor no responde, no se cambia nada: nunca se dibuja un texto sin revisar.
+- **Las reglas del redactor que también valen aquí:** no hay imagen sin título, y el nombre de un
+  producto va completo o no va («Cadena de oro» esconde que es laminada). Las dos, y que el título
+  quepa, se miran antes de pagar. Si varios productos comparten el precio, la descripción de uno no
+  prueba nada. Cada intento del dueño es una sola llamada: si falla, solo él la repite. Sin llave del
+  revisor no se reserva ninguna revisión del día.
 - **Costo para el dueño:** 0 creaciones y ninguna imagen generada. El revisor sí
   gasta: como máximo US$0,01 por cambio (unos US$0,001 por llamada [H]), registrado como el resto de
   las llamadas a Claude, con la publicación a la que pertenece (`metadata.draft_id`).

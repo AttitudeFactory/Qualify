@@ -159,7 +159,7 @@ def test_the_price_line_says_where_the_printed_price_came_from(
     assert vm.one_of and vm.fields == (field,) and vm.facts_note == ""
     slide = replace(slide, facts=True)
     note = creative_provider._image_texts(_DRAFT_UUID, Detail())[0].facts_note
-    assert "el horario" in note and "corrígela en «Ajustes de chats»" in note
+    assert "el horario" in note and "corrígelo en «Datos de tu negocio»" in note
     assert (says in vm.price_note) and bool(vm.price_note) == bool(price)
 
 

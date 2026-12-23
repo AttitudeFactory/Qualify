@@ -66,6 +66,10 @@ class DailyLimit(Exception):  # noqa: N818 - a refusal, not a failure
         self.whole_business = whole_business
 
 
+class NobodyToAsk(Exception):  # noqa: N818 - a refusal, not a failure
+    """A text needs an answer and the checker cannot be called: nothing was reserved."""
+
+
 @dataclass(frozen=True)
 class Claim:
     """The answers there are, by slot, and the ledger row of the check for the rest: None when
@@ -128,15 +132,19 @@ def claim(
     draft_id: UUID,
     brand_id: UUID | None,
     seconds: float,
+    can_ask: bool = True,
 ) -> Claim:
     """The answers there are for `texts`; the rest are the caller's to ask about, for `seconds`
     (a process that dies asking blocks nobody after that). `BeingChecked` if another tap is,
-    `DailyLimit` if there are no paid checks left today."""
+    `DailyLimit` if there are no paid checks left today, `NobodyToAsk` if one is needed and the
+    caller `can_ask` nobody."""
     with tenant_session(tenant_id) as session:
         params = session.scalar(select(orm.ImageAsset.params).where(orm.ImageAsset.id == asset_id))
     known, missing = _look((params or {}).get(CHECKED_KEY) or {}, texts)
     if not missing:
         return Claim(known, None)
+    if not can_ask:
+        raise NobodyToAsk
     # on its own, before the call: what is reserved is seen by every other tap
     with tenant_session(tenant_id, independent=True) as session:
         session.execute(_LOCK, {"tenant": str(tenant_id)})  # always before the image's row
@@ -191,6 +199,7 @@ __all__ = [
     "Claim",
     "DailyLimit",
     "Listed",
+    "NobodyToAsk",
     "claim",
     "settle",
 ]
