@@ -156,6 +156,31 @@ Con v1, en los inventados se conservaron 63 de 72 enfoques, con 7 descartes por 
 
 ---
 
+<a id="estilomarca-002"></a>
+
+## ESTILOMARCA-002 — Rondas de propuestas de estilo, dev 2 (`estilo-marca-v6`, m-25042555) — 2026-12-22 · PASA LO QUE CUENTA EL CÓDIGO (8 DE 8); FALTA LA REVISIÓN DE PERSONAS; TEST SIN CORRER
+
+- **Qué se probó:** `brand_style_round_ai` con `claude-opus-5-5`, esfuerzo `high`, revisión de textos `revision-estilo-v4` (`claude-haiku-5-5`),
+  biblioteca v3, código `39896eb7`. Los mismos dos negocios reales y las mismas fotos de dev 1, que no se nombran aquí. Una ronda por negocio, sin repetir.
+- **Costo:** US$0,4750: US$0,2309 y US$0,2441 por ronda (se esperaban 0,25 a 0,26). Salida de 9.970 y 10.569 tokens. Llamadas de 98,0 y 103,5 s.
+
+| Condición (límite en dev) | Resultado | |
+|---|---|---|
+| 3. Válidas (7 de 8) | **8 de 8** (dev 1: 0) | pasa |
+| 5. Rasgos distintos entre las dos más parecidas (3 de 5) | 4 y 4 | pasa |
+| 6. Costo (0,50 cada una; 0,30 en promedio) | 0,2441 y 0,2375 | pasa |
+| 7. Tiempo de la llamada (200 s) | 103,5 s | pasa |
+| 1, 2, 4, 8 y 9 | las decide una persona | pendiente |
+
+- **Válidas, pero casi sin textos propios.** La revisión quitó las **16 etiquetas de 16** («Tu almuerzo para llevar», «Para acompañar») y 14 de
+  16 frases de la cinta; solo una propuesta conserva la suya. Cambió 7 de 8 nombres por sus colores («Caramelo rosado» quedó «Rosado y morado»). La medida
+  8 no se puede leer sin etiquetas. Ningún nombre salió en inglés; sí uno poco útil: «Turquesa claro y turquesa oscuro».
+- **Cifras del precio pegadas:** en Fredoka los dígitos de «22.000» se tocan a 360 px; el control que ya descartó a Anton no lo ve. En Shrikhand están
+  juntas y se leen. A quien revisa le toca decir si la primera es `precio_mal`. Solo un negocio tiene precio.
+- **La historia se lee en las ocho** (mirada por quien corrió la prueba, no a ciegas). Repite siempre la foto de `product_story`: lo hace el código.
+
+---
+
 <a id="revestilo-001"></a>
 
 ## REVESTILO-001 — ¿Lee bien Haiku lo que afirma un texto? Revisión de la capa del estilo, dev (m-25042550) — 2026-12-22 · v4 PASA DEV TRES VECES; v2 Y v3 NO; TEST SIN CORRER

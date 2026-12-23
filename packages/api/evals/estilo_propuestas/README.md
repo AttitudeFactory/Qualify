@@ -4,7 +4,7 @@ Corre rondas completas con **el mismo código de producción** (`brand_style_rou
 `estilo-marca-v7`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
 (`style_check`) y el dibujo de cada candidata. Usa
 negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
-Dev corrió una vez y **no pasó** (abajo); test no se ha abierto.
+Dev corrió dos veces: la primera **no pasó** y la segunda pasó lo que cuenta el código (abajo). Test no se ha abierto.
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
 (2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto.
@@ -56,6 +56,14 @@ cortado, algo inventado, ilegible) de lo que es **gusto**.
    condición 5 se mira en las demás; las que faltaron ya cuentan en la 3.
 5. **Cifras del precio pegadas (se vio en Anton):** es **fallo duro** (`precio_mal` = 1) si a 360 px de ancho alguna cifra
    no se distingue. Si todas se distinguen, es **gusto**: `precio_mal` = 0 y se anota en `nota`.
+
+### Dev 2: sin cambios en los límites, y qué se cuenta aparte
+
+Declarado el 2026-12-22, **antes de correr dev 2** (`estilo-marca-v6`, código `39896eb7`), con los mismos negocios y fotos de dev 1. Ningún límite
+cambia. Se cuenta aparte, sin decidir nada, por lo que se vio al redibujar dev 1: por qué cae cada candidata; si `N-story.jpg` se lee;
+etiquetas vacías o que sirven a cualquiera (las segundas ya son la medida 8); nombres en inglés o neutros por colores («Turquesa claro y
+turquesa oscuro»); cifras del precio pegadas; la misma foto en `product_story` y `story`; y el costo y el tiempo de cada ronda.
+La cuarta imagen repite siempre la foto de la tercera: así lo dibuja el código, no lo elige el modelo.
 
 ### Test: lo que se agrega antes de abrirlo
 
@@ -173,6 +181,10 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
 - **`v6`** no pide etiqueta donde la composición no la dibuja (`center`), así que hay más propuestas sin etiqueta. La cuarta
   imagen, `N-story.jpg`, no la ve el dueño: si no se lee bien, la propuesta se descarta sola.
 - **Redibujado gratis con `v6` en el código:** las mismas 5 de 8 pasan, ahora con las cuatro imágenes.
+
+**Dev 2** (2026-12-22, código `39896eb7`, `estilo-marca-v6`, los mismos dos negocios): **8 de 8 válidas**; pasa 3, 5, 6 y 7, y faltan las que
+mira una persona. US$0,4750, US$0,2375 por ronda. Van US$0,9847 de US$2,60. La revisión quitó las 16 etiquetas y 14 de 16 frases de la cinta. Detalle en
+`docs/modelos-generativos/pruebas.md`, ESTILOMARCA-002.
 
 ## Después de correrla
 

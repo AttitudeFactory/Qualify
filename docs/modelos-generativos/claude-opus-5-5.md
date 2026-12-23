@@ -14,6 +14,7 @@
 
 ## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): dev 1 no pasó, 0 de 8
 
+- **Última medición:** dev 2, 8 de 8 válidas, US$0,2375 y ~101 s por ronda; falta la revisión de personas ([ESTILOMARCA-002](pruebas.md#estilomarca-002)).
 - **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v7`
   (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
   `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.
