@@ -19,6 +19,7 @@ atribuir a este modelo.
 | Capa de texto | 4 fotos × 3: 12/12 válidas; avisa letras inventadas **en la foto** en 4/12 (Sonnet 5.5: 0/12), al menos una falsa, y cada aviso regenera la foto | US$0,141 | Sin concluir |
 | Capa del estilo (`capa-estilo-v8`) | dev, 25 piezas: 22 escritas, receta correcta 9/12; las tres que faltan las rechaza el código ([CAPAESTILO-002](pruebas.md#capaestilo-002)) | US$0,310 | No pasa |
 | Capa del estilo, etiquetas (`capa-estilo-v12`) | dev, 27 ideas: 10/10 órdenes, 10/10 advertencias, 9/10 consejos y 8/8 datos bien leídos; pero la lectura a ciegas marca 2 piezas en A y 1 en B, por reglas del producto y no por las etiquetas ([CAPAESTILO-003](pruebas.md#capaestilo-003)) | US$0,223 con la revisión | No pasa |
+| Capa del estilo, etiquetas (`capa-estilo-v13`) | dev, 31 ideas: ninguna orden, nota ni dato con la etiqueta equivocada; 22 con estilo y 9 al diseño genérico; L13 y L22 rompen un límite, y falta la lectura a ciegas ([CAPAESTILO-004](pruebas.md#capaestilo-004)) | US$0,247 | No pasa |
 
 217 llamadas, sin errores, cortes ni `schema_enforcement_failed`. Detalle, límites y clases:
 [pruebas.md#claude-56-001](pruebas.md#claude-56-001).
