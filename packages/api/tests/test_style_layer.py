@@ -644,6 +644,15 @@ def test_every_call_of_the_texts_shares_one_deadline() -> None:
     assert limits == [80, 80, 80, 60] and result.repairs == 1 and not result.safe_title
 
 
+def test_the_texts_own_client_leaves_the_retries_to_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeClient(_response(_hero()))
+    monkeypatch.setattr(style_layer, "_layer_client", lambda _key: client)  # no retries of its own
+    assert write_style_texts(_request(), api_key="k").recipe == "product_hero"
+    assert len(client.requests) == 1
+
+
 def test_without_time_left_nothing_more_is_sent_and_what_is_paid_is_used() -> None:
     no_title = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
     result, client = _timed(_Clock(100, 111), no_title, _response(_hero()))
