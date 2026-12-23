@@ -601,13 +601,14 @@ lo que sigue es *(nuestro)*.
   modelos no coinciden, no se imprime: (c). De una frase que pudo escribir un modelo solo se avisa si le
   dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
   en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
-  y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador. La
-  advertencia que el dueño escribió, la del producto y las demás frases van en **recuadros aparte**, en ese
-  orden (`left_out_notices`, `DraftDetail.notes`). De una advertencia, una escena con algo más o una
+  y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador. Las
+  advertencias (primero la que escribió el dueño y después las del producto), las demás frases y las que
+  están en renglones que nadie sabe unir van en **tres recuadros como máximo** (`left_out_notices`,
+  `DraftDetail.notes`). Cada uno cita la primera, antes las que traen un dato, y **dice cuántas faltan**: al
+  agregarla sale la siguiente. De una advertencia, una escena con algo más o una
   frase en varios renglones el aviso cita hasta 140 caracteres; si es más larga se corta la escena, nunca
   el dato («…, los lunes la segunda copa va por la casa»), y si no se sabe cuál parte es, va entera. Las
-  demás citas siguen en 60; una frase suya en varios renglones que nadie sabe unir va en
-  otro, con cómo arreglarla.
+  demás citas siguen en 60. El recuadro de los renglones dice cómo arreglarla.
   Si la pieza salió sin el estilo, basta ese aviso. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos

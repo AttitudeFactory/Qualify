@@ -556,7 +556,7 @@ class Reading:
             rest = g.text
             for said in asked:  # what else does it tell?
                 rest = re.sub(re.escape(said), " ", rest, flags=re.IGNORECASE)
-            if g.warns or (g.sure and not g.for_us) or _says_more(rest):
+            if g.warns or (g.sure and not g.for_us) or says_more(rest):
                 quote = whole or quote
             if quote:
                 out.setdefault(_same(g.text), (i, quote))
@@ -770,7 +770,7 @@ def _themes(subject: str) -> list[str]:
             break
         ends.append(next_one + 1)
     names = (" ".join(raw[begin:end]).strip(_POINTS) for end in reversed(ends))
-    return [name for name in names if not _says_more(name)]
+    return [name for name in names if not says_more(name)]
 
 
 def _joins(words: Sequence[str], at: int) -> bool:
@@ -793,7 +793,7 @@ _TURNS = frozenset("sin no ni nunca casi menos excepto salvo".split())
 _WARNING_WORDS = re.compile(r"\b(?:no|nunca|evit\w+|cuidado|alerg\w+|contien\w+|contener)\b")
 
 
-def _says_more(text: str) -> bool:
+def says_more(text: str) -> bool:
     """Whether a sentence that describes an image also tells the customer something: an offer, a
     figure, a day, a delivery, a warning. In doubt it does."""
     words = " ".join(tokens(text))
@@ -942,7 +942,7 @@ def _of_a_sentence(
         said, before = whole[begin:end], whole[: places[ours[0] - 1][1]] if ours[0] else ""
         after = whole[places[ours[-1] + 1][0] :] if ours[-1] + 1 < len(places) else ""
         depends = clauses[ours[0]][1] and not adults_only(said)
-        if not (depends or _says_more(before) or _says_more(after)) and stands_alone(
+        if not (depends or says_more(before) or says_more(after)) and stands_alone(
             before, said, after
         ):
             alone = reduce(_together, (every[i] for i in ours))
@@ -992,5 +992,6 @@ __all__ = [
     "Group",
     "Reading",
     "read_units",
+    "says_more",
     "says_whole",
 ]

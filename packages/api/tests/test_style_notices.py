@@ -287,8 +287,13 @@ def _left(*entries: tuple[str, bool]) -> dict[str, Any]:
         ),
         (
             [("Los martes hay 2x1.", True), ("Solo adultos.", False)],
-            "En este diseño no caben todas las frases que escribiste. Falta: «Solo adultos». Si es "
-            "para tus clientes, agrégalo al texto de la publicación con «Editar texto».",
+            "No pusimos en la imagen 2 frases que escribiste. La primera: «Los martes hay 2x1». Si "
+            "son para tus clientes, agrégalas al texto de la publicación con «Editar texto».",
+        ),
+        (
+            [("Una mesa de madera.", False), ("Los martes hay 2x1.", False)],  # a fact goes first
+            "En este diseño no caben 2 frases que escribiste. La primera: «Los martes hay 2x1». Si "
+            "son para tus clientes, agrégalas al texto de la publicación con «Editar texto».",
         ),
     ],
 )
@@ -597,11 +602,88 @@ def test_a_warning_typed_for_the_piece_goes_before_every_other_notice() -> None:
     typed |= {"mixed": "con trazas de nuez", "removed": True}
     product = {"text": WARNING, "fits": False, "product": True, "removed": True}
     other = {"text": "Los martes hay 2x1.", "fits": True}
-    params = {notices.LEFT_OUT_PARAM: [other, product, typed]}
-    first, second, third = notices.left_out_notices([SimpleNamespace(params=params)])
+    params = {notices.LEFT_OUT_PARAM: [other, typed]}
+    first, second = notices.left_out_notices([SimpleNamespace(params=params)])
     assert first == (
         "No pusimos en la imagen esta advertencia tuya: «Una mesa con pan, con trazas de nuez». "
         "Está en la misma frase que lo que se ve en la foto y no pudimos separarla. Por eso "
         "quitamos otras frases. Agrégala al texto de la publicación con «Editar texto»."
     )
-    assert second == TOLD and "2x1" in third
+    assert "2x1" in second
+    params[notices.LEFT_OUT_PARAM].append(product)  # with the product's, after it
+    first, second = notices.left_out_notices([SimpleNamespace(params=params)])
+    assert first.startswith("A la imagen le faltan 2 advertencias. La primera: «Una mesa con pan,")
+    said = notices.left_out_notices([SimpleNamespace(params=params)], [typed["text"]])
+    assert said == (TOLD, second)
+
+
+MIXED_WARNING = {"warning": True, "mixed": "con trazas de nuez", "removed": True, "fits": True}
+OF_THE_PRODUCT = {"product": True, "fits": False, "removed": True}
+
+
+@pytest.mark.parametrize(
+    ("texts", "more", "said"),
+    [
+        (
+            ["Los martes hay 2x1.", "Abrimos el lunes.", "Vale $20.000."],
+            {"fits": False},
+            "En este diseño no caben {n} frases que escribiste. La primera: «{q}».",
+        ),
+        (
+            ["Contiene maní.", "Contiene soya.", "No usar en menores de 2 años."],
+            OF_THE_PRODUCT,
+            "A la imagen le faltan {n} advertencias de tu producto. La primera: «{q}».",
+        ),
+        (
+            ["Hoy no\nabrimos.", "Pan sin\ngluten.", "Nunca\nmaní."],
+            OF_THE_PRODUCT,
+            "A la imagen le faltan {n} frases de tu producto. La primera: «{q}».",
+        ),
+        (
+            ["Hoy no\nabrimos.", "Pan sin\ngluten.", "Nunca\nmaní."],
+            {"fits": True},
+            "No pusimos en la imagen {n} frases tuyas. La primera: «{q}».",
+        ),
+        (
+            [f"Una mesa {i}, con trazas de nuez." for i in "abc"],
+            MIXED_WARNING,
+            "A la imagen le faltan {n} advertencias tuyas. La primera: «{q}».",
+        ),
+    ],
+)
+def test_the_owner_always_knows_how_many_are_left(texts, more, said) -> None:
+    """Each one that they add to the caption brings the next, until there is none."""
+    media, caption = (
+        [SimpleNamespace(params={"layer_left_out": [{"text": t} | more for t in texts]})],
+        [],
+    )
+    for left in range(len(texts), 0, -1):
+        quote = texts[len(texts) - left].removesuffix(".").replace("\n", " / ")
+        [notice] = notices.left_out_notices(media, caption)
+        if left > 1:
+            assert notice.startswith(said.format(n=left, q=quote))
+        assert f"«{quote}»" in notice and ("La primera" in notice) is (left > 1)
+        here = notices.before_the_review(notice, "Revisar", "Otra versión", "Crear", "Por aprobar")
+        assert "toca «Revisar»" in here.replace("Toca", "toca")
+        caption.append(texts[len(texts) - left])
+    assert notices.left_out_notices(media, caption) == ()
+
+
+def test_there_are_three_boxes_at_most_and_none_is_skipped() -> None:
+    entries = [
+        {"text": "Una mesa de madera.", "fits": True},
+        {"text": "Los martes hay 2x1.", "fits": True},
+        {"text": "Pan sin\ngluten.", "fits": True},
+        {"text": "Contiene maní."} | OF_THE_PRODUCT,
+        {"text": "Una mesa con pan, con trazas de nuez."} | MIXED_WARNING,
+    ]
+    media, caption, seen = [SimpleNamespace(params={"layer_left_out": entries})] * 2, [], []
+    first = notices.left_out_notices(media)[0]
+    assert first.startswith("A la imagen le faltan 2 advertencias. La primera: «Una mesa con pan")
+    while found := notices.left_out_notices(media, caption):
+        assert len(found) <= 3
+        quoted = found[0].split("«")[1].split("»")[0]
+        [text] = [e["text"] for e in entries if e["text"].replace("\n", " / ") == f"{quoted}."]
+        seen.append(text)
+        caption.append(text)
+    assert seen == [entries[i]["text"] for i in (4, 3, 1, 0, 2)]
