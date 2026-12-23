@@ -499,3 +499,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **13:03 · Piezas sin estilo: código NO** en `8dc31596`: podía imprimir «Descuento del 20 % en tortas» sin «Pagando en efectivo». Decidido: el programa pone la frase del dueño solo si todo lo demás para clientes también sale. Corrige `a854e8631fe6e6fbb`, después de los dos puntos del 1076; vuelve a `a21cb2ccb993c4e21`.
 
 **13:07 · Diseño de la pantalla de datos LISTO** (`…/m-25042561-pantalla-ux.md`). No es condición para encender el estilo. Un programador (sonnet) construye la tarjeta «Página web» y la vuelta (`feat/m-25396352-tarjeta-pagina-web`); las pantallas empiezan cuando `a090cbfa4b1df3ee7` entregue Contacto y Menú. **PREGUNTA AL FUNDADOR, en cola, no bloquea:** ¿la opción se llama «Horario, menú y más» en vez de «Plantillas»? (recomendado sí: ya existe «Plantilla» en esa lista).
+
+**13:20 · Tarjeta «Página web» construida** (`0aa962df`, `feat/m-25396352-tarjeta-pagina-web`, sobre la rama de Menú). Código en `a935b06ac26f2d24a`, dos textos en UX. Se fusiona solo junto con las pantallas de datos: antes prometería algo que no existe.
