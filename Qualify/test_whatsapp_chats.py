@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from qualify_api.whatsapp.chats import MessageRecord, ThreadSummary, WindowView
 from qualify_api.whatsapp.menus.engine import format_money as engine_format_money
-from qualify_api.whatsapp.orders import read_order
+from qualify_api.whatsapp.orders import add_unfinished_cart, read_order
 
 from .whatsapp_chats_vm import (
     MEDIA_AUDIO,
@@ -544,6 +544,21 @@ def test_order_card_puts_the_address_first() -> None:
     }
     card = build_order_card(read_order(context), now=NOW, zone=ZONE)
     assert [f.label for f in card.collected] == ["Dirección", "Notas", "Zona"]
+
+
+def test_the_order_card_shows_the_cart_left_behind_by_a_form() -> None:
+    record = {
+        "source": "flow",
+        "items": [{"product_id": "p2", "name": "Jugo", "qty": 1}],
+        "collected": {},
+        "confirmed_at": NOW.isoformat(),
+    }
+    add_unfinished_cart(record, "1 x Pizza")
+    card = build_order_card(read_order({"_order": record}), now=NOW, zone=ZONE)
+    assert [line.label for line in card.lines] == ["1 × Jugo"]
+    assert card.collected == [
+        OrderFieldVM(label="También tenía en su carrito, sin confirmar", value="1 x Pizza")
+    ]
 
 
 def test_order_card_absent_without_an_order() -> None:

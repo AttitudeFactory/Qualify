@@ -147,8 +147,17 @@ respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
   si el chat vuelve al menú, el cliente empieza desde el saludo.
 - **Publicar otra versión del menú con un pedido abierto** (m-25396782). El cliente que está escribiendo
   la dirección, viendo el resumen o eligiendo cómo pagar sigue en ese paso si la versión nueva pregunta
-  lo mismo ahí. Si el paso ya no existe o pregunta otra cosa, empieza desde el saludo y el carrito se
-  conserva. Sin pedido abierto, siempre empieza desde el saludo.
+  lo mismo ahí, con las mismas palabras. Si no, el carrito se conserva pero hay que confirmarlo otra
+  vez: el mensaje que mandó no se toma como respuesta y, una sola vez, ve «Actualizamos el menú y tu
+  pedido sigue guardado. Revísalo antes de confirmar.» sobre el resumen del pedido. Si el menú nuevo no
+  tiene resumen, el chat pasa a una persona y ese mensaje lista los productos, sin marcarlos como
+  confirmados. Pedir una persona, darse de baja y tocar una forma de pago siguen igual. Un pedido vencido
+  o que se quedó sin productos no recibe este aviso. Sin pedido abierto, siempre empieza desde el saludo.
+- **Formulario con un pedido abierto** (m-25396782). Si el menú tiene resumen, el cliente ve primero su
+  pedido; al confirmarlo o cancelarlo, el formulario vuelve a salir. Si igual envía un formulario que ya
+  tenía en el chat, el pedido del formulario se registra como siempre y la tarjeta del pedido en Chats
+  muestra «También tenía en su carrito, sin confirmar» con los productos y la nota. No suman al total ni
+  a la tarjeta de pago.
 - **Cuánto dura:** 24 horas desde la última tarjeta. Cuando un chat que tuvo una persona vuelve al menú,
   ya no aplica.
 - **En Chats:** «Mandó un comprobante» en la fila y en la cabecera, mientras el chat está «Por responder»

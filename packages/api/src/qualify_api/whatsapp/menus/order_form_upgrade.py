@@ -45,13 +45,17 @@ _SHORTCUTS: Final = frozenset({"keyword", "command", "ice_breaker"})
 
 FORM_TITLE: Final = "Formulario de pedido"
 FORM_BODY: Final = (
-    "Elige en el formulario lo que quieres pedir. Una persona del equipo te confirma por aquí."
+    "Pide tu producto en este formulario. Si quieres más, envíalo primero y luego escríbenos "
+    "el resto por aquí. Una persona del equipo te confirma el pedido."
 )
 FORM_CTA: Final = "Hacer pedido"
 CHOICE_TITLE: Final = "Cómo pedir"
-CHOICE_BODY: Final = "¿Cómo quieres hacer tu pedido?"
+CHOICE_BODY: Final = (
+    "¿Cómo quieres hacer tu pedido? En el formulario pides un producto. Si quieres varios, "
+    "elígelos de la lista."
+)
 CHOICE_FORM_LABEL: Final = "Llenar formulario"
-CHOICE_LIST_LABEL: Final = "Elegir del menú"
+CHOICE_LIST_LABEL: Final = "Elegir de la lista"
 
 
 @dataclass(frozen=True)

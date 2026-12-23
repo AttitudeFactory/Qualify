@@ -62,10 +62,12 @@ around `examples.BIANKI_DEMO_MENU` with no version row.
 
 **Menu version change.** When the stored `menu_version_id` differs from the loaded one,
 `node_id` is reset (the conversation re-enters the new menu at its start on the next
-unrecognized input) and `context` — the order being built — is kept. With an order open
-the step is kept too when the new version still asks the same thing there, or it is the
-payment step (`engine.keeps_step`, m-25396782): `menu_version_loader` reads the version
-the customer was answering, only in that case.
+unrecognized input). With an order open (m-25396782) the step is kept when the new version
+still asks the same thing there, or it is the payment step (`engine.keeps_step`):
+`menu_version_loader` reads the version the customer was answering, only in that case.
+Otherwise the order keeps its lines but not its «Confirmar», and the customer is told once
+and shown the new menu's order summary, or handed to a person when it has none
+(`engine.start_over`). An order too old to keep is dropped before any of this.
 
 **Ordering, crashes and concurrency (m-25017846).** Each inbound message is ONE
 transaction (`repo.transaction()`): thread upsert, the conversation's lock
@@ -260,8 +262,11 @@ from qualify_api.whatsapp.flow_trial import (
 )
 from qualify_api.whatsapp.flows import OrderFlowRef
 from qualify_api.whatsapp.menus.engine import (
+    CTX_LAST_ADDED,
+    CTX_MENU_CHANGED,
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
+    CTX_ORDER_NOTE,
     CTX_ORDER_NOTICE,
     CTX_ORDER_TOUCHED_AT,
     CTX_PAYMENT,
@@ -289,6 +294,7 @@ from qualify_api.whatsapp.menus.engine import (
     keeps_step,
     payment_card,
     payment_question,
+    start_over,
     step,
     touch_order,
 )
@@ -309,6 +315,7 @@ from qualify_api.whatsapp.orders import (
     CartProduct,
     FlowOrder,
     OrderSummary,
+    add_unfinished_cart,
     cart_needs_repair,
     cart_product_ids,
     flow_order_from_response,
@@ -323,6 +330,7 @@ from qualify_api.whatsapp.orders import (
     record_confirmed_order,
     record_flow_order,
     recorded_order_message_ids,
+    unfinished_cart_text,
 )
 from qualify_api.whatsapp.payment_status import (
     CTX_PAYMENT_RECORD,
@@ -382,6 +390,7 @@ _CART_KEYS: Final = (
     CTX_PAYMENT,
     CTX_PAYMENT_HANDOFF,
     CTX_PAYMENT_INFO,
+    CTX_MENU_CHANGED,
 )
 #: m-25017846: the `_handoff` reason when the automation failed on the change's last
 #: attempt and the message was stored without it (see the module docs).
@@ -859,14 +868,6 @@ def whatsapp_messages_handler(
         if menu is None:
             return
         state = menu_state_from_stored(stored)
-        if stored is not None and stored.menu_version_id != menu.version_id:
-            answering = stored.menu_version_id
-            if not keeps_step(
-                menu.definition,
-                state,
-                lambda: menu_version_loader(answering) if answering is not None else None,
-            ):
-                state = replace(state, node_id=None, attempts=0)
         # Bianki, 2026-11-30: a cart left unfinished for `CART_IDLE_TTL` is dropped, and
         # what is left is re-read from the live catalog (`live_catalog`) by the step.
         stepped_at = clock()
@@ -875,6 +876,14 @@ def whatsapp_messages_handler(
             now=stepped_at,
             last_activity=stored.updated_at if stored is not None else None,
         )
+        if stored is not None and stored.menu_version_id != menu.version_id:
+            answering = stored.menu_version_id
+            if not keeps_step(
+                menu.definition,
+                state,
+                lambda: menu_version_loader(answering) if answering is not None else None,
+            ):
+                state = start_over(state)
         if CTX_PAYMENT_INFO in state.context and not _card_is_recent(
             state.context[CTX_PAYMENT_INFO], stepped_at
         ):
@@ -1331,6 +1340,13 @@ def whatsapp_messages_handler(
         context = dict(stored.context) if stored is not None else {}
         now = clock()
         had_order = isinstance(context.get(CTX_ORDER_RECORD), Mapping)
+        # m-25396782: an order still being built in the menu (not one already expired).
+        cart = expire_stale_order(
+            menu_state_from_stored(stored),
+            now=now,
+            last_activity=stored.updated_at if stored is not None else None,
+        ).context
+        unfinished = unfinished_cart_text(cart.get(CTX_ORDER), cart.get(CTX_ORDER_NOTE))
         product_id = order.product_id if order is not None else None
         product = (
             cart_product_loader(ctx.phone_row_id, (product_id,)).get(str(product_id))
@@ -1350,17 +1366,24 @@ def whatsapp_messages_handler(
         if written:
             # The Flow order has no payment yet: the previous one never shows as its own.
             context.pop(CTX_PAYMENT_RECORD, None)
+            if unfinished:
+                add_unfinished_cart(context[CTX_ORDER_RECORD], unfinished)
         context[CTX_HANDOFF] = {
             "reason": FLOW_HANDOFF_REASON,
             "summary": {
                 "source": SOURCE_FLOW,
                 "order_recorded": written,
                 "engine_version": FLOW_ENGINE_VERSION,
+                **({"unfinished_cart": unfinished} if unfinished else {}),
             },
             "at": now.isoformat(),
         }
-        for key in (*_CART_KEYS, CTX_ATTEMPTS):
+        # With no order card to show it on, the cart stays open for when the menu resumes.
+        keep = {CTX_ORDER, CTX_ORDER_TOUCHED_AT} if unfinished and not written else set()
+        for key in {*_CART_KEYS, CTX_LAST_ADDED, CTX_ATTEMPTS} - keep:
             context.pop(key, None)
+        if not keep:
+            context.pop(CTX_ORDER_NOTE, None)
         summary = read_order(context) if written else None
         question = _payment_ask(ctx, summary, to=message.from_) if summary is not None else None
         if question is not None:

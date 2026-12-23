@@ -108,6 +108,11 @@ and `linked`; the price stays the one the customer saw and `price_mismatch` says
 Galería's now (here a price missing on one side IS a difference: the form only ever shows
 Galería's). An id that is not found leaves the unlinked, unpriced line of a fixed form.
 
+**A menu cart left behind (m-25396782).** A form sent while an order was still being built in
+the menu does not take that order in: `add_unfinished_cart` writes its lines as one more
+labelled answer in `collected`, which the order card in Chats shows. They are text there, never
+`items`, so no total, payment card or stock check counts them.
+
 **The owner's confirmation.** `owner_confirmed` (`{at, by, stock}`) is written on the current
 record by `order_confirm.confirm_order`, for a `confirmable` order only: a cart or a Flow
 order with a linked line, marked `"confirmable": true` when it is recorded. A cart stored
@@ -140,6 +145,9 @@ from qualify_api.whatsapp.menus.engine import format_money
 # Reserved keys inside `whatsapp_thread_state.context` (leading `_`: never an engine key).
 CTX_ORDER_RECORD: Final = "_order"
 CTX_PREVIOUS_ORDERS: Final = "_orders_previous"
+#: The `collected` answer that names a menu cart the customer never confirmed.
+UNFINISHED_CART_KEY: Final = "carrito_sin_confirmar"
+UNFINISHED_CART_LABEL: Final = "También tenía en su carrito, sin confirmar"
 MAX_PREVIOUS_ORDERS: Final = 5
 
 SOURCE_MENU: Final = "menu"
@@ -845,6 +853,30 @@ def flow_order_record(
     }
 
 
+def unfinished_cart_text(lines: Any, note: Any = None) -> str:
+    """«2 x Pizza, 1 x Jugo · Nota: sin queso» of the engine's working cart; "" when it is
+    empty. No prices: nobody confirmed them."""
+    if not isinstance(lines, list):
+        return ""
+    names = [
+        f"{line.get('qty', 1)} x {line.get('name') or line.get('product_id')}"
+        for line in lines
+        if isinstance(line, Mapping)
+    ]
+    text = ", ".join(names)
+    if text and isinstance(note, str) and note.strip():
+        text += f" · Nota: {note.strip()}"
+    return text
+
+
+def add_unfinished_cart(record: dict[str, Any], text: str) -> None:
+    record["collected"][UNFINISHED_CART_KEY] = {
+        "key": UNFINISHED_CART_KEY,
+        "label": UNFINISHED_CART_LABEL,
+        "value": text,
+    }
+
+
 def record_flow_order(
     context: dict[str, Any],
     order: FlowOrder,
@@ -1233,6 +1265,8 @@ __all__ = [
     "flow_order_from_response",
     "flow_order_record",
     "flow_order_text",
+    "add_unfinished_cart",
+    "unfinished_cart_text",
     "flow_raw_text",
     "order_ready_request_key",
     "order_ready_text",
