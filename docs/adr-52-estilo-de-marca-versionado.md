@@ -232,7 +232,8 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, el horario, la
    nota y el usuario de la red se miden con las letras del propio estilo. Un estilo sin tamaños
    mínimos (biblioteca v1 o portado) solo mide el ancho de cada línea de su título, al 40 % de su
-   tamaño: ni el alto del bloque ni un archivo de letra propio (m-25192166). `content_fit.content_problems` lo
+   tamaño: ni el alto del bloque ni un archivo de letra propio (m-25192166).
+   Ante la duda deja pasar: rechazar un título que sí se dibuja bien es peor que cobrar uno que no. `content_fit.content_problems` lo
    responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
    cuántos caracteres caben. **No mide** la descripción (la escribe el modelo) ni la dirección: esas
    solo las juzga el control sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier
@@ -489,7 +490,8 @@ lo que sigue es *(nuestro)*.
 - **«Se mantiene la versión anterior» no ofrece intentarlo de nuevo si el archivo ya no está**: la
   causa guarda cuál falta (`brand_style:file_missing:logo`, `:cutout`, `:photo`).
 - **Dice «y no gastaste creaciones» solo donde se devuelve todo.** Un Clip y un video por partes no lo
-  dicen: sus partes tienen cobros propios, que no vuelven si se mantiene la versión anterior.
+  dicen: sus partes tienen cobros propios, que no vuelven si se mantiene la versión anterior. Un plan sin límite
+  tampoco: ninguna pantalla le habla de creaciones.
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 

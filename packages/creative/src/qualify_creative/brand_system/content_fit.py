@@ -172,14 +172,18 @@ def _split_title(text: str, how: str) -> list[str]:
 def _shrunk_title_fits(
     item: Mapping[str, Any], block: Mapping[str, Any], document: Mapping[str, Any]
 ) -> Callable[[str], bool] | None:
-    """Whether each line of a title fits in a style that asks for no least size."""
+    """Whether each line of a title fits in a style that asks for no least size.
+
+    Without ``_MARGIN``: the letters of a line draw a little closer than their widths add up to,
+    and refusing a title that is drawn well is worse than drawing one the gate refuses.
+    """
     face = document["typography"]["display"]
     spacing = face.get("letter_spacing_em") or 0
     width = _measure(face, face["weight"], spacing, upper=bool(face.get("uppercase")))
     if width is None:
         return None
     size = _LEAST_SHARE * (item.get("size") or _SIZE["headline"])
-    room = block["box"][2] * _CANVAS
+    room = block["box"][2] * _CANVAS * _MARGIN
     how = ((document.get("components") or {}).get("headline") or {}).get("split") or "first_word"
     return lambda text: all(width(line, size) <= room for line in _split_title(text, how))
 

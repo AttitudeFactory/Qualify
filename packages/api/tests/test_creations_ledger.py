@@ -233,8 +233,20 @@ def _flyer():  # noqa: ANN202
     )
 
 
-def test_another_version_is_charged_and_refunded_alone_when_it_does_not_come_out() -> None:
-    ledger = InMemoryCreationsLedger()
+@pytest.mark.parametrize(
+    ("plan", "said"),
+    [
+        (None, "Se mantiene la versión anterior y no gastaste creaciones."),
+        # no screen speaks of creations to a plan without a limit
+        ("ilimitado", "Se mantiene la versión anterior."),
+    ],
+)
+def test_another_version_is_charged_and_refunded_alone_when_it_does_not_come_out(
+    plan: str | None, said: str
+) -> None:
+    from qualify_api.plans.catalog import load_plans
+
+    ledger = InMemoryCreationsLedger(plan=load_plans().get(plan) if plan else None)
     router = FakeRouter([ok_outcome(copy_dict()), ok_outcome(copy_dict("Otro hook"))])
     media = FakeMedia(MediaOutcome(media=(FLYER_MEDIA,)))
     service, repo, dispatcher = _service(ledger, router=router, media=media)
@@ -250,9 +262,7 @@ def test_another_version_is_charged_and_refunded_alone_when_it_does_not_come_out
     media.outcome = MediaOutcome(failure="provider_error", detail="No pudimos guardar la pieza.")
     service.run_generation(tenant_id=TENANT_ID, draft_id=draft_id)
     assert repo.drafts[draft_id].status == GENERATED  # the previous version stays
-    assert (repo.drafts[draft_id].failure_detail or "").endswith(
-        "Se mantiene la versión anterior y no gastaste creaciones."
-    )
+    assert (repo.drafts[draft_id].failure_detail or "").endswith(said)
     assert ledger.rows[(draft_id, 1)].status == CHARGED
     assert ledger.rows[(draft_id, 2)].status == REFUNDED
     assert dispatcher.calls[-1] == (TENANT_ID, draft_id)

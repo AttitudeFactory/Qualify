@@ -5194,13 +5194,14 @@ class ContentService:
         """Whether asking for this revision costs nothing when the version before stays: its
         own charge is all there is, and `_refund_if_not_delivered` gives it back. A Clip and a
         video by parts are made of parts with charges of their own, which come back only when
-        the whole fails: nothing is said of theirs."""
-        if self._creations is None:
-            return False
+        the whole fails: nothing is said of theirs. Nor to a plan without a limit, where no
+        screen speaks of creations (`creations_balance`)."""
         try:
+            if self.creations_balance(tenant_id=tenant_id, brand_id=draft.brand_id) is None:
+                return False
             brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
         except Exception:
-            logger.exception("draft %s: brief unreadable, its creations are not said", draft.id)
+            logger.exception("draft %s: its creations could not be read and are not said", draft.id)
             return False
         return (
             brief is not None

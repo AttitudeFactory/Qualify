@@ -316,6 +316,8 @@ def test_an_old_style_measures_the_width_of_its_title() -> None:
     assert problems("Torta de chocolate con arequipe y fresas")
     assert problems("Arepa rellena de queso criollo") == []
     assert problems("Arepa rellena de queso criollo", "none")
+    # 1 % over by the sum of its letters, which draw closer together: never refused in vain
+    assert problems("Comedor|mesa redonda tapizada lino") == []
 
 
 def test_an_old_style_with_its_own_font_file_is_not_measured() -> None:
