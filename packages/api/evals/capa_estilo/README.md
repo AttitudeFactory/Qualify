@@ -435,6 +435,8 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Tope duro: US$0,30**, con reparaciones (la 52 decía 0,27). Se pagan primero las 9 ideas con una advertencia y las 4 en varios renglones, por si el dinero se acaba.
     - **El examen lee lo que hoy lee el dueño:** si la pieza termina en el diseño genérico, también el aviso de cada advertencia que esa imagen no diga (nuevo en el producto). Ningún límite cambia.
     - **« · »:** un renglón que acaba en «la», «de»… sigue en el siguiente solo si este empieza en minúscula; si no, son dos cosas.
+    - **Resultado: rompe dos límites**, L13 (E) y L22 (48); L23 queda sin decidir hasta que alguien lea su imagen genérica. Costó US$0,2473; van US$0,9927. Test no se abre. « · » salió impreso, y bien, en una de
+      las cuatro (L30). Detalle: `CAPAESTILO-004` en `docs/modelos-generativos/pruebas.md`. No se cambió nada después de verlo.
 
 ### Las ideas con etiquetas
 

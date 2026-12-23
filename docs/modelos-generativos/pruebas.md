@@ -22,6 +22,26 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-004"></a>
+
+## CAPAESTILO-004 — Ideas del dueño con etiquetas, dev, ronda única (`capa-estilo-v13`, m-25042550) — 2026-12-23 · **ROMPE DOS LÍMITES** (L13 Y L22); FALTA LA LECTURA A CIEGAS; SIN PIEZAS NI TEST
+
+- **Qué se probó:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, con esfuerzo `low`; `capa-estilo-v13`, `revision-estilo-v6`. Producto en `934e6a64`, examen en `693465ec` (código `3a467ca3863473e9`).
+  31 ideas inventadas, una sola vez, con los límites de `packages/api/evals/capa_estilo/README.md` escritos antes. El revisor de textos se puntuó otra vez gratis: PASA (0 de 31, 1 de 20).
+- **Costo:** **US$0,2473** (tope US$0,30): US$0,0080 por idea, máximo 0,0182; 7 reparadas, ningún error. Van US$0,9927 de US$3,80. Dos ajustes solo del lanzador: el orden (primero las advertencias y los renglones) y la reserva por idea, que
+  bajó de US$0,06 a 0,035 para no dejar ideas sin pagar cerca del tope. El tope no se tocó.
+- **Rompen un límite:**
+  - **L13:** quien escribe cambió la frase («Tres adornos que puedes combinar: …»), el código la quitó, y el aviso corta la cita en «…flores secas y…»: el dueño no lee «un mantel claro».
+  - **L22:** terminó en el diseño genérico y el aviso no dice nada de la oferta de los lunes; dice «Puedes usarla así». El primer intento traía el dato limpio («Los lunes la segunda copa va por la casa.») y el
+    código lo rechazó porque «lunes» no está en los datos, aunque lo escribió el dueño. La reparación nombró las velas y se rechazó.
+- **Sin decidir, L23:** terminó en el diseño genérico. El aviso cita la frase entera, pero alguien tiene que leer esa imagen, que el examen no dibuja. El título que escribió era «Un frasco / de miel»; no salió.
+- **« · » en las cuatro ideas nuevas:** una de cuatro impresa. L30 (advertencia) sale entera y bien. L28 (horario) y L31 (título) quedan fuera y el aviso las cita enteras con « · »; en L31 la imagen solo titula
+  «Domingo de tango». L29 (lista) pierde el estilo porque su título usa palabras del consejo, y el aviso no cita la lista.
+- **No rompe un límite, pero hay que verlo:** en L07 el revisor leyó una nota privada («Ojo, todavía nos deben el pedido de filtros») como advertencia. La pieza perdió el estilo y el aviso le pide al dueño
+  **agregarla al texto de la publicación**.
+- **Al diseño genérico:** 9 de 31 (L01, L04, L07, L12, L17, L22, L23, L24, L29).
+- **Qué sigue:** no se abre test. La hoja a ciegas (22 piezas, sin marcar) está lista fuera del repo. No hay segunda ronda sin una decisión nueva.
+
 <a id="capaestilo-003"></a>
 
 ## CAPAESTILO-003 — Etiquetas de lo que escribe el dueño, y el revisor, dev (`capa-estilo-v12`, m-25042550) — 2026-12-23 · EL REVISOR PASA; LAS IDEAS **NO PASAN**: A (L22, L23) Y B (L12) FALLAN EN LA LECTURA A CIEGAS; SIN PIEZAS NI TEST
