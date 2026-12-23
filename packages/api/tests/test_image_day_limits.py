@@ -157,6 +157,42 @@ def test_the_other_pieces_ask_for_nothing_more(topic: str, subtitle: str) -> Non
     assert len(client.requests) == 1 and result.days_left_out == {}
 
 
+#: The sentences of the reviews and of the browser: the owner's, the image's, the business's name
+#: and address, and whether the image may not say it like that.
+REVIEWED = [
+    (TOPIC, WRONG, "", "", True),
+    ("Atendemos de martes a viernes\nlos sábados de 9 a 2", "Ven el sábado", "", "", True),
+    ("20 % de descuento hasta el viernes", "Descuento este viernes", "", "", True),
+    ("Hoy abrimos hasta las 3 p. m.", "Hoy abrimos", "", "", True),
+    ("Domingo de tango desde las 8 p. m.", "Domingo de tango", "", "", False),
+    ("Música en vivo los viernes desde las 8", "Música en vivo los viernes", "", "", False),
+    ("Domingo de tango, entrada libre", "Domingo de tango", "", "", False),
+    ("Los viernes 2x1", "Los viernes, 2x1", "", "", False),
+    ("Ven a Café Domingo y pide hasta las 8 p. m.", "Café Domingo", "Café Domingo", "", False),
+    ("Café Domingo abre hasta las 8 p. m.", "Café Domingo", "Café Domingo", "", False),
+    ("Café Domingo abre hasta las 8 p. m.", "Café Domingo", "", "", False),
+    ("Domicilios en Santo Domingo hasta las 9", "En Santo Domingo", "", "", False),
+    ("Alto Domingo, hasta las 9 p. m.", "En alto domingo", "", "Local 5, Alto Domingo", False),
+    ("Abrimos nuestra nueva sede el sábado a las 10", "Nueva sede este sábado", "", "", False),
+    ("Atención: este sábado sorteo a las 5", "Sorteo este sábado", "", "", False),
+]
+
+
+@pytest.mark.parametrize(("topic", "said", "brand", "address", "limited"), REVIEWED)
+@pytest.mark.parametrize("slot", ["title", "subtitle"])
+def test_what_the_reviews_found(
+    topic: str, said: str, brand: str, address: str, limited: bool, slot: str
+) -> None:
+    if slot == "title" and len(said) > 28:
+        said = "De martes a sábado"
+    request = _idea(topic=topic, brand_name=brand, facts=BusinessFacts(location=address or None))
+    layer = _layer(**{"subtitle": "", slot: said})
+    result, client = _run(request, *[layer] * (1 + limited))
+    assert len(client.requests) == 1 + limited and result.failed == {}
+    assert (getattr(result.specs[0], slot) == said) is not limited
+    assert bool(result.days_left_out) is limited
+
+
 def test_the_saved_hours_on_the_same_image_say_it() -> None:
     card = {"layout_id": "info_card", "anchor": "none", "info_blocks": ["hours"]}
     said = "Te esperamos el sábado"
@@ -320,6 +356,24 @@ def test_a_corrected_image_that_cannot_be_drawn_gives_way_to_the_first(
     assert len(_notes_of(made)) == 1
     made, _client, _composer = _made(wrong, fixed, price=price)
     assert made[0].layer.spec["title"] == "De martes a viernes"
+
+
+@pytest.mark.parametrize("price", ["", "$18.000"])
+@pytest.mark.parametrize("again", [False, True])
+def test_the_rewrite_of_a_refused_image_may_be_corrected_for_its_days(
+    price: str, again: bool
+) -> None:
+    fine, wrong, fixed = (
+        [_image(priced=bool(price), **over)]
+        for over in ({}, {"subtitle": WRONG}, {"title": "De martes a viernes"})
+    )
+    script = {0: ["refuse", "refuse"] if again else ["refuse"]}
+    made, client, composer = _made(fine, wrong, fixed, script=script, price=price)
+    said = "Ven a visitarnos" if again else "De martes a viernes"
+    assert made[0].layer.spec["title"] == said
+    assert bool(made[0].layer.spec["price_ref"]) is bool(price)
+    assert len(client.requests) == 3 and len(composer.requests) == 2 + again
+    assert len(_notes_of(made)) == 1
 
 
 def test_a_correction_that_gives_up_the_price_is_not_taken() -> None:

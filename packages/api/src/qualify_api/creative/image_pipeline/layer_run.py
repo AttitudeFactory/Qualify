@@ -746,7 +746,7 @@ def rewrite_layers(
     result = replace(result, prompt_version=result.prompt_version + REWRITE_SUFFIX)
     if result.spare:
         result.spare.prompt_version += REWRITE_SUFFIX
-        outcome.spare |= _spare_of(result, outcome.owner_words)
+        outcome.spare.update(_spare_of(result, outcome.owner_words))
     for position, some in _of_the_owner(outcome.owner_words, result.days_left_out).items():
         outcome.days[position] = list(dict.fromkeys([*outcome.days.get(position, ()), *some]))
     written = {p: w for p in notes if (w := _layer_write(result, p)) is not None}

@@ -8,14 +8,17 @@ day named with it, and one that starts a line («hasta las 2 p. m.») is of the 
 
 Only a limit whose absence makes somebody believe something false counts:
 
-- the hours of the business, in words about being open («atendemos los sábados de 9 a 2», «cerramos
-  el lunes a las 6») or in a timetable with nothing else in it («Lunes a viernes de 9 a 6»);
+- the hours of the business, in a closed form: «atendemos», «abrimos», «abierto», «horario» or
+  «cerramos» joined to the day and its hour by nothing but small words («atendemos los sábados de 9
+  a 2», «hoy abrimos a las 10»). With anything else between them («abrimos nuestra nueva sede el
+  sábado a las 10») it is not one: a case that is missed is what the image said before, and a wrong
+  one spoils a good image;
 - where something ends, in any sentence: «hasta» with an hour or a last day («2x1 los martes hasta
   el 30 de junio»).
 
 When an event, a class or a show starts is not one («Domingo de tango desde las 8 p. m.»): without
 its hour the image says less, and nothing false. Nor are «24 horas», «hasta tarde» and the time that
-things take («en 24 horas»).
+things take («en 24 horas»). A day inside a name is no day («Café Domingo», «Santo Domingo»).
 """
 
 from __future__ import annotations
@@ -30,7 +33,6 @@ from qualify_creative.layer_spec.text_rules import (
     DAYS,
     NEGATIONS,
     _claim_days,
-    _mask,
     _negated,
     claims_in,
     normalise,
@@ -65,14 +67,43 @@ _IT_ENDS = frozenset(
 _CLOSED = frozenset("cerrado cerrada cerrados cerradas cerramos".split())
 #: a last day that is not one of the week
 _LAST = frozenset({"fin", "final", "fines", "finales", "navidad", "ano", *hours._MONTHS})
-#: words about the hours of the business
-_ATTENDS = hours._OPEN_PLAINLY | frozenset("abriremos atenderemos cerraremos".split())
+#: the words that open the closed form of the business's hours
+_ATTENDS = frozenset(
+    "atendemos abrimos abierto abierta abiertos abiertas horario horarios cerramos".split()
+)
+_OPEN = frozenset("abierto abierta abiertos abiertas".split())
+#: what may be between one of them and the day, with the days, the times and the punctuation
+_SMALL = (
+    hours._FILLER - frozenset("ven pasa entrada entera santa santo muy altas cualquier".split())
+    | hours._WRITTEN_HOURS.keys()
+    | hours._MONTHS
+    | frozenset(
+        "m partir proximo proximos excepto salvo menos incluso incluidos solamente "
+        "unicamente tambien siempre estamos".split()
+    )
+)
+_DETERMINERS = frozenset("el la los las un una unos unas su sus tu tus".split())
+#: after the hours, what goes on about them; any other word may be what opens («abrimos el sábado a
+#: las 10 nuestra nueva sede»)
+_LINKS = frozenset("en por con para sin y e o pero previa segun cerrado cerrados".split())
+#: before a day, a word that makes a name of it, however it is written
+_NAMING = frozenset(
+    "cafe santo santa san don dona calle avenida av carrera plaza plazoleta parque barrio sector "
+    "edificio villa restaurante bar hotel tienda panaderia pizzeria combo menu club".split()
+)
+_DAY_WORD = r"(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?)"
+_NAMED_DAY = re.compile(rf"\b({'|'.join(sorted(_NAMING))}) {_DAY_WORD}\b")
+#: «Rincón Domingo»: both with a capital, and not all in capitals
+_CAPITAL_DAY = re.compile(
+    r"\b([A-ZÁÉÍÓÚÑ]\w*)(\s+)(?:Lunes|Martes|Mi[eé]rcoles|Jueves|Viernes|S[aá]bados?|Domingos?)\b"
+)
+_A_DAY = re.compile(_DAY_WORD)
+#: in the place of a name: a word that is not small and that `_says` does not count
+_NAME = "nom"
 #: beside those, an event has its own time; what is handed over has the business's
 _EVENTS = (hours._ACTIVITIES - {"entrega", "entregas"}) | frozenset(
     "musica tango funcion funciones fiesta fiestas presentacion estreno torneo orquesta".split()
 )
-#: what takes a day out of the hours, and says no other thing
-_BUT = frozenset("excepto salvo menos incluso incluidos incluidas".split())
 _KEPT = 4  # letters of a word that says something
 
 
@@ -136,11 +167,42 @@ def _days_in(toks: Sequence[str]) -> list[_Mention]:
     return sorted([*found, *_dates(toks)], key=lambda mention: mention[0])
 
 
+def _names_in(names: Iterable[str]) -> list[str]:
+    """Some names as they may be written: whole, and a day in them with the word beside it («Santo
+    Domingo» of «Calle 5, Santo Domingo Norte»)."""
+    out: list[str] = []
+    for name in names:
+        words = hours._TOKEN.findall(plain := normalise(name))
+        out += [plain] if words else []
+        for i, word in enumerate(words):
+            if _A_DAY.fullmatch(word):
+                pairs = (words[max(0, i - 1) : i + 1], words[i : i + 2])
+                out += [" ".join(p) for p in pairs if len(p) == 2 and not _SMALL & set(p) - {word}]
+    return sorted((name for name in out if name[:1].isalnum()), key=len, reverse=True)
+
+
+def _plain(text: str, names: Sequence[str]) -> str:
+    """A text normalised, with a word of no meaning in the place of the names (`_names_in`) and of
+    each day that is part of one."""
+
+    def unnamed(found: re.Match[str]) -> str:
+        word = normalise(found[1])
+        kept = word in _SMALL | _ATTENDS or _A_DAY.fullmatch(word)
+        return found[0] if kept else f"{found[1]}{found[2]}{_NAME}"
+
+    plain = _NAMED_DAY.sub(rf"\1 {_NAME}", normalise(_CAPITAL_DAY.sub(unnamed, text)))
+    for name in names:
+        plain = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", _NAME, plain)
+    return plain
+
+
 def _times(
-    toks: Sequence[str], left_out: Callable[[Sequence[str], int], bool] = lambda *_: False
+    toks: Sequence[str],
+    left_out: Callable[[Sequence[str], int], bool] = lambda *_: False,
+    days_of: Callable[[Sequence[str]], list[_Mention]] = _days_in,
 ) -> tuple[TimeFact, ...]:
     """Every time of a part, as those of the owner's are read, with its days."""
-    return time_facts(" ".join(toks), days_of=_days_in, negated=left_out)
+    return time_facts(" ".join(toks), days_of=days_of, negated=left_out)
 
 
 def gives_an_hour(text: str) -> bool:
@@ -151,22 +213,48 @@ def gives_an_hour(text: str) -> bool:
 
 
 def _about_hours(toks: Sequence[str], before: bool) -> tuple[list[bool], bool]:
-    """Which words of a part are about the hours of the business, clause by clause (commas), and
-    whether what goes after it still is. `before`: whether what goes before it is. Those words open
-    it; a clause with only days and times goes on with it, and one about anything else ends it."""
-    out: list[bool] = []
-    start = 0
-    for end in (*(i for i, word in enumerate(toks) if word == ","), len(toks)):
-        words = set(toks[start:end])
-        if words & _EVENTS:
-            before = False
-        elif words & _ATTENDS:
-            before = True
-        elif not words & _BUT:
-            before = before and _is_bare(toks[start:end])
-        out += [before] * (end - start + 1)
-        start = end + 1
-    return out, before
+    """Which words of a part are the business's hours: those joined by nothing but small words to
+    one that opens them (`_ATTENDS`), before it only in its clause. And whether what goes after the
+    part still is, as `before` says of it."""
+    n = len(toks)
+    out = [False] * n
+    clause_of = [sum(word == "," for word in toks[:i]) for i in range(n)]
+    eventful = {clause_of[i] for i, word in enumerate(toks) if word in _EVENTS}
+
+    def small(i: int) -> bool:
+        named = toks[i] == "atencion" and list(toks[max(0, i - 2) : i]) == ["horario", "de"]
+        return named or not toks[i].isalpha() or toks[i] in _SMALL or bool(_A_DAY.match(toks[i]))
+
+    def opens(i: int) -> bool:
+        noun = toks[i] in _OPEN and i and not small(i - 1)  # «concurso abierto»
+        return toks[i] in _ATTENDS and clause_of[i] not in eventful and not noun
+
+    def starts(i: int) -> int:
+        """Where the words before the one at `i` start, when they are all small in the clause."""
+        j = i
+        while j and small(j - 1) and toks[j - 1] not in (",", "que"):
+            j -= 1
+        return j if not j or toks[j - 1] in (",", "que") else i
+
+    start = 0 if before else None
+    for i in range(n):
+        if opens(i):
+            start = starts(i) if start is None else start
+        elif start is not None and not small(i):
+            if not _opens_it(toks, i):
+                out[start:i] = [True] * (i - start)
+            start = None
+    if start is not None:
+        out[start:] = [True] * (n - start)
+    return out, start is not None
+
+
+def _opens_it(toks: Sequence[str], i: int) -> bool:
+    """Whether the word at `i`, after some hours, may be what opens and not more about them."""
+    j = i
+    while j and toks[j - 1] in _DETERMINERS:
+        j -= 1
+    return toks[i] not in _LINKS and j > 0 and toks[j - 1] not in _LINKS | {",", ":", "(", "-"}
 
 
 def _ends_at(toks: Sequence[str], i: int) -> bool:
@@ -176,7 +264,13 @@ def _ends_at(toks: Sequence[str], i: int) -> bool:
 
 def _hours_in(toks: Sequence[str], about: Sequence[bool]) -> dict[TimeFact, bool]:
     """The times of a part that limit its days, and whether they are the business's hours."""
-    ours = {fact: True for fact in _times(toks, lambda _, i: not about[i])}
+
+    def their_days(some: Sequence[str]) -> list[_Mention]:
+        return [mention for mention in _days_in(some) if about[mention[0]]]
+
+    ours = {fact: True for fact in _times(toks, lambda _, i: not about[i], their_days)}
+    if not _ATTENDS & set(toks):  # it goes on with the line before: «los sábados de 9 a 2»
+        ours = {fact: True for fact in ours if fact.kind in ("range", "end")}
     ends = {fact: False for fact in _times(toks, lambda some, i: not _ends_at(some, i))}
     ends |= {f: False for f in _times(toks) if f.kind == "range" and "hasta" in f.words.split()}
     clock = ("range", "start", "end", "at")
@@ -237,11 +331,11 @@ def _goes_on(toks: Sequence[str]) -> bool:
     return _is_bare(toks) and not _days_in(toks)
 
 
-def _parts(sentences: Iterable[str]) -> list[tuple[str, list[str]]]:
+def _parts(sentences: Iterable[str], names: Sequence[str] = ()) -> list[tuple[str, list[str]]]:
     """The parts of some sentences, each with the sentence, and a bare time with what it limits."""
     parts: list[tuple[str, list[str]]] = []
     for sentence in sentences:
-        for toks in _clauses(normalise(sentence)):
+        for toks in _clauses(_plain(sentence, names)):
             if parts and _goes_on(toks) and _days_in(parts[-1][1]):
                 before, words = parts[-1]
                 whole = before if before == sentence else f"{before} {sentence}"
@@ -252,22 +346,19 @@ def _parts(sentences: Iterable[str]) -> list[tuple[str, list[str]]]:
 
 
 def _read(
-    sentences: Iterable[str],
+    sentences: Iterable[str], names: Sequence[str] = ()
 ) -> tuple[list[DayLimit], list[tuple[frozenset[str], frozenset[str]]]]:
     """The limits of what the owner wrote, and the days that they gave with none, each with the
     words of its part."""
-    parts = _parts(sentences)
     limits: list[DayLimit] = []
     free: list[tuple[frozenset[str], frozenset[str]]] = []
-    # with nothing but days and times («Te esperamos» says nothing else) it is a timetable
-    ours = all(
-        all(_about_hours(toks, True)[0]) or not (_says(toks) or _days_in(toks)) for _, toks in parts
-    )
-    for sentence, toks in parts:
+    ours = False
+    for sentence, toks in _parts(sentences, names):
         days, words = _days_in(toks), _says(toks)
         about, ours = _about_hours(toks, ours)
+        is_open = bool(set(toks) & (hours._OPEN_PLAINLY - {"atencion"}))
         mine = [
-            DayLimit(fact.days, sentence, words, time=fact, attends=is_ours)
+            DayLimit(fact.days, sentence, words, time=fact, attends=is_ours or is_open)
             for fact, is_ours in _hours_in(toks, about).items()
             if fact.days
         ]
@@ -302,23 +393,24 @@ def lost_limits(
     *,
     beside: Iterable[str] = (),
     hours_shown: str = "",
-    product_names: Iterable[str] = (),
+    names: Iterable[str] = (),
 ) -> list[LostLimit]:
     """The days of `text` that the owner's `sentences` limit and the image does not. `beside`: the
     image's other texts; `hours_shown`: the saved hours, when the image prints them. A day that the
-    owner also gave with no limit is of the sentence that shares more words with the text."""
-    names = list(product_names)
+    owner also gave with no limit is of the sentence that shares more words with the text. `names`:
+    of the brand, its products and its address, where a day is no day."""
+    names = _names_in(names)
     mentions = [
         (days, said, _says(toks))
-        for toks in _clauses(_mask(normalise(text), names))
+        for toks in _clauses(_plain(text, names))
         for _, days, said in _days_in(toks)
     ]
     if not mentions:
         return []
-    limits, free = _read(sentences)
+    limits, free = _read(sentences, names)
     if not limits:
         return []
-    shown = [toks for one in (text, *beside) for toks in _clauses(_mask(normalise(one), names))]
+    shown = [toks for one in (text, *beside) for toks in _clauses(_plain(one, names))]
     times = [fact for toks in shown for fact in _times(toks)]
     until = {day for toks in shown for day in _until_in(toks)}
     saved = claims_in(hours_shown, abbreviations=True).times if hours_shown else ()

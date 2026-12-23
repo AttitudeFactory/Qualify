@@ -799,11 +799,17 @@ def days_without_their_limit(
             owner,
             beside=[other for name, other in texts.items() if name != slot],
             hours_shown=(request.facts.value(InfoKind.HOURS) or "") if shown else "",
-            product_names=[p.name for p in request.products],
+            names=_names(request),
         )
         for slot, text in texts.items()
     }
     return {slot: lost for slot, lost in found.items() if lost}
+
+
+def _names(request: LayerRequest) -> list[str]:
+    """The names that may have a day in them, which is no day there: «Café Domingo»."""
+    address = request.facts.value(InfoKind.LOCATION) or ""
+    return [request.brand_name, address, *(product.name for product in request.products)]
 
 
 def _day_problem(lost: LostLimit) -> str:

@@ -9,8 +9,8 @@ import pytest
 
 from qualify_creative.layer_spec.day_limits import limits_are_told, lost_limits
 
-SPLIT = "De lunes a viernes de 8 a. m. a 12 m. y de 2 p. m. a 6 p. m."
-TWO = "Lunes a viernes de 9 a 6, sábados de 9 a 2"
+SPLIT = "Atendemos de lunes a viernes de 8 a. m. a 12 m. y de 2 p. m. a 6 p. m."
+TWO = "Atendemos de lunes a viernes de 9 a 6, sábados de 9 a 2"
 #: a line break as the callers join it (`sentences_in`)
 LINES = "Atendemos de martes a viernes · los sábados hasta las 2 p. m."
 
@@ -29,7 +29,12 @@ def _lost(owner: str, text: str, **more: Any) -> list[str]:
         ("Horario: Sábados · 9 a 2", "Los sábados", "sabados"),
         ("Los viernes hasta las dos de la tarde", "Los viernes", "viernes"),
         ("Los viernes hasta el mediodía", "Los viernes", "viernes"),
-        ("Sábados 9:00-14:00", "Sábados", "sabados"),
+        ("Abierto sábados 9:00-14:00", "Sábados", "sabados"),
+        ("Los sábados atendemos de 9 a 2", "Ven el sábado", "sabado"),
+        ("Estamos abiertos todos los días de 8 a 5", "Todos los días", "todos los dias"),
+        ("Horario de atención: lunes a viernes de 8 a 5", "De lunes a viernes", "lunes a viernes"),
+        ("Atendemos los sábados de 9 a 2 en la sede norte", "Ven el sábado", "sabado"),
+        ("Atendemos de lunes a sábado de 9 a 6, cerrado los domingos", "Los lunes", "lunes"),
         ("Cerramos los sábados a las 2 p. m.", "Ven el sábado", "sabado"),
         ("Entregas los sábados hasta las 12 m.", "Entregas los sábados", "sabados"),
         ("Atendemos de martes a viernes · los sábados de 9 a 2", "Ven el sábado", "sabado"),
@@ -103,6 +108,16 @@ def test_a_day_without_what_limits_it(owner: str, text: str, said: str) -> None:
         ("Abrimos los martes, tango en vivo el viernes a las 8 p. m.", "Tango el viernes"),
         ("Atendemos de 9 a 6. Concierto el sábado a las 8 p. m.", "Concierto este sábado"),
         ("Entregas los sábados de 9 a. m. a 12 m.", "Entregas los sábados"),
+        # something else between the word that opens the hours and the day, or none of those words
+        ("Abrimos nuestra nueva sede el sábado a las 10", "Nueva sede este sábado"),
+        ("Abrimos el sábado a las 10 nuestra nueva sede", "Nueva sede este sábado"),
+        ("Atención: este sábado sorteo a las 5", "Sorteo este sábado"),
+        ("Atención los sábados de 9 a 2", "Atención los sábados"),
+        ("Abrimos inscripciones el lunes a las 8 a. m.", "Inscripciones el lunes"),
+        ("Este sábado sorteo, abrimos a las 5", "Sorteo este sábado"),
+        ("Concurso abierto el viernes de 9 a 5", "Concurso el viernes"),
+        ("Atendemos de 9 a 6 y el sábado hay rifa a las 10", "Rifa el sábado"),
+        ("Sábados 9:00-14:00", "Sábados"),
     ],
 )
 def test_what_leaves_nothing_out(owner: str, text: str) -> None:
@@ -133,9 +148,28 @@ def test_a_day_that_they_gave_twice_is_of_the_sentence_that_the_text_is_about() 
     assert lost.sentence == owner[1] and not lost.dated
 
 
-def test_a_product_s_name_is_no_day() -> None:
-    owner = "Combo Domingo hasta las 3 p. m."
-    assert _lost(owner, "Prueba el Combo Domingo", product_names=["Combo Domingo"]) == []
+@pytest.mark.parametrize(
+    ("owner", "text", "names"),
+    [
+        ("Combo Domingo hasta las 3 p. m.", "Prueba el Combo Domingo", ["Combo Domingo"]),
+        ("Combo Domingo: atendemos los lunes hasta las 3", "Combo Domingo", ["Combo Domingo"]),
+        ("Domingo atiende hasta las 3 p. m.", "En Domingo te esperamos", ["Domingo"]),
+        ("Rosa Viernes, abierto hasta las 9", "rosa viernes te espera", ["Rosa Viernes"]),
+        ("Pide en Alto Domingo hasta las 9", "En alto domingo", ["Calle 5, Alto Domingo Norte"]),
+        # with no name to go by: a word that makes one, or both with a capital
+        ("Café Domingo abre hasta las 8 p. m.", "Te espera el café domingo", []),
+        ("Domicilios en Santo Domingo hasta las 9 p. m.", "En Santo Domingo", []),
+        ("Rincón Domingo, abierto hasta las 9", "Rincón Domingo", []),
+    ],
+)
+def test_a_day_in_a_name_is_no_day(owner: str, text: str, names: list[str]) -> None:
+    assert _lost(owner, text, names=names) == []
+
+
+def test_the_other_days_beside_a_name_count() -> None:
+    owner = "Café Domingo: atendemos los domingos hasta las 2 p. m."
+    assert _lost(owner, "Café Domingo te espera el domingo", names=["Café Domingo"]) == ["domingo"]
+    assert _lost("ATENDEMOS LOS SÁBADOS HASTA LAS 2 P. M.", "VEN EL SÁBADO") == ["sabado"]
 
 
 def test_a_very_long_number_is_no_date() -> None:

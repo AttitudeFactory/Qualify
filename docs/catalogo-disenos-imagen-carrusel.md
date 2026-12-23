@@ -199,10 +199,14 @@ medición la vean. Un `plate` con tipografía de títulos manuscrita que no cabe
 - **Un día no va sin su hora ni su fecha límite** (`layer_spec/day_limits.py`, m-25397970). Si el dueño
   escribió «los sábados hasta las 2 p. m.», la imagen no dice «los sábados» a secas. Es una revisión del
   código; las instrucciones al modelo no cambian.
-  - **Cuándo se aplica:** solo si callar el límite hace creer algo falso. Son dos casos: la frase dice
-    cuándo atiende el negocio («atendemos», «abrimos», «cerramos», «horario», o un horario sin nada más) y
-    trae una hora; o la frase, de lo que sea, trae un «hasta» con una hora o un día. El límite vale para
-    todos los días de esa frase o renglón.
+  - **Cuándo se aplica:** solo si callar el límite hace creer algo falso. Son dos casos. Uno: «atendemos»,
+    «abrimos», «abierto», «horario» o «cerramos» va unido al día y a su hora, sin más que palabras cortas
+    («de», «los», «hasta»). Con otra cosa en medio no es un horario («Abrimos nuestra nueva sede el sábado
+    a las 10»), y un horario sin ninguna de esas palabras tampoco cuenta. Dos: la frase, de lo que sea,
+    trae un «hasta» con una hora o un día. En la duda no se aplica: un caso que se escapa sale como antes;
+    uno de más daña una imagen buena.
+  - **Un día dentro de un nombre no es un día:** el de la marca, un producto o la dirección, y el que va
+    tras una palabra que lo vuelve nombre («Café Domingo», «Santo Domingo»).
   - **Cuándo está dicha:** el último día, en cualquier texto de la imagen. La hora, solo si la imagen
     lleva el bloque de horario guardado y dice lo mismo, porque el modelo no escribe horas.
   - **Si falta:** se usa la misma corrección de siempre, que solo puede mejorar. Si no pasa todo lo que
