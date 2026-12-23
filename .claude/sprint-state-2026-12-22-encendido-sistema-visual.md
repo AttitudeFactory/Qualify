@@ -654,3 +654,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **17:20 · m-25397746: UX SÍ**, con una mejora que se aplica antes del PR (`a1a3346b263d1070c`): el aviso de los stickers se mantiene al reabrir el panel, para que no se pidan dos veces.
 
 **17:23 · m-25397746 `447a8e6df`**: el aviso de los stickers se mantiene al reabrir el panel; confirmación de código en `a85517667c72fb9d1` (que no se pida ni cobre dos veces). El navegador debe usar esta versión.
+
+**17:27 · PR 1092 abierto** (m-25397746, `447a8e6d`): código SÍ, UX SÍ; falta CI y navegador (tercero en la cola). «Preparar» stickers es gratis; el que cobra es «Crear dibujo», y puede pedirse dos veces: ticket nuevo m-25398003 (P1, ya estaba en producción, no comprobado contra base de datos).
