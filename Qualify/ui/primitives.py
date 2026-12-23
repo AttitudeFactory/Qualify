@@ -470,7 +470,7 @@ def retry_callout(
 def empty_state(
     icon: str,
     title: str,
-    description: str,
+    description: str | rx.Var[str] | rx.Component,
     action: rx.Component | None = None,
     *,
     compact: bool = False,

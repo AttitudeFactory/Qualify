@@ -298,20 +298,33 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   its own letters does not) and `ornaments` = the ones drawn, with what they touch: the gate
   refuses any of both. The limits live in `recipe_library.vN.json` (`layout`)
   and Python judges. `scripts/brand-still-layout.mjs` draws every layout of the library in the
-  built image (CI) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
+  built image (CI; `scripts/brand-still-layout.mjs URL 3/20` draws one part) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
   stamp in the widest faces, prices of 6 to 16 characters and long hours in every banner shape, tall,
-  wide and square cut-outs in every frame, a ribbon of one phrase, and accents, tails and an outline in every face, then breaks some on purpose.
+  wide and square cut-outs in every frame, 9:16, 4:5 and 16:9 photos in every frame, a ribbon of one phrase, and accents, tails and an outline in every face, then breaks some on purpose.
 - **A cut-out product is seen whole** under `legibility.contain_cutout`: the template places it by its
   own silhouette, as large as it can be inside the window, on the canvas and clear of the seal
-  (`src/templates/brand_still/window.ts`). A framed one shows the ground of the piece behind it. A
-  photo that is not a cut-out keeps filling its window. And a `ticker` repeats its phrases until they
+  (`src/templates/brand_still/window.ts`). A framed one shows the ground of the piece behind it.
+  Under `legibility.whole_photo` (library v3) a photo that is NOT a cut-out is whole too: its frame
+  takes the shape of the photo, inside its box and the canvas, whatever the style's (a disc or a
+  blob stays behind it as a plate); without it, the photo keeps filling its window and is cut. And a `ticker` repeats its phrases until they
   cross the canvas. A style without `legibility` draws both as before.
+- **What a title, a price and a lone product take** (library v3; each rule is off without its field):
+  `legibility.title_lines` lets a long title take up to four lines before it shrinks and
+  `min_title_px` is its floor: 44 px as drawn, 52 before its stack shrinks; the gate refuses less.
+  With three lines or more only the last one is the «second» of `components.headline`.
+  `clean_title_shadow` makes the shadow of a title follow its size and leaves letters as dark as
+  their shadow without one. A price item's `grow_to` is the size of a short amount: the stack gives
+  it back, down to `size`, until amount and texts fit with air. Where the stack would
+  still overflow, a price `circle` is drawn as a `badge` before a title shrinks. `no_price_box`,
+  `no_text_box` and `alone_box` replace the box of a block when the piece has no price, no `body` text or neither, so
+  that the photo takes the room.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
   `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,
   tag, opening hours, note and handle with the letters of the style's faces (`font_widths.v1.json`, written from
   the bundled files by `packages/creative/scripts/build_font_widths.py`; a brand's own font is not
-  measured). It says nothing of `body` texts either (the description, which a model writes, and the
+  measured). With `min_title_px` it also adds up the height of the title's stack: a name that would
+  need a smaller title is refused there, unpaid. It says nothing of `body` texts either (the description, which a model writes, and the
   address of an hours recipe): those only the render gate judges. `fitting_recipes` says which recipes of the library take the content and, for the
   others, how many characters they do take. **Who has to call it BEFORE paying for anything:**
   m-25042550 (Claude picks the recipe and fills it), m-25042555 (Claude proposes styles, each with
