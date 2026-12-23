@@ -49,7 +49,14 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from qualify_creative.layer_spec.text_rules import WRITTEN, claims_in, price_problem, tokens
+from qualify_creative.layer_spec.text_rules import (
+    NEGATIONS,
+    WRITTEN,
+    claims_in,
+    normalise,
+    price_problem,
+    tokens,
+)
 
 from qualify_api.creative.image_pipeline.style_check import (
     promises,
@@ -111,12 +118,46 @@ def _at(there: Sequence[str], said: Sequence[str]) -> bool:
     return any(list(there[i : i + len(said)]) == list(said) for i in range(len(there)))
 
 
+#: a figure is one word with what joins its numbers («10:30», «2x1», «1/2», «22.000») and with
+#: the signs on it («$22.000», «50 %», «+18»); no other symbol is a word
+_PRINTED = re.compile(
+    r"(?:[$€+]\s*|(?<!\S)-)?"
+    r"\d+(?:(?:[.,:/\u2044\u2013-]|\s?[x\u00d7]\s?)\d+)*"
+    r"(?:\s*(?:[%°]|[$€](?!\s*\d)))?"
+    r"|[^\W\d_]+"
+)
+#: what parts a sentence: a «no» before it is of another one
+_STOP = re.compile(r"[.,;:!?¡¿…](?!\d)")
+
+
+def _printed(text: str) -> list[str]:
+    """The words and figures of a text, a currency sign always before its figure."""
+    found = _PRINTED.findall(normalise(text.replace("|", " ")))
+    words = ("".join(word.split()).replace("\u00d7", "x") for word in found)
+    return [w[-1] + w[:-1] if w[-1] in "$€" else w for w in words]
+
+
+def _prints(there: str, said: str) -> bool:
+    """A currency sign may be added to an amount that had none; nothing else changes."""
+    return there == said or (said[:1].isdigit() and there in (f"${said}", f"€{said}"))
+
+
 def says_whole(sentence: str, texts: Iterable[str]) -> bool:
     """Whether one of `texts` has the words of a sentence, together and in order, whatever their
-    capitals, accents, punctuation and line breaks: what counts as printed. The exam of the layer
-    counts the same (`is_whole`)."""
-    said = _words(sentence)
-    return any(_at(_words(text), said) for text in texts)
+    capitals, accents, punctuation and line breaks, with each figure and its signs whole, and
+    does not deny it: «No abrimos hoy» does not say «Abrimos hoy». The exam of the layer counts
+    the same (`is_whole`)."""
+    said = _printed(sentence)
+    for text in texts:
+        there = _printed(text)
+        plain = normalise(text.replace("|", " "))
+        starts = [0, *(len(_printed(plain[: stop.end()])) for stop in _STOP.finditer(plain))]
+        for at in range(len(there) - len(said) + 1):
+            if all(map(_prints, there[at : at + len(said)], said)):
+                before = there[max(start for start in starts if start <= at) : at]
+                if not (NEGATIONS - {"sin"}).intersection(before) and before[-1:] != ["sin"]:
+                    return True
+    return False
 
 
 def _same(text: str) -> str:

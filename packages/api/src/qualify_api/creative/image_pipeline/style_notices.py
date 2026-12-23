@@ -211,6 +211,31 @@ def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
     )
 
 
+#: What the notices of a styled piece tell the owner to do, and what goes before it on a screen
+#: that does not have that button yet.
+_ON_THE_REVIEW = (
+    ("para tus clientes, agrég", "para tus clientes, toca «{}» y agrég"),
+    ("o pedir otra versión", "o tocar «{}» y pedir otra versión"),
+    (", y pide otra versión", ", toca «{}» y pide otra versión"),
+    (" y pide otra versión", ", toca «{}» y pide otra versión"),
+    ("o volver a la versión anterior", "o tocar «{}» y volver a la versión anterior"),
+)
+
+
+def before_the_review(notice: str, button: str) -> str:
+    """A notice as «Crear» shows it, where only `button` leads to the screen that has what it
+    names."""
+    if notice.startswith("En este diseño no caben"):  # several: the owner adds them
+        notice = notice.replace(
+            "Si es para tus clientes, agrégalo", "Si son para tus clientes, agrégalas"
+        )
+    for said, then in _ON_THE_REVIEW:
+        head, found, tail = notice.rpartition(said)  # the last: what the owner typed is quoted
+        if found:
+            return head + then.format(button) + tail
+    return notice
+
+
 def styled(media: Iterable[Any]) -> bool:
     """Every image has the brand's style: its letter and colours are the style's, not the kit's,
     so the kit's warnings about them say nothing true of this piece."""
@@ -252,6 +277,7 @@ __all__ = [
     "NAME_REASONS",
     "STYLE_CAUSE",
     "STYLE_FALLBACK_PARAM",
+    "before_the_review",
     "caption_texts",
     "fallback_text",
     "kept_cause",

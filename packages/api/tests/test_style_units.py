@@ -750,6 +750,25 @@ def test_the_rounds_ask_the_checker_what_the_unseen_test_measured() -> None:
     assert "frases_del_dueno" not in sent and "- escena:" in style_check.SYSTEM
 
 
+#: A sentence and what it becomes: each changes a figure, its sign, or denies it.
+CHANGED = [
+    ("Vale 22.000", "Vale 30.000"),
+    ("Vale $22.000", "Vale $30.000"),
+    ("Lleva 2x1", "Lleva 3x1"),
+    ("Hoy 50% menos", "Hoy 30% menos"),
+    ("Vale US$4,50", "Vale US$4,80"),
+    ("Abre a las 10:30", "Abre a las 10:45"),
+    ("Lleva 1/2 kilo", "Lleva 1/4 kilo"),
+    ("Lleva 1/2 kilo", "Lleva 1-2 kilo"),
+    ("Abre a las 10", "Abre a las 10:30"),
+    ("Lleva 2", "Lleva 2x1"),
+    ("Abrimos hoy", "No abrimos hoy"),
+    ("No abrimos hoy", "Abrimos hoy"),
+    ("Abrimos hoy", "Ya nunca más abrimos hoy"),
+    ("Hoy 50% menos", "Hoy $50 menos"),
+    ("Vale US$4,50", "Vale US 4,50"),
+    ("Vale $22.000", "Vale 22.000"),
+]
 #: The same examples for what counts as printed here and in the exam of the layer (`is_whole`).
 WHOLE = [
     ("Torta de queso para el desayuno", ["Torta de queso|hoy", "Un rico desayuno"], False),
@@ -758,6 +777,15 @@ WHOLE = [
     ("Los martes hay 2x1", ["hay 2x1 los martes"], False),
     ("Hecho con madera", ["Hecho con maderas"], False),
     ("Abrimos hoy", ["Abrimos", "hoy"], False),
+    *((said, [changed], False) for said, changed in CHANGED),
+    *((said, [f"Hola. {said.upper()}!"], True) for said, _ in CHANGED),
+    ("Vale 22.000", ["Vale $22.000"], True),
+    ("Vale $22.000", ["Vale $ 22.000"], True),
+    ("Hoy 50% menos", ["Hoy 50 % menos"], True),
+    ("Abrimos hoy", ["¿Te lo pierdes? No. Abrimos hoy"], True),
+    ("Abrimos hoy", ["No abrimos hoy", "Abrimos | hoy"], True),
+    ("Abre a las 10", ["Abre a las 10. Cierra a las 6"], True),
+    ("Lleva 2x1", ["Lleva 2 x 1"], True),
 ]
 
 

@@ -318,3 +318,62 @@ def test_the_planner_drops_it_once_said_or_published() -> None:
     assert _style_note(draft, images)
     assert _style_note(draft, images, said) == ""
     assert _style_note(draft, images, published=True) == ""
+
+
+CREATE = "Revisar y aprobar"
+
+
+@pytest.mark.parametrize(
+    ("entries", "end"),
+    [
+        (
+            [("Solo adultos.", True)],
+            "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo con «Cambiar el texto "
+            "de la imagen».",
+        ),
+        (
+            [("Solo adultos.", True), ("Abrimos hoy.", True)],
+            "Si son para tus clientes, toca «Revisar y aprobar» y agrégalas con «Cambiar el texto "
+            "de la imagen».",
+        ),
+        (
+            [("Solo adultos.", False)],
+            "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo al texto de la "
+            "publicación con «Editar texto».",
+        ),
+        (
+            [("Solo adultos.", False), ("Abrimos hoy.", True)],
+            "Si son para tus clientes, toca «Revisar y aprobar» y agrégalas al texto de la "
+            "publicación con «Editar texto».",
+        ),
+    ],
+)
+def test_on_crear_the_note_leads_to_the_review_first(entries: Any, end: str) -> None:
+    note = _detail(_left(*entries)).note
+    said = notices.before_the_review(note, CREATE)
+    assert said.endswith(end) and said.split(" Si ")[0] == note.split(" Si ")[0]
+
+
+@pytest.mark.parametrize(
+    ("text", "end"),
+    [
+        (
+            notices.AGAIN_TEXT,
+            "Puedes usarla así o tocar «Revisar y aprobar» y pedir otra versión para intentarlo "
+            "de nuevo.",
+        ),
+        (notices.LOGO_GONE_TEXT, "en «Tu marca», toca «Revisar y aprobar» y pide otra versión."),
+        (notices.CUTOUT_GONE_TEXT, "usarla», toca «Revisar y aprobar» y pide otra versión."),
+        (
+            notices.SWITCHED_OFF_TEXT,
+            "o tocar «Revisar y aprobar» y volver a la versión anterior.",
+        ),
+    ],
+)
+def test_on_crear_no_notice_names_a_button_that_is_not_there(text: str, end: str) -> None:
+    assert notices.before_the_review(text, CREATE).endswith(end)
+
+
+def test_on_crear_the_other_notices_are_as_they_are() -> None:
+    for text in (notices.NO_DESIGN_TEXT, notices.WARNING_LEFT_OUT_TEXT, ""):
+        assert notices.before_the_review(text, CREATE) == text

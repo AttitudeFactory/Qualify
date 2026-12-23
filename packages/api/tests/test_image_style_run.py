@@ -1023,10 +1023,14 @@ def test_a_retry_keeps_what_was_left_out_and_pays_nothing_again(monkeypatch) -> 
 
 
 def test_a_new_version_says_what_its_own_image_left_out(monkeypatch) -> None:
-    scene, rows = _order_scene(monkeypatch), JsonCheckpoints()
-    scene.in_queue(rows)
+    scene = _order_scene(monkeypatch)
+    title = {"linea_1": "La madera", "linea_2": "dura años"}
+    piece = {"receta": "idea_photo", "idea__kicker": "Para tu casa", "idea__text": ""}
+    scene.claude.client.responses[1] = _response(piece | {"idea__title": title})
+    first = scene.in_queue(JsonCheckpoints())
     again = scene.in_queue(JsonCheckpoints(), revision=2)
-    assert _left(again) == ORDER_LEFT
+    assert _left(first) == ORDER_LEFT
+    assert _left(again) == ORDER_LEFT[1:]  # its title says the sentence whole
     assert len(scene.claude.client.requests) == 2
 
 
