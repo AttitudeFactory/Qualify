@@ -63,14 +63,15 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
     names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
-    assert len(texts) == 9
+    assert len(texts) == 10
     assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)
     for text in texts + names:
         assert text.startswith(
             ("Esta publicación salió sin el estilo de tu marca: ", "Esta versión salió sin el ")
         )
-        steps = 2 if text == notices.NOTHING_TO_TELL_TEXT else 1
-        assert text.count(". ") == steps and text.endswith(".") and len(text) < 230
+        two = (notices.NOTHING_TO_TELL_TEXT, notices.NAME_AND_WARNING_TEXT)
+        steps = 2 if text in two else 1
+        assert text.count(". ") == steps and text.endswith(".") and len(text) < 250
 
 
 def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
@@ -128,6 +129,57 @@ def test_a_piece_that_stays_says_what_to_do(code: str, detail: str, step: str) -
     cause = notices.kept_cause(code, detail)
     assert cause.startswith(f"brand_style:{code}")
     assert notices.kept_step(cause) == step
+
+
+@pytest.mark.parametrize(
+    ("code", "detail", "reason"),
+    [
+        (
+            "warning_left_out",
+            "",
+            "tu advertencia no cabe completa en ese diseño y no quisimos cortarla",
+        ),
+        (
+            "nothing_to_tell",
+            "",
+            "no encontramos en lo que escribiste nada para contarles a tus clientes",
+        ),
+        (
+            "name_and_warning",
+            "",
+            "el nombre del producto habla de lo mismo que su advertencia y no caben juntos en "
+            "ese diseño",
+        ),
+        ("file_missing", "the brand's logo: ObjectNotFound", "no encontramos tu logo"),
+        (
+            "file_missing",
+            "the product's cutout: FileNotFoundError",
+            "no encontramos la foto sin fondo de tu producto",
+        ),
+        (
+            "file_missing",
+            "a photo of the style: ObjectNotFound",
+            "falta una de las fotos de ese estilo",
+        ),
+        # it may well work next time: the passing failure's sentence
+        ("file_missing", "the brand's logo: ReadTimeout", ""),
+        ("render_failed", "x", ""),
+    ],
+)
+def test_why_a_piece_stayed(code: str, detail: str, reason: str) -> None:
+    assert notices.kept_reason(code, detail) == reason
+
+
+def test_a_name_and_its_warning_have_their_own_words() -> None:
+    code = style_run.NAME_AND_WARNING
+    assert notices.fallback_text(_params(code)) == (
+        "Esta publicación salió sin el estilo de tu marca: el nombre del producto habla de lo "
+        "mismo que su advertencia y no caben juntos en ese diseño. Revísala antes de usarla. En "
+        "Galería puedes acortar la advertencia o cambiar el nombre, y crear otra."
+    )
+    assert notices.kept_step(notices.kept_cause(code, "x")) == (
+        "En Galería acorta la advertencia o cambia el nombre, y pide otra versión."
+    )
 
 
 @pytest.mark.parametrize("cause", ["render_error", ""])

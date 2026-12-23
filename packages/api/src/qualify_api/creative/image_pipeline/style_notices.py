@@ -65,6 +65,13 @@ NOTHING_TO_TELL_TEXT = (
     f"{_WITHOUT}: no encontramos en lo que escribiste nada para contarles a tus clientes. Revísala "
     "antes de usarla. La próxima vez escribe una idea, un consejo o una novedad para ellos."
 )
+_NAME_AND_WARNING = (
+    "el nombre del producto habla de lo mismo que su advertencia y no caben juntos en ese diseño"
+)
+NAME_AND_WARNING_TEXT = (
+    f"{_WITHOUT}: {_NAME_AND_WARNING}. Revísala antes de usarla. En Galería puedes acortar la "
+    "advertencia o cambiar el nombre, y crear otra."
+)
 PHOTO_GONE_TEXT = f"{_WITHOUT}: falta una de las fotos de ese estilo. Puedes usarla así."
 #: The version before had the style and this one does not: the switch is off.
 SWITCHED_OFF_TEXT = (
@@ -80,10 +87,26 @@ KEPT_CUTOUT_STEP = (
     "En Galería toca «Ver foto sin fondo», luego «Dejar de usarla», y pide otra versión."
 )
 KEPT_PHOTO_STEP = "Puedes seguir con ella."
+KEPT_NAME_AND_WARNING_STEP = (
+    "En Galería acorta la advertencia o cambia el nombre, y pide otra versión."
+)
 
 _LOGO, _CUTOUT, _PHOTO = "logo", "cutout", "photo"
 _GONE_TEXTS = {_LOGO: LOGO_GONE_TEXT, _CUTOUT: CUTOUT_GONE_TEXT, _PHOTO: PHOTO_GONE_TEXT}
 _GONE_STEPS = {_LOGO: KEPT_LOGO_STEP, _CUTOUT: KEPT_CUTOUT_STEP, _PHOTO: KEPT_PHOTO_STEP}
+
+#: Why their styled piece stayed, after «No salió la versión nueva:», when trying again would
+#: end the same.
+_KEPT_REASONS = {
+    "warning_left_out": "tu advertencia no cabe completa en ese diseño y no quisimos cortarla",
+    "nothing_to_tell": "no encontramos en lo que escribiste nada para contarles a tus clientes",
+    "name_and_warning": _NAME_AND_WARNING,
+}
+_GONE_REASONS = {
+    _LOGO: "no encontramos tu logo",
+    _CUTOUT: "no encontramos la foto sin fondo de tu producto",
+    _PHOTO: "falta una de las fotos de ese estilo",
+}
 
 
 def _gone_file(detail: str) -> str:
@@ -111,6 +134,7 @@ def fallback_text(params: Mapping[str, Any] | None) -> str:
         "switched_off": SWITCHED_OFF_TEXT,
         "warning_left_out": WARNING_LEFT_OUT_TEXT,
         "nothing_to_tell": NOTHING_TO_TELL_TEXT,
+        "name_and_warning": NAME_AND_WARNING_TEXT,
     }.get(code, AGAIN_TEXT)
 
 
@@ -135,6 +159,13 @@ def kept_cause(code: str, detail: str) -> str:
     return f"{STYLE_CAUSE}{code}:{gone}" if gone else STYLE_CAUSE + code
 
 
+def kept_reason(code: str, detail: str) -> str:
+    """Why the new version could not use the style, "" when it may well work next time."""
+    if code == "file_missing":
+        return _GONE_REASONS.get(_gone_file(detail), "")
+    return _KEPT_REASONS.get(code, "")
+
+
 def kept_step(cause: str) -> str:
     """What the owner can do when their styled piece stayed, by the cause kept with the version
     that did not come out; "" for any other cause."""
@@ -144,6 +175,8 @@ def kept_step(cause: str) -> str:
     # the same words would end the same: trying again is not offered
     if code in ("warning_left_out", "nothing_to_tell"):
         return KEPT_PHOTO_STEP
+    if code == "name_and_warning":
+        return KEPT_NAME_AND_WARNING_STEP
     if code in ("no_recipe", "does_not_fit", *NAME_REASONS):
         return KEPT_NO_DESIGN_STEP
     return _GONE_STEPS.get(gone, KEPT_AGAIN_STEP)
@@ -155,6 +188,7 @@ __all__ = [
     "STYLE_FALLBACK_PARAM",
     "fallback_text",
     "kept_cause",
+    "kept_reason",
     "kept_step",
     "style_notice",
     "styled",

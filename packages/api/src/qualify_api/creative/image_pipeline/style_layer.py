@@ -201,6 +201,8 @@ NAME_TOO_LONG = "the product's whole name does not fit in the title"
 NAME_REFUSED = "the product's name cannot be printed"
 #: Why an idea is told by today's design when no recipe of the style takes the owner's warning.
 WARNING_LEFT_OUT = "no recipe takes the owner's warning whole"
+#: …and when it is the product's own, which its name denies or repeats
+NAME_WARNED = "the product's name uses words of its warning, which cannot go on the piece"
 
 #: The fact a recipe exists to show: without it the recipe says nothing.
 _ESSENTIAL = {
@@ -1337,7 +1339,7 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
     ):
         whole = rules.reading.copy_of(which)
         if whole is None or not _room(offer, whole, rules):
-            return "the product's name uses words of its warning, which cannot go on the piece"
+            return NAME_WARNED
     return rules.reading.refusal(needs=offer.recipe not in _ESSENTIAL)
 
 

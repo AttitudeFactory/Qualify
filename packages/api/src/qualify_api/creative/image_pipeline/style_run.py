@@ -112,6 +112,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     STYLE_FALLBACK_PARAM,
     STYLE_PHOTO_FILE,
     kept_cause,
+    kept_reason,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK
 from qualify_api.creative.image_pipeline.style_units import NOTHING
@@ -150,6 +151,7 @@ STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot
 TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
 WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
 NOTHING_TO_TELL = "nothing_to_tell"  # nothing they typed is for a customer to read
+NAME_AND_WARNING = "name_and_warning"  # the product's name and its warning do not fit together
 DRAWING_REFUSED = "drawing_refused"  # drawn, but not good enough to show
 RENDER_FAILED = "render_failed"  # the drawing itself failed
 FAILED = "failed"  # anything else
@@ -165,7 +167,11 @@ _SYMBOL_PROBLEMS = ("symbols, links or accounts are not allowed", "hashtag", "em
 _SITE = re.compile(rf"https?:|www\.|{_LINK.pattern}", re.IGNORECASE)
 
 #: Why the writer left the piece to today's look, when it is not «this time»: its code.
-_LEFT_FOR_GOOD = {style_layer.WARNING_LEFT_OUT: WARNING_LEFT_OUT, NOTHING: NOTHING_TO_TELL}
+_LEFT_FOR_GOOD = {
+    style_layer.WARNING_LEFT_OUT: WARNING_LEFT_OUT,
+    style_layer.NAME_WARNED: NAME_AND_WARNING,
+    NOTHING: NOTHING_TO_TELL,
+}
 
 #: The piece's media in a request, before their bytes are known.
 _PHOTO, _CUTOUT, _LOGO = "photo", "cutout", "logo"
@@ -438,7 +444,7 @@ def _kept(
     said = {NO_RECIPE: NO_DESIGN_TEXT, DOES_NOT_FIT: NO_DESIGN_TEXT, **NAME_REASONS}
     raise _MediaFailed(
         FailureReason.RENDER_ERROR.value,
-        said.get(fallback.code, STYLE_FAILED_TEXT),
+        said.get(fallback.code) or kept_reason(fallback.code, fallback.detail) or STYLE_FAILED_TEXT,
         raw=f"brand style {fallback.code}: {fallback.detail}",
         cause=kept_cause(fallback.code, fallback.detail),
     )
