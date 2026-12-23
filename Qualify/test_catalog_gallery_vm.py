@@ -19,12 +19,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import pytest
 from qualify_api.catalog.business_media import (
     GALLERY_FULL_TEXT,
     PHOTO_TOO_HEAVY_TEXT,
+    STYLE_MEDIA_TITLE,
     VIDEO_TOO_HEAVY_TEXT,
     VIDEOS_WAITING_TEXT,
 )
@@ -57,6 +61,7 @@ from .catalog_gallery_vm import (
     rejection_text,
     remove_title,
     retry_spans,
+    style_group_title,
     trimmed_job_ids,
     upload_text,
     videos_waiting,
@@ -555,3 +560,44 @@ def test_a_tag_over_a_limit_keeps_the_list_and_says_why() -> None:
 def test_counters_count_letters_and_tags() -> None:
     assert counter("Fachada", 120) == "7/120"
     assert counter(["a", "b"], 20) == "2/20"
+
+
+def test_the_style_images_are_split_from_the_photos(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25389266: 3 photos and 6 style images; only photos; only style images."""
+    from . import catalog_gallery_provider as provider
+
+    photos = [_Media(UUID(int=n), "image", f"gallery/x/{n}/photo.jpg") for n in range(1, 4)]
+    styles = [
+        _Media(UUID(int=n), "image", f"gallery/x/{n}/photo.jpg", title=STYLE_MEDIA_TITLE)
+        for n in range(4, 10)
+    ]
+    media: list[_Media] = []
+    service = SimpleNamespace(
+        list_business_media=lambda **_: tuple(media),
+        list_gallery_jobs=lambda **_: (),
+        list_cut_jobs=lambda **_: (),
+    )
+    monkeypatch.setattr(provider, "_service", lambda: service)
+    monkeypatch.setattr(provider, "tenant_timezone", lambda _: "UTC")
+    monkeypatch.setattr(provider, "issue_view_path", lambda _t, key, _k: f"/r2media/{key}")
+
+    for given, shown, apart in ((photos + styles, 3, 6), (photos, 3, 0), (styles, 0, 6)):
+        media[:] = given
+        snapshot = provider.load_gallery(UUID(int=1), UUID(int=2))
+        assert (len(snapshot.items), len(snapshot.style_items)) == (shown, apart)
+    assert snapshot.style_items[1].label == "Imagen 2 de 6 del estilo de tu marca"
+    assert style_group_title(6) == "Imágenes del estilo de tu marca (6)"
+    assert style_group_title(1) == "Imagen del estilo de tu marca"
+
+
+def test_the_style_group_only_shows_and_leads_to_tu_marca() -> None:
+    """m-25389266: no remove, edit or choose in the group."""
+    from .catalog_gallery_page import style_images_group
+
+    def triggers(component: Any) -> set[str]:
+        return set(component.event_triggers).union(*(triggers(c) for c in component.children))
+
+    group = style_images_group()
+    assert not triggers(group) & {"on_click", "on_key_down", "on_change"}
+    drawn = str(group)
+    assert "Ir a Tu marca" in drawn and "/brand/kit" in drawn

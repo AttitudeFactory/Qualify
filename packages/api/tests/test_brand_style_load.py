@@ -205,7 +205,7 @@ def test_only_a_ported_origin_is_exempt_from_contrast() -> None:
 def test_the_render_draws_the_image_the_gallery_would_store(
     tmp_path: Path, offline: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(brand_style_load, "_check_gallery_room", lambda *_: None)
+    monkeypatch.setattr(brand_style_load, "_new_images", lambda *_: 1)
     render = FakeRender()
     original = png()
     folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": original})
@@ -300,7 +300,7 @@ def test_the_dry_run_says_what_would_happen_and_how_to_apply(
     tmp_path: Path, offline: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(brand_style_load, "_brand_facts", lambda *_: ("La Tía's", CONTEXT))
-    monkeypatch.setattr(brand_style_load, "_check_gallery_room", lambda *_: 2)
+    monkeypatch.setattr(brand_style_load, "_new_images", lambda *_: 2)
     folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": png()})
     result = brand_style_load.load_style(
         tenant_id=uuid4(),

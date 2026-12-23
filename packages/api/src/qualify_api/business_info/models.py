@@ -1,4 +1,4 @@
-"""ORM models of the business data (migration 0207). DDL/RLS/grants are Alembic's job."""
+"""ORM models of the business data (migrations 0207 and 0214). DDL/RLS/grants are Alembic's job."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ class BrandBusinessInfo(Base):
     tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
     address: Mapped[str | None] = mapped_column(Text)
     address_reference: Mapped[str | None] = mapped_column(Text)
+    website: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()")
     )

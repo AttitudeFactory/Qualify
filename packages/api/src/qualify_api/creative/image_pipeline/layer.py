@@ -194,6 +194,7 @@ class BusinessFacts:
     payment: str | None = None
     products: str | None = None
     contact: str | None = None
+    website: str | None = None  # no info kind offers it yet (m-25396352)
 
     def value(self, kind: InfoKind) -> str | None:
         text = getattr(self, kind.value)

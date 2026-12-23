@@ -60,8 +60,8 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from qualify_api.catalog.business_media import (
-    MAX_BUSINESS_MEDIA,
     MAX_PHOTO_BYTES,
+    STYLE_MEDIA_TITLE,
     BusinessMediaService,
     normalize_gallery_photo,
 )
@@ -74,7 +74,7 @@ from qualify_api.tenancy.models import Brand, Tenant
 
 PIPELINE_VERSION = "brand-style-load-1"
 #: What the owner reads on the Galería photos a load adds.
-MEDIA_TITLE = "Imagen del estilo de tu marca"
+MEDIA_TITLE = STYLE_MEDIA_TITLE
 #: Shared by production and every developer's `.env`; a lock keeps its files for 90 days.
 PRODUCTION_BUCKET = "qualify-artifacts"
 _LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}
@@ -219,10 +219,8 @@ def _as_stored(asset: Asset) -> Asset:
     return Asset(asset.filename, data, "image/jpeg")
 
 
-def _check_gallery_room(
-    service: BusinessMediaService, tenant_id: UUID, brand_id: UUID, images: list[Asset]
-) -> int:
-    """Before writing: every image the Galería does not hold yet must fit. Returns how many."""
+def _new_images(tenant_id: UUID, brand_id: UUID, images: list[Asset]) -> int:
+    """How many of the images the Galería does not hold yet. None takes a place of the 60."""
     digests = {hashlib.sha256(a.data).hexdigest() for a in images}
     with tenant_session(tenant_id) as session:
         held = set(
@@ -234,14 +232,7 @@ def _check_gallery_room(
                 )
             )
         )
-    new = len(digests - held)
-    _, places = service.free_places(tenant_id=tenant_id, brand_id=brand_id)
-    if new > places:
-        raise LoadRefused(
-            f"the Galería has room for {places} of the {new} new images "
-            f"(limit {MAX_BUSINESS_MEDIA}): remove some first"
-        )
-    return new
+    return len(digests - held)
 
 
 def _brand_facts(tenant_id: UUID, brand_id: UUID) -> tuple[str, BrandContext]:
@@ -384,9 +375,7 @@ def load_style(
                 service = media_service()
         except (R2ConfigurationError, OSError, ValueError) as exc:
             raise LoadRefused(f"storage: cannot be set up ({type(exc).__name__})") from exc
-        new_images = _check_gallery_room(
-            service, tenant_id, brand_id, [style.assets[name] for name in images]
-        )
+        new_images = _new_images(tenant_id, brand_id, [style.assets[name] for name in images])
     # the render control sees the style's images as production will draw them
     drawn_folder = replace(style, assets={**style.assets, **stored})
     version = brand_style.NewStyleVersion(
