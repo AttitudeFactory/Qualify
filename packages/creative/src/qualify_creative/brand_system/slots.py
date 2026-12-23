@@ -146,18 +146,20 @@ MAX_LIST_ITEMS = 12
 #: What each text is for, in the words the writer reads. In an idea there is no product, price nor
 #: other datum to lean on, so every slot asks for something the others do not say: the same fact
 #: told three times, and a title that promises what is not there, were both refused in the first
-#: paid round (m-25382506).
+#: paid round (m-25382506). None may ask for something the data may lack without saying what to
+#: write then: the writer would make it up.
 SLOT_ABOUT = {
     "idea.kicker": "de qué trata, en una a tres palabras («Consejo», «En tu casa»); ni el título "
     "ni una parte de él",
     "idea.title": "la idea completa en una frase. No anuncies una lista, una cantidad, un secreto "
     "ni una respuesta que el texto no da: titula con el asunto",
-    "idea.text": "lo que el título no dice: la razón, el cómo o un ejemplo. Nunca el título con "
-    "otras palabras",
+    "idea.text": "lo que el título no dice: la razón, el cómo o un ejemplo, solo si está en los "
+    "datos. Si no está, una invitación sencilla que no afirme nada. Nunca el título con otras "
+    "palabras",
     "idea.note": "lo que la persona puede hacer ahora, como contarte algo o guardar la "
-    "publicación; no repite el título, el texto ni la cinta",
-    "product.kicker": "algo cierto solo de este producto, como su uso o su momento. Nada que "
-    "sirva para cualquiera, como «Para ti»: si no hay, vacía",
+    "publicación, sin prometerle nada; no repite el título, el texto ni la cinta",
+    "product.kicker": "algo propio de este producto, como su uso o su momento, solo si está en "
+    "los datos. Nada que sirva para cualquiera, como «Para ti»: si no hay, vacía",
 }
 #: What a recipe of ``Library.companions`` is for, in the same words.
 RECIPE_ABOUT = {

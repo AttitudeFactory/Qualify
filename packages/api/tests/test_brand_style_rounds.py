@@ -1479,7 +1479,10 @@ def test_what_only_seems_a_promise_is_not_drawn(world: World) -> None:
     assert world.work().status == "ready" and words not in drawn_words(world, 1)
 
 
-LONG_NAME = "Arepa de maíz pelado con queso costeño, chicharrón, aguacate, hogao de la casa y huevo"
+LONG_NAME = (
+    "Arepa de maíz pelado con queso costeño, chicharrón, aguacate, hogao de la casa, tajadas de "
+    "plátano maduro y huevo"
+)
 
 
 @pytest.mark.parametrize("changes", [{"price": "$ 125.000.000 COP"}, {"name": LONG_NAME}])

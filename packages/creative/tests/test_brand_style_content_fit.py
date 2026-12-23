@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from qualify_creative.brand_system.content_fit import content_problems, fitting_recipes
+from qualify_creative.brand_system.content_fit import _placed, content_problems, fitting_recipes
 from qualify_creative.brand_system.library import (
     HERE,
     REQUIRED_GLYPHS,
@@ -190,3 +190,98 @@ def test_a_closing_line_longer_than_its_box_is_known_before_drawing() -> None:
         assert len(fits) == 3 and not any(fits.values())
         long = fitting_recipes(document, piece, {"idea": {"title": "Pan", "note": wordy}})
         assert all(long.values())
+
+
+# ------------------------------------------------------------------ library v3: titles that wrap
+V3 = json.loads(
+    (FIXTURE.parent / "brand_style_compiled.library_v3.json").read_text(encoding="utf-8")
+)["document"]
+#: 30, 45 and 59 characters.
+NAMES = (
+    "Torta de chocolate con moras 1",
+    "Torta de chocolate con arequipe y nueces 2 kg",
+    "Torta de chocolate con arequipe y nueces para doce personas",
+)
+
+
+def _v3(family: str, weight: int) -> dict[str, Any]:
+    document = json.loads(json.dumps(V3))
+    for face in document["typography"].values():
+        face.update(family=family, weight=weight, uppercase=False, letter_spacing_em=0)
+    return document
+
+
+def test_a_long_name_takes_more_lines_before_it_is_refused() -> None:
+    assert [len(name) for name in NAMES] == [30, 45, 59]
+    for family, weight in (("Poppins", 800), ("Oswald", 700), ("Archivo Black", 400)):
+        for piece in ("product_hero", "product_square", "product_story"):
+            for name in NAMES:
+                assert not content_problems(_v3(family, weight), piece, _names(name)), (piece, name)
+
+
+def test_the_title_and_what_is_under_it_are_measured_together() -> None:
+    document = _v3("Dela Gothic One", 400)
+    full = _content(LONGEST, "US$ 312.500,50", big="1", small="kg")["product"]
+    full |= {"title": NAMES[2], "description": "Con crema de la casa y " * 4}
+    square = {"product_square": "product_square.center"}
+    document["recipes"] = {
+        k: next(c.recipe for c in load_library(3).companions if c.id == v)
+        for k, v in square.items()
+    }
+    (problem,) = content_problems(document, "product_square", {"product": full})
+    assert problem.startswith("product_square: product.title has 59 characters > ")
+    alone = {"product": {"title": NAMES[1]}}
+    assert content_problems(document, "product_square", alone) == []
+
+
+def test_a_word_wider_than_its_box_is_refused_whatever_the_lines() -> None:
+    problems = content_problems(_v3("Unbounded", 900), "product_hero", _names("A" * 40))
+    assert problems and "product.title has 40 characters" in problems[0]
+
+
+def _sets(items: list[str]) -> list[set[str]]:
+    return [{x for i, x in enumerate(items) if n >> i & 1} for n in range(2 ** len(items))]
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [v for v in (*load_library(3).variants, *load_library(3).companions) if "product" in v.piece],
+    ids=lambda v: v.id,
+)
+def test_an_everyday_product_fits_whatever_it_lacks(layout) -> None:
+    """Every set of slots a real piece may lack, each with the boxes it moves (m-25382506)."""
+    document = _v3("Poppins", 800) | {"recipes": {layout.piece: layout.recipe}}
+    full = _content("45.000", "US$ 11,50", big="300", small="ml")["product"]
+    full |= {"title": NAMES[0], "kicker": "Bien fría", "description": "Con crema de la casa"}
+    for lacks in _sets(["kicker", "description", "price", "price_ref", "stamp"]):
+        product = {k: v for k, v in full.items() if k not in lacks}
+        assert content_problems(document, layout.piece, {"product": product}) == [], lacks
+
+
+def test_a_seal_out_of_the_safe_zone_of_a_story_is_known_before_drawing() -> None:
+    """With only a title and a seal, both stories drew it under the reply bar of Instagram."""
+    content = {"product": {"title": NAMES[0], "stamp": {"big": "300", "small": "ml"}}}
+    for layout in load_library(3).companions:
+        if layout.piece != "product_story":
+            continue
+        recipe = json.loads(json.dumps(layout.recipe))
+        document = _v3("Poppins", 800) | {"recipes": {"product_story": recipe}}
+        assert content_problems(document, "product_story", content) == []
+        (seal,) = (b for b in recipe["blocks"] if b["type"] == "stamp")
+        seal["alone_box"] = [0.05, 0.79, 0.19, 0.107]
+        assert content_problems(document, "product_story", content) == [
+            "product_story: product.stamp leaves the safe zone of a story"
+        ]
+        priced = {"product": content["product"] | {"price": {"amount": "45.000"}}}
+        assert content_problems(document, "product_story", priced) == []
+
+
+def test_a_long_price_without_a_description_keeps_the_whole_width() -> None:
+    """In the column beside the photo three faces did not draw sixteen characters (m-25382506)."""
+    layout = next(c for c in load_library(3).companions if c.id == "product_square.side")
+    where = {}
+    for amount, ref in (("9.999.999", None), (LONGEST, None), ("45.000", "US$ 312.500,50")):
+        blocks = _placed(layout.recipe["blocks"], _content(amount, ref))
+        (price,) = (b for b in blocks for i in b.get("items") or [] if i["type"] == "price")
+        where[amount] = price["box"][2]
+    assert where == {"9.999.999": 0.375, LONGEST: 0.88, "45.000": 0.88}
