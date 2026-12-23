@@ -379,3 +379,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **09:07 · PR 1071 FUSIONADO** (`ce7cfa42`, m-25389266): desplegando. PR 1070 con CI en verde en `baa1e93c`; espera el sí de `a85517667c72fb9d1` y este despliegue.
 
 **09:20 · Avisos, versión `614085d3`:** lista cerrada junto a una advertencia escrita que solo sale en el aviso, más los dos cambios de UX. Quinta revisión (`a21cb2ccb993c4e21`) y navegador (`a9244efe25626b40e`) en paralelo; `a854e8631fe6e6fbb` pone el nombre del producto como título en ese caso y une main. Examen `50f963e7`: cuatro ideas con renglones agregadas; tope de la ronda subido a US$0,30. **PR 1070 con sí final** (`baa1e93c`), se fusiona tras el despliegue de `ce7cfa42`.
+
+**09:17 · Galería EN PRODUCCIÓN** (`ce7cfa42`, sitio 200, diez procesos sin errores, disco 53 %); m-25389266 en Done. **PR 1070 FUSIONADO** (`89bb7890`, migración 0213), desplegando. **m-25396352 en marcha:** un programador (sonnet) construye solo el guardado de la página web, migración 0214, rama `feat/m-25396352-pagina-web`; sin pantalla.
