@@ -550,11 +550,18 @@ _COUNT = re.compile(
 )
 #: «otra más» and «otra frase», never «otra versión»
 _ONE_MORE = re.compile(r"\botra (?:más|frase)\b", re.I)
+#: the notice that quotes them all, and how many it does not: «estas frases tuyas: «…», «…» y 1 …»
+_ALL_QUOTED = re.compile(
+    r"frases (?:tuyas|más): («.*?»(?:, «.*?»)*)(?: y (\d+) frases? más)?", re.S
+)
 
 
 def _how_many(notice: str) -> int:
     """How many sentences a notice says are missing: «2 frases», or the one it quotes «y 2 más»."""
+    if found := _ALL_QUOTED.search(notice):
+        return found[1].count("«") + int(found[2] or 0)
     said = re.sub(r"«.*?»", "", notice, flags=re.S)
+    said = said.replace(" frases más. La primera", " frases. La primera")  # more than other box's
     for other, number, more in _COUNT.findall(said):
         if not (other or more) and number.lower() == "una":
             continue  # «una frase», «en una sola línea»

@@ -94,9 +94,10 @@ def _words_in(text: str) -> str:
 def test_no_idea_was_seen_by_who_builds_the_rules(ideas: ModuleType) -> None:
     """Neither in what the models read nor in the product's own tests, the reviewer's cases
     included. `frases.json` came after the ideas, and no model reads it: M01 shares with it five
-    words twice («para el día de la», «que se vea elegante y»), and nothing else does. The rule of a
-    scene with a fact was built after L22 and L23 failed, with their words: on dev they only prove
-    that their own failure is fixed (README, decision 47). None of test may be there."""
+    words twice («para el día de la», «que se vea elegante y»), and nothing else does. The product's
+    tests have words of dev since what failed there was corrected: on dev they only prove that their
+    own failure is fixed (README, decisions 47 and 55). None of test, nor of the new ones, may be
+    there."""
     seen = [style_layer.SYSTEM, style_unit_labels.UNIT_RULES]
     seen += [p.read_text("utf-8") for p in Path(__file__).parent.glob("test_style_*.py")]
     known = " ".join(map(_words_in, seen))
@@ -109,7 +110,7 @@ def test_no_idea_was_seen_by_who_builds_the_rules(ideas: ModuleType) -> None:
         for unit in idea["unidades"]:
             words = _words_in(unit["texto"]).split()
             for run in (" ".join(words[i : i + 5]) for i in range(len(words) - 4)):
-                assert run not in known or idea["id"] in ("L22", "L23"), (idea["id"], run)
+                assert run not in known or idea["split"] == "dev", (idea["id"], run)
                 shared += [idea["id"]] * (run in hers)
     assert shared == ["M01", "M01"]
 

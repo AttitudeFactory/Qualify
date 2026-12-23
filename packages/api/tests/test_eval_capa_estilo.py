@@ -2439,6 +2439,14 @@ def test_several_sentences_left_out_are_read_one_by_one(bench: ModuleType) -> No
     lines = "Hoy no\nabrimos"
     found = read(_missing(three[0], lines))
     assert told(three[0], found) and told(lines, found)
+    # those of another box, and those that one model calls a warning and the other a note of ours
+    doubt = [{"text": f"Nota {n} nuestra.", "fits": False, "perhaps": True} for n in "abc"]
+    warns = [{"text": "Quema la piel.", "fits": False, "warning": True}]
+    for more in (doubt[:1], doubt[:2], doubt):
+        found = read([*warns, *more, *_missing(*three)])
+        assert "Tampoco pusimos en la imagen 3 frases más" in " ".join(found)
+        left = [*three, *(one["text"] for one in (*warns, *more))]
+        assert all(told(text, found) for text in left), found
 
 
 @pytest.mark.parametrize(

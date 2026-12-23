@@ -483,7 +483,8 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       no se abre si no pasan.** No se vuelven a puntuar: se pagan una vez.
     - **L22 queda mezclada: primera respuesta de la ronda pagada, reparación nueva.** Con el arreglo, el primer texto de L22 ya se acepta y la reparación pide solo el título: esa petición no está entre las respuestas
       pagadas y se paga en este mismo paso. Su resultado no es ni una repuntuación limpia ni una idea nueva; se dice siempre al lado.
-    - **Orden del paso:** L22, las diez, las piezas de hoy de las que pierdan el estilo (primero las mezcladas) y, al final, las 4 que solo se comparan: si el dinero se acaba, faltan esas. **Estimado [H]: US$0,21 a 0,26.**
+      **Con el código aprobado (`73c0b959`) no hizo falta:** las dos respuestas pagadas de L22 sirven, así que no quedó mezclada.
+    - **Orden del paso:** las diez, las piezas de hoy de las que pierdan el estilo (primero las mezcladas) y, al final, las 4 que solo se comparan: si el dinero se acaba, faltan esas. **Estimado [H]: US$0,21 a 0,26.**
     - **Se paga una sola vez**, con las piezas de hoy de la 54, tope duro US$0,28 en total, sobre el código ya revisado. El tope del examen sigue en US$3,80. Diez ideas son pocas: con 0 fallos, la tasa real puede llegar al
       26 % (95 % de confianza).
 
