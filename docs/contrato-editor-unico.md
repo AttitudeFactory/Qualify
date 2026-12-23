@@ -568,26 +568,42 @@ Guardar un recorte sobre un Clip aprobado crea una **pieza nueva** en «Por apro
 
 Se revisa todo antes de copiar archivos (reglas del recorte, `plan_trims`, la misma función de `trim_parts`); luego, en **una** transacción bajo el candado del negocio: que el original siga igual y con archivos, la copia (partes, textos con sus ediciones y el elegido, fotos usadas) y `trim_parts` sobre las partes copiadas. Si algo se rechaza no queda pieza. No se copian aprobación, calendario, publicaciones, anuncios ni cobros. Sin migración.
 
-**Rechazos** (`ClipAiPartsRefused`, `code`):
+**Rechazos** (`ClipAiPartsRefused`, `code`), en el orden en que se miran (lo que nunca se podrá, antes que lo que solo hay que esperar):
 
 | Código | Texto |
 |---|---|
 | `open_copy` (solo en la lectura) | Ya tienes una versión editada de este video en «Por aprobar». Ábrela para seguir con ella. |
-| `part_final_pending` | Una parte de tu video todavía se está preparando. Podrás editarlo cuando esté lista. |
-| `part_final_failed` | No pudimos preparar una parte de tu video, por eso todavía no puedes editarlo. |
-| `final_pending` | Tu video final todavía no está listo. Podrás editarlo cuando termine. |
-| `final_failed` | No pudimos preparar tu video final, por eso todavía no puedes editarlo. |
+| `purged` | Los archivos de este video ya se borraron, así que ya no puedes editarlo. Crea un video nuevo para empezar otra vez. |
+| `no_parts` | Este video no tiene partes creadas con IA para recortar. Crea uno nuevo para hacer cambios. |
 | `avatar` | Los videos con avatar todavía no se pueden editar después de aprobarlos. Tu video aprobado no cambia. |
 | `character_scenes` | Los videos con escenas del personaje todavía no se pueden editar después de aprobarlos. Tu video aprobado no cambia. |
-| `purged` | Los archivos de este video ya se borraron, así que ya no puedes editarlo. Crea un video nuevo para empezar otra vez. |
+| `not_local_clip`, `legacy_files` | Este video no se puede editar después de aprobarlo. Crea uno nuevo para hacer cambios. |
+| `part_final_expired` (gana sobre `part_final_failed`) | La vista previa de una parte de tu video venció, así que ya no puedes editarlo. Crea un video nuevo para hacer cambios. |
+| `part_final_failed` | No pudimos preparar una parte de tu video. Abre el video y toca «Intentar de nuevo»; cuando esté lista, podrás editarlo. |
+| `part_final_pending` | Una parte de tu video todavía se está preparando. Podrás editarlo cuando esté lista. |
+| `final_failed` | No pudimos preparar tu video final. Abre el video y toca «Intentar de nuevo»; cuando esté listo, podrás editarlo. |
+| `final_pending` | Tu video final todavía no está listo. Podrás editarlo cuando termine. |
+| `not_approved` | Este video ya no está aprobado, así que no guardamos tu recorte. Recarga la página para ver cómo quedó. |
+| `original_changed` | Este video cambió mientras guardábamos tu recorte, así que no lo guardamos. Recarga la página y vuelve a intentarlo. |
 | `copy_failed` | No pudimos guardar tu recorte. Tu video aprobado no cambió. Vuelve a intentarlo en un momento. |
 | `destination_clash`, `source_path_left` | Este video no se puede editar por ahora. Tu video aprobado no cambió. (Defecto nuestro: queda en el registro de errores) |
-| `not_local_clip`, `legacy_files`, `no_parts` | Este video no se puede editar después de aprobarlo. Crea uno nuevo para hacer cambios. |
-| `not_approved` | Solo puedes guardar un video nuevo a partir de un video aprobado. (Provisional) |
 
 Además pasan los de `trim_parts` (`trim_*`, `part_not_in_video`, `switched_off`, `queue_off`) y `LocalDailyCapReached` (`local_daily_cap_reached`).
 
-**Costo:** copiar, 0. Recortar y armar, 0 creaciones y 1 armado del día. Aprobar la copia, 0 segundos: una parte copiada que no se volvió a hacer (revisión 1 con `media.copied_from`) no se cobra; una parte rehecha en la copia se cobra como cualquiera.
+**Lo que hace la pantalla** (por construir):
+
+- No mostrar «Editar» con `no_parts`, `not_local_clip`, `legacy_files`, en piezas no aprobadas, ni si ninguna parte trae `usable_s`.
+- Los demás motivos salen al tocar «Editar»; si una final falló, un botón al detalle, donde está «Intentar de nuevo».
+- Si al guardar vuelve `open_copy`: «Ya tenías una versión editada de este video en «Por aprobar», así que no guardamos este recorte. Ábrela para seguir con ella.» Botón «Abrir».
+- Tope del día: «Ya usaste los {cap} cambios de hoy. Mañana podrás editar este video.»
+- Un `attempt_key` nuevo en cada intento.
+
+**Límites conocidos** (van aparte):
+
+- Si dos pestañas guardan a la vez, o la transacción falla y nadie reintenta, quedan en R2 archivos copiados sin pieza; nada los borra.
+- Una copia rechazada no cuenta como abierta: si se crea otra y luego se recorta la rechazada, quedan dos copias abiertas del mismo original.
+
+**Costo:** copiar, 0. Recortar y armar, 0 creaciones y 1 armado del día. Aprobar la copia, 0 segundos: una parte que muestra su versión copiada (la activa es la 1 y el brief de **esa versión** lleva `media.copied_from`, aunque un cambio posterior haya fallado) no se cobra; una parte rehecha en la copia se cobra como cualquiera.
 
 **Procedencia:** `media.copied_from`, solo del servidor (`new_draft_inputs` la borra); en la copia del Clip apunta al Clip y en cada parte a su parte de origen.
 

@@ -13,7 +13,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.schemas import CopiedFrom
+from qualify_creative.enums import FailureReason
+from qualify_creative.schemas import CopiedFrom, SourceSegment, VideoPartPlan
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate
@@ -24,9 +25,12 @@ from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.creative import clip_ai_part_actions as act
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_approved_edit as edit
+from qualify_api.creative import parts
 from qualify_api.creative.clip_avatar import db_generated_sources
+from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT, DRAFT_READY
 from qualify_api.creative.local_cap import LocalDailyCapReached
 from qualify_api.creative.media import MediaOutcome, MediaWrite
+from qualify_api.creative.part_extend import EXTEND_SWITCH
 from qualify_api.creative.service import UnknownDraft
 from qualify_api.creative.video_pipeline import local
 
@@ -86,6 +90,8 @@ class _Saver:
 class _Media:
     """The producer: an AI part is a ready file (no vendor); a Clip is really assembled."""
 
+    fail_parts = False
+
     def __init__(self, tenant: UUID, store: _Store, part: bytes, *, drafted: bool) -> None:
         self.tenant, self.store, self.part, self.drafted = tenant, store, part, drafted
 
@@ -93,6 +99,8 @@ class _Media:
         folder = f"t/{self.tenant}/generated/{draft_id}/r{revision}"
         if brief.media.part is None:
             return self._assemble(draft_id, brief, folder, "")
+        if self.fail_parts:
+            return MediaOutcome(failure=FailureReason.PROVIDER_ERROR.value)
         key = _Saver(self.store, folder, "")("video.mp4", self.part, MP4)
         params: dict[str, Any] = {
             "duration_seconds": "5.0",  # as Seedance answers it: text
@@ -101,7 +109,7 @@ class _Media:
         if self.drafted:
             params["draft"] = {
                 "finish": "clip",
-                "status": "ready",
+                "status": DRAFT_READY,
                 "task_id": f"task-{draft_id}",
                 "model": "seedance",
                 "created_at": int(datetime.now(UTC).timestamp()),
@@ -149,12 +157,47 @@ class _Media:
         )
 
 
+def _with_extended_part(brief: Any) -> Any:
+    analysis = uuid4()
+    shots = {"analysis_id": analysis, "seconds": 5}
+    media = brief.media
+    return brief.model_copy(
+        update={
+            "media": media.model_copy(
+                update={
+                    "segments": (
+                        *media.segments,
+                        SourceSegment(kind="ai_part", key="ai_part:1", start_s=0, end_s=5),
+                    ),
+                    "ai_parts": (
+                        VideoPartPlan(
+                            mode="reference", description="La arepa", shot_indexes=(0, 1), **shots
+                        ),
+                        VideoPartPlan(
+                            mode="extend",
+                            description="La mesa",
+                            shot_indexes=(1,),
+                            original_mode="extend",
+                            **shots,
+                        ),
+                    ),
+                }
+            )
+        }
+    )
+
+
 class _Approved:
     """A Clip with one AI part, approved (and its final assembled when the part was a
     vendor draft), with the owner's own text."""
 
     def __init__(
-        self, monkeypatch: pytest.MonkeyPatch, footage: dict[float, bytes], *, drafted: bool = True
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        footage: dict[float, bytes],
+        *,
+        drafted: bool = True,
+        extended: bool = False,
     ) -> None:
         self.world = _parts_world(monkeypatch)
         self.tenant, self.user = self.world["tenant"], self.world["user"]
@@ -167,9 +210,16 @@ class _Approved:
         store.write(f"uploads/{self.tenant}/a.mp4", footage[4.0])
         self.media = _Media(self.tenant, store, footage[5.0], drafted=drafted)
         self.content._media = self.media  # noqa: SLF001
-        made = _create(self.world, brief=_clip(self.brand, self.tenant))
-        self.clip, (self.part,) = made.clip_id, made.part_ids
-        assert self.generate(self.part).status == "generated"
+        brief = _clip(self.brand, self.tenant)
+        if extended:  # «Nueva», then «Sigue a la anterior» (its reel check is not read)
+            monkeypatch.setenv(EXTEND_SWITCH, "draft")
+            monkeypatch.setattr(parts, "check_split_parts_for_tenant", lambda **_: None)
+            brief = _with_extended_part(brief)
+        made = _create(self.world, brief=brief)
+        self.clip, self.made_parts = made.clip_id, made.part_ids
+        self.part = self.made_parts[0]
+        for part in self.made_parts:
+            assert self.generate(part).status == "generated"
         assert self.generate(self.clip).status == "generated"
         (variant,) = self.repo.variants_for(tenant_id=self.tenant, draft_id=self.clip)
         self.repo.set_edited_copy(
@@ -179,7 +229,7 @@ class _Approved:
         )
         self.approve(self.clip)
         if drafted:
-            self.finish(self.clip, self.part)
+            self.finish(self.clip, *self.made_parts)
         self.edit = edit.ClipApprovedEdit(self.content, objects=self.gate)
 
     def generate(self, draft_id: UUID) -> Any:
@@ -193,8 +243,13 @@ class _Approved:
             tenant_id=self.tenant, draft_id=clip, variant_id=variant.id, user_id=self.user
         )
 
-    def finish(self, clip: UUID, part: UUID) -> None:
-        """The part's 1080p kept (no vendor), then the Clip's final really assembled."""
+    def finish(self, clip: UUID, *parts_made: UUID) -> None:
+        """Each part's 1080p kept (no vendor), then the Clip's final really assembled."""
+        for part in parts_made:
+            self.keep_final(part)
+        assert self.content.run_clip_final(tenant_id=self.tenant, clip_id=clip)
+
+    def keep_final(self, part: UUID) -> None:
         key = f"t/{self.tenant}/generated/{part}/r1/final-1080.mp4"
         if key not in self.objects.objects:
             self.media.store.write(key, self.media.part)
@@ -209,7 +264,6 @@ class _Approved:
             k=key,
             p=part,
         )
-        assert self.content.run_clip_final(tenant_id=self.tenant, clip_id=clip)
 
     def draft(self, draft_id: UUID) -> Any:
         return self.repo.get_draft(tenant_id=self.tenant, draft_id=draft_id)
@@ -345,6 +399,8 @@ def test_the_copy_is_made_trimmed_assembled_and_approved_for_free(
 ) -> None:
     world = _Approved(monkeypatch, footage, drafted=drafted)
     tenant, content, repo = world.tenant, world.content, world.repo
+    charged = "SELECT COALESCE(sum(videos), 0) FROM creation_charges WHERE draft_id = :d"
+    assert _count(tenant, charged, d=world.part) == 1  # the original was paid for
     before = world.original()
     view = world.view()
     assert view.can_edit and view.copied_from is None
@@ -465,6 +521,61 @@ def test_the_origin_is_never_the_callers(
     assert claimed.media.model_dump()["copied_from"]["draft_id"] == origin.draft_id
 
 
+@pytest.mark.parametrize("drafted", [True, False], ids=["vendor-draft", "final-already"])
+def test_a_copied_part_whose_change_failed_is_still_not_charged(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    drafted: bool,
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    world = _Approved(monkeypatch, footage, drafted=drafted, extended=True)
+    tenant, content = world.tenant, world.content
+    copy = world.trim().draft_id
+    assert world.generate(copy).status == "generated"
+    _, second = world.parts_of(copy)
+    paid = "SELECT COALESCE(sum(videos), 0) FROM creation_charges WHERE status <> 'refunded'"
+    rows = "SELECT count(*) FROM creation_charges WHERE videos > 0"
+    spent, charges = _count(tenant, paid), _count(tenant, rows)
+
+    shown = world.draft(second).active_version_id
+    act.ClipAiPartActions(content).change_part_mode(
+        tenant_id=tenant, user_id=world.user, clip_id=copy, part_id=second, mode="reference"
+    )
+    world.media.fail_parts = True
+    assert world.generate(second).status == "generated"  # it keeps the version it had
+    world.media.fail_parts = False
+    assert world.generate(copy).status == "generated"
+    record = world.draft(second)
+    assert record.active_version_id == shown
+    brief = world.repo.get_brief(tenant_id=tenant, brief_id=record.brief_id)
+    assert brief.media.copied_from is None  # the draft's brief is the change's
+    assert content._videos_of(tenant, record) == (0, 0)  # noqa: SLF001
+    assert content.approval_videos(tenant_id=tenant, draft_id=copy) is None
+
+    world.approve(copy)
+    assert world.draft(copy).status == "approved"
+    assert (_count(tenant, paid), _count(tenant, rows)) == (spent, charges)
+
+
+def test_the_copys_picture_never_points_into_the_originals_folder(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    world = _Approved(monkeypatch, footage)
+    # a picture of the original's folder that no brief nor `params` names: not copied
+    loose = f"t/{world.tenant}/generated/{world.clip}/r9/loose.jpg"
+    world.sql("UPDATE content_drafts SET preview_key = :k WHERE id = :d", k=loose, d=world.clip)
+    copy = world.trim().draft_id
+    ((preview,),) = world.rows("SELECT preview_key FROM content_drafts WHERE id = :d", d=copy)
+    assert preview.startswith(f"t/{world.tenant}/generated/{copy}/")
+    assert preview in world.objects.objects
+
+
 # -- repeated taps and refusals ----------------------------------------------------------------
 
 
@@ -513,7 +624,9 @@ def test_another_business_sees_and_copies_nothing(
     assert set(world.objects.objects) == files and world.original() == before
 
 
-@pytest.mark.parametrize("step", ["copy", "rows", "trim", "moved", "purged_meanwhile"])
+@pytest.mark.parametrize(
+    "step", ["copy", "rows", "trim", "moved", "unapproved_meanwhile", "purged_meanwhile"]
+)
 def test_a_failure_at_any_step_leaves_no_piece(
     monkeypatch: pytest.MonkeyPatch,
     footage: dict[float, bytes],
@@ -562,6 +675,13 @@ def test_a_failure_at_any_step_leaves_no_piece(
             then("UPDATE content_drafts SET revision = revision + 1 WHERE id = :d"),
         )
         expected = cap.ClipAiPartsRefused
+    elif step == "unapproved_meanwhile":
+        monkeypatch.setattr(
+            world.edit,
+            "_copy_files",
+            then("UPDATE content_drafts SET status = 'generated' WHERE id = :d"),
+        )
+        expected = cap.ClipAiPartsRefused
     else:
         monkeypatch.setattr(
             world.edit,
@@ -572,7 +692,13 @@ def test_a_failure_at_any_step_leaves_no_piece(
     with pytest.raises(expected) as refused:
         world.trim()
     if expected is cap.ClipAiPartsRefused:
-        assert refused.value.code == ("purged" if step == "purged_meanwhile" else "copy_failed")
+        codes = {
+            "copy": "copy_failed",
+            "moved": "original_changed",
+            "unapproved_meanwhile": "not_approved",
+            "purged_meanwhile": "purged",
+        }
+        assert refused.value.code == codes[step]
     assert world.pieces() == count
     assert _count(world.tenant, "SELECT count(*) FROM content_briefs") == briefs
 
@@ -609,7 +735,9 @@ def test_what_is_known_beforehand_is_said_by_the_read(
     refused("part_final_pending")
     block(world.part, '{"status": "failed"}')
     refused("part_final_failed")
-    block(world.part, '{"status": "part_final"}')
+    block(world.part, f'{{"status": "failed", "error": "{DRAFT_EXPIRED_TEXT}"}}')
+    refused("part_final_expired")
+    block(world.part, '{"status": "part_final", "error": null}')
     block(world.clip, '{"status": "clip_final_pending"}')
     refused("final_pending")
     block(world.clip, '{"status": "clip_final_failed"}')

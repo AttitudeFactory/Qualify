@@ -63,10 +63,25 @@ PART_FINAL_PENDING_TEXT = (
     "Una parte de tu video todavía se está preparando. Podrás editarlo cuando esté lista."
 )
 PART_FINAL_FAILED_TEXT = (
-    "No pudimos preparar una parte de tu video, por eso todavía no puedes editarlo."
+    "No pudimos preparar una parte de tu video. Abre el video y toca «Intentar de nuevo»; "
+    "cuando esté lista, podrás editarlo."
+)
+PART_FINAL_EXPIRED_TEXT = (
+    "La vista previa de una parte de tu video venció, así que ya no puedes editarlo. "
+    "Crea un video nuevo para hacer cambios."
 )
 FINAL_PENDING_TEXT = "Tu video final todavía no está listo. Podrás editarlo cuando termine."
-FINAL_FAILED_TEXT = "No pudimos preparar tu video final, por eso todavía no puedes editarlo."
+FINAL_FAILED_TEXT = (
+    "No pudimos preparar tu video final. Abre el video y toca «Intentar de nuevo»; "
+    "cuando esté listo, podrás editarlo."
+)
+NO_PARTS_TEXT = (
+    "Este video no tiene partes creadas con IA para recortar. Crea uno nuevo para hacer cambios."
+)
+ORIGINAL_CHANGED_TEXT = (
+    "Este video cambió mientras guardábamos tu recorte, así que no lo guardamos. "
+    "Recarga la página y vuelve a intentarlo."
+)
 AVATAR_TEXT = (
     "Los videos con avatar todavía no se pueden editar después de aprobarlos. "
     "Tu video aprobado no cambia."
@@ -89,18 +104,22 @@ NOT_EDITABLE_TEXT = (
 OPEN_COPY_TEXT = (
     "Ya tienes una versión editada de este video en «Por aprobar». Ábrela para seguir con ella."
 )
-#: Provisional: the screen offers «Editar» on approved pieces only.
-NOT_APPROVED_TEXT = "Solo puedes guardar un video nuevo a partir de un video aprobado."
+NOT_APPROVED_TEXT = (
+    "Este video ya no está aprobado, así que no guardamos tu recorte. "
+    "Recarga la página para ver cómo quedó."
+)
 
 _TEXTS = {
     "not_approved": NOT_APPROVED_TEXT,
     "purged": PURGED_TEXT,
     "part_final_pending": PART_FINAL_PENDING_TEXT,
     "part_final_failed": PART_FINAL_FAILED_TEXT,
+    "part_final_expired": PART_FINAL_EXPIRED_TEXT,
     "final_pending": FINAL_PENDING_TEXT,
     "final_failed": FINAL_FAILED_TEXT,
     "copy_failed": COPY_FAILED_TEXT,
-    "no_parts": NOT_EDITABLE_TEXT,
+    "no_parts": NO_PARTS_TEXT,
+    "original_changed": ORIGINAL_CHANGED_TEXT,
     CopyRefusal.AVATAR.value: AVATAR_TEXT,
     CopyRefusal.CHARACTER_SCENES.value: SCENES_TEXT,
     CopyRefusal.NOT_LOCAL_CLIP.value: NOT_EDITABLE_TEXT,
@@ -112,6 +131,15 @@ _TEXTS = {
 
 def _refused(code: str, raw: str = "") -> ClipAiPartsRefused:
     return ClipAiPartsRefused(code, _TEXTS[code], raw=raw or code)
+
+
+def _part_reason(states: set[str]) -> str:
+    """The parts' reason that will not fix itself by waiting, "" when there is none. An
+    expired preview wins: no retry can give that part its final."""
+    for state in ("expired", "failed"):
+        if state in states:
+            return f"part_final_{state}"
+    return ""
 
 
 @dataclass(frozen=True)
@@ -316,11 +344,10 @@ class ClipApprovedEdit(ClipAiPartActions):
             now = self._load(tenant_id, clip_id, lock=True)
             if now.purged():
                 raise _refused("purged")
-            if (
-                now.clip.draft.status not in _APPROVED_STATUSES
-                or now.fingerprint() != source.fingerprint()
-            ):
-                raise _refused("copy_failed", "the original moved while its files were copied")
+            if now.clip.draft.status not in _APPROVED_STATUSES:
+                raise _refused("not_approved", now.clip.draft.status)
+            if now.fingerprint() != source.fingerprint():
+                raise _refused("original_changed")
             self._insert(session, tenant_id, user_id, source, copy, request_key)
             new_ids = {p.source_id: p.draft_id for p in copy.parts}
             self.trim_parts(
@@ -395,6 +422,8 @@ class ClipApprovedEdit(ClipAiPartActions):
         """Every reason known beforehand why this approved Clip cannot be copied."""
         if source.purged():
             raise _refused("purged")
+        if not source.parts:
+            raise _refused("no_parts")
         # the finals first: «on its way» and «failed» are told apart here
         states = set()
         for part in source.parts:
@@ -409,19 +438,16 @@ class ClipApprovedEdit(ClipAiPartActions):
             self._plan(tenant_id, uuid4(), source)
         except ClipAiPartsRefused as refused:
             if refused.code == CopyRefusal.PART_FINAL_NOT_READY.value:
-                failed = states & {"failed", "expired"}
-                raise _refused("part_final_failed" if failed else "part_final_pending") from None
+                raise _refused(_part_reason(states) or "part_final_pending") from None
             if refused.code == CopyRefusal.FINAL_NOT_READY.value:
                 if states & {"failed", "expired"}:
-                    raise _refused("part_final_failed") from None
+                    raise _refused(_part_reason(states)) from None
                 if "waiting" in states:
                     raise _refused("part_final_pending") from None
                 if block.get("status") in (CLIP_FINAL_FAILED, DRAFT_FAILED):
                     raise _refused("final_failed") from None
                 raise _refused("final_pending") from None
             raise
-        if not source.parts:
-            raise _refused("no_parts")
 
     def _plan(self, tenant_id: UUID, key: UUID, source: _Source) -> ClipCopy:
         try:
