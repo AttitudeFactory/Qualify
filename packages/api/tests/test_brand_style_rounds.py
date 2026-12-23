@@ -1355,7 +1355,7 @@ def test_what_only_seems_a_promise_counts_in_a_text_and_not_in_a_name(world: Wor
                 "name": " ".join(
                     [
                         "Arepa de maíz pelado con queso costeño, chicharrón, aguacate,",
-                        "hogao de la casa, y huevo",
+                        "hogao de la casa, tajadas de plátano maduro y huevo",
                     ]
                 )
             },

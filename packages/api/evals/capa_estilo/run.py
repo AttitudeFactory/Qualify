@@ -178,7 +178,7 @@ def style_request(
         product=media if product else None,
         photo="asset://foto" if case["format"] == "9:16" and not product else None,
         logo="asset://logo",
-        extra={"combo.side": media} if case.get("second_product") else {},
+        extra={"combo.side": {"photo": "asset://segundo"}} if case.get("second_product") else {},
     )
 
 

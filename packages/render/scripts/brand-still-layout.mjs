@@ -107,6 +107,8 @@ const expect = (ok, what, got) => {
 /** No ink of a text on another, and no ornament drawn against a text or the logo. */
 const apart = (layout) => layout.overlaps?.length === 0 && layout.ornaments?.every((o) => o.touches.length === 0) === true;
 
+const titled = (layout) => layout.texts.every((t) => t.item !== 'headline' || t.px >= library.legibility.min_title_px);
+
 const recipeOf = (id) => layouts.find((v) => v.id === id).recipe;
 
 // every layout of the library, with a framed photo and, for the product, with a cut-out too
@@ -128,6 +130,7 @@ for (const variant of layouts) {
     const crossing = layout.texts.filter((t) => t.on_logo > limits.text_on_logo || (t.item === 'stamp' ? t.on_product > limits.stamp_on_product : t.on_product > limits.text_on_product || t.crossed > limits.crossed_text));
     expect(crossing.length === 0, `${name}: nothing on the logo or the product`, crossing);
     expect(layout.smallest_text_px >= library.legibility.min_text_px, `${name}: no text under ${library.legibility.min_text_px} px`, layout.texts);
+    expect(titled(layout), `${name}: no title under ${library.legibility.min_title_px} px`, layout.texts);
     expect(report.smallest_text_scale >= library.min_text_scale, `${name}: no text block shrank too much`, report.smallest_text_scale);
     expect(!isProduct(variant) || report.price_drawn, `${name}: the price is there`, report.warnings);
     if (variant.format === '9:16') {
@@ -140,6 +143,115 @@ for (const variant of layouts) {
       const low = layout.texts.filter((t) => t.contrast !== null && t.contrast < (large.includes(t.item) ? limits.title_contrast : limits.text_contrast));
       expect(low.length === 0, `${name}: texts readable over any photo`, low);
     }
+  }
+}
+
+// every set of slots a real piece may lack: the product, the photo and the range of the hours are
+// always there; the business may have no price, seal datum or logo, and a text or a title that broke
+// a rule is left out. The price is a circle, the tallest one, and the name has thirty characters.
+// Every style of price is drawn after this: a circle that does not fit becomes a straight banner,
+// so it says nothing of the tilted ones
+const ALWAYS = ['product', 'product.title', 'idea.title', 'idea.photo', 'story.title', 'story.photo', 'hours.title', 'hours.range'];
+const subsets = (list) => list.reduce((all, x) => [...all, ...all.map((s) => [...s, x])], [[]]);
+const without = (paths) => {
+  const data = clone({...content, product: {...content.product, title: 'Helecho de Boston en su maceta'}});
+  for (const dotted of paths) {
+    const keys = dotted.split('.');
+    delete keys.slice(0, -1).reduce((node, key) => node?.[key] ?? {}, data)[keys.at(-1)];
+  }
+  return data;
+};
+/** What the render gate of a proposal (`render_gate.py`) would refuse in a drawn piece. */
+const refused = ({layout, ...report}, variant, priced) => [
+  priced && !report.price_drawn && 'no price',
+  report.smallest_text_scale < library.min_text_scale && `shrank to ${report.smallest_text_scale}`,
+  layout.smallest_text_px !== null && layout.smallest_text_px < library.legibility.min_text_px && `a text of ${layout.smallest_text_px} px`,
+  !titled(layout) && 'a small title',
+  !apart(layout) && [layout.overlaps, layout.ornaments],
+  ...layout.texts.map((t) => [
+    t.on_logo > limits.text_on_logo && 'on the logo',
+    t.on_product > (t.item === 'stamp' ? limits.stamp_on_product : limits.text_on_product) && 'on the product',
+    t.item !== 'stamp' && t.crossed > limits.crossed_text && 'crossed',
+    t.cut > 0 && 'cut',
+    variant.format === '9:16' && (t.box[1] < top || t.box[1] + t.box[3] > bottom) && 'out of the safe zone',
+  ].filter(Boolean).map((why) => `${t.item}: ${why} ${t.box}`)).flat(),
+].filter(Boolean);
+for (const variant of layouts) {
+  const slots = [...new Set([...JSON.stringify(variant.recipe).matchAll(/"slot":"([^"]+)"/g)].map((m) => m[1]))];
+  const said = slots.filter((s) => !ALWAYS.includes(s) && s !== 'product.price_ref' && !/^brand\.|ticker$/.test(s));
+  const around = slots.filter((s) => /^brand\.|ticker$|\.title$/.test(s));
+  // the logo, the ribbon and the title change nothing else: without them, only the fullest and the
+  // barest piece
+  const cases = [...subsets(said), ...around.flatMap((s) => [[s], [...said, s]])];
+  // a second price is only drawn next to the first one
+  if (isProduct(variant)) cases.push(...cases.filter((c) => !c.includes('product.price')).map((c) => [...c, 'product.price_ref']));
+  for (const missing of cases) {
+    if (!mine()) continue;
+    const system = withRecipe(variant.piece, variant.recipe, (s) => (s.components.price.variant = 'circle'));
+    const {report} = await draw(system, variant.piece, without(missing));
+    const why = refused(report, variant, isProduct(variant) && !missing.includes('product.price'));
+    expect(why.length === 0, `${variant.id}: ${missing.length ? `without ${missing.join(', ')}` : 'with a round price'}`, why);
+  }
+}
+
+// every style of price over its ribbon, with and without a description, short and as long as the
+// recipe takes, in the widest and the tallest faces: a flag and a ticket tilt past their box, here
+// as much as a style may ask (`shapes.tilt_deg`), one to each side
+const loudFaces = [['Unbounded', 900], ['Dela Gothic One', 400], ['Shrikhand', 400]];
+for (const variant of layouts.filter(isProduct)) {
+  const most = variant.recipe.blocks.flatMap((b) => b.items ?? []).find((i) => i.type === 'price').max_chars;
+  for (const [family, weight] of loudFaces)
+    for (const style of ['flag', 'ticket', 'badge', 'circle', 'plain']) {
+      if (!mine()) continue;
+      const system = withRecipe(variant.piece, variant.recipe, (s) => {
+        for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+        s.components.price.variant = style;
+        s.shapes.tilt_deg = style === 'flag' ? -6 : 6;
+      });
+      const wrong = [];
+      for (const missing of [['product.price_ref'], ['product.price_ref', 'product.description']])
+        for (const amount of ['48.000', most === 16 ? '9.999.999.999,99' : '9.999.999']) {
+          const data = without(missing);
+          data.product.price.amount = amount;
+          const why = refused((await draw(system, variant.piece, data)).report, variant, true);
+          if (why.length) wrong.push({missing, amount, why});
+        }
+      expect(wrong.length === 0, `${variant.id}: a ${style} price in ${family}, with and without a description`, wrong);
+    }
+}
+
+// a photo takes the room of a missing price or text, a short price stands out over a long
+// one, and a long name takes more lines before it shrinks
+const areaOf = ([, , w, h]) => w * h;
+for (const variant of layouts.filter(isProduct)) {
+  if (!mine()) continue;
+  const {kicker, photo} = content.product;
+  const of = async (product) => (await draw(withRecipe(variant.piece, variant.recipe), variant.piece, {...content, product: {photo, ...product}})).report;
+  const clean = (report) => titled(report.layout) && apart(report.layout) && report.smallest_text_scale >= library.min_text_scale && report.layout.texts.every((t) => t.on_product <= (t.item === 'stamp' ? limits.stamp_on_product : limits.text_on_product));
+  const title = 'Helecho|de Boston';
+  const price = (amount) => ({title, price: {amount, symbol: '$', code: 'COP'}});
+  const plain = [await of({title}), await of(price('45.000')), await of(price('9.999.999')), await of({title: 'Torta de chocolate con arequipe y nueces para doce personas', kicker})];
+  expect(plain.every(clean), `${variant.id}: a title alone, a short price and a long name are clean`, plain.map(({layout}) => layout));
+  // the room of what is missing goes to the photo: a 3:4 one, and what is left empty at the bottom
+  const {description} = content.product;
+  const upright = await shape(900, 1200);
+  const least = {'4:5': {side: 0.45, center: 0.5, title_top: 0.48}, '1:1': {side: 0.38, center: 0.38, title_top: 0.38}}[variant.format];
+  const rooms = [];
+  for (const missing of least ? [{description}, price('45.000'), {}] : []) {
+    const report = await of({title, kicker, photo: upright, ...missing});
+    const [, y, w, h] = report.layout.product;
+    const low = Math.max(y + h, ...report.layout.texts.filter((t) => t.item !== 'ticker').map((t) => t.box[1] + t.box[3]));
+    rooms.push({says: Object.keys(missing), photo: w / 1080, empty: 1 - low / HEIGHT[variant.format], clean: clean(report)});
+  }
+  if (least) expect(rooms.every((r) => r.clean && r.photo >= least[variant.id.split('.')[1]] && r.empty <= 0.15), `${variant.id}: the photo takes the room of a missing price or text`, rooms);
+  if (!least && variant.recipe.blocks.some((b) => b.alone_box)) {
+    const [lone, sold] = [await of({title, photo: upright}), await of({...price('45.000'), photo: upright})].map(({layout}) => layout.product);
+    expect(areaOf(lone) > 1.15 * areaOf(sold) && Math.abs(lone[0] + lone[2] / 2 - 540) < 30, `${variant.id}: a product alone is large and in the middle`, [lone, sold]);
+  }
+  const amount = async (said) => (await of({...price(said), description})).layout.texts.find((t) => t.item === 'price').box[3];
+  if (variant.recipe.blocks.some((b) => b.items?.some((i) => i.grow_to))) {
+    const heights = [await amount('45.000'), await amount('9.999.999.999,99')];
+    expect(heights[0] >= 1.2 * heights[1], `${variant.id}: a short price stands out`, heights);
   }
 }
 
@@ -304,7 +416,7 @@ if (mine()) {
   const {outline_min_px: minPx, outline_min_contrast: minContrast} = library.legibility;
   const strong = await outlined('hours', 'hours.icon_corner', 'Horario|nuevo', '#ffffff');
   expect(strong.outline?.px >= minPx && strong.outline.contrast >= minContrast, 'a large outline in full contrast stays an outline', strong);
-  const small = await outlined('hours', 'hours.icon_corner', 'Horario|especial de temporada', '#ffffff');
+  const small = await outlined('hours', 'hours.icon_corner', 'Horario|interdepartamental', '#ffffff');
   expect(small.outline === null, `an outline under ${minPx} px is drawn filled`, small);
   const faint = await outlined('hours', 'hours.icon_corner', 'Horario|nuevo', '#4f7fc4');
   expect(faint.outline === null, `an outline under ${minContrast}:1 is drawn filled`, faint);
@@ -398,7 +510,8 @@ if (mine()) {
     s.shapes.tilt_deg = 0;
     s.components.price.variant = 'badge';
     s.components.tag.variant = 'pill';
-    blocks.find((b) => b.type === 'product').box = [0.5, 0.4, 0.4, 0.3];
+    // no description in this recipe: the box asked for here, not the one of its missing texts
+    Object.assign(blocks.find((b) => b.type === 'product'), {box: [0.5, 0.4, 0.4, 0.3], no_price_box: null, no_text_box: null, alone_box: null});
     blocks.splice(0, blocks.length, ...blocks.filter((b) => b.type === 'product' || b.type === 'logo'), {type: 'text_stack', box, z: 9, items: [item]});
   };
   for (const [name, item] of [['price', {type: 'price', slot: 'product.price', size: 90}], ['tag', {type: 'tag', text: 'Recién regados', size: 60}]]) {
