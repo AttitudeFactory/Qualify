@@ -1,10 +1,12 @@
-"""The gate of `just merge`: which checks stop a merge. Its own script, run against a fake `gh`."""
+"""The gate of `just merge`: what stops a merge. Its own scripts, run against a fake `gh`, a fake
+`uv` and throwaway git repositories: no network."""
 
 from __future__ import annotations
 
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,34 +20,54 @@ PARTS = [
 GREEN = {name: "SUCCESS" for name in ("test", "lint", "docker-render", *PARTS)}
 
 
-def _script() -> str:
-    """The body of the recipe, without the migration guard, which has no part in this."""
+def _recipe(head: str) -> str:
+    """The body of a recipe of the justfile."""
     text = (ROOT / "justfile").read_text(encoding="utf-8")
-    body = re.search(r"^merge pr \*flags:\n((?:    .*\n|\n)+)", text, re.M)
+    body = re.search(rf"^{re.escape(head)}\n((?:    .*\n|\n)+)", text, re.M)
     assert body
-    lines = [line[4:] for line in body[1].splitlines()]
-    kept = [line for line in lines if "migration-guard {{pr}}" not in line]
-    assert len(kept) == len(lines) - 1
-    return "\n".join(kept).replace("{{flags}}", "--check-only").replace("{{pr}}", "7")
+    return "\n".join(line[4:] for line in body[1].splitlines())
 
 
-def _gate(tmp_path: Path, checks: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _merge_script(flags: str = "--check-only", just: str = "") -> str:
+    """`merge` for PR 7. Without a fake `just`, the two guards are cut: they have no part."""
+    body = _recipe("merge pr *flags:")
+    lines = body.splitlines()
+    guards = ("migration-guard {{pr}}", "architecture-guard {{pr}}")
+    assert [sum(g in line for line in lines) for g in guards] == [1, 1]
+    if not just:
+        body = "\n".join(line for line in lines if not any(g in line for g in guards))
+    body = body.replace("{{just_executable()}}", just).replace("{{justfile()}}", "justfile")
+    return body.replace("{{flags}}", flags).replace("{{pr}}", "7")
+
+
+def _executable(path: Path, script: str) -> None:
+    path.write_text(f"#!/bin/sh\n{script}")
+    path.chmod(0o755)
+
+
+def _gate(
+    tmp_path: Path, checks: dict[str, str], script: str = ""
+) -> subprocess.CompletedProcess[str]:
     rollup = "\n".join(f"{name}={state}" for name, state in checks.items())
     (tmp_path / "rollup").write_text(rollup + "\n", encoding="utf-8")
-    gh = tmp_path / "gh"
-    gh.write_text(
-        "#!/bin/sh\n"
-        'case "$2" in\n'
-        '*/pulls/7) echo "open false abc" ;;\n'
+    _executable(
+        tmp_path / "gh",
+        f'echo "$*" >> "{tmp_path}/calls"\n'
+        'case "$*" in\n'
+        "*/comments*|*/merge\\ *) ;;\n"
+        '*/pulls/7*) echo "open false abc" ;;\n'
         f'*/check-runs*) cat "{tmp_path}/rollup" ;;\n'
-        "*/status) ;;\n"
+        "*/status*) ;;\n"
         "*) exit 9 ;;\n"
-        "esac\n"
+        "esac\n",
     )
-    gh.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
     return subprocess.run(
-        ["bash", "-c", _script()], env=env, capture_output=True, text=True, timeout=30
+        ["bash", "-c", script or _merge_script()],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
 
 
@@ -69,7 +91,7 @@ def test_the_gate_waits_for_as_many_parts_as_the_workflow_has() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/render.yml").read_text(encoding="utf-8"))
     parts = workflow["jobs"]["brand-still-layout"]["strategy"]["matrix"]["parts"]
     assert PARTS == [f"brand-still-layout ({p})" for p in parts]
-    assert f"layout_parts={len(parts)}\n" in _script()
+    assert f"layout_parts={len(parts)}\n" in _merge_script()
 
 
 @pytest.mark.parametrize("part", PARTS)
@@ -88,3 +110,250 @@ def test_one_part_of_the_layouts_that_is_not_green_stops_the_merge(
 )
 def test_the_other_checks_still_count(tmp_path: Path, checks: dict[str, str]) -> None:
     assert _gate(tmp_path, checks).returncode == 1
+
+
+def _merge_with_guards(
+    tmp_path: Path,
+    flags: str,
+    *,
+    migration: int = 0,
+    architecture: int = 0,
+    checks: dict[str, str] = GREEN,
+) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
+    """`merge` with a fake `just`: the result, the guards it called and what it asked `gh`."""
+    _executable(
+        tmp_path / "just",
+        f'echo "$3" >> "{tmp_path}/guards"\n'
+        f'case "$3" in migration-guard) exit {migration} ;; *) exit {architecture} ;; esac\n',
+    )
+    done = _gate(tmp_path, checks, _merge_script(flags, str(tmp_path / "just")))
+    guards, calls = tmp_path / "guards", tmp_path / "calls"
+    return done, guards.read_text().split() if guards.exists() else [], calls.read_text()
+
+
+@pytest.mark.parametrize("flags", ["", "--check-only", "--admin"])
+def test_the_architecture_guard_runs_after_the_migration_guard(tmp_path: Path, flags: str) -> None:
+    done, guards, calls = _merge_with_guards(tmp_path, flags)
+    assert done.returncode == 0, done.stderr
+    assert guards == ["migration-guard", "architecture-guard"]
+    assert ("pulls/7/merge" in calls) == (flags != "--check-only")
+    assert "comments" not in calls
+
+
+@pytest.mark.parametrize(("flags", "checks"), [("", {}), ("--admin", GREEN)])
+def test_no_architecture_run_when_something_earlier_refuses(
+    tmp_path: Path, flags: str, checks: dict[str, str]
+) -> None:
+    done, guards, calls = _merge_with_guards(tmp_path, flags, migration=1, checks=checks)
+    assert done.returncode == 1 and "architecture-guard" not in guards
+    assert "pulls/7/merge" not in calls
+
+
+@pytest.mark.parametrize("code", [1, 3])
+def test_either_result_of_the_architecture_guard_stops_the_merge(tmp_path: Path, code: int) -> None:
+    done, _, calls = _merge_with_guards(tmp_path, "", architecture=code)
+    assert done.returncode == code and "NO se mergea #7" in done.stderr
+    assert "pulls/7/merge" not in calls and "comments" not in calls
+
+
+@pytest.mark.parametrize(
+    ("code", "why"), [(1, "arquitectura en rojo"), (3, "arquitectura sin poder correr")]
+)
+@pytest.mark.parametrize("checks", [GREEN, {}], ids=["only the guard", "and the checks"])
+def test_admin_goes_on_and_the_comment_says_why(
+    tmp_path: Path, code: int, why: str, checks: dict[str, str]
+) -> None:
+    done, _, calls = _merge_with_guards(tmp_path, "--admin", architecture=code, checks=checks)
+    assert done.returncode == 0 and "AVISO" in done.stderr
+    [comment] = [line for line in calls.splitlines() if "comments" in line]
+    assert why in comment
+    assert ("checks pendientes" in comment) == (not checks)
+    assert "pulls/7/merge" in calls
+
+
+CYCLES = "packages/api/tests/test_module_cycles.py"
+SANCTITY = "packages/shared/tests/test_ui_database_sanctity.py"
+# Stand-ins: the guard runs whatever the combined tree has under these two names.
+STAND_INS = {
+    CYCLES: (
+        "from pathlib import Path\n\n\ndef test_no_cycle() -> None:\n"
+        '    both = Path("a.py").exists() and Path("b.py").exists()\n'
+        '    assert not both, "New import cycle: a -> b -> a"\n'
+    ),
+    SANCTITY: "def test_screens() -> None:\n    pass\n",
+    "uv.lock": '[[package]]\nname = "pytest"\nversion = "9.1.1"\n',
+    "conftest.py": 'raise RuntimeError("the guard must not load the project\'s conftest")\n',
+    "pyproject.toml": '[tool.pytest.ini_options]\naddopts = "--not-an-option"\n',
+    "shared.py": "one\n",
+}
+
+
+class _Repo:
+    def __init__(self, tmp_path: Path) -> None:
+        self.path = tmp_path / "repo"
+        self.path.mkdir()
+        self.temp = tmp_path / "temp"
+        self.temp.mkdir()
+        self.uv_calls = tmp_path / "uv-calls"
+        bin_ = tmp_path / "bin"
+        bin_.mkdir()
+        _executable(
+            bin_ / "uv",
+            f'echo "$*" >> "{self.uv_calls}"\n'
+            'while [ "$1" != pytest ]; do shift; done; shift\n'
+            f'exec "{sys.executable}" -c '
+            "'import sys, pytest; sys.exit(pytest.main(sys.argv[1:]))' \"$@\"\n",
+        )
+        inherited = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env = {
+            **inherited,
+            "PATH": f"{bin_}:{os.environ['PATH']}",
+            "TMPDIR": str(self.temp),
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            **{f"GIT_{who}_NAME": "t" for who in ("AUTHOR", "COMMITTER")},
+            **{f"GIT_{who}_EMAIL": "t@t" for who in ("AUTHOR", "COMMITTER")},
+        }
+        self.git("init", "-q", "-b", "main")
+        self.commit(STAND_INS)
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=self.path, env=self.env, check=True, capture_output=True, text=True
+        ).stdout
+
+    def commit(self, files: dict[str, str | None]) -> None:
+        for name, content in files.items():
+            path = self.path / name
+            if content is None:
+                path.unlink()
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+
+    def branch(self, name: str, files: dict[str, str | None], start: str = "main") -> None:
+        self.git("switch", "-q", "-c", name, start)
+        self.commit(files)
+
+    def guard(
+        self, pr: str = "main..pr", base: str = "main", sha: str = ""
+    ) -> subprocess.CompletedProcess[str]:
+        script = _recipe('architecture-guard pr base="main" sha="":')
+        for name, value in (("pr", pr), ("base", base), ("sha", sha)):
+            script = script.replace("{{" + name + "}}", value)
+        done = subprocess.run(
+            ["bash", "-c", script],
+            cwd=self.path,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert not list(self.temp.iterdir()), "the temporary directory stayed behind"
+        return done
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> _Repo:
+    return _Repo(tmp_path)
+
+
+def _crossed(repo: _Repo) -> None:
+    """`pr` adds b.py from the old main; meanwhile main got a.py."""
+    repo.branch("pr", {"b.py": "\n"})
+    repo.branch("other", {"a.py": "\n"})
+    repo.git("branch", "-f", "main", "other")
+
+
+def test_two_branches_that_pass_alone_fail_combined(repo: _Repo) -> None:
+    repo.branch("pr", {"b.py": "\n"})
+    repo.branch("other", {"a.py": "\n"})
+    for alone in ("main..pr", "main..other"):
+        done = repo.guard(alone)
+        assert done.returncode == 0 and "(2 pruebas)" in done.stdout, done.stderr
+    repo.git("branch", "-f", "main", "other")
+    done = repo.guard()
+    assert done.returncode == 1
+    assert "FALLAN" in done.stderr and "New import cycle: a -> b -> a" in done.stderr
+    assert "Mergea main en la rama" in done.stderr
+    assert "--with pytest==9.1.1 pytest" in repo.uv_calls.read_text()
+
+
+def test_a_change_without_python_is_skipped_in_silence(repo: _Repo) -> None:
+    repo.branch("pr", {"README.md": "hi\n"})
+    done = repo.guard()
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    assert not repo.uv_calls.exists()
+
+
+@pytest.mark.parametrize("gone", [CYCLES, SANCTITY])
+def test_deleting_a_test_file_does_not_disable_the_guard(repo: _Repo, gone: str) -> None:
+    repo.branch("pr", {gone: None})
+    done = repo.guard()
+    assert done.returncode == 1 and f"ya no existe {gone}" in done.stderr
+
+
+@pytest.mark.parametrize("content", ["", "import pytest\n\npytest.skip(allow_module_level=True)\n"])
+def test_a_file_that_runs_no_test_is_not_a_pass(repo: _Repo, content: str) -> None:
+    repo.branch("pr", {CYCLES: content})
+    done = repo.guard()
+    assert done.returncode == 3 and "NO PUDO CORRER" in done.stderr
+
+
+def test_a_conflict_refuses_with_its_reason(repo: _Repo) -> None:
+    repo.branch("pr", {"shared.py": "two\n"})
+    repo.branch("other", {"shared.py": "three\n"})
+    repo.git("branch", "-f", "main", "other")
+    done = repo.guard()
+    assert done.returncode == 3
+    assert "conflictos con main" in done.stderr and "CONFLICT" in done.stderr
+    assert "shared.py" in done.stderr
+
+
+def test_a_pr_number_is_read_from_origin_and_changes_nothing_local(
+    repo: _Repo, tmp_path: Path
+) -> None:
+    _crossed(repo)
+    head = repo.git("rev-parse", "pr").strip()
+    repo.git("init", "-q", "--bare", str(tmp_path / "origin.git"))
+    repo.git("remote", "add", "origin", str(tmp_path / "origin.git"))
+    repo.git("push", "-q", "origin", "main", "pr:refs/pull/7/head")
+    # The clone that runs the guard has neither the newest main nor the PR head.
+    repo.git("switch", "-q", "-c", "work", "main~1")
+    repo.git("branch", "-q", "-D", "main", "pr", "other")
+    (repo.path / "shared.py").write_text("staged\n")
+    repo.git("add", "shared.py")
+    (repo.path / "shared.py").write_text("unstaged\n")
+
+    def state() -> tuple[str, ...]:
+        return (
+            repo.git("status", "--porcelain"),
+            repo.git("symbolic-ref", "HEAD"),
+            repo.git("for-each-ref", "refs/heads"),
+            repo.git("diff", "--cached"),
+            (repo.path / "shared.py").read_text(),
+        )
+
+    before = state()
+    done = repo.guard("7", sha=head)
+    assert done.returncode == 1 and "New import cycle" in done.stderr, done.stderr
+    assert state() == before
+
+    moved = repo.guard("7", sha="0" * 40)
+    assert moved.returncode == 3 and "el PR cambió" in moved.stderr
+    assert repo.guard("8").returncode == 3
+    repo.git("remote", "set-url", "origin", str(tmp_path / "nowhere"))
+    offline = repo.guard("7", sha=head)
+    assert offline.returncode == 3 and "no se pudo leer origin" in offline.stderr
+
+
+def test_a_range_over_a_base_behind_origin_is_refused(repo: _Repo, tmp_path: Path) -> None:
+    repo.git("init", "-q", "--bare", str(tmp_path / "origin.git"))
+    repo.git("remote", "add", "origin", str(tmp_path / "origin.git"))
+    _crossed(repo)
+    repo.git("push", "-q", "origin", "main")
+    repo.git("branch", "-f", "main", "main~1")
+    done = repo.guard()
+    assert done.returncode == 3 and "detrás de origin" in done.stderr

@@ -45,6 +45,11 @@ if it edits or deletes a migration already on `main`, it refuses — merge main 
 renumber or write a new migration (`qualify-migration`). `just merge <pr> --check-only` runs the
 whole gate without merging; `git fetch origin && just migration-guard origin/main..HEAD` checks a local branch (it refuses a
 base that is behind origin).
+Then comes **`just architecture-guard`** (m-25397998): CI never runs on `main`, so it runs
+`test_module_cycles.py` and `test_ui_database_sanctity.py` on the PR combined with today's `main`
+(only when the PR changes a `.py` file). It refuses if they fail or if it cannot run (no network,
+merge conflict, git older than 2.38); `--admin` warns, goes on and says so in the PR comment.
+Before opening a PR: `git fetch origin && just architecture-guard origin/main..HEAD`.
 **Agents merge through `just merge`, never `gh pr merge` directly.** The recipe talks to GitHub over REST only (`gh api`): Claude Code cloud sessions have `gh` authenticated through an injected token but **GraphQL is blocked there**, so `gh pr view/checks/merge/comment` fail in the cloud while `gh api` works — keep any new gh tooling on REST. The ruleset's definition
 is `infra/github/ruleset-main.json` (`just protect-main`).
 

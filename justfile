@@ -784,9 +784,11 @@ byteplus-llaves *args:
 # La regla de GitHub exige `test` en verde; esta puerta cubre además lo que ella no mira:
 # `just merge 81` se niega si falta o falló alguno de los checks requeridos; un admin puede
 # forzar a propósito con `just merge 81 --admin` (queda un comentario en el PR).
-# `--check-only` corre toda la puerta (CI + migraciones) y para antes del merge.
+# `--check-only` corre toda la puerta (CI + migraciones + arquitectura) y para antes del merge.
 # La guarda de migraciones (`just migration-guard`, m-24971869) corre siempre, también con
 # `--admin`: dos migraciones con el mismo número o una rama de Alembic rompen cada deploy.
+# Después corre la de arquitectura (`just architecture-guard`, m-25397998); `--admin` sí la
+# salta, y queda en el comentario del PR.
 #
 # REST only (`gh api`), never `gh pr view/merge/comment`: those go through GraphQL, which
 # Claude Code cloud sessions cannot reach — this way the same gate works from the Mac and
@@ -852,12 +854,30 @@ merge pr *flags:
     # Blind spot: a merge landing on main between this check and the PUT (~1 s) goes unseen —
     # the merge API can pin the PR head (`sha`) but not the base.
     "{{just_executable()}}" --justfile "{{justfile()}}" migration-guard {{pr}} main "$sha"
+    # CI never runs on main: two PRs can each pass and break the architecture tests together.
+    arch=""; rc=0
+    "{{just_executable()}}" --justfile "{{justfile()}}" architecture-guard {{pr}} main "$sha" || rc=$?
+    if [ "$rc" != 0 ]; then
+      case "$rc" in
+        1) arch="la guarda de arquitectura en rojo" ;;
+        *) arch="la guarda de arquitectura sin poder correr" ;;
+      esac
+      if [ "$admin" != true ]; then
+        echo "just merge: NO se mergea #{{pr}} ($arch)." >&2
+        echo "  Un administrador puede forzar a propósito: just merge {{pr}} --admin" >&2
+        exit "$rc"
+      fi
+      echo "just merge: AVISO — --admin sigue adelante con $arch." >&2
+    fi
     if [ "$check_only" = true ]; then
       echo "just merge --check-only: #{{pr}} pasa la puerta en $sha (no se mergea)."
       exit 0
     fi
-    if [ "$admin" = true ] && [ -n "$missing$failed" ]; then
-      gh api "$repo/issues/{{pr}}/comments" -f body="Merge forzado por un administrador con \`just merge --admin\` con checks pendientes o fallidos:$failed$missing" >/dev/null
+    if [ "$admin" = true ] && [ -n "$missing$failed$arch" ]; then
+      why=""
+      [ -z "$missing$failed" ] || why="checks pendientes o fallidos:$failed$missing"
+      [ -z "$arch" ] || why="${why:+$why; y con }$arch"
+      gh api "$repo/issues/{{pr}}/comments" -f body="Merge forzado por un administrador con \`just merge --admin\` con $why" >/dev/null
     fi
     # `sha` pins the merge to the head that was checked: a push after the check is refused.
     gh api -X PUT "$repo/pulls/{{pr}}/merge" -f merge_method=merge -f sha="$sha" --jq '"#{{pr}}: \(.message) (\(.sha))"'
@@ -989,6 +1009,99 @@ migration-guard pr base="main" sha="":
     else
       echo "just merge: migraciones de $label OK sobre $base (no agrega; lo que quita conserva cada revision)."
     fi
+
+# Guarda de arquitectura de `just merge` (m-25397998): corre las dos pruebas estáticas de
+# arquitectura sobre el PR combinado con la base de hoy, porque el CI no corre sobre main.
+# Sola: `just architecture-guard <pr> [base] [sha]`, o `just architecture-guard <base>..<head>`
+# contra el repo git local (antes de abrir el PR). No toca ramas, índice ni árbol de trabajo,
+# ni el venv del proyecto. Silenciosa y exit 0 si el PR no cambia ningún `.py`.
+# Exit 1: las pruebas fallan (o el PR las deja sin archivo). Exit 3: no pudo correr.
+[no-exit-message]
+architecture-guard pr base="main" sha="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pr="{{pr}}"; base="{{base}}"; sha="{{sha}}"
+    tests="packages/api/tests/test_module_cycles.py packages/shared/tests/test_ui_database_sanctity.py"
+    label="#$pr"
+    [[ "$pr" != *..* ]] || label="$pr"
+    next="Mergea main en la rama, corrige y espera a que el CI quede en verde."
+    cannot() {
+      echo "just architecture-guard: la guarda NO PUDO CORRER sobre $label: $*" >&2
+      echo "  $next" >&2
+      exit 3
+    }
+    if [[ "$pr" == *..* ]]; then
+      base=${pr%%..*}; head=${pr##*..}
+      base_sha=$(git rev-parse --verify -q "$base^{commit}") || cannot "no existe la ref $base."
+      head_sha=$(git rev-parse --verify -q "${head:-HEAD}^{commit}") || cannot "no existe la ref $head."
+      # Like migration-guard: a base behind origin would combine with an old main and pass.
+      bname=${base#origin/}
+      if git show-ref --verify -q "refs/remotes/origin/$bname"; then
+        tip=$(git ls-remote origin "refs/heads/$bname" 2>/dev/null | cut -f1) || tip=""
+        if [ -z "$tip" ]; then
+          echo "just architecture-guard: aviso — no se pudo leer origin/$bname; se compara contra el $base local." >&2
+        elif ! git merge-base --is-ancestor "$tip" "$base_sha" 2>/dev/null; then
+          cannot "$base está detrás de origin: corre \`git fetch origin\` y usa origin/$bname..HEAD."
+        fi
+      fi
+    else
+      refs=$(git ls-remote origin "refs/heads/$base" "refs/pull/$pr/head") || cannot "no se pudo leer origin (¿sin red?)."
+      base_sha=$(printf '%s\n' "$refs" | awk -v r="refs/heads/$base" '$2 == r {print $1}')
+      head_sha=$(printf '%s\n' "$refs" | awk -v r="refs/pull/$pr/head" '$2 == r {print $1}')
+      [ -n "$base_sha" ] && [ -n "$head_sha" ] || cannot "origin no tiene $base o el PR $pr."
+      [ -z "$sha" ] || [ "$sha" = "$head_sha" ] || cannot "el PR cambió: origin tiene $head_sha y se revisó $sha. Vuelve a correr \`just merge\`."
+      git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules origin \
+        "refs/heads/$base" "refs/pull/$pr/head" || cannot "falló git fetch (¿sin red?)."
+    fi
+    merge_base=$(git merge-base "$base_sha" "$head_sha") || cannot "no hay un ancestro común con $base."
+    changed=$(git diff --name-only --no-renames "$merge_base" "$head_sha" -- '*.py') || cannot "falló git diff."
+    [ -n "$changed" ] || exit 0
+    rc=0
+    merged=$(git merge-tree --write-tree "$base_sha" "$head_sha" 2>&1) || rc=$?
+    if [ "$rc" = 1 ]; then
+      cannot "el PR tiene conflictos con $base:"$'\n'"$(printf '%s\n' "$merged" | grep '^CONFLICT' | head -n 10)"
+    fi
+    [ "$rc" = 0 ] || cannot "falló git merge-tree (necesita git 2.38 o más): $(printf '%s\n' "$merged" | head -n 3)"
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/qualify-guard.XXXXXX") || cannot "no se pudo crear el directorio temporal."
+    trap 'rm -rf "$tmp"' EXIT
+    mkdir "$tmp/tree"
+    git archive "${merged%%$'\n'*}" | tar -x -C "$tmp/tree" || cannot "no se pudo extraer el árbol combinado."
+    cd "$tmp/tree"
+    for t in $tests; do
+      if [ ! -f "$t" ]; then
+        echo "just architecture-guard: NO pasa $label: combinado con $base ya no existe $t." >&2
+        echo "  Borrar o mover la prueba no apaga la guarda: restáurala (o cambia la receta en el mismo PR)." >&2
+        exit 1
+      fi
+    done
+    version=$(awk '$0 == "name = \"pytest\"" {getline; gsub(/version = |"/, ""); print; exit}' uv.lock) || version=""
+    [ -n "$version" ] || cannot "uv.lock no dice qué versión de pytest usar."
+    # Nothing of the project: no venv, no config, no conftest (they import the application).
+    # Plain asserts, so the output is the tests' own message; PYTHONOPTIMIZE would drop them.
+    unset VIRTUAL_ENV PYTHONPATH PYTHONOPTIMIZE PYTEST_ADDOPTS PYTEST_PLUGINS
+    export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+    passed=0; failed=""
+    for t in $tests; do
+      rc=0
+      out=$(uv run --no-project --python 3.12 --with "pytest==$version" pytest -c /dev/null \
+        --rootdir . --confcutdir . --noconftest -p no:cacheprovider --import-mode=importlib --assert=plain \
+        --tb=short --color=no -q "$t" 2>&1) || rc=$?
+      summary=$(printf '%s\n' "$out" | tail -n 1)
+      n=$(printf '%s\n' "$summary" | sed -nE 's/(^|.*[^0-9])([0-9]+) passed.*/\2/p')
+      if [ "$rc" = 0 ] && [ "${n:-0}" -gt 0 ]; then
+        passed=$((passed + n))
+      elif [ "$rc" = 1 ] && printf '%s\n' "$summary" | grep -q '[0-9] failed'; then
+        failed="$failed"$'\n'"--- $t ($summary)"$'\n'"$(printf '%s\n' "$out" | sed -n 's/^E //p' | head -n 60)"
+      else
+        cannot "pytest no corrió ninguna prueba de $t como se esperaba (exit $rc):"$'\n'"$(printf '%s\n' "$out" | tail -n 15)"
+      fi
+    done
+    if [ -n "$failed" ]; then
+      echo "just architecture-guard: NO pasa $label: las pruebas de arquitectura FALLAN combinado con $base.$failed" >&2
+      echo "  $next" >&2
+      exit 1
+    fi
+    echo "just architecture-guard: arquitectura de $label OK combinado con $base ($passed pruebas)."
 
 # Aplica la regla de `main` (requiere GitHub Team o repo público; ver infra/github/README.md).
 protect-main:
