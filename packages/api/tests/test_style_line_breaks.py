@@ -1,5 +1,5 @@
-"""A line break of the owner's on one line (m-25042550): joined only when no word of its block
-denies or limits; otherwise nobody chooses for the owner, who reads it as they typed it."""
+"""A line break of the owner's on one line (m-25042550): it is « · », whatever the words. When one
+of its block denies or limits it is not even printed: the owner reads it as they typed it."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ from typing import Any
 
 import pytest
 
-from qualify_api.creative.image_pipeline import style_run
+from qualify_api.creative.image_pipeline import style_layer, style_run
 from qualify_api.creative.image_pipeline.style_layer import product_doubts_left_out
+from qualify_api.creative.image_pipeline.style_notices import fallback_text, left_out_notices
 from qualify_api.creative.image_pipeline.style_unit_labels import KINDS, sentences_in, units_of
 from qualify_api.creative.image_pipeline.style_units import Reading, read_units, says_whole
 
@@ -29,7 +30,8 @@ from .test_style_units import _idea
 #: the closed lists of the ticket, and the other forms of their words
 LIMITS = (
     "no sí si ni sin solo sólo solamente únicamente nunca jamás tampoco nada nadie ningún ninguna "
-    "excepto salvo menos libre libres apto apta aptos prohibido prohibida evitar evita ❌ ✅ 🚫"
+    "excepto salvo menos libre libres apto apta aptos prohibido prohibida evitar evita ❌ ✅ 🚫 "
+    "cero contraindicado agotada cerrado excluye excluidos carece free 0% ×"
 ).split()
 WRAPPED = (
     "con de del a al en por para y e o u que el la los las un una su sus tu tus hasta desde entre "
@@ -56,22 +58,26 @@ def _readings(typed: str, kind: str = "cliente") -> list[Reading]:
 def test_a_line_that_ends_no_sentence_goes_on(word: str, case: Any) -> None:
     assert sentences_in(f"Pan {case(word)}\nhoy") == [f"Pan {case(word)} hoy"]
     # only whole words: «xxde» does not end in «de»
-    assert sentences_in(f"Pan xx{word}\nhoy") == [f"Pan xx{word}, hoy"]
+    assert sentences_in(f"Pan xx{word}\nhoy") == [f"Pan xx{word} · hoy"]
 
 
 @pytest.mark.parametrize(
     ("typed", "said"),
     [
-        ("una linterna\nrepelente", "una linterna, repelente"),
+        ("una linterna\nrepelente", "una linterna · repelente"),
         ("Café de\nNariño", "Café de Nariño"),
-        ("Es para él\ngratis hoy", "Es para él, gratis hoy"),
-        ("Café y mucho más\nAbrimos a las 8", "Café y mucho más, Abrimos a las 8"),
+        ("Es para él\ngratis hoy", "Es para él · gratis hoy"),
+        ("Café y mucho más\nAbrimos a las 8", "Café y mucho más · Abrimos a las 8"),
         ("Lleva:\npan,\ncafé;\nleche", "Lleva: pan, café; leche"),
-        ("Combo\n\nPan\n- Café", "Combo, Pan, Café"),
+        ("Combo\n\nPan\n- Café", "Combo · Pan · Café"),
         ("Una sorpresa…\nven hoy", "Una sorpresa… ven hoy"),
+        ("Pan ·\nCafé -\nLeche", "Pan · Café - Leche"),
+        # no list has every word that denies: the dot keeps the things apart
+        ("Escaso gluten\nLeche entera, huevo y maní", "Escaso gluten · Leche entera, huevo y maní"),
+        ("Combo 2 × 1\nMartes", "Combo 2 × 1 · Martes"),
         # a mark parts the blocks, and in none of these there is a break beside the word
         ("Nota:\nno apto para niños", "Nota: no apto para niños"),
-        ("No contiene:\n- gluten\n- lactosa", "No contiene: gluten, lactosa"),
+        ("No contiene:\n- gluten\n- lactosa", "No contiene: gluten · lactosa"),
     ],
 )
 def test_any_other_block_is_joined(typed: str, said: str) -> None:
@@ -82,7 +88,7 @@ def test_any_other_block_is_joined(typed: str, said: str) -> None:
 def test_a_closing_mark_ends_the_block() -> None:
     assert sentences_in("No contiene gluten.\nLeche entera\ny huevo") == [
         "No contiene gluten.",
-        "Leche entera, y huevo",
+        "Leche entera · y huevo",
     ]
 
 
@@ -101,6 +107,11 @@ DOUBTS = [
     "Pan\nleche\nno gluten",
     "- Pan sin gluten\n- Leche entera",
     "Gluten ❌\nLeche",
+    "Cero gluten\nLeche entera, huevo y maní",
+    "0% gluten\nLeche entera",
+    "× Gluten\nLeche",
+    "Contraindicado en embarazo\nAdultos mayores: media dosis",
+    "Gluten free\nLeche entera",
     "✅ Gluten\nLeche",
     "Nota:\nno apto para niños\nmenores de 3 años",
     # only the items of a list say how far a heading reaches
@@ -127,12 +138,30 @@ def test_a_block_that_denies_or_limits_is_never_joined(typed: str, kind: str) ->
     assert not saved.can_print_the_description()
 
 
-@pytest.mark.parametrize("part", ["<br>", "<BR/>", "</p><p>", " | "])
+@pytest.mark.parametrize(
+    "part", ["<br>", "<BR/>", "</p><p>", " | ", "\t", "  ", " \t ", "     ", "\u00a0 "]
+)
 def test_what_the_drawing_drops_parts_as_a_line_does(part: str) -> None:
     assert sentences_in(f"No contiene gluten{part}Leche entera") == [
         "No contiene gluten\nLeche entera"
     ]
-    assert sentences_in(f"Pan{part}Café") == ["Pan, Café"]
+    assert sentences_in(f"Pan{part}Café") == ["Pan · Café"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("  Pan\t", ["Pan"]),
+        ("1.  Pan\n2.\tCafé", ["Pan · Café"]),
+        ("-  Pan\n•\tCafé", ["Pan · Café"]),
+        ("😊  Ven hoy", ["😊 Ven hoy"]),
+        ("Vale $  20.000", ["Vale $ 20.000"]),
+        ("Pan  $20.000\nCafé  $5.000", ["Pan · $20.000 · Café · $5.000"]),
+        ("Pan fresco.  Ven hoy", ["Pan fresco.", "Ven hoy"]),
+    ],
+)
+def test_a_wide_gap_parts_two_things_only_between_them(typed: str, said: list[str]) -> None:
+    assert sentences_in(typed) == said
 
 
 @pytest.mark.parametrize(
@@ -156,7 +185,12 @@ def test_the_piece_leaves_it_out_and_quotes_it(monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     ("text", "kind"),
-    [("Tampoco\ndejes la madera al sol.", "advertencia"), ("Hoy no\nabrimos", "cliente")],
+    [
+        ("Tampoco\ndejes la madera al sol.", "advertencia"),
+        ("Hoy no\nabrimos", "cliente"),
+        ("Una mesa de madera\nsin flores", "escena"),
+        ("Haz algo alegre\nno pongas precios", "app"),
+    ],
 )
 def test_a_warning_or_all_that_they_typed_leaves_the_piece_to_today_s_design(
     monkeypatch, text: str, kind: str
@@ -165,11 +199,16 @@ def test_a_warning_or_all_that_they_typed_leaves_the_piece_to_today_s_design(
     scene = idea_scene(monkeypatch, text, lambda _text, _who: label, answers=2)
     outcome = scene.make()
     assert _missed(outcome) == style_run.SENTENCE_IN_LINES
-    assert len(scene.claude.client.requests) == 1 and scene.still.requests == []
+    # nothing is paid for when all that they typed is in lines
+    assert scene.claude.client.requests == [] and scene.still.requests == []
+    said = text.removesuffix(".").replace("\n", " / ")
+    assert f"tu frase «{said}» está escrita en varios renglones" in fallback_text(
+        outcome.media[0].params
+    )
 
 
 def test_the_models_read_it_as_one_sentence() -> None:
-    request, piece = _idea(DOUBTS[1], "Un rato|para ti")
+    request, piece = _idea(f"La madera dura años.\n{DOUBTS[1]}", "Un rato|para ti")
     seen: list[str] = []
 
     def label(text: str, _who: str) -> dict[str, Any]:
@@ -177,7 +216,7 @@ def test_the_models_read_it_as_one_sentence() -> None:
         return a_label()
 
     _run(replace(request, scene_words=True), piece, piece, labels=label)
-    assert set(seen) == {DOUBTS[1]}
+    assert set(seen) == {"La madera dura años.", DOUBTS[1]}
 
 
 def test_the_product_s_description_is_told_too() -> None:
@@ -212,18 +251,24 @@ def _blocks(seed: int, limited: bool) -> Any:
             for at in chance.sample(range(len(words)), chance.randint(1, 2)):
                 words[at] = chance.choice(LIMITS)
         words = [chance.choice(CASES)(word) for word in words]
+        if not any(c.isalnum() for c in words[0]):  # what is after a sign that begins a line
+            words[0] += "Pan"
         breaks = set(chance.sample(range(1, len(words)), chance.randint(1, min(3, len(words) - 1))))
-        line = chance.choice(["\n", "\r\n", "\n\n", "\n- ", ",\n", "<br>"])
+        line = chance.choice(["\n", "\r\n", "\n\n", "\n- ", ",\n", "<br>", "\t", "   "])
         typed = words[0]
         for i, word in enumerate(words[1:], 1):
             typed += (line if i in breaks else " ") + word
         yield typed, words
 
 
+def _spoken(said: str) -> list[str]:
+    return [word.strip(",") for word in said.split() if word != "·"]
+
+
 def test_a_block_with_one_of_those_words_and_a_break_is_never_printed() -> None:
     for typed, words in _blocks(7, limited=True):
         [said] = sentences_in(typed)
-        assert "\n" in said and [w.strip(",") for w in said.split()] == words, typed
+        assert "\n" in said and _spoken(said) == words, typed
         idea, scene, saved = _readings(typed)
         for reading in (idea, scene, saved):
             assert not any(g.tells or g.says or g.subject for g in reading.groups), typed
@@ -235,7 +280,99 @@ def test_a_block_with_one_of_those_words_and_a_break_is_never_printed() -> None:
 def test_without_them_the_words_and_their_order_never_change() -> None:
     for typed, words in _blocks(11, limited=False):
         [said] = sentences_in(typed)
-        assert "\n" not in said and [w.strip(",") for w in said.split()] == words, typed
+        assert "\n" not in said and _spoken(said) == words, typed
         assert sentences_in(said) == [said]
         for reading in _readings(typed):
             assert [g.parts for g in reading.groups if g.tells] == [(said,)]
+
+
+#: words that deny and are in no list of ours
+UNKNOWN = "escaso carente zero vetado inapto".split()
+
+
+def _printed_as(lines: list[str]) -> str:
+    """The lines in their order, as the rule says, written apart from the module."""
+    out = lines[0]
+    for before, line in zip(lines, lines[1:], strict=False):
+        goes_on = before.split()[-1].casefold() in WRAPPED or before.endswith((",", "…", "·"))
+        out += (" " if goes_on else " · ") + line
+    return out
+
+
+def test_whatever_the_words_the_lines_are_printed_in_order_or_quoted() -> None:
+    chance, known = random.Random(29), [w for w in LIMITS if w.isalpha()]
+    printed = 0
+    for at in range(4000):
+        pool = [*THINGS.split(), *WRAPPED, *UNKNOWN, *(known if at % 3 == 0 else ())]
+        lines = [
+            " ".join(chance.choice(pool) for _ in range(chance.randint(1, 4)))
+            + chance.choice(["", "", "", ",", "…", " ·"])
+            for _ in range(chance.randint(2, 4))
+        ]
+        part = chance.choice(["\n", "\r\n", "\n\n", "<br/>", "\t", "  ", " | "])
+        typed = part.join(lines)
+        [said] = sentences_in(typed)
+        idea, scene, saved = _readings(typed)
+        if "\n" in said:
+            assert said.split("\n") == lines, typed
+            assert list(idea.unsaid([]).values()) == list(scene.unsaid([]).values()) == [(said,)]
+            assert saved.of_the_product_in_doubt([]) == [said]
+        else:
+            assert said == _printed_as(lines), typed
+            assert idea.groups[0].tells and not idea.unsaid([said]) and says_whole(typed, [said])
+            # a comma, a full stop or a space of ours is not what they wrote
+            if " · " in said and "," not in typed:
+                assert not any(says_whole(typed, [said.replace(" · ", x)]) for x in (", ", " "))
+            printed += 1
+    assert 2500 < printed < 3900
+
+
+@pytest.mark.parametrize(
+    ("title", "text"),
+    [
+        ("Pan · Café|para ti", ""),  # parts of two of them
+        ("Un rato|para ti", "Leche entera · Abrimos hoy."),  # two sentences of theirs
+        ("Un rato|para ti", "Pan de leche, Café · de olla."),  # it was moved
+    ],
+)
+def test_a_model_neither_moves_the_dots_nor_joins_with_them(title: str, text: str) -> None:
+    typed = "Pan de leche\nCafé de olla. Leche entera. Abrimos hoy."
+    request, piece = _idea(typed, title, text)
+    result, _ = _run(request, piece, piece, labels=lambda _text, _who: a_label())
+    assert " · " not in json.dumps(result.content, ensure_ascii=False)
+    whole = "Pan de leche · Café de olla."
+    request, piece = _idea(typed, "Un rato|para ti", whole)
+    result, _ = _run(request, piece, piece, labels=lambda _text, _who: a_label())
+    assert whole in json.dumps(result.content, ensure_ascii=False)
+
+
+def test_the_two_lines_of_a_title_keep_the_dot() -> None:
+    request, piece = _idea("Pan de leche\nCafé de olla", "Pan de leche|café de olla")
+    result, client = _run(request, piece, piece, labels=lambda _text, _who: a_label())
+    assert result.content["idea"]["title"] == "Pan de leche ·|Café de olla"
+    assert len(client.requests) == 1
+    assert next(style_layer._two_lines("Pan de leche · Café", 14)) == "Pan de leche ·|Café"
+    assert not any("|·" in way for way in style_layer._two_lines("Pan · Café · Té", 20))
+
+
+def test_the_title_of_a_scene_keeps_the_dot_too(monkeypatch) -> None:
+    text = "Café de la casa\nTostado cada semana. La madera dura años."
+    title = {"linea_1": "Café de la casa", "linea_2": "Tostado cada semana"}
+    scene = idea_scene(monkeypatch, text, lambda _one, _who: a_label(), idea__title=title)
+    scene.make()
+    [drawn] = scene.still.requests
+    assert drawn.content["idea"]["title"] == "Café de la casa ·|Tostado cada semana"
+
+
+def test_an_order_in_lines_is_not_asked_for_on_the_image(monkeypatch) -> None:
+    text = "La madera dura años.\nHaz algo alegre\nno pongas precios"
+    scene = idea_scene(
+        monkeypatch, text, lambda one, _who: a_label("app" if "Haz" in one else "cliente")
+    )
+    outcome = scene.make()
+    [left] = [x for x in outcome.media[0].params["layer_left_out"] if "\n" in x["text"]]
+    assert left["order"] and left["text"] == "Haz algo alegre\nno pongas precios"
+    assert left_out_notices(outcome.media)[-1] == (
+        "No pusimos en la imagen esta frase tuya: «Haz algo alegre / no pongas precios». La leímos "
+        "como un pedido para nosotros. Revisa que la publicación lo cumpla."
+    )

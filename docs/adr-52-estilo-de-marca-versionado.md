@@ -530,19 +530,37 @@ lo que sigue es *(nuestro)*.
   frases (`layer_left_out`, entradas con `product`); se va cuando la imagen o el texto de la
   publicación la dicen entera, o al publicar.
 - **Un salto de línea del dueño** (m-25042550; `style_line_breaks`, una sola función para ideas y
-  descripciones). Un **bloque** son las líneas sin signo de cierre (`. ! ? : ;`) entre ellas. **Si el
-  bloque tiene un salto y una palabra que niega o limita, en cualquier parte, no se une:** «no», «sí»,
-  «si», «ni», «sin», «solo», «nunca», «tampoco», «nada», «ningún», «excepto», «salvo», «menos», «libre»,
-  «apto», «prohibido», «evitar»…, ❌ y ✅. No hay excepciones: «Hoy no⏎abrimos» tampoco sale. «Gluten
-  no⏎contiene leche» o «No contiene gluten⏎Leche entera» dirían otra cosa en un renglón. El bloque es una
-  sola frase para los modelos, no se imprime ni prueba nada, y el aviso lo cita con sus saltos y dice cómo
-  arreglarlo. Si es una advertencia, vale la regla de la que falta; si es lo único que escribió el dueño,
-  o una advertencia suya, sale el diseño de siempre (`sentence_in_lines`). Un título que niega («No
-  contiene:») alcanza a lo de abajo: solo se une si todo son ítems de una lista. Una etiqueta `<br>` y
-  «|» cuentan como salto. Se quitó lo que distinguía casos por mayúsculas, fechas o dos lecturas.
-  **Cualquier otro bloque se une:** «una linterna⏎repelente» es «una linterna, repelente», y solo un
-  espacio tras una palabra que no cierra una frase («de», «para», «el»…) o un signo suyo. Nunca un punto
-  ni una mayúscula. «Más» lleva coma: sí cierra frases («y mucho más⏎Abrimos a las 8»).
+  descripciones) **se imprime « · »**: «una linterna⏎repelente» es «una linterna · repelente». Las cosas
+  quedan aparte y ningún «no» alcanza a la siguiente, sea cual sea la palabra: «Escaso gluten · Leche
+  entera». **El programa nunca pone una coma suya**: con ella, «Cero gluten⏎Leche entera, huevo y maní»
+  diría que tampoco hay leche. Solo va un espacio tras una palabra que no cierra una frase («de», «para»,
+  «el»…) o un signo del dueño, y al final no cuelga nada. Una etiqueta `<br>`, «|», una tabulación y dos o
+  más espacios entre palabras cuentan como salto.
+  **Segunda defensa, no la primera:** si en un **bloque** (las líneas sin `. ! ? : ;` entre ellas) hay un
+  salto y una palabra que niega o limita («no», «sin», «solo», «cero», «0 %», «contraindicado»,
+  «agotado», «cerrado», «excluye», «carece», «free», ❌, ×…), no se imprime ni así: «Gluten no⏎contiene
+  leche». Es una sola frase para los modelos, no prueba nada y el aviso la cita con sus saltos. Si es una
+  advertencia, vale la regla de la que nadie puede imprimir (abajo); si es lo único que escribió el
+  dueño, sale el diseño de siempre (`sentence_in_lines`) con la frase citada, y si toda la idea es así
+  no se paga ninguna llamada. De un encargo («Haz algo alegre⏎no pongas precios») el aviso no pide ponerlo
+  en la imagen. Un título que niega («No contiene:») alcanza a lo de abajo: solo se une si todo son ítems
+  de una lista.
+  **El punto es solo del salto:** `says_whole` no lo da por igual a una coma, un espacio o un punto del
+  dueño, ni al revés. **Los modelos no lo mueven ni unen frases con él:** un texto con « · » que no sea
+  una copia entera se rechaza (`_Rules._dots`). Al dibujar, ninguna línea empieza con el punto
+  (`brand_still`, `engine_revision` 5), y todas las letras del catálogo lo tienen; con una letra propia
+  que no lo tenga lo dibuja otra fuente, sin cuadro.
+- **Una advertencia que nadie puede imprimir no le quita el estilo a la pieza** (m-25042550,
+  `Group.unplaced`): la que el dueño escribió en la misma frase que la escena («Una mesa con galletas
+  con trazas de nuez», cuando un modelo ve una escena y el otro una advertencia, o por partes) o en
+  varios renglones. El diseño de siempre tampoco la garantiza. La frase no se imprime, su aviso va
+  primero y sale lo que ella vuelve riesgoso (`Reading.against`): lo que usa sus palabras, lo que dice
+  que algo no está («sin gluten») y para quién es o que hace bien («apto», «para todos»; un «para» basta:
+  en la duda sale y se avisa). Las demás frases del dueño se quedan. El título es el nombre del producto,
+  el tema de la escena o una frase suya, sin pagar otro turno. Sale el diseño de siempre solo si
+  después de eso no queda nada que decir (`warning_in_scene`, `sentence_in_lines`) o si falta una
+  etiqueta. **La primera llamada sí se paga** cuando la frase está mezclada: ella trae las etiquetas. Una
+  advertencia sola que un modelo leyó como encargo o privada sigue como antes.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
   advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
   de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia
@@ -565,16 +583,16 @@ lo que sigue es *(nuestro)*.
   `nothing_to_tell`.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
-  mi foto»), el código corta cada frase por «, », «; » y «, y », y los dos modelos etiquetan cada parte como
+  mi foto»), el código corta cada frase por «, », «; », « · » y «, y », y los dos modelos etiquetan cada parte como
   una frase más. La parte para el cliente sale sola, con las palabras del dueño y su primera letra en mayúscula, si los dos coinciden en
   todas y si sola dice lo mismo: `style_scene_clauses` tiene la lista cerrada de formas que valen (cuándo,
   «abrimos…», «hay música», «2x1», «domicilio gratis», «solo para mayores…», «la segunda copa va…»). No sale si lo que
-  queda por fuera trae un día, fecha, hora, número, precio, edad o condición («no», «sin», «solo», «si»,
+  queda por fuera trae un día, fecha, hora, momento («al atardecer», «en vacaciones»), número, precio, edad o condición («no», «sin», «solo», «si»,
   «desde», «hasta», «por», «con», «para»…): «Una terraza los lunes, 2x1 en cervezas» perdería el día, y por lo
   mismo «Una mesa con dos copas, los lunes no abrimos» se queda en el aviso. Tampoco si le falta el sujeto («cuesta $20.000», «no apto
   para bebés»), si señala algo de antes («la hacemos», «la mitad va gratis») o si detrás viene un lugar. En la
-  duda no sale nada de la frase y el aviso la cita entera; si lleva una advertencia, la pieza sale con el
-  diseño de siempre y `warning_in_scene`, que pide escribirla en una frase aparte. Las peticiones solo
+  duda no sale nada de la frase y el aviso la cita entera; si lleva una advertencia, vale la regla de
+  la que nadie puede imprimir. Las peticiones solo
   cambian en escenas con más de una parte. Falta su examen con pago.
 - **Lo que el dueño escribió no se pierde sin que lo lea.** Cada frase suya termina en una de tres: (a)
   sale en la imagen (sus palabras, juntas y en orden, en un mismo texto, sin mirar tildes, mayúsculas ni
@@ -584,8 +602,11 @@ lo que sigue es *(nuestro)*.
   dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
   en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
   y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador. La
-  advertencia del producto y las frases del dueño van en **dos recuadros**, la advertencia primero
-  (`left_out_notices`, `DraftDetail.notes`); una frase suya en varios renglones que nadie sabe unir va en
+  advertencia que el dueño escribió, la del producto y las demás frases van en **recuadros aparte**, en ese
+  orden (`left_out_notices`, `DraftDetail.notes`). De una advertencia, una escena con algo más o una
+  frase en varios renglones el aviso cita hasta 140 caracteres; si es más larga se corta la escena, nunca
+  el dato («…, los lunes la segunda copa va por la casa»), y si no se sabe cuál parte es, va entera. Las
+  demás citas siguen en 60; una frase suya en varios renglones que nadie sabe unir va en
   otro, con cómo arreglarla.
   Si la pieza salió sin el estilo, basta ese aviso. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que

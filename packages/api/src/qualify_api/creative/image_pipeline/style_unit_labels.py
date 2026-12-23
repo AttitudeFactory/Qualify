@@ -63,6 +63,10 @@ helechos», «los helechos». En las demás, vacío."""
 
 _BULLET = re.compile(r"^\s*(?:[-–—•*·]|\d{1,2}[.)])\s+")
 _END = re.compile(r"[.!?…][\"»”)]*\s+(?=[\"«“¿¡(]*[A-ZÁÉÍÓÚÑÜ0-9])")
+#: a tab or several spaces part two things as a line does («Pan   Café»); not after a bullet, an
+#: emoji that begins the line or a currency sign
+_GAP = re.compile(r"(?<=[^\s$€£¥])(?:[^\S\n]*\t[^\S\n]*|[^\S\n]{2,})(?=\S)")
+_BEGINS = re.compile(r"\s*(?:\d{1,2}[.)]\s+)?\W*")
 #: a text that ends in one of these has its own mark
 _ENDED = frozenset(".!?…:;,»”")
 #: what the template reads as markup. «<5 °C» is a measure: without its sign it would say something
@@ -104,10 +108,14 @@ def without_tags(text: str) -> str:
 
 
 def lines_in(text: str) -> list[str]:
-    """The lines of a text of the owner's. Nothing drawn can have a «|» nor a tag, so what one of
-    them parts is on two lines: «No contiene gluten<br>Leche entera»."""
+    """The lines of a text of the owner's. Nothing drawn can have a «|», a tag, a tab nor several
+    spaces, so what one of them parts is on two lines: «No contiene gluten<br>Leche entera»."""
     text = _TAG.sub(lambda tag: "\n" if _BREAKS.match(tag[0]) else "", text)
-    return text.replace("|", "\n").splitlines()
+    out: list[str] = []
+    for line in text.replace("|", "\n").splitlines():
+        begins = _BEGINS.match(line).end()
+        out += (line[:begins] + _GAP.sub("\n", line[begins:])).split("\n")
+    return out
 
 
 def without_markup(line: str) -> str:
@@ -157,10 +165,10 @@ def sentences_in(text: str) -> list[str]:
     return [in_one(group) for group in _grouped(lines_in(text), without_markup)]
 
 
-def with_its_commas(text: str) -> str:
+def with_its_dots(text: str) -> str:
     """A text to be compared: what `sentences_in` joins is joined, with the end of the line kept
-    where something ends in it."""
-    lines = text.splitlines()
+    where something else ends in it."""
+    lines = lines_in(text)
     if len(lines) < 2:
         return text
     out = ""
@@ -168,7 +176,7 @@ def with_its_commas(text: str) -> str:
         out += (" " if group[0].inline else "\n") + group[0].text
         for before, what, line in zip(group, breaks(group), group[1:], strict=False):
             goes_on = what == GOES_ON and not is_marked(before.text)
-            out += (" " if goes_on else " ,\n" if what == IS_OVER else "\n") + line.text
+            out += (" " if goes_on else IS_OVER if what == IS_OVER else "\n") + line.text
     return out.strip()
 
 
@@ -295,7 +303,7 @@ __all__ = [
     "sentences_in",
     "units_of",
     "units_schema",
-    "with_its_commas",
+    "with_its_dots",
     "without_markup",
     "without_tags",
 ]

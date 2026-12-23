@@ -164,6 +164,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     stated_words,
     talks_to_the_reader,
 )
+from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     about_visiting,
@@ -193,12 +194,18 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     without_markup,
     without_tags,
 )
-from qualify_api.creative.image_pipeline.style_units import WARNED, Reading, read_units, says_whole
+from qualify_api.creative.image_pipeline.style_units import (
+    IN_LINES,
+    WARNED,
+    Reading,
+    read_units,
+    says_whole,
+)
 
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v12"
+STYLE_PROMPT_VERSION = "capa-estilo-v13"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -437,7 +444,8 @@ def _overlap(slots: RecipeSlots) -> tuple[str, str] | None:
 
 def _two_lines(text: str, maximum: int) -> Iterator[str]:
     """Each way to write a text in the two lines of a headline, the best first."""
-    words = text.split()
+    words = text.replace(IS_OVER, f"\0{DOT} ").split()  # no line begins with the dot
+    words = [word.replace("\0", " ") for word in words]
     cuts = range(len(words), 0, -1)
     for cut in sorted(cuts, key=lambda c: c < len(words) and words[c - 1].lower() in _HANGING):
         lines = [t for t in (" ".join(words[:cut]), " ".join(words[cut:])) if t]
@@ -730,6 +738,8 @@ para ti». Prefiere algo cierto y propio de este producto o negocio, sacado de l
 modismos de un solo país. Sin emojis, sin «#», sin palabras en MAYÚSCULAS sostenidas.
 - A lo sumo un «¡…!» en toda la pieza.
 - No repitas el nombre del negocio: su logo ya va en la imagen.
+- No uses « · » para unir frases ni ideas. En las frases del dueño separa lo que él escribió en \
+renglones distintos: si copias una con ese punto, cópiala entera, con cada punto en su lugar.
 - Cada hueco tiene un largo cómodo y un máximo en caracteres, con espacios. Apunta al cómodo; \
 pasar el máximo invalida la respuesta.
 
@@ -840,6 +850,17 @@ def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
     return units_of(typed, saved, unsure, alike, scene=request.scene_words)
 
 
+def _all_in_lines(request: StyleLayerRequest) -> bool:
+    """Whether nobody knows how to write on one line anything of what the owner typed."""
+    typed = [unit.text for unit in _units(request) if unit.typed]
+    return bool(typed) and not _clean_names(request) and all(map(is_in_doubt, typed))
+
+
+def in_lines(request: StyleLayerRequest) -> str:
+    """The first sentence that the owner typed and nobody knows how to write on one line."""
+    return next((u.text for u in _units(request) if u.typed and is_in_doubt(u.text)), "")
+
+
 def _alike_unread(request: StyleLayerRequest) -> bool:
     return request.alike_unread or any(map(_gives_orders, request.alike))
 
@@ -909,6 +930,8 @@ def _read(slot: Slot, raw: Any) -> Any:
         raw = raw if isinstance(raw, Mapping) else {}
         lines = [_clean(raw.get("linea_1")), _clean(raw.get("linea_2"))]
         first, second = lines if lines[0] else (lines[1], "")
+        if second.startswith(f"{DOT} "):
+            first, second = f"{first} {DOT}", second.removeprefix(DOT).strip()
         return f"{first}|{second}" if first else ""
     if slot.kind is SlotKind.SEAL:
         raw = raw if isinstance(raw, Mapping) else {}
@@ -1029,9 +1052,13 @@ class _Rules:
 
     def claiming(self, texts: Iterable[str], phrases: Mapping[str, Any]) -> frozenset[str]:
         """The texts that need every warning of the product beside them: the ones that say
-        something of it, and its name when that denies something. None when it has no warning."""
-        if self.reading is None or not self.reading.warns_of_the_product:
+        something of it, and its name when that denies something. None when it has no warning.
+        Also those that a warning typed for this piece, which it cannot have, makes unsafe."""
+        if self.reading is None:
             return frozenset()
+        texts = list(texts)
+        if not self.reading.warns_of_the_product:
+            return frozenset(filter(self.reading.against, texts))
         names = [*self.names, self.brand]
         denied = [name for name in self.names if name_denies(name)]
         return frozenset(
@@ -1053,6 +1080,33 @@ class _Rules:
         only recipe that takes several (`_filled`)."""
         return " y ".join(self.names)
 
+    def _dots(self, slot: Slot, value: Any) -> list[str]:
+        """« · » is where the owner began another line, and only a copy of theirs has it: a text of
+        ours may not move it nor join two things with it."""
+        parts = value if slot.kind is SlotKind.RIBBON else [_joined(slot, value)]
+        for part in parts or ():
+            ours = DOT in " ".join(masked(part, self.names)) and part not in self.ticker
+            if not ours or self.reading is None or self.reading.copied_in(part):
+                continue
+            if part.casefold().rstrip(".") != (self.reading.described() or "").casefold()[:-1]:
+                return [f"«{DOT}» only goes in a sentence of the owner's, whole, as it is there"]
+        return []
+
+    def with_the_dot(self, slot: Slot, value: Any) -> Any:
+        """A title that is a sentence of the owner's in several lines, as they wrote it, with its
+        dots: the two lines of the title may be two of theirs."""
+        if slot.kind is not SlotKind.HEADLINE or not value:
+            return value
+        first, _, second = value.partition("|")
+        whole = [unit.whole or unit.text for unit in _units(self._made_of[0])]  # as they wrote it
+        for text in whole:
+            said = text.removesuffix(".")
+            for between in (" ", IS_OVER) if DOT in said and second else ():
+                if f"{first}{between}{second}".casefold().rstrip(".") == said.casefold():
+                    end = len(first) + len(between)
+                    return f"{said[:end].rstrip()}|{said[end:]}"
+        return value
+
     def slot(self, slot: Slot, value: Any) -> list[str]:
         """Why a slot's text cannot be drawn (empty: it can)."""
         if self.of_copies is not self and value and self.is_copy(_joined(slot, value)):
@@ -1066,6 +1120,7 @@ class _Rules:
             if len(text) > limit:
                 out.append(f"«{text}» has {len(text)} characters, at most {limit}")
         whole = _joined(slot, value)
+        out += self._dots(slot, value)
         if whole:
             # «Combo 2 dólares» is that product's name and «6 cuotas» a count, not a price;
             # `invented` still asks for that count in the owner's data
@@ -1232,7 +1287,7 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
     if offer is None:
         return f"«{wanted[:40]}» is not one of {', '.join(o.recipe for o in offered)}"
     slots = offer.slots.written
-    given = {s.path: _read(s, piece.get(_key(s))) for s in slots}
+    given = {s.path: rules.with_the_dot(s, _read(s, piece.get(_key(s)))) for s in slots}
     texts = {s.path: _cut_again(s, given[s.path]) for s in slots}
     answer = _Answer(offer, texts, {}, cut_again=texts != given)
     _find_problems(answer, rules)
@@ -1400,6 +1455,14 @@ def _no_place_for_the_warning(offered: Iterable[Offer], rules: _Rules) -> bool:
     return bool(whole) and all(rules.slot(slot, whole) for slot in bodies)
 
 
+def _worth_a_turn(answer: _Answer, rules: _Rules) -> bool:
+    """Whether a title is wrong and may be written again. Not one that is unsafe beside a warning
+    that nobody can print: the program has its own (`_own_titles`)."""
+    broken = [answer.problems[p] for p in answer.offer.headlines if p in answer.problems]
+    free = rules.reading is not None and rules.reading.unplaced()
+    return any(not (free and why == [WARNED]) for why in broken)
+
+
 def _leaves_out_a_warning(offer: Offer, written: Mapping[str, Any], rules: _Rules) -> bool:
     slots = {s.path: s for s in offer.slots.written}
     said = [_joined(slots[path], text) for path, text in written.items() if text]
@@ -1439,6 +1502,25 @@ def _name_titles(request: StyleLayerRequest, offer: Offer, slot: Slot, rules: _R
             document, offer.recipe, content_of({**offer.server, slot.path: title})
         )
     ]
+
+
+def _own_titles(
+    request: StyleLayerRequest, offer: Offer, slot: Slot, rules: _Rules
+) -> Iterator[str]:
+    """How a headline can be written without a model: the products' names; and beside a warning that
+    nobody can print, with no product, the theme of the scene or a whole sentence of theirs."""
+    yield from _name_titles(request, offer, slot, rules)
+    reading = rules.reading
+    if rules.names or reading is None or not reading.unplaced():
+        return
+    told = [g.text.removesuffix(".") for g in reading.groups if g.tells and not g.warns]
+    themes = [_safe_title(offer, rules), *(_capital(name) for name in reading.subjects())]
+    found = [title.replace("|", " ") for title in themes if title]
+    for text in (*found, *told):
+        near = reading.problems({slot.path: text}).get(slot.path)
+        if near or reading.against(text):
+            continue
+        yield from (t for t in _two_lines(text, slot.maximum) if not rules.slot(slot, t))
 
 
 def _beside_no_warning(
@@ -1488,8 +1570,11 @@ def _beside_no_warning(
         elif slot.kind is SlotKind.HEADLINE:
             text = _joined(slot, value)
             ours = [_SAFE_TITLES.get(offer.recipe, ""), rules.whole_name()]
-            if not stays(path, text) and tokens(text) not in [tokens(t) for t in ours if t]:
-                value = next(iter(_name_titles(request, offer, slot, rules)), None)
+            # with no product, the theme of the scene or of a sentence of theirs that stays
+            theme = not rules.names and reading.unplaced() and reading.names(text)
+            safe = theme and text not in claiming and near.get(path) != WARNED
+            if not (safe or stays(path, text) or tokens(text) in [tokens(t) for t in ours if t]):
+                value = next(_own_titles(request, offer, slot, rules), None)
                 if value is None:
                     return None
         elif not stays(path, _joined(slot, value)):
@@ -1500,11 +1585,13 @@ def _beside_no_warning(
     # an invitation of the list leaves its place to the warning too
     body = {p for p in drawn if slots[p].kind is SlotKind.BODY}
     free = {p for p in body if not reading.copied_in(_joined(slots[p], drawn[p]))}
-    if writing and free and not unread:
-        texts = {p: None if p in free else drawn.get(p) for p in slots}
+    fits = reading.lacks_a_warning(said(drawn).values(), that_fits=True)
+    if writing and free and fits and not unread:
+        left = kept if reading.unplaced() else drawn
+        texts = {p: None if p in free else left.get(p) for p in slots}
         with_it = {p: value for p, value in texts.items() if value}
         with_it |= _warnings_at(offer, texts, rules, phrases)
-        if not reading.lacks_a_warning(said(with_it).values()) and not _refused(
+        if not reading.lacks_a_warning(said(with_it).values(), that_fits=True) and not _refused(
             offer, with_it, rules, phrases
         ):
             return with_it
@@ -1778,7 +1865,11 @@ def left_out(
     # sentences that others go with need the room of all of them
     return [
         {"text": part, "fits": len(" ".join(quoted)) <= room}
-        for quoted in reading.unsaid(strings_in(content)).values()
+        | ({"order": True} if g.order and is_in_doubt(part) else {})
+        | ({"warning": True} if g.unplaced else {})
+        | ({"mixed": next((f for f in g.facts if f in part), "")} if g.mixed else {})
+        for i, quoted in reading.unsaid(strings_in(content)).items()
+        for g in [reading.groups[i]]
         for part in quoted
     ]
 
@@ -1989,6 +2080,8 @@ def _write(
 
     if _no_units(request):
         return _NO_UNITS
+    if _all_in_lines(request) and base.piece_type == FREE_IDEA:
+        return IN_LINES  # whatever the labels say, there is nothing to print
     slide = base.slides[0]
     sees_photo = slide.photo is not None and len(slide.photo) <= MAX_IMAGE_BYTES
     asks_letters = sees_photo and not slide.owner_photo
@@ -2127,7 +2220,7 @@ def _write(
         # (a text that a warning leaves out is told then, and is not worth the turn alone)
         if (
             isinstance(judged, str)
-            or judged.problems.keys() & set(judged.offer.headlines)
+            or _worth_a_turn(judged, rules)
             or (judged.cut_again and any(why != [WARNED] for why in judged.problems.values()))
         ):
             result.repairs = 1
@@ -2177,15 +2270,17 @@ def _write(
         everything = [s.path for s in unread.offer.slots.written if unread.texts[s.path]]
         last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, ["not checked"]))
     title, slots = _safe_title(last.offer, rules), last.offer.slots.of(SlotKind.HEADLINE)
+    if rules.reading is not None and rules.reading.unplaced():
+        title = None  # the theme of the scene may be what it warns of
     # what is wrong with every title is the warning that the piece does not have: the name goes
     warned = not title and any(WARNED in last.problems.get(slot.path, ()) for slot in slots)
     if warned:
-        title = next((t for s in slots for t in _name_titles(request, last.offer, s, rules)), None)
+        title = next((t for s in slots for t in _own_titles(request, last.offer, s, rules)), None)
     if title and _accept(result, request, last, rules, title):
         return None
     untitled = warned or any(a.untitled for a in (*answers, last))
     if untitled or _no_place_for_the_warning(offered, rules):
-        return WARNING_LEFT_OUT
+        return (rules.reading and rules.reading.unplaced()) or WARNING_LEFT_OUT
     broken = "; ".join(f"{p}: {', '.join(why)}" for p, why in last.problems.items())
     return failed or f"the title is not valid after one repair ({broken})"
 
@@ -2199,6 +2294,7 @@ __all__ = [
     "StyleLayerResult",
     "changed_in",
     "drawable_document",
+    "in_lines",
     "lacks_a_warning",
     "leaves_out_a_warning",
     "left_for_a_warning",
