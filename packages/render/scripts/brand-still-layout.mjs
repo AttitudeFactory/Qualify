@@ -778,6 +778,16 @@ for (const [name, photo] of Object.entries({'3:2': await shape(1200, 800), '16:9
     }
 }
 
+// the texts that go up to a title stay clear of its tails: the ones of Pacifico hang far under its line
+if (mine()) {
+  for (const id of ['product_hero.side', 'product_story.side', 'product_story.title_top']) {
+    const variant = layouts.find((v) => v.id === id);
+    const system = withRecipe(variant.piece, variant.recipe, (s) => Object.assign(s.typography.display, {family: 'Pacifico', weight: 400, uppercase: false}));
+    const {layout} = (await draw(system, variant.piece, {...content, product: {title: 'Cuida a|tu perro', photo: place, description: 'Cámbiale el agua a tu perro varias veces al día', price: content.product.price}})).report;
+    expect(apart(layout), `${id}: a description goes up to a title of Pacifico and does not touch it`, {overlaps: layout.overlaps, texts: layout.texts.map((t) => [t.item, t.box])});
+  }
+}
+
 // around such a photo, the longest seal, price and text of the widest faces fit as beside any other
 for (const [family, weight] of [['Syne', 800], ['Unbounded', 900]])
   for (const [name, photo] of Object.entries({'3:2': await shape(1200, 800), '16:9': await shape(1600, 900), '5:2': await shape(1500, 600)})) {
