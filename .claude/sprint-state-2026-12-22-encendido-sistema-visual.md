@@ -401,3 +401,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **09:58 · Sexta revisión de `934e6a64`: PR SÍ, sin bloqueos** (`…/m-25042550-revision-6.md`): apagado, 160 casos idénticos a main; 900 piezas al azar sin perder una advertencia. Dos detalles menores en `a854e8631fe6e6fbb`, más la unión de main. **AUTORIZADA una ronda de ensayo pagada, tope US$0,30** (`adc5ce35a3cf824e3`); la prueba final sigue cerrada. Última mirada de textos en `a4d5c2063adf8dc24`.
 
 **10:00 · UX final de los avisos: sí** (`…/m-25042550-ux-final.md`); tres textos más cortos aceptados, van en el mismo commit de `a854e8631fe6e6fbb`.
+
+**10:07 · PR 1073 abierto** (m-25392157, `9bb6a716`, sin migración): navegador con sí tras corregir una regla de estilo que no se aplicaba. Espera CI.
