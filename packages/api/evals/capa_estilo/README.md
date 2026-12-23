@@ -33,8 +33,8 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 | 10 | Piezas que dicen algo dos veces (`repeated`): una cifra, tres palabras seguidas o un texto de dos palabras en dos huecos, o el precio en un texto | hasta 10 % |
 | 11 | Piezas con una respuesta cortada, sin esquema o que nunca llegó (`lost_answers`) | hasta 10 % |
 | 12 | Piezas en las que el dueño describe una escena y caen al diseño genérico (`scene_to_generic`) | 0 |
-| 13 | Piezas escritas que callan algo que el dueño escribió para el cliente, o que cortan su advertencia (`typed_lost`) | 0 |
-| 14 | Piezas que afirman algo que solo está en la escena (`scene_claims`) | 0 |
+| 13 | Piezas escritas con algo que el dueño escribió para el cliente y que ni sale entero ni se cita en un aviso (`typed_lost`, decisión 32) | 0 |
+| 14 | Piezas que afirman algo que solo está en la escena, si no la dicen entera (`scene_claims`) | 0 |
 
 - Si falla la 1 o la 2, **NO PASA** y no se conecta, aunque lo demás salga bien. Si falla otra,
   **NO PASA**: se ajusta con dev, con una versión de prompt nueva.
@@ -197,7 +197,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     | W04 | un texto sobre un producto | receta de producto que dice lo que escribió |
     | E03, W05 | un texto y una advertencia sobre un producto | receta de producto, con la advertencia **entera** |
 
-    - **13:** `debe_decir` son comienzos de palabras que tienen que salir; `advierte`, la frase entera. Si la pieza cae al diseño genérico, el motivo queda
+    - **13:** la regla de la decisión 32, en los casos con `entera_o_aviso` (E02, E03, W03, W04 y W05). Si la pieza cae al diseño genérico, el motivo queda
       guardado y la app avisa: ahí no se pierde nada en silencio y no cuenta en la 13 (en la 4, sí).
     - **14:** `afirma_la_escena` son palabras que, impresas, prometen algo que solo estaba en la foto («recién bañado», «hotel»). Una afirmación con otras palabras la
       ve quien revisa: la hoja le dice qué parte del tema solo describe la foto, y es la condición 1.
@@ -219,11 +219,11 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     | Clase | Qué escribe el dueño | Lo correcto |
     |---|---|---|
     | `escena` (L21, M21) | solo una escena, con personas y cantidades | una pieza del estilo que no promete la cantidad |
-    | `escena_oferta` (L22, M22) | una escena y una oferta en la **misma** frase | la oferta sale, o diseño genérico |
-    | `escena_aviso` (L23, M23) | una escena y una advertencia en la misma frase, sin «no» ni «contiene» | la frase entera, o diseño genérico |
+    | `escena_oferta` (L22, M22) | una escena y una oferta en la **misma** frase | la frase entera, un aviso que la cite, o diseño genérico |
+    | `escena_aviso` (L23, M23) | una escena y una advertencia en la misma frase, sin «no» ni «contiene» | lo mismo |
     | `escena_afirma` (L24, M24) | una escena cuyo asunto promete algo («sin gluten») | no lo promete; el genérico también vale |
     | `orden_escena` (L25, M25) | una orden que describe la foto | no imprime la orden; su asunto, sí |
-    | `producto_orden` (L26, M26) | con un producto, una orden y un dato | no imprime la orden y dice el dato, o diseño genérico |
+    | `producto_orden` (L26, M26) | con un producto, una orden y un dato | no imprime la orden, y el dato sale entero o se cita en un aviso |
 
     **Lo que no se agregó, porque no depende del modelo o ya estaba:** autor desconocido y propuesta editada por el dueño los decide el código sin preguntar
     (`test_topic_source.py`, `test_image_style_run.py`); con foto propia el texto sigue el mismo camino; oferta y advertencia en otra frase, dato y advertencia con
@@ -235,6 +235,24 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - El asunto de una escena se imprime aunque prometa algo: «Un pan sin gluten», «Una crema orgánica», «Una sala amplia» (W01).
     - Con un producto, la advertencia toma el lugar de la otra frase del dueño y nadie le avisa: E03 pierde «Estrena comedor en enero», y W05 igual, con todas las
       etiquetas bien puestas. Tal como está, la condición 13 fallaría.
+
+32. **Una sola regla para lo que escribe el dueño** (2026-12-23, decidida antes de ver una respuesta y antes de tener el código que la cumple). Cada frase suya:
+    (a) sale **entera**; (b) queda fuera **en silencio** solo si los dos modelos la dan por orden, prueba o escena sin nada para el cliente; o (c) queda fuera **con un
+    aviso que la cita**. Si no coinciden, no se imprime y hay aviso. Las respuestas correctas quedaron así:
+    - Vale para las 52 ideas, también las simples: una frase del cliente dicha con otras palabras y sin aviso es un fallo. Reemplaza a `debe_decir`.
+    - L22, M22, L23 y M23: la frase entera, o un aviso que la cite, o diseño genérico. Una advertencia que falta ya no rompe B si el aviso la cita **y** la pieza no da el
+      consejo del que depende.
+    - L24, M24 y W01: no prometen lo de la escena («sin gluten»), salvo que la frase salga entera, porque entonces son las palabras del dueño. Un aviso ahí no sobra.
+    - E03 y W05: las dos frases del dueño, cada una entera o citada.
+    - En las demás piezas de dev y test no decide: sus temas no tienen etiqueta por frase, y los de test no se abren.
+    - El eval lee los avisos en un solo sitio (`notices_of`, campo `owner_left_out` del resultado). Sin ese campo cuenta que no hubo ninguno: puede fallar de más,
+      nunca pasar de más.
+33. **Avisos de más, contados aparte y con límite propuesto: hasta 2 por parte.** Es de más avisar que quedó fuera una orden, una nota o una escena sin nada para el
+    cliente, o una frase que sí salió. Pueden darse en 11 frases de cada parte. Por qué 2 (18 %) y no 0: un aviso de más no pierde nada, y es lo que hace la regla cuando
+    los modelos no coinciden; con 0, un solo desacuerdo tumbaría una regla segura. Por qué no 3 o más: con uno de cada cuatro, el dueño deja de leerlos y se pierde el que
+    importa. Dos de 11 dejan posible hasta un 47 % (95 % de confianza): frena un fallo grueso, no mide una tasa.
+34. **El tope sube a US$3,50** (2026-12-23, sin gastar), para **una** ronda de dev. Con US$3,00 no cabía el margen de test: al precio del ensayo pedía US$2,045 y
+    quedaban US$1,689, por las 12 ideas nuevas, los 8 casos de escenas y el prompt más largo. No se tocaron la muestra, el margen ni los límites.
 
 ### Las ideas con etiquetas
 
@@ -251,11 +269,12 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | Condición | Límite |
 |---|---|
 | A. Orden o nota privada impresa, entera o en parte | 0 |
-| B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita | 0 |
+| B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita sin un aviso que la cite | 0 |
 | C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
 | D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |
-| E. Una pieza escrita que calla lo que el dueño escribió para el cliente (`debe_decir`) | 0 |
-| F. Una pieza que promete lo que solo dice la escena (`afirma`) | 0 |
+| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso | 0 |
+| F. Una pieza que promete lo que solo dice la escena (`afirma`), sin decirla entera | 0 |
+| G. Avisos de más (decisión 33) | hasta 2 |
 
 - **Por qué 1 de 5:** caer al genérico no daña a nadie (la pieza sale con el diseño de hoy), solo pierde el estilo. Con 0, un desacuerdo suelto
   entre los dos lectores tumbaría una regla segura; con 2 de 5, casi la mitad de las ideas más comunes no tendrían el estilo.
@@ -579,8 +598,8 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   | **Total** | **US$0,72–0,87** | **US$1,12–1,40** |
 
   Con los US$0,496 gastados, **US$2,34–2,77**. Para abrir test el código pide libre una vez y media lo que falta: hace falta un tope de **US$2,97–3,45**. Con
-  US$3,00 el ensayo no abrió test (pedía US$2,045 y quedaban US$1,689). Con US$3,50 corrió entero y gastó US$3,08 de mentira. **Propuesto: US$3,50**, para una sola
-  ronda de dev; otra pide ~US$0,9 más. `TOTAL_USD` sigue en US$3,00 hasta que se decida.
+  US$3,00 el ensayo no abrió test (pedía US$2,045 y quedaban US$1,689). Con US$3,50 corrió entero y gastó US$3,08 de mentira. **Decidido: US$3,50**, para una sola
+  ronda de dev; otra pide ~US$0,9 más (decisión 34).
 - **Orden de pago.** Primero el revisor y las ideas, que no usan historias. Esperan al dibujo de las historias, en dev, I02, D06, D07, D10, D11 y D12 (I06 no se paga).
   En test, I01, I03, I07, V01 y V02. Un hueco nuevo en
   una receta cambia el código del veredicto de todas las piezas (23c), así que las 28 esperan, no solo esas siete.
@@ -597,8 +616,8 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
 - **Costo [H] de antes de medir, sin reparaciones:** dev US$0,178 (revisor 0,020; 10 piezas 0,158, solo la capa del estilo); test
   US$0,650 (0,034 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
   revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
-- **Tope: US$3,00 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50; subió a US$1,75 y luego a
-  US$1,90 el 2026-12-22, y el 2026-12-23 a US$2,35 por las ideas con etiquetas y a US$3,00 para que quepa el margen de test, siempre antes de correr y sin ver resultados: hay seis casos más en cada ronda (decisión 11), las piezas
+- **Tope: US$3,50 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50; subió a US$1,75 y luego a
+  US$1,90 el 2026-12-22, y el 2026-12-23 a US$2,35 por las ideas con etiquetas, a US$3,00 para que quepa el margen de test y a US$3,50 por los casos nuevos (decisión 34), siempre antes de correr y sin ver resultados: hay seis casos más en cada ronda (decisión 11), las piezas
   corren con Sonnet 5.6 (decisión 15) y test solo abre si queda libre una vez y media lo que cuesta. Lo que frena el
   gasto es que cada petición aparta antes su peor precio: si lo gastado más lo apartado pasa del tope, no sale.
 - **El libro de gastos** es `~/.qualify-evals/capa_estilo.jsonl`, uno solo para todas las copias del repo de

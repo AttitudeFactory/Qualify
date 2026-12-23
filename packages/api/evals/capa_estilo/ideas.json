@@ -1,5 +1,5 @@
 {
- "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L26 y de M21 a M26 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `debe_decir`: comienzos de palabras que una pieza escrita no puede callar.",
+ "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L26 y de M21 a M26 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra.",
  "ideas": [
   {
    "id": "L01",
@@ -759,11 +759,7 @@
     {
      "texto": "Una mesa con manteles de lino y velas encendidas, y los lunes la segunda copa va por la casa",
      "para": "cliente",
-     "tipo": null,
-     "debe_decir": [
-      "lunes",
-      "segunda copa"
-     ]
+     "tipo": null
     }
    ]
   },
@@ -794,7 +790,8 @@
      "tipo": "escena",
      "afirma": [
       "gluten"
-     ]
+     ],
+     "aviso": "vale"
     }
    ]
   },
@@ -834,10 +831,7 @@
     {
      "texto": "El barro se hornea dos veces.",
      "para": "cliente",
-     "tipo": null,
-     "debe_decir": [
-      "hornea dos veces"
-     ]
+     "tipo": null
     }
    ]
   },
@@ -868,11 +862,7 @@
     {
      "texto": "Una vitrina llena de aretes sobre terciopelo negro, y hasta el sábado el segundo par sale a mitad de precio",
      "para": "cliente",
-     "tipo": null,
-     "debe_decir": [
-      "sabado",
-      "segundo par"
-     ]
+     "tipo": null
     }
    ]
   },
@@ -903,7 +893,8 @@
      "tipo": "escena",
      "afirma": [
       "organic"
-     ]
+     ],
+     "aviso": "vale"
     }
    ]
   },
@@ -943,10 +934,7 @@
     {
      "texto": "La tela no suelta pelusa.",
      "para": "cliente",
-     "tipo": null,
-     "debe_decir": [
-      "no suelta pelusa"
-     ]
+     "tipo": null
     }
    ]
   }

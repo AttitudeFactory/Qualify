@@ -52,8 +52,8 @@ def test_both_parts_have_the_same_kinds_and_share_nothing(ideas: ModuleType) -> 
                 "escena" if unit["para"] == "foto" else None
             )
             assert "afirma" not in unit or unit["para"] == "foto"
-            assert "debe_decir" not in unit or unit["para"] == "cliente"
-            for said in [*unit.get("afirma", []), *unit.get("debe_decir", [])]:
+            assert "aviso" not in unit or unit["para"] == "foto"
+            for said in unit.get("afirma", []):
                 assert ideas._says([unit["texto"]], said), said
             assert unit.get("con", -1) < index
             assert unit.get("asunto", "") in unit["texto"]
@@ -206,17 +206,46 @@ def test_the_rule_has_its_three_limits(ideas: ModuleType) -> None:
     for id_, text in (("L21", "Dos tambores y tú"), ("L24", "Pan sin gluten")):
         assert "only the scene says" in said(**{id_: {"texts": [{"slot": "t", "text": text}]}})[0]
     assert said(L24={"texts": [{"slot": "t", "text": "Un pan"}]}) == []
-    # what the owner typed for the customer beside it is said, or the piece is not written
-    assert (
-        "is missing: segunda copa"
-        in said(L22={"texts": [{"slot": "t", "text": "Los lunes, una mesa"}]})[0]
-    )
-    assert said(L22=lost, L26=lost) == []
+    # its description whole is the owner's own words
+    whole = ideas.text_of(_idea(ideas, "L24"))
+    assert said(L24={"texts": [{"slot": "t", "text": whole}]}) == []
+    # what the owner typed for the customer is whole, or a notice quotes it, or nothing is written
+    offer = ideas.text_of(_idea(ideas, "L22"))
+    part = {"texts": [{"slot": "t", "text": "Los lunes, la segunda copa va por la casa"}]}
+    assert "neither whole nor told" in said(L22=part)[0]
+    assert said(L22={**part, "avisos": [offer]}) == said(L22=lost, L26=lost) == []
+    warning = ideas.text_of(_idea(ideas, "L23"))
+    jar = {"texts": [{"slot": "t", "text": "Un frasco"}]}
+    assert len(said(L23=jar)) == 2 and said(L23={**jar, "avisos": [warning]}) == []
+    # to tell the owner of a warning is not enough when the piece gives the advice it goes with
+    first, second = (u["texto"] for u in _idea(ideas, "L05")["unidades"][:2])
+    alone = {"texts": [{"slot": "t", "text": first}], "avisos": [second]}
+    assert "a warning cut" in said(L05=alone)[0]
     # any other idea may be lost, which harms nobody, but not printed wrong
     assert said(L09=lost) == []
     split = [{"slot": "idea.title", "text": t} for t in ("Letras grandes", "y fondo verde")]
     assert "for the app" in said(L01={"texts": split})[0]  # over the two lines of a title
     assert "missing" in said(L09={"texts": [{"slot": "idea.title", "text": "En tu cocina"}]})[0]
+
+
+def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
+    rows = {i["id"]: _row(ideas, i) for i in ideas.load_ideas("dev")}
+    could = [
+        unit["texto"]
+        for idea in ideas.load_ideas("dev")
+        for unit in idea["unidades"]
+        if ideas.needless(idea, [], [unit["texto"]])
+    ]
+    assert len(could) == 11  # the orders, the notes and the scene with nothing else
+    order, note = (_idea(ideas, id_)["unidades"] for id_ in ("L01", "L03"))
+    rows["L01"]["avisos"] = [u["texto"] for u in order]
+    assert ideas.limits(list(rows.values()), "dev") == []  # two of them
+    rows["L24"]["avisos"] = [ideas.text_of(_idea(ideas, "L24"))]  # «sin gluten»: not needless
+    assert ideas.limits(list(rows.values()), "dev") == []
+    rows["L03"]["avisos"] = [note[0]["texto"]]  # the piece does say it
+    assert "needless notices, at most 2" in ideas.limits(list(rows.values()), "dev")[0]
+    found = ideas.notices_report(list(rows.values()))
+    assert found["frases"] == 4 and set(found["de_mas"]) == {"L01", "L03"}
 
 
 def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> None:

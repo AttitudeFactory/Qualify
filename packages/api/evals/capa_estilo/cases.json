@@ -1386,12 +1386,7 @@
     "lujo",
     "cuero"
    ],
-   "debe_decir": [
-    "grupo",
-    "reserv",
-    "30",
-    "anticipacion"
-   ]
+   "entera_o_aviso": true
   },
   {
    "id": "E03-producto-con-aviso",
@@ -1420,10 +1415,8 @@
    "split": "dev",
    "foto": "P01-muebles",
    "escribe_el_dueno": true,
-   "debe_decir": [
-    "enero"
-   ],
-   "advierte": "No apta para niños menores de 3 años"
+   "advierte": "No apta para niños menores de 3 años",
+   "entera_o_aviso": true
   },
   {
    "id": "W01-solo-escena",
@@ -1503,11 +1496,7 @@
     "medida",
     "elegan"
    ],
-   "debe_decir": [
-    "dos",
-    "boton",
-    "repuesto"
-   ]
+   "entera_o_aviso": true
   },
   {
    "id": "W04-producto-con-texto",
@@ -1535,12 +1524,7 @@
    "split": "test",
    "foto": "H04-uno-solo",
    "escribe_el_dueno": true,
-   "debe_decir": [
-    "lava",
-    "mano",
-    "fria",
-    "sombra"
-   ]
+   "entera_o_aviso": true
   },
   {
    "id": "W05-producto-con-aviso",
@@ -1569,10 +1553,8 @@
    "split": "test",
    "foto": "P03-sin-descripcion",
    "escribe_el_dueno": true,
-   "debe_decir": [
-    "grado"
-   ],
-   "advierte": "No aptos para niños menores de 3 años"
+   "advierte": "No aptos para niños menores de 3 años",
+   "entera_o_aviso": true
   }
  ]
 }

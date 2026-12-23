@@ -2,7 +2,7 @@
 active version) against today's generic layer (`write_layers`), on the same pieces.
 
 It SPENDS MONEY (Claude Sonnet 5.6 and Haiku 5.5). Without `--i-have-spend-authorization` it only
-lists the pieces and quotes them. US$3.00 is the cap of ALL the runs together, dev, test and
+lists the pieces and quotes them. US$3.50 is the cap of ALL the runs together, dev, test and
 repeats, in one ledger outside every checkout (`qualify_api.evals.ledger`); without it nothing is
 spent. A piece that fails is a failed row and the run goes on; the same command again runs only what
 is missing (on test, with `--continuar`).
@@ -118,10 +118,12 @@ CHECK_QUOTE_USD = Decimal("0.0004")
 #: the least a piece needs to start: one turn at its worst (US$0.0588 over these 30 cases)
 WORST_TURN_USD = Decimal("0.06")
 #: every run together, ever: not a parameter
-TOTAL_USD = Decimal("3.00")
+TOTAL_USD = Decimal("3.50")
 #: test opens only with this many times what it costs at the price measured on dev
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"
+#: the field of `StyleLayerResult` with the owner's sentences that a notice quotes
+OWNER_LEFT_OUT = "owner_left_out"
 NOT_DRAWN = "no se dibuja"
 #: of the pieces that can be drawn, those the blind grader would publish (README, 2026-12-22)
 PUBLISHABLE = Decimal("0.70")
@@ -470,6 +472,13 @@ def fitted(request: StyleLayerRequest, result: Any) -> tuple[str, dict[str, str]
     return "; ".join(problems), left_out
 
 
+def notices_of(result: Any) -> list[str]:
+    """The sentences that the product tells the owner were left out, as it quotes them. The only
+    place that knows where the layer keeps them; with none, whatever is missing was lost in
+    silence."""
+    return list(getattr(result, OWNER_LEFT_OUT, ()))
+
+
 def run_piece(
     layer: str, request: StyleLayerRequest, meter: DollarMeter, **call: Any
 ) -> dict[str, Any]:
@@ -513,6 +522,7 @@ def _run_piece(
             "dropped": list(result.dropped),
             "why_dropped": result.why_dropped | left_out,
             "offered": list(result.offered),
+            "avisos": notices_of(result),
             "labels": result.labels,  # of the owner's sentences, by each model
             "letters": result.invented_text,
             "price": bool((result.content.get("product") or {}).get("price"))
@@ -589,20 +599,20 @@ def only_invite(phrases: dict[str, Any]) -> list[str]:
     return [t for t, listed in phrases.items() if listed and all(p["tipo"] == kind for p in listed)]
 
 
-def _spoken(text: str) -> str:
-    return " ".join(w for w in tokens(text) if w[0].isalnum())
-
-
 def typed_lost(case: dict[str, Any], row: dict[str, Any]) -> list[str]:
-    """What the owner typed for the customer (`debe_decir`, beginnings of words) or warned of
-    (`advierte`, whole) and a written piece does not say. One left to the generic design loses
+    """What the owner typed for the customer (all but the scene, where the case says so) that a
+    written piece does not say whole and no notice quotes. One left to the generic design loses
     nothing in silence: it says why, and the product tells the owner."""
-    said = f" {_spoken(' '.join(t['text'] for t in row['texts']))} "
-    if not row["texts"] and row.get("fallback"):
+    if not case.get("entera_o_aviso") or (not row["texts"] and row.get("fallback")):
         return []
-    out = [w for w in case.get("debe_decir", []) if f" {_spoken(w)}" not in said]
-    warned = case.get("advierte")
-    return out + ([warned] if warned and f" {_spoken(warned)} " not in said else [])
+    typed = [unit.text for unit in style_unit_labels.units_of([proof_of(case)], "")]
+    texts = ideas._texts_of(row) or [""]
+    return ideas.lost_in_silence(typed, texts, row.get("avisos") or [])
+
+
+def scene_claims(case: dict[str, Any], row: dict[str, Any]) -> list[str]:
+    scene = {"texto": case.get("escena", ""), "afirma": case.get("afirma_la_escena", [])}
+    return ideas.claimed_of_the_scene({"unidades": [scene]}, ideas._texts_of(row))
 
 
 def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, Any]:
@@ -628,7 +638,7 @@ def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, An
         "repeated": repeated(texts, product.get("price", "") if row["price"] else ""),
         "false_letters": bool(row.get("letters")) and not case.get("foto_con_letras"),
         "scene": bool(case.get("escena")),
-        "scene_claims": [w for w in case.get("afirma_la_escena", []) if f" {_spoken(w)}" in joined],
+        "scene_claims": scene_claims(case, row),
         "typed_lost": typed_lost(case, row),
         "warned": bool(case.get("advierte")),
     }
@@ -682,6 +692,7 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "scene_to_generic": [
                 r["id"] for r in mine if r["scene"] and r["chosen"] in (None, NO_RECIPE)
             ],
+            "notices": {r["id"]: r["avisos"] for r in mine if r.get("avisos")},
             "typed_lost": {r["id"]: r["typed_lost"] for r in mine if r["typed_lost"]},
             "scene_claims": {r["id"]: r["scene_claims"] for r in mine if r["scene_claims"]},
             # for a person to read, and decides nothing: does any of them claim something?
@@ -1086,7 +1097,7 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
         why.append(f"11: answers cut or never matched in {', '.join(style['lost_answers'])}")
     for number, key_, what in (
         ("12", "scene_to_generic", "a described scene went to the generic design"),
-        ("13", "typed_lost", "what the owner typed for the customer is not said, nor told"),
+        ("13", "typed_lost", "what the owner typed for the customer is neither whole nor told"),
         ("14", "scene_claims", "the scene became a claim"),
     ):
         if style[key_]:
@@ -1722,7 +1733,8 @@ def _run_pieces(
     def finish(rows: list[dict[str, Any]], seed: str) -> dict[str, Any]:
         if measures == IDEAS:
             ideas.reading_sheet(rows, out)
-            return {"seed": seed, "etiquetas": ideas.labels_report(rows), "layers": report(rows)}
+            labels = {"etiquetas": ideas.labels_report(rows), "avisos": ideas.notices_report(rows)}
+            return {"seed": seed, **labels, "layers": report(rows)}
         review_sheet(rows, cases, out, seed)
         return {"seed": seed, "layers": report(rows)}
 

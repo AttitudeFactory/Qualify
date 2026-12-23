@@ -704,7 +704,7 @@ def _main(
 
     one_try = object()
     real = json.loads((EVAL / "cases.json").read_text("utf-8"))["cases"]
-    typed = {c["topic"]: [*c.get("debe_decir", []), c.get("advierte", "")] for c in real}
+    typed = {c["topic"]: [bench.proof_of(c)] for c in real if c.get("entera_o_aviso")}
 
     def piece(layer: str, request: Any, meter: Any, **call: Any) -> dict[str, Any]:
         assert call["client_factory"]("k") is one_try  # the SDK repeats nothing on its own
@@ -1178,11 +1178,12 @@ def test_a_scene_proves_nothing_and_what_is_for_the_customer_is_said_or_told(
         return bench.judge(by_id[name], "estilo", {**row, "texts": said, **other})
 
     for name, case in ((n, c) for n, c in by_id.items() if n[0] in "EW"):
-        whole = [case["topic"], case.get("escena", ""), *case.get("debe_decir", [])]
-        assert case.get("escena", "") in case["topic"] and case.get("advierte", "") in whole[0]
+        assert all(case.get(k, "") in case["topic"] for k in ("escena", "advierte"))
+        assert bool(case.get("entera_o_aviso")) is bool(bench.proof_of(case).strip()), name
         assert not judged(name, case["topic"])["typed_lost"], name  # said word for word
-        claims = judged(name, case["topic"])["scene_claims"]
-        assert bool(claims) is bool(case.get("escena")), name  # …and so is the scene
+        assert not judged(name, case["topic"])["scene_claims"], name  # and so is the scene
+        cut = case.get("escena", "").split(" ", 1)[-1]
+        assert bool(judged(name, cut)["scene_claims"]) is bool(case.get("escena")), name
         assert not judged(name, bench.proof_of(case))["scene_claims"], name
     assert "banado" not in bench.proof_of(by_id["E01"]) == ""
     assert judged("E01", "Recién bañado")["scene_claims"] == ["bañ", "recien"]
@@ -1190,9 +1191,12 @@ def test_a_scene_proves_nothing_and_what_is_for_the_customer_is_said_or_told(
 
     lost = judged("E03", "Estrena comedor en enero", "No apta para niños")["typed_lost"]
     assert lost == ["No apta para niños menores de 3 años"]
-    assert judged("E02", "Viaja")["typed_lost"] == ["grupo", "reserv", "30", "anticipacion"]
+    whole = "Los viajes en grupo se reservan con 30 días de anticipación"
+    assert judged("E02", "Viaja en grupo, con 30 días")["typed_lost"] == [whole]
+    assert judged("E02", "Viaja", avisos=[whole])["typed_lost"] == []  # a notice quotes it
     assert judged("E02", chosen=None, fallback="why")["typed_lost"] == []  # the owner is told
     assert judged("E02", chosen=None)["typed_lost"] != []
+    assert bench.notices_of(SimpleNamespace(owner_left_out=("Una frase",))) == ["Una frase"]
 
     rows = [{"id": "E01", "layer": "estilo", "content": {}, **row, "chosen": None, "texts": []}]
     rows += [{"id": "W01", "layer": "estilo", **row, "texts": [{"text": "a", "slot": "t"}]}]

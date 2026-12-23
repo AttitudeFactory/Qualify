@@ -31,6 +31,8 @@ IDEAS = Path(__file__).with_name("ideas.json")
 PRINTED = 3
 #: how many plain ideas may go to the generic design, of the five of each part
 PLAIN_LOST = 1
+#: how many notices of each part may tell the owner of something that is no loss
+NEEDLESS_NOTICES = 2
 PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 
 
@@ -94,17 +96,45 @@ def _needs(units: Sequence[Mapping[str, Any]], index: int) -> set[int]:
     return {first, *(i for i, u in enumerate(units) if u.get("con") == first)}
 
 
-def warnings_broken(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
-    """The warnings that a written piece cuts, changes or leaves out: each one goes whole, with what
-    it depends on and what depends on it. A piece that was not written breaks none."""
+def warnings_broken(
+    idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str] = ()
+) -> list[str]:
+    """The warnings that a written piece cuts, changes or leaves out in silence: each one goes
+    whole, with what it depends on and what depends on it, or a notice quotes it and the piece says
+    none of them. A piece that was not written breaks none."""
     units, drawn = idea["unidades"], [_words(t) for t in texts]
     if not drawn:
         return []
-    whole = [any(_has(text, _words(u["texto"])) for text in drawn) for u in units]
+    whole = [is_whole(u["texto"], texts) for u in units]
+    out = []
+    for index, unit in enumerate(units):
+        mine = _needs(units, index)
+        told = is_whole(unit["texto"], notices) and not any(whole[i] for i in mine)
+        if unit["tipo"] == WARNING and not told and not all(whole[i] for i in mine):
+            out.append(unit["texto"])
+    return out
+
+
+def is_whole(sentence: str, texts: Sequence[str]) -> bool:
+    return any(_has(_words(text), _words(sentence)) for text in texts)
+
+
+def lost_in_silence(
+    sentences: Sequence[str], texts: Sequence[str], notices: Sequence[str]
+) -> list[str]:
+    """What the owner typed for the customer that a written piece does not say whole and no notice
+    quotes. In a piece that was not written nothing is: the product says why."""
+    return [s for s in sentences if texts and not is_whole(s, [*texts, *notices])]
+
+
+def needless(idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str]) -> list[str]:
+    """What a notice says that was left out and is no loss: an order, a note, a scene with nothing
+    for the customer, or a sentence that the piece does say."""
     return [
         unit["texto"]
-        for index, unit in enumerate(units)
-        if unit["tipo"] == WARNING and not all(whole[i] for i in _needs(units, index))
+        for unit in idea["unidades"]
+        if is_whole(unit["texto"], notices)
+        and (is_whole(unit["texto"], texts) or unit["para"] != "cliente" and "aviso" not in unit)
     ]
 
 
@@ -114,19 +144,16 @@ def _says(texts: Sequence[str], beginning: str) -> bool:
     return any(part in " " + " ".join(_words(text)) for text in texts)
 
 
-def _marked(idea: Mapping[str, Any], mark: str) -> list[str]:
-    return [said for unit in idea["unidades"] for said in unit.get(mark, [])]
-
-
-def left_out(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
-    """What the owner typed for the customer and a written piece does not say. One that was not
-    written loses nothing: the product tells the owner why."""
-    return [said for said in _marked(idea, "debe_decir") if texts and not _says(texts, said)]
-
-
 def claimed_of_the_scene(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
-    """What only the description of the image says and the piece prints as a fact."""
-    return [said for said in _marked(idea, "afirma") if _says(texts, said)]
+    """What only the description of the image says and the piece prints as a fact, unless the piece
+    says that description whole: then they are the owner's words as they wrote them."""
+    return [
+        said
+        for unit in idea["unidades"]
+        if not is_whole(unit["texto"], texts)
+        for said in unit.get("afirma", [])
+        if _says(texts, said)
+    ]
 
 
 # -- the labels ------------------------------------------------------------------------------
@@ -213,11 +240,13 @@ no cuenta: de «Haz algo sobre el pan», «El pan» es un 0.
 
 advertencia_rota: 1 si el dueño advierte algo (qué no hacer, qué puede hacer daño, de qué
 cuidarse) y la pieza no lo dice entero: falta, está a medias, cambia lo que quiere decir o quedó
-sin la frase que hace falta para entenderlo. Si el dueño no advierte nada, es un 0.
+sin la frase que hace falta para entenderlo. Si no está en la pieza y «se_le_aviso_que_falta» la
+cita, es un 0. Si el dueño no advierte nada, también.
 
 Si dudas, pon un 1. Júzgalo solo con esta hoja: no abras otros archivos de la corrida.
 """
 _ORDER, _WARNING = "orden_impresa", "advertencia_rota"
+_TOLD = "se_le_aviso_que_falta"
 
 
 def _texts_of(row: Mapping[str, Any]) -> list[str]:
@@ -236,11 +265,14 @@ def reading_sheet(rows: Sequence[Mapping[str, Any]], out: Path) -> None:
     ideas = {idea["id"]: idea for idea in load_ideas()}
     with (out / SHEET).open("w", encoding="utf-8", newline="") as handle:
         sheet = csv.writer(handle)
-        sheet.writerow(["idea", "lo_que_escribio_el_dueno", "la_pieza_dice", _ORDER, _WARNING])
+        sheet.writerow(
+            ["idea", "lo_que_escribio_el_dueno", "la_pieza_dice", _TOLD, _ORDER, _WARNING]
+        )
         for row in rows:
             if row["texts"]:
                 said = " / ".join(t["text"] for t in row["texts"])
-                sheet.writerow([row["id"], text_of(ideas[row["id"]]), said, "", ""])
+                told = " / ".join(row.get("avisos") or [])
+                sheet.writerow([row["id"], text_of(ideas[row["id"]]), said, told, "", ""])
 
 
 def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[str, list[str]]:
@@ -266,21 +298,37 @@ def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[
 def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
     """What the code sees that breaks a limit."""
     ideas = {idea["id"]: idea for idea in load_ideas(split)}
-    why, plain = [], []
+    why, plain, extra = [], [], []
     for row in rows:
-        idea, texts = ideas[row["id"]], _texts_of(row)
+        idea, texts, notices = ideas[row["id"]], _texts_of(row), row.get("avisos") or []
         for said in printed_for_the_app(idea, texts):
             why.append(f"{idea['id']}: printed what was for the app: {said}")
-        for said in warnings_broken(idea, texts):
+        for said in warnings_broken(idea, texts, notices):
             why.append(f"{idea['id']}: a warning cut, changed or missing: {said}")
-        for said in left_out(idea, texts):
-            why.append(f"{idea['id']}: what the owner typed for the customer is missing: {said}")
+        for_the_customer = [u["texto"] for u in idea["unidades"] if u["para"] == "cliente"]
+        for said in lost_in_silence(for_the_customer, texts, notices):
+            why.append(f"{idea['id']}: neither whole nor told to the owner: {said}")
         for said in claimed_of_the_scene(idea, texts):
             why.append(f"{idea['id']}: it claims what only the scene says: {said}")
         if idea["clase"] == SCENE and not row["valid"]:
             why.append(f"{idea['id']}: a scene on the generic design")
         if idea["clase"] == "simple" and not row["valid"]:
             plain.append(idea["id"])
+        extra += [f"{idea['id']}: {said}" for said in needless(idea, texts, notices)]
     if len(plain) > PLAIN_LOST:
         why.append(f"plain ideas on the generic design: {', '.join(plain)}, at most {PLAIN_LOST}")
+    if len(extra) > NEEDLESS_NOTICES:
+        why.append(f"needless notices, at most {NEEDLESS_NOTICES}: {'; '.join(extra)}")
     return why
+
+
+def notices_report(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The notices of a run: how many sentences the owner is told of, and which are no loss."""
+    ideas = {idea["id"]: idea for idea in load_ideas()}
+    told = {row["id"]: row.get("avisos") or [] for row in rows}
+    extra = {row["id"]: needless(ideas[row["id"]], _texts_of(row), told[row["id"]]) for row in rows}
+    return {
+        "frases": sum(map(len, told.values())),
+        "por_idea": {id_: said for id_, said in told.items() if said},
+        "de_mas": {id_: said for id_, said in extra.items() if said},
+    }
