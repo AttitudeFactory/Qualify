@@ -777,10 +777,12 @@ def test_both_pages_say_after_the_warnings_what_the_image_does_not() -> None:
     from .content_generator import _result_view
     from .creative_pages import draft_detail_index
 
-    for page, name in ((draft_detail_index, "draft"), (_result_view, "gen_draft")):
-        drawn = str(page())
-        note = drawn.index(f'{name}_rx_state_?.["note"]')
-        assert note > drawn.index(f'{name}_rx_state_?.["warnings"]')
+    drawn = str(draft_detail_index())
+    note = drawn.index('draft_rx_state_?.["note"]')
+    assert note > drawn.index('draft_rx_state_?.["warnings"]')
+    # «Crear» says the same, naming first the button that leads to the review
+    drawn = str(_result_view())
+    assert drawn.index("gen_note_rx_state_") > drawn.index("gen_notices_rx_state_")
 
 
 def test_the_draft_page_shows_each_composition_warning_as_a_warn_callout() -> None:

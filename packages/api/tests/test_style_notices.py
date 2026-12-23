@@ -318,3 +318,75 @@ def test_the_planner_drops_it_once_said_or_published() -> None:
     assert _style_note(draft, images)
     assert _style_note(draft, images, said) == ""
     assert _style_note(draft, images, published=True) == ""
+
+
+def _before(notice: str) -> str:
+    return notices.before_the_review(
+        notice, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
+    )
+
+
+@pytest.mark.parametrize(
+    ("entries", "end"),
+    [
+        (
+            [("Solo adultos.", True)],
+            "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo con «Cambiar el texto "
+            "de la imagen».",
+        ),
+        (
+            [("Solo adultos.", True), ("Abrimos hoy.", True)],
+            "Si son para tus clientes, toca «Revisar y aprobar» y agrégalas con «Cambiar el texto "
+            "de la imagen».",
+        ),
+        (
+            [("Solo adultos.", False)],
+            "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo al texto de la "
+            "publicación con «Editar texto».",
+        ),
+        (
+            [("Solo adultos.", False), ("Abrimos hoy.", True)],
+            "Si son para tus clientes, toca «Revisar y aprobar» y agrégalas al texto de la "
+            "publicación con «Editar texto».",
+        ),
+    ],
+)
+def test_on_crear_the_note_leads_to_the_review_first(entries: Any, end: str) -> None:
+    note = _detail(_left(*entries)).note
+    said = _before(note)
+    assert said.endswith(end) and said.split(" Si ")[0] == note.split(" Si ")[0]
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (
+            notices.AGAIN_TEXT,
+            "esta vez no pudimos usarlo. En «Revisar y aprobar» puedes usarla así o pedir otra "
+            "versión.",
+        ),
+        (
+            notices.SWITCHED_OFF_TEXT,
+            "porque ahora no está disponible. En «Revisar y aprobar» puedes usarla así o volver a "
+            "la versión anterior.",
+        ),
+        (
+            notices.LOGO_GONE_TEXT,
+            "Súbelo de nuevo en «Tu marca». Después abre esta publicación en «Por aprobar» y, en "
+            "«Pedir otra versión», toca «Regenerar».",
+        ),
+        (
+            notices.CUTOUT_GONE_TEXT,
+            "luego «Dejar de usarla». Después abre esta publicación en «Por aprobar» y, en «Pedir "
+            "otra versión», toca «Regenerar».",
+        ),
+    ],
+)
+def test_on_crear_no_notice_names_a_button_that_is_not_there(text: str, said: str) -> None:
+    shown = _before(text)
+    assert shown.endswith(said) and shown[:50] == text[:50]
+
+
+def test_on_crear_the_other_notices_are_as_they_are() -> None:
+    for text in (notices.NO_DESIGN_TEXT, notices.WARNING_LEFT_OUT_TEXT, ""):
+        assert _before(text) == text

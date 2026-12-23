@@ -7423,11 +7423,11 @@ def _result_view() -> rx.Component:
         # m-25192166: the same notices its review page shows, before the image itself
         rx.cond(
             CreativeState.gen_is_ready,
-            rx.foreach(CreativeState.gen_draft.warnings, lambda warning: callout(warning, "warn")),
+            rx.foreach(CreativeState.gen_notices, lambda warning: callout(warning, "warn")),
         ),
         rx.cond(
-            CreativeState.gen_is_ready & (CreativeState.gen_draft.note != ""),
-            callout(CreativeState.gen_draft.note, "info"),
+            CreativeState.gen_is_ready & (CreativeState.gen_note != ""),
+            callout(CreativeState.gen_note, "info"),
         ),
         rx.cond(
             CreativeState.gen_is_ready,

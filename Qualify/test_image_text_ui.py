@@ -213,3 +213,25 @@ async def test_saving_goes_through_with_a_changed_warning(monkeypatch) -> None:
     sent: list[dict] = []
     await _save(monkeypatch, state, lambda *a, **kw: sent.append(kw["texts"]) or "")
     assert sent[0]["title"] == "Otra cosa" and state.image_text_position == -1
+
+
+def test_crear_names_its_own_button_before_the_ones_of_the_review(monkeypatch) -> None:
+    state = _state(monkeypatch)
+    state.generator_view = "result"
+    assert state.create_primary_label == creative_state_module.REVIEW_LABEL
+    state.gen_draft = DraftVM(
+        draft_id=str(_DRAFT_UUID),
+        status="generated",
+        status_label="Por aprobar",
+        status_tone="amber",
+        warnings=("Sube tu logo y pide otra versión.",),
+        note="Si es para tus clientes, agrégalo con «Cambiar el texto de la imagen».",
+    )
+    assert state.gen_notices == [
+        "Sube tu logo. Después abre esta publicación en «Por aprobar» y, en «Pedir otra versión», "
+        "toca «Regenerar»."
+    ]
+    assert state.gen_note == (
+        "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo con «Cambiar el texto de "
+        "la imagen»."
+    )
