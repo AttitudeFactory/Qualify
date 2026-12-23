@@ -610,3 +610,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:06 · Pantallas `d63d269b`: código SÍ final**, 448 pruebas con base de datos propia. Faltan navegador, UX con capturas y PR. Menor aceptado: «Casa2.Perro.Sol» todavía pasa como nombre.
 
 **16:04 · PR 1084 fusionado** (Menú): navegador SÍ (hoja `menu`), código SÍ, UX SÍ; desplegando. Pendiente con las pantallas: el aviso dice «tu menú anterior» en un negocio que no es de comida. En el navegador ahora: horas `a888716e` y después pantallas `d63d269b`.
+
+**16:07 · m-25397970, 3.ª revisión de `a888716e`: todavía no.** Lo anterior, corregido, y ninguna pieza peor que main en 3.500 simuladas. Queda una falsa alarma: un «hasta» que habla de otra cosa borra un día correcto. Regla nueva: el límite solo toca su propio día. Corrige `a854e8631fe6e6fbb`. En el navegador pasan primero las pantallas (`d63d269b`) y al final las horas.
