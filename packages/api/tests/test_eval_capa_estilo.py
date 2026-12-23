@@ -22,13 +22,20 @@ import anthropic
 import httpx2
 import pytest
 from PIL import Image
+from qualify_creative.brand_system import compile as compile_
+from qualify_creative.brand_system import content_fit, library
 from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.validator import BrandContext, validate_v1
 
 from qualify_api import claude_tools
 from qualify_api.creative.image_pipeline import style_check
-from qualify_api.creative.image_pipeline.style_layer import NO_RECIPE, drawable_document, offers
+from qualify_api.creative.image_pipeline.style_layer import (
+    NO_RECIPE,
+    content_of,
+    drawable_document,
+    offers,
+)
 from qualify_api.evals import ledger
 
 EVAL = Path(__file__).parents[1] / "evals" / "capa_estilo"
@@ -327,6 +334,58 @@ def test_the_report_tells_a_refusal_of_the_owners_own_words(
     # what Claude proposed is not the owner's
     proposed = {**case, "piece_type": "product_promotion"}
     assert bench.judge(proposed, "estilo", row)["own_words_refused"] == []
+
+
+TIP = "Revisa la presión de las llantas de tu moto cada semana y hazlo con las llantas frías."
+
+
+def _tip_piece(
+    bench: ModuleType, cases: list[dict[str, Any]], *lines: str
+) -> tuple[Any, dict[str, Any], SimpleNamespace]:
+    """D16's request, an answer with that title and no text of its own, and what was read in it."""
+    case = next(c for c in cases if c["id"] == "D16-idea-cuadrada")
+    request = bench.style_request(case, bench.load_styles(EVAL / "styles.json"), None)
+    title = dict(zip(("linea_1", "linea_2"), lines, strict=True))
+    piece = {"receta": "idea_photo_square", "idea__title": title}
+    read = {t: [{"frase": t, "tipo": style_check.KINDS[0]}] for t in (" ".join(lines), TIP)}
+    written = {"idea.title": "|".join(lines), "idea.text": TIP}
+    result = SimpleNamespace(
+        offered=["idea_photo_square"],
+        recipe="idea_photo_square",
+        phrases=read,
+        written=written,
+        content=content_of(written),
+    )
+    return request, {"pieza": piece}, result
+
+
+def test_a_refusal_is_of_the_whole_piece_with_the_tip_the_code_copies(
+    bench: ModuleType, cases: list[dict[str, Any]]
+) -> None:
+    """As the layer does: a title may name what another text says whole, and only then."""
+    request, answer, result = _tip_piece(bench, cases, "Las llantas", "de tu moto")
+    assert bench.refusals(request, result, answer) == {}  # the model wrote no text: the code did
+    # what the checker did not read is told, and the title cannot lean on it
+    del result.phrases[TIP]
+    assert bench.refusals(request, result, answer)["idea.text"] == ["it was not checked"]
+    request, answer, result = _tip_piece(bench, cases, "Revisa la presión", "de las llantas")
+    refused = bench.refusals(request, result, answer)
+    assert list(refused) == ["idea.title"] and "the owner advises" in refused["idea.title"][0]
+
+
+def test_a_piece_whose_tip_does_not_fit_counts_as_lost(
+    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last step of production, `_fitted`: without the text, nothing says the tip whole."""
+    request, _answer, result = _tip_piece(bench, cases, "Las llantas", "de tu moto")
+    assert bench.fitted(request, result) == ("", {}) and result.content["idea"]["text"] == TIP
+    monkeypatch.setattr(
+        bench.style_run,
+        "content_problems",
+        lambda document, recipe, content: ["no room"] if content["idea"].get("text") else [],
+    )
+    why, left_out = bench.fitted(request, result)
+    assert why == "no room" and list(left_out) == ["idea.text"]
 
 
 def _over_http(
@@ -802,11 +861,18 @@ def test_the_pieces_are_of_the_library_the_product_uses(
     purse = _purse(bench, tmp_path)
     _pass(bench, ("revisor", "dev"), ("capas", "dev"))
     assert bench._versions("capas", "dev")["escribe"] == "claude-sonnet-5-6@low"
-    same = bench.load_library(LIBRARY_VERSION)
-    other = same.model_copy(update={"variants": same.variants[1:]})
+    same = library.load_library(LIBRARY_VERSION)
+    sizes = {"min_text_px": 34, "min_title_px": 52}
+    drawn = {"legibility": same.legibility.model_copy(update=sizes), "min_text_scale": 0.9}
+    for change, stands in ((drawn, True), ({"companions": same.companions[1:]}, False)):
+        with monkeypatch.context() as patch:  # it changed under the same number
+            other = same.model_copy(update=change)
+            for module in (compile_, content_fit):
+                patch.setattr(module, "load_library", lambda version, other=other: other)
+            # only what the writer reads decides: a larger letter in the drawing does not
+            assert bench.passed(purse, "capas", "dev") is stands, change.keys()
     for name, value in (
         ("LIBRARY_VERSION", LIBRARY_VERSION - 1),
-        ("load_library", lambda version: other),  # its recipes changed under the same number
         ("LAYER_MODEL", bench.READERS["sonnet"]),
     ):
         with monkeypatch.context() as patch:

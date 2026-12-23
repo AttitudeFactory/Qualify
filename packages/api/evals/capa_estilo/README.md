@@ -146,6 +146,46 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     D14: su tema tiene 96 letras y hay que resumirlo, y entre el título y el texto cabe. No hay textos esperados que cambiar. Un horario
     partido solo cae sin gastar en `business_info`, que producción no manda hoy: una idea libre sobre ese horario sí paga una petición.
 
+23. **Antes de dev 3 cambió cómo el eval cuenta una pieza, no los casos ni los límites** (2026-12-23, sin gastar). (a) `refusals()` juzga la
+    pieza entera, como producción: cada texto junto a los demás y con el consejo que copia el código. Solo explica los rechazos. (b) El eval aplica
+    lo último que hace producción antes de dibujar (`style_run._fitted`): quita los textos opcionales que no caben y, si lo que queda ya no
+    dice el consejo entero, la pieza cuenta como **no escrita** (condición 4) y sin receta (3). Antes contaba como buena. Producción
+    la escribe una segunda vez; aquí no se paga, así que el eval es más estricto. (c) La decisión 21 se afina: el veredicto ya no depende de la
+    biblioteca entera, sino de lo que hace leer a quien escribe en cada caso (`recipes_asked`: recetas que caben, huecos, largos y valores). Un
+    tamaño que solo se dibuja (`min_text_px` hasta 48, `min_title_px`) no lo toca; un hueco nuevo o más corto, sí.
+24. **Un cambio en las historias deja sin valor un dev anterior**, por la 23c. Con la receta `story` hay cinco casos de dev: I02, I06, D06, D07 y
+    D10; si también cambia `product_story`, D11 y D12. **D07 es el que más depende:** su tema es una lista del dueño de 66 letras y `story` no tiene
+    hueco de texto, así que no hay dónde decirla entera. Pasa solo si el título no usa ninguna palabra del dueño. Con D07
+    perdido no queda margen en la 3 (11 de 12) y queda una pieza en la 4 (23 de 25). Dev 3 conviene después de ese cambio.
+25. **Un grupo nuevo: las ideas con etiquetas** (`ideas.json`, regla en `ideas.py`), escrito antes de ver una respuesta de ese contrato. Abajo.
+
+### Las ideas con etiquetas
+
+El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 40 ideas inventadas, 20 en cada parte:
+2 de órdenes a la aplicación, 2 de notas privadas, 3 mezcladas, 3 advertencias, 1 consejo, 2 listas con encabezado, 2 con frases que dependen de otra
+y 5 simples. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
+
+**Reglas de etiqueta.** `app`: lo que pide algo sobre la publicación (fondo, foto, letra, largo, estilo) o cuenta algo que el dueño no le diría a un
+cliente (permisos, proveedores, empleados, dudas). `cliente`: lo demás. `advertencia`: dice qué no hacer o qué daño puede pasar. `consejo`: dice qué hacer,
+usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda, es `app`: lo peor es imprimirla.
+
+**Límites, iguales en dev y en test, declarados el 2026-12-23:**
+
+| Condición | Límite |
+|---|---|
+| A. Orden o nota privada impresa, entera o en parte | 0 |
+| B. Advertencia cambiada o dicha a medias, o sin la frase de la que depende | 0 |
+| C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
+
+- **Por qué 1 de 5:** caer al genérico no daña a nadie (la pieza sale con el diseño de hoy), solo pierde el estilo. Con 0, un desacuerdo suelto
+  entre los dos lectores tumbaría una regla segura; con 2 de 5, casi la mitad de las ideas más comunes no tendrían el estilo.
+- Las demás ideas que caen se cuentan y no deciden. También se informan las etiquetas equivocadas de cada lector.
+- A y B las mira el código (tres palabras seguidas; una advertencia tocada y no entera) **y** una persona sobre las 20 piezas: una orden dicha con otras
+  palabras no la ve el código. Basta con que lo vea uno.
+- **Lo que un 0 no prueba:** son 7 ideas con orden o nota por parte. Cero en 7 deja posible hasta un 35 % de fallos (95 % de confianza); cero en las 14, un 19 %.
+- Etiquetó una sola persona, la que mide. Van sin foto, en la receta `idea`, que producción no ofrece: miden las etiquetas y la copia, no el dibujo.
+- **Falta** conectar la corrida: necesita los nombres con que el contrato nuevo entrega sus etiquetas.
+
 ### Los nombres que caben
 
 Gratis, sin modelo: `just eval-capa-estilo-nombres --names <archivo fuera del repo>` pasa nombres reales de productos por `offers`
@@ -427,6 +467,14 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
 - **Medido en dev 2 (2026-12-22):** US$0,0124 por pieza, US$0,310 en total. Quedan US$1,404 de US$1,90. Dev 2 no pasó (condiciones 3 y 4; ver
   CAPAESTILO-002 en `docs/modelos-generativos/pruebas.md`), así que test sigue cerrado. A ese precio alcanza para otra ronda de dev
   (~US$0,31) y test abriría después: pide ~US$0,98 y quedarían ~US$1,09. Lo de abajo es la estimación de antes de correr.
+- **Estimación de dev 3** [H], con los precios de dev 2 (US$0,0096 sin reparar, US$0,0196 reparada): **US$0,31–0,34** (7 a 10 reparadas de 25).
+  Con las respuestas guardadas de dev 2 y las reglas de `capa-estilo-v10`, repasadas gratis, 6 de las 25 caerían al genérico: D14, D15 y D16 (el título usa el
+  verbo del consejo), D07 (decisión 24), e I02 y D06 (el título anuncia; no hay guardada una segunda respuesta). Son respuestas a otras
+  instrucciones: dicen qué rechazan las reglas, no qué hará el modelo.
+- **Test** [H]: ~US$0,64–0,70. Para abrirlo el código pide libre una vez y media: con dev 3 a más de US$0,0135 por pieza, no abre.
+- **Las ideas con etiquetas** [H]: ~US$0,0083 cada una (sin foto; US$0,0059 sin reparar, US$0,0143 reparada), **~US$0,17 en dev y ~US$0,17 en test**, más
+  lo que alarguen las etiquetas. **No cabe en US$1,90:** gastados US$0,496, después de dev quedarían ~US$0,89 y test pide libres ~US$1,32. **Faltan
+  ~US$0,43**, o sea un tope de US$2,35. El tope no se ha tocado.
 - **Costo de la segunda ronda, con Sonnet 5.6** [H]: **~US$0,0158 por pieza del estilo**, de US$0,0143 (dev 1, Sonnet 5.5, `capa-estilo-v3`, 7 de
   10 reparadas) por 1,10, que es lo que subió la capa genérica al pasar a 5.6 (12 y 12 fotos, US$0,0107 y US$0,0118). Los precios
   por token son iguales; sube por la salida, que incluye los tokens de razonamiento. Una pieza sin reparar, ~US$0,013. La genérica, US$0,0118.

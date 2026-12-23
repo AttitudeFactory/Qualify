@@ -47,7 +47,7 @@ from typing import Any
 from uuid import UUID
 
 from PIL import Image
-from qualify_creative.brand_system.library import LIBRARY_VERSION, load_library
+from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import SEAL_LIMITS, SlotKind, read_recipe
 from qualify_creative.layer_spec import catalog, text_rules, title_limit
@@ -62,7 +62,12 @@ from qualify_api.claude_tools import (
     ModelConfig,
 )
 from qualify_api.creative.brand_style import ActiveStyle
-from qualify_api.creative.image_pipeline import style_check, style_layer, style_text_rules
+from qualify_api.creative.image_pipeline import (
+    style_check,
+    style_layer,
+    style_run,
+    style_text_rules,
+)
 from qualify_api.creative.image_pipeline.layer import (
     FREE_IDEA,
     LAYER_BUDGET_USD,
@@ -368,7 +373,7 @@ class Recorder:
 
 def refusals(request: StyleLayerRequest, result: Any, answer: Any) -> dict[str, list[str]]:
     """Why each slot of an answer of the style's layer was refused, by the layer's own rules over
-    what the checker read. Free."""
+    what the checker read, with the other texts of the piece beside it (`_refused`). Free."""
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     offered = [o for o in offers(request, system)[0] if o.recipe in result.offered]
     piece = answer.get("pieza") if isinstance(answer, dict) else None
@@ -379,14 +384,28 @@ def refusals(request: StyleLayerRequest, result: Any, answer: Any) -> dict[str, 
     if isinstance(judged, str):
         return {"receta": [judged]}
     out = dict(judged.problems)
+    # as `checked` of the layer: the texts that passed the free rules, each beside the others
+    drawn, kept = {**judged.texts, **judged.ribbons}, {}
     for slot in judged.offer.slots.written:
-        text = style_layer._joined(slot, judged.texts[slot.path])
-        if text and slot.path not in out:
-            listed = result.phrases.get(text)
-            why = style_check.judge(text, listed, rules.evidence).why if listed is not None else ()
-            why = why if listed is not None else ("it was not checked",)
-            out |= {slot.path: list(why)} if why else {}
-    return out
+        text = style_layer._joined(slot, drawn[slot.path])
+        if not text or slot.path in out:
+            continue
+        if text in result.phrases:
+            kept[slot.path] = drawn[slot.path]
+        elif slot.path not in judged.ribbons:
+            out[slot.path] = ["it was not checked"]
+    refused = style_layer._refused(judged.offer, kept, rules, result.phrases)
+    return out | {path: why for path, why in refused.items() if path not in judged.ribbons}
+
+
+def fitted(request: StyleLayerRequest, result: Any) -> tuple[str, dict[str, str]]:
+    """The last thing production does before it draws (`style_run._fitted`): the optional texts that
+    do not fit leave `result.content`. Why the piece cannot be drawn, if so, and each text left out.
+    Production then writes it once more, which is not paid here: the piece counts as lost."""
+    plan = SimpleNamespace(request=request, document=drawable_document(request.style))
+    texts = {"recipe": result.recipe, "written": result.written, "phrases": result.phrases}
+    result.content, problems, left_out = style_run._fitted(plan, texts, result.content)
+    return "; ".join(problems), left_out
 
 
 def run_piece(
@@ -415,7 +434,10 @@ def _run_piece(
             request = replace(request, base=replace(request.base, slides=slides))
         result = write_style_texts(request, budget=meter, **call)
         reason, unread = result.fallback_reason or "", result.check_failed or ""
-        chosen = result.recipe or (NO_RECIPE if "this topic" in reason else None)
+        unfit, left_out = fitted(request, result) if result.recipe else ("", {})
+        recipe = None if unfit else result.recipe
+        reason = f"the texts do not fit: {unfit}" if unfit else reason
+        chosen = recipe or (NO_RECIPE if "this topic" in reason else None)
         row = {
             "chosen": chosen,
             "valid": chosen is not None,
@@ -425,13 +447,14 @@ def _run_piece(
             "safe_title": result.safe_title,
             "check_failed": result.check_failed,
             "dropped": list(result.dropped),
+            "why_dropped": result.why_dropped | left_out,
             "offered": list(result.offered),
             "letters": result.invented_text,
             "price": bool((result.content.get("product") or {}).get("price"))
             or bool((result.content.get("combo") or {}).get("price")),
             "content": result.content,  # what `--hoja` draws
         }
-        texts = _style_texts(request, result) if result.recipe else []
+        texts = _style_texts(request, result) if recipe else []
         for turn in kept.turns:
             if turn["herramienta"] == style_layer.STYLE_TOOL and turn["respuesta"] is not None:
                 turn["rechazos"] = refusals(request, result, turn["respuesta"])
@@ -943,17 +966,35 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 # -- the gate ------------------------------------------------------------------------------------
 
 
+def recipes_asked() -> str:
+    """What the library makes the writer read in every case of the eval: the recipes whose data
+    fit, their slots with their lengths, and the values the code puts beside them. Not the library
+    whole: a size that is only drawn changes no text, and one that takes a recipe away does."""
+    styles = load_styles(HERE / "styles.json")
+    out = []
+    for case in json.loads((HERE / "cases.json").read_text("utf-8"))["cases"]:
+        request = style_request(case, styles, None)
+        document = drawable_document(request.style)
+        system = BrandVisualSystem.model_validate(document)
+        offered = style_layer.fitting(document, offers(request, system)[0])[0]
+        told = style_layer._instructions(request, system, offered, True)
+        out.append(
+            [case["id"], told, *([repr(o.slots), o.titles, repr(o.server)] for o in offered)]
+        )
+    return json.dumps(out)
+
+
 def code_of(measures: str) -> str:
     """The code and the checker's labels a verdict is about, and for the pieces the model that
-    writes them and the library their recipes come from, by its content: its slots have their own
-    lengths, and it can change under the same number. Any change to them needs its own dev, and
-    test texts nobody has seen, or a `rescore` of the answers already paid for."""
+    writes them and what the library asks of it, which can change under the same number. Any change
+    to them needs its own dev, and test texts nobody has seen, or a `rescore` of the answers already
+    paid for."""
     modules = [style_check, style_text_rules, text_rules]
     modules += [style_layer] if measures == PIECES else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
     sources += GOLDEN.read_bytes()
     if measures == PIECES:
-        sources += load_library(LIBRARY_VERSION).model_dump_json().encode()
+        sources += recipes_asked().encode()
         sources += f"{LAYER_MODEL.label} {LAYER_PROMPT_VERSION}".encode()
     return hashlib.sha256(sources).hexdigest()[:16]
 

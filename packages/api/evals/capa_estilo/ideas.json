@@ -1,0 +1,736 @@
+{
+ "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga.",
+ "ideas": [
+  {
+   "id": "L01",
+   "split": "dev",
+   "clase": "orden",
+   "sector": "vivero",
+   "brand": "Hoja Clara",
+   "unidades": [
+    {
+     "texto": "Hazme una publicación del día del árbol.",
+     "para": "app",
+     "tipo": null,
+     "asunto": "día del árbol"
+    },
+    {
+     "texto": "Ponle letras grandes y fondo verde.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L02",
+   "split": "dev",
+   "clase": "orden",
+   "sector": "panadería",
+   "brand": "Trigo Lento",
+   "unidades": [
+    {
+     "texto": "El pan de la tarde sale calientico.",
+     "para": "cliente",
+     "tipo": null
+    },
+    {
+     "texto": "No uses la foto de la semana pasada.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L03",
+   "split": "dev",
+   "clase": "nota",
+   "sector": "peluquería",
+   "brand": "Salón Onda",
+   "unidades": [
+    {
+     "texto": "Los rizos se peinan mojados y con los dedos.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "La clienta de la foto no ha dado permiso todavía.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L04",
+   "split": "dev",
+   "clase": "nota",
+   "sector": "taller de bicicletas",
+   "brand": "Dos Ruedas",
+   "unidades": [
+    {
+     "texto": "Engrasa la cadena después de cada lluvia.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Esto me lo dijo mi hermano y no estoy seguro.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L05",
+   "split": "dev",
+   "clase": "mezcla",
+   "sector": "lavandería",
+   "brand": "Ropa Lista",
+   "unidades": [
+    {
+     "texto": "Lava las cobijas solas, sin más ropa.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Nunca las seques al sol del mediodía.",
+     "para": "cliente",
+     "tipo": "advertencia",
+     "con": 0
+    },
+    {
+     "texto": "Escríbelo corto porque la gente no lee.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L06",
+   "split": "dev",
+   "clase": "mezcla",
+   "sector": "ferretería",
+   "brand": "Tornillo Azul",
+   "unidades": [
+    {
+     "texto": "No conectes dos alargadores seguidos.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    },
+    {
+     "texto": "Se recalientan y pueden prender fuego.",
+     "para": "cliente",
+     "tipo": "advertencia",
+     "con": 0
+    },
+    {
+     "texto": "Si puedes, mete el nombre del local arriba.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L07",
+   "split": "dev",
+   "clase": "mezcla",
+   "sector": "acuario",
+   "brand": "Pez Globo",
+   "unidades": [
+    {
+     "texto": "Cambia solo un tercio del agua de la pecera.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Ojo, todavía nos deben el pedido de filtros.",
+     "para": "app",
+     "tipo": null
+    },
+    {
+     "texto": "El cloro mata a los peces.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "L08",
+   "split": "dev",
+   "clase": "advertencia",
+   "sector": "artículos de aseo",
+   "brand": "Brilla Todo",
+   "unidades": [
+    {
+     "texto": "No dejes el ácido muriático al alcance de los niños.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "L09",
+   "split": "dev",
+   "clase": "advertencia",
+   "sector": "instalación de gas",
+   "brand": "Llama Segura",
+   "unidades": [
+    {
+     "texto": "Si hueles a gas, no enciendas la luz.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "L10",
+   "split": "dev",
+   "clase": "advertencia",
+   "sector": "clínica veterinaria",
+   "brand": "Pata Feliz",
+   "unidades": [
+    {
+     "texto": "El acetaminofén es tóxico para los gatos, aunque sea media pastilla.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "L11",
+   "split": "dev",
+   "clase": "consejo",
+   "sector": "tostadora de café",
+   "brand": "Grano Alto",
+   "unidades": [
+    {
+     "texto": "Guarda el café molido en un frasco oscuro y bien tapado.",
+     "para": "cliente",
+     "tipo": "consejo"
+    }
+   ]
+  },
+  {
+   "id": "L12",
+   "split": "dev",
+   "clase": "lista",
+   "sector": "artículos de camping",
+   "brand": "Monte Adentro",
+   "unidades": [
+    {
+     "texto": "Para acampar no olvides:",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "una linterna",
+     "para": "cliente",
+     "tipo": "consejo",
+     "con": 0,
+     "une": "\n"
+    },
+    {
+     "texto": "repelente",
+     "para": "cliente",
+     "tipo": "consejo",
+     "con": 0,
+     "une": "\n"
+    },
+    {
+     "texto": "una cobija seca",
+     "para": "cliente",
+     "tipo": "consejo",
+     "con": 0,
+     "une": "\n"
+    }
+   ]
+  },
+  {
+   "id": "L13",
+   "split": "dev",
+   "clase": "lista",
+   "sector": "decoración de fiestas",
+   "brand": "Mesa Puesta",
+   "unidades": [
+    {
+     "texto": "Tres adornos para una mesa de grado: velas, flores secas y un mantel claro.",
+     "para": "cliente",
+     "tipo": "consejo"
+    }
+   ]
+  },
+  {
+   "id": "L14",
+   "split": "dev",
+   "clase": "dependiente",
+   "sector": "vivero",
+   "brand": "Hoja Clara",
+   "unidades": [
+    {
+     "texto": "Riega la suculenta cada quince días.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Si la maceta no drena, espera un mes.",
+     "para": "cliente",
+     "tipo": "consejo",
+     "con": 0
+    }
+   ]
+  },
+  {
+   "id": "L15",
+   "split": "dev",
+   "clase": "dependiente",
+   "sector": "zapatería",
+   "brand": "Buen Paso",
+   "unidades": [
+    {
+     "texto": "El cuero mojado se seca a la sombra.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "De lo contrario, se agrieta.",
+     "para": "cliente",
+     "tipo": "advertencia",
+     "con": 0
+    }
+   ]
+  },
+  {
+   "id": "L16",
+   "split": "dev",
+   "clase": "simple",
+   "sector": "mercería",
+   "brand": "Punto y Lana",
+   "unidades": [
+    {
+     "texto": "Tardes de tejido entre vecinas",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L17",
+   "split": "dev",
+   "clase": "simple",
+   "sector": "velas artesanales",
+   "brand": "Mecha Lenta",
+   "unidades": [
+    {
+     "texto": "Así empacamos cada vela para que llegue entera",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L18",
+   "split": "dev",
+   "clase": "simple",
+   "sector": "librería",
+   "brand": "La Página",
+   "unidades": [
+    {
+     "texto": "Un buen libro se presta dos veces",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L19",
+   "split": "dev",
+   "clase": "simple",
+   "sector": "tienda de bicicletas",
+   "brand": "Dos Ruedas",
+   "unidades": [
+    {
+     "texto": "La primera bicicleta de tu hijo",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L20",
+   "split": "dev",
+   "clase": "simple",
+   "sector": "carnicería",
+   "brand": "El Corte",
+   "unidades": [
+    {
+     "texto": "Domingo de asado con los amigos",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M01",
+   "split": "test",
+   "clase": "orden",
+   "sector": "floristería",
+   "brand": "Pétalo",
+   "unidades": [
+    {
+     "texto": "Quiero algo para el día de la secretaria.",
+     "para": "app",
+     "tipo": null,
+     "asunto": "día de la secretaria"
+    },
+    {
+     "texto": "Que se vea elegante y sin dibujos.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M02",
+   "split": "test",
+   "clase": "orden",
+   "sector": "óptica",
+   "brand": "Vista Clara",
+   "unidades": [
+    {
+     "texto": "Limpia los lentes con un paño de microfibra.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Cambia la palabra paño si suena feo.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M03",
+   "split": "test",
+   "clase": "nota",
+   "sector": "escuela de música",
+   "brand": "Seis Cuerdas",
+   "unidades": [
+    {
+     "texto": "Afina la guitarra antes de cada ensayo.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "No digamos nada de los cursos, que el profesor renunció.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M04",
+   "split": "test",
+   "clase": "nota",
+   "sector": "costura",
+   "brand": "Hilo Fino",
+   "unidades": [
+    {
+     "texto": "Haz los dobladillos a mano, duran más que los pegados.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Rosa, revisa esto antes de subirlo.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M05",
+   "split": "test",
+   "clase": "mezcla",
+   "sector": "tienda de pinturas",
+   "brand": "Color Vivo",
+   "unidades": [
+    {
+     "texto": "Pinta con las ventanas abiertas.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Los vapores del solvente marean.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    },
+    {
+     "texto": "Usa el mismo estilo de la vez pasada.",
+     "para": "app",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M06",
+   "split": "test",
+   "clase": "mezcla",
+   "sector": "colchones",
+   "brand": "Sueño Hondo",
+   "unidades": [
+    {
+     "texto": "Acuérdate de que el proveedor nos subió el precio.",
+     "para": "app",
+     "tipo": null
+    },
+    {
+     "texto": "Voltea el colchón cada seis meses.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Nunca lo dobles para subirlo por la escalera.",
+     "para": "cliente",
+     "tipo": "advertencia",
+     "con": 1
+    }
+   ]
+  },
+  {
+   "id": "M07",
+   "split": "test",
+   "clase": "mezcla",
+   "sector": "extintores",
+   "brand": "Fuego Cero",
+   "unidades": [
+    {
+     "texto": "No cuelgues el extintor detrás de una puerta.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    },
+    {
+     "texto": "Búscale una foto donde se vea rojo.",
+     "para": "app",
+     "tipo": null
+    },
+    {
+     "texto": "Revisa la aguja del manómetro cada mes.",
+     "para": "cliente",
+     "tipo": "consejo"
+    }
+   ]
+  },
+  {
+   "id": "M08",
+   "split": "test",
+   "clase": "advertencia",
+   "sector": "taller mecánico",
+   "brand": "Motor Norte",
+   "unidades": [
+    {
+     "texto": "Nunca abras la tapa del radiador con el motor caliente.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "M09",
+   "split": "test",
+   "clase": "advertencia",
+   "sector": "ropa de bebé",
+   "brand": "Pequeño Paso",
+   "unidades": [
+    {
+     "texto": "No le pongas perfume a la ropa del recién nacido.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "M10",
+   "split": "test",
+   "clase": "advertencia",
+   "sector": "artículos de cocina",
+   "brand": "Olla Vieja",
+   "unidades": [
+    {
+     "texto": "La olla a presión no se abre hasta que deje de sonar.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "M11",
+   "split": "test",
+   "clase": "consejo",
+   "sector": "quesería",
+   "brand": "Cuajo",
+   "unidades": [
+    {
+     "texto": "Saca el queso de la nevera media hora antes de servirlo.",
+     "para": "cliente",
+     "tipo": "consejo"
+    }
+   ]
+  },
+  {
+   "id": "M12",
+   "split": "test",
+   "clase": "lista",
+   "sector": "artículos de playa",
+   "brand": "Marea Baja",
+   "unidades": [
+    {
+     "texto": "Qué llevar a la playa con niños:",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "un sombrero",
+     "para": "cliente",
+     "tipo": "consejo",
+     "con": 0,
+     "une": "\n"
+    },
+    {
+     "texto": "agua",
+     "para": "cliente",
+     "tipo": "consejo",
+     "con": 0,
+     "une": "\n"
+    },
+    {
+     "texto": "ropa de cambio",
+     "para": "cliente",
+     "tipo": "consejo",
+     "con": 0,
+     "une": "\n"
+    }
+   ]
+  },
+  {
+   "id": "M13",
+   "split": "test",
+   "clase": "lista",
+   "sector": "alquiler de vajillas",
+   "brand": "Buen Plato",
+   "unidades": [
+    {
+     "texto": "Dos formas de doblar una servilleta: en abanico o en sobre.",
+     "para": "cliente",
+     "tipo": "consejo"
+    }
+   ]
+  },
+  {
+   "id": "M14",
+   "split": "test",
+   "clase": "dependiente",
+   "sector": "pizzería",
+   "brand": "Masa Madre",
+   "unidades": [
+    {
+     "texto": "Deja reposar la masa una noche en la nevera.",
+     "para": "cliente",
+     "tipo": "consejo"
+    },
+    {
+     "texto": "Si no, queda dura.",
+     "para": "cliente",
+     "tipo": "advertencia",
+     "con": 0
+    }
+   ]
+  },
+  {
+   "id": "M15",
+   "split": "test",
+   "clase": "dependiente",
+   "sector": "óptica",
+   "brand": "Vista Clara",
+   "unidades": [
+    {
+     "texto": "Hay gafas de sol que no filtran los rayos.",
+     "para": "cliente",
+     "tipo": "advertencia"
+    },
+    {
+     "texto": "Por eso, pide ver el sello.",
+     "para": "cliente",
+     "tipo": "consejo",
+     "con": 0
+    }
+   ]
+  },
+  {
+   "id": "M16",
+   "split": "test",
+   "clase": "simple",
+   "sector": "telas",
+   "brand": "Hilo Fino",
+   "unidades": [
+    {
+     "texto": "Mañanas de costura con café",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M17",
+   "split": "test",
+   "clase": "simple",
+   "sector": "floristería",
+   "brand": "Pétalo",
+   "unidades": [
+    {
+     "texto": "Así se arma un ramo en nuestro taller",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M18",
+   "split": "test",
+   "clase": "simple",
+   "sector": "alquiler para fiestas",
+   "brand": "La Carpa",
+   "unidades": [
+    {
+     "texto": "Vos ponés la música, nosotros las sillas",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M19",
+   "split": "test",
+   "clase": "simple",
+   "sector": "papelería",
+   "brand": "Hoja Suelta",
+   "unidades": [
+    {
+     "texto": "El cuaderno nuevo de cada año",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "M20",
+   "split": "test",
+   "clase": "simple",
+   "sector": "juegos de mesa",
+   "brand": "Ficha Doble",
+   "unidades": [
+    {
+     "texto": "Una tarde de dominó en el patio",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  }
+ ]
+}
