@@ -46,6 +46,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .auth_state import AuthState
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, ChatRowVM
 from .conversations_state import ConversationsState
+from .fresh_mark import fresh_mark, mark_field
 from .inbox_list_provider import context, counts, numbers, page
 from .inbox_list_vm import (
     ALL_CHANNELS,
@@ -190,7 +191,7 @@ class InboxListState(rx.State):
     _refresh_again: bool = False
     #: Bumped on every change of view (filter, channel, entry): a read of an older one
     #: lands on nothing.
-    _generation: int = 0
+    _generation: int = mark_field()
     #: The generation a `load` is reading, -1 when none.
     _loading_for: int = -1
     #: tenant id → the expired count the owner dismissed («tell them once»).
@@ -358,7 +359,7 @@ class InboxListState(rx.State):
             self.filter_key, self.channel, self.number = requested, channel, number
             self._clear_list()
         else:
-            self._generation += 1  # a read already in flight lands on nothing
+            self._generation = fresh_mark()  # a read already in flight lands on nothing
         return InboxListState.load
 
     @rx.event
@@ -399,7 +400,7 @@ class InboxListState(rx.State):
 
     def _clear_list(self) -> None:
         """A new view: drop the rows and make every read in flight stale."""
-        self._generation += 1
+        self._generation = fresh_mark()
         self.rows, self.next_cursor, self.loaded, self._scroll = [], "", False, []
         self._pages = 0
         self.error = self.more_error = ""
@@ -485,7 +486,7 @@ class InboxListState(rx.State):
                 fresh = await asyncio.to_thread(numbers, tenant_id) if need_numbers else None
                 tally = await asyncio.to_thread(counts, tenant_id, now=now)
                 async with self:
-                    if generation != self._generation:
+                    if generation != self._generation or (await self._session())[0] != key:
                         return
                     dropped = self._take_numbers(ctx, fresh)
                     filter_key, number = self.filter_key, self.number

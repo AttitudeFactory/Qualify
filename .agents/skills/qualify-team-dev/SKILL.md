@@ -1,22 +1,22 @@
 ---
 name: qualify-team-dev
-description: Coordinate Qualify engineers across areas for a Meegle epic or ticket set; the lead opens the PR. Use when the founder invokes qualify-team-dev or requests a build squad spanning backend, generation, UI, platform or evals.
+description: Build squad for a Meegle epic or ticket set that crosses areas — the main thread leads, Qualify subagents (architect + only the engineers whose paths the goal touches) implement in parallel — decided tasks on `programador` (Sonnet), tasks that still need design on the area engineer (Opus) — and the lead opens the PR. Use when the founder types /qualify-team-dev or asks to build something that spans backend, generator, UI, platform or evals.
 disable-model-invocation: true
 argument-hint: "<m-id(s) or epic, and the goal>"
 ---
 
 # Build squad
 
-Load `qualify-lead` and `qualify-context`. The invocation's arguments are the goal (`$ARGUMENTS` in Claude Code) — ideally Meegle ticket id(s)
-or an epic. If empty, ask. No ticket → create it with `meegle-ticket` first.
+Load `qualify-lead` and `qualify-context`. $ARGUMENTS is the goal (in a client that leaves that
+placeholder literal, the text of the invocation) — ideally Meegle ticket id(s) or an epic. If empty, ask. No ticket → create it with `meegle-ticket` first.
 
 **A goal that touches one area is not a squad:** hand it to `programador` directly (or to that
 area's engineer if it still needs design decisions).
 
 ## 1. Plan (main thread)
 
-- Read the ticket; send the code-area reading to `lector` — the main thread reads only a
-  short targeted range of a file it is about to edit or review (`qualify-lead` §1).
+- Read the ticket; send the code-area reading to `lector` (Haiku) — the main thread reads only a
+  short targeted range of a file it is about to edit or review (`CLAUDE.md`, token-saving pair).
 - Break the goal into tasks per area with dependencies: migration → repository/service →
   screen; eval before a prompt swap.
 - Decide who is needed: `principal-architect` only when there is a migration, a cross-module
@@ -36,13 +36,14 @@ an undecided one — **in one message** (parallel) when their paths are disjoint
 when one needs the other's output. Each brief (see `qualify-lead` §2) says: ticket, its tasks,
 the architect's decisions, its paths only, "plan first, then implement; run `just ci-lint` and
 the tests for your package; leave changes in the working tree; return files changed, tests run
-and anything unresolved". `programador` reads `qualify-context`, `qualify-dev-env`, `qualify-migration` and
-`qualify-copy-es` explicitly; name any other skill the task needs in its brief. Area engineers
-read their canonical role skill and its required skills; native adapters point to that role.
+and anything unresolved". `programador` preloads `qualify-context`, `qualify-dev-env`, `qualify-migration` and
+`qualify-copy-es`; name any other skill the task needs in its brief. Area engineers preload
+theirs through their agent definition. A client that does not preload: each one reads them, and
+its role in `.agents/skills/<role>/SKILL.md`.
 
 ## 4. Review and deliver
 
-- Read each diff; send problems back to the same subagent with the client's follow-up tool.
+- Read each diff; send problems back to the same subagent with `SendMessage` (or the client's follow-up tool).
 - Cross-area seams (a service and the screen that calls it): give `lector` both diffs and ask it
   to find mismatches.
 - Run `just ci-lint` and the tests of the changed paths (and `just test-db` if SQL changed)

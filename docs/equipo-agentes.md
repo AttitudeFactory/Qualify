@@ -1,8 +1,8 @@
 # Organización de agentes y skills de Qualify
 
 Mapa de los once roles de Qualify y sus skills compartidas en `.agents/skills/`.
-Los adaptadores nuevos de Codex viven en `.codex/agents/`; Claude conserva sus agentes
-y skills originales en `.claude/`.
+Los adaptadores de Codex viven en `.codex/agents/`; Claude conserva sus agentes y skills en
+`.claude/`, y `.claude/skills/` es la fuente única de las skills que están en las dos carpetas.
 Documento vivo de organización interna, no de producto. Las reglas comunes a personas y agentes están en
 [`reglas-desarrollo.md`](reglas-desarrollo.md).
 
@@ -18,7 +18,7 @@ que debe leer. Se mantienen los once nombres de la tabla siguiente.
 |---|---|
 | Codex | Abrir el repositorio y pedir «Delega en `platform-engineer` la revisión del despliegue» o «Usa `principal-architect` para revisar esta propuesta». Los adaptadores TOML de `.codex/agents/` apuntan a las instrucciones compartidas. |
 | Codex como skill | Invocar `$platform-engineer` o `$principal-architect` en el prompt. Esto aplica el rol; para un contexto separado, pedir explícitamente un subagente. |
-| Claude Code | Seguir usando sus agentes por nombre, su `CLAUDE.md` y sus skills originales. La configuración de Claude se conserva completa. |
+| Claude Code | Seguir usando sus agentes por nombre, su `CLAUDE.md` y sus skills. La configuración de Claude se conserva completa. |
 | Otro cliente con Agent Skills | Configurar su descubrimiento para `.agents/skills/` y cargar `AGENTS.md`. Invocar el rol con la sintaxis de ese cliente. |
 | Cliente sin descubrimiento de skills | Pedir «Lee `AGENTS.md` y `.agents/skills/principal-architect/SKILL.md`, carga sus dependencias y revisa…». Si admite subagentes genéricos, incluir esas rutas en el encargo. |
 
@@ -30,21 +30,27 @@ subagentes, aplicar el rol en el hilo actual y señalar que no hubo revisión in
 Las skills externas `design:*`, `engineering:*`, `meegle`, etc. no se distribuyen aquí; los roles
 incluyen las instrucciones locales y distinguen las dependencias externas opcionales.
 
-Para modificar un rol transversal, editar su `SKILL.md` y regenerar los adaptadores de Codex:
+**Dónde editar:** edita en `.claude/skills` y corre `just agents-sync`. Los nueve roles de área,
+`programador`, `lector` y las skills de ClickHouse solo existen en `.agents/skills/` y se editan
+ahí; después de cambiar un rol, la misma receta regenera los adaptadores de Codex.
 
 ```bash
-python3 infra/agents/sync.py
-python3 infra/agents/sync.py --check
+just agents-sync          # regenera .agents/skills y .codex/agents
+just agents-sync --check  # no escribe; falla y nombra cada archivo distinto, ausente o sobrante
 ```
 
-El generador usa solo la biblioteca estándar de Python. El frontmatter de los nueve roles
-usa valores JSON en una línea por campo (subconjunto válido de YAML). `metadata.required-skills`
-enumera dependencias locales y `metadata.optional-skills` las externas. Las skills de apoyo
-se editan directamente en `.agents/skills/`; scripts, referencias y recursos viajan juntos.
-Las copias originales de `.claude/skills/` permanecen en sus rutas históricas. El generador
-solo escribe `.codex/agents/` y no crea enlaces ni modifica archivos de Claude. Las skills de
-ClickHouse siguen fuera de Claude conforme a ADR 31. Las tres skills de squads conservan
-invocación explícita. Si el cliente no refleja los cambios, iniciar una sesión nueva.
+La receta (`infra/agents/sync.py`, biblioteca estándar y git) copia cada skill de `.claude/skills/`
+byte por byte, con sus permisos de ejecución, y borra de la copia los archivos que salieron de la
+fuente. Solo copia lo que git ya sigue: un archivo nuevo necesita `git add`. No toca
+`<skill>/agents/` (configuración de Codex, propia de `.agents/`). Una skill que solo exista en
+`.agents/skills/` tiene que ser un rol o estar en la lista `AGENTS_ONLY` del script con su motivo;
+si no, falla, para que una skill borrada de la fuente no quede viva en la copia. El CI corre
+`--check` en el job `scope`, también en los PR de solo documentos.
+
+El frontmatter de los roles usa valores JSON en una línea por campo (subconjunto válido de YAML).
+`metadata.required-skills` enumera dependencias locales y `metadata.optional-skills` las externas.
+Las skills de ClickHouse siguen fuera de Claude conforme a ADR 31. Las tres skills de squads
+conservan invocación explícita. Si el cliente no refleja los cambios, iniciar una sesión nueva.
 
 Referencias: [skills de Codex](https://learn.chatgpt.com/docs/build-skills),
 [subagentes personalizados](https://learn.chatgpt.com/docs/agent-configuration/subagents) y
@@ -108,7 +114,7 @@ Los nueve agentes de área precargan además `durable-findings`. `product-owner`
 | `qualify-history` | Visión original, pipeline de earned media, mapa de fases, decisiones pasadas | architect |
 | `qualify-team-dev` / `qualify-team-po` / `qualify-team-research` | Squads que dispara el fundador (`/qualify-team-…`) | Hilo principal |
 
-También del proyecto: `meegle-ticket`, `meegle-altas`, `durable-findings`, `compass-skill-synthesis`, `sage-skill-evolution`, y skills genéricas (`develop-adr`, `eval-driven-dev`, `competitor-profiling`, …). Se agregan copias transversales en `.agents/skills/` y se conservan los originales de Claude. Las skills de ClickHouse siguen fuera de `.claude/skills/` para cuando se cruce el umbral de ADR 31.
+También del proyecto: `meegle-ticket`, `meegle-altas`, `durable-findings`, `compass-skill-synthesis`, `sage-skill-evolution`, y skills genéricas (`develop-adr`, `eval-driven-dev`, `competitor-profiling`, …). Su copia en `.agents/skills/` se genera con `just agents-sync`. Las skills de ClickHouse siguen fuera de `.claude/skills/` para cuando se cruce el umbral de ADR 31.
 
 ## Qué cambió el 2026-10-22
 

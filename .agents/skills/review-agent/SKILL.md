@@ -1,12 +1,12 @@
 ---
 name: review-agent
-description: Independent read-only code review of the final merge diff, mandatory before creating or publishing any Qualify PR (qualify-pr step 5). Use when a PR is about to be opened, when material fixes need a re-review before the PR, or when asked to review a branch, commit or diff. Compares against the merge base of the target branch and checks the full diff, tests, callers and the repo's hard rules (tenant RLS and DB doors, migration reversibility, idempotency, provenance, secrets, paid calls, assisted-not-autonomous). Produces ranked findings with file:line and a verdict ("No findings" or the list); never modifies code.
+description: Independent read-only code review of the final merge diff, mandatory before creating or publishing any Qualify PR except documentation-only ones, which follow qualify-docs-pr (qualify-pr §5, AGENTS.md). Use when a PR is about to be opened, when material fixes need a re-review before the PR, or when asked to review a branch, commit or diff. Compares against the merge base of the target branch and checks the full diff, tests, callers and the repo's hard rules (tenant RLS and DB doors, migration reversibility, idempotency, provenance, secrets, paid calls, assisted-not-autonomous). Produces ranked findings with file:line and a verdict ("No findings" or the list); never modifies code.
 ---
 
 # review-agent — independent, read-only code review
 
-The code-review half of the two mandatory pre-PR reviews (`qualify-pr` step 5). The other half is
-the `ux-designer` role; **both run, neither replaces the other**, and neither replaces CI,
+The code-review half of the two mandatory pre-PR reviews (`qualify-pr` §5). The other half is
+the `ux-designer` agent; **both run, neither replaces the other**, and neither replaces CI,
 the author's self-review, or the user's authorization to publish or merge.
 
 ## The contract
@@ -62,7 +62,7 @@ the author's self-review, or the user's authorization to publish or merge.
    Report which checks ran and their results.
 6. **Classify and report** (format below).
 
-## Hard-rules checklist (Qualify invariants — AGENTS.md, qualify-pr, qualify-migration)
+## Hard-rules checklist (Qualify invariants — CLAUDE.md, qualify-pr, qualify-migration)
 
 - **Tenant isolation:** every table has `tenant_id` + RLS; DB access only through the
   `qualify_shared.db` doors (`tenant_session`, `admin_session`, `credential_session`,
@@ -103,7 +103,7 @@ including the working tree). Then the findings, ranked, at most ~10:
   fixes require a re-review** of the updated diff before the PR opens.
 
 The caller pastes the outcome into the PR description (code-review result, outstanding
-findings and limitations) per `qualify-pr` step 5.
+findings and limitations) per `qualify-pr` §5.
 
 ## What this is not
 

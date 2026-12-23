@@ -2,7 +2,7 @@
 
 Guidance for Claude Code in this repository. **Kept short on purpose** (Anthropic recommends
 <200 lines for an always-loaded file): procedures and history live in `qualify-*` skills under
-`.claude/skills/`, which load only when relevant.
+`.claude/skills/`, which load only when relevant. After editing one: `git add`, `just agents-sync`.
 
 ## What Qualify is
 
