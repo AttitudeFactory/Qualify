@@ -935,12 +935,7 @@ def test_a_style_that_cannot_be_read_offers_nothing_and_breaks_nothing(
 
 _TIP = "Mide el espacio antes de comprar la mesa."
 _WARNS = "No pongas la madera al sol porque se abre."
-_KICKER, _TITLE_1, _TITLE_2, _TEXT = (
-    "idea.kicker#0",
-    "idea.title#0",
-    "idea.title#1",
-    "idea.text#0",
-)
+_TITLE_1, _TITLE_2, _TEXT = "idea.title#0", "idea.title#1", "idea.text#0"
 
 
 @pytest.fixture
@@ -971,8 +966,6 @@ def test_another_text_leaves_the_sentences_of_the_owner_s_as_they_are(idea: Piec
     assert _WARNS not in str(asked["messages"]) and idea.haiku.requests == []
     assert idea.still.requests[0].content["idea"]["text"] == f"{_TIP} {_WARNS}"
     assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
-    assert idea.edit({_KICKER: ""}).changed and len(idea.haiku.checks) == 1  # nothing to read
-    assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
 
 
 def test_a_forbidden_word_in_the_owner_s_own_sentence_does_not_hold_another_text(
@@ -985,6 +978,7 @@ def test_a_forbidden_word_in_the_owner_s_own_sentence_does_not_hold_another_text
 
 def test_the_owner_s_sentence_taken_out_can_come_back(idea: Piece) -> None:
     assert idea.edit({_TEXT: ""}).changed and "text" not in idea.layer.spec["content"]["idea"]
+    assert idea.haiku.checks == []  # nothing to read
     assert idea.edit({_TEXT: f"{_TIP} {_WARNS}"}).changed
     assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
 
