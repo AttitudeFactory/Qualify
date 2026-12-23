@@ -599,6 +599,14 @@ lo que sigue es *(nuestro)*.
   demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay
   otra llamada; se hace después del último turno, así que lo que se le pide al modelo no cambia. Si no cabe, sale y se cita, como antes.
   Un horario escrito en la idea y no guardado sigue sin imprimirse.
+  **Solo la pone si todo lo demás que el dueño escribió para el cliente queda también en la imagen**: lo que falta puede ser su
+  condición, y ninguna lista dice cuál lo es. Si no, sale y se citan todas. Un encargo sobre la foto («Que no salga gente en
+  la foto») nunca lo pone el programa, aunque los dos modelos lo llamen consejo.
+- **Una oferta no sale sin la frase que tiene al lado** (m-25042550, `_offers_alone`): en «Descuento del 20 % en tortas. Pagando en
+  efectivo.» la segunda es la condición, esté antes o después. Si una frase del dueño ofrece algo gratis, por menos o con un precio
+  (`style_check.offers_in`, con las palabras que ya usaba el revisor) y la de al lado, también para el cliente, no está en la imagen, la
+  oferta sale también, la haya copiado el modelo o la haya dicho de otra forma, y el aviso cita las dos juntas y en su orden. **Límites:** solo
+  mira la frase anterior y la siguiente, y no ve la oferta que no usa esas palabras («La revisión no se cobra»).
 - **La imagen de siempre no promete lo que solo dice la escena** (m-25042550, `style_fallen`). Quien escribe
   los textos de hoy no sabe qué leyeron los dos modelos, y de «Un helado sin azúcar en una copa, junto a una ventana»
   sacó el título «Helado sin azúcar». Cuando una pieza pierde el estilo, el código mira sus textos: ninguno niega («sin»,

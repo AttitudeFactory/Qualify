@@ -51,6 +51,7 @@ import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from functools import reduce
+from itertools import pairwise
 from typing import Any
 
 from qualify_creative.layer_spec.text_rules import (
@@ -414,6 +415,8 @@ def is_told(entry: Mapping[str, Any], texts: Iterable[str]) -> bool:
     texts, text = list(texts), str(entry["text"])
     if not text:
         return False
+    if each := entry.get("each"):  # an offer and what goes with it
+        return all(is_told({"text": one}, texts) for one in each)
     fact, rest = str(entry.get("mixed") or ""), entry.get("rest") or ()
     if rest and all(any(_affirms(one, said) for said in texts) for one in rest):
         if entry.get("image") or _affirmed_in(str(entry["agreed"]), texts):
@@ -455,13 +458,25 @@ def _answers_no(sentence: str) -> bool:
 
 def not_told(entry: Mapping[str, Any], texts: Iterable[str]) -> dict[str, Any] | None:
     """An entry of what the owner typed as an image leaves it: None when its texts have it, and
-    with `image`, the sentence there that has the part of it that both models agree on."""
+    with `image`, the sentence there that has the part of it that both models agree on. Of several
+    sentences that are told together (`each`), only the ones that are not there."""
     texts = list(texts)
+    if each := entry.get("each"):
+        left = [one for one in each if not is_told({"text": one}, texts)]
+        return told_together(entry, left) if left else None
     one = {key: value for key, value in entry.items() if key != "image"}
     if is_told(one, texts):
         return None
     said = _affirmed_in(str(one["agreed"]), texts) if one.get("rest") else ""
     return one | ({"image": said} if said else {})
+
+
+def told_together(entry: Mapping[str, Any], each: Sequence[str]) -> dict[str, Any]:
+    """An entry that quotes some sentences of theirs one after another; a plain one of only one."""
+    more = {key: value for key, value in entry.items() if key not in ("text", "each")}
+    if len(each) == 1:
+        return {"text": each[0], **more}
+    return {"text": " ".join(map(_drawn, each)), "each": list(each), **more}
 
 
 def _affirmed_in(fact: str, texts: Iterable[str]) -> str:
@@ -723,6 +738,21 @@ class Reading:
         some = ((self.groups[i], parts) for i, parts in self.unsaid(texts).items())
         return any(g.for_us or any(part not in g.ours for part in parts) for g, parts in some)
 
+    def in_a_row(self, missing: Collection[int]) -> list[tuple[int, int]]:
+        """Each two sentences that the owner typed for the customer one right after the other: what
+        is between them and only for us, as every label says, does not part them, but when it is one
+        of those that they are told of (`missing`, of `unsaid`). An instruction about the photo is
+        never one."""
+        return list(
+            pairwise(
+                i
+                for i, g in enumerate(self.groups)
+                if g.typed
+                and not all(map(asks_for_the_photo, g.parts))
+                and ((i in missing and g.for_us) or any(part not in g.ours for part in g.parts))
+            )
+        )
+
     def copied_in(self, text: str) -> tuple[int, ...]:
         """The groups that a text is, whole, word for word and in the owner's order; () when it
         has anything else."""
@@ -772,7 +802,11 @@ class Reading:
         `warnings_beside` says which the texts need."""
         told = self._told(texts)
         must = [g for g in self.groups if g.readable and g.warns and g.typed]
-        used = [g for g in self.groups if g.used and (g.typed or not g.warns)]
+        used = [
+            g
+            for g in self.groups
+            if g.used and (g.typed or not g.warns) and not asks_for_the_photo(g.text)
+        ]
         want = [g for g in self.groups if g.tells and g.copied and (g in used or g in must)]
         if self.unplaced():  # beside that one, no advice
             want = must
@@ -882,7 +916,7 @@ class Reading:
         for slot, text in texts.items():
             # the order, and not its words
             if not self.is_copy(text) and _to_write(text.replace("|", " ")) is not None:
-                out[slot] = _ONLY_FOR_US
+                out[slot] = ONLY_FOR_US
                 continue
             # first of all: a warning's words are of nobody else, whoever has them too
             every, said = text in claiming, stated_words(text)

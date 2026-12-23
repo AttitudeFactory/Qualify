@@ -370,7 +370,7 @@ def _said_again(
     topic: str, text: str, label: Any = None, **more: Any
 ) -> tuple[Any, Any, list[str]]:
     """What the image says in its text, the piece, and what is quoted to the owner."""
-    request, result, client = _written(topic, text, label or _all("cliente"))
+    request, result, client = _written(topic, text, label or _all("cliente"), **more)
     left = left_out(request, result.recipe, result.content, result.labels) if result.recipe else []
     return result.written.get("idea.text"), result, [one["text"] for one in left]
 
@@ -381,12 +381,12 @@ def test_a_sentence_said_in_other_words_is_printed_as_they_wrote_it() -> None:
     assert "idea.text" not in result.why_dropped
 
 
-def test_only_one_sentence_goes_and_the_other_is_quoted() -> None:
-    """They are never joined by us, though here both would fit."""
+def test_of_two_sentences_none_goes_alone() -> None:
+    """The other one may be its condition, and they are never joined by us, though both fit."""
     text, _result, left = _said_again(
         f"{THESIS} {SEWN}", "Encuadernamos tesis universitarias y las entregamos cosidas."
     )
-    assert text == THESIS and left == [SEWN]
+    assert text is None and left == [THESIS, SEWN]
 
 
 def test_it_costs_no_other_call_and_the_requests_are_the_same() -> None:
@@ -440,9 +440,10 @@ def test_a_text_that_the_model_leaves_empty_when_asked_again_is_theirs_too() -> 
     assert result.repairs == 1 and result.written["idea.text"] == THESIS
 
 
-def test_of_two_it_is_the_one_that_was_reworded() -> None:
-    text, _result, left = _said_again(f"{THESIS} {SEWN}", "Van cosidas y entregamos en Marte.")
-    assert text == SEWN and left == [THESIS]
+def test_it_goes_when_the_other_one_is_the_title() -> None:
+    reworded, title = "Van cosidas y entregamos en Marte.", "Hacemos tesis|en tapa dura"
+    text, _result, left = _said_again(f"Hacemos tesis en tapa dura. {SEWN}", reworded, title=title)
+    assert text == SEWN and left == []
 
 
 # -- a title of the program's, when it is all that the piece lacks --------------------------------

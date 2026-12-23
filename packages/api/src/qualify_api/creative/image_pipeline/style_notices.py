@@ -11,7 +11,12 @@ from typing import Any
 from qualify_creative.render.brand_still import TEMPLATE_ID
 
 from qualify_api.creative.image_pipeline.style_line_breaks import is_in_doubt, limits
-from qualify_api.creative.image_pipeline.style_units import asks_for_the_photo, is_told, says_more
+from qualify_api.creative.image_pipeline.style_units import (
+    asks_for_the_photo,
+    is_told,
+    not_told,
+    says_more,
+)
 
 #: `image_assets.params`: why the piece came out without the brand's style. `code` is one of
 #: `style_run`'s closed list; `detail` is for the team, never shown.
@@ -235,6 +240,8 @@ def _quote_of(entry: Mapping[str, Any]) -> str:
     warning, a scene with something else or a sentence in lines, for the owner has to see what is
     missing. When nobody knows which part is the scene, all of it is there."""
     text = str(entry["text"])
+    if entry.get("each"):  # an offer is never quoted without what goes with it
+        return _on_one_line(text)
     if not (entry.get("product") or entry.get("warning") or "mixed" in entry or is_in_doubt(text)):
         return _quote(text)
     whole, fact = _on_one_line(text), _on_one_line(str(entry.get("mixed") or ""))
@@ -284,8 +291,11 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
         for entry in (item.params or {}).get(LEFT_OUT_PARAM) or ():
             if entry["text"] in quoted or (without and not entry.get("todays")):
                 continue
-            if not is_told(entry, caption):  # they already added it there
-                missing.setdefault(entry["text"], entry)
+            left = None if is_told(entry, caption) else entry  # they already added it there
+            if left and left.get("each"):  # or a part of it
+                left = not_told(left, caption)
+            if left:
+                missing.setdefault(left["text"], left)
     # what may be a warning and only they know. Every sentence in lines is told as one of those
     unread = [
         entry
@@ -563,17 +573,21 @@ def _said_in_part(entry: Mapping[str, Any]) -> str:
 def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
     if not missing:
         return ""
-    many, fit = len(missing), [entry["fits"] for entry in missing]
+    many, fit = sum(len(e.get("each") or "1") for e in missing), [e["fits"] for e in missing]
     todays = any(entry.get("todays") for entry in missing)  # it was not for room
     said = _quote_of(missing[0])
     where = _where(missing)
-    if many > 1:
+    if len(missing) > 1:
         what = "No pusimos en la imagen" if any(fit) or todays else "En este diseño no caben"
         start = f"{what} {many} frases que escribiste. La primera: «{said}»."
         start = _also_left_out(many, said) if also else start
+        if missing[0].get("each"):
+            start = start.replace("La primera: ", "Las primeras: ")
+            then = _THEN_THE_NEXT.replace("la agregues", "las agregues")
+            return f"{start} {then}Si son para tus clientes, agrégalas {where}."
         return f"{start} {_THEN_THE_NEXT}Si es para tus clientes, agrégala {where}."
     what = "No pusimos en la imagen" if all(fit) or todays else "En este diseño no cabe"
-    start = _also_left_out(many, said) if also else f"{what} esto que escribiste: «{said}»."
+    start = _also_left_out(1, said) if also else f"{what} esto que escribiste: «{said}»."
     return f"{start} Si es para tus clientes, agrégalo {where}."
 
 
