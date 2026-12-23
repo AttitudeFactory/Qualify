@@ -1,0 +1,351 @@
+"""m-25389784 — «Formas de pago» in the menu gives a method's data and QR with no order,
+offline: opt-in per menu version, one card per tap, nothing recorded as a payment, and the
+receipt that follows reaches a person. The ids are written out on purpose (they are what a
+customer's phone sends back)."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from packages.api.tests.test_whatsapp_flow_payment import (
+    BREB,
+    CASH,
+    MOVIL,
+    QR,
+    ZELLE,
+    Shop,
+    _body,
+    _ids,
+)
+from packages.api.tests.test_whatsapp_flow_reply import NOW, RESOLVED, WA_ID
+
+from qualify_api.whatsapp.handler import PublishedMenu, whatsapp_messages_handler
+from qualify_api.whatsapp.menus.engine import (
+    CTX_LAST_ADDED,
+    CTX_ORDER,
+    CTX_ORDER_CONFIRMED,
+    PAYMENT_NODE_ID,
+    CatalogItem,
+    Handoff,
+    Inbound,
+    PaymentOption,
+    SendButtons,
+    SendList,
+    SendText,
+    ThreadMenuState,
+    step,
+)
+from qualify_api.whatsapp.menus.schema import MenuDefinition
+from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu, payment_answer
+
+GOLDEN = Path(__file__).parent / "fixtures" / "whatsapp_payment_info_golden_old_menu.json"
+MENU = build_starter_menu(StarterFacts(business_name="Bianki"))
+PIZZA = CatalogItem("p1", "Pizza", None, None, "Comida")
+CART = [{"product_id": "p1", "name": "Pizza", "qty": 2, "price": "9", "currency": "USD"}]
+CLOSING = (
+    "Si aún no sabes cuánto pagar, escríbenos antes. Cuando pagues, envíanos el "
+    "comprobante por aquí y una persona del equipo lo revisa."
+)
+PROOF_ANSWER = "Gracias, lo recibimos. Una persona del equipo lo revisa y te responde por aquí."
+
+
+def _go(
+    state: ThreadMenuState,
+    inbound: Inbound,
+    *methods: PaymentOption,
+    menu: MenuDefinition = MENU,
+) -> Any:
+    return step(menu, state, inbound, catalog=(PIZZA,), payment_methods=methods)
+
+
+def _tap(picked: str) -> Inbound:
+    return Inbound.button_reply(f"ipay:{picked}")
+
+
+def _cart_at(node: str, **extra: Any) -> ThreadMenuState:
+    return ThreadMenuState(node_id=node, context={CTX_ORDER: [dict(CART[0])], **extra})
+
+
+def _paying() -> ThreadMenuState:
+    state = _cart_at("direccion", **{CTX_ORDER_CONFIRMED: True})
+    asked = _go(state, Inbound.text("Calle 5 #12"), MOVIL, ZELLE)
+    assert asked.state.node_id == PAYMENT_NODE_ID
+    return asked.state
+
+
+# --- a menu published before this ---------------------------------------------------------
+
+OLD_CASES: dict[str, tuple[ThreadMenuState, Inbound, tuple[PaymentOption, ...]]] = {
+    "answer": (ThreadMenuState("mas_preguntas"), Inbound.list_reply("pagos"), (MOVIL, CASH)),
+    "answer_no_methods": (ThreadMenuState("mas_preguntas"), Inbound.list_reply("pagos"), ()),
+    "typed": (_cart_at("agregado"), Inbound.text("datos de pago"), (MOVIL,)),
+    "typed_no_methods": (ThreadMenuState("inicio"), Inbound.text("datos de pago"), ()),
+    "foreign_tap": (ThreadMenuState("inicio"), _tap("m1"), (MOVIL,)),
+    "photo": (ThreadMenuState("inicio"), Inbound.unsupported("image"), (MOVIL,)),
+    "photo_idle": (ThreadMenuState(), Inbound.unsupported("image"), (MOVIL,)),
+    "digits": (_cart_at("agregado"), Inbound.text("ref 00987654"), (MOVIL,)),
+}
+
+
+def _old_output(stored: dict[str, Any]) -> dict[str, Any]:
+    menu = MenuDefinition.model_validate(stored)
+    out: dict[str, Any] = {}
+    for name, (state, inbound, methods) in OLD_CASES.items():
+        result = _go(state, inbound, *methods, menu=menu)
+        actions = [{"type": type(a).__name__, **dataclasses.asdict(a)} for a in result.actions]
+        out[name] = {
+            "actions": actions,
+            "state": dataclasses.asdict(result.state),
+            "handed_off": result.handed_off,
+        }
+    return json.loads(json.dumps(out, default=str))
+
+
+def test_a_menu_published_before_this_answers_exactly_the_same() -> None:
+    """The fixture holds the starter menu as `origin/main` (87c01272) stored it and what
+    that engine answered: `{"stored": …, "output": _old_output(stored)}`, dumped by running
+    this module on `git archive 87c01272 packages`."""
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    assert _old_output(golden["stored"]) == golden["output"]
+    # …and re-saving it stores the same JSON: no new key, whatever version reads it.
+    assert (
+        MenuDefinition.model_validate(golden["stored"]).model_dump(mode="json") == golden["stored"]
+    )
+
+
+# --- the answer ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("methods", "ids"),
+    [
+        ((MOVIL,), ["ipay:m1", "ipay:other"]),
+        ((MOVIL, CASH, ZELLE), ["ipay:m1", "ipay:m2", "ipay:m3"]),
+        ((MOVIL, CASH, ZELLE, BREB), ["ipay:m1", "ipay:m2", "ipay:m3", "ipay:m4", "ipay:other"]),
+    ],
+)
+def test_the_answer_lists_the_methods_to_pick(methods: tuple, ids: list[str]) -> None:
+    result = _go(ThreadMenuState("mas_preguntas"), Inbound.list_reply("pagos"), *methods)
+    (question,) = result.actions
+    assert question.body.startswith("Aceptamos Pago móvil (en bolívares)")
+    assert question.body.endswith(". Elige una opción y te pasamos los datos.")
+    assert "al terminar tu pedido" not in question.body
+    if len(methods) > 3:
+        assert isinstance(question, SendList) and [r.id for r in question.rows] == ids
+    else:
+        assert isinstance(question, SendButtons) and [b.id for b in question.buttons] == ids
+    live = payment_answer(MENU, methods)
+    assert live is not None and live.text == question.body  # the editor shows the same
+
+
+def test_with_no_active_method_the_answer_is_todays() -> None:
+    result = _go(ThreadMenuState("mas_preguntas"), Inbound.list_reply("pagos"))
+    assert result.actions == [
+        SendText("Al terminar tu pedido, una persona del equipo te dice cómo pagar.")
+    ]
+    assert _go(ThreadMenuState("inicio"), Inbound.text("datos de pago")).handed_off
+
+
+def test_a_typed_request_offers_the_same_choice_and_keeps_the_place() -> None:
+    state = _cart_at("direccion", **{CTX_ORDER_CONFIRMED: True})
+    result = _go(state, Inbound.text("los datos de pago"), MOVIL)
+    assert [b.id for b in result.actions[0].buttons] == ["ipay:m1", "ipay:other"]
+    assert result.state == state
+
+
+# --- the card -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("node", [None, "inicio", "productos", "agregado", "resumen", "direccion"])
+def test_a_tap_sends_the_card_and_moves_nothing(node: str | None) -> None:
+    state = _cart_at(node, **{CTX_LAST_ADDED: "p1"} if node == "agregado" else {})
+    result = _go(state, _tap("m1"), MOVIL, ZELLE)
+    card = result.actions[0]
+    assert card.method_id == "m1" and card.qr_media_key == QR
+    assert card.caption == f"Banco X\n\n{CLOSING}"
+    assert not result.handed_off and result.state.node_id == node
+    kept = {k: v for k, v in result.state.context.items() if k != "payment_info"}
+    assert kept == state.context
+
+
+def test_on_delivery_asks_for_no_receipt() -> None:
+    result = _go(ThreadMenuState("inicio"), _tap("m2"), CASH)
+    assert result.actions[0].caption == "Pagas al recibir tu pedido."
+    after = _go(result.state, Inbound.unsupported("image"), CASH)
+    assert not after.handed_off
+
+
+def test_a_long_card_only_shortens_the_instructions() -> None:
+    long = replace(MOVIL, instructions="x" * 1500)
+    caption = _go(ThreadMenuState(), _tap("m1"), long).actions[0].caption
+    assert len(caption) <= 1024 and caption.endswith(CLOSING)
+
+
+@pytest.mark.parametrize("picked", ["m1", "9f1c-of-another-business"])
+def test_a_method_not_offered_gives_no_data_but_the_current_choice(picked: str) -> None:
+    state = _cart_at("agregado")
+    (question,) = _go(state, _tap(picked), ZELLE).actions
+    assert question.body.startswith("Esa forma de pago ya no está disponible.\n\nAceptamos Zelle")
+    assert [b.id for b in question.buttons] == ["ipay:m3", "ipay:other"]
+    assert _go(state, _tap(picked)).handed_off  # none offered any more: a person
+
+
+def test_another_way_is_for_a_person() -> None:
+    result = _go(_cart_at("agregado"), _tap("other"), MOVIL)
+    assert result.handed_off and result.state.context[CTX_ORDER] == CART
+
+
+# --- the order's own payment step ----------------------------------------------------------
+
+
+def test_the_orders_payment_step_is_not_answered_by_an_info_tap() -> None:
+    waiting = _paying()
+    card = _go(waiting, _tap("m1"), MOVIL, ZELLE)
+    assert "Total" not in card.actions[0].caption and not card.handed_off
+    assert card.state.node_id == PAYMENT_NODE_ID and card.state.attempts == waiting.attempts
+    for picked in ("other", "gone"):
+        again = _go(waiting, _tap(picked), MOVIL, ZELLE)
+        assert [b.id for b in again.actions[0].buttons] == ["pay:m1", "pay:m3", "pay:other"]
+        assert again.state == waiting
+    # The order is still paid as always, and the mark does not outlive it.
+    paid = _go(card.state, Inbound.button_reply("pay:m1"), MOVIL, ZELLE)
+    assert "Total: USD 18" in paid.actions[0].caption and paid.handed_off
+    assert paid.state.context["payment"]["method_id"] == "m1"
+    assert "payment_info" not in paid.state.context
+
+
+# --- the receipt --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "inbound",
+    [
+        Inbound.unsupported("image"),
+        Inbound.unsupported("document"),
+        Inbound.text("ref 00987654"),
+        Inbound.text("ya hice el pago móvil, ref 00987654"),
+    ],
+)
+@pytest.mark.parametrize(
+    "node", [None, "inicio", "productos", "agregado", "resumen", "__payment__"]
+)
+def test_the_receipt_goes_to_a_person_from_any_step(node: str | None, inbound: Inbound) -> None:
+    before = _paying() if node == PAYMENT_NODE_ID else _cart_at(node)
+    asked = _go(before, _tap("m1"), MOVIL, ZELLE)
+    result = _go(asked.state, inbound, MOVIL, ZELLE)
+    assert result.actions[0] == SendText(PROOF_ANSWER)
+    (handoff,) = [a for a in result.actions if isinstance(a, Handoff)]
+    assert handoff.reason == "payment_proof" and "payment" not in handoff.summary
+    assert result.state.paused and result.state.context[CTX_ORDER] == before.context[CTX_ORDER]
+    assert "payment_info" not in result.state.context
+
+
+def test_what_the_menu_expects_is_not_taken_for_a_receipt() -> None:
+    at_address = _cart_at("direccion", payment_info=True, **{CTX_ORDER_CONFIRMED: True})
+    moved = _go(at_address, Inbound.text("Calle 5 # 12-3456"), MOVIL)
+    assert moved.state.node_id == PAYMENT_NODE_ID
+    picking = ThreadMenuState("inicio", {"payment_info": True})
+    assert not _go(picking, Inbound.text("horario"), MOVIL).handed_off
+    assert not _go(picking, Inbound.unsupported("sticker"), MOVIL).handed_off
+    qty = _cart_at("agregado", payment_info=True, **{CTX_LAST_ADDED: "p1"})
+    assert _go(qty, Inbound.text("3"), MOVIL).state.context[CTX_ORDER][0]["qty"] == 3
+
+
+# --- through the webhook handler ------------------------------------------------------------
+
+
+class MenuShop(Shop):
+    """The same shop with the new starter menu published."""
+
+    def __init__(self, *methods: PaymentOption) -> None:
+        super().__init__(*methods)
+        self.handle = whatsapp_messages_handler(
+            resolve=lambda pn: RESOLVED,
+            repo=self.repo,
+            menu_loader=lambda row: PublishedMenu(MENU, version_id=None),
+            catalog_loader=lambda row: (PIZZA,),
+            payment_loader=lambda row: tuple(self.methods),
+            clock=lambda: NOW,
+        )
+
+    async def say(self, wamid: str, body: str) -> None:
+        await self.send(wamid, {"type": "text", "text": {"body": body}})
+
+    async def pick(self, wamid: str, picked: str) -> None:
+        reply = {"id": f"ipay:{picked}", "title": "x"}
+        await self.send(
+            wamid,
+            {"type": "interactive", "interactive": {"type": "button_reply", "button_reply": reply}},
+        )
+
+    async def photo(self, wamid: str) -> None:
+        await self.send(wamid, {"type": "image", "image": {"id": "9", "mime_type": "image/jpeg"}})
+
+    def age(self, by: timedelta) -> None:
+        tenant, stored = self.repo.states[self.thread_id()]
+        self.repo.states[self.thread_id()] = (tenant, replace(stored, updated_at=NOW - by))
+
+
+async def test_the_card_is_one_message_and_records_no_payment(caplog: Any) -> None:
+    caplog.set_level("DEBUG")
+    shop = MenuShop(MOVIL, ZELLE)
+    await shop.say("w1", "datos de pago")
+    assert _ids(shop.rows[-1]) == ["ipay:m1", "ipay:m3", "ipay:other"]
+    await shop.pick("w2", "m1")
+    await shop.pick("w2", "m1")  # redelivered
+    assert len(shop.rows) == 2
+    card = shop.rows[-1]
+    assert card["payload"]["type"] == "image" and _body(card) == f"Banco X\n\n{CLOSING}"
+    assert card["attachment"]["object_key"] == QR and card["payload"]["to"] == WA_ID
+    state = shop.state()
+    assert state.paused_at is None and "_payment" not in state.context
+    assert "_handoff" not in state.context
+    await shop.pick("w3", "m3")  # another tap, another card
+    assert len(shop.rows) == 3 and shop.rows[-1]["attachment"] is None
+    assert not any(s in caplog.text for s in ("Banco X", "Pago móvil", WA_ID, QR))
+
+
+async def test_the_photo_after_the_card_pauses_the_chat_for_a_person() -> None:
+    shop = MenuShop(MOVIL)
+    await shop.pick("w1", "m1")
+    shop.age(timedelta(hours=23))
+    await shop.photo("w2")
+    assert _body(shop.rows[-1]) == PROOF_ANSWER
+    state = shop.state()
+    assert state.paused_at is not None and state.context["_handoff"]["reason"] == "payment_proof"
+    assert "_payment" not in state.context and "_order" not in state.context
+    sent = len(shop.rows)
+    # Paused: a second photo and a late tap are only stored.
+    await shop.photo("w3")
+    await shop.pick("w4", "m1")
+    assert len(shop.rows) == sent
+
+
+async def test_a_photo_a_day_later_is_not_a_receipt() -> None:
+    shop = MenuShop(MOVIL)
+    await shop.pick("w1", "m1")
+    shop.age(timedelta(hours=24))
+    await shop.photo("w2")
+    state = shop.state()
+    assert state.paused_at is None and "payment_info" not in state.context
+
+
+async def test_a_receipt_at_the_payment_step_keeps_the_confirmed_order() -> None:
+    shop = MenuShop(MOVIL)
+    await shop.say("w0", "hola")
+    tenant, stored = shop.repo.states[shop.thread_id()]
+    waiting = _paying()
+    shop.repo.states[shop.thread_id()] = (
+        tenant,
+        replace(stored, node_id=waiting.node_id, context=dict(waiting.context)),
+    )
+    await shop.pick("w1", "m1")
+    await shop.photo("w2")
+    context = shop.state().context
+    assert context["_order"]["source_message_id"] == "w2" and "_payment" not in context

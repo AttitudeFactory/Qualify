@@ -110,6 +110,29 @@ tiene formas de pago activas, además se pregunta cómo quiere pagar:
 - **Chat devuelto al menú.** Toda respuesta a un toque promete una persona: si el dueño había
   reactivado el menú, el chat vuelve a pausarse y aparece en «Por responder».
 
+### 3.2 Desde «Formas de pago», sin pedido (m-25389784)
+
+En la respuesta «Formas de pago» del menú (y cuando el cliente escribe «datos de pago»), el cliente
+elige una forma y le llegan sus datos y su QR sin hacer un pedido. **Se activa por versión del menú**
+(`offers_payment_data` en ese paso): los menús nuevos nacen con ella; los ya publicados siguen igual
+hasta que se publique una versión que la tenga. El editor la conserva y no la muestra como opción.
+
+- **Respuesta.** «Aceptamos Pago móvil (en bolívares) y Zelle (en dólares). Elige una opción y te
+  pasamos los datos.» con los botones o la lista de §3. «Otra forma» pasa el chat a una persona. Sin
+  formas activas: como en §6.
+- **Al elegir:** la tarjeta de §3 **sin total**, una por toque, en cualquier paso del menú. No cambia el
+  pedido ni el paso, y no deja nada «Esperando el pago». Cierre: «Si aún no sabes cuánto pagar,
+  escríbenos antes. Cuando pagues, envíanos el comprobante por aquí y una persona del equipo lo
+  revisa.» Al recibir: «Pagas al recibir tu pedido.»
+- **Forma que ya no se ofrece:** «Esa forma de pago ya no está disponible.» y las que sí; si no queda
+  ninguna, una persona. En la pregunta de pago de un pedido (§3) la tarjeta no la contesta: el pedido
+  sigue esperando su forma de pago.
+- **El comprobante:** después de una tarjeta (salvo al recibir), una foto, un PDF, un video o una nota
+  de voz, o un texto con cuatro números seguidos que el menú no esperaba, pasa el chat a una persona:
+  «Gracias, lo recibimos. Una persona del equipo lo revisa y te responde por aquí.» Nada queda como
+  pagado y el pedido a medias se conserva. Deja de aplicar cuando una persona toma el chat o tras 24
+  horas sin mensajes del cliente. Si el menú espera la dirección, los números son la dirección.
+
 ## 4. Lo que ve el dueño en Chats
 
 - **Estados** (`signal_pill`, texto + tono, en la fila de la lista y en la cabecera junto a «Respondes
@@ -144,7 +167,7 @@ El recorrido queda como hoy. Avisos: (a) Respuesta automática, paso del pedido:
 clientes pueden elegir cómo pagarte al terminar su pedido.» [Agregar formas de pago]; (b) la respuesta
 «Formas de pago» del menú de inicio se arma sola con las activas: «Aceptamos Pago móvil (en bolívares),
 Bre-B Bancolombia (en pesos) y efectivo al recibir. Te pasamos los datos al terminar tu pedido.»; sin
-ninguna, se queda el texto del dueño; (c) el vacío del selector (§5).
+ninguna, se queda el texto del dueño; en un menú con §3.2, la última frase cambia por la de ahí; (c) el vacío del selector (§5).
 
 ## 7. Maquetas (375 px)
 
