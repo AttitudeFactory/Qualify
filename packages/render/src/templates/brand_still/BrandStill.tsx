@@ -395,12 +395,14 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
   const h = ctx.comp.headline ?? {};
   const f = ctx.faces.display;
   const explicit = text.split('|');
-  const [l1, l2] = explicit.length === 2 ? [explicit[0]!.trim(), explicit[1]!.trim()] : splitTitle(text, h.split ?? 'first_word');
+  // one bar sets the two lines; with more, no bar is a break and none may be drawn
+  const whole = explicit.length > 2 ? explicit.map((part) => part.trim()).filter(Boolean).join(' ') : text;
+  const [l1, l2] = explicit.length === 2 ? [explicit[0]!.trim(), explicit[1]!.trim()] : splitTitle(whole, h.split ?? 'first_word');
   let lines = [l1, l2].filter(Boolean);
   if (ctx.sys.legibility?.balance_title && explicit.length !== 2) {
     const widths = lines.map((l) => measure(f, l, size * 0.6));
-    const orphan = widths.length === 2 && text.trim().split(/\s+/).length > 2 && Math.min(...widths) < ORPHAN_SHARE * Math.max(...widths);
-    if (orphan || widths.some((w) => w > maxW)) lines = evenLines(f, text);
+    const orphan = widths.length === 2 && whole.trim().split(/\s+/).length > 2 && Math.min(...widths) < ORPHAN_SHARE * Math.max(...widths);
+    if (orphan || widths.some((w) => w > maxW)) lines = evenLines(f, whole);
   }
   // the widest faces need less than that share for a line of 16 letters, still well read
   const titleLeast = leastTitle(ctx) || (minText(ctx) ? Math.min(size, stackText(ctx)) : size * 0.4);
@@ -408,7 +410,7 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
   if (most > 2) {
     // a long title takes one more line before it shrinks; its stack lowers `size` until it fits
     const across = (way: string[]) => Math.min(size, ...way.map((l) => (size * maxW) / measure(f, l, size)));
-    const words = text.replace('|', ' ').trim().split(/\s+/);
+    const words = whole.replaceAll('|', ' ').trim().split(/\s+/);
     for (let n = 3; n <= Math.min(most, words.length) && across(lines) < Math.max(titleLeast, size * FEW_LINES); n++) {
       const way = inLines(f, words, n);
       if (across(way) > across(lines)) lines = way;
