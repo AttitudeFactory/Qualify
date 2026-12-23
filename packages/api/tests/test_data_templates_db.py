@@ -8,6 +8,7 @@ from datetime import time
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from PIL import Image
 from qualify_creative.render.client import RenderServiceError
@@ -348,7 +349,20 @@ def test_the_spaces_that_hold_a_time_are_given_up_before_refusing(
     assert _make(w, store, template=Template.HOURS) == Unavailable("hours_too_long")
 
 
-def test_a_centring_that_fails_leaves_the_good_drawing(world, drawn, monkeypatch) -> None:  # noqa: F811
+@pytest.mark.parametrize(
+    "error",
+    [
+        RenderServiceError("gone", 503, "the render is gone"),
+        httpx.ConnectError("connection refused"),
+        httpx.ReadTimeout("timed out"),
+    ],
+)
+def test_a_centring_that_fails_leaves_the_good_drawing(
+    world,  # noqa: F811
+    drawn,
+    monkeypatch,
+    error: Exception,
+) -> None:
     w, store = world["a"], MemoryObjectStore()
     _hours(w)
     _styled(w)
@@ -358,11 +372,33 @@ def test_a_centring_that_fails_leaves_the_good_drawing(world, drawn, monkeypatch
 
     def fails_when_centring(client: object, request: object, **kwargs: object) -> object:
         if request.document == moved:
-            raise RenderServiceError("gone", 503, "the render is gone")
+            raise error
         return good(client, request, **kwargs)
 
     monkeypatch.setattr(making, "compose_brand_still", fails_when_centring)
     assert isinstance(_make(w, store, template=Template.HOURS), TemplatePiece)
+
+
+@pytest.mark.parametrize(
+    "error", [httpx.ConnectError("connection refused"), httpx.ReadTimeout("timed out")]
+)
+def test_a_render_out_of_reach_asks_to_try_again(
+    world,  # noqa: F811
+    drawn,
+    monkeypatch,
+    error: Exception,
+) -> None:
+    w, store = world["a"], MemoryObjectStore()
+    _hours(w)
+    _styled(w)
+
+    def unreachable(*_: object, **__: object) -> object:
+        raise error
+
+    monkeypatch.setattr(making, "compose_brand_still", unreachable)
+    assert _make(w, store, template=Template.HOURS) == Unavailable("not_drawn")
+    assert "Inténtalo de nuevo" in Unavailable("not_drawn").text
+    assert not store.objects and _count(w, "content_drafts") == 0
 
 
 def test_one_piece_is_never_drawn_more_than_the_limit(world, drawn, monkeypatch) -> None:  # noqa: F811

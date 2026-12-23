@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
+import httpx
 from qualify_creative.brand_system.render_gate import check_render
 from qualify_creative.enums import (
     BriefIntent,
@@ -260,7 +261,7 @@ def _attempt[T](call: Callable[[], T]) -> T:
     except BrandStillRefused as exc:
         logger.warning("template refused by the render: %s", exc)
         raise _Refused("not_drawn") from exc
-    except RenderServiceError as exc:
+    except (RenderServiceError, httpx.HTTPError) as exc:  # the service, or reaching it
         logger.warning("template not drawn: %s", type(exc).__name__)
         raise _Refused("not_drawn") from exc
 
