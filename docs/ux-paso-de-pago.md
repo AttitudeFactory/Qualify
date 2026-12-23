@@ -129,6 +129,9 @@ respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
   pagues todavía: escribe *hablar con alguien*. Cuando pagues, envíanos el comprobante o el número de
   referencia por aquí. Una persona del equipo lo revisa.» Al recibir: «Pagas al recibir tu pedido.» Los
   dos terminan en «Para pedir, escribe *menú*.» solo si en esa versión escribir «menú» abre el menú.
+  Las instrucciones del dueño llegan siempre completas (hasta 900 caracteres): si no cabe todo, primero
+  se quita esa última frase y, si aún no cabe, el cierre es «Si no sabes cuánto pagar, escribe *hablar
+  con alguien*. Luego envíanos el comprobante por aquí.»
 - **Forma que ya no se ofrece:** «Esa forma de pago ya no está disponible.» y las que sí; si no queda
   ninguna, una persona. En la pregunta de pago de un pedido (§3) la tarjeta no la contesta: el pedido
   sigue esperando su forma de pago.
@@ -136,8 +139,8 @@ respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
   persona: «Gracias, lo recibimos. Una persona del equipo lo revisa y te responde por aquí.» Cuenta una
   foto, un PDF, un video o una nota de voz; «ya pagué», «ya hice el pago», «transferí»; una referencia
   («ref 00987654»); o un mensaje que es solo un número de cuatro cifras o más. No cuentan una dirección
-  o una nota con números («Calle 5 #1234», «llamar al 3001234567»), una cantidad, ni el número con que
-  se contesta otra pregunta del menú (una cédula, un teléfono).
+  o una nota con números («Calle 5 #1234», «llamar al 3001234567»), una cantidad, ni un número solo
+  cuando el menú hace otra pregunta (una cédula, un teléfono): si no le sirve, muestra su propio error.
 - **Lo que queda.** Nada queda como pagado. Antes de «Confirmar», el carrito se conserva. Después de
   «Confirmar» (cuando el menú pide la dirección o la forma de pago), el pedido queda registrado con lo
   contestado hasta ahí: **si faltaba la dirección, la persona tiene que pedirla.** El paso no se retoma:

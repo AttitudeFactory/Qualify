@@ -1274,6 +1274,11 @@ PAYMENT_INFO_CLOSING: Final = (
     "pagues, envíanos el comprobante o el número de referencia por aquí. Una persona del "
     "equipo lo revisa."
 )
+#: With long instructions: `payments.MAX_INSTRUCTIONS_CHARS` + this fit in a caption.
+PAYMENT_INFO_SHORT_CLOSING: Final = (
+    "Si no sabes cuánto pagar, escribe *hablar con alguien*. Luego envíanos el comprobante por "
+    "aquí."
+)
 PAYMENT_INFO_ON_DELIVERY_CLOSING: Final = "Pagas al recibir tu pedido."
 #: Added to either closing only where typing «menú» really opens this menu.
 PAYMENT_INFO_ORDER_HINT: Final = " Para pedir, escribe *menú*."
@@ -1423,14 +1428,17 @@ def _payment_info_tap(
     picked = inbound.value.removeprefix(PAYMENT_INFO_PREFIX)
     option = next((o for o in options if o.id == picked), None)
     if option is not None:
-        closing = PAYMENT_INFO_CLOSING
+        closings = [PAYMENT_INFO_CLOSING, PAYMENT_INFO_SHORT_CLOSING]
         if option.pay_on_delivery:
-            closing = PAYMENT_INFO_ON_DELIVERY_CLOSING
+            closings = [PAYMENT_INFO_ON_DELIVERY_CLOSING]
         else:
             # The handler, which has the clock, replaces `True` with the card's time.
             state = replace(state, context={**state.context, CTX_PAYMENT_INFO: True})
         if is_menu_entry(definition, Inbound.text("menú")):
-            closing += PAYMENT_INFO_ORDER_HINT
+            closings.insert(0, closings[0] + PAYMENT_INFO_ORDER_HINT)
+        # The first that leaves the owner's instructions whole: an account number may end them.
+        room = MAX_CAPTION_LEN - len(option.instructions.strip()) - 2
+        closing = next((c for c in closings if len(c) <= room), closings[-1])
         return RenderResult([payment_card(option, closing=closing)], state)
     if at_payment:
         return RenderResult([_payment_question(state, options, PAYMENT_HELP_LINE)], state)
@@ -2217,7 +2225,9 @@ def _step(
                 local = _handle_at_node(definition, state, node, inbound, catalog)
             if local is None:
                 local = _stale_reply(definition, state, inbound, catalog)
-            if local is None and _says_paid(state, inbound, number_alone=True):
+            # A question that refused the number («123456» as a phone) shows its own error.
+            number_alone = not isinstance(node, CollectNode)
+            if local is None and _says_paid(state, inbound, number_alone=number_alone):
                 local = _proof_handoff(state)
                 hold = False
             if local is None and node is not None:

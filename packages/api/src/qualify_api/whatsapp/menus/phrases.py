@@ -159,12 +159,12 @@ _PAID_RE: Final = re.compile(
     r"|ya (?:deposite|consigne|he pagado|(?:esta|quedo) (?:pago|pagado|pagada)))(?!\S)"
 )
 _NOT_PAID_BEFORE_RE: Final = re.compile(
-    r"(?<!\S)(?:no|que|cuando|donde|hasta)(?: (?:yo|aun|lo|le|les|te))*$"
+    r"(?<!\S)(?:no|nunca|que|cuando|donde|hasta)(?: (?:yo|aun|lo|le|les|te))*$"
 )
-#: The number right after the word: «ref: la farmacia, casa 1234» is part of an address.
+#: The number right after the word, space or not: «ref: la farmacia, casa 1234» is an address.
 _REFERENCE_RE: Final = re.compile(
     r"(?<!\S)(?:ref|referencia|comprobante|operacion|transaccion)"
-    r"(?: (?:numero|no|n|es|la|el|de|del|pago|movil))* \d{4}"
+    r"(?: (?:numero|no|n|es|la|el|de|del|pago|movil))* ?\d{4}"
 )
 _NUMBER_ALONE_RE: Final = re.compile(
     r"(?:(?:hola|aqui|esta|este|es|el|la|mi|numero|no|n|de|del|pago|movil"

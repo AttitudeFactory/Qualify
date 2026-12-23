@@ -41,8 +41,10 @@ from qualify_api.whatsapp.menus.engine import (
     ThreadMenuState,
     step,
 )
+from qualify_api.whatsapp.menus.phrases import says_paid
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu, payment_answer
+from qualify_api.whatsapp.payments import MAX_INSTRUCTIONS_CHARS
 
 GOLDEN = Path(__file__).parent / "fixtures" / "whatsapp_payment_info_golden_old_menu.json"
 STARTER = build_starter_menu(StarterFacts(business_name="Bianki"))
@@ -103,6 +105,10 @@ PLAIN_CLOSING = (
     "Si aún no sabes cuánto pagar, no pagues todavía: escribe *hablar con alguien*. Cuando "
     "pagues, envíanos el comprobante o el número de referencia por aquí. Una persona del "
     "equipo lo revisa."
+)
+SHORT_CLOSING = (
+    "Si no sabes cuánto pagar, escribe *hablar con alguien*. Luego envíanos el comprobante por "
+    "aquí."
 )
 CLOSING = f"{PLAIN_CLOSING} Para pedir, escribe *menú*."
 #: What the handler keeps in the context after a card.
@@ -242,10 +248,24 @@ def test_on_delivery_asks_for_no_receipt() -> None:
     assert not after.handed_off
 
 
-def test_a_long_card_only_shortens_the_instructions() -> None:
-    long = replace(MOVIL, instructions="x" * 1500)
-    caption = _go(ThreadMenuState(), _tap("m1"), long).actions[0].caption
-    assert len(caption) <= 1024 and caption.endswith(CLOSING)
+@pytest.mark.parametrize(
+    ("method", "length", "closing"),
+    [
+        (MOVIL, 1024 - 2 - len(CLOSING), CLOSING),
+        (MOVIL, 1024 - 1 - len(CLOSING), PLAIN_CLOSING),  # only the «menú» hint goes
+        (MOVIL, 1024 - 2 - len(PLAIN_CLOSING), PLAIN_CLOSING),
+        (MOVIL, 1024 - 1 - len(PLAIN_CLOSING), SHORT_CLOSING),
+        (MOVIL, MAX_INSTRUCTIONS_CHARS, SHORT_CLOSING),
+        (CASH, MAX_INSTRUCTIONS_CHARS, "Pagas al recibir tu pedido. Para pedir, escribe *menú*."),
+    ],
+)
+def test_the_owners_instructions_always_arrive_whole(
+    method: PaymentOption, length: int, closing: str
+) -> None:
+    instructions = "Cuenta 0102-0000-11-2233445566".rjust(length, "x")
+    long = replace(method, instructions=instructions)
+    caption = _go(ThreadMenuState(), _tap(method.id), long).actions[0].caption
+    assert caption == f"{instructions}\n\n{closing}" and len(caption) <= 1024
 
 
 def test_the_card_names_the_word_menu_only_where_it_opens_the_menu() -> None:
@@ -365,6 +385,37 @@ def test_a_note_with_numbers_stays_a_note(node: str, text: str) -> None:
     assert not result.handed_off
     assert result == _go(state, Inbound.text(text), MOVIL, menu=STARTER)
     assert text in json.dumps(result.state.context, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("typed", ["123456", "12345678901234567890"])
+def test_a_number_a_phone_question_refuses_gets_that_questions_error(typed: str) -> None:
+    data = MENU.model_dump(mode="json")
+    data["nodes"]["direccion"].update(
+        field="telefono", validation="phone", error_message="Escribe un teléfono válido."
+    )
+    menu = MenuDefinition.model_validate(data)
+    state = _cart_at("direccion", **MARK)
+    result = _go(state, Inbound.text(typed), MOVIL, menu=menu)
+    assert not result.handed_off and result.state.node_id == "direccion"
+    assert "Escribe un teléfono válido." in str(result.actions[0])
+    assert _go(state, Inbound.text(f"ref {typed}"), MOVIL, menu=menu).handed_off
+
+
+@pytest.mark.parametrize(
+    ("text", "paid"),
+    [
+        ("nunca pagué", False),
+        ("nunca les pagué", False),
+        ("no pagué", False),
+        ("ya pagué", True),
+        ("ref00987654", True),
+        ("Ref.00987654", True),
+        ("ref 00987654", True),
+        ("refresco 2000", False),
+    ],
+)
+def test_what_reads_as_a_payment_done(text: str, paid: bool) -> None:
+    assert says_paid(text) is paid
 
 
 def test_another_questions_number_is_its_answer() -> None:
