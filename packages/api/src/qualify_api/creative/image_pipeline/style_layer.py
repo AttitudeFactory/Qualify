@@ -1939,7 +1939,7 @@ def warnings_unsaid(
     readings = [_read_again(words, one) for one in read] or [_read_again(words, None)]
     by_both = any(not reading.unread for reading in readings)
     found: dict[str, dict[str, Any]] = {}
-    of_another = words.alike_unread
+    of_another = False
 
     def add(text: str, typed: bool, unread: bool, mixed: Mapping[str, str]) -> None:
         kind = {"unread": True} if unread else {}
@@ -1968,7 +1968,9 @@ def warnings_unsaid(
                 add(part, typed, True, {})
     unreadable = {"text": "", "fits": False, "product": True, "todays": True}
     of_another = of_another or any(map(_gives_orders, words.alike))
-    return [*found.values(), *([unreadable] if of_another else [])]
+    if of_another and not words.alike_unread:  # all were read: nothing tells which one it is
+        unreadable["which"] = True
+    return [*found.values(), *([unreadable] if of_another or words.alike_unread else [])]
 
 
 def product_warnings_left_out(

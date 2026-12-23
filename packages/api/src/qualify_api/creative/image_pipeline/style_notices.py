@@ -333,6 +333,10 @@ _NOT_READ_STEP = (
 
 #: The same for one product.
 _NOT_READ_ONE = "No pudimos leer la descripción de tu producto: puede tener una advertencia."
+#: The same when they were read and nothing tells which product is that of the piece.
+_WHICH_ONE = (
+    "No sabemos cuál de tus productos es este. Revisa si su descripción tiene una advertencia."
+)
 _IF_IT_WARNS = (
     "Si es una advertencia, agrégala al texto de la publicación con «Editar texto».",
     "Si es una advertencia, toca «{review}» y agrégala al texto de la publicación con «Editar "
@@ -385,6 +389,8 @@ def _warnings_left_out(missing: list[Mapping[str, Any]], *, why: str = "") -> st
     first, known = missing[0], [entry for entry in missing if entry["text"]]
     removed = "Por eso quitamos otras frases. " if first.get("removed") else ""
     not_read = _NOT_READ_ONE if any(entry.get("todays") for entry in missing) else _NOT_READ
+    if any(entry.get("which") for entry in missing):
+        not_read = _WHICH_ONE
     if not first["text"]:
         return f"{not_read} {removed}{_NOT_READ_STEP[0]}"
     mine, lines = bool(first.get("warning")), is_in_doubt(first["text"])

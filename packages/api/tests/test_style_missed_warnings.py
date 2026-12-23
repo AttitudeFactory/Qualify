@@ -337,7 +337,13 @@ def test_only_the_product_of_the_piece_is_quoted(monkeypatch, line: str, known: 
     assert _missed(outcome) == "no_recipe"
     [note] = _notes(outcome)
     assert "15 kilos" not in note and ("respaldo curvo" in note) is known
-    assert known or note.startswith("No pudimos leer la descripción de tu producto")
+    assert known or note == (
+        "No sabemos cuál de tus productos es este. Revisa si su descripción tiene una advertencia. "
+        "Si la tiene, agrégala al texto de la publicación con «Editar texto»."
+    )
+    scene.context.descriptions = lambda *_args: {}
+    [unread] = _notes(scene.make())
+    assert unread.startswith("No pudimos leer la descripción de tu producto: puede tener")
 
 
 @pytest.mark.parametrize(
