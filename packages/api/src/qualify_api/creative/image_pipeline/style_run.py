@@ -666,6 +666,7 @@ def _texts(
                 answer["written"],
                 answer["phrases"],
                 answer["behind"],
+                answer.get("labels"),
             )
         if content is not None:
             return answer, content
@@ -727,6 +728,7 @@ def _write(drawing: _Drawing, step: int, note: str, shown: _File) -> Mapping[str
             "recipe_variant_id": result.recipe_variant_id,
             "written": result.written,
             "phrases": result.phrases,
+            "labels": result.labels,
             "behind": data_behind(request),
             "shown_sha256": shown.sha256,
             "dropped": result.why_dropped,
@@ -772,7 +774,9 @@ def _fitted(
             no_room[slot.path] = "; ".join(p for p in problems if p not in left)[:300]
             content, problems = shorter, left
     written = {p: t for p, t in texts["written"].items() if p not in no_room}
-    if no_room and not still_stands(plan.request, recipe, written, texts["phrases"]):
+    if no_room and not still_stands(
+        plan.request, recipe, written, texts["phrases"], texts.get("labels")
+    ):
         problems = problems or list(no_room.values())  # what is left leans on what did not fit
     return content, problems, no_room
 

@@ -186,7 +186,7 @@ def _check(kwargs: dict[str, Any], claims: tuple[str, ...] = ()) -> Any:
     texts = json.loads(
         kwargs["messages"][0]["content"].split("<textos>\n")[1].split("\n</textos>")[0]
     )
-    assert set(slots) == set(texts)
+    assert set(slots) - {style_check.UNITS_FIELD} == set(texts)
     answer = {}
     for slot, text in texts.items():
         found = [*(c for c in claims if c in text), *style_check.seen_by_rules(text)]
@@ -207,13 +207,39 @@ def _check(kwargs: dict[str, Any], claims: tuple[str, ...] = ()) -> Any:
     )
 
 
+def a_label(
+    tipo: str = "cliente", palabras: str = "", *, depende: bool = False, usa: bool = False
+) -> dict[str, Any]:
+    """What a model says of one sentence of the owner's."""
+    return {"tipo": tipo, "depende": depende, "palabras": palabras, "usa": usa}
+
+
+def _sentences(kwargs: dict[str, Any], *fields: str) -> dict[str, str]:
+    """The numbered sentences that a model was shown, by their key."""
+    content = kwargs["messages"][0]["content"]
+    text = content if isinstance(content, str) else content[-1]["text"]
+    if not fields:
+        parts = text.split("<frases_del_dueno>\n")[1:]
+        return json.loads(parts[0].split("\n</frases_del_dueno>")[0]) if parts else {}
+    if "<datos>\n" not in text:  # today's layer
+        return {}
+    data = json.loads(text.split("<datos>\n")[1].split("\n</datos>")[0])
+    shown = [data[f] for f in fields if isinstance(data.get(f), dict)]
+    return {key: said for one in shown for key, said in one.items()}
+
+
 class FakeClient:
     """`requests`: the writer's turns, answered in order; `checks`: the second check's, answered
-    by `check` (a function of the request, or an exception)."""
+    by `check` (a function of the request, or an exception). `labels`: what a model says of a
+    sentence of the owner's, by its text and who is asked («writer» or «reader»), when its answer
+    does not say it."""
 
-    def __init__(self, *responses: Any, check: Any = _check) -> None:
+    def __init__(
+        self, *responses: Any, check: Any = _check, labels: Any = lambda text, who: a_label()
+    ) -> None:
         self.responses = list(responses)
         self.check = check
+        self.labels = labels
         self.requests: list[dict[str, Any]] = []
         self.checks: list[dict[str, Any]] = []
         self.messages = SimpleNamespace(create=self._create)
@@ -223,11 +249,25 @@ class FakeClient:
             self.checks.append(copy.deepcopy(kwargs))
             if isinstance(self.check, Exception):
                 raise self.check
-            return self.check(kwargs)
+            return self._labelled(self.check(kwargs), _sentences(kwargs), "reader")
         self.requests.append(copy.deepcopy(kwargs))
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
+        shown = _sentences(kwargs, "lo_que_escribio_el_dueno", "descripcion_del_producto")
+        return self._labelled(response, shown, "writer")
+
+    def _labelled(self, response: Any, shown: dict[str, str], who: str) -> Any:
+        response = copy.deepcopy(response)
+        for block in response.content:
+            said = getattr(block, "input", None)
+            if shown and isinstance(said, dict) and style_check.UNITS_FIELD not in said:
+                labels = {key: dict(self.labels(text, who)) for key, text in shown.items()}
+                if who == "reader":  # it is not asked what the piece uses
+                    labels = {
+                        k: {f: v for f, v in x.items() if f != "usa"} for k, x in labels.items()
+                    }
+                said[style_check.UNITS_FIELD] = labels
         return response
 
 
@@ -243,8 +283,9 @@ def _run(
     *responses: Any,
     budget: DollarMeter | None = None,
     check: Any = _check,
+    labels: Any = lambda text, who: a_label(),
 ) -> tuple[StyleLayerResult, FakeClient]:
-    client = FakeClient(*responses, check=check)
+    client = FakeClient(*responses, check=check, labels=labels)
     result = write_style_texts(
         request, api_key="k", client_factory=lambda _key: client, budget=budget
     )
@@ -300,11 +341,11 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     refs = {"silla": "asset://1", "logo": "asset://2"}
     assert build_props(still, refs)["content"]["product"]["photo"] == "asset://1"
     # provenance and cost, as the existing layer
-    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v10"
+    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v11"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
-        ("capa-de-texto", "capa-estilo-v10"),
-        ("capa-de-texto", "revision-estilo-v4"),
+        ("capa-de-texto", "capa-estilo-v11"),
+        ("capa-de-texto", "revision-estilo-v5"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
     assert result.check_stats.cost_usd == pytest.approx(0.0004) and len(client.checks) == 1
@@ -1521,7 +1562,9 @@ def test_each_datum_is_said_once() -> None:
     # the ribbon that is left was read too: with new data it is still the same piece
     request = _request({"price_line": "$25.000"})
     behind = style_layer.data_behind(_request())
-    again = style_layer.refilled(request, "product_hero", result.written, result.phrases, behind)
+    again = style_layer.refilled(
+        request, "product_hero", result.written, result.phrases, behind, result.labels
+    )
     assert again is not None and again["ticker"] == ["Pasa a verla"]
     # the title again, and nothing at all
     for said in ("Silla Nogal.", "Nogal para leer.", "Es para ti."):
@@ -1608,9 +1651,18 @@ def test_a_combo_without_a_description_that_stands_says_the_saved_one() -> None:
         assert result.recipe == "combo" and result.content["combo"]["description"] == saved
         assert result.written["combo.description"] == saved and len(client.requests) == 1
         assert "combo.description" not in result.texts  # not the model's
+    # not with a sentence that is not for a customer, even if it says nothing new
+    twice = _combo_request("2 arepas y 2 jugos. 2 jugos y 2 arepas.")
+    result, _ = _run(
+        twice,
+        _response({**COMBO, "combo__description": ""}),
+        labels=lambda text, _: a_label("privado" if text.startswith("2 jugos") else "cliente"),
+    )
+    assert "description" not in result.content["combo"]
+    result, _ = _run(whole, _response({**COMBO, "combo__description": ""}))
     # it was read by the code, so it is kept, or not, with newer data
     behind = style_layer.data_behind(whole)
-    kept = (result.written, result.phrases, behind)
+    kept = (result.written, result.phrases, behind, result.labels)
     dearer = _combo_request(saved, price_line="$25.000")
     assert style_layer.refilled(dearer, "combo", *kept) is not None
     assert style_layer.refilled(_combo_request("3 arepas."), "combo", *kept) is None
@@ -1703,8 +1755,8 @@ def test_the_check_reads_every_text_and_nothing_twice() -> None:
     _, client = _run(_request(), first, _response(fixed))
     # a text the free rules refused is not paid for, nor one already read
     assert [_asked(c) for c in client.checks] == [
-        {"product__stamp", "ticker"},
-        {"product__title", "product__description"},
+        {"product__stamp", "ticker", style_check.UNITS_FIELD},
+        {"product__title", "product__description"},  # the owner's sentences are labelled once
     ]
 
 
@@ -2191,7 +2243,7 @@ def test_a_recipe_that_cannot_take_the_price_is_not_among_the_choices() -> None:
 def test_the_prompt_does_not_rush_the_customer_nor_ask_for_generic_phrases() -> None:
     for said in ("No apures al cliente", "«últimas unidades»", "servirían para cualquier negocio"):
         assert said in style_layer.SYSTEM
-    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v10"
+    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v11"
 
 
 def test_the_prompt_says_what_the_code_will_not_draw() -> None:
@@ -2243,7 +2295,7 @@ def _again(
     assert not result.dropped and not result.safe_title
     phrases = json.loads(json.dumps(result.phrases))
     behind = style_layer.data_behind(before)
-    return style_layer.refilled(now, "product_hero", result.written, phrases, behind)
+    return style_layer.refilled(now, "product_hero", result.written, phrases, behind, result.labels)
 
 
 def test_the_same_data_gives_the_same_piece() -> None:
