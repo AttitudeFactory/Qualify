@@ -192,10 +192,12 @@ class Reading:
     def to_copy(self, texts: Iterable[str]) -> list[str]:
         """The advice that the piece uses and the warnings that the owner typed, in their order,
         and then the warnings alone, for a piece where all of it does not fit. Empty when the texts
-        already say them."""
+        already say them. A warning of the product is not among them, whatever the writer marks:
+        `warnings_beside` says which the texts need."""
         told = self._told(texts)
         must = [g for g in self.groups if g.readable and g.warns and g.typed]
-        want = [g for g in self.groups if g.readable and g.copied and (g.used or g in must)]
+        used = [g for g in self.groups if g.used and (g.typed or not g.warns)]
+        want = [g for g in self.groups if g.readable and g.copied and (g in used or g in must)]
         if all(_same(g.text) in told for g in want):
             return []
         out = [" ".join(dict.fromkeys(g.text for g in some)) for some in (want, must) if some]
