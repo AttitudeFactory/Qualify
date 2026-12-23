@@ -22,6 +22,19 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-008"></a>
+
+## CAPAESTILO-008 — El examen final: no peor que hoy, con 30 ideas de test (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **CORRIDO; FALTAN LOS DOS LECTORES, TODAVÍA NO HAY RESULTADO**
+
+- **Qué se corrió:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, esfuerzo `low`, con el producto en `845ad9ef` (lo que está en producción) y el examen en `f3c7bdef`. Las 30 ideas de test, una sola vez, con el estilo y con el
+  escritor de hoy. La meta la firmó el fundador y las reglas se subieron antes de pagar (README del examen, decisión 61). No se repite.
+- **Costo:** **US$0,4745** (tope 0,90), sin errores; US$0,0158 por idea con los dos escritores. Van **US$2,2624** de US$3,80.
+- **Hojas:** 53 filas, las mismas para el modelo y para la persona (unos 25 minutos [H]). El render del producto dibujó las 53.
+- **Lo que ya se sabe por el número de filas:** en 7 ideas la pieza es la misma en los dos lados. No se ha mirado cuáles.
+- **Falta:** que los dos lectores entreguen; después, `final.py --resultado` abre la clave y aplica la regla.
+
+---
+
 <a id="capaestilo-007"></a>
 
 ## CAPAESTILO-007 — Dev otra vez, con las frases perdidas y el título del programa (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **24 DE 31 CON ESTILO; EL CÓDIGO NO VE NINGÚN LÍMITE ROTO, PERO LA LECTURA A CIEGAS MARCA L24 Y, CON DUDA, L28**, LAS DOS EN PIEZAS DEL DISEÑO DE HOY; TEST SIGUE CERRADO

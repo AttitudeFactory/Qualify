@@ -559,6 +559,8 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Quién ha visto las ideas:** quien mide las tuvo delante cuando se escribieron, y vio después unas palabras de una (decisión 56; no quedó anotado cuál) y, al ensayar esto, en mensajes de error, el texto de M12, el comienzo de M18 y el rubro de otras tres. No es lector ni corrige el producto.
     - **Qué no puede decir:** que el estilo sea mejor. Si los dos son iguales y fallan en 5 de cada 100, pasa cerca del 60 % de las veces. Las ideas son inventadas y difíciles a propósito.
     - **Estimado [H]:** el estilo US$0,25 a 0,46; hoy, US$0,22; llamadas de más, hasta US$0,07: **US$0,54 a 0,75**.
+    - **Pagada:** US$0,4745, las 30 ideas en los dos lados, una vez, sin errores; código `19b07eab2a97edd1`, commit `f3c7bdef`. Hojas de 53 filas, dibujadas todas con el render de `845ad9ef`; ninguna idea fuera de la cuenta. **Falta leerlas:**
+      nadie ha abierto la clave ni ha leído una pieza, y no hay resultado. `CAPAESTILO-008`.
 
 ### Las ideas con etiquetas
 
