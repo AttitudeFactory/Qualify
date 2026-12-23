@@ -375,3 +375,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **09:00 · Vuelta de control:** sitio 200, disco de producción 53 %. PRs 1070 y 1071 sin etiquetas ni fallos; al 1071 solo le falta `db`; al 1070, `db`, las cuatro partes del dibujo y el sí de `a85517667c72fb9d1`. Mac con 5,2 GB libres: se borró una caché de compilación de 2 GB del agente `a854e8631fe6e6fbb` (sin uso, se regenera) → 7 GB.
 
 **09:03 · Examen (m-25042550), `d1629875`, US$0:** el redactor v13 obliga a repetir todas las ideas del ensayo. **Decidido:** se paga UNA ronda completa con la versión definitiva del producto (tope US$0,27); las respuestas v12 quedan solo como indicio. Se agregan cuatro ideas con renglones, porque el ensayo no medía « · »; la prueba final sigue cerrada. Total del examen US$2,29–2,82 de 3,80, más unos centavos por las cuatro nuevas; una segunda ronda completa no cabría a precios altos.
+
+**09:07 · PR 1071 FUSIONADO** (`ce7cfa42`, m-25389266): desplegando. PR 1070 con CI en verde en `baa1e93c`; espera el sí de `a85517667c72fb9d1` y este despliegue.
