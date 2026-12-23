@@ -104,8 +104,13 @@ LOAD_FAILED: Final = "No pudimos cargar los productos, intenta de nuevo en un mo
 NOT_SENT: Final = (
     "Tu pedido todavía no se envió. Espera un momento y toca «Enviar pedido» otra vez."
 )
-FORM_CLOSED: Final = "Este formulario ya no está disponible. Escríbenos por el chat."
-_NO_PRODUCTS: Final = "Por ahora no hay productos disponibles. Escríbenos por el chat."
+#: Before the form is sent the bot reads the chat, so these name words every menu takes
+#: as a request for a person (`phrases.PERSON_PHRASES`), not just «escríbenos».
+_ASK_FOR_A_PERSON: Final = "escribe «hablar con una persona» en el chat."
+FORM_CLOSED: Final = f"Este formulario ya no está disponible. En su lugar, {_ASK_FOR_A_PERSON}"
+_NO_PRODUCTS: Final = (
+    f"Por ahora no hay productos disponibles. Cierra el formulario y {_ASK_FOR_A_PERSON}"
+)
 _GONE: Final = "Ese producto ya no está disponible. Elige otro."
 _GONE_LAST: Final = (
     f"Ese producto ya no está disponible. Vuelve hasta «{TITLE_PRODUCT}» y elige otro."
@@ -313,7 +318,7 @@ def _product_screen(products: Sequence[OfferedProduct], error: str | None = None
     if len(offered) < len(products):
         message = (
             f"Te mostramos {len(offered)} de {len(products)} productos. "
-            "Si no ves el tuyo, escríbenos por el chat."
+            f"Si no ves el tuyo, cierra el formulario y {_ASK_FOR_A_PERSON}"
         )
     options = [{"id": p.id, "title": _title(p)} | _description(p) for p in offered]
     return _screen(SCREEN_PRODUCT, {"mensaje": message, "productos": options}, error)

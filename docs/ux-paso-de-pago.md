@@ -145,6 +145,9 @@ respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
   «Confirmar» (cuando el menú pide la dirección o la forma de pago), el pedido queda registrado con lo
   contestado hasta ahí: **si faltaba la dirección, la persona tiene que pedirla.** El paso no se retoma:
   si el chat vuelve al menú, el cliente empieza desde el saludo.
+- **Cambiar el carrito después de «Confirmar»** (m-25397971): agregar un producto, cambiar una
+  cantidad o dejar una nota quita la confirmación y el paso de pago. Nada se registra hasta que el
+  cliente vuelve a confirmar; si pide una persona antes, queda el carrito abierto, sin pedido.
 - **Publicar otra versión del menú con un pedido abierto** (m-25396782). El cliente que está escribiendo
   la dirección, viendo el resumen o eligiendo cómo pagar sigue en ese paso si la versión nueva pregunta
   lo mismo ahí, con las mismas palabras. Si no, el carrito se conserva pero hay que confirmarlo otra

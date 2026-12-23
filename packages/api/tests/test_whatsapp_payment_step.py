@@ -32,9 +32,11 @@ from qualify_api.whatsapp.chats import ChatService, MemoryChatRepository, Window
 from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.handler import PublishedMenu, whatsapp_messages_handler
 from qualify_api.whatsapp.menus.engine import (
+    CTX_LAST_ADDED,
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
     CTX_PAYMENT,
+    CTX_PAYMENT_HANDOFF,
     PAYMENT_NODE_ID,
     CatalogItem,
     Handoff,
@@ -1299,3 +1301,63 @@ def test_the_picker_card_of_a_mixed_currency_cart_prints_one_total_per_currency(
     assert "Total: COP 15.000 + USD 9" in caption  # never a sum, never converted
     assert caption.endswith("te confirma cuánto pagar en bolívares.")
     assert "Te confirmamos" not in caption
+
+
+# --- m-25397971: a cart changed after «Confirmar» has to be confirmed again --------------
+
+
+async def _say(h: Handler, *messages: dict[str, Any]) -> None:
+    for message in messages:
+        await h.handle(_event(message))
+
+
+@pytest.mark.parametrize("at_payment", [False, True], ids=["at-address", "at-payment"])
+async def test_a_product_added_after_confirming_needs_a_new_confirmation(
+    at_payment: bool,
+) -> None:
+    h = Handler((PAGO_MOVIL,) if at_payment else ())
+    h.at_address()
+    if at_payment:
+        await _say(h, _text("Calle 5 #12", "wamid.addr"))
+        assert h.repo.get_thread_state(h.thread_id()).node_id == PAYMENT_NODE_ID
+    await _say(h, _text("menú", "wamid.menu"), _reply("prod:p1", "wamid.add"))
+    assert h.context()[CTX_ORDER][0]["qty"] == 3
+    assert CTX_ORDER_CONFIRMED not in h.context() and CTX_PAYMENT_HANDOFF not in h.context()
+
+    await _say(h, _text("persona", "wamid.person"))
+    assert h.repo.get_thread_state(h.thread_id()).paused_at is not None
+    assert "_order" not in h.context() and CTX_PAYMENT_RECORD not in h.context()
+    assert h.context()[CTX_ORDER][0]["qty"] == 3  # the open cart stays for the person
+
+
+async def test_the_changed_cart_is_recorded_once_confirmed_again() -> None:
+    h = Handler(())
+    h.at_address()
+    await _say(
+        h,
+        _text("menú", "wamid.menu"),
+        _reply("prod:p1", "wamid.add"),
+        _reply("ver_pedido", "wamid.see"),
+        _reply("confirm", "wamid.confirm"),
+    )
+    assert "_order" not in h.context()
+    await _say(h, _text("Calle 5 #12", "wamid.addr"))
+    assert h.context()["_order"]["items"][0]["qty"] == 3
+
+
+async def test_an_unchanged_confirmed_order_is_still_recorded_on_asking_for_a_person() -> None:
+    h = Handler(())
+    h.at_address()
+    await _say(h, _text("menú", "wamid.menu"), _text("persona", "wamid.person"))
+    assert h.context()["_order"]["items"][0]["qty"] == 2
+    assert CTX_ORDER not in h.context()
+
+
+@pytest.mark.parametrize(("node", "said"), [("agregado", "3"), ("resumen", "sin cebolla")])
+def test_a_quantity_or_a_note_drops_the_confirmation(node: str, said: str) -> None:
+    state = _at_address()
+    state = dataclasses.replace(
+        state, node_id=node, context={**state.context, CTX_LAST_ADDED: "p1"}
+    )
+    context = step(BIANKI_DEMO_MENU, state, Inbound.text(said)).state.context
+    assert context != state.context and CTX_ORDER_CONFIRMED not in context

@@ -49,7 +49,9 @@ Rules (backlog WA-14/WA-15, plan §5.3):
   emptied meanwhile) shows the categories list — never an error.
 - `order_summary` renders the order lines, `{total}`, and the three fixed buttons.
   `confirm` marks `context["order_confirmed"]` and follows `confirm_next` (a handoff,
-  possibly through `collect`/`text` nodes); `cancel` clears the order.
+  possibly through `collect`/`text` nodes); `cancel` clears the order. Changing the
+  cart afterwards (a product, a quantity, a note) drops the confirmation and the payment
+  step: nothing is recorded until «Confirmar» is pressed again.
 - `collect` validates (`text` / `phone` / `yes_no`) and stores under
   `context["collected"][field]`; an invalid answer counts as unknown input.
 - Unknown input re-renders the current node prefixed with a short help line, at most
@@ -554,6 +556,7 @@ def _order_lines(order: Sequence[dict[str, Any]]) -> list[str]:
 
 
 def _add_to_order(context: dict[str, Any], item: CatalogItem) -> None:
+    _unconfirm(context)  # not what «Confirmar» showed any more
     order: list[dict[str, Any]] = context.setdefault(CTX_ORDER, [])
     context[CTX_LAST_ADDED] = item.product_id
     for line in order:
@@ -2055,6 +2058,7 @@ def _set_quantity(
     if not 1 <= qty <= MAX_LINE_QTY:
         said = QTY_OUT_OF_RANGE.format(most=MAX_LINE_QTY)
     else:
+        _unconfirm(context)
         line["qty"] = qty  # sets how many (it does not add): the message says the total
         said = QTY_SET.format(qty=qty, name=line.get("name", ""))
     result = render_node(definition, state.node_id, replace(state, context=context), catalog)
@@ -2107,6 +2111,7 @@ def _take_note(
     previous = context.get(CTX_ORDER_NOTE)
     joined = f"{previous}; {note}" if isinstance(previous, str) and previous else note
     context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
+    _unconfirm(context)
     assert state.node_id is not None
     said = NOTE_TAKEN.format(note=note)
     label = _add_more_label(definition, state.node_id)
