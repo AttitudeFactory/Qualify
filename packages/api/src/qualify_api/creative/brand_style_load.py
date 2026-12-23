@@ -62,6 +62,7 @@ from sqlalchemy.engine import make_url
 from qualify_api.catalog.business_media import (
     MAX_BUSINESS_MEDIA,
     MAX_PHOTO_BYTES,
+    STYLE_MEDIA_TITLE,
     BusinessMediaService,
     normalize_gallery_photo,
 )
@@ -74,7 +75,7 @@ from qualify_api.tenancy.models import Brand, Tenant
 
 PIPELINE_VERSION = "brand-style-load-1"
 #: What the owner reads on the Galería photos a load adds.
-MEDIA_TITLE = "Imagen del estilo de tu marca"
+MEDIA_TITLE = STYLE_MEDIA_TITLE
 #: Shared by production and every developer's `.env`; a lock keeps its files for 90 days.
 PRODUCTION_BUCKET = "qualify-artifacts"
 _LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}

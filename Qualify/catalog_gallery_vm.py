@@ -113,6 +113,12 @@ __all__ = [
     "CutCardVM",
     "GalleryItemVM",
     "OutcomeRow",
+    "STYLE_GROUP_LABEL",
+    "STYLE_GROUP_NOTE",
+    "STYLE_TO_BRAND_LABEL",
+    "StyleImageVM",
+    "build_style_images",
+    "style_group_title",
     "build_cut_cards",
     "build_gallery_items",
     "cut_done_text",
@@ -199,6 +205,10 @@ VIDEOS_WAITING_NOTICE = f"{VIDEOS_WAITING_TEXT} {PHOTOS_STILL_OK}"
 #: How many tiles show before «Ver todas (N)» (main thread, 2026-11-06): the products
 #: below stay within reach on a phone.
 VISIBLE_TILES = 6
+#: m-25389266: the images of a brand style, apart from the owner's photos.
+STYLE_GROUP_LABEL = "Imágenes del estilo de tu marca"
+STYLE_GROUP_NOTE = "Qualify las usa de fondo en tus imágenes. No aparecen cuando eliges una foto."
+STYLE_TO_BRAND_LABEL = "Ir a Tu marca"
 SHOW_LESS = "Ver menos"
 #: An upload error the screen cannot attribute (the database down while saving).
 SAVE_FAILED_TEXT = "Algo falló de nuestro lado. Inténtalo otra vez en un minuto."
@@ -311,6 +321,31 @@ class GalleryItemVM:
     description: str = ""
     tags: list[str] = field(default_factory=list)
     facts: str = ""
+
+
+@dataclass(frozen=True)
+class StyleImageVM:
+    """An image of a brand style: it is only looked at."""
+
+    src: str
+    label: str
+
+
+def style_group_title(total: int) -> str:
+    return "Imagen del estilo de tu marca" if total == 1 else f"{STYLE_GROUP_LABEL} ({total})"
+
+
+def build_style_images(
+    media: Sequence[MediaLike], url_for: Callable[[str, str], str]
+) -> list[StyleImageVM]:
+    """In the order given. `url_for` as in `build_gallery_items`."""
+    return [
+        StyleImageVM(
+            src=url_for(m.object_key, "image"),
+            label=f"Imagen {n} de {len(media)} del estilo de tu marca",
+        )
+        for n, m in enumerate(media, start=1)
+    ]
 
 
 @dataclass(frozen=True)

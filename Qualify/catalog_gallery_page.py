@@ -52,6 +52,9 @@ from .catalog_gallery_vm import (
     OPEN_DETAIL,
     REMOVE_DESCRIPTION,
     REMOVE_TAG,
+    STYLE_GROUP_LABEL,
+    STYLE_GROUP_NOTE,
+    STYLE_TO_BRAND_LABEL,
     TAG_ADD,
     TAG_PLACEHOLDER,
     TAGS_HINT,
@@ -63,15 +66,18 @@ from .catalog_gallery_vm import (
     VIDEOS_WAITING_NOTICE,
     CutCardVM,
     GalleryItemVM,
+    StyleImageVM,
 )
-from .catalog_vm import REMOVE_CONFIRM, REMOVE_MEDIA, REMOVE_STAY
+from .catalog_vm import BRAND_KIT_PATH, REMOVE_CONFIRM, REMOVE_MEDIA, REMOVE_STAY
 from .media_in_use import discard_dialog, in_use_panel
 from .post_card import viewable_src
 from .ui import (
+    button_link,
     callout,
     card,
     drawer,
     dropzone,
+    fold,
     form_field,
     loading_spinner,
     media_thumb,
@@ -83,7 +89,13 @@ from .ui import (
 )
 from .ui import tokens as T
 
-__all__ = ["gallery_dialogs", "gallery_section", "picked_files"]
+__all__ = [
+    "gallery_dialogs",
+    "gallery_section",
+    "picked_files",
+    "style_image_grid",
+    "style_images_group",
+]
 
 G = CatalogGalleryState
 _THUMB_H = "var(--q-catalog-thumb-h, 8rem)"
@@ -582,6 +594,62 @@ def gallery_section() -> rx.Component:
         G.loaded,
         rx.cond(G.available, _droppable(body)),
         rx.box(skeleton_rows(2), width="100%", aria_busy="true"),
+    )
+
+
+def _style_image(image: rx.Var[StyleImageVM]) -> rx.Component:
+    return rx.el.li(
+        media_thumb(
+            viewable_src(image.src),
+            has=image.src != "",
+            size=None,
+            width="100%",
+            height="7.5rem",
+            fit="contain",
+            alt=image.label,
+        ),
+        min_width="0",
+    )
+
+
+def style_image_grid(images: rx.Var[list[StyleImageVM]]) -> rx.Component:
+    """m-25389266: the images of a brand style, only to look at (also in Tu marca)."""
+    return rx.el.ul(
+        rx.foreach(images, _style_image),
+        role="list",
+        aria_label=STYLE_GROUP_LABEL,
+        display="grid",
+        grid_template_columns="repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr))",
+        gap="0.6rem",
+        list_style="none",
+        padding="0",
+        margin="0",
+        width="100%",
+    )
+
+
+def style_images_group() -> rx.Component:
+    """Galería's closed group, outside the drop target. Nothing without such images."""
+    return rx.cond(
+        G.has_style_group,
+        fold(
+            G.style_title,
+            rx.vstack(
+                rx.text(STYLE_GROUP_NOTE, size="2", color=T.TEXT_MUTED),
+                style_image_grid(G.style_items),
+                button_link(
+                    STYLE_TO_BRAND_LABEL,
+                    href=BRAND_KIT_PATH,
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
+                    align_self=rx.breakpoints(initial="stretch", sm="start"),
+                ),
+                spacing="3",
+                width="100%",
+                align_items="stretch",
+            ),
+        ),
     )
 
 

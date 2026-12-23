@@ -97,6 +97,9 @@ from qualify_api.tenancy.models import Brand
 logger = logging.getLogger(__name__)
 
 MAX_BUSINESS_MEDIA = 60  # [H] epic §5 CM-1
+#: The title the load of a brand style gives its images (m-25042546): what the owner reads,
+#: and the only mark that keeps them apart from the business's own photos (m-25389266).
+STYLE_MEDIA_TITLE = "Imagen del estilo de tu marca"
 MAX_WAITING_VIDEOS = 3
 #: A staged PHOTO is read whole to normalize it (in the caller's process): bounded.
 MAX_PHOTO_BYTES = 50_000_000
