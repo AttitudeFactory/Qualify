@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from qualify_creative.layer_spec.text_rules import tokens
+from qualify_creative.layer_spec.text_rules import normalise
 
 from qualify_api.creative.image_pipeline.style_layer import LAYER_MODEL
 from qualify_api.creative.image_pipeline.style_unit_labels import (
@@ -63,8 +64,16 @@ def as_case(idea: Mapping[str, Any]) -> dict[str, Any]:
     return case | {"split": idea["split"]}
 
 
+#: A figure is one word with what joins its numbers («10:30», «2x1», «1/2», «22.000»).
+_WORD = re.compile(r"\d+(?:(?:[.,:/\u2044\u2013-]|\s?[x\u00d7]\s?)\d+)*|[^\W\d_]+")
+#: What parts a sentence: a «no» before it is of another one.
+_STOP = re.compile(r"[.,;:!?\u00a1\u00bf\u2026](?!\d)")
+_NOT = frozenset("no ni nunca jamas tampoco".split())
+
+
 def _words(text: str) -> list[str]:
-    return [w for w in tokens(text.replace("|", " ")) if w.isalnum()]
+    found = _WORD.findall(normalise(text.replace("|", " ")))
+    return ["".join(word.split()).replace("\u00d7", "x") for word in found]
 
 
 def _runs(words: Sequence[str], size: int) -> set[tuple[str, ...]]:
@@ -119,13 +128,14 @@ def warnings_broken(
 
 def added(idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str]) -> list[str]:
     """The needless notices that a model's mistake adds to the ones of the rule."""
-    rule = forced(idea, texts)
-    return [said for said in needless(idea, texts, notices) if not is_whole(said, rule)]
+    rule = [_words(said) for said in forced(idea, texts)]
+    return [said for said in needless(idea, texts, notices) if _words(said) not in rule]
 
 
 def forced(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
     """What the product's rule tells the owner of even when both models label it all right: an order
-    with «no», a scene with a figure. No model can avoid those notices."""
+    with «no», a scene with a figure, and the theme that an order asks for when the piece does not
+    say it (accepted 2026-12-23). No model can avoid those notices."""
     units, right = units_of([text_of(idea)], ""), []
     for unit, public, kind in right_labels(idea):
         mine = [u for u in idea["unidades"] if _has(_words(unit.text), _words(u["texto"]))]
@@ -135,11 +145,31 @@ def forced(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
             {"tipo": label, "depende": "con" in mine[0], "palabras": subject, "usa": False}
         )
     reading = read_units(units, [right], right)
-    return [part for i in reading.left_out(texts) for part in reading.groups[i].parts]
+    parts = [part for i in reading.left_out(texts) for part in reading.groups[i].parts]
+    orders = [u["texto"] for u in idea["unidades"] if u["para"] == "app" and u.get("asunto")]
+    # of an order with a theme the notice quotes only the theme
+    rest = [part for part in parts if not any(is_whole(order, [part]) for order in orders)]
+    return rest + [theme for theme in _themes(idea) if not is_whole(theme, texts)]
 
 
 def is_whole(sentence: str, texts: Sequence[str]) -> bool:
-    return any(_has(_words(text), _words(sentence)) for text in texts)
+    """Whether a text has the sentence, word for word and with its figures whole, and does not deny
+    it: «No abrimos hoy» does not say «Abrimos hoy»."""
+    said = _words(sentence)
+    return any(_affirms(text, said) for text in texts)
+
+
+def _affirms(text: str, said: Sequence[str]) -> bool:
+    there = _words(text)
+    # how many words go before each stop: where a clause begins
+    plain = normalise(text.replace("|", " "))
+    starts = [0, *(len(_words(plain[: stop.end()])) for stop in _STOP.finditer(plain))]
+    for at in range(len(there) - len(said) + 1):
+        if there[at : at + len(said)] == list(said):
+            before = there[max(s for s in starts if s <= at) : at]
+            if not _NOT.intersection(before) and before[-1:] != ["sin"]:
+                return True
+    return False
 
 
 def lost_in_silence(
@@ -152,13 +182,20 @@ def lost_in_silence(
 
 def needless(idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str]) -> list[str]:
     """What a notice says that was left out and is no loss: an order, a note, a scene with nothing
-    for the customer, or a sentence that the piece does say."""
-    return [
+    for the customer, a sentence that the piece does say, or the theme of an order, quoted alone."""
+    out = [
         unit["texto"]
         for unit in idea["unidades"]
         if is_whole(unit["texto"], notices)
         and (is_whole(unit["texto"], texts) or unit["para"] != "cliente" and "aviso" not in unit)
     ]
+    quoted = [_words(notice) for notice in notices]
+    return out + [theme for theme in _themes(idea) if _words(theme) in quoted]
+
+
+def _themes(idea: Mapping[str, Any]) -> list[str]:
+    """What the orders of the owner ask the piece to be about."""
+    return [u["asunto"] for u in idea["unidades"] if u["para"] == "app" and u.get("asunto")]
 
 
 def _says(texts: Sequence[str], beginning: str) -> bool:

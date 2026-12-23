@@ -250,7 +250,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
 33. **Avisos de más, contados aparte y en dos grupos** (2026-12-23, antes de pagar y sin ver una respuesta de un modelo). Es de más avisar que quedó fuera una orden, una
     nota o una escena sin nada para el cliente, o una frase que sí salió. Pueden darse en 11 frases de cada parte.
     - **Los de la regla** se informan y no deciden: el código avisa de toda orden o escena con «no», una cifra u otra palabra que parezca decirle algo al cliente («No uses
-      la foto…», «Cuatro músicos»), aunque los dos modelos acierten. Son 6 en dev (L02 a L06 y L21) y 4 en test. La regla queda estricta porque **un aviso de más cuesta
+      la foto…», «Cuatro músicos»), aunque los dos modelos acierten. Son 6 en dev (L02 a L06 y L21) y 4 en test, más los temas de la decisión 39 (hasta 2 en cada parte). La regla queda estricta porque **un aviso de más cuesta
       leer una línea y una oferta perdida cuesta la confianza**.
     - **Los que agrega el error de un modelo: hasta 2 por parte.** Son los que no saldrían con las etiquetas bien puestas (`forced` en `ideas.py`).
     - **Por qué dos grupos:** primero se propuso un límite de 2 para todos, que dev no podía cumplir, y luego uno de 6, que dev llenaba solo con los de la regla: un
@@ -268,6 +268,11 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
 37. **Cuatro textos cambiados por otros de la misma clase** (2026-12-23, antes de pagar y sin ver una respuesta de un modelo). L24 estaba copiado en las pruebas del
     producto, y el arreglo de `ae2448b3` se hizo sabiendo qué fallaba en M24, W01 y W05, que son de test: ya no eran textos sin ver. Lo correcto, los límites y las
     fotos no cambian. Donde las decisiones 31, 32 y 36 citan esos cuatro, hablan de los textos de antes. Desde aquí, de test solo se informan cuentas.
+38. **Una frase dicha a medias o al revés es una frase perdida** (2026-12-23, antes de pagar). `is_whole` no contaba las cifras con separador: «Vale 30.000»
+    pasaba por «Vale 22.000». Ahora cada cifra es una sola palabra («22.000», «2x1», «10:30», «1/2»), «a las 10» no está en «a las 10:30», y «No abrimos hoy» no
+    dice «Abrimos hoy». No ve los signos: «50%» y «$50» cuentan igual. El producto recibe las mismas reglas aparte; se comparan al unir su commit.
+39. **El tema de un encargo, citado solo, es un aviso de la regla** (2026-12-23, aceptado). «Hazme una publicación del día del árbol» avisa «día del árbol» si la
+    pieza no lo nombra: se cuenta y se lista con los de la regla, sin límite. Si la pieza sí lo nombra, o el aviso cita el encargo entero, lo agregó un modelo.
 
 ### Las ideas con etiquetas
 

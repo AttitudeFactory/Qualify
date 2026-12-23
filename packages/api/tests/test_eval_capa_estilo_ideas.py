@@ -80,7 +80,7 @@ def test_what_is_for_the_customer_fits_whole_in_the_recipe(
 
 
 def _words_in(text: str) -> str:
-    return " ".join(w for w in tokens(text) if w.isalnum())
+    return " ".join(w for w in tokens(text) if w[0].isalnum())
 
 
 def test_no_idea_was_seen_by_who_builds_the_rules(ideas: ModuleType) -> None:
@@ -243,7 +243,7 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
         for idea in ideas.load_ideas()
         if ideas.needless(idea, [], ideas.forced(idea, [" "]))
     }
-    assert by_the_rule == set("L02 L03 L04 L05 L06 L21 M01 M03 M06 M21".split())
+    assert by_the_rule == set("L01 L02 L03 L04 L05 L06 L21 L25 M01 M03 M06 M21 M25".split())
 
     def tell(id_: str, *para: str) -> None:
         units = _idea(ideas, id_)["unidades"]
@@ -257,8 +257,55 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
     found = ideas.notices_report(list(rows.values()))
     assert (found["cuantos_por_idea"], found["cuantos_de_mas_por_la_regla"]) == (9, 6)
     assert set(found["de_mas_por_un_modelo"]) == {"L01"}
+    # the theme that an order asks for, quoted alone: of the rule, listed and with no limit
+    orders = rows["L01"]["avisos"]
+    rows["L01"]["avisos"] = ["día del árbol"]
+    found = ideas.notices_report(list(rows.values()))
+    assert found["de_mas_por_la_regla"]["L01"] == ["día del árbol"]
+    assert (found["cuantos_por_idea"], found["cuantos_de_mas_por_la_regla"]) == (8, 7)
+    assert found["cuantos_de_mas_por_un_modelo"] == 0
+    # but not when the piece does name it
+    tree = [{"slot": "t", "text": "Feliz día del árbol"}]
+    named = ideas.notices_report([rows["L01"] | {"texts": tree}])
+    assert named["de_mas_por_un_modelo"] == {"L01": ["día del árbol"]}
+    rows["L01"]["avisos"] = orders
     tell("L03", "app", "cliente")  # and the piece does say what is for the customer
     assert "of a model's, at most 2" in ideas.limits(list(rows.values()), "dev")[0]
+
+
+@pytest.mark.parametrize(
+    ("said", "changed"),
+    [
+        ("Vale 22.000", "Vale 30.000"),
+        ("Vale $22.000", "Vale $30.000"),
+        ("Lleva 2x1", "Lleva 3x1"),
+        ("Hoy 50% menos", "Hoy 30% menos"),
+        ("Vale US$4,50", "Vale US$4,80"),
+        ("Abre a las 10:30", "Abre a las 10:45"),
+        ("Lleva 1/2 kilo", "Lleva 1/4 kilo"),
+        ("Lleva 1/2 kilo", "Lleva 1-2 kilo"),
+        # only a part of a longer figure
+        ("Abre a las 10", "Abre a las 10:30"),
+        ("Lleva 2", "Lleva 2x1"),
+        # and what the owner did not deny
+        ("Abrimos hoy", "No abrimos hoy"),
+        ("Abrimos hoy", "Ya nunca más abrimos hoy"),
+    ],
+)
+def test_a_figure_that_changes_or_a_no_is_a_lost_sentence(
+    ideas: ModuleType, said: str, changed: str
+) -> None:
+    assert ideas.is_whole(said, [f"Hola. {said.upper()}!"])
+    assert ideas.lost_in_silence([said], [changed], []) == [said]
+    assert ideas.lost_in_silence([said], [changed], [said]) == []
+
+
+def test_a_no_of_the_owner_or_of_another_sentence_loses_nothing(ideas: ModuleType) -> None:
+    assert ideas.is_whole("No abrimos hoy", ["No abrimos hoy"])
+    assert ideas.is_whole("Abrimos hoy", ["¿Te lo pierdes? No. Abrimos hoy"])
+    assert ideas.is_whole("Abrimos hoy", ["No abrimos hoy", "Abrimos | hoy"])
+    assert ideas.is_whole("Abre a las 10", ["Abre a las 10. Cierra a las 6"])
+    assert ideas.is_whole("Lleva 2x1", ["Lleva 2 x 1"])
 
 
 def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> None:
