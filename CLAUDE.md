@@ -57,6 +57,7 @@ module by module, the signed decisions and the house rules.
 | `qualify-dev-env` | `just` recipes, tests, venv/uv traps, running workers locally |
 | `qualify-migration` | Any Alembic revision (RLS, numbering, reversibility) |
 | `qualify-copy-es` | Any text a client reads |
+| `qualify-reflex` | Editing `Qualify/`, `assets/` or `rxconfig.py`; any Reflex question |
 | `qualify-ux` | Designing or reviewing a screen or flow: benefits not features, atomic steps, mobile |
 | `qualify-measure` | Changing a prompt/model/vendor, building an eval, documenting a model test |
 | `qualify-prod-ops` | Production, deploys, secrets, outages |
@@ -110,8 +111,8 @@ Rules for every developer, person or agent: **`docs/reglas-desarrollo.md`**. Det
 
 ## Reflex code
 
-Before editing Reflex code, load `reflex-docs`, `setup-python-env` and `reflex-process-management`;
-if one is missing, stop and follow `.claude/rules/reflex.md`. Never run `reflex init` here.
+Before editing Reflex code, load `qualify-reflex` (committed here, nothing to install). Never run
+`reflex init` here.
 
 ## Compact instructions
 
