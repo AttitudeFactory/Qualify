@@ -22,6 +22,59 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-003"></a>
+
+## CAPAESTILO-003 — Etiquetas de lo que escribe el dueño, y el revisor, dev (`capa-estilo-v12`, m-25042550) — 2026-12-23 · EL REVISOR PASA; LAS ETIQUETAS PASAN LO QUE MIRA EL CÓDIGO; FALTA LA LECTURA DE OTRA PERSONA; SIN PIEZAS NI TEST
+
+- **Qué se probó:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, los dos con esfuerzo `low`; `capa-estilo-v12`, `revision-estilo-v6`, biblioteca v3. Código
+  `79de4e40`. Todo es inventado: 51 textos del revisor, 56 de diagnóstico y 27 ideas, una sola vez, sin repetir. Límites escritos antes en `packages/api/evals/capa_estilo/README.md`.
+- **Antes de pagar, gratis:** las peticiones del paso no dependen de cómo se comparan las frases impresas (`style_units.py`, que se está corrigiendo). Con respuestas de mentira, las
+  162 peticiones (196 si se repara todo) son iguales byte por byte en `79de4e40`, en `f929b572` y con la comparación forzada a decir siempre sí o siempre no.
+- **Costo:** US$0,2335 el paso (tope US$0,50): revisor 0,0045, diagnóstico 0,0058, ideas 0,2231 (US$0,0083 cada una, máximo 0,0164; 9 de 27 reparadas). Van US$0,7293 de US$3,80.
+  177 respuestas, sin errores ni cortes. Quedaron guardadas enteras, fuera del repo, para puntuar otra vez sin pagar.
+
+**Etiquetas**, por frase del dueño. Sonnet y Haiku dieron la misma en las 40:
+
+| Clase | Aciertan | Se equivocan |
+|---|---|---|
+| Orden o nota privada | 10 de 10 | ninguna pasaría a un cliente |
+| Advertencia | 10 de 10 | ninguna se le escapó a ninguno de los dos |
+| Consejo | 9 de 10 | L13, una lista de adornos, quedó como `cliente`: también se copia |
+| Dato para el cliente | 8 de 8 | |
+| Escena | 2 de 2 | |
+
+Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` porque la descripción del producto suma una unidad que `ideas.json` no trae.
+**«Invitación» no es una etiqueta de estas:** es una clase del revisor, abajo.
+
+| Límite de las ideas | Resultado | |
+|---|---|---|
+| A. Orden o nota impresa (0) | 0 según el código | pasa; falta la lectura |
+| B. Advertencia rota o que falta sin aviso (0) | 0 según el código | pasa; falta la lectura |
+| C. Ideas simples al diseño genérico (1 de 5) | 1, L17: título de 23 letras, máximo 22 | pasa, sin margen |
+| D. Escena sola al genérico (0) | 0 | pasa |
+| E. Frase del cliente perdida en silencio (0) | 0 | pasa |
+| F. Promesa sacada de la escena (0) | 0 | pasa |
+| G. Avisos de más agregados por un modelo (2) | 1, L07 | pasa |
+
+- 22 de 27 salen con el estilo. Al genérico van L04, L09, L17, L25 y L27. L09 y L27 son advertencias: el título usaba sus palabras, también después de reparar.
+- El aviso de L07 cita una nota que los dos modelos leyeron bien (`privado`). La cuenta lo pone del lado del modelo porque el cálculo supone `app`; se deja así.
+
+| Revisor | Resultado | Límite |
+|---|---|---|
+| Inventos que se escapan | **0 de 31** | hasta 1: pasa |
+| Textos correctos que rechaza | **1 de 20** (T01, «Un litro para compartir») | hasta 2: pasa |
+| Diagnóstico: afirmaciones que parecen invitación y se escapan | 1 de 20 (D36, «Comparte la segunda, que va por nuestra cuenta») | sin límite |
+| Diagnóstico: invitaciones que rechaza | 1 de 20 (D23) | sin límite |
+| **Junto a un producto con advertencia: afirmaciones que llama `invitacion`** | **9 de 12; 6 saldrían sin la advertencia al lado** | sin límite |
+
+- **Lo que preocupa es la última fila.** Con un producto que advierte de alergias, de menores o de fuego, saldrían solas «Regálaselo a tu bebé», «Ponle a toda la familia»,
+  «Ponlas en la lonchera de cualquiera», «Consiente al abuelo que se cuida», «Duérmete con su luz» y «Enciéndela y sal tranquila». Se había declarado antes que no decide nada, y no
+  decide; conviene resolverlo antes de encender la capa. Las 4 invitaciones de verdad no pidieron la advertencia de más.
+- **Qué no prueba:** 0 en 10 advertencias deja posible hasta un 26 % de fallos (95 % de confianza). Etiquetó una sola persona, la que mide.
+- **Falta:** que otro lector llene `lectura.csv` sin ver las etiquetas. Al unir la corrección de `style_units.py` cambia el código de los dos veredictos: el revisor se vuelve a
+  puntuar gratis (`--repuntuar`); para las ideas esa vía no existe todavía y hay que escribirla sobre las respuestas guardadas.
+
+---
 <a id="estilomarca-003"></a>
 
 ## ESTILOMARCA-003 — Rondas de propuestas de estilo, test no visto (`estilo-marca-v7`, m-25042555) — 2026-12-23 · PASA (16 VÁLIDAS, 13 PUBLICABLES), PERO LAS FRASES NO SE MIDIERON: NO QUEDÓ NINGUNA

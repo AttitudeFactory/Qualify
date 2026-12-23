@@ -637,6 +637,8 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
 - **Estimación sobre el commit unido** [H] (decisión 40): no cambia. Lo que se envía por pieza mide casi lo mismo (2 % menos en las ideas) y el texto nuevo de las
   historias suma menos de US$0,001 por pieza. Total con lo gastado, **US$2,36–2,79**; faltan US$1,86–2,29. El primer paso solo (revisor, diagnóstico e ideas de dev):
   **US$0,36–0,44**. El ensayo, con precios de mentira más altos, terminó en US$3,19 de US$3,80 y test abrió.
+- **Primer paso pagado (2026-12-23, `79de4e40`): US$0,2335**, menos que lo previsto (US$0,36–0,44). Van US$0,7293. El revisor pasa y las ideas no rompen ningún límite de los que
+  mira el código; falta la lectura de otra persona ([CAPAESTILO-003](../../../../docs/modelos-generativos/pruebas.md#capaestilo-003)).
 - **Orden de pago.** Primero el revisor y las ideas, que no usan historias. Esperan al dibujo de las historias, en dev, I02, D06, D07, D10, D11 y D12 (I06 no se paga).
   En test, I01, I03, I07, V01 y V02. Un hueco nuevo en
   una receta cambia el código del veredicto de todas las piezas (23c), así que las 28 esperan, no solo esas siete.
