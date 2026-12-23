@@ -3,8 +3,7 @@
 says «Atendemos de martes a viernes y los sábados» sends somebody to a closed door.
 
 `text_rules` checks that what is written is in what the owner said; this one, that a day is not
-written without what limits it. The unit is the owner's sentence, or its line: a limit is of every
-day named with it, and one that starts a line («hasta las 2 p. m.») is of the line before.
+written without what limits it. A limit is only of its own day, the one that it is joined to.
 
 Only a limit whose absence makes somebody believe something false counts:
 
@@ -13,8 +12,12 @@ Only a limit whose absence makes somebody believe something false counts:
   a 2», «hoy abrimos a las 10»). With anything else between them («abrimos nuestra nueva sede el
   sábado a las 10») it is not one: a case that is missed is what the image said before, and a wrong
   one spoils a good image;
-- where something ends, in any sentence: «hasta» with an hour or a last day («2x1 los martes hasta
-  el 30 de junio»).
+- where something ends, whatever it is: «hasta» with a last day, which is of that day alone («20 %
+  menos hasta el viernes»), or with an hour, which is of the day joined to it by small words («los
+  sábados hasta las 2 p. m.»). Any other day of the sentence stays: «Hallacas para el 24 de
+  diciembre, encargos hasta el 20 de diciembre».
+
+A day that the same sentence also gives with no limit is not limited.
 
 When an event, a class or a show starts is not one («Domingo de tango desde las 8 p. m.»): without
 its hour the image says less, and nothing false. Nor are «24 horas», «hasta tarde» and the time that
@@ -86,6 +89,11 @@ _DETERMINERS = frozenset("el la los las un una unos unas su sus tu tus".split())
 #: after the hours, what goes on about them; any other word may be what opens («abrimos el sábado a
 #: las 10 nuestra nueva sede»)
 _LINKS = frozenset("en por con para sin y e o pero previa segun cerrado cerrados".split())
+#: what may be between a day and its «hasta», and between two days that share it
+_TO_ITS_END = _SMALL - frozenset(
+    "estamos que y e excepto salvo menos incluso incluidos entre".split()
+)
+_AND = frozenset("y e a al de los las el la".split())
 #: before a day, a word that makes a name of it, however it is written
 _NAMING = frozenset(
     "cafe santo santa san don dona calle avenida av carrera plaza plazoleta parque barrio sector "
@@ -257,24 +265,45 @@ def _opens_it(toks: Sequence[str], i: int) -> bool:
     return toks[i] not in _LINKS and j > 0 and toks[j - 1] not in _LINKS | {",", ":", "(", "-"}
 
 
-def _ends_at(toks: Sequence[str], i: int) -> bool:
-    """Whether the time at `i` is after «hasta»."""
-    return "hasta" in [word for word in toks[max(0, i - 3) : i] if word not in ("a", "de")][-2:]
+def _joined_to(toks: Sequence[str], end: int) -> list[_Mention]:
+    """The days before the «hasta» at `end`, joined to it by nothing but small words."""
+    days = {}
+    for mention in _days_in(toks[:end]):
+        days |= dict.fromkeys(range(mention[0], mention[0] + len(mention[2].split())), mention)
+    found: list[_Mention] = []
+    i = end - 1
+    while i >= 0:
+        if i in days:
+            found.append(days[i])
+            i = days[i][0]
+        elif not (toks[i] in _AND if found else toks[i] in _TO_ITS_END or toks[i][0].isdigit()):
+            break
+        i -= 1
+    return found
 
 
-def _hours_in(toks: Sequence[str], about: Sequence[bool]) -> dict[TimeFact, bool]:
-    """The times of a part that limit its days, and whether they are the business's hours."""
-
-    def their_days(some: Sequence[str]) -> list[_Mention]:
-        return [mention for mention in _days_in(some) if about[mention[0]]]
-
-    ours = {fact: True for fact in _times(toks, lambda _, i: not about[i], their_days)}
-    if not _ATTENDS & set(toks):  # it goes on with the line before: «los sábados de 9 a 2»
-        ours = {fact: True for fact in ours if fact.kind in ("range", "end")}
-    ends = {fact: False for fact in _times(toks, lambda some, i: not _ends_at(some, i))}
-    ends |= {f: False for f in _times(toks) if f.kind == "range" and "hasta" in f.words.split()}
-    clock = ("range", "start", "end", "at")
-    return {fact: is_ours for fact, is_ours in (ends | ours).items() if fact.kind in clock}
+def _hours_in(
+    toks: Sequence[str], about: Sequence[bool]
+) -> Iterator[tuple[TimeFact, list[_Mention], bool]]:
+    """The times of a part that limit its days, those days, and whether they are the business's
+    hours."""
+    theirs = [mention for mention in _days_in(toks) if about[mention[0]]]
+    clock = {"range", "end"}
+    if _ATTENDS & set(toks):  # without it, the line goes on with the one before
+        clock |= {"start", "at"}
+    ours: set[str] = set()
+    for fact in _times(toks, lambda _, i: not about[i], lambda _: theirs):
+        if fact.kind in clock and fact.days:
+            ours.add(fact.words)
+            yield fact, [mention for mention in theirs if fact.days >= set(mention[1])], True
+    for end in (i for i, word in enumerate(toks) if word == "hasta"):
+        if not (days := _joined_to(toks, end)):
+            continue
+        after = _times(toks, lambda _, i, end=end: not end < i <= end + 3, lambda _, d=days: d)
+        before = _times(toks, lambda _, i, end=end: not end - 4 <= i < end, lambda _, d=days: d)
+        ends = [fact for fact in after if fact.kind == "end"]
+        ends += [fact for fact in before if "hasta" in fact.words.split()]
+        yield from ((fact, days, False) for fact in ends if fact.words not in ours)
 
 
 def _last_days(
@@ -339,7 +368,7 @@ def _parts(sentences: Iterable[str], names: Sequence[str] = ()) -> list[tuple[st
             if parts and _goes_on(toks) and _days_in(parts[-1][1]):
                 before, words = parts[-1]
                 whole = before if before == sentence else f"{before} {sentence}"
-                parts[-1] = whole, [*words, *toks]
+                parts[-1] = whole, [*words, ",", *toks]
             else:
                 parts.append((sentence, toks))
     return parts
@@ -352,32 +381,28 @@ def _read(
     words of its part."""
     limits: list[DayLimit] = []
     free: list[tuple[frozenset[str], frozenset[str]]] = []
+    free_in: dict[str, set[str]] = {}
     ours = False
     for sentence, toks in _parts(sentences, names):
         days, words = _days_in(toks), _says(toks)
         about, ours = _about_hours(toks, ours)
         is_open = bool(set(toks) & (hours._OPEN_PLAINLY - {"atencion"}))
-        mine = [
-            DayLimit(fact.days, sentence, words, time=fact, attends=is_ours or is_open)
-            for fact, is_ours in _hours_in(toks, about).items()
-            if fact.days
-        ]
+        limited: set[int] = set()
+        for fact, mentions, is_ours in _hours_in(toks, about):
+            if own := frozenset(day for _, some, _ in mentions for day in some):
+                time = replace(fact, days=own)
+                limits.append(DayLimit(own, sentence, words, time, attends=is_ours or is_open))
+                limited |= {mention[0] for mention in mentions}
         for at, until in _last_days(toks, days):
-            # «el domingo es su día, pide hasta el viernes»: Friday is not the end of Sunday
-            own = until in DAYS
-            named = {
-                day
-                for i, some, _ in days
-                if i <= at and not (own and "," in toks[i:at])
-                for day in some
-            }
-            if named:
-                mine.append(DayLimit(frozenset(named), sentence, words, until=until))
-        limits += mine
-        every = frozenset(day for _, some, _ in days for day in some)
-        if rest := every - frozenset().union(*(limit.days for limit in mine)):
+            if last := [frozenset(some) for i, some, _ in days if i == at]:
+                limits.append(DayLimit(last[0], sentence, words, until=until))
+                limited.add(at)
+        if rest := frozenset(day for i, some, _ in days if i not in limited for day in some):
             free.append((rest, words))
-    return limits, free
+            free_in.setdefault(sentence, set()).update(rest)
+    # a day that the same sentence also gives alone may be that one
+    kept = (replace(one, days=one.days - free_in.get(one.sentence, set())) for one in limits)
+    return [one for one in kept if one.days], free
 
 
 def _until_in(toks: Sequence[str]) -> set[str]:
@@ -401,7 +426,7 @@ def lost_limits(
     of the brand, its products and its address, where a day is no day."""
     names = _names_in(names)
     mentions = [
-        (days, said, _says(toks))
+        (days, said, _says(toks), bool(hours._OPEN_PLAINLY & set(toks)))
         for toks in _clauses(_plain(text, names))
         for _, days, said in _days_in(toks)
     ]
@@ -421,15 +446,16 @@ def lost_limits(
         return supported(replace(limit.time, days=frozenset({day})), saved, times)
 
     out: dict[tuple[str, str], LostLimit] = {}
-    for days, said, words in mentions:
+    for days, said, words, is_open in mentions:
         for day in days:
             lost = [one for one in limits if day in one.days and not is_said(one, day)]
             if not lost:
                 continue
             closest = max(lost, key=lambda one: len(words & one.words))
             other = max((len(words & its) for some, its in free if day in some), default=-1)
-            if other > len(words & closest.words):
-                continue
+            mine = len(words & closest.words)
+            if other > mine or (other == mine and not (is_open and closest.attends)):
+                continue  # in doubt it is the other one
             found = LostLimit(said, closest.sentence, closest.time is None)
             out.setdefault((said, closest.sentence), found)
     return list(out.values())

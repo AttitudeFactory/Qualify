@@ -203,7 +203,10 @@ medición la vean. Un `plate` con tipografía de títulos manuscrita que no cabe
     «abrimos», «abierto», «horario» o «cerramos» va unido al día y a su hora, sin más que palabras cortas
     («de», «los», «hasta»). Con otra cosa en medio no es un horario («Abrimos nuestra nueva sede el sábado
     a las 10»), y un horario sin ninguna de esas palabras tampoco cuenta. Dos: la frase, de lo que sea,
-    trae un «hasta» con una hora o un día. En la duda no se aplica: un caso que se escapa sale como antes;
+    trae un «hasta». Con un día, vale solo para ese día; con una hora, solo para el día que va unido a él
+    con palabras cortas («los sábados hasta las 2 p. m.»). Los demás días de la frase se quedan: «Hallacas
+    para el 24 de diciembre, encargos hasta el 20 de diciembre». Si la frase dice el mismo día otra vez sin
+    límite, tampoco se aplica. En la duda no se aplica: un caso que se escapa sale como antes;
     uno de más daña una imagen buena.
   - **Un día dentro de un nombre no es un día:** el de la marca, un producto o la dirección, y el que va
     tras una palabra que lo vuelve nombre («Café Domingo», «Santo Domingo»).

@@ -157,6 +157,8 @@ def test_the_other_pieces_ask_for_nothing_more(topic: str, subtitle: str) -> Non
     assert len(client.requests) == 1 and result.days_left_out == {}
 
 
+UNTIL_THE_20TH = "Hallacas para el 24 de diciembre, encargos hasta el 20 de diciembre"
+MOTHER_S_DAY = "Celebra a mamá este domingo: reserva hasta el sábado"
 #: The sentences of the reviews and of the browser: the owner's, the image's, the business's name
 #: and address, and whether the image may not say it like that.
 REVIEWED = [
@@ -175,6 +177,13 @@ REVIEWED = [
     ("Alto Domingo, hasta las 9 p. m.", "En alto domingo", "", "Local 5, Alto Domingo", False),
     ("Abrimos nuestra nueva sede el sábado a las 10", "Nueva sede este sábado", "", "", False),
     ("Atención: este sábado sorteo a las 5", "Sorteo este sábado", "", "", False),
+    (UNTIL_THE_20TH, "Para el 24 de diciembre", "", "", False),
+    (UNTIL_THE_20TH, "Para el 20 de diciembre", "", "", True),
+    (MOTHER_S_DAY, "Celebra a mamá el domingo", "", "", False),
+    (MOTHER_S_DAY, "Celebra a mamá el sábado", "", "", True),
+    ("Hoy es nuestro aniversario, estamos abiertos hasta las 11", "Hoy cumplimos", "", "", False),
+    ("Hoy, estamos abiertos hasta las 11", "Hoy te esperamos", "", "", False),
+    ("Domicilios hoy hasta las 11", "Domicilios hoy", "", "", True),
 ]
 
 

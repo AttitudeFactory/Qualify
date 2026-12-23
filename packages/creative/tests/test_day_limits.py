@@ -55,9 +55,12 @@ def _lost(owner: str, text: str, **more: Any) -> list[str]:
         (TWO, "Los sábados te esperamos", "sabados"),
         # a last day
         ("20 % de descuento hasta el viernes", "20 % de descuento este viernes", "viernes"),
-        ("2x1 los martes hasta el 30 de junio", "2x1 los martes", "martes"),
-        ("2x1 los martes hasta fin de mes", "2x1 los martes", "martes"),
-        ("Promo desde el lunes hasta el viernes", "Promo desde el lunes", "lunes"),
+        ("Hallacas hasta el 20 de diciembre", "Hallacas el 20 de diciembre", "20 de diciembre"),
+        ("Promo desde el lunes hasta el viernes", "Promo el viernes", "viernes"),
+        # an hour is of the days joined to its «hasta»
+        ("Domicilios lunes y martes hasta las 6", "Domicilios los lunes", "lunes"),
+        ("Domicilios de lunes a viernes hasta las 6", "De lunes a viernes", "lunes a viernes"),
+        ("Pan los sábados hasta las 2 y los domingos hasta las 12", "Los domingos", "domingos"),
     ],
 )
 def test_a_day_without_what_limits_it(owner: str, text: str, said: str) -> None:
@@ -98,6 +101,15 @@ def test_a_day_without_what_limits_it(owner: str, text: str, said: str) -> None:
         # the days of the owner's with no limit
         ("Los jueves el aspirado va incluido. Abrimos desde las 7 a. m.", "Jueves con aspirado"),
         ("Este viernes, cupo para doce", "Taller este viernes"),
+        # another day than the one of the «hasta»
+        ("2x1 los martes hasta el 30 de junio", "2x1 los martes"),
+        ("Promo desde el lunes hasta el viernes", "Promo desde el lunes"),
+        ("Domicilios los sábados, hasta las 6", "Domicilios los sábados"),
+        ("Sábados: domicilios hasta las 6", "Los sábados"),
+        ("Este sábado rifa y hasta las 11 hay música", "Rifa este sábado"),
+        ("Pide hasta las 3 p. m. y recibe hoy", "Recibe hoy"),
+        # the same day twice, once with no limit
+        ("El sábado hay rifa, domicilios el sábado hasta las 2", "Rifa el sábado"),
         # when something starts that is not the business's hours: the image only says less
         ("Domingo de tango desde las 8 p. m.", "Domingo de tango"),
         ("Música en vivo los viernes desde las 8", "Música en vivo los viernes"),
