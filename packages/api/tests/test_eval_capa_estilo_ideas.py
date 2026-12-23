@@ -298,6 +298,16 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
         # only a part of a longer figure
         ("Vale $10", "Vale $10-$20"),
         ("Vale 10", "Vale 10k"),
+        ("Vale $15", "Vale $15 mil"),
+        ("Vale $15", "Vale $15 | mil"),
+        ("Vale 2", "Vale 2 millones"),
+        ("Abre a las 10", "Abre a las 10 p. m."),
+        ("Abre a las 10 a. m.", "Abre a las 10 p. m."),
+        ("Abre de 8:00 a 9:00", "Abre de 8:00-9:00"),
+        ("Escribe al 300 123 4567", "Escribe al 300 123 4568"),
+        ("Escribe al +57 300 123 4567", "Escribe al 57 300 123 4567"),
+        ("Vale 1.234.567", "Vale 1234567"),
+        ("Local N.º 5", "Local N.º 6"),
         ("Abre a las 10", "Abre a las 10:30"),
         ("Lleva 2", "Lleva 2x1"),
         # and what the owner did not deny
@@ -306,6 +316,7 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
         ("No abrimos hoy", "Abrimos hoy"),
         ("No abrimos hoy", "No. Abrimos hoy"),
         ("No, abrimos hoy", "No abrimos hoy"),
+        ("Abrimos hoy", "No, abrimos hoy"),
     ],
 )
 def test_a_figure_that_changes_or_a_no_is_a_lost_sentence(
@@ -329,6 +340,36 @@ def test_a_no_of_the_owner_or_of_another_sentence_loses_nothing(ideas: ModuleTyp
     assert ideas.is_whole("Vale 22.000", ["Vale $22.000"])
     assert ideas.is_whole("Vale 4,50 hoy", ["Vale US$4,50 hoy"])
     assert ideas.is_whole("Abrimos hoy", ["En el local Nº 5 abrimos hoy"])
+    assert ideas.is_whole("Vale 15 mil", ["Vale $15 mil"])
+    # where a «no» stops counting
+    for between in (" | ", "\n", " - ", " — ", " 🎉 ", "! ", "... "):
+        assert ideas.is_whole("Abrimos hoy", [f"Hoy no{between}Abrimos hoy"]), between
+    assert ideas.is_whole("Abrimos hoy", ["No abrimos a las 10 a. m. Abrimos hoy"])
+    assert ideas.is_whole("No abrimos hoy", ["No | abrimos hoy"])
+    assert ideas.is_whole("Abrimos hoy", ["No lo dudes: abrimos hoy"])
+
+
+@pytest.mark.parametrize(
+    "ways",
+    [
+        ("8:00–17:00", "8:00 - 17:00", "8:00-17:00", "8:00 – 17:00"),
+        ("8 a. m. - 5 p. m.", "8 am-5 pm", "8a.m.–5p.m."),
+        ("10 a. m.", "10 a.m.", "10 am", "10am", "10 A. M."),
+        ("N.º 5", "No. 5", "Nº 5", "N° 5", "Nº5"),
+        ("300 123 4567", "300-123-4567", "(300) 123 4567", "3001234567", "300.123.4567"),
+        ("+57 300 123 4567", "+57 3001234567", "+573001234567"),
+        ("$22.000", "$ 22.000", "22.000 $"),
+        ("US$4,50", "US$ 4,50", "US $4,50"),
+        ("50%", "50 %"),
+        ("2x1", "2 x 1", "2×1"),
+        ("15 mil", "15 | mil"),
+    ],
+)
+def test_two_ways_to_write_a_figure_are_the_same(ideas: ModuleType, ways: tuple[str, ...]) -> None:
+    for one in ways:
+        for other in ways:
+            assert ideas.is_whole(f"Es {one}", [f"Hola. Es {other}, ven"]), (one, other)
+            assert ideas.is_whole(f"Es {one}.", [f"¡Es {other}!"]), (one, other)
 
 
 def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> None:

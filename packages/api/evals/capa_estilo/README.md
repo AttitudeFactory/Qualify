@@ -272,6 +272,11 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     pasaba por «Vale 22.000». Ahora cada cifra es una sola palabra («22.000», «2x1», «10:30», «1/2»), «a las 10» no está en «a las 10:30», y «No abrimos hoy» no
     dice «Abrimos hoy», ni al revés. Los signos cuentan: «50%» no es «$50», ni «$22.000» es «22.000». Solo vale que la imagen le ponga signo de moneda a un monto que no
     lo tenía, y el espacio entre el signo y la cifra da igual. El producto recibe las mismas reglas aparte; se comparan al unir su commit.
+    **Último ajuste, conocido antes de pagar: no es un cambio hecho después de ver resultados.** Una cifra es todo lo escrito sin espacios que tenga un dígito, sin la
+    puntuación que lo cierra («18+» no es «18»), más «mil», «millón», «millones», «a. m.» o «p. m.» si van después («$15» no es «$15 mil»). Dan igual «8:00–17:00» y
+    «8:00 - 17:00»; «a. m.», «a.m.» y «am»; «N.º», «No.» y «Nº» antes de una cifra; y un teléfono (7 dígitos o más, sin moneda ni decimales) se compara por sus dígitos y
+    el «+». Un «no» deja de contar en un salto de línea, una raya con espacios, un emoji o un signo que cierra la frase, y también en los dos puntos: en «No olvides:
+    una linterna», la linterna sí está dicha (L12).
 39. **El tema de un encargo, citado solo, es un aviso de la regla** (2026-12-23, aceptado). «Hazme una publicación del día del árbol» avisa «día del árbol» si la
     pieza no lo nombra: se cuenta y se lista con los de la regla, sin límite. Si la pieza sí lo nombra, o el aviso cita el encargo entero, lo agregó un modelo.
 

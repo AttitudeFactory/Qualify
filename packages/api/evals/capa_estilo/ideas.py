@@ -11,7 +11,9 @@ from __future__ import annotations
 import csv
 import json
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -64,30 +66,105 @@ def as_case(idea: Mapping[str, Any]) -> dict[str, Any]:
     return case | {"split": idea["split"]}
 
 
-_MONEY = r"(?:\bus ?)?[$\u20ac\u00a3\u00a5]"
-#: An amount or a count with its sign, before or after it, and a space between them or none.
-_SIGNED = (
-    rf"(?:(?:(?<!\S)-)?{_MONEY} ?|# ?|(?<!\S)[-+])?\d+(?:[.,]\d+)*"
-    rf"(?: ?[%\u2030\u00b0]|\+(?!\d)| ?{_MONEY}(?! ?\d))?"
+# What counts as the same words is what the product counts (`style_units.says_whole`), written
+# apart: a figure is the whole run without spaces that has a digit, with «mil» or «p. m.» after it.
+_MONEY = r"(?:us)?[$\u20ac\u00a3\u00a5]"
+_AMOUNT = rf"(?:{_MONEY})?\d[\d.,:]*(?:am|pm|mil|millon|millones|%)?"
+_HALF_DAY = re.compile(
+    r"(?<=\d)\s*([ap])\.\s?m\b(?:\.(?!\s+[A-Z\u00c1\u00c9\u00cd\u00d3\u00da\u00a1\u00bf]))?", re.I
 )
-#: A figure is one word with what is joined to it («$22.000», «50%», «10:30», «2x1», «1/2»).
-_FIGURE = rf"{_SIGNED}(?:(?:[:/\u2044\u2013+*-]| ?[x\u00d7] ?){_SIGNED})*"
-_WORD = re.compile(rf"{_FIGURE}|[^\W\d_]+")
-#: What parts a sentence: a «no» before it is of another one.
-_STOP = re.compile(r"[.,;:!?\u00a1\u00bf\u2026]")
+_NUMBER = re.compile(r"(?:\bn\.?\s?[\u00ba\u00b0]\.?|\bn\.o\.?|\u2116|\bno\.)\s*(?=\d)", re.I)
+_SIGN_BEFORE = re.compile(r"(?:\bus\s)?([$\u20ac\u00a3\u00a5#])\s(?=\d)")
+_SIGN_AFTER = re.compile(r"(?<=\d)\s(?=[%\u2030\u00b0]|[$\u20ac\u00a3\u00a5](?!\s?\d))")
+_TIMES = re.compile(r"(?<=\d)\s?[x\u00d7]\s?(?=\d)")
+_NEXT = re.compile(r"(\S+)\s(mil|millon|millones|am|pm)\b")
+_RANGE = re.compile(
+    rf"(?<![^\s(\u00a1\u00bf\u00ab\"])({_AMOUNT})\s[-\u2014]\s(?={_AMOUNT}(?![^\s.,;:!?)\u00bb\"]))"
+)
+_PHONE = re.compile(
+    r"(?<![\w$\u20ac\u00a3\u00a5.,:/+-])\+?\(?\d+(?:(?:\)[\s-]?|\s\(|[\s.-])\d+)*"
+    r"(?![\w%$\u20ac\u00a3\u00a5]|\s?[%$\u20ac\u00a3\u00a5](?!\s?\d)|[,:/+-]\S|\.\d)"
+)
+_OPENING, _CLOSING = (
+    "([{\u00a1\u00bf\"'\u00ab\u201c\u2018\u2014*_",
+    ")]}.,;:!?\"'\u00bb\u201d\u2019\u2014*_-",
+)
+#: what stands for an emoji
+_PICTURE = "\x01"
+#: Where a «no» before it stops counting («No olvides: una linterna» does say «una linterna»), and
+#: any mark after a «no».
+_END = re.compile(rf"[.!?:\n{_PICTURE}]|\s[-\u2014]\s")
+_MARK = re.compile(r"[.,;:!?]")
 _NOT = frozenset("no ni nunca jamas tampoco".split())
 
 
+@dataclass(frozen=True)
+class _Word:
+    text: str
+    #: what goes between the word before and this one
+    before: str
+
+    @property
+    def is_figure(self) -> bool:
+        return any(c.isdigit() for c in self.text)
+
+
+def _picture(char: str) -> str:
+    if char in "\ufe0f\u200d\u20e3":
+        return ""
+    is_one = ord(char) >= 0x2190 and unicodedata.category(char) in ("So", "Sk")
+    return f" {_PICTURE} " if is_one else char
+
+
+def _phone(found: re.Match[str]) -> str:
+    raw = found.group()
+    digits = "".join(c for c in raw if c.isdigit())
+    if len(digits) < 7 or re.fullmatch(r"\d{1,3}(?:\.\d{3})+|\d+\.\d+", raw):
+        return raw
+    return ("+" if raw.startswith("+") else "") + digits
+
+
+def _joined(found: re.Match[str]) -> str:
+    before, after = found.groups()
+    is_figure = any(c.isdigit() for c in before) and before[-1] not in _CLOSING
+    return f"{before}{after}" if is_figure else found.group()
+
+
+def _ranged(found: re.Match[str]) -> str:
+    """«8:00 - 17:00» as «8:00-17:00»; what follows a whole phone is another thing."""
+    return found.group() if sum(c.isdigit() for c in found[1]) > 6 else f"{found[1]}-"
+
+
 def _plain(text: str) -> str:
-    return normalise(text.replace("|", " "))
+    """The text with each figure in one run, however it was written, and its lines apart."""
+    text = _NUMBER.sub("n\u00b0", _HALF_DAY.sub(r"\1m", "".join(map(_picture, text))))
+    text = "\n".join(map(normalise, re.split(r"[|\r\n]+", text))).strip()
+    text = _PHONE.sub(_phone, re.sub(r"[\u2010\u2011\u2013\u2212]", "-", text))
+    text = _SIGN_BEFORE.sub(lambda m: m.group().replace(" ", "").replace("\n", ""), text)
+    text = _TIMES.sub("x", _SIGN_AFTER.sub("", re.sub(r"\bus\s(?=\$\d)", "us", text)))
+    return _PHONE.sub(_phone, _RANGE.sub(_ranged, _NEXT.sub(_joined, text)))
 
 
-def _word(found: re.Match[str]) -> str:
-    return found.group().replace(" ", "").replace("\u00d7", "x")
+def _read(text: str) -> list[_Word]:
+    plain, out, last = _plain(text), [], 0
+    for run in re.finditer(r"\S+", plain):
+        if any(c.isdigit() for c in run.group()):
+            begin = run.start() + len(run.group()) - len(run.group().lstrip(_OPENING))
+            end = run.start() + len(run.group().rstrip(_CLOSING))
+            # «22.000 $» is «$22.000»
+            figure = re.sub(rf"^(\d[\d.,]*)({_MONEY})$", r"\2\1", plain[begin:end])
+            found = [(begin, end, figure)]
+        else:
+            words = re.finditer(r"[^\W\d_]+", run.group())
+            found = [(run.start() + w.start(), run.start() + w.end(), w.group()) for w in words]
+        for begin, end, word in found:
+            out.append(_Word(word, plain[last:begin]))
+            last = end
+    return out
 
 
 def _words(text: str) -> list[str]:
-    return [_word(found) for found in _WORD.finditer(_plain(text))]
+    return [word.text for word in _read(text)]
 
 
 def _runs(words: Sequence[str], size: int) -> set[tuple[str, ...]]:
@@ -170,61 +247,42 @@ def is_whole(sentence: str, texts: Sequence[str]) -> bool:
     """Whether a text has the sentence, word for word: with its figures and their signs as they are
     («50%» is not «$50», nor «10» «10:30»), save a currency sign that the text adds to an amount
     without one, and with no «no» more or less («No abrimos hoy» does not say «Abrimos hoy»)."""
-    said = _plain(sentence)
-    return any(_affirms(_plain(text), said) for text in texts)
+    said = _read(sentence)
+    return any(_affirms(_read(text), said) for text in texts)
 
 
-def _affirms(text: str, sentence: str) -> bool:
-    there, said = list(_WORD.finditer(text)), list(_WORD.finditer(sentence))
+def _affirms(there: Sequence[_Word], said: Sequence[_Word]) -> bool:
     for at in range(len(there) - len(said) + 1):
         run = there[at : at + len(said)]
-        if not all(
-            _is_same(_word(one), _word(other)) for one, other in zip(run, said, strict=True)
-        ):
+        if not all(_is_same(one.text, other.text) for one, other in zip(run, said, strict=True)):
             continue
-        if not run:
-            return True
-        begin, end = run[0].start(), run[-1].end()
-        # «10» is not in «10k», nor «19» in «covid-19»
-        if _is_figure(run[0]) and re.search(r"[^\W\d_]-?$", text[:begin]):
-            continue
-        if _is_figure(run[-1]) and re.match(r"[^\W\d_]", text[end:]):
-            continue
-        clause = [0, *(i for i in range(1, at + 1) if _parted(text, there, i - 1))][-1]
-        before = [i for i in range(clause, at) if _denies(there, i)]
-        if before or (at and _word(there[at - 1]) == "sin" and clause < at):
-            continue
-        # «No, abrimos hoy» is not «No abrimos hoy»
-        turned = (
-            _denies(said, i) and _parted(text, run, i) != _parted(sentence, said, i)
-            for i in range(len(said) - 1)
-        )
-        if not any(turned):
+        if not run or not (_is_denied(there, at) or _is_turned(run, said)):
             return True
     return False
 
 
 def _is_same(printed: str, said: str) -> bool:
-    if printed == said:
-        return True
-    amount = re.fullmatch(rf"{_MONEY}(\d[\d.,]*)", printed)
-    return bool(amount) and amount[1] == said
+    amount = re.fullmatch(rf"{_MONEY}(\d[\d.,]*(?:mil|millon|millones)?)", printed)
+    return printed == said or bool(amount) and amount[1] == said
 
 
-def _is_figure(word: re.Match[str]) -> bool:
-    return any(c.isdigit() for c in word.group())
+def _is_denied(there: Sequence[_Word], at: int) -> bool:
+    """Whether a «no» that goes before a word reaches it."""
+    for i in range(at, 0, -1):
+        if _END.search(there[i].before):
+            return False
+        if there[i - 1].text in _NOT or i == at and there[i - 1].text == "sin":
+            return True
+    return False
 
 
-def _parted(text: str, words: Sequence[re.Match[str]], index: int) -> bool:
-    """Whether a stop goes between a word and the next one."""
-    return bool(_STOP.search(text[words[index].end() : words[index + 1].start()]))
-
-
-def _denies(words: Sequence[re.Match[str]], index: int) -> bool:
-    """A «no», and not the one of «N\u00ba 5»."""
-    if _word(words[index]) not in _NOT:
-        return False
-    return index + 1 == len(words) or not _is_figure(words[index + 1])
+def _is_turned(run: Sequence[_Word], said: Sequence[_Word]) -> bool:
+    """«No, abrimos hoy» is not «No abrimos hoy»."""
+    pairs = zip(said, said[1:], run[1:], strict=False)
+    return any(
+        no.text in _NOT and bool(_MARK.search(one.before)) != bool(_MARK.search(other.before))
+        for no, one, other in pairs
+    )
 
 
 def lost_in_silence(
