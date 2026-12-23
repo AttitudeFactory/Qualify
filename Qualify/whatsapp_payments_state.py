@@ -818,6 +818,22 @@ class WhatsAppPaymentsState(rx.State):
         self.step = STEPS
         return settle_step("drawer")
 
+    def _refusal_before_saving(self) -> int:
+        """The step «Guardar» goes back or stays on with its problem said, 0 with none."""
+        for step in (1, 2):
+            problem = self._step_problem(step)
+            if problem:
+                self.f_error, self.step = problem, step
+                return step
+        if self.f_active and not can_offer(
+            pay_on_delivery=self.f_on_delivery,
+            instructions=self.f_instructions,
+            has_qr=self.has_qr_now,
+        ):
+            self.f_error = INCOMPLETE
+            return STEPS
+        return 0
+
     @rx.event(background=True)
     async def save_flow(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Guardar». ONE save of the fields and the QR (`save_payment_method`), then
@@ -827,40 +843,24 @@ class WhatsAppPaymentsState(rx.State):
         async with self:
             if self.saving or not self.flow_open:
                 return
-            refused_name = False
-            for step in (1, 2):
-                problem = self._step_problem(step)
-                if not problem:
-                    continue
-                self.f_error = problem
-                self.step = step
-                if step != 1:
-                    return
-                refused_name = True
-                break
-        if refused_name:
-            yield rx.call_script(_SHOW_NAME_JS)
+            refused_step = self._refusal_before_saving()
+            if not refused_step:  # checked and taken in one lock: two «Guardar» save one
+                self.saving = True
+                self.f_error = ""
+                form = {
+                    "name": " ".join(self.f_name.split()),
+                    "currency": self.f_currency,
+                    "instructions": self.f_instructions.strip(),
+                    "pay_on_delivery": self.f_on_delivery,
+                }
+                editing = self.editing_id
+                active, was_active = self.f_active, self._f_was_active
+                qr_path, qr_type = self._f_qr_path, self._f_qr_type
+                drop_saved_qr = self.f_remove_qr and not qr_path
+        if refused_step:
+            if refused_step == 1:
+                yield rx.call_script(_SHOW_NAME_JS)
             return
-        async with self:
-            if self.f_active and not can_offer(
-                pay_on_delivery=self.f_on_delivery,
-                instructions=self.f_instructions,
-                has_qr=self.has_qr_now,
-            ):
-                self.f_error = INCOMPLETE
-                return
-            self.saving = True
-            self.f_error = ""
-            form = {
-                "name": " ".join(self.f_name.split()),
-                "currency": self.f_currency,
-                "instructions": self.f_instructions.strip(),
-                "pay_on_delivery": self.f_on_delivery,
-            }
-            editing = self.editing_id
-            active, was_active = self.f_active, self._f_was_active
-            qr_path, qr_type = self._f_qr_path, self._f_qr_type
-            drop_saved_qr = self.f_remove_qr and not qr_path
         ids = await self._ids_or_fail()
         if ids is None:
             async with self:
