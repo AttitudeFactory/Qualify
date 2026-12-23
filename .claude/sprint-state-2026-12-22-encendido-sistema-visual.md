@@ -710,3 +710,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **19:51 · PR 1098 FUSIONADO** (`acd7cfb6`, m-25398026), desplegando. Navegador a 320 px: pasan todos los casos (hoja `precio/hoja.png`). Detalle aparte: «Crear una nueva» se abre en «Guion para grabar» en un negocio nuevo, igual que el botón de Galería → m-25398049 (P2, no impide encender).
 - **TERCER RECORRIDO COMPLETO EN LOCAL en marcha** (`a9244efe25626b40e`, `acd7cfb6`, hoja `recorrido-3/`): nueve pasos + tres tipos de negocio, rondas, «Horario, menú y más», avisos y apagado con piezas ya hechas.
 - **Examen:** a petición del fundador, responde en el panel del navegador de Claude (página de solo palabras, abierta ~19:25 sin respuestas). Al decir «listo» se leen de la página y se guardan. No tocar esa pestaña mientras tanto.
+
+**19:57 · #1098 EN PRODUCCIÓN** (`acd7cfb6`, diez servicios sin errores ni reinicios, sitio 200, disco 53 %). m-25398026 a Done. **Para encender faltan solo:** examen aprobado y tercer recorrido sin fallas que lo impidan.
