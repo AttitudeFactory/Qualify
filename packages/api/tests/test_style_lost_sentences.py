@@ -986,3 +986,84 @@ def test_what_is_private_in_a_sentence_with_a_no_is_not_quoted(monkeypatch) -> N
     label = _by({"Que se lea": "app", "el prov": "privado"})
     [said] = _notes(_lost(monkeypatch, f"{order}, {note}", label))
     assert order in said and "proveedor" not in said
+
+
+# -- what the browser showed of these notices ------------------------------------------------------
+
+PER_PERSON = "No más de 2 por persona"
+OF_THE_PHOTO = (
+    "Que no salga gente en la foto",
+    "Que no salga gente en la imagen",
+    "Que no salga gente",
+    "Sin personas en la imagen",
+    "No pongas flores de fondo",
+)
+FOR_NOBODY = (("app", "app"), ("escena", "escena"), ("app", "escena"), ("app", "privado"))
+
+
+@pytest.mark.parametrize("order", OF_THE_PHOTO)
+@pytest.mark.parametrize("kinds", FOR_NOBODY)
+def test_an_instruction_about_the_photo_has_its_own_box(order: str, kinds: Any) -> None:
+    label = _by({PER_PERSON[:6]: "cliente", order[:6]: kinds})
+    request, result, _client = _written(f"{order}. {PER_PERSON}.", "Ven a vernos.", label)
+    missing = left_out(request, result.recipe, result.content, result.labels)
+    queue, ours = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: missing})])
+    assert queue == (
+        f"No pusimos en la imagen esto que escribiste: «{PER_PERSON}». Si es para tus clientes, "
+        "agrégalo con «Cambiar el texto de la imagen»."
+    )
+    assert ours.startswith(f"Tomamos esta frase como una indicación para nosotros: «{order}».")
+
+
+@pytest.mark.parametrize("order", OF_THE_PHOTO)
+@pytest.mark.parametrize("kinds", [("cliente", "app"), ("app", "cliente"), "cliente"])
+def test_a_limit_never_waits_behind_an_instruction(monkeypatch, order: str, kinds: Any) -> None:
+    label = _by({PER_PERSON[:6]: "cliente", order[:6]: kinds})
+    topic = f"{order}. Hoy hay sopa. {PER_PERSON}."
+    request, result, _client = _written(topic, "Ven a vernos.", label)
+    missing = left_out(request, result.recipe, result.content, result.labels)
+    [styled] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: missing})])
+    [fallen] = _notes(_lost(monkeypatch, topic, label))
+    for note in (styled, fallen):
+        assert "3 frases" in note and f"La primera: «{PER_PERSON}»" in note
+    # once the others are added, the instruction is quoted: it is never silent
+    [last] = _notes(_lost(monkeypatch, topic, label), f"Hoy hay sopa. {PER_PERSON}.")
+    assert f"«{order}»" in last
+
+
+def test_a_limit_that_names_the_photo_keeps_its_place(monkeypatch) -> None:
+    limit = "No incluye los muebles de la foto"
+    [note] = _notes(_lost(monkeypatch, f"Ven a vernos. {limit}.", _all("cliente")))
+    assert f"La primera: «{limit}»" in note
+
+
+@pytest.mark.parametrize("kind", ["cliente", "advertencia", "consejo"])
+@pytest.mark.parametrize("order", ["Que se lea {}", "Que en la foto se lea: «{}»", "Que diga {}"])
+def test_an_order_taken_for_a_sentence_prints_only_its_words(order: str, kind: str) -> None:
+    said = "No apto para niños"
+    topic = order.format(said)
+    request, result, _client = _written(topic, f"{topic}.", _all(kind))
+    printed = " ".join(map(str, result.written.values()))
+    assert "se lea" not in printed and "diga" not in printed.casefold()
+    left = left_out(request, result.recipe, result.content, result.labels) if result.recipe else []
+    told = [one["text"] for one in left]
+    assert f"{said}." in printed or told == [said] or not result.recipe
+    if kind == "advertencia":
+        assert result.written["idea.text"] == f"{said}."
+
+
+@pytest.mark.parametrize(
+    "topic", ["Que se lea bien el precio", "Que se lea en grande No apto para niños"]
+)
+def test_when_the_words_are_not_sure_nothing_is_printed(topic: str) -> None:
+    request, result, _client = _written(topic, f"{topic}.", _all("cliente"))
+    assert "se lea" not in str(result.written)
+    if result.recipe:
+        left = left_out(request, result.recipe, result.content, result.labels)
+        assert [one["text"] for one in left] == [topic]
+
+
+def test_what_the_owner_says_to_a_customer_is_not_an_order() -> None:
+    for said in ("Queremos que se lea más en casa", "Escribe tu nombre y participa"):
+        request, result, _client = _written(said, f"{said}.", _all("cliente"))
+        assert result.written["idea.text"] == f"{said}."

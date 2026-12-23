@@ -661,7 +661,12 @@ lo que sigue es *(nuestro)*.
   la cita, con el estilo o sin él; solo calla la que nombra la foto misma («Sin personas en la foto») y no pide
   palabras, y la que los dos modelos dan por privada. Esas frases van juntas en su propio recuadro, el último
   («Tomamos esta frase como una indicación para nosotros…»): nadie agrega «Que no salga gente», y en la fila de
-  una en una taparía las que siguen. Las palabras que un encargo pide escribir sí van en la fila. Al agregar la frase con «Cambiar el texto de la
+  una en una taparía las que siguen. Las palabras que un encargo pide escribir sí van en la fila. Una frase sobre la foto misma («Que no salga gente en la
+  foto») que ningún modelo da por algo para el cliente va también en ese último recuadro. Si algún modelo la dio por algo
+  para el cliente se queda en la fila, pero al final: un límite («No más de 2 por persona») nunca espera detrás de ella. «No
+  incluye los muebles de la foto» no está escrita como un encargo y conserva su lugar. **Si los modelos toman por una frase para el cliente un encargo de
+  escribir** («Que se lea No apto para niños»), se imprimen solo las palabras pedidas, y solo si se separan con
+  seguridad (entre comillas, tras dos puntos o con su mayúscula); si no, no se imprime nada y se cita. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
   modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una

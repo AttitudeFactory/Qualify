@@ -11,7 +11,7 @@ from typing import Any
 from qualify_creative.render.brand_still import TEMPLATE_ID
 
 from qualify_api.creative.image_pipeline.style_line_breaks import is_in_doubt, limits
-from qualify_api.creative.image_pipeline.style_units import is_told, says_more
+from qualify_api.creative.image_pipeline.style_units import asks_for_the_photo, is_told, says_more
 
 #: `image_assets.params`: why the piece came out without the brand's style. `code` is one of
 #: `style_run`'s closed list; `detail` is for the team, never shown.
@@ -289,7 +289,13 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
     typed = [entry for entry in typed if entry not in orders]
     lines = [entry for entry in typed if is_in_doubt(entry["text"])]
     typed = [entry for entry in typed if entry not in lines]
-    typed.sort(key=lambda entry: not (entry.get("mixed") or says_more(entry["text"])))
+    # what may be only about the photo goes after all that the customer should know
+    typed.sort(
+        key=lambda entry: (
+            not entry.get("mixed") and asks_for_the_photo(entry["text"]),
+            not (entry.get("mixed") or says_more(entry["text"])),
+        )
+    )
     lines.sort(key=lambda entry: bool(entry.get("order")))  # it is not for the image
     known = [entry for entry in warnings if entry["text"]]
     warned = _warnings_left_out(known, why=without[0] if without else "")
