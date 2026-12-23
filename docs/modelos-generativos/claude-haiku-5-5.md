@@ -276,8 +276,13 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 ## Uso en las propuestas de estilo de la marca (m-25042555) — dev 1: rechaza de más
 
 La misma revisión (`style_check`, `revision-estilo-v4`) lee el nombre, las etiquetas y la cinta de cada estilo que propone
-Claude Opus 5.5; el código busca la prueba en lo que el dueño guardó. Función de consumo `brand-style-check`, una llamada por candidata, sin
+Claude Opus 5.5; el código busca la prueba en lo que el dueño guardó. Función de consumo `brand-style-check`, una llamada por candidata (dos desde `encaje-frases-v1`), sin
 reintentos salvo servicio ocupado, tope US$0,01 cada una dentro de los US$0,50 de la ronda. Una candidata con una
 afirmación sin prueba, o que no se pudo revisar, no se muestra. Costo [H]: ~US$0,002 por ronda. Se mide con
 `just eval-estilo-propuestas`. **Dev 1 (2026-12-22):** leyó 6 candidatas por US$0,002 y rechazó las 6, por 21 de 42 textos: llama
 `producto` a lo que solo describe cómo se ve («Sol amarillo»). Aquí no está calibrada.
+
+**Segunda pregunta, `encaje-frases-v1` — medida en dev el 2026-12-23** ([ENCAJE-001](pruebas.md#encaje-001): caen 25 de 26 trampas y la otra la frena el código; se pierden 2 de 47 frases buenas; US$0,00032 por llamada). Cada candidata hace ahora dos llamadas: la de
+arriba y una que recibe lo que el negocio vende y objeta las frases que no van con él, las que hablan de salud y las promesas
+(`brand_style_fit`). Su objeción es final. Costo [H]: ~US$0,0004 por llamada, hasta ~US$0,0016 más por ronda, dentro del mismo
+tope de US$0,01 por candidata. La mide la prueba de casos no vistos.

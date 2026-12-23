@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from qualify_creative.layer_spec.text_rules import ContextSupport
 
-from qualify_api.creative.brand_style_texts import OwnerData, phrase_problems, tone_problems
+from qualify_api.creative.brand_style_texts import OwnerData, phrase_problems
 
 
 def _problems(text: str, *said: str) -> list[str]:
@@ -83,11 +83,3 @@ def test_an_invitation_or_a_feeling_passes(text: str) -> None:
 )
 def test_the_owners_own_words_may_be_repeated(text: str, said: str) -> None:
     assert _problems(text) and _problems(text, said) == []
-
-
-def test_every_word_drawn_is_read_and_named() -> None:
-    owner, support = OwnerData.of([], names=[], business=[]), ContextSupport.of([])
-    tone = {"tags": {"story": "Pura fruta"}, "ticker": ["Ven hoy", "Sin gluten"]}
-    found = tone_problems(tone, owner, support)
-    assert {p.split(": ")[1] for p in found} == {"tone.tags.story", "tone.ticker.1"}
-    assert tone_problems({"tags": {}, "ticker": None}, owner, support) == []

@@ -873,9 +873,10 @@ def _either(box: list) -> dict[str, list]:
 
 
 def _idea(title: int, text: int, gap: int) -> list[dict]:
+    """An idea has no tag, nor has a story led by a photo: only a piece that shows a product by its
+    name does. «Tu almuerzo para llevar» over «Un consejo para tu casa» misleads (m-25042555)."""
     return [
-        _i("tag", slot="idea.kicker", size=36),
-        _i("headline", slot="idea.title", size=title, space_before=16),
+        _i("headline", slot="idea.title", size=title),
         _i("body", slot="idea.text", size=text, space_before=gap),
     ]
 
@@ -884,6 +885,13 @@ _NOTE = _i("note", slot="idea.note", size=32, max_chars=30)
 
 #: Focal point of a photo taller than its frame: heads and tall products are near its top.
 _KEEP_TOP = [0.5, 0.2]
+
+#: Just under the size from which a second line is drawn as an outline: over a tip it reads less.
+_STORY_TITLE = OUTLINE_MIN_PX - 2
+
+#: The owner's tip, whole: up to 120 characters. A story has no price, so ``no_price_box`` is the
+#: box of a stack with a tip: without one, the story is laid out as if there was no place for it.
+_TIP = _i("body", slot="story.text", size=40, space_before=16)
 
 _V3_CHOSEN: list[dict] = [
     _variant(
@@ -903,6 +911,7 @@ _V3_CHOSEN: list[dict] = [
                 (0.21, 0.17, 0.58, 0.43),
                 2,
                 slot="product",
+                fill=True,
                 alone_box=[0.1, 0.165, 0.8, 0.62],
                 **_either([0.14, 0.165, 0.72, 0.535]),
             ),
@@ -926,7 +935,7 @@ _V3_CHOSEN: list[dict] = [
                 **_either([0.1, 0.715, 0.8, 0.27]),
                 items=[
                     _i("headline", slot="product.title", size=96),
-                    _i("body", slot="product.description", size=38, space_before=18),
+                    _i("body", slot="product.description", size=40, space_before=18),
                     _i(
                         "price",
                         slot="product.price",
@@ -949,6 +958,7 @@ _V3_CHOSEN: list[dict] = [
                 1,
                 colors=["accent"],
                 alone_box=[-0.1, 0.24, 1.2, 0.74],
+                wide_photo_box=[-0.1, 0.45, 1.2, 0.6],
                 **_either([0.36, 0.27, 0.74, 0.7]),
             ),
             _b(
@@ -957,6 +967,7 @@ _V3_CHOSEN: list[dict] = [
                 3,
                 slot="product",
                 alone_box=[0.06, 0.325, 0.88, 0.555],
+                wide_photo_box=[0.06, 0.575, 0.88, 0.31],  # beside its texts it came out small
                 **_either([0.445, 0.335, 0.53, 0.53]),
             ),
             _logo((0.81, 0.035, 0.13, 0.104), [0.06, 0.022, 0.5, 0.045], [0.81, 0.035, 0.13, 0.2]),
@@ -965,12 +976,14 @@ _V3_CHOSEN: list[dict] = [
                 (0.79, 0.742, 0.19, 0.152),
                 10,
                 alone_box=[0.79, 0.735, 0.19, 0.152],
+                wide_photo_box=[0.79, 0.735, 0.19, 0.152],
                 **_either([0.1, 0.735, 0.19, 0.152]),
             ),
             _b(
                 "text_stack",
                 (0.06, 0.335, 0.38, 0.48),
                 6,
+                wide_photo_box=[0.06, 0.325, 0.88, 0.225],
                 **_either([0.06, 0.335, 0.375, 0.38]),
                 align="left",
                 valign="center",
@@ -987,7 +1000,13 @@ _V3_CHOSEN: list[dict] = [
                     ),
                 ],
             ),
-            _b("sparkle", (0.33, 0.835, 0.05, 0.04), 4, alone_box=[0.06, 0.33, 0.07, 0.056]),
+            _b(
+                "sparkle",
+                (0.33, 0.835, 0.05, 0.04),
+                4,
+                alone_box=[0.06, 0.33, 0.07, 0.056],
+                wide_photo_box=[0.89, 0.5, 0.05, 0.04],
+            ),
             _b("ticker", (0, 0.905, 1, 0.062), 8, slot="ticker"),
         ],
     ),
@@ -1007,8 +1026,9 @@ _V3_CHOSEN: list[dict] = [
                 (0.19, 0.292, 0.58, 0.362),
                 2,
                 slot="product",
+                fill=True,
                 alone_box=[0.08, 0.3, 0.84, 0.6],
-                no_price_box=[0.14, 0.29, 0.72, 0.535],
+                no_price_box=[0.14, 0.29, 0.72, 0.512],
                 no_text_box=[0.14, 0.2885, 0.72, 0.5125],
             ),
             _seal(
@@ -1036,13 +1056,13 @@ _V3_CHOSEN: list[dict] = [
                 "text_stack",
                 (0.08, 0.685, 0.84, 0.232),
                 6,
-                no_price_box=[0.05, 0.833, 0.9, 0.09],
+                no_price_box=[0.05, 0.814, 0.9, 0.103],
                 # a flag or a ticket tilts past this box, and the ribbon starts at 0.925
                 no_text_box=[0.08, 0.8015, 0.84, 0.1155],
                 align="center",
                 valign="center",
                 items=[
-                    _i("body", slot="product.description", size=35, max_chars=80),
+                    _i("body", slot="product.description", size=40, max_chars=80),
                     _price(72, 14, with_ref=56, grow_to=124),
                 ],
             ),
@@ -1073,13 +1093,14 @@ _V3_CHOSEN: list[dict] = [
             _logo((0.07, 0.146, 0.17, 0.096), [0.07, 0.15, 0.5, 0.055], [0.07, 0.146, 0.14, 0.105]),
             _b(
                 "text_stack",
-                (0.07, 0.25, 0.86, 0.235),
+                (0.07, 0.25, 0.86, 0.23),
                 6,
                 align="left",
                 valign="center",
+                no_price_box=[0.07, 0.25, 0.86, 0.228],  # the ribbon starts at 0.505
                 items=[
-                    _i("tag", slot="story.kicker", size=36),
-                    _i("headline", slot="story.title", size=112, space_before=12),
+                    _i("headline", slot="story.title", size=_STORY_TITLE),
+                    _TIP,
                     _i(
                         "flag",
                         slot="story.hours",
@@ -1108,9 +1129,10 @@ _V3_CHOSEN: list[dict] = [
                 6,
                 align="center",
                 valign="center",
+                no_price_box=[0.08, 0.252, 0.84, 0.24],
                 items=[
-                    _i("tag", slot="story.kicker", size=36),
-                    _i("headline", slot="story.title", size=116, space_before=12),
+                    _i("headline", slot="story.title", size=_STORY_TITLE),
+                    _TIP,
                     _i(
                         "flag",
                         slot="story.hours",
@@ -1135,9 +1157,10 @@ _V3_CHOSEN: list[dict] = [
                 6,
                 align="center",
                 valign="center",
+                no_price_box=[0.08, 0.24, 0.84, 0.246],
                 items=[
-                    _i("tag", slot="story.kicker", size=36),
-                    _i("headline", slot="story.title", size=112, space_before=12),
+                    _i("headline", slot="story.title", size=_STORY_TITLE),
+                    _TIP,
                     _i(
                         "flag",
                         slot="story.hours",
@@ -1196,10 +1219,10 @@ _V3_COMPANIONS: list[dict] = [
                 no_price_box=[0.06, 0.34, 0.375, 0.34],
                 align="left",
                 valign="center",
-                items=[_i("body", slot="product.description", size=38)],
+                items=[_i("body", slot="product.description", size=40)],
             ),
             _seal(
-                (0.1, 0.54, 0.19, 0.19),
+                (0.1, 0.536, 0.19, 0.19),
                 -8,
                 alone_box=[0.05, 0.69, 0.19, 0.19],
                 **_either([0.1, 0.7, 0.19, 0.19]),
@@ -1223,14 +1246,15 @@ _V3_COMPANIONS: list[dict] = [
             _logo((0.43, 0.025, 0.14, 0.14), [0.25, 0.05, 0.5, 0.062], [0.43, 0.012, 0.14, 0.16]),
             _b(
                 "product",
-                (0.2, 0.18, 0.6, 0.395),
+                (0.2, 0.18, 0.6, 0.385),
                 2,
                 slot="product",
+                fill=True,
                 alone_box=[0.1, 0.182, 0.8, 0.62],
                 **_either([0.14, 0.182, 0.72, 0.525]),
             ),
             _seal(
-                (0.74, 0.378, 0.19, 0.19),
+                (0.74, 0.368, 0.19, 0.19),
                 -8,
                 alone_box=[0.77, 0.6, 0.19, 0.19],
                 **_either([0.77, 0.51, 0.19, 0.19]),
@@ -1251,7 +1275,7 @@ _V3_COMPANIONS: list[dict] = [
             ),
             _b(
                 "text_stack",
-                (0.08, 0.584, 0.84, 0.401),
+                (0.08, 0.574, 0.84, 0.411),
                 6,
                 alone_box=[0.08, 0.82, 0.84, 0.165],
                 **_either([0.08, 0.72, 0.84, 0.265]),
@@ -1259,7 +1283,7 @@ _V3_COMPANIONS: list[dict] = [
                 valign="center",
                 items=[
                     _i("headline", slot="product.title", size=80),
-                    _i("body", slot="product.description", size=36, max_chars=80, space_before=20),
+                    _i("body", slot="product.description", size=40, max_chars=80, space_before=20),
                     _price(68, 16),
                 ],
             ),
@@ -1281,8 +1305,9 @@ _V3_COMPANIONS: list[dict] = [
                 (0.205, 0.325, 0.53, 0.35),
                 2,
                 slot="product",
+                fill=True,
                 alone_box=[0.08, 0.33, 0.84, 0.63],
-                no_price_box=[0.14, 0.33, 0.72, 0.53],
+                no_price_box=[0.14, 0.33, 0.72, 0.51],
                 no_text_box=[0.14, 0.33, 0.72, 0.5],
             ),
             _seal(
@@ -1309,12 +1334,12 @@ _V3_COMPANIONS: list[dict] = [
                 "text_stack",
                 (0.08, 0.698, 0.84, 0.285),
                 6,
-                no_price_box=[0.05, 0.871, 0.9, 0.114],
+                no_price_box=[0.05, 0.858, 0.9, 0.127],
                 no_text_box=[0.08, 0.838, 0.84, 0.147],
                 align="center",
                 valign="center",
                 items=[
-                    _i("body", slot="product.description", size=35, max_chars=72),
+                    _i("body", slot="product.description", size=40, max_chars=72),
                     _price(68, 14, with_ref=52, grow_to=116),
                 ],
             ),
@@ -1336,6 +1361,7 @@ _V3_COMPANIONS: list[dict] = [
                 (0.17, 0.54, 0.88, 0.365),
                 3,
                 slot="product",
+                fill=True,
                 alone_box=[0.06, 0.345, 0.88, 0.56],
             ),
             _logo((0.78, 0.15, 0.15, 0.084), [0.07, 0.15, 0.5, 0.045], [0.79, 0.15, 0.14, 0.105]),
@@ -1346,8 +1372,9 @@ _V3_COMPANIONS: list[dict] = [
                 6,
                 align="left",
                 valign="center",
+                rise=True,
                 items=[
-                    _i("body", slot="product.description", size=38, max_chars=72),
+                    _i("body", slot="product.description", size=40, max_chars=72),
                     _price(80, 18, with_ref=54, grow_to=124),
                 ],
             ),
@@ -1368,11 +1395,11 @@ _V3_COMPANIONS: list[dict] = [
                 valign="center",
                 items=[
                     _i("headline", slot="product.title", size=92),
-                    _i("body", slot="product.description", size=38, max_chars=80, space_before=22),
+                    _i("body", slot="product.description", size=40, max_chars=80, space_before=22),
                     _price(76, 20),
                 ],
             ),
-            _b("product", (0.08, 0.515, 0.84, 0.39), 2, slot="product"),
+            _b("product", (0.08, 0.515, 0.84, 0.39), 2, slot="product", fill=True),
             _seal((0.78, 0.505, 0.19, 0.107), -8),
             _b("sparkle", (0.05, 0.5, 0.07, 0.04), 4),
             _b("sparkle", (0.87, 0.9, 0.07, 0.04), 4),
@@ -1395,8 +1422,9 @@ _V3_COMPANIONS: list[dict] = [
                 6,
                 align="center",
                 valign="center",
+                rise=True,
                 items=[
-                    _i("body", slot="product.description", size=35, max_chars=72),
+                    _i("body", slot="product.description", size=40, max_chars=72),
                     _price(76, 16, with_ref=50, grow_to=124),
                 ],
             ),
@@ -1405,6 +1433,7 @@ _V3_COMPANIONS: list[dict] = [
                 (0.08, 0.543, 0.84, 0.362),
                 2,
                 slot="product",
+                fill=True,
                 alone_box=[0.08, 0.345, 0.84, 0.56],
             ),
             _seal((0.78, 0.529, 0.19, 0.107), 12, alone_box=[0.78, 0.66, 0.19, 0.107]),
@@ -1676,7 +1705,7 @@ _V3_COMPANIONS: list[dict] = [
                 6,
                 align="left",
                 valign="center",
-                items=_idea(92, 38, 18),
+                items=_idea(92, 40, 18),
             ),
         ],
     ),
@@ -1706,7 +1735,7 @@ _V3_COMPANIONS: list[dict] = [
                 6,
                 align="center",
                 valign="center",
-                items=_idea(94, 38, 20),
+                items=_idea(94, 40, 20),
             ),
         ],
     ),
@@ -1732,7 +1761,7 @@ _V3_COMPANIONS: list[dict] = [
                 6,
                 align="center",
                 valign="center",
-                items=_idea(90, 38, 20),
+                items=_idea(90, 40, 20),
             ),
         ],
     ),
@@ -1777,6 +1806,14 @@ _LIBRARIES: dict[int, dict] = {
             "title_lines": 4,
             "min_title_px": 44,
             "clean_title_shadow": True,
+            "min_body_px": 38,
+            "min_code_px": 34,
+            "digit_air": 0.03,
+            "clean_ground": True,
+            "quiet_dots": True,
+            "logo_ink": True,
+            "clean_price": True,
+            "clean_frame": True,
         },
         "variants": _V3,
         "companions": _V3_COMPANIONS,

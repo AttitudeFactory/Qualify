@@ -149,8 +149,6 @@ MAX_LIST_ITEMS = 12
 #: paid round (m-25382506). None may ask for something the data may lack without saying what to
 #: write then: the writer would make it up.
 SLOT_ABOUT = {
-    "idea.kicker": "de qué trata, en una a tres palabras («Consejo», «En tu casa»); ni el título "
-    "ni una parte de él",
     "idea.title": "la idea completa en una frase. No anuncies una lista, una cantidad, un secreto "
     "ni una respuesta que el texto no da: titula con el asunto",
     "idea.text": "lo que el título no dice: la razón, el cómo o un ejemplo, solo si está en los "

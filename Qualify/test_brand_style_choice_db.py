@@ -218,7 +218,7 @@ def test_a_catalogue_photo_without_a_cutout_waits_for_the_owner_and_goes_whole(
     done = stand.work(asked)
     assert len(done.accepted) == 4
     drawn = [r.content for r in stand.render.requests]
-    slots = [c.get("product") or c["story"] for c in drawn]
+    slots = [c["product"] for c in drawn if "product" in c]  # the other story has only a photo
     assert len(slots) == 12 and {s["photo"] for s in slots} == {f"asset://{yes.media_id}"}
     assert not any(s.get("cutout") for s in slots)
 

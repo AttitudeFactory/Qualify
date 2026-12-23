@@ -43,7 +43,7 @@ from qualify_creative.brand_system.ported_v0 import (
 from qualify_creative.text_colors import contrast
 
 #: Stored with every style version that passed.
-VALIDATOR_VERSION = "brand-style-3"
+VALIDATOR_VERSION = "brand-style-4"
 SMALL_TEXT_CONTRAST = 4.5
 #: Headlines, price and banners: large display type.
 TITLE_CONTRAST = 3.0
@@ -147,8 +147,6 @@ def _recipe_problems(proposal: ProposalV1, library: Library) -> list[str]:
                 f"recipe: {piece}: {variant_id} is a {variant.piece} {variant.format}, "
                 f"needs {kind} {fmt}"
             )
-        elif "{{tag}}" in _strings(variant.recipe) and piece not in proposal.tone.tags:
-            problems.append(f"copy: tone.tags.{piece} is missing and {variant_id} draws a tag")
     return problems
 
 
@@ -189,12 +187,15 @@ def _copy_problems(proposal: ProposalV1, brand: BrandContext) -> list[str]:
     """The tags and ticker phrases: the only words of a proposal that are drawn on a piece."""
     drawn = [(f"tone.tags.{k}", v) for k, v in proposal.tone.tags.items()]
     drawn += [(f"tone.ticker.{i}", v) for i, v in enumerate(proposal.tone.ticker)]
-    problems = []
-    for where, text in drawn:
-        if _MONEY.search(_plain(text)) or _AI_FIGURE.search(_plain(text)):
-            problems.append(f"price: {where} writes a figure; facts only come through a slot")
-        problems += _fact_problems(where, text, brand)
-    return problems
+    return [problem for where, text in drawn for problem in phrase_facts(where, text, brand)]
+
+
+def phrase_facts(where: str, text: str, brand: BrandContext) -> list[str]:
+    """Why a tag or a ticker phrase cannot be drawn: it writes a figure or a fact of the brand."""
+    plain, problems = _plain(text), []
+    if _MONEY.search(plain) or _AI_FIGURE.search(plain):
+        problems.append(f"price: {where} writes a figure; facts only come through a slot")
+    return problems + _fact_problems(where, text, brand)
 
 
 def _literal_texts(system: BrandVisualSystem) -> Iterator[tuple[str, str]]:

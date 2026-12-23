@@ -84,7 +84,8 @@ def test_slow_send_does_not_delay_recovery_load_or_monitor_and_no_submissions_ac
 
     monkeypatch.setattr(cli, "_load_dotenv", lambda: None)
     monkeypatch.setattr(cli, "BackgroundChore", TrackedChore)
-    monkeypatch.setattr(cli, "production_executors", lambda: {})
+    signals: list[threading.Event] = []
+    monkeypatch.setattr(cli, "production_executors", lambda stop: signals.append(stop) or {})
     monkeypatch.setattr(
         "qualify_api.creative.composition.production_content_service", lambda: object()
     )
@@ -105,6 +106,8 @@ def test_slow_send_does_not_delay_recovery_load_or_monitor_and_no_submissions_ac
     )
 
     def loop(worker, **kwargs):
+        # m-25042555: the executors hear the same shutdown as the worker
+        calls.append("same stop" if signals == [worker.stop] else "another stop")
         for _ in range(5):
             kwargs["sidecar"]()
         worker.stop.set()
@@ -127,7 +130,7 @@ def test_slow_send_does_not_delay_recovery_load_or_monitor_and_no_submissions_ac
         assert entered.wait(1)
         assert done.wait(1), "maintenance waited for the blocked mail batch"
         assert not release.is_set()
-        assert calls == ["recover", "load", "monitor"] * 6
+        assert calls == ["same stop", *["recover", "load", "monitor"] * 6]
         assert mail_calls == [True]
     finally:
         release.set()

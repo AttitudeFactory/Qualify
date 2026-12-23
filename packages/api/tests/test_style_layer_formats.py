@@ -141,7 +141,8 @@ def test_each_slot_of_an_idea_asks_for_something_else() -> None:
             assert all(s.maximum >= 24 or s.kind is SlotKind.HEADLINE for s in written)
             assert slots.about == RECIPE_ABOUT[name]
     assert {p for p in SLOT_ABOUT if p.startswith("idea.")} == {
-        f"idea.{n}" for n in ("kicker", "title", "text", "note")
+        f"idea.{n}"
+        for n in ("title", "text", "note")  # no tag: it names no product
     }
 
 

@@ -343,7 +343,7 @@ def one_notice(
 SAMPLES: Final[Mapping[str, str]] = {
     "hero": "product_hero",
     "alt": "product_alt",
-    "story": "story",
+    "story": "product_story",
 }
 
 
