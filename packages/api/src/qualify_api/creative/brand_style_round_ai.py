@@ -14,7 +14,8 @@ One job, three steps of the runner:
   that passes is stored as an `ai_proposal` version, never activated; the rest is written down
   with its reasons. A candidate whose words could not be checked is not shown;
 - `finish` — at least one candidate stored: `ready`, with as many as there are. None: `failed`.
-  A second call is never made to complete a round.
+  A second call is never made to complete a round. Whoever settles it `ready` sends the owner
+  the email of `brand_style_mail` (m-25389269).
 
 **Never paid twice.** `vendor_request_started_at` is written BEFORE the call. A later claim that
 finds it goes on from the stored answer and the candidates already settled; with no answer
@@ -96,6 +97,7 @@ from qualify_api.claude_tools import (
 )
 from qualify_api.creative import brand_style
 from qualify_api.creative import brand_style_rounds as rounds
+from qualify_api.creative.brand_style_mail import send_ready_mail
 from qualify_api.creative.brand_style_rounds import (
     AcceptedStyle,
     DiscardedStyle,
@@ -650,6 +652,7 @@ class BrandStyleRoundExecutor:
         library_version: int = LIBRARY_VERSION,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], None] | None = None,
+        notify: Callable[[StyleRound], object] = lambda _one: None,
     ) -> None:
         import time  # noqa: PLC0415
 
@@ -668,6 +671,7 @@ class BrandStyleRoundExecutor:
         self._library_version = library_version
         self._clock = clock
         self._sleep = sleep or time.sleep
+        self._notify = notify
 
     # -- the call ------------------------------------------------------------------------
 
@@ -954,7 +958,9 @@ class BrandStyleRoundExecutor:
                 self._repo.note_discarded(one.tenant_id, one.id, DiscardedStyle(n, (why,)))
         status = rounds.READY if one.accepted else rounds.FAILED
         reason = None if one.accepted else rounds.NONE_VALID
-        self._repo.settle(one.tenant_id, one.id, status=status, reason=reason, at=self._clock())
+        settled = self._repo.settle(
+            one.tenant_id, one.id, status=status, reason=reason, at=self._clock()
+        )
         logger.info(
             "brand_style_round_ai.settled tenant=%s round=%s status=%s valid=%d of=%d cost=%s",
             one.tenant_id,
@@ -964,6 +970,9 @@ class BrandStyleRoundExecutor:
             one.requested_n,
             one.cost_usd,
         )
+        # only the one that made it `ready`: a repeated job or a second worker sends nothing
+        if settled and status == rounds.READY:
+            self._notify(one)
 
     # -- helpers ---------------------------------------------------------------------------
 
@@ -1353,4 +1362,5 @@ def production_round_executor() -> BrandStyleRoundExecutor:
         check_client=_check_claude,
         draw=render_drawer(render_url),
         render_ready=_render_ready(render_url),
+        notify=send_ready_mail,
     )

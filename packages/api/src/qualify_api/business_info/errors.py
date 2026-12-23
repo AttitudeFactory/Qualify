@@ -53,3 +53,8 @@ class HoursOverlap(BusinessInfoError):
     other's day."""
 
     message = "Ese horario se cruza con otro del mismo día. Cambia uno de los dos."
+
+    def __init__(self, message: str | None = None, *, days: tuple[int, ...] = ()) -> None:
+        super().__init__(message)
+        #: The two weekdays of an overlap across midnight (1 = Monday), else empty.
+        self.days = days

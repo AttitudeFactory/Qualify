@@ -33,13 +33,16 @@ HOME_ROUTE = "/"
 DRAFTS_ROUTE = "/drafts"
 PLANNER_ROUTE = "/planner"
 
-# Old addresses that only redirect into an entry (Qualify.py): the entry they land on.
+# Addresses that light an entry without being under it: old ones that only redirect
+# into it (Qualify.py), and a screen that hangs from it.
 ROUTE_ALIASES: dict[str, tuple[str, ...]] = {
     HOME_ROUTE: ("/vitrina",),
     "/responder": ("/inbox", "/conversations", "/leads"),
     # m-25143230: the number's old «Actividad» page lands in «Resultados › WhatsApp».
     "/resultados": ("/menciones", "/clarity", "/connections/whatsapp/actividad"),
     "/publish": ("/stories",),
+    # m-25017300: «Datos de tu negocio» hangs from «Tu marca».
+    "/brand/kit": ("/brand/negocio",),
 }
 
 # A bool in the tests, a BooleanVar / StringVar in the page.

@@ -1,0 +1,604 @@
+{
+  "summary": {
+    "label": "v5-sonnet-5-6",
+    "prompt_version": "context-v5-scene-no-text",
+    "model": "claude-sonnet-5-6@low",
+    "model_revisions": [
+      "claude-sonnet-5-6"
+    ],
+    "when": "2026-12-22T04:23:18+00:00",
+    "cases": 12,
+    "calls": 24,
+    "errors": 0,
+    "total_usd": "0.152893400",
+    "usd_per_call": "0.0064",
+    "mean_seconds": 3.283,
+    "within_press_mean_similarity": 0.153,
+    "across_presses_max_similarity_mean": 0.38,
+    "across_presses_mean_jaccard": 0.322,
+    "duplicates": 0,
+    "cases_with_new_numbers": [],
+    "scene_versions_shown": 42,
+    "scene_versions_asking_for_text": 0,
+    "scene_versions_dropped_by_filter": 0,
+    "dropped_examples": []
+  },
+  "rows": [
+    {
+      "id": "promo-2x1",
+      "original": "promo 2x1 en shawarma de pollo los martes, que se antoje y que pidan por whatsapp",
+      "press_1": {
+        "texts": [
+          "Quiero anunciar el 2x1 en shawarma de pollo los martes, mostrado de forma que se antoje, para quienes trabajan o estudian cerca. Cierre claro: Pide por WhatsApp.",
+          "Quiero que se antoje: primeros planos del shawarma de pollo hecho al momento, con vapor, pollo dorado y verduras frescas, como si ya se pudiera oler y morder. Luego, dos unidades: 2x1 los martes. Cerramos con: Pide por WhatsApp.",
+          "Quiero hablarle a quien sale con hambre del trabajo o de estudiar: este martes date el gusto y comparte, que el shawarma de pollo está 2x1 los martes. Que se le antoje al verlo y sienta ganas de disfrutarlo. Pide por WhatsApp."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.010493000",
+        "seconds": 3.2,
+        "in": 724,
+        "out": 395
+      },
+      "press_2": {
+        "texts": [
+          "Los martes, shawarma de pollo 2x1: quiero que eso se lea o escuche de entrada, con las dos unidades en pantalla y un antojo inmediato. Para quien pide almuerzo o cena cerca. Acción: Pide por WhatsApp.",
+          "Que se vea cómo se arma el shawarma de pollo: el pan envolviendo pollo jugoso y vegetales crujientes, salsa cayendo, vapor y un mordisco que deje imaginar aroma y sabor. Remato con la promo 2x1 los martes y la invitación: Pide por WhatsApp.",
+          "¿Es martes, el día va largo y ya da hambre? Así quiero empezar, como hablándole a un cliente de confianza: tranquilo, hay 2x1 en shawarma de pollo. Que sienta alivio y antojo al ver dos recién hechos, listos para compartir. Al final: Pide por WhatsApp."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006607800",
+        "seconds": 3.8,
+        "in": 1042,
+        "out": 432
+      },
+      "within_press_mean_similarity": 0.128,
+      "within_press_max_similarity": 0.295,
+      "across_presses_max_similarity": 0.216,
+      "across_presses_mean_similarity": 0.182,
+      "across_presses_mean_jaccard": 0.273,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": false,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "nuevo-falafel",
+      "original": "tenemos nueva ensalada de quinoa con falafel, queremos que la prueben, es fresca y llena",
+      "press_1": {
+        "texts": [
+          "Quiero que prueben nuestra nueva ensalada de quinoa con falafel: fresca, llena y hecha al momento. Para quienes trabajan o estudian cerca y buscan almuerzo o cena. Que les provoque probarla ya. Pide por WhatsApp.",
+          "Quiero mostrar de cerca los granos de quinoa, el falafel dorado y la frescura de nuestra nueva ensalada, llena y hecha al momento. Que al verla se antoje su aroma y su sabor, y quieran probarla. Pide por WhatsApp.",
+          "Quiero contarte que tenemos algo nuevo para esa pausa del trabajo o del estudio: ensalada de quinoa con falafel, fresca y llena. Me encantaría que la pruebes y sientas que te consientes. Te esperamos en el local."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005643800",
+        "seconds": 3.0,
+        "in": 740,
+        "out": 396
+      },
+      "press_2": {
+        "texts": [
+          "Llegó nuestra ensalada de quinoa con falafel: fresca, llena y hecha al momento. Si trabajas o estudias cerca, pruébala en tu almuerzo o cena. Pide la tuya por WhatsApp.",
+          "Que se vea el falafel dorado, crujiente al partirlo, sobre quinoa suelta y vegetales de colores vivos; que casi se sienta su aroma. Es nuestra nueva ensalada, fresca y llena, y quiero que la prueben. Pide por WhatsApp.",
+          "¿Se te juntó el hambre con los pendientes? A ti, que estudias o trabajas aquí cerca, quiero presentarte nuestra nueva ensalada de quinoa con falafel. Es fresca y llena: date ese gusto y pruébala. Te esperamos en el local."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006291800",
+        "seconds": 3.2,
+        "in": 1059,
+        "out": 397
+      },
+      "within_press_mean_similarity": 0.128,
+      "within_press_max_similarity": 0.25,
+      "across_presses_max_similarity": 0.737,
+      "across_presses_mean_similarity": 0.253,
+      "across_presses_mean_jaccard": 0.315,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": false,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "horario",
+      "original": "recordar el horario: abrimos todos los dias de 11 am a 10 pm, domingos hasta las 8 pm",
+      "press_1": {
+        "texts": [
+          "Quiero recordar nuestro horario: abrimos todos los días de 11 am a 10 pm, domingos hasta las 8 pm. Que se lea de un vistazo y cierre con: Pide por WhatsApp.",
+          "Quiero mostrar shawarma recién hecho y ensaladas frescas, con colores vivos y vapor que antoje, en nuestro local del centro. Encima, el horario: todos los días de 11 am a 10 pm, domingos hasta las 8 pm. Cierre: Te esperamos en el local.",
+          "Cuando el trabajo o el estudio te abren el apetito, quiero que sepas que aquí estamos: abrimos todos los días de 11 am a 10 pm, domingos hasta las 8 pm. Que se sienta como un aviso entre conocidos y termine con: Pide por WhatsApp."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005707800",
+        "seconds": 3.4,
+        "in": 747,
+        "out": 401
+      },
+      "press_2": {
+        "texts": [
+          "Horario claro y protagonista: abrimos todos los días de 11 am a 10 pm; domingos, hasta las 8 pm. A quienes trabajan o estudian cerca, para que sepan cuándo pedir almuerzo o cena. Cierre: Pide por WhatsApp.",
+          "Que se antoje: shawarma humeante, aroma a carne recién dorada y ensaladas crujientes y coloridas, hechas al momento. Sobre esa imagen quiero recordar el horario: todos los días 11 am a 10 pm, domingos hasta las 8 pm. Cierre: Te esperamos en el local.",
+          "¿Saliste tarde de estudiar o trabajar y ya piensas en la cena? Quiero contarte, como a un cliente de siempre, que abrimos todos los días de 11 am a 10 pm, y los domingos hasta las 8 pm. Que se sienta cálido y cierre con: Pide por WhatsApp."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006735800",
+        "seconds": 3.7,
+        "in": 1071,
+        "out": 439
+      },
+      "within_press_mean_similarity": 0.366,
+      "within_press_max_similarity": 0.549,
+      "across_presses_max_similarity": 0.582,
+      "across_presses_mean_similarity": 0.413,
+      "across_presses_mean_jaccard": 0.41,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": false,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "combo-almuerzo",
+      "original": "combo almuerzo: shawarma mixto con papas y bebida a 25.000, solo de 12 a 3",
+      "press_1": {
+        "texts": [
+          "Quiero ofrecer mi combo almuerzo: shawarma mixto con papas y bebida incluidas a 25.000, solo de 12 m a 3 pm. Para quienes trabajan o estudian cerca. Cierre: Pide por WhatsApp.",
+          "Quiero que se antoje: shawarma mixto recién hecho, visto de cerca, dorado y jugoso, con papas y bebida incluidas. Que se sienta su aroma al almorzar. Combo almuerzo a 25.000, solo de 12 m a 3 pm. Pide por WhatsApp.",
+          "Quiero hablarle a quien hace una pausa en el trabajo o el estudio con hambre: date un buen almuerzo, mi shawarma mixto con papas y bebida incluidas. El combo almuerzo está a 25.000, solo de 12 m a 3 pm. Pide por WhatsApp."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005909800",
+        "seconds": 3.1,
+        "in": 758,
+        "out": 419
+      },
+      "press_2": {
+        "texts": [
+          "Combo almuerzo a 25.000: shawarma mixto, papas y bebida incluidas, solo de 12 m a 3 pm. Quiero que quien trabaja o estudia cerca lo resuelva rápido y sin pensarlo más. Pide por WhatsApp.",
+          "Muestren mi shawarma mixto recién hecho, abierto para ver su relleno, con vapor, papas doradas y una bebida fría al lado: todo el antojo del combo almuerzo. Papas y bebida incluidas, 25.000, solo de 12 m a 3 pm. Pide por WhatsApp.",
+          "¿Se te fue la mañana entre tareas y ya suena el estómago? Quiero consentirte con mi combo almuerzo: shawarma mixto, papas y bebida incluidas, por 25.000, solo de 12 m a 3 pm. Yo te lo preparo al momento; tú pide por WhatsApp."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006713800",
+        "seconds": 3.4,
+        "in": 1100,
+        "out": 431
+      },
+      "within_press_mean_similarity": 0.359,
+      "within_press_max_similarity": 0.556,
+      "across_presses_max_similarity": 0.726,
+      "across_presses_mean_similarity": 0.434,
+      "across_presses_mean_jaccard": 0.479,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": false,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "domicilios",
+      "original": "ya tenemos domicilios en todo el centro, pedidos por whatsapp, llega caliente",
+      "press_1": {
+        "texts": [
+          "Quiero anunciar que ya tenemos domicilios en todo el centro y que llega caliente. Para quienes trabajan o estudian cerca y quieren almorzar o cenar sin salir. Que sientan que es fácil y rápido de pedir. Cierre: Pide por WhatsApp.",
+          "Quiero mostrar nuestro shawarma recién hecho, humeante, con ensalada fresca y colorida, saliendo hacia cualquier punto del centro. Que antoje su aroma y se note que llega caliente: ya tenemos domicilios. Cerrar con: pedidos por WhatsApp.",
+          "¿Día largo de trabajo o estudio y sin tiempo para salir? Quiero contarle a mi gente que ya tenemos domicilios en todo el centro: su comida llega caliente hasta donde esté. Que se sienta consentida y nos haga el pedido por WhatsApp."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005855800",
+        "seconds": 3.4,
+        "in": 711,
+        "out": 423
+      },
+      "press_2": {
+        "texts": [
+          "Domicilios ya disponibles en todo el centro y la comida llega caliente: quiero que quien trabaja o estudia cerca lo entienda al instante, sienta que es fácil resolver su almuerzo o cena y haga su pedido por WhatsApp.",
+          "Que se vea un shawarma recién armado, con vapor y aroma que casi se sienta, junto a una ensalada fresca y crujiente. Quiero contar que ya tenemos domicilios en todo el centro y que llega caliente. Cierre: pedidos por WhatsApp.",
+          "Quiero hablarle con confianza a quien mira el reloj con hambre entre clases o pendientes: tranquilo, ya tenemos domicilios en todo el centro y tu comida llega caliente. Que sienta alivio y antojo. Pedidos por WhatsApp."
+        ],
+        "approaches": [
+          "directa",
+          "descriptiva",
+          "cercana"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006289800",
+        "seconds": 3.2,
+        "in": 1058,
+        "out": 397
+      },
+      "within_press_mean_similarity": 0.186,
+      "within_press_max_similarity": 0.296,
+      "across_presses_max_similarity": 0.413,
+      "across_presses_mean_similarity": 0.23,
+      "across_presses_mean_jaccard": 0.303,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": false,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "escena-salsa",
+      "original": "un shawarma abierto en la barra con bastante salsa de ajo y la ensalada al lado",
+      "press_1": {
+        "texts": [
+          "Quiero un plano muy cercano de un shawarma de carne abierto sobre la barra, con bastante salsa de ajo, que llene el encuadre, y la ensalada al lado. Luz cálida que resalte la carne jugosa y la frescura de las verduras.",
+          "Quiero ver la barra de mi local en un plano abierto, con ambiente cálido y luz natural: en primer plano, un shawarma de carne abierto con bastante salsa de ajo y la ensalada al lado. Que provoque sentarse a comer.",
+          "Quiero que una mano vierta bastante salsa de ajo sobre un shawarma de carne abierto en la barra, con la ensalada al lado. Sin caras, encuadre cercano y luz cálida, con la sensación de estar a punto de dar el primer bocado."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.010266500",
+        "seconds": 3.0,
+        "in": 682,
+        "out": 383
+      },
+      "press_2": {
+        "texts": [
+          "Primerísimo plano desde arriba de un shawarma de carne abierto sobre la barra: abundante salsa de ajo cayendo entre las tiras doradas llena el encuadre, con la ensalada al lado. Luz lateral que marque brillo y texturas.",
+          "El local en el centro de la ciudad visto desde un extremo de la barra: allí reposa un shawarma de carne abierto, con bastante salsa de ajo y la ensalada al lado. Al fondo, la cocina desenfocada y un ambiente de pausa para almorzar.",
+          "Dos manos abren un shawarma de carne en la barra y dejan ver bastante salsa de ajo, con la ensalada al lado. La persona aparece solo de brazos, en plano desde su punto de vista, con luz de mediodía y ganas de probarlo."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006074900",
+        "seconds": 3.2,
+        "in": 991,
+        "out": 389
+      },
+      "within_press_mean_similarity": 0.094,
+      "within_press_max_similarity": 0.325,
+      "across_presses_max_similarity": 0.128,
+      "across_presses_mean_similarity": 0.056,
+      "across_presses_mean_jaccard": 0.37,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": true,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "escena-precio-shawarma",
+      "original": "Un shawarma de carne recién hecho sobre la barra del local, con la salsa cayendo",
+      "press_1": {
+        "texts": [
+          "Plano cerrado de un shawarma de carne recién hecho sobre la barra del local, llenando el encuadre. La salsa cae sobre la carne jugosa, con un leve vapor y luz cálida que resalta cada textura. Se antoja al instante.",
+          "En la barra del local, un shawarma de carne recién hecho en primer plano mientras la salsa cae sobre él. Alrededor, el ambiente cálido del lugar, suavemente desenfocado, con luz acogedora y sensación de comida preparada al momento.",
+          "Una mano sostiene un shawarma de carne recién hecho sobre la barra del local mientras otra deja caer la salsa. Encuadre sin rostros, luz cálida, leve vapor y la emoción de estar a punto de dar el primer mordisco."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005414900",
+        "seconds": 3.1,
+        "in": 711,
+        "out": 379
+      },
+      "press_2": {
+        "texts": [
+          "Detalle muy cercano de un shawarma de carne cortado por la mitad, apoyado en la barra del local: se ven capas de carne jugosa y vegetales frescos, un hilo de salsa baja sobre el corte. Luz lateral cálida, vapor suave, antojo inmediato.",
+          "Vista amplia desde el lado del cliente: la barra del local y, sobre ella, un shawarma de carne recién hecho mientras le cae la salsa. Detrás, la zona de preparación con ingredientes frescos, luz natural y ambiente de almuerzo en el centro.",
+          "Vista desde arriba de dos manos que reciben en la barra del local un shawarma de carne recién hecho, justo cuando un último chorro de salsa cae sobre la carne. Sin rostros, luz cálida y la alegría de una pausa para comer."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006204900",
+        "seconds": 3.3,
+        "in": 1016,
+        "out": 397
+      },
+      "within_press_mean_similarity": 0.07,
+      "within_press_max_similarity": 0.193,
+      "across_presses_max_similarity": 0.3,
+      "across_presses_mean_similarity": 0.153,
+      "across_presses_mean_jaccard": 0.318,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": true,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "escena-precio-2x1",
+      "original": "dos shawarmas de pollo en una bandeja de madera, recién servidos",
+      "press_1": {
+        "texts": [
+          "Plano cerrado de dos shawarmas de pollo recién servidos en una bandeja de madera; llenan el encuadre, con el pollo dorado y vegetales frescos asomando, vapor suave y luz cálida lateral que resalta las texturas.",
+          "Plano abierto de una mesa en un local del centro: al frente, dos shawarmas de pollo recién servidos en una bandeja de madera; alrededor, ambiente acogedor desenfocado y luz natural de mediodía.",
+          "Unas manos toman uno de dos shawarmas de pollo recién servidos en una bandeja de madera, mientras el otro espera al lado. Sin rostros, encuadre cercano, luz cálida y sensación de pausa sabrosa para comer."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005286900",
+        "seconds": 3.2,
+        "in": 722,
+        "out": 364
+      },
+      "press_2": {
+        "texts": [
+          "Primerísimo plano cenital de dos shawarmas de pollo recién servidos, cortados a la mitad sobre una bandeja de madera: el relleno jugoso y los vegetales frescos ocupan todo el cuadro, con luz de día que marca el pan tostado.",
+          "Desde el fondo del local, vista a la altura de la mesa: una bandeja de madera con dos shawarmas de pollo recién servidos, dos sillas enfrentadas y, detrás, la zona de preparación difuminada. Luz cálida de tarde, sensación de invitación a compartir.",
+          "Dos personas, vistas solo de hombros hacia abajo, levantan al mismo tiempo un shawarma de pollo cada una desde una bandeja de madera. Vapor leve, encuadre lateral, luz suave y la alegría de compartir algo recién hecho."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006236900",
+        "seconds": 3.4,
+        "in": 1012,
+        "out": 401
+      },
+      "within_press_mean_similarity": 0.209,
+      "within_press_max_similarity": 0.526,
+      "across_presses_max_similarity": 0.351,
+      "across_presses_mean_similarity": 0.173,
+      "across_presses_mean_jaccard": 0.265,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": true,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "escena-precio-combo",
+      "original": "el combo con shawarma mixto, papas y bebida en la mesa al mediodía",
+      "press_1": {
+        "texts": [
+          "Plano cerrado del combo: shawarma mixto recién hecho llenando el encuadre, con su relleno fresco a la vista, papas doradas y la bebida muy juntas sobre la mesa. Luz cálida de mediodía que resalta texturas y abre el apetito.",
+          "Plano abierto de una mesa del local al mediodía, con el combo de shawarma mixto, papas y bebida como protagonista. Alrededor, ambiente acogedor y ligeramente desenfocado; luz natural entrando de lado, sensación de pausa para almorzar.",
+          "Unas manos levantan el shawarma mixto sobre la mesa, listas para el primer bocado; al lado esperan las papas y la bebida. Encuadre sin rostro, luz de mediodía, sensación de antojo y descanso en plena jornada."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005558900",
+        "seconds": 3.2,
+        "in": 728,
+        "out": 390
+      },
+      "press_2": {
+        "texts": [
+          "Vista cenital muy cercana: shawarma mixto cortado por la mitad, mostrando carnes y vegetales jugosos; a los bordes asoman papas crujientes y la bebida fría con gotas. Sobre la mesa, sol de mediodía que marca texturas.",
+          "Desde una silla vecina se ve el local al mediodía: en primer término, la mesa servida con el combo de shawarma mixto, papas y bebida; detrás, el mostrador y la preparación al momento, difuminados. Luz clara y ambiente animado.",
+          "Sobre el hombro de una persona, sin ver su rostro: una mano toma una papa dorada mientras la otra sostiene el shawarma mixto ya mordido; la bebida espera en la mesa. Luz de mediodía, gesto espontáneo y disfrute tranquilo."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006230900",
+        "seconds": 3.4,
+        "in": 1044,
+        "out": 394
+      },
+      "within_press_mean_similarity": 0.1,
+      "within_press_max_similarity": 0.213,
+      "across_presses_max_similarity": 0.352,
+      "across_presses_mean_similarity": 0.139,
+      "across_presses_mean_jaccard": 0.24,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": true,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "escena-precio-ensalada",
+      "original": "ensalada de quinoa con falafel en un bowl blanco, luz de ventana",
+      "press_1": {
+        "texts": [
+          "Quiero un plano cerrado de mi ensalada de quinoa con falafel en un bowl blanco que llene el encuadre, con luz de ventana lateral que resalte el dorado del falafel, los granos de quinoa y la frescura de cada ingrediente.",
+          "Quiero mostrar una mesa de mi local junto a la ventana, con la ensalada de quinoa con falafel en un bowl blanco como protagonista, cubiertos al lado y el ambiente suavemente desenfocado detrás. Luz natural, sensación de almuerzo fresco y tranquilo.",
+          "Quiero captar el instante en que una mano levanta con un tenedor un bocado de falafel y quinoa desde un bowl blanco con la ensalada. Luz de ventana, sin rostros, con sensación de pausa rica y fresca en medio del día."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005596900",
+        "seconds": 3.3,
+        "in": 717,
+        "out": 396
+      },
+      "press_2": {
+        "texts": [
+          "Vista cenital muy cercana de la ensalada de quinoa con falafel: el bowl blanco llena el encuadre, con un falafel abierto que muestra su interior junto a los granos sueltos. La luz de ventana entra rasante y marca texturas crujientes y frescas.",
+          "Desde el otro lado del salón, en ángulo medio, una mesa de madera junto a una gran ventana: encima, la ensalada de quinoa con falafel en bowl blanco, un vaso de agua y una silla apartada, lista para sentarse. Luz de día cálida, fondo suave.",
+          "Sobre un escritorio, junto a un cuaderno cerrado, dos manos acercan un bowl blanco con ensalada de quinoa con falafel, a punto de empezar el almuerzo. Encuadre desde los ojos de quien come, luz de ventana y sensación de merecido descanso."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006400900",
+        "seconds": 3.5,
+        "in": 1039,
+        "out": 412
+      },
+      "within_press_mean_similarity": 0.043,
+      "within_press_max_similarity": 0.097,
+      "across_presses_max_similarity": 0.136,
+      "across_presses_mean_similarity": 0.068,
+      "across_presses_mean_jaccard": 0.304,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": true,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "escena-precio-domicilio",
+      "original": "una bolsa de domicilio abierta con el shawarma y las papas saliendo",
+      "press_1": {
+        "texts": [
+          "Plano cerrado de una bolsa de domicilio abierta, de la que salen el shawarma de carne y las papas. Llenan el encuadre: carne jugosa, verduras frescas y papas doradas en primer plano, con luz cálida lateral que antoja.",
+          "Sobre una mesa de trabajo despejada, una bolsa de domicilio abierta deja salir el shawarma de carne y las papas. Plano amplio y vertical, con un computador cerrado y cuadernos al fondo, luz natural de mediodía y sensación de pausa merecida.",
+          "Una mano saca el shawarma de carne de una bolsa de domicilio abierta, mientras las papas se asoman y caen sobre la mesa. Encuadre desde arriba, sin rostros, luz cálida de tarde y la emoción de que por fin llegó la comida."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005606900",
+        "seconds": 2.9,
+        "in": 722,
+        "out": 396
+      },
+      "press_2": {
+        "texts": [
+          "Primerísimo plano del shawarma de carne asomando de una bolsa de domicilio abierta, con las papas saliendo a su lado. Se ven la textura del pan tostado, la carne jugosa y el vapor, a contraluz cálido sobre fondo oscuro.",
+          "Mesa de comedor compartida en una oficina, vista en ángulo: al centro, una bolsa de domicilio abierta y volcada, con el shawarma de carne y las papas saliendo. Alrededor, sillas apartadas, vasos y servilletas; luz de ventana, ambiente de almuerzo.",
+          "De noche, junto a apuntes y una lámpara encendida, dos manos abren una bolsa de domicilio de la que salen el shawarma de carne y las papas. Plano desde el hombro, sin rostro, luz íntima y sensación de recompensa tras estudiar."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006360900",
+        "seconds": 3.5,
+        "in": 1044,
+        "out": 407
+      },
+      "within_press_mean_similarity": 0.081,
+      "within_press_max_similarity": 0.223,
+      "across_presses_max_similarity": 0.332,
+      "across_presses_mean_similarity": 0.154,
+      "across_presses_mean_jaccard": 0.286,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": true,
+      "asks_for_text": 0,
+      "shown": 6
+    },
+    {
+      "id": "escena-precio-papas",
+      "original": "papas fritas familiares en una canasta, con salsa de ajo al lado",
+      "press_1": {
+        "texts": [
+          "Plano cerrado de papas fritas familiares que llenan el encuadre, doradas y abundantes en una canasta, con salsa de ajo al lado. Luz cálida lateral que resalta la textura crujiente y el vapor recién salido.",
+          "Mesa de un local de shawarma, vista en plano abierto: al centro, una canasta generosa de papas fritas familiares con salsa de ajo al lado, tres puestos alrededor, luz de día y ambiente fresco y acogedor al fondo.",
+          "Tres manos se acercan a una canasta de papas fritas familiares; una moja una papa en la salsa de ajo que está al lado. Sin caras, encuadre desde arriba, luz cálida y sensación de pausa compartida y antojo."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.005294900",
+        "seconds": 2.9,
+        "in": 716,
+        "out": 366
+      },
+      "press_2": {
+        "texts": [
+          "Primerísimo plano cenital de papas fritas familiares apiladas en su canasta, con la salsa de ajo al lado en un cuenco pequeño. Se ven los bordes dorados y los granos de sal; fondo oscuro y luz suave que invita a probar.",
+          "Junto a la ventana de un local de shawarma, una mesa de madera para tres sostiene la canasta de papas fritas familiares y la salsa de ajo al lado. Atardecer cálido, calle del centro desenfocada afuera, ambiente relajado.",
+          "Una persona, vista de perfil solo del hombro hacia abajo, levanta una papa recién untada en salsa de ajo sobre la canasta de papas fritas familiares; la salsa queda al lado. Enfoque en la mano, luz natural y gusto del primer bocado."
+        ],
+        "approaches": [
+          "producto",
+          "lugar",
+          "momento"
+        ],
+        "added_facts": [],
+        "cost_usd": "0.006108900",
+        "seconds": 3.5,
+        "in": 1008,
+        "out": 389
+      },
+      "within_press_mean_similarity": 0.075,
+      "within_press_max_similarity": 0.195,
+      "across_presses_max_similarity": 0.288,
+      "across_presses_mean_similarity": 0.138,
+      "across_presses_mean_jaccard": 0.3,
+      "duplicates": 0,
+      "new_numbers": [],
+      "scene": true,
+      "asks_for_text": 0,
+      "shown": 6
+    }
+  ]
+}

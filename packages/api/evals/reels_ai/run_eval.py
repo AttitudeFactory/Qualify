@@ -56,6 +56,7 @@ RETRIES = 4
 RETRY_WAIT_SECONDS = 15
 
 CONFIGS = {
+    "sonnet-5.6@low": ModelConfig("claude-sonnet-5-6", "low"),
     "sonnet-5@low": ModelConfig("claude-sonnet-5", "low"),
     "haiku-5.5@low": ModelConfig("claude-haiku-5-5", "low"),
     "sonnet-5.5@low": ModelConfig("claude-sonnet-5-5", "low"),

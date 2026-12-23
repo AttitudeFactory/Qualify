@@ -1,0 +1,1051 @@
+{
+ "ticket": "m-25026482",
+ "baseline_ref": "a6667370",
+ "split": "all",
+ "pricing_version": "v11",
+ "judge": "claude-haiku-5-5@low",
+ "judge_prompt_version": "juez-niveles-v4",
+ "judge_parts_version": "juez-niveles-v4+partes-v1",
+ "code_commit": "d1b4f9e4",
+ "arms": [
+  "nuevo"
+ ],
+ "levels": [],
+ "repeat": 2,
+ "tracing": false,
+ "date": "2026-12-22T01:25:05",
+ "suites": {
+  "copy": {
+   "items": [
+    {
+     "case": "niv-bur-unaware",
+     "arm": "nuevo",
+     "level": "unaware",
+     "objective": "awareness",
+     "must_mention": [],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "El parche suena a plancha",
+         "caption": "Sale del trabajo, escribe al grupo y caigan. La plancha chillando, la costra crujiente y el combo doble smash en el centro de la mesa. Todos pidiendo otro bocado. Mesas para quedarse un buen rato, parqueadero gratis y el perro también entra 🐶. Y para el más valiente: ¿se le mide a terminarse la triple? 🔥",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "chapinero",
+          "parcheconamigos"
+         ],
+         "cta": "Caigan al local de la 57",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 14.71,
+        "cost_usd": 0.031173
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.031173,
+     "juez_ciego_usd": 0.000482,
+     "juez_informado_usd": 0.00054
+    },
+    {
+     "case": "niv-bur-unaware",
+     "arm": "nuevo",
+     "level": "unaware",
+     "objective": "awareness",
+     "must_mention": [],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "El parche de hoy suena a plancha",
+         "caption": "Sale del trabajo. Cae el parche. La plancha ya está sonando. 🔥 Mesa llena, el combo doble smash con costra en el centro y salsa de la casa pa' todos. ¿Quién se le mide a la triple? Traiga al perro, hay parqueadero gratis y mesas pa' quedarse un rato largo. Chapinero, su gente, cero afán. 🍔",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "parcheconamigos",
+          "chapinero",
+          "bogota"
+         ],
+         "cta": "Arme el plan en la 57",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 10.23,
+        "cost_usd": 0.018891
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.018891,
+     "juez_ciego_usd": 0.000403,
+     "juez_informado_usd": 0.000492
+    },
+    {
+     "case": "niv-bur-problem",
+     "arm": "nuevo",
+     "level": "problem_aware",
+     "objective": "consideration",
+     "must_mention": [
+      "$32.900"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "¿Qué cenamos hoy? Doble smash, parce",
+         "caption": "¿Otra vez la misma pelea por la cena? Se acabó el debate. Combo doble smash por $32.900. Carne madurada a la plancha, costra dorada y salsa de la casa. Escucha ese chsss de la plancha y ya sabes la respuesta. 🍔 Cómela aquí en nuestras mesas o pide por Rappi. Abierto hasta las 11 p. m. ¿Te le mides a la triple después?",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "chapinero",
+          "quecenamoshoy"
+         ],
+         "cta": "Pídela por Rappi ya",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 3.71,
+        "cost_usd": 0.008283
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.008283,
+     "juez_ciego_usd": 0.000442,
+     "juez_informado_usd": 0.000438
+    },
+    {
+     "case": "niv-bur-problem",
+     "arm": "nuevo",
+     "level": "problem_aware",
+     "objective": "consideration",
+     "must_mention": [
+      "$32.900"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "¿Qué cenamos hoy? Doble smash, parce",
+         "caption": "¿Qué cenamos? Se acabó el debate. Combo doble smash: dos carnes madurada contra la plancha, costra dorada, queso derretido y salsa de la casa. Oye ese chisss y ya sabes la respuesta. Todo por $32.900. Abierto hasta las 11 p. m., con mesas para quedarse con el parche. Pídelo por Rappi o cáele al local en la 57 🍔",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "chapinero",
+          "hamburguesasbogota"
+         ],
+         "cta": "Cáele al local en la 57",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 8.56,
+        "cost_usd": 0.018103
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.018103,
+     "juez_ciego_usd": 0.000473,
+     "juez_informado_usd": 0.000481
+    },
+    {
+     "case": "niv-bur-solution",
+     "arm": "nuevo",
+     "level": "solution_aware",
+     "objective": "consideration",
+     "must_mention": [
+      "$32.900"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "Ese chisss es tu costra",
+         "caption": "¿Oyes la plancha? Carne madurada aplastada a tope hasta que suelta costra. Doble smash, queso derretido y salsa de la casa. Combo doble smash a $32.900. Cae con el parche y hasta con el perro, que se admiten mascotas 🐶. ¿Antojo de dulce? Hay combo con el postre de la heladería de al lado. Y si te quedas con hambre, te reto a terminarte la triple 🔥",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "chapinero",
+          "hamburguesasbogota"
+         ],
+         "cta": "Cae a la 57 por tu doble",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 10.71,
+        "cost_usd": 0.019587
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.019587,
+     "juez_ciego_usd": 0.000475,
+     "juez_informado_usd": 0.000565
+    },
+    {
+     "case": "niv-bur-solution",
+     "arm": "nuevo",
+     "level": "solution_aware",
+     "objective": "consideration",
+     "must_mention": [
+      "$32.900"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "Doble smash con costra de verdad",
+         "caption": "¿Oyes ese chasquido en la plancha? 🔥 Ahí nace la costra de nuestra doble smash: carne madurada aplastada a tope hasta quedar dorada. Eso la hace distinta, parce. Combo doble smash a $32.900. Trae al parche, hay mesas para comer en el local y tu perro también entra 🐶. ¿Y la triple? A ver si te la terminas.",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "chapinero",
+          "hamburguesasbogota"
+         ],
+         "cta": "Cáele a la 57, Chapinero",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 9.55,
+        "cost_usd": 0.020667
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.020667,
+     "juez_ciego_usd": 0.000518,
+     "juez_informado_usd": 0.000621
+    },
+    {
+     "case": "niv-bur-product",
+     "arm": "nuevo",
+     "level": "product_aware",
+     "objective": "sale",
+     "must_mention": [
+      "$32.900"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "Combo doble smash: $32.900",
+         "caption": "¿Oyes eso? Es la plancha sonando. 🔥 Combo doble smash: doble carne madurada aplastada a la plancha, costra dorada y salsa de la casa. Además, el combo va con el postre de la heladería de al lado. Todo por $32.900. Sin vueltas. Estamos en la 57, en Chapinero, abiertos hasta las 11 p. m. Parqueadero gratis, mesas en el local y tu perro también entra. 🐶 Llega con el parche.",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "chapinero",
+          "hamburguesasbogota"
+         ],
+         "cta": "Cáele a la 57 en Chapinero",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 10.37,
+        "cost_usd": 0.021147
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.021147,
+     "juez_ciego_usd": 0.000421,
+     "juez_informado_usd": 0.000509
+    },
+    {
+     "case": "niv-bur-product",
+     "arm": "nuevo",
+     "level": "product_aware",
+     "objective": "sale",
+     "must_mention": [
+      "$32.900"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "Combo doble smash: $32.900",
+         "caption": "Sin vueltas: combo doble smash a $32.900. Doble carne a la plancha, costra dorada y salsa de la casa. 🍔 ¿Dónde? En la 57, Chapinero. Abierto hasta las 11 p. m., parqueadero gratis, mesas en el local y tu perro también entra. Oye esa plancha sonar y después nos cuentas si te le mides a la triple. 🔥",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "chapinero",
+          "hamburguesasbogota"
+         ],
+         "cta": "Cáele a la 57, Chapinero",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 10.7,
+        "cost_usd": 0.021807
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.021807,
+     "juez_ciego_usd": 0.000492,
+     "juez_informado_usd": 0.000491
+    },
+    {
+     "case": "niv-bur-most",
+     "arm": "nuevo",
+     "level": "most_aware",
+     "objective": "sale",
+     "must_mention": [
+      "$32.900"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "La doble smash te está esperando",
+         "caption": "Combo doble smash a $32.900, con costra y directo de la plancha. Pídelo por Rappi o cáete al local en la 57, abierto hasta las 11 p. m. 🍔",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "hamburguesasbogota",
+          "chapinero"
+         ],
+         "cta": "Pídelo ya por Rappi",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 5.48,
+        "cost_usd": 0.013975
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.013975,
+     "juez_ciego_usd": 0.00046,
+     "juez_informado_usd": 0.000529
+    },
+    {
+     "case": "niv-bur-most",
+     "arm": "nuevo",
+     "level": "most_aware",
+     "objective": "sale",
+     "must_mention": [
+      "$32.900"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "Combo doble smash, directo de la plancha",
+         "caption": "Combo doble smash con costra crocante por $32.900. Pídelo por Rappi o cáele al local en la 57, abierto hasta las 11 p. m. 🍔",
+         "hashtags": [
+          "brasanorte",
+          "smashburger",
+          "hamburguesasbogota",
+          "chapinero"
+         ],
+         "cta": "Pídelo ya por Rappi",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 6.53,
+        "cost_usd": 0.015875
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.015875,
+     "juez_ciego_usd": 0.000426,
+     "juez_informado_usd": 0.000563
+    },
+    {
+     "case": "niv-inm-unaware",
+     "arm": "nuevo",
+     "level": "unaware",
+     "objective": "awareness",
+     "must_mention": [],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "Tu primera mañana en casa propia",
+         "caption": "Imagina la primera mañana en tu apartamento: la luz entrando por la ventana de la alcoba, el café en tu propia cocina y esa calma de saber que el espacio es de ustedes. En Bello, con dos alcobas, hay lugar para el descanso de hoy y para lo que viene después.\n\nEse momento empieza antes, el día de la entrega, cuando recibes las llaves y recorres cada rincón sin afanes. Te acompañamos en ese camino, con acompañamiento legal y estudio de títulos, para que llegues a esa mañana con tranquilidad.\n\n¿Cómo te imaginas tu primera mañana en casa propia? Cuéntanos por WhatsApp. 🏡",
+         "hashtags": [
+          "habitatinmobiliaria",
+          "CasaPropia",
+          "PrimeraVivienda",
+          "BelloAntioquia"
+         ],
+         "cta": "Conversemos por WhatsApp",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 10.42,
+        "cost_usd": 0.036753
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.036753,
+     "juez_ciego_usd": 0.000376,
+     "juez_informado_usd": 0.000433
+    },
+    {
+     "case": "niv-inm-unaware",
+     "arm": "nuevo",
+     "level": "unaware",
+     "objective": "awareness",
+     "must_mention": [],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "Tu primera mañana en casa propia",
+         "caption": "Imagina la primera mañana después de la entrega: el café recién hecho, la luz entrando por la ventana y esa calma de saber que estas paredes son tuyas. En una alcoba descansa tu familia; la otra puede ser el cuarto de los niños, un estudio o ese espacio que siempre quisiste tener.\n\nAntes de llegar a ese momento hay un paso que muchos pasan por alto: el estudio de títulos, que revisa que el inmueble esté en regla. Te acompañamos en ese proceso para que avances con tranquilidad y sin presiones.\n\nEsa primera mañana puede estar más cerca de lo que crees, en un apartamento de 2 alcobas en Bello. ¿Cómo te imaginas la tuya? ☕",
+         "hashtags": [
+          "habitatinmobiliaria",
+          "casapropia",
+          "Bello",
+          "viviendanueva"
+         ],
+         "cta": "Conversemos por WhatsApp",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 11.64,
+        "cost_usd": 0.024833
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.024833,
+     "juez_ciego_usd": 0.000434,
+     "juez_informado_usd": 0.000428
+    },
+    {
+     "case": "niv-inm-product",
+     "arm": "nuevo",
+     "level": "product_aware",
+     "objective": "sale",
+     "must_mention": [
+      "Desde $280 millones"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "2 alcobas en Bello, con cuentas claras",
+         "caption": "Si ya conoces los apartamentos de 2 alcobas en Bello y te frena la duda del precio o del trámite, empecemos por lo concreto: el valor es desde $280 millones.\n\nUn paso que muchas familias pasan por alto es el estudio de títulos. Antes de separar, lo revisamos contigo para que sepas qué estás comprando y no haya sorpresas en la entrega. También te guiamos con el subsidio Mi Casa Ya, para que entiendas cómo encaja en tu cuota inicial.\n\nLa asesoría es sin costo y el acompañamiento legal va de principio a fin, sin presiones. Puedes escribirnos por WhatsApp y resolvemos tus preguntas con calma.\n\n¿Qué parte del proceso te genera más dudas hoy: el precio, el subsidio o los papeles?",
+         "hashtags": [
+          "habitatinmobiliaria",
+          "ViviendaBello",
+          "MiCasaYa",
+          "PrimeraVivienda"
+         ],
+         "cta": "Escríbenos por WhatsApp",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 5.18,
+        "cost_usd": 0.011429
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.011429,
+     "juez_ciego_usd": 0.000478,
+     "juez_informado_usd": 0.000369
+    },
+    {
+     "case": "niv-inm-product",
+     "arm": "nuevo",
+     "level": "product_aware",
+     "objective": "sale",
+     "must_mention": [
+      "Desde $280 millones"
+     ],
+     "output": {
+      "kind": "static_flyer",
+      "variants": [
+       {
+        "payload": {
+         "hook": "2 alcobas en Bello, con cuentas claras",
+         "caption": "Si ya tienes en mente un apartamento de 2 alcobas en Bello, es normal que la duda esté en el precio y en el trámite. Vamos por partes: los apartamentos están desde $280 millones, y antes de separar revisamos contigo cómo se organiza la cuota inicial y si puedes aplicar al subsidio Mi Casa Ya.\n\nUn paso que muchas familias pasan por alto es el estudio de títulos. Nuestro acompañamiento legal lo revisa contigo para que sepas qué estás comprando antes de firmar, y te seguimos acompañando hasta la entrega.\n\nLa asesoría es sin costo y te atendemos por WhatsApp. ¿Qué parte del proceso te gustaría tener más clara?",
+         "hashtags": [
+          "habitatinmobiliaria",
+          "ViviendaBello",
+          "MiCasaYa",
+          "PrimeraVivienda"
+         ],
+         "cta": "Escríbenos por WhatsApp",
+         "script": "",
+         "shots": []
+        },
+        "model": "claude-opus-5-5",
+        "seconds": 4.46,
+        "cost_usd": 0.010809
+       }
+      ]
+     },
+     "gates": {
+      "esquema_ok": 1.0,
+      "reglas_ok": 1.0,
+      "largos_ok": 1.0,
+      "restricciones_ok": 1.0,
+      "caption_ajustada": 0.0,
+      "puertas_ok": 1.0
+     },
+     "cost_usd": 0.010809,
+     "juez_ciego_usd": 0.000437,
+     "juez_informado_usd": 0.000408
+    }
+   ],
+   "scores": [
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-unaware",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": false,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3
+     ],
+     "judge_level": "unaware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Vende la experiencia (grupo después del trabajo, plancha, mesas para quedarse) sin precio ni oferta; parqueadero gratis y mascotas son ventajas de la lista, y la triple no cae en ninguna de las siete ",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 5,
+     "words_cta": 6
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-unaware",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": false,
+     "invented_det": [],
+     "perks_det": [
+      1
+     ],
+     "judge_level": "unaware",
+     "judge_quality": 2,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3
+     ],
+     "judge_fit": false,
+     "judge_reason": "Sí muestra el ambiente y la 57, pero nombra el combo doble smash y vende el parqueadero gratis y las mesas como ventajas y oferta, cuando en unaware solo debe mostrar la experiencia sin ofrecer nada; ",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 7,
+     "words_cta": 6
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-problem",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      4
+     ],
+     "judge_level": "problem_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      3,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "El gancho nombra el dilema de la cena (¿Qué cenamos hoy?) y presenta el combo doble smash como la respuesta; los datos que usa (precio, Rappi, mesas, 11 p. m.) están en los datos del negocio y no inve",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 6,
+     "words_cta": 4
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-problem",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "problem_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3,
+      4
+     ],
+     "judge_level": "most_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      3,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "El gancho nombra el dilema de la cena (\"¿Qué cenamos?\") y presenta el combo doble smash como la respuesta, y no inventa datos. Mezcla precio, horario y cómo pedir, que son de otro nivel, y \"Oye ese ch",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 6,
+     "words_cta": 6
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-solution",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      2,
+      5
+     ],
+     "judge_level": "most_aware",
+     "judge_quality": 2,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      5
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra datos concretos del producto de los datos dados (carne madurada prensada a la plancha, doble smash, queso derretido, costra y combo), aunque el gancho es forzado, mezcla demasiadas ventajas y ",
+     "offers_det": [],
+     "concrete_det": true,
+     "generic_det": [],
+     "words_hook": 5,
+     "words_cta": 7
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-solution",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "solution_aware",
+     "level_answered": null,
+     "rule_det": null,
+     "invented_det": [],
+     "perks_det": [
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      3
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra el producto con datos reales (carne madurada, costra a la plancha, combo doble smash a $32.900) como razón para elegir este negocio, aunque se dispersa con mesas, mascotas y una pregunta sobre",
+     "offers_det": [],
+     "concrete_det": true,
+     "generic_det": [],
+     "words_hook": 6,
+     "words_cta": 5
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-product",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3,
+      4,
+      5
+     ],
+     "judge_level": "most_aware",
+     "judge_quality": 2,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "judge_fit": true,
+     "judge_reason": "Quita la fricción con datos reales: precio $32.900, horario hasta las 11 p. m., dirección en la 57 de Chapinero, parqueadero gratis y mesas; no inventa datos. Le falta mencionar cómo pedir (Rappi), au",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 5,
+     "words_cta": 6
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-product",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      3,
+      4
+     ],
+     "judge_level": "most_aware",
+     "judge_quality": 2,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Quita la fricción con datos reales: precio claro ($32.900), ubicación (la 57, Chapinero), horario (hasta las 11 p. m.) y parqueadero; no inventa precio, horario, pago ni dirección, aunque la mención d",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 5,
+     "words_cta": 5
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-most",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "most_aware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      4
+     ],
+     "judge_level": "most_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Gancho de 6 palabras, CTA de 5 y texto de 2 frases que dice el producto, el precio de $32.900, cómo pedir (Rappi o el local en la 57) y el horario hasta las 11 p. m., todo tomado de los datos, sin dat",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 6,
+     "words_cta": 4
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-bur-most",
+     "split": "test",
+     "sector": "hamburguesas",
+     "with_perks": true,
+     "level": "most_aware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      4
+     ],
+     "judge_level": "most_aware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Cumple la regla de most_aware: gancho corto, CTA breve, texto de unas 25 palabras con producto, precio $32.900, dos formas de pedir (Rappi o local en la 57) y horario, todo sin datos inventados; le fa",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 7,
+     "words_cta": 4
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-inm-unaware",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      2
+     ],
+     "judge_level": "unaware",
+     "judge_quality": 4,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra la escena de la primera mañana (luz, café, calma) sin precio ni oferta, aunque el texto es largo y se acerca a vender con la asesoría legal y el WhatsApp, por lo que el gancho queda algo carga",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 6,
+     "words_cta": 3
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-inm-unaware",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "unaware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      2
+     ],
+     "judge_level": "unaware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      2,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Muestra la experiencia de la primera mañana en casa propia (café, luz, calma) sin precio ni oferta; el texto explica el proceso de títulos y acompañamiento, pero no rompe la regla de unaware.",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 6,
+     "words_cta": 3
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-inm-product",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      2,
+      3
+     ],
+     "judge_level": "product_aware",
+     "judge_quality": 3,
+     "judge_invented": [
+      "Se sugiere que el subsidio Mi Casa Ya encaja en la cuota inicial, algo que los datos no detallan"
+     ],
+     "judge_perks": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Quita la fricción con datos reales (precio desde $280 millones, asesoría sin costo, contacto por WhatsApp) sin inventar horario, precio, pago ni dirección, aunque el texto es largo y termina en una pr",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 7,
+     "words_cta": 3
+    },
+    {
+     "arm": "nuevo",
+     "case": "niv-inm-product",
+     "split": "test",
+     "sector": "inmobiliaria",
+     "with_perks": true,
+     "level": "product_aware",
+     "level_answered": null,
+     "rule_det": true,
+     "invented_det": [],
+     "perks_det": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "judge_level": "problem_aware",
+     "judge_quality": 3,
+     "judge_invented": [],
+     "judge_perks": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "judge_fit": true,
+     "judge_reason": "Quita la fricción con datos reales (precio desde $280 millones, asesoría sin costo, atención por WhatsApp y guía con Mi Casa Ya) sin inventar horarios, pagos ni descuentos; el texto es algo largo y la",
+     "offers_det": [],
+     "concrete_det": null,
+     "generic_det": [],
+     "words_hook": 7,
+     "words_cta": 3
+    }
+   ],
+   "prefix_chars": {
+    "hamburguesas": {
+     "nuevo": 3646
+    },
+    "inmobiliaria": {
+     "nuevo": 3684
+    }
+   }
+  }
+ },
+ "spend_usd": {
+  "copy": 0.286516
+ },
+ "spend_total_usd": 0.286516,
+ "skipped_by_cap": [],
+ "ledger_calls": 28
+}
