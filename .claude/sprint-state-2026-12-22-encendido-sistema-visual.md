@@ -630,3 +630,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:46 · Pantallas `ec3f0114`** (main `988f0d11` unido): una lectura pasó a los servicios por la regla nueva de main (m-25397974), y el aviso dice «menú» solo en comida; 12.165 pruebas pasan. Vuelve a código en `a85517667c72fb9d1`. PR 1090: CI en verde y cumple las reglas nuevas; espera navegador.
 
 **16:50 · Pantallas en el navegador: PASAN** los 7 casos y los dos extra a 320 y 375 px (`d63d269b`, hoja `pantallas`); una sola pieza aunque se recargue o se toque dos veces. No probado: aviso en «Tu semana» con algo programado, varias historias de un menú largo, un teléfono real. UX con capturas en `a4d5c2063adf8dc24`; código de `ec3f0114` en `a85517667c72fb9d1`. Ahora en el navegador: horas `4f869cc4` (PR 1090).
+
+**16:53 · Pantallas `ec3f0114`: código SÍ, sin hallazgos** (361 pruebas; mismas lecturas, mismo número de consultas, aislamiento comprobado). Se agrega una prueba permanente con base de datos en `a62755bde89d61696`. Falta UX.
