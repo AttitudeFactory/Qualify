@@ -749,6 +749,7 @@ def test_the_labels_of_many_sentences_never_go_over_the_cap(monkeypatch) -> None
         (WARNS, lambda _text, who: a_label() if who == "writer" else {}, "texts_refused"),
         (f"{WARNS[:-1]}, {'y también se mancha con el agua, ' * 4}siempre.", None, None),
         ("No la dejes al sol si pagaste $5.000.", None, None),  # a price has no place there
+        ("No la dejes al sol después de las 5 pm.", None, None),  # nor has an hour
         ("Que se vea elegante.", _all("app"), "nothing_to_tell"),
     ],
 )

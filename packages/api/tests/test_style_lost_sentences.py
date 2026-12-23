@@ -4,16 +4,24 @@ word, a private note offered for the publication, and the place of the photo pri
 
 from __future__ import annotations
 
+import random
+import re
 from collections.abc import Callable
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 
+from qualify_api.creative.image_pipeline import style_layer
+from qualify_api.creative.image_pipeline.style_check import Claim, TextVerdict
 from qualify_api.creative.image_pipeline.style_layer import (
     OwnerWords,
     _read_again,
+    _rules_with,
     _units,
+    drawable_document,
     left_out,
     still_stands,
     warnings_unsaid,
@@ -43,7 +51,7 @@ OFFER = "los lunes la segunda copa va por la casa"
 NOTE = "Ojo, todavía nos deben el pedido de filtros."
 CHLORINE = "El cloro mata a los peces."
 TIP = "Cambia solo un tercio del agua de la pecera."
-CAT = "un gato dormido encima de un libro abierto"
+CAT = "un gato gris encima de un libro abierto"
 
 
 def _all(*label: Any) -> Label:
@@ -78,29 +86,57 @@ def _written(
     [
         "Los lunes la segunda copa va por la casa",
         "El sábado 14 de febrero hay música en vivo",
-        "El concierto empieza a las 7 p. m.",
-        "Este viernes a las 8 p. m. tocan 2 bandas",
         "Hasta el domingo la docena trae 13 panes",
+        "Hasta el 14 de febrero la docena trae 13 panes",
     ],
 )
 @pytest.mark.parametrize("scene", [True, False])
-def test_what_they_typed_for_the_piece_is_a_fact_in_their_words(said: str, scene: bool) -> None:
+def test_the_day_that_they_typed_for_the_piece_is_a_fact_in_their_words(
+    said: str, scene: bool
+) -> None:
     request, result, _client = _written(said, said, _all("cliente"), scene=scene)
     assert result.written["idea.text"] == said, result.why_dropped
     assert still_stands(request, result.recipe, result.written, result.phrases, result.labels)
 
 
-def test_a_day_beside_the_scene_is_a_fact_of_theirs_too() -> None:
-    def label(text: str, _who: str) -> dict[str, Any]:
-        return a_label("escena", "Una mesa con manteles de lino") if text == TABLE else a_label()
+def _parted(topic: str, scene: str, said: str) -> tuple[Any, Any]:
+    """A scene and what the customer reads of it in one sentence, that the writer prints alone."""
 
-    printed = f"{OFFER[0].upper()}{OFFER[1:]}."
-    request, result, client = _written(
-        f"{TABLE}, y {OFFER}", printed, label, "Una mesa|con manteles"
-    )
-    assert result.written["idea.text"] == printed, result.why_dropped
-    assert len(client.requests) == 1
-    assert left_out(request, result.recipe, result.content, result.labels) == []
+    def label(text: str, _who: str) -> dict[str, Any]:
+        return a_label("escena", scene) if text.startswith(scene) else a_label()
+
+    printed = f"{said[0].upper()}{said[1:]}."
+    request, result, _client = _written(topic, printed, label, "Un rato|para ti")
+    return result, left_out(request, result.recipe, result.content, result.labels)
+
+
+def test_a_day_beside_the_scene_is_a_fact_of_theirs_too() -> None:
+    result, left = _parted(f"Una mesa de madera, y {OFFER}", "Una mesa de madera", OFFER)
+    assert result.written["idea.text"] == f"{OFFER[0].upper()}{OFFER[1:]}.", result.why_dropped
+    assert left == []
+
+
+@pytest.mark.parametrize(
+    "scene",
+    [
+        "Una mesa con productos seleccionados",
+        "Una mesa con manteles y reserva previa",
+        "Una mesa con tarjetas de socio",
+        "Una mesa con manteles de lino",
+        "Una torta con fresas",
+        "Una mesa con reservas",
+        "Un café con tu desayuno",
+        "Un café con la compra de una torta",
+    ],
+)
+def test_what_goes_with_the_thing_may_be_a_condition(scene: str) -> None:
+    """Nobody tells a cloth from a card of member: the offer is not printed without it."""
+    assert not stands_alone(scene, OFFER, "")
+    topic = f"{scene}, y {OFFER}"
+    result, [left] = _parted(topic, scene, OFFER)
+    assert "copa" not in str(result.content) and left["text"] == topic
+    [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: [left]})])
+    assert f"«{topic}»" in note
 
 
 @pytest.mark.parametrize(
@@ -108,7 +144,11 @@ def test_a_day_beside_the_scene_is_a_fact_of_theirs_too() -> None:
     [
         (OFFER, "Los martes la segunda copa va por la casa."),
         (OFFER, "Los lunes y los martes la segunda copa va por la casa."),
+        # an hour is only what they saved, whoever typed it
+        ("El concierto empieza a las 7 p. m.", "El concierto empieza a las 7 p. m."),
         ("El concierto empieza a las 7 p. m.", "El concierto empieza a las 8 p. m."),
+        ("Este viernes a las 8 p. m. tocan 2 bandas", "Este viernes a las 8 p. m. tocan 2 bandas"),
+        ("Estamos los domingos desde las 9 a. m.", "Estamos los domingos desde las 9 a. m."),
         ("La docena trae 13 panes", "La docena trae 14 panes."),
         # it does not go from one sentence to another
         ("Los lunes hay sopa. El café es de Nariño.", "Los lunes el café es de Nariño."),
@@ -135,21 +175,44 @@ def test_an_hour_of_a_private_note_is_never_printed() -> None:
     assert "idea.text" not in (result.written or {})
 
 
+def test_a_sentence_with_an_hour_is_quoted_whole(monkeypatch) -> None:
+    said = "Estamos los domingos desde las 9 a. m."
+    request, result, _client = _written(said, said, _all("cliente"))
+    [left] = left_out(request, result.recipe, result.content, result.labels)
+    assert left["text"] == said and "domingos" not in str(result.content)
+
+
 @pytest.mark.parametrize(
-    ("scene", "alone"),
+    ("said", "free"),
     [
-        ("Una mesa con manteles de lino", True),
-        ("Una torta con fresas", True),
-        ("Una mesa con reserva", False),
-        ("Un café con tu desayuno", False),
-        ("Un café con la compra de una torta", False),
-        ("Con manteles y velas", False),
-        ("Una mesa con reservas", False),
-        ("Una mesa con sus velas", False),
+        ("Hasta el domingo la docena trae 13 panes", True),
+        ("Hasta el domingo a las siete la docena trae 13 panes", False),
+        ("Hasta el domingo en la noche la docena trae 13 panes", False),
+        ("Hasta el domingo estamos en la feria", False),
+        ("Hasta el domingo te esperamos en la feria", False),
+        ("Hasta el domingo está abierto el patio", False),
+        ("Hasta el domingo hay servicio de mesa", False),
+        ("Hasta el domingo hay turnos", False),
+        ("Hasta el domingo abrimos el patio", False),
+        ("Hasta el domingo atendemos en el patio", False),
+        ("Hasta el domingo cerramos el patio", False),
+        ("Hasta el domingo hay horario especial", False),
+        ("Hasta agotar la bandeja la docena trae 13 panes", False),
     ],
 )
-def test_the_things_of_a_scene_do_not_limit_the_fact(scene: str, alone: bool) -> None:
-    assert stands_alone(scene, OFFER, "") is alone
+def test_only_a_day_is_free_and_never_beside_when_they_open(said: str, free: bool) -> None:
+    request, _piece = _idea(said, "Un rato|para ti", "")
+    label = [a_label()]
+    rules = _rules_with(
+        request, BrandVisualSystem.model_validate(drawable_document(request.style)), None
+    ).labelled(read_units(_units(request), [label], label))
+    until = "Hasta el domingo" if "domingo" in said else "Hasta agotar"
+    lacks = TextVerdict(False, (Claim(until, None),), ("it is not in the data",))
+    assert rules.proven(said, lacks) is free
+    # what they did not write so, or a claim of anything else, needs its proof
+    assert not rules.proven(said.replace("Hasta", "Desde"), lacks)
+    assert not rules.proven(said, replace(lacks, claims=(Claim("trae 13", None),)))
+    assert not rules.proven(said, replace(lacks, why=(*lacks.why, "it promises something")))
 
 
 # -- what today's design does not say -----------------------------------------------------------
@@ -258,6 +321,48 @@ def test_a_warning_that_both_read_stays_one_beside_it(monkeypatch) -> None:
     assert NOTE[:-1] in doubt and "si no, déjalo así" in doubt
 
 
+MANI = "Contiene maní, el proveedor nos lo cambió"
+
+
+@pytest.mark.parametrize(
+    ("topic", "kinds", "quoted"),
+    [
+        (MANI, {"el proveedor": "privado"}, "Contiene maní"),
+        ("El proveedor lo cambió, contiene maní", {"El proveedor": "privado"}, "contiene maní"),
+        (
+            "Una mesa con pan, contiene maní, el proveedor lo cambió",
+            {"Una mesa": "escena", "el proveedor": "privado"},
+            "contiene maní",
+        ),
+        # it cannot be told apart: it only calls the attention, or something else would be lost
+        ("Ojo, el proveedor nos lo cambió", {"el proveedor": "privado"}, ""),
+        ("Contiene maní, hay sopa, el proveedor nos falló", {"el proveedor": "privado"}, ""),
+    ],
+)
+def test_a_warning_that_both_read_is_firm_beside_something_private(
+    monkeypatch, topic: str, kinds: dict[str, Any], quoted: str
+) -> None:
+    said = {"Contiene": "advertencia", "contiene": "advertencia", "Ojo": "advertencia", **kinds}
+    [note] = _notes(_lost(monkeypatch, topic, _by(said)))
+    assert f"«{quoted or topic}»" in note
+    assert ("esta advertencia tuya" in note) is bool(quoted)
+    assert ("si no, déjalo así" in note) is not quoted
+    assert _notes(_lost(monkeypatch, topic, _by(said)), f"{(quoted or topic).capitalize()}.") == ()
+
+
+def test_a_scene_with_a_warning_and_something_private_keeps_the_style() -> None:
+    topic = "Una mesa con pan, contiene maní, el proveedor lo cambió"
+
+    def label(text: str, _who: str) -> dict[str, Any]:
+        if text.startswith("Una mesa"):
+            return a_label("escena", "Una mesa con pan")
+        return a_label("advertencia" if "maní" in text else "privado")
+
+    request, result, _client = _written(topic, "", label)
+    [left] = left_out(request, result.recipe, result.content, result.labels)
+    assert left["text"] == "contiene maní" and left["warning"] and "perhaps" not in left
+
+
 def test_no_text_stays_because_of_the_doubt() -> None:
     """For the rest of the piece it is a warning as any other."""
     request, _piece = _idea(NOTE, "Un rato|para ti", "")
@@ -272,38 +377,19 @@ def test_no_text_stays_because_of_the_doubt() -> None:
 # -- the thing, and not where the photo has it --------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("topic", "said", "kind", "title", "printed"),
-    [
-        (
-            f"Que salga {CAT}",
-            CAT,
-            "app",
-            "Un gato dormido encima|de un libro abierto",
-            "Un gato dormido",
-        ),
-        (
-            "Una taza de café en la mesa de madera",
-            "Una taza de café",
-            "escena",
-            "Una taza de café|en la mesa",
-            "Una taza de café",
-        ),
-        (
-            "Un frasco de miel con su cuchara de madera",
-            "Un frasco de miel con su cuchara de madera",
-            "escena",
-            "Un frasco de miel|con su cuchara",
-            "Un frasco de miel",
-        ),
-    ],
-)
-def test_a_title_names_the_thing_and_not_its_place(topic, said, kind, title, printed) -> None:
-    request, result, client = _written(topic, "", _all(kind, said), title)
-    assert result.written["idea.title"].replace("|", " ") == printed, result.why_dropped
+def test_a_title_names_the_thing_and_not_its_place() -> None:
+    title = "Un gato gris encima|de un libro abierto"
+    request, result, client = _written(f"Que salga {CAT}", "", _all("app", CAT), title)
+    assert result.written["idea.title"].replace("|", " ") == "Un gato gris", result.why_dropped
     assert len(client.requests) == len(client.checks) == 1  # no repair
     assert left_out(request, result.recipe, result.content, result.labels) == []
     assert still_stands(request, result.recipe, result.written, result.phrases, result.labels)
+
+
+def test_a_title_that_could_not_be_drawn_is_written_again_as_before() -> None:
+    title = "Un gato gris encima|de un libro"  # not what they asked, whole
+    _request, result, client = _written(f"Que salga {CAT}", "", _all("app", CAT), title)
+    assert len(client.requests) == 2 and "idea.title" not in (result.written or {})
 
 
 @pytest.mark.parametrize(
@@ -314,6 +400,14 @@ def test_a_title_names_the_thing_and_not_its_place(topic, said, kind, title, pri
         ("Que salga un frasco de miel", "un frasco de miel"),
         ("Que salga una torta de chocolate con nueces", "una torta de chocolate con nueces"),
         ("Que salga café en polvo", "café en polvo"),
+        ("Que salga un pan con su relleno de nueces", "un pan con su relleno de nueces"),
+        (
+            "Que salga cerveza en la playa para mayores de edad",
+            "cerveza en la playa para mayores de edad",
+        ),
+        ("Que salga descuento en la segunda copa", "descuento en la segunda copa"),
+        # they say more after the words that both models gave
+        ("Que salga pan junto a la caja para socios", "pan junto a la caja"),
         ("Que salga una crema para manos", "una crema para manos"),
         ("Que salga un libro sobre el mar", "un libro sobre el mar"),
         ("Ponle el título Un café en la playa", "Un café en la playa"),
@@ -338,15 +432,144 @@ def test_a_sentence_for_the_customer_is_never_cut() -> None:
 @pytest.mark.parametrize(
     ("text", "thing"),
     [
-        ("Unas galletas de avena apiladas en un plato azul", "Unas galletas de avena"),
         ("Una lámpara junto a la cama", "Una lámpara"),
         ("Un florero al lado de una ventana", "Un florero"),
-        ("Un pan sobre una tabla", "Un pan"),
+        ("Un gato debajo de la mesa", "Un gato"),
+        ("Un pan delante del horno", "Un pan"),
+        ("Un pan detrás de una taza azul", "Un pan"),
+        ("Una torre al fondo", "Una torre"),
+        ("Una torre al fondo del valle", "Una torre"),
+        # it may be what it is, or on condition of what
+        ("Un pan sobre una tabla", ""),
+        ("Una taza de café en la mesa", ""),
+        ("Un frasco de miel con su cuchara", ""),
+        ("Un pan con su relleno de nueces", ""),
+        ("Cerveza en la playa para mayores de edad", ""),
+        ("Descuento en la segunda copa", ""),
+        ("Un pan junto a la caja para socios", ""),
+        ("Un pan junto a la caja sin fila", ""),
+        ("Un pan junto a la caja con cupón", ""),
+        ("Un pan junto a la caja solo hoy", ""),
+        ("Un pan junto a la caja hasta agotar", ""),
+        ("Un pan junto a la caja desde mañana", ""),
+        ("Un pan junto a la caja de más de cinco", ""),
+        ("Un pan junto a la caja 2", ""),
+        ("Un pan junto a la caja a $5.000", ""),
+        ("Un pan junto a la caja los lunes", ""),
+        ("Un pan junto a la caja al atardecer", ""),
+        ("Un florero puesto encima de una mesa", ""),
+        ("Un pan encima de", ""),
         ("Un pan sin gluten", ""),
         ("Un taller sobre el barro", ""),
         ("Pollo al horno", ""),
-        ("En la mesa", ""),
+        ("Junto a la mesa", ""),
     ],
 )
 def test_only_what_says_where_it_is_goes_out(text: str, thing: str) -> None:
     assert without_its_place(text) == thing
+
+
+# -- whatever they write, beside what the rules said before the days and the cut ----------------
+
+SCENES = (
+    "una mesa con manteles",
+    "una mesa con productos seleccionados",
+    "un pan con su relleno de nueces",
+    CAT,
+    "un florero junto a la cama",
+    "un florero junto a la caja para socios",
+    "una taza de café al lado de una ventana",
+    "cerveza en la playa para mayores de edad",
+    "un taller sobre el barro",
+    "una torre al fondo del valle",
+    "descuento en la segunda copa",
+)
+FACTS = (
+    OFFER,
+    "hasta el domingo la docena trae 13 panes",
+    "hasta el 14 de febrero hay música en vivo",
+    "desde el viernes la torta lleva 2 velas",
+    "el concierto empieza a las 7 p. m.",
+    "hasta el sábado a las 8 p. m. tocan 2 bandas",
+    "estamos los domingos desde las 9 a. m.",
+    "hasta el domingo te esperamos en la feria",
+    "hasta el martes hay turnos",
+    "abrimos los lunes",
+    "hay sopa de pollo",
+    "con reserva previa",
+    "hasta el lunes el café cuesta $5.000",
+    "hasta el jueves domicilio gratis",
+)
+OURS = ("ponle fondo azul", "el proveedor nos falló", "contiene maní", "ojo")
+KINDS = ("cliente", "consejo", "advertencia", "app", "privado", "escena")
+
+
+def _random_case(rnd: random.Random) -> tuple[str, str, str, Label]:
+    """What the owner typed, the title and the text that the writer gives, and what each model
+    says of each clause: nearly always the same, and right."""
+    kinds: dict[str, tuple[str, str]] = {}
+    sentences = []
+    for _ in range(rnd.randint(1, 2)):
+        clauses = []
+        for _ in range(rnd.randint(1, 3)):
+            pool, kind = rnd.choice(((SCENES, "escena"), (FACTS, "cliente"), (OURS, "")))
+            clause = rnd.choice(pool)
+            if pool is SCENES and rnd.random() < 0.4:
+                kinds[f"que salga {clause}"] = ("app", clause)
+                clauses.append(f"que salga {clause}")
+                continue
+            right = {"ponle": "app", "el prov": "privado"}.get(clause[:7].strip(), "advertencia")
+            if clause.startswith("ponle"):
+                right = "app"
+            kinds[clause] = (kind or right, clause if kind == "escena" else "")
+            clauses.append(clause)
+        joined = rnd.choice((", ", ", y ", " ")).join(clauses)
+        sentences.append(f"{joined[0].upper()}{joined[1:]}.")
+    topic = " ".join(sentences)
+    seed = rnd.random()
+
+    def label(text: str, who: str) -> dict[str, Any]:
+        said = text.casefold().removesuffix(".")
+        kind, words = next((v for k, v in kinds.items() if said in (k, f"y {k}")), ("cliente", ""))
+        found = random.Random(f"{seed} {said} {who}")
+        return a_label(found.choice(KINDS) if found.random() < 0.08 else kind, words)
+
+    named = [words for _, words in kinds.values() if words] or ["un rato para ti"]
+    title = rnd.choice(named).split()
+    half = (len(title) + 1) // 2
+    title = f"{title[0].capitalize()} {' '.join(title[1:half])}".strip(), " ".join(title[half:])
+    text = rnd.choice((*sentences, *sentences, topic, rnd.choice(FACTS).capitalize(), ""))
+    if rnd.random() < 0.3:
+        text = f"{rnd.choice(list(kinds)).capitalize()}."
+    return topic, "|".join(title), text, label
+
+
+def _random_texts(seed: int) -> tuple[str, dict[str, str]]:
+    topic, title, text, label = _random_case(random.Random(seed))
+    _request, result, _client = _written(topic, text, label, title)
+    written = result.written or {}
+    return topic, {k: v for k, v in written.items() if isinstance(v, str) and v}
+
+
+def _as_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(style_layer._Rules, "proven", lambda _self, _text, found: found.accepted)
+    monkeypatch.setattr(style_layer, "_only_the_thing", lambda *_args: None)
+
+
+def test_only_a_day_of_theirs_or_a_shorter_title_is_new(monkeypatch) -> None:
+    now = [_random_texts(seed) for seed in range(600)]
+    _as_before(monkeypatch)
+    dated = shorter = 0
+    for seed, (topic, texts) in enumerate(now):
+        _topic, before = _random_texts(seed)
+        for slot, text in texts.items():
+            if text == before.get(slot):
+                continue
+            said, old = text.replace("|", " "), before.get(slot, "").replace("|", " ")
+            if old.startswith(f"{said} "):
+                shorter += 1
+                assert without_its_place(old) == said, (topic, old, said)
+            elif before or slot == "idea.text":
+                dated += 1
+                assert said.removesuffix(".") in topic and re.search("domingo|febrero|viern", said)
+    assert dated and shorter

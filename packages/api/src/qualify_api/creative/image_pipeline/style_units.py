@@ -49,7 +49,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence, Set
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import reduce
 from typing import Any
 
@@ -71,6 +71,7 @@ from qualify_api.creative.image_pipeline.style_check import (
 from qualify_api.creative.image_pipeline.style_line_breaks import DENYING as _DENYING
 from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt, limits
 from qualify_api.creative.image_pipeline.style_scene_clauses import (
+    _is_only_seen,
     adults_only,
     clauses_in,
     stands_alone,
@@ -109,16 +110,15 @@ _QUALITY = re.compile(
 #: a clause that begins with one of them says how or where the scene is, not what it is of
 _BESIDE = _ABOUT | _PLACED | {"sin", "desde", "hacia", "tras"}
 _POINTS = '.,;:!?¡¿«»"()'
-#: how a scene says where a thing is or with what of its own, and never what it is
+#: The only words that say where a thing of the photo is and nothing else. «En la playa», «sobre la
+#: mesa» and «con su relleno» may say what it is, or what it is on condition of.
 _PLACE = re.compile(
-    r"(?:encima|debajo|dentro|delante|detras|al lado|al fondo|al borde) del?\b"
-    r"|(?:junto|frente) al?\b|(?:en|sobre) (?:el|la|los|las|un|una|unos|unas|su|sus)\b|con sus?\b"
+    r"(?:(?:encima|debajo|al lado|delante|detras) del?|junto al?|al fondo(?: del?)?)\b"
 )
+#: what goes before one of them and says nothing without it: «puesto encima de»
 _SET = re.compile(r"(?:apilad|puest|colocad|acomodad|servid)[oa]s?")
-_SPEAKS = frozenset(
-    "libro libros cuento cuentos poema poemas charla charlas taller talleres curso cursos clase "
-    "clases video videos pelicula peliculas documental documentales".split()
-)
+#: what a warning only calls the attention with
+_CALLS = stated_words("ojo atencion cuidado aviso avisar importante nota advertencia alerta")
 #: an order about what the photo shows, and one of words to write
 _SHOWS = re.compile(
     r"\b(?:salgan?|aparezcan?|vean?|ver|muestr\w+|mostrar|fotos?|imagen|imagenes)"
@@ -486,6 +486,9 @@ class Group:
     #: its parts that are a warning for one label and an order to us or something private for
     #: another: only the owner knows. For the rest of the piece they are warnings as any other
     perhaps: tuple[str, ...] = ()
+    #: one of its parts -> the clause of it that warns, when the rest is private: it is all that the
+    #: owner is told to publish
+    quotes: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def in_doubt(self) -> bool:
@@ -582,14 +585,16 @@ class Reading:
         return [x for x in self.subjects() if not (about & stated_words(x) or name_denies(x))]
 
     def in_its_place(self, title: str) -> str:
-        """The thing that a title names with where the photo has it («Un gato dormido encima de un
-        libro»): the theme of a scene, or what an order about the photo is of. "" for any other
-        title, and for the words of a sentence for the customer."""
-        name, said = without_its_place(title), _words(title)
-        if not name or any(g.readable and _at(_words(g.text), said) for g in self.groups):
+        """The thing that an order about the photo is of, when a title names it with where the photo
+        has it («Un gato dormido encima de un libro»); "" for any other title, for the words of a
+        sentence for the customer, and when the owner's say more after it."""
+        name = _bare(without_its_place(title))
+        if not name or any(g.readable and _at(_words(g.text), _words(title)) for g in self.groups):
             return ""
-        orders = [x for g in self.groups if g.typed and g.order for x in g.says]
-        return name if _bare(name) in map(_bare, [*self.subjects(), *orders]) else ""
+        orders = (
+            thing_shown(g.text, x) for g in self.groups if g.typed and g.order for x in g.says
+        )
+        return without_its_place(title) if name in map(_bare, orders) else ""
 
     def subject(self) -> str:
         """What the first scene that the owner describes is of; "" without one."""
@@ -611,7 +616,8 @@ class Reading:
     def unsaid(self, texts: Iterable[str]) -> dict[int, tuple[str, ...]]:
         """The groups of what the owner typed that the piece does not say and that they have to
         know of, each with what to quote: the sentences that are not whole in one of `texts`
-        (`says_whole`), or only the words that an order asks to print, when it tells nothing else.
+        (`says_whole`), or only the words that an order asks to print, when it tells nothing else;
+        of one about the photo, a title that names the thing is enough (`in_its_place`).
         An order or a scene, as both models say, that asks for no words and tells a customer
         nothing is left out in silence. Of one that a model may have written, only what does
         tell."""
@@ -621,7 +627,8 @@ class Reading:
             if not g.typed:
                 continue
             asked = () if g.scene else g.says
-            quote = tuple(x for x in asked if not says_whole(x, texts))
+            named = [x for x in asked if _bare(thing_shown(g.text, x)) in map(_bare, texts)]
+            quote = tuple(x for x in asked if x not in named and not says_whole(x, texts))
             whole = tuple(part for part in g.parts if not says_whole(part, texts))
             if not (quote or whole):
                 continue
@@ -789,6 +796,7 @@ class Reading:
             if group.scene:  # its subject is a theme: any text may name some of it
                 free |= {w for x in group.says for w in stated_words(x)}
         asked = [x for g in self.groups for x in g.says if not g.scene]
+        shown_as = {x: _bare(thing_shown(g.text, x)) for g in self.groups for x in g.says}
         for slot, text in texts.items():
             # first of all: a warning's words are of nobody else, whoever has them too
             every, said = text in claiming, stated_words(text)
@@ -811,7 +819,7 @@ class Reading:
                 out[slot] = "" if subject and set(_words(text)) <= subject | _JOINERS else _CUT
                 continue
             said = [x for x in asked if stated & stated_words(x)]
-            if any(not _at(_words(text), _bare(x)) for x in said):
+            if any(not _at(_words(text), _bare(x)) and _bare(text) != shown_as[x] for x in said):
                 out[slot] = _NOT_WHOLE
                 continue
             stated -= {w for x in said for w in stated_words(x)}
@@ -846,8 +854,6 @@ def _themes(subject: str) -> list[str]:
     ends = [at + 1]
     while _joins(words, ends[-1]):
         next_one = ends[-1] + 1
-        if words[ends[-1]] == "con" and words[next_one : next_one + 1] in (["su"], ["sus"]):
-            break  # «un frasco de miel con su cuchara»
         while next_one < len(words) and words[next_one] in _ARTICLES:
             next_one += 1
         if next_one >= len(words) or not (
@@ -862,27 +868,45 @@ def _themes(subject: str) -> list[str]:
 def thing_shown(order: str, asked: str) -> str:
     """Of an order about the photo («Que salga un gato dormido encima de un libro»), only the thing
     in the words that both models gave; the same words of one that asks to write them («Ponle “Un
-    café en la playa”») or that does not say which of the two it is."""
+    café al lado del mar”»), that does not say which of the two it is or that says more after it."""
     before = order.casefold().partition(asked.casefold())[0]
     if not _SHOWS.search(normalise(before)) or _WRITES.search(order.casefold()):
         return asked
-    return without_its_place(asked) or asked
+    return without_its_place(asked) if without_its_place(_from(_words(asked), order)) else asked
+
+
+def _from(said: Sequence[str], text: str) -> str:
+    """A text from the words `said` on; "" when it does not have them."""
+    raw = text.split()
+    begins = (i for i in range(len(raw)) if _words(" ".join(raw[i:]))[: len(said)] == list(said))
+    return " ".join(raw[max(begins, default=len(raw)) :])
 
 
 def without_its_place(text: str) -> str:
-    """What goes before the first words that say where a thing is, on what or beside what of its
-    own; "" when there are none. «En polvo», «para manos» and «sobre plantas» say what it is, so
-    «en» and «sobre» only count with an article, and the second never of what may be about
-    something («un libro sobre el mar»)."""
+    """What goes before the words that say where a thing is (`_PLACE`), when after them there is
+    only one other thing and its adjectives; "" when it is not so: in doubt a text is whole."""
     raw = text.split()
     words = [" ".join(_words(word)) for word in raw]
     for at in range(1, len(words)):
         place = _PLACE.match(" ".join(words[at:]))
-        if not place or (place[0].startswith("sobre") and _SPEAKS.intersection(words[:at])):
+        if not place:
             continue
-        name = " ".join(raw[: at - 1 if _SET.fullmatch(words[at - 1]) else at]).strip(_POINTS)
+        beside = words[at + len(place[0].split()) :]
+        beside = beside[1:] if beside and beside[0] in _ARTICLES else beside
+        no_thing = not beside and place[0] != "al fondo"
+        if no_thing or len(beside) > 3 or not _is_a_thing(beside) or _SET.fullmatch(words[at - 1]):
+            return ""
+        name = " ".join(raw[:at]).strip(_POINTS)
         return name if stated_words(name) else ""
     return ""
+
+
+def _is_a_thing(words: Sequence[str]) -> bool:
+    """Whether some words say nothing but what a thing is and how it looks: no «para», «sin»,
+    «solo», number, price or time."""
+    joined = " ".join(words)
+    links = _BESIDE | _TURNS | _ARTICLES | {"que", "o", "u", "como", "donde", "por", "hasta"}
+    return not links.intersection(words) and _is_only_seen(list(words)) and not says_more(joined)
 
 
 def _joins(words: Sequence[str], at: int) -> bool:
@@ -992,7 +1016,6 @@ def read_units(
             says = (
                 (asks[-1],) if kinds == {FOR_US} and all(a == asks[0] != "" for a in asks) else ()
             )
-            says = tuple(thing_shown(unit.text, x) for x in says)
         one = Group(
             parts=(unit.text,),
             typed=unit.typed,
@@ -1038,13 +1061,15 @@ def _of_a_sentence(
     of it. `leans`: it is one with the sentence before."""
     every = [group for group, _ in clauses]
     warned = [group for group in every if group.warns]
-    # beside something private, a clause that warns («Ojo») may be of it
-    doubted = any(g.private for g in every) or all(g.perhaps for g in warned)
+    private = any(g.private for g in every)
+    alone = _warning_alone(whole, clauses) if private else ""
+    doubted = (private and not alone) or all(g.perhaps for g in warned)
     one = replace(
         reduce(_together, every),
         parts=(whole,),
         ours=(whole,) if all(g.ours for g in every) else (),
         perhaps=(whole,) if warned and doubted else (),
+        quotes={whole: alone} if alone else {},
     )
     scene = [i for i, g in enumerate(every) if g.scene]
     ours = [i for i, g in enumerate(every) if g.readable]
@@ -1076,6 +1101,22 @@ def _of_a_sentence(
     return [replace(theme, parts=()), closed]
 
 
+def _warning_alone(whole: str, clauses: Sequence[tuple[Group, bool]]) -> str:
+    """What warns in a sentence that also says something private, as every label says of each of
+    the two («Contiene maní, el proveedor nos lo cambió»); "" when it cannot be told apart: it only
+    calls the attention («Ojo, nos deben el pedido») or goes with what is before it, or the sentence
+    says something else that the owner would not read."""
+    every, places = [group for group, _ in clauses], clauses_in(whole)
+    warned = [i for i, g in enumerate(every) if g.warns]
+    if len(places) != len(every) or not warned or warned != [*range(warned[0], warned[-1] + 1)]:
+        return ""
+    if any(not (every[i].readable if i in warned else every[i].ours) for i in range(len(every))):
+        return ""
+    said = whole[places[warned[0]][0] : places[warned[-1]][1]]
+    depends = clauses[warned[0]][1] and not adults_only(said)
+    return "" if depends or is_in_doubt(whole) or not stated_words(said) - _CALLS else said
+
+
 def _theme_of(scene: Iterable[Group]) -> tuple[str, ...]:
     """What the scene is of: the subject of its first clause that does not only say where or with
     what («con luz de tarde»)."""
@@ -1105,6 +1146,7 @@ def _together(first: Group, then: Group) -> Group:
         order=first.order and then.order,
         ours=(*first.ours, *then.ours),
         perhaps=(*first.perhaps, *then.perhaps),
+        quotes={**first.quotes, **then.quotes},
     )
 
 

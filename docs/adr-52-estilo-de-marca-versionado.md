@@ -582,6 +582,9 @@ lo que sigue es *(nuestro)*.
   encargo ni una nota privada, si ninguna etiqueta dice que un cliente la puede leer. **Si un modelo leyó una
   advertencia y el otro algo privado o un encargo** («Ojo, todavía nos deben el pedido de filtros»), el
   aviso no manda a publicarla: «Si es una advertencia para tus clientes, agrégala…; si no, déjalo así».
+  Si los dos leyeron la advertencia y otra parte de la frase es privada («Contiene maní, el proveedor nos lo
+  cambió»), el aviso es firme y cita solo la advertencia (`Group.quotes`); si no se puede separar, va el
+  condicional.
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
@@ -604,8 +607,10 @@ lo que sigue es *(nuestro)*.
   que la escribió él, el título seguro es solo la cosa: «Collar», no «Collar de oro». Si no se distingue
   cuál es («deliciosa torta»), no hay título seguro. **El título dice la cosa, no dónde está en la foto:**
   de «Que salga un gato dormido encima de un libro abierto» queda «Un gato dormido», sin pagar otro turno.
-  La lista es corta y cerrada (`without_its_place`: «encima de», «junto a», «en la», «sobre un», «con su»…);
-  «en polvo», «para manos», «sin gluten» o «un libro sobre el mar» dicen qué es y no se cortan. Tampoco lo
+  Solo se corta un título que ya se podía imprimir, en «encima de», «debajo de», «al lado de», «junto a»,
+  «delante de», «detrás de» o «al fondo», y si detrás no hay más que una cosa y sus adjetivos
+  (`without_its_place`). «En», «sobre» y «con» pueden decir qué es o con qué condición («descuento en la
+  segunda copa», «un pan con su relleno de nueces») y no se cortan. Tampoco lo
   que el dueño pidió escribir («Ponle el título…») ni una frase para el cliente. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
@@ -615,8 +620,8 @@ lo que sigue es *(nuestro)*.
   todas y si sola dice lo mismo: `style_scene_clauses` tiene la lista cerrada de formas que valen (cuándo,
   «abrimos…», «hay música», «2x1», «domicilio gratis», «solo para mayores…», «la segunda copa va…»). No sale si lo que
   queda por fuera trae un día, fecha, hora, momento («al atardecer», «en vacaciones»), número, precio, edad o condición («no», «sin», «solo», «si»,
-  «desde», «hasta», «por», «con», «para»…; «una mesa con manteles» no pone ninguna, y «con reserva» o
-  «con la compra» sí): «Una terraza los lunes, 2x1 en cervezas» perdería el día, y por lo
+  «desde», «hasta», «por», «con», «para»…; el código no distingue «con manteles» de «con
+  tarjeta de socio», así que «con» siempre cuenta): «Una terraza los lunes, 2x1 en cervezas» perdería el día, y por lo
   mismo «Una mesa con dos copas, los lunes no abrimos» se queda en el aviso. Tampoco si le falta el sujeto («cuesta $20.000», «no apto
   para bebés»), si señala algo de antes («la hacemos», «la mitad va gratis») o si detrás viene un lugar. En la
   duda no sale nada de la frase y el aviso la cita entera; si lleva una advertencia, vale la regla de
@@ -640,9 +645,10 @@ lo que sigue es *(nuestro)*.
   frase en varios renglones el aviso cita hasta 140 caracteres; si es más larga se corta la escena, nunca
   el dato («…, los lunes la segunda copa va por la casa»), y si no se sabe cuál parte es, va entera. Las
   demás citas también llegan a 140 y, si son más largas, se cortan entre palabras. El recuadro de los renglones dice cómo arreglarla.
-  **Un día, una fecha, un número o una hora que escribió para la pieza son datos suyos** si la frase impresa
-  es la suya, entera (`_Rules._typed_whole`); no valen en otra frase. Cuándo abre el negocio sigue saliendo
-  solo del horario guardado, y un precio, solo del catálogo. Si la pieza salió sin el estilo, el aviso
+  **Un día o una fecha que escribió para la pieza son datos suyos** si la frase impresa es la suya, entera, y
+  no trae ninguna hora ni dice cuándo está abierto el negocio («estamos», «te esperamos», «abierto», «turnos»…)
+  (`_Rules.proven`); no valen en otra frase. Las horas salen solo del horario guardado, y un precio, solo del
+  catálogo: «Estamos los domingos desde las 9 a. m.» no se imprime y el aviso la cita. Si la pieza salió sin el estilo, el aviso
   compara con los textos de la imagen de siempre (`style_missed`). Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos

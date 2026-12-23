@@ -75,8 +75,6 @@ _THINGS = frozenset(
     "envio envios domicilio domicilios entrega entregas entrada descuento descuentos promocion "
     "promociones reserva reservas pedidos".split()
 )
-#: what is no thing that is seen, though it ends as one
-_NO_THINGS = _THINGS | _POINTS_BACK | frozenset("los las unos unas mis tus nuestros mas".split())
 _FREE = frozenset("gratis libre".split())
 _THE = frozenset("el la los las".split())
 _A = frozenset("un una unos unas".split())
@@ -173,10 +171,6 @@ def _speaks_back(words: list[str]) -> bool:
     return False
 
 
-def _are_things(word: list[str]) -> bool:
-    return bool(word) and word[0].endswith("s") and word[0] not in _NO_THINGS
-
-
 def adults_only(clause: str) -> bool:
     """«Solo para mayores de un año»: who it is for, whatever it is said of."""
     words = _words(clause)
@@ -187,14 +181,7 @@ def adults_only(clause: str) -> bool:
 
 
 def _is_only_seen(words: list[str]) -> bool:
-    """Whether the part of a sentence that is left out changes nothing of the rest. The things that
-    are seen with another one, in plural and with no article («una mesa con manteles»), do not;
-    «con reserva», «con tu café» and «con la compra» may."""
-    words = [
-        word
-        for i, word in enumerate(words)
-        if not (word == "con" and i and _are_things(words[i + 1 : i + 2]))
-    ]
+    """Whether the part of a sentence that is left out changes nothing of the rest."""
     return not _LIMITS.intersection(words) and not any(c.isdigit() for w in words for c in w)
 
 
