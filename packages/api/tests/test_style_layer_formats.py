@@ -18,9 +18,15 @@ from qualify_creative.brand_system.slots import (
     read_recipes,
 )
 
-from qualify_api.creative.image_pipeline.layer import FREE_IDEA, PRODUCT_PROMOTION
+from qualify_api.creative.image_pipeline.layer import (
+    BUSINESS_INFO,
+    FREE_IDEA,
+    PRODUCT_PROMOTION,
+    BusinessFacts,
+)
 from qualify_api.creative.image_pipeline.style_layer import (
     StyleLayerRequest,
+    content_of,
     drawable_document,
     fitting,
     offers,
@@ -137,7 +143,7 @@ def test_the_writer_is_told_what_each_recipe_and_slot_is_for() -> None:
                 for slot in slots.written:
                     about = slot.about.replace('"', '\\"')
                     assert about[1:] in asked, slot.path
-            assert result.prompt_version == "capa-estilo-v7"
+            assert result.prompt_version == "capa-estilo-v8"
 
 
 def test_a_product_is_never_told_as_an_idea_nor_cut_by_a_full_photo() -> None:
@@ -168,6 +174,89 @@ def test_a_combo_with_one_photo_twice_is_not_offered() -> None:
     assert offers(same, system)[1] == {"combo": "it would show the same photo twice"}
     other = replace(request, extra={"combo.side": {"photo": "asset://otra"}})
     assert [o.recipe for o in offers(other, system)[0]] == ["combo"]
+
+
+@pytest.mark.parametrize(
+    "hours",
+    [
+        "Lun a vie 8 a. m. a 6 p. m.; sáb 9 a. m. a 1:30 p. m.",
+        "Lun a vie 8:00 a 12:00 y 14:00 a 18:00; sáb 9:00 a 13:00",
+    ],
+)
+def test_split_hours_go_to_the_generic_layer_before_anything_is_paid(hours: str) -> None:
+    """No hours recipe has room for them: nobody is asked to write around a missing datum."""
+    about = {"piece_type": BUSINESS_INFO, "products": (), "price_line": ""}
+    for family, story in zip(FAMILIES, STORIES, strict=True):
+        for fmt in ("4:5", "1:1", "9:16"):
+            base = {**about, "format": fmt, "facts": BusinessFacts(hours=hours)}
+            result, client = _run(_request(base, style=_with_library(family, story)))
+            assert result.recipe is None and result.offered == ()
+            assert client.requests == [] and result.spent_usd == 0
+            assert "no recipe for this piece" in (result.fallback_reason or "")
+
+
+@pytest.mark.parametrize(("fmt", "recipe"), [("1:1", "product_square"), ("9:16", "product_story")])
+def test_a_product_the_model_left_without_a_title_says_its_name(fmt: str, recipe: str) -> None:
+    """The template draws no missing title, so a piece without one must never reach it."""
+    request = _piece(_with_library(), fmt, "$22.000", product=True)
+    untitled = _response({"receta": recipe})
+    result, client = _run(request, untitled, untitled)
+    assert (result.recipe, result.safe_title, len(client.requests)) == (recipe, True, 2)
+    assert result.content["product"]["title"] == "Silla Nogal"
+
+
+@pytest.mark.parametrize(("fmt", "recipe"), [("4:5", "idea"), ("1:1", "idea_square")])
+def test_an_idea_the_model_left_without_a_title_is_not_drawn(fmt: str, recipe: str) -> None:
+    request = _piece(_with_library(), fmt, "", product=False, photo=False)
+    untitled = _response({"receta": recipe, "idea__text": "Una silla cómoda para leer."})
+    result, client = _run(request, untitled, untitled)
+    assert recipe in result.offered and len(client.requests) == 2
+    assert result.recipe is None and result.content == {}
+    assert "the title is not valid" in (result.fallback_reason or "")
+
+
+def test_a_name_too_long_for_the_new_formats_is_not_paid() -> None:
+    name = "Champú de avena 500 ml para perros de pelo largo"
+    products = (replace(PRODUCT, name=name),)
+    for fmt in ("4:5", "1:1"):
+        request = _piece(_with_library(), fmt, "$22.000", product=True)
+        result, client = _run(replace(request, base=replace(request.base, products=products)))
+        assert result.recipe is None and client.requests == [] and result.spent_usd == 0
+
+
+@pytest.mark.parametrize("face", ["Unbounded", "Dela Gothic One", "Bungee", "Pacifico"])
+def test_the_longest_texts_the_writer_may_send_fit_their_recipe(face: str) -> None:
+    """Its lengths and the measure in the letters of the style agree, in the widest and the
+    tallest faces: else a piece already paid would be refused before it is drawn."""
+
+    def words(most: int) -> str:
+        text = "Una silla cómoda para leer con calma en casa cada tarde mientras cae la lluvia y"
+        return " ".join([text] * 2)[: most + 1].rsplit(" ", 1)[0]
+
+    seen = set()
+    for family in FAMILIES:
+        doc = copy.deepcopy(PROPOSAL)
+        doc["recipes"] |= {"product_hero": f"product_hero.{family}"}
+        weight = 900 if face == "Unbounded" else 400
+        doc["typography"]["display"] = {"family": face, "weight": weight}
+        style = _style(doc=doc, library_version=3)
+        document = drawable_document(style)
+        system = BrandVisualSystem.model_validate(document)
+        for fmt in ("4:5", "1:1", "9:16"):
+            for product, photo in ((True, True), (False, True), (False, False)):
+                request = _piece(style, fmt, "$22.000" if product else "", product=product)
+                request = replace(request, photo="asset://foto" if photo else None)
+                for offer in fitting(document, offers(request, system)[0])[0]:
+                    texts = {
+                        s.path: f"{words(s.maximum)}|{words(s.maximum)}"
+                        if s.kind is SlotKind.HEADLINE
+                        else words(s.maximum)
+                        for s in offer.slots.of(SlotKind.HEADLINE, SlotKind.BODY)
+                    }
+                    content = content_of({**offer.server, **texts})
+                    assert not content_problems(document, offer.recipe, content)
+                    seen.add(offer.recipe)
+    assert IDEA_RECIPES | {"product_square", "product_story", "product_hero"} <= seen
 
 
 def test_each_slot_of_an_idea_asks_for_something_else() -> None:

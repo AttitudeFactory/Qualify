@@ -157,7 +157,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v7"
+STYLE_PROMPT_VERSION = "capa-estilo-v8"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"

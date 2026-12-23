@@ -2,7 +2,7 @@
 active version) against today's generic layer (`write_layers`), on the same pieces.
 
 It SPENDS MONEY (Claude Sonnet 5.5 and Haiku 5.5). Without `--i-have-spend-authorization` it only
-lists the pieces and quotes them. US$1.75 is the cap of ALL the runs together, dev, test and
+lists the pieces and quotes them. US$1.90 is the cap of ALL the runs together, dev, test and
 repeats, in one ledger outside every checkout (`qualify_api.evals.ledger`); without it nothing is
 spent. A piece that fails is a failed row and the run goes on; the same command again runs only what
 is missing (on test, with `--continuar`).
@@ -47,7 +47,7 @@ from typing import Any
 from uuid import UUID
 
 from PIL import Image
-from qualify_creative.brand_system.library import LIBRARY_VERSION
+from qualify_creative.brand_system.library import LIBRARY_VERSION, load_library
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import SEAL_LIMITS, SlotKind, read_recipe
 from qualify_creative.layer_spec import catalog, text_rules, title_limit
@@ -66,6 +66,7 @@ from qualify_api.creative.image_pipeline import style_check, style_layer, style_
 from qualify_api.creative.image_pipeline.layer import (
     FREE_IDEA,
     LAYER_BUDGET_USD,
+    LAYER_MODEL,
     LAYER_PROMPT_VERSION,
     MAX_IMAGE_BYTES,
     PRODUCT_PROMOTION,
@@ -99,7 +100,7 @@ CHECK_QUOTE_USD = Decimal("0.0004")
 #: the least a piece needs to start: one turn at its worst (US$0.0588 over these 30 cases)
 WORST_TURN_USD = Decimal("0.06")
 #: every run together, ever: not a parameter
-TOTAL_USD = Decimal("1.75")
+TOTAL_USD = Decimal("1.90")
 #: test opens only with this many times what it costs at the price measured on dev
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"
@@ -943,14 +944,17 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 
 
 def code_of(measures: str) -> str:
-    """The code and the checker's labels a verdict is about, and for the pieces the library their
-    recipes come from, whose slots have their own lengths: any change to them needs its own dev,
-    and test texts nobody has seen, or a `rescore` of the answers already paid for."""
+    """The code and the checker's labels a verdict is about, and for the pieces the model that
+    writes them and the library their recipes come from, by its content: its slots have their own
+    lengths, and it can change under the same number. Any change to them needs its own dev, and
+    test texts nobody has seen, or a `rescore` of the answers already paid for."""
     modules = [style_check, style_text_rules, text_rules]
     modules += [style_layer] if measures == PIECES else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
     sources += GOLDEN.read_bytes()
-    sources += f"library {LIBRARY_VERSION}".encode() if measures == PIECES else b""
+    if measures == PIECES:
+        sources += load_library(LIBRARY_VERSION).model_dump_json().encode()
+        sources += f"{LAYER_MODEL.label} {LAYER_PROMPT_VERSION}".encode()
     return hashlib.sha256(sources).hexdigest()[:16]
 
 
@@ -1051,7 +1055,7 @@ def _versions(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> di
     versions |= {"etiquetas": hashlib.sha256(GOLDEN.read_bytes()).hexdigest()[:16]}
     if measures == PIECES:
         versions |= {"estilo": STYLE_PROMPT_VERSION, "generica": LAYER_PROMPT_VERSION}
-        versions |= {"biblioteca": str(LIBRARY_VERSION)}
+        versions |= {"biblioteca": str(LIBRARY_VERSION), "escribe": LAYER_MODEL.label}
     return versions
 
 

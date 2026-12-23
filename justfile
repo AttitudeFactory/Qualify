@@ -231,6 +231,12 @@ whatsapp-smoke *args:
 wa-flow-create *args:
     uv run --no-sync python -m qualify_api.whatsapp.flows_cli {{args}}
 
+# m-25389304: how each number's menu stands before moving it to the order form. Read-only,
+# no Meta call. Without --tenant it lists every business with a WhatsApp number.
+#   just wa-menu-report [--tenant <uuid>]...
+wa-menu-report *args:
+    uv run --no-sync python -m qualify_api.whatsapp.menus.report {{args}}
+
 # E-0 (m-25379650): live probe of the Flows data endpoint, TEST WABA only. `upload-key` and
 # `key-status` call real Meta and need --confirm. Guide: docs/guia-prueba-viva-flows-endpoint.md
 #   just wa-flow-probe keygen | serve [--delay 12] | upload-key ... | key-status ...
@@ -725,7 +731,7 @@ eval-niveles *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/niveles_consciencia/run_experiment.py {{args}}
 
 # m-25042550: the layer that picks a recipe of the brand's style vs today's generic layer.
-# Without `--i-have-spend-authorization` it only quotes; US$1.75 is the cap of every run together,
+# Without `--i-have-spend-authorization` it only quotes; US$1.90 is the cap of every run together,
 # kept in `~/.qualify-evals/capa_estilo.jsonl` (created once with `--create-ledger`).
 eval-capa-estilo *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/capa_estilo/run.py {{args}}
@@ -818,6 +824,18 @@ merge pr *flags:
         *) failed="$failed $job=$state" ;;
       esac
     done
+    # The matrix of `render` reports one check per part, «brand-still-layout (1 2 3 4 5)»: every
+    # one that reported counts, whatever its parts are called.
+    parts=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SUCCESS" && $2 != "SKIPPED" {printf " «%s»=%s", $1, $2}')
+    failed="$failed$parts"
+    # They need `docker-render`, so nothing of them exists for some seconds after it ends: once it
+    # ran, the four must have reported (render.yml's `matrix.parts`; the tests compare the number).
+    layout_parts=4
+    image=$(printf '%s\n' "$rollup" | awk -F= '$1=="docker-render" {print $2; exit}')
+    reported=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SKIPPED" && !seen[$1]++ {n++} END {print n+0}')
+    if [ -n "$image" ] && [ "$image" != SKIPPED ] && [ "$reported" -lt "$layout_parts" ]; then
+      missing="$missing brand-still-layout ($reported de $layout_parts partes)"
+    fi
     if [ -n "$missing$failed" ] && [ "$admin" != true ]; then
       echo "just merge: NO se mergea #{{pr}}." >&2
       [ -n "$failed" ] && echo "  checks fallidos o en curso:$failed" >&2

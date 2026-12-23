@@ -801,8 +801,19 @@ def test_the_pieces_are_of_the_library_the_product_uses(
     assert bench._versions("capas", "dev")["biblioteca"] == str(LIBRARY_VERSION)
     purse = _purse(bench, tmp_path)
     _pass(bench, ("revisor", "dev"), ("capas", "dev"))
-    monkeypatch.setattr(bench, "LIBRARY_VERSION", LIBRARY_VERSION + 1)
-    assert not bench.passed(purse, "capas", "dev")  # another library asks for its own dev
+    assert bench._versions("capas", "dev")["escribe"] == "claude-sonnet-5-6@low"
+    same = bench.load_library(LIBRARY_VERSION)
+    other = same.model_copy(update={"variants": same.variants[1:]})
+    for name, value in (
+        ("LIBRARY_VERSION", LIBRARY_VERSION - 1),
+        ("load_library", lambda version: other),  # its recipes changed under the same number
+        ("LAYER_MODEL", bench.READERS["sonnet"]),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(bench, name, value)
+            assert not bench.passed(purse, "capas", "dev"), name  # it asks for its own dev
+    assert bench.passed(purse, "capas", "dev")
+    monkeypatch.setattr(bench, "LIBRARY_VERSION", LIBRARY_VERSION - 1)
     assert bench.passed(purse, "revisor", "dev")  # the checker reads no recipe
 
 
@@ -1589,7 +1600,7 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     asked: list[str] = []
-    purse = _purse(bench, tmp_path, "1.75")
+    purse = _purse(bench, tmp_path, str(bench.TOTAL_USD))
     go = ["--split", "test", "--i-have-spend-authorization", "--out", str(tmp_path / "salida")]
 
     def refused(args: list[str], why: str) -> None:
@@ -1610,10 +1621,10 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     assert bench.measured(purse, "capas") == Decimal("0.016")
     need = (86 * Decimal("0.0004") + 52 * Decimal("0.016")) * Decimal("1.5")
     held = Decimal("0.0324")  # the measurement itself
-    purse.write("a", Decimal("1.75") - held - need + Decimal("0.0001"), "x")
+    purse.write("a", bench.TOTAL_USD - held - need + Decimal("0.0001"), "x")
     refused(go, "US$1.300")
     refused(["--revisor", *go], "US$1.300")  # the checker alone does not open it either
-    purse.write("a", Decimal("1.75") - held - need, "x")
+    purse.write("a", bench.TOTAL_USD - held - need, "x")
     assert bench.main(["--revisor", *go]) == 1  # it opens, and a reader that lists nothing fails
     assert len(asked) == 86 and len(purse.notes("test")) == 1
 
@@ -1705,7 +1716,7 @@ def test_a_test_the_cap_cuts_is_incomplete_and_only_goes_on(
     label = {t["texto"]: t["afirma"] for t in _golden()["textos"]}
     asked: list[str] = []
     total = 86 if measures == "revisor" else 52
-    purse, folder = _purse(bench, tmp_path, "1.75"), tmp_path / "salida"
+    purse, folder = _purse(bench, tmp_path, str(bench.TOTAL_USD)), tmp_path / "salida"
 
     def go(*args: str) -> int:
         if measures == "revisor":
@@ -1720,9 +1731,9 @@ def test_a_test_the_cap_cuts_is_incomplete_and_only_goes_on(
         _pass(bench, ("revisor", "test"))
     for which in PRICES:
         _priced(bench, which, "0.0000001")
-    purse.write("a", Decimal("1.75") - Decimal("0.005" if measures == "revisor" else "0.065"), "x")
+    purse.write("a", bench.TOTAL_USD - Decimal("0.005" if measures == "revisor" else "0.065"), "x")
     assert go() == 1
-    assert 0 < len(asked) < total and purse.spent <= Decimal("1.75")
+    assert 0 < len(asked) < total and purse.spent <= bench.TOTAL_USD
     assert "INCOMPLETE" in capsys.readouterr().out
     report = json.loads((folder / measures / "report.json").read_text("utf-8"))
     assert report["complete"] is False
@@ -1816,7 +1827,7 @@ def test_a_killed_test_keeps_its_reservation_and_only_goes_on(
 ) -> None:
     """Real processes: one killed in the middle of its sixth request, then the rest."""
     _pass(bench, ("revisor", "dev"), ("capas", "dev"))
-    purse, asked = _purse(bench, tmp_path, "1.75"), tmp_path / "pedidos"
+    purse, asked = _purse(bench, tmp_path, str(bench.TOTAL_USD)), tmp_path / "pedidos"
     before = purse.spent
     assert _process(tmp_path, 6, "kill").wait(60) == -9
     rows = (tmp_path / "salida" / "revisor" / "results.jsonl").read_text("utf-8").splitlines()

@@ -247,6 +247,19 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
      no hay otra receta de ese formato a la que ir. La propuesta de la IA no cambia: elige lo mismo.
    - **La foto con su fondo se ve entera** (`legibility.whole_photo`): el marco toma la forma de la
      foto, dentro de la imagen. Antes un círculo cortaba un frasco alto o una silla.
+   - **Un título largo ocupa hasta cuatro líneas antes de achicarse** (`title_lines`) y nunca se
+     dibuja a menos de 44 px sobre el lienzo de 1080 (`min_title_px`). `content_fit` suma lo que
+     ocupa el bloque entero y rechaza antes de pagar el nombre que pediría una letra menor.
+   - **Un precio corto se ve grande** (`grow_to`): crece mientras deje aire a los textos de su bloque;
+     uno largo queda del tamaño de siempre.
+   - **La foto ocupa el sitio de lo que falta**: sin precio (`no_price_box`), sin descripción
+     (`no_text_box`) o sin ninguno de los dos (`alone_box`). En 4:5 una foto 3:4 llega a la
+     mitad del ancho (45 % en `side`); en 1:1 la altura no da para tanto: del 31 % al 50 %.
+   - **La sombra del título sigue el tamaño de la letra** (`clean_title_shadow`), y una letra tan
+     oscura como su sombra no la lleva: se leía como una mancha.
+   - **Una foto más alta que su marco conserva la parte de arriba** (`focus` a un 20 %), donde está la
+     cabeza de una persona, un animal o un producto de pie. Es una regla fija: no reconoce qué hay
+     en la foto.
    - **La etiqueta de producto se escribe para cada pieza** (`product.kicker`) o no está; antes era la
      misma del estilo en todas. `tone.tags` queda sin uso en las recetas de producto.
    - **En una historia, las palabras van arriba y la foto baja hasta el final** (las tres de `story` y
@@ -255,7 +268,8 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
      del pie parecía un hueco donde faltaba algo y ya no se dibuja en ninguna.
    - **Cada hueco de una idea pide algo distinto.** `slots.py` dice qué escribir en cada uno
      (`Slot.about`) y para qué es la receta (`RecipeSlots.about`): el título no anuncia una lista que
-     el texto no trae, y el texto no repite el título.
+     el texto no trae, el texto no repite el título, y una razón, un ejemplo o un uso solo se
+     escriben si están en los datos.
    - Una pieza de producto solo recibe recetas que muestran el producto, y ninguna receta de dos
      productos se ofrece con la misma foto dos veces.
 

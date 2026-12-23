@@ -229,6 +229,93 @@
           "description": "The same when the logo is much taller than wide.",
           "title": "Tall Logo Box"
         },
+        "alone_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The box when the piece says only its title: no price nor description to draw.",
+          "title": "Alone Box"
+        },
+        "no_price_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The box when there is a description and no price.",
+          "title": "No Price Box"
+        },
+        "no_text_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The box with a price and no description; one too long for it keeps its own.",
+          "title": "No Text Box"
+        },
         "align": {
           "default": "left",
           "enum": [
@@ -873,6 +960,28 @@
           "title": "Balance Title",
           "type": "boolean"
         },
+        "title_lines": {
+          "default": 2,
+          "description": "headline: a title that two lines would draw small takes up to these before it shrinks.",
+          "maximum": 4,
+          "minimum": 2,
+          "title": "Title Lines",
+          "type": "integer"
+        },
+        "min_title_px": {
+          "default": 0,
+          "description": "headline: no title is drawn smaller, at 1080 px wide. 0 = off.",
+          "maximum": 120,
+          "minimum": 0,
+          "title": "Min Title Px",
+          "type": "integer"
+        },
+        "clean_title_shadow": {
+          "default": false,
+          "description": "headline: a small title casts a small shadow, and letters as dark as their shadow cast none.",
+          "title": "Clean Title Shadow",
+          "type": "boolean"
+        },
         "flat_dark_text": {
           "default": false,
           "description": "body/note: no shadow under text darker than the background.",
@@ -1384,6 +1493,21 @@
           "default": null,
           "description": "price: the same for the second price.",
           "title": "Max Ref Chars"
+        },
+        "grow_to": {
+          "anyOf": [
+            {
+              "maximum": 220,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "price: drawn up to this size while its amount and the texts of its stack leave room; `size` is the one it always has.",
+          "title": "Grow To"
         },
         "space_before": {
           "default": -1,
