@@ -666,3 +666,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **17:52 · m-25398007 `a11abba1c`**: código SÍ (sonnet) y UX SÍ con dos cambios obligatorios, en `a62755bde89d61696`. Aceptado: si se programa o cancela desde otra pestaña, el aviso cambia al recargar; una pieza publicada en un canal y fallida en otro no lo muestra.
 
 **17:55 · m-25398007 `b618dd826`**: cambios de UX puestos, leídos por mí; confirmación de código en `a935b06ac26f2d24a`; texto del PR listo. El despliegue de 1091 sigue en curso.
+
+**17:58 · m-25398007 `b618dd826`: código NO**: dos toques en «Guardar» podían guardar dos veces la forma de pago (introducido en este cambio, nunca llegó a producción). Corrige `a62755bde89d61696`.
