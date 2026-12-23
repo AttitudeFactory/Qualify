@@ -109,6 +109,8 @@ REFUSALS = {
     "categorías y vuelve a crearla.",
     "menu_name": "El nombre «{name}» es muy largo para la publicación. Acórtalo en Galería y "
     "vuelve a crearla.",
+    "menu_category_symbol": "La categoría «{name}» tiene un símbolo que tu tipo de letra no "
+    "puede mostrar. Cámbiala en Galería y vuelve a crear la publicación.",
     "menu_symbol": "El nombre «{name}» tiene un símbolo que tu tipo de letra no puede mostrar. "
     "Cámbialo en Galería y vuelve a crear la publicación.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
@@ -324,6 +326,9 @@ def payments_value(rows: Sequence[Row]) -> str | None:
 MAX_PAGES = 10
 #: Lines a page holds, tried from the most.
 MENU_CAPACITIES = (12, 9, 6, 3)
+#: The most sections of one page: each is two items (title, lines), and the render's stack holds
+#: eight (`brand_system.ported_v0`).
+_PAGE_SECTIONS = 4
 #: What a menu keeps free at each side, px.
 _MENU_MARGIN = 64
 #: About the characters of one line of a menu at its size.
@@ -365,7 +370,7 @@ def menu_pages(
         page = pages[-1]
         opens = not page or page[-1][0] != title
         need = (2 if long_names and len(dish.value) > _MENU_LINE else 1) + bool(opens and title)
-        if page and used + need > capacity:
+        if page and (used + need > capacity or (opens and len(page) == _PAGE_SECTIONS)):
             pages.append([])
             page, used = pages[-1], 0
             if not opens and title:

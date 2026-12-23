@@ -623,6 +623,12 @@ def _draw_styled(
                     kind = "website" if sign["kind"] == "website" else "instagram"
                     raise _Refused(f"contact_symbol_{kind}")
             if template is Template.MENU:
+                section = next(
+                    (row.label for row in data.rows if any(c in row.label for c in missing)),
+                    None,
+                )
+                if section:
+                    raise _Refused("menu_category_symbol", section)
                 held = next(
                     (
                         block["label"]

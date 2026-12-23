@@ -732,3 +732,32 @@ def test_deleting_one_publication_of_a_menu_leaves_the_files_of_the_others(
     kept = {key for draft, key in files if draft != ids[0]}
     assert kept <= set(store.objects)
     assert len(kept) == (0 if fmt == "4:5" else 2)
+
+
+@pytest.mark.parametrize(
+    ("category", "name", "code", "quoted"),
+    [
+        ("Postres 🍰", "Torta", "menu_category_symbol", "Postres 🍰"),
+        ("Postres", "Torta 🍰", "menu_symbol", "Torta 🍰"),
+    ],
+)
+def test_a_sign_the_face_lacks_names_the_category_or_the_product(
+    world, drawn, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    category: str, name: str, code: str, quoted: str,
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    _dish(w, name, "1000", category)
+    _dish(w, "Agua", "500", "Bebidas")
+
+    def lacking(_client: object, request: object, **_: object) -> _Still:
+        report = SimpleNamespace(smallest_text_scale=1.0, layout=None)
+        return _Still(
+            png=_png(), job_id="j", report={"missing_characters": ["🍰"]}, piece_report=report
+        )
+
+    monkeypatch.setattr(making, "compose_brand_still", lacking)
+    refused = _make(w, store, template=Template.MENU)
+    assert isinstance(refused, Unavailable)
+    assert (refused.code, refused.name) == (code, quoted)
+    assert "dirección" not in refused.text.lower() and f"«{quoted}»" in refused.text

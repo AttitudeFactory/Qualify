@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from datetime import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -847,3 +848,36 @@ def test_a_menu_has_its_titles_and_lines_at_one_size_between_64_px_margins(fmt: 
     assert {(i["size"], i["grow_to"]) for i in stack["items"]} == {(40, 40)}
     x, _, w, _ = stack["box"]
     assert x * 1080 == pytest.approx(64, abs=1) and (1 - x - w) * 1080 == pytest.approx(64, abs=1)
+
+
+def _assert_whole_and_drawable(
+    dishes: list[templates.Dish], capacity: int, long_names: bool = False
+) -> None:
+    pages = templates.menu_pages(dishes, capacity, long_names=long_names)
+    assert [line for page in pages for row in page for line in row.lines] == [
+        dish.line for dish in dishes
+    ]
+    look = drawable_document(_style())
+    for rows in pages:
+        assert sum(len(row.lines) + bool(row.label) for row in rows) <= capacity
+        document = templates.styled_document(look, Template.MENU, "4:5", rows=rows)
+        [recipe] = document["recipes"].values()
+        assert all(len(block.get("items", ())) <= 8 for block in recipe["blocks"])
+
+
+@pytest.mark.parametrize("categories", range(1, 13))
+def test_a_page_holds_no_more_sections_than_the_render_draws(categories: int) -> None:
+    dishes = [templates.Dish(f"C{n}", f"Plato {n}") for n in range(categories)]
+    _assert_whole_and_drawable(dishes, 12)
+
+
+def test_random_menus_lose_no_dish() -> None:
+    random_ = random.Random(25042561)
+    for _ in range(300):
+        dishes = [
+            templates.Dish(category, "x" * random_.randint(3, 80) + f" {category}{n}")
+            for category in (f"C{c}" for c in range(random_.randint(1, 12)))
+            for n in range(random_.randint(1, 9))
+        ]
+        capacity = random_.choice(templates.MENU_CAPACITIES)
+        _assert_whole_and_drawable(dishes, capacity, long_names=False)
