@@ -12,8 +12,9 @@ words, the thing being improved. With the switch off (`QUALIFY_CLIP_TEXT_AI`) th
 refused with `switched_off` before anything is read.
 
 **The prompts** (`PROMPT_VERSIONS`): plain neutral Spanish, «tú», no English words, no
-price, promotion or date that is not in what the owner gave, no figure beyond the owner's
-and the brand's own (the catalog price is never sent), and the brand's voice — positioning,
+price, promotion or date that is not in what the owner gave (and those the owner wrote are
+kept), every version names what the business offers and who offers it, no figure beyond the
+owner's and the brand's own (the catalog price is never sent), and the brand's voice — positioning,
 audience, the four tone axes, banned words and claims, and for the caption its length and
 emoji policy. One strict tool per target with one property per approach plus `added_facts`;
 a refusal or a listed fact is a failed suggestion. They speak to one person, invent no
@@ -23,9 +24,15 @@ positioning, audience and product category) drops that approach (the amounts che
 `context_ai`). A figure only the brand states is accepted only when it is used as the brand
 uses it: counting the same thing, as an hour in both, or inside the name of the business or
 the category; never next to a currency or a percent, nor as «NxM». A currency symbol is only
-accepted when the owner wrote one. The caption goes through the brand's `check_hard_rules`
+accepted when the owner wrote one. A price the owner did not give is dropped even when the
+brand's texts state it. The caption goes through the brand's `check_hard_rules`
 (banned words and claims, length, emojis). The Brand Kit's palette and typefaces and
 `voice_analysis` are left out on purpose.
+
+**The owner's data.** `missing_owner_data` (no model) compares what the owner wrote with each
+version: the prices, deals, dates and hours of theirs that a version does not say. Such a
+version is NOT dropped: `ClipTextSuggestion.missing` lists them and the complete versions go
+first.
 
 **Length.** The avatar's script must fit the seconds the block lasts:
 `script_seconds = ceil(chars / 15)`, at most 30 s (the prompt aims 10 % below and says it in
@@ -59,6 +66,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from uuid import UUID, uuid5
 
@@ -155,9 +163,9 @@ class ClipTextTarget(StrEnum):
 
 
 PROMPT_VERSIONS: Final[Mapping[ClipTextTarget, str]] = {
-    ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v2",
-    ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v2",
-    ClipTextTarget.CAPTION: "clip-caption-v2",
+    ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v3",
+    ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v3",
+    ClipTextTarget.CAPTION: "clip-caption-v3",
 }
 
 #: The three approaches of one tap per target: the tool's property names (in the order the
@@ -299,10 +307,26 @@ class ClipTextAsk:
     language: str = "es"
 
 
+class OwnerDatumKind(StrEnum):
+    PRICE = "price"
+    PROMO = "promo"
+    DATE = "date"
+    SCHEDULE = "schedule"
+
+
+@dataclass(frozen=True)
+class OwnerDatum:
+    """A price, a deal, a date or an hour the owner wrote, as they wrote it."""
+
+    kind: OwnerDatumKind
+    text: str
+
+
 @dataclass(frozen=True)
 class ClipTextSuggestion:
-    """The approaches that passed (1 to 3, in the order the cards show them), what the
-    screen shows next to them and the provenance of the tap."""
+    """The approaches that passed (1 to 3, those that keep all the owner's data first and
+    otherwise in the order the cards show them), what the screen shows next to them and the
+    provenance of the tap."""
 
     texts: tuple[str, ...]
     target: ClipTextTarget
@@ -314,6 +338,10 @@ class ClipTextSuggestion:
     subject_cap_binds: bool = False
     #: Avatar only: how long the FIRST text takes aloud (`ceil(chars / 15)`).
     seconds_estimate: int | None = None
+    #: The approach of each of `texts` (the complete ones go first, so not the cards' order).
+    approaches: tuple[str, ...] = ()
+    #: For each of `texts`, the owner's data it does not say (`missing_owner_data`).
+    missing: tuple[tuple[OwnerDatum, ...], ...] = ()
 
     @property
     def left_today_text(self) -> str:
@@ -440,7 +468,11 @@ _COMMON_RULES: Final = (
     "- Parte de lo que escribió el dueño y de los datos que se te dan. NO inventes hechos: "
     "ningún precio, promoción, descuento, fecha, horario, dirección, cifra, ingrediente, "
     "premio ni afirmación que no esté en esos datos. Las cifras que estén en los datos de la "
-    "marca sí se pueden usar, siempre con el mismo sentido. Nunca digas un precio.\n"
+    "marca sí se pueden usar, siempre con el mismo sentido.\n"
+    "- Si el dueño escribió un precio, una promoción, una fecha o un horario en su texto, "
+    "consérvalo igual en las tres versiones. Si no escribió un precio, no digas ninguno.\n"
+    "- Cada versión nombra el producto, el servicio o lo que hace el negocio, y deja claro "
+    "quién lo hace.\n"
     "- No describas olores, sonidos, sabores, escenas del video ni pasos de preparación que "
     "el dueño no contó, y no pongas gustos ni opiniones en primera persona («mi favorita», "
     "«me encanta»). Si hay pocos datos, escribe menos.\n"
@@ -455,7 +487,9 @@ SYSTEM_PROMPTS: Final[Mapping[ClipTextTarget, str]] = {
         "habla a la cámara.\n\n"
         "Reglas sin excepción:\n"
         "- Es un texto para decir en voz alta: frases naturales, sin emojis, sin hashtags, "
-        "sin arrobas y sin comillas. Escribe los números con letras.\n"
+        "sin arrobas y sin comillas. Escribe los números con letras: un precio, una "
+        "promoción, una fecha o un horario del dueño conserva el mismo dato aunque lo "
+        "escribas en letras.\n"
         "- Respeta el largo máximo en caracteres (contando espacios y signos) Y en "
         "palabras: el avatar tiene solo esos segundos para hablar. Antes de responder, "
         "cuenta las palabras de cada versión.\n" + _COMMON_RULES + "\n"
@@ -471,7 +505,8 @@ SYSTEM_PROMPTS: Final[Mapping[ClipTextTarget, str]] = {
         "no hagas una pregunta que quede sin respuesta. Sin emojis, sin hashtags y sin "
         "comillas.\n"
         "- Respeta el largo máximo en caracteres (contando espacios y signos): el texto "
-        "está pocos segundos en pantalla.\n" + _COMMON_RULES + "\n"
+        "está pocos segundos en pantalla.\n"
+        "- Si no cabe todo, primero el precio o la promoción.\n" + _COMMON_RULES + "\n"
         "Responde ÚNICAMENTE llamando a la herramienta propose_screen_text."
     ),
     ClipTextTarget.CAPTION: (
@@ -731,13 +766,13 @@ def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
 
 
 def _known_figures(material: str) -> set[int]:
-    plain = _plain(material)
+    plain = _clock(_plain(material))
     return _amounts(plain) | {value for value, _ in _word_figures(plain)}
 
 
-#: A number (grouped or plain, its decimals apart), a word or a sign.
 #: A time of day, one number: «6:30».
 _TIME = re.compile(r"(?<![\d.,:])(?:[01]?\d|2[0-4]):[0-5]\d(?![\d:]|[.,]\d)")
+#: A number (grouped or plain, its decimals apart), a word or a sign.
 _USE_TOKENS = re.compile(
     rf"(?P<time>{_TIME.pattern})|"
     r"(?P<number>\d{1,3}(?:[ .,\u00a0]\d{3})+(?!\d)|\d+)(?:[.,]\d+)?|[a-z]+|[%$€×]"
@@ -758,19 +793,21 @@ _NOT_COUNTED: Final = frozenset(
      "no", "nos", "off", "para", "pero", "pm", "por", "que", "se", "si", "somos", "son", "su",
      "te", "todas", "todos", "tu", "un", "una", "ya"}
 )  # fmt: skip
-#: Before a number these announce a price or a deal, so sharing one of them says nothing.
-_PRICE_WORDS: Final = frozenset(
-    {"ahorra", "combo", "cuesta", "lleva", "llevate", "menu", "paga", "precio", "promo", "solo",
-     "vale", "valor"}
-)  # fmt: skip
-#: Next to one of these, an expression the brand writes is not the same one.
-_PHRASE_SPOILERS: Final = _PRICE_WORDS | {"gratis"}
+#: With `_DISCOUNT_WORD`, the words that announce a price or a deal (`_is_price_word`).
+_PRICE_WORD = re.compile(
+    r"ahorr\w*|combos?|cuestan?|lleva[ns]?|llevate|menus?|paga[ns]?|precios?|solo|vale[ns]?|"
+    r"valor(?:es)?"
+)
+#: These two say nothing about a price next to what a product is made of («menú 100% vegetal»).
+_NOT_A_DEAL_ON_COMPOSITION: Final = frozenset({"menu", "menus", "solo"})
+#: Words between a discount word and the number it is about.
+_JOINERS: Final = frozenset({"de", "del", "en", "y", "a", "la", "las"})
 #: A number after «desde» or «en» is a year from here to the current one.
 _FIRST_YEAR: Final = 1800
 #: A number followed by one of these is a promise: the brand has to make it too.
 _PROMISES: Final = frozenset({"gratis", "garantia"})
 _DISCOUNT_WORD = re.compile(
-    r"desc|dcto|off|menos|rebaj|ofert|promo|ahorr|gratis|bono|reembols|devol"
+    r"desc(?:uent|ont|to\b|$)|dcto|off|menos|rebaj|ofert|promo|ahorr|gratis|bono|reembols|devol"
 )
 _SLASHED = re.compile(r"(?<![\w.,/$€])(\d+)\s*/\s*(\d+)(?![\w/%]|[.,]\d)")
 _SHARE = re.compile(r"(?<![\w.,$€])(\d+)\s*%\s*(?:de\s+)?([a-z]+)")
@@ -794,11 +831,65 @@ class _Number(NamedTuple):
     time: bool = False
 
 
-def _scan(plain_text: str) -> tuple[list[str], list[_Number]]:
-    """The tokens of a text («|» for punctuation) and its numbers, in digits or words («15
-    mil» is 15000)."""
-    spelled = _PERCENT.sub(" % ", _AMPM.sub(r"\1m", _BS.sub("bs", plain_text)))
+_HOUR_WORD: Final = (
+    r"(?:\d{1,2}|veinticuatro|veintitres|veintidos|veintiuna?|veinte|diecinueve|dieciocho|"
+    r"diecisiete|dieciseis|quince|catorce|trece|doce|once|diez|nueve|ocho|siete|seis|cinco|"
+    r"cuatro|tres|dos|una)"
+)
+_MINUTE_WORD: Final = (
+    r"(?:media|cuarto|[1-5]\d|(?:treinta|cuarenta|cincuenta)"
+    r"(?:\s+y\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve))?|veinticuatro|veintitres|"
+    r"veintidos|veintiuno|veinticinco|veintiseis|veintisiete|veintiocho|veintinueve|veinte|"
+    r"diecinueve|dieciocho|diecisiete|dieciseis|quince|catorce|trece|doce|once|diez)"
+)
+#: «seis y media» where it can only be an hour: after «a las», in «de N a M», or before
+#: «am», «pm» or «de la tarde».
+_SPOKEN_TIMES: Final = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"(?:\b(?:a|desde|hasta|de)\s+las?|\b(?:de|desde)\s+[a-z0-9:]+(?:\s*[ap]\.?\s?m\b\.?)?"
+        r"\s+(?:a|hasta)(?:\s+las?)?)"
+        rf"\s+(?P<time>(?P<hour>{_HOUR_WORD})\s+y\s+(?P<minute>{_MINUTE_WORD}))"
+        r"(?![a-z0-9%]|[.,]\d|\s*mil\b)",
+        rf"\b(?P<time>(?P<hour>{_HOUR_WORD})\s+y\s+(?P<minute>{_MINUTE_WORD}))"
+        r"(?=\s*(?:am\b|pm\b|[ap]\.\s?m\b|de\s+la\s+(?:manana|tarde|noche)\b))",
+        # the start of a range: «de seis y media a once»
+        rf"\b(?:de|desde)\s+(?P<time>(?P<hour>{_HOUR_WORD})\s+y\s+(?P<minute>{_MINUTE_WORD}))"
+        rf"(?=\s+(?:a|hasta)\s+(?:las?\s+)?{_HOUR_WORD}\b)",
+    )
+)
+
+
+def _value_of(words: str) -> int:
+    """The number of «30», «seis» or «cuarenta y cinco»."""
+    return int(words) if words.isdigit() else sum(_UNITS.get(word, 0) for word in words.split())
+
+
+def _as_time(found: re.Match[str]) -> str:
+    hour = _value_of(found["hour"])
+    minute = {"media": 30, "cuarto": 15}.get(found["minute"]) or _value_of(found["minute"])
+    if not 1 <= hour <= 24:
+        return found[0]
+    lead = found[0][: found.start("time") - found.start()]
+    return lead + f"{hour}:{minute:02d}".ljust(len(found["time"]))
+
+
+def _clock(plain_text: str) -> str:
+    """Spoken minutes as digits: «a las seis y media» is «a las 6:30». The length stays."""
+    for pattern in _SPOKEN_TIMES:
+        plain_text = pattern.sub(_as_time, plain_text)
+    return plain_text
+
+
+def _read(text: str) -> str:
+    """A text as the figure checks read it."""
+    return _clock(_plain(_VES.sub(" bolivares ", text)))
+
+
+def _tokenize(spelled: str) -> tuple[list[str], list[tuple[int, int]], set[int]]:
+    """The tokens of `spelled` («|» for punctuation), where each one is, and which are years."""
     tokens: list[str] = []
+    spans: list[tuple[int, int]] = []
     years: set[int] = set()
     this_year = datetime.now(UTC).year
     for match in _USE_TOKENS.finditer(spelled):
@@ -811,6 +902,12 @@ def _scan(plain_text: str) -> tuple[list[str], list[_Number]]:
             tokens.append(re.sub(r"\D", "", match["number"]))
         else:
             tokens.append("|" if match["stop"] else match[0])
+        spans.append(match.span())
+    return tokens, spans, years
+
+
+def _numbers(tokens: list[str], years: set[int]) -> list[_Number]:
+    """The numbers among the tokens, in digits or words («15 mil» is 15000)."""
     numbers: list[_Number] = []
     i = 0
     while i < len(tokens):
@@ -831,7 +928,14 @@ def _scan(plain_text: str) -> tuple[list[str], list[_Number]]:
         year = i in years and end == i + 1
         numbers.append(_Number(value, i, end, tokens[i].isdigit(), year))
         i = end
-    return tokens, numbers
+    return numbers
+
+
+def _scan(plain_text: str) -> tuple[list[str], list[_Number]]:
+    """The tokens of a text and its numbers."""
+    spelled = _PERCENT.sub(" % ", _AMPM.sub(r"\1m", _BS.sub("bs", plain_text)))
+    tokens, _, years = _tokenize(spelled)
+    return tokens, _numbers(tokens, years)
 
 
 def _at(tokens: list[str], index: int) -> str:
@@ -959,12 +1063,16 @@ def _without_names(plain_text: str, names: Sequence[str]) -> str:
     return plain_text
 
 
-def _unless_spoiled(found: re.Match[str]) -> str:
-    """Takes the expression out, unless «gratis» or a price word is next to it."""
-    before = re.search(r"([a-z]+)(?:\s+(?:de|en))?[\s,:]*$", found.string[: found.start()])
-    after = re.match(r"[\s,:]*(?:(?:de|en)\s+)?([a-z]+)", found.string[found.end() :])
-    near = {word[1] for word in (before, after) if word}
-    return found[0] if near & _PHRASE_SPOILERS else " n "
+def _is_price_word(word: str) -> bool:
+    return bool(_DISCOUNT_WORD.match(word) or _PRICE_WORD.fullmatch(word))
+
+
+def _unless_spoiled(found: re.Match[str], allowed: frozenset[str] = frozenset()) -> str:
+    """Takes the expression out, unless a price or discount word is next to it."""
+    before = re.search(r"([a-z]+)(?:\s+(?:de|en|y))?[\s,:]*$", found.string[: found.start()])
+    after = re.match(r"[\s,:]*(?:(?:de|en|y)\s+)?([a-z]+)", found.string[found.end() :])
+    near = {word[1] for word in (before, after) if word} - allowed
+    return found[0] if any(map(_is_price_word, near)) else " n "
 
 
 def _without_shared_phrases(plain_text: str, brand_texts: Sequence[str]) -> str:
@@ -973,15 +1081,17 @@ def _without_shared_phrases(plain_text: str, brand_texts: Sequence[str]) -> str:
     plain_text = _PERCENT.sub("%", plain_text)
     for source in brand_texts:
         stated = _PERCENT.sub("%", _plain(source))
-        patterns = [rf"{one}\s*/\s*{other}" for one, other in _SLASHED.findall(stated)]
+        patterns: list[tuple[str, frozenset[str]]] = [
+            (rf"{one}\s*/\s*{other}", frozenset()) for one, other in _SLASHED.findall(stated)
+        ]
         patterns += [
-            rf"{number}\s*%\s*(?:de\s+)?{word}"
+            (rf"{number}\s*%\s*(?:de\s+)?{word}", _NOT_A_DEAL_ON_COMPOSITION)
             for number, word in _SHARE.findall(stated)
             if word not in _NOT_COUNTED and not _DISCOUNT_WORD.match(word)
         ]
-        for pattern in patterns:
+        for pattern, allowed in patterns:
             bounded = r"(?<![\w.,/$€])" + pattern + _NOT_PRICED
-            plain_text = re.sub(bounded, _unless_spoiled, plain_text)
+            plain_text = re.sub(bounded, partial(_unless_spoiled, allowed=allowed), plain_text)
     return plain_text
 
 
@@ -994,16 +1104,26 @@ def _brand_uses(brand_texts: Sequence[str], value: int) -> list[tuple[list[str],
     """Where a text of the brand writes `value`, other than as a price or a deal."""
     uses: list[tuple[list[str], _Number]] = []
     for source in brand_texts:
-        tokens, numbers = _scan(_plain(_VES.sub(" bolivares ", source)))
+        tokens, numbers = _scan(_read(source))
         uses += [
             (tokens, n) for n in numbers if n.value == value and not _is_price_or_deal(tokens, n)
         ]
     return uses
 
 
+def _discounted(tokens: list[str], number: _Number) -> bool:
+    """Whether a discount word is about the number: «oferta 15», «6 gratis»."""
+    for step, index in ((-1, number.start - 1), (1, number.end)):
+        while _at(tokens, index) in _JOINERS:
+            index += step
+        if _DISCOUNT_WORD.match(_at(tokens, index)):
+            return True
+    return False
+
+
 def _like(tokens: list[str], number: _Number, uses: list[tuple[list[str], _Number]]) -> bool:
     """Whether this `number` of a text is used as one of the brand's `uses`."""
-    if _is_price_or_deal(tokens, number):
+    if _is_price_or_deal(tokens, number) or _discounted(tokens, number):
         return False
     first, second = _counted(tokens, number)
     before = _at(tokens, number.start - 1)
@@ -1017,21 +1137,28 @@ def _like(tokens: list[str], number: _Number, uses: list[tuple[list[str], _Numbe
             return True
         if number.time or other.time:
             continue  # a time is only ever the same time
+        if before == "desde" and number.year:  # «desde 2000» may be a year or a price
+            if _at(source, other.start - 1) != "desde":
+                continue
+            word, theirs = _at(tokens, number.start - 2), _at(source, other.start - 2)
+            if word.isalpha() and theirs.isalpha():
+                if _same_word(word, theirs):
+                    return True
+            elif _at(tokens, number.end) in ("", "|"):
+                return True
+            continue
         one, two = _counted(source, other)
         if _same_word(first, one) or _same_word(first, two) or _same_word(second, one):
             return True
         if first.endswith("s") or second.endswith("s"):
             continue  # it counts something the brand does not
         previous = _at(source, other.start - 1)
-        if before == "desde":
-            if number.year and previous == "desde":
-                return True
-        elif before == "en" and number.year:
+        if before == "en" and number.year:
             word, theirs = _at(tokens, number.start - 2), _at(source, other.start - 2)
-            if previous == "en" and _content(word) and word not in _PRICE_WORDS:
+            if previous == "en" and _content(word) and not _is_price_word(word):
                 if _root(word) == _root(theirs):
                     return True
-        elif _content(before) and before not in _PRICE_WORDS:
+        elif before != "desde" and _content(before) and not _is_price_word(before):
             if _same_word(before, previous):
                 return True
     return False
@@ -1063,7 +1190,7 @@ def brand_texts(kit: BrandKit | None, brand_name: str, category: str = "") -> tu
 
 def brand_numbers(texts: Sequence[str]) -> set[int]:
     """Every number written in `texts`, whatever it is used for; the minutes of a time too."""
-    numbers = [number for text in texts for number in _scan(_plain(text))[1]]
+    numbers = [number for text in texts for number in _scan(_read(text))[1]]
     return {n.value for n in numbers} | {n.minute for n in numbers if n.time}
 
 
@@ -1082,19 +1209,25 @@ def invented_figure(
     if _CURRENCY_SYMBOLS.intersection(text) and not _CURRENCY_SYMBOLS.intersection(owner_material):
         return "currency"
     known = _known_figures(owner_material)
-    plain_text = _without_names(_plain(_VES.sub(" bolivares ", text)), names)
+    plain_text = _without_names(_read(text), names)
     plain_text = _without_shared_phrases(plain_text, brand_texts)
     stated = brand_numbers(brand_texts)
     tokens, numbers = _scan(plain_text)
-    for time in (n for n in numbers if n.time and not {n.value, n.minute} <= known):
+    # «6:00» is the «6» the owner gave
+    times = (
+        n
+        for n in numbers
+        if n.time and not (n.value in known and (not n.minute or n.minute in known))
+    )
+    for time in times:
         if not _like(tokens, time, _brand_uses(brand_texts, time.value)):
             return (
                 f"{time.value} used unlike the brand" if time.value in stated else str(time.value)
             )
-    plain_text = _TIME.sub(" n ", plain_text)  # judged whole, not as two figures
+    whole = _TIME.sub(" n ", plain_text)  # a time is judged whole, not as two figures
     figures = [
-        *sorted(_amounts(plain_text)),
-        *(value for value, counts in _word_figures(plain_text) if counts),
+        *sorted(_amounts(whole)),
+        *(value for value, counts in _word_figures(whole) if counts),
     ]
     for value in figures:
         if value in known:
@@ -1103,7 +1236,164 @@ def invented_figure(
             return str(value)
         if not _used_like_brand(value, plain_text, brand_texts):
             return f"{value} used unlike the brand"
+    # a price only the brand states is not said for the owner, however it is used
+    for kind, key, _, _ in _data(plain_text):
+        if kind is OwnerDatumKind.PRICE and key[0] not in known:
+            return f"{key[0]} used unlike the brand"
     return ""
+
+
+# -- the owner's data ------------------------------------------------------------------------
+
+_MONTHS: Final = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+    "octubre", "noviembre", "diciembre",
+)  # fmt: skip
+_DAY_SLASH_MONTH = re.compile(r"(?<![\w.,/$])(?!24/7)([0-3]?\d)/(1[0-2]|0?[1-9])(?![\w/]|[.,]\d)")
+_WEEKEND = re.compile(r"\bfin(?:es)?\s+de\s+semana\b")
+#: Before a number, these say it is a price.
+_SAYS_PRICE: Final = frozenset({"cuesta", "cuestan", "vale", "valen", "precio", "valor"})
+
+_Found = tuple[OwnerDatumKind, tuple[Any, ...], int, int]
+
+
+def _fold(text: str) -> str:
+    """`_plain` one character for one, so a position in it is a position in `text`."""
+    return "".join(_plain(char)[:1] or char for char in text)
+
+
+def _is_price(tokens: list[str], number: _Number) -> bool:
+    """Next to a currency, after «cuesta» or «precio», «a solo N», or a round amount of a
+    thousand or more that counts nothing («15.000», not «15.000 clientes»)."""
+    before = _at(tokens, number.start - 1)
+    after = _at(tokens, number.end + (_at(tokens, number.end) == "de"))
+    if before in _CURRENCIES or after in _CURRENCIES or before in _SAYS_PRICE:
+        return True
+    if before == "solo" and _at(tokens, number.start - 2) in ("a", "por"):
+        return not (_content(after).endswith("s"))
+    round_amount = number.value >= 1000 and not number.value % 100 and not number.year
+    return round_amount and not _content(after).endswith("s")
+
+
+def _data(text: str) -> list[_Found]:
+    """The prices, deals, dates and hours of `text`, as `(kind, key, start, end)`: the key is
+    the same however it is written («25 mil» and «$25.000», «6 pm» and «6:00 pm»)."""
+    spelled = _fold(text)
+    #: What was rewritten shorter: a token inside one ends where the written words did.
+    rewritten: list[tuple[int, int]] = []
+    for pattern, word in (
+        (_AMPM, lambda m: f"{m[1]}m"),
+        (_BS, lambda m: "bs"),
+        (_PERCENT, lambda m: "%"),
+    ):
+        rewritten += [m.span() for m in pattern.finditer(spelled)]
+        spelled = pattern.sub(lambda m, w=word: w(m).ljust(len(m[0])), spelled)
+    rewritten += [m.span("time") for p in _SPOKEN_TIMES for m in p.finditer(spelled)]
+    spelled = _clock(spelled)
+    found: list[_Found] = []
+    for match in _DAY_SLASH_MONTH.finditer(spelled):
+        found.append((OwnerDatumKind.DATE, (int(match[1]), int(match[2])), *match.span()))
+        spelled = spelled[: match.start()] + " " * len(match[0]) + spelled[match.end() :]
+    for match in _WEEKEND.finditer(spelled):
+        found.append((OwnerDatumKind.DATE, ("weekend",), *match.span()))
+    tokens, spans, years = _tokenize(spelled)
+    spans = [
+        (start, max([end, *(last for first, last in rewritten if first < end <= last)]))
+        for start, end in spans
+    ]
+    for index, token in enumerate(tokens):
+        if token in _WEEKDAYS:
+            found.append((OwnerDatumKind.DATE, (token.removesuffix("s") if token in
+                          ("sabados", "domingos") else token,), *spans[index]))  # fmt: skip
+        elif token == "gratis":
+            found.append((OwnerDatumKind.PROMO, ("gratis",), *spans[index]))
+    numbers = _numbers(tokens, years)
+    by_start = {number.start: number for number in numbers}
+    used: set[int] = set()
+
+    def add(kind: OwnerDatumKind, key: tuple[Any, ...], first: int, last: int) -> None:
+        found.append((kind, key, spans[first][0], spans[last][1]))
+
+    for number in numbers:
+        if number.start in used:
+            continue
+        before, after = _at(tokens, number.start - 1), _at(tokens, number.end)
+        following = number.end + (after == "de")
+        other = by_start.get(number.end + 1)
+        ones = other is not None and number.value == other.value == 1  # «una por una»
+        if after in ("x", "×", "por") and other is not None and not ones:  # «2x1»
+            add(OwnerDatumKind.PROMO, (number.value, other.value), number.start, other.end - 1)
+            used.add(other.start)
+            continue
+        if before in ("lleva", "llevate"):  # «lleva 3 y paga 2»
+            paid = next((n for n in numbers if n.start > number.end
+                         and _at(tokens, n.start - 1) == "paga"), None)  # fmt: skip
+            if paid is not None:
+                add(OwnerDatumKind.PROMO, (number.value, paid.value), number.start - 1,
+                    paid.end - 1)  # fmt: skip
+                used.add(paid.start)
+                continue
+        if after == "%":
+            noun = _content(_at(tokens, number.end + 1 + (_at(tokens, number.end + 1) == "de")))
+            if not noun or _DISCOUNT_WORD.match(noun):  # not «100% algodón»
+                last = number.end
+                if _DISCOUNT_WORD.match(_at(tokens, number.end + 1)):
+                    last += 1
+                elif _DISCOUNT_WORD.match(_at(tokens, number.end + 2)):
+                    last += 2
+                add(OwnerDatumKind.PROMO, ("%", number.value), number.start, last)
+            continue
+        month = _at(tokens, number.end + 1) if after == "de" else ""
+        if month in _MONTHS and number.value <= 31:
+            key = (number.value, _MONTHS.index(month) + 1)
+            add(OwnerDatumKind.DATE, key, number.start, number.end + 1)
+            continue
+        noun = _content(_at(tokens, following))
+        if other is not None and after in ("a", "hasta") and not other.time:
+            # «de 5 a 6 años»: what the second one counts, the first does too
+            noun = noun or _content(_at(tokens, other.end + (_at(tokens, other.end) == "de")))
+        counts_something = noun and noun not in _DAYPARTS and noun not in _HOUR_MARKS
+        if number.time or (_is_hour(tokens, number) and not counts_something):
+            last = number.end - 1
+            part = _daypart(tokens, number)
+            if _at(tokens, number.end) in _HOUR_MARKS:
+                last = number.end
+            elif tokens[number.end : number.end + 3] in _DAYPART_PHRASES:
+                last = number.end + 2
+            first = number.start
+            add(OwnerDatumKind.SCHEDULE, (number.value, number.minute, part), first, last)
+            continue
+        if _is_price(tokens, number):
+            first, last = number.start, number.end - 1
+            if before in _CURRENCIES:
+                first -= 1
+            if _at(tokens, following) in _CURRENCIES:
+                last = following
+            add(OwnerDatumKind.PRICE, (number.value,), first, last)
+    return sorted(found, key=lambda item: item[2])
+
+
+def _says(kind: OwnerDatumKind, key: tuple[Any, ...], said: list[_Found]) -> bool:
+    for other_kind, other, _, _ in said:
+        if other_kind is not kind:
+            continue
+        if kind is OwnerDatumKind.SCHEDULE:
+            if key[:2] == other[:2] and _same_daypart(key[2], other[2]):
+                return True
+        elif key == other:
+            return True
+    return False
+
+
+def missing_owner_data(owner_text: str, version: str) -> tuple[OwnerDatum, ...]:
+    """What the owner wrote that `version` does not say: prices, deals, dates and hours, as
+    the owner wrote them."""
+    said = _data(version)
+    missing: dict[tuple[OwnerDatumKind, tuple[Any, ...]], OwnerDatum] = {}
+    for kind, key, start, end in _data(owner_text):
+        if not _says(kind, key, said):
+            missing.setdefault((kind, key), OwnerDatum(kind, owner_text[start:end].strip()))
+    return tuple(missing.values())
 
 
 def check_text(
@@ -1308,6 +1598,7 @@ class ClipTextService:
             if part
         )
         kept: list[str] = []
+        approaches: list[str] = []
         problems: list[str] = []
         if not calls:
             problems.append(f"no {tool_name} call")
@@ -1329,6 +1620,7 @@ class ClipTextService:
                     why = "repeated"
                 if why is None:
                     kept.append(candidate)
+                    approaches.append(key_name)
                 else:
                     problems.append(f"{key_name}: {why}")
         logger.info(
@@ -1349,8 +1641,18 @@ class ClipTextService:
         )
         if not kept:
             raise ClipTextRefused(TEXT_SUGGESTION_FAILED, "; ".join(problems) or "no text")
+        cards = sorted(
+            (
+                (text, name, missing_owner_data(ask.text, text))
+                for text, name in zip(kept, approaches, strict=True)
+            ),
+            key=lambda card: bool(card[2]),  # the complete ones first, otherwise as they came
+        )
+        kept = [text for text, _, _ in cards]
         return ClipTextSuggestion(
             texts=tuple(kept),
+            approaches=tuple(name for _, name, _ in cards),
+            missing=tuple(missing for _, _, missing in cards),
             target=target,
             prompt_version=prompt_version,
             model_id=stats.model_id,
@@ -1462,7 +1764,10 @@ __all__ = [
     "ClipTextService",
     "ClipTextSuggestion",
     "ClipTextTarget",
+    "OwnerDatum",
+    "OwnerDatumKind",
     "left_today_text",
+    "missing_owner_data",
     "production_clip_text_service",
     "switch_enabled",
 ]

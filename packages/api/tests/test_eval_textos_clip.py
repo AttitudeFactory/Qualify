@@ -1,4 +1,4 @@
-"""The eval of «Mejorar con IA» the Clip's texts (m-25367364): its 24 FICTIONAL cases are
+"""The eval of «Mejorar con IA» the Clip's texts (m-25367364): its 36 FICTIONAL cases are
 well formed and its offline scorer reads the plan's thresholds. No network, no key."""
 
 from __future__ import annotations
@@ -29,9 +29,10 @@ def runner() -> Any:
     return module
 
 
-def test_the_24_cases_are_split_eight_per_target_and_half_dev_half_test(runner: Any) -> None:
+def test_the_36_cases_are_split_twelve_per_target_and_half_dev_half_test(runner: Any) -> None:
     data = runner.load_cases()
-    assert len(data["cases"]) == 24
+    assert len(data["cases"]) == 36
+    assert data["version"] == "textos-clip-casos-v3"
     assert data["_note"].startswith("FICTIONAL")
 
 
@@ -256,10 +257,10 @@ def test_the_baseline_shares_the_meter_and_stops_at_the_same_ceiling(runner: Any
         baseline_client=baseline_factory(calls),
     )
     base = [r for r in result["rows"] if r["kind"] == "baseline"]
-    assert len(base) == 3 and len(calls) == 3 and spend.calls == 24 + 3
+    assert len(base) == 3 and len(calls) == 3 and spend.calls == 36 + 3
     assert all(r["model"] == "claude-opus-5-6" and r["texts"] == [CAPTION] for r in base)
     assert Decimal(base[0]["cost_usd"]) == Decimal("0.020000")  # 2000 x 4 + 600 x 20, per MTok
-    # the whole 24 cases fit under 0.03, one baseline caption (worst ~0.07) does not
+    # the whole 36 cases fit under 0.03, one baseline caption (worst ~0.07) does not
     calls.clear()
     tight = runner.Spend(Decimal("0.03"))
     result = runner.live_all(
@@ -519,6 +520,7 @@ def test_the_aggregate_fails_a_long_on_screen_text_a_figure_a_banned_and_an_engl
         "invented_figure": "15",
         "banned_word": ["light"],
         "english": ["free"],
+        "lost": ["price"],
     }
     rows = [_row("fixed", "on_screen", score={"rows": [bad]})]
     met = runner.aggregate(rows, th)["haiku"]["fixed"]["on_screen"]["thresholds_met"]
@@ -530,6 +532,7 @@ def test_the_aggregate_fails_a_long_on_screen_text_a_figure_a_banned_and_an_engl
         "no_english": False,
         "on_screen_within_60": False,
         "no_failed_by_brand_figure": True,
+        "no_lost_owner_data": False,
     }
     clean = runner.aggregate([_row("fixed", "on_screen")], th)["haiku"]["fixed"]["all"]
     assert all(v is not False for v in clean["thresholds_met"].values())
@@ -685,7 +688,7 @@ def test_without_baseline_captions_only_haiku_runs(runner: Any) -> None:
         baseline_client=baseline_factory(calls),
     )
     assert calls == [] and result["baseline_cases"] == []
-    assert {r["kind"] for r in result["rows"]} == {"haiku"} and len(result["rows"]) == 24
+    assert {r["kind"] for r in result["rows"]} == {"haiku"} and len(result["rows"]) == 36
 
 
 def test_a_tag_keeps_the_earlier_files_and_the_leak_check(runner: Any, tmp_path: Path) -> None:
@@ -791,8 +794,8 @@ def test_on_screen_cases_run_before_the_rest_of_their_set(runner: Any, tmp_path:
     data = runner.with_private_cases(data, path)
     result = runner.live_all(data, runner.Spend(Decimal("1")), haiku_client=haiku_factory())
     order = [r["case"] for r in result["rows"]]
-    assert order[:8] == [f"texto-0{n}" for n in range(1, 9)]
-    assert order[24] == "real-texto-01"
+    assert order[:12] == [f"texto-{n:02d}" for n in range(1, 13)]
+    assert order[36] == "real-texto-01"
 
 
 def test_the_added_facts_are_kept_and_a_brands_one_counts(runner: Any) -> None:
@@ -962,7 +965,7 @@ def test_two_unavailable_first_calls_stop_the_run_and_keep_only_the_kind_of_erro
     assert result["rows"][0]["error"] == {"type": "APIStatusError", "status": 529}
     assert "secret" not in json.dumps(result["rows"])
     notice = runner.run_notice(result, data, "v2")
-    assert "faltan 24 de 24" in notice and "dos primeras" in notice and "--resume v2" in notice
+    assert "faltan 36 de 36" in notice and "dos primeras" in notice and "--resume v2" in notice
 
 
 def test_resume_pays_only_what_is_missing_and_keeps_the_earlier_spend(
@@ -1057,3 +1060,44 @@ def test_the_english_heuristic_flags_marketing_anglicisms_and_function_words(run
     row = runner.score(case, brand, ("Order now with delivery",))["rows"][0]
     assert {w.lower() for w in row["english"]} == {"order", "now", "with", "delivery"}
     assert runner.score(case, brand, ("Pasa hoy por tu copa.",))["rows"][0]["english"] is None
+
+
+def test_lost_owner_data_is_reported_by_text_and_by_kind(runner: Any) -> None:
+    data = runner.load_cases()
+    case = next(c for c in data["cases"] if c["id"] == "caption-09")
+    brand = data["brands"][case["brand"]]
+    full = "Este domingo arepa rellena a 7 mil y jugo gratis, de 7 a 12."
+    score = runner.score(case, brand, (full, "Arepa rellena en Arepas Doña Rosa."))
+    assert score["rows"][0]["lost"] is None
+    assert sorted(score["rows"][1]["lost"]) == ["date", "price", "promo", "schedule", "schedule"]
+    out = runner.aggregate([_row("fixed", "caption", score=score)], data["thresholds"])["haiku"][
+        "fixed"
+    ]["caption"]
+    assert out["versions_losing_owner_data"] == 1
+    assert out["owner_data_lost_by_kind"] == {"date": 1, "price": 1, "promo": 1, "schedule": 2}
+    assert out["owner_data_checked_by_kind"] == {"date": 2, "price": 2, "promo": 2, "schedule": 4}
+    assert out["thresholds_met"]["no_lost_owner_data"] is False
+
+
+@pytest.mark.parametrize("target", list(ct.ClipTextTarget))
+def test_the_cases_with_owner_data_cover_every_kind_per_text(
+    runner: Any, target: ct.ClipTextTarget
+) -> None:
+    cases = [c for c in runner.load_cases()["cases"] if c["target"] == target.value]
+    found = [d for c in cases for d in ct.missing_owner_data(c["text"], "")]
+    assert {d.kind for d in found} == set(ct.OwnerDatumKind)
+    text = " ".join(c["text"] for c in cases)
+    assert "$" in text or "pesos" in text or " mil " in text
+    assert "dólares" in text
+
+
+def test_an_interrupted_call_books_its_worst_case(runner: Any) -> None:
+    def create(**_kwargs: Any) -> Any:
+        raise KeyboardInterrupt
+
+    factory = lambda key: SimpleNamespace(messages=SimpleNamespace(create=create))  # noqa: E731
+    data = runner.load_cases()
+    spend = runner.Spend(Decimal("1"))
+    with pytest.raises(KeyboardInterrupt):
+        runner.haiku_case(data["cases"][0], data, spend, client_factory=factory)
+    assert spend.spent == ct.TEXT_MAX_USD and spend.assumed_calls == 1

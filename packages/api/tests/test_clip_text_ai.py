@@ -214,9 +214,9 @@ def test_the_model_is_haiku_5_5_and_the_reservation_covers_the_worst_turn() -> N
     assert PRICES["claude-haiku-5-5"] == (0.10, 0.50)
     assert ct.TEXT_MAX_USD == Decimal("0.02")
     assert ct.PROMPT_VERSIONS == {
-        ct.ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v2",
-        ct.ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v2",
-        ct.ClipTextTarget.CAPTION: "clip-caption-v2",
+        ct.ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v3",
+        ct.ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v3",
+        ct.ClipTextTarget.CAPTION: "clip-caption-v3",
     }
     price_in, price_out = PRICES[ct.TEXT_MODEL.model_id]
     worst = (20_000 * price_in + ct.MAX_TOKENS * price_out) / 1_000_000
@@ -244,7 +244,7 @@ def test_the_avatar_keeps_only_the_approaches_that_fit_its_seconds() -> None:
     got = _suggest(service)
     assert got.texts == (FITS, FITS_TOO)
     assert got.target is ct.ClipTextTarget.AVATAR_SCRIPT
-    assert got.prompt_version == "clip-guion-v2"
+    assert got.prompt_version == "clip-guion-v3"
     assert got.seconds_estimate == 3  # ceil(40 / 15)
     assert got.model_id.startswith("claude-haiku-5-5")
     assert len(factory.messages.calls) == 1  # asked once, never retried
@@ -309,7 +309,7 @@ def test_the_on_screen_text_drops_what_does_not_fit_its_seconds() -> None:
     ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, about="Copa de mango, hoy 2 por 1", seconds=3)
     got = _suggest(service, ask)
     assert got.texts == (fits,)
-    assert got.prompt_version == "clip-texto-pantalla-v2"
+    assert got.prompt_version == "clip-texto-pantalla-v3"
     assert got.seconds_estimate is None
 
 
@@ -333,7 +333,7 @@ def test_the_caption_goes_through_the_brands_hard_rules() -> None:
     ask = ct.ClipTextAsk(ct.ClipTextTarget.CAPTION, about="copa de mango", draft_id=DRAFT)
     got = _suggest(service, ask)
     assert got.texts == (CAPTION_OK,)  # the banned word and the too-short one are dropped
-    assert got.prompt_version == "clip-caption-v2"
+    assert got.prompt_version == "clip-caption-v3"
 
 
 def test_a_caption_without_a_brand_kit_still_keeps_the_default_length() -> None:
@@ -429,7 +429,7 @@ def test_the_prompt_never_carries_a_price_or_the_palette() -> None:
     sent = factory.messages.calls[0]
     text = sent["messages"][0]["content"] + str(sent["system"])
     assert "precio:" not in text.lower() and "palette" not in text.lower()
-    assert "Nunca digas un precio" in str(sent["system"])
+    assert "Si no escribió un precio, no digas ninguno" in str(sent["system"])
 
 
 @pytest.mark.parametrize("target", list(ct.ClipTextTarget))
@@ -1005,9 +1005,9 @@ def test_a_text_without_provenance_serializes_as_it_always_did() -> None:
 
 
 def test_a_suggested_text_keeps_its_light_provenance_mark() -> None:
-    layer = VideoTextLayer(text="Hola", suggested=True, prompt_version="clip-texto-pantalla-v2")
+    layer = VideoTextLayer(text="Hola", suggested=True, prompt_version="clip-texto-pantalla-v3")
     dumped = layer.model_dump()
-    assert dumped["suggested"] is True and dumped["prompt_version"] == "clip-texto-pantalla-v2"
+    assert dumped["suggested"] is True and dumped["prompt_version"] == "clip-texto-pantalla-v3"
     assert VideoTextLayer.model_validate(dumped) == layer
 
 
@@ -1018,6 +1018,152 @@ def test_an_avatar_request_reads_as_before_and_may_carry_the_mark() -> None:
         kind="animated",
         script="Hola, soy yo.",
         script_suggested=True,
-        script_prompt_version="clip-guion-v2",
+        script_prompt_version="clip-guion-v3",
     )
-    assert marked.script_prompt_version == "clip-guion-v2"
+    assert marked.script_prompt_version == "clip-guion-v3"
+
+
+# -- the owner's data is kept (v3) and the figure checks behind it ------------------------------
+
+
+@pytest.mark.parametrize("target", list(ct.ClipTextTarget))
+def test_every_prompt_asks_to_keep_the_owners_data_and_to_name_the_business(
+    target: ct.ClipTextTarget,
+) -> None:
+    prompt = ct.SYSTEM_PROMPTS[target]
+    assert "consérvalo igual en las tres versiones" in prompt
+    assert "Cada versión nombra el producto, el servicio o lo que hace el negocio" in prompt
+    assert ("primero el precio o la promoción" in prompt) is (target is ct.ClipTextTarget.ON_SCREEN)
+
+
+def _missing(owner: str, version: str) -> list[tuple[str, str]]:
+    return [(d.kind.value, d.text) for d in ct.missing_owner_data(owner, version)]
+
+
+@pytest.mark.parametrize(
+    ("owner", "version"),
+    [
+        ("Almuerzo a 25.000", "Almuerza por $25.000"),
+        ("Almuerzo a $25.000", "Almuerza por 25 mil"),
+        ("Almuerzo a 25 mil", "Almuerza por veinticinco mil pesos"),
+        ("Corte 8 dólares", "El corte vale ocho dólares"),
+        ("Abrimos 6 pm", "Desde las 6:00 pm"),
+        ("Abrimos 6:30", "Abrimos a las seis y media"),
+        ("De 8 a 5:30", "De 8:00 a 5:30"),
+        ("Hoy 2x1", "Hoy dos por uno"),
+        ("Lleva 3 y paga 2", "Lleva tres, paga dos"),
+        ("20% de descuento", "veinte por ciento menos"),
+        ("Envío gratis", "El envío va gratis"),
+        ("El sábado 15 de agosto", "Este sábado quince de agosto"),
+        ("Los sábados hay música", "Música cada sábado"),
+        ("Camisetas 100% algodón para 20 personas", "Ropa de algodón"),
+        ("Ya van 15.000 clientes", "Ven a vernos"),
+        ("Las hacemos una por una", "Ven a vernos"),
+    ],
+)
+def test_the_same_datum_however_written_is_not_missing(owner: str, version: str) -> None:
+    assert _missing(owner, version) == []
+
+
+@pytest.mark.parametrize(
+    ("owner", "lost"),
+    [
+        ("Almuerzo a $25.000 hoy", [("price", "$25.000")]),
+        ("Corte por 8 dólares", [("price", "8 dólares")]),
+        ("Solo por veinticinco mil", [("price", "veinticinco mil")]),
+        ("Hoy 2x1 en copas", [("promo", "2x1")]),
+        ("Lleva 3 y paga 2", [("promo", "Lleva 3 y paga 2")]),
+        ("20% de descuento", [("promo", "20% de descuento")]),
+        ("Envío GRATIS", [("promo", "GRATIS")]),
+        ("Te esperamos el Sábado", [("date", "Sábado")]),
+        ("Hasta el 15 de agosto", [("date", "15 de agosto")]),
+        ("Promo 15/08", [("date", "15/08")]),
+        ("Este fin de semana", [("date", "fin de semana")]),
+        ("Abrimos a las seis y media", [("schedule", "seis y media")]),
+        ("Atendemos 6 p. m.", [("schedule", "6 p. m.")]),
+        ("De 8 a 5", [("schedule", "8"), ("schedule", "5")]),
+    ],
+)
+def test_a_datum_a_version_does_not_say_is_listed_as_the_owner_wrote_it(
+    owner: str, lost: list[tuple[str, str]]
+) -> None:
+    assert _missing(owner, "Ven a conocernos") == lost
+
+
+def test_another_hour_or_part_of_the_day_is_not_the_owners() -> None:
+    assert _missing("Abrimos 6 pm", "Desde las 6 de la mañana")
+    assert _missing("Abrimos 6:30", "Abrimos a las 6")
+
+
+def test_a_version_that_loses_data_is_kept_and_goes_after_the_complete_ones() -> None:
+    lost, full = "Ven por tu copa hoy", "Tu copa de mango a 8 dólares"
+    factory = FakeFactory(response(ct.ClipTextTarget.ON_SCREEN, lost, full, ""))
+    service, _, _ = _service(factory)
+    ask = ct.ClipTextAsk(ct.ClipTextTarget.ON_SCREEN, text="Copa de mango 8 dólares")
+    got = _suggest(service, ask)
+    assert got.texts == (full, lost)
+    assert got.approaches == ("llamado", "corto")
+    assert got.missing == ((), (ct.OwnerDatum(ct.OwnerDatumKind.PRICE, "8 dólares"),))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Almuerzo 15.000",
+        "Almuerzo por 15 mil",
+        "Almuerzo a quince mil",
+    ],
+)
+def test_a_price_the_owner_did_not_write_is_dropped_even_when_the_brand_states_it(
+    text: str,
+) -> None:
+    positioning = "Almuerzo 15.000 para todos."
+    assert _figure(text, positioning).endswith(" used unlike the brand")
+    assert _figure(text, positioning, "almuerzo a 15.000") == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "positioning", "owner"),
+    [
+        ("Abrimos a las seis y media", "Abrimos a las 6:30.", ""),
+        ("Abrimos a las 6:30", "Abrimos a las seis y media.", ""),
+        ("Desde las seis y treinta de la mañana", "Desde las 6:30 am.", ""),
+        ("De 8 a 5:30", "De 8:00 a 5:30.", ""),
+        ("De seis y media a once", "De 6:30 a 11.", ""),
+        ("De 8:00 a 5:30", "De ocho a cinco y media.", ""),
+        ("Te esperamos 6:00 pm", "Pan de barrio.", "abrimos 6 pm"),
+        ("A las seis y cuarto", "Pan de barrio.", "a las 6:15"),
+        ("Menú 100% vegetal", "Cocina 100% vegetal.", ""),
+        ("Solo 100% algodón", "Ropa 100% algodón.", ""),
+        ("Contigo desde 2000", "Contigo desde 2000.", ""),
+        ("Contigo desde 2000 en el barrio", "Contigo desde 2000.", ""),
+    ],
+)
+def test_minutes_in_words_compositions_and_since_years_are_accepted(
+    text: str, positioning: str, owner: str
+) -> None:
+    assert _figure(text, positioning, owner or "pan") == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "positioning"),
+    [
+        ("A las seis y media", "Abrimos a las 6."),
+        ("A las seis y cuarto", "Abrimos a las 6."),
+        ("Oferta 24/7", "Atención 24/7."),
+        ("Ofertas 24/7", "Atención 24/7."),
+        ("Descuento 24/7", "Atención 24/7."),
+        ("Bono 24/7", "Atención 24/7."),
+        ("24/7 y gratis", "Atención 24/7."),
+        ("Combos 24/7", "Atención 24/7."),
+        ("Descuento de 100% algodón", "Ropa 100% algodón."),
+        ("Oferta 15", "Oferta 15 de la casa."),
+        ("Promo 6:30", "Abrimos 6:30."),
+        ("Promo a las 6:30", "Abrimos 6:30."),
+        ("Empanadas desde 2000", "Contigo desde 2000."),
+        ("Desde 2000 el almuerzo", "Contigo desde 2000."),
+        ("Desde 1990 el almuerzo", "Contigo desde 2000."),
+    ],
+)
+def test_deals_other_minutes_and_prices_from_are_refused(text: str, positioning: str) -> None:
+    assert _figure(text, positioning)

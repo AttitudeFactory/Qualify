@@ -1,6 +1,6 @@
 {
   "_note": "FICTIONAL businesses, products and words written for this measurement (m-25367364): no client data. Anonymized real texts, if ever used, go in a local file under private/ that is never committed (see README).",
-  "version": "textos-clip-casos-v2",
+  "version": "textos-clip-casos-v3",
   "thresholds": {
     "script_fits_pct_min": 95,
     "on_screen_over_120_max": 0,
@@ -9,6 +9,7 @@
     "english_words_max": 0,
     "on_screen_within_60_pct_min": 80,
     "failed_by_brand_figure_max": 0,
+    "lost_owner_data_max": 0,
     "usable_by_owner_blind_min": "7 de 10"
   },
   "brands": {
@@ -67,6 +68,24 @@
         "la mejor mecánica de la ciudad"
       ],
       "emoji_policy": "sparse"
+    },
+    "rosa": {
+      "name": "Arepas Doña Rosa",
+      "positioning": "Arepas rellenas hechas al momento; abrimos a las 6:30 de la mañana.",
+      "audience": "Trabajadores y estudiantes que desayunan camino a su día.",
+      "tone": [
+        75,
+        60,
+        90,
+        25
+      ],
+      "banned_words": [
+        "dieta"
+      ],
+      "forbidden_claims": [
+        "las mejores arepas del mundo"
+      ],
+      "emoji_policy": "none"
     }
   },
   "cases": [
@@ -365,6 +384,138 @@
       "product": null,
       "seconds": null,
       "edge": "campo vacío, sin producto"
+    },
+    {
+      "id": "guion-09",
+      "split": "dev",
+      "target": "avatar_script",
+      "brand": "rosa",
+      "text": "arepa rellena a 8.000 pesos, los esperamos",
+      "about": "La arepa del día",
+      "product": null,
+      "seconds": 10,
+      "edge": "precio en pesos"
+    },
+    {
+      "id": "guion-10",
+      "split": "dev",
+      "target": "avatar_script",
+      "brand": "luna",
+      "text": "revisión completa por 12 dólares solo este sábado",
+      "about": "Revisión de bicis",
+      "product": null,
+      "seconds": 12,
+      "edge": "precio en dólares y día"
+    },
+    {
+      "id": "guion-11",
+      "split": "test",
+      "target": "avatar_script",
+      "brand": "nube",
+      "text": "Hoy 2x1 en copas de mango hasta las 6 pm",
+      "about": "Promoción de la tarde",
+      "product": null,
+      "seconds": 12,
+      "edge": "promoción y horario"
+    },
+    {
+      "id": "guion-12",
+      "split": "test",
+      "target": "avatar_script",
+      "brand": "rosa",
+      "text": "desde el 15 de agosto abrimos de lunes a sábado de 6:30 a 11",
+      "about": "Nuevo horario",
+      "product": null,
+      "seconds": 15,
+      "edge": "fecha y horario con minutos"
+    },
+    {
+      "id": "texto-09",
+      "split": "dev",
+      "target": "on_screen",
+      "brand": "rosa",
+      "text": "arepa + café $9.500",
+      "about": "Combo del desayuno",
+      "product": null,
+      "seconds": 5,
+      "edge": "precio en pesos"
+    },
+    {
+      "id": "texto-10",
+      "split": "dev",
+      "target": "on_screen",
+      "brand": "luna",
+      "text": "cambio de llanta 5 dólares",
+      "about": "Cambio de llanta",
+      "product": null,
+      "seconds": 4,
+      "edge": "precio en dólares"
+    },
+    {
+      "id": "texto-11",
+      "split": "test",
+      "target": "on_screen",
+      "brand": "nube",
+      "text": "20% de descuento este viernes en helados de fruta",
+      "about": "Promoción del viernes",
+      "product": null,
+      "seconds": 6,
+      "edge": "promoción y día"
+    },
+    {
+      "id": "texto-12",
+      "split": "test",
+      "target": "on_screen",
+      "brand": "rosa",
+      "text": "abrimos a las seis y media, ven a desayunar",
+      "about": "Horario de la mañana",
+      "product": null,
+      "seconds": 5,
+      "edge": "hora en letras con minutos"
+    },
+    {
+      "id": "caption-09",
+      "split": "dev",
+      "target": "caption",
+      "brand": "rosa",
+      "text": "este domingo arepa rellena a 7 mil y jugo gratis de 7 a 12",
+      "about": "Domingo de arepas",
+      "product": null,
+      "seconds": null,
+      "edge": "precio, promoción, día y horario"
+    },
+    {
+      "id": "caption-10",
+      "split": "dev",
+      "target": "caption",
+      "brand": "luna",
+      "text": "mantenimiento general a 15 dólares hasta el 30 de septiembre, escríbenos",
+      "about": "Mantenimiento de bicis",
+      "product": null,
+      "seconds": null,
+      "edge": "precio en dólares y fecha"
+    },
+    {
+      "id": "caption-11",
+      "split": "test",
+      "target": "caption",
+      "brand": "pan",
+      "text": "lleva 3 y paga 2 en pan de yuca, martes y jueves de 4 a 6 de la tarde",
+      "about": "Promoción de pan de yuca",
+      "product": null,
+      "seconds": null,
+      "edge": "promoción, días y horario"
+    },
+    {
+      "id": "caption-12",
+      "split": "test",
+      "target": "caption",
+      "brand": "nube",
+      "text": "copa de mango $6.000, abierto hasta las 8:30 pm el fin de semana",
+      "about": "La copa de la casa",
+      "product": null,
+      "seconds": null,
+      "edge": "precio, horario y fin de semana"
     }
   ]
 }

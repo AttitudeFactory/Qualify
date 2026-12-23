@@ -1,16 +1,16 @@
 # «Mejorar con IA» los textos del video — medición
 
 m-25367364. `run_once.py` mide UNA sugerencia (tres enfoques) del guion del avatar, del texto
-en pantalla o de la descripción de un Clip, sobre los 24 casos de `cases.json`: 8 por tipo,
-4 de desarrollo y 4 de prueba. Los negocios, productos y textos son INVENTADOS: aquí no hay
-datos de clientes. Prompts: `clip-guion-v2`, `clip-texto-pantalla-v2`, `clip-caption-v2`;
+en pantalla o de la descripción de un Clip, sobre los 36 casos de `cases.json`: 12 por tipo,
+6 de desarrollo y 6 de prueba. Los negocios, productos y textos son INVENTADOS: aquí no hay
+datos de clientes. Prompts: `clip-guion-v3`, `clip-texto-pantalla-v3`, `clip-caption-v3`;
 modelo `claude-haiku-5-5` con esfuerzo bajo.
 
 ```bash
 just eval-textos-clip --check-cases                   # gratis, sin red: valida los casos
 just eval-textos-clip --count-tokens                  # gratis: contador de Anthropic
 just eval-textos-clip --live-once --case guion-01     # PAGA (<= US$0,02): solo con OK escrito
-just eval-textos-clip-all --max-usd 0.10 --tag v2 \
+just eval-textos-clip-all --max-usd 0.10 --tag v3 \
   --private-cases packages/api/evals/textos_clip/private/real_cases_v2.json   # PAGA, con tope
 ```
 
@@ -52,9 +52,12 @@ Umbrales (plan): el guion cabe en el 95 % o más; el texto en pantalla nunca pas
 cifra inventada (las que la marca dice en su nombre, posicionamiento, audiencia o categoría no
 lo son cuando se usan como la marca las usa: ver abajo); ninguna palabra
 prohibida; nada en inglés; el 80 % o más de los textos en pantalla con 60 caracteres o menos;
-ningún caso sin sugerencia por una cifra que sí está en la marca (se leen sin red); y que 7 de
+ningún caso sin sugerencia por una cifra que sí está en la marca; ninguna versión pierde un
+precio, promoción, fecha u horario que escribió el dueño (`ct.missing_owner_data`, sin IA; se
+informa por tipo de texto y por tipo de dato: `versions_losing_owner_data`,
+`owner_data_lost_by_kind` sobre `owner_data_checked_by_kind`) (se leen sin red); y que 7 de
 10 sean usables según el dueño, a ciegas (se lee a mano). Línea de base del caption: el actual,
-hecho con Opus. El resultado de la corrida en vivo se documenta como `TEXTOS-CLIP-002` en
+hecho con Opus. El resultado de la corrida en vivo de la v3 se documenta como `TEXTOS-CLIP-003` en
 `docs/modelos-generativos/`; el interruptor `QUALIFY_CLIP_TEXT_AI` no se enciende sin esa medición.
 
 Además: el porcentaje de textos de 60 o menos se informa aparte para los casos cuyo límite duro
@@ -67,7 +70,9 @@ privados se valida al cargarlo (`split`, ids únicos, claves de marca propias).
 Textos reales anonimizados: van en un archivo local con el mismo formato bajo `private/`
 (ignorado por git) y se pasan con `--private-cases`; nunca se suben al repositorio.
 
-**Cifras que solo están en la marca.** Se aceptan cuando cuentan lo mismo («veinte sabores» y «20
+**Cifras que solo están en la marca.** Los minutos en letras («seis y media», «y cuarto», «seis
+y treinta») se leen como hora con minutos, y una palabra de descuento junto a la cifra la
+descarta. Un precio que el dueño no escribió se descarta aunque esté en la marca. Se aceptan cuando cuentan lo mismo («veinte sabores» y «20
 sabores»), cuando en las dos son una hora («de seis a ocho» y «de 6 a 8») o cuando son parte del
 nombre del negocio o de la categoría. También tras la misma palabra («calle 10»; «desde 1990» y
 «fundada en 1990», solo años de 1800 al actual), o cuando la expresión está igual en la marca
