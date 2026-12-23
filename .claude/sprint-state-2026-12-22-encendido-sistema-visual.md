@@ -762,3 +762,9 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - La parte B se conserva; dos defectos en corrección (`a62755bde89d61696`).
 - **Cambio de enfoque decidido:** los modelos señalan el nombre y el mensaje dentro de la frase; el código comprueba que son palabras literales y completas; un segundo modelo confirma con preguntas cerradas. Propuesta en curso (`acbe438fe64c9ed26`, opus), sin código ni gasto. Alternativa: publicar solo B.
 - Las 20 ideas siguen sin leerse por el coordinador ni por quien construye (solo se conoce el conteo).
+
+**Propuesta del rediseño recibida y aceptada** (sin código ni gasto). Un modelo (Sonnet) marca el nombre y el mensaje como fragmentos literales; otro (Haiku) clasifica cada pedazo que se deja fuera; la duda cierra y actúa la red. El código garantiza literalidad, que no se corten advertencias, y cierra si lo omitido lleva número, día, negación o «solo/si». No garantiza «Pizza» por «pizza personal»: eso depende del juez.
+- ~US$0,0025 más por pieza consultada (estimado); 2–5 s sin medir. Medición con ideas usadas ~US$0,55, tope US$1; después las 20 nuevas; después el examen.
+- **La red sola tiene un hueco:** no ve frases sin comas. Puede imprimir la descripción de la foto u omitir el dato. Por eso no basta.
+- Orden: red como PR propio (sin las listas de A) → marcador y juez en `fix/m-25042550-mensaje-en-la-frase` (`acbe438fe64c9ed26`, construyendo).
+- **PREGUNTA AL FUNDADOR (no bloquea):** ¿arreglo completo (recomendado) o encender solo con la red, antes pero con ese hueco?
