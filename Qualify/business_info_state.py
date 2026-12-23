@@ -311,10 +311,10 @@ class BusinessInfoState(rx.State):
         """§7, on opening and after a save. A failed read shows nothing."""
         tenant_id = await self._tenant()
         hours = address = payments = contact = web = menu = vm.StaleNotice()
-        menu = False
+        published = False
         if tenant_id is not None:
             try:
-                stale, menu = await asyncio.to_thread(load_outdated, tenant_id)
+                stale, published = await asyncio.to_thread(load_outdated, tenant_id)
                 hours = vm.stale_notice("horario", **asdict(stale.hours))
                 address = vm.stale_notice("dirección", **asdict(stale.location))
                 payments = vm.stale_notice("lista de formas de pago", **asdict(stale.payment))
@@ -324,7 +324,7 @@ class BusinessInfoState(rx.State):
             except Exception as exc:  # noqa: BLE001
                 logger.warning("outdated pieces not read: %s", type(exc).__name__)
         async with self:
-            self.hours_stale, self.address_stale, self.menu_published = hours, address, menu
+            self.hours_stale, self.address_stale, self.menu_published = hours, address, published
             self.payments_stale = payments
             self.contact_stale, self.website_stale = contact, web
             self.menu_stale = menu
