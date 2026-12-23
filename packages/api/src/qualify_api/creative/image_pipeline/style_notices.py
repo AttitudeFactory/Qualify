@@ -438,6 +438,10 @@ def _all_quoted(missing: Iterable[Mapping[str, Any]]) -> str:
     return ", ".join(f"«{quote}»" for quote in shown) + more
 
 
+def _facts_first(missing: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return sorted(missing, key=lambda e: (not limits(e["text"]), not says_more(e["text"])))
+
+
 def _not_read(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
     """The sentences of theirs that no model read, for the style was left before, or that one read
     as a warning and the other as only for us: any of them may be a warning, and only they know. The
@@ -445,9 +449,7 @@ def _not_read(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
     says so."""
     if not missing:
         return ""
-    said = _all_quoted(
-        sorted(missing, key=lambda e: (not limits(e["text"]), not says_more(e["text"])))
-    )
+    said = _all_quoted(_facts_first(missing))
     if any(entry.get("perhaps") for entry in missing):
         step = _IF_IT_IS_FOR_THEM if len(missing) == 1 else _IF_ANY_IS_FOR_THEM
         removed = _REMOVED if any(e.get("removed") for e in missing) else ""
@@ -459,8 +461,16 @@ def _not_read(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
         return f"{start}: {said}. {removed}{step[0]}"
     step = _IF_IT_WARNS if len(missing) == 1 else _IF_ANY_WARNS
     start = "La imagen no dice"
-    if all(entry.get("product") for entry in missing):  # they did not type any of it here
+    theirs = [entry for entry in missing if not entry.get("product")]
+    if not theirs:  # they did not type any of it here
         start = "De la descripción de tu producto, la imagen no dice"
+    elif len(theirs) < len(missing):  # each is quoted where they wrote it
+        start = "La imagen no dice esto que escribiste"
+        described = _all_quoted(_facts_first(e for e in missing if e.get("product")))
+        said = (
+            f"{_all_quoted(_facts_first(theirs))}. Tampoco dice esto de la descripción de tu "
+            f"producto: {described}"
+        )
     return f"No pudimos revisar si falta una advertencia. {start}: {said}. {step[0]}"
 
 
