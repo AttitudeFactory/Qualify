@@ -449,3 +449,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **11:51 · PR 1075 fusionado** (`42a86cdc`, «Horarios»), despliegue en curso; no fusionar otro hasta que termine. **Navegador:** m-25397510 pasa; m-25397511 no: «Confirmar» todavía se mueve hacia los lados por la línea de tiempo, no por los botones. Se corrige en `a1a3346b263d1070c`.
 
 **11:58 · «Horarios» EN PRODUCCIÓN** (`42a86cdc`): sitio 200, diez contenedores sin errores, disco 53 %. En curso: cuarta revisión de los arreglos del ensayo (`73c0b959`, `a21cb2ccb993c4e21`); navegador de m-25397511 (`8f2a0936`, `a9244efe25626b40e`); correcciones de «Formas de pago» (`a090cbfa4b1df3ee7`).
+
+**12:03 · Arreglos del ensayo APROBADOS** (`73c0b959`, cuarta revisión: mejor que main, sin bloqueos). Ensayo corto pagado lanzado con esa versión (`adc5ce35a3cf824e3`, tope US$0,28, una sola vez). PR redactado; faltan vistazo de UX (`a4d5c2063adf8dc24`) y navegador (`a9244efe25626b40e`). Lo que main ya hace mal: m-25397584 (P2) y m-25397563 (P2).
