@@ -97,6 +97,7 @@ from qualify_api.claude_tools import cost_breakdown
 from qualify_api.creative import models as orm
 from qualify_api.creative import review, trace
 from qualify_api.creative.base_photos import alert_missing_bases, record_base_photos
+from qualify_api.creative.brand_style_gate import require_style_choice, takes_brand_design
 from qualify_api.creative.creations import (
     CreationsBalance,
     CreationsLedger,
@@ -2892,6 +2893,7 @@ class ContentService:
         brief: ContentBrief,
         user_id: UUID,
         request_key: UUID | None = None,
+        keeps_design: bool = False,
     ) -> UUID:
         """Persist brief + draft in ``DRAFTING`` (one transaction), dispatch generation,
         return the draft id immediately — generation runs out of band (§7.4).
@@ -2903,6 +2905,10 @@ class ContentService:
         draft returns that draft and dispatches nothing — its generation, which is what
         costs money, runs once whatever retries or concurrent calls the caller makes.
         Without a key nothing changes.
+
+        m-25195547: ``StyleChoiceRequired``, with nothing written, while the owner has styles
+        to choose from and the piece would take the brand's design. ``keeps_design``: another
+        take of a piece that keeps its own, never a new one.
         """
         if brief.brand_id != brand_id:
             raise ValueError("brief.brand_id does not match brand_id")
@@ -2916,6 +2922,8 @@ class ContentService:
             existing = self._repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
             if existing is not None:
                 return existing
+        if not keeps_design and takes_brand_design(brief):
+            require_style_choice(tenant_id, brand_id)
         received_middle = len(brief.media.clip_image_keys)
         if brief.media.character_scenes:
             # m-25128784: a Clip with a «Personajes» track is created with its scenes by
@@ -6669,7 +6677,11 @@ class ContentService:
 
             raise ClipAvatarRefused(RECREATE_FROM_EDITOR_CODE, RECREATE_FROM_EDITOR_TEXT)
         return self.create_draft(
-            tenant_id=tenant_id, brand_id=record.brand_id, brief=brief, user_id=user_id
+            tenant_id=tenant_id,
+            brand_id=record.brand_id,
+            brief=brief,
+            user_id=user_id,
+            keeps_design=True,  # m-25195547: the same piece again
         )
 
     # -- Seedance 2.5 finals (m-24820142) -----------------------------------------------

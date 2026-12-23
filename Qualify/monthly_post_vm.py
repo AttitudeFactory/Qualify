@@ -39,6 +39,9 @@ PRODUCT_MISSING = (
 )
 PICK_PRODUCT = "Todavía no guardamos el cambio: elige un producto."
 NOT_SAVED = "Aún no guardamos el cambio."
+#: m-25195547: the month's publication waits for the owner to choose a style.
+STYLE_WAITS = "Elige cómo se verá tu marca y preparamos tu publicación del mes."
+CHOOSE_STYLE = "Elegir mi estilo"
 
 
 def kind_options() -> list[dict[str, str]]:

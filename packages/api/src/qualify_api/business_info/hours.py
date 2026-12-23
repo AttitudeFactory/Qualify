@@ -96,7 +96,8 @@ def _refuse_overlap(first: Shift, second: Shift) -> None:
             raise HoursOverlap(
                 f"El horario del {_DAY_NAMES[overnight.weekday - 1]} cierra después de "
                 f"medianoche y se cruza con el del {_DAY_NAMES[following.weekday - 1]}. "
-                "Cambia uno de los dos."
+                "Cambia uno de los dos.",
+                days=(overnight.weekday, following.weekday),
             )
 
 
@@ -141,6 +142,26 @@ def _twelve_hour(value: time) -> str:
 
 def _twenty_four_hour(value: time) -> str:
     return f"{value:%H:%M}"
+
+
+def clock_text(value: time, *, twenty_four_hour: bool = False) -> str:
+    """One time as the texts above write it: «8:30 a. m.», «mediodía», or «08:30»."""
+    return _twenty_four_hour(value) if twenty_four_hour else _twelve_hour(value)
+
+
+def day_name(weekday: int) -> str:
+    """1 → «lunes»."""
+    return _DAY_NAMES[weekday - 1]
+
+
+def day_short_name(weekday: int) -> str:
+    """1 → «lun»."""
+    return _DAY_SHORT[weekday - 1]
+
+
+def days_text(days: Sequence[int]) -> str:
+    """The full names of `days` (1-7, in order): «martes a domingo», «lunes y jueves»."""
+    return _days_text(days, _DAY_NAMES)
 
 
 def _is_all_day(group: HoursGroup) -> bool:

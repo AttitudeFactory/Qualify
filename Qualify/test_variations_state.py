@@ -536,3 +536,99 @@ async def test_a_failed_piece_action_brings_its_reason_into_sight(
     shown = await _drain(VariationsState.event_handlers[handler].fn(state, *args))
     assert state.error == "No pudimos hacerlo esta vez. Inténtalo de nuevo."
     assert _scripts(shown) == _scripts(_show_action_error(module.VARIATIONS_ERROR_ID))
+
+
+# ---------------------------------------------------------------------------
+# 8. A brand style to choose first (m-25195547)
+
+
+async def test_a_style_to_choose_shows_the_block_never_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.brand_style_gate import StyleChoiceRequired
+
+    refused: list[int] = []
+
+    class _Creative:
+        def refuse_style(self, options: int) -> None:
+            refused.append(options)
+
+    async def creative(self: VariationsState, _cls: type) -> _Creative:
+        return _Creative()
+
+    def refuse(*_a: object) -> None:
+        raise StyleChoiceRequired(3)
+
+    state = _state(monkeypatch)
+    monkeypatch.setattr(VariationsState, "get_state", creative)
+    monkeypatch.setattr(module, "create_variation_set", refuse)
+    state.product_id, state.preset_key = _PRODUCT_ID, "scene_feed"
+    events = await _drain(VariationsState.create_set.fn(state))
+    assert refused == [3]
+    # the move to the block and nothing else: no error to bring into sight
+    assert len(events) == 1 and "q-style-gate" in str(events)
+    assert not state.error and not state.creating and not state.has_set
+
+
+@pytest.mark.parametrize(
+    ("handler", "called"),
+    [("generate_pieces", "generate_variation_pieces"), ("retry_angle", "retry_variation_angle")],
+)
+async def test_generating_and_retrying_behind_the_gate_show_the_block(
+    monkeypatch: pytest.MonkeyPatch, handler: str, called: str
+) -> None:
+    from qualify_api.creative.brand_style_gate import StyleChoiceRequired
+
+    refused: list[int] = []
+
+    class _Creative:
+        def refuse_style(self, options: int) -> None:
+            refused.append(options)
+
+    async def creative(self: VariationsState, _cls: type) -> _Creative:
+        return _Creative()
+
+    def refuse(*_a: object) -> None:
+        raise StyleChoiceRequired(3)
+
+    state = _state(monkeypatch)
+    monkeypatch.setattr(VariationsState, "get_state", creative)
+    monkeypatch.setattr(module, called, refuse)
+    state.set_id, state.angles, state.pending_count = _SET_ID, [_angle()], 1
+    args = (_ANGLE_ID,) if handler == "retry_angle" else ()
+    events = [e async for e in getattr(VariationsState, handler).fn(state, *args)]
+    assert refused == [3] and len(events) == 1 and "q-style-gate" in str(events)
+    assert not state.error and not state.generating and not state.busy_angle_id
+
+
+async def test_intentar_de_nuevo_behind_the_gate_shows_the_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.brand_style_gate import StyleChoiceRequired
+
+    refused: list[int] = []
+
+    class _Creative:
+        def refuse_style(self, options: int) -> None:
+            refused.append(options)
+
+    async def creative(self: VariationsState, _cls: type) -> _Creative:
+        return _Creative()
+
+    calls: list[Any] = []
+
+    def refuse(*args: Any) -> None:
+        calls.append(args)
+        raise StyleChoiceRequired(3)
+
+    state = _failed_state(monkeypatch)
+    monkeypatch.setattr(module, "variation_presets", lambda *_: (_check(), (_preset(),)))
+    monkeypatch.setattr(VariationsState, "get_state", creative)
+    monkeypatch.setattr(module, "create_variation_set", refuse)
+    events = await _drain(VariationsState.retry_set.fn(state))
+    assert refused == [3] and len(calls) == 1
+    assert len(events) == 1 and "q-style-gate" in str(events)
+    assert not state.error and not state.creating
+    # the failed group was left: the screen without one is where the block takes the form's
+    # place (`CreativeState.style_gate_view`), so it needs no flag of the open set
+    assert not state.has_set and not state.style_refused

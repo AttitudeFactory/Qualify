@@ -272,3 +272,48 @@ def test_a_failed_generation_is_said_in_sight_on_a_phone(app_server: str, signed
     expect(page.get_by_text(_NO_IDEAS)).to_be_in_viewport(timeout=60_000)
     _shot(page, "variaciones-error-al-generar")
     assert _set_statuses(tenant_id) == ["failed"]
+
+
+@_no_paid_call
+@pytest.mark.skipif(
+    bool(os.environ.get("QUALIFY_E2E_BASE_URL"))
+    and os.environ.get("QUALIFY_BRAND_STYLE", "").strip().lower() != "on",
+    reason="the app given has no QUALIFY_BRAND_STYLE=on",
+)
+def test_a_retry_behind_the_style_choice_brings_the_block_into_sight(
+    app_server: str, signed_up_page
+) -> None:  # noqa: ANN001
+    from qualify_api.creative.angle_sets import SET_FAILED, PostgresAngleSetRepository
+
+    from .conftest import OBJECTS_DIR
+    from .style_fixtures import ask_round, complete_brand, finish_round, give_material
+
+    page = signed_up_page
+    tenant_id = page._qualify_e2e_tenant_id
+    _, set_id, _ = _seed_ideas(tenant_id, page._qualify_e2e_user_id)
+    PostgresAngleSetRepository().update_set(
+        tenant_id=tenant_id,
+        set_id=set_id,
+        status=SET_FAILED,
+        failure_reason="provider_error",
+        failure_detail=_NOT_SAVED,
+    )
+    # styles wait for the owner's choice (m-25195547)
+    give_material(tenant_id)
+    complete_brand(tenant_id, page._qualify_e2e_user_id, spoken=True)
+    finish_round(tenant_id, ask_round(tenant_id), OBJECTS_DIR, count=4)
+    page.set_viewport_size({"width": 375, "height": 700})
+    page.goto(f"{app_server}/create?modo=variaciones")
+    block = page.locator("#q-style-gate").get_by_role("heading")
+    expect(block).to_be_visible(timeout=20_000)
+    # the earlier groups stay under the block; the failed one opens without it
+    page.get_by_text("Arepa de queso").first.click()
+    retry = page.get_by_role("button", name="Intentar de nuevo")
+    expect(retry).to_be_visible()
+    expect(block).to_have_count(0)
+    retry.click()
+
+    expect(block).to_be_in_viewport(timeout=60_000)
+    _shot(page, "variaciones-reintento-bloqueado")
+    expect(page.get_by_text(_NO_IDEAS)).to_have_count(0)  # never a red error
+    assert _set_statuses(tenant_id) == ["failed"]  # nothing was created, nothing paid
