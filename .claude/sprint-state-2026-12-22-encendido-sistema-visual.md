@@ -674,3 +674,10 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **18:00 · m-25398007 `c936a3e65`: código SÍ**; PR abierto. Falta CI y navegador (después de 1092).
 
 **17:55 · DECISIÓN DEL FUNDADOR (con botones): «Comparar con hoy».** El examen final compara el estilo con el diseño de hoy: 30 ideas nuevas, margen de 15 puntos, dos lectores a ciegas y uno es una persona; tope US$0,90.
+
+**DECISIONES DEL FUNDADOR (2026-12-23, una a una, con botones):**
+1. Examen final: **comparar con hoy** (no peor, margen de 15 puntos).
+2. La persona que lee el examen: **el fundador**, en el teléfono.
+3. Nombre de la opción de datos: **«Horario, menú y más»** (deja de ser provisional; reemplaza «Plantillas» de S3).
+4. PR 1087 (estas notas): **fusionar una sola vez al final**, con el estilo encendido y las notas completas.
+Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan preguntas abiertas.
