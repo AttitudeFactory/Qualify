@@ -235,8 +235,8 @@ SHORT = "No la subas a la mesa."
 TOLD = f"Asiento ancho. {SHORT}"
 
 
-def _scene(monkeypatch, *answers: Any, described: str = TOLD) -> Scene:
-    context = Context(_style())
+def _scene(monkeypatch, *answers: Any, described: str = TOLD, version: int = 1) -> Scene:
+    context = Context(_style(library_version=version))
     context.description = described
     scene = Scene(monkeypatch, *answers, context=context)
     scene.claude.client.labels = lambda text, _who: WARNS if "subas" in text else a_label()
@@ -275,12 +275,13 @@ def test_a_warning_with_no_room_in_the_drawing_leaves_only_the_list(monkeypatch)
 def test_the_piece_keeps_the_product_s_warning_that_it_does_not_have(
     monkeypatch, ribbon: list[str]
 ) -> None:
-    """`removed` only when some text went because of it."""
+    """`removed` only when some text went because of it: also one of the design's own."""
     warning, name = _long(SHORT), {"linea_1": "Silla Nogal", "linea_2": ""}
     scene = _scene(
         monkeypatch,
         _hero_with(ticker=ribbon, product__title=name),
         described=f"Asiento ancho. {warning}",
+        version=3,
     )
     params = scene.make().media[0].params
     [entry] = params["layer_left_out"]

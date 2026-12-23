@@ -1,0 +1,315 @@
+"""A scene that carries a fact (m-25042550): only the part for the customer is printed, in the
+owner's words, and only when it says alone what it says in its sentence. The labels are simulated:
+only a paid run says whether the models give the right ones."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from qualify_api.creative.image_pipeline import style_run
+from qualify_api.creative.image_pipeline.style_layer import left_out
+from qualify_api.creative.image_pipeline.style_notices import (
+    WARNING_IN_SCENE_TEXT,
+    fallback_text,
+)
+from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in, stands_alone
+from qualify_api.creative.image_pipeline.style_unit_labels import MAX_UNITS, units_of
+from qualify_api.creative.image_pipeline.style_units import Reading, read_units
+
+from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
+    SCENE,
+    Context,
+    Scene,
+    _generic,
+    _missed,
+    _my_photo,
+    idea_scene,
+    no_generation,
+    on,
+)
+from .test_style_layer import _run, _style, a_label
+from .test_style_units import _idea
+
+HONEY = "Un frasco de miel con su cuchara de madera, solo para mayores de un año"
+TABLE = (
+    "Una mesa con manteles de lino y velas encendidas, y los lunes la segunda copa va por la casa"
+)
+FOR_THEM = a_label()
+EVAL = Path(__file__).parents[1] / "evals" / "capa_estilo"
+
+
+def _reading(text: str, facts: tuple[int, ...], said: str, **kinds: Any) -> Reading:
+    """`facts`: the places of the clauses for the customer; the rest are of the scene."""
+    units = units_of([text], "", scene=True)
+    fact = kinds.get("fact") or FOR_THEM
+    labels = [
+        fact if i in facts else a_label("escena", said if i == 0 else unit.text)
+        for i, unit in enumerate(units)
+    ]
+    return read_units(units, [labels], labels)
+
+
+def _printed(reading: Reading) -> list[str]:
+    return [" ".join(g.parts) for g in reading.groups if g.typed and g.readable]
+
+
+# -- the cut -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        (HONEY, ["Un frasco de miel con su cuchara de madera", "solo para mayores de un año"]),
+        (
+            TABLE,
+            [
+                "Una mesa con manteles de lino y velas encendidas",
+                "los lunes la segunda copa va por la casa",
+            ],
+        ),
+        ("Una terraza; abrimos a las 5.", ["Una terraza", "abrimos a las 5."]),
+        ("Una taza de café en la mesa.", ["Una taza de café en la mesa."]),
+        ("Un café a $4,500 en la barra", ["Un café a $4,500 en la barra"]),
+        (
+            "Un aviso que dice «hoy, 2x1» en la puerta",
+            ["Un aviso que dice «hoy, 2x1» en la puerta"],
+        ),
+        ("Una mesa (blanca, larga) al sol", ["Una mesa (blanca, larga) al sol"]),
+    ],
+)
+def test_a_comma_or_a_semicolon_parts_a_scene(text: str, parts: list[str]) -> None:
+    assert [text[a:b] for a, b in clauses_in(text)] == parts
+    units = units_of([text], "", scene=True)
+    assert [u.text for u in units] == parts
+    assert [u.place for u in units] == list(range(len(parts)))
+    assert {u.whole for u in units} == ({text} if len(parts) > 1 else {""})
+    assert [u.text for u in units_of([text], "")] == [text]  # what is not a scene is not cut
+
+
+# -- which one goes alone --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "alone"),
+    [
+        (HONEY, "solo para mayores de un año"),
+        (TABLE, "los lunes la segunda copa va por la casa"),
+        ("Una copa de vino en la barra, solo para mayores de edad", "solo para mayores de edad"),
+        ("Una terraza con luces, abrimos hasta las 10", "abrimos hasta las 10"),
+        ("Una torta de chocolate, domicilio gratis", "domicilio gratis"),
+        ("Unos helados en la barra, y los martes 2x1", "los martes 2x1"),
+        ("Una mesa con arepas, 2x1 hoy", "2x1 hoy"),
+        ("Una terraza con plantas, no abrimos los lunes", "no abrimos los lunes"),
+        ("Una sala con cojines, te esperamos este sábado", "te esperamos este sábado"),
+        ("Una sala con cojines, los viernes hay música en vivo", "los viernes hay música en vivo"),
+        ("Una vitrina con panes, enviamos a todo el país", "enviamos a todo el país"),
+        ("Una vitrina con panes, de lunes a viernes atendemos", "de lunes a viernes atendemos"),
+    ],
+)
+def test_the_part_for_the_customer_goes_alone(text: str, alone: str) -> None:
+    said = " ".join(text.split()[:2])
+    reading = _reading(text, (1,), said)
+    assert _printed(reading) == [alone] and reading.subject() == said
+    assert list(reading.unsaid([alone]).values()) == []  # the scene is left out in silence
+
+
+@pytest.mark.parametrize(
+    ("text", "facts"),
+    [
+        ("Una mesa sin flores, velas ni globos", (1,)),  # the «sin» reaches the list
+        ("Una mesa sin manteles, abrimos hasta las 10", (1,)),
+        ("Una torta con fresas, cuesta $20.000", (1,)),  # what costs that?
+        ("Una torta, los lunes la hacemos sin azúcar", (1,)),
+        ("Un frasco de miel, no apto para bebés", (1,)),  # what is not apt?
+        ("Una bandeja de galletas, contienen nueces", (1,)),
+        ("Una mesa con helados, a mitad de precio", (1,)),
+        ("Un pan, un café y una torta a $5", (1,)),  # a list
+        ("Una terraza, y hoy la segunda va gratis", (1,)),  # the second what?
+        ("Si llueve en la terraza, abrimos hasta las 10", (1,)),  # a condition
+        ("Los lunes en la barra, domicilio gratis", (1,)),
+        ("Solo en la terraza, abrimos hasta las 10", (1,)),
+        ("Una terraza, abrimos hasta las 10, solo con reserva", (1,)),
+        ("Una terraza, abrimos hasta las 10, en el centro", (1,)),  # the place may be of the fact
+        ("Una sala, abrimos a las 5, unas velas, cerramos a las 9", (1, 3)),  # not together
+        ("Una torta, solo hoy", (1,)),
+        ("Una torta, la mitad va gratis", (1,)),  # half of what?
+        ("Una torta, tenemos una", (1,)),
+        ("Una torta, hay para todos", (1,)),
+        ("Una torta, y los domingos hacemos por encargo", (1,)),
+        ("Una torta, para ellos también hay", (1,)),
+    ],
+)
+def test_in_doubt_nothing_of_it_is_printed_and_the_owner_reads_it_whole(
+    text: str, facts: tuple[int, ...]
+) -> None:
+    said = " ".join(text.split()[:2])
+    reading = _reading(text, facts, said)
+    assert _printed(reading) == []
+    assert list(reading.unsaid(["Un rato para ti"]).values()) == [(text,)]
+
+
+def test_a_clause_that_a_model_says_depends_goes_with_nobody() -> None:
+    text = "Una terraza con luces, abrimos hasta las 10"
+    assert _printed(_reading(text, (1,), "Una terraza", fact=a_label(depende=True))) == []
+    # who may take it is said whole whatever it is said of
+    leans = a_label("advertencia", depende=True)
+    assert _printed(_reading(HONEY, (1,), "Un frasco", fact=leans)) == [HONEY.split(", ")[1]]
+
+
+def test_the_two_models_have_to_agree_on_each_clause() -> None:
+    units = units_of([TABLE], "", scene=True)
+    writer = [a_label("escena", "Una mesa"), a_label()]
+    for reader in (
+        [a_label("escena", "Una mesa"), a_label("app")],
+        [a_label("escena", "Una mesa"), a_label("escena", "la segunda copa")],
+        [a_label(), a_label()],
+    ):
+        reading = read_units(units, [writer], reader)
+        assert _printed(reading) == []
+        assert list(reading.unsaid(["Un rato para ti"]).values()) == [(TABLE,)]
+
+
+def test_a_sentence_all_of_the_scene_or_all_for_the_customer_is_as_it_was() -> None:
+    whole = _reading(SCENE, (), "Una taza de café")
+    assert _printed(whole) == [] and whole.subject() == "Una taza de café"
+    assert whole.unsaid(["Un rato con tu café"]) == {}
+    told = "Abrimos a las 5, y los lunes hay música en vivo"
+    assert _printed(_reading(told, (0, 1), "")) == [told]
+
+
+def test_a_scene_is_never_named_after_where_or_with_what_it_is() -> None:
+    text = "Con luz de tarde, una taza de café"
+    units = units_of([text], "", scene=True)
+    labels = [a_label("escena", "luz de tarde"), a_label("escena", "una taza de café")]
+    assert read_units(units, [labels], labels).subject() == "una taza de café"
+
+
+def test_what_nobody_labelled_is_quoted_whole_once() -> None:
+    reading = read_units(units_of([TABLE], "", scene=True), [None], None)
+    [group] = reading.groups
+    assert group.parts == (TABLE,) and group.warns and not group.readable
+
+
+def test_with_too_many_clauses_the_sentences_stay_whole_and_closed() -> None:
+    """The cap of the labels is the same: a scene that does not fit in it prints no mixture."""
+    many = " ".join(f"Una mesa número {n}, abrimos a las {n}." for n in range(1, MAX_UNITS))
+    units = units_of([many], "", scene=True)
+    assert len(units) <= MAX_UNITS and all(u.uncut and not u.whole for u in units)
+    assert (
+        _printed(read_units(units, *([[a_label()] * len(units)],), [a_label()] * len(units))) == []
+    )
+
+
+@pytest.mark.parametrize("after", ["", "unas velas en la barra", "en el centro"])
+def test_what_follows_a_fact_only_describes_when_it_names_another_thing(after: str) -> None:
+    assert stands_alone("Una sala", "abrimos a las 5", after) is (after != "en el centro")
+
+
+# -- on the piece ------------------------------------------------------------------------------
+
+
+def _labels(kind: str, said: str) -> Any:
+    def label(text: str, _who: str) -> dict[str, Any]:
+        return a_label("escena", said) if text.startswith(said) else a_label(kind)
+
+    return label
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "said"),
+    [(HONEY, "advertencia", "Un frasco de miel"), (TABLE, "cliente", "Una mesa")],
+)
+def test_the_piece_says_the_fact_and_not_the_scene(monkeypatch, text, kind, said) -> None:
+    fact = text.split(", ", 1)[1].removeprefix("y ")
+    title = {"linea_1": said, "linea_2": ""}
+    texts = {"idea__title": title, "idea__kicker": "", "idea__text": fact}
+    scene = idea_scene(monkeypatch, text, _labels(kind, said), **texts)
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    drawn = json.dumps(scene.still.requests[0].content, ensure_ascii=False).replace("|", " ")
+    assert fact[1:] in drawn
+    assert "cuchara" not in drawn and "manteles" not in drawn and "velas" not in drawn
+    assert "layer_left_out" not in outcome.media[0].params
+    assert len(scene.claude.client.requests) == 1
+
+
+def test_a_fact_in_doubt_is_in_the_notice_with_its_whole_sentence(monkeypatch) -> None:
+    text = "Una torta con fresas en la mesa, cuesta $20.000"
+    title = {"linea_1": "Una torta", "linea_2": ""}
+    scene = idea_scene(
+        monkeypatch, text, _labels("cliente", "Una torta"), idea__title=title, idea__kicker=""
+    )
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    [missing] = outcome.media[0].params["layer_left_out"]
+    assert missing["text"] == text and len(scene.claude.client.requests) == 1
+    assert "20.000" not in json.dumps(scene.still.requests[0].content)
+
+
+def test_a_warning_in_doubt_leaves_the_piece_to_today_s_design(monkeypatch) -> None:
+    """The rule of a warning of the owner's that cannot go whole, with what to do."""
+    text = "Un frasco de miel en la mesa, no apto para bebés"
+    title = {"linea_1": "Un frasco", "linea_2": "de miel"}
+    texts = {"idea__title": title, "idea__kicker": "", "idea__text": "Para toda la familia."}
+    labels = _labels("advertencia", "Un frasco de miel")
+    scene = idea_scene(monkeypatch, text, labels, answers=2, **texts)
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.WARNING_IN_SCENE
+    assert fallback_text(outcome.media[0].params) == WARNING_IN_SCENE_TEXT
+    assert scene.still.requests == [] and len(scene.claude.client.requests) == 1
+    styled = Context(_style(library_version=3), shows=True)
+    scene = idea_scene(monkeypatch, text, labels, context=styled, answers=2, **texts)
+    kept = scene.make(revision=2)
+    assert kept.media == () and kept.cause == "brand_style:warning_in_scene"
+
+
+# -- the requests ------------------------------------------------------------------------------
+
+
+def _asked(text: str, **more: Any) -> str:
+    request, piece = _idea(text, "Un rato|para ti")
+    said = " ".join(text.split()[:2])
+    label = lambda _text, _who: a_label("escena", said)  # noqa: E731
+    result, client = _run(replace(request, **more), piece, piece, labels=label)
+    assert left_out(request, result.recipe, result.content, result.labels) is not None
+    return json.dumps([client.requests, client.checks], ensure_ascii=False, default=str)
+
+
+def test_only_a_scene_with_more_than_one_clause_changes_the_requests() -> None:
+    one = "Una taza de café junto a la ventana. Un pan en la mesa."
+    assert _asked(one, scene_words=True) == _asked(one)
+    assert _asked(SCENE, scene_words=True) != _asked(SCENE)
+    described = {"owner_words": (one,), "product_description": "Tela suave, con forro."}
+    assert _asked(one, scene_words=True, **described) == _asked(one, **described)
+
+
+def test_every_other_scene_is_sent_as_it_was() -> None:
+    """The requests are written from the units, and they are the same without a second clause."""
+    cases = json.loads((EVAL / "frases.json").read_text())["casos"]
+    texts = [case["texto"] for case in cases]
+    cut = 0
+    for text in texts:
+        before, now = units_of([text], ""), units_of([text], "", scene=True)
+        assert (now != before) is any(len(clauses_in(u.text)) > 1 for u in before)
+        cut += now != before
+    assert 0 < cut < len(texts)
+
+
+@pytest.mark.parametrize("own_photo", [False, True])
+def test_only_what_describes_the_scene_is_cut(monkeypatch, own_photo: bool) -> None:
+    """Over the owner's own photo the screen asks what the piece says, and nothing is cut."""
+    if own_photo:
+        brief = _my_photo()
+        media = brief.media.model_copy(update={"topic_typed": (TABLE,)})
+        brief = brief.model_copy(update={"topic": TABLE, "media": media})
+        scene = Scene(monkeypatch, brief=brief, context=Context(_style(library_version=3)))
+        scene.claude.client.labels = lambda _text, _who: a_label()
+    else:
+        scene = idea_scene(monkeypatch, TABLE, _labels("cliente", "Una mesa"), answers=2)
+    scene.make()
+    assert scene.claude.requests[0].scene_words is not own_photo

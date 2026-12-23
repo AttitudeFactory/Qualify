@@ -554,6 +554,17 @@ lo que sigue es *(nuestro)*.
   que la escribió él, el título seguro es solo la cosa: «Collar», no «Collar de oro». Si no se distingue
   cuál es («deliciosa torta»), no hay título seguro. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
+- **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa con manteles, y los lunes la
+  segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
+  mi foto»), el código corta cada frase por «, », «; » y «, y », y los dos modelos etiquetan cada parte como
+  una frase más. La parte para el cliente sale sola, con las palabras del dueño, si los dos coinciden en
+  todas y si sola dice lo mismo: `style_scene_clauses` tiene la lista cerrada de formas que valen (cuándo,
+  «abrimos…», «hay música», «2x1», «domicilio gratis», «solo para mayores…», «la segunda copa va…»). No sale si un «no»,
+  «sin», «ni», «solo» o «si» del resto puede alcanzarla, si le falta el sujeto («cuesta $20.000», «no apto
+  para bebés»), si señala algo de antes («la hacemos», «la mitad va gratis») o si detrás viene un lugar. En la
+  duda no sale nada de la frase y el aviso la cita entera; si lleva una advertencia, la pieza sale con el
+  diseño de siempre y `warning_in_scene`, que pide escribirla en una frase aparte. Las peticiones solo
+  cambian en escenas con más de una parte. Falta su examen con pago.
 - **Lo que el dueño escribió no se pierde sin que lo lea.** Cada frase suya termina en una de tres: (a)
   sale en la imagen (sus palabras, juntas y en orden, en un mismo texto, sin mirar tildes, mayúsculas ni
   puntuación: `says_whole`); (b) queda fuera en silencio solo si los dos modelos dicen lo mismo de ella, que es un encargo sin palabras que poner o una escena, y nada en ella le dice algo a un cliente (oferta, cifra, día, límite,

@@ -271,7 +271,9 @@ class StyleLayerRequest:
     #: the description of each product that this one may be, when nothing tells which: it proves
     #: nothing, and the warnings of all of them are those of the product
     alike: tuple[str, ...] = ()
-    #: some of them could not be read: it may warn, so the piece lacks a warning
+    #: what they typed describes the scene of the photo: each clause of it is labelled apart
+    scene_words: bool = False
+    #: some of the products above could not be read: it may warn, so the piece lacks a warning
     alike_unread: bool = False
     #: ISO code printed beside the price («COP»)
     currency_code: str = ""
@@ -833,7 +835,8 @@ def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
     unsure = [text for text in request.unsure_words if not _gives_orders(text)]
     saved = request.product_description
     alike = [text for text in request.alike if not _gives_orders(text)]
-    return units_of(typed, "" if _gives_orders(saved) else saved, unsure, alike)
+    saved = "" if _gives_orders(saved) else saved
+    return units_of(typed, saved, unsure, alike, scene=request.scene_words)
 
 
 def _alike_unread(request: StyleLayerRequest) -> bool:
@@ -1633,7 +1636,8 @@ def data_behind(request: StyleLayerRequest) -> str:
 
 
 def _digest(unit: Unit) -> str:
-    said = json.dumps([unit.text, unit.typed, unit.sure])
+    clause = [[unit.whole, unit.place]] if unit.whole else []
+    said = json.dumps([unit.text, unit.typed, unit.sure, *clause])
     return hashlib.sha256(said.encode()).hexdigest()[:16]
 
 

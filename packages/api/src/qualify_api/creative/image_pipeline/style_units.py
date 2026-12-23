@@ -32,8 +32,10 @@ apart. So:
 7. **A scene names the theme and proves nothing else.** The screen asks for one («Qué se ve, dónde y
    cómo se siente») when the piece has no photo of the owner's. When both models say that a unit is
    one, the texts may only use the words that both copied for its subject, and those alone are the
-   safe title. One that also says something for the customer («…, 2x1 hoy») is never taken for a
-   scene: today's design tells it, so that nothing is lost.
+   safe title. One that also says something for the customer («…, y los lunes 2x1») is never printed
+   whole: there each clause is a unit (`Unit.whole`), and the part for the customer goes alone when
+   it says by itself what it says in its sentence (`style_scene_clauses`). In doubt none of it goes
+   and the owner reads the whole sentence in the notice.
 8. **What a model may have written proves nothing** (`Unit.sure`): only a warning of it counts, as
    if the owner had typed it.
 
@@ -47,7 +49,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import reduce
 from typing import Any
 
 from qualify_creative.layer_spec.text_rules import (
@@ -63,6 +66,11 @@ from qualify_api.creative.image_pipeline.style_check import (
     promises,
     stated_words,
     states_something,
+)
+from qualify_api.creative.image_pipeline.style_scene_clauses import (
+    adults_only,
+    clauses_in,
+    stands_alone,
 )
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     ADVICE,
@@ -92,9 +100,12 @@ _QUALITY = re.compile(
     r"|autentic[oa]s?|verdader[oa]s?|elegantes?|impresionantes?|tradicional(?:es)?|artesanal(?:es)?"
     r"|(?:primer|segund|tercer|ultim|unic)[oa]?s?|mejor(?:es)?|\w+(?:os[oa]|isim[oa]|ble)s?"
 )
+#: a clause that begins with one of them says how or where the scene is, not what it is of
+_BESIDE = _ABOUT | _PLACED | {"sin", "desde", "hacia", "tras"}
 _POINTS = '.,;:!?¡¿«»"()'
 
 UNREAD = "the owner's sentences were not labelled by both models"
+MIXED = "a warning of the owner's is in the same sentence as the scene"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
 _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
@@ -366,6 +377,8 @@ class Group:
     #: both say the same of it, that it describes the image or is an order to us: with nothing in it
     #: that a customer should know, it is left out of the piece without a word
     for_us: bool = False
+    #: both models agree on every clause, and the part for the customer says nothing alone
+    mixed: bool = False
 
     @property
     def of_another(self) -> bool:
@@ -420,8 +433,8 @@ class Reading:
             return None
         if self.unread:
             return UNREAD
-        if any(g.warns and not g.readable for g in mine):
-            return _WARNS
+        if closed := [g for g in mine if g.warns and not g.readable]:
+            return MIXED if all(g.mixed for g in closed) else _WARNS
         told = any(g.readable or g.scene or g.says for g in mine)
         return None if told or not needs else NOTHING
 
@@ -737,13 +750,18 @@ def read_units(
         closed = []
         for i, u in enumerate(units):
             warns = not some or any(a[i]["tipo"] in _WARNS_OF for a in some)
-            closed.append(Group((u.text,), u.typed, False, True, warns, False, sure=u.sure))
+            one = Group((u.whole or u.text,), u.typed, False, True, warns, False, sure=u.sure)
+            if u.place:  # a clause of the sentence before
+                closed[-1] = replace(closed[-1], warns=closed[-1].warns or warns)
+            else:
+                closed.append(one)
         return Reading(tuple(closed), words, unread=True)
     # the same sentence written twice is one thing: the worst label of the two is of both
     same: dict[str, list[Mapping[str, Any]]] = {}
     for i, unit in enumerate(units):
         same.setdefault(_same(unit.text), []).extend(a[i] for a in answers if a is not None)
     groups: list[Group] = []
+    clauses: list[tuple[Group, bool]] = []  # of the sentence being read, and whether each depends
     for i, unit in enumerate(units):
         labels = same[_same(unit.text)]
         kinds = {label["tipo"] for label in labels}
@@ -754,7 +772,7 @@ def read_units(
         if scene:
             asks = [_shared(unit, mine["palabras"], theirs["palabras"]) for mine, theirs in both]
             # a sentence of one word tells no scene: «Prueba» is not the theme of a piece
-            tells = all(asks) and len(stated_words(unit.text)) > 1
+            tells = all(asks) and len(stated_words(unit.whole or unit.text)) > 1
             says = tuple(_themes(min(asks, key=len))[:1]) if tells else ()
         else:
             asks = [_asked(unit, mine, theirs) for mine, theirs in both]
@@ -764,7 +782,7 @@ def read_units(
         one = Group(
             parts=(unit.text,),
             typed=unit.typed,
-            readable=kinds <= set(FOR_CUSTOMERS),
+            readable=kinds <= set(FOR_CUSTOMERS) and not unit.uncut,
             copied=copied,
             warns=bool(kinds & _WARNS_OF),
             used=bool(writer[-1] and writer[-1][i].get("usa")),
@@ -775,11 +793,61 @@ def read_units(
             for_us=len(kinds) == 1 and kinds <= {FOR_US, SCENE},
         )
         needs = any(label["depende"] for label in labels)
+        found = [one]
+        if unit.whole:
+            clauses = [*(clauses if unit.place else []), (one, needs)]
+            if i + 1 < len(units) and units[i + 1].place:
+                continue
+            needs = clauses[0][1]
+            leans = needs and bool(groups) and groups[-1].typed is unit.typed
+            found = _of_a_sentence(unit.whole, clauses, leans=leans)
         if needs and groups and groups[-1].typed is unit.typed:
-            groups[-1] = _together(groups[-1], one)
-        else:
-            groups.append(one)
+            groups[-1] = _together(groups[-1], found.pop(0))
+        groups += found
     return Reading(tuple(groups), words)
+
+
+def _of_a_sentence(
+    whole: str, clauses: Sequence[tuple[Group, bool]], *, leans: bool
+) -> list[Group]:
+    """The groups of a sentence whose clauses were labelled apart. It is one, as it was written,
+    when all of them are of the scene or all are for the customer. With some of each, the ones for
+    the customer go alone if they say there what they say in it (`stands_alone`). In any doubt the
+    sentence is closed: nothing of it is printed but the theme of the scene, and the owner reads all
+    of it. `leans`: it is one with the sentence before."""
+    every = [group for group, _ in clauses]
+    one = replace(reduce(_together, every), parts=(whole,))
+    scene = [i for i, g in enumerate(every) if g.scene]
+    ours = [i for i, g in enumerate(every) if g.readable]
+    if len(ours) == len(every):
+        return [one]
+    if len(scene) == len(every):
+        return [replace(one, says=_theme_of(every))]
+    if not scene or leans:
+        return [replace(one, says=tuple(x for g in every for x in g.says) if one.for_us else ())]
+    theme = [every[i] for i in scene]
+    theme = replace(reduce(_together, theme), says=_theme_of(theme))
+    agreed = len(ours) + len(scene) == len(every)
+    if agreed and ours == list(range(ours[0], ours[-1] + 1)):
+        places = clauses_in(whole)
+        begin, end = places[ours[0]][0], places[ours[-1]][1]
+        said, before = whole[begin:end], whole[: places[ours[0] - 1][1]] if ours[0] else ""
+        after = whole[places[ours[-1] + 1][0] :] if ours[-1] + 1 < len(places) else ""
+        depends = clauses[ours[0]][1] and not adults_only(said)
+        if not (depends or _says_more(before) or _says_more(after)) and stands_alone(
+            before, said, after
+        ):
+            alone = replace(reduce(_together, (every[i] for i in ours)), parts=(said,))
+            return [theme, alone]  # what comes next may depend on it, never on the scene
+    closed = replace(one, readable=False, says=(), subject=frozenset(), mixed=agreed)
+    return [replace(theme, parts=()), closed]
+
+
+def _theme_of(scene: Iterable[Group]) -> tuple[str, ...]:
+    """What the scene is of: the subject of its first clause that does not only say where or with
+    what («con luz de tarde»)."""
+    named = (g.says for g in scene if _words(g.text)[:1] and _words(g.text)[0] not in _BESIDE)
+    return next(named, ())
 
 
 def _together(first: Group, then: Group) -> Group:
@@ -801,6 +869,7 @@ def _together(first: Group, then: Group) -> Group:
 
 __all__ = [
     "ACCEPTED",
+    "MIXED",
     "NOTHING",
     "UNREAD",
     "WARNED",

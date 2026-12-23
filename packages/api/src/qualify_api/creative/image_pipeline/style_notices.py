@@ -73,6 +73,11 @@ WARNING_LEFT_OUT_TEXT = (
     f"{_WITHOUT}: tu advertencia no cabe completa en ese diseño y no quisimos cortarla. Revísala "
     "antes de usarla. También puedes crear otra con la advertencia más corta."
 )
+_WARNING_IN_SCENE = "tu advertencia va en la misma frase que la escena y sola no se entiende"
+WARNING_IN_SCENE_TEXT = (
+    f"{_WITHOUT}: {_WARNING_IN_SCENE}. Revísala antes de usarla. También puedes crear otra con la "
+    "advertencia en una frase aparte."
+)
 NOTHING_TO_TELL_TEXT = (
     f"{_WITHOUT}: no encontramos en lo que escribiste nada para contarles a tus clientes. Revísala "
     "antes de usarla. La próxima vez escribe una idea, un consejo o una novedad para ellos."
@@ -111,6 +116,7 @@ _GONE_STEPS = {_LOGO: KEPT_LOGO_STEP, _CUTOUT: KEPT_CUTOUT_STEP, _PHOTO: KEPT_PH
 #: end the same.
 _KEPT_REASONS = {
     "warning_left_out": "tu advertencia no cabe completa en ese diseño y no quisimos cortarla",
+    "warning_in_scene": _WARNING_IN_SCENE,
     "nothing_to_tell": "no encontramos en lo que escribiste nada para contarles a tus clientes",
     "name_and_warning": _NAME_AND_WARNING,
 }
@@ -145,6 +151,7 @@ def fallback_text(params: Mapping[str, Any] | None) -> str:
         "does_not_fit": DOES_NOT_FIT_TEXT,
         "switched_off": SWITCHED_OFF_TEXT,
         "warning_left_out": WARNING_LEFT_OUT_TEXT,
+        "warning_in_scene": WARNING_IN_SCENE_TEXT,
         "nothing_to_tell": NOTHING_TO_TELL_TEXT,
         "name_and_warning": NAME_AND_WARNING_TEXT,
     }.get(code, AGAIN_TEXT)
@@ -316,7 +323,7 @@ def kept_step(cause: str) -> str:
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
     # the same words would end the same: trying again is not offered
-    if code in ("warning_left_out", "nothing_to_tell"):
+    if code in ("warning_left_out", "warning_in_scene", "nothing_to_tell"):
         return KEPT_PHOTO_STEP
     if code == "name_and_warning":
         return KEPT_NAME_AND_WARNING_STEP

@@ -132,7 +132,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     kept_reason,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK
-from qualify_api.creative.image_pipeline.style_units import NOTHING
+from qualify_api.creative.image_pipeline.style_units import MIXED, NOTHING
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
 from qualify_api.creative.topic_source import topic_words
@@ -168,6 +168,7 @@ FILE_MISSING = "file_missing"  # a photo of the style, or the brand's logo, cann
 STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot be read
 TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
 NO_TITLE_LEFT = "no title can be drawn without the warning"
+WARNING_IN_SCENE = "warning_in_scene"  # it is in the sentence of a scene, and says nothing alone
 WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
 NOTHING_TO_TELL = "nothing_to_tell"  # nothing they typed is for a customer to read
 NAME_AND_WARNING = "name_and_warning"  # the product's name and its warning do not fit together
@@ -189,6 +190,7 @@ _SITE = re.compile(rf"https?:|www\.|{_LINK.pattern}", re.IGNORECASE)
 _LEFT_FOR_GOOD = {
     style_layer.WARNING_LEFT_OUT: WARNING_LEFT_OUT,
     style_layer.NAME_WARNED: NAME_AND_WARNING,
+    MIXED: WARNING_IN_SCENE,
     NOTHING: NOTHING_TO_TELL,
 }
 
@@ -601,6 +603,8 @@ def _prepare(
         product_description=saved.product_description,
         owner_words=typed,
         unsure_words=unsure,
+        # «Describe la escena»; over the owner's own photo they write what the piece says
+        scene_words=not owner_photo,
         alike=alike,
         alike_unread=unread,
         currency_code=saved.currency_code,

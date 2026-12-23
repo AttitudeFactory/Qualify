@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
+
+from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in
 
 ADVICE, WARNING = "consejo", "advertencia"
 #: a customer may read these as they are
@@ -82,6 +84,11 @@ class Unit:
     #: False: a model may have written it, or it is of a product that may not be the one of the
     #: piece, so it proves nothing
     sure: bool = True
+    #: of a scene: the sentence that it is a clause of, and its place there; "" when it is all of it
+    whole: str = ""
+    place: int = 0
+    #: of a scene: it has clauses, and there were too many units to label them apart
+    uncut: bool = False
 
 
 def without_tags(text: str) -> str:
@@ -137,20 +144,39 @@ def sentences_in(text: str) -> list[str]:
     return [_in_one(lines) for lines in out]
 
 
+def _in_clauses(unit: Unit) -> list[Unit]:
+    places = clauses_in(unit.text)
+    if len(places) == 1:
+        return [unit]
+    return [
+        replace(unit, text=unit.text[begin:end], whole=unit.text, place=i)
+        for i, (begin, end) in enumerate(places)
+    ]
+
+
 def units_of(
     typed: Iterable[str],
     description: str,
     unsure: Iterable[str] = (),
     alike: Iterable[str] = (),
+    *,
+    scene: bool = False,
 ) -> tuple[Unit, ...]:
     """The numbered units of what the owner typed, of what they may have typed, of the product's
     description and of those of the products that it may be (`alike`), where each sentence is once
-    and proves nothing."""
+    and proves nothing. `scene`: what they typed describes the photo, so each clause of a sentence
+    is a unit: one of them may be for the customer."""
     said = [Unit(part, True) for text in typed for part in sentences_in(text)]
     said += [Unit(part, True, False) for text in unsure for part in sentences_in(text)]
+    whole = said
+    if scene:
+        said = [clause for unit in whole for clause in _in_clauses(unit)]
     said += [Unit(part, False) for part in sentences_in(description)]
     others = [part for text in alike for part in sentences_in(text)]
     said += [Unit(part, False, False) for part in dict.fromkeys(others)]
+    if len(said) > MAX_UNITS and scene:
+        cut = sum(1 for unit in said if unit.typed)
+        said = [replace(u, uncut=len(clauses_in(u.text)) > 1) for u in whole] + said[cut:]
     if len(said) <= MAX_UNITS:
         return tuple(said)
     rest = said[MAX_UNITS - 1 :]
@@ -159,7 +185,12 @@ def units_of(
         last = _join(last, unit.text)
     return (
         *said[: MAX_UNITS - 1],
-        Unit(last, any(u.typed for u in rest), all(u.sure for u in rest)),
+        Unit(
+            last,
+            any(u.typed for u in rest),
+            all(u.sure for u in rest),
+            uncut=any(u.uncut for u in rest),
+        ),
     )
 
 
