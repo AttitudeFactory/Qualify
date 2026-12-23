@@ -209,6 +209,7 @@ def owner_notes(report: Mapping[str, Any]) -> list[str]:
     return [
         f'Tu letra no tiene el signo "{char}". Cámbialo o quítalo.'
         for char in report.get("missing_characters") or []
+        if char != "·"  # the program's, for a line break of theirs: another font draws it
     ]
 
 

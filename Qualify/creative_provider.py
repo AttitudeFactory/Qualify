@@ -1406,7 +1406,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         media=media,
         failure_detail=detail.failure_detail,
         warnings=tuple(warning.detail for warning in detail.warnings),
-        note=getattr(detail, "note", ""),
+        notes=tuple(getattr(detail, "notes", ())),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),
         # m-24820837: a replica names the reel it was made from (the brief's own data).
         source_reel=getattr(detail, "source_reel", None),

@@ -3942,7 +3942,7 @@ def _single_piece_detail() -> rx.Component:
             CreativeState.draft.warnings,
             lambda warning: callout(warning, "warn"),
         ),
-        rx.cond(CreativeState.draft.note != "", callout(CreativeState.draft.note, "info")),
+        rx.foreach(CreativeState.draft.notes, lambda text: callout(text, "info")),
         rx.cond(
             CreativeState.draft.is_drafting,
             # m-25026640: a Clip waiting for its AI parts lists them instead

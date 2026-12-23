@@ -44,7 +44,6 @@ from qualify_api.creative.image_pipeline.style_notices import (
     AGAIN_TEXT,
     NAME_REASONS,
     NOTHING_TO_TELL_TEXT,
-    WARNING_LEFT_OUT_TEXT,
     kept_step,
 )
 from qualify_api.creative.media import MediaOutcome, MediaUsage, TextStyle
@@ -108,6 +107,8 @@ class Context:
         self.gone = over.get("gone", False)
         self.shows = over.get("shows", False)
         self.description = "Mide 45 cm, asiento ancho, con respaldo curvo."
+        #: of each product with the same name, or why they are not read
+        self.alike: tuple[str, ...] | Exception = ("", "", "")
         self.asked: list[str] = []
 
     def style_of(self, tenant: UUID, brand: UUID, draft: UUID) -> StyleVersion | None:
@@ -122,6 +123,12 @@ class Context:
     def facts(self, tenant: UUID, brand: UUID, product: UUID | None) -> StyleFacts:
         self.asked.append("facts")
         return StyleFacts("muebles", self.description, "COP")
+
+    def descriptions(self, tenant: UUID, brand: UUID, products: list[UUID]) -> dict[UUID, str]:
+        self.asked.append("descriptions")
+        if isinstance(self.alike, Exception):
+            raise self.alike
+        return dict(zip(products, self.alike, strict=False))
 
     def shows_style(self, tenant: UUID, draft: UUID) -> bool:
         self.asked.append("shows_style")
@@ -344,7 +351,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v12" and layer.model_id == "claude-sonnet-5-6"
+    assert layer.prompt_version == "capa-estilo-v13" and layer.model_id == "claude-sonnet-5-6"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -664,6 +671,11 @@ def test_a_name_that_cannot_be_drawn_is_not_blamed_on_the_type_of_piece(
 
 # -- an idea: what the owner typed for it ----------------------------------------------------
 
+#: what to do about the warning is in its own notice, beside this one
+SHORTER = (
+    "Esta publicación salió sin el estilo de tu marca: tu advertencia no cabe completa en ese "
+    "diseño y no quisimos cortarla. Puedes crear otra con la advertencia más corta."
+)
 LASTS = "La madera dura años."
 TIP = "Mide el espacio antes de comprar la mesa."
 WARNS = "No pongas la madera al sol porque se abre y pierde el color."
@@ -745,8 +757,9 @@ def test_why_an_idea_goes_to_today_s_design(monkeypatch, topic: str, labels: Any
     outcome = idea_scene(monkeypatch, topic, labels, answers=2).make()
     assert _generic(outcome) and _missed(outcome) == code, outcome.media[0].params
     said = {
-        "texts_refused": AGAIN_TEXT,
-        "warning_left_out": WARNING_LEFT_OUT_TEXT,
+        # not «así»: the notices tell the warning that its image does not say
+        "texts_refused": AGAIN_TEXT.replace("Puedes usarla así o ", "Puedes "),
+        "warning_left_out": SHORTER,
         "nothing_to_tell": NOTHING_TO_TELL_TEXT,
     }[code]
     assert _shown_to_the_owner(outcome) == [said]
@@ -765,7 +778,7 @@ def _shown_to_the_owner(outcome: Any) -> list[str]:
         (
             f"{WARNS[:-1]}, {'y también se mancha con el agua, ' * 4}siempre.",
             ("advertencia", "la madera"),
-            WARNING_LEFT_OUT_TEXT,
+            SHORTER,
         ),
         ("Que se vea elegante.", ("app",), NOTHING_TO_TELL_TEXT),
     ],
@@ -1093,7 +1106,7 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v12+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v13+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 
@@ -1568,7 +1581,8 @@ def test_off_another_version_of_a_styled_piece_is_today_s_and_says_so(
     scene = Scene(monkeypatch, brief=brief, context=Context(_style(), shows=True))
     outcome = scene.make(revision=2)
     assert outcome.failure is None and _missed(outcome) == style_run.SWITCHED_OFF
-    assert scene.context.asked == ["shows_style"] and scene.still.requests == []
+    # it had the style: what its product warns of is read, to say it if this image does not
+    assert scene.context.asked == ["shows_style", "descriptions"] and not scene.still.requests
 
 
 @pytest.mark.parametrize(("revision", "shows"), [(1, True), (2, False)])

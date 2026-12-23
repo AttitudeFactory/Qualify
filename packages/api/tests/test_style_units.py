@@ -38,6 +38,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
 )
 from qualify_api.creative.image_pipeline.style_units import (
     ACCEPTED,
+    MIXED,
     NOTHING,
     UNREAD,
     Reading,
@@ -101,17 +102,17 @@ def _drawn(result: Any) -> str:
         (f"{ADVICE} {WARNING}", [ADVICE, WARNING]),
         (
             "Errores al lavar la lana\nAgua caliente\nCloro",
-            ["Errores al lavar la lana: Agua caliente. Cloro"],
+            ["Errores al lavar la lana · Agua caliente · Cloro"],
         ),
         (
             "Errores al lavar la lana:\n- Agua caliente.\n- Cloro.\nVen a vernos.",
             ["Errores al lavar la lana: Agua caliente. Cloro.", "Ven a vernos."],
         ),
-        ("1. Lava\n2. Seca", ["Lava: Seca"]),
-        ("Riega de noche\ny nunca de día", ["Riega de noche y nunca de día"]),
+        ("1. Lava\n2. Seca", ["Lava · Seca"]),
+        ("Riega de noche\ny nunca de día", ["Riega de noche\ny nunca de día"]),
         ("Quiero que diga «Pan. Café.» en grande", ["Quiero que diga «Pan. Café.» en grande"]),
-        ("**Pan** <b>fresco</b> | hoy", ["Pan fresco hoy"]),
-        ("Te esperamos <3\nVen <3!", ["Te esperamos: Ven!"]),
+        ("**Pan** <b>fresco</b> | hoy", ["Pan fresco · hoy"]),
+        ("Te esperamos <3\nVen <3!", ["Te esperamos · Ven!"]),
         ("{Pan} -> fresco >", ["Pan - fresco"]),
         # a measure keeps its sign: without it, it would say something else
         ("Guárdalo a <5 °C. Pesa < 3 kg.", ["Guárdalo a <5 °C.", "Pesa < 3 kg."]),
@@ -164,8 +165,11 @@ def test_a_sentence_is_read_by_a_customer_only_if_both_say_so(writer: str, reade
     assert reading.is_copy(ADVICE) is bool(copied and not private)
     assert reading.said(typed=True) == ("" if private or copied else ADVICE)
     assert bool(reading.refusal()) is (bool(private) and {writer, reader} != {"escena"})
+    # a warning with a scene does not take the style from the piece
+    both = {writer, reader} == {"advertencia", "escena"}
+    assert reading.unplaced() == (MIXED if both else None)
     assert reading.to_copy([]) == ([ADVICE] if copied and not private else [])
-    assert reading.leaves_out_a_warning([]) is ("advertencia" in (writer, reader))
+    assert reading.leaves_out_a_warning([]) is ("advertencia" in (writer, reader) and not both)
 
 
 def test_a_second_answer_does_not_open_what_the_first_one_closed() -> None:
@@ -793,11 +797,35 @@ CHANGED = [
     ("Abrimos hoy", "No, abrimos hoy"),
     ("Vale 1.234.567", "Vale 1234567"),
 ]
+BROKEN = (
+    "Pan de leche\nCafé",
+    "Pan de leche\r\n\r\nCafé",
+    "Pan de leche<br>Café",
+    "Pan de leche | Café",
+    "Pan de leche\tCafé",
+    "Pan de leche   Café",
+    "Pan de leche · Café",
+)
+UNBROKEN = ("Pan de leche, Café", "Pan de leche Café", "Pan de leche. Café", "Pan de leche; Café")
 #: The same examples for what counts as printed here and in the exam of the layer (`is_whole`).
 WHOLE = [
     ("Torta de queso para el desayuno", ["Torta de queso|hoy", "Un rico desayuno"], False),
     ("Los martes hay 2x1.", ["LOS MARTES,|hay 2x1"], True),
-    ("Abrimos el miércoles", ["Torta", "abrimos\nel  miercoles"], True),
+    ("Abrimos el miércoles", ["Torta", "abrimos el miercoles"], True),
+    # the dot is a line break of the owner's and nothing else, and nothing else is one
+    *((said, ["Pan de leche · Café"], True) for said in BROKEN),
+    *((said, [f"Hola. {said}."], True) for said in BROKEN if "|" not in said),
+    *((BROKEN[0], [other], False) for other in UNBROKEN),
+    *((other, ["Pan de leche · Café"], False) for other in UNBROKEN),
+    ("Pan de leche · Café", ["Pan de leche ·|Café"], True),
+    ("Pan de leche\nCafé", ["Pan de leche|Café"], False),
+    ("Café de\nla casa", ["Café de la casa"], True),
+    ("Café de\nla casa", ["Café de · la casa"], False),
+    ("Talla U\nAzul", ["Talla U · Azul"], True),
+    ("Talla U\nAzul", ["Talla U Azul"], False),
+    ("Abrimos hoy", ["No cobramos domicilio · Abrimos hoy"], True),
+    ("Domicilio", ["Domicilio ❌ · Café"], False),
+    ("Café", ["Domicilio ❌ · Café"], True),
     ("Los martes hay 2x1", ["hay 2x1 los martes"], False),
     ("Hecho con madera", ["Hecho con maderas"], False),
     ("Abrimos hoy", ["Abrimos", "hoy"], False),
@@ -954,6 +982,11 @@ FACTS = (
     "Combo \"{} + {}\" de {}'' hoy",
     "❌ Domicilio a {} cuadras 🚭 desde las {}:{} hoy",
     "Abre {}:{} 😊\nVale $ {}.000\nSon {} hoy",
+    # a line that only goes on
+    "Hoy no\nhay {} cupos y son\n{} mesas",
+    "Cierra a las\n{}:{} y abre desde\n{} am hoy",
+    "Solo hay {} de\n{} panes sin\n{} g de azúcar",
+    "Trae más de\n{} kg o menos\nde {} hoy",
 )
 _MARKS_AND_PICTURES = ('"', "'", "”", "’", "″", "′", "''", "❌", "🚫", "😊", "\n")
 _SIGNS = r"(?:us\$|\$|β)"

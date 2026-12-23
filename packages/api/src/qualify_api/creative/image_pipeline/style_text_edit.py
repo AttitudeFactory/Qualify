@@ -81,12 +81,14 @@ from qualify_api.creative.image_pipeline.style_check import (
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
     _PRICES,
+    NO_FIXED_TEXTS,
     StyleLayerRequest,
     _joined,
     _key,
     _Rules,
     drawable_document,
     still_missing,
+    without_fixed_texts,
 )
 from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK, _MARKUP, masked
@@ -189,9 +191,11 @@ def _context(producer: Any) -> Any:
 def read_design(producer: Any, tenant_id: UUID, slide: _Slide) -> Design:
     assert slide.style_version_id is not None
     version = _context(producer).version(tenant_id, slide.brand_id, slide.style_version_id)
-    document = drawable_document(version)
+    document, recipe = drawable_document(version), str(slide.spec["layout_id"])
+    if slide.spec.get(NO_FIXED_TEXTS):
+        document = without_fixed_texts(document, recipe)
     system = BrandVisualSystem.model_validate(document)
-    return Design(version, document, system, read_recipe(system, str(slide.spec["layout_id"])))
+    return Design(version, document, system, read_recipe(system, recipe))
 
 
 def _at(content: Mapping[str, Any], path: str) -> Any:

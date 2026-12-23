@@ -1100,7 +1100,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
     )
     return EventDetailVM(
         images_seen=post.images_seen if post is not None else "",
-        style_note=post.style_note if post is not None else "",
+        style_notes=post.style_notes if post is not None else (),
         final_review=post is not None and _draft_pending(post),
         event_id=str(event.id),
         post_id=str(event.post_id),

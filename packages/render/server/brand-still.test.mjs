@@ -201,7 +201,7 @@ test('a text that cannot fit reports the scale it would need, below the gate min
 });
 
 // regression of the look against published pieces (m-25042547): engine_revision 2
-const {firstFamily, missingGlyph} = await import('../src/templates/brand_still/media.ts');
+const {firstFamily, missingGlyph, withKeptDots, wordsOf} = await import('../src/templates/brand_still/media.ts');
 const {ORNAMENTS, splitOrnaments} = await import('../src/templates/brand_still/ornaments.ts');
 
 test('ornaments are cut out of a line of text and drawn as shapes, never as a fallback glyph', () => {
@@ -213,6 +213,17 @@ test('ornaments are cut out of a line of text and drawn as shapes, never as a fa
     const xs = [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
     assert.ok(Math.min(...xs) >= -0.02 && Math.max(...xs) <= advance + 0.02, `${glyph} stays inside its advance`);
   }
+});
+
+test('a line never begins with the dot that parts two things: it goes with the word before it', () => {
+  const text = 'Cero gluten · Leche entera · huevo';
+  const kept = withKeptDots({product: {name: text, box: [1, 2]}, ticker: [text], none: null});
+  assert.deepEqual(kept, {product: {name: 'Cero gluten\u00a0· Leche entera\u00a0· huevo', box: [1, 2]}, ticker: ['Cero gluten\u00a0· Leche entera\u00a0· huevo'], none: null});
+  assert.deepEqual(wordsOf(` ${kept.ticker[0]} `), ['Cero', 'gluten\u00a0·', 'Leche', 'entera\u00a0·', 'huevo']);
+  assert.deepEqual(wordsOf('Un  rato\tpara ti'), ['Un', 'rato', 'para', 'ti']);
+  // the two lines of a title
+  assert.equal(withKeptDots('Cero gluten ·|Leche entera'), 'Cero gluten\u00a0·|Leche entera');
+  assert.equal(withKeptDots('2·3 y ·4'), '2·3 y ·4');
 });
 
 test('a computed font family matches the one asked for, quoted or not', () => {

@@ -512,6 +512,78 @@ lo que sigue es *(nuestro)*.
   que su advertencia y no caben juntos (`name_and_warning`), se pide acortarla o cambiar el nombre.
   El aviso de la advertencia pide revisar la publicación: el diseño de siempre no comprueba que la
   lleve.
+- **Sin la advertencia entera, ningún texto lo juzga un modelo** (m-25042550, 2026-12-23). En el examen
+  pagado, el revisor llamó «invitación» a 9 de 12 afirmaciones junto a un producto con advertencia, y 6
+  se habrían impreso («Regálaselo a tu bebé»). Si la pieza no lleva enteras las advertencias del
+  producto y del dueño, solo puede decir el nombre del producto, su precio, frases del dueño enteras y
+  una lista cerrada en el código: con WhatsApp conectado, «Consultas por WhatsApp» (sirve para tú, vos
+  y usted), «Escríbenos por WhatsApp» y «Pregúntanos por WhatsApp»; siempre, «Escríbenos» y
+  «Pregúntanos». Vale para **todo** texto dibujado: título, cuerpo, etiqueta, sello, cinta y las palabras
+  que el diseño pone solo («Para tu casa», `spec.no_fixed_texts`). Una frase del dueño que afirma algo del
+  producto («Apta para piel sensible») tampoco se queda. Si en el lugar de lo que sale cabe la
+  advertencia, va ella. No se paga otro intento: si el título no sirve va el nombre del producto y, si
+  tampoco puede ir («Torta de maní» sin «Contiene maní»), la pieza sale con el diseño de siempre y su
+  aviso (`warning_left_out` o `name_and_warning`). Se mira de nuevo al
+  dibujar, por si la advertencia no cupo o los textos ya estaban guardados (`_beside_no_warning`). Lo
+  que el dueño cambia a mano en su pieza sigue siendo suyo. Si la que falta es la del producto y la pieza
+  conserva el estilo, el aviso de lo que quedó por fuera la cita y dice si por ella salieron otras
+  frases (`layer_left_out`, entradas con `product`); se va cuando la imagen o el texto de la
+  publicación la dicen entera, o al publicar.
+- **Un salto de línea del dueño** (m-25042550; `style_line_breaks`, una sola función para ideas y
+  descripciones) **se imprime « · »**: «una linterna⏎repelente» es «una linterna · repelente». Las cosas
+  quedan aparte y ningún «no» alcanza a la siguiente, sea cual sea la palabra: «Escaso gluten · Leche
+  entera». **El programa nunca pone una coma suya**: con ella, «Cero gluten⏎Leche entera, huevo y maní»
+  diría que tampoco hay leche. Solo va un espacio tras una palabra que no cierra una frase («de», «para»,
+  «el»…) si el renglón siguiente empieza en minúscula («hasta la una⏎Almuerzos» lleva el punto), o un
+  signo del dueño, y al final no cuelga nada. Un renglón que solo separa («-», «•») no se imprime. Una etiqueta `<br>`, «|», una tabulación y dos o
+  más espacios entre palabras cuentan como salto.
+  **Segunda defensa, no la primera:** si en un **bloque** (las líneas sin `. ! ? : ;` entre ellas) hay un
+  salto y una palabra que niega o limita («no», «sin», «solo», «cero», «0 %», «contraindicado»,
+  «agotado», «cerrado», «excluye», «carece», «free», ❌, ×…), no se imprime ni así: «Gluten no⏎contiene
+  leche». Es una sola frase para los modelos, no prueba nada y el aviso la cita con sus saltos. Si es una
+  advertencia, vale la regla de la que nadie puede imprimir (abajo); si es lo único que escribió el
+  dueño, sale el diseño de siempre (`sentence_in_lines`) con la frase citada, y si toda la idea es así
+  no se paga ninguna llamada. De un encargo («Haz algo alegre⏎no pongas precios») el aviso no pide ponerlo
+  en la imagen. Un título que niega («No contiene:») alcanza a lo de abajo: solo se une si todo son ítems
+  de una lista.
+  **El punto es solo del salto:** `says_whole` no lo da por igual a una coma, un espacio o un punto del
+  dueño, ni al revés. **Los modelos no lo mueven ni unen frases con él:** un texto con « · » que no sea
+  una copia entera se rechaza (`_Rules._dots`). Al dibujar, ninguna línea empieza con el punto
+  (`brand_still`, `engine_revision` 5), y todas las letras del catálogo lo tienen; con una letra propia
+  que no lo tenga lo dibuja otra fuente, sin cuadro.
+- **Una advertencia que nadie puede imprimir no le quita el estilo a la pieza** (m-25042550,
+  `Group.unplaced`): la que el dueño escribió en la misma frase que la escena («Una mesa con galletas
+  con trazas de nuez», cuando un modelo ve una escena y el otro una advertencia, o por partes) o en
+  varios renglones. El diseño de siempre tampoco la garantiza. La frase no se imprime y su aviso va
+  primero. **Mientras solo esté en el aviso, a su lado va únicamente una lista cerrada**
+  (`_Rules.claiming`, la misma función que cuando falta la advertencia del producto): el nombre del
+  producto, el precio, los datos del negocio, el tema de la escena, las invitaciones de `NEUTRAL` y las
+  otras advertencias del dueño que sí se pueden imprimir. Ninguna lista de palabras sabe que «Endulza el
+  tetero» es un riesgo junto a una miel que no es para bebés. Las demás frases que escribió para la pieza
+  quedan fuera, contadas y citadas en los avisos. Las de la descripción del producto también quedan
+  fuera, sin citarlas ni contarlas: lo dice «Por eso quitamos otras frases.». Vuelven cuando escribe la
+  advertencia de forma que quepa en la imagen; que ya esté en el texto de la publicación no cambia la
+  imagen. Con producto, el título es siempre su nombre, nunca el tema: «Un bebé con miel» no puede ser el
+  de una miel que no es para bebés. Sin producto ni tema de la escena no hay título: sale el diseño de siempre, sin pagar otro
+  turno (`warning_in_scene`, `sentence_in_lines`), igual que si falta una etiqueta. **La primera llamada sí se paga** cuando la frase está mezclada: ella trae las etiquetas. Una
+  advertencia sola que un modelo leyó como encargo o privada sigue como antes.
+- **Una advertencia que la imagen no dice está en el aviso, salga la pieza por donde salga**
+  (m-25042550, `style_missed.missed_params`). Un solo lugar lo decide, ya dibujada la imagen de siempre
+  y sea cual sea el motivo: sin receta, nombre, precio o archivo, estilo ilegible, textos rechazados,
+  error o demora de un modelo, dibujo rechazado, falla del servicio o estilo apagado a mitad de camino.
+  Compara las advertencias escritas para la pieza y las del producto con los textos que sí se
+  dibujaron. Con las etiquetas de los dos modelos, cita las advertencias. Si la pieza salió antes de
+  leerlas, nadie sabe cuáles lo son: cita las frases y pregunta («Si alguna es una advertencia…»). Si no se sabe
+  cuál de varios productos es, no cita ninguna descripción: dice que puede haber una. Avisa
+  de más, a propósito. Mientras falte una, el motivo no dice «Puedes usarla así». El aviso se va cuando
+  la imagen o la publicación la dicen; una negación antes o después, o una pregunta, no cuenta como
+  dicha («¿Contienen maní? No»). Cuesta una lectura de la descripción solo en esas piezas; una sin
+  estilo activo, o con el interruptor apagado desde el principio, no cambia.
+- **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
+  advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
+  de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia
+  que falta y el aviso lo dice. Solo en ese caso cambian las llamadas: llevan esas frases, una vez cada
+  una, para etiquetarlas.
 - **El encargo dice quién escribió el tema** (`content_briefs.media`, claves `topic_typed` y
   `topic_unsure`; sin migración). Lo que el dueño escribió es suyo con producto o sin él: prueba datos y
   sus advertencias van enteras o sale el aviso. **Solo cuenta lo que dice el texto al crear la
@@ -527,6 +599,19 @@ lo que sigue es *(nuestro)*.
   que la escribió él, el título seguro es solo la cosa: «Collar», no «Collar de oro». Si no se distingue
   cuál es («deliciosa torta»), no hay título seguro. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
+- **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
+  segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
+  mi foto»), el código corta cada frase por «, », «; », « · » y «, y », y los dos modelos etiquetan cada parte como
+  una frase más. La parte para el cliente sale sola, con las palabras del dueño y su primera letra en mayúscula, si los dos coinciden en
+  todas y si sola dice lo mismo: `style_scene_clauses` tiene la lista cerrada de formas que valen (cuándo,
+  «abrimos…», «hay música», «2x1», «domicilio gratis», «solo para mayores…», «la segunda copa va…»). No sale si lo que
+  queda por fuera trae un día, fecha, hora, momento («al atardecer», «en vacaciones»), número, precio, edad o condición («no», «sin», «solo», «si»,
+  «desde», «hasta», «por», «con», «para»…): «Una terraza los lunes, 2x1 en cervezas» perdería el día, y por lo
+  mismo «Una mesa con dos copas, los lunes no abrimos» se queda en el aviso. Tampoco si le falta el sujeto («cuesta $20.000», «no apto
+  para bebés»), si señala algo de antes («la hacemos», «la mitad va gratis») o si detrás viene un lugar. En la
+  duda no sale nada de la frase y el aviso la cita entera; si lleva una advertencia, vale la regla de
+  la que nadie puede imprimir. Las peticiones solo
+  cambian en escenas con más de una parte. Falta su examen con pago.
 - **Lo que el dueño escribió no se pierde sin que lo lea.** Cada frase suya termina en una de tres: (a)
   sale en la imagen (sus palabras, juntas y en orden, en un mismo texto, sin mirar tildes, mayúsculas ni
   puntuación: `says_whole`); (b) queda fuera en silencio solo si los dos modelos dicen lo mismo de ella, que es un encargo sin palabras que poner o una escena, y nada en ella le dice algo a un cliente (oferta, cifra, día, límite,
@@ -534,8 +619,17 @@ lo que sigue es *(nuestro)*.
   modelos no coinciden, no se imprime: (c). De una frase que pudo escribir un modelo solo se avisa si le
   dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
   en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
-  y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador.
-  Si la pieza salió sin el estilo, basta ese aviso. Al agregar la frase con «Cambiar el texto de la
+  y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador. Las
+  advertencias (primero la que escribió el dueño y después las del producto), las demás frases y las que
+  están en renglones que nadie sabe unir van en **tres recuadros como máximo** (`left_out_notices`,
+  `DraftDetail.notes`). Cada uno cita la primera, antes las que traen un dato, y **dice cuántas faltan**: al
+  agregarla sale la siguiente. De una escena con algo más basta agregar el dato entero, si el código sabe cuál
+  es, sin nada antes que lo niegue (`is_told`): «Con trazas de nuez» sí; «nuez» o «sin trazas de nuez», no. De una advertencia, una escena con algo más o una
+  frase en varios renglones el aviso cita hasta 140 caracteres; si es más larga se corta la escena, nunca
+  el dato («…, los lunes la segunda copa va por la casa»), y si no se sabe cuál parte es, va entera. Las
+  demás citas siguen en 60. El recuadro de los renglones dice cómo arreglarla.
+  Si la pieza salió sin el estilo, además de ese motivo solo se avisan las advertencias que su imagen no
+  dice (párrafo siguiente). Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
   modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una

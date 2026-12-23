@@ -341,10 +341,10 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     refs = {"silla": "asset://1", "logo": "asset://2"}
     assert build_props(still, refs)["content"]["product"]["photo"] == "asset://1"
     # provenance and cost, as the existing layer
-    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v12"
+    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v13"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
-        ("capa-de-texto", "capa-estilo-v12"),
+        ("capa-de-texto", "capa-estilo-v13"),
         ("capa-de-texto", "revision-estilo-v6"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
@@ -2099,9 +2099,10 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
                 users.append(path.name)
     # m-25192166: the one fork, behind its switch; and the owner's own words on an image already
     # made with a style, held to the same rules but never written by Claude
-    assert set(users) == {"style_run.py", "style_text_edit.py"}
-    [edit] = SRC.rglob("style_text_edit.py")
-    assert style_layer.write_style_texts.__name__ not in edit.read_text("utf-8")
+    assert set(users) == {"style_run.py", "style_text_edit.py", "style_missed.py"}
+    for name in ("style_text_edit.py", "style_missed.py"):
+        [reads] = SRC.rglob(name)
+        assert style_layer.write_style_texts.__name__ not in reads.read_text("utf-8")
 
 
 #: `write_layers`' first request for `_base()` (`capa-v5` on `claude-sonnet-5-6`; only the model id
@@ -2266,7 +2267,7 @@ def test_a_recipe_that_cannot_take_the_price_is_not_among_the_choices() -> None:
 def test_the_prompt_does_not_rush_the_customer_nor_ask_for_generic_phrases() -> None:
     for said in ("No apures al cliente", "«últimas unidades»", "servirían para cualquier negocio"):
         assert said in style_layer.SYSTEM
-    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v12"
+    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v13"
 
 
 def test_the_prompt_says_what_the_code_will_not_draw() -> None:

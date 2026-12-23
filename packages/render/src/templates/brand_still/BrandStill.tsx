@@ -16,11 +16,11 @@
 // text block that had to shrink says by how much — as `BRANDSTILL_EVENT {json}` console lines the
 // server folds into `report` (server/brand-still.mjs). A price that does not fit is dropped WHOLE,
 // never cut; the render gate in Python discards such a piece.
-import React, {useLayoutEffect, useRef, useState} from 'react';
+import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {AbsoluteFill, Img, cancelRender, continueRender, delayRender} from 'remotion';
 import {caseOf, fitSize, inkOf, loadFace, measure, openSpacing, outsideFace, overhang, readsAs, seamsIn, type LoadedFace} from './fit';
 import {cutoutShape, logoBacking, logoInk, measureLayout, type LayoutReport} from './layout';
-import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale} from './media';
+import {drawnText, firstFamily, mediaUrls, missingGlyph, neededScale, withKeptDots, wordsOf} from './media';
 import {dropNeeded, inkedTexts, type Polygon} from './ink';
 import {ORNAMENTS, splitOrnaments, type Ornament} from './ornaments';
 import {canvasTones, leastContrast, luminance, overWhiteAndBlack, parseHex, smudges, veilAt, type Rgb, type VeilRow} from './tone';
@@ -344,8 +344,8 @@ const widestWord = (ctx: Ctx, f: LoadedFace, text: string, size: number, weight:
     0,
     ...text.split(/(\*\*.+?\*\*|__.+?__)/).flatMap((part) => {
       if (part.startsWith('__')) return [measure(plain, part.slice(2, -2), size, 700)];
-      if (part.startsWith('**')) return part.slice(2, -2).split(/\s+/).map((w) => measure(strong, w, size, 700));
-      return part.replace(/\[\[|\]\]/g, '').split(/\s+/).map((w) => measure(plain, w, size, weight));
+      if (part.startsWith('**')) return wordsOf(part.slice(2, -2)).map((w) => measure(strong, w, size, 700));
+      return wordsOf(part.replace(/\[\[|\]\]/g, '')).map((w) => measure(plain, w, size, weight));
     }),
   );
 };
@@ -384,7 +384,7 @@ const Tag: React.FC<{ctx: Ctx; text: string; size: number; maxW: number}> = ({ct
 };
 
 const splitTitle = (text: string, how: 'first_word' | 'last_word' | 'none'): [string, string] => {
-  const words = text.trim().split(/\s+/);
+  const words = wordsOf(text);
   if (how === 'none' || words.length < 2) return [text.trim(), ''];
   if (how === 'last_word') return [words.slice(0, -1).join(' '), words[words.length - 1] ?? ''];
   return [words[0] ?? '', words.slice(1).join(' ')];
@@ -392,7 +392,7 @@ const splitTitle = (text: string, how: 'first_word' | 'last_word' | 'none'): [st
 
 /** A text in the two lines whose longest is shortest. */
 const evenLines = (f: LoadedFace, text: string, weight?: number): string[] => {
-  const words = text.trim().split(/\s+/);
+  const words = wordsOf(text);
   if (words.length < 2) return [text.trim()];
   const breaks = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')]);
   const longest = (pair: string[]) => Math.max(...pair.map((l) => measure(f, l, 100, weight)));
@@ -427,7 +427,7 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
   let lines = [l1, l2].filter(Boolean);
   if (ctx.sys.legibility?.balance_title && explicit.length !== 2) {
     const widths = lines.map((l) => measure(f, l, size * 0.6));
-    const orphan = widths.length === 2 && whole.trim().split(/\s+/).length > 2 && Math.min(...widths) < ORPHAN_SHARE * Math.max(...widths);
+    const orphan = widths.length === 2 && wordsOf(whole).length > 2 && Math.min(...widths) < ORPHAN_SHARE * Math.max(...widths);
     if (orphan || widths.some((w) => w > maxW)) lines = evenLines(f, whole);
   }
   // the widest faces need less than that share for a line of 16 letters, still well read
@@ -436,7 +436,7 @@ const Headline: React.FC<{ctx: Ctx; text: string; size: number; maxW: number; sc
   if (most > 2) {
     // a long title takes one more line before it shrinks; its stack lowers `size` until it fits
     const across = (way: string[]) => Math.min(size, ...way.map((l) => (size * maxW) / measure(f, l, size)));
-    const words = whole.replaceAll('|', ' ').trim().split(/\s+/);
+    const words = wordsOf(whole.replaceAll('|', ' '));
     for (let n = 3; n <= Math.min(most, words.length) && across(lines) < Math.max(titleLeast, size * FEW_LINES); n++) {
       const way = inLines(f, words, n);
       if (across(way) > across(lines)) lines = way;
@@ -1613,7 +1613,8 @@ const veilsOf = (system: BrandVisualSystem, recipe: string): Record<string, Veil
     ),
   );
 
-export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content, meta}) => {
+export const BrandStill: React.FC<BrandStillProps> = ({system, recipe, content: given, meta}) => {
+  const content = useMemo(() => withKeptDots(given), [given]);
   const rec = system.recipes[recipe];
   if (!rec) throw new Error(`invalid_parameters: recipe '${recipe}' not in system '${system.id}' v${system.version}`);
   const H = FORMATS[rec.format].height;

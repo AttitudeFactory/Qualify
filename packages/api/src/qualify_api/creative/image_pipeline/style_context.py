@@ -6,7 +6,7 @@ style draws and the product's approved cutout. Reads only; `style_run` decides w
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -97,6 +97,18 @@ class DbStyleContext:
                     )
                 ).one_or_none()
         return StyleFacts(sector, *(product or ("", "")))
+
+    def descriptions(
+        self, tenant_id: UUID, brand_id: UUID, product_ids: Iterable[UUID]
+    ) -> Mapping[UUID, str]:
+        """The description of each product that is still in the catalog."""
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                select(BrandProduct.id, BrandProduct.description).where(
+                    BrandProduct.brand_id == brand_id, BrandProduct.id.in_(list(product_ids))
+                )
+            )
+            return {row.id: row.description for row in rows}
 
     def files(self, tenant_id: UUID, brand_id: UUID, ids: list[str]) -> Mapping[str, str]:
         """The stored file of each medium the style draws. `StyleAssetGone` when one is not

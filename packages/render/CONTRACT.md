@@ -356,7 +356,9 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   others, how many characters they do take. **Who has to call it BEFORE paying for anything:**
   m-25042550 (Claude picks the recipe and fills it), m-25042555 (Claude proposes styles, each with
   its recipes) and m-25192166 (the layer draws with the active style). None calls it yet.
-- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 4) is bumped with ANY change
+- **« · »** in any text of the content: no line begins with the dot. The space before it does not
+  break, in a title, a tag or a description, and the dot stays with the word before (revision 5).
+- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 5) is bumped with ANY change
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
   version, the recipe, digests of the document and the data, the port and the attempt.
