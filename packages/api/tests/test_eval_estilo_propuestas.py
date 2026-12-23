@@ -60,6 +60,18 @@ def _key(monkeypatch: pytest.MonkeyPatch, run: ModuleType, tmp_path: Path) -> No
     _purse(run).create()
 
 
+def _sheet(path: Path) -> list[dict[str, str]]:
+    return list(csv.DictReader(path.open(encoding="utf-8")))
+
+
+def _mark(path: Path, **values: str) -> None:
+    lines = [{**line, **values} for line in _sheet(path)]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, list(lines[0]))
+        writer.writeheader()
+        writer.writerows(lines)
+
+
 def _purse(run: ModuleType) -> ledger.Purse:
     return ledger.Purse(run.LEDGER, run.TOTAL_CAP_USD)
 
@@ -182,17 +194,22 @@ def test_a_run_goes_through_production_and_leaves_what_a_person_reviews(
     assert summary["complete"] and summary["valid"] == "8/8" and summary["rounds"] == 2
     assert summary["least_distinct"] == 0  # the stub proposes the same style four times
     assert Decimal(summary["every_run_usd"]) == 2 * offline.CALL_USD + 8 * offline.CHECK_USD
-    lines = list(csv.DictReader((tmp_path / "out/revision-dev.csv").open(encoding="utf-8")))
-    assert len(lines) == 8 and lines[0]["invento"] == ""
-    assert lines[0]["nombre"] == "Azul de noche"
-    for image in lines[0]["imagenes"].split():
-        assert (tmp_path / "out" / image).exists()
-    words = list(csv.DictReader((tmp_path / "out/textos-dev.csv").open(encoding="utf-8")))
+    # one of four has the composition that draws no tag, in its first piece and its story
+    assert summary["texts"] == {"etiquetas": [12, 16], "cinta": [16, 16], "nombres": [8, 8]}
+    given = tmp_path / "out/calificar-dev"
+    lines = _sheet(given / "calificar.csv")
+    assert [line["propuesta"] for line in lines] == [f"P{n:02d}" for n in range(1, 9)]
+    assert {line["invento"] for line in lines} == {""}
+    for line in lines:
+        for n in range(1, 5):
+            for size, width in (("imagenes", None), ("360", 360)):
+                with Image.open(given / size / f"{line['propuesta']}-{n}.jpg") as image:
+                    assert width is None or image.width == width
+    words = _sheet(given / "textos.csv")
     assert {w["tipo"] for w in words} == {"nombre", "etiqueta"} and {w["marca"] for w in words} == {
         ""
     }
-    assert not {c["id"] for c in run.load_cases("dev")} & {v for w in words for v in w.values()}
-    whose = list(csv.DictReader((tmp_path / "out/clave-textos-dev.csv").open(encoding="utf-8")))
+    whose = _sheet(tmp_path / "out/clave-textos-dev.csv")
     assert [w["fila"] for w in whose] == [w["fila"] for w in words]
     _paid(run, tmp_path, claude)
     assert len(claude.calls) == 2  # already paid with this prompt version
@@ -210,7 +227,7 @@ def test_the_cap_counts_every_run_whatever_its_folder(run: ModuleType, tmp_path:
 def test_a_lower_cap_also_counts_what_other_runs_spent(run: ModuleType, tmp_path: Path) -> None:
     claude = offline.Claude()
     _paid(run, tmp_path, claude, "--max-usd", "1.10")
-    summary = _paid(run, tmp_path, claude, "--split", "test", "--max-usd", "1.10", folder="b")
+    summary = _paid(run, tmp_path, claude, "--max-usd", "1.10", folder="b")
     assert len(claude.calls) == 3 and not summary["complete"]
 
 
@@ -304,3 +321,83 @@ def test_an_error_is_a_row_and_the_run_goes_on(run: ModuleType, tmp_path: Path) 
 def test_the_sink_of_the_ledger_is_put_back(run: ModuleType, tmp_path: Path) -> None:
     _paid(run, tmp_path, offline.Claude())
     assert claude_tools._consumption_sink is None
+
+
+def _graded(run: ModuleType, tmp_path: Path, claude: Any) -> Path:
+    _paid(run, tmp_path, claude, "--split", "test")
+    given = tmp_path / "out/calificar-test"
+    _mark(given / "calificar.csv", invento="0", precio_mal="0", publicable="1")
+    _mark(given / "ux.csv", precio_mal="0", fallo_duro="0")
+    _mark(given / "textos.csv", marca="0")
+    return given
+
+
+def _verdict(run: ModuleType, tmp_path: Path) -> dict[str, Any]:
+    assert run.main(["--split", "test", "--out", str(tmp_path / "out"), "--verdict"]) == 0
+    return json.loads((tmp_path / "out/veredicto-test.json").read_text("utf-8"))
+
+
+def test_what_a_grader_is_given_never_says_what_made_it(run: ModuleType, tmp_path: Path) -> None:
+    given = _graded(run, tmp_path, offline.Claude())
+    said = " ".join(
+        [p.read_text("utf-8") for p in given.iterdir() if p.is_file()]
+        + [str(p.relative_to(given)) for p in given.rglob("*")]
+    ).lower()
+    rows = [json.loads(line) for line in (tmp_path / "out/results-test.jsonl").open()]
+    inside = {r["round"] for r in rows} | {c["id"] for c in run.load_cases("test")}
+    for word in ("claude", "opus", "haiku", "estilo-marca", "revision-estilo", "clave", *inside):
+        assert word not in said
+    # all the owner said is there, so nobody calls it invented
+    assert all(c["sector"] in said and c["city"].lower() in said for c in run.load_cases("test"))
+
+
+def test_the_verdict_applies_the_rule_and_never_an_empty_mark(
+    run: ModuleType, tmp_path: Path
+) -> None:
+    given = _graded(run, tmp_path, offline.Claude())
+    said = _verdict(run, tmp_path)
+    # the stub proposes one style four times: only what tells them apart fails
+    assert (said["veredicto"], said["falla"]) == ("NO PASA", ["5 rasgos distintos"])
+    assert said["frases_medidas"]
+    _mark(given / "calificar.csv", invento="1")
+    _mark(given / "ux.csv", precio_mal="1", fallo_duro="1")
+    _mark(given / "textos.csv", marca="1")
+    failed = {name.split()[0] for name in _verdict(run, tmp_path)["falla"]}
+    assert failed == {"1", "2", "4", "5", "8", "9"}
+    _mark(given / "calificar.csv", publicable="")
+    with pytest.raises(SystemExit, match="falta publicable"):
+        _verdict(run, tmp_path)
+
+
+def test_a_part_of_the_test_decides_nothing(run: ModuleType, tmp_path: Path) -> None:
+    _graded(run, tmp_path, offline.Claude())
+    results = tmp_path / "out/results-test.jsonl"
+    whole = results.read_text("utf-8").splitlines(keepends=True)
+    results.write_text("".join(whole[:3]), "utf-8")
+    keys = tmp_path / "out/clave-calificar-test.csv"
+    missing = json.loads(whole[3])["case"]
+    gone = {k["propuesta"] for k in _sheet(keys) if k["caso"] == missing}
+    given = tmp_path / "out/calificar-test"
+    for path in (keys, given / "calificar.csv", given / "ux.csv"):
+        lines = path.read_text("utf-8").splitlines(keepends=True)
+        path.write_text("".join(one for one in lines if one.split(",")[0] not in gone), "utf-8")
+    assert _verdict(run, tmp_path)["veredicto"] == "NO DECIDE"
+
+
+def test_marks_already_given_are_never_written_over(
+    run: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = _graded(run, tmp_path, offline.Claude())
+    _paid(run, tmp_path, offline.Claude(), "--split", "test")
+    assert "already have marks" in capsys.readouterr().out
+    assert {line["publicable"] for line in _sheet(given / "calificar.csv")} == {"1"}
+
+
+def test_the_test_does_not_start_without_its_reserve(
+    run: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude = offline.Claude()
+    with pytest.raises(SystemExit):
+        _paid(run, tmp_path, claude, "--split", "test", "--max-usd", "1.43")
+    assert "needs US$1.44" in capsys.readouterr().err.replace("1.440", "1.44")
+    assert not claude.calls and _purse(run).spent == 0

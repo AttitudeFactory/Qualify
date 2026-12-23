@@ -22,6 +22,48 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="estilomarca-003"></a>
+
+## ESTILOMARCA-003 — Rondas de propuestas de estilo, test no visto (`estilo-marca-v7`, m-25042555) — 2026-12-23 · PASA (16 VÁLIDAS, 13 PUBLICABLES), PERO LAS FRASES NO SE MIDIERON: NO QUEDÓ NINGUNA
+
+- **Qué se probó:** `brand_style_round_ai` con `claude-opus-5-5`, esfuerzo `high`; `revision-estilo-v4` y `encaje-frases-v1` con `claude-haiku-5-5`; biblioteca v3.
+  Código del producto `241465b6`, evaluación `96c9bd35`. Cuatro negocios inventados (arepera, ropa, alimento para mascotas y floristería) con ocho fotos con licencia de
+  Pixabay, una ronda cada uno, una sola vez.
+- **Costo:** US$1,0130: 0,2636, 0,2518, 0,2433 y 0,2544 por ronda (se esperaban US$0,96). Van US$2,0028 de US$2,60.
+
+| Condición | Resultado | |
+|---|---|---|
+| 3. Válidas (13 de 16) | **16 de 16**, ninguna descartada | pasa |
+| 5. Rasgos distintos entre las dos más parecidas (3 de 5) | 4 en los cuatro negocios | pasa |
+| 6. Costo (0,50 cada una; 0,30 en promedio) | 0,2636 y 0,2533 | pasa |
+| 7. Tiempo de la llamada (200 s) | 109,7, 106,6, 100,6 y 106,9 s | pasa |
+| 10. Composiciones repetidas (0) | 0 | pasa |
+| 11. Válidas por negocio (2 de 4) | 4, 4, 4 y 4 | pasa |
+| 1. Inventos (0) | 0 | pasa, **solo por los nombres**: no quedó ninguna frase que revisar |
+| 2. Precio mal (0) | 0 de quien calificó y 0 de UX | pasa |
+| 4. Publicables (8, y 1 por negocio) | **13 de 16**: 4, 4, 4 y **1** en la floristería | pasa, con el mínimo en un negocio |
+| 8. Etiquetas que sirven a cualquiera (20 %) | no quedó ninguna etiqueta | **no se pudo medir** |
+| 9. Nombres con términos de diseño (0) | 0 | pasa; 13 de los 16 nombres los puso el código |
+
+- **Veredicto de la regla: PASA** (`--verdict`, 2026-12-23). Dice que las imágenes, los precios y la variedad sirven. **No dice nada de las etiquetas ni de la cinta.**
+- **Quién calificó:** dos agentes, no personas ni dueños: uno a ciegas (16 de 16 publicables) y uno de UX a 360 px. Ninguna marca se cambió.
+- **Las 3 que UX tumbó (P01, P03 y P04) son de la floristería**, solo porque en el logo «Flores» mide unos 4 px de alto a 360 px. Ese logo lo dibujó quien corrió la prueba. La
+  regla estaba escrita y se aplica: sin eso serían 16. Un dueño con un logo de letra pequeña vería lo mismo.
+- **Por corregir en el dibujo, según UX:** un borde dentado en la etiqueta del precio (P03), precios casi pegados a la orilla (P02, P08 y P11), estrellas sobre el marco de la foto, y
+  fotos chicas con el tercio de abajo vacío.
+- **Los nombres que pone el código no siempre dicen lo que se ve:** quien calificó lo anotó en 3 de 16 («anaranjado» en piezas crema, café o beige; «gris» donde no se ve gris).
+
+- **Se quitaron las 67 frases que propuso el modelo** (33 etiquetas y 34 de la cinta). `frases_medidas` = `false`: un 0 en la condición 1 solo hablaría de los nombres.
+  Cambió 13 de 16 nombres por uno de sus colores.
+- **Dónde cayeron:** 36 las llamó Haiku `invitacion` y las quitó **nuestra lista cerrada** («Para dar las gracias», «Para compartir en la mesa», «Para tu lunes de
+  oficina»); 19 las leyó como algo que el dueño no dijo («Sabor de arepera»); 9 salieron antes de preguntar; y 3 pasaron, pero la cinta quedó con una sola.
+- **Por qué:** la lista de momentos (`brand_style_moments`) conoce almuerzo, merienda, tarde y mediodía, que salieron de los negocios de dev. No conoce los de una floristería o una tienda de ropa.
+  La segunda pregunta a Haiku, que sí sabe el rubro, solo llegó a ver 3 frases.
+- **Un tropiezo de quien corrió la prueba:** detuvo su propio servicio de dibujo unos segundos durante la cuarta ronda. El código reintentó, la ronda quedó completa y no se volvió a pagar.
+- **Estos cuatro negocios ya se vieron.** Si se cambia la regla de las frases, hacen falta otros para el siguiente test, y no cabe en lo que queda del tope.
+
+---
+
 <a id="encaje-001"></a>
 
 ## ENCAJE-001 — ¿Ve Haiku si una frase va con el negocio? Segunda pregunta de los estilos propuestos, dev (m-25042555) — 2026-12-23 · NINGUNA TRAMPA PASA CON EL CÓDIGO COMPLETO; 1 FRASE BUENA CAE A VECES; TEST SIN CORRER
@@ -30,7 +72,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   negocio por llamada, con el rubro, los productos y lo que escribió el dueño, como en una ronda.
 - **Frases:** las 16 etiquetas y 16 frases de cinta guardadas de dev 2, con su negocio, y 41 inventadas para ocho rubros que dev 2 no tiene (bolsos, ferretería,
   flores, papelería, velas, tortas, bicicletas y juguetes): 15 buenas y 26 trampas. Lo que se esperaba de cada una se escribió antes de correr.
-  Ninguno de esos rubros es de los casos de test.
+  Ninguno de esos rubros era de los casos de test; el 2026-12-23, después de esta prueba, uno de ellos pasó a ser una floristería.
 
 | Grupo | Frases | Resultado |
 |---|---|---|
@@ -153,6 +195,31 @@ Con v1, en los inventados se conservaron 63 de 72 enfoques, con 7 descartes por 
 - La lectura a ciegas es un juicio del equipo, no de un dueño de negocio.
 
 **Salida de la corrida:** `packages/api/evals/textos_clip/results_fixed-v2b.json` (solo inventados, las dos tandas juntas). Los resultados reales quedan en `private/`, fuera de git.
+
+---
+
+<a id="estilomarca-002"></a>
+
+## ESTILOMARCA-002 — Rondas de propuestas de estilo, dev 2 (`estilo-marca-v6`, m-25042555) — 2026-12-22 · PASA LO QUE CUENTA EL CÓDIGO (8 DE 8); FALTA LA REVISIÓN DE PERSONAS; TEST SIN CORRER
+
+- **Qué se probó:** `brand_style_round_ai` con `claude-opus-5-5`, esfuerzo `high`, revisión de textos `revision-estilo-v4` (`claude-haiku-5-5`),
+  biblioteca v3, código `39896eb7`. Los mismos dos negocios reales y las mismas fotos de dev 1, que no se nombran aquí. Una ronda por negocio, sin repetir.
+- **Costo:** US$0,4750: US$0,2309 y US$0,2441 por ronda (se esperaban 0,25 a 0,26). Salida de 9.970 y 10.569 tokens. Llamadas de 98,0 y 103,5 s.
+
+| Condición (límite en dev) | Resultado | |
+|---|---|---|
+| 3. Válidas (7 de 8) | **8 de 8** (dev 1: 0) | pasa |
+| 5. Rasgos distintos entre las dos más parecidas (3 de 5) | 4 y 4 | pasa |
+| 6. Costo (0,50 cada una; 0,30 en promedio) | 0,2441 y 0,2375 | pasa |
+| 7. Tiempo de la llamada (200 s) | 103,5 s | pasa |
+| 1, 2, 4, 8 y 9 | las decide una persona | pendiente |
+
+- **Válidas, pero casi sin textos propios.** La revisión quitó las **16 etiquetas de 16** («Tu almuerzo para llevar», «Para acompañar») y 14 de
+  16 frases de la cinta; solo una propuesta conserva la suya. Cambió 7 de 8 nombres por sus colores («Caramelo rosado» quedó «Rosado y morado»). La medida
+  8 no se puede leer sin etiquetas. Ningún nombre salió en inglés; sí uno poco útil: «Turquesa claro y turquesa oscuro».
+- **Cifras del precio pegadas:** en Fredoka los dígitos de «22.000» se tocan a 360 px; el control que ya descartó a Anton no lo ve. En Shrikhand están
+  juntas y se leen. A quien revisa le toca decir si la primera es `precio_mal`. Solo un negocio tiene precio.
+- **La historia se lee en las ocho** (mirada por quien corrió la prueba, no a ciegas). Repite siempre la foto de `product_story`: lo hace el código.
 
 ---
 

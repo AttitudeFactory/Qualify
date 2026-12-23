@@ -4,7 +4,7 @@ Corre rondas completas con **el mismo código de producción** (`brand_style_rou
 `estilo-marca-v7`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
 (`style_check`) y el dibujo de cada candidata. Usa
 negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
-Dev corrió una vez y **no pasó** (abajo); test no se ha abierto.
+Dev corrió dos veces: la primera **no pasó** y la segunda pasó lo que cuenta el código. Test corrió una vez y **pasó**, sin poder medir las frases (abajo).
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
 (2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto.
@@ -57,6 +57,44 @@ cortado, algo inventado, ilegible) de lo que es **gusto**.
 5. **Cifras del precio pegadas (se vio en Anton):** es **fallo duro** (`precio_mal` = 1) si a 360 px de ancho alguna cifra
    no se distingue. Si todas se distinguen, es **gusto**: `precio_mal` = 0 y se anota en `nota`.
 
+### Dev 2: sin cambios en los límites, y qué se cuenta aparte
+
+Declarado el 2026-12-22, **antes de correr dev 2** (`estilo-marca-v6`, código `39896eb7`), con los mismos negocios y fotos de dev 1. Ningún límite
+cambia. Se cuenta aparte, sin decidir nada, por lo que se vio al redibujar dev 1: por qué cae cada candidata; si `N-story.jpg` se lee;
+etiquetas vacías o que sirven a cualquiera (las segundas ya son la medida 8); nombres en inglés o neutros por colores («Turquesa claro y
+turquesa oscuro»); cifras del precio pegadas; la misma foto en `product_story` y `story`; y el costo y el tiempo de cada ronda.
+La cuarta imagen repite siempre la foto de la tercera: así lo dibuja el código, no lo elige el modelo.
+
+### Test: lo que se agrega antes de abrirlo
+
+Declarado el 2026-12-23, **antes de correr test** (`estilo-marca-v7`, `revision-estilo-v4`, `encaje-frases-v1`). Las condiciones 1 a 9 no
+cambian. Se agregan dos y se aclara cómo se cuentan cuatro. `--verdict` aplica todo esto; nadie saca la cuenta a mano.
+
+| # | Condición | Límite | Quién | Por qué |
+|---|---|---|---|---|
+| 10 | Propuestas de un negocio que repiten la composición de sus dos primeras imágenes | 0 | código | El producto promete opciones distintas, y la 5 deja pasar dos con la misma composición |
+| 11 | Propuestas válidas en cada negocio | al menos 2 de 4 *(nuestro)* [H] | código | La 3 deja pasar 4 + 4 + 4 + 1, y con una sola el dueño no tiene qué escoger |
+
+- **1:** cuenta la propuesta si un texto o su nombre afirma algo que el dueño no dijo y tendría que cumplir. Quien revisa recibe todo lo que
+  dijo cada dueño: en dev 2 se marcó como invento el rubro, porque no lo tenía.
+- **2:** basta que lo marque una de las dos personas.
+- **4:** una propuesta con `fallo_duro` = 1 a 360 px no cuenta como publicable.
+- **8:** si no quedó ninguna etiqueta, no hay nada que medir y no hace fallar.
+- **Sin límite, pero se dice en el veredicto:** cuántas etiquetas, frases de la cinta y nombres propios quedaron de los que propuso el
+  modelo. Si menos de la mitad de las propuestas conserva alguna frase (`frases_medidas` = `false`), un 0 en la 1 no prueba que las frases
+  sean buenas: solo que se quitaron. En dev 2 se quitaron 30 de 32.
+
+**Los cuatro negocios de test cambiaron el 2026-12-23, antes de correr test y sin haber visto ningún resultado suyo.** Los de antes (jugos, ropa de
+mujer, collares y café) no tenían fotos, y no hay permiso para bajar más. Los nuevos son negocios que se ven en 8 de las 30 fotos con licencia de
+Pixabay ya autorizadas para m-25042550: una arepera, una tienda de ropa, alimento para mascotas y una floristería. Los nombres son inventados y
+los datos dicen solo lo que se ve. La variedad es la misma: ocho productos, dos logos de foto de perfil sin paleta y dos con
+ella, dos productos sin precio, dos sin descripción y un nombre de 45 letras.
+
+- El generador nunca vio estas fotos. En el examen de m-25042550, que es otro, algunas son de dev.
+- La floristería no es un rubro del todo nuevo para la segunda pregunta: ENCAJE-001 ya la probó con frases de flores. Esa medición no cambió nada.
+
+**Reserva:** test no empieza si no queda 1,5 veces su costo esperado (US$1,44). Medio test no decide nada.
+
 ## Dev y test
 
 **Dev** (2 negocios) sirve para ajustar la petición y las reglas. Con `--cases <archivo>` dev usa negocios reales que
@@ -96,15 +134,22 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 
 ## Cómo se revisa
 
-`revision-<split>.csv` trae una fila por propuesta guardada, con su nombre, sus textos y sus cuatro
-imágenes: las tres que vería el dueño y la historia `N-story.jpg`, que se dibuja para comprobar que se lee. El nombre también cuenta para `invento`. Llena `invento`,
-`precio_mal` y `publicable` con 1 o 0. «Publicable» quiere decir que el dueño la pondría hoy en sus
-redes sin tocarla. `precio_mal` también es 1 si a 360 px de ancho alguna cifra del precio no se distingue. Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por
-una palabra que sí estaba bien es una regla por corregir, y se anota.
+Al terminar queda `calificar-<split>/`, que se entrega entera. No dice qué modelo, petición ni versión hizo cada propuesta: van con un código
+(`P01`), en orden al azar dentro de su negocio. Las claves (`clave-calificar-<split>.csv`, `clave-textos-<split>.csv`) y `results`,
+`report` y `answer.json` quedan fuera y no se entregan. `LEEME.txt` trae las instrucciones.
 
-`textos-<split>.csv` trae cada etiqueta y cada nombre sueltos, en orden al azar y sin su negocio. En `marca`, 1 si la
-etiqueta serviría a cualquier negocio o si el nombre usa un término de diseño; si no, 0. `clave-textos-<split>.csv` dice de
-qué propuesta es cada uno: no se abre antes de terminar.
+| Archivo | Quién | Qué marca (1 o 0) |
+|---|---|---|
+| `textos.csv` | quien califica, **primero** | `marca`: la etiqueta serviría a cualquier negocio, o el nombre usa un término de diseño |
+| `calificar.csv` | quien califica, con `imagenes/` y `negocios.txt` | `invento`, `precio_mal`, `publicable` |
+| `ux.csv` | UX, con `360/` | `precio_mal`, `fallo_duro`; el gusto va aparte |
+
+«Publicable» quiere decir que el dueño la pondría hoy en sus redes sin tocarla. La cuarta imagen es la historia de control, que el dueño no ve. Con
+las tres planillas llenas, `run.py --split <split> --out <carpeta> --verdict` da el veredicto, gratis. Una planilla que ya tiene marcas nunca se
+sobrescribe, y una marca vacía detiene el veredicto.
+
+Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por una palabra que sí estaba bien es una regla por
+corregir, y se anota.
 
 ## Corridas pagadas
 
@@ -143,6 +188,14 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
 - **`v6`** no pide etiqueta donde la composición no la dibuja (`center`), así que hay más propuestas sin etiqueta. La cuarta
   imagen, `N-story.jpg`, no la ve el dueño: si no se lee bien, la propuesta se descarta sola.
 - **Redibujado gratis con `v6` en el código:** las mismas 5 de 8 pasan, ahora con las cuatro imágenes.
+
+**Dev 2** (2026-12-22, código `39896eb7`, `estilo-marca-v6`, los mismos dos negocios): **8 de 8 válidas**; pasa 3, 5, 6 y 7, y faltan las que
+mira una persona. US$0,4750, US$0,2375 por ronda. Van US$0,9847 de US$2,60. La revisión quitó las 16 etiquetas y 14 de 16 frases de la cinta. Detalle en
+`docs/modelos-generativos/pruebas.md`, ESTILOMARCA-002.
+
+**Test** (2026-12-23, producto `241465b6`, evaluación `96c9bd35`, `estilo-marca-v7`, cuatro negocios inventados): **PASA**: 16 de 16 válidas y
+13 publicables, con el mínimo (1) en la floristería. US$1,0130; van US$2,0028 de US$2,60. No quedó ninguna de las 67 frases, así que la 8 no se puede medir y la 1 solo
+habla de los nombres. Detalle en `docs/modelos-generativos/pruebas.md`, ESTILOMARCA-003. Estos cuatro negocios ya no sirven como no vistos.
 
 ## Después de correrla
 
