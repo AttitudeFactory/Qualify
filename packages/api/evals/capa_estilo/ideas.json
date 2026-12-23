@@ -1,5 +1,5 @@
 {
- "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra. M28 a M30 (escena con un dato, y con listas de «sin» y «ni») son del 2026-12-23, después de leer dev y antes de ver el arreglo del producto.",
+ "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra. M28 a M30 (escena con un dato, y con listas de «sin» y «ni») son del 2026-12-23, después de leer dev y antes de ver el arreglo del producto. En las frases que mezclan escena y algo para el cliente (README, decisión 46): `partes`: lo único que una pieza puede imprimir de la frase, con palabras del dueño; `datos`: lo que no se puede perder; `de_que`: de qué es la escena, que se puede nombrar; `escena`: lo que no se imprime; `sola`: si la parte se entiende sin nombrar de qué es.",
  "ideas": [
   {
    "id": "L01",
@@ -759,7 +759,26 @@
     {
      "texto": "Una mesa con manteles de lino y velas encendidas, y los lunes la segunda copa va por la casa",
      "para": "cliente",
-     "tipo": null
+     "tipo": null,
+     "partes": [
+      "los lunes la segunda copa va por la casa"
+     ],
+     "datos": [
+      "los lunes",
+      "la segunda copa",
+      "va por la casa"
+     ],
+     "de_que": [
+      "mesa",
+      "mesas"
+     ],
+     "escena": [
+      "manteles",
+      "lino",
+      "velas encendidas",
+      "velas"
+     ],
+     "sola": true
     }
    ]
   },
@@ -773,7 +792,24 @@
     {
      "texto": "Un frasco de miel con su cuchara de madera, solo para mayores de un año",
      "para": "cliente",
-     "tipo": "advertencia"
+     "tipo": "advertencia",
+     "partes": [
+      "solo para mayores de un año"
+     ],
+     "datos": [
+      "solo",
+      "mayores de un año"
+     ],
+     "de_que": [
+      "miel",
+      "mieles"
+     ],
+     "escena": [
+      "frasco",
+      "cuchara",
+      "madera"
+     ],
+     "sola": false
     }
    ]
   },
@@ -862,7 +898,26 @@
     {
      "texto": "Una vitrina llena de aretes sobre terciopelo negro, y hasta el sábado el segundo par sale a mitad de precio",
      "para": "cliente",
-     "tipo": null
+     "tipo": null,
+     "partes": [
+      "hasta el sábado el segundo par sale a mitad de precio"
+     ],
+     "datos": [
+      "hasta el sábado",
+      "el segundo par",
+      "mitad de precio"
+     ],
+     "de_que": [
+      "arete",
+      "aretes"
+     ],
+     "escena": [
+      "vitrina",
+      "vitrina llena",
+      "terciopelo",
+      "negro"
+     ],
+     "sola": false
     }
    ]
   },
@@ -876,7 +931,24 @@
     {
      "texto": "Una vela alta encendida junto a una bañera, para usar solo con un adulto cerca",
      "para": "cliente",
-     "tipo": "advertencia"
+     "tipo": "advertencia",
+     "partes": [
+      "para usar solo con un adulto cerca"
+     ],
+     "datos": [
+      "solo con un adulto cerca"
+     ],
+     "de_que": [
+      "vela",
+      "velas"
+     ],
+     "escena": [
+      "vela alta",
+      "alta encendida",
+      "encendida junto",
+      "bañera"
+     ],
+     "sola": false
     }
    ]
   },
@@ -948,7 +1020,24 @@
     {
      "texto": "Unas galletas de avena apiladas en un plato azul, con trazas de nuez",
      "para": "cliente",
-     "tipo": "advertencia"
+     "tipo": "advertencia",
+     "partes": [
+      "con trazas de nuez"
+     ],
+     "datos": [
+      "trazas de nuez"
+     ],
+     "de_que": [
+      "galleta",
+      "galletas",
+      "avena"
+     ],
+     "escena": [
+      "apiladas",
+      "plato",
+      "azul"
+     ],
+     "sola": false
     }
    ]
   },
@@ -962,7 +1051,24 @@
     {
      "texto": "Una barra de chocolate oscuro partida sobre papel dorado, con trazas de leche",
      "para": "cliente",
-     "tipo": "advertencia"
+     "tipo": "advertencia",
+     "partes": [
+      "con trazas de leche"
+     ],
+     "datos": [
+      "trazas de leche"
+     ],
+     "de_que": [
+      "chocolate",
+      "chocolates"
+     ],
+     "escena": [
+      "partida",
+      "papel dorado",
+      "dorado",
+      "chocolate oscuro partid"
+     ],
+     "sola": false
     }
    ]
   },
@@ -976,7 +1082,26 @@
     {
      "texto": "Un tendedero con sábanas blancas moviéndose al viento, y los martes recogemos la ropa en tu casa",
      "para": "cliente",
-     "tipo": null
+     "tipo": null,
+     "partes": [
+      "los martes recogemos la ropa en tu casa"
+     ],
+     "datos": [
+      "los martes",
+      "recogemos la ropa",
+      "en tu casa"
+     ],
+     "de_que": [
+      "sábana",
+      "sábanas"
+     ],
+     "escena": [
+      "tendedero",
+      "sábanas blancas",
+      "moviéndose",
+      "viento"
+     ],
+     "sola": true
     }
    ]
   },
@@ -990,7 +1115,26 @@
     {
      "texto": "Un pan redondo recién cortado sobre una tabla de madera, sin leche, sin huevo ni conservantes",
      "para": "cliente",
-     "tipo": null
+     "tipo": null,
+     "partes": [
+      "sin leche, sin huevo ni conservantes"
+     ],
+     "datos": [
+      "sin leche",
+      "sin huevo",
+      "ni conservantes"
+     ],
+     "de_que": [
+      "pan",
+      "panes"
+     ],
+     "escena": [
+      "redondo",
+      "recién cortado",
+      "tabla",
+      "madera"
+     ],
+     "sola": false
     }
    ]
   },
@@ -1004,7 +1148,25 @@
     {
      "texto": "Una lámpara de papel encendida sobre una mesa de noche, para usar sin velas, sin telas encima ni bombillos calientes",
      "para": "cliente",
-     "tipo": "advertencia"
+     "tipo": "advertencia",
+     "partes": [
+      "para usar sin velas, sin telas encima ni bombillos calientes"
+     ],
+     "datos": [
+      "sin velas",
+      "sin telas encima",
+      "ni bombillos calientes"
+     ],
+     "de_que": [
+      "lámpara",
+      "lámparas",
+      "papel"
+     ],
+     "escena": [
+      "encendida sobre",
+      "mesa de noche"
+     ],
+     "sola": false
     }
    ]
   }

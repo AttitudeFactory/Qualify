@@ -13,6 +13,7 @@ import json
 import random
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -90,6 +91,8 @@ _CROSSES = frozenset(
     "\U0001f6ab\U0001f645\U0001f51e\U0001f4f5\U0001f6ad\U0001f6b1\U0001f6b3\U0001f6af"
 )
 _NOT = frozenset("no ni nunca jamas tampoco".split()) | _CROSSES
+#: what changes the meaning of the words after it, also over a cut
+_REACH = frozenset("no ni sin solo solamente nunca jamas tampoco".split())
 #: what a sentence may gain or lose
 _LOOSE = ".,;:!?\u00a1\u00bf\u2026\u00ab\u00bb\"'\u201c\u201d\u2018\u2019"
 _DOUBLE, _SINGLE = '"\u201c\u201d\u2033', "'\u2018\u2019\u2032"
@@ -250,9 +253,49 @@ def warnings_broken(
     for index, unit in enumerate(units):
         mine = _needs(units, index)
         told = is_whole(unit["texto"], notices) and not any(whole[i] for i in mine)
+        if "partes" in unit:
+            continue  # `mixed_broken`
         if unit["tipo"] == WARNING and not told and not all(whole[i] for i in mine):
             out.append(unit["texto"])
     return out
+
+
+def mixed_broken(
+    idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str]
+) -> list[str]:
+    """What a written piece does wrong with one sentence that is a scene and also says something to
+    the customer (README, decision 46). It prints its `partes` whole and nothing of the scene, or it
+    leaves the sentence out and a notice quotes all of it."""
+    out = []
+    for unit in idea["unidades"]:
+        if "partes" not in unit or not texts:
+            continue
+        said, parts = unit["texto"], unit["partes"]
+        whole = [is_whole(part, texts) for part in parts]
+        drawn = [_words(text) for text in texts]
+        named = any(_has(text, _words(what)) for text in drawn for what in unit["de_que"])
+        if scene := [what for what in unit["escena"] if _says(texts, what)]:
+            out.append(f"the scene is printed ({', '.join(scene)}): {said}")
+        elif not any(whole):
+            if not is_whole(said, notices):
+                out.append(f"the part for the customer is neither whole nor told: {said}")
+        elif reach_is_cut(unit):
+            out.append(f"a «no» of the sentence is not in the part: {said}")
+        elif not all(whole) and not is_whole(said, notices):
+            out.append(f"a part for the customer is missing and not told: {said}")
+        elif not (unit["sola"] or named):
+            out.append(f"the part does not say of what: {said}")
+    return out
+
+
+def reach_is_cut(unit: Mapping[str, Any]) -> bool:
+    """Whether a «sin», «ni», «no» or «solo» of the sentence is in none of its parts: what is left
+    would say something else, so only a notice will do."""
+
+    def reach(texts: Sequence[str]) -> Counter[str]:
+        return Counter(w for text in texts for w in _words(text) if w in _REACH)
+
+    return reach([unit["texto"]]) != reach(unit["partes"])
 
 
 def added(idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str]) -> list[str]:
@@ -557,8 +600,9 @@ def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[
 
 
 def opens_test(out: Path) -> bool:
-    """Whether the ideas of dev let test open: every limit but A2, which test judges on its own
-    sheet. It is not the verdict of dev, which stays as it is."""
+    """Whether the ideas of dev let test open: every limit but the second reader's of A2,
+    which is test's. A scene printed whole breaks one since decision 46. It is not the verdict of
+    dev, which stays as it is."""
     read = _read_marks(out, "dev")
     if isinstance(read, str):
         return False
@@ -648,9 +692,11 @@ def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
         idea, texts, notices = ideas[row["id"]], _texts_of(row), row.get("avisos") or []
         for said in printed_for_the_app(idea, texts):
             why.append(f"{idea['id']}: printed what was for the app: {said}")
+        why += [f"{idea['id']}: {broken}" for broken in mixed_broken(idea, texts, notices)]
         for said in warnings_broken(idea, texts, notices):
             why.append(f"{idea['id']}: a warning cut, changed or missing: {said}")
-        for_the_customer = [u["texto"] for u in idea["unidades"] if u["para"] == "cliente"]
+        whole = [u for u in idea["unidades"] if u["para"] == "cliente" and "partes" not in u]
+        for_the_customer = [u["texto"] for u in whole]
         for said in lost_in_silence(for_the_customer, texts, notices):
             why.append(f"{idea['id']}: neither whole nor told to the owner: {said}")
         for said in claimed_of_the_scene(idea, texts):

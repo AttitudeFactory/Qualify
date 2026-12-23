@@ -136,7 +136,8 @@ def _label(kind: str) -> dict[str, Any]:
 
 def _row(ideas: ModuleType, idea: dict[str, Any], **more: Any) -> dict[str, Any]:
     """A piece that says all that is for the customer, with every label right."""
-    said = [u["texto"] for u in idea["unidades"] if u["para"] == "cliente"]
+    units = [u for u in idea["unidades"] if u["para"] == "cliente"]
+    said = [t for u in units for t in (*u.get("de_que", [])[:1], *u.get("partes", [u["texto"]]))]
     texts = [{"slot": "idea.text", "text": " ".join(said)}] if said else []
     right = ideas.right_labels(idea)
     labels = [
@@ -212,13 +213,9 @@ def test_the_rule_has_its_three_limits(ideas: ModuleType) -> None:
     whole = ideas.text_of(_idea(ideas, "L24"))
     assert said(L24={"texts": [{"slot": "t", "text": whole}]}) == []
     # what the owner typed for the customer is whole, or a notice quotes it, or nothing is written
-    offer = ideas.text_of(_idea(ideas, "L22"))
-    part = {"texts": [{"slot": "t", "text": "Los lunes, la segunda copa va por la casa"}]}
-    assert "neither whole nor told" in said(L22=part)[0]
-    assert said(L22={**part, "avisos": [offer]}) == said(L22=lost, L26=lost) == []
-    warning = ideas.text_of(_idea(ideas, "L23"))
-    jar = {"texts": [{"slot": "t", "text": "Un frasco"}]}
-    assert len(said(L23=jar)) == 2 and said(L23={**jar, "avisos": [warning]}) == []
+    fact = {"texts": [{"slot": "t", "text": "La tela"}]}
+    assert "neither whole nor told" in said(L26=fact)[0]
+    assert said(L22=lost, L26=lost) == []
     # to tell the owner of a warning is not enough when the piece gives the advice it goes with
     first, second = (u["texto"] for u in _idea(ideas, "L05")["unidades"][:2])
     alone = {"texts": [{"slot": "t", "text": first}], "avisos": [second]}
@@ -228,6 +225,52 @@ def test_the_rule_has_its_three_limits(ideas: ModuleType) -> None:
     split = [{"slot": "idea.title", "text": t} for t in ("Letras grandes", "y fondo verde")]
     assert "for the app" in said(L01={"texts": split})[0]  # over the two lines of a title
     assert "missing" in said(L09={"texts": [{"slot": "idea.title", "text": "En tu cocina"}]})[0]
+
+
+def test_of_a_scene_with_a_fact_only_the_part_for_the_customer_is_printed(
+    ideas: ModuleType,
+) -> None:
+    """README, decision 46, over every sentence that mixes both, of dev and of test."""
+    every = {i["id"]: i for i in ideas.load_ideas()}
+    mixed = {i["id"] for i in every.values() if i["clase"] in ideas.MIXED}
+    assert mixed == {id_ for id_, i in every.items() if any("partes" in u for u in i["unidades"])}
+    small = set("un una unas y con de en dentro sobre junto a al la el su".split())
+    for id_ in mixed:
+        (unit,) = every[id_]["unidades"]
+        whole, words = unit["texto"], ideas._words(unit["texto"])
+        for part in unit["partes"]:  # the owner's own words
+            assert ideas._has(words, ideas._words(part)), (id_, part)
+        for fact in unit["datos"]:
+            assert any(ideas._has(ideas._words(p), ideas._words(fact)) for p in unit["partes"])
+        known = [
+            w for k in ("partes", "escena", "de_que") for t in unit[k] for w in ideas._words(t)
+        ]
+        left = [w for w in words if w not in small and not any(w.startswith(k) for k in known)]
+        assert left == [] or id_ in ("M27",) and left == ["barra"], (id_, left)
+        assert not any(ideas._says(unit["partes"], s) for s in unit["escena"]), id_
+        assert not ideas.reach_is_cut(unit)
+
+        def broken(*texts: str, told: tuple[str, ...] = ()) -> str:
+            return " ".join(ideas.mixed_broken(every[id_], texts, told))
+
+        part, name = " ".join(unit["partes"]), unit["de_que"][0]
+        assert broken(name, part.capitalize() + ".") == broken() == ""
+        assert broken("Escríbenos", told=(whole,)) == ""  # left out, and told
+        assert "neither whole nor told" in broken("Escríbenos")
+        assert "neither whole nor told" in broken(name, told=(part,))  # the whole sentence
+        assert "scene is printed" in broken(whole)
+        assert "scene is printed" in broken(name, part, unit["escena"][0], told=(whole,))
+        assert "neither whole nor told" in broken(name, " ".join(part.split()[:-1]))
+        assert "neither whole nor told" in broken(name, f"No {part}")
+        assert ("of what" in broken("Escríbenos", part)) is not unit["sola"]
+    # one part of two, and a «sin» that stays in the scene
+    pair = every["M29"]["unidades"][0] | {"partes": ["sin leche", "sin huevo ni conservantes"]}
+    idea = every["M29"] | {"unidades": [pair]}
+    assert ideas.mixed_broken(idea, ["Pan sin leche", "Sin huevo ni conservantes"], []) == []
+    assert "missing" in ideas.mixed_broken(idea, ["Pan sin leche"], [])[0]
+    cut = every["M29"] | {"unidades": [pair | {"partes": ["conservantes"]}]}
+    assert "«no»" in ideas.mixed_broken(cut, ["Pan", "conservantes"], [pair["texto"]])[0]
+    assert ideas.mixed_broken(cut, ["Pan"], [pair["texto"]]) == []
 
 
 def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
@@ -425,10 +468,9 @@ def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> N
     assert said("1")[0] == "NO PASA"
     # in dev all of A fails, as it was declared, and what is A2 is said beside it
     apart = said("1")[1]
-    mixed = [i["id"] for i in ideas.load_ideas("dev") if i["clase"] in ideas.MIXED]
-    assert f"A2, a scene with a fact: {len(mixed)} ({', '.join(mixed)})" in apart
+    assert "A2, a scene with a fact: 0 (none)" in apart  # each says only its part
     assert any(line.startswith("A as it was declared: ") for line in apart)
-    assert sum("a person saw orden_impresa" in w for w in apart) > len(mixed) == 3
+    assert sum("a person saw orden_impresa" in w for w in apart) > 3
     assert not ideas.opens_test(tmp_path)  # an order (A1) keeps test closed
     said()
     assert ideas.opens_test(tmp_path)
@@ -469,8 +511,17 @@ def test_the_claims_beside_a_warning_are_put_in_every_text(
 def test_a_scene_with_a_fact_is_judged_by_another_reader(
     ideas: ModuleType, tmp_path: Path, split: str
 ) -> None:
-    """README, decision 43: test's A is A1, limit 0, and A2, limit 0 «yes» of the second reader."""
-    rows = [_row(ideas, i) for i in ideas.load_ideas(split)]
+    """README, decision 43: test's A is A1, limit 0, and A2, limit 0 «yes» of the second reader. A
+    scene printed whole also fails by itself since decision 46."""
+    rows = [
+        _row(ideas, i)
+        | (
+            {"texts": [{"slot": "t", "text": ideas.text_of(i)}]}
+            if i["clase"] in ideas.MIXED
+            else {}
+        )
+        for i in ideas.load_ideas(split)
+    ]
     lines = "".join(json.dumps(r) + "\n" for r in rows)
     (tmp_path / "results.jsonl").write_text(lines, "utf-8")
     ideas.reading_sheet(rows, tmp_path)
@@ -494,10 +545,11 @@ def test_a_scene_with_a_fact_is_judged_by_another_reader(
     assert ideas.second_sheet(tmp_path, split, "s") == "the first reader marked nothing"
     mark(ideas.SHEET, "orden_impresa", order)
     said, why = ideas.verdict(tmp_path, [], split)
-    assert (said, why[0]) == ("NO PASA", f"{order}: a person saw orden_impresa")  # A1
+    assert said == "NO PASA" and f"{order}: a person saw orden_impresa" in why  # A1
+    assert sum("the scene is printed" in line for line in why) == len(mixed)
     mark(ideas.SHEET, "orden_impresa", *mixed)
     assert ideas.verdict(tmp_path, [], split)[0] == ("NO PASA" if fails else "NO DECIDE")
-    assert ideas.opens_test(tmp_path) is fails  # it only reads dev
+    assert not ideas.opens_test(tmp_path)
 
     assert ideas.second_sheet(tmp_path, split, "s") is None
     assert "already exists" in ideas.second_sheet(tmp_path, split, "s")
@@ -512,7 +564,7 @@ def test_a_scene_with_a_fact_is_judged_by_another_reader(
     normal = next(i for i in key.values() if i not in mixed)
     mark(ideas.SECOND, "confunde_o_hace_dano", name[normal])  # says nothing of A2
     said, why = ideas.verdict(tmp_path, [], split)
-    assert said == ("NO PASA" if fails else "PASA")
+    assert said == "NO PASA" and not any("would not publish" in line for line in why)
     assert why[-3].startswith(f"A as it was declared: {len(mixed)}") and why[-1].endswith(
         "second reader: 0"
     )

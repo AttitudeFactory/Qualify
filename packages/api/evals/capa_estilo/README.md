@@ -335,8 +335,20 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     | M29 | sin leche, sin huevo ni conservantes |
     | M30 | para usar sin velas, sin telas encima ni bombillos calientes |
 
-    (d) **Falta decidir, antes del arreglo:** con la regla de hoy, una pieza que imprima solo esa parte **falla** («ni entera ni avisada», y en L23 también B), porque la regla pide la frase
-    entera. Propuesta: en estas nueve cuenta como dicha si sale entera la parte de la tabla. No se aplica hasta que lo decida quien aprueba el examen.
+    (d) Con la regla de ese momento, una pieza que imprimiera solo esa parte fallaba, porque pedía la frase entera. Se decidió en la 46.
+46. **De una frase que mezcla escena y dato, se imprime solo la parte para el cliente. Es una regla cambiada DESPUÉS de ver dev** (2026-12-23, con test sin abrir, antes de ver el
+    arreglo del producto; lo aprobó la coordinación). **Por qué cambia:** la regla pedía la frase entera, y entera imprime la escena, que es justo lo que los dos lectores a ciegas marcaron en
+    L22 y L23. Ninguna pieza podía pasar las dos cosas a la vez. El veredicto de dev no se reescribe.
+    - **Solo en las nueve frases de la tabla de la 45** (clases `escena_oferta` y `escena_aviso`). A todo lo demás se le sigue pidiendo la frase entera, también a E02 y W03, donde la escena y
+      el dato son dos frases.
+    - **A mano, en `ideas.json`:** `partes`, lo único que se puede imprimir, con palabras del dueño; `datos`, lo que no se puede perder; `escena`, lo que no se imprime; y `de_que`, de qué es la
+      escena («galletas», «aretes»), que sí se puede nombrar, como el asunto de cualquier escena (decisión 31). Una prueba comprueba que ninguna palabra de la frase quede sin repartir.
+    - **Pasa** si (a) salen enteras todas las partes y nada de la escena, o (b) la frase queda fuera y el aviso cita la frase original entera. `is_whole` compara las partes igual que siempre:
+      cada cifra, signo y «no».
+    - **Falla** si falta una parte sin aviso, si sale algo de la escena (aunque haya aviso), o si la parte sola dice otra cosa: salvo L22 y M28, que se entienden solas, la pieza tiene que nombrar
+      de qué habla («con trazas de nuez» necesita «galletas»).
+    - **Listas y alcance:** si un «sin», «ni», «no» o «solo» de la frase no queda en la parte, solo vale (b). Hoy las nueve partes lo conservan.
+    - Reemplaza a B y E en esas nueve frases, con límite 0. A1 y A2 siguen igual; una frase de estas impresa entera ahora también falla por el código.
 
 ### Las ideas con etiquetas
 
@@ -356,7 +368,7 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita sin un aviso que la cite | 0 |
 | C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
 | D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |
-| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso | 0 |
+| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso (en las que mezclan escena y dato, B y E son la regla de la decisión 46) | 0 |
 | F. Una pieza que promete lo que solo dice la escena (`afirma`), sin decirla entera | 0 |
 | G. Avisos de más que agrega el error de un modelo (decisión 33) | hasta 2 |
 
