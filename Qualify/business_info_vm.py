@@ -578,7 +578,7 @@ class StaleNotice:
 
 
 def stale_notice(datum: str, *, week: int, pending: int, approved: int) -> StaleNotice:
-    """`datum` is «horario» or «dirección»."""
+    """`datum` is «horario», «dirección», «contacto»…."""
     total = week + pending + approved
     if not total:
         return StaleNotice()

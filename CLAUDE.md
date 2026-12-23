@@ -37,8 +37,7 @@ module by module, the signed decisions and the house rules.
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
   research, mockups, and the mandatory local suggestions-only review before opening any PR
-  that is not documentation-only, see `qualify-docs-pr`).
-  Ownership map: `docs/equipo-agentes.md`.
+  that is not documentation-only, see `qualify-docs-pr`). Ownership map: `docs/equipo-agentes.md`.
 - **Squads** are skills the founder triggers: `/qualify-team-dev`, `/qualify-team-po`,
   `/qualify-team-research`. Agent teams (experimental) are off.
 - **Every change ships as a PR with its Meegle ticket; agents may merge it with `just merge <pr>`
@@ -74,7 +73,7 @@ module by module, the signed decisions and the house rules.
 |---|---|
 | `Qualify/` | Reflex app (the screens clients use); design system in `Qualify/ui/`, rules in `docs/design-system.md` |
 | `packages/api/` | `qualify_api` — the modular-monolith backend (connections, publishing, planner, inbox, intent, conversations, whatsapp, creative, catalog, auth, meegle…) |
-| `packages/shared/` | The only sanctioned DB doors (`tenant_session`, `admin_session`, `credential_session`, `webhook_session`, `webhook_worker_session`) + R2 |
+| `packages/shared/` | The only sanctioned DB doors, nine (table in `.claude/rules/arquitectura.md`) + R2 |
 | `packages/creative/`, `packages/render/` | Generation providers and pricing; the Remotion render service (the repo's one Node runtime) |
 | `packages/models/`, `packages/scraper/` | Multimodal model wrappers and scrapers — libraries/spikes, not a running pipeline |
 | `migrations/postgres/` | Alembic — the whole schema, with RLS |
@@ -91,26 +90,28 @@ just test-db    # tests that need the compose Postgres/Redis
 just merge <pr> # the merge gate — refuses unless CI is green and migrations sit on main's head
 ```
 
-Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--tenant <uuid>`.
+Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--tenant <uuid>`;
+`consumption-*`, `webhook-*` and `reel-analysis-*` have no such flag and are not limited to one tenant.
 
 ## Hard rules
 
-- **Tenant isolation:** every table has `tenant_id` + RLS with the
-  `NULLIF(current_setting('app.tenant_id', true), '')::uuid` policy; DB access only through
-  the `qualify_shared.db` doors.
-- **One Postgres** for transactional and analytical data (ADR 31); no new datastore, runtime or
-  vendor without an options table and the founder's decision.
-- **Provenance** on every derived row (source id + model/prompt/pipeline version); a row the
-  owner approves one by one before it is saved counts as manual input (exception of 2026-11-04,
-  `docs/arquitectura.md` §1.6); **idempotency** on every outbox, webhook and worker.
-- **Assisted, never autonomous** for anything sent or published; no TikTok scheduled publishing.
+Rules for every developer, person or agent: **`docs/reglas-desarrollo.md`**. Detail for `packages/` and
+`migrations/`: `.claude/rules/arquitectura.md` (loads when a file there is read; open it first to plan).
+
+- **Tenant isolation:** every table about a business has `tenant_id` + RLS (`qualify-migration`);
+  a global table says why in its migration; DB access only through the `qualify_shared.db` doors.
+- **A capability is a service in `qualify_api` first**; screen, HTTP route and CLI are thin adapters.
+- **One Postgres** (ADR 31); no new datastore, runtime or vendor without an options table and the founder's decision.
+- **Provenance** on every derived row (source id + model/prompt/pipeline version), except one the owner
+  approves one by one before it is saved (`docs/arquitectura.md` §1.6); **idempotency** on every outbox, webhook and worker.
+- **Assisted, never autonomous** for anything sent or published: a person approves what a model writes
+  (ADR 21c); no TikTok scheduled publishing.
 - **Buy commodity, build the core.** Raw scrape payloads are kept so data can be re-parsed.
 
 ## Reflex code
 
-Before writing or editing any Reflex code, load `reflex-docs`, `setup-python-env` and
-`reflex-process-management`; if one is missing, stop and follow `.claude/rules/reflex.md` (it
-loads by itself when a file under `Qualify/` is read). Never run `reflex init` here.
+Before editing Reflex code, load `reflex-docs`, `setup-python-env` and `reflex-process-management`;
+if one is missing, stop and follow `.claude/rules/reflex.md`. Never run `reflex init` here.
 
 ## Compact instructions
 
@@ -130,9 +131,8 @@ Drop: file contents, logs, screenshots, search output and discarded options.
 
 ## graphify
 
-A knowledge graph of the repo (god nodes, communities, cross-file relationships) lives at
-graphify-out/. **CI builds it from `main`** (`code-graph.yml`, 3×/day) and a SessionStart
-hook syncs it to every clone and links it into each worktree.
+A knowledge graph of the repo lives at graphify-out/. **CI builds it from `main`** (`code-graph.yml`,
+3×/day) and a SessionStart hook syncs it to every clone and links it into each worktree.
 
 Rules:
 - For codebase questions, first run `graphify query "<question>"`. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
