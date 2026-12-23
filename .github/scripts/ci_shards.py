@@ -41,6 +41,7 @@ DEFAULT_SECONDS = 0.25
 SECONDS = {
     "packages/api/tests/test_style_lost_sentences.py": 95,
     "packages/api/tests/test_brand_style_rounds.py": 91,
+    "packages/api/tests/test_merge_gate.py": 78,  # local, 2026-12-23, less the time in `rm`
     "packages/api/tests/test_eval_estilo_propuestas.py": 64,
     "packages/api/tests/test_server_deploy_disk.py": 41,
     "packages/api/tests/test_style_only_allowed_texts.py": 36,
