@@ -7426,8 +7426,8 @@ def _result_view() -> rx.Component:
             rx.foreach(CreativeState.gen_notices, lambda warning: callout(warning, "warn")),
         ),
         rx.cond(
-            CreativeState.gen_is_ready & (CreativeState.gen_note != ""),
-            callout(CreativeState.gen_note, "info"),
+            CreativeState.gen_is_ready,
+            rx.foreach(CreativeState.gen_notes, lambda text: callout(text, "info")),
         ),
         rx.cond(
             CreativeState.gen_is_ready,

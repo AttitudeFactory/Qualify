@@ -1362,7 +1362,7 @@ class EventDetailVM:
     #: what the panel's picture was painted from; «Aprobar» carries it (m-25384385)
     images_seen: str = ""
     #: the image was made without the brand's style, or its new version failed (m-25192166)
-    style_note: str = ""
+    style_notes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         title, hint = event_panel_texts(went_out=self.went_out, has_link=self.permalink != "")

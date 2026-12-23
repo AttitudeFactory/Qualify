@@ -228,13 +228,20 @@ def test_crear_names_its_own_button_before_the_ones_of_the_review(monkeypatch) -
         status_label="Por aprobar",
         status_tone="amber",
         warnings=("Sube tu logo y pide otra versión.",),
-        note="Si es para tus clientes, agrégalo con «Cambiar el texto de la imagen».",
+        notes=(
+            "Lleva maní. Agrégala al texto de la publicación con «Editar texto», o acórtala en la "
+            "descripción del producto, en Galería, y pide otra versión.",
+            "Si es para tus clientes, agrégalo con «Cambiar el texto de la imagen».",
+        ),
     )
     assert state.gen_notices == [
         "Sube tu logo. Después abre esta publicación en «Por aprobar» y, en «Pedir otra versión», "
         "toca «Regenerar»."
     ]
-    assert state.gen_note == (
+    assert state.gen_notes == [
+        "Lleva maní. Toca «Revisar y aprobar»: ahí puedes agregarla al texto de la publicación con "
+        "«Editar texto» o, si la acortas en la descripción del producto, en Galería, pedir otra "
+        "versión.",
         "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo con «Cambiar el texto de "
-        "la imagen»."
-    )
+        "la imagen».",
+    ]

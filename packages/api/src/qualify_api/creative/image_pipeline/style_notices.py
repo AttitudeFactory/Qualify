@@ -70,24 +70,28 @@ _NAME_STEPS = {
     "crear otra.",
 }
 WARNING_LEFT_OUT_TEXT = (
-    f"{_WITHOUT}: tu advertencia no cabe completa en ese diseño y no quisimos cortarla. Revísala "
-    "antes de usarla. También puedes crear otra con la advertencia más corta."
+    f"{_WITHOUT}: tu advertencia no cabe completa en ese diseño y no quisimos cortarla. Revisa que "
+    "la publicación la diga antes de usarla. También puedes crear otra con la advertencia más "
+    "corta."
 )
-_WARNING_IN_SCENE = "tu advertencia va en la misma frase que la escena y sola no se entiende"
+_WARNING_IN_SCENE = (
+    "escribiste la advertencia junto con lo que se ve en la foto y no pudimos separarla"
+)
 WARNING_IN_SCENE_TEXT = (
-    f"{_WITHOUT}: {_WARNING_IN_SCENE}. Revísala antes de usarla. También puedes crear otra con la "
-    "advertencia en una frase aparte."
+    f"{_WITHOUT}: {_WARNING_IN_SCENE}. Revisa que la publicación la diga antes de usarla, o crea "
+    "otra con la advertencia en una frase aparte."
 )
 NOTHING_TO_TELL_TEXT = (
-    f"{_WITHOUT}: no encontramos en lo que escribiste nada para contarles a tus clientes. Revísala "
-    "antes de usarla. La próxima vez escribe una idea, un consejo o una novedad para ellos."
+    f"{_WITHOUT}: no encontramos en lo que escribiste nada para contarles a tus clientes. Revisa "
+    "la publicación antes de usarla. La próxima vez escribe una idea, un consejo o una novedad "
+    "para ellos."
 )
 _NAME_AND_WARNING = (
     "el nombre del producto habla de lo mismo que su advertencia y no caben juntos en ese diseño"
 )
 NAME_AND_WARNING_TEXT = (
-    f"{_WITHOUT}: {_NAME_AND_WARNING}. Revísala antes de usarla. En Galería puedes acortar la "
-    "advertencia o cambiar el nombre, y crear otra."
+    f"{_WITHOUT}: {_NAME_AND_WARNING}. Revisa la publicación antes de usarla. En Galería puedes "
+    "acortar la advertencia o cambiar el nombre, y crear otra."
 )
 PHOTO_GONE_TEXT = f"{_WITHOUT}: falta una de las fotos de ese estilo. Puedes usarla así."
 #: The version before had the style and this one does not: the switch is off.
@@ -166,8 +170,10 @@ def style_notice(media: Iterable[Any]) -> tuple[str, str] | None:
 
 
 def _quote(text: str) -> str:
-    """The beginning of what the owner wrote, cut between words."""
-    text = " ".join(text.split()).removesuffix(".")
+    """The beginning of what the owner wrote, cut between words. A line break that nobody can read
+    for them (`style_line_breaks`) is seen: «Hoy no / abrimos mañana»."""
+    lines = (" ".join(line.split()) for line in text.splitlines())
+    text = " / ".join(filter(None, lines)).removesuffix(".")
     if len(text) <= QUOTE_MAX:
         return text
     cut = text[:QUOTE_MAX]  # room for «…»
@@ -180,13 +186,13 @@ def caption_texts(payload: Mapping[str, Any] | None) -> tuple[str, ...]:
     return tuple(str((payload or {}).get(key) or "") for key in ("hook", "caption", "cta"))
 
 
-def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
-    """What neither the piece's images nor its text (`caption`) say of the product's warning and
-    of what the owner typed for it, in one notice; "" when all of it is there. A piece without the
-    brand's style has its own notice, and only that one."""
+def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple[str, ...]:
+    """What neither the piece's images nor its text (`caption`) say: a notice for the product's
+    warning and, after it, one for what the owner typed; none when all of it is there. Each goes in
+    its own box. A piece without the brand's style has its own notice, and only that one."""
     media = list(media)
     if style_notice(media):
-        return ""
+        return ()
     caption = list(caption)
     missing = [
         entry
@@ -197,14 +203,15 @@ def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
     ]
     warnings = [entry for entry in missing if entry.get("product")]
     typed = [entry for entry in missing if not entry.get("product")]
-    return " ".join(filter(None, (_product_warning(warnings), _typed_left_out(typed))))
+    return tuple(filter(None, (_product_warning(warnings), _typed_left_out(typed))))
 
 
 #: What the owner can do about it, and the same where only `review` leads to those buttons.
 _WARNING_STEP = (
-    "Agrégala con «Editar texto», o acórtala en Galería y pide otra versión.",
-    "Toca «{review}»: ahí puedes agregarla con «Editar texto» o, si la acortas en Galería, pedir "
-    "otra versión.",
+    "Agrégala al texto de la publicación con «Editar texto», o acórtala en la descripción del "
+    "producto, en Galería, y pide otra versión.",
+    "Toca «{review}»: ahí puedes agregarla al texto de la publicación con «Editar texto» o, si la "
+    "acortas en la descripción del producto, en Galería, pedir otra versión.",
 )
 #: The same when what could not be read is a description that may have a warning.
 _NOT_READ = (
@@ -212,8 +219,8 @@ _NOT_READ = (
     "tener una advertencia."
 )
 _NOT_READ_STEP = (
-    "Si la tiene, agrégala con «Editar texto».",
-    "Si la tiene, toca «{review}» y agrégala con «Editar texto».",
+    "Si la tiene, agrégala al texto de la publicación con «Editar texto».",
+    "Si la tiene, toca «{review}» y agrégala al texto de la publicación con «Editar texto».",
 )
 
 
@@ -226,7 +233,7 @@ def _product_warning(missing: list[Mapping[str, Any]]) -> str:
         return f"{_NOT_READ} {removed}{_NOT_READ_STEP[0]}"
     return (
         f"La advertencia de tu producto no cabe en esta imagen: «{_quote(missing[0]['text'])}». "
-        f"{removed}{_WARNING_STEP[0]}"
+        f"Tus clientes no la verán ahí. {removed}{_WARNING_STEP[0]}"
     )
 
 
@@ -280,7 +287,8 @@ def before_the_review(notice: str, review: str, another: str, button: str, pendi
     names. `another` and `button`: the card of that screen that asks for another version and its
     button; `pending`: the list where the publication waits."""
     for there, here in (_WARNING_STEP, _NOT_READ_STEP):
-        notice = notice.replace(there, here.format(review=review))
+        if notice.endswith(there):
+            return notice.removesuffix(there) + here.format(review=review)
     if "En este diseño no caben todas las frases que escribiste. Falta" in notice:  # they add them
         notice = notice.replace(
             "Si es para tus clientes, agrégalo", "Si son para tus clientes, agrégalas"
@@ -343,7 +351,7 @@ __all__ = [
     "kept_cause",
     "kept_reason",
     "kept_step",
-    "left_out_notice",
+    "left_out_notices",
     "style_notice",
     "styled",
 ]

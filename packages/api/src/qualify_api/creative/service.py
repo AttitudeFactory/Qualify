@@ -136,7 +136,7 @@ from qualify_api.creative.heartbeat import beating
 from qualify_api.creative.image_pipeline.style_notices import (
     caption_texts,
     kept_step,
-    left_out_notice,
+    left_out_notices,
     style_notice,
     styled,
 )
@@ -482,7 +482,7 @@ class DraftDetail:
     #: shows «Crear la que falta» / «Crear las que faltan» from `gallery_slides -
     #: kept_slides` instead of parsing the failure text. 0 for every other draft.
     gallery_slides: int = 0
-    #: it already went out, by the calendar or «Publicar ahora»; only asked when `note` would
+    #: it already went out, by the calendar or «Publicar ahora»; only asked when `notes` would
     #: say something
     published: bool = False
 
@@ -508,18 +508,18 @@ class DraftDetail:
         return tuple(seen.values())
 
     @property
-    def note(self) -> str:
-        """What the owner typed that its images and its text do not say (m-25192166), "" when
-        nothing or once it is published. It goes after the warnings."""
+    def notes(self) -> tuple[str, ...]:
+        """What its images and its text do not say (m-25192166): the product's warning and then
+        what the owner typed, each in its own box after the warnings. None once it is published."""
         if self.published or self.status == PUBLISHED:
-            return ""
+            return ()
         variants = self.variants or ()
         chosen = next(
             (v for v in variants if v.id == self.selected_variant_id),
             variants[0] if variants else None,
         )
         copy = chosen and (chosen.edited_copy or chosen.copy)
-        return left_out_notice(self.media, caption_texts(copy))
+        return left_out_notices(self.media, caption_texts(copy))
 
 
 @dataclass(frozen=True)
@@ -5564,7 +5564,7 @@ class ContentService:
         self, tenant_id: UUID, details: dict[UUID, DraftDetail]
     ) -> dict[UUID, DraftDetail]:
         """Marks the published ones among those that have something left to say (`note`)."""
-        asked = [draft_id for draft_id, detail in details.items() if detail.note]
+        asked = [draft_id for draft_id, detail in details.items() if detail.notes]
         if not asked or not isinstance(self._repo, PostgresContentRepository):
             return details
         from qualify_api.planner.models import CalendarEvent

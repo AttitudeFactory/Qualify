@@ -146,8 +146,8 @@ class PostSummary:
     # «Aprobar» from a card or the event panel carries ("" = no composed stills).
     images_seen: str = ""
     # m-25192166: said beside its «Aprobar» — made without the brand's style, or the new version
-    # that did not come out ("" = nothing to say).
-    style_note: str = ""
+    # that did not come out, or without the product's warning or what they typed; each in its box.
+    style_notes: tuple[str, ...] = ()
 
     @property
     def output_ports(self) -> tuple[str, ...]:

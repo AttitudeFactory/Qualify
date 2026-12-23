@@ -356,18 +356,18 @@ def _images(session: Session, draft_id: UUID) -> list[creative.ImageAsset]:
     )
 
 
-def _style_note(
+def _style_notes(
     draft: creative.ContentDraft,
     images: list[creative.ImageAsset],
     variant: creative.CopyVariant | None = None,
     published: bool = False,
-) -> str:
+) -> tuple[str, ...]:
     """What the owner must know of the picture before approving it (m-25192166): made without
     the brand's style, the previous one because the new version did not come out, or without
-    something that they typed."""
+    the product's warning or something that they typed. Each in its own box, in this order."""
     from qualify_api.creative.image_pipeline.style_notices import (
         caption_texts,
-        left_out_notice,
+        left_out_notices,
         style_notice,
     )
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
@@ -377,13 +377,12 @@ def _style_note(
     said = (
         notice[1] if notice else "",
         kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else "",
-        ""
-        if published or draft.status == draft_fsm.PUBLISHED
-        else left_out_notice(
-            images, caption_texts(variant and (variant.edited_copy or variant.copy))
-        ),
     )
-    return " ".join(text for text in said if text)
+    left = ()
+    if not (published or draft.status == draft_fsm.PUBLISHED):
+        copy = variant and (variant.edited_copy or variant.copy)
+        left = left_out_notices(images, caption_texts(copy))
+    return (*filter(None, said), *left)
 
 
 class DraftPostReader:
@@ -633,5 +632,5 @@ class DraftPostReader:
             purge_deadline=kept.deadline.isoformat() if kept and kept.deadline else None,
             purge_days_left=kept.days_left(self._clock()) if kept is not None else None,
             images_seen=seen,
-            style_note=_style_note(draft, images, variant, published=times_published > 0),
+            style_notes=_style_notes(draft, images, variant, published=times_published > 0),
         )

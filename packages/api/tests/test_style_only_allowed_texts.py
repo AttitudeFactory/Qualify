@@ -16,7 +16,7 @@ from qualify_creative.enums import ContentFormat
 
 from qualify_api.creative.image_pipeline import style_layer, style_run
 from qualify_api.creative.image_pipeline.layer import CatalogProduct
-from qualify_api.creative.image_pipeline.style_notices import left_out_notice
+from qualify_api.creative.image_pipeline.style_notices import left_out_notices
 
 from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
     Context,
@@ -256,7 +256,7 @@ def test_the_warnings_of_every_product_that_it_may_be_count(monkeypatch) -> None
     left = write.params["layer_left_out"]
     assert [entry["text"] for entry in left] == list(others)
     assert all(entry["product"] and entry["removed"] for entry in left)
-    assert "«Contiene alcohol, como dice" in left_out_notice([write])
+    assert "«Contiene alcohol, como dice" in left_out_notices([write])[0]
 
 
 def test_the_warning_of_one_of_them_goes_on_the_piece_when_it_fits(monkeypatch) -> None:
@@ -290,10 +290,10 @@ def test_a_description_that_cannot_be_read_may_warn(monkeypatch, descriptions: A
     assert write.params["layer_left_out"] == [
         {"text": "", "fits": False, "product": True, "removed": True}
     ]
-    assert left_out_notice([write], ["Hola"]) == (
+    assert left_out_notices([write], ["Hola"]) == (
         "Varios productos tienen este nombre y no pudimos leer la descripción de todos: alguno "
-        "puede tener una advertencia. Por eso quitamos otras frases. Si la tiene, agrégala con "
-        "«Editar texto»."
+        "puede tener una advertencia. Por eso quitamos otras frases. Si la tiene, agrégala al "
+        "texto de la publicación con «Editar texto».",
     )
 
 
