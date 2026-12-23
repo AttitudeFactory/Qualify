@@ -37,12 +37,14 @@ from qualify_creative.ad_destination import validate_ad_destination_url
 from . import brand_documents
 from . import brand_rubro_vm as rubro_vm
 from .ad_enhancements_ui import ad_enhancement_permissions
+from .auth_state import AuthState
 from .brand_avatar_panel import brand_avatar_card
 from .brand_logo_card import LogoCardState, editor_logo_card
 from .brand_style_choice_state import StyleChoiceState
 from .brand_style_choice_ui import style_choice_card
 from .brand_style_choice_vm import STARTED_BY_LOGO
 from .brand_style_ui import brand_style_section
+from .business_info_page import business_info_card
 from .catalog_vm import (
     IDEAS_RETURN_LABEL,
     REFERENTES_SECTION,
@@ -139,6 +141,7 @@ SECTIONS: tuple[tuple[str, str, str, str], ...] = (
 )
 SECTION_KEYS = frozenset(key for key, *_ in SECTIONS)
 _AFTER_COLOURS = [key for key, *_ in SECTIONS].index("paleta") + 1
+_AFTER_RUBRO = [key for key, *_ in SECTIONS].index(rubro_vm.RUBRO_SECTION) + 1
 #: m-24820842: `/brand/kit?seccion=<key>&volver=<ruta>` — another screen sends the owner
 #: to one section and offers the way back (Crear pieza's reel replica → «Cómo hablas»).
 SECTION_PARAM = "seccion"
@@ -1761,7 +1764,10 @@ def _summary_view() -> rx.Component:
             | (BrandWizardState.logo_versions.length() > 0),
         ),
         brand_avatar_card(),
-        *(_section(*spec) for spec in SECTIONS[:_AFTER_COLOURS]),
+        # m-25017300: «Datos de tu negocio», after «Tu rubro y tus etiquetas»
+        *(_section(*spec) for spec in SECTIONS[:_AFTER_RUBRO]),
+        rx.cond(AuthState.is_authenticated & ~AuthState.is_guest, business_info_card()),
+        *(_section(*spec) for spec in SECTIONS[_AFTER_RUBRO:_AFTER_COLOURS]),
         # m-25042545: after «Colores»; not a section of `SECTIONS` (no «Cambiar» to save)
         brand_style_section(_section_icon("sparkles")),
         *(_section(*spec) for spec in SECTIONS[_AFTER_COLOURS:]),
