@@ -495,3 +495,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:59 · Navegador de los avisos: PASA** en `72b4859f` (casos 1, 2, 6 y 7 y estilo apagado, 320 y 375 px; hoja `eval-out/avisos-3/hoja.png` del worktree de `a9244efe25626b40e`, que ya apagó sus programas). Falta la corrección de los dos puntos (`a854e8631fe6e6fbb`), su revisión y CI; el navegador de esa parte se hará con la rama `piezas-sin-estilo`.
 
 **13:01 ·** UX diseña la pantalla de las cinco publicaciones de datos (`a4d5c2063adf8dc24` → `eval-out/specs/m-25042561-pantalla-ux.md`). Despertador de respaldo 13:30.
+
+**13:03 · Piezas sin estilo: código NO** en `8dc31596`: podía imprimir «Descuento del 20 % en tortas» sin «Pagando en efectivo». Decidido: el programa pone la frase del dueño solo si todo lo demás para clientes también sale. Corrige `a854e8631fe6e6fbb`, después de los dos puntos del 1076; vuelve a `a21cb2ccb993c4e21`.
