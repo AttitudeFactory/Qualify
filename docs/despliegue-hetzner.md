@@ -665,14 +665,15 @@ dc exec api python -m qualify_api.whatsapp.menus.report --tenant <uuid>  # repet
 
 Un bloque por número:
 
+- **Número conectado:** «no» si WhatsApp no puede enviar (hay que volver a conectarlo).
 - **Menú publicado:** nombre, versión y si está en pausa.
-- **Cómo pide un cliente:** «pedido por menú» (llega a un resumen del pedido), «formulario» (llega al paso del formulario), los dos o «no puede pedir». Se calcula desde todas las entradas del menú (inicio, preguntas sugeridas, comandos y palabras clave).
-- **Opciones sin salida:** pasos de texto en los que termina la conversación. **Pasos a los que nadie llega:** pasos que ningún camino alcanza.
+- **Cómo pide un cliente:** «pedido por menú» (llega a la lista de productos y al resumen del pedido, y hay productos a la venta), «formulario» (llega al paso del formulario y hay uno que se puede enviar), los dos o «no puede pedir», con el motivo («no hay productos a la venta», «formulario (no disponible)»). Se calcula desde todas las entradas del menú (inicio, preguntas sugeridas, comandos y palabras clave).
+- **Respuestas que terminan la conversación:** es solo información; el siguiente mensaje del cliente vuelve a abrir el menú. **Pasos a los que nadie llega:** pasos que ningún camino alcanza (el paso `persona` no cuenta: se llega escribiendo que quieres hablar con alguien).
 - **Formulario de pedido publicado:** si el número tiene uno que se pueda enviar, fijo o en vivo.
 - **Formas de pago activas** y cuántas tienen QR. **Paso de pago después del pedido:** «sí» solo con formas de pago activas y un pedido por menú que esté respondiendo.
 - La última línea dice qué falta.
 
-No imprime textos de los mensajes, datos de pago ni teléfonos. Termina con 0 si leyó todo, 1 si algún negocio o menú no se pudo leer (los demás salen igual) y 4 si un negocio pedido no tiene número de WhatsApp.
+No imprime textos de los mensajes, datos de pago ni teléfonos. Termina con 0 si leyó todo, 1 si algún negocio o menú no se pudo leer (los demás salen igual), 2 si `--tenant` no es un UUID y 4 si un negocio pedido (o, sin `--tenant`, ninguno) tiene número de WhatsApp.
 
 ## 8. Respaldos de Postgres
 

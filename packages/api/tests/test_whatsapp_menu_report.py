@@ -64,7 +64,7 @@ def test_order_by_menu_with_a_qr_missing() -> None:
     out = _report(FOOD, methods=((True, False), (False, False), (False, True)))
     assert "«Principal», versión 3" in out
     assert "Cómo pide un cliente: pedido por menú\n" in out
-    assert "Opciones sin salida: Pedido cancelado" in out
+    assert "Respuestas que terminan la conversación: Pedido cancelado" in out
     assert (
         "Formas de pago activas: 3 (con QR: 1, sin QR: 2; al recibir y sin QR a propósito: 1)"
         in out
@@ -96,7 +96,7 @@ def test_both_ways_and_nothing_missing() -> None:
 def test_no_way_to_order_dead_ends_and_unreachable_steps() -> None:
     out = _report(REALTOR)
     assert "Cómo pide un cliente: no puede pedir" in out
-    assert "Opciones sin salida: Ubicación" in out
+    assert "Respuestas que terminan la conversación: Ubicación" in out
     assert "Pasos a los que nadie llega: Promo vieja" in out
     assert "agregar en el menú una forma de pedir" in out
     assert "agregar una forma de pago" in out
@@ -129,3 +129,43 @@ def test_an_unreadable_definition_is_reported_without_quoting_it() -> None:
     assert report.unreadable
     assert "No se pudo leer" in out and "revisar el menú publicado" in out
     assert "SECRETO" not in out
+
+
+def test_a_disconnected_number_is_never_complete() -> None:
+    out = _report(TRAVEL, form="fijo", methods=((True, False),), connected=False)
+    assert "Número conectado: no" in out
+    assert out.endswith("Falta volver a conectar el número.")
+
+
+def test_answers_that_end_the_conversation_are_not_missing() -> None:
+    out = _report(FOOD, form="fijo", methods=((True, False),))
+    assert "Respuestas que terminan la conversación: Pedido cancelado" in out
+    assert out.endswith("Falta poner el formulario de pedido en el menú.")
+
+
+def test_order_by_menu_needs_products_on_sale() -> None:
+    out = _report(FOOD, methods=((True, False),), products_on_sale=False)
+    assert "Cómo pide un cliente: no puede pedir: no hay productos a la venta" in out
+    assert "Paso de pago después del pedido: no" in out
+    assert "poner productos a la venta" in out
+
+
+def test_order_by_menu_needs_a_products_step() -> None:
+    nodes = {"start": _buttons("total"), "total": _SUMMARY, "person": _PERSON}
+    nodes["bye"] = _text("Adiós")
+    nodes["total"] = {**_SUMMARY, "add_more_next": "start"}
+    out = _report(_definition(nodes), methods=((True, False),))
+    assert "Cómo pide un cliente: no puede pedir\n" in out
+    assert "Paso de pago después del pedido: no" in out
+
+
+def test_a_form_step_without_a_sendable_form_is_not_a_way() -> None:
+    out = _report(TRAVEL)
+    assert "Cómo pide un cliente: no puede pedir: formulario (no disponible)" in out
+    assert "publicar el formulario de pedido" in out
+
+
+def test_the_persona_handoff_is_reached_by_typing() -> None:
+    nodes = {**REALTOR["nodes"], "persona": {**_PERSON, "title": "Hablar con alguien"}}
+    out = _report(_definition(nodes))
+    assert "Pasos a los que nadie llega: Promo vieja\n" in out

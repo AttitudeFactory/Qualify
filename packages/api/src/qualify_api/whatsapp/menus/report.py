@@ -9,8 +9,8 @@ business). Never prints message texts, payment data or phone numbers: business, 
 and step names only.
 
 How a customer can order is read from the steps reachable from any entry point, never from
-step names. Exit 0 done, 1 some business or menu could not be read, 4 usage / a business
-without a WhatsApp number.
+step names. Exit 0 done, 1 some business or menu could not be read, 2 malformed arguments
+(argparse), 4 no WhatsApp number (a requested business, or none at all).
 """
 
 from __future__ import annotations
@@ -26,9 +26,20 @@ from pydantic import ValidationError
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 
+from qualify_api.catalog.models import BrandProduct
+from qualify_api.connections.fsm import ConnectionStatus
+from qualify_api.connections.models import SocialConnection
 from qualify_api.tenancy.models import Tenant
+from qualify_api.whatsapp.catalog import to_catalog_items
 from qualify_api.whatsapp.flows import find_order_flow
-from qualify_api.whatsapp.menus.schema import FlowNode, MenuDefinition, OrderSummaryNode, TextNode
+from qualify_api.whatsapp.menus.schema import (
+    FlowNode,
+    HandoffNode,
+    MenuDefinition,
+    OrderSummaryNode,
+    ProductsNode,
+    TextNode,
+)
 from qualify_api.whatsapp.menus.starter import reachable_nodes
 from qualify_api.whatsapp.models import (
     BrandPaymentMethod,
@@ -54,6 +65,8 @@ class NumberFacts:
     paused: bool = False
     form: str | None = None  # the sendable order form: "en vivo" / "fijo"
     has_business: bool = True
+    connected: bool = True  # the sender only claims rows of an `active` connection
+    products_on_sale: bool = True  # what the menu's products step would list
     #: Active payment methods as `(has_qr, pay_on_delivery)`.
     methods: tuple[tuple[bool, bool], ...] = ()
 
@@ -81,6 +94,9 @@ def build_report(definition: object, facts: NumberFacts) -> NumberReport:
     lines: list[str] = []
     missing: list[str] = []
     ways: list[str] = []
+    lines.append(f"Número conectado: {'sí' if facts.connected else 'no (no puede enviar)'}")
+    if not facts.connected:
+        missing.append("volver a conectar el número")
     if facts.menu_name is None:
         lines.append("Menú publicado: no")
         missing.append("publicar un menú")
@@ -100,21 +116,43 @@ def build_report(definition: object, facts: NumberFacts) -> NumberReport:
     if menu is not None:
         reachable = reachable_nodes(menu)
         kinds = {type(menu.nodes[i]) for i in reachable}
+        # The menu takes an order only with a products list and its summary.
+        by_menu = {ProductsNode, OrderSummaryNode} <= kinds
+        by_form = FlowNode in kinds
         ways = [
-            way for way, kind in ((BY_MENU, OrderSummaryNode), (BY_FORM, FlowNode)) if kind in kinds
+            way
+            for way, works in (
+                (BY_MENU, by_menu and facts.products_on_sale),
+                (BY_FORM, by_form and facts.form is not None),
+            )
+            if works
         ]
-        dead_ends = [
+        notes = []
+        if by_menu and not facts.products_on_sale:
+            notes.append("no hay productos a la venta")
+            missing.append("poner productos a la venta")
+        if by_form and facts.form is None:
+            notes.append(f"{BY_FORM} (no disponible)")
+        how = " y ".join(ways) or "no puede pedir"
+        if notes:
+            how += ("; " if ways else ": ") + "; ".join(notes)
+        ends = [
             menu.nodes[i].title or i
             for i in reachable
             if isinstance(menu.nodes[i], TextNode) and menu.nodes[i].next is None
         ]
-        lost = [node.title or i for i, node in menu.nodes.items() if i not in reachable]
-        lines.append(f"Cómo pide un cliente: {' y '.join(ways) or 'no puede pedir'}")
-        lines.append(f"Opciones sin salida: {', '.join(dead_ends) or 'ninguna'}")
+        # A typed request for a person reaches the `persona` handoff (engine `_person_handoff`).
+        lost = [
+            node.title or i
+            for i, node in menu.nodes.items()
+            if i not in reachable and not (i == "persona" and isinstance(node, HandoffNode))
+        ]
+        lines.append(f"Cómo pide un cliente: {how}")
+        lines.append(f"Respuestas que terminan la conversación: {', '.join(ends) or 'ninguna'}")
         lines.append(f"Pasos a los que nadie llega: {', '.join(lost) or 'ninguno'}")
-        if not ways:
+        if not by_menu and not by_form:
             missing.append("agregar en el menú una forma de pedir")
-        elif BY_FORM not in ways:
+        elif not by_form:
             missing.append("poner el formulario de pedido en el menú")
 
     active = len(facts.methods)
@@ -141,9 +179,6 @@ def build_report(definition: object, facts: NumberFacts) -> NumberReport:
         runs = bool(active) and BY_MENU in ways and not facts.paused
         lines.append(f"Paso de pago después del pedido: {'sí' if runs else 'no'}")
     if menu is not None:
-        if dead_ends:
-            what = "la opción" if len(dead_ends) == 1 else "las opciones"
-            missing.append(f"dar salida a {what} sin salida")
         if lost:
             missing.append("conectar o quitar los pasos a los que nadie llega")
     lines.append(f"Falta {_join(missing)}." if missing else "No falta nada.")
@@ -161,7 +196,10 @@ def read_tenant(tenant_id: UUID) -> tuple[str, list[tuple[str, UUID, object, Num
                 WhatsAppPhoneNumber.id,
                 WhatsAppPhoneNumber.brand_id,
                 WhatsAppPhoneNumber.verified_name,
-            ).order_by(WhatsAppPhoneNumber.created_at, WhatsAppPhoneNumber.id)
+                SocialConnection.status,
+            )
+            .join(SocialConnection, SocialConnection.id == WhatsAppPhoneNumber.connection_id)
+            .order_by(WhatsAppPhoneNumber.created_at, WhatsAppPhoneNumber.id)
         ).all()
         numbers = []
         for phone in phones:
@@ -192,12 +230,29 @@ def read_tenant(tenant_id: UUID) -> tuple[str, list[tuple[str, UUID, object, Num
                 if phone.brand_id
                 else []
             )
+            products = (
+                session.execute(
+                    select(
+                        BrandProduct.id,
+                        BrandProduct.name,
+                        BrandProduct.price_amount,
+                        BrandProduct.price_currency,
+                        BrandProduct.category,
+                        BrandProduct.is_active,
+                        BrandProduct.position,
+                    ).where(BrandProduct.brand_id == phone.brand_id)
+                ).all()
+                if phone.brand_id
+                else []
+            )
             facts = NumberFacts(
                 menu_name=menu.name if menu else None,
                 version=menu.version if menu else 0,
                 paused=bool(menu and menu.is_paused),
                 form=None if form is None else ("en vivo" if form.live else "fijo"),
                 has_business=phone.brand_id is not None,
+                connected=phone.status == ConnectionStatus.ACTIVE,
+                products_on_sale=bool(to_catalog_items(products)),
                 methods=tuple((bool(qr), bool(cash)) for qr, cash in methods),
             )
             definition = menu.definition if menu else None
@@ -210,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--tenant", action="append", type=UUID, help="tenant id (repeatable); default: all"
     )
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # names carry emoji; cp1252 consoles choke
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
     tenants = list(dict.fromkeys(args.tenant or []))
