@@ -70,7 +70,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if isinstance(result, TemplatePiece):
         print(f"{'made' if result.created else 'already there'}: {result.draft_id}")
         return 0
-    print(f"not made ({result.code}): {result.text}")
+    # a text that quotes a saved name is for the owner's screen, not for this output
+    print(f"not made ({result.code})" + ("" if result.name else f": {result.text}"))
     return 1
 
 

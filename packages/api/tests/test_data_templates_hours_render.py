@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from datetime import time
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -55,6 +56,25 @@ WEEKS = {
         for start in (6, 11, 17)
     ],
 }
+
+
+def _method(name: str, currency: str = "", later: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(name=name, currency=currency, pay_on_delivery=later)
+
+
+#: «Formas de pago»: one, a usual set, and the most that can be offered (10, 20 letters each).
+PAYMENTS = {
+    "one": [_method("Nequi", "COP")],
+    "some": [
+        _method("Nequi", "COP"),
+        _method("Daviplata", "COP"),
+        _method("Zelle", "USD"),
+        _method("Efectivo", later=True),
+    ],
+    "ten": [_method(f"Transferencia banco{n}", ("COP", "USD", "VES")[n % 3]) for n in range(10)],
+    "ten_alike": [_method(f"Transferencia banco{n}", "COP") for n in range(10)],
+    "on_delivery": [_method("Efectivo al recibir", later=True), _method("Efectivo", later=True)],
+}
 MARK = (
     b'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="360">'
     b'<rect width="120" height="360" fill="#e7b96a"/></svg>'
@@ -75,19 +95,22 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
     look["typography"]["display"]["uppercase"] = upper
     library = None if style == "ported" else int(style[-1])
     client = RemotionRenderClient(url, timeout_seconds=300)
-    rows = templates.hours_rows(WEEKS[week])
+    if week in PAYMENTS:
+        template, rows = Template.PAYMENTS, templates.payment_rows(PAYMENTS[week])
+    else:
+        template, rows = Template.HOURS, templates.hours_rows(WEEKS[week])
     ref = ASSET_PREFIX + hashlib.sha256(MARK).hexdigest()
 
     def attempt(fit: templates.Fit, tied: bool) -> tuple[Any, str | None, bool]:
-        document = templates.styled_document(look, Template.HOURS, fmt, fit, rows)
-        content = templates.hours_content(rows, ref, fit.name, tied=tied)
+        document = templates.styled_document(look, template, fmt, fit, rows)
+        content = templates.rows_content(template, rows, ref, fit.name, tied=tied)
 
         def draw(drawn: dict[str, Any]) -> ComposedBrandStill:
             request = BrandStillRequest(
                 tenant_id=str(uuid4()),
                 draft_id=str(uuid4()),
                 style_version_id=str(uuid4()),
-                recipe=Template.HOURS.value,
+                recipe=template.value,
                 document=drawn,
                 content=content,
             )
@@ -100,23 +123,25 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
         if evened:
             document, still = evened, draw(evened)
         problem = templates.layout_problem(
-            still.piece_report, fmt, document["recipes"][Template.HOURS.value]
+            still.piece_report, fmt, document["recipes"][template.value]
         )
         return (still, document, draw), problem, templates.name_wraps(still.piece_report)
 
-    _, (still, document, draw), problem = templates.fit_hours("Negocio de ejemplo", attempt, rows)
+    _, (still, document, draw), problem = templates.fit_rows("Negocio de ejemplo", attempt, rows)
     if problem:
         return problem
     moved = templates.centred(document, still.piece_report, fmt)
+    for_air = templates.spread(document) if template is Template.PAYMENTS else None
+    moved = moved or for_air
     if moved:
         again = draw(moved)
-        recipe = moved["recipes"][Template.HOURS.value]
+        recipe = moved["recipes"][template.value]
         if not templates.layout_problem(again.piece_report, fmt, recipe) and templates.keeps_sizes(
             still.piece_report, again.piece_report
         ):
             still = again
     return "; ".join(
-        check_render([still.piece_report], {Template.HOURS.value: False}, library_version=library)
+        check_render([still.piece_report], {template.value: False}, library_version=library)
     )
 
 
@@ -137,3 +162,11 @@ def test_a_saved_week_is_never_refused(
 @pytest.mark.parametrize("style", STYLES)
 def test_a_week_past_midnight_is_drawn(style: str, fmt: str) -> None:
     assert _draw(style, "nights", fmt, "Archivo", False) == ""
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+@pytest.mark.parametrize("methods", PAYMENTS)
+@pytest.mark.parametrize("face", ["Archivo", "Unbounded", "Pacifico", "Caveat"])
+@pytest.mark.parametrize("style", STYLES)
+def test_the_ways_of_paying_are_drawn(style: str, face: str, methods: str, fmt: str) -> None:
+    assert _draw(style, methods, fmt, face, False) == ""

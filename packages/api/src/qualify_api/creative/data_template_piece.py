@@ -18,7 +18,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
@@ -66,6 +66,7 @@ from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_doc
 from qualify_api.creative.layer_store import add_template_layer
 from qualify_api.creative.media import LayerWrite
 from qualify_api.tenancy.locale import read_business_locale
+from qualify_api.whatsapp.payments import active_payment_methods
 
 logger = logging.getLogger(__name__)
 
@@ -93,8 +94,10 @@ class _Data:
     template: Template
     blocks: list[dict[str, str]]  # `info_blocks`: what the old-data notice compares
     hashed: Mapping[str, str]
+    #: the rows it was read from (`params.data_template.sources`)
+    sources: Mapping[str, Any]
     address: str = ""
-    rows: tuple[templates.HoursRow, ...] = ()
+    rows: tuple[templates.Row, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -144,8 +147,8 @@ def make_template(
     if style is None:  # offered only with the brand's style: nothing is drawn nor stored
         return Unavailable("no_style")
     data = _data(tenant_id, brand_id, template)
-    if data is None:
-        return Unavailable("no_address" if template is Template.LOCATION else "no_hours")
+    if isinstance(data, Unavailable):
+        return data
     # from the click alone: a repeated or crashed call draws into the same place
     draft_id = uuid5(_NAMESPACE, f"draft|{key}")
     kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
@@ -153,8 +156,14 @@ def make_template(
         drawn = _draw_styled(tenant_id, brand_id, draft_id, data, fmt, style, kit, gate, render)
     except _Refused as refusal:
         code = refusal.code
-        if template is Template.HOURS:  # those words are the address's
+        # those words are the address's
+        if template is Template.HOURS:
             code = {"too_long": "hours_too_long", "missing_characters": "not_drawn"}.get(code, code)
+        if template is Template.PAYMENTS:
+            code = {
+                "too_long": "payments_too_long",
+                "missing_characters": "payments_symbol",
+            }.get(code, code)
         return Unavailable(code)
 
     # the render's job id is a digest of everything drawn: one drawing, one key
@@ -170,7 +179,7 @@ def make_template(
             "template": template.value,
             "recipes_version": templates.RECIPES_VERSION,
             "data_sha256": templates.data_sha256(template, data.hashed),
-            "sources": {"brand_business_info": str(brand_id)},
+            "sources": dict(data.sources),
         },
     }
     return _write_piece(
@@ -187,28 +196,58 @@ def make_template(
     )
 
 
-def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | None:
-    """Only what the business saved: no number's address, nothing guessed. `None`: not set."""
+def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavailable:
+    """Only what the business saved: no number's address, nothing guessed."""
+    if template is Template.PAYMENTS:
+        return _payments(tenant_id, brand_id)
     info = BusinessInfoService(PostgresBusinessInfoRepository()).get(
         tenant_id=tenant_id, brand_id=brand_id
     )
+    sources = {"brand_business_info": str(brand_id)}
     if template is Template.LOCATION:
         if not templates.readable(_plain(info.address or "")):
-            return None
+            return Unavailable("no_address")
         return _Data(
             template,
             templates.info_blocks(info.address),
             {"address": info.address},
+            sources,
             address=info.address,
         )
     if not info.shifts:
-        return None
+        return Unavailable("no_hours")
     locale = read_business_locale(tenant_id)
     uy = locale is not None and locale.country == "UY"  # the clock the app shows them on
     text_ = piece_hours_text(info.shifts, twenty_four_hour=uy) or ""
     rows = templates.hours_rows(info.shifts, twenty_four_hour=uy)
     hashed = {"hours": text_, "rows": repr(rows)}
-    return _Data(template, templates.hours_blocks(text_), hashed, rows=rows)
+    return _Data(template, templates.hours_blocks(text_), hashed, sources, rows=rows)
+
+
+def _home_currency(tenant_id: UUID) -> str:
+    locale = read_business_locale(tenant_id)
+    return locale.currency if locale else ""
+
+
+def _payments(tenant_id: UUID, brand_id: UUID) -> _Data | Unavailable:
+    """Every method the business offers to its customers (`active`), none left out. A name
+    that may hold an account or a key refuses the piece; it is never logged."""
+    methods = active_payment_methods(tenant_id, brand_id)
+    if not methods:
+        return Unavailable("no_payments")
+    printed = [replace(method, name=_plain(method.name)) for method in methods]
+    for method, shown in zip(methods, printed, strict=True):
+        if not templates.printable_name(shown.name):
+            return Unavailable("payment_name", name=method.name)
+    rows = templates.payment_rows(printed, _home_currency(tenant_id))
+    value = templates.payments_value(rows) or ""
+    return _Data(
+        Template.PAYMENTS,
+        templates.payment_blocks(value),
+        {"payments": value},
+        {"brand_payment_methods": [str(method.id) for method in methods]},
+        rows=rows,
+    )
 
 
 def _read(gate: ObjectGate, tenant_id: UUID, key: str) -> bytes:
@@ -318,8 +357,8 @@ def _draw_styled(
         fit: templates.Fit, tied: bool = True
     ) -> tuple[tuple[ComposedBrandStill, dict[str, Any], dict[str, Any]], str | None, bool]:
         look = templates.styled_document(brand_look, template, fmt, fit, data.rows)
-        if template is Template.HOURS:
-            content = templates.hours_content(data.rows, logo_ref, fit.name, tied=tied)
+        if data.rows:
+            content = templates.rows_content(template, data.rows, logo_ref, fit.name, tied=tied)
         else:
             content = templates.location_content(
                 address, logo_ref, fit.name, glued=fit.glued, tied=fit.tied
@@ -341,8 +380,8 @@ def _draw_styled(
 
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
-    if template is Template.HOURS:
-        fit, (still, content, look), problem = templates.fit_hours(name, attempt, data.rows)
+    if data.rows:
+        fit, (still, content, look), problem = templates.fit_rows(name, attempt, data.rows)
     else:
         fit, (still, content, look), problem = templates.fit_drawing(
             name, attempt, lambda fit: templates.ties(address, fit)
@@ -350,19 +389,24 @@ def _draw_styled(
     if problem:
         logger.warning("template drawing refused: %s", problem)
         raise _Refused(problem)
-    if template is Template.HOURS:
-        moved = templates.centred(look, still.piece_report, fmt)
-        if moved:  # one more drawing, kept only if nothing is wrong with it
-            recipe = moved["recipes"][template.value]
+    if data.rows:
+        # one more drawing each, kept only if nothing is wrong with it nor got smaller
+        for adjust in (
+            lambda: templates.centred(look, still.piece_report, fmt),
+            lambda: templates.spread(look) if template is Template.PAYMENTS else None,
+        ):
+            changed = adjust()
+            if not changed:
+                continue
+            recipe = changed["recipes"][template.value]
             try:
-                again = draw(moved, content)
+                again = draw(changed, content)
             except _Refused:  # the drawing in hand is good: it is the piece
-                pass
-            else:
-                if not templates.layout_problem(
-                    again.piece_report, fmt, recipe
-                ) and templates.keeps_sizes(still.piece_report, again.piece_report):
-                    still = again
+                continue
+            if not templates.layout_problem(
+                again.piece_report, fmt, recipe
+            ) and templates.keeps_sizes(still.piece_report, again.piece_report):
+                look, still = changed, again
     reasons = check_render(
         [still.piece_report], {template.value: False}, library_version=style.library_version
     )

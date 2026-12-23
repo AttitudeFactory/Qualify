@@ -28,6 +28,7 @@ from qualify_api.creative.data_template_piece import TemplatePiece, make_templat
 from qualify_api.creative.data_templates import REFUSALS, Template, Unavailable
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.service import TemplatePieceLocked
+from qualify_api.whatsapp.models import BrandPaymentMethod
 
 from .test_creative_media_byteplus import MemoryStore
 from .test_piece_style_db import _layers, _use, _version
@@ -409,3 +410,58 @@ def test_one_piece_is_never_drawn_more_than_the_limit(world, drawn, monkeypatch)
     monkeypatch.setattr(templates, "MAX_DRAWINGS", 3)
     assert _make(w, store, template=Template.HOURS) == Unavailable("hours_too_long")
     assert len(drawn) <= 3 and not store.objects
+
+
+def _pays(w: Business, name: str, *, active: bool = True, position: int = 0) -> UUID:
+    with tenant_session(w.tenant) as session:
+        row = BrandPaymentMethod(
+            tenant_id=w.tenant,
+            brand_id=w.brand,
+            name=name,
+            name_key=name.casefold(),
+            currency="COP",
+            instructions="Cuenta 123456789",
+            active=active,
+            position=position,
+        )
+        session.add(row)
+        session.flush()
+        return row.id
+
+
+def test_the_ways_of_paying_print_names_only_and_a_removed_one_is_noticed(
+    world,  # noqa: F811
+    drawn,
+) -> None:
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    assert _make(w, store, template=Template.PAYMENTS) == Unavailable("no_payments")
+    nequi = _pays(w, "Nequi")
+    for n in range(5):
+        _pays(w, f"Banco {n}", position=n + 1)
+    _pays(w, "Guardada", active=False, position=9)
+    made = _make(w, store, template=Template.PAYMENTS)
+    assert isinstance(made, TemplatePiece) and made.created
+    [request] = drawn
+    printed = str(request.content["payments"])
+    assert "Banco 4" in printed and "Guardada" not in printed and "123456789" not in printed
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    with tenant_session(w.tenant) as session:
+        session.delete(session.get(BrandPaymentMethod, nequi))
+    assert stale_pieces(w.tenant, w.brand) == StalePieces(payment=StaleCounts(pending=1))
+
+
+def test_a_name_with_an_account_refuses_the_piece_and_another_s_are_never_read(
+    world,  # noqa: F811
+    drawn,
+    caplog,
+) -> None:
+    a, b, store = world["a"], world["b"], MemoryObjectStore()
+    _styled(a)
+    _styled(b)
+    _pays(a, "Nequi 3001234567")
+    refused = _make(a, store, template=Template.PAYMENTS)
+    assert refused == Unavailable("payment_name", name="Nequi 3001234567")
+    assert "3001234567" not in caplog.text
+    assert _make(b, store, template=Template.PAYMENTS) == Unavailable("no_payments")
+    assert not drawn and not store.objects and _count(a, "content_drafts") == 0

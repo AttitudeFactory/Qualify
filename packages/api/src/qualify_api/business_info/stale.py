@@ -1,5 +1,5 @@
-"""The unpublished pieces whose picture still shows the old hours, address (m-25017300) or
-website (m-25396352).
+"""The unpublished pieces whose picture still shows the old hours, address (m-25017300),
+website (m-25396352) or ways of paying (m-25042561).
 
 Read only: nothing is changed, unscheduled or published. A piece counts when the current
 layer of any of its files prints hours, an address or a website (an info block, or for the
@@ -45,6 +45,7 @@ class StalePieces:
     hours: StaleCounts = StaleCounts()
     location: StaleCounts = StaleCounts()
     website: StaleCounts = StaleCounts()  # «página web»
+    payment: StaleCounts = StaleCounts()  # «formas de pago»
 
 
 def outdated_kinds(
@@ -53,10 +54,11 @@ def outdated_kinds(
     hours: str | None,
     location: str | None,
     website: str | None = None,
+    payment: str | None = None,
 ) -> set[str]:
-    """Which of «hours» / «location» / «website» these layer specs print with a
-    value other than today's."""
-    today = {"hours": hours, "location": location, "website": website}
+    """Which of «hours» / «location» / «website» / «payment» these layer specs print with a
+    value other than today's (a method removed since leaves another value, or none)."""
+    today = {"hours": hours, "location": location, "website": website, "payment": payment}
     found: set[str] = set()
     for spec in specs:
         for block in spec.get("info_blocks") or ():
@@ -67,8 +69,8 @@ def outdated_kinds(
 
 
 def styled_blocks(style: object, spec: Mapping[str, object]) -> list[dict[str, object]]:
-    """The hours and address a piece drawn with the brand's style prints, as info blocks:
-    the values its recipe's fact slots hold in `spec["content"]`."""
+    """The hours, address and ways of paying a piece drawn with the brand's style prints,
+    as info blocks: the values its recipe's fact slots hold in `spec["content"]`."""
     from qualify_creative.brand_system.ported_v0 import BrandVisualSystem  # noqa: PLC0415
     from qualify_creative.brand_system.slots import SlotKind, read_recipe  # noqa: PLC0415
 
@@ -77,7 +79,7 @@ def styled_blocks(style: object, spec: Mapping[str, object]) -> list[dict[str, o
     system = BrandVisualSystem.model_validate(drawable_document(style))
     blocks: list[dict[str, object]] = []
     for slot in read_recipe(system, str(spec.get("layout_id"))).slots:
-        if slot.kind not in (SlotKind.HOURS, SlotKind.LOCATION):
+        if slot.kind not in (SlotKind.HOURS, SlotKind.LOCATION, SlotKind.PAYMENT):
             continue
         value: object = spec.get("content")
         for name in slot.path.split("."):
@@ -101,6 +103,7 @@ def _styled_stale(
     *,
     hours: str | None,
     location: str | None,
+    payment: str | None,
 ) -> dict[UUID, set[str]]:
     """(draft, style version, spec) → the drafts whose style prints an old datum. A layer
     whose style cannot be read says nothing."""
@@ -126,7 +129,10 @@ def _styled_stale(
             logger.warning("style of draft %s not read: %s", draft_id, type(exc).__name__)
             continue
         kinds = outdated_kinds(
-            [{"info_blocks": blocks}], hours=_as_drawn(hours), location=_as_drawn(location)
+            [{"info_blocks": blocks}],
+            hours=_as_drawn(hours),
+            location=_as_drawn(location),
+            payment=_as_drawn(payment),
         )
         if kinds:
             found.setdefault(draft_id, set()).update(kinds)
@@ -146,11 +152,16 @@ def bucket(status: str, event_statuses: set[str]) -> str:
 def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
     from qualify_api.creative import models as orm  # noqa: PLC0415
     from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE  # noqa: PLC0415
+    from qualify_api.creative.data_templates import payment_rows, payments_value  # noqa: PLC0415
     from qualify_api.creative.layer_store import load_business_facts  # noqa: PLC0415
     from qualify_api.creative.pieces import orm_top_level_piece  # noqa: PLC0415
     from qualify_api.planner.models import CalendarEvent  # noqa: PLC0415
+    from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
+    from qualify_api.whatsapp.payments import active_payment_methods  # noqa: PLC0415
 
     facts = load_business_facts(tenant_id, brand_id)
+    locale = read_business_locale(tenant_id)
+    home = locale.currency if locale else ""
     draft, layer = orm.ContentDraft, orm.PieceLayer
     unpublished = (
         draft.brand_id == brand_id,
@@ -181,6 +192,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
         ).all()
         parents = {row.parent_layer_id for row in rows if row.parent_layer_id is not None}
         specs: dict[UUID, list[Mapping[str, object]]] = {}
+        templated: dict[UUID, list[Mapping[str, object]]] = {}
         styled: list[tuple[UUID, UUID, Mapping[str, object]]] = []
         statuses: dict[UUID, str] = {}
         for draft_id, status, layer_id, _, style_id, spec, source in rows:
@@ -188,21 +200,33 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                 continue
             statuses[draft_id] = status
             # a data template keeps what it prints in its own `info_blocks`, styled or not
-            if style_id is None or source == TEMPLATE_SOURCE:
+            if source == TEMPLATE_SOURCE:
+                templated.setdefault(draft_id, []).append(spec)
+            elif style_id is None:
                 specs.setdefault(draft_id, []).append(spec)
             else:
                 styled.append((draft_id, style_id, spec))
-        stale = {
-            draft_id: kinds
-            for draft_id, found in specs.items()
-            if (
-                kinds := outdated_kinds(
-                    found, hours=facts.hours, location=facts.location, website=facts.website
+        # «Formas de pago» lists every method in its own words; other pieces, the short line
+        listed = payments_value(payment_rows(active_payment_methods(tenant_id, brand_id), home))
+        stale: dict[UUID, set[str]] = {}
+        for found, payment in ((specs, facts.payment), (templated, listed)):
+            for draft_id, theirs in found.items():
+                kinds = outdated_kinds(
+                    theirs,
+                    hours=facts.hours,
+                    location=facts.location,
+                    website=facts.website,
+                    payment=payment,
                 )
-            )
-        }
+                if kinds:
+                    stale.setdefault(draft_id, set()).update(kinds)
         for draft_id, kinds in _styled_stale(
-            session, brand_id, styled, hours=facts.hours, location=facts.location
+            session,
+            brand_id,
+            styled,
+            hours=facts.hours,
+            location=facts.location,
+            payment=facts.payment,
         ).items():
             stale.setdefault(draft_id, set()).update(kinds)
         events: dict[UUID, set[str]] = {}
@@ -213,7 +237,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                 )
             ):
                 events.setdefault(post_id, set()).add(status)
-    kinds_counted = ("hours", "location", "website")
+    kinds_counted = ("hours", "location", "website", "payment")
     counts = {kind: {"week": 0, "pending": 0, "approved": 0} for kind in kinds_counted}
     for draft_id, kinds in stale.items():
         where = bucket(statuses[draft_id], events.get(draft_id, set()))
