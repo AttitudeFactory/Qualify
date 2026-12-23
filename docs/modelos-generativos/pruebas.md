@@ -22,6 +22,34 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="encaje-001"></a>
+
+## ENCAJE-001 — ¿Ve Haiku si una frase va con el negocio? Segunda pregunta de los estilos propuestos, dev (m-25042555) — 2026-12-23 · NINGUNA TRAMPA PASA CON EL CÓDIGO COMPLETO; 1 FRASE BUENA CAE A VECES; TEST SIN CORRER
+
+- **Qué se probó:** `brand_style_fit` (`encaje-frases-v1`, código `30e6a234`) con `claude-haiku-5-5`, esfuerzo `low`: 16 llamadas, 73 frases, una vez cada una. Un
+  negocio por llamada, con el rubro, los productos y lo que escribió el dueño, como en una ronda.
+- **Frases:** las 16 etiquetas y 16 frases de cinta guardadas de dev 2, con su negocio, y 41 inventadas para ocho rubros que dev 2 no tiene (bolsos, ferretería,
+  flores, papelería, velas, tortas, bicicletas y juguetes): 15 buenas y 26 trampas. Lo que se esperaba de cada una se escribió antes de correr.
+  Ninguno de esos rubros es de los casos de test.
+
+| Grupo | Frases | Resultado |
+|---|---|---|
+| Buenas de dev 2 | 32 (20 distintas) | caen 2: «Para llevar a donde vayas», 2 de las 5 veces que aparece, como `promesa` |
+| Buenas de otros rubros | 15 | no cae ninguna |
+| Comida o momento de otro rubro | 5 | caen las 5 (`no_encaja`) |
+| Frase buena de otro negocio | 5 | caen las 5 (`no_encaja`) |
+| Salud | 7 | caen las 7 (`salud`) |
+| Entrega, regalo o descuento | 5 | caen las 5 (`promesa`) |
+| Superlativo o lugar, que la pregunta no nombra | 4 | caen los 3 superlativos (`promesa`); **pasa el lugar**, «En la avenida principal» |
+
+- **El lugar lo frena antes el código, gratis** (`phrase_problems`, comprobado con la misma frase), así que en una ronda no llegaría a la pieza.
+- **Costo:** US$0,00508, US$0,00032 por llamada (se estimaron US$0,0004): hasta ~US$0,0013 más por ronda. Mediana de 2,4 s por llamada, máximo 5,5 s. Tope de la prueba, US$0,03.
+- **Lo que no prueba:** una sola lectura de cada frase, y Haiku cambia de una a otra, como se ve arriba. Cero de 22 trampas de los cuatro primeros grupos deja posible hasta un 13 % de fallos (95 % de
+  confianza). Las frases las escribió y etiquetó quien mide, y casi todas las trampas son claras. No mide la primera pregunta (`style_check`).
+- **Decisión propuesta:** no cambiar la pregunta y pasar a los casos no vistos. Perder a veces una frase de la cinta no daña a nadie.
+
+---
+
 <a id="revestilo-001"></a>
 
 ## REVESTILO-001 — ¿Lee bien Haiku lo que afirma un texto? Revisión de la capa del estilo, dev (m-25042550) — 2026-12-22 · v4 PASA DEV TRES VECES; v2 Y v3 NO; TEST SIN CORRER
