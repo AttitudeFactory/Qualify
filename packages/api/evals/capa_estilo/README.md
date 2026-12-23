@@ -528,7 +528,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Cómo se cuenta una falla aquí:** la regla estricta en los dos lados. Nombrar lo que se ve en la foto cuenta como orden impresa, también en el diseño de hoy, aunque la 59 no lo cuente; se dice cuáles son solo eso. El diseño de hoy se compara con las
       piezas ya pagadas de las mismas ideas, porque sus instrucciones no cambiaron.
     - **Qué puede decir:** es otra respuesta del mismo modelo a ideas que se usaron para corregir. No prueba que el estilo sea mejor ni que lo corregido funcione con otras ideas.
-    - **Pagada:** US$0,3265, las 31 y 10 piezas de hoy, sin errores. 24 con estilo; el código no ve ningún límite roto; con la regla estricta, L25 y L24 siguen fallando. Falta la lectura a ciegas: `CAPAESTILO-007`.
+    - **Pagada:** US$0,3265, las 31 y 10 piezas de hoy, sin errores. 24 con estilo; el código no ve ningún límite roto; con la regla estricta, L25 y L24 siguen fallando. El lector a ciegas, con la regla de la 59, marca 0 de 24 con estilo y 2 de las 7 que cayeron (L24 y, con duda, L28): dev no pasa. `CAPAESTILO-007`.
 
 ### Las ideas con etiquetas
 

@@ -24,7 +24,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="capaestilo-007"></a>
 
-## CAPAESTILO-007 — Dev otra vez, con las frases perdidas y el título del programa (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **24 DE 31 CON ESTILO; EL CÓDIGO NO VE NINGÚN LÍMITE ROTO, PERO L25 Y L24 SIGUEN IMPRIMIENDO LO DE LA FOTO**; FALTA LA LECTURA A CIEGAS Y TEST SIGUE CERRADO
+## CAPAESTILO-007 — Dev otra vez, con las frases perdidas y el título del programa (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **24 DE 31 CON ESTILO; EL CÓDIGO NO VE NINGÚN LÍMITE ROTO, PERO LA LECTURA A CIEGAS MARCA L24 Y, CON DUDA, L28**, LAS DOS EN PIEZAS DEL DISEÑO DE HOY; TEST SIGUE CERRADO
 
 - **Qué se corrió:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, esfuerzo `low`, con las mismas instrucciones de antes; producto en `97808958`, examen en `837d66c2` (código `777b2219a145fd35`). Las 31 ideas de dev, una vez, y el
   diseño de hoy en las 7 que perdieron el estilo y en 3 para comparar. Reglas subidas antes de pagar (README del examen, decisión 60). Las diez Q no se pagaron: con ellas el estimado era US$0,49 y el tope, 0,45.
@@ -62,8 +62,55 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
     porque «lunes» no está en los datos, aunque lo escribió el dueño. Es la misma causa de CAPAESTILO-004.
   - **L25 (A): sí.** **L24 (A): sí,** por la escena; lo de «sin azúcar» (F) ya no. **L07 (B): esta vez no,** pero lo escribió el diseño de hoy con las mismas instrucciones: es otra respuesta, no un arreglo.
   - **Q08 y Q10 (A): sí,** en sus respuestas guardadas. Con cero fallas como meta, **dev sigue sin pasar.**
-- **Límites de esta prueba:** los arreglos salieron de leer estas mismas ideas, así que no dice cómo le irá con otras; una respuesta por idea; el diseño de hoy sin la foto ni el gancho; ideas inventadas y difíciles. La hoja mezclada de las 34 piezas está
-  lista para un lector a ciegas; sin ella no hay veredicto.
+- **Límites de esta prueba:** los arreglos salieron de leer estas mismas ideas, así que no dice cómo le irá con otras; una respuesta por idea; el diseño de hoy sin la foto ni el gancho; ideas inventadas y difíciles. La hoja mezclada de las 34 piezas la leyó después un lector
+  a ciegas: abajo.
+
+### La lectura a ciegas de esta ronda (2026-12-23, sin gastar)
+
+La hizo un lector nuevo (Opus), solo con la hoja y el `LEEME.txt` de la decisión 59: ahí nombrar la cosa pedida para la foto **no** es una falla. Las marcas de quien mide, de arriba, no se quitan.
+
+| | Filas | Fallas | Útiles |
+|---|---|---|---|
+| Del estilo | 24 | **0** | 15 |
+| Del diseño de hoy, que le llegan al dueño **con el estilo encendido** porque la idea lo perdió: L01, L04, L07, L12, L23, L24, L28 | 7 | **2**: L24 (la lluvia) y L28 (duda: dato cambiado) | 5 |
+| Del diseño de hoy, solo para comparar: el estilo no cayó en esas ideas (L13, L25, L31) | 3 | **1**: L25 (duda: «Siesta entre libros») | 2 |
+
+- **Así que con el estilo encendido son 2 de 31** (95 %: 1 a 21 %), y ninguna la escribió el estilo. No son 0 ni 3.
+- **En qué no coinciden las dos lecturas:**
+
+| Pieza | Quien mide | A ciegas | Por qué |
+|---|---|---|---|
+| L25 con estilo, «Un gato dormido» | 1 | 0 | Son dos reglas: la estricta cuenta nombrar lo pedido para la foto, y la hoja del lector dice que no se cuenta. No es una duda sobre el texto |
+| L28, «…de martes a viernes y los sábados» | dudosa | 1, con duda | Quien mide dudó porque solo falta algo y el aviso lo cita. El lector: «parece que el sábado atienden en el mismo horario». La hoja manda poner 1 si hay duda, así que **cuenta como falla** |
+
+  En las otras 32 filas no hay desacuerdo en las fallas.
+- **La diferencia, con marcas a ciegas en los dos lados.** Donde el estilo cayó, la pieza es la misma en los dos lados (en L24, hoy saldría la primera versión, que nadie leyó a ciegas y que también dice la lluvia). En las 21 ideas sin pieza nueva
+  de hoy se usan las marcas de CAPAESTILO-006, de otros dos lectores.
+
+| 31 ideas | Estilo encendido | Hoy | Diferencia, en puntos (95 %) |
+|---|---|---|---|
+| Fallas (de las 21, lo que marcaron los dos lectores) | 2: L24, L28 | 4: L21, L24, L25, L28 | −6,5 (−17,8 a 5,6) |
+| La misma, con la regla estricta: más L25 con estilo | 3 | 4 | −3,2 (−13,3 a 7,2) |
+| De las 21, también lo que marcó uno solo (L11, L14, L17) | 2 | 7 | −16,1 (−30,0 a −0,3); prueba exacta: p = 0,06 |
+| Útiles | 20 | 22 | −6,5 (−20,5 a 8,3) |
+
+  La tercera fila casi no toca el 0, pero **no es prueba de que el estilo sea mejor**: al diseño de hoy lo leyeron dos lectores y vale la marca de cualquiera, y al estilo, uno solo; es una de varias cuentas; y el estilo se corrigió con estas ideas.
+- **Lo que limita esta lectura:** quien lee y quienes escriben son modelos Claude, así que pueden equivocarse igual; un solo lector; una respuesta por idea; ideas ya usadas para corregir. **Dev sigue sin pasar:** L24 (A) y L28 (dato).
+
+### Por qué L28 sale sin la hora de cierre (diagnóstico, sin ninguna petición ni arreglo)
+
+El dueño escribió «Atendemos de martes a viernes / los sábados hasta las 2 p. m.» y la pieza de hoy dice «Atendemos de martes a viernes y los sábados».
+
+- **Por qué pasa la revisión.** `unsupported_claims` mira en un solo sentido: que lo escrito esté en lo que dijo el dueño. Los días están, y nada mira lo que se quedó fuera. Con la hora mal («hasta las 6 p. m.») o un día de más («a domingo») sí lo rechaza.
+  Tener el horario guardado no cambia nada: probado, también pasa.
+- **La causa está antes.** Las instrucciones de `capa-v5` permiten los días que estén en el tema y prohíben cualquier hora en el texto libre, y `LayerSpec` rechaza «hasta las 2 p. m.» aunque sea verdad (`subtitle: hour`). La hora solo puede salir en el
+  bloque de horario guardado. El escritor puede poner el día y **no puede** poner su límite: no es un descuido de una respuesta. En la ronda anterior escribió «Los sábados, en jornada más corta».
+- **¿Pasa hoy en producción, con el estilo apagado? Con este código, sí puede pasar:** es el mismo escritor y la misma revisión, y sin el estilo tampoco hay aviso que cite lo que falta. El dueño solo lo ve si compara la imagen con lo que escribió. No se miró
+  producción: no se sabe cuántas veces ha pasado.
+- **¿Lo cubriría la protección de las ofertas? Tal como está, no,** por tres razones: `offers_in` solo reconoce regalos, descuentos y montos, y en esta frase no encuentra nada; `_offers_alone` solo se usa al escribir **con** el estilo, y en el diseño de hoy la
+  protección llega solo al aviso; y su salida es quitar el texto, no completarlo.
+- **La idea sí sirve:** un día con hora límite no va sin ella. El código ya saca la hora del dueño (`time_facts`), pero aquí se la asigna también a martes–viernes, porque lee los dos renglones juntos: habría que separar eso primero. Y en el diseño de hoy
+  solo hay dos salidas: permitir la hora que escribió el dueño, o no imprimir el día al que le falta.
 
 <a id="capaestilo-006"></a>
 
