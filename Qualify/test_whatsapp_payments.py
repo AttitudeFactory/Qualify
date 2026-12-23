@@ -781,3 +781,24 @@ async def test_a_refused_name_switches_nothing_off_and_goes_back_to_its_step(fak
     await _drain(WhatsAppPaymentsState.save_flow.fn(state))
     assert fake.calls == [] and fake.methods[0]["active"]
     assert state.step == 1 and state.f_error == PaymentNameUnprintable.message
+
+
+def test_step_one_refuses_an_unprintable_name_before_going_on(fake) -> None:
+    state = _state(fake)
+    state.open_new()
+    state.set_f_name("mpago.la/abc")
+    state.next_step()
+    assert state.step == 1 and state.f_error == PaymentNameUnprintable.message
+
+
+def test_a_saved_name_does_not_hold_step_one(fake) -> None:
+    _seed(fake, "Nequi 300 123 4567")
+    state = _state(fake)
+    state.open_edit("m1")
+    state.go_step(1)
+    state.next_step()
+    assert state.step == 2 and state.f_error == ""
+    state.go_step(1)
+    state.set_f_name("Nequi 300 123 4568")
+    state.next_step()
+    assert state.step == 1 and state.f_error == PaymentNameUnprintable.message

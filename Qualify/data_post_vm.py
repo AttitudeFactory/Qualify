@@ -107,6 +107,7 @@ AFTER_CREATE = "No usa creaciones. La revisas antes de publicarla."
 CREATING = "Creando…"
 CREATING_TEXT = "Estamos creando tu publicación."
 CREATING_SLOW = "Sigue en marcha. Un menú largo tarda un poco más."
+CREATING_SLOW_OTHER = "Sigue en marcha. Espera un momento más."
 SLOW_AFTER_SECONDS = 10.0
 #: past this, a creation that never answered (a restarted server) no longer holds the button
 MAKING_MAX_SECONDS = 300.0

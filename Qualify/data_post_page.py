@@ -272,7 +272,13 @@ def _progress() -> rx.Component:
     return rx.box(
         rx.cond(
             S.creating,
-            _muted(rx.cond(S.slow, vm.CREATING_SLOW, vm.CREATING_TEXT)),
+            _muted(
+                rx.cond(
+                    S.slow,
+                    rx.cond(S.datum == vm.MENU, vm.CREATING_SLOW, vm.CREATING_SLOW_OTHER),
+                    vm.CREATING_TEXT,
+                )
+            ),
         ),
         aria_live="polite",
     )
@@ -408,6 +414,7 @@ def _add_links() -> rx.Component:
 
 def _contact_step() -> rx.Component:
     return _column(
+        _progress(),
         _muted(vm.PUBLIC_NOTE),
         _network(
             S.phones,
@@ -441,6 +448,12 @@ def _category(row: rx.Var) -> rx.Component:
 
 def _menu_step() -> rx.Component:
     return _column(
+        _progress(),
+        _error(),
+        rx.cond(
+            S.gallery_needed,
+            button_link(vm.GO_TO_GALLERY, href=vm.catalog_href(), variant="soft", **_BIG),
+        ),
         _muted(vm.AVAILABLE_NOTE),
         rx.flex(
             rx.button(vm.MARK_ALL, on_click=S.mark_all, variant="ghost", type="button", **_BIG),
@@ -457,11 +470,6 @@ def _menu_step() -> rx.Component:
         ),
         rx.text(S.total_text, size="2", weight="medium"),
         _unpriced(),
-        _error(),
-        rx.cond(
-            S.gallery_needed,
-            button_link(vm.GO_TO_GALLERY, href=vm.catalog_href(), variant="soft", **_BIG),
-        ),
     )
 
 
@@ -493,7 +501,7 @@ def _two_steps() -> rx.Component:
             back_href=vm.ROUTE,
         ),
         foot=step_foot(
-            rx.cond(first, vm.NEXT, rx.cond(S.creating, vm.CREATING, S.create_label)),
+            S.primary_label,
             step=S.step,
             on_primary=rx.cond(first, S.next_step, S.submit),
             on_back=S.back_step,
@@ -512,7 +520,6 @@ def _single_menu() -> rx.Component:
         vm.TITLE,
         vm.ROUTE,
         card(rx.foreach(S.summary, lambda line: rx.text(line, size="2")), padding="1rem"),
-        _format(),
         rx.cond(
             S.one_category_too_long,
             rx.vstack(
@@ -524,6 +531,7 @@ def _single_menu() -> rx.Component:
             ),
         ),
         _error(),
+        _format(),
         _unpriced(),
         _menu_warning(),
         _create_button(),

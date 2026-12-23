@@ -257,6 +257,13 @@ class DataPostState(rx.State):
         return vm.CREATE_STORIES if self.several_pages else vm.CREATE_STORY
 
     @rx.var
+    def primary_label(self) -> str:
+        """The two steps' button: «Creando…» on either while it draws."""
+        if self.creating:
+            return vm.CREATING
+        return vm.NEXT if self.step == 1 else self.create_label
+
+    @rx.var
     def error_text(self) -> str:
         if not self.error_code:
             return ""
@@ -682,6 +689,8 @@ class DataPostState(rx.State):
             self.error_code, self._error_name = result.code, result.name
             back = result.code in _STEP_ONE and self.two_steps
             events = self._to_first_step() if back else []
+            if result.code == "menu_too_long" and not back:  # its message is up there
+                events = [settle_step("page")]
         for event in events:
             yield event
 

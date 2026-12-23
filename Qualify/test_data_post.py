@@ -854,3 +854,39 @@ async def test_a_creation_that_never_answered_stops_holding_the_button(fake: _Fa
 def test_the_waiting_words_promise_no_time() -> None:
     words = f"{vm.CREATING} {vm.CREATING_TEXT} {vm.CREATING_SLOW}"
     assert not any(c.isdigit() for c in words) and "segundo" not in words
+
+
+# -- what the screen says while and after ----------------------------------------------------
+
+
+def _rendered(words: str) -> str:
+    return json.dumps(words)[1:-1]
+
+
+def test_a_menu_too_long_is_said_above_the_format() -> None:
+    page = str(data_post_page._single_menu())
+    question = _rendered(vm.FORMAT_QUESTION)
+    assert page.index("error_text") < page.rindex(question)
+    assert page.index(_rendered(vm.MENU_TOO_LONG_ONE)) < page.rindex(question)
+    step_one = str(data_post_page._menu_step())
+    assert step_one.index("error_text") < step_one.index(_rendered(vm.AVAILABLE_NOTE))
+
+
+def test_only_a_menu_is_said_to_be_long() -> None:
+    page = str(data_post_page._progress())
+    menu = page.index(_rendered("Sigue en marcha. Un menú largo tarda un poco más."))
+    other = page.index(_rendered("Sigue en marcha. Espera un momento más."))
+    assert page.index('"menu"') < menu < other  # «datum is menu» ? the menu's : the rest's
+
+
+@pytest.mark.parametrize("path", ["/contacto", "/menu"])
+async def test_going_back_while_it_creates_still_says_creating(fake: _Fake, path: str) -> None:
+    state = _new()
+    await _enter(state, path)
+    assert state.primary_label == vm.NEXT
+    DataPostState.next_step.fn(state)
+    state.creating = True
+    await _enter(state, path)  # «back»
+    assert state.step == 1 and state.primary_label == vm.CREATING
+    step = data_post_page._contact_step if path == "/contacto" else data_post_page._menu_step
+    assert _rendered(vm.CREATING_TEXT) in str(step())
