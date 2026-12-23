@@ -7,13 +7,14 @@ A proposal falls only for its drawing or its contrast. Everything else is settle
   (`brand_style_names`), different from every other name of the round.
 - **A phrase that fails is removed** (`own_words`, `without`): a tag that breaks a rule, or that
   its recipe does not hold, is not drawn, and a ribbon left with fewer than `MIN_RIBBON` phrases
-  is not either. No tag is a valid result.
+  is not either. Nobody pays to check a tag or a ribbon that no sample draws: it goes first. No
+  tag is a valid result.
 - **The proposals of a round differ in composition** (`prepare`). The library has three recipes
   for the product, and the one of the first piece brings the story: each is used there before one
   is repeated, and no two proposals share the first piece and the second. The proposal keeps the
   recipe it chose when that holds; otherwise it takes another one that draws its content. The
-  recipes for the stories led by a photo, which no sample draws, are shared out the same way. The
-  colours, the letters and the components are never touched.
+  recipes for the stories led by a photo, which the owner is not shown, are shared out the same
+  way. The colours, the letters and the components are never touched.
 """
 
 from __future__ import annotations
@@ -33,10 +34,12 @@ from qualify_creative.brand_system.model_v1 import PIECES
 from qualify_creative.brand_system.proposals import (
     CHOSEN_PIECES,
     CUTOUT_FRAMES,
+    DRAWN_PIECES,
     LOGO_OPAQUE,
     NOT_FOR_TITLES,
     SAMPLE_PIECES,
     TAG_OF,
+    draws_tag,
 )
 from qualify_creative.brand_system.validator import phrase_facts, validate_v1
 from qualify_creative.layer_spec.text_rules import normalise
@@ -47,6 +50,7 @@ from qualify_api.creative.brand_style_samples import (
     StyleInputs,
     sample_content,
     stand_ins,
+    unplaced,
     untitled,
 )
 from qualify_api.creative.brand_style_texts import name_problems, phrase_problems
@@ -103,7 +107,9 @@ def own_words(
     tone = doc["tone"]
     tags, ribbon = tone.get("tags"), tone.get("ticker")
     tone["tags"] = dict(tags) if isinstance(tags, Mapping) else {}
-    tone["ticker"] = list(ribbon) if isinstance(ribbon, list) else []
+    style = raw["components"].get("ticker")
+    hidden = isinstance(style, Mapping) and style.get("enabled") is False
+    tone["ticker"] = list(ribbon) if isinstance(ribbon, list) and not hidden else []
     owner, support, brand = inputs.owner_data(), inputs.support(), inputs.brand_context()
     why: dict[str, list[str]] = {}
     name = doc.get("name")
@@ -168,11 +174,11 @@ def compiled(
 
 @dataclass(frozen=True)
 class ReadyStyle:
-    """A candidate compiled, with what each of its samples draws."""
+    """A candidate compiled, with what each of its pieces draws (`DRAWN_PIECES`)."""
 
     document: dict[str, Any]
     contents: Mapping[str, Mapping[str, Any]]
-    #: the pieces whose recipe does not hold the name of their product
+    #: the samples whose recipe does not hold the name of their product
     renamed: tuple[str, ...] = ()
 
 
@@ -187,8 +193,9 @@ def fit_candidate(
 ) -> ReadyStyle:
     """The candidate, once its recipes hold what the business has: the price whole and the tags.
     A name so long that its recipe does not take it in this style's letters is not the candidate's
-    fault: that sample draws another product of the round, or no name (`ReadyStyle.renamed`; who
-    chooses the recipes looks for the ones that lose the fewest). Free. Raises `CandidateRefused`.
+    fault: that piece draws another product of the round, or no name (`ReadyStyle.renamed`; who
+    chooses the recipes looks for the ones that lose the fewest), and a place that does not fit is
+    left out. Free. Raises `CandidateRefused`.
 
     Not measured here: a description that is too long is left out, and no recipe needs one (the
     template draws the rest without it). No sample has hours. A proposal only uses the closed list
@@ -197,14 +204,18 @@ def fit_candidate(
     contents: dict[str, Mapping[str, Any]] = {}
     problems: list[str] = []
     renamed: list[str] = []
-    for piece in SAMPLE_PIECES:
+    for piece in DRAWN_PIECES:
         own = sample_content(inputs, piece, doc=raw, document=document)
         rest = content_problems(document, piece, untitled(own))
+        if rest and piece not in SAMPLE_PIECES:
+            own = unplaced(own)
+            rest = content_problems(document, piece, untitled(own))
         name = [p for p in content_problems(document, piece, own) if p not in rest]
         problems += rest
         contents[piece] = own
         if name:
-            renamed.append(piece)
+            if piece in SAMPLE_PIECES:
+                renamed.append(piece)
             others = [
                 sample_content(inputs, piece, doc=raw, document=document, photo=photo)
                 for photo in stand_ins(inputs, piece)
@@ -227,13 +238,20 @@ class Maker:
     created_at: datetime
 
     def ready(self, doc: dict[str, Any]) -> Candidate:
-        """The document checked and compiled, without the tags its recipes do not hold. Raises
-        `CandidateRefused`."""
+        """The document checked and compiled, without the tags its recipes do not draw or do not
+        hold. Raises `CandidateRefused`."""
         library = self.library_version
         proposal = check_candidate(doc, self.inputs, logo=self.logo, library_version=library)
+        recipes = self._compiled(proposal)["recipes"]
+        tags = doc["tone"]["tags"]
         removed = [
-            f"etiqueta_{TAG_OF[piece]}: it does not fit in {piece}"
+            f"etiqueta_{TAG_OF[piece]}: no sample draws it"
             for piece in SAMPLE_PIECES
+            if TAG_OF[piece] in tags and not draws_tag(recipes[piece])
+        ]
+        removed += [
+            f"etiqueta_{TAG_OF[piece]}: it does not fit in {piece}"
+            for piece in DRAWN_PIECES
             if self._too_long(doc, proposal, piece)
         ]
         if removed:
@@ -247,16 +265,29 @@ class Maker:
             library_version=library,
             prompt_version=self.prompt_version,
         )
+        unread = {  # written for the product another one stands in for
+            f"etiqueta_{TAG_OF[piece]}"
+            for piece in SAMPLE_PIECES
+            if TAG_OF[piece] in doc["tone"]["tags"]
+            and not fitted.contents[piece]["product"]["kicker"]
+        }
+        if unread:
+            again = self.ready(without(doc, unread))
+            why = [f"{slot}: its sample draws another product" for slot in sorted(unread)]
+            return replace(again, removed=(*removed, *why, *again.removed))
         return Candidate(doc, fitted, tuple(removed))
+
+    def _compiled(self, proposal: Any) -> dict[str, Any]:
+        return compiled(
+            proposal, self.inputs, self.created_at, self.library_version, self.prompt_version
+        )
 
     def _too_long(self, doc: dict[str, Any], proposal: Any, piece: str) -> bool:
         if TAG_OF[piece] not in doc["tone"]["tags"]:
             return False
 
         def problems(some: dict[str, Any], made: Any) -> int:
-            document = compiled(
-                made, self.inputs, self.created_at, self.library_version, self.prompt_version
-            )
+            document = self._compiled(made)
             content = sample_content(self.inputs, piece, doc=some, document=document)
             return len(content_problems(document, piece, untitled(content)))
 
@@ -332,7 +363,7 @@ def _composed(
     tried = set[tuple[str, str]]()
     for recipes in _compositions(doc["recipes"], taken, maker):
         pair = (recipes["product_hero"], recipes["product_alt"])
-        if pair in tried:  # no sample draws the third choice: it would say the same
+        if pair in tried:  # the third choice changes nothing the owner is shown
             continue
         tried.add(pair)
         try:

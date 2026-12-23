@@ -45,9 +45,11 @@ MISSING_PHOTO: Final = "photo"
 MIN_PHOTO_SIDE: Final = 600
 #: The automatic round's own minimum (ADR 52 F3, amendment of 2026-12-22).
 REVIEWED_PHOTO_SIDE: Final = 1000
-#: The story draws its photo whole, up to 907 x 749 px: a narrower one may look blurred there.
+#: The story draws its photo whole, up to this many px: a narrower one may look blurred there.
 _STORY_SIDE: Final = 900
 _STORY_ROOM: Final = 907 / 749
+#: The same without a price or a description under it.
+_STORY_ROOM_ALONE: Final = 907 / 1075
 
 LOGO_ASSET: Final = "logo"
 ASSET: Final = "asset://"
@@ -228,12 +230,18 @@ def confirmed_photos(material: Material, ids: Sequence[UUID]) -> list[SamplePhot
     return photos
 
 
+def is_alone(photo: SamplePhoto) -> bool:
+    """A product with nothing to write under its photo."""
+    return not (photo.price or photo.description)
+
+
 def _for_story(photos: Iterable[SamplePhoto]) -> SamplePhoto | None:
     """The photo a story draws largest, whole: of the wide enough ones, the one whose shape is
     closest to the room it has."""
 
     def fills(photo: SamplePhoto) -> float:
-        shape = (photo.width or 1) / (photo.height or 1) / _STORY_ROOM
+        room = _STORY_ROOM_ALONE if is_alone(photo) else _STORY_ROOM
+        shape = (photo.width or 1) / (photo.height or 1) / room
         return min(shape, 1 / shape)
 
     wide = [p for p in photos if p.width and p.height and p.width >= _STORY_SIDE]
@@ -370,10 +378,15 @@ def _product_slot(photo: SamplePhoto, *, frame: str) -> dict[str, Any]:
     }
 
 
+def _photo_of(inputs: StyleInputs, piece: str) -> SamplePhoto:
+    """The story led by a photo tells of the same product as the other one."""
+    return inputs.story if piece == "story" else inputs.photos[piece]
+
+
 def stand_ins(inputs: StyleInputs, piece: str) -> list[SamplePhoto]:
     """The products of the round that may take the place of the piece's own, when no recipe holds
     its name. Only photos whose files the round already read."""
-    own = inputs.photos[piece]
+    own = _photo_of(inputs, piece)
     return [p for p in (inputs.hero, inputs.alt) if _clean(p.name) != _clean(own.name)]
 
 
@@ -390,10 +403,19 @@ def sample_content(
     never takes the tag, which was written for the first one."""
     tone = doc["tone"]
     kicker = "" if photo else (tone.get("tags") or {}).get(TAG_OF[piece], "")
-    photo = photo or inputs.photos[piece]
+    photo = photo or _photo_of(inputs, piece)
     limits = _limits(document, piece)
     brand = {"name": inputs.business_name, "logo": f"{ASSET}{LOGO_ASSET}"}
     ticker = list(tone.get("ticker") or [])
+    if piece == "story":
+        story = {
+            "photo": f"{ASSET}{photo.media_id}",
+            "kicker": kicker,
+            "title": fit_title(photo.name, limits.get("story.title", 0)),
+            "place": _clean(inputs.place or inputs.city),
+            "ticker": ticker,
+        }
+        return {"brand": brand, "story": story}
     frame = doc["components"]["product_frame"]["variant"]
     product = {
         **_product_slot(photo, frame=frame),
@@ -409,9 +431,14 @@ def sample_content(
 def untitled(content: Mapping[str, Any]) -> dict[str, Any]:
     """The same piece without its product's name."""
     return {
-        slot: {**value, "title": ""} if slot == "product" else value
+        slot: {**value, "title": ""} if slot in ("product", "story") else value
         for slot, value in content.items()
     }
+
+
+def unplaced(content: Mapping[str, Any]) -> dict[str, Any]:
+    """The same story without the business's place."""
+    return {**content, "story": {**content["story"], "place": ""}}
 
 
 def has_price(content: Mapping[str, Any]) -> bool:

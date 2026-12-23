@@ -56,9 +56,6 @@ _FONT_ROLES = ("display", "body", "label")
 #: The one piece a brand may have no data for: only drawn when its hours are stored.
 #: Exempt from the gate only until hours are stored: drawing it then must run the gate.
 _OPTIONAL_PIECE = "hours"
-#: The story led by a photo may go without a drawing when the one of a product was drawn: since
-#: the library v3 that is the story a round of proposals shows.
-_STORY, _PRODUCT_STORY = "story", "product_story"
 
 
 class StyleVersionNotFound(LookupError):
@@ -172,13 +169,13 @@ def check_version(version: NewStyleVersion) -> str:
         raise StyleRefused(problems)
     sha = doc_sha256(doc)
     gate, chosen = version.render, set(doc["recipes"])
-    optional = {_OPTIONAL_PIECE} | ({_STORY} if _PRODUCT_STORY in gate.priced else set())
     if gate.doc_sha256 != sha:
         raise StyleRefused(["render: the report is about another document"])
     if gate.library_version != library:
         raise StyleRefused(["render: the report was drawn with another library"])
     reasons = [
-        f"render: {piece}: not drawn" for piece in sorted(chosen - optional - set(gate.priced))
+        f"render: {piece}: not drawn"
+        for piece in sorted(chosen - {_OPTIONAL_PIECE} - set(gate.priced))
     ]
     reasons += [
         f"render: {piece}: not a piece of this document"

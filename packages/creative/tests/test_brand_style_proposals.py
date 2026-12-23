@@ -142,17 +142,33 @@ def test_the_request_takes_the_room_for_a_price_from_the_check_that_discards() -
 
 def test_the_third_piece_is_the_story_of_a_product_and_its_room_is_the_one_of_the_library() -> None:
     asked = _text(library_version=LIBRARY_VERSION)
-    assert (
-        "product_story (la historia de un producto, 9:16; su etiqueta va en `tags.story`)" in asked
-    )
     rooms = bp.story_photos(LIBRARY_VERSION)
     assert rooms == {
-        "product_hero.side": (864, 720),  # its box leaves the canvas on the right
+        "product_hero.side": (864, 701),  # its box leaves the canvas on the right
         "product_hero.center": (907, 749),
-        "product_hero.title_top": (907, 720),
+        "product_hero.title_top": (907, 695),
     }
     assert all(f"{recipe}, {w}x{h}" in asked for recipe, (w, h) in rooms.items())
     assert "tags.story" in asked and '"product_story":' not in asked  # it is not chosen
+    # without a price or a description the photo takes their place
+    alone = bp.story_photos(LIBRARY_VERSION, alone=True)
+    assert alone["product_hero.side"] == (950, 1075) and alone["product_hero.center"] == (907, 749)
+    bare = _text(library_version=LIBRARY_VERSION, photo_alone=True)
+    assert "product_hero.side, 950x1075" in bare and "864x701" not in bare
+    # the recipe the proposal chooses is drawn too, with the photo filling its place
+    assert "story.full_photo, 1080x989; story.half_photo, 1080x931" in asked
+
+
+def test_a_tag_is_only_asked_for_where_a_recipe_draws_it() -> None:
+    asked = _text(library_version=LIBRARY_VERSION)
+    assert (
+        "con product_hero.center en product_hero, no escribas `tags` de product_hero ni de story; "
+        "con product_hero.center en product_alt, no escribas `tags` de product_alt."
+    ) in asked
+    for recipe in ("side", "title_top"):
+        assert f"con product_hero.{recipe} en" not in asked
+    chosen = load_library(LIBRARY_VERSION).variants
+    assert all(bp.draws_tag(v.recipe) for v in chosen if v.piece == "story")
 
 
 def test_the_request_says_what_was_already_shown() -> None:
@@ -171,7 +187,7 @@ def test_v12_only_adds_the_cap_of_a_round() -> None:
 
 
 def test_the_request_says_how_each_part_is_painted_and_shares_out_the_recipes() -> None:
-    assert bp.PROPOSALS_PROMPT_VERSION == "estilo-marca-v5"
+    assert bp.PROPOSALS_PROMPT_VERSION == "estilo-marca-v6"
     assert "se pinta con su `fill`, no con su `ink`" in bp.SYSTEM
     assert "≥ 4,5:1 con outline_second" in bp.SYSTEM
     assert "Es mejor no poner etiqueta" in bp.SYSTEM and "Pide la tuya" in bp.SYSTEM

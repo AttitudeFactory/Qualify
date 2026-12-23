@@ -10,11 +10,11 @@ One job, three steps of the runner:
   before anything reads it or books it;
 - `poll` — one step of one candidate per poll, so the job's lease is renewed between them. First
   the validator and our own rules (`brand_style_candidates`) and one Haiku check of what its name
-  and its phrases claim (`style_check`, m-25042550); then the drawing of its samples and the render
-  gate. The one that passes is stored as an `ai_proposal` version, never activated; the rest is
-  written down with its reasons. A phrase that claims something the owner did not say, or
-  that nobody could check, is removed, and a name like that is changed for a neutral one: the
-  candidate goes on and nothing is paid again;
+  and its phrases claim (`style_check`, m-25042550); then the drawing of its samples, and of the
+  story the owner is not shown, and the render gate. The one that passes is stored as an
+  `ai_proposal` version, never activated; the rest is written down with its reasons. A phrase that
+  claims something the owner did not say, or that nobody could check, is removed, and a name like
+  that is changed for a neutral one: the candidate goes on and nothing is paid again;
 - `finish` — at least one candidate stored: `ready`, with as many as there are. None: `failed`.
   A second call is never made to complete a round. Whoever settles it `ready` sends the owner
   the email of `brand_style_mail` (m-25389269).
@@ -58,7 +58,7 @@ from uuid import UUID, uuid5
 from qualify_creative.adapters.byteplus_ark import VendorBusy
 from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.proposals import (
-    SAMPLE_PIECES,
+    DRAWN_PIECES,
     SYSTEM,
     proposals_text,
     split_proposals,
@@ -119,6 +119,7 @@ from qualify_api.creative.brand_style_samples import (
     StyleInputs,
     described,
     has_price,
+    is_alone,
     longest_price,
     request_cuts,
     request_photos,
@@ -177,7 +178,8 @@ STOPPING_RETRY_SECONDS: Final = 5.0
 #: A stamp younger than this may belong to a worker that is still waiting for the answer.
 CALL_WINDOW: Final = timedelta(minutes=5)
 DRAW_WINDOW: Final = timedelta(hours=1)
-STILL_TIMEOUT_SECONDS: Final = 80.0
+#: The pieces of a candidate are drawn in one poll: all of them under the runner's lease (5 min).
+STILL_TIMEOUT_SECONDS: Final = 60.0
 #: A drawing that fails this many times is the candidate's fault.
 DRAW_FAILURES: Final = 3
 #: A cancelled job keeps its id in the render service: the next try needs a new one.
@@ -280,6 +282,7 @@ def round_messages(
         logo=assets.logo.shape,
         cutout=inputs.hero.cut is not None,
         price=longest_price(inputs),
+        photo_alone=is_alone(inputs.story),
         seen=inputs.seen,
     )
     content = [*(_image(j) for j in jpegs), {"type": "text", "text": text}]
@@ -468,11 +471,11 @@ def draw_candidate(
     draw: Drawer,
     read_asset: Callable[[str], tuple[bytes, str]],
 ) -> DrawnStyle:
-    """The three samples of a candidate, passed by the render gate. Raises `CandidateRefused`;
-    any other error is the render service's."""
+    """The pieces of a candidate, passed by the render gate: its samples and the story the owner is
+    not shown. Raises `CandidateRefused`; any other error is the render service's."""
     reports: list[PieceReport] = []
     stills: dict[str, bytes] = {}
-    for piece in SAMPLE_PIECES:
+    for piece in DRAWN_PIECES:
         still = _still(
             draw,
             read_asset,
@@ -486,7 +489,7 @@ def draw_candidate(
         )
         reports.append(still.piece_report)
         stills[piece] = still.png
-    priced = {piece: has_price(ready.contents[piece]) for piece in SAMPLE_PIECES}
+    priced = {piece: has_price(ready.contents[piece]) for piece in DRAWN_PIECES}
     problems = check_render(reports, priced, library_version=library_version)
     if problems:
         raise CandidateRefused(problems)

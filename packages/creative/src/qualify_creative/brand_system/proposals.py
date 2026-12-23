@@ -8,8 +8,10 @@ photo, a logo that is an opaque rectangle always goes on its badge, and the fram
 cutout are offered only when there is one. `estilo-marca-v4` answered the first paid dev round (0 of
 8 valid): how a tag and an outlined title are painted, a composition for each proposal, and no
 phrase that would serve any business. `estilo-marca-v5` is for the recipe library v3: the third
-sample is the story of a product, and a tag speaks of the product it is drawn with. Neither has
-been measured yet (`packages/api/evals/estilo_propuestas`).
+sample is the story of a product, and a tag speaks of the product it is drawn with.
+`estilo-marca-v6` asks for no tag where no recipe draws one, and says that the `story` recipe is
+drawn too and the room its photo has. None of the three has been measured yet
+(`packages/api/evals/estilo_propuestas`).
 
 `split_proposals` reads the answer one proposal at a time: a broken or cut one never takes the
 others with it, and nothing is repaired.
@@ -26,14 +28,22 @@ from qualify_creative.brand_system.content_fit import content_problems
 from qualify_creative.brand_system.library import Variant, load_fonts, load_library
 from qualify_creative.brand_system.model_v1 import BackgroundVariant
 
-PROPOSALS_PROMPT_VERSION = "estilo-marca-v5"
-#: What a round draws and shows: the business's hours are not stored yet, so no hours piece.
+PROPOSALS_PROMPT_VERSION = "estilo-marca-v6"
+#: What a round shows: the business's hours are not stored yet, so no hours piece.
 #: The story is the one of a product, which comes with the recipe of `product_hero` (library v3).
 SAMPLE_PIECES = ("product_hero", "product_alt", "product_story")
-#: The recipes a proposal chooses. `story` is for the pieces led by a photo: no sample draws it.
+#: The recipes a proposal chooses.
 CHOSEN_PIECES = ("product_hero", "product_alt", "story")
-#: Sample -> where the proposal writes its tag (`tone.tags` only knows the pieces it chooses).
-TAG_OF = {"product_hero": "product_hero", "product_alt": "product_alt", "product_story": "story"}
+#: What a round draws before it stores a style: the samples and the recipe for the stories led by a
+#: photo, which the owner is not shown.
+DRAWN_PIECES = (*SAMPLE_PIECES, "story")
+#: Drawing -> where the proposal writes its tag (`tone.tags` only knows the pieces it chooses).
+TAG_OF = {
+    "product_hero": "product_hero",
+    "product_alt": "product_alt",
+    "product_story": "story",
+    "story": "story",
+}
 
 FRAMES = ("disc", "arch", "rounded", "blob")
 CUTOUT_FRAMES = ("cutout_glow", "cutout_sun")
@@ -130,23 +140,66 @@ def _price_note(library_version: int, price: str) -> str:
 _PHOTO_MARGIN = 32
 
 
-def story_photos(library_version: int) -> dict[str, tuple[int, int]]:
+def draws_tag(recipe: Mapping[str, Any]) -> bool:
+    """Whether a recipe has a place for the tag of its piece."""
+    items = [item for block in recipe["blocks"] for item in block.get("items") or []]
+    return any(item["type"] == "tag" for item in items)
+
+
+def _product_stories(library_version: int) -> dict[str, Mapping[str, Any]]:
+    """The story of a product each `product_hero` recipe comes with."""
+    companions = load_library(library_version).companions
+    return {
+        f"{c.follows}.{c.id.split('.')[1]}": c.recipe
+        for c in companions
+        if c.piece == "product_story"
+    }
+
+
+def _room(recipe: Mapping[str, Any], block_type: str, *, alone: bool = False) -> tuple[int, int]:
+    """The px of a story where its photo is seen."""
+    block = next(b for b in recipe["blocks"] if b["type"] == block_type)
+    x, _, w, h = (alone and block.get("alone_box")) or block["box"]
+    edge = 0 if block_type == "photo" else _PHOTO_MARGIN
+    left, right = max(x * 1080, edge), min((x + w) * 1080, 1080 - edge)
+    return round(right - left), round(h * 1920)
+
+
+def story_photos(library_version: int, *, alone: bool = False) -> dict[str, tuple[int, int]]:
     """The room each story of a product leaves for its photo, in px, by the `product_hero` recipe
-    it comes with."""
-    rooms = {}
-    for companion in load_library(library_version).companions:
-        if companion.piece != "product_story":
+    it comes with. `alone`: a product without a price or a description, whose photo takes their
+    place."""
+    stories = _product_stories(library_version)
+    return {hero: _room(recipe, "product", alone=alone) for hero, recipe in stories.items()}
+
+
+def _sizes(rooms: Mapping[str, tuple[int, int]]) -> str:
+    return "; ".join(f"{recipe}, {w}x{h}" for recipe, (w, h) in rooms.items())
+
+
+def _story_note(library_version: int, *, alone: bool) -> str:
+    variants = load_library(library_version).variants
+    filled = {v.id: _room(v.recipe, "photo") for v in variants if v.piece == "story"}
+    return f"product_story sale con la composición de product_hero: no la eliges aparte. Ahí la foto se ve entera dentro de este espacio en px: {_sizes(story_photos(library_version, alone=alone))}. La receta de story que elijas se dibuja con esa misma foto, recortada para llenar su espacio: {_sizes(filled)}. Una foto bastante más pequeña que su espacio se verá borrosa."
+
+
+def _tag_note(library_version: int) -> str:
+    """Which tags no sample draws: they are not asked for, and nobody pays to check them."""
+    stories = _product_stories(library_version)
+    rules = []
+    for variant in load_library(library_version).variants:
+        if variant.piece != "product_hero":
             continue
-        x, _, w, h = next(b for b in companion.recipe["blocks"] if b["type"] == "product")["box"]
-        left, right = max(x * 1080, _PHOTO_MARGIN), min((x + w) * 1080, 1080 - _PHOTO_MARGIN)
-        family = companion.id.split(".")[1]
-        rooms[f"{companion.follows}.{family}"] = (round(right - left), round(h * 1920))
-    return rooms
-
-
-def _story_note(library_version: int) -> str:
-    sizes = "; ".join(f"{v}, {w}x{h}" for v, (w, h) in story_photos(library_version).items())
-    return f"product_story, la historia de un producto, sale con la composición de product_hero: no la eliges aparte. Ahí la foto se ve entera dentro de este espacio en px: {sizes}. Una foto bastante más pequeña que eso se verá borrosa."
+        first = [] if draws_tag(variant.recipe) else ["product_hero"]
+        story = stories.get(variant.id)  # an older library has none
+        first += ["story"] if story is not None and not draws_tag(story) else []
+        if first:
+            rules.append(
+                f"con {variant.id} en product_hero, no escribas `tags` de {' ni de '.join(first)}"
+            )
+        if "product_hero" in first:
+            rules.append(f"con {variant.id} en product_alt, no escribas `tags` de product_alt")
+    return f"\n- Hay composiciones sin lugar para la etiqueta: {'; '.join(rules)}." if rules else ""
 
 
 def _composition_note(library_version: int, wanted: int) -> str:
@@ -159,7 +212,7 @@ def _composition_note(library_version: int, wanted: int) -> str:
         if wanted <= len(heroes)
         else f"usa las {len(heroes)} antes de repetir una"
     )
-    return f"Cada propuesta lleva su propia composición. En product_hero, {shared} ({', '.join(heroes)}); product_alt nunca es la misma de product_hero, y ninguna pareja de product_hero y product_alt se repite. Reparte también las de story, que son para otras historias, llevadas por una foto. Diseña cada estilo para la suya. En `rationale` no digas dónde va cada cosa."
+    return f"Cada propuesta lleva su propia composición. En product_hero, {shared} ({', '.join(heroes)}); product_alt nunca es la misma de product_hero, y ninguna pareja de product_hero y product_alt se repite. Reparte también las de story. Diseña cada estilo para la suya. En `rationale` no digas dónde va cada cosa."
 
 
 def _reference(library_version: int) -> str:
@@ -253,7 +306,7 @@ def _example(*, cutout: bool, logo: str) -> dict[str, Any]:
         },
         "tone": {
             "voice": "una línea (10–160)",
-            "tags": dict.fromkeys(TAG_OF.values(), "… (opcional)"),
+            "tags": dict.fromkeys(CHOSEN_PIECES, "… (opcional)"),
             "ticker": ["…", "…"],
         },
         "recipes": recipes,
@@ -272,11 +325,13 @@ def proposals_text(
     logo: str,
     cutout: bool,
     price: str = "",
+    photo_alone: bool = False,
     seen: Sequence[Mapping[str, str]] = (),
 ) -> str:
     """The text of the request, after the images. `data`: the business's own data, as it is
-    shown to the model; `price`: the longest price a piece may draw; `seen`: the styles the owner
-    already has, so a new round is different."""
+    shown to the model; `price`: the longest price a piece may draw; `photo_alone`: the product of
+    the story has neither a price nor a description; `seen`: the styles the owner already has, so a
+    new round is different."""
     backgrounds = ", ".join(v for v in BackgroundVariant.__args__ if v != "pattern")
     frame = (
         "El producto principal tiene su recorte: con cutout_glow o cutout_sun se dibuja sin su fondo; con disc, arch, rounded o blob se usa la foto completa."
@@ -295,13 +350,13 @@ def proposals_text(
 
 {_reference(library_version)}
 
-Piezas que se dibujarán: product_hero (su producto, 4:5), product_alt (otra pieza de producto, 4:5), product_story (la historia de un producto, 9:16; su etiqueta va en `tags.story`). El motor pone el precio donde el producto lo tiene.
+Piezas que se dibujarán: product_hero (su producto, 4:5), product_alt (otra pieza de producto, 4:5), product_story (la historia de un producto, 9:16) y story (una historia llevada por la foto, 9:16). La etiqueta de las dos va en `tags.story`. El motor pone el precio donde el producto lo tiene.
 {before}
 Ten en cuenta:
-- {_composition_note(library_version, wanted)}
+- {_composition_note(library_version, wanted)}{_tag_note(library_version)}
 - {_LOGO_NOTES[logo]}
 - {frame}{_price_note(library_version, price)}
-- {_story_note(library_version)}
+- {_story_note(library_version, alone=photo_alone)}
 
 Forma de cada propuesta (cumple tipos y rangos: opacity 0,05–0,6; scale 0,5–2; angle_deg −45–45; radius_px 0–60; tilt_deg −6–6; shadow_offset_px 0–16; letter_spacing_em −0,08–0,2; variantes de fondo: {backgrounds}):
 {_json(_example(cutout=cutout, logo=logo))}
