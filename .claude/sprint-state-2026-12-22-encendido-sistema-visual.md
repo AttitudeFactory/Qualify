@@ -642,3 +642,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **17:08 · PR 1091 abierto** (pantallas, `173eb8cd`, incluye m-25396352): código SÍ, UX SÍ; falta CI y la última mirada en el navegador. Main avanzó a `1fdd5d9c` (CI repartida, otra sesión).
 
 **17:12 · m-25397746 `33d1fe06`: código SÍ**, sin bloqueos. En la misma rama se agregan tres acciones más y se limpian comentarios (`a1a3346b263d1070c`); vuelve a revisión. Búsqueda en el resto de las pantallas: ticket nuevo m-25398001 (P2).
+
+**17:06 · m-25397746 `e0acc6687`**: tres acciones más y comentarios neutros; segunda revisión en `a85517667c72fb9d1`. **CI en verde en 1090 (`4f869cc4`) y 1091 (`173eb8cd`)**; a los dos les falta el navegador (`a9244efe25626b40e`, casos de horas casi al final).
