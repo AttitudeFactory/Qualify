@@ -217,3 +217,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **04:07 (hora real; las de esta madrugada van unos minutos adelantadas) · CI de `1bf5c525` completo:** dos rojos con el mismo defecto (precio más largo en Unbounded, formas `badge` y `flag`, `product_hero.side`); todo lo demás en verde. `a3bed3070da59cebf` lo está corrigiendo.
 
 **04:12 · Rama de textos cerrada en `ec9ba754`** (los avisos nombran el botón real, «Regenerar»). La revisa `a21cb2ccb993c4e21` (`01b0161a..ec9ba754`) mientras `a3bed3070da59cebf` arregla el precio del PR #1067.
+
+**04:17 · Revisión de `ec9ba754`** (`…/m-25192166-texto-del-dueno-revision-4.md`): «18+», «100+» y «$15k» se daban por «18», «100» y «$15»; y una negación alcanzaba la frase siguiente (avisos falsos). Regla cerrada y última antes del examen, en producto (`aed518f61c30221b6`) y examen (`adc5ce35a3cf824e3`). Lo que quede fuera lo mide el examen.
