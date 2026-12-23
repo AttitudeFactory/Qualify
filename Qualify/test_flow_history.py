@@ -549,6 +549,9 @@ console.log(JSON.stringify({{first,second,back,closed,elsewhere:entries[pos].hre
         ("/whatsapp/promociones?sub=clientes", "mensaje-aprobado", False),
         ("/whatsapp?tab=promociones&sub=enviadas", "promocion", False),
         ("/whatsapp?tab=plantillas", "mensaje-aprobado", False),
+        # m-25379649: the order-form editor, over the menu.
+        ("/chats/ajustes/whatsapp?cuenta=x", "formulario", True),
+        ("/chats/ajustes/whatsapp/perfil", "formulario", False),
     ],
 )
 def test_promotions_forms_write_their_step_on_their_own_page(

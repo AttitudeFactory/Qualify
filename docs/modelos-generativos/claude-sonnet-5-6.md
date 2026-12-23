@@ -1,0 +1,71 @@
+# Claude Sonnet 5.6: la IA de texto y de fotos de la app
+
+Reemplaza a Sonnet 5 y Sonnet 5.5 desde el 2026-12-21. Medido el 2026-12-22 en siete usos (tabla de
+abajo). **Los demás usos siguen sin medir:** rubro de la marca, tono de voz, lectura del brief,
+tipografía, sugerencia y carga del menú de WhatsApp, y bot de Lark. Sus medidas están en las fichas
+anteriores ([Sonnet 5](claude-sonnet-5.md), [Sonnet 5.5](claude-sonnet-5-5.md)) y no se pueden
+atribuir a este modelo.
+
+## Prueba CLAUDE-56-001 — 2026-12-22
+
+| Uso | Resultado | Costo | Veredicto |
+|---|---|---|---|
+| Revisión de referentes | test: precisión 1,0, cobertura 1,0, 0/54 trampas; dev: 1,0, 0,882 / 0,824, 0/52 | US$0,412 | Pasa |
+| Revisión de reels | cobertura 1,000 y 0,979; trampas 4/216 y 0/75 (Sonnet 5: 3/216 y 0/75) | US$0,551 | Pasa |
+| «Mejorar mi texto» | 24 llamadas sin errores, cifras nuevas ni escenas con texto | US$0,153 | Pasa |
+| Ángulos | juez 66/90 (Sonnet 5: 65/90); 0 ofertas sin respaldo (antes 5); `most_aware` no medible | US$0,284 | Pasa |
+| Elección de etiquetas | precisión 0,973; cobertura 0,845 (Sonnet 5: 0,923 y 0,881) | US$0,317 | Sin concluir |
+| «Proponerme las partes» | juez 8/10 y 25/30; 6 avisos de «reservar» en un caso (Sonnet 5: 2 avisos) | US$0,324 | Sin concluir |
+| Capa de texto | 4 fotos × 3: 12/12 válidas; avisa letras inventadas **en la foto** en 4/12 (Sonnet 5.5: 0/12), al menos una falsa, y cada aviso regenera la foto | US$0,141 | Sin concluir |
+
+217 llamadas, sin errores, cortes ni `schema_enforcement_failed`. Detalle, límites y clases:
+[pruebas.md#claude-56-001](pruebas.md#claude-56-001).
+
+| Campo | Valor |
+|---|---|
+| Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |
+| Modelo | `claude-sonnet-5-6`, con razonamiento; el esfuerzo lo fija cada uso |
+| Precio | US$2 de entrada / US$10 de salida por millón; escritura de caché (5 min) US$2,50, lectura US$0,10. Leído el 2026-12-21 en [platform.claude.com/docs/en/about-claude/pricing](https://platform.claude.com/docs/en/about-claude/pricing). `claude_tools.PRICES`, `CACHE_READ_PRICES` y tabla `v13` |
+| Datos | Los de cada uso (textos públicos de la cuenta, datos que escribió el dueño, identidad de marca, fotos y documentos que sube). Lo que se publica o envía lo aprueba una persona |
+
+## Usos
+
+| Uso en Qualify | Módulo (`packages/api/src/qualify_api/`) | Esfuerzo | `max_tokens` |
+|---|---|---|---|
+| Rubro de la marca | `hashtags/from_profile.py` | `low` | 4.000 |
+| Rubro de la marca en el Alta | `meegle/prefill.py` → `hashtags/from_profile.py` | `low` | 1.500 (hasta 2 intentos) |
+| Elección de etiquetas del catálogo | `hashtags/ai.py` (`select_hashtags`) | `medium` | 16.000 por turno |
+| Elección de etiquetas en el Alta | `meegle/prefill.py` → `hashtags/ai.py` (`select_hashtags`) | `low` | 1.200 por turno (hasta 3) |
+| Revisión de referentes | `referentes/ai.py` | `low` | 16.000 |
+| Revisión de reels de referentes | `referentes/reels_ai.py` | `low` | 16.000 |
+| Ángulos | `creative/angles_ai.py` | `medium` | 6.000 |
+| Tono de voz | `creative/voice_analysis.py` | `low` | 16.000 |
+| Lectura del brief | `creative/brief_ai.py` | `medium` | 16.000 |
+| Tipografía | `creative/font_ai.py` | `medium` | 2.000 |
+| «Proponerme las partes» | `creative/parts_ai.py` | `medium` | 4.000 |
+| «Mejorar mi texto» | `creative/context_ai.py` | `low` | 6.144 |
+| Capa de texto de imagen y carrusel | `creative/image_pipeline/layer.py` | `low` | 4.000 |
+| Textos con el estilo de la marca (apagado, sin medir) | `creative/image_pipeline/style_layer.py` | `low` | 4.000 |
+| «Sugerir con IA» del menú de WhatsApp | `whatsapp/menus/suggest_ai.py` | `low` | 3.072 |
+| Cargar el menú desde foto o página | `whatsapp/menus/import_ai.py` | `low` | 8.000 |
+| Borrador de tickets del bot de Lark | `larkbot/draft.py` | `low` | 4.000 |
+
+## Comportamiento que cambia el código
+
+Según la documentación de Anthropic (leída el 2026-12-21):
+
+- El razonamiento no se puede apagar. No admite `temperature`, `top_p`, `top_k` ni herramienta
+  forzada.
+- Puede responder HTTP 200 con `stop_reason: "schema_enforcement_failed"`: la salida no cumple el
+  esquema y ninguna herramienta de esa respuesta se ejecuta. `claude_tools` la trata como error,
+  igual que un rechazo o un corte.
+- Recomienda dejar en `max_tokens` cerca del doble de la salida esperada con esquemas estrictos,
+  porque salida que la respuesta no devuelve también puede contar. Los topes de arriba no se han
+  revisado con este modelo.
+
+## Pendiente
+
+- Medir los usos que faltan. En la capa de texto, con más fotos y etiquetas humanas de texto inventado.
+- Repetir la elección de etiquetas con más marcas y leer a mano las partes del caso `viajes`.
+- Vigilar en producción respuestas cortadas (`max_tokens`) y `schema_enforcement_failed`, sobre
+  todo en los topes bajos (tipografía 2.000, sugerencia del menú 3.072).

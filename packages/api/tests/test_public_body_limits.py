@@ -155,3 +155,8 @@ def test_a_non_ascii_signature_from_lark_meegle_or_resend_is_invalid() -> None:
     assert not verify_event_signature(body=meegle, plugin_id="p", callback_token="t")
     svix = SvixHeaders("msg_1", str(int(time.time())), "v1,ñ")
     assert not verify_svix(key=b"k", headers=svix, body=b"{}")
+
+
+def test_an_empty_secret_verifies_nothing() -> None:
+    forged = "sha256=" + hmac.new(b"", b"{}", hashlib.sha256).hexdigest()
+    assert not verify_signature(body=b"{}", signature_header=forged, app_secret="")

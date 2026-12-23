@@ -335,7 +335,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v7" and layer.model_id == "claude-sonnet-5-5"
+    assert layer.prompt_version == "capa-estilo-v7" and layer.model_id == "claude-sonnet-5-6"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -348,7 +348,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert scene.files.files[write.object_key].startswith(b"styled:")
     # the choice and its check are booked with the piece
     models = [u.model_id for u in outcome.usage]
-    assert models.count("claude-sonnet-5-5") == models.count("claude-haiku-5-5") == 1
+    assert models.count("claude-sonnet-5-6") == models.count("claude-haiku-5-5") == 1
 
 
 def test_the_piece_keeps_why_each_text_was_left_out(monkeypatch) -> None:
@@ -1074,7 +1074,7 @@ def test_an_answer_that_was_paid_is_kept_when_the_photo_cannot_be_made_again(mon
     monkeypatch.setattr(scene.producer, "_layer_claim", broken)
     outcome = scene.in_queue(rows)
     assert _missed(outcome) == style_run.TEXTS_REFUSED
-    assert [u.model_id for u in outcome.usage].count("claude-sonnet-5-5") == 1
+    assert [u.model_id for u in outcome.usage].count("claude-sonnet-5-6") == 1
 
 
 def test_off_asks_nothing_new_in_the_first_pass_and_one_step_in_a_retry(monkeypatch) -> None:
@@ -1123,7 +1123,7 @@ def test_the_styled_piece_stays_when_its_new_version_misses_the_style(
         assert outcome.usage == () and scene.vendor.requests == []  # and nothing was paid
     else:
         assert outcome.cause == "brand_style:render_failed"
-        assert "claude-sonnet-5-5" in [u.model_id for u in outcome.usage]
+        assert "claude-sonnet-5-6" in [u.model_id for u in outcome.usage]
 
 
 @pytest.mark.parametrize("revision", [1, 2])
@@ -1145,7 +1145,7 @@ def test_a_photo_paid_before_the_style_failed_is_recorded_with_the_piece_kept(mo
     outcome = scene.in_queue(rows, revision=2)
     assert outcome.cause == "brand_style:file_missing" and outcome.media == ()
     models = [u.model_id for u in outcome.usage]
-    assert models.count(SEEDREAM_MODEL) == models.count("claude-sonnet-5-5") == 1
+    assert models.count(SEEDREAM_MODEL) == models.count("claude-sonnet-5-6") == 1
     assert len(scene.vendor.requests) == 1
 
 
@@ -1262,7 +1262,7 @@ def test_the_version_that_missed_the_style_keeps_its_reason_and_its_cost() -> No
 
     paid = MediaUsage(
         provider="anthropic",
-        model_id="claude-sonnet-5-5",
+        model_id="claude-sonnet-5-6",
         unit="token",
         quantity=1,
         cost_usd=Decimal("0.0114"),

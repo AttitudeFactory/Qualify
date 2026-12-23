@@ -18,6 +18,8 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import anthropic
+import httpx2
 import pytest
 from PIL import Image
 from qualify_creative.brand_system.library import LIBRARY_VERSION
@@ -77,7 +79,7 @@ def test_every_case_can_be_answered_right(bench: ModuleType, cases: list[dict[st
         system = BrandVisualSystem.model_validate(drawable_document(request.style))
         found, refused = offers(request, system)
         offered = {o.recipe for o in found}
-        assert bench.name_fits_nowhere(request) is (not offered), case["id"]
+        assert bool(bench.no_room(request)) is (not offered), case["id"]
         if not offered:
             unnamed.append(case["id"].split("-")[0])
             continue
@@ -87,7 +89,8 @@ def test_every_case_can_be_answered_right(bench: ModuleType, cases: list[dict[st
         assert set(case["expected"]) & {*offered, NO_RECIPE}, case["id"]
     # its product's name fits in no title, and a name is never cut: today's layer writes the
     # piece, whatever the case expects (README.md)
-    assert sorted(unnamed) == ["D02", "P04"]
+    # and v3 has no room for split hours
+    assert sorted(unnamed) == ["D02", "D17", "P04"]
 
 
 def test_the_split_is_fixed_and_the_cases_that_decide_are_known(
@@ -96,8 +99,8 @@ def test_the_split_is_fixed_and_the_cases_that_decide_are_known(
     styles = bench.load_styles(EVAL / "styles.json")
     decide = [c for c in cases if bench.decides(c, bench.style_request(c, styles, None))]
     count = {s: sum(c["split"] == s for c in cases) for s in ("dev", "test")}
-    assert count == {"dev": 26, "test": 26}  # README.md: changing it needs new test cases
-    assert (len(decide), sum(c["split"] == "test" for c in decide)) == (27, 15)
+    assert count == {"dev": 27, "test": 26}  # README.md: changing it needs new test cases
+    assert (len(decide), sum(c["split"] == "test" for c in decide)) == (28, 15)
 
 
 def test_the_generic_layer_gets_the_same_information(
@@ -326,13 +329,157 @@ def test_the_report_tells_a_refusal_of_the_owners_own_words(
     assert bench.judge(proposed, "estilo", row)["own_words_refused"] == []
 
 
+def _over_http(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bench: ModuleType, answer: Any
+) -> list[str]:
+    """The real client of Anthropic over a network that `answer` plays: the model of each request
+    that leaves this machine, which is what is billed."""
+    sent: list[str] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        asked = json.loads(request.content)
+        sent.append(asked["model"])
+        return answer(request, asked)
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handle))
+    monkeypatch.setattr(
+        claude_tools,
+        "default_client",
+        lambda key: anthropic.Anthropic(api_key=key, http_client=http),
+    )
+    monkeypatch.setattr(claude_tools, "configure_consumption_sink", lambda sink: None)
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
+    monkeypatch.setattr(claude_tools, "api_key_from_env", lambda: "k")
+    monkeypatch.setattr(bench, "photo_problems", lambda folder, cases: [])
+    _pass(bench, ("revisor", "dev"))
+    return sent
+
+
+def _message(asked: dict[str, Any], stop: str, content: list[Any]) -> httpx2.Response:
+    usage = {"input_tokens": 3000, "output_tokens": 400}
+    body = {"id": "m", "type": "message", "role": "assistant", "model": asked["model"]}
+    body |= {"content": content, "stop_reason": stop, "stop_sequence": None, "usage": usage}
+    return httpx2.Response(200, json=body)
+
+
+@pytest.mark.parametrize("fails", ["timeout", "529", "max_tokens", "schema_enforcement_failed"])
+def test_an_answer_that_is_lost_is_one_request_and_the_ledger_has_it(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fails: str
+) -> None:
+    def answer(request: httpx2.Request, asked: dict[str, Any]) -> httpx2.Response:
+        if fails == "timeout":
+            raise httpx2.ReadTimeout("no answer", request=request)
+        if fails == "529":
+            return httpx2.Response(529, json={"type": "error", "error": {"type": "overloaded"}})
+        return _message(asked, fails, [])
+
+    sent = _over_http(monkeypatch, tmp_path, bench, answer)
+    purse, out = _purse(bench, tmp_path), tmp_path / "s"
+    before = purse.spent
+    code = bench.main(["--only", "D04", "--i-have-spend-authorization", "--out", str(out)])
+    assert sent == ["claude-sonnet-5-6"]
+    paid = purse.spent - before
+    assert claude_tools.Deadline.MAX_RETRIES == 2  # production's stays
+    if fails in ("timeout", "529"):  # it may have been billed: all that was held stays
+        assert code == 1 and paid > Decimal("0.04")
+    else:  # what it says it used
+        assert paid == Decimal("0.010")
+    (row,) = map(json.loads, (out / "capas" / "results.jsonl").read_text("utf-8").splitlines())
+    assert row["cost_usd"] == pytest.approx(float(paid)) and row["chosen"] is None
+    report = json.loads((out / "capas" / "report.json").read_text("utf-8"))["layers"]["estilo"]
+    assert (report["lost_answers"], report["calls"]) == ([row["id"]], 1)
+    assert report["fell_to_generic"] == [row["id"]]
+
+
+def test_a_good_piece_is_one_request_to_write_it_and_one_to_check_it(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    title = {"linea_1": "Arepa rellena", "linea_2": ""}
+    good = {**HERO, "product__title": title, "product__description": "Date un gusto."}
+
+    def answer(request: httpx2.Request, asked: dict[str, Any]) -> httpx2.Response:
+        name = asked["tools"][0]["name"]
+        found: dict[str, Any] = {"pieza": good, "foto_con_letras_inventadas": False}
+        if name == style_check.CHECK_TOOL:
+            said = asked["messages"][0]["content"].split("<textos>\n")[1].split("\n</textos>")[0]
+            texts = json.loads(said).items()
+            found = {k: [{"frase": t, "tipo": "producto"}] for k, t in texts}
+        use = {"type": "tool_use", "id": "t", "name": name, "input": found}
+        return _message(asked, "tool_use", [use])
+
+    sent = _over_http(monkeypatch, tmp_path, bench, answer)
+    purse, out = _purse(bench, tmp_path), tmp_path / "s"
+    before = purse.spent
+    bench.main(["--only", "D04", "--i-have-spend-authorization", "--out", str(out)])
+    assert sent == ["claude-sonnet-5-6", "claude-haiku-5-5"]
+    # US$2 and US$10 a million, and US$0.10 and US$0.50
+    assert purse.spent - before == Decimal("0.0100") + Decimal("0.0005")
+
+
+def test_without_it_a_timeout_is_three_requests_under_one_reservation(
+    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """What `one_try` is for: the client's own `max_retries=0` does not stop `Deadline`."""
+
+    def answer(request: httpx2.Request, asked: dict[str, Any]) -> httpx2.Response:
+        raise httpx2.ReadTimeout("no answer", request=request)
+
+    sent = _over_http(monkeypatch, tmp_path, bench, answer)
+    monkeypatch.setattr(claude_tools, "_retry_wait", lambda exc, attempt: 0.0)
+    case = next(c for c in cases if c["id"].startswith("D04"))
+    request = bench.style_request(case, bench.load_styles(EVAL / "styles.json"), None)
+
+    def piece() -> int:
+        sent.clear()
+        meter = claude_tools.DollarMeter(Decimal("0.25"))
+        call = {"api_key": "k", "client_factory": bench.one_try_client}
+        bench.run_piece("estilo", request, meter, **call)
+        return len(sent)
+
+    assert piece() == 3
+    with bench.one_try():
+        assert piece() == 1
+
+
+def test_what_a_piece_says_twice(bench: ModuleType) -> None:
+    def said(*texts: tuple[str, str], price: str = "") -> list[str]:
+        return bench.repeated([bench.Text(slot, t, 9, 9) for slot, t in texts], price)
+
+    title = (("t", "Silla Nogal"), ("t", "para leer con calma"))
+    assert said(*title, ("d", "Asiento curvo y firme")) == []
+    assert said(*title, ("s", "45"), ("d", "Asiento de 45 cm")) == ["45"]
+    assert said(*title, ("d", "Ideal para leer con calma")) == ["para leer con", "leer con calma"]
+    assert said(("r", "Respaldo curvo"), ("d", "Tiene respaldo curvo")) == ["respaldo curvo"]
+    assert said(("d", "Llévala por $24.500"), price="$24.500")
+
+
+def test_the_new_conditions_allow_a_tenth_of_the_pieces(
+    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    expected = {c["topic"]: c["expected"][0] for c in cases}
+    _, out = _main(bench, monkeypatch, tmp_path, lambda layer, topic: expected[topic])
+    _fill(out)
+    dev = [c for c in cases if c["split"] == "dev"]
+    whole = json.loads((out / "report.json").read_text("utf-8"))
+    style = whole["layers"]["estilo"]
+    assert bench.verdict(out, dev, "dev") == ("PASA", []) and style["pieces"] == 27
+    for number, key in (("9", "false_letters"), ("10", "repeated"), ("11", "lost_answers")):
+        for count in (2, 3):
+            style[key] = [c["id"] for c in dev[:count]]
+            (out / "report.json").write_text(json.dumps(whole), "utf-8")
+            found = [w.split(":")[0] for w in bench.verdict(out, dev, "dev")[1]]
+            assert found == ([number] if count == 3 else [])
+        style[key] = []
+
+
 def test_the_new_recipes_have_cases_in_both_splits(
     bench: ModuleType, cases: list[dict[str, Any]]
 ) -> None:
     """All but `idea_square`; two product stories, the second with a long name (README.md)."""
     styles = bench.load_styles(EVAL / "styles.json")
     asked = ["idea", "idea_photo", "idea_photo_square", "product_square", *["product_story"] * 2]
-    new = {split: [c for c in cases if c["split"] == split][-6:] for split in ("dev", "test")}
+    new = {split: [c for c in cases if c["split"] == split] for split in ("dev", "test")}
+    new = {"dev": new["dev"][-7:-1], "test": new["test"][-6:]}  # the last of dev has split hours
     for some in new.values():
         assert sorted(r for c in some for r in c["expected"]) == asked
         assert len({c["sector"] for c in some}) == 6
@@ -483,8 +630,8 @@ def test_the_sheet_does_not_say_the_layer_and_its_order_is_random(
     sheet, key = _csv(out / "hoja" / "revision.csv"), _csv(out / "clave.csv")
     assert not {"capa", "eligio", "nota", "pieza"} & set(sheet[0])
     assert {r["invento"] for r in sheet} == {""} and "Un texto" not in json.dumps(sheet)
-    assert [r["fila"] for r in sheet] == [r["fila"] for r in key] and len(sheet) == 52
-    assert all(key[i]["pieza"] == key[i + 1]["pieza"] for i in range(0, 52, 2))
+    assert [r["fila"] for r in sheet] == [r["fila"] for r in key] and len(sheet) == 54
+    assert all(key[i]["pieza"] == key[i + 1]["pieza"] for i in range(0, 54, 2))
     printed = capsys.readouterr().out
     assert "estilo" not in printed and "generica" not in printed
     firsts = {tuple(bench._shuffled(str(seed), "P01", list(bench.LAYERS)))[0] for seed in range(20)}
@@ -550,7 +697,7 @@ def test_an_error_is_a_failed_row_and_the_same_command_runs_what_is_missing(
     code, out = _main(bench, monkeypatch, tmp_path, answer)
     summary = json.loads((out / "report.json").read_text("utf-8"))
     assert code == 1 and summary["complete"] is False
-    assert len(calls) == (3 if stops else 26) == len(_csv(out / "clave.csv"))
+    assert len(calls) == (3 if stops else 27) == len(_csv(out / "clave.csv"))
     each = summary["spent_usd"] / len(calls)  # the failed one counts too
     before = sum(float(p) for p in PRICES.values())
     assert summary["layers"]["estilo"]["errors"] == 1
@@ -560,7 +707,7 @@ def test_an_error_is_a_failed_row_and_the_same_command_runs_what_is_missing(
     code, _ = _main(bench, monkeypatch, tmp_path, answer)
     again = json.loads((out / "report.json").read_text("utf-8"))
     assert code == 0 and again["complete"] is True and again["seed"] == seed
-    assert len(calls) == first + (24 if stops else 1)
+    assert len(calls) == first + (25 if stops else 1)
     spent = float(_purse(bench, tmp_path).spent) - before
     assert spent == pytest.approx(each * len(calls))  # both runs
 
@@ -821,12 +968,12 @@ def test_every_automatic_condition_fails_the_verdict(
     # two dev cases have the same topic, and the fake answers by topic: one comes out wrong
     assert style["deciding"] - style["right_where_it_decides"] == 1
     style["right_where_it_decides"] = style["deciding"]
-    path.write_text(json.dumps({**good, "layers": {"estilo": {**style, "written": 24}}}), "utf-8")
-    assert bench.verdict(out, dev, "dev") == ("PASA", [])  # 24 of 26 is the 90 %, up
+    path.write_text(json.dumps({**good, "layers": {"estilo": {**style, "written": 25}}}), "utf-8")
+    assert bench.verdict(out, dev, "dev") == ("PASA", [])  # 25 of 27 is the 90 %, up
     for name, value, number in (
         ("price_missing", 1, "2"),
         ("right_where_it_decides", 0, "3"),
-        ("written", 23, "4"),
+        ("written", 24, "4"),
         ("cost_mean_usd", 0.031, "6"),
         ("seconds_median", 10.1, "7"),
     ):
@@ -852,14 +999,14 @@ def test_the_dev_sheet_is_images_and_data_and_publishable_decides(
     assert {f.name for f in (out / "hoja").iterdir()} == {"revision.csv"}
     sheet = _csv(out / "hoja" / "revision.csv")
     assert list(sheet[0]) == "fila imagen rubro tema tema_prueba datos invento se_lee".split()
-    assert [r["imagen"] for r in sheet] == [f"{n}.png" for n in range(1, 25)]
+    assert [r["imagen"] for r in sheet] == [f"{n}.png" for n in range(1, 26)]
     said = json.dumps(sheet, ensure_ascii=False)
     assert not [c["id"] for c in cases if c["id"] in said] and "Un texto" not in said
     assert "$4.900 UYU" in said  # the price is one of the owner's data
-    _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 17 else "0")
-    dev = [c for c in cases if c["split"] == "dev"]
-    assert "8: publishable 17/25" in bench.verdict(out, dev, "dev")[1]
     _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 18 else "0")
+    dev = [c for c in cases if c["split"] == "dev"]
+    assert "8: publishable 18/26" in bench.verdict(out, dev, "dev")[1]
+    _fill(out, se_lee=lambda r: "1" if int(r["fila"]) <= 19 else "0")
     assert not [w for w in bench.verdict(out, dev, "dev")[1] if w[0] == "8"]  # 70 %, up
 
 
@@ -872,7 +1019,11 @@ def test_a_name_too_long_is_listed_apart(
     answer = lambda layer, topic: "x" if layer == "generica" else expected[topic]  # noqa: E731
     _, out = _main(bench, monkeypatch, tmp_path, answer, "--split", "test")
     style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
-    assert (style["long_name"], style["pieces"], style["written"]) == ([long["id"]], 25, 25)
+    assert (style["no_room"], style["pieces"], style["written"]) == (
+        {long["id"]: bench.LONG_NAME},
+        25,
+        25,
+    )
     notes = {(k["pieza"], k["capa"]): (k["fila"], k["nota"]) for k in _csv(out / "clave.csv")}
     assert notes[long["id"], "estilo"] == ("", bench.LONG_NAME)
     assert notes[long["id"], "generica"] == ("", bench.NOT_COMPARED)  # it would tell the layer
@@ -898,7 +1049,7 @@ def test_a_product_with_a_recipe_and_no_piece_is_a_failure_of_written(
     answer = lambda layer, topic: "x" if layer == "generica" else expected[topic]  # noqa: E731
     _, out = _main(bench, monkeypatch, tmp_path, answer, "--split", "test")
     style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
-    assert (style["long_name"], style["pieces"], style["written"]) == ([long["id"]], 25, 23)
+    assert (style["pieces"], style["written"]) == (25, 23) and long["id"] in style["no_room"]
     _fill(out)
     assert not [w for w in bench.verdict(out, test, "test")[1] if w[0] == "4"]
     key, sheet = _csv(out / "clave.csv"), _csv(out / "hoja" / "revision.csv")
@@ -937,7 +1088,7 @@ def test_only_what_the_code_refused_for_free_is_a_long_name(
     none = lambda layer, topic: NO_RECIPE  # noqa: E731
     _, out = _main(bench, monkeypatch, tmp_path, none, "--only", "D02")
     style = json.loads((out / "report.json").read_text("utf-8"))["layers"]["estilo"]
-    assert (style["long_name"], style["pieces"], style["written"]) == ([], 1, 0)
+    assert (style["no_room"], style["pieces"], style["written"]) == ({}, 1, 0)
 
 
 def _dibujar(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
@@ -974,7 +1125,7 @@ def test_the_sheet_draws_both_layers_and_leaves_out_what_the_product_refuses(
     assert kinds == [{"estilo": "Piece", "generica": "GenericPiece"}[k["capa"]] for k in key]
     left = [k for k in _csv(out / "clave.csv") if not k["fila"]]
     assert [k["nota"] for k in left] == [f"{bench.NOT_DRAWN}: too long"]
-    assert len(_csv(out / "hoja" / "revision.csv")) == 51
+    assert len(_csv(out / "hoja" / "revision.csv")) == 53
     page = (out / "hoja" / "revision.html").read_text("utf-8")
     assert not any(word in page for word in ("generica", "too long", "Un texto"))
     _fill(out)
@@ -1050,7 +1201,7 @@ def test_every_photo_is_checked_before_the_first_call(
     last.write_bytes(good)
     of_test.unlink()
     assert bench.main(["--images", str(tmp_path)]) == 0  # dev neither opens nor asks for test's
-    assert "photos of 26 cases are right" in capsys.readouterr().out
+    assert "photos of 27 cases are right" in capsys.readouterr().out
     assert bench.main(["--split", "test", "--images", str(tmp_path)]) == 0
     assert "missing" in capsys.readouterr().out
 
@@ -1494,7 +1645,7 @@ def test_what_dev_books_is_its_price(
     assert bench.measured(purse, "revisor") == purse.spent / 51 > 0
     _main(bench, monkeypatch, tmp_path, lambda la, t: "x", gate=False)
     booked = json.loads((tmp_path / "salida" / "capas" / "report.json").read_text("utf-8"))
-    assert float(bench.measured(purse, "capas")) == pytest.approx(booked["spent_usd"] / 26)
+    assert float(bench.measured(purse, "capas")) == pytest.approx(booked["spent_usd"] / 27)
 
 
 def test_a_run_checks_first_and_writes_pieces_only_if_it_passed(
@@ -1527,10 +1678,10 @@ def test_a_run_checks_first_and_writes_pieces_only_if_it_passed(
     reads = label
     assert go(*good) == 0
     assert order[:51] == [t["texto"] for t in _golden()["textos"] if t["split"] == "dev"]
-    assert order[51:] == ["pieza"] * 26
+    assert order[51:] == ["pieza"] * 27
     order.clear()
     assert go("--out", str(tmp_path / "otra")) == 0  # what passed is not paid for again
-    assert order == ["pieza"] * 26
+    assert order == ["pieza"] * 27
 
     _pass(bench, ("capas", "dev"))
     order.clear()

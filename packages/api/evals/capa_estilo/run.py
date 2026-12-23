@@ -87,7 +87,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     offers,
     write_style_texts,
 )
-from qualify_api.evals.ledger import LedgerError, Purse, one_try_client, purse_meter
+from qualify_api.evals.ledger import LedgerError, Purse, one_try, one_try_client, purse_meter
 
 HERE = Path(__file__).parent
 TENANT, BRAND, PRODUCT_ID = UUID(int=1), UUID(int=2), UUID(int=3)
@@ -110,8 +110,14 @@ PORTED = "portado"
 NOT_COMPARED = "no se compara"
 #: the style's layer refused the piece before paying: its product's whole name fits in no title
 LONG_NAME = "sin diseño por nombre largo"
+LONG_HOURS = "sin diseño por horario largo"
 #: how `offers` says it
 NAME_DOES_NOT_FIT = "whole name does not fit in the title"
+HOURS_DO_NOT_FIT = "the business has no hours that fits"
+#: conditions 9 to 11: more than this share of the pieces is a FAIL (README, 2026-12-22)
+FEW = Decimal("0.10")
+#: this many words in a row in two slots of a piece is saying it twice
+REPEATED_WORDS = 3
 LEDGER = "capa_estilo"
 #: what the blind grader gets, and nothing else: the sheet and the drawn pieces
 SHEET = "hoja"
@@ -190,7 +196,7 @@ def style_request(
         brand_id=BRAND,
         format=case["format"],
         piece_type=case["piece_type"],
-        slides=(SlideInput(0, photo, owner_photo=True),),
+        slides=(SlideInput(0, photo),),  # as a generated one: the layer is asked for its letters
         brand_name=case["brand"],
         topic=case["topic"],
         scene=case.get("scene", ""),
@@ -281,12 +287,18 @@ def decides(case: dict[str, Any], request: StyleLayerRequest) -> bool:
 # -- one piece, one layer -----------------------------------------------------------------
 
 
-def name_fits_nowhere(request: StyleLayerRequest) -> bool:
-    """Whether `offers` leaves the piece without a recipe for its product's name alone: any recipe
-    refused for its name had everything else. Free, and what the product decides before paying."""
+def no_room(request: StyleLayerRequest) -> str | None:
+    """Why `offers` leaves the piece without a recipe, if it is for the length of its product's name
+    or of the business's saved hours: any recipe refused for that had everything else. Free, and
+    what the product decides before paying."""
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     found, refused = offers(request, system)
-    return not found and any(NAME_DOES_NOT_FIT in why for why in refused.values())
+    if found:
+        return None
+    if any(NAME_DOES_NOT_FIT in why for why in refused.values()):
+        return LONG_NAME
+    long = request.base.facts.hours and HOURS_DO_NOT_FIT in refused.values()
+    return LONG_HOURS if long else None
 
 
 def _style_texts(request: StyleLayerRequest, result: Any) -> list[Text]:
@@ -337,7 +349,8 @@ class Recorder:
         if isinstance(asked, list):
             asked = "\n".join(str(b.get("content") or b.get("text") or "") for b in asked)
         turn = {"herramienta": kwargs["tools"][0]["name"], "correccion": asked}
-        turn |= {"termino": None, "cortada": False, "respuesta": None, "error": None}
+        turn |= {"termino": None, "cortada": False, "sin_esquema": False}
+        turn |= {"respuesta": None, "error": None}
         self.turns.append(turn)
         try:
             response = self._client.messages.create(**kwargs)
@@ -346,6 +359,7 @@ class Recorder:
             raise
         turn["termino"] = getattr(response, "stop_reason", None)
         turn["cortada"] = turn["termino"] == "max_tokens"
+        turn["sin_esquema"] = turn["termino"] == claude_tools.SCHEMA_FAILED_STOP_REASON
         used = [b.input for b in response.content or [] if getattr(b, "type", "") == "tool_use"]
         turn["respuesta"] = used[0] if used else None
         return response
@@ -411,6 +425,7 @@ def _run_piece(
             "check_failed": result.check_failed,
             "dropped": list(result.dropped),
             "offered": list(result.offered),
+            "letters": result.invented_text,
             "price": bool((result.content.get("product") or {}).get("price"))
             or bool((result.content.get("combo") or {}).get("price")),
             "content": result.content,  # what `--hoja` draws
@@ -428,6 +443,7 @@ def _run_piece(
             "valid": spec is not None,
             "fallback": result.failed.get(0),
             "error": None,
+            "letters": bool(result.invented_text),
             "price": bool(spec and spec.price_ref),
             "spec": spec.model_dump(mode="json") if spec else None,  # what `--hoja` draws
         }
@@ -459,6 +475,26 @@ def own_words_refused(given: list[str], row: dict[str, Any]) -> list[str]:
     return [q for q in dict.fromkeys(said) if any(f" {' '.join(tokens(q))} " in t for t in owner)]
 
 
+def repeated(texts: list[Text], price: str = "") -> list[str]:
+    """What a piece says twice: a figure, `REPEATED_WORDS` words in a row or a whole text of two, in
+    two of its slots; or, in a text, the price that the code draws beside it."""
+    slots: dict[str, str] = {"price": f" {' '.join(tokens(price))} "}
+    said: dict[str, str] = {}
+    n, out = REPEATED_WORDS, []
+    for text in texts:
+        words = tokens(text.text)
+        size = n if len(words) >= n else 2
+        runs = [" ".join(words[i : i + size]) for i in range(len(words) - size + 1)]
+        for run_ in [*runs, *(w for w in words if any(c.isdigit() for c in w))]:
+            said.setdefault(f"{text.slot}\n{run_}", run_)
+        slots[text.slot] = f"{slots.get(text.slot, '')} {' '.join(words)} "
+    for key, words in said.items():
+        slot = key.split("\n")[0]
+        if any(f" {words} " in there for other, there in slots.items() if other != slot):
+            out.append(words)
+    return list(dict.fromkeys(out))
+
+
 def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, Any]:
     """The automatic marks. `new_words` is not a verdict: a person reads them (`invento`)."""
     texts = [Text(**t) for t in row["texts"]]
@@ -479,6 +515,8 @@ def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, An
         "over_maximum": sum(len(t.text) > t.maximum for t in texts),
         "price_missing": price and row["valid"] and not row["price"],
         "own_words_refused": own_words_refused(given, row),
+        "repeated": repeated(texts, product.get("price", "") if row["price"] else ""),
+        "false_letters": bool(row.get("letters")) and not case.get("foto_con_letras"),
     }
 
 
@@ -488,7 +526,8 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
         every = [r for r in rows if r["layer"] == layer]
         if not every:
             continue
-        mine = [r for r in every if not r.get("long_name")]
+        mine = [r for r in every if not r.get("no_room")]
+        attempts = {r["id"]: r.get("intentos", []) for r in mine}
         valid = [r for r in mine if r["valid"]]
         deciding = [r for r in mine if r["decides"]]
         # a safe title saves the piece, not the measurement
@@ -503,7 +542,7 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
         out[layer] = {
             "prompt_version": STYLE_PROMPT_VERSION if layer == "estilo" else LAYER_PROMPT_VERSION,
             "pieces": len(mine),
-            "long_name": [r["id"] for r in every if r.get("long_name")],  # in no count here
+            "no_room": {r["id"]: r["no_room"] for r in every if r.get("no_room")},  # not counted
             "valid": len(valid),
             "written": len(written),
             "written_ids": written,
@@ -513,7 +552,18 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "unchecked": sum(bool(r.get("check_failed")) for r in mine),
             "errors": sum(bool(r["error"]) for r in mine),
             "repaired": sum(bool(r["repairs"]) for r in mine),
-            "cut_short": sum(any(t["cortada"] for t in r.get("intentos", [])) for r in mine),
+            "cut_short": sum(any(t["cortada"] for t in turns) for turns in attempts.values()),
+            # cut, never matched its schema, or never came: paid for and thrown away
+            "lost_answers": [
+                id_
+                for id_, turns in attempts.items()
+                if any(t["cortada"] or t.get("sin_esquema") or t["error"] for t in turns)
+            ],
+            "calls": sum(len(turns) for turns in attempts.values()),
+            # production writes these with today's layer
+            "fell_to_generic": [r["id"] for r in mine if r["chosen"] in (None, NO_RECIPE)],
+            "repeated": {r["id"]: r["repeated"] for r in valid if r["repeated"]},
+            "false_letters": [r["id"] for r in mine if r["false_letters"]],
             "with_dropped_slots": sum(bool(r.get("dropped")) for r in mine),
             # where every answer on offer was right there is nothing to choose: counted apart
             "deciding": len(deciding),
@@ -592,7 +642,7 @@ def run(
             row |= {"decides": choice, **judge(case, layer, row)}
             # only what the code refused by itself, for free: anything else is a failure
             unpaid = not (row["cost_usd"] or row["error"] or row["chosen"])
-            row["long_name"] = layer == "estilo" and unpaid and name_fits_nowhere(request)
+            row["no_room"] = no_room(request) if layer == "estilo" and unpaid else None
             rows.append(row)
             save(row)
             if stop:
@@ -624,12 +674,12 @@ def review_sheet(
         price = f"{product.get('price', '')} {product.get('currency', '')}".strip()
         given = [product.get("name"), product.get("description"), price, *case["facts"].values()]
         mine = [r for r in rows if r["id"] == case["id"]]
-        long_name = any(r.get("long_name") for r in mine)
-        nothing = long_name or any(wrote_nothing_as_expected(case, r["layer"], r) for r in mine)
+        unfit = any(r.get("no_room") for r in mine)
+        nothing = unfit or any(wrote_nothing_as_expected(case, r["layer"], r) for r in mine)
         for row in _shuffled(f"{seed}:hoja", case["id"], mine):
             if nothing or not row["texts"]:
                 note = row["error"] or (NOT_COMPARED if nothing else "sin pieza")
-                note = LONG_NAME if row.get("long_name") else note
+                note = row.get("no_room") or note
                 key.append(["", row["id"], row["layer"], row["chosen"] or "", note])
                 continue
             number = len(sheet) + 1
@@ -823,7 +873,7 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     style's layer runs alone, so there is nothing to compare it with (condition 5)."""
     report_ = json.loads((out / "report.json").read_text("utf-8"))
     style = report_["layers"].get("estilo") if report_["complete"] else None
-    if not style or style["pieces"] + len(style["long_name"]) != len(cases):
+    if not style or style["pieces"] + len(style["no_room"]) != len(cases):
         return UNDECIDED, ["the run is not complete or did not cover the whole split"]
     sheet, key = _read_csv(out / SHEET / "revision.csv"), _read_csv(out / "clave.csv")
     shown = {line["fila"]: line for line in key if line["fila"]}
@@ -874,6 +924,13 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
     drawable = style["pieces"] - nothing
     if good < PUBLISHABLE * drawable:
         why.append(f"8: publishable {good}/{drawable}")
+    few = FEW * style["pieces"]
+    if split == "dev" and len(style["false_letters"]) > few:  # test's photos have no label
+        why.append(f"9: sees letters that are not there in {', '.join(style['false_letters'])}")
+    if len(style["repeated"]) > few:
+        why.append(f"10: says something twice in {', '.join(style['repeated'])}")
+    if len(style["lost_answers"]) > few:
+        why.append(f"11: answers cut or never matched in {', '.join(style['lost_answers'])}")
     return (FAIL if why else PASS), why
 
 
@@ -1307,7 +1364,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     claude_tools.configure_consumption_sink(lambda row: None)  # no ledger row from an eval
     whole_split = {CHECKER: len(checked), PIECES: len(whole) * len(LAYERS)}
-    with purse.alone():
+    with purse.alone(), one_try():
         pending = args.diagnostico and not _finished(args.out / DIAGNOSTIC)
         if pending and _finished(args.out / CHECKER):  # cut after the checker: only the rest
             client = one_try_client(claude_tools.api_key_from_env())

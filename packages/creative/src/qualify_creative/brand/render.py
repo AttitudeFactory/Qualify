@@ -63,7 +63,7 @@ _SPOKEN_WORDS_PER_SECOND = 2.3
 
 #: One angle per variant (§ request 2026-10-08). Every variant used to get the same
 #: prompt and "take a distinct angle", blind to which variant it was — and the three
-#: converged on one opening. Claude Opus 5.5 takes no `temperature`, so the variety has to
+#: converged on one opening. Claude Opus 5.6 takes no `temperature`, so the variety has to
 #: be asked for; each draft starts the rotation at its own offset.
 VARIANT_ANGLES: tuple[str, ...] = (
     "lead with one concrete, sensory detail of the product",

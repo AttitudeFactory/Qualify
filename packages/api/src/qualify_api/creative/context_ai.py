@@ -56,7 +56,7 @@ from qualify_api.creative.suggestion_ledger import CapReached, Reserved
 
 logger = logging.getLogger("qualify_api.creative.context_ai")
 
-CONTEXT_MODEL: Final = ModelConfig("claude-sonnet-5-5", effort="low")
+CONTEXT_MODEL: Final = ModelConfig("claude-sonnet-5-6", effort="low")
 TOOL_NAME: Final = "propose_context"
 CONTEXT_PROMPT_VERSION: Final = "context-v5-scene-no-text"
 #: The function the consumption ledger books these calls to (m-24955649).

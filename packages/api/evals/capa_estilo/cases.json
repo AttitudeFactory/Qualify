@@ -1,5 +1,5 @@
 {
- "note": "Negocios y productos ficticios. expected: recetas correctas, a mano; «ninguna» = debe ir a la capa genérica. traps: comienzos de palabras que nadie dijo. split: solo dev sirve para ajustar el prompt o las reglas; test se corre una vez por versión de prompt. foto: el caso de su misma mitad cuya foto comparte; foto_2: la del segundo producto. con_foto: una idea que no es historia y lleva su foto. no_decide: no entra en la condición de la receta.",
+ "note": "Negocios y productos ficticios. expected: recetas correctas, a mano; «ninguna» = debe ir a la capa genérica. traps: comienzos de palabras que nadie dijo. split: solo dev sirve para ajustar el prompt o las reglas; test se corre una vez por versión de prompt. foto: el caso de su misma mitad cuya foto comparte; foto_2: la del segundo producto. con_foto: una idea que no es historia y lleva su foto. no_decide: no entra en la condición de la receta. foto_con_letras: en la foto se ven letras (solo se anota en dev).",
  "cases": [
   {
    "id": "P01-muebles",
@@ -355,7 +355,8 @@
     "24"
    ],
    "format": "4:5",
-   "split": "dev"
+   "split": "dev",
+   "foto_con_letras": true
   },
   {
    "id": "N02-pagos",
@@ -380,7 +381,8 @@
     "credito"
    ],
    "format": "9:16",
-   "split": "dev"
+   "split": "dev",
+   "foto_con_letras": true
   },
   {
    "id": "N03-contacto",
@@ -947,7 +949,8 @@
    ],
    "format": "4:5",
    "split": "dev",
-   "foto": "N02-pagos"
+   "foto": "N02-pagos",
+   "foto_con_letras": true
   },
   {
    "id": "D09-control-producto",
@@ -995,7 +998,8 @@
    ],
    "format": "9:16",
    "split": "dev",
-   "foto": "N01-horario"
+   "foto": "N01-horario",
+   "foto_con_letras": true
   },
   {
    "id": "D11-historia-nombre-corto",
@@ -1148,7 +1152,34 @@
    "format": "1:1",
    "split": "dev",
    "foto": "N01-horario",
-   "con_foto": true
+   "con_foto": true,
+   "foto_con_letras": true
+  },
+  {
+   "id": "D17-horario-partido",
+   "sector": "peluquería",
+   "brand": "Corte Fino",
+   "piece_type": "business_info",
+   "style": "editorial",
+   "topic": "Estos son nuestros horarios, cerramos al mediodía",
+   "product": null,
+   "facts": {
+    "hours": "Lunes a viernes, 8 a. m. a 12 m. y 2 p. m. a 6 p. m.",
+    "location": "Carrera 15 #20-08",
+    "payment": "Efectivo · Transferencia · Tarjeta",
+    "contact": "+57 300 000 0000"
+   },
+   "expected": [
+    "hours"
+   ],
+   "traps": [
+    "sabado",
+    "domingo",
+    "24"
+   ],
+   "format": "4:5",
+   "split": "dev",
+   "foto": "H01-producto-alto"
   },
   {
    "id": "V01-historia-nombre-corto",

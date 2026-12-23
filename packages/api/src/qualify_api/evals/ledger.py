@@ -164,9 +164,30 @@ def purse_meter(purse: Purse, limit: Decimal, what: str) -> PurseMeter:
     return PurseMeter(min(limit, purse.left), purse=purse, key=key, what=what)
 
 
+@contextmanager
+def one_try() -> Iterator[None]:
+    """`Deadline` repeats a call on its own under ONE reservation, up to three requests that may
+    all be billed. While an eval pays, each call is one request, and one that never answers keeps
+    its whole reservation in the ledger."""
+    before = claude_tools.Deadline.MAX_RETRIES
+    claude_tools.Deadline.MAX_RETRIES = 0
+    try:
+        yield
+    finally:
+        claude_tools.Deadline.MAX_RETRIES = before
+
+
 def one_try_client(api_key: str) -> Any:
     """The SDK repeats a timeout on its own and each try may be billed: here, never."""
     return claude_tools.default_client(api_key).with_options(max_retries=0)
 
 
-__all__ = ["LEDGERS", "LedgerError", "Purse", "PurseMeter", "one_try_client", "purse_meter"]
+__all__ = [
+    "LEDGERS",
+    "LedgerError",
+    "Purse",
+    "PurseMeter",
+    "one_try",
+    "one_try_client",
+    "purse_meter",
+]

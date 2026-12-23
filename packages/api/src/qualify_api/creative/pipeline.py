@@ -30,7 +30,11 @@ from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import text
 
 from qualify_api.creative import job_queue as q
-from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
+from qualify_api.creative.queue_dispatch import (
+    CheckpointError,
+    GenerationDeferred,
+    WorkerStopping,
+)
 
 if TYPE_CHECKING:
     from qualify_api.creative.brand_references import BrandReferencesSet
@@ -51,9 +55,18 @@ class Preparation:
     step: int = 0
     video: int = 0
     pipeline_version: str = "creative-v1"
+    #: m-25382874: the worker's shutdown signal; None outside the worker loop
+    stop: threading.Event | None = None
 
     def params(self) -> dict[str, Any]:
         return {"t": self.tenant_id, "d": self.draft_id, "r": self.revision, "p": self.phase}
+
+
+def refuse_if_stopping(run: Preparation) -> None:
+    """m-25382874: asked right before marking a paid step `in_flight`. Nothing is marked
+    nor sent, so the next worker replays the saved steps and makes this one."""
+    if run.stop is not None and run.stop.is_set():
+        raise WorkerStopping("the worker is stopping")
 
 
 _preparation: contextvars.ContextVar[Preparation | None] = contextvars.ContextVar(
@@ -634,6 +647,7 @@ class CheckpointRouter:
             self.store.ready(run, row["job_id"])
             raise GenerationDeferred()
         kwargs["request"] = request_from(row["request"])
+        refuse_if_stopping(run)
         self.store.intent(run, index)
         outcome = self.router.run(**kwargs)
         identity = {**run.params(), "s": index}
@@ -731,6 +745,18 @@ def preparing(run: Preparation) -> Iterator[None]:
 
 def in_preparation() -> bool:
     return _preparation.get() is not None
+
+
+def has_paid_steps() -> bool:
+    """m-25379642: whether this queue run repeats one whose first step (0; the negative
+    ones are frozen inputs) may have reached a vendor: it has a result, an error
+    (`in_flight` included) or a job. The row alone is saved before the call. False
+    outside the queue."""
+    run = _preparation.get()
+    if run is None:
+        return False
+    row = PipelineStore().load_step(run, 0)
+    return row is not None and any(row[name] is not None for name in ("result", "error", "job_id"))
 
 
 def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:

@@ -17,12 +17,14 @@ from qualify_api.creative.service import ContentService
 PRICING = JsonPricingTable("v7")
 
 #: "Cache hits and refreshes", https://platform.claude.com/docs/en/about-claude/pricing
-#: (read 2026-10-25).
+#: (read 2026-10-25; the 5.6 rows 2026-12-21).
 OFFICIAL_CACHE_READ = {
     "claude-haiku-5-5": 0.01,
     "claude-haiku-4-5": 0.10,
+    "claude-sonnet-5-6": 0.10,
     "claude-sonnet-5-5": 0.10,
     "claude-sonnet-5": 0.20,
+    "claude-opus-5-6": 0.20,
     "claude-opus-5-5": 0.20,
     "claude-opus-5": 0.50,
 }

@@ -105,7 +105,7 @@ def test_a_paid_call_leaves_exactly_one_booking_with_its_business_and_function(
     assert (row.cache_read_tokens, row.cache_creation_tokens) == (3_000, 500)
     # every token at its own rate: 1000x0.10 + 3000x0.01 + 500x0.125 + 200x0.50, per MTok
     assert row.cost_usd == Decimal("0.0002925") and row.priced
-    assert row.pricing_table_version == "v7"
+    assert row.pricing_table_version == "v13"
     assert row.idempotency_key == "anthropic:msg_01abc"  # a retried write is dropped
 
 
@@ -259,7 +259,7 @@ def test_the_ledger_sink_writes_one_row_through_the_tenant_door(
             "cache_creation_tokens": 0,
             "cost_usd": Decimal("0.000002"),
             "metadata": {"model_revision": "rev", "prompt_version": "p1"},
-            "pricing_table_version": "v7",
+            "pricing_table_version": "v13",
             "idempotency_key": "anthropic:msg_x",
         }
     ]
@@ -406,12 +406,14 @@ _DIRECT_CALLS = re.compile(
 #: eval's `MeteredBaseline` is only a measuring proxy around the client handed to that
 #: (already allowed) copy adapter, which is the one that makes the call; the eval keeps its
 #: own spend ceiling (`--max-usd`), and that spend is measurement, not a business's, so it is
-#: not booked in the product ledger.
+#: not booked in the product ledger. The capa_estilo eval's `Recorder` is, like `_Recording`,
+#: the client handed TO `create_turn`: the eval's own ledger books its calls.
 _DIRECT_ALLOWED: dict[str, str | None] = {
     "packages/api/src/qualify_api/claude_tools.py": None,
     "packages/api/src/qualify_api/referentes/reel_analysis_ai.py": "_Recording",
     "packages/creative/src/qualify_creative/adapters/anthropic_copy.py": None,
     "packages/api/evals/textos_clip/run_once.py": "MeteredBaseline",
+    "packages/api/evals/capa_estilo/run.py": "Recorder",
 }
 
 
@@ -453,7 +455,7 @@ def test_only_the_interceptor_talks_to_the_messages_api() -> None:
 
 
 @pytest.mark.parametrize("model_id", sorted(claude_tools.PRICES))
-def test_the_booked_prices_are_the_v7_sheet(model_id: str) -> None:
+def test_the_booked_prices_are_the_pinned_sheet(model_id: str) -> None:
     sheet = JsonPricingTable(claude_tools.PRICING_TABLE_VERSION)
     price_in, price_out = claude_tools.PRICES[model_id]
     assert sheet.unit_price(model_id=model_id, unit="per_mtok_in") == Decimal(repr(price_in))

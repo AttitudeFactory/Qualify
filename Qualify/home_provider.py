@@ -21,6 +21,7 @@ from qualify_api.planner.composition import production_planner_service
 from qualify_api.planner.gallery import GalleryState, gallery_state
 from qualify_api.planner.post_reader import PostSummary
 
+from .brand_style_choice_provider import options_ready
 from .creative_provider import default_brand_id
 from .home_vm import BRAND_STEP_LABEL, HomeVM, build_home_vm
 
@@ -49,6 +50,15 @@ def _brand_left(tenant_id: UUID) -> str:
     return brand_minimal_vm.brand_left_label(brand_minimal_vm.missing_steps(facts))
 
 
+def _style_options(tenant_id: UUID) -> int:
+    """The style options the owner has not chosen from yet (m-25042557)."""
+    try:
+        return options_ready(tenant_id)
+    except Exception as exc:  # noqa: BLE001 — the rest of Inicio still loads, without the card
+        logger.warning("home style options failed: %s", type(exc).__name__)
+        return 0
+
+
 def load_home(tenant_id: UUID, *, brand_done: bool = True) -> HomeVM:
     counts: HomeCounts = read_home_counts(tenant_id)
     try:
@@ -64,7 +74,12 @@ def load_home(tenant_id: UUID, *, brand_done: bool = True) -> HomeVM:
             brand_label = _brand_left(tenant_id)
         except Exception as exc:  # the line falls back to «Termina tu marca»
             logger.warning("home brand facts failed: %s", type(exc).__name__)
-    return build_home_vm(counts, brand_done=brand_done, brand_label=brand_label)
+    return build_home_vm(
+        counts,
+        brand_done=brand_done,
+        brand_label=brand_label,
+        style_options=_style_options(tenant_id),
+    )
 
 
 __all__ = ["count_needs_review", "load_home"]

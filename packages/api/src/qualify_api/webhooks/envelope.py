@@ -13,7 +13,11 @@ Two fingerprints, two dedup levels (migration 0050):
 - `dedup_key` — sha256 of the canonical JSON of `{object, entry_id, field, value}`. Not
   the bytes and not `entry[].time`: Meta may re-batch a retry differently, so the same
   change can reappear inside another body, with another `time`. Key order and whitespace
-  do not change it; any difference inside `value` does.
+  do not change it; any difference inside `value` does. Exception: WhatsApp `flows` changes
+  carry no timestamp, so a second outage looks exactly like the first one for as long as
+  events are kept; their key includes the time (m-25379655). It is when Meta SENT it, so a
+  redelivery with another time is then a new event: `flow_status` checks the status against
+  what Meta reports now, and `flow_alerts` does not repeat an incident within its quiet hours.
 
 **Messaging items (QUA-226).** The Instagram Messaging webhooks deliver a different
 entry shape: `{"id", "time", "messaging": [{sender, recipient, timestamp, message}, ...]}`
@@ -45,6 +49,8 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any
+
+from qualify_shared.social.wa_shapes import FIELD_FLOWS, OBJECT_WHATSAPP_BUSINESS_ACCOUNT
 
 # Meta's notifications are small (a few ids per change); 1 MiB leaves room for a large
 # batch while keeping a public, unauthenticated endpoint from buffering arbitrary bodies.
@@ -158,7 +164,12 @@ def parse_delivery(body: bytes) -> ParsedDelivery:
                     field=field,
                     value=value,
                     dedup_key=change_dedup_key(
-                        object_=object_, entry_id=entry_id, field=field, value=value
+                        object_=object_,
+                        entry_id=entry_id,
+                        field=field,
+                        value=[value, entry_time]
+                        if (object_, field) == (OBJECT_WHATSAPP_BUSINESS_ACCOUNT, FIELD_FLOWS)
+                        else value,
                     ),
                 )
             )

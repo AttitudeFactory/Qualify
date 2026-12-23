@@ -2,7 +2,7 @@
 
 Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v7`: una receta del estilo activo
 y solo sus huecos, con la revisión `revision-estilo-v4`) con la capa genérica de producción
-(`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Han
+(`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.6 y Haiku 5.5). Han
 corrido la revisión de textos y las piezas, solo en dev (abajo, «Corridas pagadas»); test no se ha visto.
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
@@ -25,6 +25,9 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 | 6 | Costo medio por pieza, con reparaciones | hasta US$0,03 |
 | 7 | Tiempo mediano por pieza | hasta 10 s |
 | 8 | Publicables tal como están, a ciegas y mirando la imagen (`se_lee` = 1), sobre las piezas **que se pueden dibujar** | al menos 70 %, hacia arriba |
+| 9 | Avisos de letras en una foto que no las trae (`false_letters`), **solo en dev** | hasta 10 % de las piezas |
+| 10 | Piezas que dicen algo dos veces (`repeated`): una cifra, tres palabras seguidas o un texto de dos palabras en dos huecos, o el precio en un texto | hasta 10 % |
+| 11 | Piezas con una respuesta cortada, sin esquema o que nunca llegó (`lost_answers`) | hasta 10 % |
 
 - Si falla la 1 o la 2, **NO PASA** y no se conecta, aunque lo demás salga bien. Si falla otra,
   **NO PASA**: se ajusta con dev, con una versión de prompt nueva.
@@ -38,10 +41,11 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
   producto se negaría a dibujar. Una genérica que no se deja dibujar cuenta como leída: en producción se escribe otra vez.
 - En la condición 8 una «ninguna» correcta no entra: no hay imagen que publicar. Una pieza que debía salir y no salió sí
   entra, en contra. En dev depende de lo que elija en D06, que admite una receta y «ninguna».
-- **«Sin diseño por nombre largo»:** un producto va con su nombre completo, y si no cabe en el título de una receta, esa
-  receta no se ofrece. Un caso queda en este estado solo si **el código** lo dejó sin recetas en `offers` por el nombre,
+- **Lo que cae a la capa genérica** (`fell_to_generic`) lo decide la 4: una pieza que cae no está escrita, salvo la «ninguna» correcta.
+- **«Sin diseño por nombre largo» o «por horario largo»:** un producto va con su nombre completo, y si no cabe en el título de una receta, esa
+  receta no se ofrece. Un caso queda en este estado solo si **el código** lo dejó sin recetas en `offers` por el nombre o por el horario,
   antes de pagar: sin petición, sin costo y sin error. Sale de las condiciones 3, 4 y 8, no se compara en la 5 ni
-  baja el costo ni el tiempo medios, y se lista aparte (`long_name` en `report.json`, y en la clave). Si el modelo falló, contestó
+  baja el costo ni el tiempo medios, y se lista aparte (`no_room` en `report.json`, y en la clave). Si el modelo falló, contestó
   «ninguna» o algo se pagó, es una pieza que falta y cuenta en contra.
 - **Un caso con producto que recibió una receta y terminó sin pieza del estilo es un fallo de la condición 4.** También si la
   pieza se escribió y el producto se negaría a dibujarla.
@@ -49,17 +53,18 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
   respuesta donde se permite). Los demás se cuentan aparte y no entran en la condición 3: ahí
   cualquier respuesta acierta.
 
-### Segunda ronda de dev y test: 26 piezas cada una
+### Segunda ronda: 27 piezas en dev y 26 en test
 
 Declarado el 2026-12-22, **antes de correrlas**. Los límites son las mismas proporciones, hacia arriba. Condiciones 1 y 2, 0
 piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Contado con `capa-estilo-v7` y la biblioteca v3:
 
 | Condición | Dev | Test |
 |---|---|---|
-| Sin diseño por nombre largo | D02 | P04 |
+| Sin diseño por nombre u horario largo | D02 y D17 | P04 |
 | 3, receta | 11 de 12 | 13 de 15 |
 | 4, escritas | 23 de 25 | 23 de 25 |
 | 8, publicables | 17 de 24, o 17 de 23 si D06 elige «ninguna» | 17 de 24, o 17 de 23 si I05 elige «ninguna» |
+| 9, 10 y 11 | hasta 2 piezas cada una | 10 y 11: hasta 2 |
 
 ### Decisiones del 2026-12-22, antes de correr la segunda ronda y de abrir test
 
@@ -109,6 +114,23 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     cuando no la hay: **producción nunca las ofrece**. Por lo mismo, lo que se mida de `idea` no dice nada de lo que un dueño vería hoy.
 14. **Una idea que no dibuja foto no se la muestra al modelo** en la capa del estilo: hablaría de algo que no sale. La
     genérica la recibe, porque escribe encima.
+
+15. **Las piezas corren con Sonnet 5.6**, como producción (la primera ronda fue con 5.5).
+16. **Condiciones 9, 10 y 11**, nuevas. Un décimo de las piezas es lo que ya tolera la 4. La 10 y la 11 se calculan solas.
+    La 9 no decide en test: nadie ha anotado si sus fotos traen letras, y quien escribió los casos no las abre.
+17. **El aviso de «texto inventado» de la migración a 5.6 no habla de lo que se escribe, sino de letras en la foto** (`base_has_invented_text`).
+    4 de 12 eran 3 veces la foto F4 y 1 la G1, de 4 fotos por 3. Miradas el 2026-12-22: F4 muestra refrescos con su marca
+    real y, abajo, un logo cortado; G1, solo el logo del negocio, sin letras, y con la misma foto avisó una vez de tres. G1 es una falsa
+    alarma; F4 es discutible (el logo cortado sí es un defecto). Los 12 textos que escribió 5.6 salen del encargo. El aviso no es fiable y cada uno
+    vuelve a generar la foto. Antes este eval no lo medía, porque marcaba las fotos como del dueño y ahí no se pregunta; ahora sí (condición 9).
+18. **D17, un horario partido** (52 letras: «Lunes a viernes, 8 a. m. a 12 m. y 2 p. m. a 6 p. m.»). **La v3 no tiene dónde ponerlo**, en ninguno
+    de los cuatro estilos, tampoco en su versión de hoy (`1053f64b`): el código no ofrece ninguna receta y la pieza va a la capa genérica, sin gastar.
+    «Lunes a sábado, 8 a. m. a 5 p. m.» (33) entra en `editorial` y `nocturno`, y no en `cartel` ni `portado`. Es un hueco de la biblioteca, no
+    del modelo: se lista aparte como el nombre largo. Si la biblioteca le hace sitio, el caso cuenta como los demás y los límites suben solos.
+19. **Cada llamada es una sola petición.** El cliente ya no repetía, pero el plazo de 240 s de la capa (`Deadline`) sí, hasta tres veces con una
+    sola reserva en el libro. `one_try()` lo apaga mientras se paga. Probado con el cliente real sobre una red simulada: un tiempo agotado, un
+    error 529, una respuesta cortada y una sin esquema hacen 1 petición, y el libro cuenta la reserva entera o lo usado. Una pieza buena son 2: escribirla
+    (Sonnet) y revisarla (Haiku); una reparada, hasta 5. Un tiempo agotado deja la fila con error, y `--continuar` la paga otra vez.
 
 ### Los nombres que caben
 
@@ -324,14 +346,14 @@ que ninguna biblioteca trae. No se compara con la segunda ronda.
 `editorial` y `nocturno`), compiladas por el código del producto con la biblioteca vigente (`LIBRARY_VERSION`). Un test
 exige que el producto las aceptaría y que entre las tres cambien el titular, el fondo, la letra, el marco y las recetas.
 `portado` es como el estilo de un solo negocio, con recetas 9:16 propias: producto, combo, medios de pago y contacto, que la
-biblioteca v2 no trae (la v3 trae una historia de producto, y ninguna de combo, pagos ni contacto). En dev lo usan 4 de 26 casos y en test 9 de 26.
+biblioteca v2 no trae (la v3 trae una historia de producto, y ninguna de combo, pagos ni contacto). En dev lo usan 4 de 27 casos y en test 9 de 26.
 
 Los estilos de los casos de test también cambiaron, sin abrir ninguno y antes de correrlos: se repartieron por
 orden y formato.
 
 ## Dev y test
 
-Cada caso y cada texto trae `split`. Con **dev** (26 piezas, 51 textos) se ajusta las veces que haga falta.
+Cada caso y cada texto trae `split`. Con **dev** (27 piezas, 51 textos) se ajusta las veces que haga falta.
 **Test** (26 piezas, 86 textos) **se ve una sola vez**, y el código lo exige:
 
 - Test no corre si dev no pasó **con el mismo código**: cualquier cambio en las reglas, la revisión, la
@@ -388,10 +410,13 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   uno en su llamada, revisados dos veces; en producción van juntos en una). Sonnet cuesta 20 veces Haiku por token:
   con el precio de dev 2, hasta ~US$0,0008 por pieza con Haiku y ~US$0,016 con Sonnet [H], que con los US$0,015 de
   escribir la pieza no cabe en la condición 6 si se pagara así.
-- **Con el precio medido en dev 1** (US$0,0143 por pieza, con `capa-estilo-v3`; el de la v7 no se ha medido) [H]: dev, 25 piezas que
-  se pagan, ~US$0,36; test, 51, ~US$0,74. Con los US$0,186 ya gastados, **~US$1,28**. Con el tope de antes, US$1,50, **test no abría**:
-  el código pide tener libre una vez y media su precio (~US$1,13) y después de dev quedaban ~US$0,96. El mínimo era US$1,67.
-  Con US$1,75 abre mientras la pieza de la v7 no pase de **US$0,0150** en promedio, y no alcanza para otra ronda de dev.
+- **Costo de la segunda ronda, con Sonnet 5.6** [H]: **~US$0,0158 por pieza del estilo**, de US$0,0143 (dev 1, Sonnet 5.5, `capa-estilo-v3`, 7 de
+  10 reparadas) por 1,10, que es lo que subió la capa genérica al pasar a 5.6 (12 y 12 fotos, US$0,0107 y US$0,0118). Los precios
+  por token son iguales; sube por la salida, que incluye los tokens de razonamiento. Una pieza sin reparar, ~US$0,013. La genérica, US$0,0118.
+  Dev: 25 piezas que se pagan, **~US$0,40**. Test: 86 textos y 51 piezas, **~US$0,71**. Con los US$0,186 gastados, ~US$1,29.
+- **Ese precio no abre test con US$1,75.** El código pide libre una vez y media lo que cuesta, al precio de dev, y cuenta las 52: ~US$1,24, y
+  quedarían ~US$1,17. Abre si la pieza de dev sale a **US$0,0150 o menos** en promedio, lo que depende de cuántas se reparen. A US$0,0158 haría
+  falta un tope de ~US$1,83. No alcanza para una tercera ronda de dev.
 - **Costo [H] de antes de medir, sin reparaciones:** dev US$0,178 (revisor 0,020; 10 piezas 0,158, solo la capa del estilo); test
   US$0,650 (0,034 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
   revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
@@ -403,7 +428,7 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   este equipo. Anota el máximo de cada petición antes de enviarla y lo que costó después; una corrida que
   se corta cuenta por lo que tenía apartado. Guarda también los veredictos y los textos de test ya vistos.
   Si falta o no se puede leer, no se gasta nada, tampoco si desaparece a mitad de una corrida. En otro
-  equipo empieza de cero: hay que correr siempre en el mismo. El cliente no reintenta solo.
+  equipo empieza de cero: hay que correr siempre en el mismo. Nada reintenta solo (decisión 19).
 - **Fotos:** `<id del caso>.jpg` para los 30 casos con foto propia, en una carpeta fuera del repo. Los casos `D…` y `V…`
   comparten las de su parte (`foto`), y un combo lleva dos fotos distintas (`foto_2`). Dev solo abre las de dev. Antes de la
   primera petición se comprueba que sean JPEG que se puedan abrir enteros, de menos de 4,5 MB, de 600 px o más por
@@ -443,7 +468,7 @@ campo para la **descripción del producto** ni para el **rubro**: aquí se le ag
 aunque hoy en producción no los recibe. No puede recibir la voz del estilo, los largos de cada hueco ni
 la foto del segundo producto de un combo.
 
-En 25 de los 52 casos (11 de test) no se decide la receta, casi siempre porque cualquiera de las ofrecidas está bien: salen aparte
+En 25 de los 53 casos (11 de test) no se decide la receta, casi siempre porque cualquiera de las ofrecidas está bien: salen aparte
 (`not_deciding`). Siguen sirviendo para medir inventos, precio y lectura.
 
 ## Las reglas de texto, sin gastar
