@@ -156,9 +156,12 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
     from qualify_api.creative.layer_store import load_business_facts  # noqa: PLC0415
     from qualify_api.creative.pieces import orm_top_level_piece  # noqa: PLC0415
     from qualify_api.planner.models import CalendarEvent  # noqa: PLC0415
+    from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
     from qualify_api.whatsapp.payments import active_payment_methods  # noqa: PLC0415
 
     facts = load_business_facts(tenant_id, brand_id)
+    locale = read_business_locale(tenant_id)
+    home = locale.currency if locale else ""
     draft, layer = orm.ContentDraft, orm.PieceLayer
     unpublished = (
         draft.brand_id == brand_id,
@@ -204,7 +207,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
             else:
                 styled.append((draft_id, style_id, spec))
         # «Formas de pago» lists every method in its own words; other pieces, the short line
-        listed = payments_value(payment_rows(active_payment_methods(tenant_id, brand_id)))
+        listed = payments_value(payment_rows(active_payment_methods(tenant_id, brand_id), home))
         stale: dict[UUID, set[str]] = {}
         for found, payment in ((specs, facts.payment), (templated, listed)):
             for draft_id, theirs in found.items():

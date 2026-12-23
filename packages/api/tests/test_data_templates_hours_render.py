@@ -72,6 +72,8 @@ PAYMENTS = {
         _method("Efectivo", later=True),
     ],
     "ten": [_method(f"Transferencia banco{n}", ("COP", "USD", "VES")[n % 3]) for n in range(10)],
+    "ten_alike": [_method(f"Transferencia banco{n}", "COP") for n in range(10)],
+    "on_delivery": [_method("Efectivo al recibir", later=True), _method("Efectivo", later=True)],
 }
 MARK = (
     b'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="360">'

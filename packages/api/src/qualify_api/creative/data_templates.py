@@ -24,7 +24,6 @@ from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.layer_spec import InfoKind, catalog
 
 from qualify_api.business_info.hours import Shift, clock_text, days_text, hours_groups
-from qualify_api.tenancy.locale import CURRENCY_NAMES
 
 #: `piece_layers.pipeline_version` and `content_drafts.pipeline_version` of these pieces.
 PIPELINE_VERSION = "data-template-v1"
@@ -61,10 +60,11 @@ REFUSALS = {
     "Revisa en «Datos de tu negocio» que esté bien escrito. Si lo está, compártelo en el texto "
     "de una publicación.",
     "no_payments": "Agrega una forma de pago en «Datos de tu negocio» para crear esta publicación.",
-    "payment_name": "En «{name}» hay un número o una llave de pago. Deja ahí solo el nombre, "
-    "por ejemplo «Nequi», y vuelve a crearla.",
-    "payments_too_long": "Tienes demasiadas formas de pago para una sola publicación. Deja en "
-    "«Datos de tu negocio» las que más usas y vuelve a crearla.",
+    "payment_name": "El nombre «{name}» parece tener un número, un correo o un enlace, y lo "
+    "vería todo el mundo. En «Datos de tu negocio» deja solo el nombre, por ejemplo «Nequi», y "
+    "vuelve a crearla.",
+    "payments_too_long": "Tus formas de pago no caben en una sola imagen. Escríbelas en el "
+    "texto de una publicación.",
     "payments_symbol": "El nombre de una forma de pago tiene un símbolo que tu tipo de letra "
     "no puede mostrar. Quítalo en «Datos de tu negocio» y vuelve a crearla.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
@@ -140,6 +140,8 @@ class Row:
 
     label: str
     lines: tuple[str, ...]
+    #: whether its lines may go on in a second column
+    splits: bool = field(default=False, compare=False)
 
 
 def _held(text: str) -> str:
@@ -171,11 +173,21 @@ def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tu
 
 
 #: No currency set, when other methods have one.
-OTHER_METHODS = "Otras formas"
-PAY_ON_DELIVERY = "Al recibir"
+OTHER_METHODS = "También aceptamos"
+PAY_ON_DELIVERY = "al recibir"
 #: A column's stack holds 8 items, a label and its lines each group.
 _COLUMN_ROWS = 4
-_LINK = re.compile(r"(?i)https?:|://|www\.|\b[\w-]+\.(com|co|net|org|me|ly|app|link|uy|ve|io)\b")
+#: What a payment link, an e-mail or a key looks like, whatever its domain: two words of two or
+#: more joined by a dot («S.A.» is not).
+_DOTTED = re.compile(r"[^\W_]{2,}\.[^\W_]{2,}")
+_SLASHED_NAMES = re.compile(r"(?<!\w)(debito/credito|credito/debito|24/7)(?!\w)")
+_SPOKEN_NUMBERS = frozenset(
+    "cero uno un una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce "
+    "quince dieciseis diecisiete dieciocho diecinueve veinte veintiun veintiuno veintidos "
+    "veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve treinta "
+    "cuarenta cincuenta sesenta setenta ochenta noventa cien ciento mil".split()
+)
+_SPOKEN_IN_A_ROW = 4
 
 
 class Method(Protocol):
@@ -185,28 +197,64 @@ class Method(Protocol):
 
 
 def printable_name(name: str) -> bool:
-    """A method's name may be printed only if it can hold no account, phone nor payment key:
-    under 6 digits in all, no «@», no link. Never cut nor cleaned: refused whole."""
+    """Whether a method's name, as it would be printed, holds no account, phone, payment key
+    nor link: judged by its shape. Refused whole, never cut."""
     plain = unicodedata.normalize("NFKC", name)
-    return sum(c.isdigit() for c in plain) < 6 and "@" not in plain and not _LINK.search(plain)
+    plain = "".join(c for c in plain if unicodedata.category(c) != "Cf")
+    bare = "".join(
+        c for c in unicodedata.normalize("NFD", plain.casefold()) if not unicodedata.combining(c)
+    )
+    if not any(c.isalnum() for c in plain) or "@" in plain or _DOTTED.search(plain):
+        return False
+    if "/" in _SLASHED_NAMES.sub("", bare):
+        return False
+    if sum(unicodedata.numeric(c, None) is not None for c in plain) >= 6:
+        return False
+    run = 0
+    for word in re.findall(r"[a-z]+", bare):
+        if word == "arroba":
+            return False
+        if word != "y":  # «treinta y uno»
+            run = run + 1 if word in _SPOKEN_NUMBERS else 0
+        if run >= _SPOKEN_IN_A_ROW:
+            return False
+    return True
 
 
-def payment_rows(methods: Sequence[Method]) -> tuple[Row, ...]:
+#: The currencies a heading names; any other value is no currency.
+_HEADINGS = {
+    "COP": "En pesos",
+    "UYU": "En pesos",
+    "USD": "En dólares",
+    "VES": "En bolívares",
+    "EUR": "En euros",
+    "USDT": "En USDT",
+}
+#: With both kinds of pesos, each by its full name.
+_BOTH_PESOS = {"COP": "En pesos colombianos", "UYU": "En pesos uruguayos"}
+_SAYS_WHEN = re.compile(r"al recibir|contra ?entrega", re.IGNORECASE)
+
+
+def payment_rows(methods: Sequence[Method], home: str = "") -> tuple[Row, ...]:
     """The methods the business offers, in its order, one group per currency; those without
-    one last. Only the name, the currency and «Al recibir»."""
+    one last. Only the name, the currency and «al recibir». A single currency that is the
+    business's own (`home`) takes no heading."""
     groups: dict[str, list[str]] = {}
     for method in methods:
         name = method.name
-        if method.pay_on_delivery:
-            name = f"{name}{_NBSP}· {PAY_ON_DELIVERY.replace(' ', _NBSP)}"
-        groups.setdefault(method.currency, []).append(name)
+        if method.pay_on_delivery and not _SAYS_WHEN.search(name):
+            name = f"{name} {PAY_ON_DELIVERY.replace(' ', _NBSP)}"
+        groups.setdefault(method.currency if method.currency in _HEADINGS else "", []).append(name)
     rest = groups.pop("", None)
+    both = _BOTH_PESOS.keys() <= groups.keys()
+    headings = {**_HEADINGS, **(_BOTH_PESOS if both else {})}
+    titled = list(groups) != [home]
     rows = [
-        Row(_capital(CURRENCY_NAMES.get(code, code)), tuple(lines))
+        Row(headings[code] if titled else "", tuple(lines), splits=True)
         for code, lines in groups.items()
     ]
     if rest:
-        rows.append(Row(OTHER_METHODS if rows else "", tuple(rest)))
+        rows.append(Row(OTHER_METHODS if rows else "", tuple(rest), splits=True))
     return tuple(rows)
 
 
@@ -214,10 +262,6 @@ def payments_value(rows: Sequence[Row]) -> str | None:
     """What the piece prints, as one comparable value (`business_info.stale`)."""
     text = " / ".join(f"{row.label}: {', '.join(row.lines)}" for row in rows)
     return text.replace(_NBSP, " ") or None
-
-
-def too_many_rows(rows: Sequence[Row]) -> bool:
-    return len(rows) > 2 * _COLUMN_ROWS
 
 
 def _capital(text: str) -> str:
@@ -228,12 +272,25 @@ def _lines(rows: Sequence[Row]) -> int:
     return sum(1 + len(row.lines) for row in rows)
 
 
+def _splittable(rows: Sequence[Row]) -> bool:
+    return len(rows) == 1 and rows[0].splits and len(rows[0].lines) > 1
+
+
 def columns(rows: Sequence[Row], *, two: bool = False) -> tuple[tuple[Row, ...], ...]:
     """One column, or the two whose longer one is the shortest, in the same order. `two`
     splits a short week too."""
     fits = _lines(rows) <= _ONE_COLUMN_LINES and len(rows) <= _COLUMN_ROWS
-    if (fits and not two) or len(rows) < 2:
+    if fits and not two:
         return (tuple(rows),)
+    if len(rows) < 2:
+        if not _splittable(rows):
+            return (tuple(rows),)
+        [row] = rows  # one long list goes on in the second column
+        half = (len(row.lines) + 1) // 2
+        return (
+            (Row(row.label, row.lines[:half], splits=True),),
+            (Row("", row.lines[half:], splits=True),),
+        )
     cuts = range(max(1, len(rows) - _COLUMN_ROWS), min(len(rows), _COLUMN_ROWS + 1))
     at = min(cuts, key=lambda n: (max(_lines(rows[:n]), _lines(rows[n:])), -n))
     return (tuple(rows[:at]), tuple(rows[at:]))
@@ -288,7 +345,7 @@ def fit_rows[Drawn](
     last the airy recipe for the dense one."""
     natural = columns(rows)
     levels = [(False, False)]
-    if len(rows) > 1:
+    if len(rows) > 1 or _splittable(rows):
         if len(natural) == 1:
             levels.append((True, False))
         if max(map(_lines, natural)) <= _COLUMN_LINES or len(natural) == 1:
