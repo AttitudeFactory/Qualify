@@ -425,3 +425,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **10:53 · PR 1074 fusionado** (`30b4bd29`), CI en verde (la prueba de tiempo pasó al repetirla); desplegando. **«Horarios» con los cambios de UX** (`893f85d9`): horas grandes y bloque centrado; el revisor (`a85517667c72fb9d1`) sigue sobre esa versión. **Ensayo corto listo** (`7b074c55`, estimado US$0,21–0,26), espera la revisión de los arreglos. Disco del Mac: borradas 18 carpetas temporales de dibujo de mis agentes terminados; quedan unas 75 sin dueño identificado, no tocadas.
 
 **11:00 · #1074 EN PRODUCCIÓN** (`30b4bd29`, sitio 200, diez servicios sin errores, disco 54 %), con el estilo apagado (la variable no está puesta). m-25042550 sigue en curso: faltan los arreglos del ensayo y las pruebas pagadas.
+
+**11:03 · Arreglos del ensayo corregidos** (`da2a4d84`): 6.000 piezas al azar contra la versión anterior, 57 frases nuevas (todas con día o fecha del dueño) y 111 títulos recortados (solo los casos permitidos). Ninguna petición a la IA cambia. Segunda revisión en `a21cb2ccb993c4e21`.
