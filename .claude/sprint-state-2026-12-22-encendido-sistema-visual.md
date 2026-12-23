@@ -606,3 +606,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:00 · m-25397970 `a888716e`** (main `2f1298c5` unido): los tres hallazgos corregidos, 996 pruebas pasan, solo L28 cambia. Aceptado: un horario sin «abrimos/atendemos/horario…» («Sábados 9 a 2») no se corrige, igual que hoy. Tercera revisión en `a21cb2ccb993c4e21`; navegador después del menú.
 
 **16:03 · Pantallas `d63d269b`** (main `2f1298c5` unido): ajuste de alias hecho, 12.087 pruebas pasan. Confirmación corta de código y pruebas de base de datos en `a85517667c72fb9d1`; navegador en cola de `a9244efe25626b40e` (menú → horas → pantallas).
+
+**16:06 · Pantallas `d63d269b`: código SÍ final**, 448 pruebas con base de datos propia. Faltan navegador, UX con capturas y PR. Menor aceptado: «Casa2.Perro.Sol» todavía pasa como nombre.
