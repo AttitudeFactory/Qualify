@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -84,6 +85,11 @@ class DataPostState(rx.State):
     pending: list[str] = []
     #: step 2 has just appeared under the finger: «Crear» does not take presses yet
     arming: bool = False
+    #: publications being drawn now, «tenant/datum» → when it was asked: a reload or a later
+    #: visit of that screen shows «Creando…» again and takes no second press
+    _making: dict[str, float] = {}
+    #: the page is up (a reload does not take it down, leaving does)
+    _mounted: bool = False
 
     # -- what is shown -------------------------------------------------------------------
 
@@ -301,6 +307,11 @@ class DataPostState(rx.State):
         session_tenant_id = auth.session_tenant_id
         return tenant_uuid(session_tenant_id) if session_tenant_id else None
 
+    def _making_since(self, tenant_id: UUID | None) -> float | None:
+        since = self._making.get(f"{tenant_id}/{self.datum}")
+        fresh = since is not None and time.time() - since < vm.MAKING_MAX_SECONDS
+        return since if fresh else None
+
     async def _tenant(self) -> UUID | None:
         async with self:
             return await self._held_tenant()
@@ -390,7 +401,7 @@ class DataPostState(rx.State):
             document = visit_document(lease)
             same = self.loaded and self.datum == datum and document == self._document
             self._document = document
-            self.allowed, self.datum = True, datum
+            self.allowed, self.datum, self._mounted = True, datum, True
             if not datum:  # from the list every datum starts with its own marks
                 self._chosen_for = ""
             if same:  # a step of this screen
@@ -398,7 +409,10 @@ class DataPostState(rx.State):
                 back = asked == 2 and self.step == 1
             else:
                 self._visit, self.step = uuid4().hex, 1
-                self.loaded = self.creating = self.slow = self.arming = False
+                self.loaded = self.arming = False
+                since = self._making_since(tenant_id)
+                self.creating = since is not None
+                self.slow = since is not None and time.time() - since >= vm.SLOW_AFTER_SECONDS
                 self.stories, self.error_code, self._snap = [], "", None
                 self._stale = StalePieces()
             visit = self._visit
@@ -414,6 +428,8 @@ class DataPostState(rx.State):
             return
         async with self:
             self.step = 1 if taken else self._reachable(asked)
+            if self.creating and self.two_steps:  # «Creando…» lives there
+                self.step = 2
             back = asked == 2 and self.step == 1
             missing = self._snap is not None and self._snap.styled and bool(self.missing)
         if params.get(vm.MISSING_PARAM) and datum in vm.EDITORS:
@@ -464,7 +480,7 @@ class DataPostState(rx.State):
 
     @rx.event
     def leave_page(self) -> None:
-        self._visit = uuid4().hex
+        self._visit, self._mounted = uuid4().hex, False
         self.loaded = self.creating = self.slow = self.arming = False
         self._snap = None
         self.stories, self.error_code = [], ""
@@ -583,6 +599,7 @@ class DataPostState(rx.State):
             # what is on screen must be this business's
             if (
                 self.creating
+                or self._making_since(tenant_id) is not None
                 or self.arming
                 or snap is None
                 or not snap.styled
@@ -594,14 +611,16 @@ class DataPostState(rx.State):
                 return
             self.creating, self.slow, self.error_code = True, False, ""
             self._accept_shown()
-            datum, fmt, visit = self.datum, self.fmt, self._visit
+            datum, fmt, of = self.datum, self.fmt, f"{tenant_id}/{self.datum}"
+            self._making = {**self._making, of: time.time()}
             key = self._request_key(tenant_id)
             categories = list(self.categories) if datum == vm.MENU else []
             contact = vm.contact_choice(self._choice(), snap) if datum == vm.CONTACT else None
         who = await self._business(tenant_id)
         if who is None:  # nothing asked for yet
             async with self:
-                if visit == self._visit:
+                self._making = {k: v for k, v in self._making.items() if k != of}
+                if self._mounted and self.datum == datum:
                     self.creating = False
                     if await self._held_tenant() == tenant_id:
                         self.error_code, self._error_name = vm.NOT_DRAWN, ""
@@ -613,7 +632,8 @@ class DataPostState(rx.State):
         if not done:
             now = await self._business(tenant_id)
             async with self:
-                if visit == self._visit and await self._held_tenant() == tenant_id and now == who:
+                shown = self._mounted and self.datum == datum
+                if shown and await self._held_tenant() == tenant_id and now == who:
                     self.slow = True
         try:
             result = await task
@@ -624,12 +644,15 @@ class DataPostState(rx.State):
         now = await self._business(tenant_id)
         ids: list[str] = []
         async with self:
-            same_tenant = await self._held_tenant() == tenant_id
+            tenant = await self._held_tenant()
+            same_tenant = tenant == tenant_id
+            self._making = {k: v for k, v in self._making.items() if k != of}
             if made and same_tenant and now == who:
                 self._key = ""  # made: the next click is another publication
-            if visit != self._visit:  # the owner left: it waits in «Por aprobar»
-                return
-            self.creating = self.slow = False
+            if not (self._mounted and self.datum == datum):
+                return  # the owner left: it waits in «Por aprobar»
+            self.creating = self.slow = self._making_since(tenant) is not None
+            visit = self._visit  # the one on screen now: a reload is another
             if not same_tenant or (now is not None and now != who):
                 return  # another business by now: nothing of this is its own
             if now is None:  # «Reintentar» asks with the same key: it finds what was made

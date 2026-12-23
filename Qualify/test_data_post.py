@@ -811,3 +811,46 @@ async def test_one_marked_category_past_the_screens_own_limit_leads_to_galeria(
 def test_crear_waits_before_it_takes_a_press() -> None:
     page = str(data_post_page._two_steps())
     assert "arming" in page
+
+
+# -- a long creation -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("how", ["reload", "left_and_back"])
+async def test_a_long_creation_holds_over_a_reload_and_is_made_once(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    state = _new()
+    await _enter(state, "/menu")
+    DataPostState.next_step.fn(state)
+
+    async def meanwhile(call: Any, *args: Any) -> Any:
+        if call == fake.create:
+            monkeypatch.setattr(module.asyncio, "to_thread", _now)
+            if how == "left_and_back":
+                DataPostState.leave_page.fn(state)
+            await _enter(state, "/menu?paso=2", "d2")
+            assert state.creating and state.step == 2
+            await _create(state)  # a second press
+            assert fake.made == []
+        return call(*args)
+
+    monkeypatch.setattr(module.asyncio, "to_thread", meanwhile)
+    events = await _create(state)
+    assert len(fake.made) == 1 and not state.creating
+    assert "/drafts/" in str(events)
+
+
+async def test_a_creation_that_never_answered_stops_holding_the_button(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "/horario")
+    state._making = {f"{_T}/{vm.HOURS}": 0.0}
+    await _enter(state, "/horario", "d2")
+    assert not state.creating
+    await _create(state)
+    assert len(fake.made) == 1
+
+
+def test_the_waiting_words_promise_no_time() -> None:
+    words = f"{vm.CREATING} {vm.CREATING_TEXT} {vm.CREATING_SLOW}"
+    assert not any(c.isdigit() for c in words) and "segundo" not in words
