@@ -282,7 +282,7 @@ afirmación sin prueba, o que no se pudo revisar, no se muestra. Costo [H]: ~US$
 `just eval-estilo-propuestas`. **Dev 1 (2026-12-22):** leyó 6 candidatas por US$0,002 y rechazó las 6, por 21 de 42 textos: llama
 `producto` a lo que solo describe cómo se ve («Sol amarillo»). Aquí no está calibrada.
 
-**Segunda pregunta, `encaje-frases-v1` — escrita el 2026-12-23, sin medir.** Cada candidata hace ahora dos llamadas: la de
+**Segunda pregunta, `encaje-frases-v1` — medida en dev el 2026-12-23** ([ENCAJE-001](pruebas.md#encaje-001): caen 25 de 26 trampas y la otra la frena el código; se pierden 2 de 47 frases buenas; US$0,00032 por llamada). Cada candidata hace ahora dos llamadas: la de
 arriba y una que recibe lo que el negocio vende y objeta las frases que no van con él, las que hablan de salud y las promesas
 (`brand_style_fit`). Su objeción es final. Costo [H]: ~US$0,0004 por llamada, hasta ~US$0,0016 más por ronda, dentro del mismo
 tope de US$0,01 por candidata. La mide la prueba de casos no vistos.
