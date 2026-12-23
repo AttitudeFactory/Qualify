@@ -138,6 +138,7 @@ def bucket(status: str, event_statuses: set[str]) -> str:
 
 def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
     from qualify_api.creative import models as orm  # noqa: PLC0415
+    from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE  # noqa: PLC0415
     from qualify_api.creative.layer_store import load_business_facts  # noqa: PLC0415
     from qualify_api.creative.pieces import orm_top_level_piece  # noqa: PLC0415
     from qualify_api.planner.models import CalendarEvent  # noqa: PLC0415
@@ -163,6 +164,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                 layer.parent_layer_id,
                 layer.style_version_id,
                 layer.spec,
+                layer.source,
             )
             .join(
                 layer,
@@ -174,11 +176,12 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
         specs: dict[UUID, list[Mapping[str, object]]] = {}
         styled: list[tuple[UUID, UUID, Mapping[str, object]]] = []
         statuses: dict[UUID, str] = {}
-        for draft_id, status, layer_id, _, style_id, spec in rows:
+        for draft_id, status, layer_id, _, style_id, spec, source in rows:
             if layer_id in parents:  # only the current one of its file
                 continue
             statuses[draft_id] = status
-            if style_id is None:
+            # a data template keeps what it prints in its own `info_blocks`, styled or not
+            if style_id is None or source == TEMPLATE_SOURCE:
                 specs.setdefault(draft_id, []).append(spec)
             else:
                 styled.append((draft_id, style_id, spec))

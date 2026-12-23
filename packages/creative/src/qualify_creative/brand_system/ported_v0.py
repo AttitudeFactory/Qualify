@@ -362,6 +362,8 @@ RecipeId = Literal[
     "idea_square",
     "idea_photo",
     "idea_photo_square",
+    # a data template's recipe (`data_recipes.v1.json`, m-25042561): never in a saved style
+    "location",
 ]
 
 

@@ -103,6 +103,7 @@ from qualify_api.creative.creations import (
     CreationsLedger,
     NotEnoughCreations,
 )
+from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
 from qualify_api.creative.dispatch import (
     TaskDispatcher,
     claim_waiting_drafts,
@@ -274,6 +275,16 @@ class OwnMediaLocked(Exception):
 
     def __init__(self, draft_id: UUID) -> None:
         super().__init__(f"own-media piece {draft_id} cannot be edited or regenerated")
+        self.draft_id = draft_id
+
+
+class TemplatePieceLocked(Exception):
+    """m-25042561: a data template piece prints what the business saved. It is never
+    regenerated (a model would write it): change the data and make the template again.
+    Raised before any charge, write or dispatch."""
+
+    def __init__(self, draft_id: UUID) -> None:
+        super().__init__(f"data template piece {draft_id} cannot be regenerated")
         self.draft_id = draft_id
 
 
@@ -7508,6 +7519,8 @@ class ContentService:
         if regenerate:
             # before the FSM, the charge and the dispatch: nothing is written
             self._refuse_own_media(tenant_id=tenant_id, draft_id=draft_id, brief_id=record.brief_id)
+            if record.pipeline_version == TEMPLATE_PIPELINE_VERSION:
+                raise TemplatePieceLocked(draft_id)
             if record.parent_draft_id is not None:
                 stored = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
                 if stored is not None and stored.kind is ContentKind.CHARACTER_SCENE:

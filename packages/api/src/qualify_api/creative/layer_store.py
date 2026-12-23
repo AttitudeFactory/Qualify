@@ -25,6 +25,8 @@ from sqlalchemy.orm import Session, aliased
 from qualify_api.creative import models as orm
 from qualify_api.creative.brand_style import _reference_assets
 from qualify_api.creative.brand_style_models import BrandStyleVersion
+from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
+from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE
 from qualify_api.creative.image_pipeline.compose_run import STYLE_COMPOSE_PIPELINE
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_PIPELINE_VERSION,
@@ -271,6 +273,53 @@ def record_layers(
             raise
         logger.warning("layers of draft %s not written: %s", draft_id, exc)
         return 0
+
+
+# -- a data template's layer ----------------------------------------------------------------
+
+
+def add_template_layer(
+    session: Session,
+    *,
+    tenant_id: UUID,
+    brand_id: UUID,
+    draft_id: UUID,
+    version_id: UUID,
+    position: int,
+    layer: LayerWrite,
+) -> None:
+    """The ROOT layer of a data template piece (m-25042561): no model, no prompt, no base
+    photo. One drawn with the brand's style holds that version's photos, like any other; it
+    raises rather than leave a piece without its layer."""
+    if layer.style_version_id is not None:
+        version = session.scalar(
+            select(BrandStyleVersion).where(
+                BrandStyleVersion.id == layer.style_version_id,
+                BrandStyleVersion.brand_id == brand_id,
+            )
+        )
+        if version is None:
+            raise LayerWriteRefused("the template pins a style that is not the brand's")
+        _reference_assets(session, version)
+    session.add(
+        orm.PieceLayer(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            draft_id=draft_id,
+            version_id=version_id,
+            position=position,
+            layout_id=layer.layout_id,
+            layout_version=layer.layout_version,
+            spec=layer.spec,
+            spec_sha256=layer.spec_sha256,
+            source=TEMPLATE_SOURCE,
+            pipeline_version=TEMPLATE_PIPELINE_VERSION,
+            style_version_id=layer.style_version_id,
+            recipe_variant_id=layer.recipe_variant_id,
+            recipe_library_version=layer.recipe_library_version,
+        )
+    )
+    session.flush()
 
 
 # -- every derived layer ------------------------------------------------------------------

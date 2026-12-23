@@ -1,0 +1,513 @@
+"""Making a data template piece (m-25042561): read the saved data, draw it with Remotion,
+store the file and write the piece, which waits in «Por aprobar» like any generated one.
+
+No model call, nothing charged (ADR 52, F8: no `creation_charges`, no `consumption_ledger`).
+Behind `QUALIFY_BRAND_STYLE`: with it off nothing is read, drawn or written.
+
+**Idempotency.** `request_key` names the owner's click: with the same template and format it
+returns the piece already made. The piece's `content_drafts.request_key` is derived from it,
+and an advisory lock on it serializes two calls.
+
+**Provenance.** The layer's `source` is `template` (0213); the file's `params.data_template`
+keeps the template, the recipes' version, the hash of the data and the row it came from.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID, uuid4, uuid5
+
+from qualify_creative.brand_system.render_gate import check_render
+from qualify_creative.enums import (
+    BriefIntent,
+    BriefObjective,
+    ContentFormat,
+    ContentKind,
+    ContentType,
+    ImageRoute,
+    Platform,
+    PostCategory,
+    ReuseType,
+)
+from qualify_creative.photo.normalize import to_meta_jpeg
+from qualify_creative.render.brand_still import (
+    ASSET_PREFIX,
+    BrandStillRefused,
+    BrandStillRequest,
+    ComposedBrandStill,
+    asset_ids,
+    canonical_json,
+    compose_brand_still,
+)
+from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
+from qualify_creative.render.layer_compose import (
+    LayerComposeRequest,
+    LayerRefused,
+    compose_layer,
+)
+from qualify_creative.schemas import BrandKit, CopyPayload
+from qualify_shared.db.session import tenant_session
+from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
+from sqlalchemy import select, text
+
+from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
+from qualify_api.creative import data_templates as templates
+from qualify_api.creative import fsm as draft_fsm
+from qualify_api.creative import models as orm
+from qualify_api.creative.brand_names import DbBrandNames
+from qualify_api.creative.brand_service import BrandKitService
+from qualify_api.creative.brand_style import StyleVersion, active_style
+from qualify_api.creative.brand_style_switch import brand_style_enabled
+from qualify_api.creative.data_templates import Template, Unavailable
+from qualify_api.creative.image_pipeline.compose_run import compose_brand
+from qualify_api.creative.image_pipeline.style_context import DbStyleContext
+from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_document
+from qualify_api.creative.layer_store import add_template_layer
+from qualify_api.creative.media import LayerWrite
+
+logger = logging.getLogger(__name__)
+
+#: Fixed namespace of the pieces' request keys (never change it).
+_NAMESPACE = UUID("5c0e8d0a-3f4b-4c39-9b0e-6a2f1d7c4e11")
+_LOCK_NAMESPACE = "data_template:"
+JPEG = "image/jpeg"
+
+_SHAPES = {
+    "4:5": (PostCategory.GALERIA, ContentFormat.FEED_4_5),
+    "9:16": (PostCategory.STORY, ContentFormat.STORY_9_16),
+}
+
+
+@dataclass(frozen=True)
+class TemplatePiece:
+    draft_id: UUID
+    created: bool  # False: this click already had its piece (nothing drawn nor written)
+
+
+@dataclass(frozen=True)
+class _Drawn:
+    jpeg: bytes
+    layer: LayerWrite
+    #: what `image_assets.params` says of the drawing
+    drawing: Mapping[str, Any]
+
+
+class _Refused(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def piece_request_key(brand_id: UUID, template: Template, fmt: str, request_key: UUID) -> UUID:
+    return uuid5(_NAMESPACE, f"{brand_id}|{template.value}|{fmt}|{request_key}")
+
+
+def make_template(
+    *,
+    tenant_id: UUID,
+    brand_id: UUID,
+    user_id: UUID,
+    template: Template,
+    fmt: str,
+    request_key: UUID,
+    gate: ObjectGate,
+    render: RemotionRenderClient,
+) -> TemplatePiece | Unavailable:
+    """One publication of `template` in `fmt` («4:5» or «9:16»), or why not. It raises for
+    what is not the owner's to fix (a brand that is not the tenant's, the store down)."""
+    if fmt not in templates.FORMATS:
+        raise ValueError(f"a template is made in {templates.FORMATS}, not {fmt!r}")
+    if not brand_style_enabled(tenant_id):
+        return Unavailable("off")
+    key = piece_request_key(brand_id, template, fmt, request_key)
+    with tenant_session(tenant_id) as session:
+        existing = session.scalar(
+            select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == key)
+        )
+    if existing is not None:
+        return TemplatePiece(existing, created=False)
+
+    info = BusinessInfoService(PostgresBusinessInfoRepository()).get(
+        tenant_id=tenant_id, brand_id=brand_id
+    )
+    # only the saved one: no number's address, nothing guessed
+    if not templates.readable(_plain(info.address or "")):
+        return Unavailable("no_address")
+    # from the click alone: a repeated or crashed call draws into the same place
+    draft_id = uuid5(_NAMESPACE, f"draft|{key}")
+    kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
+    style = active_style(tenant_id=tenant_id, brand_id=brand_id)
+    try:
+        if style is None:
+            drawn = _draw_info_card(
+                tenant_id, brand_id, draft_id, info.address, fmt, kit, gate, render
+            )
+        else:
+            drawn = _draw_styled(
+                tenant_id, brand_id, draft_id, info.address, fmt, style, kit, gate, render
+            )
+    except _Refused as refusal:
+        return Unavailable(refusal.code)
+
+    # the render's job id is a digest of everything drawn: one drawing, one key
+    digest = hashlib.sha256(str(drawn.drawing["job_id"]).encode()).hexdigest()[:16]
+    object_key = f"t/{tenant_id}/generated/{draft_id}/template/{digest}/{template.value}.jpg"
+    stored = _store_once(gate, tenant_id, object_key, drawn.jpeg)
+    params = {
+        **drawn.drawing,
+        "source": templates.SOURCE,
+        "pipeline_version": templates.PIPELINE_VERSION,
+        "sha256": hashlib.sha256(stored).hexdigest(),
+        "data_template": {
+            "template": template.value,
+            "recipes_version": templates.RECIPES_VERSION,
+            "data_sha256": templates.data_sha256(template, {"address": info.address}),
+            "sources": {"brand_business_info": str(brand_id)},
+        },
+    }
+    return _write_piece(
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        user_id=user_id,
+        draft_id=draft_id,
+        template=template,
+        fmt=fmt,
+        request_key=key,
+        object_key=object_key,
+        params=params,
+        layer=drawn.layer,
+    )
+
+
+def _read(gate: ObjectGate, tenant_id: UUID, key: str) -> bytes:
+    with gate.open_object(tenant_id, key) as stream:
+        return stream.read()
+
+
+def _store_once(gate: ObjectGate, tenant_id: UUID, key: str, data: bytes) -> bytes:
+    """What is stored at `key`: `data` written now, or what an earlier or simultaneous call
+    wrote there. Nothing is overwritten nor deleted (the bucket is locked)."""
+    try:
+        return _read(gate, tenant_id, key)
+    except ObjectNotFound:
+        pass
+    try:
+        gate.put_media(tenant_id, key, io.BytesIO(data), JPEG)
+    except Exception as exc:
+        try:
+            return _read(gate, tenant_id, key)
+        except ObjectNotFound:
+            raise exc from None
+    return data
+
+
+def _logo(gate: ObjectGate, tenant_id: UUID, kit: BrandKit | None) -> tuple[str, bytes] | None:
+    """The brand's logo, or nothing: a logo that cannot be read is not a reason to fail."""
+    key = kit.logo_asset_key if kit else None
+    if not key:
+        return None
+    try:
+        return key, _read(gate, tenant_id, key)
+    except Exception as exc:  # noqa: BLE001 - the store's errors are its own
+        logger.warning("brand logo unreadable: %s", type(exc).__name__)
+        return None
+
+
+def _content_type(data: bytes) -> str:
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.lstrip().startswith(b"<"):
+        return "image/svg+xml"
+    return JPEG
+
+
+def _attempt[T](call: Callable[[], T]) -> T:
+    try:
+        return call()
+    except (BrandStillRefused, LayerRefused) as exc:
+        logger.warning("template refused by the render: %s", exc)
+        raise _Refused("too_long" if isinstance(exc, LayerRefused) else "not_drawn") from exc
+    except RenderServiceError as exc:
+        logger.warning("template not drawn: %s", type(exc).__name__)
+        raise _Refused("not_drawn") from exc
+
+
+def _draw_styled(
+    tenant_id: UUID,
+    brand_id: UUID,
+    draft_id: UUID,
+    address: str,
+    fmt: str,
+    style: StyleVersion,
+    kit: BrandKit | None,
+    gate: ObjectGate,
+    render: RemotionRenderClient,
+) -> _Drawn:
+    template = Template.LOCATION
+    brand_look = drawable_document(style)
+    document = templates.styled_document(brand_look, template, fmt)
+    files: dict[str, tuple[str, str, bytes]] = {}  # asset id -> (role, store key, bytes)
+    for asset, key in DbStyleContext().files(tenant_id, brand_id, asset_ids(document)).items():
+        files[asset] = ("style", key, _read(gate, tenant_id, key))
+    logo = _logo(gate, tenant_id, kit)
+    logo_ref = None
+    if logo is not None:
+        digest = hashlib.sha256(logo[1]).hexdigest()
+        files[digest] = ("logo", *logo)
+        logo_ref = ASSET_PREFIX + digest
+
+    def read_asset(asset_id: str) -> tuple[bytes, str]:
+        data = files[asset_id][2]
+        return data, _content_type(data)
+
+    def draw(document: Mapping[str, Any], content: Mapping[str, Any]) -> ComposedBrandStill:
+        request = BrandStillRequest(
+            tenant_id=str(tenant_id),
+            draft_id=str(draft_id),
+            style_version_id=str(style.version_id),
+            recipe=template.value,
+            document=dict(document),
+            content=dict(content),
+        )
+        return _attempt(
+            lambda: compose_brand_still(render, request, read_asset=read_asset, renew_failed=True)
+        )
+
+    def attempt(
+        fit: templates.Fit,
+    ) -> tuple[tuple[ComposedBrandStill, dict[str, Any]], str | None, bool]:
+        look = templates.styled_document(brand_look, template, fmt, fit)
+        content = templates.location_content(
+            _plain(address), logo_ref, fit.name, glued=fit.glued, tied=fit.tied
+        )
+        still = draw(look, content)
+        if templates.NO_BREAK_DASH in still.report.get("missing_characters", ()):
+            # a face without that dash: the plain one, rather than no publication
+            printed = content[template.value]
+            printed["address"] = printed["address"].replace(templates.NO_BREAK_DASH, "-")
+            still = draw(look, content)
+        if still.report.get("missing_characters"):
+            # the name's signs cost only the name
+            return (still, content), "missing_characters", bool(fit.name)
+        problem = templates.layout_problem(still.piece_report, fmt)
+        return (still, content), problem, templates.name_wraps(still.piece_report)
+
+    name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
+    # a name that does not fit whole is left out, never cut
+    fit, (still, content), problem = templates.fit_drawing(
+        name, attempt, lambda fit: templates.ties(_plain(address), fit)
+    )
+    if problem:
+        logger.warning("template drawing refused: %s", problem)
+        raise _Refused(problem)
+    reasons = check_render(
+        [still.piece_report], {template.value: False}, library_version=style.library_version
+    )
+    if reasons:
+        logger.warning("template drawing refused: %s", "; ".join(reasons)[:500])
+        raise _Refused("not_drawn")
+    spec = {
+        "layout_id": template.value,
+        "format": fmt,
+        "content": content,
+        "title_size": fit.title_size,
+        "files": {asset: {"key": key, "role": role} for asset, (role, key, _) in files.items()},
+        "info_blocks": templates.info_blocks(address),
+    }
+    layer = LayerWrite(
+        spec=spec,
+        spec_sha256=hashlib.sha256(canonical_json(spec).encode()).hexdigest(),
+        layout_id=template.value,
+        layout_version=templates.RECIPES_VERSION,
+        model_id="",  # no model: `add_template_layer` stores none
+        prompt_version="",
+        style_version_id=style.version_id,
+        recipe_variant_id=template.value,
+        recipe_library_version=style.library_version,
+    )
+    return _Drawn(
+        to_meta_jpeg(still.png),
+        layer,
+        {"provider": "remotion", "template": "brand_still", "job_id": still.job_id},
+    )
+
+
+def _draw_info_card(
+    tenant_id: UUID,
+    brand_id: UUID,
+    draft_id: UUID,
+    address: str,
+    fmt: str,
+    kit: BrandKit | None,
+    gate: ObjectGate,
+    render: RemotionRenderClient,
+) -> _Drawn:
+    if not templates.plain_characters(address):
+        raise _Refused("missing_characters")
+    try:
+        spec = templates.info_card_spec(address, fmt)
+    except ValueError as exc:  # pydantic's too: the value does not fit the layout
+        raise _Refused("too_long") from exc
+    layer = LayerWrite(
+        spec=spec.model_dump(mode="json"),
+        spec_sha256=spec.spec_sha256(),
+        layout_id=spec.layout_id.value,
+        layout_version=spec.layout_version,
+        model_id="",  # no model: `add_template_layer` stores none
+        prompt_version="",
+    )
+    name = DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id)
+    logo = _logo(gate, tenant_id, kit)
+    request = LayerComposeRequest(
+        tenant_id=str(tenant_id),
+        draft_id=str(draft_id),
+        version_id=f"{draft_id}/r1",
+        layer_id=layer.spec_sha256,
+        position=0,
+        spec=layer.spec,
+        # a business with no kit yet: the render's own palette and faces
+        brand=compose_brand(kit, name) if kit else {"name": name, "palette": [], "fonts": {}},
+        logo_key=logo[0] if logo else None,
+        spec_digest=layer.spec_sha256,
+    )
+
+    def read_media(key: str) -> bytes:
+        if logo is None or key != logo[0]:
+            raise KeyError("compose read an unexpected key")
+        return logo[1]
+
+    still = _attempt(
+        lambda: compose_layer(render, request, read_media=read_media, renew_failed=True)
+    )
+    return _Drawn(
+        to_meta_jpeg(still.png),
+        layer,
+        {"provider": "remotion", "template": "layer_still", "job_id": still.job_id},
+    )
+
+
+def _write_piece(
+    *,
+    tenant_id: UUID,
+    brand_id: UUID,
+    user_id: UUID,
+    draft_id: UUID,
+    template: Template,
+    fmt: str,
+    request_key: UUID,
+    object_key: str,
+    params: Mapping[str, Any],
+    layer: LayerWrite,
+) -> TemplatePiece:
+    """The brief, the draft (waiting for approval), its version, an empty caption, the file
+    and its layer, in one transaction."""
+    category, content_format = _SHAPES[fmt]
+    title = templates.TITLES[template]
+    with tenant_session(tenant_id) as session:
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"{_LOCK_NAMESPACE}{request_key}"},
+        )
+        existing = session.scalar(
+            select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == request_key)
+        )
+        if existing is not None:
+            return TemplatePiece(existing, created=False)
+        brief = orm.ContentBrief(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            objective=BriefObjective.AWARENESS.value,
+            topic=title,
+            product_ref=None,
+            platform=Platform.INSTAGRAM.value,
+            format=content_format.value,
+            intent=BriefIntent.ORGANIC.value,
+            content_type=ContentType.HOURS_LOCATION.value,
+            image_route=ImageRoute.FROM_UPLOAD.value,
+            source_media_key=object_key,
+            video_plan=None,
+            variants_requested=1,
+            constraints={},
+            kind=ContentKind.STATIC_FLYER.value,
+            media={},
+            created_by=user_id,
+        )
+        session.add(brief)
+        session.flush()
+        draft = orm.ContentDraft(
+            id=draft_id,
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            brief_id=brief.id,
+            status=draft_fsm.GENERATED,
+            voice_profile_version=None,
+            pipeline_version=templates.PIPELINE_VERSION,
+            requires_ai_disclosure=False,
+            request_key=request_key,
+            title=title,
+            category=category.value,
+            reuse_type=ReuseType.RECURRENTE.value,
+            preview_key=object_key,
+            revision=1,
+        )
+        session.add(draft)
+        session.flush()
+        version = orm.PieceVersion(
+            id=uuid4(),
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            draft_id=draft.id,
+            revision=1,
+            status="active",
+            model_id=templates.PIPELINE_VERSION,
+            pipeline_version=templates.PIPELINE_VERSION,
+            requires_ai_disclosure=False,
+            brief_id=brief.id,
+        )
+        session.add(version)
+        session.flush()
+        variant = orm.CopyVariant(
+            tenant_id=tenant_id,
+            draft_id=draft.id,
+            version_id=version.id,
+            ordinal=0,
+            copy=CopyPayload(hook="", caption="").model_dump(mode="json"),
+            model_id=templates.PIPELINE_VERSION,
+        )
+        session.add(variant)
+        session.add(
+            orm.ImageAsset(
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                version_id=version.id,
+                media_url=object_key,
+                object_key=object_key,
+                content_type=JPEG,
+                media_type="image",
+                position=0,
+                model_id="remotion_selfhost",
+                provider="remotion",
+                params=dict(params),
+            )
+        )
+        session.flush()
+        draft.selected_variant_id = variant.id
+        draft.active_version_id = version.id
+        session.flush()
+        add_template_layer(
+            session,
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            draft_id=draft.id,
+            version_id=version.id,
+            position=0,
+            layer=layer,
+        )
+    return TemplatePiece(draft_id, created=True)
