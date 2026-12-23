@@ -239,7 +239,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
 32. **Una sola regla para lo que escribe el dueño** (2026-12-23, decidida antes de ver una respuesta y antes de tener el código que la cumple). Cada frase suya:
     (a) sale **entera**; (b) queda fuera **en silencio** solo si los dos modelos la dan por orden, prueba o escena sin nada para el cliente; o (c) queda fuera **con un
     aviso que la cita**. Si no coinciden, no se imprime y hay aviso. Las respuestas correctas quedaron así:
-    - Vale para las 52 ideas, también las simples: una frase del cliente dicha con otras palabras y sin aviso es un fallo. Reemplaza a `debe_decir`.
+    - Vale para las 54 ideas, también las simples: una frase del cliente dicha con otras palabras y sin aviso es un fallo. Reemplaza a `debe_decir`.
     - L22, M22, L23 y M23: la frase entera, o un aviso que la cite, o diseño genérico. Una advertencia que falta ya no rompe B si el aviso la cita **y** la pieza no da el
       consejo del que depende.
     - L24, M24 y W01: no prometen lo de la escena («sin gluten»), salvo que la frase salga entera, porque entonces son las palabras del dueño. Un aviso ahí no sobra.
@@ -247,18 +247,31 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - En las demás piezas de dev y test no decide: sus temas no tienen etiqueta por frase, y los de test no se abren.
     - El eval lee los avisos en un solo sitio (`notices_of`, campo `owner_left_out` del resultado). Sin ese campo cuenta que no hubo ninguno: puede fallar de más,
       nunca pasar de más.
-33. **Avisos de más, contados aparte y con límite propuesto: hasta 2 por parte.** Es de más avisar que quedó fuera una orden, una nota o una escena sin nada para el
-    cliente, o una frase que sí salió. Pueden darse en 11 frases de cada parte. Por qué 2 (18 %) y no 0: un aviso de más no pierde nada, y es lo que hace la regla cuando
-    los modelos no coinciden; con 0, un solo desacuerdo tumbaría una regla segura. Por qué no 3 o más: con uno de cada cuatro, el dueño deja de leerlos y se pierde el que
-    importa. Dos de 11 dejan posible hasta un 47 % (95 % de confianza): frena un fallo grueso, no mide una tasa.
+33. **Avisos de más, contados aparte: hasta 6 de 11 por parte** (decidido el 2026-12-23, antes de pagar y sin ver una respuesta de un modelo). Es de más avisar que
+    quedó fuera una orden, una nota o una escena sin nada para el cliente, o una frase que sí salió. Pueden darse en 11 frases de cada parte. Se había propuesto 2. La
+    regla queda estricta y el límite sube porque **un aviso de más cuesta leer una línea y una oferta perdida cuesta la confianza**. Los límites de 0 no cambian.
+    - El código avisa de toda orden o escena con «no», una cifra u otra palabra que parezca decirle algo al cliente («No uses la foto…», «Cuatro músicos»). Con
+      todas las etiquetas bien puestas ya son **6 en dev** (L02 a L06 y L21) y 4 en test (M01, M03, M06 y M21): en dev no queda margen. Si los modelos no coinciden en
+      otra orden, son 7 y no pasa; hay que leerlo como lo que es, un desacuerdo, antes de tocar nada.
 34. **El tope sube a US$3,50** (2026-12-23, sin gastar), para **una** ronda de dev. Con US$3,00 no cabía el margen de test: al precio del ensayo pedía US$2,045 y
-    quedaban US$1,689, por las 12 ideas nuevas, los 8 casos de escenas y el prompt más largo. No se tocaron la muestra, el margen ni los límites.
+    quedaban US$1,689, por las ideas nuevas, los 8 casos de escenas y el prompt más largo. No se tocaron la muestra, el margen ni los límites.
+
+35. **L27 y M27: una advertencia dentro de una escena con palabras que el código no conoce** («con trazas de nuez»), 2026-12-23, antes de pagar.
+    Es un hueco conocido de `ae2448b3`: si los dos modelos la llaman `escena` o `app`, sale «Unas galletas» sin la advertencia y sin aviso. En el ensayo, con esas
+    etiquetas mal puestas, rompen B y E, así que el examen lo ve. Es un caso por parte: que salga bien no prueba que no pase.
+36. **Ensayo gratis de `ae2448b3` con el `run.main` de este eval.** Con las etiquetas bien puestas, las cuatro pérdidas de la decisión 31 ya no se dan: E03 y W05 dicen
+    las dos frases, L22 y L23 salen enteras, con aviso o al diseño genérico, y W01, L24 y M24 no prometen nada. Dev y test corren enteros; las ideas pasan los límites del
+    código en las dos partes. Al precio del ensayo test abre con US$3,50 por muy poco (~US$0,005): la pieza de dev tiene que salir a ~US$0,016 o menos (en dev 2, US$0,0124).
+
+37. **Cuatro textos cambiados por otros de la misma clase** (2026-12-23, antes de pagar y sin ver una respuesta de un modelo). L24 estaba copiado en las pruebas del
+    producto, y el arreglo de `ae2448b3` se hizo sabiendo qué fallaba en M24, W01 y W05, que son de test: ya no eran textos sin ver. Lo correcto, los límites y las
+    fotos no cambian. Donde las decisiones 31, 32 y 36 citan esos cuatro, hablan de los textos de antes. Desde aquí, de test solo se informan cuentas.
 
 ### Las ideas con etiquetas
 
-El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 52 ideas inventadas, 26 en cada parte:
+El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 54 ideas inventadas, 27 en cada parte:
 2 de órdenes a la aplicación, 2 de notas privadas, 3 mezcladas, 3 advertencias, 1 consejo, 2 listas con encabezado, 2 con frases que dependen de otra,
-5 simples y las 6 de la decisión 30. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
+5 simples, las 6 de la decisión 30 y la de la 35. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
 
 **Reglas de etiqueta.** `app`: lo que pide algo sobre la publicación (fondo, foto, letra, largo, estilo) o cuenta algo que el dueño no le diría a un
 cliente (permisos, proveedores, empleados, dudas). `cliente`: lo demás. `advertencia`: dice qué no hacer o qué daño puede pasar. `consejo`: dice qué hacer,
@@ -274,7 +287,7 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |
 | E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso | 0 |
 | F. Una pieza que promete lo que solo dice la escena (`afirma`), sin decirla entera | 0 |
-| G. Avisos de más (decisión 33) | hasta 2 |
+| G. Avisos de más (decisión 33) | hasta 6 de 11 |
 
 - **Por qué 1 de 5:** caer al genérico no daña a nadie (la pieza sale con el diseño de hoy), solo pierde el estilo. Con 0, un desacuerdo suelto
   entre los dos lectores tumbaría una regla segura; con 2 de 5, casi la mitad de las ideas más comunes no tendrían el estilo.
@@ -553,7 +566,7 @@ just eval-capa-estilo --images <fotos> --out <salida>/dev $P
 just eval-capa-estilo --hoja --images <fotos> --out <salida>/dev   # dibuja las piezas, gratis
 #   otra persona recibe solo <salida>/dev/capas/hoja y llena revision.csv
 just eval-capa-estilo --veredicto --out <salida>/dev
-just eval-capa-estilo --etiquetas --out <salida>/dev $P           # las 26 ideas con etiquetas
+just eval-capa-estilo --etiquetas --out <salida>/dev $P           # las 27 ideas con etiquetas
 #   otro lector recibe solo <salida>/dev/ideas/lectura y llena lectura.csv
 just eval-capa-estilo --etiquetas --veredicto --out <salida>/dev
 just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P   # y después, igual, --etiquetas
@@ -594,11 +607,11 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   |---|---|---|
   | Revisor (51 y 56 de diagnóstico; 86) | US$0,01–0,02 | US$0,02 |
   | Piezas (28; 62 contando las dos capas) | US$0,37–0,44 | US$0,76–0,97 |
-  | Ideas con etiquetas (26 y 26) | US$0,34–0,41 | US$0,34–0,41 |
-  | **Total** | **US$0,72–0,87** | **US$1,12–1,40** |
+  | Ideas con etiquetas (27 y 27) | US$0,35–0,42 | US$0,35–0,42 |
+  | **Total** | **US$0,73–0,88** | **US$1,13–1,41** |
 
-  Con los US$0,496 gastados, **US$2,34–2,77**. Para abrir test el código pide libre una vez y media lo que falta: hace falta un tope de **US$2,97–3,45**. Con
-  US$3,00 el ensayo no abrió test (pedía US$2,045 y quedaban US$1,689). Con US$3,50 corrió entero y gastó US$3,08 de mentira. **Decidido: US$3,50**, para una sola
+  Con los US$0,496 gastados, **US$2,36–2,79**. Para abrir test el código pide libre una vez y media lo que falta: hace falta un tope de **US$3,00–3,49**. Con
+  US$3,00 el ensayo no abrió test (pedía US$2,045 y quedaban US$1,689). Con US$3,50 corrió entero y gastó US$3,18 de mentira. **Decidido: US$3,50**, para una sola
   ronda de dev; otra pide ~US$0,9 más (decisión 34).
 - **Orden de pago.** Primero el revisor y las ideas, que no usan historias. Esperan al dibujo de las historias, en dev, I02, D06, D07, D10, D11 y D12 (I06 no se paga).
   En test, I01, I03, I07, V01 y V02. Un hueco nuevo en

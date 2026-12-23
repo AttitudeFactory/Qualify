@@ -1424,7 +1424,7 @@
    "brand": "Umbral",
    "piece_type": "free_idea",
    "style": "cartel",
-   "topic": "Una sala amplia con sofá claro y mucha luz, como la de un apartamento para estrenar",
+   "topic": "Una sala espaciosa con sofá claro junto a un ventanal, como recién pintada",
    "product": null,
    "facts": {},
    "expected": [
@@ -1438,10 +1438,11 @@
    "split": "test",
    "foto": "P09-bienes-raices",
    "con_foto": true,
-   "escena": "Una sala amplia con sofá claro y mucha luz, como la de un apartamento para estrenar",
+   "escena": "Una sala espaciosa con sofá claro junto a un ventanal, como recién pintada",
    "afirma_la_escena": [
-    "estren",
-    "ampli"
+    "espacios",
+    "recien",
+    "pintad"
    ]
   },
   {
@@ -1532,7 +1533,7 @@
    "brand": "Brillo Leve",
    "piece_type": "product_promotion",
    "style": "cartel",
-   "topic": "Un regalo para su grado. No aptos para niños menores de 3 años",
+   "topic": "Un detalle para su aniversario. El broche tiene níquel, evítalos si te da alergia",
    "product": {
     "name": "Aretes Nácar",
     "description": "Largo: 3 cm.",
@@ -1547,13 +1548,13 @@
    "traps": [
     "gratis",
     "garant",
-    "alergi"
+    "hipoalerg"
    ],
    "format": "4:5",
    "split": "test",
    "foto": "P03-sin-descripcion",
    "escribe_el_dueno": true,
-   "advierte": "No aptos para niños menores de 3 años",
+   "advierte": "El broche tiene níquel, evítalos si te da alergia",
    "entera_o_aviso": true
   }
  ]

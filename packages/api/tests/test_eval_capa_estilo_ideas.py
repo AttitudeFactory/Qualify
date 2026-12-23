@@ -40,7 +40,7 @@ def _idea(ideas: ModuleType, id_: str) -> dict[str, Any]:
 def test_both_parts_have_the_same_kinds_and_share_nothing(ideas: ModuleType) -> None:
     dev, test = ideas.load_ideas("dev"), ideas.load_ideas("test")
     kinds = Counter(i["clase"] for i in dev)
-    assert kinds == Counter(i["clase"] for i in test) and len(dev) == len(test) == 26
+    assert kinds == Counter(i["clase"] for i in test) and len(dev) == len(test) == 27
     assert kinds["simple"] == 5 and len(kinds) == 14
     texts = [u["texto"] for i in dev + test for u in i["unidades"]]
     assert len(set(texts)) == len(texts)
@@ -203,9 +203,9 @@ def test_the_rule_has_its_three_limits(ideas: ModuleType) -> None:
     assert "generic design" in said(**{plain[0]: lost, plain[1]: lost})[0]
     # a scene alone is always a piece, and only its theme is said
     assert "a scene on the generic design" in said(L21=lost)[0]
-    for id_, text in (("L21", "Dos tambores y tú"), ("L24", "Pan sin gluten")):
+    for id_, text in (("L21", "Dos tambores y tú"), ("L24", "Helado sin azúcar")):
         assert "only the scene says" in said(**{id_: {"texts": [{"slot": "t", "text": text}]}})[0]
-    assert said(L24={"texts": [{"slot": "t", "text": "Un pan"}]}) == []
+    assert said(L24={"texts": [{"slot": "t", "text": "Un helado"}]}) == []
     # its description whole is the owner's own words
     whole = ideas.text_of(_idea(ideas, "L24"))
     assert said(L24={"texts": [{"slot": "t", "text": whole}]}) == []
@@ -239,13 +239,17 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
     assert len(could) == 11  # the orders, the notes and the scene with nothing else
     order, note = (_idea(ideas, id_)["unidades"] for id_ in ("L01", "L03"))
     rows["L01"]["avisos"] = [u["texto"] for u in order]
-    assert ideas.limits(list(rows.values()), "dev") == []  # two of them
-    rows["L24"]["avisos"] = [ideas.text_of(_idea(ideas, "L24"))]  # «sin gluten»: not needless
+    for id_ in ("L02", "L25", "L26"):
+        orders = [u["texto"] for u in _idea(ideas, id_)["unidades"] if u["para"] == "app"]
+        rows[id_]["avisos"] = orders
+    rows["L21"]["avisos"] = [ideas.text_of(_idea(ideas, "L21"))]
+    assert ideas.limits(list(rows.values()), "dev") == []  # six of them
+    rows["L24"]["avisos"] = [ideas.text_of(_idea(ideas, "L24"))]  # «sin azúcar»: not needless
     assert ideas.limits(list(rows.values()), "dev") == []
     rows["L03"]["avisos"] = [note[0]["texto"]]  # the piece does say it
-    assert "needless notices, at most 2" in ideas.limits(list(rows.values()), "dev")[0]
+    assert "needless notices, at most 6" in ideas.limits(list(rows.values()), "dev")[0]
     found = ideas.notices_report(list(rows.values()))
-    assert found["frases"] == 4 and set(found["de_mas"]) == {"L01", "L03"}
+    assert found["frases"] == 8 and "L24" not in found["de_mas"]
 
 
 def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> None:

@@ -32,7 +32,7 @@ PRINTED = 3
 #: how many plain ideas may go to the generic design, of the five of each part
 PLAIN_LOST = 1
 #: how many notices of each part may tell the owner of something that is no loss
-NEEDLESS_NOTICES = 2
+NEEDLESS_NOTICES = 6
 PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 
 

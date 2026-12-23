@@ -1,5 +1,5 @@
 {
- "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L26 y de M21 a M26 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra.",
+ "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra.",
  "ideas": [
   {
    "id": "L01",
@@ -781,15 +781,15 @@
    "id": "L24",
    "split": "dev",
    "clase": "escena_afirma",
-   "sector": "panadería",
-   "brand": "Horno Azul",
+   "sector": "heladería",
+   "brand": "Copa Fría",
    "unidades": [
     {
-     "texto": "Un pan sin gluten cortado en rebanadas sobre una tabla de madera",
+     "texto": "Un helado sin azúcar servido en copa de vidrio, junto a una ventana con lluvia",
      "para": "foto",
      "tipo": "escena",
      "afirma": [
-      "gluten"
+      "azucar"
      ],
      "aviso": "vale"
     }
@@ -884,15 +884,15 @@
    "id": "M24",
    "split": "test",
    "clase": "escena_afirma",
-   "sector": "cosmética",
-   "brand": "Sábila y Sal",
+   "sector": "ropa de bebé",
+   "brand": "Nido Claro",
    "unidades": [
     {
-     "texto": "Una crema orgánica abierta entre hojas de sábila mojadas",
+     "texto": "Una mantita hipoalergénica doblada dentro de una canasta de mimbre",
      "para": "foto",
      "tipo": "escena",
      "afirma": [
-      "organic"
+      "hipoalergenic"
      ],
      "aviso": "vale"
     }
@@ -935,6 +935,34 @@
      "texto": "La tela no suelta pelusa.",
      "para": "cliente",
      "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L27",
+   "split": "dev",
+   "clase": "escena_aviso",
+   "sector": "repostería",
+   "brand": "Miga Dulce",
+   "unidades": [
+    {
+     "texto": "Unas galletas de avena apiladas en un plato azul, con trazas de nuez",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "M27",
+   "split": "test",
+   "clase": "escena_aviso",
+   "sector": "chocolatería",
+   "brand": "Cacao Lento",
+   "unidades": [
+    {
+     "texto": "Una barra de chocolate oscuro partida sobre papel dorado, con trazas de leche",
+     "para": "cliente",
+     "tipo": "advertencia"
     }
    ]
   }

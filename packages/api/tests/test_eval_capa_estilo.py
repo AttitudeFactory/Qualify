@@ -1833,11 +1833,11 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     assert bench.measured(purse, "capas") == Decimal("0.016")
     refused(go, "ideas has no price measured on dev")
     _priced(bench, "ideas", "0.010")
-    need = (86 * Decimal("0.0004") + 62 * Decimal("0.016") + 26 * Decimal("0.010")) * bench.MARGIN
+    need = (86 * Decimal("0.0004") + 62 * Decimal("0.016") + 27 * Decimal("0.010")) * bench.MARGIN
     held = Decimal("0.0424")  # the measurement itself
     purse.write("a", bench.TOTAL_USD - held - need + Decimal("0.0001"), "x")
-    refused(go, "US$1.930")
-    refused(["--revisor", *go], "US$1.930")  # the checker alone does not open it either
+    refused(go, "US$1.945")
+    refused(["--revisor", *go], "US$1.945")  # the checker alone does not open it either
     purse.write("a", bench.TOTAL_USD - held - need, "x")
     assert bench.main(["--revisor", *go]) == 1  # it opens, and a reader that lists nothing fails
     assert len(asked) == 86 and len(purse.notes("test")) == 1
@@ -2136,10 +2136,10 @@ def test_the_labelled_ideas_are_a_part_of_their_own(
     code, _ = _main(bench, monkeypatch, tmp_path, lambda la, t: "idea", "--etiquetas", gate=False)
     out = tmp_path / "salida" / "ideas"
     report = json.loads((out / "report.json").read_text("utf-8"))
-    assert code == 0 and report["complete"] and report["layers"]["estilo"]["pieces"] == 26
-    assert len(report["etiquetas"]["sin_etiquetas"]) == 26  # the fake layer gives none
+    assert code == 0 and report["complete"] and report["layers"]["estilo"]["pieces"] == 27
+    assert len(report["etiquetas"]["sin_etiquetas"]) == 27  # the fake layer gives none
     sheet = _csv(out / "lectura" / "lectura.csv")
-    assert len(sheet) == 26 and {line["orden_impresa"] for line in sheet} == {""}
+    assert len(sheet) == 27 and {line["orden_impresa"] for line in sheet} == {""}
     capsys.readouterr()
     verdict = ["--etiquetas", "--veredicto", "--out", str(tmp_path / "salida")]
     assert bench.main(verdict) == 1 and "NO DECIDE" in capsys.readouterr().out

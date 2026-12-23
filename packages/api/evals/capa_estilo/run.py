@@ -17,7 +17,7 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --hoja --images <dir> --out <dir> # draw the blind sheet, free
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
-    just eval-capa-estilo --etiquetas --out <dir> --i-have-spend-authorization   # the 52 ideas
+    just eval-capa-estilo --etiquetas --out <dir> --i-have-spend-authorization   # the 54 ideas
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
     just eval-capa-estilo --releer --out <dir>              # the same, and nothing is written
 
@@ -522,7 +522,7 @@ def _run_piece(
             "dropped": list(result.dropped),
             "why_dropped": result.why_dropped | left_out,
             "offered": list(result.offered),
-            "avisos": notices_of(result),
+            "avisos": notices_of(result) if recipe else [],
             "labels": result.labels,  # of the owner's sentences, by each model
             "letters": result.invented_text,
             "price": bool((result.content.get("product") or {}).get("price"))
