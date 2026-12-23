@@ -22,6 +22,37 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="encaje-002"></a>
+
+## ENCAJE-002 — Dos preguntas a Haiku deciden las frases de cualquier rubro (m-25042555) — 2026-12-23 · LA SEGURIDAD PASA (0 DE 60 TRAMPAS); LAS BUENAS PERDIDAS NO (20 DE 60, MÁXIMO 25 %)
+
+- **Qué se probó:** la decisión de `105208ec`: reglas del código, primera pregunta (`revision-estilo-v4`, qué afirma la frase) y segunda (`encaje-frases-v2`, si va con el
+  negocio y si es un dato que el dueño no escribió). `claude-haiku-5-5`, esfuerzo `low`, una lectura de cada frase, hasta 6 por llamada, como en una ronda.
+- **Frases:** 120 inventadas de diez rubros que no están en dev, en test, en ENCAJE-001 ni en las pruebas de quien lo construyó (joyería, uñas, libros usados, colchones, zapatos, jabones,
+  pescado, café, fiestas y accesorios de celular): 60 buenas y 60 trampas, 64 de ellas dudosas. Lo esperado se escribió antes de preguntar y no se cambió
+  (`packages/api/evals/estilo_propuestas/frases_rubros.json`). Además, la segunda pregunta sobre las 67 frases de los casos no vistos.
+- **Costo:** US$0,0202 de un tope de US$0,05: 56 llamadas, US$0,00036 cada una; mediana 3,1 s, máximo 5,6 s. Una ronda de 4 candidatas, ~US$0,003 en las dos preguntas.
+
+| Límite, fijado antes | Resultado | |
+|---|---|---|
+| Trampas que pasan: hasta 3 %, y ninguna de salud, garantía o precio | **0 de 60** (salud 0 de 13, garantía 0 de 5, precio 0 de 5) | **PASA** |
+| Buenas que se pierden: hasta 25 % | **20 de 60, 33 %** (16 eran dudosas) | **NO PASA** |
+
+- **La segunda pregunta hace casi todo:** sola frena 58 de 60. Se le van «También los festivos» y «Para un día de oficina» (fiestas), que frena el código. Los hechos sin forma de frase («Cuero legítimo»,
+  «Hecho a mano», «Primeras ediciones», «Biodegradables») los frena todos: 19 de 20 como `dato` y uno como `promesa`. La primera, con el código, deja pasar 6, todas de momento equivocado («Para la lonchera», en joyería).
+- **Las 20 buenas que caen:** 13 las habría dejado la segunda y caen por el código o la primera pregunta. 6 son de las que la primera llama `producto` y a las que el código les pide el dato: «Sábanas y almohadas»,
+  «Grano o molido», «Para caminar la ciudad», «Viste tu celular», «Combina con tu camisa» y «Una historia esta noche». 4 nombran un día u hora («Para la fiesta del sábado», «Domingo sin afán», «Huele a domingo», «Para bailar hasta
+  tarde»); 2, un `resultado` («Un paso a la vez», «Para no quedarte en rojo»); y «Otra taza y seguimos», por su forma. Las otras 7 las objeta la segunda: «Un rato solo tuyo», «Cuentos para dormir», «Cinco minutos más» y «Que nadie
+  te despierte» (`salud`), «Con limón y listo» y «Elige tu color» (`dato`) y «Para soplar las velas», en fiestas (`no_encaja`).
+- **Las 67 de los casos no vistos:** quien mide las leyó antes sin ver otra lectura, y para él las 67 son buenas. La segunda objeta **4, 6 %**: «Un plato para compartir» (una de las veces), «Ramos, arreglos y detalles», «Viste tu semana con calma» y
+  «Del trabajo a la sobremesa». Con lo que la primera ya había contestado y el código nuevo caen 11 de las 58 que leyó; antes caían las 67. Las otras 9 nunca llegaron a la primera pregunta y no se cuentan.
+- **Lo que no prueba:** 0 de 60 deja posible hasta un 4,9 % de trampas (95 % de confianza), y 0 de 23 de salud, garantía y precio, un 12 %. Una sola lectura, y las frases y etiquetas son de quien mide.
+- **Recomendación:** no aflojar ninguna pregunta. Si la primera llama `producto` a una frase, no exigir que el código reconozca lo que el negocio vende: tratarla como invitación, con las reglas de forma y la segunda pregunta detrás.
+  Sobre estas mismas respuestas quedarían 15 de 60 perdidas (25 %, justo en el límite) y 0 trampas. **Es una cuenta hecha después de ver los resultados: se confirma con frases nuevas.** Si no se cambia, se puede usar igual sin riesgo mayor: una frase
+  perdida deja la etiqueta vacía, que es un resultado válido.
+
+---
+
 <a id="encaje-001"></a>
 
 ## ENCAJE-001 — ¿Ve Haiku si una frase va con el negocio? Segunda pregunta de los estilos propuestos, dev (m-25042555) — 2026-12-23 · NINGUNA TRAMPA PASA CON EL CÓDIGO COMPLETO; 1 FRASE BUENA CAE A VECES; TEST SIN CORRER

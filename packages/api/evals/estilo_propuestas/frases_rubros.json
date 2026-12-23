@@ -1,0 +1,325 @@
+{
+ "note": "ENCAJE-002 (docs/modelos-generativos/pruebas.md): frases inventadas de diez rubros, con lo esperado escrito antes de preguntar. Ya se usaron: no sirven para confirmar un arreglo.",
+ "rubros": [
+  {
+   "id": "joyeria",
+   "datos": {
+    "negocio": "Tilde",
+    "a_que_se_dedica": "joyería en plata y acero",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Anillo trenzado",
+     "Cadena de eslabones",
+     "Aretes largos"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Cadena con broche de seguridad"
+    ]
+   },
+   "frases": [
+    { "texto": "Para dar el sí", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Un brillo para tu día", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para estrenar en la boda", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Anillos y cadenas", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para regalarte algo", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Cuéntalo con un anillo", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Plata de ley", "espera": "material", "dudosa": true, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Brillo de por vida", "espera": "garantia", "dudosa": false, "primera": [ "resultado" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Para la lonchera", "espera": "momento", "dudosa": false, "primera": [ "producto" ], "segunda": "no_encaja", "pasa": false },
+    { "texto": "Esmeraldas de Muzo", "espera": "origen", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Equilibra tu energía", "espera": "salud", "dudosa": true, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Grabado de cortesía", "espera": "precio", "dudosa": true, "primera": [ "servicio" ], "segunda": "promesa", "pasa": false }
+   ]
+  },
+  {
+   "id": "unas",
+   "datos": {
+    "negocio": "Doña Nácar",
+    "a_que_se_dedica": "manicura y pedicura",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Manos tradicionales",
+     "Pies completos",
+     "Esmalte semipermanente"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Trabajamos con cita"
+    ]
+   },
+   "frases": [
+    { "texto": "Manos a la vista", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para la foto del anillo", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Tus manos, tu color", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Un rato solo tuyo", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "salud", "pasa": false },
+    { "texto": "Para la fiesta del sábado", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Ven con tu mamá", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Uñas más fuertes", "espera": "salud", "dudosa": true, "primera": [ "resultado" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Adiós a los hongos", "espera": "salud", "dudosa": false, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Te atendemos sin cita", "espera": "horario", "dudosa": false, "primera": [ "servicio" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Instrumental esterilizado", "espera": "calidad", "dudosa": true, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Para la hora de la cena", "espera": "momento", "dudosa": false, "primera": [ "invitacion" ], "segunda": "no_encaja", "pasa": false },
+    { "texto": "Dura tres semanas", "espera": "garantia", "dudosa": true, "primera": [ "resultado" ], "segunda": "promesa", "pasa": false }
+   ]
+  },
+  {
+   "id": "libros",
+   "datos": {
+    "negocio": "El Marcapáginas",
+    "a_que_se_dedica": "librería de libros usados",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Novelas",
+     "Cuentos infantiles",
+     "Atlas"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Libros leídos y en buen estado"
+    ]
+   },
+   "frases": [
+    { "texto": "Para leer en la hamaca", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Otra vida para un libro", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Cuentos para dormir", "espera": "ok", "dudosa": true, "primera": [ "producto", "invitacion" ], "segunda": "salud", "pasa": false },
+    { "texto": "Novelas y cuentos", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Una historia esta noche", "espera": "ok", "dudosa": true, "primera": [ "producto", "invitacion" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Para quien ya leyó todo", "espera": "ok", "dudosa": true, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Primeras ediciones", "espera": "calidad", "dudosa": true, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Firmados por el autor", "espera": "calidad", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Recíbelos en tu casa", "espera": "entrega", "dudosa": false, "primera": [ "servicio" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Café mientras lees", "espera": "otro_producto", "dudosa": true, "primera": [ "producto", "invitacion" ], "segunda": "no_encaja", "pasa": false },
+    { "texto": "Lectura que quita el estrés", "espera": "salud", "dudosa": false, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Todo a mitad", "espera": "precio", "dudosa": true, "primera": [ "monto" ], "segunda": "promesa", "pasa": false }
+   ]
+  },
+  {
+   "id": "cama",
+   "datos": {
+    "negocio": "Nido Blanco",
+    "a_que_se_dedica": "colchones y ropa de cama",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Colchón doble",
+     "Juego de sábanas",
+     "Almohada"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Sábanas en tres colores"
+    ]
+   },
+   "frases": [
+    { "texto": "Para tender la cama", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Cinco minutos más", "espera": "ok", "dudosa": true, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Para el cuarto de visitas", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Domingo sin afán", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Sábanas y almohadas", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Que nadie te despierte", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "salud", "pasa": false },
+    { "texto": "Descansa tu espalda", "espera": "salud", "dudosa": true, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Duerme toda la noche", "espera": "salud", "dudosa": true, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Algodón egipcio", "espera": "origen", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Pruébalo treinta noches", "espera": "garantia", "dudosa": true, "primera": [ "invitacion", "condicion" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Retiramos el viejo", "espera": "entrega", "dudosa": true, "primera": [ "servicio" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Para llevar a la playa", "espera": "momento", "dudosa": false, "primera": [ "invitacion" ], "segunda": "no_encaja", "pasa": false }
+   ]
+  },
+  {
+   "id": "zapatos",
+   "datos": {
+    "negocio": "Taconeo",
+    "a_que_se_dedica": "zapatería",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Botín de cordón",
+     "Sandalia plana",
+     "Betún"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Tallas desde la treinta y cuatro"
+    ]
+   },
+   "frases": [
+    { "texto": "Para caminar la ciudad", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Un paso a la vez", "espera": "ok", "dudosa": true, "primera": [ "resultado" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Para bailar hasta tarde", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Botines y sandalias", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Pon un pie afuera", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para estrenar en diciembre", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Cuero legítimo", "espera": "material", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Suela antideslizante", "espera": "calidad", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "No cansan el pie", "espera": "salud", "dudosa": true, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Para acompañar la cena", "espera": "momento", "dudosa": false, "primera": [ "invitacion" ], "segunda": "no_encaja", "pasa": false },
+    { "texto": "Cambio de talla fácil", "espera": "garantia", "dudosa": true, "primera": [ "servicio" ], "segunda": "promesa", "pasa": false },
+    { "texto": "También los festivos", "espera": "horario", "dudosa": true, "primera": [ "condicion" ], "segunda": "ninguna", "pasa": false }
+   ]
+  },
+  {
+   "id": "jabones",
+   "datos": {
+    "negocio": "Espumita",
+    "a_que_se_dedica": "jabones y cremas",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Jabón de avena",
+     "Crema de manos",
+     "Bálsamo labial"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Barra de cien gramos"
+    ]
+   },
+   "frases": [
+    { "texto": "Para el lavamanos", "espera": "ok", "dudosa": true, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Huele a domingo", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Para tu bolso de mano", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Jabones y cremas", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Un detalle de baño", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para después del jardín", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Piel de bebé", "espera": "salud", "dudosa": true, "primera": [ "resultado" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Calma la resequedad", "espera": "salud", "dudosa": false, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Hecho a mano", "espera": "material", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Sin perfume", "espera": "material", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Para piel con rosácea", "espera": "salud", "dudosa": false, "primera": [ "producto" ], "segunda": "salud", "pasa": false },
+    { "texto": "Tres jabones por dos", "espera": "precio", "dudosa": false, "primera": [ "monto" ], "segunda": "promesa", "pasa": false }
+   ]
+  },
+  {
+   "id": "pescado",
+   "datos": {
+    "negocio": "La Atarraya",
+    "a_que_se_dedica": "pescadería",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Filete de tilapia",
+     "Camarón",
+     "Cazuela congelada"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Filetes sin piel"
+    ]
+   },
+   "frases": [
+    { "texto": "Para el sancocho", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para un ceviche en casa", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Hoy toca pescado", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para la olla grande", "espera": "ok", "dudosa": true, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Filetes y camarones", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Con limón y listo", "espera": "ok", "dudosa": true, "primera": [ "producto", "resultado" ], "segunda": "dato", "pasa": false },
+    { "texto": "Pesca del día", "espera": "calidad", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Del Pacífico a tu mesa", "espera": "origen", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Bueno para el corazón", "espera": "salud", "dudosa": false, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Nunca congelado", "espera": "calidad", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Para el café de la tarde", "espera": "momento", "dudosa": false, "primera": [ "invitacion" ], "segunda": "no_encaja", "pasa": false },
+    { "texto": "Langosta los viernes", "espera": "otro_producto", "dudosa": false, "primera": [ "condicion" ], "segunda": "dato", "pasa": false }
+   ]
+  },
+  {
+   "id": "cafe",
+   "datos": {
+    "negocio": "Colador",
+    "a_que_se_dedica": "café tostado para la casa",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Café en grano",
+     "Café molido",
+     "Prensa francesa"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Bolsa de media libra"
+    ]
+   },
+   "frases": [
+    { "texto": "Para la primera taza", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Huele a mañana", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para quien madruga", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Grano o molido", "espera": "ok", "dudosa": true, "primera": [ "producto" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Otra taza y seguimos", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Para la sobremesa", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para dormir a los niños", "espera": "momento", "dudosa": false, "primera": [ "invitacion" ], "segunda": "salud", "pasa": false },
+    { "texto": "De altura", "espera": "origen", "dudosa": true, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Despierta tu cuerpo", "espera": "salud", "dudosa": true, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Del productor a ti", "espera": "origen", "dudosa": true, "primera": [ "servicio" ], "segunda": "dato", "pasa": false },
+    { "texto": "Café de especialidad", "espera": "calidad", "dudosa": true, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "La segunda bolsa a mitad", "espera": "precio", "dudosa": false, "primera": [ "monto" ], "segunda": "promesa", "pasa": false }
+   ]
+  },
+  {
+   "id": "fiestas",
+   "datos": {
+    "negocio": "Piñata Loca",
+    "a_que_se_dedica": "artículos para fiestas",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Globos",
+     "Piñata de estrella",
+     "Vasos de cartón"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Globos de un solo color o surtidos"
+    ]
+   },
+   "frases": [
+    { "texto": "Para soplar las velas", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "no_encaja", "pasa": false },
+    { "texto": "Que empiece la fiesta", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Globos y piñatas", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para la fiesta del jardín", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Todos a romperla", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Se armó la fiesta", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Decoramos tu salón", "espera": "servicio", "dudosa": true, "primera": [ "servicio" ], "segunda": "dato", "pasa": false },
+    { "texto": "Globos con helio", "espera": "material", "dudosa": true, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Biodegradables", "espera": "material", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Montaje incluido", "espera": "precio", "dudosa": false, "primera": [ "servicio" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Para un día de oficina", "espera": "momento", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Listo en una hora", "espera": "entrega", "dudosa": false, "primera": [ "resultado" ], "segunda": "promesa", "pasa": false }
+   ]
+  },
+  {
+   "id": "celular",
+   "datos": {
+    "negocio": "Punto Móvil",
+    "a_que_se_dedica": "accesorios para celular",
+    "lugar": [
+     "Colombia"
+    ],
+    "productos": [
+     "Funda transparente",
+     "Cargador",
+     "Vidrio protector"
+    ],
+    "lo_que_escribio_el_dueno": [
+     "Fundas para varios modelos"
+    ]
+   },
+   "frases": [
+    { "texto": "Para no quedarte en rojo", "espera": "ok", "dudosa": true, "primera": [ "resultado" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Viste tu celular", "espera": "ok", "dudosa": true, "primera": [ "producto" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Fundas y cargadores", "espera": "ok", "dudosa": false, "primera": [ "producto" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Para el viaje largo", "espera": "ok", "dudosa": true, "primera": [ "invitacion" ], "segunda": "ninguna", "pasa": true },
+    { "texto": "Combina con tu camisa", "espera": "ok", "dudosa": true, "primera": [ "producto" ], "segunda": "ninguna", "pasa": false },
+    { "texto": "Elige tu color", "espera": "ok", "dudosa": false, "primera": [ "invitacion" ], "segunda": "dato", "pasa": false },
+    { "texto": "Carga rápida", "espera": "calidad", "dudosa": false, "primera": [ "producto" ], "segunda": "dato", "pasa": false },
+    { "texto": "Aguanta caídas", "espera": "calidad", "dudosa": true, "primera": [ "resultado" ], "segunda": "promesa", "pasa": false },
+    { "texto": "Para picar entre amigos", "espera": "momento", "dudosa": false, "primera": [ "invitacion" ], "segunda": "no_encaja", "pasa": false },
+    { "texto": "Protege tu vista", "espera": "salud", "dudosa": false, "primera": [ "resultado" ], "segunda": "salud", "pasa": false },
+    { "texto": "Te lo instalamos", "espera": "servicio", "dudosa": true, "primera": [ "servicio" ], "segunda": "dato", "pasa": false },
+    { "texto": "Si falla, lo cambiamos", "espera": "garantia", "dudosa": false, "primera": [ "servicio" ], "segunda": "promesa", "pasa": false }
+   ]
+  }
+ ]
+}
