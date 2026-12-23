@@ -336,10 +336,22 @@ def test_a_removal_waits_for_the_workers_request_being_saved_and_is_refused(
     first, second = scene.parts
     _fail(scene.tenant, first)
     scene.prepare()
+    run = "FROM creative_pipeline_runs WHERE draft_id = :p AND phase = 'generation'"
+    state = text(f"SELECT lease_token, lease_until, dirty_version {run}")
+    with tenant_session(scene.tenant) as session:  # a worker holds the run's lease
+        session.execute(
+            text("""
+            UPDATE creative_pipeline_runs
+            SET lease_token = :t, lease_until = now() + interval '5 minutes'
+            WHERE draft_id = :p AND phase = 'generation'
+            """),
+            {"p": second, "t": uuid4()},
+        )
+        held = session.execute(state, {"p": second}).one()
     with tenant_session(scene.tenant) as session:  # as `PipelineStore.save_step`
         session.execute(
             text("""
-            UPDATE creative_pipeline_runs SET dirty_version = dirty_version + 1
+            UPDATE creative_pipeline_runs SET lease_token = lease_token
             WHERE draft_id = :p AND phase = 'generation'
             """),
             {"p": second},
@@ -361,6 +373,8 @@ def test_a_removal_waits_for_the_workers_request_being_saved_and_is_refused(
         tap.result(timeout=30)
     owner.shutdown()
     assert scene.mode(1) == "extend"
+    with tenant_session(scene.tenant) as session:  # the refusal gave the run back as it was
+        assert session.execute(state, {"p": second}).one() == held
 
 
 def test_a_tried_part_made_new_follows_no_try() -> None:

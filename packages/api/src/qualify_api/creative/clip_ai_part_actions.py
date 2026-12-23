@@ -952,7 +952,10 @@ class ClipAiPartActions(ClipAiPartsService):
         done: list[bool] = []
 
         def write() -> list[UUID]:
-            # before any draft lock: the worker takes a run's row, then its draft's
+            # before any draft lock: the worker takes a run's row, then its draft's. The one
+            # deadlock left is with a worker finishing this same removed part after a retry
+            # from another tab (`part_extend.release_next_extend`: the part's row, then the
+            # follower's run): Postgres aborts one of the two and nothing is paid twice
             if waiting:
                 self._take_run(tenant_id, follower)
             if not self._fence(tenant_id, seen):
