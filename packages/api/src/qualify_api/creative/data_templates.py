@@ -38,6 +38,7 @@ class Template(StrEnum):
     HOURS = "hours"
     PAYMENTS = "payments"
     CONTACT = "contact"
+    MENU = "menu"
 
 
 TITLES = {
@@ -45,6 +46,7 @@ TITLES = {
     Template.HOURS: "Nuestro horario",
     Template.PAYMENTS: "Formas de pago",
     Template.CONTACT: "Contáctanos",
+    Template.MENU: "Nuestro menú",
 }
 
 #: Why a template cannot be made, in the owner's words (`qualify-copy-es`).
@@ -75,6 +77,15 @@ REFUSALS = {
     "tu negocio» que esté bien escrita. Si lo está, compártela en el texto de una publicación.",
     "contact_symbol": "Tu página web o tu usuario de Instagram tiene un símbolo que no se "
     "puede mostrar en la imagen. Compártelo en el texto de una publicación.",
+    "no_products": "Agrega tus productos en «Tus productos» para crear esta publicación.",
+    "menu_currency": "Hay precios en otra moneda: {name}. Cambia su moneda en «Tus productos» "
+    "y vuelve a crear la publicación.",
+    "menu_too_long": "Tu menú es muy largo para una sola publicación. Elige algunas categorías "
+    "y vuelve a crearla.",
+    "menu_name": "El nombre «{name}» es muy largo para la publicación. Acórtalo en «Tus "
+    "productos» y vuelve a crearla.",
+    "menu_symbol": "Un nombre de tu menú tiene un símbolo que tu tipo de letra no puede "
+    "mostrar. Cámbialo en «Tus productos» y vuelve a crear la publicación.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
 }
 
@@ -274,6 +285,66 @@ def payments_value(rows: Sequence[Row]) -> str | None:
     return text.replace(_NBSP, " ") or None
 
 
+#: The most slides of one menu: a carousel holds no more.
+MAX_PAGES = 10
+#: Lines a page holds, tried from the most.
+MENU_CAPACITIES = (12, 9, 6, 3)
+#: About the characters of one line of a menu at its size.
+_MENU_LINE = 36
+_MENU_SIZE = 40
+#: A menu of one page grows as far as this; with several, every page keeps the least.
+MENU_SIZES = (64, 52, 46, 1)
+
+
+@dataclass(frozen=True)
+class Dish:
+    """One product of the menu as it prints: its section and «name · price»."""
+
+    category: str
+    name: str
+    price: str = ""
+
+    @property
+    def line(self) -> str:
+        return f"{self.name}{_NBSP}·{_NBSP}{self.price}" if self.price else self.name
+
+
+def menu_pages(dishes: Sequence[Dish], capacity: int) -> tuple[tuple[Row, ...], ...]:
+    """The dishes in their order, in pages of about `capacity` lines. A section that goes on
+    repeats its title, and a title is never left without a dish. «Otros» alone needs none."""
+    titled = len({dish.category for dish in dishes}) > 1
+    pages: list[list[tuple[str, list[str]]]] = [[]]
+    used = 0
+    for dish in dishes:
+        title = dish.category if titled else ""
+        page = pages[-1]
+        opens = not page or page[-1][0] != title
+        need = (2 if len(dish.line) > _MENU_LINE else 1) + (1 if opens and title else 0)
+        if page and used + need > capacity:
+            pages.append([])
+            page, used = pages[-1], 0
+            if not opens and title:
+                need += 1
+            opens = True
+        if opens:
+            page.append((title, []))
+        page[-1][1].append(dish.line)
+        used += need
+    return tuple(tuple(Row(title, tuple(lines)) for title, lines in page) for page in pages if page)
+
+
+def menu_blocks(dishes: Sequence[Dish]) -> list[dict[str, str]]:
+    """One info block per dish, what `business_info.stale` compares."""
+    return [
+        {
+            "kind": InfoKind.PRODUCTS.value,
+            "label": dish.name,
+            "value": dish.line.replace(_NBSP, " "),
+        }
+        for dish in dishes
+    ]
+
+
 #: What the render reads as markup: a value holding one of these would not print as saved.
 _MARKUP = re.compile(r"\[\[.+\]\]|\*\*.+\*\*|__.+__|[<>|]")
 
@@ -348,10 +419,11 @@ def _recipe(
 ) -> dict[str, Any]:
     """The system recipe of this data, at its own sizes: for the hours, a column's pair of
     items (days, hours) once per group of days."""
-    split = columns(rows, two=two or dense) if rows else ()
+    menu = template is Template.MENU  # one column, one size: its pages read alike
+    split = (tuple(rows),) if menu else columns(rows, two=two or dense) if rows else ()
     # «Formas de pago» is the same layout of rows as the hours, with its own icon and slots
     name = Template.HOURS.value if rows else template.value
-    if len(split) == 1 and len(rows) == 1:
+    if len(split) == 1 and len(rows) == 1 and not menu:
         name = "hours_clock"  # the clock only where one group of days leaves it room
     elif len(split) == 2:
         dense = dense or max(_lines(column) for column in split) > _COLUMN_LINES
@@ -377,6 +449,9 @@ def _recipe(
             value = {**hours, "slot": f"{template.value}.time{n}"}
             if template is Template.CONTACT:  # one unbroken string: it needs the width
                 value["size"] = _LEAST_CONTACT
+            if menu:
+                value["size"] = days["size"] = _MENU_SIZE
+                value["grow_to"] = days["grow_to"] = MENU_SIZES[0]
             block["items"].append(value)
             n += 1
     return recipe
@@ -702,6 +777,12 @@ def fit_drawing[Drawn](
             return fit, drawn, "too_long" if problem == "too_wide" else problem
 
 
+def recipe_name(template: Template) -> str:
+    """What the render calls the recipe: it knows a closed list, without «menu». The menu
+    is drawn as the hours, which share its layout of rows."""
+    return Template.HOURS.value if template is Template.MENU else template.value
+
+
 def styled_document(
     style_document: Mapping[str, Any],
     template: Template,
@@ -723,7 +804,7 @@ def styled_document(
             item["size"] = fit.title_size
         if "grow_to" in item:  # each keeps its own ceiling
             item["grow_to"] = min(item["grow_to"], fit.grow_to)
-    return {**style_document, "legibility": rules, "recipes": {template.value: recipe}}
+    return {**style_document, "legibility": rules, "recipes": {recipe_name(template): recipe}}
 
 
 def location_content(

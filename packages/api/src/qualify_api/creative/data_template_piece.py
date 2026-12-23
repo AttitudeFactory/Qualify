@@ -17,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4, uuid5
@@ -50,9 +50,12 @@ from qualify_creative.schemas import BrandKit, CopyPayload
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
 from sqlalchemy import select, text
+from sqlalchemy.orm import Session
 
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
 from qualify_api.business_info.hours import piece_hours_text
+from qualify_api.catalog.order import category_key
+from qualify_api.catalog.read import price_label
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative import fsm as draft_fsm
 from qualify_api.creative import models as orm
@@ -63,7 +66,7 @@ from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.data_templates import Template, Unavailable
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_document
-from qualify_api.creative.layer_store import add_template_layer, load_public_contacts
+from qualify_api.creative.layer_store import add_template_layer, load_menu, load_public_contacts
 from qualify_api.creative.media import LayerWrite
 from qualify_api.tenancy.locale import read_business_locale
 from qualify_api.whatsapp.payments import active_payment_methods
@@ -85,6 +88,8 @@ _SHAPES = {
 class TemplatePiece:
     draft_id: UUID
     created: bool  # False: this click already had its piece (nothing drawn nor written)
+    #: the other publications of the same click: a long menu makes one story per page
+    more: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -98,6 +103,23 @@ class _Data:
     sources: Mapping[str, Any]
     address: str = ""
     rows: tuple[templates.Row, ...] = ()
+    #: «1 de 3», on a page of a menu that has several
+    marker: str = ""
+
+
+@dataclass(frozen=True)
+class _Menu:
+    """The dishes of a menu before they are dealt into pages, and their products."""
+
+    dishes: tuple[templates.Dish, ...]
+    ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _Slide:
+    object_key: str
+    params: Mapping[str, Any]
+    layer: LayerWrite
 
 
 @dataclass(frozen=True)
@@ -128,50 +150,91 @@ def make_template(
     request_key: UUID,
     gate: ObjectGate,
     render: RemotionRenderClient,
+    categories: Sequence[str] = (),
 ) -> TemplatePiece | Unavailable:
     """One publication of `template` in `fmt` («4:5» or «9:16»), or why not. It raises for
-    what is not the owner's to fix (a brand that is not the tenant's, the store down)."""
+    what is not the owner's to fix (a brand that is not the tenant's, the store down).
+
+    `categories` keeps only those of the menu. A menu that takes several pages is one
+    carousel in «4:5» and one story per page in «9:16»."""
     if fmt not in templates.FORMATS:
         raise ValueError(f"a template is made in {templates.FORMATS}, not {fmt!r}")
     if not brand_style_enabled(tenant_id):
         return Unavailable("off")
     key = piece_request_key(brand_id, template, fmt, request_key)
     with tenant_session(tenant_id) as session:
-        existing = session.scalar(
-            select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == key)
-        )
+        existing = _made(session, key)
     if existing is not None:
-        return TemplatePiece(existing, created=False)
+        return existing
 
     style = active_style(tenant_id=tenant_id, brand_id=brand_id)
     if style is None:  # offered only with the brand's style: nothing is drawn nor stored
         return Unavailable("no_style")
-    data = _data(tenant_id, brand_id, template)
+    data = (
+        _menu(tenant_id, brand_id, categories)
+        if template is Template.MENU
+        else _data(tenant_id, brand_id, template)
+    )
     if isinstance(data, Unavailable):
         return data
     # from the click alone: a repeated or crashed call draws into the same place
     draft_id = uuid5(_NAMESPACE, f"draft|{key}")
     kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
-    try:
-        drawn = _draw_styled(tenant_id, brand_id, draft_id, data, fmt, style, kit, gate, render)
-    except _Refused as refusal:
-        code = refusal.code
-        # those words are the address's
-        if template is Template.HOURS:
-            code = {"too_long": "hours_too_long", "missing_characters": "not_drawn"}.get(code, code)
-        if template is Template.CONTACT:
-            web = any(block["kind"] == "website" for block in data.blocks)
-            code = {
-                "too_long": "contact_too_long" if web else "not_drawn",
-                "missing_characters": "contact_symbol",
-            }.get(code, code)
-        if template is Template.PAYMENTS:
-            code = {
-                "too_long": "payments_too_long",
-                "missing_characters": "payments_symbol",
-            }.get(code, code)
-        return Unavailable(code)
+    drawings = [0]
 
+    def drawn_as(page: _Data) -> _Drawn:
+        return _draw_styled(
+            tenant_id, brand_id, draft_id, page, fmt, style, kit, gate, render, drawings
+        )
+
+    try:
+        if isinstance(data, _Menu):
+            pages = _menu_drawn(data, drawn_as, drawings)
+            if isinstance(pages, Unavailable):
+                return pages
+        else:
+            pages = [(data, drawn_as(data))]
+    except _Refused as refusal:
+        return Unavailable(_owners_code(template, refusal.code, data))
+
+    slides = [_stored_slide(tenant_id, draft_id, page, drawn, gate) for page, drawn in pages]
+    # a carousel holds every page; a story is one page
+    pieces = [slides] if fmt == "4:5" else [[slide] for slide in slides]
+    return _write_pieces(
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        user_id=user_id,
+        template=template,
+        fmt=fmt,
+        request_key=key,
+        pieces=pieces,
+    )
+
+
+def _owners_code(template: Template, code: str, data: _Data | _Menu) -> str:
+    """The render's reason in the words of this template."""
+    if template is Template.HOURS:
+        return {"too_long": "hours_too_long", "missing_characters": "not_drawn"}.get(code, code)
+    if template is Template.CONTACT and isinstance(data, _Data):
+        web = any(block["kind"] == "website" for block in data.blocks)
+        return {
+            "too_long": "contact_too_long" if web else "not_drawn",
+            "missing_characters": "contact_symbol",
+        }.get(code, code)
+    if template is Template.PAYMENTS:
+        return {
+            "too_long": "payments_too_long",
+            "missing_characters": "payments_symbol",
+        }.get(code, code)
+    if template is Template.MENU:
+        return {"missing_characters": "menu_symbol"}.get(code, code)
+    return code  # those words are the address's
+
+
+def _stored_slide(
+    tenant_id: UUID, draft_id: UUID, data: _Data, drawn: _Drawn, gate: ObjectGate
+) -> _Slide:
+    template = data.template
     # the render's job id is a digest of everything drawn: one drawing, one key
     digest = hashlib.sha256(str(drawn.drawing["job_id"]).encode()).hexdigest()[:16]
     object_key = f"t/{tenant_id}/generated/{draft_id}/template/{digest}/{template.value}.jpg"
@@ -188,18 +251,68 @@ def make_template(
             "sources": dict(data.sources),
         },
     }
-    return _write_piece(
-        tenant_id=tenant_id,
-        brand_id=brand_id,
-        user_id=user_id,
-        draft_id=draft_id,
-        template=template,
-        fmt=fmt,
-        request_key=key,
-        object_key=object_key,
-        params=params,
-        layer=drawn.layer,
+    return _Slide(object_key, params, drawn.layer)
+
+
+def _menu(tenant_id: UUID, brand_id: UUID, categories: Sequence[str]) -> _Menu | Unavailable:
+    """The products the brand offers, as saved: name and price, never a description."""
+    wanted = {category_key(name) for name in categories}
+    products = [
+        row
+        for row in load_menu(tenant_id, brand_id)
+        if not wanted or category_key(row[4]) in wanted
+    ]
+    products = [row for row in products if _plain(row[1])]
+    if not products:
+        return Unavailable("no_products")
+    home = _home_currency(tenant_id)
+    other = [row[1] for row in products if row[2] is not None and row[3] not in ("", home)]
+    if other:
+        more = f" y {len(other) - 3} más" if len(other) > 3 else ""
+        return Unavailable("menu_currency", name=", ".join(other[:3]) + more)
+    dishes = tuple(
+        templates.Dish(section, _plain(name), price_label(price, currency or home))
+        for _, name, price, currency, section in products
     )
+    return _Menu(dishes, tuple(row[0] for row in products))
+
+
+def _menu_drawn(
+    menu: _Menu, draw: Callable[[_Data], _Drawn], drawings: list[int]
+) -> list[tuple[_Data, _Drawn]] | Unavailable:
+    """Every page drawn, with fewer lines each until they all fit; none is left out."""
+    for capacity in templates.MENU_CAPACITIES:
+        pages = templates.menu_pages(menu.dishes, capacity)
+        if len(pages) > templates.MAX_PAGES:
+            return Unavailable("menu_too_long")
+        done: list[tuple[_Data, _Drawn]] = []
+        start = 0
+        try:
+            for n, rows in enumerate(pages):
+                count = sum(len(row.lines) for row in rows)
+                dishes = menu.dishes[start : start + count]
+                start += count
+                blocks = templates.menu_blocks(dishes)
+                page = _Data(
+                    Template.MENU,
+                    blocks,
+                    {f"{i}": block["value"] for i, block in enumerate(blocks)},
+                    {"brand_products": list(menu.ids[start - count : start])},
+                    rows=rows,
+                    marker=f"{n + 1} de {len(pages)}" if len(pages) > 1 else "",
+                )
+                done.append((page, draw(page)))
+        except _Refused as refusal:
+            if refusal.code != "too_long":
+                raise
+            if drawings[0] >= templates.MAX_DRAWINGS:
+                return Unavailable("menu_too_long")
+            if capacity == templates.MENU_CAPACITIES[-1]:
+                longest = max((dish.name for dish in dishes), key=len)
+                return Unavailable("menu_name", name=longest)
+        else:
+            return done
+    raise AssertionError("unreachable")
 
 
 def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavailable:
@@ -346,6 +459,7 @@ def _draw_styled(
     kit: BrandKit | None,
     gate: ObjectGate,
     render: RemotionRenderClient,
+    drawings: list[int],
 ) -> _Drawn:
     template = data.template
     brand_look = drawable_document(style)
@@ -373,18 +487,15 @@ def _draw_styled(
         data = files[asset_id][2]
         return data, _content_type(data)
 
-    drawings = 0
-
     def draw(document: Mapping[str, Any], content: Mapping[str, Any]) -> ComposedBrandStill:
-        nonlocal drawings
-        if drawings >= templates.MAX_DRAWINGS:
+        if drawings[0] >= templates.MAX_DRAWINGS:  # for the whole piece, every page
             raise _Refused("too_long")
-        drawings += 1
+        drawings[0] += 1
         request = BrandStillRequest(
             tenant_id=str(tenant_id),
             draft_id=str(draft_id),
             style_version_id=str(style.version_id),
-            recipe=template.value,
+            recipe=templates.recipe_name(template),
             document=dict(document),
             content=dict(content),
         )
@@ -397,7 +508,8 @@ def _draw_styled(
     ) -> tuple[tuple[ComposedBrandStill, dict[str, Any], dict[str, Any]], str | None, bool]:
         look = templates.styled_document(brand_look, template, fmt, fit, data.rows)
         if data.rows:
-            content = templates.rows_content(template, data.rows, logo_ref, fit.name, tied=tied)
+            place = " · ".join(x for x in (fit.name, data.marker) if x)
+            content = templates.rows_content(template, data.rows, logo_ref, place, tied=tied)
         else:
             content = templates.location_content(
                 address, logo_ref, fit.name, glued=fit.glued, tied=fit.tied
@@ -414,12 +526,22 @@ def _draw_styled(
         if still.report.get("missing_characters"):
             # the name's signs cost only the name
             return (still, content, look), "missing_characters", bool(fit.name)
-        problem = templates.layout_problem(still.piece_report, fmt, look["recipes"][template.value])
+        recipe = look["recipes"][templates.recipe_name(template)]
+        problem = templates.layout_problem(still.piece_report, fmt, recipe)
         return (still, content, look), problem, templates.name_wraps(still.piece_report)
 
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
-    if data.rows:
+    if template is Template.MENU:
+        sizes = (1,) if data.marker else templates.MENU_SIZES  # the pages read alike
+        fit, (still, content, look), problem = templates.fit_drawing(
+            name,
+            attempt,
+            start=templates.Fit(grow_to=sizes[0], glued=False),
+            sizes=sizes,
+            smaller_on=("too_wide", "too_long"),
+        )
+    elif data.rows:
         fit, (still, content, look), problem = templates.fit_rows(name, attempt, data.rows)
     else:
         fit, (still, content, look), problem = templates.fit_drawing(
@@ -428,10 +550,10 @@ def _draw_styled(
     if problem:
         logger.warning("template drawing refused: %s", problem)
         raise _Refused(problem)
-    if data.rows:
+    if data.rows and not data.marker:  # pages stay where the others are
         moved = templates.centred(look, still.piece_report, fmt)
         if moved:  # one more drawing, kept only if nothing is wrong with it
-            recipe = moved["recipes"][template.value]
+            recipe = moved["recipes"][templates.recipe_name(template)]
             try:
                 again = draw(moved, content)
             except _Refused:  # the drawing in hand is good: it is the piece
@@ -442,7 +564,9 @@ def _draw_styled(
                 ) and templates.keeps_sizes(still.piece_report, again.piece_report):
                     still = again
     reasons = check_render(
-        [still.piece_report], {template.value: False}, library_version=style.library_version
+        [still.piece_report],
+        {templates.recipe_name(template): False},
+        library_version=style.library_version,
     )
     if reasons:
         logger.warning("template drawing refused: %s", "; ".join(reasons)[:500])
@@ -473,8 +597,65 @@ def _draw_styled(
     )
 
 
+def _write_pieces(
+    *,
+    tenant_id: UUID,
+    brand_id: UUID,
+    user_id: UUID,
+    template: Template,
+    fmt: str,
+    request_key: UUID,
+    pieces: Sequence[Sequence[_Slide]],
+) -> TemplatePiece:
+    """Every publication of one click, in one transaction."""
+    with tenant_session(tenant_id) as session:
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"{_LOCK_NAMESPACE}{request_key}"},
+        )
+        existing = _made(session, request_key)
+        if existing is not None:
+            return existing
+        keys = [_page_key(request_key, n) for n in range(len(pieces))]
+        ids = [uuid5(_NAMESPACE, f"draft|{key}") for key in keys]
+        for draft_id, key, slides in zip(ids, keys, pieces, strict=True):
+            _write_piece(
+                session=session,
+                tenant_id=tenant_id,
+                brand_id=brand_id,
+                user_id=user_id,
+                draft_id=draft_id,
+                template=template,
+                fmt=fmt,
+                request_key=key,
+                slides=slides,
+            )
+    return TemplatePiece(ids[0], created=True, more=tuple(ids[1:]))
+
+
+def _page_key(request_key: UUID, n: int) -> UUID:
+    return uuid5(_NAMESPACE, f"{request_key}|{n}") if n else request_key
+
+
+def _made(session: Session, request_key: UUID) -> TemplatePiece | None:
+    """What this click already made."""
+    keys = [_page_key(request_key, n) for n in range(templates.MAX_PAGES)]
+    found = dict(
+        session.execute(
+            select(orm.ContentDraft.request_key, orm.ContentDraft.id).where(
+                orm.ContentDraft.request_key.in_(keys)
+            )
+        ).all()
+    )
+    if request_key not in found:
+        return None
+    more = tuple(found[key] for key in keys[1:] if key in found)
+    return TemplatePiece(found[request_key], created=False, more=more)
+
+
 def _write_piece(
     *,
+    session: Session,
     tenant_id: UUID,
     brand_id: UUID,
     user_id: UUID,
@@ -482,112 +663,103 @@ def _write_piece(
     template: Template,
     fmt: str,
     request_key: UUID,
-    object_key: str,
-    params: Mapping[str, Any],
-    layer: LayerWrite,
-) -> TemplatePiece:
-    """The brief, the draft (waiting for approval), its version, an empty caption, the file
-    and its layer, in one transaction."""
+    slides: Sequence[_Slide],
+) -> None:
+    """The brief, the draft (waiting for approval), its version, an empty caption, and the
+    files with their layers."""
     category, content_format = _SHAPES[fmt]
     title = templates.TITLES[template]
-    with tenant_session(tenant_id) as session:
-        session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-            {"key": f"{_LOCK_NAMESPACE}{request_key}"},
-        )
-        existing = session.scalar(
-            select(orm.ContentDraft.id).where(orm.ContentDraft.request_key == request_key)
-        )
-        if existing is not None:
-            return TemplatePiece(existing, created=False)
-        brief = orm.ContentBrief(
-            tenant_id=tenant_id,
-            brand_id=brand_id,
-            objective=BriefObjective.AWARENESS.value,
-            topic=title,
-            product_ref=None,
-            platform=Platform.INSTAGRAM.value,
-            format=content_format.value,
-            intent=BriefIntent.ORGANIC.value,
-            content_type=ContentType.HOURS_LOCATION.value,
-            image_route=ImageRoute.FROM_UPLOAD.value,
-            source_media_key=object_key,
-            video_plan=None,
-            variants_requested=1,
-            constraints={},
-            kind=ContentKind.STATIC_FLYER.value,
-            media={},
-            created_by=user_id,
-        )
-        session.add(brief)
-        session.flush()
-        draft = orm.ContentDraft(
-            id=draft_id,
-            tenant_id=tenant_id,
-            brand_id=brand_id,
-            brief_id=brief.id,
-            status=draft_fsm.GENERATED,
-            voice_profile_version=None,
-            pipeline_version=templates.PIPELINE_VERSION,
-            requires_ai_disclosure=False,
-            request_key=request_key,
-            title=title,
-            category=category.value,
-            reuse_type=ReuseType.RECURRENTE.value,
-            preview_key=object_key,
-            revision=1,
-        )
-        session.add(draft)
-        session.flush()
-        version = orm.PieceVersion(
-            id=uuid4(),
-            tenant_id=tenant_id,
-            brand_id=brand_id,
-            draft_id=draft.id,
-            revision=1,
-            status="active",
-            model_id=templates.PIPELINE_VERSION,
-            pipeline_version=templates.PIPELINE_VERSION,
-            requires_ai_disclosure=False,
-            brief_id=brief.id,
-        )
-        session.add(version)
-        session.flush()
-        variant = orm.CopyVariant(
-            tenant_id=tenant_id,
-            draft_id=draft.id,
-            version_id=version.id,
-            ordinal=0,
-            copy=CopyPayload(hook="", caption="").model_dump(mode="json"),
-            model_id=templates.PIPELINE_VERSION,
-        )
-        session.add(variant)
+    object_key = slides[0].object_key
+    content_type = ContentType.MENU if template is Template.MENU else ContentType.HOURS_LOCATION
+    brief = orm.ContentBrief(
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        objective=BriefObjective.AWARENESS.value,
+        topic=title,
+        product_ref=None,
+        platform=Platform.INSTAGRAM.value,
+        format=content_format.value,
+        intent=BriefIntent.ORGANIC.value,
+        content_type=content_type.value,
+        image_route=ImageRoute.FROM_UPLOAD.value,
+        source_media_key=object_key,
+        video_plan=None,
+        variants_requested=1,
+        constraints={},
+        kind=ContentKind.STATIC_FLYER.value,
+        media={},
+        created_by=user_id,
+    )
+    session.add(brief)
+    session.flush()
+    draft = orm.ContentDraft(
+        id=draft_id,
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        brief_id=brief.id,
+        status=draft_fsm.GENERATED,
+        voice_profile_version=None,
+        pipeline_version=templates.PIPELINE_VERSION,
+        requires_ai_disclosure=False,
+        request_key=request_key,
+        title=title,
+        category=category.value,
+        reuse_type=ReuseType.RECURRENTE.value,
+        preview_key=object_key,
+        revision=1,
+    )
+    session.add(draft)
+    session.flush()
+    version = orm.PieceVersion(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        draft_id=draft.id,
+        revision=1,
+        status="active",
+        model_id=templates.PIPELINE_VERSION,
+        pipeline_version=templates.PIPELINE_VERSION,
+        requires_ai_disclosure=False,
+        brief_id=brief.id,
+    )
+    session.add(version)
+    session.flush()
+    variant = orm.CopyVariant(
+        tenant_id=tenant_id,
+        draft_id=draft.id,
+        version_id=version.id,
+        ordinal=0,
+        copy=CopyPayload(hook="", caption="").model_dump(mode="json"),
+        model_id=templates.PIPELINE_VERSION,
+    )
+    session.add(variant)
+    for position, slide in enumerate(slides):
         session.add(
             orm.ImageAsset(
                 tenant_id=tenant_id,
                 draft_id=draft.id,
                 version_id=version.id,
-                media_url=object_key,
-                object_key=object_key,
+                media_url=slide.object_key,
+                object_key=slide.object_key,
                 content_type=JPEG,
                 media_type="image",
-                position=0,
+                position=position,
                 model_id="remotion_selfhost",
                 provider="remotion",
-                params=dict(params),
+                params=dict(slide.params),
             )
         )
-        session.flush()
-        draft.selected_variant_id = variant.id
-        draft.active_version_id = version.id
-        session.flush()
+    session.flush()
+    draft.selected_variant_id = variant.id
+    draft.active_version_id = version.id
+    session.flush()
+    for position, slide in enumerate(slides):
         add_template_layer(
             session,
             tenant_id=tenant_id,
             brand_id=brand_id,
             draft_id=draft.id,
             version_id=version.id,
-            position=0,
-            layer=layer,
+            position=position,
+            layer=slide.layer,
         )
-    return TemplatePiece(draft_id, created=True)

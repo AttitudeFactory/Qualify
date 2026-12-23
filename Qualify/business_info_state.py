@@ -75,6 +75,7 @@ class BusinessInfoState(rx.State):
     address_stale: vm.StaleNotice = vm.StaleNotice()
     payments_stale: vm.StaleNotice = vm.StaleNotice()
     contact_stale: vm.StaleNotice = vm.StaleNotice()
+    menu_stale: vm.StaleNotice = vm.StaleNotice()
     website_stale: vm.StaleNotice = vm.StaleNotice()
     menu_published: bool = False
     #: «¿Salir sin guardar?»
@@ -309,7 +310,7 @@ class BusinessInfoState(rx.State):
     async def _read_outdated(self) -> None:
         """§7, on opening and after a save. A failed read shows nothing."""
         tenant_id = await self._tenant()
-        hours = address = payments = contact = web = vm.StaleNotice()
+        hours = address = payments = contact = web = menu = vm.StaleNotice()
         menu = False
         if tenant_id is not None:
             try:
@@ -319,12 +320,14 @@ class BusinessInfoState(rx.State):
                 payments = vm.stale_notice("lista de formas de pago", **asdict(stale.payment))
                 contact = vm.stale_notice("contacto", **asdict(stale.contact))
                 web = vm.stale_notice("página web", **asdict(stale.website))
+                menu = vm.stale_notice("menú", **asdict(stale.products))
             except Exception as exc:  # noqa: BLE001
                 logger.warning("outdated pieces not read: %s", type(exc).__name__)
         async with self:
             self.hours_stale, self.address_stale, self.menu_published = hours, address, menu
             self.payments_stale = payments
             self.contact_stale, self.website_stale = contact, web
+            self.menu_stale = menu
 
     @rx.event(background=True)
     async def load_card(self) -> None:
@@ -398,6 +401,7 @@ class BusinessInfoState(rx.State):
         self.saving = self.both = False
         self.hours_stale = self.address_stale = self.payments_stale = vm.StaleNotice()
         self.contact_stale = self.website_stale = vm.StaleNotice()
+        self.menu_stale = vm.StaleNotice()
         self.menu_published = False
         self.leave_open = self.day_open = False
         self.remove_open = ""

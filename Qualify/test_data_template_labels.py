@@ -16,6 +16,7 @@ from Qualify.planner_vm import content_type_label
         ("hours", "Horarios"),
         ("payments", "Formas de pago"),
         ("contact", "Contacto"),
+        ("menu", "Menú"),
     ],
 )
 def test_the_label_is_the_template_the_file_records(template: str, label: str) -> None:

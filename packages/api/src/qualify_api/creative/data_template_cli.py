@@ -30,6 +30,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--request-key", type=UUID, help="repeat it to get the same publication, not another"
     )
+    parser.add_argument(
+        "--category", action="append", default=[], help="menu only: keep it; repeat for more"
+    )
     parser.add_argument("--yes", action="store_true", help="write the draft and the file")
     return parser
 
@@ -64,11 +67,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         template=Template(args.template),
         fmt=args.format,
         request_key=request_key,
+        categories=args.category,
         gate=ObjectGate(R2ObjectStore(R2Settings.from_env())),
         render=RemotionRenderClient(os.environ.get(RENDER_URL_ENV) or DEFAULT_RENDER_URL),
     )
     if isinstance(result, TemplatePiece):
-        print(f"{'made' if result.created else 'already there'}: {result.draft_id}")
+        ids = " ".join(str(i) for i in (result.draft_id, *result.more))
+        print(f"{'made' if result.created else 'already there'}: {ids}")
         return 0
     # a text that quotes a saved name is for the owner's screen, not for this output
     print(f"not made ({result.code})" + ("" if result.name else f": {result.text}"))

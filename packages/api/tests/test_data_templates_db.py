@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 from collections.abc import Iterator
 from datetime import time
+from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -21,6 +22,7 @@ from sqlalchemy import select, text
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
 from qualify_api.business_info.hours import Shift
 from qualify_api.business_info.stale import StaleCounts, StalePieces, stale_pieces
+from qualify_api.catalog.models import BrandProduct
 from qualify_api.connections.models import SocialConnection
 from qualify_api.creative import data_template_piece as making
 from qualify_api.creative import data_templates as templates
@@ -99,6 +101,7 @@ def _make(
     fmt: str = "4:5",
     key: UUID | None = None,
     template: Template = Template.LOCATION,
+    categories: tuple[str, ...] | list[str] = (),
 ) -> TemplatePiece | Unavailable:
     return make_template(
         tenant_id=w.tenant,
@@ -109,6 +112,7 @@ def _make(
         request_key=key or uuid4(),
         gate=ObjectGate(store),
         render=None,  # type: ignore[arg-type] - the composers are faked
+        categories=categories,
     )
 
 
@@ -543,3 +547,95 @@ def test_the_connected_number_and_instagram_go_and_leaving_is_noticed(world, dra
             {"id": connection},
         )
     assert stale_pieces(w.tenant, w.brand).contact == StaleCounts(pending=1)
+
+
+def _dish(
+    w: Business, name: str, price: str | None, category: str = "", currency: str = "",
+    active: bool = True, stock: int | None = None,
+) -> None:  # fmt: skip
+    with tenant_session(w.tenant) as session:
+        session.add(
+            BrandProduct(
+                tenant_id=w.tenant,
+                brand_id=w.brand,
+                name=name,
+                slug=f"p-{uuid4().hex[:8]}",
+                description="nunca se imprime",
+                price_amount=Decimal(price) if price else None,
+                price_currency=currency,
+                category=category,
+                is_active=active,
+                stock_qty=stock,
+            )
+        )
+
+
+def _printed(request) -> str:
+    return " ".join(request.content["menu"].values()).replace("\xa0", " ")
+
+
+def test_the_menu_prints_what_is_offered_and_a_change_of_price_is_noticed(world, drawn) -> None:  # noqa: F811
+    w, other, store = world["a"], world["b"], MemoryObjectStore()
+    _styled(w)
+    assert _make(w, store, template=Template.MENU) == Unavailable("no_products")
+    _dish(w, "Shawarma", "18000", "Platos")
+    _dish(w, "Agua", None, "Bebidas")
+    _dish(w, "Oculto", "1", active=False)
+    _dish(w, "Agotado", "1", stock=0)
+    _dish(other, "Ajeno", "1")
+    made = _make(w, store, template=Template.MENU)
+    assert isinstance(made, TemplatePiece) and made.created and not made.more
+    [request] = drawn
+    printed = _printed(request)
+    assert "Shawarma · $18.000" in printed and "Agua" in printed and "Agua ·" not in printed
+    for absent in ("Oculto", "Agotado", "Ajeno", "nunca"):
+        assert absent not in printed
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    _dish(w, "Nuevo", "1000")  # a dish added makes nothing old wrong
+    assert stale_pieces(w.tenant, w.brand) == StalePieces()
+    with tenant_session(w.tenant) as session:
+        session.execute(
+            text("UPDATE brand_products SET price_amount = 19000 WHERE name = 'Shawarma'")
+        )
+    assert stale_pieces(w.tenant, w.brand) == StalePieces(products=StaleCounts(pending=1))
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_a_long_menu_is_one_carousel_or_one_story_per_page(world, drawn, fmt) -> None:  # noqa: F811
+    w, store, key = world["a"], MemoryObjectStore(), uuid4()
+    _styled(w)
+    for n in range(30):
+        _dish(w, f"Plato {n:02d}", "1000")
+    made = _make(w, store, template=Template.MENU, fmt=fmt, key=key)
+    assert isinstance(made, TemplatePiece)
+    assert len(drawn) == 3 and len(made.more) == (0 if fmt == "4:5" else 2)
+    with tenant_session(w.tenant) as session:
+        positions = session.execute(
+            text("SELECT draft_id, position FROM image_assets ORDER BY position")
+        ).all()
+        layers = session.scalar(text("SELECT count(*) FROM piece_layers"))
+    assert len(positions) == layers == 3
+    assert [p.position for p in positions] == ([0, 1, 2] if fmt == "4:5" else [0, 0, 0])
+    assert len({p.draft_id for p in positions}) == (1 if fmt == "4:5" else 3)
+    markers = [r.content["menu"]["place"] for r in drawn]
+    assert [m.rsplit(" · ", 1)[-1] for m in markers] == ["1 de 3", "2 de 3", "3 de 3"]
+    again = _make(w, store, template=Template.MENU, fmt=fmt, key=key)
+    assert again == TemplatePiece(made.draft_id, created=False, more=made.more)
+    assert len(drawn) == 3
+
+
+def test_a_menu_that_cannot_be_whole_is_not_made(world, drawn) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _styled(w)
+    _dish(w, "En dólares", "3", "Importados", currency="USD")
+    assert _make(w, store, template=Template.MENU) == Unavailable(
+        "menu_currency", name="En dólares"
+    )
+    for n in range(130):
+        _dish(w, f"Plato {n:03d}", "1000", "Platos")
+    assert _make(w, store, template=Template.MENU) == Unavailable(
+        "menu_currency", name="En dólares"
+    )
+    made = _make(w, store, template=Template.MENU, categories=["Platos"])
+    assert made == Unavailable("menu_too_long")
+    assert not drawn and not store.objects

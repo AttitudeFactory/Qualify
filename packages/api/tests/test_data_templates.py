@@ -658,3 +658,44 @@ def test_ten_methods_in_one_currency_go_on_two_columns() -> None:
     content = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
     assert content["time0"].startswith("M0") and content["time1"].startswith("M5")
     assert not any(key.startswith("days") for key in content)
+
+
+def _dishes(*sections: tuple[str, int]) -> list[templates.Dish]:
+    return [
+        templates.Dish(name, f"{name} {n}", "$1") for name, count in sections for n in range(count)
+    ]
+
+
+def test_a_menu_page_repeats_the_title_of_a_section_that_goes_on() -> None:
+    dishes = _dishes(("Platos", 8), ("Bebidas", 8))
+    pages = templates.menu_pages(dishes, 6)
+    assert [[(r.label, len(r.lines)) for r in page] for page in pages] == [
+        [("Platos", 5)],
+        [("Platos", 3), ("Bebidas", 1)],
+        [("Bebidas", 5)],
+        [("Bebidas", 2)],
+    ]
+    # nothing lost, nothing moved
+    assert [line for page in pages for row in page for line in row.lines] == [
+        dish.line for dish in dishes
+    ]
+
+
+def test_one_section_needs_no_title_and_a_dish_without_price_says_none() -> None:
+    [[row]] = templates.menu_pages([templates.Dish("Otros", "Arepa")], 9)
+    assert row.label == "" and row.lines == ("Arepa",)
+    assert templates.menu_blocks([templates.Dish("Otros", "Arepa", "$3.000")]) == [
+        {"kind": "products", "label": "Arepa", "value": "Arepa · $3.000"}
+    ]
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_a_menu_page_is_one_column_at_one_size(fmt: str) -> None:
+    [page] = templates.menu_pages(_dishes(("A", 5), ("B", 5)), 12)
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.MENU, fmt, rows=page)
+    [recipe] = document["recipes"].values()
+    stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
+    assert len(stacks) == 1
+    assert {i["size"] for i in stacks[0]["items"]} == {40}
+    assert not any(b["type"] == "icon_feature" for b in recipe["blocks"])
