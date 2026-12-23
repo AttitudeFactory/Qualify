@@ -534,7 +534,8 @@ lo que sigue es *(nuestro)*.
   quedan aparte y ningún «no» alcanza a la siguiente, sea cual sea la palabra: «Escaso gluten · Leche
   entera». **El programa nunca pone una coma suya**: con ella, «Cero gluten⏎Leche entera, huevo y maní»
   diría que tampoco hay leche. Solo va un espacio tras una palabra que no cierra una frase («de», «para»,
-  «el»…) o un signo del dueño, y al final no cuelga nada. Una etiqueta `<br>`, «|», una tabulación y dos o
+  «el»…) si el renglón siguiente empieza en minúscula («hasta la una⏎Almuerzos» lleva el punto), o un
+  signo del dueño, y al final no cuelga nada. Un renglón que solo separa («-», «•») no se imprime. Una etiqueta `<br>`, «|», una tabulación y dos o
   más espacios entre palabras cuentan como salto.
   **Segunda defensa, no la primera:** si en un **bloque** (las líneas sin `. ! ? : ;` entre ellas) hay un
   salto y una palabra que niega o limita («no», «sin», «solo», «cero», «0 %», «contraindicado»,
@@ -553,13 +554,16 @@ lo que sigue es *(nuestro)*.
 - **Una advertencia que nadie puede imprimir no le quita el estilo a la pieza** (m-25042550,
   `Group.unplaced`): la que el dueño escribió en la misma frase que la escena («Una mesa con galletas
   con trazas de nuez», cuando un modelo ve una escena y el otro una advertencia, o por partes) o en
-  varios renglones. El diseño de siempre tampoco la garantiza. La frase no se imprime, su aviso va
-  primero y sale lo que ella vuelve riesgoso (`Reading.against`): lo que usa sus palabras, lo que dice
-  que algo no está («sin gluten») y para quién es o que hace bien («apto», «para todos»; un «para» basta:
-  en la duda sale y se avisa). Las demás frases del dueño se quedan. El título es el nombre del producto,
-  el tema de la escena o una frase suya, sin pagar otro turno. Sale el diseño de siempre solo si
-  después de eso no queda nada que decir (`warning_in_scene`, `sentence_in_lines`) o si falta una
-  etiqueta. **La primera llamada sí se paga** cuando la frase está mezclada: ella trae las etiquetas. Una
+  varios renglones. El diseño de siempre tampoco la garantiza. La frase no se imprime y su aviso va
+  primero. **Mientras solo esté en el aviso, a su lado va únicamente una lista cerrada**
+  (`_Rules.claiming`, la misma función que cuando falta la advertencia del producto): el nombre del
+  producto, el precio, los datos del negocio, el tema de la escena, las invitaciones de `NEUTRAL` y las
+  otras advertencias del dueño que sí se pueden imprimir. Ninguna lista de palabras sabe que «Endulza el
+  tetero» es un riesgo junto a una miel que no es para bebés. Las demás frases suyas, también las de la
+  descripción del producto, quedan fuera, contadas y citadas en los avisos. Vuelven cuando escribe la
+  advertencia de forma que quepa en la imagen; que ya esté en el texto de la publicación no cambia la
+  imagen. Sin producto ni tema de la escena no hay título: sale el diseño de siempre, sin pagar otro
+  turno (`warning_in_scene`, `sentence_in_lines`), igual que si falta una etiqueta. **La primera llamada sí se paga** cuando la frase está mezclada: ella trae las etiquetas. Una
   advertencia sola que un modelo leyó como encargo o privada sigue como antes.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
   advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto

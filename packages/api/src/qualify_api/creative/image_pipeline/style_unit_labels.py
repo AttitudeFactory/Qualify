@@ -21,6 +21,7 @@ from qualify_api.creative.image_pipeline.style_line_breaks import (
     in_one,
     is_in_doubt,
     is_marked,
+    only_separates,
 )
 from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in
 
@@ -147,7 +148,7 @@ def _grouped(lines: Iterable[str], clean: Callable[[str], str] = str.strip) -> l
     for raw in lines:
         item = bool(_BULLET.match(raw))
         line = clean(_BULLET.sub("", raw))
-        if not line:
+        if not line or only_separates(line):
             continue
         said = [line] if item else _sentences(line)
         if out and (item or not ends_a_sentence(out[-1][-1].text)):

@@ -59,13 +59,26 @@ def test_a_line_that_ends_no_sentence_goes_on(word: str, case: Any) -> None:
     assert sentences_in(f"Pan {case(word)}\nhoy") == [f"Pan {case(word)} hoy"]
     # only whole words: «xxde» does not end in «de»
     assert sentences_in(f"Pan xx{word}\nhoy") == [f"Pan xx{word} · hoy"]
+    # another thing begins in capitals or in figures
+    assert sentences_in(f"Pan {case(word)}\nHoy") == [f"Pan {case(word)} · Hoy"]
+    assert sentences_in(f"Pan {case(word)}\n12") == [f"Pan {case(word)} · 12"]
 
 
 @pytest.mark.parametrize(
     ("typed", "said"),
     [
         ("una linterna\nrepelente", "una linterna · repelente"),
-        ("Café de\nNariño", "Café de Nariño"),
+        ("Café de\nla casa", "Café de la casa"),
+        (
+            "Domicilios hasta la una\nAlmuerzos desde las 12",
+            "Domicilios hasta la una · Almuerzos desde las 12",
+        ),
+        ("Talla U\nAzul", "Talla U · Azul"),
+        # a line that only parts two things is not printed twice
+        ("Pan\n·\nCafé", "Pan · Café"),
+        ("Pan\n-\nCafé", "Pan · Café"),
+        ("Pan\n•\nCafé", "Pan · Café"),
+        ("Pan\n— · —\nCafé\n---", "Pan · Café"),
         ("Es para él\ngratis hoy", "Es para él · gratis hoy"),
         ("Café y mucho más\nAbrimos a las 8", "Café y mucho más · Abrimos a las 8"),
         ("Lleva:\npan,\ncafé;\nleche", "Lleva: pan, café; leche"),
@@ -83,6 +96,10 @@ def test_a_line_that_ends_no_sentence_goes_on(word: str, case: Any) -> None:
 def test_any_other_block_is_joined(typed: str, said: str) -> None:
     assert sentences_in(typed) == [said]
     assert says_whole(typed, [said]) and says_whole(said, [typed])
+
+
+def test_a_bar_alone_in_its_line_parts_as_the_line_does() -> None:
+    assert sentences_in("Pan\n|\nCafé") == ["Pan · Café"]
 
 
 def test_a_closing_mark_ends_the_block() -> None:
@@ -294,7 +311,8 @@ def _printed_as(lines: list[str]) -> str:
     """The lines in their order, as the rule says, written apart from the module."""
     out = lines[0]
     for before, line in zip(lines, lines[1:], strict=False):
-        goes_on = before.split()[-1].casefold() in WRAPPED or before.endswith((",", "…", "·"))
+        wrapped = before.split()[-1].casefold() in WRAPPED and line[0].islower()
+        goes_on = wrapped or before.endswith((",", "…", "·"))
         out += (" " if goes_on else " · ") + line
     return out
 

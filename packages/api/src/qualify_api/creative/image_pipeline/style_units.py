@@ -126,20 +126,6 @@ WARNED = (
 _ONLY_FOR_US = "it says something that the owner did not write for a customer to read"
 _NOT_WHOLE = "it says in part, or in other words, what the owner asks to say: write it as they do"
 
-#: Whom something is for, or that it is good for them. A «para» says so whatever comes next: in
-#: doubt the owner's sentence is not printed beside a warning that is not there, and they are told.
-_FOR_WHOM = re.compile(
-    r"\b(?:para|apt[oa]s?|segur[oa]s?|cualquier\w*|tod[oa]s (?!l[oa]s (?:dias?|noches|semanas|"
-    r"lunes|martes|miercoles|jueves|viernes|sabados|domingos))\w+|tod[oa]s$|familias?|nin[oa]s?|bebes?|"
-    r"embaraz\w+|mascotas?|alerg\w+|hipoalerg\w+|celiac\w+|diabet\w+|intoleran\w+|vegan\w+|"
-    r"vegetarian\w+|salud\w*|san[oa]s?|natural\w*|inofensiv\w+|tranquil\w+|riesgos?|dan[oa]\w*|"
-    r"recomend\w+|sirven?|pueden?|puedes?)\b"
-)
-
-
-def _plain(text: str) -> str:
-    return " ".join(w for w in tokens(text) if w[0].isalnum())
-
 
 def _words(text: str) -> list[str]:
     """Every word of a text, none left out: «no» and «con» count."""
@@ -443,8 +429,8 @@ class Group:
     @property
     def unplaced(self) -> bool:
         """Whether it is a warning typed for this piece that nobody can print, for how it is
-        written: the piece keeps the style without it, the owner is told, and nothing stays that it
-        makes unsafe to say (`Reading.against`)."""
+        written: the piece keeps the style without it, the owner is told, and beside it only goes
+        what is in a closed list (`_Rules.claiming`), whatever their other sentences say."""
         return self.typed and self.warns and not self.readable and (self.mixed or self.in_doubt)
 
     @property
@@ -510,7 +496,7 @@ class Reading:
             return _WARNS
         told = any(g.readable or g.says or (g.scene and not g.in_doubt) for g in mine)
         if why := self.unplaced():
-            told = any((g.tells and not self.against(g.text)) or (g.scene and g.says) for g in mine)
+            told = bool(self.themes())
         if told or not needs:
             return None
         return why or (IN_LINES if any(g.in_doubt for g in mine) else NOTHING)
@@ -522,17 +508,12 @@ class Reading:
             return None
         return IN_LINES if any(g.in_doubt for g in found) else MIXED
 
-    def against(self, text: str) -> bool:
-        """Whether a text is unsafe beside a warning that the piece cannot have (`unplaced`): it
-        uses its words, says that something is not there, whom it is for or that it is good for
-        them. Of a copy of the owner's, what is no warning. In doubt it is."""
+    def themes(self) -> list[str]:
+        """The only words of the owner's, with no product, that may be the title of a piece without
+        a warning that they typed (`unplaced`): the theme of a scene. Not one with the words of that
+        warning nor one that denies."""
         about = {w for g in self.groups if g.unplaced for w in g.warned_words}
-        which = self.copied_in(text)
-        parts = [self.groups[i].text for i in which if not self.groups[i].warns]
-        return bool(about) and any(
-            about & stated_words(part) or name_denies(part) or _FOR_WHOM.search(_plain(part))
-            for part in (parts if which else [text])
-        )
+        return [x for x in self.subjects() if not (about & stated_words(x) or name_denies(x))]
 
     def subject(self) -> str:
         """What the first scene that the owner describes is of; "" without one."""
@@ -544,14 +525,6 @@ class Reading:
         scenes = [(g.sure, _themes(x)) for g in self.groups if g.typed and g.scene for x in g.says]
         proven = [name for sure, names in scenes if sure for name in names]
         return [*proven, *(names[-1] for sure, names in scenes if not sure and names)]
-
-    def names(self, text: str) -> bool:
-        """Whether a title only has words of one sentence of theirs that a customer may read, or
-        of the theme of a scene."""
-        said = stated_words(text)
-        whole = [g.text for g in self.groups if g.tells]
-        whole += [x for g in self.groups if g.scene for x in g.says]
-        return bool(said) and any(said <= stated_words(one) for one in whole)
 
     # -- what the piece leaves out
 
@@ -636,6 +609,8 @@ class Reading:
         must = [g for g in self.groups if g.readable and g.warns and g.typed]
         used = [g for g in self.groups if g.used and (g.typed or not g.warns)]
         want = [g for g in self.groups if g.tells and g.copied and (g in used or g in must)]
+        if self.unplaced():  # beside that one, no advice
+            want = must
         if all(_same(g.text) in told for g in want):
             return []
         out = [" ".join(dict.fromkeys(g.text for g in some)) for some in (want, must) if some]
@@ -660,6 +635,16 @@ class Reading:
         once: the owner did not type them for this piece, so `unsaid` has none of them."""
         texts = list(texts)
         parts = (part for g in self.groups if g.warns and not g.typed for part in g.parts)
+        return [part for part in dict.fromkeys(parts) if not says_whole(part, texts)]
+
+    def described_beside_no_warning(self, texts: Iterable[str]) -> list[str]:
+        """The sentences of the product's description that are not whole in one of `texts`, when a
+        warning typed for this piece is not on it (`unplaced`): none of them is printed then."""
+        if not self.unplaced():
+            return []
+        texts = list(texts)
+        mine = (g for g in self.groups if not g.typed and g.tells and not g.warns)
+        parts = (part for g in mine for part in g.parts)
         return [part for part in dict.fromkeys(parts) if not says_whole(part, texts)]
 
     def of_the_product_in_doubt(self, texts: Iterable[str]) -> list[str]:
