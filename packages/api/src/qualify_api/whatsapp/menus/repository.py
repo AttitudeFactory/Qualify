@@ -52,6 +52,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
 from sqlalchemy import Select, func, select, update
@@ -428,6 +429,19 @@ def load_published_menu_for_phone(phone_number_row_id: UUID) -> tuple[MenuDefini
         return MenuDefinition.model_validate(row.definition), row.id
 
 
+def load_menu_version(version_id: UUID) -> MenuDefinition | None:
+    """One version by id, read as `qualify_webhook_worker` like the live menu: the one a
+    customer was answering when another was published (m-25396782). None when it is gone or
+    this engine cannot read it any more."""
+    stmt = select(WhatsAppMenuVersion.definition).where(WhatsAppMenuVersion.id == version_id)
+    with webhook_worker_session() as session:
+        definition = session.scalar(stmt)
+    try:
+        return None if definition is None else MenuDefinition.model_validate(definition)
+    except ValidationError:
+        return None
+
+
 class PostgresMenuRepository:
     """All editor access through `tenant_session` — RLS scopes every statement and the
     composite FKs keep a row's tenant agreeing with its number's and its menu's."""
@@ -637,5 +651,6 @@ __all__ = [
     "MenuVersionRecord",
     "PostgresMenuRepository",
     "coerce_definition",
+    "load_menu_version",
     "load_published_menu_for_phone",
 ]

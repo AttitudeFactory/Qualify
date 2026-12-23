@@ -519,8 +519,7 @@ def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
             "kind": "text",
             "title": "Formas de pago",
             "body": payment_text(facts.payment_methods),
-            # shortcut: `offers_payment_data` stays off — the release before this one
-            # rejects the key (`extra="forbid"`); turn it on here in the next release.
+            "offers_payment_data": True,
         },
         "reservas": {
             "kind": "handoff",

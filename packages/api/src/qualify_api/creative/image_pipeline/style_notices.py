@@ -5,12 +5,15 @@ the reason itself (`style_run`'s codes, `detail`) stays for the team.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from qualify_creative.layer_spec.day_limits import gives_an_hour, limits_are_told
 from qualify_creative.render.brand_still import TEMPLATE_ID
 
 from qualify_api.creative.image_pipeline.style_line_breaks import is_in_doubt, limits
+from qualify_api.creative.image_pipeline.style_unit_labels import sentences_in
 from qualify_api.creative.image_pipeline.style_units import (
     asks_for_the_photo,
     is_told,
@@ -37,6 +40,9 @@ WARNINGS_PARAM = "layer_warnings"
 #: (`todays`, `style_missed`): the same, only of what is for a customer, and with `unread` any
 #: sentence that no model read.
 LEFT_OUT_PARAM = "layer_left_out"
+#: What the images of a piece say, only when one of them left out the owner's days (`"days"` in its
+#: entry, m-25397970): their notice goes once any of them, or the caption, says the same hours.
+SAYS_PARAM = "layer_says"
 #: The most characters of it that the notice quotes. Of a warning, a scene with something else and
 #: a sentence in lines, a longer one loses its scene and never the rest (`_quote_of`).
 QUOTE_MAX = 140
@@ -228,11 +234,16 @@ def style_notice(media: Iterable[Any]) -> tuple[str, str] | None:
     return None
 
 
+#: a last period that is of the word before it: «2 p. m.», «12 m.»
+_ITS_OWN_PERIOD = re.compile(r"(?:\b[ap]\.? ?|\d ?)m\.$", re.IGNORECASE)
+
+
 def _on_one_line(text: str) -> str:
     """The line breaks that nobody knows how to join (`style_line_breaks`) are seen: «Hoy no /
     abrimos»."""
     lines = (" ".join(line.split()) for line in text.splitlines())
-    return " / ".join(filter(None, lines)).removesuffix(".")
+    line = " / ".join(filter(None, lines))
+    return line if _ITS_OWN_PERIOD.search(line) else line.removesuffix(".")
 
 
 def _quote_of(entry: Mapping[str, Any]) -> str:
@@ -286,12 +297,20 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
     caption, without = list(caption), style_notice(media)
     quoted = {((x.params or {}).get(STYLE_FALLBACK_PARAM) or {}).get("text") for x in media}
     quoted.discard("")  # not the entry of a description that could not be read
+    says = [said for item in media if (said := (item.params or {}).get(SAYS_PARAM))]
+    texts = [*caption, *(text for said in says for text in said["texts"])]
+
+    def hours_told(text: str) -> bool:
+        there = [sentence for said in texts for sentence in sentences_in(said)]
+        return limits_are_told(text, there, [said["hours"] for said in says])
+
     missing: dict[str, Mapping[str, Any]] = {}
     for item in media:
         for entry in (item.params or {}).get(LEFT_OUT_PARAM) or ():
             if entry["text"] in quoted or (without and not entry.get("todays")):
                 continue
-            left = None if is_told(entry, caption) else entry  # they already added it there
+            told = is_told(entry, caption) or (entry.get("days") and hours_told(entry["text"]))
+            left = None if told else entry  # they already added it there
             if left and left.get("each"):  # or a part of it
                 left = not_told(left, caption)
             if left:
@@ -529,7 +548,7 @@ def _warnings_left_out(missing: list[Mapping[str, Any]], *, why: str = "") -> st
         said = f"La advertencia de tu producto no cabe en esta imagen: «{_quote_of(first)}»."
     then = _THEN_THE_NEXT if len(missing) > 1 else ""
     if lines and mine:
-        step = _LINES_IN_THE_IMAGE if first["fits"] else _LINES_IN_THE_CAPTION
+        step = _LINES_IN_THE_IMAGE if _goes_on_the_image(first) else _LINES_IN_THE_CAPTION
         return f"{said} {_UNJOINED} {removed}{then}{step[0]}"
     if lines:
         return f"{said} {_UNJOINED} {then}{_LINES_STEP[0]}"
@@ -544,9 +563,15 @@ def _warnings_left_out(missing: list[Mapping[str, Any]], *, why: str = "") -> st
     return f"{said} Tus clientes no la verán ahí. {removed}{then}{_WARNING_STEP[0]}"
 
 
+def _goes_on_the_image(entry: Mapping[str, Any]) -> bool:
+    """Whether the owner can add it with «Cambiar el texto de la imagen»: it has room and no hour,
+    which that box refuses (`text_edit`)."""
+    return bool(entry["fits"]) and not gives_an_hour(str(entry["text"]))
+
+
 def _where(missing: Iterable[Mapping[str, Any]]) -> str:
-    """Where the owner adds what is missing: in the image when it has room."""
-    if all(entry["fits"] for entry in missing):
+    """Where the owner adds what is missing: in the image when it can go there."""
+    if all(map(_goes_on_the_image, missing)):
         return "con «Cambiar el texto de la imagen»"
     return "al texto de la publicación con «Editar texto»"
 
@@ -578,6 +603,8 @@ def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> 
     todays = any(entry.get("todays") for entry in missing)  # it was not for room
     said = _quote_of(missing[0])
     where = _where(missing)
+    # their days without the limit that they put to them (m-25397970)
+    halved = "A medias podría confundir. " if all(e.get("days") for e in missing) else ""
     if len(missing) > 1:
         what = "No pusimos en la imagen" if any(fit) or todays else "En este diseño no caben"
         start = f"{what} {many} frases que escribiste. La primera: «{said}»."
@@ -587,13 +614,13 @@ def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> 
             then = _THEN_THE_NEXT.replace("la agregues", "las agregues")
             step = f"{then}Si son para tus clientes, agrégalas juntas {where}."
             return f"{start} Una sola podría confundir. {step}"
-        return f"{start} {_THEN_THE_NEXT}Si es para tus clientes, agrégala {where}."
+        return f"{start} {halved}{_THEN_THE_NEXT}Si es para tus clientes, agrégala {where}."
     what = "No pusimos en la imagen" if all(fit) or todays else "En este diseño no cabe"
     start = _also_left_out(1, said) if also else f"{what} esto que escribiste: «{said}»."
     if missing[0].get("each"):
         whole = f"Si es para tus clientes, agrégalo completo {where}."
         return f"{start} Va junto: una sola parte podría confundir. {whole}"
-    return f"{start} Si es para tus clientes, agrégalo {where}."
+    return f"{start} {halved}Si es para tus clientes, agrégalo {where}."
 
 
 def _typed_in_lines(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
@@ -607,7 +634,7 @@ def _typed_in_lines(missing: list[Mapping[str, Any]], *, also: bool = False) -> 
         said = f"No pusimos en la imagen {many} frases tuyas. La primera: «{_quote_of(first)}»."
     if also:
         said = _also_left_out(many, _quote_of(first))
-    step = _LINES_IN_THE_IMAGE if first["fits"] else _LINES_IN_THE_CAPTION
+    step = _LINES_IN_THE_IMAGE if _goes_on_the_image(first) else _LINES_IN_THE_CAPTION
     then = f"{_UNJOINED} {_THEN_THE_NEXT if many > 1 else ''}{step[0]}"
     if first.get("order"):
         then = "La leímos como un pedido para nosotros. Revisa que la publicación lo cumpla."
@@ -713,6 +740,7 @@ def kept_step(cause: str) -> str:
 
 __all__ = [
     "LEFT_OUT_PARAM",
+    "SAYS_PARAM",
     "NAME_REASONS",
     "STYLE_CAUSE",
     "STYLE_FALLBACK_PARAM",

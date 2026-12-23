@@ -269,7 +269,10 @@ def test_opening_or_going_back_shows_the_products_with_prices(
     assert endpoint.ask({"action": action, "flow_token": token}) == {
         "screen": "PRODUCTO",
         "data": {
-            "mensaje": "Elige un producto. Si quieres más de uno, escríbenos por el chat.",
+            "mensaje": (
+                "Elige un producto. Si quieres otros productos, envía primero este pedido y luego "
+                "escríbenos cuáles por el chat."
+            ),
             "productos": [
                 {"id": "p-arepa", "title": "Arepa — $ 6.000", "description": "$ 6.000 COP"},
                 {"id": "p-jugo", "title": "Jugo"},
@@ -415,7 +418,8 @@ def test_more_products_than_a_dropdown_holds(
     )
     data = endpoint.ask({"action": "INIT", "flow_token": token})["data"]
     assert len(data["productos"]) == 200
-    assert data["mensaje"].startswith("Te mostramos 200 de 230 productos.")
+    assert data["mensaje"].startswith("Elige un producto. Te mostramos 200 de 230:")
+    assert data["mensaje"].endswith("escribe «hablar con una persona» en el chat.")
     assert data["productos"][0]["title"] == "Combo famili… — $ 1.234.567,50"
     assert len(data["productos"][0]["title"]) == 30
     assert data["productos"][0]["description"] == f"{name} — $ 1.234.567,50 COP"

@@ -49,7 +49,9 @@ Rules (backlog WA-14/WA-15, plan §5.3):
   emptied meanwhile) shows the categories list — never an error.
 - `order_summary` renders the order lines, `{total}`, and the three fixed buttons.
   `confirm` marks `context["order_confirmed"]` and follows `confirm_next` (a handoff,
-  possibly through `collect`/`text` nodes); `cancel` clears the order.
+  possibly through `collect`/`text` nodes); `cancel` clears the order. Changing the
+  cart afterwards (a product, a quantity, a note) drops the confirmation and the payment
+  step: nothing is recorded until «Confirmar» is pressed again.
 - `collect` validates (`text` / `phone` / `yes_no`) and stores under
   `context["collected"][field]`; an invalid answer counts as unknown input.
 - Unknown input re-renders the current node prefixed with a short help line, at most
@@ -57,8 +59,10 @@ Rules (backlog WA-14/WA-15, plan §5.3):
   `entry.fallback_node` when declared, otherwise with a built-in message).
 - `flow` (m-25362556, «Formulario de pedido») emits `SendFlow` — the handler turns it
   into the business's published WhatsApp Flow with a `flow_token` bound to the tenant
-  and the thread — and waits there. It has no edge: the form's answer is handled
-  outside the engine (m-25362555: order recorded, chat to a person). Typed text at it
+  and the thread — and waits there. With an order open it shows the order summary
+  instead, when the menu has one: that order is confirmed or cancelled first
+  (m-25396782). It has no edge: the form's answer is handled outside the engine
+  (m-25362555: order recorded, chat to a person). Typed text at it
   is unknown input (`FLOW_HELP_LINE`, the form again).
 - `handoff` sends its message, emits `Handoff(reason, summary)` with the structured
   order and collected fields, and sets `paused=True`.
@@ -95,7 +99,7 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -196,6 +200,21 @@ _PRODUCTS_VIEW_KEYS: Final = (CTX_PRODUCTS_PAGE, CTX_PRODUCTS_CATEGORY, CTX_CATE
 # dropped or repriced, shown once.
 CTX_ORDER_TOUCHED_AT: Final = "order_touched_at"
 CTX_ORDER_NOTICE: Final = "order_notice"
+#: Set by `start_over`: another version was published and the open order is shown for
+#: review, once, before anything else is read as an answer (m-25396782).
+CTX_MENU_CHANGED: Final = "menu_changed"
+MENU_CHANGED_NOTICE: Final = (
+    "Actualizamos el menú y tu pedido sigue guardado. Revísalo antes de confirmar."
+)
+#: The same when the new menu has no summary; the lines go under it for the person.
+MENU_CHANGED_NO_SUMMARY: Final = "Actualizamos el menú y tu pedido sigue guardado:"
+#: Over the summary shown in place of the form (m-25396782).
+OPEN_ORDER_NOTICE: Final = "Ya tienes un pedido empezado. Confírmalo o cancélalo para hacer otro."
+#: Told once when a change to a confirmed cart drops the confirmation (m-25397971).
+CART_CHANGED_NOTICE: Final = "Cambiaste tu pedido. Confírmalo otra vez para enviarlo."
+CART_CHANGED_TAP_NOTICE: Final = (
+    "Cambiaste tu pedido. Para enviarlo, toca «{label}» y confírmalo otra vez."
+)
 #: Set by `expire_stale_order`; `step` tells the customer once and drops it.
 CTX_ORDER_EXPIRED: Final = "order_expired"
 #: An unfinished cart is dropped after this long without a customer message.
@@ -542,6 +561,7 @@ def _order_lines(order: Sequence[dict[str, Any]]) -> list[str]:
 
 
 def _add_to_order(context: dict[str, Any], item: CatalogItem) -> None:
+    _unconfirm(context)  # not what «Confirmar» showed any more
     order: list[dict[str, Any]] = context.setdefault(CTX_ORDER, [])
     context[CTX_LAST_ADDED] = item.product_id
     for line in order:
@@ -574,12 +594,98 @@ def _clear_order(context: dict[str, Any]) -> None:
         CTX_ORDER_NOTICE,
         CTX_LAST_ADDED,
         CTX_ORDER_NOTE,
+        CTX_MENU_CHANGED,
     ):
         context.pop(key, None)
 
 
 def _has_cart(context: dict[str, Any]) -> bool:
     return bool(context.get(CTX_ORDER)) or bool(context.get(CTX_ORDER_CONFIRMED))
+
+
+def _question(definition: MenuDefinition, node_id: str) -> tuple[Any, ...] | None:
+    """What decides how an answer at this step is read: two versions with the same value
+    understand the customer the same way, whatever their texts and arrows say."""
+    node = definition.nodes.get(node_id)
+    asked: Any = None
+    if isinstance(node, ButtonsNode):
+        asked = [(o.id, o.label) for o in node.options]
+    elif isinstance(node, ListNode):
+        asked = [(r.id, r.title) for s in node.sections for r in s.rows]
+    elif isinstance(node, ProductsNode):
+        asked = (node.page_size, node.more_label)
+    elif isinstance(node, OrderSummaryNode):
+        asked = (node.confirm_label, node.add_more_label, node.cancel_label)
+    elif isinstance(node, CollectNode):
+        # The prompt too: an answer to a question the customer never saw is worse than
+        # asking again.
+        asked = (node.field, node.validation, node.yes_label, node.no_label, node.prompt)
+    elif not isinstance(node, FlowNode):
+        return None  # gone, or a step nobody waits at
+    # After a pick a typed «2» is a quantity; elsewhere it is the second option.
+    return type(node), asked, node_id in _after_pick_nodes(definition)
+
+
+def keeps_step(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    previous: Callable[[], MenuDefinition | None],
+) -> bool:
+    """m-25396782: another version was published while this customer was at a step. With an
+    order open they stay there when the step still asks the same thing (`_question`), or
+    when it is the engine's own payment step. A question asked after «Confirmar» must also
+    still be on the way to the handoff, or the order would never be recorded. `previous`
+    reads the version they were answering; unknown (`None`) means it cannot be compared, so
+    they start over."""
+    if state.node_id is None or not _has_cart(state.context):
+        return False
+    if state.node_id == PAYMENT_NODE_ID:
+        return True
+    asked = _question(definition, state.node_id)
+    if asked is None:
+        return False
+    if (
+        isinstance(definition.nodes[state.node_id], CollectNode)
+        and state.context.get(CTX_ORDER_CONFIRMED)
+        and state.node_id not in _confirm_chain(definition)
+    ):
+        return False
+    before = previous()
+    return before is not None and _question(before, state.node_id) == asked
+
+
+def _summary_node_id(definition: MenuDefinition) -> str | None:
+    """The menu's order summary (the schema allows one)."""
+    return next((i for i, n in definition.nodes.items() if isinstance(n, OrderSummaryNode)), None)
+
+
+def _confirm_chain(definition: MenuDefinition) -> set[str]:
+    """The steps between «Confirmar» and the handoff (`MenuDefinition` checks they get
+    there)."""
+    summary = definition.nodes.get(_summary_node_id(definition) or "")
+    chain: set[str] = set()
+    current = summary.confirm_next if isinstance(summary, OrderSummaryNode) else None
+    while current is not None and current not in chain:
+        chain.add(current)
+        node = definition.nodes[current]
+        current = node.next if isinstance(node, TextNode | CollectNode) else None
+    return chain
+
+
+def start_over(state: ThreadMenuState) -> ThreadMenuState:
+    """m-25396782: the version changed and the step is not kept. The thread is idle again;
+    an open order keeps its lines, has to be confirmed again (it may still change), and
+    `step` shows it first (`CTX_MENU_CHANGED`)."""
+    context = copy.deepcopy(state.context)
+    _unconfirm(context)
+    if context.get(CTX_ORDER):
+        context[CTX_MENU_CHANGED] = True
+    return replace(state, node_id=None, context=context, attempts=0)
+
+
+def _unconfirm(context: dict[str, Any]) -> None:
+    for key in (CTX_ORDER_CONFIRMED, CTX_PAYMENT, CTX_PAYMENT_HANDOFF):
+        context.pop(key, None)
 
 
 def _notice_names(raw: Any, key: str) -> list[str]:
@@ -1087,13 +1193,15 @@ def render_node(
     page: int = 0,
     view: _ProductsView | None = None,
     payment_methods: Sequence[PaymentOption] | None = None,
+    adding_more: bool = False,
 ) -> RenderResult:
     """Render `node_id` for `state`: the outbound actions and the state the thread is
     left in (`node_id` where the next answer is expected, `None` when the node ended
     the session, `paused=True` after a handoff). A `text` node chains into its `next`
     within the same call. Shared by `step` and the WA-16 phone-style preview. A
     `products` node opens on `view` (default: the first page — the categories list in
-    categories mode, page `page` of the direct list otherwise)."""
+    categories mode, page `page` of the direct list otherwise). `adding_more`: the summary's
+    «Agregar más» was tapped, so a form there is sent instead of that same summary."""
     context = copy.deepcopy(state.context)
     actions: list[OutboundAction] = []
     current = node_id
@@ -1195,6 +1303,15 @@ def render_node(
             else:
                 actions.append(SendText(prompt))
         elif isinstance(node, FlowNode):
+            summary = _summary_node_id(definition)
+            if summary is not None and context.get(CTX_ORDER) and not adding_more:
+                _unconfirm(context)  # the summary asks for it again
+                told = bool(context.get(CTX_ORDER_NOTICE))  # the summary has its own notice
+                result = render_node(definition, summary, replace(state, context=context), catalog)
+                shown = (
+                    result.actions if told else _merge_welcome(OPEN_ORDER_NOTICE, result.actions)
+                )
+                return replace(result, actions=[*actions, *shown])
             actions.append(
                 SendFlow(
                     body=_with_help(node.body, help_line),
@@ -1747,7 +1864,13 @@ def _handle_at_node(
         else:
             _clear_order(context)
             target = node.cancel_next
-        return render_node(definition, target, replace(state, context=context), catalog)
+        return render_node(
+            definition,
+            target,
+            replace(state, context=context),
+            catalog,
+            adding_more=picked == ORDER_ADD_MORE_ID,
+        )
 
     if isinstance(node, CollectNode):
         address = node.validation == "text" and is_address_field(node.field)
@@ -1940,6 +2063,7 @@ def _set_quantity(
     if not 1 <= qty <= MAX_LINE_QTY:
         said = QTY_OUT_OF_RANGE.format(most=MAX_LINE_QTY)
     else:
+        _unconfirm(context)
         line["qty"] = qty  # sets how many (it does not add): the message says the total
         said = QTY_SET.format(qty=qty, name=line.get("name", ""))
     result = render_node(definition, state.node_id, replace(state, context=context), catalog)
@@ -1992,6 +2116,7 @@ def _take_note(
     previous = context.get(CTX_ORDER_NOTE)
     joined = f"{previous}; {note}" if isinstance(previous, str) and previous else note
     context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
+    _unconfirm(context)
     assert state.node_id is not None
     said = NOTE_TAKEN.format(note=note)
     label = _add_more_label(definition, state.node_id)
@@ -2090,7 +2215,7 @@ def _stale_reply(
         summary = definition.nodes[summaries[0]]
         assert isinstance(summary, OrderSummaryNode)
         if value == ORDER_ADD_MORE_ID:
-            return render_node(definition, summary.add_more_next, state, catalog)
+            return render_node(definition, summary.add_more_next, state, catalog, adding_more=True)
         if value == ORDER_CANCEL_ID:
             context = copy.deepcopy(state.context)
             _clear_order(context)
@@ -2105,6 +2230,32 @@ def _stale_reply(
     return render_node(definition, target, state, catalog)
 
 
+def _asks_for_handoff(definition: MenuDefinition, target: str | None, inbound: Inbound) -> bool:
+    """A keyword, or a tap on an earlier message, that leads straight to a person."""
+    if target is None and inbound.is_reply:
+        target = _unique_option(definition, inbound.value)
+    return target is not None and isinstance(definition.nodes.get(target), HandoffNode)
+
+
+def _review_order(
+    definition: MenuDefinition, state: ThreadMenuState, catalog: Sequence[CatalogItem]
+) -> RenderResult:
+    """After `start_over`: the open order in the new menu's summary, or a person when it has
+    none (the message lists the order: that is where the person reads it)."""
+    summary = _summary_node_id(definition)
+    if summary is not None:
+        notice = MENU_CHANGED_NOTICE
+        result = render_node(definition, summary, state, catalog)
+    else:
+        lines = _order_lines(state.order)
+        note = state.context.get(CTX_ORDER_NOTE)
+        if isinstance(note, str) and note:
+            lines.append(NOTE_LINE.format(note=note))
+        notice = _clip("\n".join([MENU_CHANGED_NO_SUMMARY, *lines]), BODY_MAX_LEN)
+        result = _person_handoff(definition, state, catalog)
+    return replace(result, actions=_merge_welcome(notice, result.actions))
+
+
 def _merge_welcome(welcome: str, actions: list[OutboundAction]) -> list[OutboundAction]:
     """m-25192038: the greeting rides on the first message of the node (one message, so
     it can never arrive after «¿En qué te ayudamos?»); sent apart only when it would not
@@ -2117,6 +2268,20 @@ def _merge_welcome(welcome: str, actions: list[OutboundAction]) -> list[Outbound
         if len(body) <= BODY_MAX_LEN:
             return [replace(first, body=body), *actions[1:]]
     return [SendText(welcome), *actions]
+
+
+def _cart_changed_notice(definition: MenuDefinition, node_id: str | None) -> str:
+    """Names the button on this step that opens the summary, when it has one."""
+    node = definition.nodes.get(node_id) if node_id else None
+    options: list[tuple[str, str]] = []
+    if isinstance(node, ButtonsNode):
+        options = [(o.label, o.next) for o in node.options]
+    elif isinstance(node, ListNode):
+        options = [(r.title, r.next) for s in node.sections for r in s.rows]
+    for label, target in options:
+        if isinstance(definition.nodes.get(target), OrderSummaryNode):
+            return CART_CHANGED_TAP_NOTICE.format(label=label)
+    return CART_CHANGED_NOTICE
 
 
 def step(
@@ -2193,6 +2358,9 @@ def _step(
     entry = definition.entry
     result: RenderResult
     hold = True
+    # Not for an order the live catalog just emptied: there is nothing left to review.
+    review = bool(state.context.get(CTX_MENU_CHANGED)) and bool(state.context.get(CTX_ORDER))
+    reviewed = False
     if inbound.kind == "welcome":
         if not entry.on_first_message:
             return StepResult([], state, False)
@@ -2204,7 +2372,10 @@ def _step(
             if target is not None
             else _assisted(definition, state, inbound, catalog, payment_methods)
         )
-        if target is not None:
+        if review and assisted is None and not _asks_for_handoff(definition, target, inbound):
+            result = _review_order(definition, state, catalog)
+            reviewed = True
+        elif target is not None:
             result = _enter(definition, state, target, inbound, catalog)
         elif assisted is not None:
             result = assisted
@@ -2261,7 +2432,21 @@ def _step(
         context = copy.deepcopy(result.state.context)
         context.pop(CTX_PAYMENT_INFO)
         result = replace(result, state=replace(result.state, context=context))
+    if CTX_MENU_CHANGED in result.state.context and (reviewed or not review or result.state.paused):
+        context = copy.deepcopy(result.state.context)
+        context.pop(CTX_MENU_CHANGED)
+        result = replace(result, state=replace(result.state, context=context))
     actions = list(result.actions)
+    context = result.state.context
+    if (
+        before.get(CTX_ORDER_CONFIRMED)
+        and not context.get(CTX_ORDER_CONFIRMED)
+        and context.get(CTX_ORDER)
+        and any(context.get(k) != before.get(k) for k in (CTX_ORDER, CTX_ORDER_NOTE))
+        and not result.state.paused
+        and not any(isinstance(a, Handoff) for a in actions)
+    ):
+        actions = _merge_welcome(_cart_changed_notice(definition, result.state.node_id), actions)
     if expired:  # told once, before the answer (review of m-25192036)
         actions.insert(0, SendText(ORDER_EXPIRED_NOTICE))
     if result.state.context != before:
@@ -2318,6 +2503,12 @@ __all__ = [
     "SendPaymentCard",
     "currency_words",
     "is_menu_entry",
+    "keeps_step",
+    "start_over",
+    "CTX_LAST_ADDED",
+    "CTX_MENU_CHANGED",
+    "CTX_ORDER_NOTE",
+    "MENU_CHANGED_NOTICE",
     "payment_card",
     "payment_card_caption",
     "Button",

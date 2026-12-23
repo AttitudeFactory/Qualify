@@ -1664,9 +1664,28 @@ def purged_label(purged_iso: str | None) -> str:
     return f"{PURGED_TITLE} el {when}" if when else PURGED_TITLE
 
 
-def draft_kind_label(kind: str, *, has_video: bool) -> str:
+#: m-25042561: a publication drawn from saved data is named by its template.
+_DATA_TEMPLATE_LABELS: dict[str, str] = {
+    "location": "Ubicación",
+    "hours": "Horarios",
+    "payments": "Formas de pago",
+    "contact": "Contacto",
+    "menu": "Menú",
+    "products": "Productos",
+}
+
+
+def data_template_label(template: str) -> str:
+    """The one name of a data publication, on every screen; "" for any other piece."""
+    return _DATA_TEMPLATE_LABELS.get(template, "")
+
+
+def draft_kind_label(kind: str, *, has_video: bool, data_template: str = "") -> str:
     """What the piece is called: a template that rendered its Reel is the Video
-    publicitario (§ 2026-10-06), every other kind its own name."""
+    publicitario (§ 2026-10-06), a data publication by its template, every other kind its
+    own name."""
+    if label := data_template_label(data_template):
+        return label
     if kind == "template" and has_video:
         return VIDEO_TYPE_LABELS["ad_video"]
     return KIND_LABELS.get(kind, "")
@@ -1721,6 +1740,7 @@ def build_draft_vm(
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
     data_template: bool = False,
+    data_template_name: str = "",
 ) -> DraftVM:
     """Assemble the detail view-model. `can_approve` is the FSM fact (only a GENERATED
     draft has the approve edge); which VARIANT may be approved is per-variant `passed` —
@@ -1770,7 +1790,9 @@ def build_draft_vm(
         is_failed=status == DraftStatus.FAILED.value,
         kind=kind,
         kind_label=draft_kind_label(
-            kind, has_video=any(item.media_type == "video" for item in media)
+            kind,
+            has_video=any(item.media_type == "video" for item in media),
+            data_template=data_template_name,
         ),
         media=tuple(media),
         has_video=any(item.media_type == "video" for item in media),

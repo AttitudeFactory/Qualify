@@ -60,6 +60,7 @@ from .post_card import (
     temperature_badge,
     thumbnail,
 )
+from .stale_notice import week_notice
 from .ui import (
     NavState,
     app_shell,
@@ -1597,6 +1598,7 @@ def planner_index() -> rx.Component:
             assistant_toggle(count=PlannerState.assist_count, idle=PlannerState.assist_idle),
         ),
         page_body(
+            week_notice(),  # m-25042561: scheduled posts that show old data
             planner_back_link(),  # m-24986801: «‹ Aprobados» when opened from there
             rx.cond(PlannerState.load_error != "", callout(PlannerState.load_error, "error")),
             rx.cond(

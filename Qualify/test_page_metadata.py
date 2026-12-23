@@ -28,6 +28,10 @@ _ROUTE_NAMES = {
     "_signup_route": ["/registro", "/signup"],
     "RESET_ROUTE": ["/reset"],
     "BRAND_START_ROUTE": ["/brand/start"],
+    "_data_route": [
+        "/create/datos",
+        *(f"/create/datos/{d}" for d in ("horario", "ubicacion", "pagos", "contacto", "menu")),
+    ],
 }
 
 

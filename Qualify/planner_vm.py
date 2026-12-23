@@ -50,6 +50,7 @@ from .creative_vm import (
     OWN_MEDIA_KIND,
     REVIEW_PORT_LABELS,
     VIEW_ONLY_NOTE,
+    data_template_label,
     is_view_only_upload,
 )
 
@@ -391,7 +392,10 @@ def category_label(category: str | None, item_count: int = 0) -> str:
 def content_type_label(content_type: str | None) -> str:
     """The content type in the owner's words (`creative_vm.CONTENT_TYPE_LABELS`); "" for
     none or one without a Spanish word — never the raw value («product»)."""
-    return CONTENT_TYPE_LABELS.get(content_type or "", "")
+    value = content_type or ""
+    if value.startswith("data_template."):  # `planner_provider._about`
+        return data_template_label(value.removeprefix("data_template."))
+    return CONTENT_TYPE_LABELS.get(value, "")
 
 
 def week_label(monday: date) -> str:
@@ -2785,6 +2789,16 @@ def sale_line(
     same_month = today is not None and (day.year, day.month) == (today.year, today.month)
     month = "" if same_month else f" de {_MONTHS_LONG[day.month - 1]}"
     return f"Sale el {weekday} {day.day}{month} {article} {time_label(at)}{tail}"
+
+
+def notice_when(at: datetime, today: date) -> str:
+    """«jueves 24, 7 p. m.»; the month only when it is not this month's. `at` already in the
+    zone it is said in."""
+    hour, suffix = _meridiem(at.hour)
+    clock = f"{hour}:{at.minute:02d}" if at.minute else f"{hour}"
+    same_month = (at.year, at.month) == (today.year, today.month)
+    month = "" if same_month else f" de {_MONTHS_LONG[at.month - 1]}"
+    return f"{_WEEKDAYS_LONG[at.weekday()].lower()} {at.day}{month}, {clock} {suffix}"
 
 
 def build_plan_row(

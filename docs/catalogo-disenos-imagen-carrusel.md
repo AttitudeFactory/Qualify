@@ -196,6 +196,38 @@ medición la vean. Un `plate` con tipografía de títulos manuscrita que no cabe
     a un número, solo pasa si ese fragmento está en el encargo o en la dirección guardada. No se
     detectan una vía sin número («avenida Libertador»), un piso suelto («apartamento en el piso
     14») ni un número seguido de lo que cuenta («apartamento 3 alcobas»).
+- **Un día no va sin su hora ni su fecha límite** (`layer_spec/day_limits.py`, m-25397970). Si el dueño
+  escribió «los sábados hasta las 2 p. m.», la imagen no dice «los sábados» a secas. Es una revisión del
+  código; las instrucciones al modelo no cambian.
+  - **Cuándo se aplica:** solo si callar el límite hace creer algo falso. Son dos casos. Uno: «atendemos»,
+    «abrimos», «abierto», «horario» o «cerramos» va unido al día y a su hora, sin más que palabras cortas
+    («de», «los», «hasta»). Con otra cosa en medio no es un horario («Abrimos nuestra nueva sede el sábado
+    a las 10»), y un horario sin ninguna de esas palabras tampoco cuenta. Dos: la frase, de lo que sea,
+    trae un «hasta». Con un día, vale solo para ese día; con una hora, solo para el día que va unido a él
+    con palabras cortas («los sábados hasta las 2 p. m.»). Los demás días de la frase se quedan: «Hallacas
+    para el 24 de diciembre, encargos hasta el 20 de diciembre». Si la frase dice el mismo día otra vez sin
+    límite, tampoco se aplica. En la duda no se aplica: un caso que se escapa sale como antes;
+    uno de más daña una imagen buena.
+  - **Un día dentro de un nombre no es un día:** el de la marca, un producto o la dirección, y el que va
+    tras una palabra que lo vuelve nombre («Café Domingo», «Santo Domingo»).
+  - **Cuándo está dicha:** el último día, en cualquier texto de la imagen. La hora, solo si la imagen
+    lleva el bloque de horario guardado y dice lo mismo, porque el modelo no escribe horas.
+  - **Si falta:** se usa la misma corrección de siempre, que solo puede mejorar. Si no pasa todo lo que
+    pasó la primera respuesta (título, diseño, precio y días), sale la primera sin esos textos; si es el
+    título, va uno del programa (`program_title`). Si el dibujo rechaza la corregida, se dibuja esa misma
+    primera, sin pagar nada más. Si solo faltan los días y no queda dinero para reescribir después, la
+    corrección no se pide. Así, una pieza que hoy sale sigue saliendo.
+  - **El aviso:** el dueño lo lee en el aviso de lo que no está en la imagen, también sin el estilo de su
+    marca, y solo si la frase es suya. Cuentan los días de la primera respuesta y los que aparecen en la
+    corrección. No hay aviso si el cliente lee ese límite, con las palabras que sea, en el texto de la
+    publicación o en otra imagen del carrusel.
+    Si la frase trae una hora, el aviso lleva a «Editar texto»: «Cambiar el texto de la imagen» no acepta
+    horas, y lo dice.
+  - **No cuenta como límite:** cuándo empieza un evento, una clase o un espectáculo («Domingo de tango
+    desde las 8 p. m.»), «24 horas», «hasta tarde» ni lo que tarda algo («llega en 2 horas»).
+  - **No se ve:** una hora en otra frase que no nombra el día («Ven el sábado. Abrimos hasta las 2»),
+    una condición que no es hora ni fecha («los lunes, solo para socios»), el texto de la publicación,
+    ni una imagen hecha sin esta capa de texto.
 
 - Un bloque de datos solo se ofrece si su valor cabe en el diseño más estrecho permitido (44
   caracteres en 1:1, 60 en los demás); el valor completo sigue sirviendo para comprobar el texto.

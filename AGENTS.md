@@ -1,11 +1,11 @@
 # Repository Guidelines
 
-Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular monolith) built as a Python 3.12+ uv workspace. Cross-client roles and skills live in `.agents/skills/`; load `qualify-context` and the relevant workflow skill before nontrivial work. Claude Code retains its original `CLAUDE.md`, `.claude/agents/` and `.claude/skills/` unchanged. Docs in `docs/` are Spanish prose and describe intent — trust the filesystem and config over docs.
+Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular monolith) built as a Python 3.12+ uv workspace. Cross-client roles and skills live in `.agents/skills/` (`.claude/skills/` is the single source: where a skill is in both and differs, follow that one); load `qualify-context` and the relevant workflow skill before nontrivial work. Claude Code retains its original `CLAUDE.md`, `.claude/agents/` and `.claude/skills/` unchanged. Docs in `docs/` are Spanish prose and describe intent — trust the filesystem and config over docs.
 
 ## Structure
 
 - `Qualify/` — the Reflex app (client-facing screens); colocated UI tests are collected by root pytest.
-- `packages/<name>/src/qualify_<name>/` — `api` (backend monolith + workers), `shared` (the **only** sanctioned DB doors: `tenant_session`, `admin_session`, `credential_session`, `webhook_session`, … + R2), `scraper`, `creative`, `models` (ML), `docs-harvester`.
+- `packages/<name>/src/qualify_<name>/` — `api` (backend monolith + workers), `shared` (the **only** sanctioned DB doors, nine: table in `.claude/rules/arquitectura.md`; + R2), `scraper`, `creative`, `models` (ML), `docs-harvester`.
 - `packages/render/` — Node 22+/TypeScript Remotion service. **Excluded from the uv workspace** (no pyproject.toml); manage it with npm inside that directory only.
 - `migrations/postgres/` — Alembic: whole schema, RLS policies and DB roles (roles are created by migrations, not compose).
 - `tests/e2e/` — Playwright; never part of CI (`just e2e`, needs `just up` + installed Chromium).
@@ -26,12 +26,12 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - Root `conftest.py` **aborts any pytest run** whose DSN doesn't point at a `*_test` database or whose Redis URL is db 0. Tests default to `qualify_test` + Redis 15, never the dev `qualify` database. Data left behind is kept for inspection; reset explicitly (`just test-db-reset` or `--reset-test-db`).
 - Markers: `db` (needs compose Postgres/Redis), `integration` (external network/paid vendors — never in CI), `slow` (opt-in benchmarks). Default `addopts` excludes `integration` and `slow`.
 - `testpaths` in `pyproject.toml` is an **audited allow-list**: `packages/shared/tests/test_gate_coverage.py` fails if any `packages/*/tests` dir is neither listed there nor in the justified deny-list (`[[tool.qualify.test-gate.excluded]]`). Adding a package means deciding its gate status explicitly.
-- CI jobs (parallel; `test` goes green only if all pass): `scope` (gitleaks on the PR commits), `lint` (ruff check → ruff format --check → Reflex compile), `offline-1..4` (offline pytest with coverage), `db` (**migration reversibility gate**: `alembic upgrade head` → `downgrade base` → `upgrade head` must land clean; then `pytest -m db`). Any new migration must be fully reversible.
+- CI jobs (parallel; `test` goes green only if all pass): `scope` (gitleaks on the PR commits), `lint` (ruff check → ruff format --check → Reflex compile), `offline-1..8` (offline pytest with coverage), `db-1..3` (each with its own Postgres and Redis; **migration reversibility gate**: `alembic upgrade head` → `downgrade base` → `upgrade head` must land clean; then its share of `pytest -m db`). Any new migration must be fully reversible.
 - An autouse fixture strips Langfuse keys — tests never export traces; a test needing tracing configures its own client.
 
 ## Danger: workers act for real
 
-`just calendar-tick`, `whatsapp-tick`, `creative-tick`, `conversations-tick`, `webhook-tick` and their `*-worker` variants **publish, send and spend real money** (Meta posts, WhatsApp messages, BytePlus billed renders). Scope is mandatory: locally always `--tenant <uuid>`, never `--all-tenants`. Purge/backfill recipes are dry-run unless `--execute`. `just eval-*` experiments spend real Claude/BytePlus credits and are never part of CI.
+`just calendar-tick`, `whatsapp-tick`, `creative-tick`, `conversations-tick`, `webhook-tick` and their `*-worker` variants **publish, send and spend real money** (Meta posts, WhatsApp messages, BytePlus billed renders). Scope is mandatory: locally always `--tenant <uuid>`, never `--all-tenants`. `consumption-*`, `webhook-*` and `reel-analysis-*` have no tenant flag and are not limited to one business: do not run them locally without reading what they touch. Purge/backfill recipes are dry-run unless `--execute`. `just eval-*` experiments spend real Claude/BytePlus credits and are never part of CI.
 
 ## Conventions
 
@@ -39,7 +39,8 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - Type hints on every signature; UI files follow `*_state.py`, `*_provider.py`, `*_vm.py`.
 - Language: `docs/` and `README.md` in Spanish; code, commits and skills in English; client-facing strings in Spanish per the `qualify-copy-es` skill.
 - Commits/PRs: Conventional Commits with the Meegle ticket, e.g. `feat(creative): add queue recovery (m-24852160)`; branch names, PR titles and `Resolves m-<number>` include the `m-<id>`.
-- Hard rules (see CLAUDE.md): every table has `tenant_id` + RLS; DB access only through `qualify_shared.db` doors; provenance on derived rows; idempotency on every outbox/webhook/worker; one Postgres for everything (no new datastores/vendors without a founder decision).
+- **Read first:** `docs/reglas-desarrollo.md`, the rules for every developer, person or agent. Before editing `packages/` or `migrations/`, also open `.claude/rules/arquitectura.md` (only Claude Code loads it by itself).
+- Hard rules (see CLAUDE.md): every table about a business has `tenant_id` + RLS, and a global table says why in its migration; anything sent or published is assisted, never autonomous (a person approves what a model writes, ADR 21c); no TikTok scheduled publishing; DB access only through `qualify_shared.db` doors; provenance on derived rows; idempotency on every outbox/webhook/worker; one Postgres for everything (no new datastores/vendors without a founder decision).
 
 ## Environment & deploy
 
@@ -57,7 +58,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
   available equivalents and disclose capabilities that prevent completing a task.
 - Before changing Reflex code, load `reflex-docs`, `setup-python-env` and
   `reflex-process-management`. If missing, install with `npx skills add reflex-dev/agent-skills`
-  or follow the Reflex installation instructions in `CLAUDE.md` before editing.
+  or follow the Reflex installation instructions in `.claude/rules/reflex.md` before editing.
 
 ## How to work here
 

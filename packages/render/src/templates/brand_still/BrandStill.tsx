@@ -302,7 +302,49 @@ const BackgroundLayers: React.FC<{ctx: Ctx; bg: Background}> = ({ctx, bg}) => {
 // ------------------------------------------------------------------ inline markup of body text
 // `[[300 g]]` → chip · `**Av. Los Agustinos**` → strong (accent, caps) · `__«La Machiri»__` → bold,
 // no wrap · `\n` → line break. Data stays plain text; the markers are the only markup.
-const Rich: React.FC<{ctx: Ctx; text: string}> = ({ctx, text}) => {
+// A line with a tab is a row of a list: the name on the left, what follows the tab (a price) on
+// the right, on the name's first line.
+const ROW_GAP_EM = 0.8;
+// Short names do not push their prices to the far side: the list is a centred block, its longest
+// name and its widest price this far apart.
+const LIST_GAP_PX = 96;
+
+// Where a name of a list takes two lines, its products stand further apart, so that they do
+// not read as one paragraph: as far as the box lets them, up to this.
+const LIST_AIR_PX = 16;
+const LIST_AIR_STEP = 4;
+
+const listWraps = (f: LoadedFace, texts: string[], size: number, width: number): boolean =>
+  texts
+    .flatMap((text) => text.split('\n'))
+    .some((line) => {
+      const [name = '', value = ''] = line.split('\t');
+      return line.includes('\t') && measure(f, name, size) > width - (value ? ROW_GAP_EM * size + measure(f, value, size) : 0);
+    });
+
+const listWidth = (f: LoadedFace, texts: string[], size: number): number => {
+  const rows = texts.flatMap((text) => text.split('\n')).filter((line) => line.includes('\t'));
+  const widest = (part: number) => Math.max(0, ...rows.map((line) => measure(f, line.split('\t')[part] ?? '', size)));
+  return Math.ceil(widest(0) + LIST_GAP_PX + widest(1)) + 2;
+};
+
+const Rich: React.FC<{ctx: Ctx; text: string; air?: number}> = ({ctx, text, air = 0}) => {
+  if (text.includes('\t'))
+    return (
+      <>
+        {text.split('\n').map((line, i) => {
+          const [name = '', value = ''] = line.split('\t');
+          return (
+            <span key={i} style={{display: 'flex', alignItems: 'baseline', gap: `${ROW_GAP_EM}em`, textAlign: 'left', marginTop: i ? `calc(.12em + ${air}px)` : 0}}>
+              <span style={{flex: 1, minWidth: 0}}>
+                <Rich ctx={ctx} text={name} />
+              </span>
+              {value ? <span style={{whiteSpace: 'nowrap'}}>{value}</span> : null}
+            </span>
+          );
+        })}
+      </>
+    );
   const b = ctx.comp.body ?? {};
   const out: React.ReactNode[] = [];
   const re = /\[\[(.+?)\]\]|\*\*(.+?)\*\*|__(.+?)__|\n/g;
@@ -338,6 +380,15 @@ const Rich: React.FC<{ctx: Ctx; text: string}> = ({ctx, text}) => {
 
 /** The width of the widest piece of a marked text that cannot break: a word, or a whole `__…__`. */
 const widestWord = (ctx: Ctx, f: LoadedFace, text: string, size: number, weight: number | undefined, upper: boolean): number => {
+  if (text.includes('\t'))
+    return Math.max(
+      0,
+      ...text.split('\n').map((line) => {
+        const [name = '', value = ''] = line.split('\t');
+        const word = widestWord(ctx, f, name, size, weight, upper);
+        return value ? word + ROW_GAP_EM * size + measure({...f, uppercase: upper}, value, size, weight) : word;
+      }),
+    );
   const plain = {...f, uppercase: upper};
   const strong = {...f, uppercase: upper || ctx.comp.body?.strong_uppercase !== false, letter_spacing_em: 0.04};
   return Math.max(
@@ -815,6 +866,7 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
   const [titleShare, setTitleShare] = useState(1);
   const [grown, setGrown] = useState(block.items?.some((it) => it.grow_to) ? 1 : 0);
   const [round, setRound] = useState(true);
+  const [air, setAir] = useState(LIST_AIR_PX);
   const [scale, setScale] = useState(1);
   const [handle] = useState(() => delayRender('brand_still text stack fit'));
   const align = block.align ?? 'left';
@@ -822,6 +874,11 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
   const leastShare = leastTitle(ctx) ? leastTitle(ctx) / titleSize : LEAST_TITLE;
   useLayoutEffect(() => {
     const el = ref.current;
+    // the air of a list gives way before anything shrinks
+    if (el && scale === 1 && air > 0 && el.querySelector('[data-air]') && el.scrollHeight > boxPx.h) {
+      setAir(Math.max(0, air - LIST_AIR_STEP));
+      return;
+    }
     if (el && scale === 1 && minText(ctx)) {
       unspace.current?.();
       unspace.current = spaceLines(el);
@@ -847,8 +904,10 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       return;
     }
     continueRender(handle);
-  }, [scale, titleShare, grown, round, boxPx.h, handle, ctx.emit]);
+  }, [scale, titleShare, grown, round, air, boxPx.h, handle, ctx.emit]);
   const maxW = boxPx.w;
+  // every list of the stack takes one width, so that its sections line up
+  const stackRows = (block.items ?? []).map((it) => str((it.slot ? get(ctx.content, it.slot) : it.text) ?? ''));
   const nodes = (block.items ?? []).map((it, i) => {
     const raw = it.slot ? get(ctx.content, it.slot) : it.text;
     if (raw === undefined || raw === null || raw === '') return null;
@@ -882,9 +941,17 @@ const TextStack: React.FC<{ctx: Ctx; block: Block; boxPx: {w: number; h: number}
       const aside = kept ? (1 / scale - 1) * (align === 'center' ? 50 : align === 'right' ? 100 : 0) : 0;
       // a dark shadow around dark letters only blurs them
       const flat = (ctx.sys.shapes?.shadow ?? 'hard') === 'none' || (ctx.sys.legibility?.flat_dark_text === true && luminance(ink) < luminance(parseHex(ctx.sys.colors.background)));
+      const listW = str(raw).includes('\t') ? listWidth(f, stackRows, at) : 0;
+      const wraps = listW > 0 && listWraps(f, stackRows, at, Math.min(listW, maxW));
       node = (
         <p {...(it.type === 'body' ? readable(ctx, f, 'text') : {})} style={{...fontOf(f, at, it.type === 'note' ? 900 : undefined), ...(kept ? {width: `${100 / scale}%`} : {}), lineHeight: it.line_height ?? (it.type === 'note' ? 1.5 : (f.line_height ?? 1.38)), color: color(ctx, 'ink'), textShadow: flat ? 'none' : it.type === 'note' ? `0 2px 6px ${deep(ctx)}` : `0 3px 8px ${deep(ctx)}`, margin: kept ? `0 0 0 -${aside}%` : 0, textTransform: it.type === 'note' && f.uppercase ? 'uppercase' : 'none', ...(it.type === 'note' ? {letterSpacing: `${spacing}em`} : {}), ...(ctx.sys.legibility?.balance_title ? {textWrap: 'balance'} : {})}}>
-          <Rich ctx={ctx} text={str(raw)} />
+          {str(raw).includes('\t') ? (
+            <span {...(wraps ? {'data-air': ''} : {})} style={{display: 'block', width: listW, maxWidth: '100%', margin: '0 auto'}}>
+              <Rich ctx={ctx} text={str(raw)} air={wraps ? air : 0} />
+            </span>
+          ) : (
+            <Rich ctx={ctx} text={str(raw)} />
+          )}
         </p>
       );
     } else if (it.type === 'price') {

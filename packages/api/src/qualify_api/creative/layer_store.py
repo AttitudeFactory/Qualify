@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import exists, insert, select
+from sqlalchemy import exists, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
@@ -27,6 +29,7 @@ from qualify_api.creative.brand_style import _reference_assets
 from qualify_api.creative.brand_style_models import BrandStyleVersion
 from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
 from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE
+from qualify_api.creative.data_templates import phone_number
 from qualify_api.creative.image_pipeline.compose_run import STYLE_COMPOSE_PIPELINE
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_PIPELINE_VERSION,
@@ -87,6 +90,114 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
         payment=" · ".join(m for m in methods if m) or None,
         website=info.website or None,
     )
+
+
+@dataclass(frozen=True)
+class PublicContacts:
+    """The ways a customer can be shown to reach the business today, as saved, each with the
+    id the owner chooses it by. Candidates only: nothing is printed for being here."""
+
+    phones: tuple[tuple[str, str], ...] = ()  # (WhatsApp number row, number)
+    accounts: tuple[tuple[str, str], ...] = ()  # (Instagram connection, user)
+
+
+def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
+    """The brand's connected WhatsApp numbers and Instagram users (m-25042561)."""
+    from qualify_api.connections.models import SocialConnection  # noqa: PLC0415
+    from qualify_api.whatsapp.models import WhatsAppPhoneNumber  # noqa: PLC0415
+
+    connected = (
+        SocialConnection.status.in_(("active", "degraded")),
+        SocialConnection.purge_started_at.is_(None),
+    )
+    with tenant_session(tenant_id) as session:
+        lines = session.execute(
+            select(
+                WhatsAppPhoneNumber.id,
+                WhatsAppPhoneNumber.display_phone_number,
+                WhatsAppPhoneNumber.phone_number_id,
+            )
+            .join(SocialConnection, SocialConnection.id == WhatsAppPhoneNumber.connection_id)
+            .where(WhatsAppPhoneNumber.brand_id == brand_id, *connected)
+            .order_by(WhatsAppPhoneNumber.created_at)
+        ).all()
+        accounts = session.execute(
+            select(SocialConnection.id, SocialConnection.external_username)
+            .where(
+                SocialConnection.brand_id == brand_id,
+                SocialConnection.platform == "instagram",
+                SocialConnection.external_username.is_not(None),
+                *connected,
+            )
+            .order_by(SocialConnection.connected_at)
+        ).all()
+    numbers = (
+        (str(row.id), phone_number(row.display_phone_number, row.phone_number_id)) for row in lines
+    )
+    users = ((str(row.id), row.external_username.strip().lstrip("@")) for row in accounts)
+    return PublicContacts(
+        phones=tuple((key, number) for key, number in numbers if number),
+        accounts=tuple((key, user) for key, user in users if user),
+    )
+
+
+def has_products(tenant_id: UUID, brand_id: UUID) -> bool:
+    """Any product at all, offered today or not (m-25042561)."""
+    from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
+
+    with tenant_session(tenant_id) as session:
+        query = select(BrandProduct.id).where(BrandProduct.brand_id == brand_id).limit(1)
+        return session.scalar(query) is not None
+
+
+def load_menu(
+    tenant_id: UUID, brand_id: UUID
+) -> list[tuple[str, str, Decimal | None, str, str, bool]]:
+    """Every product the brand offers today, in the catalog's order: (id, name, price,
+    currency, section, has a description). Inactive and sold-out ones are not offered
+    (m-25042561)."""
+    from qualify_api.catalog.models import BrandProduct, BrandProductCategory  # noqa: PLC0415
+    from qualify_api.catalog.order import (  # noqa: PLC0415
+        canonical_labels,
+        category_key,
+        category_label,
+        order_catalog,
+    )
+
+    with tenant_session(tenant_id) as session:
+        rows = session.execute(
+            select(
+                BrandProduct.id,
+                BrandProduct.name,
+                BrandProduct.price_amount,
+                BrandProduct.price_currency,
+                BrandProduct.category,
+                BrandProduct.position,
+                BrandProduct.description,
+            ).where(
+                BrandProduct.brand_id == brand_id,
+                BrandProduct.is_active.is_(True),
+                or_(BrandProduct.stock_qty.is_(None), BrandProduct.stock_qty > 0),
+            )
+        ).all()
+        order = session.scalars(
+            select(BrandProductCategory.name_key)
+            .where(BrandProductCategory.brand_id == brand_id)
+            .order_by(BrandProductCategory.position)
+        ).all()
+    ordered = order_catalog(rows, order)
+    labels = canonical_labels(ordered)
+    return [
+        (
+            str(row.id),
+            row.name.strip(),
+            row.price_amount,
+            (row.price_currency or "").strip().upper(),
+            category_label(labels[category_key(row.category)]),
+            bool((row.description or "").strip()),
+        )
+        for row in ordered
+    ]
 
 
 def load_catalog_products(
