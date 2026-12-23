@@ -609,11 +609,17 @@ lo que sigue es *(nuestro)*.
 - **Si con el estilo no queda nada de lo que el dueño escribió para sus clientes, sale el diseño de siempre**
   (`fact_in_scene`, m-25042550; 2026-12-23). Pasa cuando su frase mezcla la escena y el dato y no se puede
   separar sin riesgo («Una torta, solo hoy»). Solo si los dos modelos coinciden en cada parte, no hay otra
-  frase para el cliente que sí se pueda imprimir, la pieza no es de un producto ni muestra datos del negocio, y
-  nada de lo que escribió es privado: el diseño de siempre lo leería todo. Si lo que se pierde es una
-  advertencia, el motivo es `warning_in_scene`. Se decide con la primera respuesta, sin pagar otra. El aviso
-  cita la frase, como siempre. La creación se cobra una vez, antes de hacer la pieza, y este cambio de diseño
-  no la toca; lo que ya costó sigue en el mismo medidor.
+  frase para el cliente que sí se pueda imprimir, y la pieza no es de un producto ni muestra datos del
+  negocio. Se decide con la primera respuesta, sin pagar otra. Mientras ni la imagen ni el texto de la
+  publicación digan ese dato entero, el motivo lo dice y otro aviso cita la frase. La creación se cobra
+  una vez, antes de hacer la pieza, y este cambio de diseño no la toca; lo que ya costó sigue en el mismo
+  medidor. **Dos casos conservan el estilo, con el título y el aviso:**
+  - **Se pierde una advertencia**, sola o junto con otra cosa para el cliente («Un frasco de miel en la mesa,
+    no apto para bebés»). En el examen pagado, el diseño de siempre imprimió advertencias a medias, y eso es
+    peor que dejarla fuera entera y decírselo al dueño. Es la misma regla de «Una advertencia que nadie puede
+    imprimir no le quita el estilo a la pieza». Por eso, una que va bajo el nombre de la cosa pero no cabe
+    entera en todas las recetas tampoco se abre.
+  - **Algo de lo que escribió es privado:** el diseño de siempre lo leería todo.
 - **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
   (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las
   demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay

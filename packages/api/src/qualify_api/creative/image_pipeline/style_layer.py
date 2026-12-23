@@ -1943,9 +1943,7 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
             return NAME_WARNED
     # a product says something by itself, and so does the business's data
     refused = rules.reading.refusal(needs=not rules.names and offer.recipe not in _ESSENTIAL)
-    if refused or not _tells_nothing(offer, rules):
-        return refused
-    return rules.reading.unplaced() or FACT_LOST
+    return refused or (FACT_LOST if _tells_nothing(offer, rules) else None)
 
 
 def _tells_nothing(offer: Offer, rules: _Rules, content: Mapping[str, Any] | None = None) -> bool:
@@ -2173,8 +2171,41 @@ def _read_again(
     writer, reader = [now(one) for one in saved.get("writer") or []], now(saved.get("reader"))
     if any(unit.typed and i is None for unit, i in zip(units, places, strict=True)):
         reader = None
-    no_product = isinstance(request, StyleLayerRequest) and not request.base.products
-    return read_units(units, writer, reader, known, no_product=no_product)
+    if not isinstance(request, StyleLayerRequest):
+        return read_units(units, writer, reader, known)
+    return _read_with(request, units, writer, reader, known)
+
+
+def _read_with(
+    request: StyleLayerRequest,
+    units: Sequence[Unit],
+    writer: Sequence[Any],
+    reader: Any,
+    known: Iterable[str],
+) -> Reading:
+    """What the labels let a piece say. A warning goes under the name of its thing only when every
+    recipe has room for it: if not, its sentence stays closed, and the piece keeps the style."""
+    reading = read_units(units, writer, reader, known, no_product=not request.base.products)
+    whole = reading.warning_of_the_thing()
+    if whole and not _fits_in_all(request, whole, reading):
+        return read_units(units, writer, reader, known)
+    return reading
+
+
+def _fits_in_all(request: StyleLayerRequest, whole: str, reading: Reading) -> bool:
+    document = drawable_document(request.style)
+    system = BrandVisualSystem.model_validate(document)
+    rules = _Rules(request, system, reading)
+
+    def fits(offer: Offer) -> bool:
+        return any(
+            not content_problems(
+                document, offer.recipe, content_of({**offer.server, slot.path: whole})
+            )
+            for slot in _room(offer, whole, rules)
+        )
+
+    return all(fits(o) for o in offers(request, system)[0] if o.recipe not in _ESSENTIAL)
 
 
 def _still_true(
@@ -2691,9 +2722,7 @@ def _write(
     def read_labels() -> None:
         """The rules with what both models said, up to now, of the owner's sentences."""
         nonlocal rules
-        rules = rules.labelled(
-            read_units(units, by_writer, by_reader, rules.names, no_product=not rules.sells)
-        )
+        rules = rules.labelled(_read_with(request, units, by_writer, by_reader, rules.names))
         if units:
             result.labels = _labels(units, by_writer, by_reader, checks.config.model_id)
 

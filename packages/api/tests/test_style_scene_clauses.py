@@ -327,10 +327,13 @@ def test_a_fact_in_doubt_is_in_the_notice_with_its_whole_sentence(monkeypatch) -
         monkeypatch, text, _labels("cliente", "Una torta"), idea__title=title, idea__kicker=""
     )
     outcome = scene.make()
-    assert _missed(outcome) is None, outcome.media[0].params
+    # the style would leave nothing for the customer: it is today's piece
+    assert _generic(outcome) and _missed(outcome) == style_run.FACT_IN_SCENE
+    assert scene.still.requests == []
     [missing] = outcome.media[0].params["layer_left_out"]
     assert missing["text"] == text and len(scene.claude.client.requests) == 1
-    assert "20.000" not in json.dumps(scene.still.requests[0].content)
+    [said] = left_out_notices(outcome.media)
+    assert f"«{text}»" in said
 
 
 NUTS = "Una mesa con galletas con trazas de nuez"  # one clause: a model reads the scene
@@ -443,7 +446,7 @@ def test_the_fact_of_a_long_scene_is_in_the_notice(monkeypatch) -> None:
     labels = lambda one, _who: a_label() if one == fact else a_label("escena", one)  # noqa: E731
     texts = {"idea__title": _two("Una mesa"), "idea__kicker": ""}
     outcome = idea_scene(monkeypatch, text, labels, **texts).make()
-    assert _missed(outcome) is None, outcome.media[0].params
+    assert _generic(outcome) and _missed(outcome) == style_run.FACT_IN_SCENE
     [said] = left_out_notices(outcome.media)
     assert f"«…, {fact}»" in said
 

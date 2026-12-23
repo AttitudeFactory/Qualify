@@ -64,7 +64,7 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
     names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
-    assert len(texts) == 14
+    assert len(texts) == 15
     assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)
     for text in texts + names:
         assert text.startswith(
@@ -72,7 +72,7 @@ def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
         )
         two = ("NOTHING_TO_TELL", "NAME_AND_WARNING", "WARNING_LEFT_OUT")
         steps = 2 if text in [getattr(notices, f"{name}_TEXT") for name in two] else 1
-        assert text.count(". ") == steps and text.endswith(".") and len(text) < 260
+        assert text.count(". ") == steps and text.endswith(".") and len(text) < 270
 
 
 def test_a_piece_whose_warning_is_not_there_asks_to_check_it() -> None:

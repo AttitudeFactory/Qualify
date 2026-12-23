@@ -1,6 +1,6 @@
 """A piece whose only words for the customer are in the sentence of a scene, and cannot be printed
 apart, is today's (m-25042550): the style alone is not worth an image that says nothing. The owner
-is told what was left out, and pays for one creation."""
+is told what was left out, and pays for one creation. A warning that is lost keeps the style."""
 
 from __future__ import annotations
 
@@ -11,14 +11,21 @@ import pytest
 
 from qualify_api.creative.creations import PostgresCreationsLedger
 from qualify_api.creative.image_pipeline import style_run
+from qualify_api.creative.image_pipeline.style_layer import (
+    OwnerWords,
+    still_stands,
+    warnings_unsaid,
+)
 from qualify_api.creative.image_pipeline.style_notices import (
     FACT_IN_SCENE_TEXT,
-    WARNING_IN_SCENE_TEXT,
+    FACT_NOT_HERE_TEXT,
+    LEFT_OUT_PARAM,
     fallback_text,
     kept_cause,
     kept_reason,
     kept_step,
     left_out_notices,
+    style_notice,
 )
 
 from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
@@ -60,19 +67,103 @@ def test_with_nothing_left_for_the_customer_it_is_today_s_design(monkeypatch, te
     assert outcome.failure is None and _generic(outcome)
     assert _missed(outcome) == style_run.FACT_IN_SCENE
     params = outcome.media[0].params
-    assert fallback_text(params) == FACT_IN_SCENE_TEXT
+    assert fallback_text(params) == FACT_NOT_HERE_TEXT
     [note] = left_out_notices(outcome.media)  # and what the image does not say, as always
     assert text.split(", ")[-1].removeprefix("y ") in note
     # it is known from the first answer: no other is asked for, and nothing is drawn
     assert len(scene.claude.client.requests) == 1 and scene.still.requests == []
 
 
-def test_with_a_warning_its_own_reason_is_told(monkeypatch) -> None:
-    scene = idea_scene(monkeypatch, "Una torta, tiene maní", _labels("advertencia"), answers=2)
+OFFER = "los lunes la segunda copa va por la casa"
+
+
+def test_the_notice_says_that_it_is_not_here_only_when_it_is_not(monkeypatch) -> None:
+    """Two notices: one says why the style is not there, and another quotes what neither the image
+    nor the text of the publication says. Once one of them says it whole, only the first is left."""
+    start = (
+        "Esta publicación salió sin el estilo de tu marca: con ese estilo, la imagen no iba a "
+        "decir lo que escribiste para tus clientes"
+    )
+    alone = (
+        f"{start}. Revisa que la publicación lo diga antes de usarla, o crea otra con ese mensaje "
+        "en una frase corta, aparte de lo que se ve en la foto."
+    )
+    beside = (
+        f"{start}, y esta tampoco lo dice completo. Puedes crear otra con ese mensaje en una frase "
+        "corta, aparte de lo que se ve en la foto."
+    )
+    assert (FACT_IN_SCENE_TEXT, FACT_NOT_HERE_TEXT) == (alone, beside)
+    media = idea_scene(monkeypatch, LINEN, _labels(), answers=2, idea__kicker="").make().media
+    code = "brand_style:fact_in_scene"
+    for caption in ((), ("Ven a vernos.",), ("Los lunes la segunda copa.",)):  # nor in part
+        assert style_notice(media, caption) == (code, beside)
+        [quoted] = left_out_notices(media, caption)
+        assert "la segunda copa va por la casa" in quoted
+    for caption in ((LINEN,), (f"{OFFER[0].upper()}{OFFER[1:]}.",)):
+        assert style_notice(media, caption) == (code, alone)
+        assert left_out_notices(media, caption) == ()
+
+
+def test_when_today_s_image_says_it_the_notice_is_alone(monkeypatch) -> None:
+    printed = f"{OFFER[0].upper()}{OFFER[1:]}"
+    words = OwnerWords(owner_words=(LINEN,), scene_words=True)
+    request, piece = _idea(LINEN, "Una mesa|", "")
+    result, _client = _run(replace(request, scene_words=True), piece, labels=_labels())
+    params = style_run.StyleFallback(style_run.FACT_IN_SCENE).params()
+    for said, text in ((printed, FACT_IN_SCENE_TEXT), ("La segunda copa", FACT_NOT_HERE_TEXT)):
+        left = warnings_unsaid(words, [result.labels], [said])
+        assert fallback_text({**params, LEFT_OUT_PARAM: left}) == text
+        assert bool(left) is (text == FACT_NOT_HERE_TEXT)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Un frasco de miel en la mesa, no apto para bebés",
+        "Un frasco de miel en la mesa, no apto para bebés, solo hoy",  # and something else
+        "Un frasco de miel en la mesa, solo hoy, no apto para bebés",
+        # in a sentence of its own
+        "Un frasco de miel en la mesa, no apto para bebés. Una torta en la mesa, solo hoy",
+        # it would go beside its thing, but no recipe has room for it
+        f"Un frasco de miel en la mesa, sin {'azúcar en la mezcla ni ' * 8}huevo, no apto para "
+        "bebés",
+    ],
+)
+def test_a_lost_warning_keeps_the_style(monkeypatch, text: str) -> None:
+    """Today's design printed half warnings in the exam: here it is left out whole and told."""
+
+    def label(clause: str, _who: str) -> dict[str, Any]:
+        if clause.startswith("Un"):
+            return a_label("escena", " ".join(clause.split()[:2]))
+        return a_label("advertencia" if "bebés" in clause else "cliente")
+
+    title = {"linea_1": "Un frasco", "linea_2": ""}
+    scene = idea_scene(monkeypatch, text, label, answers=2, idea__title=title, idea__kicker="")
     outcome = scene.make()
-    assert _generic(outcome) and _missed(outcome) == style_run.WARNING_IN_SCENE
-    params = {k: v for k, v in outcome.media[0].params.items() if k != "layer_left_out"}
-    assert fallback_text(params) == WARNING_IN_SCENE_TEXT
+    assert _missed(outcome) is None, outcome.media[0].params
+    drawn = str(scene.still.requests[0].content)
+    assert "bebés" not in drawn and "hoy" not in drawn and "huevo" not in drawn
+    assert "no apto para bebés" in " ".join(left_out_notices(outcome.media))
+
+
+@pytest.mark.parametrize(("times", "opens"), [(1, True), (8, False), (12, False)])
+def test_a_warning_too_long_for_its_place_keeps_the_style(times: int, opens: bool) -> None:
+    """Under the name of its thing only when it is whole there; else its sentence is closed."""
+    long = f"para usar sin {'telas ni papeles ni ' * times}bombillos"
+    text = f"Una lámpara de papel en la mesa, {long}"
+    request, piece = _idea(text, "Una lámpara|", "")
+    request = replace(request, scene_words=True)
+
+    def label(clause: str, _who: str) -> dict[str, Any]:
+        scene = clause.startswith("Una ")
+        return a_label("escena", "Una lámpara de papel") if scene else a_label("advertencia")
+
+    result, _client = _run(request, piece, piece, labels=label)
+    assert result.recipe == "idea", result.fallback_reason
+    assert (long[1:] in str(result.content)) is opens
+    assert result.owner_left_out == ([] if opens else [text])
+    kept = (result.recipe, result.written, result.phrases)
+    assert still_stands(request, *kept, result.labels)  # it is read the same when it is drawn
 
 
 def test_it_is_one_creation_and_one_budget(monkeypatch) -> None:
@@ -106,7 +197,7 @@ def test_a_styled_piece_stays_when_its_new_version_would_say_nothing(monkeypatch
     assert kept.media == () and kept.cause == "brand_style:fact_in_scene"
     assert kept_step(kept_cause(style_run.FACT_IN_SCENE, "")) == "Puedes seguir con ella."
     reason = kept_reason(style_run.FACT_IN_SCENE, "")
-    assert reason == "con ese diseño la imagen no decía lo que escribiste para tus clientes"
+    assert reason == "con ese estilo, la imagen no iba a decir lo que escribiste para tus clientes"
 
 
 OPEN = "Abrimos los domingos."

@@ -692,15 +692,20 @@ class Reading:
         when there is no such sentence."""
         return next((g.thing for g in self.groups if g.thing and g.tells), "")
 
+    def warning_of_the_thing(self) -> str:
+        """The same sentence, when it warns; "" for any other."""
+        return next((g.text for g in self.groups if g.thing and g.tells and g.warns), "")
+
     # -- what the piece leaves out
 
     def tells_nothing(self, texts: Iterable[str] | None = None) -> bool:
         """Whether all that the owner typed for the customer is in the sentence of a scene and the
-        piece does not have it. Without `texts`, whether no text may say it. False with something
-        private in what they typed: today's design would read it, and here it is known not to be
-        printed."""
+        piece does not have it. Without `texts`, whether no text may say it. False when a warning of
+        theirs is lost, alone or with something else: today's design may print half of it, and here
+        it is left out whole and told. False with something private in what they typed: today's
+        design would read it, and here it is known not to be printed."""
         mine = [g for g in self.groups if g.typed]
-        if self.unread or any(g.ours and not g.for_us for g in mine):
+        if self.unread or self.unplaced() or any(g.ours and not g.for_us for g in mine):
             return False
         missing = self.unsaid(texts or ())
         lost = [g for i, g in enumerate(self.groups) if i in missing and self._of_a_scene(g, texts)]

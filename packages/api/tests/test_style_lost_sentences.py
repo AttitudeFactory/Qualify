@@ -134,11 +134,17 @@ def test_a_day_beside_the_scene_is_a_fact_of_theirs_too() -> None:
     ],
 )
 def test_what_goes_with_the_thing_may_be_a_condition(scene: str) -> None:
-    """Nobody tells a cloth from a card of member: the offer is not printed without it."""
+    """Nobody tells a cloth from a card of member: the offer is not printed without it, and with
+    nothing else for the customer it is today's piece, that tells the whole sentence."""
     assert not stands_alone(scene, OFFER, "")
     topic = f"{scene}, y {OFFER}"
-    result, [left] = _parted(topic, scene, OFFER)
-    assert "copa" not in str(result.content) and left["text"] == topic
+    label = lambda text, _who: a_label("escena", scene) if text.startswith(scene) else a_label()  # noqa: E731
+    _request, result, _client = _written(topic, OFFER, label, "Un rato|para ti")
+    assert result.recipe is None and "copa" not in str(result.content)
+    assert style_run._LEFT_FOR_GOOD[result.fallback_reason] == style_run.FACT_IN_SCENE
+    words = OwnerWords(owner_words=(topic,), scene_words=True)
+    [left] = warnings_unsaid(words, [result.labels], ["Un rato para ti"])
+    assert left["text"] == topic
     [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: [left]})])
     assert f"«{topic}»" in note
 
