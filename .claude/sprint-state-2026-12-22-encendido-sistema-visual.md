@@ -614,3 +614,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:07 · m-25397970, 3.ª revisión de `a888716e`: todavía no.** Lo anterior, corregido, y ninguna pieza peor que main en 3.500 simuladas. Queda una falsa alarma: un «hasta» que habla de otra cosa borra un día correcto. Regla nueva: el límite solo toca su propio día. Corrige `a854e8631fe6e6fbb`. En el navegador pasan primero las pantallas (`d63d269b`) y al final las horas.
 
 **16:10 · PR 1087** se abrió desde esta rama de estado con la cuenta del fundador, no por esta sesión: no se toca (ni cerrar ni fusionar) hasta que diga. Cada envío a la rama vuelve a correr sus pruebas, así que desde ahora se guarda en local y se envía una vez por vuelta. El despliegue de `651534f1` espera al de `5ce3a698` (otra sesión). m-25397746 empieza por comprobar, sin corregir (`a1a3346b263d1070c`).
+
+**16:14 · m-25397970 `6d0d93da`** (main `651534f1` unido): un «hasta» limita solo su propio día; L28 sigue corregida. Aceptado como hoy: «2x1 los martes hasta el 30 de junio» puede salir sin la fecha final. Cuarta revisión en `a21cb2ccb993c4e21`; navegador al final de la fila.
