@@ -2536,16 +2536,18 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
 
     if not clip_ai_parts_on():
         return None
-    view = clip_ai_part_reader().parts_view(tenant_id=tenant_id, clip_id=clip_id)
+    repo, store = _plain_repository(), _plain_parts()
+    view = clip_ai_part_reader(tenant_id, clip_id, repo, store)
     if view is None:
         return None
-    repo = _plain_repository()
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
     brief = None if clip is None else repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
     rows, briefs = (), {}
-    if view.waiting and clip is not None and brief is not None:
-        rows = _ai_part_rows(tenant_id, clip_id)
-        briefs = _part_briefs(repo, tenant_id, rows)
+    # only a failed part or a «Sigue a la anterior» needs what each part is made from
+    asks = any(p.state == "failed" or p.mode == "extend" for p in view.parts)
+    if asks and view.waiting and brief is not None:
+        rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        briefs = _part_briefs(tenant_id, clip_id, rows)
     made = clip is not None and clip.active_version_id is not None
     parts = []
     for p in view.parts:
@@ -2603,47 +2605,73 @@ class _ReadOnlyContent:
 
 def _plain_repository() -> Any:
     """The content repository whose `get_draft` neither locks the row (`FOR UPDATE`) nor
-    writes — what a screen that reads every few seconds needs, as `clip_ai_parts_read`."""
+    writes — what a screen that reads every few seconds needs, as `clip_ai_parts_read`.
+    One per read: it asks for each draft and brief once."""
     from qualify_api.creative.service import (  # noqa: PLC0415
         PostgresContentRepository,
         _draft_record,
     )
 
     class _PlainReads(PostgresContentRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self._drafts: dict[UUID, Any] = {}
+            self._briefs: dict[UUID, Any] = {}
+
         def get_draft(self, *, tenant_id: UUID, draft_id: UUID) -> Any:
-            with tenant_session(tenant_id) as session:
-                row = session.get(orm.ContentDraft, draft_id)
-                return None if row is None else _draft_record(row)
+            if draft_id not in self._drafts:
+                with tenant_session(tenant_id) as session:
+                    row = session.get(orm.ContentDraft, draft_id)
+                    self._drafts[draft_id] = None if row is None else _draft_record(row)
+            return self._drafts[draft_id]
+
+        def get_brief(self, *, tenant_id: UUID, brief_id: UUID) -> Any:
+            if brief_id not in self._briefs:
+                self._briefs[brief_id] = super().get_brief(tenant_id=tenant_id, brief_id=brief_id)
+            return self._briefs[brief_id]
 
     return _PlainReads()
 
 
-def clip_ai_part_reader() -> Any:
-    """`ClipAiPartActions` for reading only (`parts_view`): the server's rules, no lock."""
-    from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions  # noqa: PLC0415
-
-    return ClipAiPartActions(_ReadOnlyContent(production_content_service(), _plain_repository()))
-
-
-def _ai_part_rows(tenant_id: UUID, clip_id: UUID) -> tuple[Any, ...]:
+def _plain_parts() -> Any:
+    """The AI parts' store for one read: it asks for a Clip's parts once."""
     from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore  # noqa: PLC0415
 
-    return PostgresAiPartsStore().parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    class _Once(PostgresAiPartsStore):
+        def __init__(self) -> None:
+            self._rows: dict[UUID, Any] = {}
+
+        def parts_of(self, *, tenant_id: UUID, clip_id: UUID) -> Any:
+            if clip_id not in self._rows:
+                self._rows[clip_id] = super().parts_of(tenant_id=tenant_id, clip_id=clip_id)
+            return self._rows[clip_id]
+
+    return _Once()
 
 
-def _part_briefs(repo: Any, tenant_id: UUID, rows: Sequence[Any]) -> dict[UUID, Any]:
-    """The brief of each part still in the Clip, by its id."""
-    out: dict[UUID, Any] = {}
-    for row in rows:
-        if row.removed:
-            continue
-        child = repo.get_draft(tenant_id=tenant_id, draft_id=row.id)
-        if child is None:
-            continue
-        brief = repo.get_brief(tenant_id=tenant_id, brief_id=child.brief_id)
-        if brief is not None and brief.media.part is not None:
-            out[row.id] = brief
-    return out
+def clip_ai_part_reader(tenant_id: UUID, clip_id: UUID, repo: Any, parts: Any) -> Any:
+    """`ClipAiPartActions.parts_view` — the server's rules — over reads that do not lock."""
+    from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions  # noqa: PLC0415
+
+    content = _ReadOnlyContent(production_content_service(), repo)
+    return ClipAiPartActions(content, parts_store=parts).parts_view(
+        tenant_id=tenant_id, clip_id=clip_id
+    )
+
+
+def _part_briefs(tenant_id: UUID, clip_id: UUID, rows: Sequence[Any]) -> dict[UUID, Any]:
+    """The brief of each part still in the Clip, by its id (one query)."""
+    from qualify_api.creative.service import brief_from_row  # noqa: PLC0415
+
+    kept = {row.id for row in rows if not row.removed}
+    with tenant_session(tenant_id) as session:
+        found = session.execute(
+            select(orm.ContentDraft.id, orm.ContentBrief)
+            .join(orm.ContentBrief, orm.ContentBrief.id == orm.ContentDraft.brief_id)
+            .where(orm.ContentDraft.parent_draft_id == clip_id)
+        ).all()
+        briefs = {draft_id: brief_from_row(row) for draft_id, row in found if draft_id in kept}
+    return {key: brief for key, brief in briefs.items() if brief.media.part is not None}
 
 
 def _product_keys(media: Any) -> list[str]:
@@ -2737,24 +2765,18 @@ def clip_part_fields(tenant_id: UUID, clip_id: UUID, part_id: UUID) -> ClipPartF
 
     repo = _plain_repository()
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
-    child = repo.get_draft(tenant_id=tenant_id, draft_id=part_id)
-    if clip is None or child is None or child.parent_draft_id != clip_id:
+    if clip is None:
         return None
     brief = repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
-    child_brief = repo.get_brief(tenant_id=tenant_id, brief_id=child.brief_id)
-    if brief is None or child_brief is None or child_brief.media.part is None:
+    rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    briefs = _part_briefs(tenant_id, clip_id, rows)
+    child_brief = briefs.get(part_id)  # only a part of this Clip still in it
+    if brief is None or child_brief is None:
         return None
     media, part = child_brief.media, child_brief.media.part
     chosen = _product_keys(media)
     choices = list(dict.fromkeys([*chosen, *_product_keys(brief.media)]))
-    rows = _ai_part_rows(tenant_id, clip_id)
-    modes = _mode_options(
-        brief,
-        clip.active_version_id is not None,
-        rows,
-        _part_briefs(repo, tenant_id, rows),
-        part_id,
-    )
+    modes = _mode_options(brief, clip.active_version_id is not None, rows, briefs, part_id)
     return ClipPartFields(
         description=part.description,
         photos=tuple((key, _view(tenant_id, key, "image")) for key in choices),
@@ -2791,7 +2813,6 @@ def clip_part_action(
     from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
     from qualify_api.creative.video_pipeline.recipe import RecipeRefused  # noqa: PLC0415
 
-    from .clip_editor_vm import refusal_line  # noqa: PLC0415
     from .clip_parts_wait_vm import (  # noqa: PLC0415
         CHANGE_NOT_APPLIED_TEXT,
         REMOVE_FAILED_TEXT,
@@ -2835,8 +2856,8 @@ def clip_part_action(
         return exc.text
     except NotEnoughCreations:
         return NOT_ENOUGH_TEXT
-    except RecipeRefused as exc:
-        return REMOVE_RECIPE_TEXT if removing else refusal_line([p.code for p in exc.problems])
+    except RecipeRefused:
+        return REMOVE_RECIPE_TEXT if removing else generic
     except UnknownDraft:
         return UNKNOWN_PART_TEXT
     except Exception as exc:  # noqa: BLE001 — the boundary of the tap

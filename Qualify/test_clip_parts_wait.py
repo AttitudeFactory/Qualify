@@ -15,6 +15,7 @@ from uuid import UUID
 
 import pytest
 from qualify_api.creative import clip_ai_part_actions as server
+from qualify_api.creative import service as content_service
 from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.part_actions import PART_NEXT_BEING_MADE_TEXT, PART_SAME_PHOTOS_TEXT
@@ -43,7 +44,12 @@ from . import creative_state as creative_state_module
 from .clip_parts_wait_state import ClipPartsWaitState
 from .creative_provider import ClipPartFields, ClipPartsWait, ClipWaitPart
 from .creative_state import CreativeState
-from .part_progress_state import POLL_MAX_SECONDS, POLL_SECONDS, POLL_SLOW_SECONDS
+from .part_progress_state import (
+    GENERIC_ERROR_TEXT,
+    POLL_MAX_SECONDS,
+    POLL_SECONDS,
+    POLL_SLOW_SECONDS,
+)
 from .test_draft_detail_parts import PARENT, _creative, _drain
 
 _TENANT, _USER = UUID(int=101), UUID(int=103)
@@ -724,25 +730,23 @@ def test_every_refusal_of_the_server_keeps_its_words(monkeypatch: pytest.MonkeyP
 def test_remove_has_its_own_words_when_it_cannot(monkeypatch: pytest.MonkeyPatch) -> None:
     refused = RecipeRefused([SimpleNamespace(code="local_length_out_of_range")])  # type: ignore[list-item]
     assert _act(monkeypatch, _Actions(refused), "remove") == vm.REMOVE_RECIPE_TEXT
-    assert _act(monkeypatch, _Actions(refused), "retry") != vm.REMOVE_RECIPE_TEXT
+    # …and every other action the part's own generic line, not the one of texts and effects
+    for action in ("retry", "change", "make_new", "change_mode"):
+        assert _act(monkeypatch, _Actions(refused), action, mode="extend") == GENERIC_ERROR_TEXT
     assert _act(monkeypatch, _Actions(RuntimeError("boom")), "remove") == vm.REMOVE_FAILED_TEXT
 
 
 def test_with_the_switch_off_nothing_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH, raising=False)
     monkeypatch.setattr(
-        provider, "clip_ai_part_reader", lambda: pytest.fail("read with the switch off")
+        provider, "clip_ai_part_reader", lambda *_a: pytest.fail("read with the switch off")
     )
     assert provider.clip_parts_wait_read(_TENANT, _CLIP) is None
 
 
 def test_a_clip_without_ai_parts_reads_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
-    monkeypatch.setattr(
-        provider,
-        "clip_ai_part_reader",
-        lambda: SimpleNamespace(parts_view=lambda **_k: None),
-    )
+    monkeypatch.setattr(provider, "clip_ai_part_reader", lambda *_a: None)
     assert provider.clip_parts_wait_read(_TENANT, _CLIP) is None
 
 
@@ -757,13 +761,42 @@ def test_the_reading_repository_neither_locks_nor_writes(
         yield SimpleNamespace(get=lambda *a, **k: asked.append((a, k)))
 
     monkeypatch.setattr(provider, "tenant_session", session)
-    monkeypatch.setattr(provider, "production_content_service", lambda: SimpleNamespace())
-    reader = provider.clip_ai_part_reader()
-    repo = reader._content.repository
+    repo = provider._plain_repository()
     assert isinstance(repo, PostgresContentRepository)
-    assert repo.get_draft(tenant_id=_TENANT, draft_id=_CLIP) is None
+    for _ in range(2):  # asked once per read
+        assert repo.get_draft(tenant_id=_TENANT, draft_id=_CLIP) is None
     ((args, kwargs),) = asked
     assert args[1] == _CLIP and kwargs == {}
+
+
+def test_the_parts_briefs_are_one_query_without_the_removed_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries: list[str] = []
+    with_part = SimpleNamespace(media=SimpleNamespace(part=object()))
+    without = SimpleNamespace(media=SimpleNamespace(part=None))  # an avatar block
+    found = [(UUID(_A), with_part), (UUID(_B), with_part), (UUID(_C), without)]
+
+    @contextlib.contextmanager
+    def session(tenant_id: UUID) -> Any:
+        assert tenant_id == _TENANT
+
+        def execute(query: Any) -> Any:
+            queries.append(str(query))
+            return SimpleNamespace(all=lambda: found)
+
+        yield SimpleNamespace(execute=execute)
+
+    monkeypatch.setattr(provider, "tenant_session", session)
+    monkeypatch.setattr(content_service, "brief_from_row", lambda row: row)
+    rows = [
+        SimpleNamespace(id=UUID(_A), removed=False),
+        SimpleNamespace(id=UUID(_B), removed=True),
+        SimpleNamespace(id=UUID(_C), removed=False),
+    ]
+    assert provider._part_briefs(_TENANT, _CLIP, rows) == {UUID(_A): with_part}
+    (query,) = queries
+    assert "JOIN content_briefs" in query and "parent_draft_id" in query
 
 
 class _Clip:
@@ -810,6 +843,8 @@ class _Clip:
             )
 
         def draft(*, tenant_id: UUID, draft_id: UUID) -> Any:
+            if draft_id not in briefs:
+                return None
             return SimpleNamespace(
                 brief_id=draft_id,
                 brand_id=UUID(int=2),
@@ -833,16 +868,21 @@ class _Clip:
             _CLIP, "drafting", True, parts, datetime(2026, 12, 26, 20, 40), True
         )
         monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
-        monkeypatch.setattr(
-            provider,
-            "clip_ai_part_reader",
-            lambda: SimpleNamespace(parts_view=lambda **_k: seen),
-        )
+        monkeypatch.setattr(provider, "clip_ai_part_reader", lambda *_a: seen)
         monkeypatch.setattr(
             provider, "production_content_service", lambda: pytest.fail("a locked read")
         )
         monkeypatch.setattr(provider, "_plain_repository", lambda: repo)
-        monkeypatch.setattr(provider, "_ai_part_rows", lambda *_a: rows)
+        monkeypatch.setattr(
+            provider, "_plain_parts", lambda: SimpleNamespace(parts_of=lambda **_k: rows)
+        )
+        self.briefs_asked: list[UUID] = []
+
+        def part_briefs(_tenant: UUID, clip_id: UUID, _rows: Any) -> dict[UUID, Any]:
+            self.briefs_asked.append(clip_id)
+            return {key: brief for key, brief in briefs.items() if key != _CLIP}
+
+        monkeypatch.setattr(provider, "_part_briefs", part_briefs)
         monkeypatch.setattr(provider, "extend_available", lambda: True)
         monkeypatch.setattr(provider, "draft_queue", lambda *_a: SimpleNamespace(queued=True))
         monkeypatch.setattr(provider, "_business_time", lambda _t, when: when)
@@ -883,14 +923,10 @@ def test_the_read_says_which_part_continues_the_own_video(
 def test_with_its_parts_made_a_missing_avatar_is_read(
     monkeypatch: pytest.MonkeyPatch, blocks: tuple[str, ...] | None, pending: bool
 ) -> None:
-    _Clip(monkeypatch, avatars=("one",))
+    clip = _Clip(monkeypatch, avatars=("one",))
     ready = tuple(server.AiPartView(UUID(i), 1, "reference", "ready") for i in (_A, _B))
     seen = server.ClipAiPartsView(_CLIP, "drafting", True, ready)
-    monkeypatch.setattr(
-        provider,
-        "clip_ai_part_reader",
-        lambda: SimpleNamespace(parts_view=lambda **_k: seen),
-    )
+    monkeypatch.setattr(provider, "clip_ai_part_reader", lambda *_a: seen)
     wait = None
     if blocks is not None:
         wait = SimpleNamespace(blocks=[SimpleNamespace(state=s) for s in blocks])
@@ -901,6 +937,7 @@ def test_with_its_parts_made_a_missing_avatar_is_read(
     )
     read = provider.clip_parts_wait_read(_TENANT, _CLIP)
     assert read is not None and read.avatar_pending is pending
+    assert clip.briefs_asked == []  # nothing failed or follows: no briefs to ask for
 
 
 def test_a_failed_parts_panel_opens_with_its_words_photos_and_ways(
