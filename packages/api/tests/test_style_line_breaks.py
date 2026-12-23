@@ -391,6 +391,6 @@ def test_an_order_in_lines_is_not_asked_for_on_the_image(monkeypatch) -> None:
     [left] = [x for x in outcome.media[0].params["layer_left_out"] if "\n" in x["text"]]
     assert left["order"] and left["text"] == "Haz algo alegre\nno pongas precios"
     assert left_out_notices(outcome.media)[-1] == (
-        "No pusimos en la imagen esta frase tuya: «Haz algo alegre / no pongas precios». La leímos "
+        "Tampoco pusimos en la imagen esto: «Haz algo alegre / no pongas precios». Lo leímos "
         "como un pedido para nosotros. Revisa que la publicación lo cumpla."
     )

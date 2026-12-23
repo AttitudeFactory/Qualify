@@ -1,6 +1,7 @@
 """What today's piece carries when it was to have the brand's style and does not (m-25042550): why,
-and every warning, of the owner's or of the product, that its image does not say. The one place that
-decides it, after the image is drawn and whatever left the style: no exit answers for it.
+every warning, of the owner's or of the product, and every other sentence that they typed for the
+customer that its image does not say. The one place that decides it, after the image is drawn and
+whatever left the style: no exit answers for it.
 """
 
 from __future__ import annotations

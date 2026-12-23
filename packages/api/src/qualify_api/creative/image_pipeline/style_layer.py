@@ -107,8 +107,10 @@ from qualify_creative.brand_system.slots import (
 )
 from qualify_creative.layer_spec.schema import free_text_problems
 from qualify_creative.layer_spec.text_rules import (
+    DAYS,
     ContextSupport,
     claims_in,
+    normalise,
     price_problem,
     tokens,
 )
@@ -155,6 +157,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     CHECK_PROMPT_VERSION,
     PRICE,
     UNITS_FIELD,
+    TextVerdict,
     claims_something,
     clean_name,
     judge,
@@ -197,9 +200,11 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
 from qualify_api.creative.image_pipeline.style_units import (
     IN_LINES,
     WARNED,
+    Group,
     Reading,
     is_told,
     read_units,
+    says_whole,
 )
 
 logger = logging.getLogger(__name__)
@@ -988,6 +993,43 @@ def _joined(slot: Slot, value: Any) -> str:
     return separator.join(text for text, _ in _pieces(slot, value))
 
 
+_MONTH = (
+    "(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre)"
+)
+#: a day or a date, as it is written after `normalise`
+_DATED = re.compile(
+    rf"\b(?:(?:{'|'.join(DAYS)})s?|hoy|manana|fin(?:es)? de semana|findes?|(?:festiv|feriad)os?"
+    rf"|\d{{1,2}}(?: (?:y|al?) \d{{1,2}})? de {_MONTH}(?: del? \d{{4}})?"
+    rf"|\d{{1,2}}/\d{{1,2}}(?:/\d{{2,4}})?|{_MONTH})\b"
+)
+_BESIDE_A_DATE = frozenset(
+    "hasta desde el la los las este esta estos de del a al y en todos cada proximo dia dias".split()
+)
+#: an hour, or a part of the day
+_TIMED = re.compile(
+    r"\ba las? (?:\d|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)"
+    r"|\b(?:horas?|temprano|tardes?|noches?|madrugadas?|mediodia|medianoche)\b"
+)
+#: what says that the business is open, besides `opens`
+_IS_OPEN = frozenset(
+    "estamos servicio servicios turno turnos horario horarios abren cierran cerrado cerrados "
+    "cerrada cerradas".split()
+)
+
+
+def _is_a_date(claim: str, text: str) -> bool:
+    """Whether a claim of a text is only of the days and dates that the text gives: «14» of «el 14
+    de febrero», and not when it gives another one."""
+    text = normalise(text)
+    dates = {word for found in _DATED.finditer(text) for word in tokens(found[0])}
+    rest = tokens(_DATED.sub(" ", text))
+    words = [word for word in tokens(claim) if word[0].isalnum()]
+    return bool(dates and words) and all(
+        word in _BESIDE_A_DATE or (word in dates and word not in rest) for word in words
+    )
+
+
+_LEAVES_OUT = "it gives a day of the owner's: it goes only with all they wrote for the customer"
 #: What `free_text_problems` calls an amount of money.
 _PRICES = frozenset({"currency", "price figure"})
 
@@ -1125,6 +1167,35 @@ class _Rules:
             if part.casefold().rstrip(".") != (self.reading.described() or "").casefold()[:-1]:
                 return [f"«{DOT}» only goes in a sentence of the owner's, whole, as it is there"]
         return []
+
+    def _dated_by_them(self, text: str) -> bool:
+        """Whether a text is, whole and in their words, sentences that the owner typed for this
+        piece, and gives no hour nor says when the business is open: that is only what they saved.
+        The days and dates in it are facts of theirs."""
+        if self.reading is None or opens(said := tokens(text)) or _IS_OPEN.intersection(said):
+            return False
+        timed = claims_in(text, product_names=self.names).types & {"hours", "closure", "times"}
+        if timed or "hour" in free_text_problems(text) or _TIMED.search(normalise(text)):
+            return False
+        which = [self.reading.groups[i] for i in self.reading.copied_in(text)]
+        return bool(which) and all(g.typed and g.sure for g in which)
+
+    def gives_their_day(self, text: str) -> bool:
+        """Whether a text has whole a sentence that the owner typed for this piece with a day or a
+        date in it: whatever proves it, that is all it goes by (`_dated_alone`)."""
+        mine = (g for g in (self.reading or Reading()).groups if g.typed)
+        dated = (part for g in mine for part in g.parts if _DATED.search(normalise(part)))
+        return any(says_whole(part, [text]) for part in dated)
+
+    def proven(self, text: str, verdict: TextVerdict) -> bool:
+        """Whether a text says only what the data does. In a sentence of theirs, whole, the day and
+        the date are as they typed them; anything else needs its proof."""
+        lacks = [claim.text for claim in verdict.claims if claim.datum is None]
+        return verdict.accepted or (
+            len(verdict.why) == len(lacks)
+            and all(_is_a_date(claim, text) for claim in lacks)
+            and self._dated_by_them(text)
+        )
 
     def with_the_dot(self, slot: Slot, value: Any) -> Any:
         """A title that is a sentence of the owner's in several lines, as they wrote it, with its
@@ -1355,6 +1426,24 @@ def _find_problems(answer: _Answer, rules: _Rules) -> None:
     answer.problems, answer.unnamed = problems, bool(unnamed)
 
 
+def _only_the_thing(answer: _Answer, rules: _Rules, phrases: dict[str, Any]) -> None:
+    """A title that can be drawn and names the thing of the photo and where the photo has it,
+    without the second («Un gato dormido» of «Un gato dormido encima de un libro»). Only words go
+    out: what was read of the title is of what is left, and nothing is asked again."""
+    for slot in answer.offer.slots.of(SlotKind.HEADLINE):
+        if slot.path in answer.problems or not answer.texts[slot.path]:
+            continue
+        said = _joined(slot, answer.texts[slot.path])
+        name = _capital(rules.reading.in_its_place(said)) if rules.reading else ""
+        kinds = [str(p.get("tipo") or "") for p in phrases.get(said) or () if isinstance(p, dict)]
+        read = {name: [{"frase": name, "tipo": next(iter(kinds), "")}], **phrases}
+        for title in _two_lines(name, slot.maximum) if name else ():
+            alone = {slot.path: title}
+            if not (rules.slot(slot, title) or _refused(answer.offer, alone, rules, read)):
+                answer.texts, phrases[name] = {**answer.texts, **alone}, read[name]
+                break
+
+
 def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
@@ -1408,10 +1497,15 @@ def _gives(title: str, others: Iterable[str], told: Iterable[str]) -> bool:
 
 
 def _refused(
-    offer: Offer, written: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
+    offer: Offer,
+    written: Mapping[str, Any],
+    rules: _Rules,
+    phrases: Mapping[str, Any],
+    beside: Collection[str] = (),
 ) -> dict[str, list[str]]:
     """Why each text already read cannot stay in the piece that has all of `written`: a title may
-    name what another text says whole, so one that goes out is a reason to look again."""
+    name what another text says whole, so one that goes out is a reason to look again. `beside`:
+    the other texts of the piece, that nobody has to read."""
     left = {s: written[s.path] for s in offer.slots.written if written.get(s.path)}
     out: dict[str, list[str]] = {}
     reading = rules.reading or Reading()
@@ -1422,16 +1516,19 @@ def _refused(
         said = {slot.path: text for slot, text in texts.items()}
         claiming = rules.claiming(said.values(), phrases)
         near = reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
+        dated = _dated_alone(offer, {s.path: value for s, value in left.items()}, rules, beside)
         for slot, text in texts.items():
             why = near.get(slot.path)
             if why:
                 found[slot] = [why]
             elif why == "" and (reading.is_copy(text) or not promises_something(text, rules.names)):
-                continue  # the owner's own words, or the name of what they are about
+                pass  # the owner's own words, or the name of what they are about
             elif (listed := phrases.get(text)) is not None:
                 verdict = judge(text, listed, rules.evidence, in_a_piece=True)
-                if not verdict.accepted:
+                if not rules.proven(text, verdict):
                     found[slot] = list(verdict.why)
+            if slot.path in dated and slot not in found:
+                found[slot] = [_LEAVES_OUT]
         if rules.is_idea and offer.recipe not in _ESSENTIAL:
             for slot, text in texts.items():
                 if slot.kind is not SlotKind.HEADLINE or slot in found or not announces(text):
@@ -1449,6 +1546,26 @@ def _refused(
             return out
         out |= {slot.path: why for slot, why in found.items()}
         left = {slot: value for slot, value in left.items() if slot not in found}
+
+
+def _dated_alone(
+    offer: Offer, drawn: Mapping[str, Any], rules: _Rules, beside: Collection[str] = ()
+) -> set[str]:
+    """The slots of a piece with a sentence of the owner's that gives a day or a date, when
+    something else that they typed for the customer is not in the image: it may be what limits it
+    («Los lunes hay sopa. Solo para socios.»), and no list of ours says which one does. `_refused`
+    asks it, and it is asked again of the last texts, when one was changed or had no room."""
+    slots = {s.path: s for s in offer.slots.written}
+    dated = {
+        path
+        for path, value in drawn.items()
+        if value
+        for ribbon in [slots[path].kind is SlotKind.RIBBON]
+        if any(map(rules.gives_their_day, value if ribbon else [_joined(slots[path], value)]))
+    }
+    said = [_joined(slots[path], value) for path, value in drawn.items() if value]
+    kept_back = dated and rules.reading and rules.reading.keeps_back([*said, *beside])
+    return dated if kept_back else set()
 
 
 def _said_once(
@@ -1666,7 +1783,10 @@ def without_a_warning(
         return dict(written)
     offer = next(iter(fitting(document, [offer])[0]), offer)  # its titles that can be drawn
     rules = _rules_with(request, system, labels)
-    return _beside_no_warning(request, offer, written, rules, phrases, writing=False)
+    left = _beside_no_warning(request, offer, written, rules, phrases, writing=False)
+    # a title is not taken out here: without one the piece does not stand (`still_stands`)
+    out = _dated_alone(offer, left or {}, rules) - set(offer.headlines)
+    return left and {path: value for path, value in left.items() if path not in out}
 
 
 def _untold(offer: Offer, rules: _Rules) -> str | None:
@@ -1726,6 +1846,10 @@ def _accept(
     if drawn is None:
         answer.untitled = True
         return False
+    dated = _dated_alone(answer.offer, drawn, rules)
+    if dated & set(headlines):
+        return False
+    drawn = {p: value for p, value in drawn.items() if p not in dated}
     changed = {p for p in read.keys() | drawn.keys() if read.get(p) != drawn.get(p)}
     drawn = _begun(answer.offer, drawn, rules, result.phrases)
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
@@ -1858,7 +1982,8 @@ def _stands(
 ) -> bool:
     slots = {s.path: s for s in offer.slots.written}
     read = {p: v for p, v in written.items() if not (v and _in_the_list(slots[p], v, rules))}
-    if _refused(offer, read, rules, phrases) or _untold(offer, rules):
+    beside = [_joined(slots[p], v) for p, v in written.items() if v and p not in read]
+    if _refused(offer, read, rules, phrases, beside) or _untold(offer, rules):
         return False
     return not _leaves_out_a_warning(offer, written, rules)
 
@@ -1918,21 +2043,32 @@ def left_out(
     removed = {"removed": True} if reading.described_beside_no_warning(strings_in(content)) else {}
     # sentences that others go with need the room of all of them
     return [
-        {"text": part, "fits": len(" ".join(quoted)) <= room}
+        {**_told_of(g, part), "fits": len(" ".join(quoted)) <= room}
         | ({"order": True} if g.order and is_in_doubt(part) else {})
+        | ({"for_us": True} if g.is_an_instruction(part) else {})
         | ({"warning": True, **removed} if g.unplaced else {})
-        | ({"mixed": next((f for f in g.facts if f in part), "")} if g.mixed else {})
+        | ({"perhaps": True} if g.unplaced and part in g.perhaps else {})
         for i, quoted in reading.unsaid(strings_in(content)).items()
         for g in [reading.groups[i]]
         for part in quoted
     ]
 
 
+def _told_of(group: Group, part: str) -> dict[str, str]:
+    """What the owner reads of a sentence: all of it, and what is not the scene in one with
+    something else ("": nobody knows); only its warning when the rest is private."""
+    if part in group.quotes:
+        return {"text": group.quotes[part]}
+    mixed = {"mixed": next((f for f in group.facts if f in part), "")} if group.mixed else {}
+    return {"text": part, **mixed}
+
+
 def warnings_unsaid(
     words: OwnerWords, labels: Sequence[Mapping[str, Any]], printed: Sequence[str]
 ) -> list[dict[str, Any]]:
     """The warnings, typed or of the product, that an image drawn without the style does not have
-    whole in one of its texts. `labels`: those of every answer of the piece: one that says that it
+    whole in one of its texts, and then what else the owner typed for the customer, as some label
+    says (`Group.ours`). `labels`: those of every answer of the piece: one that says that it
     warns is enough. Until both models read it, any other sentence may be one too (`unread`): one of
     a product that may not be that of the piece is not quoted, only that there is something."""
     read = [one for one in labels if any(one.get("writer") or ()) or one.get("reader")]
@@ -1941,12 +2077,13 @@ def warnings_unsaid(
     found: dict[str, dict[str, Any]] = {}
     of_another = False
 
-    def add(text: str, typed: bool, unread: bool, mixed: Mapping[str, str]) -> None:
+    def add(part: str, typed: bool, unread: bool, more: Mapping[str, Any]) -> None:
         kind = {"unread": True} if unread else {}
         kind |= {"warning": True} if typed else {"product": True}
-        one = {"text": text, "fits": False, "todays": True, **kind, **mixed}
-        if not is_told(one, printed) and (text not in found or "unread" in found[text]):
-            found[text] = one
+        one = {"text": part, "fits": False, "todays": True, **kind, **more}
+        before = found.get(part, {"unread": True})
+        if not is_told(one, printed) and ("unread" in before or "perhaps" in before):
+            found[part] = one
 
     for g in (g for reading in readings for g in reading.groups):
         warns = bool(read) and g.warns
@@ -1956,8 +2093,23 @@ def warnings_unsaid(
             of_another = True
             continue
         for part in g.parts:
-            fact = {"mixed": next((f for f in g.facts if f in part), "")} if g.mixed else {}
-            add(part, g.typed, not warns, fact)
+            if warns and part in g.ours:
+                continue
+            doubt = {"perhaps": True} if warns and g.typed and part in g.perhaps else {}
+            add(part, g.typed, not warns, _told_of(g, part) | doubt)
+    # a sentence that is not for a customer, as every label says, is left out without a word
+    for g in (g for reading in readings if not reading.unread for g in reading.groups):
+        for part in g.parts if g.typed and not g.warns else ():
+            if part in g.ours:
+                continue
+            one = {**_told_of(g, part), "fits": False, "todays": True}
+            if part not in found and not is_told(one, printed):
+                found[part] = one
+    for reading in (reading for reading in readings if not reading.unread):
+        for g, part in reading.denied(printed):
+            kind = {"for_us": True} if g.is_an_instruction(part) else {}
+            kind |= {"order": True} if g.order and is_in_doubt(part) else {}
+            found.setdefault(part, {**_told_of(g, part), "fits": False, "todays": True, **kind})
     # no model is shown a text with an order to it in it
     for typed, texts in (
         (True, (*words.owner_words, *words.unsure_words)),
@@ -2291,6 +2443,7 @@ def _write(
         for path, why in _refused(answer.offer, kept, rules, result.phrases).items():
             if answer.ribbons.pop(path, None) is None:
                 answer.problems[path] = why
+        _only_the_thing(answer, rules, result.phrases)
         return answer
 
     answers: list[_Answer] = []  # the last one first; only texts already checked

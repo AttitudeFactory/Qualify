@@ -306,12 +306,14 @@ def test_the_owner_reads_what_the_image_does_not_say(entries: Any, text: str) ->
 
 
 def test_a_long_sentence_is_cut_between_words() -> None:
-    text = "Una mesa con copas y frutas cortadas, y los martes la segunda ronda va por nosotros."
+    text = "Una mesa con copas, y los martes la segunda ronda va por nosotros."
+    assert f"«{text[:-1]}»" in _note(_detail(_left((text, True))))  # whole while it fits
+    text = f"Una mesa con copas y frutas cortadas, {'velas, ' * 11}y los martes la segunda ronda."
     note = _note(_detail(_left((text, True))))
     quote = note.split("«")[1].split("»")[0]
-    assert quote == "Una mesa con copas y frutas cortadas, y los martes la…"
-    assert len(quote) <= notices.QUOTE_MAX
-    assert "«" + "a" * 59 + "…»" in _note(_detail(_left(("a" * 80, True))))
+    assert quote.endswith(" y los martes la segunda…") and text.startswith(quote[:-1])
+    assert len(quote) <= notices.QUOTE_MAX == 140
+    assert "«" + "a" * 139 + "…»" in _note(_detail(_left(("a" * 180, True))))
 
 
 def test_a_piece_without_the_style_says_only_that() -> None:
@@ -402,8 +404,9 @@ def test_the_warning_goes_first_and_in_its_own_notice() -> None:
 
     typed = (("Los martes hay 2x1.", True),)
     media = _warning(WARNING, typed=typed)
-    theirs = _note(_detail(_left(*typed)))
-    assert _detail(media).notes == (TOLD, theirs) and "esto que escribiste" in theirs
+    alone = _note(_detail(_left(*typed)))
+    theirs = alone.replace("No pusimos", "Tampoco pusimos").replace(" que escribiste", "")
+    assert _detail(media).notes == (TOLD, theirs) and "imagen esto: «Los martes" in theirs
     draft = SimpleNamespace(failure_detail=None, status="generated")
     images = [SimpleNamespace(params=media)]
     assert _style_notes(draft, images) == (TOLD, theirs)  # type: ignore[arg-type]
@@ -427,6 +430,101 @@ def test_a_sentence_in_lines_says_how_to_solve_it(fits: bool, where: str) -> Non
     assert _before(note) == f"{said}Si es para tus clientes, toca «Revisar y aprobar» y {step}"
 
 
+IN_DOUBT = {"text": "", "fits": False, "product": True, "todays": True, "which": True}
+WHICH = (
+    "Tienes varios productos con un nombre parecido. Revisa si la descripción del que va en esta "
+    "publicación tiene una advertencia. "
+)
+
+
+def _boxes(*entries: dict[str, Any]) -> tuple[str, ...]:
+    return notices.left_out_notices([SimpleNamespace(params={"layer_left_out": list(entries)})])
+
+
+@pytest.mark.parametrize("removed", [True, False])
+@pytest.mark.parametrize("many", [1, 2])
+def test_a_warning_and_the_product_in_doubt_have_each_its_box(removed: bool, many: int) -> None:
+    """«Agrégala» is of the warning that is quoted; of the other nobody knows whether it is."""
+    more = {"warning": True, "todays": True, "fits": False, "removed": removed}
+    typed = [{"text": text, **more} for text in ("Contiene maní.", "Contiene soya.")[:many]]
+    quoted, doubt = _boxes(IN_DOUBT | {"removed": removed}, *typed)
+    assert (quoted,) == _boxes(*typed) and "«Contiene maní»" in quoted
+    assert quoted.endswith("Agrégala al texto de la publicación con «Editar texto».")
+    assert ("Por eso quitamos otras frases." in quoted) is removed
+    assert doubt == f"{WHICH}Si la tiene, agrégala al texto de la publicación con «Editar texto»."
+    assert _before(quoted).endswith(
+        "Toca «Revisar y aprobar» y agrégala al texto de la publicación con «Editar texto»."
+    )
+    assert _before(doubt) == (
+        f"{WHICH}Si la tiene, toca «Revisar y aprobar» y agrégala al texto de la publicación con "
+        "«Editar texto»."
+    )
+
+
+FIRST = {"text": "Contiene maní.", "warning": True, "todays": True, "fits": False}
+MONDAY = {"text": "Los lunes hay 2x1.", "fits": True}
+TUESDAY = {"text": "Los martes hay pan.", "fits": True}
+LINES = {"text": "Hoy no\nabrimos", "fits": True}
+MORE_LINES = {"text": "Pan sin\ngluten", "fits": True}
+ORDER = {"text": "Hazlo alegre\nno pongas flores", "fits": True, "order": True}
+DOUBTFUL = {"text": "Avisar del maní.", "warning": True, "perhaps": True, "fits": False}
+DOUBTFUL_TOO = {**DOUBTFUL, "text": "Avisar de la soya."}
+
+
+@pytest.mark.parametrize(
+    ("entries", "said", "step"),
+    [
+        ([MONDAY], "esto: «Los lunes hay 2x1». ", "agrégalo con «Cambiar"),
+        (
+            [MONDAY, TUESDAY],
+            "2 frases más. La primera: «Los lunes hay 2x1». Cuando la agregues, verás la "
+            "siguiente. ",
+            "agrégala con «Cambiar",
+        ),
+        ([{**MONDAY, "fits": False}], "esto: «Los lunes hay 2x1». ", "agrégalo al texto"),
+        (
+            [LINES],
+            "esto: «Hoy no / abrimos». Está en varios renglones y al unirlo podría decir otra "
+            "cosa. ",
+            "escríbelo en uno solo",
+        ),
+        ([{**LINES, "fits": False}], "esto: «Hoy no / abrimos». ", "escríbelo en uno solo"),
+        (
+            [LINES, MORE_LINES],
+            f"2 frases más. La primera: «Hoy no / abrimos». {UNJOINED} Cuando la agregues, ",
+            "escríbela en uno solo",
+        ),
+        ([DOUBTFUL], "esto: «Avisar del maní». ", "agrégala al texto"),
+        (
+            [DOUBTFUL, DOUBTFUL_TOO],
+            "2 frases más: «Avisar del maní», «Avisar de la soya». ",
+            "agrégala al texto",
+        ),
+    ],
+)
+def test_the_last_box_goes_on_from_the_one_before(entries: Any, said: str, step: str) -> None:
+    [alone] = _boxes(*entries)
+    assert "Tampoco" not in alone
+    _, last = _boxes(FIRST, *entries)
+    assert last.startswith(f"Tampoco pusimos en la imagen {said}") and step in last
+    assert " que escribiste" not in last
+    crear = _before(last)
+    assert f"toca «Revisar y aprobar» y {step}" in crear and crear.startswith(last.split(" Si ")[0])
+
+
+def test_only_the_last_box_goes_on_from_another() -> None:
+    first, second, last = _boxes(FIRST, MONDAY, LINES)
+    assert first.startswith("No pusimos") and second == _boxes(MONDAY)[0]
+    assert last.startswith("Tampoco pusimos en la imagen esto: «Hoy no / abrimos».")
+    assert _boxes(MONDAY, ORDER)[1] == (
+        "Tampoco pusimos en la imagen esto: «Hazlo alegre / no pongas flores». Lo leímos como un "
+        "pedido para nosotros. Revisa que la publicación lo cumpla."
+    )
+    # that nobody knows which product it is says nothing of the image
+    assert _boxes(IN_DOUBT, MONDAY)[1] == _boxes(MONDAY)[0]
+    assert _boxes(FIRST, IN_DOUBT, MONDAY)[2].startswith("Tampoco")
+
+
 @pytest.mark.parametrize("removed", [True, False])
 def test_that_of_the_product_is_edited_in_galeria(removed: bool) -> None:
     note = _note(_detail(_warning("No contiene gluten\nLeche entera", removed=removed)))
@@ -442,7 +540,7 @@ def test_a_long_one_in_lines_is_quoted_whole() -> None:
     text = "No contiene gluten\nLeche entera, huevo, maní y otros " + "ingredientes, " * 9
     for media in (_left((text, True)), _warning(text)):
         quote = _note(_detail(media)).split("«")[1].split("»")[0]
-        assert quote == text.strip().replace("\n", " / ") and len(quote) > notices.QUOTE_WHOLE_MAX
+        assert quote == text.strip().replace("\n", " / ") and len(quote) > notices.QUOTE_MAX
 
 
 def test_each_kind_of_notice_has_its_box_and_the_product_s_goes_first() -> None:
