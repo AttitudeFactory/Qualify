@@ -25,6 +25,7 @@ from .brand_style_choice_vm import CatalogPhoto, OptionRow
 from .brand_style_photo_state import StylePhotoSteps
 from .brand_style_state import _session
 from .brand_style_vm import UNCONFIRMED
+from .tenant import tenant_uuid
 from .ui.route_history import visit_document
 from .ui.steps import settle_step
 
@@ -44,7 +45,8 @@ FOCUS_SCRIPT = (
     " const drawer = document.querySelector('.q-drawer[data-state=\"open\"]');"
     f" const t = drawer ? drawer.querySelector('#{CHOOSE_ID}')"
     f" : to === '{PAGE_TITLE}' ? document.querySelector('main.q-panel h1')"
-    " : to && document.getElementById(to);"
+    # an option of a list that is folded is not there: the page's title instead
+    " : to && (document.getElementById(to) || document.querySelector('main.q-panel h1'));"
     " if (!t) return; if (t.tagName === 'H1') t.tabIndex = -1; t.focus(); }, 50)"
 )
 
@@ -63,6 +65,8 @@ PICTURE_WAITS_S = (0, 2, 5)
 #: how often a round is read again while the owner is on another page
 WATCH_EVERY_S = 10
 PICTURE_WINDOW_S = 10 * 60
+#: how long `watch_round` holds «Tus opciones están listas.» for an owner who stays in «Crear»
+HOLD_S = 60 * 60
 
 
 class StyleChoiceState(StylePhotoSteps, rx.State):
@@ -72,7 +76,11 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     load_error: str = ""
     options: list[OptionRow] = []
     liked: list[OptionRow] = []
+    #: the other earlier ones, in their own list (`vm.EARLIER_TITLE`)
+    earlier: list[OptionRow] = []
     active_id: str = ""
+    #: the style in use is a loaded one (`vm.Screen.own`)
+    own: bool = False
     count_note: str = ""
     extra: str = ""
     photo_note: str = ""
@@ -110,6 +118,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     #: one per reading: only the newest one is shown
     _reading: int = 0
     _since: float = 0.0
+    #: the options that arrived were on screen in their own page, or announced elsewhere
+    _told: bool = False
     #: one per `watch_round`: only the newest one goes on
     _watch: int = 0
     #: one per visit: what is saved after leaving does not change the next one
@@ -127,6 +137,12 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     # --- what the page reads ----------------------------------------------------------------
 
     def _rows(self) -> list[OptionRow]:
+        return [*self.options, *self.liked, *self.earlier]
+
+    def _list_of(self, version_id: str) -> list[OptionRow]:
+        """What «Anterior» and «Siguiente» go through from this option."""
+        if any(r.id == version_id for r in self.earlier):
+            return self.earlier
         return [*self.options, *self.liked]
 
     @rx.var
@@ -139,12 +155,12 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
 
     @rx.var
     def is_first(self) -> bool:
-        rows = self._rows()
+        rows = self._list_of(self.open_id)
         return not rows or rows[0].id == self.open_id
 
     @rx.var
     def is_last(self) -> bool:
-        rows = self._rows()
+        rows = self._list_of(self.open_id)
         return not rows or rows[-1].id == self.open_id
 
     @rx.var
@@ -152,12 +168,37 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         return self.preparing and self.wait != vm.WAIT_STOPPED
 
     @rx.var
+    def inviting(self) -> bool:
+        """A brand with a loaded style that never asked for options: nothing is asked of it."""
+        return self.own and not self.wants and self.kind in vm.NOTHING_ASKED
+
+    @rx.var
     def only_one(self) -> bool:
-        return len(self._rows()) == 1
+        return len(self.options) + len(self.liked) == 1
 
     @rx.var
     def has_liked(self) -> bool:
         return bool(self.liked)
+
+    @rx.var
+    def has_earlier(self) -> bool:
+        return bool(self.earlier)
+
+    @rx.var
+    def has_more(self) -> bool:
+        """Other lists follow the newest options."""
+        return bool(self.liked or self.earlier)
+
+    @rx.var
+    def in_use_elsewhere(self) -> bool:
+        """The style in use is not among the options on view: a loaded one, or one of the
+        earlier ones, listed in its fold or not at all."""
+        shown = {r.id for r in [*self.options, *self.liked]}
+        return self.active_id != "" and self.active_id not in shown
+
+    @rx.var
+    def earlier_title(self) -> str:
+        return f"{vm.EARLIER_TITLE} ({len(self.earlier)})"
 
     @rx.var
     def nothing_marked(self) -> bool:
@@ -229,8 +270,8 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self.kind = self.load_error = self.active_id = self.count_note = self.extra = ""
         self.photo_note = self.footer = self.left_note = self.wait = self.announced = ""
         self.notice = self.seen = self._tenant = ""
-        self.options, self.liked, self.chosen = [], [], OptionRow()
-        self.logo_changed = False
+        self.options, self.liked, self.earlier, self.chosen = [], [], [], OptionRow()
+        self.logo_changed = self.own = self._told = False
         self.loading = self.preparing = self.busy = self.done = False
         self._since, self._wanted, self._links, self._failures = 0.0, {}, {}, {}
         self._close_all()
@@ -256,8 +297,9 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 for r in rows
             ]
 
-        self.kind, self.active_id = screen.kind, screen.active_id
+        self.kind, self.active_id, self.own = screen.kind, screen.active_id, screen.own
         self.options, self.liked = drawn(screen.options), drawn(screen.liked)
+        self.earlier = drawn(screen.earlier)
         self.count_note, self.extra = screen.count_note, screen.extra
         self.photo_note, self.seen = screen.photo_note, screen.seen
         self.logo_changed = screen.logo_changed
@@ -265,31 +307,39 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
         self._since, self.preparing = screen.preparing_since, screen.preparing_since > 0
         self.wait = vm.waiting(self._since, time.time()) if self.preparing else ""
         if arrived:
-            self.announced = vm.READY_ANNOUNCED
+            self.announced, self._told = vm.READY_ANNOUNCED, False
         elif self.preparing:
             self.announced = ""
+        self._told = self._told or self._on_page()
         self.load_error = ""
         self._had_no_logo = self._had_no_logo or screen.kind == vm.NO_LOGO
         if screen.kind not in (vm.OPTIONS, vm.NO_LOGO, *vm.ASKS_PHOTO):
             self.asking = self.naming = self.checking = False
+        if screen.kind not in vm.NOTHING_ASKED:
+            self.wants = False
         if screen.kind != vm.OPTIONS:
             self._show_needs(screen.needs)
         if self.open_id and not self.opened.id:
             self.notice = self.option_error or self.notice
             self._close_all()
 
-    async def _reload(self, tenant_id: UUID, *, card: bool = False) -> bool | None:
-        """Read everything again and show it. False (what was shown stays) when it cannot be
-        read; None (nothing written) when the session is no longer that business's, or a newer
-        reading started."""
+    async def _reload(
+        self, tenant_id: UUID, *, card: bool = False, arriving: bool = False
+    ) -> bool | None:
+        """Read everything again and show it; unless the owner is `arriving`, each earlier
+        option stays in the list it is in, marked or not. False (what was shown stays) when it
+        cannot be read; None (nothing written) when the session is no longer that business's, or
+        a newer reading started."""
         async with self:
             self._reading += 1
             mine = self._reading
             # the photo being asked about stays the one asked about
             first = self.photo.media_id if self.checking else ""
+            seen = [(r.id, True) for r in self.liked] + [(r.id, False) for r in self.earlier]
+            places = {} if card or arriving else dict(seen)
         try:
             screen = await asyncio.to_thread(
-                provider.load_screen, tenant_id, card=card, first=first
+                provider.load_screen, tenant_id, card=card, first=first, places=places
             )
         except Exception as exc:  # noqa: BLE001 — the page says so and offers to retry
             logger.warning("style options not read: %s", type(exc).__name__)
@@ -320,7 +370,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             self.loading = self.loading or unread or (asks and not self.needs_known)
             self.load_error = self.notice = ""
             self._links, self._failures = {}, {}
-        read = await self._reload(tenant_id, card=card)
+        read = await self._reload(tenant_id, card=card, arriving=not unread)
         async with self:
             if read is not None:
                 self.loading = False
@@ -334,12 +384,22 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     async def load(self) -> AsyncIterator[rx.event.EventSpec | None]:
         """The page: on arrival, and «Reintentar»."""
         async with self:
-            signed_in = bool((await self.get_state(AuthState)).session_tenant_id)
+            auth = await self.get_state(AuthState)
+            tenant_id = tenant_uuid(auth.session_tenant_id)
+            signed_in = tenant_id is not None
+            brand_done = auth.brand_kit_complete
             self.return_to = vm.return_path(self._query())
             self._close_gallery()  # left open by a page that was closed
         if not await self._load() and signed_in:
             yield rx.redirect(vm.BRAND_ROUTE, replace=True)
             return
+        async with self:
+            # m-25042560, m-25389777: only really reaching the styles answers Inicio's message;
+            # an unfinished brand is sent away, and without a logo the page only asks for it
+            reached = signed_in and brand_done and self.kind not in ("", vm.NO_LOGO)
+            reached = reached and not self.load_error  # only an error on screen: still due
+        if reached:
+            await asyncio.to_thread(provider.close_invite, tenant_id)
         async with self:
             step = self._resume() if self.kind and not self.loading else None
             preparing = self.preparing
@@ -356,32 +416,43 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             self.return_to = ""
         await self._load(card=True)
         async with self:
-            preparing = self.preparing
-        if preparing:
+            follow = self.preparing or self._held()
+        if follow:
             yield StyleChoiceState.watch_round
 
-    def _on_page(self) -> bool:
+    def _path(self) -> str:
         try:
-            return self.router.url.path.rstrip("/") == vm.ROUTE
+            return self.router.url.path.rstrip("/")
         except Exception:  # noqa: BLE001 — no router outside a page (tests)
-            return False
+            return ""
+
+    def _on_page(self) -> bool:
+        return self._path() == vm.ROUTE
+
+    def _held(self) -> bool:
+        """The options of a brand with a loaded style arrived; its owner neither saw them nor
+        was told."""
+        return self.own and self.announced == vm.READY_ANNOUNCED and not self._told
 
     @rx.event(background=True)
     async def watch_round(self) -> AsyncIterator[rx.event.EventSpec | None]:
         """While a round is being prepared and the owner is on another page: the notice there
-        follows it, and «Tus opciones de estilo están listas.» comes up wherever they are. On
-        its own page, `tick` reads it."""
+        follows it, and «Tus opciones de estilo están listas.» comes up wherever they are; to a
+        brand with a loaded style never in «Crear», but on the next page. On its own page, `tick`
+        reads it."""
         async with self:
             tenant_id, _login = await _session(self)
-            if tenant_id is None or not self.preparing:
+            if tenant_id is None or not (self.preparing or self._held()):
                 return
             self._watch += 1
-            mine = self._watch
+            mine, began = self._watch, time.time()
 
         def over() -> bool:
-            late = time.time() - self._since >= vm.STOP_AFTER_S
-            other = self._watch != mine or self._tenant != str(tenant_id)
-            return other or late or not self.preparing
+            if self._watch != mine or self._tenant != str(tenant_id):
+                return True
+            if self._held():
+                return self._on_page() or time.time() - began >= HOLD_S
+            return time.time() - self._since >= vm.STOP_AFTER_S or not self.preparing
 
         while True:
             await asyncio.sleep(WATCH_EVERY_S)
@@ -389,17 +460,20 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 if over():
                     return
                 wait = self._on_page() or self.loading or self.busy
+                arrived = self._held()
             if wait:
                 continue
-            await self._reload(tenant_id, card=True)
+            if not arrived:
+                await self._reload(tenant_id, card=True)
             async with self:
-                if self.preparing:
+                if self.preparing or (self._held() and self._path() == vm.CREATE_RETURN_PATH):
                     continue
                 ready = self.announced == vm.READY_ANNOUNCED and not self._on_page()
+                message = vm.OWN_READY if self.own else vm.READY_ANNOUNCED
                 if ready:
                     self.announced = ""  # said here
             if ready:
-                yield rx.toast.success(vm.READY_ANNOUNCED, duration=8000)
+                yield rx.toast.success(message, duration=8000)
             return
 
     @rx.event(background=True)
@@ -455,6 +529,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             self._links = {**self._links, address: after}
             self.options = [vm.relinked(r, self._links) for r in self.options]
             self.liked = [vm.relinked(r, self._links) for r in self.liked]
+            self.earlier = [vm.relinked(r, self._links) for r in self.earlier]
             self.chosen = vm.relinked(self.chosen, self._links)
 
     # --- the address ------------------------------------------------------------------------
@@ -477,7 +552,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     def follow_history(self, visit: dict | None = None) -> rx.event.EventSpec | None:
         """The browser's «atrás» and «adelante»: the step or the option in the address, or
         none."""
-        if self.photo_step:
+        if self.photo_step or self.inviting:
             return self._follow_steps(visit_document(visit))
         if self.kind != vm.OPTIONS:
             return None
@@ -520,7 +595,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
     @rx.event
     def move(self, by: int) -> list[rx.event.EventSpec] | None:
         """«Anterior» (-1) and «Siguiente» (1)."""
-        ids = [r.id for r in self._rows()]
+        ids = [r.id for r in self._list_of(self.open_id)]
         if self.busy or self.open_id not in ids:
             return None
         to = ids.index(self.open_id) + by
@@ -545,6 +620,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             return [replace(r, favorite=favorite) if r.id == version_id else r for r in rows]
 
         self.options, self.liked = marked(self.options), marked(self.liked)
+        self.earlier = marked(self.earlier)
 
     @rx.event(background=True)
     async def toggle_favorite(self, version_id: str) -> AsyncIterator[rx.event.EventSpec | None]:
@@ -733,12 +809,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
             changed = getattr(exc, "photo_id", "")
         except rounds.MissingMinimum as exc:
             missing = vm.NO_LOGO if MISSING_LOGO in exc.missing else vm.NO_PHOTO
-        except (
-            rounds.NoRoundsLeft,
-            rounds.RoundsPaused,
-            rounds.RoundsMoved,
-            provider.StyleChanged,
-        ):
+        except (rounds.NoRoundsLeft, rounds.RoundsPaused, rounds.RoundsMoved):
             refused = True  # the reload says why
         except Exception as exc:  # noqa: BLE001 — what was stored decides what is said
             logger.warning("style round not asked for: %s", type(exc).__name__)
@@ -767,7 +838,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 # back to «¿Se ve bien tu producto?», whatever was tapped. A picked photo is in
                 # the catalogue with its product by now: nothing of it is asked for, or saved, twice
                 self._clear_steps()
-                self.checking = True
+                self.checking, self.wants = True, self.own
                 # what is said of a photo that is not offered again is not said of another
                 same = changed in ("", self.photo.media_id)
                 self.photo_error = photo_problem if same else ""
@@ -782,7 +853,7 @@ class StyleChoiceState(StylePhotoSteps, rx.State):
                 self.extra = vm.FAILED_LOGO if missing == vm.NO_LOGO else vm.FAILED_PHOTO
                 self.photo_note = vm.PHOTO_MISSING if missing == vm.NO_PHOTO else ""
             elif missing:
-                self.kind = missing
+                self.kind, self.wants = missing, self.own
                 if not known:
                     self.load_error = vm.LOAD_FAILED
                 self._had_no_logo = self._had_no_logo or missing == vm.NO_LOGO

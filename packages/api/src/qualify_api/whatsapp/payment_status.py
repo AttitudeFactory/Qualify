@@ -11,7 +11,7 @@ One current payment per thread, like one current order:
      "method_id", "name", "currency", "pay_on_delivery",
      "status": "awaiting" | "review" | "on_delivery" | "received" | None,
      "order_message_id": the inbound wamid that confirmed the order (provenance),
-     "chosen_at", "source": "menu" | "chat",
+     "chosen_at", "source": "menu" | "chat" | "flow",
      "review_message_id", "review_at",                      # set by the webhook worker
      "confirmed_by", "confirmed_at", "notified", "confirm_outbox_id"}   # the owner's tap
 
@@ -22,6 +22,9 @@ One current payment per thread, like one current order:
   delivery (no receipt is expected), no status when the customer chose «Otra forma» or
   did not choose. A person's «Formas de pago» send from the chat (`attachments`) writes
   «awaiting» too when the chat has an order.
+- A tap on a **form order**'s payment question (`handler.py`, m-25389303) writes it with
+  the same statuses, except that a method paid before delivery whose total cannot be
+  confirmed gets no status (no data was sent).
 - The **webhook worker** moves «awaiting» → «review» on the customer's next text or
   media message (a tap or a menu keyword is not), with a guarded UPDATE
   (`repository.mark_payment_review`); its own whole-state save keeps `_payment` as

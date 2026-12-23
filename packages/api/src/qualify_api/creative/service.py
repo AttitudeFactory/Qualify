@@ -2858,6 +2858,8 @@ class ContentService:
                         "derived_from_brief_id": None,
                         # m-25388633: server-owned too
                         "owner_rebuild": None,
+                        # m-25388360: server-owned provenance too
+                        "copied_from": None,
                         "prompt_compiler_version": 0,
                         "script_word_budget": None,
                         "script_rewrites": 0,
@@ -6031,6 +6033,31 @@ class ContentService:
                     return revision
         return record.revision
 
+    def _plays_its_copy(self, tenant_id: UUID, record: DraftRecord) -> bool:
+        """Whether this part shows the version it was copied with (m-25388360). Read from
+        the brief of the ACTIVE version, never the draft's: a later change that failed
+        leaves version 1 shown under a newer brief without the mark. A part made again that
+        came out shows a later revision, charged as any other."""
+        repo = self._repo
+        if (
+            record.parent_draft_id is None
+            or record.active_version_id is None
+            or not isinstance(repo, PostgresContentRepository)
+        ):
+            return False
+        with tenant_session(tenant_id) as session:
+            brief_id = session.scalar(
+                select(orm.PieceVersion.brief_id).where(
+                    orm.PieceVersion.id == record.active_version_id,
+                    orm.PieceVersion.draft_id == record.id,
+                    orm.PieceVersion.revision == 1,
+                )
+            )
+        if brief_id is None:
+            return False
+        brief = repo.get_brief(tenant_id=tenant_id, brief_id=brief_id)
+        return brief is not None and brief.media.copied_from is not None
+
     def _videos_of(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, int]:
         """(videos, requested seconds) approving this generation charges: its Seedance
         videos (a clip 1, a carousel one per animated slide) and their seconds — (0, 0)
@@ -6064,6 +6091,10 @@ class ContentService:
             ):
                 # Rendering/finalized saved media does not order another paid final.
                 return 0, 0
+        if self._plays_its_copy(tenant_id, record):
+            # m-25388360: a part copied from an approved Clip, still as copied — its video
+            # was charged when the original was approved
+            return 0, 0
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             return 0, 0

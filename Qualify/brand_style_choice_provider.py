@@ -4,7 +4,8 @@ them off-thread. The rounds, favourites and activations are the ones of
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import logging
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -12,7 +13,7 @@ from uuid import UUID, uuid4
 
 import reflex as rx
 from qualify_api.auth.business import open_business
-from qualify_api.creative import brand_style
+from qualify_api.creative import brand_style, brand_style_invite
 from qualify_api.creative import brand_style_samples as samples
 from qualify_api.creative.brand_style_rounds import BrandStyleRounds
 from qualify_api.creative.brand_style_switch import brand_style_enabled
@@ -27,6 +28,8 @@ from .creative_provider import default_brand_id
 from .gen_gallery_pick_provider import gallery_choices
 from .r2_media import issue_view_path
 from .upload_store import upload_path
+
+logger = logging.getLogger(__name__)
 
 
 class StyleChanged(Exception):
@@ -57,17 +60,35 @@ def options_ready(tenant_id: UUID) -> int:
     return len(shown.options) + len(shown.liked)
 
 
-def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.Screen:
+def close_invite(tenant_id: UUID) -> None:
+    """Inicio's style message is over for this business (m-25042560): the owner answered it or
+    opened «¿Cómo se vería tu marca?». A write that fails only means it shows once more."""
+    if not brand_style_enabled(tenant_id):
+        return
+    try:
+        brand_id = default_brand_id(tenant_id)
+        if brand_id is not None:
+            brand_style_invite.close_invite(tenant_id, brand_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("brand_style_invite.not_closed %s", type(exc).__name__)
+
+
+def load_screen(
+    tenant_id: UUID,
+    *,
+    card: bool = False,
+    first: str = "",
+    places: Mapping[str, bool] | None = None,
+) -> vm.Screen:
     """`card`: for a card or a notice, which do not show what is asked for. `first`: as in
-    `read_needs`."""
+    `read_needs`; `places`: as in `vm.screen`."""
     brand_id = _brand(tenant_id)
     active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
     active_id = str(active.version_id) if active is not None else ""
-    if active is not None and is_own_style(active):
-        return vm.Screen(vm.OWN, active_id=active_id)
     options = BrandStyleRounds().options(tenant_id, brand_id)
     missing: tuple[str, ...] = ()
-    if not (options.proposals or options.preparing or options.failed or options.paused):
+    asked = options.proposals or options.preparing or options.failed or options.paused
+    if not (asked or (card and active_id)):
         # what `request_more` would refuse for, not the automatic round's larger photo
         material = samples.read_material(tenant_id, brand_id)
         missing = samples.missing_in(material, automatic=False)
@@ -75,12 +96,19 @@ def load_screen(tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.S
         options,
         active_id=active_id,
         missing=missing,
+        places=places,
         link=lambda key: issue_view_path(tenant_id, key, "image"),
     )
+    screen = replace(screen, own=active is not None and is_own_style(active))
     if not card and not active_id and options.logo_key:
         logo = samples.read_material(tenant_id, brand_id).logo_key
         screen = replace(screen, logo_changed=bool(logo) and logo != options.logo_key)
-    if card or not (screen.kind in vm.ASKS_PHOTO or screen.kind == vm.NO_LOGO):
+    if card:
+        # the card never asks for a photo the catalogue has; confirming it is the page's job
+        if screen.kind == vm.NO_PHOTO and _usable(tenant_id, brand_id, material):
+            return replace(screen, kind=vm.START)
+        return screen
+    if not (screen.kind in vm.ASKS_PHOTO or screen.kind == vm.NO_LOGO):
         return screen
     return replace(screen, needs=read_needs(tenant_id, first=first))
 
@@ -275,16 +303,12 @@ def ask_round(
     photo: tuple[str, str] | None = None,
 ) -> None:
     """«Preparar otras» and the first round: raises what `request_more` raises. A round is
-    paid, so `seen` is the newest one the owner's screen knew (`Screen.seen`). Never for a brand
-    with its own style. `photo`: the one the owner just confirmed, and the id of the cutout it
-    was shown with ("": none)."""
-    brand_id = _brand(tenant_id)
-    active = brand_style.active_style(tenant_id=tenant_id, brand_id=brand_id)
-    if active is not None and is_own_style(active):
-        raise StyleChanged()
+    paid, so `seen` is the newest one the owner's screen knew (`Screen.seen`). The style in use
+    stays, loaded or chosen. `photo`: the one the owner just confirmed, and the id of the cutout
+    it was shown with ("": none)."""
     BrandStyleRounds().request_more(
         tenant_id,
-        brand_id,
+        _brand(tenant_id),
         request_key=uuid4().hex,
         user_id=_user(tenant_id, auth_user_id),
         photo_ids=(UUID(photo[0]),) if photo else (),

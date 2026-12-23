@@ -54,7 +54,7 @@ import copy
 import json
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -194,6 +194,23 @@ class WhatsAppInboxRepository(Protocol):
         """m-24955648: «Esperando el pago» → «Pago por revisar» on the customer's first
         message after the payment card — guarded on the stored status, so a replay, a
         second message or a payment already confirmed changes nothing. True if moved."""
+        ...
+
+    def record_tap_payment(
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
+    ) -> bool:
+        """m-25389303: write `_payment` and consume `_payment_pending`, in ONE guarded
+        statement: only while the question and the current order are still
+        `order_message_id`'s and no payment record exists for it (a person's, written
+        meanwhile, wins). A chat that is not paused is paused at `at` with `handoff` as
+        `_handoff`; a paused one keeps both. True if written."""
         ...
 
     def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
@@ -373,6 +390,27 @@ _MARK_PAYMENT_REVIEW = text(
            updated_at = now()
      WHERE thread_id = :thread_id AND tenant_id = :tenant_id
        AND context->'_payment'->>'status' = 'awaiting'
+    """
+)
+
+# m-25389303: the WHERE is re-checked on the row's newest version if a person's write
+# commits first (READ COMMITTED), so their record is never overwritten.
+_RECORD_TAP_PAYMENT = text(
+    """
+    UPDATE whatsapp_thread_state
+       SET context = jsonb_set(
+               context - '_payment_pending', '{_payment}', CAST(:record AS jsonb))
+               || CASE WHEN automation_paused_at IS NULL
+                       THEN jsonb_build_object('_handoff', CAST(:handoff AS jsonb))
+                       ELSE CAST('{}' AS jsonb) END,
+           node_id = CASE WHEN automation_paused_at IS NULL THEN NULL ELSE node_id END,
+           automation_paused_at = COALESCE(automation_paused_at, :at),
+           updated_at = now()
+     WHERE thread_id = :thread_id AND tenant_id = :tenant_id
+       AND context->'_payment_pending'->>'source_message_id' = :order_message_id
+       AND context->'_order'->>'source_message_id' = :order_message_id
+       AND context->'_payment'->>'order_message_id'
+           IS DISTINCT FROM CAST(:order_message_id AS text)
     """
 )
 
@@ -603,6 +641,30 @@ class PostgresWhatsAppInboxRepository:
                     "tenant_id": tenant_id,
                     "message_id": message_id,
                     "at": at.isoformat(),
+                },
+            )
+        return bool(result.rowcount)
+
+    def record_tap_payment(
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
+    ) -> bool:
+        with self._session() as session:
+            result = session.execute(
+                _RECORD_TAP_PAYMENT,
+                {
+                    "thread_id": thread_id,
+                    "tenant_id": tenant_id,
+                    "order_message_id": order_message_id,
+                    "record": json.dumps(record, ensure_ascii=False),
+                    "handoff": json.dumps(handoff, ensure_ascii=False),
+                    "at": at,
                 },
             )
         return bool(result.rowcount)
@@ -887,6 +949,35 @@ class MemoryWhatsAppInboxRepository:
         if not isinstance(payment, dict) or payment.get("status") != "awaiting":
             return False
         payment.update(status="review", review_message_id=message_id, review_at=at.isoformat())
+        return True
+
+    def record_tap_payment(
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
+    ) -> bool:
+        entry = self.states.get(thread_id)
+        if entry is None or entry[0] != tenant_id:
+            return False
+        context = entry[1].context
+        pending = context.get("_payment_pending") or {}
+        order = context.get("_order") or {}
+        if (
+            pending.get("source_message_id") != order_message_id
+            or order.get("source_message_id") != order_message_id
+            or (context.get("_payment") or {}).get("order_message_id") == order_message_id
+        ):
+            return False
+        del context["_payment_pending"]
+        context["_payment"] = copy.deepcopy(record)
+        if entry[1].paused_at is None:
+            context["_handoff"] = copy.deepcopy(handoff)
+            self.states[thread_id] = (tenant_id, replace(entry[1], node_id=None, paused_at=at))
         return True
 
     def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
