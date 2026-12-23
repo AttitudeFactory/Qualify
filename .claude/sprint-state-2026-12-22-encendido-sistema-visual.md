@@ -662,3 +662,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **17:37 · 1090 EN PRODUCCIÓN** (`3742bbb4`): ping/login 200, diez servicios en la versión, 0 errores, 0 reinicios, disco 53 %. m-25397970 a Done. Siguiente: 1091 cuando pase el navegador.
 
 **17:44 · PR 1091 fusionado** (`c19c9be9`, m-25042561 + m-25396352), desplegando. Navegador de la versión final: pasa todo a 320 px, incluido «Tu semana» con una programada y varias historias. Dos detalles → m-25398007 (P2, antes de encender), construye `a62755bde89d61696`. En el navegador ahora: 1092.
+
+**17:52 · m-25398007 `a11abba1c`**: código SÍ (sonnet) y UX SÍ con dos cambios obligatorios, en `a62755bde89d61696`. Aceptado: si se programa o cancela desde otra pestaña, el aviso cambia al recargar; una pieza publicada en un canal y fallida en otro no lo muestra.
