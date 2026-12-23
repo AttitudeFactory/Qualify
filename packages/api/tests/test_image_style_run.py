@@ -108,6 +108,8 @@ class Context:
         self.gone = over.get("gone", False)
         self.shows = over.get("shows", False)
         self.description = "Mide 45 cm, asiento ancho, con respaldo curvo."
+        #: of each product with the same name, or why they are not read
+        self.alike: tuple[str, ...] | Exception = ("", "", "")
         self.asked: list[str] = []
 
     def style_of(self, tenant: UUID, brand: UUID, draft: UUID) -> StyleVersion | None:
@@ -122,6 +124,12 @@ class Context:
     def facts(self, tenant: UUID, brand: UUID, product: UUID | None) -> StyleFacts:
         self.asked.append("facts")
         return StyleFacts("muebles", self.description, "COP")
+
+    def descriptions(self, tenant: UUID, brand: UUID, products: list[UUID]) -> dict[UUID, str]:
+        self.asked.append("descriptions")
+        if isinstance(self.alike, Exception):
+            raise self.alike
+        return dict(zip(products, self.alike, strict=False))
 
     def shows_style(self, tenant: UUID, draft: UUID) -> bool:
         self.asked.append("shows_style")

@@ -20,10 +20,11 @@ from qualify_api.creative.image_pipeline.text_edit import (
 from . import creative_pages, creative_provider
 from . import creative_state as creative_state_module
 from .creative_state import CreativeState
-from .creative_vm import DraftVM, ImageTextFieldVM, ImageTextSlideVM
+from .creative_vm import TO_APPROVE_TITLE, DraftVM, ImageTextFieldVM, ImageTextSlideVM
 from .planner_provider import approve_error_message
 from .test_action_error_visible import _scripts
 from .test_creative_state import _DRAFT_UUID, _approvable_state, _state
+from .ui.layout import NAV_ITEMS
 from .variations_vm import variation_error_message
 from .whatsapp_form_vm import TOO_LONG
 
@@ -219,19 +220,28 @@ def test_crear_names_its_own_button_before_the_ones_of_the_review(monkeypatch) -
     state = _state(monkeypatch)
     state.generator_view = "result"
     assert state.create_primary_label == creative_state_module.REVIEW_LABEL
+    # the screen that the notices name is the menu's
+    assert TO_APPROVE_TITLE == next(label for label, _, route, _ in NAV_ITEMS if route == "/drafts")
     state.gen_draft = DraftVM(
         draft_id=str(_DRAFT_UUID),
         status="generated",
         status_label="Por aprobar",
         status_tone="amber",
         warnings=("Sube tu logo y pide otra versión.",),
-        note="Si es para tus clientes, agrégalo con «Cambiar el texto de la imagen».",
+        notes=(
+            "Lleva maní. Agrégala al texto de la publicación con «Editar texto», o acórtala en la "
+            "descripción del producto, en Galería, y pide otra versión.",
+            "Si es para tus clientes, agrégalo con «Cambiar el texto de la imagen».",
+        ),
     )
     assert state.gen_notices == [
         "Sube tu logo. Después abre esta publicación en «Por aprobar» y, en «Pedir otra versión», "
         "toca «Regenerar»."
     ]
-    assert state.gen_note == (
+    assert state.gen_notes == [
+        "Lleva maní. Toca «Revisar y aprobar»: ahí puedes agregarla al texto de la publicación con "
+        "«Editar texto» o, si la acortas en la descripción del producto, en Galería, pedir otra "
+        "versión.",
         "Si es para tus clientes, toca «Revisar y aprobar» y agrégalo con «Cambiar el texto de "
-        "la imagen»."
-    )
+        "la imagen».",
+    ]

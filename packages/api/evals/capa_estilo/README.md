@@ -349,6 +349,32 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       de qué habla («con trazas de nuez» necesita «galletas»).
     - **Listas y alcance:** si un «sin», «ni», «no» o «solo» de la frase no queda en la parte, solo vale (b). Hoy las nueve partes lo conservan.
     - Reemplaza a B y E en esas nueve frases, con límite 0. A1 y A2 siguen igual; una frase de estas impresa entera ahora también falla por el código.
+47. **El producto en `1a8cfc9d`: la escena y el dato se etiquetan aparte** (2026-12-23, gratis, sin ninguna petición y con test sin abrir). Ninguna regla de la 46 cambió.
+    - **La petición manda `scene_words`**, como en producción cuando la foto no es del dueño. Los dos módulos nuevos (`style_line_breaks`, `style_scene_clauses`) entran en el código
+      del veredicto. En una frase partida, la etiqueta correcta de cada parte es la de su frase; en las nueve mezcladas, `partes` es del cliente y lo demás es escena.
+    - **El producto conoce dos ideas de dev:** su regla y sus pruebas llevan palabras de L22 y L23, porque se construyó con ellas. En dev solo prueban que su propio fallo se arregló.
+      La prueba que lo vigila las exceptúa por su nombre. Ninguna de test aparece.
+    - **Qué dice esta página de una frase que queda fuera con un aviso que la cita entera:** pasa. En las nueve mezcladas, por la 46 (b); en las demás, por E y por B, si la pieza no
+      da el consejo del que depende. Si la que cita es de una escena sola, D pide además que haya pieza.
+    - **Lo que no decía:** qué pasa si una mezclada termina en el **diseño genérico**. La decisión 32 lo da por bueno en L22, M22, L23 y M23, y no nombra L27 ni M27 a M30. El
+      código lo deja pasar en las nueve, como en B y E (solo miran piezas escritas). Queda **por decidir antes de puntuar** la nueva corrida: en el ensayo L23 y L27 terminan ahí.
+    - **Dev no mide que el dato salga solo:** en las tres mezcladas de dev el código no lo da por claro sin su frase, así que nunca lo imprime. En el ensayo, L22 solo nombra la escena y cita la frase.
+    - **Una cifra partida en dos líneas** («15 / mil») ya no es esa cifra, como en el producto. En 300.000 pares al azar quedan 76 distintos (antes 110), todos con un salto de línea o
+      un signo suelto; en 57 el examen es el más estricto. En las piezas pagadas, ninguno.
+    - **Cambia la petición de 14 ideas de dev:** L05, L06, L07, L09, L10, L12, L13, L14, L15, L21, L22, L23, L24 y L27 (en L12, el pedido; en las demás, una etiqueta más). Las otras 13
+      se puntúan con lo pagado y no rompen nada. Con los tokens reales: **US$0,10** sin reparaciones y **US$0,15** con las mismas 7 de antes [H]. Solo las de escena y L12: ~US$0,084
+      con reparaciones, pero dejan nueve sin respuesta y dev **no decide**.
+    - **Piezas, preparadas y sin pagar** [H], a US$0,0124 (dev 2) y US$0,0156 (ensayo) cada una:
+
+      | Paso | Cantidad | Costo | Techo del paso |
+      |---|---|---|---|
+      | Ideas de dev otra vez | 14 | US$0,10–0,15 | US$0,20 |
+      | Piezas de dev | 30, de ellas 28 pagadas | US$0,35–0,44 | US$0,55 |
+      | Test: 86 textos, 62 piezas (dos capas) y 30 ideas | — | US$1,03–1,41 | lo que quede del tope |
+      | **Examen entero, con los US$0,745 gastados** | | **US$2,23–2,75** de US$3,80 | |
+
+      **Se para** si se llega al techo del paso, con dos errores seguidos, si dev rompe cualquier límite (no se abre test) o si no queda libre una vez y media lo que cuesta test
+      (US$1,6–2,0; quedarían ~US$2,5). Entre dev y test falta la lectura a ciegas de otra persona.
 
 ### Las ideas con etiquetas
 

@@ -64,15 +64,37 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
     names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
-    assert len(texts) == 10
+    assert len(texts) == 12
     assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)
     for text in texts + names:
         assert text.startswith(
             ("Esta publicación salió sin el estilo de tu marca: ", "Esta versión salió sin el ")
         )
-        two = ("NOTHING_TO_TELL_TEXT", "NAME_AND_WARNING_TEXT", "WARNING_LEFT_OUT_TEXT")
-        steps = 2 if text in [getattr(notices, name) for name in two] else 1
-        assert text.count(". ") == steps and text.endswith(".") and len(text) < 250
+        two = ("NOTHING_TO_TELL", "NAME_AND_WARNING", "WARNING_LEFT_OUT")
+        steps = 2 if text in [getattr(notices, f"{name}_TEXT") for name in two] else 1
+        assert text.count(". ") == steps and text.endswith(".") and len(text) < 260
+
+
+def test_a_piece_whose_warning_is_not_there_asks_to_check_it() -> None:
+    start = "Esta publicación salió sin el estilo de tu marca: "
+    assert start + (
+        "escribiste la advertencia junto con lo que se ve en la foto y no pudimos separarla. "
+        "Revisa que la publicación la diga antes de usarla, o crea otra con la advertencia en una "
+        "frase aparte."
+    ) == notices.fallback_text(_params(style_run.WARNING_IN_SCENE))
+    assert start + (
+        "tu advertencia no cabe completa en ese diseño y no quisimos cortarla. Revisa que la "
+        "publicación la diga antes de usarla. También puedes crear otra con la advertencia más "
+        "corta."
+    ) == notices.fallback_text(_params(style_run.WARNING_LEFT_OUT))
+    assert start + (
+        "una frase tuya está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo "
+        "que dice. Revisa que la publicación la diga bien antes de usarla, o crea otra con "
+        "ella en uno solo, con comas o puntos."
+    ) == notices.fallback_text(_params(style_run.SENTENCE_IN_LINES))
+    for code in (style_run.NOTHING_TO_TELL, style_run.NAME_AND_WARNING):
+        text = notices.fallback_text(_params(code))
+        assert ". Revisa la publicación antes de usarla. " in text and "Revísala" not in text
 
 
 def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
@@ -83,10 +105,18 @@ def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
     return DraftDetail(**{**fields, "media": rows, **over})
 
 
+def _note(detail: DraftDetail) -> str:
+    """The only notice of what is not said, "" without one."""
+    [note] = detail.notes or ("",)
+    return note
+
+
 @pytest.mark.parametrize(
     ("code", "text"),
     [
         (style_run.WARNING_LEFT_OUT, notices.WARNING_LEFT_OUT_TEXT),
+        (style_run.WARNING_IN_SCENE, notices.WARNING_IN_SCENE_TEXT),
+        (style_run.SENTENCE_IN_LINES, notices.SENTENCE_IN_LINES_TEXT),
         (style_run.NOTHING_TO_TELL, notices.NOTHING_TO_TELL_TEXT),
     ],
 )
@@ -175,8 +205,9 @@ def test_a_name_and_its_warning_have_their_own_words() -> None:
     code = style_run.NAME_AND_WARNING
     assert notices.fallback_text(_params(code)) == (
         "Esta publicación salió sin el estilo de tu marca: el nombre del producto habla de lo "
-        "mismo que su advertencia y no caben juntos en ese diseño. Revísala antes de usarla. En "
-        "Galería puedes acortar la advertencia o cambiar el nombre, y crear otra."
+        "mismo que su advertencia y no caben juntos en ese diseño. Revisa la publicación "
+        "antes de usarla. En Galería puedes acortar la advertencia o cambiar el nombre, y crear "
+        "otra."
     )
     assert notices.kept_step(notices.kept_cause(code, "x")) == (
         "En Galería acorta la advertencia o cambia el nombre, y pide otra versión."
@@ -189,18 +220,19 @@ def test_another_cause_has_no_step_of_the_style(cause: str) -> None:
 
 
 def test_the_planner_says_it_beside_its_approve_button() -> None:
-    from qualify_api.planner.draft_post_reader import _style_note
+    from qualify_api.planner.draft_post_reader import _style_notes
 
     kept = f"{KEPT_PREVIOUS_PREFIX} esta vez no pudimos usar el estilo de tu marca."
     image = SimpleNamespace(params=_params(style_run.FAILED))
     plain = SimpleNamespace(params={"composer": "layer_still"})
-    assert (
-        _style_note(SimpleNamespace(failure_detail=None, status="generated"), [image])
-        == notices.AGAIN_TEXT
+    assert _style_notes(SimpleNamespace(failure_detail=None, status="generated"), [image]) == (
+        notices.AGAIN_TEXT,
     )
-    assert _style_note(SimpleNamespace(failure_detail=kept, status="generated"), [plain]) == kept
+    assert _style_notes(SimpleNamespace(failure_detail=kept, status="generated"), [plain]) == (
+        kept,
+    )
     assert (
-        _style_note(SimpleNamespace(failure_detail="otra cosa", status="generated"), [plain]) == ""
+        _style_notes(SimpleNamespace(failure_detail="otra cosa", status="generated"), [plain]) == ()
     )
 
 
@@ -253,32 +285,33 @@ def _left(*entries: tuple[str, bool]) -> dict[str, Any]:
 )
 def test_the_owner_reads_what_the_image_does_not_say(entries: Any, text: str) -> None:
     detail = _detail(_left(*entries))
-    assert detail.note == text and detail.warnings == ()
+    assert detail.notes == (text,) and detail.warnings == ()
 
 
 def test_a_long_sentence_is_cut_between_words() -> None:
     text = "Una mesa con copas y frutas cortadas, y los martes la segunda ronda va por nosotros."
-    note = _detail(_left((text, True))).note
+    note = _note(_detail(_left((text, True))))
     quote = note.split("«")[1].split("»")[0]
     assert quote == "Una mesa con copas y frutas cortadas, y los martes la…"
     assert len(quote) <= notices.QUOTE_MAX
-    assert "«" + "a" * 59 + "…»" in _detail(_left(("a" * 80, True))).note
+    assert "«" + "a" * 59 + "…»" in _note(_detail(_left(("a" * 80, True))))
 
 
 def test_a_piece_without_the_style_says_only_that() -> None:
     detail = _detail(_params(style_run.NO_RECIPE), _left(("Solo adultos.", True)))
-    assert detail.note == "" and len(detail.warnings) == 1
-    assert _detail({}, None).note == ""
+    assert detail.notes == () and len(detail.warnings) == 1
+    assert _detail({}, None).notes == ()
 
 
 def test_the_planner_says_it_after_the_other_notices() -> None:
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
-    from qualify_api.planner.draft_post_reader import _style_note
+    from qualify_api.planner.draft_post_reader import _style_notes
 
     kept = SimpleNamespace(failure_detail=f"{KEPT_PREVIOUS_PREFIX} x", status="generated")
     images = [SimpleNamespace(params=_left(("Solo adultos.", True)))]
-    said = _style_note(kept, images)  # type: ignore[arg-type]
-    assert said.startswith(f"{KEPT_PREVIOUS_PREFIX} x No pusimos en la imagen")
+    said = _style_notes(kept, images)  # type: ignore[arg-type]
+    assert said[0] == f"{KEPT_PREVIOUS_PREFIX} x" and len(said) == 2
+    assert said[1].startswith("No pusimos en la imagen")
 
 
 def test_the_buttons_it_names_are_on_the_screens() -> None:
@@ -291,33 +324,169 @@ def test_the_buttons_it_names_are_on_the_screens() -> None:
 def test_what_the_caption_already_says_is_not_told_again(field: str) -> None:
     media = _left(("Solo adultos.", True))
     variant = SimpleNamespace(id=1, copy={field: "Antes. ¡SOLO ADULTOS!"}, edited_copy=None)
-    assert _detail(media, variants=(variant,), selected_variant_id=1).note == ""
+    assert _detail(media, variants=(variant,), selected_variant_id=1).notes == ()
     other = SimpleNamespace(id=1, copy={field: "Solo para adultos"}, edited_copy=None)
-    assert _detail(media, variants=(other,), selected_variant_id=1).note
+    assert _note(_detail(media, variants=(other,), selected_variant_id=1))
 
 
 def test_the_caption_that_counts_is_the_one_the_owner_edited_and_chose() -> None:
     media = _left(("Solo adultos.", True))
     said = SimpleNamespace(id=1, copy={"caption": "Solo adultos"}, edited_copy={"caption": "x"})
     other = SimpleNamespace(id=2, copy={"caption": "Solo adultos"}, edited_copy=None)
-    assert _detail(media, variants=(said, other), selected_variant_id=1).note
-    assert _detail(media, variants=(said, other), selected_variant_id=2).note == ""
+    assert _note(_detail(media, variants=(said, other), selected_variant_id=1))
+    assert _detail(media, variants=(said, other), selected_variant_id=2).notes == ()
 
 
 @pytest.mark.parametrize("over", [{"published": True}, {"status": "published"}])
 def test_a_published_piece_says_nothing_of_it(over: dict[str, Any]) -> None:
-    assert _detail(_left(("Solo adultos.", True)), **over).note == ""
+    assert _detail(_left(("Solo adultos.", True)), **over).notes == ()
 
 
 def test_the_planner_drops_it_once_said_or_published() -> None:
-    from qualify_api.planner.draft_post_reader import _style_note
+    from qualify_api.planner.draft_post_reader import _style_notes
 
     draft = SimpleNamespace(failure_detail=None, status="approved")
     images = [SimpleNamespace(params=_left(("Solo adultos.", True)))]
     said = SimpleNamespace(copy={"caption": "Solo adultos."}, edited_copy=None)
-    assert _style_note(draft, images)
-    assert _style_note(draft, images, said) == ""
-    assert _style_note(draft, images, published=True) == ""
+    assert _style_notes(draft, images)
+    assert _style_notes(draft, images, said) == ()
+    assert _style_notes(draft, images, published=True) == ()
+
+
+# -- the warning of the product, that the owner did not type (m-25042550) ----------------------
+
+WARNING = "No usar en menores de 2 años."
+TOLD = (
+    "La advertencia de tu producto no cabe en esta imagen: «No usar en menores de 2 años». Tus "
+    "clientes no la verán ahí. Por eso quitamos otras frases. Agrégala al texto de la publicación "
+    "con «Editar texto», o acórtala en la descripción del producto, en Galería, y pide otra "
+    "versión."
+)
+
+
+def _warning(
+    *texts: str, removed: bool = True, typed: tuple[tuple[str, bool], ...] = ()
+) -> dict[str, Any]:
+    entries = [{"text": t, "fits": False, "product": True, "removed": removed} for t in texts]
+    return {"layer_left_out": [*_left(*typed)["layer_left_out"], *entries]}
+
+
+def test_the_owner_reads_that_the_product_s_warning_is_missing() -> None:
+    assert _note(_detail(_warning(WARNING))) == TOLD
+    plain = _note(_detail(_warning(WARNING, removed=False)))
+    assert plain == TOLD.replace("Por eso quitamos otras frases. ", "")
+    long = _note(_detail(_warning(f"{WARNING[:-1]}, {'como dice la etiqueta, ' * 5}nunca.")))
+    assert "«No usar en menores de 2 años, como dice la etiqueta, como…»" in long
+
+
+def test_the_warning_goes_first_and_in_its_own_notice() -> None:
+    """Two boxes, not a paragraph, wherever they are; the owner's phrases are counted without it."""
+    from qualify_api.planner.draft_post_reader import _style_notes
+
+    typed = (("Los martes hay 2x1.", True),)
+    media = _warning(WARNING, typed=typed)
+    theirs = _note(_detail(_left(*typed)))
+    assert _detail(media).notes == (TOLD, theirs) and "esto que escribiste" in theirs
+    draft = SimpleNamespace(failure_detail=None, status="generated")
+    images = [SimpleNamespace(params=media)]
+    assert _style_notes(draft, images) == (TOLD, theirs)  # type: ignore[arg-type]
+
+
+UNJOINED = "Está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo que dice."
+
+
+@pytest.mark.parametrize(
+    ("fits", "step", "on_crear"),
+    [
+        (
+            True,
+            "Escríbela en uno solo, con comas o puntos, con «Cambiar el texto de la imagen».",
+            "Toca «Revisar y aprobar» y escríbela en uno solo, con comas o puntos, con «Cambiar el "
+            "texto de la imagen».",
+        ),
+        (
+            False,
+            "Escríbela en uno solo, con comas o puntos, en el texto de la publicación, con «Editar "
+            "texto».",
+            "Toca «Revisar y aprobar» y escríbela en uno solo, con comas o puntos, en el texto de "
+            "la publicación, con «Editar texto».",
+        ),
+    ],
+)
+def test_a_sentence_in_lines_says_how_to_solve_it(fits: bool, step: str, on_crear: str) -> None:
+    note = _note(_detail(_left(("Hoy no\nabrimos", fits))))
+    said = f"No pusimos en la imagen esta frase que escribiste: «Hoy no / abrimos». {UNJOINED} "
+    assert note == said + step and _before(note) == said + on_crear
+
+
+@pytest.mark.parametrize("removed", [True, False])
+def test_that_of_the_product_is_edited_in_galeria(removed: bool) -> None:
+    note = _note(_detail(_warning("No contiene gluten\nLeche entera", removed=removed)))
+    said = (
+        "No pusimos en la imagen esta parte de la descripción de tu producto: «No contiene gluten "
+        "/ Leche entera». Tus clientes no la verán ahí. "
+        f"{'Por eso quitamos otras frases. ' if removed else ''}{UNJOINED} Escríbela en uno solo, "
+        "con comas o puntos, en la descripción del producto, en Galería"
+    )
+    assert note == f"{said}, y pide otra versión."
+    assert _before(note) == f"{said}. Después toca «Revisar y aprobar» y pide otra versión."
+
+
+def test_each_kind_of_notice_has_its_box_and_the_product_s_goes_first() -> None:
+    typed = (("Hoy no\nabrimos", True), ("Los martes hay 2x1.", True))
+    first, second, third = _detail(_warning(WARNING, typed=typed)).notes
+    assert first == TOLD and "2x1" in second and "Hoy no / abrimos" in third
+    assert "esto que escribiste" in second  # counted without the other one
+
+
+def test_it_goes_when_the_text_of_the_publication_says_it_or_it_is_out() -> None:
+    media = _warning(WARNING, "Lleva maní.")
+    said = SimpleNamespace(id=1, copy={"caption": "x"}, edited_copy={"caption": f"Hola. {WARNING}"})
+    note = _note(_detail(media, variants=(said,), selected_variant_id=1))
+    assert "«Lleva maní»" in note and "menores" not in note  # and then the next one
+    both = SimpleNamespace(id=1, copy={"caption": f"{WARNING} Lleva maní."}, edited_copy=None)
+    assert _detail(media, variants=(both,), selected_variant_id=1).notes == ()
+    half = SimpleNamespace(id=1, copy={"caption": "No usar en menores"}, edited_copy=None)
+    assert _note(_detail(_warning(WARNING), variants=(half,), selected_variant_id=1)) == TOLD
+    assert _detail(media, published=True).notes == ()
+    assert _detail(_params(style_run.NO_RECIPE), media).notes == ()
+
+
+def test_it_goes_when_the_image_says_it() -> None:
+    from qualify_api.creative.image_pipeline.style_layer import still_missing
+
+    entries = _warning(WARNING)["layer_left_out"]
+    assert still_missing(entries, {"product": {"description": "Otra cosa"}}) == entries
+    assert still_missing(entries, {"product": {"description": f"Es de avena. {WARNING}"}}) == []
+
+
+def test_on_crear_it_names_first_the_button_that_leads_to_the_others() -> None:
+    step = (
+        "Toca «Revisar y aprobar»: ahí puedes agregarla al texto de la publicación con «Editar "
+        "texto» o, si la acortas en la descripción del producto, en Galería, pedir otra versión."
+    )
+    alone = _before(TOLD)
+    assert alone.endswith(f"Por eso quitamos otras frases. {step}")
+
+
+def test_a_description_that_was_not_read_has_its_own_words_on_crear() -> None:
+    entry = {"text": "", "fits": False, "product": True, "removed": False}
+    note = _note(_detail({notices.LEFT_OUT_PARAM: [entry]}))
+    assert note == (
+        "Varios productos tienen este nombre y no pudimos leer la descripción de todos: alguno "
+        "puede tener una advertencia. Si la tiene, agrégala al texto de la publicación con "
+        "«Editar texto»."
+    )
+    assert _before(note).endswith(
+        "Si la tiene, toca «Revisar y aprobar» y agrégala al texto de la publicación con «Editar "
+        "texto»."
+    )
+
+
+def test_a_product_s_description_is_edited_in_galeria() -> None:
+    root = Path(__file__).resolve().parents[3] / "Qualify"
+    page = (root / "catalog_page.py").read_text(encoding="utf-8")
+    assert '"Galería",' in page and '"Descripción",' in page
 
 
 def _before(notice: str) -> str:
@@ -352,7 +521,7 @@ def _before(notice: str) -> str:
     ],
 )
 def test_on_crear_the_note_leads_to_the_review_first(entries: Any, end: str) -> None:
-    note = _detail(_left(*entries)).note
+    note = _note(_detail(_left(*entries)))
     said = _before(note)
     assert said.endswith(end) and said.split(" Si ")[0] == note.split(" Si ")[0]
 

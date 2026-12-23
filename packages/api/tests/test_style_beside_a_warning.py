@@ -115,7 +115,7 @@ def test_nothing_a_model_read_is_printed_without_the_warning(
             assert "Hecho con cariño" not in drawn  # the ribbon of the style is not ours to trust
             assert sum(phrase in drawn for phrase in NEUTRAL) <= 1
         with monkeypatch.context() as patch:
-            patch.setattr(style_layer, "_beside_no_warning", lambda _r, _o, drawn, *_: drawn)
+            patch.setattr(style_layer, "_beside_no_warning", lambda _r, _o, drawn, *_, **_k: drawn)
             before, asked = _run(request, piece, piece, **call)
         assert _asked(client) == _asked(asked)
         if warning in _drawn(before):  # a piece with its warning does not change
@@ -130,7 +130,7 @@ def test_the_invitation_names_only_a_channel_the_business_has(contact: str | Non
     request = replace(request, base=replace(request.base, facts=facts))
     result, _ = _run(request, piece, labels=_says(No=WARNS))
     said = result.content["product"]["description"]
-    assert said == ("Escríbenos por WhatsApp" if contact else "Escríbenos")
+    assert said == ("Consultas por WhatsApp" if contact else "Escríbenos")
     assert result.why_dropped["product.description"] == style_layer.NOT_BESIDE_A_WARNING
     assert "product.description" not in result.texts  # the model did not write it
     assert style_layer.still_stands(
@@ -212,12 +212,12 @@ def test_a_piece_written_before_this_rule_loses_what_a_model_read() -> None:
         "Vela Bruma", _long(SOLD["Vela Bruma"][1]), "4:5", "kicker", "Duérmete con su luz"
     )
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(style_layer, "_beside_no_warning", lambda _r, _o, drawn, *_: drawn)
+        patch.setattr(style_layer, "_beside_no_warning", lambda _r, _o, drawn, *_, **_k: drawn)
         old, _ = _run(request, piece, labels=_says(dejes=WARNS))
     assert "Duérmete con su luz" in _drawn(old)
-    left = style_layer.without_a_warning(request, old.recipe, old.written, old.labels)
+    left = style_layer.without_a_warning(request, old.recipe, old.written, old.phrases, old.labels)
     assert left == {"product.title": "Vela Bruma|", "product.description": "Escríbenos"}
-    again = style_layer.without_a_warning(request, old.recipe, left, old.labels)
+    again = style_layer.without_a_warning(request, old.recipe, left, old.phrases, old.labels)
     assert again == left
 
 
@@ -235,8 +235,8 @@ SHORT = "No la subas a la mesa."
 TOLD = f"Asiento ancho. {SHORT}"
 
 
-def _scene(monkeypatch, *answers: Any, described: str = TOLD) -> Scene:
-    context = Context(_style())
+def _scene(monkeypatch, *answers: Any, described: str = TOLD, version: int = 1) -> Scene:
+    context = Context(_style(library_version=version))
     context.description = described
     scene = Scene(monkeypatch, *answers, context=context)
     scene.claude.client.labels = lambda text, _who: WARNS if "subas" in text else a_label()
@@ -244,7 +244,7 @@ def _scene(monkeypatch, *answers: Any, described: str = TOLD) -> Scene:
 
 
 def _hero_with(**over: Any) -> Any:
-    piece = _hero(product__description="", ticker=["Pasa a verla"], **over)
+    piece = _hero(product__description="", **{"ticker": ["Pasa a verla"], **over})
     return _response(copy.deepcopy({**piece, "product__stamp": {"grande": "", "chico": ""}}))
 
 
@@ -263,7 +263,68 @@ def test_a_warning_with_no_room_in_the_drawing_leaves_only_the_list(monkeypatch)
     assert len(scene.claude.requests) == 1
     assert content["ticker"] == ["Escríbenos"]
     assert "Pasa a verla" not in json.dumps(content, ensure_ascii=False)
+    params = outcome.media[0].params
+    assert params["layer_left_out"] == [
+        {"text": SHORT, "fits": False, "product": True, "removed": True}
+    ]
+    assert params["layer_dropped"]["ticker"] == style_layer.NOT_BESIDE_A_WARNING
     assert SHORT not in json.dumps(content, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("ribbon", [["Pasa a verla"], ["Escríbenos"]])
+def test_the_piece_keeps_the_product_s_warning_that_it_does_not_have(
+    monkeypatch, ribbon: list[str]
+) -> None:
+    """`removed` only when some text went because of it: also one of the design's own."""
+    warning, name = _long(SHORT), {"linea_1": "Silla Nogal", "linea_2": ""}
+    scene = _scene(
+        monkeypatch,
+        _hero_with(ticker=ribbon, product__title=name),
+        described=f"Asiento ancho. {warning}",
+        version=3,
+    )
+    params = scene.make().media[0].params
+    [entry] = params["layer_left_out"]
+    assert entry == {
+        "text": warning,
+        "fits": False,
+        "product": True,
+        "removed": ribbon != ["Escríbenos"],
+    }
+    assert "layer_left_out" not in _scene(monkeypatch, _hero_with()).make().media[0].params
+
+
+@pytest.mark.parametrize(
+    ("sentence", "stays"),
+    [("Va en tu mesa.", False), ("Va en tu sala.", True), ("Es firme.", False)],
+)
+def test_a_sentence_that_needs_the_missing_warning_does_not_stay(
+    monkeypatch, sentence: str, stays: bool
+) -> None:
+    """Also one of the description, copied whole, that uses its words or claims something: beside
+    the warning it was right, and the drawing had no room for it."""
+    monkeypatch.setattr(
+        style_run,
+        "content_problems",
+        lambda _document, _recipe, content: (
+            ["the text is too tall"] if SHORT in content["product"].get("description", "") else []
+        ),
+    )
+    scene = _scene(monkeypatch, _hero_with(ticker=[sentence[:-1]]), described=f"{sentence} {SHORT}")
+    scene.claude.client.check = _as_read("Es firme", "propiedad")
+    outcome = scene.make()
+    assert SHORT in str(outcome.media[0].params["layer_left_out"])
+    ribbon = outcome.media[0].layer.spec["content"]["ticker"]
+    assert ribbon == [sentence[:-1] if stays else "Escríbenos"]
+
+
+def test_a_warning_takes_the_place_of_an_invitation_too() -> None:
+    """So the notice is true: it is only told of one that does not fit."""
+    whole = SOLD["Loción Nube"][1]
+    request, piece = _piece("Loción Nube", whole, "4:5", "description", "Escríbenos")
+    result, _ = _run(request, piece, labels=_says(usar=WARNS))
+    assert whole in result.content["product"]["description"]
+    assert not style_layer.product_warnings_left_out(request, result.content, result.labels)
 
 
 def test_a_piece_with_its_warning_is_drawn_as_it_was(monkeypatch) -> None:
@@ -272,7 +333,7 @@ def test_a_piece_with_its_warning_is_drawn_as_it_was(monkeypatch) -> None:
         with monkeypatch.context() as patch:
             if off:
                 patch.setattr(
-                    style_run, "without_a_warning", lambda _r, _recipe, written, _l: written
+                    style_run, "without_a_warning", lambda _r, _recipe, written, *_: written
                 )
             scene = _scene(patch, _hero_with())
             contents.append(scene.make().media[0].layer.spec["content"])
@@ -299,34 +360,33 @@ def test_with_no_title_left_the_owner_reads_the_notice_of_the_warning(monkeypatc
             "Para el paseo lleva:\nun sombrero\nbloqueador\nuna toalla grande",
             "Para el paseo lleva: un sombrero, bloqueador, una toalla grande",
         ),
-        ("Lleva:\nun sombrero,\nagua;\nuna toalla\ny fruta", None),
-        ("No abrimos hoy\nMañana sí", "No abrimos hoy. Mañana sí"),
-        ("Trae\n- una silla\n- agua (fría)\n- fruta", "Trae una silla, agua (fría), fruta"),
-        ("Tortas:\nde queso\nde fresa", "Tortas: de queso, de fresa"),
-        # its «no» is not of the next thing
-        ("Al lavar:\nno uses cloro\nagua fría", "Al lavar: no uses cloro. Agua fría"),
-        # a line that was only wrapped, in a list or out of it
+        (
+            "Lleva:\nun sombrero,\nagua;\nuna toalla\ny fruta",
+            "Lleva: un sombrero, agua; una toalla, y fruta",
+        ),
+        ("Trae\n- una silla\n- agua (fría)\n- fruta", "Trae, una silla, agua (fría), fruta"),
         ("Hacemos tortas para\ncumpleaños", "Hacemos tortas para cumpleaños"),
-        ("Hoy no\nabrimos", "Hoy no abrimos"),
-        ("Al lavar:\nno uses\ncloro", "Al lavar: no uses cloro"),
-        ("tortas de avena\ncon miel", "tortas de avena con miel"),
-        # a list with no «:» after its heading
-        ("Para el paseo lleva\nun sombrero\nagua", "Para el paseo lleva un sombrero, agua"),
+        ("Pide «Pan»\nCafé (fresco)\nLeche", "Pide «Pan», Café (fresco), Leche"),
         ("pan\nleche", "pan, leche"),
-        ("no abrimos hoy\nmañana sí", "no abrimos hoy. Mañana sí"),
-        ("Lleva:\nuna toalla para\nla arena\nagua", "Lleva: una toalla para la arena, agua"),
     ],
 )
-def test_a_line_break_is_the_mark_it_stood_for(typed: str, said: str | None) -> None:
-    said = said or "Lleva: un sombrero, agua; una toalla y fruta"
+def test_a_line_break_is_a_comma_or_a_space_after_a_mark(typed: str, said: str) -> None:
     assert sentences_in(typed) == [said]
     assert style_layer.says_whole(typed, [said]) and style_layer.says_whole(said, [typed])
 
 
-def test_the_no_of_a_line_does_not_reach_the_next() -> None:
-    [said] = sentences_in("Al lavar:\nno uses cloro\nagua fría")
-    assert style_layer.says_whole("agua fría", [said])
-    assert not style_layer.says_whole("uses cloro", [said])
+def test_a_sentence_that_ends_in_its_line_stays_apart() -> None:
+    assert sentences_in("No abrimos hoy.\nMañana sí.") == ["No abrimos hoy.", "Mañana sí."]
+
+
+def test_a_break_beside_a_no_is_said_by_whichever_the_owner_chose() -> None:
+    says = style_layer.says_whole
+    for chosen in ("Hoy no abrimos", "Hoy no, abrimos", "Hoy no. Abrimos", "Hoy no: abrimos"):
+        assert says("Hoy no\nabrimos", [chosen])
+    assert not says("Hoy no\nabrimos", ["Hoy abrimos"]) and not says("Hoy no\nabrimos", ["Hoy no"])
+    assert not says("Hoy no, abrimos", ["Hoy no abrimos"])
+    # the «no» of a line reaches what a comma parts from it
+    assert not says("agua fría", ["Al lavar no uses cloro, agua fría"])
 
 
 @pytest.mark.parametrize("fmt", FORMATS)

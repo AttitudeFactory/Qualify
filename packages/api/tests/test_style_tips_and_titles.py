@@ -394,7 +394,7 @@ def test_what_the_owner_advises_is_copied_and_not_written(
         (
             "Errores al lavar la lana\n- Agua caliente\n- Cloro",
             "la lana",
-            ("La lana", "Errores al lavar la lana: Agua caliente. Cloro."),
+            ("La lana", "Errores al lavar la lana, Agua caliente, Cloro."),
         ),
     ],
 )

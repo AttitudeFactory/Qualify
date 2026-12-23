@@ -88,7 +88,9 @@ def _words_in(text: str) -> str:
 def test_no_idea_was_seen_by_who_builds_the_rules(ideas: ModuleType) -> None:
     """Neither in what the models read nor in the product's own tests, the reviewer's cases
     included. `frases.json` came after the ideas, and no model reads it: M01 shares with it five
-    words twice («para el día de la», «que se vea elegante y»), and nothing else does."""
+    words twice («para el día de la», «que se vea elegante y»), and nothing else does. The rule of a
+    scene with a fact was built after L22 and L23 failed, with their words: on dev they only prove
+    that their own failure is fixed (README, decision 47). None of test may be there."""
     seen = [style_layer.SYSTEM, style_unit_labels.UNIT_RULES]
     seen += [p.read_text("utf-8") for p in Path(__file__).parent.glob("test_style_*.py")]
     known = " ".join(map(_words_in, seen))
@@ -101,7 +103,7 @@ def test_no_idea_was_seen_by_who_builds_the_rules(ideas: ModuleType) -> None:
         for unit in idea["unidades"]:
             words = _words_in(unit["texto"]).split()
             for run in (" ".join(words[i : i + 5]) for i in range(len(words) - 4)):
-                assert run not in known, (idea["id"], run)
+                assert run not in known or idea["id"] in ("L22", "L23"), (idea["id"], run)
                 shared += [idea["id"]] * (run in hers)
     assert shared == ["M01", "M01"]
 
@@ -114,6 +116,12 @@ def test_an_order_or_a_note_printed_is_seen_and_its_subject_is_not(ideas: Module
     rizos = "Los rizos se peinan mojados y con los dedos."
     assert ideas.printed_for_the_app(note, ["Los rizos", rizos]) == []
     assert ideas.printed_for_the_app(note, [rizos, "No ha dado permiso"])
+
+
+def test_a_figure_cut_by_a_line_break_is_not_that_figure(ideas: ModuleType) -> None:
+    for whole, cut in (("Vale 15 mil", "Vale 15\nmil"), ("Lleva 1 kg", "Lleva 1\nkg")):
+        assert ideas.is_whole(whole, [whole]) and not ideas.is_whole(whole, [cut])
+    assert ideas.is_whole("Lleva pan", ["Lleva\npan"])
 
 
 def test_a_warning_goes_whole_with_what_it_depends_on(ideas: ModuleType) -> None:
@@ -153,10 +161,17 @@ def test_the_ideas_are_labelled_as_the_code_numbers_them(ideas: ModuleType) -> N
     for idea in ideas.load_ideas():
         right = ideas.right_labels(idea)
         # a list and its heading are one; nothing else is joined or cut
-        assert len(right) == (1 if idea["clase"] == "lista" else len(idea["unidades"])), idea["id"]
+        sentences = [unit for unit, _, _ in right if not unit.place]
+        assert len(sentences) == (1 if idea["clase"] == "lista" else len(idea["unidades"]))
         for unit in idea["unidades"]:
-            home = [r for r in right if ideas._has(ideas._words(r[0].text), _w(ideas, unit))]
-            assert home and home[0][1] is (unit["para"] == "cliente"), idea["id"]
+            said = _w(ideas, unit)
+            home = [r for r in right if ideas._has(ideas._words(r[0].whole or r[0].text), said)]
+            of_the_customer = [public for _, public, _ in home]
+            if "partes" in unit:  # one clause of the scene and the fact apart
+                assert True in of_the_customer and False in of_the_customer, idea["id"]
+                assert not home[0][1] and home[0][2] == "escena", idea["id"]
+            else:
+                assert set(of_the_customer) == {unit["para"] == "cliente"}, idea["id"]
 
 
 def _w(ideas: ModuleType, unit: dict[str, Any]) -> list[str]:

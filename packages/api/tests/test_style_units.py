@@ -101,17 +101,17 @@ def _drawn(result: Any) -> str:
         (f"{ADVICE} {WARNING}", [ADVICE, WARNING]),
         (
             "Errores al lavar la lana\nAgua caliente\nCloro",
-            ["Errores al lavar la lana: Agua caliente. Cloro"],
+            ["Errores al lavar la lana, Agua caliente, Cloro"],
         ),
         (
             "Errores al lavar la lana:\n- Agua caliente.\n- Cloro.\nVen a vernos.",
             ["Errores al lavar la lana: Agua caliente. Cloro.", "Ven a vernos."],
         ),
-        ("1. Lava\n2. Seca", ["Lava. Seca"]),
-        ("Riega de noche\ny nunca de día", ["Riega de noche y nunca de día"]),
+        ("1. Lava\n2. Seca", ["Lava, Seca"]),
+        ("Riega de noche\ny nunca de día", ["Riega de noche\ny nunca de día"]),
         ("Quiero que diga «Pan. Café.» en grande", ["Quiero que diga «Pan. Café.» en grande"]),
-        ("**Pan** <b>fresco</b> | hoy", ["Pan fresco hoy"]),
-        ("Te esperamos <3\nVen <3!", ["Te esperamos. Ven!"]),
+        ("**Pan** <b>fresco</b> | hoy", ["Pan fresco, hoy"]),
+        ("Te esperamos <3\nVen <3!", ["Te esperamos, Ven!"]),
         ("{Pan} -> fresco >", ["Pan - fresco"]),
         # a measure keeps its sign: without it, it would say something else
         ("Guárdalo a <5 °C. Pesa < 3 kg.", ["Guárdalo a <5 °C.", "Pesa < 3 kg."]),
@@ -954,6 +954,11 @@ FACTS = (
     "Combo \"{} + {}\" de {}'' hoy",
     "❌ Domicilio a {} cuadras 🚭 desde las {}:{} hoy",
     "Abre {}:{} 😊\nVale $ {}.000\nSon {} hoy",
+    # a line that only goes on
+    "Hoy no\nhay {} cupos y son\n{} mesas",
+    "Cierra a las\n{}:{} y abre desde\n{} am hoy",
+    "Solo hay {} de\n{} panes sin\n{} g de azúcar",
+    "Trae más de\n{} kg o menos\nde {} hoy",
 )
 _MARKS_AND_PICTURES = ('"', "'", "”", "’", "″", "′", "''", "❌", "🚫", "😊", "\n")
 _SIGNS = r"(?:us\$|\$|β)"

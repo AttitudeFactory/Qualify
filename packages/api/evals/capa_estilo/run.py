@@ -73,7 +73,9 @@ from qualify_api.creative.brand_style import ActiveStyle
 from qualify_api.creative.image_pipeline import (
     style_check,
     style_layer,
+    style_line_breaks,
     style_run,
+    style_scene_clauses,
     style_text_rules,
     style_unit_labels,
     style_units,
@@ -263,6 +265,7 @@ def style_request(
         product_description=product.get("description", ""),
         owner_words=typed,
         unsure_words=unsure,
+        scene_words=True,  # as `style_run._prepare`: no photo here is the owner's own
         currency_code=product.get("currency", ""),
         product=media if product else None,
         photo="asset://foto" if has_photo(case) else None,
@@ -1139,6 +1142,7 @@ def code_of(measures: str) -> str:
     to them needs its own dev, and test texts nobody has seen, or a `rescore` of the answers already
     paid for."""
     modules = [style_check, style_text_rules, text_rules, style_units, style_unit_labels]
+    modules += [style_line_breaks, style_scene_clauses]
     writes = measures in (PIECES, IDEAS)
     modules += [style_layer, topic_source] if writes else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)

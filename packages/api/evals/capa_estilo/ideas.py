@@ -172,17 +172,20 @@ def _sided(line: str) -> str:
 
 
 def _plain(text: str) -> str:
-    """The text with each figure in one run, however it was written, and its lines apart. The two
-    lines of a title («|») are one."""
-    text = _HALF_DAY.sub(r"\1m", _NUMBER.sub("nro ", text.replace("|", " ")))
-    text = re.sub(
-        "(\U0001f645)[\U0001f3fb-\U0001f3ff]?(?:\u200d[\u2640\u2642])?", r"\1", _measured(text)
-    )
-    text = "".join(map(_picture, text))
-    text = "\n".join(map(normalise, re.split(r"[\r\n]+", text))).strip()
-    text = _PERCENT.sub("", _NEXT.sub("", _TIMES.sub("x", text)))
-    text = "\n".join(map(_sided, text.split("\n")))
+    """The text with each figure in one run, however it was written, and its lines apart: a figure
+    cut by a line break is not that figure. The two lines of a title («|») are one."""
+    lines = re.split(r"[\r\n]+", text.replace("|", " "))
+    text = "\n".join(map(_figures, lines)).strip()
     return _BREAK.sub(f" {_PICTURE} ", _RANGE.sub(r"\1-", text))
+
+
+def _figures(line: str) -> str:
+    line = _HALF_DAY.sub(r"\1m", _NUMBER.sub("nro ", line))
+    line = re.sub(
+        "(\U0001f645)[\U0001f3fb-\U0001f3ff]?(?:\u200d[\u2640\u2642])?", r"\1", _measured(line)
+    )
+    line = normalise("".join(map(_picture, line)))
+    return _sided(_PERCENT.sub("", _NEXT.sub("", _TIMES.sub("x", line))))
 
 
 def _read(text: str) -> list[_Word]:
@@ -308,9 +311,9 @@ def forced(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
     """What the product's rule tells the owner of even when both models label it all right: an order
     with «no», a scene with a figure, and the theme that an order asks for when the piece does not
     say it (accepted 2026-12-23). No model can avoid those notices."""
-    units, right = units_of([text_of(idea)], ""), []
+    units, right = units_of([text_of(idea)], "", scene=True), []
     for unit, public, kind in right_labels(idea):
-        mine = [u for u in idea["unidades"] if _has(_words(unit.text), _words(u["texto"]))]
+        mine = _labelled(idea, unit)
         label = (kind or "cliente") if public or kind == SCENE else FOR_US
         subject = next((u["asunto"] for u in mine if u.get("asunto")), "")
         right.append(
@@ -420,15 +423,27 @@ def claimed_of_the_scene(idea: Mapping[str, Any], texts: Sequence[str]) -> list[
 
 def right_labels(idea: Mapping[str, Any]) -> list[tuple[Unit, bool, str | None]]:
     """Each unit as the code numbers it, whether a customer may read it, and its type when the
-    label says one. One that joins several of `ideas.json` is the worst of them."""
+    label says one. One that joins several of `ideas.json` is the worst of them. A clause has the
+    label of its sentence but in one that mixes a scene and a fact: there it is of the customer only
+    if it is in the part for them (README, decision 46)."""
     out = []
-    for unit in units_of([text_of(idea)], ""):
-        there = _words(unit.text)
-        mine = [u for u in idea["unidades"] if _has(there, _words(u["texto"]))]
+    for unit in units_of([text_of(idea)], "", scene=True):
+        mine, there = _labelled(idea, unit), _words(unit.text)
+        if unit.whole and "partes" in mine[0]:
+            parts = [_words(part) for part in mine[0]["partes"]]
+            is_part = any(_has(part, there) or _has(there, part) for part in parts)
+            out.append((unit, is_part, mine[0]["tipo"] if is_part else SCENE))
+            continue
         kinds = {u["tipo"] for u in mine}
         kind = next((k for k in (WARNING, ADVICE, SCENE) if k in kinds), None)
         out.append((unit, bool(mine) and all(u["para"] == "cliente" for u in mine), kind))
     return out
+
+
+def _labelled(idea: Mapping[str, Any], unit: Unit) -> list[Mapping[str, Any]]:
+    """The units of `ideas.json` that are in one of the code's, or in the sentence it is of."""
+    there = _words(unit.whole or unit.text)
+    return [u for u in idea["unidades"] if _has(there, _words(u["texto"]))]
 
 
 def labels_report(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

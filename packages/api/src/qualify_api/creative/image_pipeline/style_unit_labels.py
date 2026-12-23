@@ -8,9 +8,21 @@ the models' job."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
+
+from qualify_api.creative.image_pipeline.style_line_breaks import (
+    GOES_ON,
+    IS_OVER,
+    Line,
+    breaks,
+    ends_a_sentence,
+    in_one,
+    is_in_doubt,
+    is_marked,
+)
+from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in
 
 ADVICE, WARNING = "consejo", "advertencia"
 #: a customer may read these as they are
@@ -51,18 +63,8 @@ helechos», «los helechos». En las demás, vacío."""
 
 _BULLET = re.compile(r"^\s*(?:[-–—•*·]|\d{1,2}[.)])\s+")
 _END = re.compile(r"[.!?…][\"»”)]*\s+(?=[\"«“¿¡(]*[A-ZÁÉÍÓÚÑÜ0-9])")
-_CLOSED = re.compile(r"[.!?…][\"»”)]*$")
-#: after one of these a line break is only a space
+#: a text that ends in one of these has its own mark
 _ENDED = frozenset(".!?…:;,»”")
-#: a line that ends or begins like this is one with its neighbour, also in a list
-_HANGS = re.compile(
-    r"(?<!\w)(?:a|al|con|de|del|e|el|en|la|las|lo|los|ni|no|nunca|o|para|por|que|sin|su|sus|tu|tus"
-    r"|u|un|una|y)$",
-    re.IGNORECASE,
-)
-_GOES_ON = re.compile(r"(?:e|ni|o|u|y)\b")
-_SAYS_MORE = re.compile(r"(?:a|al|con|de|del|en|para|por|que|sin)\b")
-_DENIES = re.compile(r"\b(?:jamás|ni|no|nunca|tampoco)\b", re.IGNORECASE)
 #: what the template reads as markup. «<5 °C» is a measure: without its sign it would say something
 #: else, so it stays, and no text with it is printed
 _MARKUP = re.compile(r"[<>](?!\s*\d)|[\[\]{}|]|\*\*|__")
@@ -86,12 +88,26 @@ class Unit:
     text: str
     #: they typed it for this piece; otherwise it is of the product's description
     typed: bool
-    #: False: a model may have written it, so it proves nothing
+    #: False: a model may have written it, or it is of a product that may not be the one of the
+    #: piece, so it proves nothing
     sure: bool = True
+    #: of a scene: the sentence that it is a clause of, and its place there; "" when it is all of it
+    whole: str = ""
+    place: int = 0
+    #: never printed: it is not known how its lines go on one (`style_line_breaks`), or it is of a
+    #: scene, has clauses and there were too many units to label them apart
+    closed: bool = False
 
 
 def without_tags(text: str) -> str:
     return _TAG.sub(lambda tag: " " if _BREAKS.match(tag[0]) else "", text)
+
+
+def lines_in(text: str) -> list[str]:
+    """The lines of a text of the owner's. Nothing drawn can have a «|» nor a tag, so what one of
+    them parts is on two lines: «No contiene gluten<br>Leche entera»."""
+    text = _TAG.sub(lambda tag: "\n" if _BREAKS.match(tag[0]) else "", text)
+    return text.replace("|", "\n").splitlines()
 
 
 def without_markup(line: str) -> str:
@@ -116,63 +132,85 @@ def _join(before: str, after: str) -> str:
     return f"{before}{'' if ended else '.'} {after}"
 
 
-def _wrapped(before: str, line: str, listed: bool) -> bool:
-    """Whether a line in lower case only goes on with the one before. After a heading with «:» or a
-    bullet (`listed`) «de fresa» is one more thing; in lines alone it goes on."""
-    if _HANGS.search(before) or _GOES_ON.match(line):
-        return True
-    return not listed and bool(_SAYS_MORE.match(line))
-
-
-def _in_one(lines: Sequence[tuple[str, bool]]) -> str:
-    """The lines of one unit, each with whether it had a bullet, on one line. The mark that the
-    line break stood for is written: without it two things of a list would be one («una linterna
-    repelente»). A line that was only wrapped goes on after a space."""
-    text, listed = lines[0]  # `listed`: the next line is one more thing of a list
-    bullets = any(bullet for _, bullet in lines[1:])
-    things = text[:1].islower()  # lines in lower case, one after another, look like a list
-    for i, (line, bullet) in enumerate(lines[1:]):
-        before, mark = lines[i][0], ""
-        listed = listed or text.endswith(":")
-        lower = line[:1].islower()
-        if text[-1:] in _ENDED:
-            pass
-        elif not lower:
-            mark = ":" if i == 0 and not listed and (bullets or len(lines) > 2) else "."
-        elif (listed or things) and not _wrapped(before, line, listed):
-            mark = ","
-            if _DENIES.search(before):  # its «no» is not of the next thing
-                whole = len(before.split()) > 2  # «no uses» still has to say what
-                mark, line = (".", line[:1].upper() + line[1:]) if whole else ("", line)
-        listed, things = listed or bullet or mark == ":", lower
-        text = f"{text}{mark} {line}"
-    return text
+def _grouped(lines: Iterable[str], clean: Callable[[str], str] = str.strip) -> list[list[Line]]:
+    """The lines of each sentence. In doubt two are one: a line that does not end begins the next (a
+    heading and its items), and an item belongs with what is above it."""
+    out: list[list[Line]] = []
+    for raw in lines:
+        item = bool(_BULLET.match(raw))
+        line = clean(_BULLET.sub("", raw))
+        if not line:
+            continue
+        said = [line] if item else _sentences(line)
+        if out and (item or not ends_a_sentence(out[-1][-1].text)):
+            out[-1].append(Line(said.pop(0), item))
+            out += [[Line(one, inline=True)] for one in said]
+        else:
+            out += [[Line(one, item, inline=i > 0)] for i, one in enumerate(said)]
+    return out
 
 
 def sentences_in(text: str) -> list[str]:
-    """A text in sentences. In doubt two are one: a line that does not end begins the next (a
-    heading and its items), and an item belongs with what is above it."""
-    out: list[list[tuple[str, bool]]] = []
-    for raw in text.splitlines():
-        bullet = bool(_BULLET.match(raw))
-        line = without_markup(_BULLET.sub("", raw))
-        if not line:
-            continue
-        said = [line] if bullet else _sentences(line)
-        if out and (bullet or not _CLOSED.search(out[-1][-1][0])):
-            out[-1].append((said.pop(0), bullet))
-        out += [[(one, bullet)] for one in said]
-    return [_in_one(lines) for lines in out]
+    """A text in sentences, each on one line, but the ones that nobody knows how to join
+    (`style_line_breaks`), which keep all their lines. The only reading of a line break: that of an
+    idea, of a description and of what the piece leaves out."""
+    return [in_one(group) for group in _grouped(lines_in(text), without_markup)]
+
+
+def with_its_commas(text: str) -> str:
+    """A text to be compared: what `sentences_in` joins is joined, with the end of the line kept
+    where something ends in it."""
+    lines = text.splitlines()
+    if len(lines) < 2:
+        return text
+    out = ""
+    for group in _grouped(lines):
+        out += (" " if group[0].inline else "\n") + group[0].text
+        for before, what, line in zip(group, breaks(group), group[1:], strict=False):
+            goes_on = what == GOES_ON and not is_marked(before.text)
+            out += (" " if goes_on else " ,\n" if what == IS_OVER else "\n") + line.text
+    return out.strip()
+
+
+def _unit(text: str, typed: bool, sure: bool = True) -> Unit:
+    return Unit(text, typed, sure, closed=is_in_doubt(text))
+
+
+def _in_clauses(unit: Unit) -> list[Unit]:
+    places = clauses_in(unit.text)
+    if len(places) == 1 or unit.closed:
+        return [unit]
+    return [
+        replace(unit, text=unit.text[begin:end], whole=unit.text, place=i)
+        for i, (begin, end) in enumerate(places)
+    ]
 
 
 def units_of(
-    typed: Iterable[str], description: str, unsure: Iterable[str] = ()
+    typed: Iterable[str],
+    description: str,
+    unsure: Iterable[str] = (),
+    alike: Iterable[str] = (),
+    *,
+    scene: bool = False,
 ) -> tuple[Unit, ...]:
-    """The numbered units of what the owner typed, of what they may have typed and of the product's
-    description."""
-    said = [Unit(part, True) for text in typed for part in sentences_in(text)]
-    said += [Unit(part, True, False) for text in unsure for part in sentences_in(text)]
-    said += [Unit(part, False) for part in sentences_in(description)]
+    """The numbered units of what the owner typed, of what they may have typed, of the product's
+    description and of those of the products that it may be (`alike`), where each sentence is once
+    and proves nothing. `scene`: what they typed describes the photo, so each clause of a sentence
+    is a unit: one of them may be for the customer."""
+    said = [_unit(part, True) for text in typed for part in sentences_in(text)]
+    said += [_unit(part, True, False) for text in unsure for part in sentences_in(text)]
+    whole = said
+    if scene:
+        said = [clause for unit in whole for clause in _in_clauses(unit)]
+    said += [_unit(part, False) for part in sentences_in(description)]
+    others = [part for text in alike for part in sentences_in(text)]
+    said += [_unit(part, False, False) for part in dict.fromkeys(others)]
+    if len(said) > MAX_UNITS and scene:
+        cut = sum(1 for unit in said if unit.typed)
+        said = [replace(u, closed=u.closed or len(clauses_in(u.text)) > 1) for u in whole] + said[
+            cut:
+        ]
     if len(said) <= MAX_UNITS:
         return tuple(said)
     rest = said[MAX_UNITS - 1 :]
@@ -181,7 +219,12 @@ def units_of(
         last = _join(last, unit.text)
     return (
         *said[: MAX_UNITS - 1],
-        Unit(last, any(u.typed for u in rest), all(u.sure for u in rest)),
+        Unit(
+            last,
+            any(u.typed for u in rest),
+            all(u.sure for u in rest),
+            closed=any(u.closed for u in rest),
+        ),
     )
 
 
@@ -248,9 +291,11 @@ __all__ = [
     "Unit",
     "key_of",
     "labels_in",
+    "lines_in",
     "sentences_in",
     "units_of",
     "units_schema",
+    "with_its_commas",
     "without_markup",
     "without_tags",
 ]
