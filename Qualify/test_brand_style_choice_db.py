@@ -244,7 +244,8 @@ def test_the_photo_of_the_page_is_the_one_the_round_draws(
     assert before.needs is not None and before.needs.currency
     photo = before.needs.photo
     assert photo.url and photo.cut_id == photo.cut_url == ""
-    assert provider.load_screen(TENANT, card=True).needs is None
+    card = provider.load_screen(TENANT, card=True)
+    assert card.needs is None and card.kind == vm.START  # the uncut photo is not asked for
     rounds_db._cutout(brand, UUID(photo.media_id), "approved")
     with pytest.raises(rounds.PhotoChanged):
         provider.ask_round(
