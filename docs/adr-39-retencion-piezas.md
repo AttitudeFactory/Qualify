@@ -135,5 +135,5 @@ Detalle y plan de producción: `docs/mudanza-subidas-r2.md`.
 
 **Costo.** Por negocio con piezas, un listado diario de toda su raíz `generated/` (una petición por cada 1.000 archivos, así que crece con sus archivos), más dos por carpeta borrada.
 
-**Límites conocidos.** Una copia cortada antes de llegar a los archivos `copied-…` deja carpetas que solo se cuentan. Un reintento del mismo toque pasados 7 días que coincida con la limpieza podría perder sus archivos, porque `copy_object` no reescribe los que ya existen; los 7 días (y no 48 h) dejan ese caso casi en cero.
+**Límites conocidos.** Protege los archivos de producción, no los de desarrollo: un negocio con el mismo UUID en las dos bases (los de `seed`) perdería sus copias de prueba, porque en producción no tienen fila. Tras restaurar un respaldo de más de 7 días, las copias posteriores parecen huérfanas: deja el interruptor en 0 antes de levantar y revisa una pasada en modo lista ([`despliegue-hetzner.md`](despliegue-hetzner.md) §8). Una copia cortada antes de llegar a los archivos `copied-…` deja carpetas que solo se cuentan. Un reintento del mismo toque pasados 7 días que coincida con la limpieza podría perder sus archivos, porque `copy_object` no reescribe los que ya existen; los 7 días (y no 48 h) dejan ese caso casi en cero.
 

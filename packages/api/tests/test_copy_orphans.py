@@ -135,8 +135,16 @@ def test_folders_not_named_by_a_uuid_and_other_businesses_are_left_alone() -> No
         store.add(_key(uuid4(), tenant=OTHER)),
         store.add(f"t/{TENANT}/stock/copied-r1/a.mp4"),
     }
-    assert _run(store).folders == 0
+    report = _run(store)
+    assert (report.folders, report.failed) == (0, False)
     assert set(store.objects) == kept
+
+
+def test_the_gate_itself_never_deletes_a_folder_without_copied_files() -> None:
+    store, piece = DatedStore(), uuid4()
+    store.add(_key(piece, "r1/local.mp4"))
+    assert ObjectGate(store).delete_copy_folder(TENANT, piece, written_before=NOW) is None
+    assert len(store.objects) == 1 and store.delete_calls == 0
 
 
 def test_a_row_created_between_the_listing_and_the_delete_keeps_the_folder() -> None:

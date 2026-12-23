@@ -22,6 +22,12 @@ is on (OFF by default), the retention switch `QUALIFY_PIECE_PURGE_EXECUTE` is no
 `QUALIFY_DEPLOY_ENV=production`. Development and production share the R2 bucket, and a
 missing row in one database says nothing about the other, so only production may delete.
 
+**Restoring a backup.** With a database more than 7 days old, the copies made after it
+look orphaned, and the worker runs this pass before its first tick: set
+`QUALIFY_COPY_ORPHANS_EXECUTE=0` before bringing the stack up and review a listing pass
+(`docs/despliegue-hetzner.md` §8). It protects production's files, not development's: a
+business with the same UUID in both databases (seed) would lose its test copies.
+
 **Known limit.** A repeated attempt of the same tap does not rewrite files it already
 copied, so they keep their old date: one retried more than 7 days later, while this pass
 runs, could commit a piece without its files.
@@ -167,7 +173,8 @@ def purge_copy_orphans(
             report.refused = True
             logger.warning(
                 "copies.orphans.refused tenant=%s: R2 refused to delete (bucket lock on t/, "
-                "m-24973441); kept, the next pass tries again",
+                "m-24973441); kept, the next pass tries again. Its counts stop at the first "
+                "refused folder",
                 tenant_id,
             )
         else:
