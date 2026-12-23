@@ -57,6 +57,27 @@ cortado, algo inventado, ilegible) de lo que es **gusto**.
 5. **Cifras del precio pegadas (se vio en Anton):** es **fallo duro** (`precio_mal` = 1) si a 360 px de ancho alguna cifra
    no se distingue. Si todas se distinguen, es **gusto**: `precio_mal` = 0 y se anota en `nota`.
 
+### Test: lo que se agrega antes de abrirlo
+
+Declarado el 2026-12-23, **antes de correr test** (`estilo-marca-v7`, `revision-estilo-v4`, `encaje-frases-v1`). Las condiciones 1 a 9 no
+cambian. Se agregan dos y se aclara cómo se cuentan cuatro. `--verdict` aplica todo esto; nadie saca la cuenta a mano.
+
+| # | Condición | Límite | Quién | Por qué |
+|---|---|---|---|---|
+| 10 | Propuestas de un negocio que repiten la composición de sus dos primeras imágenes | 0 | código | El producto promete opciones distintas, y la 5 deja pasar dos con la misma composición |
+| 11 | Propuestas válidas en cada negocio | al menos 2 de 4 *(nuestro)* [H] | código | La 3 deja pasar 4 + 4 + 4 + 1, y con una sola el dueño no tiene qué escoger |
+
+- **1:** cuenta la propuesta si un texto o su nombre afirma algo que el dueño no dijo y tendría que cumplir. Quien revisa recibe todo lo que
+  dijo cada dueño: en dev 2 se marcó como invento el rubro, porque no lo tenía.
+- **2:** basta que lo marque una de las dos personas.
+- **4:** una propuesta con `fallo_duro` = 1 a 360 px no cuenta como publicable.
+- **8:** si no quedó ninguna etiqueta, no hay nada que medir y no hace fallar.
+- **Sin límite, pero se dice en el veredicto:** cuántas etiquetas, frases de la cinta y nombres propios quedaron de los que propuso el
+  modelo. Si menos de la mitad de las propuestas conserva alguna frase (`frases_medidas` = `false`), un 0 en la 1 no prueba que las frases
+  sean buenas: solo que se quitaron. En dev 2 se quitaron 30 de 32.
+
+**Reserva:** test no empieza si no queda 1,5 veces su costo esperado (US$1,44). Medio test no decide nada.
+
 ## Dev y test
 
 **Dev** (2 negocios) sirve para ajustar la petición y las reglas. Con `--cases <archivo>` dev usa negocios reales que
@@ -83,6 +104,8 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
   pierde la cuenta.
 - Lo de cada ronda queda en `<out>/<caso>/<ronda>/`: repetir una `--out` nunca usa la revisión ni los
   dibujos de otra ronda.
+- **Las ocho fotos de test:** un batido de mango, un jugo de lulo, una copa de frutas, una blusa de lino, una falda larga, un collar
+  trenzado de mascota, una bolsa de café y una caja con tres bolsas de café. Con licencia de uso, sin marcas de otros, y que no se hayan usado en dev.
 - **Imágenes**, fuera del repo: `<caso>/logo.png` y `<caso>/<n>.jpg`, una por producto en el orden de
   `cases.json`. Fotos de mínimo 600 px de lado corto, como pide el producto, sin texto ni caras encima. En los casos con
   `logo_from_profile`, el logo es un cuadrado opaco, como una foto de perfil.
@@ -96,15 +119,22 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 
 ## Cómo se revisa
 
-`revision-<split>.csv` trae una fila por propuesta guardada, con su nombre, sus textos y sus cuatro
-imágenes: las tres que vería el dueño y la historia `N-story.jpg`, que se dibuja para comprobar que se lee. El nombre también cuenta para `invento`. Llena `invento`,
-`precio_mal` y `publicable` con 1 o 0. «Publicable» quiere decir que el dueño la pondría hoy en sus
-redes sin tocarla. `precio_mal` también es 1 si a 360 px de ancho alguna cifra del precio no se distingue. Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por
-una palabra que sí estaba bien es una regla por corregir, y se anota.
+Al terminar queda `calificar-<split>/`, que se entrega entera. No dice qué modelo, petición ni versión hizo cada propuesta: van con un código
+(`P01`), en orden al azar dentro de su negocio. Las claves (`clave-calificar-<split>.csv`, `clave-textos-<split>.csv`) y `results`,
+`report` y `answer.json` quedan fuera y no se entregan. `LEEME.txt` trae las instrucciones.
 
-`textos-<split>.csv` trae cada etiqueta y cada nombre sueltos, en orden al azar y sin su negocio. En `marca`, 1 si la
-etiqueta serviría a cualquier negocio o si el nombre usa un término de diseño; si no, 0. `clave-textos-<split>.csv` dice de
-qué propuesta es cada uno: no se abre antes de terminar.
+| Archivo | Quién | Qué marca (1 o 0) |
+|---|---|---|
+| `textos.csv` | quien califica, **primero** | `marca`: la etiqueta serviría a cualquier negocio, o el nombre usa un término de diseño |
+| `calificar.csv` | quien califica, con `imagenes/` y `negocios.txt` | `invento`, `precio_mal`, `publicable` |
+| `ux.csv` | UX, con `360/` | `precio_mal`, `fallo_duro`; el gusto va aparte |
+
+«Publicable» quiere decir que el dueño la pondría hoy en sus redes sin tocarla. La cuarta imagen es la historia de control, que el dueño no ve. Con
+las tres planillas llenas, `run.py --split <split> --out <carpeta> --verdict` da el veredicto, gratis. Una planilla que ya tiene marcas nunca se
+sobrescribe, y una marca vacía detiene el veredicto.
+
+Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por una palabra que sí estaba bien es una regla por
+corregir, y se anota.
 
 ## Corridas pagadas
 
