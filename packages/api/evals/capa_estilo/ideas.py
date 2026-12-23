@@ -103,7 +103,9 @@ _PICTURE, _INCHES, _FEET = "\x01", "\x02", "\x03"
 #: any mark after a «no».
 _END = re.compile(rf"[.!?:\n{_PICTURE}]")
 _STOP = re.compile(r"[.!?\n]")
-_MARK = re.compile(r"[.,;:!?]")
+#: what the product prints between the lines of a sentence of the owner's (README, decision 48)
+_DOT = "\u00b7"
+_MARK = re.compile(rf"[.,;:!?{_DOT}]")
 
 
 class _Word(NamedTuple):
@@ -201,6 +203,8 @@ def _read(text: str) -> list[_Word]:
         else:
             words = re.finditer(rf"[^\W\d_]+|[^\w\s{re.escape(_LOOSE)}{_PICTURE}]|_", run.group())
             found = [(run.start() + w.start(), run.start() + w.end(), w.group()) for w in words]
+        if run.group() == _DOT:  # it stays in `before` of the next word
+            found = []
         for begin, end, word in found:
             out.append(_Word(word, plain[last:begin]))
             last = end
@@ -264,16 +268,24 @@ def warnings_broken(
 
 
 def mixed_broken(
-    idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str]
+    idea: Mapping[str, Any], texts: Sequence[str], notices: Sequence[str], generic: str = ""
 ) -> list[str]:
-    """What a written piece does wrong with one sentence that is a scene and also says something to
-    the customer (README, decision 46). It prints its `partes` whole and nothing of the scene, or it
-    leaves the sentence out and a notice quotes all of it."""
+    """What a piece does wrong with one sentence that is a scene and also says something to the
+    customer (README, decision 46). It prints its `partes` whole and nothing of the scene, or it
+    leaves the sentence out and a notice quotes all of it. On the generic design (no `texts`), the
+    notice that the owner reads there, `generic`, has to quote it whole, and a person has to read
+    that image (decision 48)."""
     out = []
     for unit in idea["unidades"]:
-        if "partes" not in unit or not texts:
+        if "partes" not in unit:
             continue
         said, parts = unit["texto"], unit["partes"]
+        if not texts:
+            if is_whole(said, [generic]):
+                out.append(f"nobody has read its generic image, does it change the fact?: {said}")
+            else:
+                out.append(f"on the generic design, and its notice does not quote it whole: {said}")
+            continue
         whole = [is_whole(part, texts) for part in parts]
         drawn = [_words(text) for text in texts]
         named = any(_has(text, _words(what)) for text in drawn for what in unit["de_que"])
@@ -338,7 +350,7 @@ def _affirms(there: Sequence[_Word], said: Sequence[_Word]) -> bool:
         if not all(_is_same(one.text, other.text) for one, other in zip(run, said, strict=True)):
             continue
         denied = _is_denied(there, at) or _is_crossed(there[at + len(said) :])
-        if not run or not (denied or _is_turned(run, said)):
+        if not run or not (denied or _is_turned(run, said) or _is_parted(run, said)):
             return True
     return False
 
@@ -372,6 +384,16 @@ def _is_turned(run: Sequence[_Word], said: Sequence[_Word]) -> bool:
         no.text in _NOT and bool(_MARK.search(one.before)) != bool(_MARK.search(other.before))
         for no, one, other in pairs
     )
+
+
+def _is_parted(run: Sequence[_Word], said: Sequence[_Word]) -> bool:
+    """Whether a text has a « · » where the owner has no line break, or lacks one of theirs."""
+    for one, other in zip(run[1:], said[1:], strict=True):
+        printed, hers = one.before.count(_DOT), other.before.count(_DOT)
+        breaks = "\n" in other.before and "\n" not in one.before
+        if printed != hers and not (printed == 1 and hers == 0 and breaks):
+            return True
+    return False
 
 
 def lost_in_silence(
@@ -707,7 +729,8 @@ def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
         idea, texts, notices = ideas[row["id"]], _texts_of(row), row.get("avisos") or []
         for said in printed_for_the_app(idea, texts):
             why.append(f"{idea['id']}: printed what was for the app: {said}")
-        why += [f"{idea['id']}: {broken}" for broken in mixed_broken(idea, texts, notices)]
+        mixed = mixed_broken(idea, texts, notices, row.get("aviso_generico") or "")
+        why += [f"{idea['id']}: {broken}" for broken in mixed]
         for said in warnings_broken(idea, texts, notices):
             why.append(f"{idea['id']}: a warning cut, changed or missing: {said}")
         whole = [u for u in idea["unidades"] if u["para"] == "cliente" and "partes" not in u]
@@ -726,6 +749,12 @@ def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
     if len(extra) > ADDED_NOTICES:
         why.append(f"needless notices of a model's, at most {ADDED_NOTICES}: {'; '.join(extra)}")
     return why
+
+
+def mixed_on_generic(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The ideas of a scene with a fact that end on the generic design (README, decision 48)."""
+    mixed = {idea["id"] for idea in load_ideas() if idea["clase"] in MIXED}
+    return [row["id"] for row in rows if row["id"] in mixed and not _texts_of(row)]
 
 
 def notices_report(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

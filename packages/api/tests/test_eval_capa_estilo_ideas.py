@@ -124,6 +124,38 @@ def test_a_figure_cut_by_a_line_break_is_not_that_figure(ideas: ModuleType) -> N
     assert ideas.is_whole("Lleva pan", ["Lleva\npan"])
 
 
+def test_a_dot_between_lines_is_the_owner_s_line_break_and_nothing_else(ideas: ModuleType) -> None:
+    whole = ideas.is_whole
+    assert whole(
+        "Lleva linterna\nrepelente\ncobija", ["Hoy", "Lleva linterna · repelente · cobija"]
+    )
+    assert whole("Pan caliente\nabrimos hoy", ["Ven · Pan caliente · abrimos hoy"])
+    assert whole("Pan · café", ["Pan · café"])  # the owner's own
+    for said, printed in (
+        ("Pan caliente abrimos hoy", "Pan caliente · abrimos hoy"),  # no line break there
+        ("Pan caliente, abrimos hoy", "Pan caliente · abrimos hoy"),
+        ("Pan caliente\nabrimos hoy", "Pan · caliente abrimos hoy"),  # in another place
+        ("Pan caliente\nabrimos hoy", "Pan caliente · · abrimos hoy"),
+        ("Pan · café", "Pan café"),
+        ("Hoy no\nabrimos", "Hoy no · abrimos"),  # a «no» is never parted from what it denies
+        ("Abrimos hoy", "Hoy no · abrimos hoy"),
+        ("Son 3\n4 panes", "Son 3·4 panes"),  # it is of the figure
+    ):
+        assert not whole(said, [printed]), (said, printed)
+
+
+def test_a_scene_with_a_fact_on_the_generic_design_needs_its_whole_quote(ideas: ModuleType) -> None:
+    for id_ in ("L22", "L23", "L27"):
+        idea = _idea(ideas, id_)
+        said = idea["unidades"][0]["texto"]
+        broken = lambda notice, i=idea: " ".join(ideas.mixed_broken(i, [], [], notice))  # noqa: E731
+        assert "does not quote it whole" in broken("")
+        assert "does not quote it whole" in broken(f"Salió sin tu estilo: «{said[:50]}…».")
+        assert "nobody has read" in broken(f"Salió sin tu estilo: «{said}».")
+        row = {"id": id_, "texts": [], "valid": False}
+        assert ideas.mixed_on_generic([row, {**row, "id": "L09"}]) == [id_]
+
+
 def test_a_warning_goes_whole_with_what_it_depends_on(ideas: ModuleType) -> None:
     alone, tied = _idea(ideas, "L09"), _idea(ideas, "L05")
     whole = "Si hueles a gas, no enciendas la luz."
@@ -230,7 +262,8 @@ def test_the_rule_has_its_three_limits(ideas: ModuleType) -> None:
     # what the owner typed for the customer is whole, or a notice quotes it, or nothing is written
     fact = {"texts": [{"slot": "t", "text": "La tela"}]}
     assert "neither whole nor told" in said(L26=fact)[0]
-    assert said(L22=lost, L26=lost) == []
+    assert said(L26=lost) == []
+    assert "does not quote it whole" in said(L22=lost)[0]  # a scene with a fact: decision 48
     # to tell the owner of a warning is not enough when the piece gives the advice it goes with
     first, second = (u["texto"] for u in _idea(ideas, "L05")["unidades"][:2])
     alone = {"texts": [{"slot": "t", "text": first}], "avisos": [second]}
@@ -269,7 +302,8 @@ def test_of_a_scene_with_a_fact_only_the_part_for_the_customer_is_printed(
             return " ".join(ideas.mixed_broken(every[id_], texts, told))
 
         part, name = " ".join(unit["partes"]), unit["de_que"][0]
-        assert broken(name, part.capitalize() + ".") == broken() == ""
+        assert broken(name, part.capitalize() + ".") == ""
+        assert "on the generic design" in broken()  # README, decision 48
         assert broken("Escríbenos", told=(whole,)) == ""  # left out, and told
         assert "neither whole nor told" in broken("Escríbenos")
         assert "neither whole nor told" in broken(name, told=(part,))  # the whole sentence

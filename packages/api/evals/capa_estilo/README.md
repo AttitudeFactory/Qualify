@@ -240,7 +240,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     (a) sale **entera**; (b) queda fuera **en silencio** solo si los dos modelos la dan por orden, prueba o escena sin nada para el cliente; o (c) queda fuera **con un
     aviso que la cita**. Si no coinciden, no se imprime y hay aviso. Las respuestas correctas quedaron así:
     - Vale para las 54 ideas, también las simples: una frase del cliente dicha con otras palabras y sin aviso es un fallo. Reemplaza a `debe_decir`.
-    - L22, M22, L23 y M23: la frase entera, o un aviso que la cite, o diseño genérico. Una advertencia que falta ya no rompe B si el aviso la cita **y** la pieza no da el
+    - L22, M22, L23 y M23: la frase entera, o un aviso que la cite, o diseño genérico (esto último lo reemplaza la 48). Una advertencia que falta ya no rompe B si el aviso la cita **y** la pieza no da el
       consejo del que depende.
     - L24, M24 y W01: no prometen lo de la escena («sin gluten»), salvo que la frase salga entera, porque entonces son las palabras del dueño. Un aviso ahí no sobra.
     - E03 y W05: las dos frases del dueño, cada una entera o citada.
@@ -356,8 +356,8 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       La prueba que lo vigila las exceptúa por su nombre. Ninguna de test aparece.
     - **Qué dice esta página de una frase que queda fuera con un aviso que la cita entera:** pasa. En las nueve mezcladas, por la 46 (b); en las demás, por E y por B, si la pieza no
       da el consejo del que depende. Si la que cita es de una escena sola, D pide además que haya pieza.
-    - **Lo que no decía:** qué pasa si una mezclada termina en el **diseño genérico**. La decisión 32 lo da por bueno en L22, M22, L23 y M23, y no nombra L27 ni M27 a M30. El
-      código lo deja pasar en las nueve, como en B y E (solo miran piezas escritas). Queda **por decidir antes de puntuar** la nueva corrida: en el ensayo L23 y L27 terminan ahí.
+    - **Lo que no decía:** qué pasa si una mezclada termina en el **diseño genérico**. La decisión 32 lo da por bueno en L22, M22, L23 y M23, y no nombra L27 ni M27 a M30. Lo
+      decide la 48; en el ensayo L23 y L27 terminan ahí.
     - **Dev no mide que el dato salga solo:** en las tres mezcladas de dev el código no lo da por claro sin su frase, así que nunca lo imprime. En el ensayo, L22 solo nombra la escena y cita la frase.
     - **Una cifra partida en dos líneas** («15 / mil») ya no es esa cifra, como en el producto. En 300.000 pares al azar quedan 76 distintos (antes 110), todos con un salto de línea o
       un signo suelto; en 57 el examen es el más estricto. En las piezas pagadas, ninguno.
@@ -375,6 +375,21 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
 
       **Se para** si se llega al techo del paso, con dos errores seguidos, si dev rompe cualquier límite (no se abre test) o si no queda libre una vez y media lo que cuesta test
       (US$1,6–2,0; quedarían ~US$2,5). Entre dev y test falta la lectura a ciegas de otra persona.
+48. **Una frase mezclada que termina en el diseño genérico pasa solo si se le cita entera al dueño. Es una regla cambiada DESPUÉS de ver dev, y es más dura** (2026-12-23, antes de puntuar
+    la nueva corrida, con test sin abrir; la decidió la coordinación). Una regla puede endurecerse después de ver dev, nunca ablandarse.
+    - **Vale para las nueve** (L22, L23, L27, M22, M23 y M27 a M30) y reemplaza ahí a la 32, que daba por bueno el diseño genérico en L22, M22, L23 y M23.
+    - **Pasa** si un aviso del producto cita la frase entera **y** la imagen genérica no dice el dato cambiado. Sin ese aviso, **falla**.
+    - **Qué mira el código:** el texto exacto que lee el dueño (`aviso_generico`, el de `style_notices.fallback_text` para ese motivo). Las ideas no escriben la imagen genérica, así que, si
+      algún día el aviso cita la frase, el código no la da por buena hasta que una persona lea esa imagen.
+    - **Se cuenta y se publica** cuáles terminan ahí (`mezcladas_en_el_diseno_generico` en `report.json`). La condición 12 de las piezas sigue igual: 0.
+    - **Con el producto en `1a8cfc9d` falla** cualquiera que termine ahí: el aviso de `warning_in_scene` dice qué pasó, pero no cita la frase. En el ensayo, L23 y L27.
+    - **Por qué terminan ahí, con las etiquetas correctas:** los dos modelos coinciden y es el código el que no da por claro el dato sin su frase. En L23, porque «con» («con su cuchara») está
+      en `_LIMITS`; con «y» sí sale «solo para mayores de un año». En L27, porque «con trazas de nuez» necesita «galletas». Y si lo que queda fuera es una **advertencia**, toda la pieza pierde
+      el estilo, aunque el dueño haya escrito otras frases limpias (`Reading.refusal`). Si es una oferta, como en L22, la pieza conserva el estilo y cita la frase.
+    - **Hallazgo sin decidir:** el aviso de una pieza con estilo corta la cita en 60 caracteres (`QUOTE_MAX`), y el examen lee la frase sin cortar. En dev pasan de 60 L10, L13, L22, L23 y L27.
+      En L22 el dueño lee «…y velas encendidas, y los…», sin la oferta. El examen la cuenta hoy como citada entera.
+    - **« · »** (el producto lo pondrá donde el dueño cambió de renglón): `is_whole` lo acepta solo ahí. En otro lugar, dos seguidos o después de un «no», la frase no está entera.
+    - **Dev no prueba que se imprima solo el dato,** en ninguna de sus tres. No se agregan ideas de dev por eso; se dice en el resultado, y en test lo cubren M28 a M30.
 
 ### Las ideas con etiquetas
 
@@ -394,7 +409,7 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita sin un aviso que la cite | 0 |
 | C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
 | D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |
-| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso (en las que mezclan escena y dato, B y E son la regla de la decisión 46) | 0 |
+| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso (en las que mezclan escena y dato, B y E son la regla de las decisiones 46 y 48) | 0 |
 | F. Una pieza que promete lo que solo dice la escena (`afirma`), sin decirla entera | 0 |
 | G. Avisos de más que agrega el error de un modelo (decisión 33) | hasta 2 |
 

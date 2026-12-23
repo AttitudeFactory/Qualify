@@ -74,6 +74,7 @@ from qualify_api.creative.image_pipeline import (
     style_check,
     style_layer,
     style_line_breaks,
+    style_notices,
     style_run,
     style_scene_clauses,
     style_text_rules,
@@ -483,6 +484,12 @@ def notices_of(result: Any) -> list[str]:
     return list(getattr(result, OWNER_LEFT_OUT, ()))
 
 
+def generic_notice(reason: str | None) -> str:
+    """What the owner reads on a piece that the layer left to the generic design, word for word."""
+    code = style_run._LEFT_FOR_GOOD.get(reason or "", "")
+    return style_notices.fallback_text({style_notices.STYLE_FALLBACK_PARAM: {"code": code}})
+
+
 def run_piece(
     layer: str, request: StyleLayerRequest, meter: DollarMeter, **call: Any
 ) -> dict[str, Any]:
@@ -527,6 +534,7 @@ def _run_piece(
             "why_dropped": result.why_dropped | left_out,
             "offered": list(result.offered),
             "avisos": notices_of(result) if recipe else [],
+            "aviso_generico": "" if recipe else generic_notice(reason),
             "labels": result.labels,  # of the owner's sentences, by each model
             "letters": result.invented_text,
             "price": bool((result.content.get("product") or {}).get("price"))
@@ -1437,6 +1445,7 @@ class _Free:
 def _ideas_report(rows: list[dict[str, Any]], out: Path, seed: str) -> dict[str, Any]:
     ideas.reading_sheet(rows, out)
     labels = {"etiquetas": ideas.labels_report(rows), "avisos": ideas.notices_report(rows)}
+    labels["mezcladas_en_el_diseno_generico"] = ideas.mixed_on_generic(rows)
     found = {"seed": seed, **labels, "layers": report(rows)}
     ran = json.loads((out / "corrida.json").read_text("utf-8"))
     if "pagado_con" in ran:  # scored again (`rescore_ideas`), also when the rest is paid later

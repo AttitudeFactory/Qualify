@@ -105,7 +105,9 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
 <a id="estilomarca-003"></a>
 - **Con el producto en `1a8cfc9d` (2026-12-23, gratis, US$0):** la escena y el dato de una misma frase se etiquetan aparte. Cambia la petición de 14 de las 27 ideas de dev, que quedan sin respuesta pagada;
   las otras 13 no rompen ningún límite. El revisor repuntuado da lo mismo (0 de 31 perdidas, 1 de 20 rechazadas) y las advertencias también (0 de 12 frases sin la suya). Volver a pagar las 14 cuesta
-  US$0,10–0,15 [H]. **Todavía no prueba que L22 y L23 estén arregladas.** Detalle: decisión 47 del [README](../../packages/api/evals/capa_estilo/README.md).
+  US$0,10–0,15 [H]. **Todavía no prueba que L22 y L23 estén arregladas.** Dev tampoco prueba que se
+  imprima solo el dato: en sus tres frases mezcladas el código nunca lo hace. Con la decisión 48, L23 y L27 fallan si terminan en el diseño genérico, porque ese aviso no cita la frase.
+  Detalle: decisiones 47 y 48 del [README](../../packages/api/evals/capa_estilo/README.md).
 
 ## ESTILOMARCA-003 — Rondas de propuestas de estilo, test no visto (`estilo-marca-v7`, m-25042555) — 2026-12-23 · PASA (16 VÁLIDAS, 13 PUBLICABLES), PERO LAS FRASES NO SE MIDIERON: NO QUEDÓ NINGUNA
 
