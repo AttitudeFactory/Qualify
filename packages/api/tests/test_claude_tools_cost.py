@@ -3,7 +3,9 @@ cost — cache reads and cache writes included, each at its model's rate."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -11,12 +13,16 @@ from qualify_api.claude_tools import (
     CACHE_READ_PRICES,
     CACHE_WRITE_MULTIPLIER,
     PRICES,
+    Attribution,
     CallStats,
+    DollarMeter,
     Meter,
     ModelConfig,
     _token_cost,
     _usage_tokens,
     cost_breakdown,
+    create_turn,
+    turn_input_ceiling,
 )
 
 
@@ -84,3 +90,35 @@ def test_positional_stats_keep_their_meaning() -> None:
     stats = CallStats("claude-sonnet-5", None, 1000, 0, 0, 1, 1)
     assert stats.cache_creation_tokens == 0 and stats.turns == 1
     assert stats.cost_usd == pytest.approx(0.002)
+
+
+def test_a_turn_billed_wholly_as_cache_writes_stays_within_its_reservation() -> None:
+    model = "claude-sonnet-5-6"
+    messages = [{"role": "user", "content": "x" * 4000}]
+    ceiling, _ = turn_input_ceiling("s", messages, [])
+
+    def create(**kwargs: Any) -> SimpleNamespace:
+        usage = SimpleNamespace(
+            input_tokens=0,
+            output_tokens=kwargs["max_tokens"],
+            cache_read_input_tokens=0,
+            cache_creation_input_tokens=ceiling,
+        )
+        return SimpleNamespace(stop_reason="end_turn", content=[], model=model, usage=usage)
+
+    budget = DollarMeter(Decimal("1"))
+    create_turn(
+        SimpleNamespace(messages=SimpleNamespace(create=create)),
+        ModelConfig(model),
+        Meter(ModelConfig(model)),
+        system="s",
+        messages=messages,
+        tools=[],
+        tool_choice={"type": "auto"},
+        max_tokens=500,
+        attribution=Attribution.no_business("test"),
+        budget=budget,
+        cache_history=True,
+    )
+    assert budget.overruns == 0 and budget.reserved_usd == 0
+    assert budget.spent_usd > 0
