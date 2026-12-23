@@ -469,3 +469,25 @@ async def test_a_failed_read_after_saving_frees_the_button(
     monkeypatch.setattr(module, "save_address", save_then_break)
     await _run(BusinessInfoState.submit_address.fn(state))
     assert not state.saving
+
+
+async def test_a_new_page_load_starts_free_to_save(fake: _Fake) -> None:
+    state = _new()
+    href = "http://x/brand/negocio?dato=direccion&volver=%2Fcreate"
+    await _run(BusinessInfoState.enter_history.fn(state, {"visit": "a:1", "href": href}))
+    state.saving = True  # left so by the full load back to Crear
+    await _run(BusinessInfoState.enter_history.fn(state, {"visit": "b:1", "href": href}))
+    assert not state.saving
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    await _run(BusinessInfoState.submit_address.fn(state))
+    assert fake.saved == ["address"]
+
+
+async def test_back_inside_one_load_keeps_a_running_save_busy(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion")
+    state.saving = True  # in flight
+    await _enter(state, "?dato=direccion")
+    assert state.saving
+    await _run(BusinessInfoState.submit_address.fn(state))
+    assert fake.saved == []

@@ -53,9 +53,14 @@ _WHEN = (
     r"|\d{1,2}(?::\d\d)?\s*(?:a\.?\s?m\b|p\.?\s?m\b|h\b)"
     rf"|(?:a|desde|hasta)\s+las?\s+{_TIME})"
 )
-#: «abre tu regalo» is about opening a thing, not the shop.
+#: «abre tu regalo» is about opening a thing, not the shop: after a determiner, only the
+#: shop, its doors or a day.
+_SHOP_OR_DAY = (
+    r"(?:puertas?|local|negocio|tienda|proximo|lunes|martes|miercoles|jueves|viernes"
+    r"|sabado|domingo|fin)"
+)
 _OPENS = (
-    r"\b(?:abren?\b(?!\s+(?:tu|tus|su|sus|un|una|este|esta|el\s+(?:regalo|paquete|apetito))\b)"
+    r"\b(?:abren?\b(?!\s+(?:tu|tus|su|sus|el|un|una|este|esta)\s+(?!" + _SHOP_OR_DAY + r"))"
     r"|cerrados?\b)"
 )
 _NEAR = r"[^.!?\n]{0,30}?"

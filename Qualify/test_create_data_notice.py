@@ -24,6 +24,8 @@ from .catalog_vm import safe_return_path
         "Atendemos de 9 a 6",
         "Atendemos los sábados",
         "Abre el domingo",
+        "Abre sus puertas a las 9",
+        "Abre este domingo",
         "Abierto hoy",
         "Abiertos de lunes a sábado",
         "Abierto 24 horas",

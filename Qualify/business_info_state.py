@@ -35,7 +35,7 @@ from .catalog_vm import CREATE_RETURN_PATH, return_label_for, safe_return_path
 from .nav_url import back_url_script
 from .tenant import tenant_uuid
 from .ui.primitives import focus_field_script
-from .ui.route_history import history_ack_value, route_history_ready
+from .ui.route_history import history_ack_value, route_history_ready, visit_document
 from .ui.steps import settle_step
 
 logger = logging.getLogger(__name__)
@@ -59,6 +59,8 @@ class BusinessInfoState(rx.State):
     view: str = vm.VIEW_SUMMARY
     step: int = 1
     history_ack: str = ""
+    #: The page load on screen: a new one has no save of its own running.
+    _document: str = ""
     return_to: str = ""
     #: Crear asked for the hours AND the address: after one, on to the other.
     both: bool = False
@@ -335,6 +337,10 @@ class BusinessInfoState(rx.State):
         step = int(asked) if asked in ("1", "2", "3") else 0
         async with self:
             self.history_ack = history_ack_value(lease)
+            if (document := visit_document(lease)) != self._document:
+                # left by a full load (`return_script`'s replace), `leave_page` never ran;
+                # «atrás» inside one load keeps a running save protected
+                self._document, self.saving = document, False
             self.return_to = safe_return_path(params.get("volver", ""))
             # later entries of the visit do not repeat `ambos`: only a plain one clears it
             self.both = bool(params.get("ambos")) or (self.both and bool(self.return_to))
