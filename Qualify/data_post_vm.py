@@ -493,6 +493,7 @@ OLD_DATA = {
     "contact": "un contacto que ya cambiaste",
     "website": "tu página web anterior",
     "products": "nombres o precios que ya cambiaste",
+    "price": "un precio que ya no es el de hoy",
 }
 SEVERAL_OLD = "datos que ya cambiaste"
 #: and the screen that makes a new publication with today's

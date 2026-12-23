@@ -174,6 +174,10 @@ class SavedProduct(CatalogProduct):
     currency: str = ""
 
 
+#: The product whose catalog price a styled image prints (its layer spec names none).
+PRICE_PRODUCT_PARAM = "price_product_id"
+
+
 @dataclass(frozen=True)
 class PiecePrice:
     """m-25040499: the price this piece prints, decided ONCE from the catalog (ADR 49:
@@ -196,6 +200,13 @@ class PiecePrice:
             "brief_price_line": self.brief_line,
             "catalog_price_label": self.label,
         }
+
+    def product_param(self) -> dict[str, str]:
+        """Which product the printed price is of; nothing when none is printed or when it
+        is one of several products (`shared`)."""
+        if not (self.label and self.product_id) or self.shared:
+            return {}
+        return {PRICE_PRODUCT_PARAM: self.product_id}
 
 
 def resolve_piece_price(

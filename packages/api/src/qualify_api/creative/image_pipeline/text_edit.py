@@ -92,6 +92,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
     what_it_says,
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
+from qualify_api.creative.image_pipeline.layer_run import PRICE_PRODUCT_PARAM
 from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_PARAM
 from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
 from qualify_api.creative.image_pipeline.style_notices import (
@@ -127,7 +128,7 @@ SLOT_LABELS = {
 #: The slide's params key with the calendar events its edits took off.
 UNSCHEDULED_KEY = "unscheduled_events"
 #: The price provenance a recomposed slide keeps from the still it replaces.
-_PRICE_KEYS = ("price_status", "brief_price_line", "catalog_price_label")
+_PRICE_KEYS = ("price_status", "brief_price_line", "catalog_price_label", PRICE_PRODUCT_PARAM)
 #: Fixed namespace of the edited layers' ids (never change it).
 _EDIT_NAMESPACE = uuid.UUID("9a3e5c10-7f42-4a8b-8d16-2b0c4e9f7a31")
 #: The slide's params key while its still is being made again: nobody approves it meanwhile.

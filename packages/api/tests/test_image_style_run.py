@@ -367,6 +367,52 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert models.count("claude-sonnet-5-6") == models.count("claude-haiku-5-5") == 1
 
 
+def _priced_style(fmt: str) -> tuple[Any, ...]:
+    """A ported style that prints a price in `fmt`, the writer's answer for it and its render."""
+    blocks = [
+        {"type": "product", "box": [0.1, 0.45, 0.8, 0.4]},
+        {
+            "type": "text_stack",
+            "box": [0.08, 0.15, 0.84, 0.28],
+            "items": [
+                {"type": "headline", "slot": "product.title", "size": 120},
+                {"type": "price", "slot": "product.price", "size": 110},
+            ],
+        },
+    ]
+    style = _ported(product_hero={"format": fmt, "blocks": blocks})
+    answer = {k: HERO[k] for k in ("receta", "product__title")}
+    return Context(style), _response(answer), Still({"layout": None})
+
+
+@pytest.mark.parametrize("made", ["a post", "a story", "another version", "with the owner's photo"])
+def test_a_styled_image_keeps_whose_price_it_prints(monkeypatch, made: str) -> None:
+    if made == "a story":
+        context, answer, still = _priced_style("9:16")
+        brief = flyer(ContentFormat.STORY_9_16)
+        scene = Scene(monkeypatch, answer, context=context, still=still, brief=brief)
+    else:
+        brief = _my_photo() if made == "with the owner's photo" else flyer()
+        scene = Scene(monkeypatch, brief=brief)
+    [write] = scene.make(revision=2 if made == "another version" else 1).media
+    assert write.params["composer"] == "brand_still"
+    assert write.params["price_product_id"] == str(CHAIR.product_id)
+
+
+@pytest.mark.parametrize("why", ["no price", "one of several products"])
+def test_a_styled_image_names_no_product_it_does_not_know(monkeypatch, why: str) -> None:
+    twin = replace(CHAIR, product_id=UUID(int=5))
+    scene = Scene(
+        monkeypatch,
+        products=(CHAIR, twin) if why == "one of several products" else (CHAIR,),
+        brief=flyer(price_line="") if why == "no price" else flyer(),
+    )
+    [write] = scene.make().media
+    assert write.params["composer"] == "brand_still"
+    assert bool(write.params["catalog_price_label"]) is (why != "no price")
+    assert "price_product_id" not in write.params
+
+
 def test_the_piece_keeps_why_each_text_was_left_out(monkeypatch) -> None:
     told = {
         **HERO,

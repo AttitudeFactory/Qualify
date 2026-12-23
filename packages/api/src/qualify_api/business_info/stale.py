@@ -1,10 +1,16 @@
 """The unpublished pieces whose picture still shows the old hours, address (m-25017300),
-website (m-25396352) or ways of paying (m-25042561).
+website (m-25396352), ways of paying (m-25042561) or price of a product (m-25398026).
 
 Read only: nothing is changed, unscheduled or published. A piece counts when the current
 layer of any of its files prints hours, an address or a website (an info block, or for the
 first two a fact slot of the brand's style) other than the ones a piece made today would print.
 What is written in the text itself is not looked at.
+
+«price» is the price an ordinary image prints (not a data template, whose lines are
+`products`), styled or not: the catalog label its file kept (`catalog_price_label`) against the
+one the same product, by id, would print today. A price the owner typed for the piece is never
+compared. Only the notices of a piece and of the week ask; the counts of «Datos de tu
+negocio» do not.
 
 Bounded: it reads the unpublished pieces with a scheduled event, plus the `RECENT_PIECES`
 newest others.
@@ -19,7 +25,7 @@ from datetime import datetime
 from uuid import UUID
 
 from qualify_shared.db import tenant_session
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -60,6 +66,8 @@ class StalePiece:
     where: str  # `bucket`
     from_data: bool  # drawn from the business's data (a data template)
     scheduled_at: datetime | None = None  # its next scheduled event
+    #: photos of the one product whose price is old, 0 when it cannot be priced today
+    remake_photos: int = 0
 
 
 def outdated_kinds(
@@ -169,6 +177,92 @@ def _styled_stale(
     return found
 
 
+def printed_price(
+    params: Mapping[str, object] | None, spec: Mapping[str, object], *, styled: bool
+) -> tuple[UUID, str] | None:
+    """The product and the catalog price label one image prints, or None when it prints
+    none, the owner typed it, or it cannot be told whose it is."""
+    from qualify_api.creative.image_pipeline.layer_run import PRICE_PRODUCT_PARAM  # noqa: PLC0415
+
+    if not params or params.get("price_status") == "edited":
+        return None
+    label = params.get("catalog_price_label")
+    if styled:  # its spec names no product
+        raw = params.get(PRICE_PRODUCT_PARAM)
+    else:  # a layer whose price was taken off has no `price_ref`, whatever the file kept
+        ref = spec.get("price_ref")
+        raw = ref.get("product_id") if isinstance(ref, Mapping) else None
+    if not isinstance(label, str) or not label or not raw:
+        return None
+    try:
+        return UUID(str(raw)), label.strip()
+    except ValueError:
+        return None
+
+
+def _old_prices(
+    session: Session,
+    brand_id: UUID,
+    layers: Mapping[tuple[UUID, int], tuple[UUID, bool, Mapping[str, object]]],
+) -> dict[UUID, int]:
+    """(draft, position) → (version, styled, spec) of each current layer → the drafts that
+    print an old price, each with the photos of the product to make a new one with (0 when
+    it cannot be priced today or there are several)."""
+    from qualify_api.catalog.models import (  # noqa: PLC0415
+        MEDIA_TYPE_IMAGE,
+        BrandProduct,
+        ProductMedia,
+    )
+    from qualify_api.catalog.read import price_label  # noqa: PLC0415
+    from qualify_api.creative import models as orm  # noqa: PLC0415
+
+    if not layers:
+        return {}
+    asset = orm.ImageAsset
+    printed: dict[UUID, list[tuple[UUID, str]]] = {}
+    for draft_id, position, params in session.execute(
+        select(asset.draft_id, asset.position, asset.params).where(
+            asset.version_id.in_({version for version, _, _ in layers.values()}),
+            asset.media_type == MEDIA_TYPE_IMAGE,
+        )
+    ):
+        if (layer := layers.get((draft_id, position))) is None:
+            continue
+        if found := printed_price(params, layer[2], styled=layer[1]):
+            printed.setdefault(draft_id, []).append(found)
+    if not printed:
+        return {}
+    photos = func.count(ProductMedia.id)
+    today = {
+        product_id: (price_label(amount, currency or ""), count)
+        for product_id, amount, currency, count in session.execute(
+            select(BrandProduct.id, BrandProduct.price_amount, BrandProduct.price_currency, photos)
+            .outerjoin(
+                ProductMedia,
+                (ProductMedia.product_id == BrandProduct.id)
+                & (ProductMedia.media_type == MEDIA_TYPE_IMAGE),
+            )
+            .where(
+                BrandProduct.brand_id == brand_id,
+                BrandProduct.is_active.is_(True),
+                BrandProduct.id.in_(
+                    {product for found in printed.values() for product, _ in found}
+                ),
+            )
+            .group_by(BrandProduct.id)
+        )
+    }
+    old: dict[UUID, int] = {}
+    for draft_id, found in printed.items():
+        changed = {
+            product for product, label in found if today.get(product, ("", 0))[0].strip() != label
+        }
+        if changed:
+            label, count = today.get(next(iter(changed)), ("", 0))
+            old[draft_id] = count if label and len(changed) == 1 else 0
+    return old
+
+
 def bucket(status: str, event_statuses: set[str]) -> str:
     """Where the owner finds the piece: "week", "approved", "pending", or "" when it is
     published (or on its way) with nothing else scheduled."""
@@ -230,6 +324,8 @@ def _stale_drafts(
             .limit(RECENT_PIECES)
         )
         wanted = or_(draft.id.in_(scheduled), draft.id.in_(recent))
+    # the counts of «Datos de tu negocio» (every other read) have no notice for a price
+    priced = only is not None or scheduled_only
     facts = load_business_facts(tenant_id, brand_id)
     locale = read_business_locale(tenant_id)
     home = locale.currency if locale else ""
@@ -243,6 +339,8 @@ def _stale_drafts(
                 layer.style_version_id,
                 layer.spec,
                 layer.source,
+                layer.version_id,
+                layer.position,
             )
             .join(
                 layer,
@@ -255,10 +353,13 @@ def _stale_drafts(
         templated: dict[UUID, list[Mapping[str, object]]] = {}
         styled: list[tuple[UUID, UUID, Mapping[str, object]]] = []
         statuses: dict[UUID, str] = {}
-        for draft_id, status, layer_id, _, style_id, spec, source in rows:
+        images: dict[tuple[UUID, int], tuple[UUID, bool, Mapping[str, object]]] = {}
+        for draft_id, status, layer_id, _, style_id, spec, source, version_id, position in rows:
             if layer_id in parents:  # only the current one of its file
                 continue
             statuses[draft_id] = status
+            if priced and source != TEMPLATE_SOURCE:
+                images[draft_id, position] = (version_id, style_id is not None, spec)
             # a data template keeps what it prints in its own `info_blocks`, styled or not
             if source == TEMPLATE_SOURCE:
                 templated.setdefault(draft_id, []).append(spec)
@@ -300,6 +401,9 @@ def _stale_drafts(
             contact=facts.contact,
         ).items():
             stale.setdefault(draft_id, set()).update(kinds)
+        remake = _old_prices(session, brand_id, images)
+        for draft_id in remake:
+            stale.setdefault(draft_id, set()).add("price")
         events: dict[UUID, set[str]] = {}
         next_at: dict[UUID, datetime] = {}
         if stale:
@@ -318,6 +422,7 @@ def _stale_drafts(
             where,
             draft_id in templated,
             next_at.get(draft_id),
+            remake.get(draft_id, 0),
         )
         for draft_id, kinds in stale.items()
         if (where := bucket(statuses[draft_id], events.get(draft_id, set())))

@@ -33,9 +33,13 @@ _T = UUID("a0000000-0000-4000-8000-000000000001")
 
 
 def _piece(
-    *kinds: str, where: str = "week", from_data: bool = True, at: datetime | None = None
+    *kinds: str,
+    where: str = "week",
+    from_data: bool = True,
+    at: datetime | None = None,
+    photos: int = 0,
 ) -> StalePiece:
-    return StalePiece(uuid4(), frozenset(kinds), where, from_data, at)
+    return StalePiece(uuid4(), frozenset(kinds), where, from_data, at, photos)
 
 
 def test_each_piece_counts_once_and_both_questions_use_one_rule(
@@ -179,3 +183,57 @@ async def test_the_state_keeps_the_later_words_only_for_an_old_piece(
     await StaleNoticeState.load_piece.fn(state)
     assert state.piece_approved_text == (approved_text(piece) if piece else "")
     assert bool(state.piece_text) is bool(piece)
+
+
+_NEW_ONE = (
+    "Para crear una con el precio de hoy, abre el producto en Galería y toca "
+    "«Crear publicación con este producto»."
+)
+
+
+def test_an_old_price_is_named_in_the_week_and_the_review() -> None:
+    piece = _piece("price", from_data=False, photos=1)
+    assert review_text(piece) == (
+        "La imagen muestra un precio que ya no es el de hoy. Si la apruebas, sale así."
+    )
+    assert new_href(piece) == ""
+    [row] = week_rows([piece], ZoneInfo("America/Bogota"))
+    assert row.text == "El precio de un producto"
+
+
+@pytest.mark.parametrize(
+    ("where", "before"),
+    [
+        ("week", "Está programada y va a salir así. Si no la quieres así, cancélala en Tu semana."),
+        ("approved", "Si la publicas, sale así. Si no la quieres así, descártala en Aprobados."),
+    ],
+)
+def test_once_approved_an_old_price_says_how_to_make_today_s(where: str, before: str) -> None:
+    start = "La imagen muestra un precio que ya no es el de hoy. "
+    piece = _piece("price", where=where, from_data=False, photos=2)
+    assert approved_text(piece) == f"{start}{before} {_NEW_ONE}"
+    # removed, no price today or no photo
+    bare = _piece("price", where=where, from_data=False)
+    assert approved_text(bare) == f"{start}{before}"
+    several = _piece("price", "hours", where=where, from_data=False, photos=2)
+    assert _NEW_ONE not in approved_text(several)
+
+
+@pytest.mark.parametrize(
+    ("params", "spec", "styled", "found"),
+    [
+        ({"price_product_id": str(_T)}, {}, True, True),
+        ({}, {}, True, False),  # made before the image kept its product
+        ({}, {"price_ref": {"product_id": str(_T)}}, False, True),
+        ({"price_product_id": str(_T)}, {}, False, False),  # its price was taken off
+        ({"price_product_id": "nada"}, {}, True, False),
+        ({"price_product_id": str(_T), "price_status": "edited"}, {}, True, False),
+        ({"price_product_id": str(_T), "catalog_price_label": ""}, {}, True, False),
+    ],
+)
+def test_which_price_an_image_prints(
+    params: dict[str, str], spec: dict[str, Any], styled: bool, found: bool
+) -> None:
+    params = {"catalog_price_label": "$22.000", "price_status": "matches", **params}
+    printed = stale.printed_price(params, spec, styled=styled)
+    assert printed == ((_T, "$22.000") if found else None)

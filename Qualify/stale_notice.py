@@ -20,6 +20,7 @@ from qualify_api.creative.brand_style_switch import brand_style_enabled
 
 from . import data_post_vm as data_vm
 from .auth_state import AuthState
+from .catalog_vm import CREATE_WITH_PRODUCT_LABEL, can_create_with_product
 from .creative_provider import default_brand_id
 from .creative_state import CreativeState
 from .planner_provider import tenant_timezone
@@ -42,8 +43,14 @@ ROW_LABELS = {
     "contact": "Tu contacto",
     "website": "Tu página web",
     "products": "Tus productos",
+    "price": "El precio de un producto",
 }
 SEVERAL_LABEL = "Varios datos"
+#: Where to make a new one when a product's price is all that is old.
+NEW_PRICE_PIECE = (
+    "Para crear una con el precio de hoy, abre el producto en Galería y toca "
+    f"«{CREATE_WITH_PRODUCT_LABEL}»."
+)
 _BIG = {"size": "3", "min_height": T.TAP}
 
 
@@ -98,7 +105,10 @@ def approved_text(piece: StalePiece) -> str:
     if not piece.from_data:
         # this screen discards nothing approved: it says where that is done
         where = "cancélala en Tu semana" if scheduled else "descártala en Aprobados"
-        return f"{text} Si no la quieres así, {where}."
+        text = f"{text} Si no la quieres así, {where}."
+        if piece.kinds == {"price"} and can_create_with_product(piece.remake_photos):
+            return f"{text} {NEW_PRICE_PIECE}"
+        return text
     instead = "cancelar esta en Tu semana" if scheduled else "descartar esta en Aprobados"
     return f"{text} Puedes crear una nueva con los datos de hoy y {instead}."
 
