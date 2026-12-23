@@ -1007,14 +1007,15 @@ async def test_a_late_menu_add_is_dropped(
     assert state.import_add_error == "" and state._import_added == []
 
 
-@pytest.mark.parametrize("starts_over", [True, False], ids=["new-state", "same-state"])
+@pytest.mark.parametrize("meanwhile", ["reload", "business", "new-state", "starts-over"])
 @pytest.mark.parametrize("fails", [False, True], ids=["answer", "error"])
-async def test_a_late_archive_writes_nothing(
-    monkeypatch: pytest.MonkeyPatch, gates: Any, session: Any, starts_over: bool, fails: bool
+async def test_an_archive_answers_only_where_it_was_asked(
+    monkeypatch: pytest.MonkeyPatch, gates: Any, session: Any, meanwhile: str, fails: bool
 ) -> None:
     _wire_seasonal(monkeypatch, session)
     gateway = SeasonGateway()
     asked: list[Any] = []
+    season = SeasonVM(key="navidad", label="Navidad")
 
     def archive(tenant: Any, brand: Any, key: str) -> None:
         gates.hold("a")
@@ -1022,21 +1023,35 @@ async def test_a_late_archive_writes_nothing(
         if fails:
             raise RuntimeError("down")
 
+    async def read(self: Any, tenant: Any) -> Any:
+        return [season], str(tenant), "CO", ("", None), {}, None
+
     gateway.archive = archive
     monkeypatch.setattr(seasonal, "gateway", lambda: gateway)
-    season = SeasonVM(key="navidad", label="Navidad")
+    monkeypatch.setattr(SeasonalState, "_read", read)
     state = SeasonalState()
     state._brand, state.seasons = str(A), [season]
     old = asyncio.create_task(drain(SeasonalState.archive.fn(Proxy(state), "navidad")))
     await gates.entered("a")
-    if starts_over:
+    if meanwhile == "reload":
+        await drain(SeasonalState.load.fn(Proxy(state)))
+    elif meanwhile == "business":
+        session["tenant"] = B
+    else:
         state.reset()
-        state._brand, state.seasons = str(B), [season]
-    session["tenant"] = B
+        state._brand, state.seasons = str(A), [season]
+        if meanwhile == "new-state":
+            session["tenant"] = B
     gates.release("a")
-    assert await old == []  # no toast
-    assert state.seasons == [season] and state.action_error == ""
+    events = await old
     assert asked == ["navidad"]  # what was asked for stays done
+    if meanwhile != "reload":
+        assert events == [] and state.seasons == [season] and state.action_error == ""
+    elif fails:
+        assert events == [] and state.action_error == seasonal.ACTION_FAILED
+    else:
+        assert len(events) == 1 and seasonal.UNDO_LABEL in str(events)
+        assert state.action_error == ""
 
 
 @pytest.mark.parametrize("meanwhile", ["business", "reopened", "starts-over"])

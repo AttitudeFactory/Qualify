@@ -172,6 +172,8 @@ class SeasonalState(rx.State):
     _calendar_ok: bool = False
     _today: str = ""
     _gen: int = mark_field()
+    #: For the answer of an action: a new load keeps it, `reset()` draws another.
+    _screen_mark: int = mark_field()
     _poll_gen: int = mark_field()
     _brand: str = ""
     _country: str = ""
@@ -856,7 +858,7 @@ class SeasonalState(rx.State):
                 return
             if archived and season_key == PRODUCT_SEASON_KEY:
                 return  # m-25017912: the product stickers are for every day, never archived
-            label, gen = season.label, self._gen
+            label, mark = season.label, self._screen_mark
             self.action_error = ""
             tenant_id = await self._tenant()
         error = ""
@@ -872,8 +874,9 @@ class SeasonalState(rx.State):
             logger.error("seasonal archive failed: %s", type(exc).__name__)
             error = ACTION_FAILED
         async with self:
-            if gen != self._gen or await self._tenant() != tenant_id:
+            if mark != self._screen_mark or await self._tenant() != tenant_id:
                 return
+            gen = self._gen  # a load may have started meanwhile
             if error:
                 self.action_error = error
                 return

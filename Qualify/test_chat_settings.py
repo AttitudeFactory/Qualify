@@ -324,7 +324,6 @@ async def test_a_late_read_writes_nothing(
     async def read(self: ChatSettingsState, tenant_id: UUID) -> Any:
         # another business's load takes over while this read is on its way
         session["tenant"] = UUID(_B)
-        self._visit = 1
         self.loading = True
         return _TWO
 
