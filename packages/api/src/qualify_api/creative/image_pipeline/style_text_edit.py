@@ -143,8 +143,8 @@ SEAL_ALONE_TEXT = "Sello: escribe también el texto grande, o deja los dos vací
 NO_EXCLAMATIONS_TEXT = "El estilo de tu marca no usa «¡…!». Quita esos signos."
 ONE_EXCLAMATION_TEXT = "Usa «¡…!» una sola vez en la imagen."
 _TOO_LONG = (
-    "no cabe en la imagen aunque el contador lo permita: unas letras ocupan más que otras. "
-    "Acórtalo un poco."
+    "no cabe en la imagen. Unas letras ocupan más que otras, así que puede pasar aunque el "
+    "contador lo permita. Usa menos letras."
 )
 _FILE_NAMES = {
     "photo": "la foto",

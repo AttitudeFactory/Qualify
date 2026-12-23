@@ -4,6 +4,7 @@ sends only the texts the design carries, and keeps what was typed when it is ref
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
@@ -183,3 +184,6 @@ async def test_a_text_over_the_limit_is_kept_whole_and_said_beside_its_field(mon
     drawn = str(creative_pages._image_text_form())
     assert "maxLength" not in drawn
     assert json.dumps(TOO_LONG).strip('"') in drawn and "max_chars" in drawn
+    # an untouched text is never marked, however long the printed one is
+    untouched = r'=== field\w*\?\.\["value"\]'
+    assert len(re.findall(untouched, drawn)) >= 2  # the mark of the field and the words under it

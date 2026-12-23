@@ -2036,6 +2036,8 @@ def _edit_actions() -> rx.Component:
 
 def _image_text_field(field: rx.Var) -> rx.Component:
     value = CreativeState.image_text_values[field.name]
+    # what is already printed is not the owner's to fix until they touch it: saving keeps it
+    too_long = (value != field.value) & (value.length() > field.max_chars)
     return form_field(
         field.label,
         # no `max_length`: the browser would cut what is typed or pasted without a word
@@ -2044,13 +2046,13 @@ def _image_text_field(field: rx.Var) -> rx.Component:
             on_change=CreativeState.set_image_text(field.name),
             placeholder=field.placeholder,
             aria_label=field.label,
-            aria_invalid=rx.cond(value.length() > field.max_chars, "true", "false"),
+            aria_invalid=rx.cond(too_long, "true", "false"),
             size="3",
             width="100%",
             min_height=T.TAP,
         ),
         counter=value.length().to_string() + "/" + field.max_chars.to_string(),
-        error=rx.cond(value.length() > field.max_chars, TOO_LONG, ""),
+        error=rx.cond(too_long, TOO_LONG, ""),
     )
 
 

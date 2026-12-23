@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import read_recipe
-from qualify_creative.layer_spec.schema import LayerSpec
+from qualify_creative.layer_spec.schema import LayerSpec, catalog
 from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
 from qualify_creative.render.layer_compose import (
     ComposedStill,
@@ -403,3 +403,17 @@ def test_a_huge_text_on_a_styled_image_is_refused_at_once(unit: str) -> None:
             brief=None,
         )
     assert texts and time.monotonic() - started < 1
+
+
+def test_a_printed_title_over_the_limit_stays_when_another_text_changes() -> None:
+    """A script face takes fewer characters than the layer does: the field shows that limit,
+    and what is already printed can still be kept."""
+    long = "Tu shawarma, recién hecho"
+    made_of = slide(spec(title=long, call_phrase="Pide ya"))
+    kit = _kit().model_copy(update={"font_heading": catalog()["script_families"][0]})
+    offered = {s.name: s for s in text_edit._slots(made_of.spec, kit.typeface)}
+    assert len(long) > offered["title"].max_chars
+    layer = text_edit._new_layer(made_of, {"title": long, "call_phrase": "Pide hoy"}, kit)
+    assert layer is not None and layer.spec["title"] == long
+    with pytest.raises(text_edit.TextEditRefused, match="Título: admite como máximo"):
+        text_edit._new_layer(made_of, {"title": long + "!"}, kit)

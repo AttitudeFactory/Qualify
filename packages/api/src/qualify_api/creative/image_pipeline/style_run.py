@@ -150,6 +150,7 @@ SWITCHED_OFF = "switched_off"
 #: What the owner reads when their styled piece stays (`service.KEPT_PREVIOUS_PREFIX` + this).
 NO_DESIGN_TEXT = "el diseño no sirve con el precio, los datos o la foto que tienes ahora"
 NAME_TOO_LONG_TEXT = "el nombre del producto es muy largo para ese diseño"
+NAME_HAS_SYMBOL_TEXT = "el nombre del producto tiene un símbolo que ese diseño no puede mostrar"
 STYLE_FAILED_TEXT = "esta vez no pudimos usar el estilo de tu marca"
 
 #: How `style_layer` says that the name itself breaks a rule, and which of the rules are about
@@ -428,7 +429,7 @@ def _kept(
     said = {
         NO_RECIPE: NO_DESIGN_TEXT,
         DOES_NOT_FIT: NO_DESIGN_TEXT,
-        NAME_HAS_SYMBOL: NO_DESIGN_TEXT,
+        NAME_HAS_SYMBOL: NAME_HAS_SYMBOL_TEXT,
         NAME_TOO_LONG: NAME_TOO_LONG_TEXT,
     }
     raise _MediaFailed(
