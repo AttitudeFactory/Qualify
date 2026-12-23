@@ -653,6 +653,27 @@ Aplica igual al workflow, a `just deploy`, a `just env-push` y al `rollback`: el
 
 **Al correr un comando suelto con `dc run …` sobre la app o esos cuatro workers, usar `--no-deps`.** Sin eso, Compose también revisa los workers lentos de los que dependen, y puede arrancarlos o recrearlos.
 
+### 7.6 Cómo está el menú de WhatsApp de cada negocio (m-25389304)
+
+Antes de pasar los menús al formulario de pedido. Solo lee: no escribe nada ni llama a Meta.
+
+```bash
+dc exec api python -m qualify_api.whatsapp.menus.report                  # todos los negocios
+dc exec api python -m qualify_api.whatsapp.menus.report --tenant <uuid>  # repetible
+# en local: just wa-menu-report [--tenant <uuid>]
+```
+
+Un bloque por número:
+
+- **Menú publicado:** nombre, versión y si está en pausa.
+- **Cómo pide un cliente:** «pedido por menú» (llega a un resumen del pedido), «formulario» (llega al paso del formulario), los dos o «no puede pedir». Se calcula desde todas las entradas del menú (inicio, preguntas sugeridas, comandos y palabras clave).
+- **Opciones sin salida:** pasos de texto en los que termina la conversación. **Pasos a los que nadie llega:** pasos que ningún camino alcanza.
+- **Formulario de pedido publicado:** si el número tiene uno que se pueda enviar, fijo o en vivo.
+- **Formas de pago activas** y cuántas tienen QR. **Paso de pago después del pedido:** «sí» solo con formas de pago activas y un pedido por menú que esté respondiendo.
+- La última línea dice qué falta.
+
+No imprime textos de los mensajes, datos de pago ni teléfonos. Termina con 0 si leyó todo, 1 si algún negocio o menú no se pudo leer (los demás salen igual) y 4 si un negocio pedido no tiene número de WhatsApp.
+
 ## 8. Respaldos de Postgres
 
 `bootstrap-server.sh` deja un cron diario (03:15 UTC) que corre `deploy/backup-db.sh` como `deploy`:

@@ -1,0 +1,247 @@
+"""`just wa-menu-report`: how each number's menu stands before moving it to the order form
+(m-25389304).
+
+    python -m qualify_api.whatsapp.menus.report [--tenant <uuid>]...
+
+Read-only: nothing is written and Meta is not called. Without `--tenant` it lists every
+business with a WhatsApp number (ids through `admin_session`, then one `tenant_session` per
+business). Never prints message texts, payment data or phone numbers: business, number, menu
+and step names only.
+
+How a customer can order is read from the steps reachable from any entry point, never from
+step names. Exit 0 done, 1 some business or menu could not be read, 4 usage / a business
+without a WhatsApp number.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from uuid import UUID
+
+from pydantic import ValidationError
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import select, text
+
+from qualify_api.tenancy.models import Tenant
+from qualify_api.whatsapp.flows import find_order_flow
+from qualify_api.whatsapp.menus.schema import FlowNode, MenuDefinition, OrderSummaryNode, TextNode
+from qualify_api.whatsapp.menus.starter import reachable_nodes
+from qualify_api.whatsapp.models import (
+    BrandPaymentMethod,
+    WhatsAppMenu,
+    WhatsAppMenuVersion,
+    WhatsAppPhoneNumber,
+)
+from qualify_api.whatsapp.worker import DiscoveredTenants
+
+EXIT_OK = 0
+EXIT_UNREADABLE = 1
+EXIT_USAGE = 4
+BY_MENU = "pedido por menú"
+BY_FORM = "formulario"
+
+
+@dataclass(frozen=True)
+class NumberFacts:
+    """What Postgres says about one number. `menu_name` None = no published menu."""
+
+    menu_name: str | None = None
+    version: int = 0
+    paused: bool = False
+    form: str | None = None  # the sendable order form: "en vivo" / "fijo"
+    has_business: bool = True
+    #: Active payment methods as `(has_qr, pay_on_delivery)`.
+    methods: tuple[tuple[bool, bool], ...] = ()
+
+
+@dataclass(frozen=True)
+class NumberReport:
+    lines: tuple[str, ...]
+    unreadable: bool = False
+
+
+def _join(parts: Sequence[str]) -> str:
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} y {parts[-1]}"
+
+
+def build_report(definition: object, facts: NumberFacts) -> NumberReport:
+    """`definition` is the published version's stored jsonb (ignored without a menu)."""
+    menu: MenuDefinition | None = None
+    unreadable = False
+    if facts.menu_name is not None:
+        try:
+            menu = MenuDefinition.model_validate(definition)
+        except ValidationError:  # its message quotes the menu's texts: never printed
+            unreadable = True
+
+    lines: list[str] = []
+    missing: list[str] = []
+    ways: list[str] = []
+    if facts.menu_name is None:
+        lines.append("Menú publicado: no")
+        missing.append("publicar un menú")
+    else:
+        paused = " (en pausa)" if facts.paused else ""
+        lines.append(f"Menú publicado: «{facts.menu_name}», versión {facts.version}{paused}")
+        if facts.paused:
+            missing.append("quitar la pausa del menú")
+    if unreadable:
+        lines.append("No se pudo leer esta versión del menú (es antigua o está dañada).")
+        missing.append("revisar el menú publicado")
+
+    lines.append(f"Formulario de pedido publicado: {f'sí, {facts.form}' if facts.form else 'no'}")
+    if facts.form is None:
+        missing.append("publicar el formulario de pedido")
+
+    if menu is not None:
+        reachable = reachable_nodes(menu)
+        kinds = {type(menu.nodes[i]) for i in reachable}
+        ways = [
+            way for way, kind in ((BY_MENU, OrderSummaryNode), (BY_FORM, FlowNode)) if kind in kinds
+        ]
+        dead_ends = [
+            menu.nodes[i].title or i
+            for i in reachable
+            if isinstance(menu.nodes[i], TextNode) and menu.nodes[i].next is None
+        ]
+        lost = [node.title or i for i, node in menu.nodes.items() if i not in reachable]
+        lines.append(f"Cómo pide un cliente: {' y '.join(ways) or 'no puede pedir'}")
+        lines.append(f"Opciones sin salida: {', '.join(dead_ends) or 'ninguna'}")
+        lines.append(f"Pasos a los que nadie llega: {', '.join(lost) or 'ninguno'}")
+        if not ways:
+            missing.append("agregar en el menú una forma de pedir")
+        elif BY_FORM not in ways:
+            missing.append("poner el formulario de pedido en el menú")
+
+    active = len(facts.methods)
+    with_qr = sum(has_qr for has_qr, _ in facts.methods)
+    # Paid on delivery needs no QR to send.
+    qr_due = sum(not has_qr and not on_delivery for has_qr, on_delivery in facts.methods)
+    cash = active - with_qr - qr_due
+    note = f"; al recibir y sin QR a propósito: {cash}" if cash else ""
+    if not facts.has_business:
+        lines.append("Formas de pago activas: ninguna (el número no tiene un negocio asignado)")
+        missing.append("asignar un negocio al número")
+    else:
+        lines.append(
+            f"Formas de pago activas: {active} "
+            f"(con QR: {with_qr}, sin QR: {active - with_qr}{note})"
+        )
+        if not active:
+            missing.append("agregar una forma de pago")
+        elif qr_due:
+            forms = "forma" if qr_due == 1 else "formas"
+            missing.append(f"subir el QR de {qr_due} {forms} de pago")
+
+    if not unreadable:
+        runs = bool(active) and BY_MENU in ways and not facts.paused
+        lines.append(f"Paso de pago después del pedido: {'sí' if runs else 'no'}")
+    if menu is not None:
+        if dead_ends:
+            what = "la opción" if len(dead_ends) == 1 else "las opciones"
+            missing.append(f"dar salida a {what} sin salida")
+        if lost:
+            missing.append("conectar o quitar los pasos a los que nadie llega")
+    lines.append(f"Falta {_join(missing)}." if missing else "No falta nada.")
+    return NumberReport(tuple(lines), unreadable)
+
+
+def read_tenant(tenant_id: UUID) -> tuple[str, list[tuple[str, UUID, object, NumberFacts]]]:
+    """The business name and `(number name, row id, definition, facts)` per number, in one
+    read-only transaction under the tenant's RLS."""
+    with tenant_session(tenant_id) as session:
+        session.execute(text("SET TRANSACTION READ ONLY"))
+        business = session.scalar(select(Tenant.name).where(Tenant.id == tenant_id)) or "?"
+        phones = session.execute(
+            select(
+                WhatsAppPhoneNumber.id,
+                WhatsAppPhoneNumber.brand_id,
+                WhatsAppPhoneNumber.verified_name,
+            ).order_by(WhatsAppPhoneNumber.created_at, WhatsAppPhoneNumber.id)
+        ).all()
+        numbers = []
+        for phone in phones:
+            menu = session.execute(
+                select(
+                    WhatsAppMenu.name,
+                    WhatsAppMenu.is_paused,
+                    WhatsAppMenuVersion.version,
+                    WhatsAppMenuVersion.definition,
+                )
+                .join(
+                    WhatsAppMenuVersion,
+                    WhatsAppMenuVersion.id == WhatsAppMenu.published_version_id,
+                )
+                .where(WhatsAppMenu.phone_number_row_id == phone.id)
+            ).first()
+            form = find_order_flow(session, phone_number_row_id=phone.id)
+            methods = (
+                session.execute(
+                    select(
+                        BrandPaymentMethod.qr_media_key.is_not(None),
+                        BrandPaymentMethod.pay_on_delivery,
+                    ).where(
+                        BrandPaymentMethod.brand_id == phone.brand_id,
+                        BrandPaymentMethod.active.is_(True),
+                    )
+                ).all()
+                if phone.brand_id
+                else []
+            )
+            facts = NumberFacts(
+                menu_name=menu.name if menu else None,
+                version=menu.version if menu else 0,
+                paused=bool(menu and menu.is_paused),
+                form=None if form is None else ("en vivo" if form.live else "fijo"),
+                has_business=phone.brand_id is not None,
+                methods=tuple((bool(qr), bool(cash)) for qr, cash in methods),
+            )
+            definition = menu.definition if menu else None
+            numbers.append((phone.verified_name or "(sin nombre)", phone.id, definition, facts))
+    return business, numbers
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="qualify_api.whatsapp.menus.report", description=__doc__)
+    parser.add_argument(
+        "--tenant", action="append", type=UUID, help="tenant id (repeatable); default: all"
+    )
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+
+    tenants = list(dict.fromkeys(args.tenant or []))
+    if not tenants:
+        tenants = DiscoveredTenants().tenants(now=datetime.now(UTC))
+        if not tenants:
+            print("ningún negocio tiene número de WhatsApp", file=sys.stderr)
+            return EXIT_USAGE
+
+    failed = without_number = False
+    for tenant_id in tenants:
+        try:
+            business, numbers = read_tenant(tenant_id)
+            if not numbers:
+                print(f"negocio {tenant_id}: no tiene número de WhatsApp", file=sys.stderr)
+                without_number = True
+            for name, row_id, definition, facts in numbers:
+                report = build_report(definition, facts)
+                failed |= report.unreadable
+                print(f"Negocio: {business} | {tenant_id}")
+                print(f"Número: {name} | {row_id}")
+                for line in report.lines:
+                    print(f"  {line}")
+                print()
+        except Exception as exc:  # noqa: BLE001 - one business never stops the rest
+            # The type only: a database error's message can carry row data.
+            print(f"negocio {tenant_id}: no se pudo leer ({type(exc).__name__})", file=sys.stderr)
+            failed = True
+    if failed:
+        return EXIT_UNREADABLE
+    return EXIT_USAGE if without_number else EXIT_OK
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
