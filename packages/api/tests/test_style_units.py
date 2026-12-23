@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib.util
 import json
 from dataclasses import replace
 from decimal import Decimal
@@ -36,6 +37,7 @@ from qualify_api.creative.image_pipeline.style_units import (
     UNREAD,
     Reading,
     read_units,
+    says_whole,
 )
 
 from .test_style_layer import (
@@ -745,3 +747,49 @@ def test_the_rounds_ask_the_checker_what_the_unseen_test_measured() -> None:
     assert hashlib.sha256(sent.encode()).hexdigest() == ROUND_REQUEST
     assert style_check.ROUND_PROMPT_VERSION == "revision-estilo-v4"
     assert "frases_del_dueno" not in sent and "- escena:" in style_check.SYSTEM
+
+
+#: The same examples for what counts as printed here and in the exam of the layer (`is_whole`).
+WHOLE = [
+    ("Torta de queso para el desayuno", ["Torta de queso|hoy", "Un rico desayuno"], False),
+    ("Los martes hay 2x1.", ["LOS MARTES,|hay 2x1"], True),
+    ("Abrimos el miércoles", ["Torta", "abrimos\nel  miercoles"], True),
+    ("Los martes hay 2x1", ["hay 2x1 los martes"], False),
+    ("Hecho con madera", ["Hecho con maderas"], False),
+    ("Abrimos hoy", ["Abrimos", "hoy"], False),
+]
+
+
+@pytest.mark.parametrize(("sentence", "texts", "whole"), WHOLE)
+def test_a_sentence_is_printed_only_whole_in_one_text(
+    sentence: str, texts: list[str], whole: bool
+) -> None:
+    assert says_whole(sentence, texts) is whole
+
+
+@pytest.mark.parametrize(("sentence", "texts", "whole"), WHOLE)
+def test_the_exam_counts_printed_the_same(sentence: str, texts: list[str], whole: bool) -> None:
+    path = Path(__file__).parents[1] / "evals" / "capa_estilo" / "ideas.py"
+    if not path.exists():
+        pytest.skip("the exam's ideas are not on this branch yet")
+    spec = importlib.util.spec_from_file_location("eval_capa_estilo_ideas", path)
+    exam = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exam)
+    assert exam.is_whole(sentence, texts) is whole
+
+
+@pytest.mark.parametrize(
+    ("printed", "quoted"),
+    [
+        ((), ("con madera de mi pueblo",)),
+        (("Hecho con madera de mi pueblo",), ()),
+        (("Hecho con madera", "de mi pueblo"), ("con madera de mi pueblo",)),
+    ],
+)
+def test_the_words_that_an_order_asks_to_print_are_for_the_customer(
+    printed: tuple[str, ...], quoted: tuple[str, ...]
+) -> None:
+    order = a_label("app", "con madera de mi pueblo")
+    units = units_of(["Escribe: con madera de mi pueblo"], "")
+    reading = read_units(units, [[order]], [order])
+    assert tuple(x for found in reading.unsaid(printed).values() for x in found) == quoted

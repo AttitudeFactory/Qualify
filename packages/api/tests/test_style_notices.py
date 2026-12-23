@@ -194,9 +194,14 @@ def test_the_planner_says_it_beside_its_approve_button() -> None:
     kept = f"{KEPT_PREVIOUS_PREFIX} esta vez no pudimos usar el estilo de tu marca."
     image = SimpleNamespace(params=_params(style_run.FAILED))
     plain = SimpleNamespace(params={"composer": "layer_still"})
-    assert _style_note(SimpleNamespace(failure_detail=None), [image]) == notices.AGAIN_TEXT
-    assert _style_note(SimpleNamespace(failure_detail=kept), [plain]) == kept
-    assert _style_note(SimpleNamespace(failure_detail="otra cosa"), [plain]) == ""
+    assert (
+        _style_note(SimpleNamespace(failure_detail=None, status="generated"), [image])
+        == notices.AGAIN_TEXT
+    )
+    assert _style_note(SimpleNamespace(failure_detail=kept, status="generated"), [plain]) == kept
+    assert (
+        _style_note(SimpleNamespace(failure_detail="otra cosa", status="generated"), [plain]) == ""
+    )
 
 
 def test_the_kits_letter_and_colours_are_not_missed_on_a_styled_piece() -> None:
@@ -270,7 +275,7 @@ def test_the_planner_says_it_after_the_other_notices() -> None:
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
     from qualify_api.planner.draft_post_reader import _style_note
 
-    kept = SimpleNamespace(failure_detail=f"{KEPT_PREVIOUS_PREFIX} x")
+    kept = SimpleNamespace(failure_detail=f"{KEPT_PREVIOUS_PREFIX} x", status="generated")
     images = [SimpleNamespace(params=_left(("Solo adultos.", True)))]
     said = _style_note(kept, images)  # type: ignore[arg-type]
     assert said.startswith(f"{KEPT_PREVIOUS_PREFIX} x No pusimos en la imagen")
@@ -280,3 +285,36 @@ def test_the_buttons_it_names_are_on_the_screens() -> None:
     root = Path(__file__).resolve().parents[3] / "Qualify"
     pages = "".join(p.read_text(encoding="utf-8") for p in root.glob("creative_*.py"))
     assert '"Editar texto",' in pages and '"Cambiar el texto de la imagen"' in pages
+
+
+@pytest.mark.parametrize("field", ["hook", "caption", "cta"])
+def test_what_the_caption_already_says_is_not_told_again(field: str) -> None:
+    media = _left(("Solo adultos.", True))
+    variant = SimpleNamespace(id=1, copy={field: "Antes. ¡SOLO ADULTOS!"}, edited_copy=None)
+    assert _detail(media, variants=(variant,), selected_variant_id=1).note == ""
+    other = SimpleNamespace(id=1, copy={field: "Solo para adultos"}, edited_copy=None)
+    assert _detail(media, variants=(other,), selected_variant_id=1).note
+
+
+def test_the_caption_that_counts_is_the_one_the_owner_edited_and_chose() -> None:
+    media = _left(("Solo adultos.", True))
+    said = SimpleNamespace(id=1, copy={"caption": "Solo adultos"}, edited_copy={"caption": "x"})
+    other = SimpleNamespace(id=2, copy={"caption": "Solo adultos"}, edited_copy=None)
+    assert _detail(media, variants=(said, other), selected_variant_id=1).note
+    assert _detail(media, variants=(said, other), selected_variant_id=2).note == ""
+
+
+@pytest.mark.parametrize("over", [{"published": True}, {"status": "published"}])
+def test_a_published_piece_says_nothing_of_it(over: dict[str, Any]) -> None:
+    assert _detail(_left(("Solo adultos.", True)), **over).note == ""
+
+
+def test_the_planner_drops_it_once_said_or_published() -> None:
+    from qualify_api.planner.draft_post_reader import _style_note
+
+    draft = SimpleNamespace(failure_detail=None, status="approved")
+    images = [SimpleNamespace(params=_left(("Solo adultos.", True)))]
+    said = SimpleNamespace(copy={"caption": "Solo adultos."}, edited_copy=None)
+    assert _style_note(draft, images)
+    assert _style_note(draft, images, said) == ""
+    assert _style_note(draft, images, published=True) == ""

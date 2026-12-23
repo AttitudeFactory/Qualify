@@ -528,15 +528,16 @@ lo que sigue es *(nuestro)*.
   cuál es («deliciosa torta»), no hay título seguro. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
 - **Lo que el dueño escribió no se pierde sin que lo lea.** Cada frase suya termina en una de tres: (a)
-  sale en la imagen; (b) queda fuera en silencio solo si los dos modelos dicen lo mismo de ella, que es
-  un encargo o una escena, y nada en ella le dice algo a un cliente (oferta, cifra, día, límite,
+  sale en la imagen (sus palabras, juntas y en orden, en un mismo texto, sin mirar tildes, mayúsculas ni
+  puntuación: `says_whole`); (b) queda fuera en silencio solo si los dos modelos dicen lo mismo de ella, que es un encargo sin palabras que poner o una escena, y nada en ella le dice algo a un cliente (oferta, cifra, día, límite,
   advertencia: `_says_more`); (c) en cualquier otro caso queda fuera **con un aviso** que la cita. Si los
   modelos no coinciden, no se imprime: (c). De una frase que pudo escribir un modelo solo se avisa si le
   dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
   en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
   y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador.
   Si la pieza salió sin el estilo, basta ese aviso. Al agregar la frase con «Cambiar el texto de la
-  imagen», el aviso se va. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
+  imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
+  trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
   modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una
   cantidad.
 - **Las propuestas de estilo conservan su revisión** (`revision-estilo-v4`), byte por byte la que pasó
