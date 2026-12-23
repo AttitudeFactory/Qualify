@@ -232,9 +232,10 @@ def _stale_edges(edges: Edges, known: Known) -> list[str]:
     if not stale:
         return []
     kept = {a: tuple(b for b in targets if (a, b) in cyclic) for a, targets in known.items()}
+    gone = ", ".join(f"{a} -> {b}" for a, b in stale)
     return [
-        "Good: the list can shrink. Replace _KNOWN_CYCLIC_IMPORTS in "
-        "packages/api/tests/test_module_cycles.py with:\n\n"
+        f"Good: the list can shrink. No longer cyclic: {gone}. "
+        "Replace _KNOWN_CYCLIC_IMPORTS in packages/api/tests/test_module_cycles.py with:\n\n"
         + _render({a: targets for a, targets in kept.items() if targets})
     ]
 
