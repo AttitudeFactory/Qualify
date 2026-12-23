@@ -681,3 +681,9 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 3. Nombre de la opción de datos: **«Horario, menú y más»** (deja de ser provisional; reemplaza «Plantillas» de S3).
 4. PR 1087 (estas notas): **fusionar una sola vez al final**, con el estilo encendido y las notas completas.
 Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan preguntas abiertas.
+
+**18:38 · EXAMEN FINAL GENERADO, una sola vez, sin errores** (CAPAESTILO-008, `845ad9ef`, reglas subidas antes en `f3c7bdef`, decisión 61 del README del examen). **Gasto US$0,4745 → total US$6,62 de 15** (6,15 + 0,47). 53 textos por leer; clave sin abrir (`eval-out/m-25042550/test-final/clave-no-abrir/`).
+- **Página elegida para el fundador, antes de que empiece: la de solo palabras** (`solo-si-conoce-los-disenos/`), porque conoce los dos diseños y los reconocería en la imagen. Probada a 375 px: guarda, retoma y copia. Enviada a las 18:38. Hoja `15ba1f49`.
+- Lector modelo: `a5c89ce458bafc7aa` (opus, nuevo, copia aislada en `scratchpad/lectura-m/`).
+- Pasa solo si: extremo alto < 0,15 (con 0 o 1 idea fallada solo por el estilo pasa; con 2 hacen falta 3 de hoy) y ninguna falla grave solo en el estilo. Sin desempates ni repeticiones.
+- **Espera las respuestas del fundador** («examen 15ba1f49 …»). Con las dos: `final.py --resultado`.
