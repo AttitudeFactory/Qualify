@@ -14,7 +14,7 @@
 
 ## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): dev 1 no pasó, 0 de 8
 
-- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v5`
+- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v6`
   (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
   `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.
 - **Datos que recibe:** nombre, rubro, país, colores, logo y hasta tres fotos del catálogo con su
@@ -32,6 +32,12 @@
 - **`v5` (2026-12-22, por la biblioteca v3; sin medir):** la tercera pieza es la historia de un producto, con precio, que
   sale con la composición de `product_hero`; dice el espacio que tiene ahí la foto, que se ve entera; y pide que la
   etiqueta diga algo cierto solo del producto de su pieza. `v4` nunca se corrió.
+- **`v6` (2026-12-22, por los cambios de la biblioteca v3; sin medir):** dice en qué composiciones no va etiqueta, para no
+  pedir ni pagar la revisión de una que nadie dibuja; avisa que la receta `story` también se dibuja, y da el espacio de la
+  foto en ella y en un producto sin precio ni descripción. `v5` nunca se corrió.
+- **Costo de una ronda de cuatro, con el razonamiento incluido:** lo normal, US$0,25–0,26 (Opus, ~6.800 tokens de entrada y
+  ~11.300 de salida, más ~US$0,0015 de cuatro revisiones con Haiku 5.5). Lo máximo, US$0,467: US$0,46 de Opus y US$0,0018 por
+  revisión. La guardia aparta US$0,50.
 - **Costo [H]:** ~US$0,24 por ronda, por lo medido en SISVIS-003 con una petición casi igual
   (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`), que incluye US$0,04 apartados para revisar los
   textos con Haiku 5.5. Costo nuestro.

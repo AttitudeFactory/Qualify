@@ -525,7 +525,7 @@ producción.
 
 - **Modelo (Opus 5.5 decidido por el fundador el 2026-12-01, F7; *(nuestro)* esfuerzo `high` y que
   sea un ajuste que puede cambiar):** `claude-opus-5-5`, esfuerzo `high`,
-  esquema `v1`, prompt `estilo-marca-v5`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
+  esquema `v1`, prompt `estilo-marca-v6`. SISVIS-002: Opus US$0,13–0,17 y 48–68 s por ronda de 3,
   6/6 válidas a la primera y 1 descartada en el render; Fable 5.2 US$0,46–0,56 y 103–136 s, 6/6 y
   ninguna descartada; calidad parecida **a ojo de un solo juez**, una corrida por negocio, dos
   negocios. Fable además no está en la tabla de precios.
@@ -637,11 +637,15 @@ producción.
   cobro de una creación queda por conectar. Con cinco rondas pagadas y menos de tres con propuestas,
   la marca se detiene (`StyleOptions.paused`).
 - **La tercera muestra es la historia de un producto** (`product_story`, biblioteca v3), con su precio, y no
-  `story`. Sale con la composición de la primera muestra. La propuesta sigue eligiendo una receta `story`, para las
-  historias llevadas por una foto; se guarda sin haberla dibujado, y `check_version` lo acepta solo si se dibujó
-  `product_story`. Lleva la foto que ahí se ve más grande entera.
+  `story`. Sale con la composición de la primera muestra. Lleva la foto que ahí se ve más grande entera.
+- **La receta `story` que elige la propuesta también se dibuja** antes de guardar el estilo, con la foto, el nombre del
+  producto y el lugar del negocio. El dueño no la ve; si no pasa el control del dibujo, la propuesta se descarta, y
+  `check_version` no guarda un estilo sin ella. Son cuatro dibujos por propuesta, de 60 s como máximo cada uno, para caber en
+  el turno del trabajo (5 min).
 - **La etiqueta de cada muestra va en `product.kicker`**, y la propuesta la escribe en `tone.tags` (la de la historia, en
-  `story`). Si la muestra termina usando otro producto, va sin etiqueta: se escribió para el primero.
+  `story`). Si la muestra termina usando otro producto, va sin etiqueta: se escribió para el primero. Las composiciones
+  `center` no tienen lugar para ella: ahí no se pide, no se paga su revisión y no se guarda. Lo mismo con la cinta de un
+  estilo que no la dibuja.
 - **Composición distinta en cada propuesta** (`prepare`). La biblioteca tiene tres recetas de producto: en la
   primera muestra se usan las tres antes de repetir una, y ninguna pareja de primera y segunda se repite. Si dos
   propuestas coinciden, la segunda toma otra receta en la que quepa su contenido. Es gratis y siempre da lo mismo con

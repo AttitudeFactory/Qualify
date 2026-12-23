@@ -1852,6 +1852,26 @@ def test_the_story_led_by_a_photo_is_drawn_before_the_style_is_kept(world: World
     assert story["ticker"] == proposal(1)["tone"]["ticker"] and "price" not in story
 
 
+def test_a_place_the_story_cannot_hold_is_left_out(world: World) -> None:
+    world.material = replace(world.material, city="Villa" + "w" * 40)
+    world.ask()
+    assert len(world.work().accepted) == 4
+    drawn = [r.content["story"] for r in world.render.requests if r.recipe == "story"]
+    assert len(drawn) == 4 and all(story["place"] == "" and story["title"] for story in drawn)
+
+
+def test_the_request_knows_when_the_photo_takes_the_place_of_the_texts(world: World) -> None:
+    world.ask()
+    world.work()
+    world.material = replace(world.material, photos=[photo(price="", description="")])
+    world.objects.files |= {p.object_key: PHOTO for p in world.material.photos}
+    world.claude.answer = [proposal(n) for n in range(5, 9)]
+    world.ask("bare")
+    world.work()
+    said, bare = (c["messages"][0]["content"][-1]["text"] for c in world.claude.calls)
+    assert "product_hero.side, 864x701" in said and "product_hero.side, 950x1075" in bare
+
+
 def test_a_style_is_not_kept_with_a_piece_nobody_drew(world: World) -> None:
     world.ask()
     world.work()

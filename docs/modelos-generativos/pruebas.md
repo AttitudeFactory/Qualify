@@ -3809,3 +3809,4 @@ Las partes suman las versiones de prompt 3 (`PART_PROMPT_VERSION_V5`) y 4 (`PART
 - **Detalle y causas:** `packages/api/evals/estilo_propuestas/README.md`, «Corridas pagadas». Test no se ha abierto.
 - **Después (mismo día, sin llamadas pagadas):** `estilo-marca-v4`. Una frase que falla se quita en vez de descartar la propuesta. Releídas con ese código, 5 de las 8 respuestas guardadas llegan al dibujo; `v4` no se ha medido.
 - **Redibujadas gratis con la biblioteca v3** (mismo día, `estilo-marca-v5` en el código): las mismas 5 de 8 pasan el control del dibujo, con la historia de producto como tercera imagen. Caen una por la letra Anton y dos por contraste. Lo que Haiku no alcanzó a leer ese día se tomó como `producto`. No mide `v5`, que no se ha corrido.
+- **Otra vez, con `estilo-marca-v6` en el código** y la receta `story` dibujada como cuarta imagen: las mismas 5 de 8, con sus cuatro imágenes. No mide `v6`.

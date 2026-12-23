@@ -1,7 +1,7 @@
 # Evaluación — las rondas de propuestas de estilo (m-25042555)
 
 Corre rondas completas con **el mismo código de producción** (`brand_style_round_ai`): petición
-`estilo-marca-v5`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
+`estilo-marca-v6`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
 (`style_check`) y el dibujo de cada candidata. Usa
 negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
 Dev corrió una vez y **no pasó** (abajo); test no se ha abierto.
@@ -96,8 +96,8 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
 
 ## Cómo se revisa
 
-`revision-<split>.csv` trae una fila por propuesta guardada, con su nombre, sus textos y sus tres
-imágenes. El nombre también cuenta para `invento`. Llena `invento`,
+`revision-<split>.csv` trae una fila por propuesta guardada, con su nombre, sus textos y sus cuatro
+imágenes: las tres que vería el dueño y la historia `N-story.jpg`, que se dibuja para comprobar que se lee. El nombre también cuenta para `invento`. Llena `invento`,
 `precio_mal` y `publicable` con 1 o 0. «Publicable» quiere decir que el dueño la pondría hoy en sus
 redes sin tocarla. `precio_mal` también es 1 si a 360 px de ancho alguna cifra del precio no se distingue. Mira también `discarded` en `results-<split>.jsonl`: una candidata descartada por
 una palabra que sí estaba bien es una regla por corregir, y se anota.
@@ -124,7 +124,7 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
   un nombre de más de 50 caracteres. Las 48 imágenes pasan el control del dibujo, sin textos cruzados ni nombres cortados. Ese
   control no ve que en Anton las cifras del precio salen pegadas.
 
-### Qué cambió después de dev 1 (`estilo-marca-v4` y `v5`, sin medir)
+### Qué cambió después de dev 1 (`estilo-marca-v4`, `v5` y `v6`, sin medir)
 
 - Una etiqueta o una frase de la cinta que falla **se quita**; la propuesta sigue. Solo cae por su dibujo o su
   contraste. Al mirar `etiquetas` y `cinta`, vacío es válido.
@@ -137,6 +137,9 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
   por contraste. Es una relectura de la petición vieja: no mide `v4`.
 - **`v5`** es para la biblioteca v3. La tercera imagen es la historia de un producto, con su precio
   (`N-product_story.jpg`): mírala también para `precio_mal`. La etiqueta habla del producto de su imagen.
+- **`v6`** no pide etiqueta donde la composición no la dibuja (`center`), así que hay más propuestas sin etiqueta. La cuarta
+  imagen, `N-story.jpg`, no la ve el dueño: si no se lee bien, la propuesta se descarta sola.
+- **Redibujado gratis con `v6` en el código:** las mismas 5 de 8 pasan, ahora con las cuatro imágenes.
 
 ## Después de correrla
 

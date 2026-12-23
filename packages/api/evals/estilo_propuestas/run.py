@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
-from qualify_creative.brand_system.proposals import PROPOSALS_PROMPT_VERSION, SAMPLE_PIECES
+from qualify_creative.brand_system.proposals import DRAWN_PIECES, PROPOSALS_PROMPT_VERSION
 from qualify_creative.logo_shape import image_size
 
 from qualify_api import claude_tools
@@ -330,7 +330,7 @@ def write_review(rows: list[dict[str, Any]], path: Path) -> None:
             for style in row["accepted"]:
                 tone = style["doc"]["tone"]
                 folder = f"{row['case']}/{row['round']}"
-                pieces = [f"{folder}/{style['n']}-{piece}.jpg" for piece in SAMPLE_PIECES]
+                pieces = [f"{folder}/{style['n']}-{piece}.jpg" for piece in DRAWN_PIECES]
                 tags = " · ".join((tone.get("tags") or {}).values())
                 ribbon = " · ".join(tone.get("ticker") or [])
                 line = [
