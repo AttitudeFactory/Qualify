@@ -357,8 +357,9 @@ def test_a_model_neither_moves_the_dots_nor_joins_with_them(title: str, text: st
     typed = "Pan de leche\nCafé de olla. Leche entera. Abrimos hoy."
     request, piece = _idea(typed, title, text)
     result, _ = _run(request, piece, piece, labels=lambda _text, _who: a_label())
-    assert " · " not in json.dumps(result.content, ensure_ascii=False)
     whole = "Pan de leche · Café de olla."
+    printed = json.dumps(result.content, ensure_ascii=False).replace(whole, "")
+    assert " · " not in printed  # but in their own, that may be there in the place of the refused
     request, piece = _idea(typed, "Un rato|para ti", whole)
     result, _ = _run(request, piece, piece, labels=lambda _text, _who: a_label())
     assert whole in json.dumps(result.content, ensure_ascii=False)

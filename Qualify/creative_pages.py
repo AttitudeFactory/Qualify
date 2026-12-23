@@ -3432,7 +3432,14 @@ def _campaign_field() -> rx.Component:
     available in every state, an approved and scheduled POST included."""
     s = CampaignState
     picker = rx.select.root(
-        rx.select.trigger(placeholder="Sin campaña", aria_label="Campaña de la publicación"),
+        rx.select.trigger(
+            placeholder="Sin campaña",
+            aria_label="Campaña de la publicación",
+            # a long name ends in «…» inside the card (Radix never shrinks its trigger)
+            max_width="100%",
+            min_width="0",
+            min_height=T.TAP,
+        ),
         rx.select.content(
             rx.select.item("Sin campaña (publicación independiente)", value=NO_CAMPAIGN),
             rx.cond(
@@ -3440,6 +3447,7 @@ def _campaign_field() -> rx.Component:
                 rx.select.separator(),
             ),
             rx.foreach(s.options, _campaign_option),
+            class_name="q-campaign-options",
         ),
         value=s.current_id,
         on_change=s.choose,
@@ -3481,6 +3489,7 @@ def _campaign_field() -> rx.Component:
                         _campaign_recolor(),
                         align="center",
                         spacing="2",
+                        max_width="100%",
                     ),
                     rx.text(
                         "Publicación independiente: no pertenece a ninguna campaña.",
@@ -3508,6 +3517,8 @@ def _campaign_field() -> rx.Component:
                     align="center",
                     spacing="2",
                     wrap="wrap",
+                    max_width="100%",
+                    min_width="0",
                 ),
             ),
             align="center",

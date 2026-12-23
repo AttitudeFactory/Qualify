@@ -152,6 +152,7 @@ from qualify_api.creative.image_pipeline.layer import (
     unsupported_claims,
 )
 from qualify_api.creative.image_pipeline.price_parts import price_value
+from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE, program_titles
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
@@ -162,12 +163,13 @@ from qualify_api.creative.image_pipeline.style_check import (
     clean_name,
     judge,
     name_denies,
+    offers_in,
     promises_something,
     read_texts,
     stated_words,
     talks_to_the_reader,
 )
-from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt
+from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt, limits
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     about_visiting,
@@ -199,12 +201,16 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
 )
 from qualify_api.creative.image_pipeline.style_units import (
     IN_LINES,
+    ONLY_FOR_US,
     WARNED,
     Group,
     Reading,
+    asks_for_the_photo,
     is_told,
+    not_told,
     read_units,
     says_whole,
+    told_together,
 )
 
 logger = logging.getLogger(__name__)
@@ -359,6 +365,11 @@ class StyleLayerResult:
     why_dropped: dict[str, str] = field(default_factory=dict)
     #: the headline is the server's safe one: the model's broke a rule or was not checked
     safe_title: bool = False
+    #: the headline is one of the program's (`program_title`): it was all that the piece lacked
+    program_title: bool = False
+    #: the slots with a sentence of the owner's that the program put (`_in_their_words`): they go
+    #: only with all that the owner typed for the customer
+    program_words: list[str] = field(default_factory=list)
     #: why the texts could not be checked, so none of the model's is drawn (None: they were)
     check_failed: str | None = None
     fallback_reason: str | None = None
@@ -1029,7 +1040,12 @@ def _is_a_date(claim: str, text: str) -> bool:
     )
 
 
+_NOT_READ = "not checked"
 _LEAVES_OUT = "it gives a day of the owner's: it goes only with all they wrote for the customer"
+_OFFER_ALONE = "it has an offer of the owner's: it goes only with what they wrote beside it"
+#: why a sentence of theirs goes out only until the rest is there
+_WAITS = frozenset({_LEAVES_OUT, _OFFER_ALONE})
+_WITHOUT_THE_REST = "the program puts a sentence of the owner's only with all the others"
 #: What `free_text_problems` calls an amount of money.
 _PRICES = frozenset({"currency", "price figure"})
 
@@ -1272,6 +1288,8 @@ class _Answer:
     unnamed: bool = False
     #: the piece does not have a warning whole, and no title can be drawn without it
     untitled: bool = False
+    #: slot path -> the sentence of the owner's that the program put there (`_in_their_words`)
+    ours: dict[str, str] = field(default_factory=dict)
 
 
 def _chosen(piece: Any) -> str:
@@ -1315,7 +1333,7 @@ def _with_the_rest(
     own = reading.copied_in(whole)
     others = {**offer.server, **{p: t for p, t in texts.items() if p != slot.path}}
     for i in reading.left_out([*strings_in(others), whole]):
-        if reading.groups[i].tells:
+        if reading.groups[i].tells and not asks_for_the_photo(reading.groups[i].text):
             more = reading.copy_of([*own, i])
             if more and not rules.slot(slot, more):
                 own, whole = (*own, i), more
@@ -1444,6 +1462,60 @@ def _only_the_thing(answer: _Answer, rules: _Rules, phrases: dict[str, Any]) -> 
                 break
 
 
+def _is_of_the_words(why: Collection[str]) -> bool:
+    """Whether a text was refused for how it says something, and not for what may not be said: a
+    warning that is not there, something private, a day without the rest, or a text nobody read."""
+    others = {WARNED, ONLY_FOR_US, _LEAVES_OUT, _OFFER_ALONE, _NOT_READ}
+    return bool(why) and not others.intersection(why)
+
+
+def _in_their_words(
+    answer: _Answer, rules: _Rules, phrases: dict[str, Any], refused: Mapping[str, str]
+) -> None:
+    """The owner's own sentence, whole and alone, where the model said it in other words and that
+    text was refused (`refused`, by slot): of those that the piece does not have, the one with
+    most words of that text that fits there and passes every rule beside the rest. Only when all
+    that they typed for the customer is then in the piece (`Reading.keeps_back`), for what is out
+    may be a condition of it, and never an instruction about the photo. Two that need each other are
+    put together, or none. Without one the slot is left out and the owner is told, as always. No
+    model is asked."""
+    reading = rules.reading
+    if reading is None or reading.unread:
+        return
+    texts, problems = answer.texts, dict(answer.problems)
+    for slot in answer.offer.slots.of(SlotKind.BODY):
+        said = stated_words(refused.get(slot.path, ""))
+        if not said or (answer.texts.get(slot.path) and slot.path not in answer.problems):
+            continue
+        drawn = {**answer.texts, **answer.ribbons}
+        drawn = {p: t for p, t in drawn.items() if t and p not in answer.problems}
+        missing = reading.left_out(strings_in({**answer.offer.server, **drawn}))
+        left = [reading.groups[i] for i in missing]
+        theirs = [g.text for g in left if g.tells and not (g.warns or asks_for_the_photo(g.text))]
+        for whole in sorted(theirs, key=lambda text: -len(said & stated_words(text))):
+            if not said & stated_words(whole):
+                break
+            # every sentence is taken as a claim, as in `_saved_description`
+            listed = {whole: [{"frase": part, "tipo": ""} for part in sentences_in(whole)]}
+            beside = {**drawn, slot.path: whole}
+            alone = _refused(answer.offer, beside, rules, listed | phrases)
+            # what it waits for may be put in another slot: all of it is looked at in the end
+            if rules.slot(slot, whole) or not _WAITS.issuperset(sum(alone.values(), [])):
+                continue
+            phrases.setdefault(whole, listed[whole])
+            answer.texts = {**answer.texts, slot.path: whole}
+            answer.problems.pop(slot.path, None)
+            answer.ours[slot.path] = whole
+            break
+    drawn = {**answer.texts, **answer.ribbons}
+    drawn = {p: t for p, t in drawn.items() if t and p not in answer.problems}
+    if answer.ours and (
+        reading.keeps_back(strings_in({**answer.offer.server, **drawn}))
+        or _refused(answer.offer, drawn, rules, phrases)
+    ):
+        answer.texts, answer.problems, answer.ours = texts, problems, {}
+
+
 def _capital(text: str) -> str:
     return text[:1].upper() + text[1:]
 
@@ -1516,7 +1588,8 @@ def _refused(
         said = {slot.path: text for slot, text in texts.items()}
         claiming = rules.claiming(said.values(), phrases)
         near = reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
-        dated = _dated_alone(offer, {s.path: value for s, value in left.items()}, rules, beside)
+        drawn = {s.path: value for s, value in left.items()}
+        alone = _without_the_rest(offer, drawn, rules, beside)
         for slot, text in texts.items():
             why = near.get(slot.path)
             if why:
@@ -1527,8 +1600,8 @@ def _refused(
                 verdict = judge(text, listed, rules.evidence, in_a_piece=True)
                 if not rules.proven(text, verdict):
                     found[slot] = list(verdict.why)
-            if slot.path in dated and slot not in found:
-                found[slot] = [_LEAVES_OUT]
+            if slot.path in alone and slot not in found:
+                found[slot] = [alone[slot.path]]
         if rules.is_idea and offer.recipe not in _ESSENTIAL:
             for slot, text in texts.items():
                 if slot.kind is not SlotKind.HEADLINE or slot in found or not announces(text):
@@ -1546,6 +1619,56 @@ def _refused(
             return out
         out |= {slot.path: why for slot, why in found.items()}
         left = {slot: value for slot, value in left.items() if slot not in found}
+
+
+def _without_the_rest(
+    offer: Offer, drawn: Mapping[str, Any], rules: _Rules, beside: Collection[str] = ()
+) -> dict[str, str]:
+    """The slots that go out of a piece for what they leave out of the owner's, and why."""
+    out = dict.fromkeys(_dated_alone(offer, drawn, rules, beside), _LEAVES_OUT)
+    kept = {path: value for path, value in drawn.items() if path not in out}
+    return out | dict.fromkeys(_offers_alone(offer, kept, rules, beside), _OFFER_ALONE)
+
+
+def _offers_alone(
+    offer: Offer, drawn: Mapping[str, Any], rules: _Rules, beside: Collection[str] = ()
+) -> set[str]:
+    """The slots of a piece with something that the owner offers (`offers_in`), in their words or
+    in others, when the sentence for the customer that they typed right before or after it is not in
+    the image: it may be its condition («Descuento del 20 %. Pagando en efectivo.»). The one that
+    goes out may be what was beside another offer. A warning goes by its own rules."""
+    slots, reading = {s.path: s for s in offer.slots.written}, rules.reading
+    if reading is None or reading.unread:
+        return set()
+    said = {path: _joined(slots[path], value) for path, value in drawn.items() if value}
+    offered = {
+        i: found
+        for i, g in enumerate(reading.groups)
+        if g.typed and not g.warns and (found := offers_in(g.text, rules.names))
+    }
+    if not offered:
+        return set()
+
+    def tells(text: str, which: int) -> bool:
+        """Whether a text makes the offer of a sentence, and not that of another one."""
+
+        def whole(i: int) -> bool:
+            return any(says_whole(part, [text]) for part in reading.groups[i].parts)
+
+        same = offered[which] & offers_in(text, rules.names)
+        others = (i for i, found in offered.items() if i != which and found & same)
+        return whole(which) or (bool(same) and not any(map(whole, others)))
+
+    out: set[str] = set()
+    while True:
+        left = {path: text for path, text in said.items() if path not in out}
+        missing = reading.unsaid([*left.values(), *beside])
+        pairs = [x for a, b in reading.in_a_row(missing) for x in ((a, b), (b, a))]
+        alone = [i for i, other in pairs if i in offered and other in missing]
+        more = {path for path, text in left.items() if any(tells(text, i) for i in alone)}
+        if not more:
+            return out
+        out |= more
 
 
 def _dated_alone(
@@ -1785,7 +1908,7 @@ def without_a_warning(
     rules = _rules_with(request, system, labels)
     left = _beside_no_warning(request, offer, written, rules, phrases, writing=False)
     # a title is not taken out here: without one the piece does not stand (`still_stands`)
-    out = _dated_alone(offer, left or {}, rules) - set(offer.headlines)
+    out = _without_the_rest(offer, left or {}, rules).keys() - set(offer.headlines)
     return left and {path: value for path, value in left.items() if path not in out}
 
 
@@ -1846,11 +1969,14 @@ def _accept(
     if drawn is None:
         answer.untitled = True
         return False
-    dated = _dated_alone(answer.offer, drawn, rules)
-    if dated & set(headlines):
-        return False
-    drawn = {p: value for p, value in drawn.items() if p not in dated}
     changed = {p for p in read.keys() | drawn.keys() if read.get(p) != drawn.get(p)}
+    held: dict[str, str] = {}
+    while out := _held_back(answer, drawn, rules):
+        if out.keys() & set(headlines):
+            return False
+        held |= out
+        drawn = {p: value for p, value in drawn.items() if p not in out}
+    changed |= held.keys()
     drawn = _begun(answer.offer, drawn, rules, result.phrases)
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
     result.texts = {p: drawn[p] for p in texts if p in drawn and p not in changed}
@@ -1863,9 +1989,73 @@ def _accept(
     }
     broken = {p: "; ".join(why)[:300] for p, why in (answer.problems | alone).items()}
     replaced = {p: NOT_BESIDE_A_WARNING for p in read if p in changed}
-    result.why_dropped = broken | repeated | replaced
+    result.why_dropped = broken | repeated | replaced | held
+    result.program_words = [p for p, text in answer.ours.items() if drawn.get(p) == text]
     result.safe_title = bool(safe) or bool(changed & set(headlines))
     return True
+
+
+def _held_back(answer: _Answer, drawn: Mapping[str, Any], rules: _Rules) -> dict[str, str]:
+    """What still goes out of the last texts of a piece for what they leave out of the owner's:
+    a date or an offer without what goes with it, and a sentence that the program put."""
+    out = _without_the_rest(answer.offer, drawn, rules)
+    ours = [p for p, text in answer.ours.items() if drawn.get(p) == text]
+    printed = strings_in({**answer.offer.server, **drawn})
+    if ours and rules.reading and rules.reading.keeps_back(printed):
+        out |= dict.fromkeys(ours, _WITHOUT_THE_REST)
+    return out
+
+
+def _accept_with_our_title(
+    result: StyleLayerResult, request: StyleLayerRequest, answer: _Answer, rules: _Rules
+) -> bool:
+    """The piece with a title of the program's, when a title is all that it lacks: nothing else of
+    it is left out, and it says whole every sentence that the owner typed (`tells_all`)."""
+    offer, headlines = answer.offer, set(answer.offer.headlines)
+    if not answer.problems.keys() <= headlines:
+        return False
+    beside = {**offer.server, **{p: t for p, t in answer.texts.items() if p not in headlines}}
+    ours = program_titles(rules.whole_name(), rules.brand, strings_in(beside))
+    slots = offer.slots.of(SlotKind.HEADLINE)
+    for title in (t for one in ours for s in slots for t in _two_lines(one, s.maximum)):
+        if any(rules.slot(slot, title) for slot in slots):
+            continue
+        tried = replace(result)
+        if (
+            _accept(tried, request, answer, rules, title)
+            and tried.why_dropped.keys() <= headlines
+            and _tells_all(rules.reading, tried.content)
+        ):
+            tried.program_title, tried.safe_title = True, False
+            vars(result).update(vars(tried))
+            return True
+    return False
+
+
+def _tells_all(reading: Reading | None, content: Mapping[str, Any]) -> bool:
+    """Whether a piece says whole, in one of its texts, every sentence that the owner typed, all of
+    them for the customer: no order, note, scene nor warning, not even of the product."""
+    if reading is None or reading.unread or any(group.warns for group in reading.groups):
+        return False
+    typed, printed = [group for group in reading.groups if group.typed], strings_in(content)
+    return bool(typed) and all(
+        group.tells and all(says_whole(part, printed) for part in group.parts) for group in typed
+    )
+
+
+def tells_all(
+    request: StyleLayerRequest, content: Mapping[str, Any], labels: Mapping[str, Any] | None
+) -> bool:
+    """The same of a piece that is drawn later, with its saved labels."""
+    return _tells_all(_read_again(request, labels), content)
+
+
+def keeps_back(
+    request: StyleLayerRequest, content: Mapping[str, Any], labels: Mapping[str, Any] | None
+) -> bool:
+    """Whether a piece that is drawn later leaves out something that the owner typed for the
+    customer (`Reading.keeps_back`)."""
+    return _read_again(request, labels).keeps_back(strings_in(content))
 
 
 def _begun(
@@ -1972,6 +2162,10 @@ def _still_true(
         ours = text == _safe_title(offer, rules) or _in_the_list(slot, text, rules)
         if slot.kind is SlotKind.HEADLINE:
             ours = ours or tokens(said) == tokens(rules.whole_name())
+            if not ours and phrases.get(said) is None:  # the program's, with all of theirs
+                mine = map(tokens, (PROGRAM_TITLE, rules.brand))
+                printed = content_of({**offer.server, **written})
+                ours = tokens(said) in mine and _tells_all(rules.reading, printed)
         if phrases.get(said) is None and not (ours or rules.is_copy(said)):
             return False
     return _stands(offer, written, rules, phrases)
@@ -2041,25 +2235,72 @@ def left_out(
             text = str(_at(content, slot.path) or "")
             room = max(room, slot.maximum - (len(text) + 1 if reading.copied_in(text) else 0))
     removed = {"removed": True} if reading.described_beside_no_warning(strings_in(content)) else {}
+    unsaid = reading.unsaid(strings_in(content))
     # sentences that others go with need the room of all of them
-    return [
+    told = [
         {**_told_of(g, part), "fits": len(" ".join(quoted)) <= room}
         | ({"order": True} if g.order and is_in_doubt(part) else {})
+        | ({"for_us": True} if g.is_an_instruction(part) else {})
         | ({"warning": True, **removed} if g.unplaced else {})
         | ({"perhaps": True} if g.unplaced and part in g.perhaps else {})
-        for i, quoted in reading.unsaid(strings_in(content)).items()
+        for i, quoted in unsaid.items()
         for g in [reading.groups[i]]
         for part in quoted
     ]
+    return _offers_together(told, _beside_an_offer(reading, unsaid, _clean_names(request)), room)
 
 
-def _told_of(group: Group, part: str) -> dict[str, str]:
+def _beside_an_offer(
+    reading: Reading, missing: Mapping[int, tuple[str, ...]], names: Iterable[str] = ()
+) -> set[tuple[str, str]]:
+    """Of what a piece leaves out (`Reading.unsaid`), each two sentences that go one right after
+    the other when one of them is an offer."""
+    offered = {i for i in missing if offers_in(reading.groups[i].text, names)}
+    return {
+        (missing[a][0], missing[b][0])
+        for a, b in reading.in_a_row(missing)
+        if {a, b} & offered and all(len(missing.get(i, ())) == 1 for i in (a, b))
+    }
+
+
+def _offers_together(
+    told: Sequence[dict[str, Any]], beside: Collection[tuple[str, str]], room: int = -1
+) -> list[dict[str, Any]]:
+    """The entries of what is left out, with an offer and the sentence that goes right before or
+    after it (`beside`) in only one, in their order: the owner who reads the offer reads its
+    condition too. `room`: the longest one that the image takes; none in today's design."""
+    plain = {e["text"]: e for e in told if e.keys() <= {"text", "fits", "todays"}}
+    then = {a: b for a, b in beside if a in plain and b in plain}
+    before = {b: a for a, b in then.items()}
+    out: list[dict[str, Any]] = []
+    done: set[str] = set()
+    for entry in told:
+        row = [entry["text"]] if entry["text"] in plain else []
+        if row and row[0] in done:
+            continue
+        while row and (one := before.get(row[0])) and one not in row:
+            row.insert(0, one)
+        while row and (one := then.get(row[-1])) and one not in row:
+            row.append(one)
+        done |= set(row)
+        if len(row) > 1:
+            entry = told_together(plain[row[0]], row)
+            entry["fits"] = len(entry["text"]) <= room
+        out.append(entry)
+    return out
+
+
+def _told_of(group: Group, part: str) -> dict[str, Any]:
     """What the owner reads of a sentence: all of it, and what is not the scene in one with
-    something else ("": nobody knows); only its warning when the rest is private."""
+    something else ("": nobody knows); only its warning when the rest is private. Of one that the
+    two models read differently, also `Group.apart`."""
     if part in group.quotes:
         return {"text": group.quotes[part]}
     mixed = {"mixed": next((f for f in group.facts if f in part), "")} if group.mixed else {}
-    return {"text": part, **mixed}
+    agreed, rest = group.apart.get(part, ((), ()))
+    # what denies or limits may reach from a clause to another («No abrimos el lunes, ni hoy»)
+    known = len(agreed) == 1 and rest and not limits(part)
+    return {"text": part, **mixed, **({"agreed": agreed[0], "rest": list(rest)} if known else {})}
 
 
 def warnings_unsaid(
@@ -2101,13 +2342,14 @@ def warnings_unsaid(
         for part in g.parts if g.typed and not g.warns else ():
             if part in g.ours:
                 continue
-            one = {**_told_of(g, part), "fits": False, "todays": True}
-            if part not in found and not is_told(one, printed):
+            one = not_told({**_told_of(g, part), "fits": False, "todays": True}, printed)
+            if part not in found and one:
                 found[part] = one
     for reading in (reading for reading in readings if not reading.unread):
         for g, part in reading.denied(printed):
-            order = {"order": True} if g.order and is_in_doubt(part) else {}
-            found.setdefault(part, {**_told_of(g, part), "fits": False, "todays": True, **order})
+            kind = {"for_us": True} if g.is_an_instruction(part) else {}
+            kind |= {"order": True} if g.order and is_in_doubt(part) else {}
+            found.setdefault(part, {**_told_of(g, part), "fits": False, "todays": True, **kind})
     # no model is shown a text with an order to it in it
     for typed, texts in (
         (True, (*words.owner_words, *words.unsure_words)),
@@ -2120,7 +2362,14 @@ def warnings_unsaid(
     of_another = of_another or any(map(_gives_orders, words.alike))
     if of_another and not words.alike_unread:  # all were read: nothing tells which one it is
         unreadable["which"] = True
-    return [*found.values(), *([unreadable] if of_another or words.alike_unread else [])]
+    beside = {
+        pair
+        for reading in readings
+        if not reading.unread
+        for pair in _beside_an_offer(reading, reading.unsaid(printed))
+    }
+    told = _offers_together(list(found.values()), beside)
+    return [*told, *([unreadable] if of_another or words.alike_unread else [])]
 
 
 def product_warnings_left_out(
@@ -2204,7 +2453,7 @@ def still_missing(
 ) -> list[dict[str, Any]]:
     """What a changed image still does not say of what it had left out."""
     printed = strings_in(content)
-    return [dict(one) for one in missing or () if not is_told(one, printed)]
+    return [left for one in missing or () if (left := not_told(one, printed))]
 
 
 def carried_warnings(
@@ -2436,15 +2685,19 @@ def _write(
             ours = text not in result.phrases and not rules.is_copy(text)
             if text and ours and kept[slot.path] != _safe_title(answer.offer, rules):
                 answer.ribbons.pop(slot.path, None)
-                answer.problems[slot.path] = ["not checked"]
+                answer.problems[slot.path] = [_NOT_READ]
                 del kept[slot.path]
         for path, why in _refused(answer.offer, kept, rules, result.phrases).items():
             if answer.ribbons.pop(path, None) is None:
                 answer.problems[path] = why
         _only_the_thing(answer, rules, result.phrases)
+        for slot in answer.offer.slots.of(SlotKind.BODY):
+            if _is_of_the_words(answer.problems.get(slot.path, ())):
+                refused[slot.path] = _joined(slot, answer.texts[slot.path])
         return answer
 
     answers: list[_Answer] = []  # the last one first; only texts already checked
+    refused: dict[str, str] = {}  # what a model wrote in a slot that a rule left empty
     unread: _Answer | None = None  # the last one that reached the check
     failed = ""
     try:
@@ -2513,6 +2766,8 @@ def _write(
     if unread is not None and (untold := _untold(unread.offer, rules)):
         result.check_failed = failed or None
         return failed or untold
+    for answer in answers:  # after the last turn: what is asked of a model is always the same
+        _in_their_words(answer, rules, result.phrases, refused)
     if any(_accept(result, request, answer, rules) for answer in answers):
         return None
     if unread is None:
@@ -2523,7 +2778,7 @@ def _write(
     else:
         result.check_failed = failed
         everything = [s.path for s in unread.offer.slots.written if unread.texts[s.path]]
-        last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, ["not checked"]))
+        last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, [_NOT_READ]))
     title, slots = _safe_title(last.offer, rules), last.offer.slots.of(SlotKind.HEADLINE)
     alone = bool(rules.reading and rules.reading.unplaced())
     if alone:
@@ -2537,6 +2792,9 @@ def _write(
         title = next((t for s in slots for t in _own_titles(request, last.offer, s, rules)), None)
     if title and _accept(result, request, last, rules, title):
         return None
+    if not (alone or warned):
+        if any(_accept_with_our_title(result, request, answer, rules) for answer in answers):
+            return None
     untitled = warned or any(a.untitled for a in (*answers, last))
     if alone or untitled or _no_place_for_the_warning(offered, rules):
         return (rules.reading and rules.reading.unplaced()) or WARNING_LEFT_OUT
@@ -2556,6 +2814,7 @@ __all__ = [
     "drawable_document",
     "in_lines",
     "lacks_a_warning",
+    "keeps_back",
     "leaves_out_a_warning",
     "left_for_a_warning",
     "left_out",
@@ -2564,6 +2823,7 @@ __all__ = [
     "product_doubts_left_out",
     "product_warnings_left_out",
     "still_stands",
+    "tells_all",
     "style_tool",
     "warnings_unsaid",
     "without_a_warning",

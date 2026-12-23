@@ -585,8 +585,45 @@ lo que sigue es *(nuestro)*.
   Si los dos leyeron la advertencia y otra parte de la frase es privada («Contiene maní, el proveedor nos lo
   cambió»), el aviso es firme y cita solo la advertencia (`Group.quotes`); si no se puede separar, va el
   condicional.
+  **Si los dos modelos coinciden en una parte de la frase y no en el resto** («Una mesa…, y los lunes la
+  segunda copa va por la casa», donde solo uno llama escena a la mesa) y la imagen dice esa parte, el aviso cita la frase
+  entera y además lo que la imagen dice: «Escribiste: «…». De eso, la imagen solo dice: «…». Si el resto es para tus
+  clientes, agrégalo…» (`Group.apart`, `not_told`). Se va con el resto o con la frase entera en la publicación. Una frase que
+  niega o limita no se parte así. Si los dos coinciden también en la escena y la imagen dice el dato, no hay aviso:
+  la regla 48 del examen lo pide y aquí se incumple a propósito, porque al dueño no le falta nada. Cuando un aviso cita algo suyo, el
+  motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
+- **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
+  (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las
+  demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay
+  otra llamada; se hace después del último turno, así que lo que se le pide al modelo no cambia. Si no cabe, sale y se cita, como antes.
+  Un horario escrito en la idea y no guardado sigue sin imprimirse.
+  **Solo la pone si todo lo demás que el dueño escribió para el cliente queda también en la imagen**: lo que falta puede ser su
+  condición, y ninguna lista dice cuál lo es. Si no, sale y se citan todas. Un encargo sobre la foto («Que no salga gente en
+  la foto») nunca lo pone el programa, aunque los dos modelos lo llamen consejo. Si dos frases se esperan una a la otra (una oferta
+  y su condición, las dos dichas con otras palabras), pone las dos o ninguna.
+- **Una oferta no sale sin la frase que tiene al lado** (m-25042550, `_offers_alone`): en «Descuento del 20 % en tortas. Pagando en
+  efectivo.» la segunda es la condición, esté antes o después. Si una frase del dueño ofrece algo gratis, por menos o con un precio
+  (`style_check.offers_in`, con las palabras que ya usaba el revisor) y la de al lado, también para el cliente, no está en la imagen, la
+  oferta sale también, la haya copiado el modelo o la haya dicho de otra forma, y el aviso cita las dos juntas y en su orden, y pide agregarlas juntas, también cuando la pieza pierde el estilo. **Límites:** solo
+  mira la frase anterior y la siguiente, y no ve la oferta que no usa esas palabras («La revisión no se cobra»).
+- **La imagen de siempre no promete lo que solo dice la escena** (m-25042550, `style_fallen`). Quien escribe
+  los textos de hoy no sabe qué leyeron los dos modelos, y de «Un helado sin azúcar en una copa, junto a una ventana»
+  sacó el título «Helado sin azúcar». Cuando una pieza pierde el estilo, el código mira sus textos: ninguno niega («sin»,
+  «no») algo que solo niega una frase que no es claramente para el cliente. Si pasa, **una** llamada más, dentro de los
+  US$0,12 de la pieza (paso `-103`, un turno, sin segundo arreglo); si falla, si repite lo mismo o si no queda dinero, el texto
+  sale y el título es del programa. Lo que se reescribe después porque el dibujo no cupo pasa por la misma regla, sin otra
+  llamada. **Límites:** no ve una promesa que no niega nada («helado artesanal»), y si ningún modelo leyó
+  las frases, no mira nada. Una pieza que nunca iba a llevar estilo no pasa por aquí.
+- **El título del programa** (`program_title`, un solo lugar para las palabras): el nombre del producto como está guardado y
+  nunca cortado; «Les contamos» si no hay producto, si no cabe o si ya está al lado; el nombre del negocio
+  solo si «Les contamos» no cabe, o antes que él si el título sería el único texto de la imagen. Queda anotado en la pieza (`layer_program_title`, y en la versión de la capa) para poder contarlo.
+  **También salva el estilo de una pieza a la que solo le falla el título:** si nada más quedó fuera y cada frase
+  que el dueño escribió es para el cliente y está entera en la imagen (`tells_all`), lleva el título del programa. Nunca con una advertencia, un encargo,
+  una nota, una escena ni un horario sin guardar; y si después una frase no cabe en el dibujo, el título tampoco va solo.
+- **Lo que se sabe y se deja así:** una pieza puede llevar el estilo sin decir ninguna frase del dueño cuando la única que
+  escribió es un horario que no guardó en «Tu negocio»: el aviso la cita.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
   advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
   de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia
@@ -659,7 +696,17 @@ lo que sigue es *(nuestro)*.
   compara con los textos de la imagen de siempre (`style_missed`). **Ninguna frase con un «no» se pierde en
   silencio** (`Reading.denied`): si los modelos la toman por un encargo o una escena y no está en la imagen, el aviso
   la cita, con el estilo o sin él; solo calla la que nombra la foto misma («Sin personas en la foto») y no pide
-  palabras, y la que los dos modelos dan por privada. Al agregar la frase con «Cambiar el texto de la
+  palabras, y la que los dos modelos dan por privada. Esas frases van juntas en su propio recuadro, el último
+  («Tomamos esta frase como una indicación para nosotros…»): nadie agrega «Que no salga gente», y en la fila de
+  una en una taparía las que siguen. Las palabras que un encargo pide escribir sí van en la fila. Una frase sobre la foto misma («Que no salga gente en la
+  foto») que ningún modelo da por algo para el cliente va también en ese último recuadro. Si algún modelo la dio por algo
+  para el cliente se queda en la fila, pero al final: un límite («No más de 2 por persona») nunca espera detrás de ella. «No
+  incluye los muebles de la foto» no está escrita como un encargo y conserva su lugar. **Si los modelos toman por una frase para el cliente un encargo de
+  escribir** («Que se lea No apto para niños»), se imprimen solo las palabras pedidas. Del encargo se quita
+  únicamente su comienzo, de una lista cerrada («Que se lea», «Que diga», «Que ponga»…, con «en la foto» o «en la
+  imagen» y los dos puntos que van justo después; «Escribe», «Pon» y los demás imperativos, solo con la imagen nombrada ahí mismo, «Escribe
+  en la imagen: …», porque «Escribe: Hola y te enviamos el menú» se le dice al cliente y va entera); todo lo que sigue va entero, también lo que está antes de otros dos puntos («Solo para
+  socios: Copa gratis»). Si no se separan con seguridad, no se imprime nada y se cita la frase entera. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
   modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una

@@ -282,6 +282,8 @@ class LayerRequest:
     #: m-25042541: the positions of the WHOLE piece that get a layer (a gallery's generated
     #: stills; a rewrite sends fewer in `slides`). (): every position.
     positions: tuple[int, ...] = ()
+    #: m-25042550: one turn and no more, neither a nudge nor a repair (`style_fallen`)
+    once: bool = False
 
     @property
     def is_carousel(self) -> bool:
@@ -1004,7 +1006,7 @@ def write_layers(
 
     response = turn()
     answer = _answer_slides(response)
-    if answer is None and deadline.left() >= LAYER_MIN_TURN_SECONDS:
+    if answer is None and not request.once and deadline.left() >= LAYER_MIN_TURN_SECONDS:
         nudge = f"Entrega la capa con {LAYER_TOOL}."
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": nudge})
@@ -1039,7 +1041,7 @@ def write_layers(
             broken[position] = f"{broken[position]}; {why}" if position in broken else why
     if broken:
         repaired = None
-        if deadline.left() >= LAYER_MIN_TURN_SECONDS:
+        if not request.once and deadline.left() >= LAYER_MIN_TURN_SECONDS:
             result.repairs = 1
             repair = (
                 "Corrige SOLO estas imágenes y vuelve a entregar la capa completa con "

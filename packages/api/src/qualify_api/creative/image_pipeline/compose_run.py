@@ -81,6 +81,10 @@ from qualify_api.creative.image_pipeline.layer_run import (
     LayerOutcome,
     rewrite_layers,
 )
+from qualify_api.creative.image_pipeline.program_title import (
+    PROGRAM_TITLE_PARAM,
+    PROGRAM_TITLE_SUFFIX,
+)
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
 from qualify_api.creative.queue_dispatch import CheckpointError
 
@@ -401,6 +405,11 @@ def compose_params(
         "layer_prompt_version": layer.prompt_version,
         "base_sha256": result["base_sha256"],
         "compose_cost_usd": "0",
+        **(
+            {PROGRAM_TITLE_PARAM: True}
+            if layer.prompt_version.endswith(PROGRAM_TITLE_SUFFIX)
+            else {}
+        ),
         # where the printed price came from: the catalog today, against the brief (ADR 49)
         **(price or {}),
     }

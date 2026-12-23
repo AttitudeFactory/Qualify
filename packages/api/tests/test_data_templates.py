@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from datetime import time
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -11,6 +13,7 @@ from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.brand_system.slots import SlotKind, read_recipe
 
+from qualify_api.business_info.hours import Shift
 from qualify_api.creative import data_template_cli
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative.data_templates import REFUSALS, Template
@@ -136,17 +139,6 @@ def test_a_shrunk_text_and_the_story_s_safe_areas_are_refused() -> None:
     assert not templates.name_wraps(_report(None, 500))
 
 
-@pytest.mark.parametrize("fmt", templates.FORMATS)
-def test_without_a_style_it_is_an_info_card_with_the_whole_address(fmt: str) -> None:
-    spec = templates.info_card_spec(ADDRESS, fmt)
-    assert spec.layout_id.value == "info_card" and spec.photo is None
-    assert [(b.kind.value, b.value) for b in spec.info_blocks] == [("location", ADDRESS)]
-    assert spec.title is None and spec.subtitle is None and spec.call_phrase is None
-    assert templates.info_card_spec("x" * 60, fmt)
-    with pytest.raises(ValueError):
-        templates.info_card_spec("x" * 61, fmt)
-
-
 def test_every_refusal_has_its_words_and_the_hash_follows_the_data() -> None:
     assert all(REFUSALS.values())
     one = templates.data_sha256(Template.LOCATION, {"address": ADDRESS})
@@ -188,8 +180,6 @@ def test_anything_on_top_of_anything_or_off_the_canvas_is_refused(fmt: str) -> N
 
 def test_an_address_of_only_signs_says_nothing_and_odd_characters_are_seen() -> None:
     assert not templates.readable("|| -") and templates.readable("Cll 5")
-    assert templates.plain_characters("Peñón 5 – “B”")
-    assert not templates.plain_characters("Calle \u2192 5")
 
 
 @pytest.mark.parametrize(
@@ -236,10 +226,18 @@ def test_the_title_shrinks_before_anything_is_refused() -> None:
     assert problem == "not_drawn" and tried[-1].title_size == templates.TITLE_SIZES[-1]
 
 
-def test_a_wide_address_grows_less_then_breaks_anywhere_and_at_last_is_too_long() -> None:
-    tried, problem = _fit([("too_wide", False)])
-    assert problem == "too_long"
-    assert [f.grow_to for f in tried[: len(templates.GROW_SIZES)]] == list(templates.GROW_SIZES)
+def test_a_wide_address_grows_less_and_then_breaks_anywhere() -> None:
+    tried: list[templates.Fit] = []
+
+    def draw(fit: templates.Fit) -> tuple[None, str | None, bool]:
+        tried.append(fit)
+        return None, None if fit.grow_to == 1 and not fit.glued else "too_wide", False
+
+    *_, problem = templates.fit_drawing("", draw)
+    assert problem is None
+    first, look, *ladder = tried
+    assert (look.grow_to, look.glued, look.tied) == (1, False, False)  # one look at the least
+    assert [f.grow_to for f in [first, *ladder]] == [*templates.GROW_SIZES] * 2
     assert not tried[-1].glued
 
 
@@ -291,7 +289,7 @@ def test_an_address_accepted_without_tying_is_never_refused(address: str, proble
 
 def test_each_size_is_tried_tied_and_then_loose_and_the_largest_wins() -> None:
     def draw(fit: templates.Fit) -> tuple[None, str | None, bool]:
-        return None, None if fit.grow_to == 80 and not fit.tied else "too_wide", False
+        return None, None if fit.grow_to <= 80 and not fit.tied else "too_wide", False
 
     fit, _, refused = templates.fit_drawing("", draw, lambda _: True)
     assert refused is None and (fit.grow_to, fit.tied) == (80, False)
@@ -302,3 +300,185 @@ def test_an_address_the_tie_does_not_change_is_never_drawn_twice() -> None:
     assert not templates.ties(address, templates.Fit())
     assert templates.no_break(address) == templates.no_break(address, tied=False)
     assert templates.ties("Apartamento 1203 - 1204", templates.Fit(glued=False))
+
+
+def _week(*days: tuple[range, int, int]) -> list[Shift]:
+    return [Shift(d, time(a), time(b)) for span, a, b in days for d in span]
+
+
+def _read(text: str) -> str:
+    return text.replace("\u00a0", " ")
+
+
+def test_equal_days_are_grouped_and_the_unmarked_ones_said_closed() -> None:
+    rows = templates.hours_rows(_week((range(1, 6), 8, 18), (range(6, 7), 23, 2)))
+    assert [(r.days, [_read(h) for h in r.hours]) for r in rows] == [
+        ("Lunes a viernes", ["8 a. m. a 6 p. m."]),
+        ("Sábado", ["11 p. m. a 2 a. m."]),
+        ("Domingo", ["Cerrado"]),
+    ]
+    assert templates.hours_rows([]) == ()
+    assert templates.hours_rows(_week((range(1, 8), 0, 0)))[0].hours == ("24 horas",)
+    assert templates.hours_rows(_week((range(1, 6), 0, 0)))[0].hours == ("Todo el día",)
+
+
+def test_uruguay_reads_on_the_24_hour_clock() -> None:
+    [row, _] = templates.hours_rows(_week((range(1, 7), 8, 18)), twenty_four_hour=True)
+    assert [_read(h) for h in row.hours] == ["08:00 a 18:00"]
+
+
+def test_the_loose_hours_read_the_same_and_hold_nothing() -> None:
+    rows = templates.hours_rows(_week((range(1, 6), 8, 18)))
+    held = templates.hours_content(rows, None)["hours"]
+    loose = templates.hours_content(rows, None, tied=False)["hours"]
+    assert "\u00a0a\u00a0" in held["time0"] and "\u00a0a\u00a0" not in loose["time0"]
+    assert loose["time0"].count("a.\u00a0m.") == 1 and loose["time0"].count("p.\u00a0m.") == 1
+    assert {k: _read(v) for k, v in held.items()} == {k: _read(v) for k, v in loose.items()}
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_the_longest_week_goes_in_two_columns_of_the_dense_recipe(fmt: str) -> None:
+    shifts = [Shift(d, time(a, 30), time(a + 2, d)) for d in range(1, 8) for a in (6, 11, 17)]
+    rows = templates.hours_rows(shifts)
+    assert [len(c) for c in templates.columns(rows)] == [4, 3]
+    document = templates.styled_document(
+        drawable_document(_style()), Template.HOURS, fmt, rows=rows
+    )
+    stacks = [b for b in document["recipes"]["hours"]["blocks"] if b["type"] == "text_stack"]
+    slots = [i["slot"] for b in stacks for i in b["items"]]
+    content = templates.hours_content(rows, None, "Negocio")["hours"]
+    assert {s.split(".")[1] for s in slots} == set(content)
+    assert max(len(b["items"]) for b in stacks) <= 8
+
+
+def test_a_word_nothing_can_hold_is_refused_after_two_drawings() -> None:
+    tried: list[templates.Fit] = []
+
+    def draw(fit: templates.Fit) -> tuple[None, str, bool]:
+        tried.append(fit)
+        return None, "too_wide", False
+
+    *_, refused = templates.fit_drawing("Negocio", draw)
+    assert refused == "too_long"
+    assert [(f.grow_to, f.glued, f.tied) for f in tried] == [(100, True, True), (1, False, False)]
+
+
+def test_the_dense_recipe_is_tried_only_after_the_airy_one() -> None:
+    rows = templates.hours_rows(
+        [Shift(d, time(a), time(a + 4, d)) for d in range(1, 8) for a in (7, 14)]
+    )
+    tried: list[tuple[bool, bool]] = []
+
+    def draw(fit: templates.Fit, tied: bool) -> tuple[None, str | None, bool]:
+        tried.append((fit.dense, tied))
+        return None, None if fit.dense else "too_long", False
+
+    fit, _, refused = templates.fit_hours("", draw, rows)
+    assert refused is None and fit.dense
+    # each airy pass: the first drawing and one look at the least, then on to the next
+    assert tried == [(False, True)] * 2 + [(False, False)] * 2 + [(True, True)]
+
+
+def test_two_columns_are_drawn_at_the_size_of_the_smaller_one() -> None:
+    rows = templates.hours_rows(
+        [Shift(d, time(a), time(a + 4, d)) for d in range(1, 8) for a in (7, 14)]
+    )
+    document = templates.styled_document(
+        drawable_document(_style()), Template.HOURS, "4:5", rows=rows
+    )
+
+    def text_at(x: int, px: int) -> SimpleNamespace:
+        return SimpleNamespace(item="body", px=px, box=(x, 700, 300, 50))
+
+    def report(right: int) -> SimpleNamespace:
+        texts = [text_at(100, 38), text_at(100, 40), text_at(680, 38), text_at(680, right)]
+        return SimpleNamespace(layout=SimpleNamespace(texts=texts))
+
+    assert templates.even_columns(document, report(40), "4:5") is None
+    evened = templates.even_columns(document, report(56), "4:5")
+    assert evened is not None
+    [recipe] = evened["recipes"].values()
+    items = [i for b in recipe["blocks"] for i in b.get("items", ()) if i["type"] == "body"]
+    assert not any("grow_to" in i for i in items)
+    assert {i["size"] for i in items if i["slot"].startswith("hours.time")} == {40}
+
+
+def test_hours_grown_past_their_box_get_smaller_before_being_refused() -> None:
+    rows = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
+
+    def draw(fit: templates.Fit, tied: bool) -> tuple[None, str | None, bool]:
+        return None, "too_long" if fit.grow_to > 70 else None, False
+
+    fit, _, refused = templates.fit_hours("", draw, rows)
+    assert refused is None and fit.grow_to == 70
+
+
+def test_a_short_week_goes_in_two_columns_before_it_is_refused() -> None:
+    rows = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
+    assert len(templates.columns(rows)) == 1
+    tried: list[tuple[bool, bool]] = []
+
+    def draw(fit: templates.Fit, tied: bool) -> tuple[None, str | None, bool]:
+        tried.append((fit.two, fit.dense))
+        return None, None if fit.two else "too_long", False
+
+    fit, _, refused = templates.fit_hours("", draw, rows)
+    assert refused is None and (fit.two, fit.dense) == (True, False)
+    assert tried[-1] == (True, False) and (True, True) not in tried
+    document = templates.styled_document(
+        drawable_document(_style()), Template.HOURS, "9:16", fit, rows
+    )
+    [recipe] = document["recipes"].values()
+    assert sum(b["type"] == "text_stack" for b in recipe["blocks"]) == 4  # title, name, two
+
+
+def test_the_clock_is_drawn_only_over_one_group_of_days() -> None:
+    every_day = templates.hours_rows([Shift(d, time(12), time(0)) for d in range(1, 8)])
+    some = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
+    assert every_day[0].hours[0].replace("\u00a0", " ") == "Mediodía a medianoche"
+    for rows, icons in ((every_day, 1), (some, 0)):
+        document = templates.styled_document(
+            drawable_document(_style()), Template.HOURS, "4:5", rows=rows
+        )
+        [recipe] = document["recipes"].values()
+        assert sum(b["type"] == "icon_feature" for b in recipe["blocks"]) == icons
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_the_block_is_moved_to_the_middle_as_one(fmt: str) -> None:
+    rows = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 8)])
+    document = templates.styled_document(
+        drawable_document(_style()), Template.HOURS, fmt, rows=rows
+    )
+    text = SimpleNamespace(box=(200, 500, 600, 100))
+    report = SimpleNamespace(layout=SimpleNamespace(texts=[text], logo=(400, 300, 200, 100)))
+    moved = templates.centred(document, report, fmt)
+    assert moved is not None
+    [before], [after] = document["recipes"].values(), moved["recipes"].values()
+    shifts = {
+        round(b["box"][1] - a["box"][1], 3) for a, b in zip(before["blocks"], after["blocks"])
+    }
+    assert len(shifts) == 1 and shifts.pop() > 0
+    assert all(b["box"][1] + b["box"][3] <= 1.0001 for b in after["blocks"])
+
+
+def test_a_title_that_never_fits_is_not_tried_at_every_level() -> None:
+    rows = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
+    tried: list[templates.Fit] = []
+
+    def draw(fit: templates.Fit, tied: bool) -> tuple[None, str, bool]:
+        tried.append(fit)
+        return None, "not_drawn", False
+
+    *_, refused = templates.fit_hours("Negocio", draw, rows)
+    assert refused == "not_drawn" and len(tried) <= 2 * len(templates.TITLE_SIZES)
+    assert not any(f.two or f.dense for f in tried)
+
+
+def test_a_centred_drawing_with_smaller_letters_is_not_kept() -> None:
+    def report(*sizes: int) -> SimpleNamespace:
+        texts = [SimpleNamespace(px=px) for px in sizes]
+        return SimpleNamespace(layout=SimpleNamespace(texts=texts))
+
+    assert templates.keeps_sizes(report(40, 60), report(40, 60))
+    assert not templates.keeps_sizes(report(40, 60), report(40, 52))

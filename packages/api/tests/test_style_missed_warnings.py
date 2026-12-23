@@ -305,10 +305,10 @@ def test_only_the_sentences_that_nobody_read_are_a_doubt(monkeypatch) -> None:
     _square(before, monkeypatch)
     [doubt] = _notes(before.make())
     assert doubt == (
-        "No pudimos revisar si falta una advertencia. La imagen no dice: «No la dejes al "
-        "sol», «No usar en menores de 2 años», "
-        "«Con respaldo curvo». Si alguna es una advertencia, agrégala al texto de la publicación "
-        "con «Editar texto»."
+        "No pudimos revisar si falta una advertencia. La imagen no dice esto que escribiste: «No "
+        "la dejes al sol». Tampoco dice esto de la descripción de tu producto: «No usar en menores "
+        "de 2 años», «Con respaldo curvo». Si alguna es una advertencia, agrégala al "
+        "texto de la publicación con «Editar texto»."
     )
     crear = before_the_review(
         doubt, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
@@ -334,8 +334,13 @@ def test_what_nobody_read_of_the_description_is_not_told_as_typed() -> None:
         "agrégala al texto de la publicación con «Editar texto»."
     )
     assert "De la descripción de tu producto, la imagen no dice: «Hecho en casa»." in told(home)
-    for mixed in (told(family, typed), told(typed)):
-        assert "advertencia. La imagen no dice: «" in mixed and "descripción" not in mixed
+    assert "advertencia. La imagen no dice: «Trae tu taza»." in told(typed)
+    today = {"text": "Lista para hoy", "warning": True}
+    assert told(home, today) == (
+        "No pudimos revisar si falta una advertencia. La imagen no dice esto que escribiste: "
+        "«Lista para hoy». Tampoco dice esto de la descripción de tu producto: «Hecho en casa». Si "
+        "alguna es una advertencia, agrégala al texto de la publicación con «Editar texto»."
+    )
 
 
 BABY = CatalogProduct(UUID(int=6), "Silla bebé", has_price=True, price_text="$90.000")
