@@ -165,6 +165,15 @@ _LINE, _BREAK = "\x01", "\x02"
 _ENDS = f".!?:{_LINE}{_BREAK}"
 #: what turns «No abrimos» into «No, abrimos»
 _MARKS = ".,;:!?"
+#: the emoji and signs that deny: they are compared, and reach like a «no»
+_DENYING = frozenset("❌✖✗✘❎🚫⛔🙅🔞📵🚭🚱🚳🚯")
+#: «🙅» with its skin tone or gender is the same sign
+_GESTURE = re.compile("(🙅)[\U0001f3fb-\U0001f3ff]?(?:\u200d[♀♂])?\ufe0f?")
+#: a quote or a prime, and the two ways each is written after a figure; several may go together
+_QUOTE = re.compile("''|′′|[\"“”″'‘’′]")
+_QUOTES = re.compile(f"(?:{_QUOTE.pattern})+")
+_DOUBLE = frozenset(["''", "′′", '"', "“", "”", "″"])
+_INCHES, _FEET = "\x03", "\x04"
 #: The only characters, besides spaces, that are not compared: the punctuation of a sentence and
 #: its quotes. Every other one that is no letter nor figure has to be there («#», «/», «+», «*»,
 #: brackets, currency signs…).
@@ -204,8 +213,33 @@ def _signed(plain: str) -> str:
     return " ".join(runs)
 
 
+def _measures(text: str) -> str:
+    """A quote or a prime right after a figure is its measure («12"», «5'») and is compared,
+    unless it closes a quote of its kind that was opened before («"Combo 12"»)."""
+    opened: set[bool] = set()
+
+    def read(found: re.Match[str]) -> str:
+        marks = _QUOTE.findall(found[0])
+        before = text[: found.start()][-1:]
+        after = text[found.end() : found.end() + 1]
+        for i, mark in enumerate(marks):
+            double = mark in _DOUBLE
+            # only the last of several closes a quote: in «12''"» the first is a measure
+            if i == len(marks) - 1 and double in opened and before.strip():
+                opened.discard(double)
+            elif before.isdigit():
+                marks[i] = _INCHES if double else _FEET
+            elif not before.isalnum() and after.strip() and mark not in ("′", "″", "′′"):
+                opened.add(double)
+        return "".join(marks)
+
+    return _QUOTES.sub(read, text)
+
+
 def _picture(char: str) -> str:
-    """An emoji parts what is around it, and is not compared."""
+    """An emoji parts what is around it, and is not compared, unless it denies."""
+    if char in _DENYING:
+        return f" {char} "
     code, kind = ord(char), unicodedata.category(char)
     if kind == "Cf" or char in "\ufe0f\u20e3":  # what is not seen
         return ""
@@ -213,20 +247,21 @@ def _picture(char: str) -> str:
     return f" {_BREAK} " if emoji else char
 
 
-def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
+def _printed(text: str) -> tuple[list[str], set[int], set[int], set[int]]:
     """What a text says, piece by piece: its words, its figures (the whole run without spaces that
     has a digit) and every other character not in `_DROPPED`; before which of them the reach of a
-    «no» ends, and before which there is a mark."""
+    «no» ends, before which there is a mark, and before which a sentence or a line ends."""
     # «|» parts the two lines of a title, not two sentences
     text = _NUMBER_SIGN.sub("nro ", text.replace("|", " "))
     text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
-    text = "".join(map(_picture, text))
+    text = "".join(map(_picture, _GESTURE.sub(r"\1", _measures(text))))
     plain = f" {_LINE} ".join(map(normalise, re.split(r"[\r\n]+", text)))
     plain = _PERCENT.sub("", _MEASURE.sub("", _TIMES.sub("x", plain)))
     plain = _DASH.sub(f" {_BREAK} ", _RANGE.sub(r"\1-", _signed(plain)))
     words: list[str] = []
     ends: set[int] = set()
     marks: set[int] = set()
+    stops: set[int] = set()
     for run in plain.split():
         if any(c.isdigit() for c in run):
             lead = _BEFORE_FIGURE.match(run)[0]
@@ -245,7 +280,9 @@ def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
                 ends.add(len(words))
             if token in _MARKS:
                 marks.add(len(words))
-    return words, ends, marks
+            if token in _ENDS and token not in (":", _BREAK):
+                stops.add(len(words))
+    return words, ends, marks, stops
 
 
 def _prints(there: str, said: str) -> bool:
@@ -259,10 +296,10 @@ def says_whole(sentence: str, texts: Iterable[str]) -> bool:
     """Whether one of `texts` has what a sentence says (`_printed`), together and in order, written
     as it is or as `ACCEPTED` allows, and with no «no» more or less: «No abrimos hoy» does not say
     «Abrimos hoy». The exam of the layer counts the same (`is_whole`)."""
-    said, _, cut = _printed(sentence)
-    denials = NEGATIONS - {"sin"}
+    said, _, cut, _ = _printed(sentence)
+    denials = (NEGATIONS - {"sin"}) | _DENYING
     for text in texts:
-        there, ends, marks = _printed(text)
+        there, ends, marks, stops = _printed(text)
         for at in range(len(there) - len(said) + 1):
             if not all(map(_prints, there[at : at + len(said)], said)):
                 continue
@@ -270,6 +307,11 @@ def says_whole(sentence: str, texts: Iterable[str]) -> bool:
             before = there[begin:at]
             if denials.intersection(before) or before[-1:] == ["sin"]:
                 continue
+            # «Domicilio ❌»; in «❌ Gluten ❌ Lactosa» the second one is of what follows it
+            last = at + len(said)
+            if there[last : last + 1] and there[last] in _DENYING and last not in stops:
+                if last + 1 == len(there) or last + 1 in stops | marks:
+                    continue
             # «No, abrimos hoy» is not «No abrimos hoy»
             if not any(
                 (i + 1 in cut) != (at + i + 1 in marks)

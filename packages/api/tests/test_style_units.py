@@ -858,6 +858,29 @@ WHOLE = [
     ("Calle 10 # 20-30", ["Calle 10 20-30"], False),
     ("Llama al +57 601 234 567 8 am", ["Llama al +57 601 234 5678 am"], False),
     ("Lleva 1 kg $ 22.000", ["Lleva 1 kg $22.000"], True),
+    ("Pizza de 12", ['Pizza de 12"'], False),
+    ('Pizza de 12"', ["Pizza de 12"], False),
+    ("Mide 5'", ['Mide 5"'], False),
+    ('Pizza de 12"', ["Pizza de 12”"], True),
+    ('Pizza de 12"', ["Pizza de 12″"], True),
+    ('Pizza de 12"', ["Pizza de 12''"], True),
+    ("Mide 5'", ["Mide 5’"], True),
+    ("Mide 5'", ["Mide 5′"], True),
+    ("Combo 12", ['"Combo 12"'], True),
+    ("Combo 12", ['"Combo 12""'], False),
+    ("Combo 12", ["\"Combo 12''\""], False),
+    ("Combo 12", ["“Combo 12”"], True),
+    ("Combo 12", ["‘Combo 12’"], True),
+    ("Combo 12", ["\"Combo 12'"], False),
+    ("Domicilio", ["❌ Domicilio"], False),
+    ("❌ Domicilio", ["Domicilio"], False),
+    ("Domicilio", ["Domicilio ❌"], False),
+    ("Domicilio", ["🙅🏽‍♀️ Domicilio"], False),
+    ("Domicilio", ["Domicilio 😍"], True),
+    ("Domicilio", ["✅ Domicilio\n❌ Mascotas"], True),
+    ("❌ Gluten", ["❌ Gluten ❌ Lactosa"], True),
+    ("❌ Domicilio", ["❌ Domicilio 😍"], True),
+    *(("Fumar", [f"{sign} Fumar"], False) for sign in "❌✖✗✘❎🚫⛔🙅🔞📵🚭🚱🚳🚯"),
 ]
 
 
@@ -927,13 +950,39 @@ FACTS = (
     "Mide {}° por {} x {} cm hoy",
     "Talla ({}) = {} & {} @ {} hoy",
     "Entre <{} y >{} ~{} g_{} hoy",
+    "Pizza de {}\" y {}' hoy",
+    "Combo \"{} + {}\" de {}'' hoy",
+    "❌ Domicilio a {} cuadras 🚭 desde las {}:{} hoy",
+    "Abre {}:{} 😊\nVale $ {}.000\nSon {} hoy",
 )
+_MARKS_AND_PICTURES = ('"', "'", "”", "’", "″", "′", "''", "❌", "🚫", "😊", "\n")
 _SIGNS = r"(?:us\$|\$|β)"
+
+
+def _without_quotes(text: str) -> str:
+    """Without the quotes of a quotation: those that are no measure of a figure."""
+    out, opened = "", set[str]()
+    for i, c in enumerate(text):
+        if c not in "\"'":
+            out += c
+            continue
+        before = text[:i].rstrip("\"'")[-1:]
+        rest = text[i + 1 :]
+        if c in opened and before.strip() and rest[:1] not in ('"', "'"):
+            opened.remove(c)
+        elif before.isdigit():
+            out += c
+        elif not before.isalnum() and rest.lstrip("\"'")[:1].strip():
+            opened.add(c)
+    return out
 
 
 def _as_accepted(text: str) -> str:
     """A text written one way only, by the rows of `ACCEPTED`, told apart from the module."""
-    text = re.sub(r"\b([ap])\. ?m\b\.?", r"\1m", text.lower())
+    text = " ".join(text.lower().split())
+    text = _without_quotes(re.sub("[“”″]|''|′′", '"', re.sub("[‘’′]", "'", text)))
+    text = re.sub("[😊😍✅]", " ", text)
+    text = re.sub(r"\b([ap])\. ?m\b\.?", r"\1m", text)
     text = re.sub(r"\bbs\b\.?|\bbs(?=\d)", "β", text)
     text = re.sub(r"(?<!\d)[.,:;!?]|[.,:;!?](?!\d)", "", text)
     text = re.sub(r"(?<=\d) (?=(?:kg|g|cm|am|pm|mil)\b|%)", "", text)
@@ -963,6 +1012,7 @@ def _changed(sentence: str, chance: random.Random) -> set[str]:
     for at in near:
         rest = sentence[:at] + sentence[at + 1 :]
         out.add(rest)
+        out.add(sentence[:at] + " " + sentence[at + 1 :])
         for _ in range(4):
             to = chance.randrange(len(rest) + 1)
             moved = chance.choice((sentence[at], f" {sentence[at]}", f"{sentence[at]} "))
@@ -971,6 +1021,10 @@ def _changed(sentence: str, chance: random.Random) -> set[str]:
         other = chance.choice(near)
         letters[at], letters[other] = letters[other], letters[at]
         out.add("".join(letters))
+    ends = [m.start() for m in re.finditer(r"(?<=\d)|(?=\d)", sentence)] + [len(sentence)]
+    for mark in _MARKS_AND_PICTURES:
+        for at in chance.sample(ends, min(3, len(ends))):
+            out.add(sentence[:at] + mark + sentence[at:])
     for found in re.finditer(r"(?<=\d) (?=\d)|(?<=\d)-(?=\d)", sentence):
         swapped = "-" if found[0] == " " else " "
         out.add(sentence[: found.start()] + swapped + sentence[found.end() :])
@@ -978,7 +1032,7 @@ def _changed(sentence: str, chance: random.Random) -> set[str]:
         joined = sentence[: found.start()] + sentence[found.end() :]
         for to in (found.start() - 1, found.start() + 1):
             out.add(joined[:to] + " " + joined[to:])
-    return {" ".join(other.split()) for other in out} - {sentence}
+    return {re.sub(r"[^\S\n]+", " ", other).strip() for other in out} - {sentence}
 
 
 def _changed_facts(seed: int) -> Iterator[tuple[str, str]]:
