@@ -87,6 +87,23 @@ def test_what_both_wrote_is_counted_in_pairs(both: ModuleType, tmp_path: Path) -
     assert both.lost(idea, _row("L14", "La suculenta", lost))  # its second sentence is nowhere
 
 
+def test_two_readers_are_counted_together_and_apart(both: ModuleType) -> None:
+    clean = dict.fromkeys(both.MARKS, False)
+    one = {("hoy", "L09"): clean | {"dato_cambiado": True}, ("hoy", "Q08"): clean | {"util": True}}
+    other = {("hoy", "L09"): clean, ("hoy", "Q08"): clean | {"util": True}}
+    every = both.together([one, other], all_of_them=True)
+    some = both.together([one, other], all_of_them=False)
+    assert not every["hoy", "L09"]["dato_cambiado"] and some["hoy", "L09"]["dato_cambiado"]
+    assert both.agreement(one, other)["dato_cambiado"] == [0, 1, 1]
+    assert both.agreement(one, other)["util"] == [1, 0, 1]
+    # L09 lost the style: its piece is today's on both sides, with the same fault
+    rows, todays = {"Q08": _row("Q08", "Uno")}, {i: _row(i, "Dos") for i in ("L09", "Q08")}
+    found = both.compared(rows, todays, {**some, ("estilo", "Q08"): clean})["todas"]
+    assert found["alguna_falla"]["como_le_llega"]["estilo"] == 1
+    assert found["alguna_falla"]["como_le_llega"]["hoy"] == 1
+    assert found["util"]["solo_hoy"] == ["Q08"] and "L09" not in found["util"]["solo_estilo"]
+
+
 def test_the_interval_of_a_paired_difference(both: ModuleType) -> None:
     exact, low, high = both.paired(3, 5, 28)
     assert exact == pytest.approx(-2 / 28) and low < exact < high

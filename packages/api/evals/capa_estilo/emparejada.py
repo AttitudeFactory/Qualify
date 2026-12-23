@@ -3,7 +3,7 @@
 
     python packages/api/evals/capa_estilo/emparejada.py --dev <run> --nuevas <run> --out <new dir>
         [--i-have-spend-authorization]    # what is missing, in ORDER, each once; then the sheet
-        [--resultado]                     # free: counts the filled sheet
+        [--resultado [--lector <sheet>]…]  # free: counts the filled sheet, or the copy of each
 
 Without the flag to spend it only prints the price. The two runs are only read. An idea that fails
 is not asked again. The key of the sheet stays out of the reader's folder."""
@@ -34,6 +34,7 @@ SEED = "m-25042550-emparejada"
 STYLE, TODAY = "estilo", "hoy"
 SHEET, KEY, RESULT = "lectura-pareja/lectura.csv", "clave.json", "resultado.json"
 _USEFUL, _NOTES = "util", "notas"
+ANY = "alguna_falla"
 MARKS = (ideas._ORDER, ideas._WARNING, ideas._CHANGED, _USEFUL)
 HEADER = (
     "fila",
@@ -205,6 +206,8 @@ def compared(
     known = {i["id"]: i for i in ideas.load_ideas()}
     found: dict[str, Any] = {}
     seen = {key: dict(value) for key, value in marks.items()}
+    for value in seen.values():
+        value.setdefault(ANY, any(value[m] for m in MARKS if m != _USEFUL))
     for (who, idea), value in seen.items():
         row = (rows if who == STYLE else todays)[idea]
         value["perdida"] = lost(known[idea], row)
@@ -218,25 +221,30 @@ def compared(
             found[part]["sin_pareja"] = [
                 i for i in found[part]["sin_pareja"] if known[i]["split"] == part
             ]
-        for what in (*MARKS, "perdida", "no_esta_igual_en_la_imagen"):
+        for what in (ANY, *MARKS, "perdida", "no_esta_igual_en_la_imagen"):
             style = [i for i in both if seen[STYLE, i][what]]
             today = [i for i in both if seen[TODAY, i][what]]
             only = [i for i in style if i not in today], [i for i in today if i not in style]
-            counts = {"estilo": len(style), "hoy": len(today)}
-            counts |= {"solo_estilo": only[0], "solo_hoy": only[1]}
+            counts: dict[str, Any] = {"solo_estilo": only[0], "solo_hoy": only[1]}
             for name, group in (("parejas", both), ("como_le_llega", mine)):
                 if group:
                     said = [round(x, 3) for x in paired(len(only[0]), len(only[1]), len(group))]
+                    # the piece of an idea that lost the style is today's on both sides
+                    same = sum(seen[TODAY, i][what] for i in group if i not in both)
                     counts[name] = {"ideas": len(group), "diferencia_y_95": said}
+                    counts[name] |= {"estilo": len(style) + same, "hoy": len(today) + same}
             found[part][what] = counts
     return found
 
 
-def read_marks(out: Path, *, doubts: bool = True) -> str | dict[tuple[str, str], dict[str, bool]]:
+def read_marks(
+    out: Path, *, doubts: bool = True, sheet_of: Path | None = None
+) -> str | dict[tuple[str, str], dict[str, bool]]:
     """The marks of the filled sheet by writer and idea, or why it cannot be counted. Without
-    `doubts`, a column that the note of its row names with «duda» counts the other way."""
+    `doubts`, a column that the note of its row names with «duda» counts the other way.
+    `sheet_of`: the copy that one reader filled."""
     key = json.loads((out / KEY).read_text("utf-8"))
-    with (out / SHEET).open(encoding="utf-8", newline="") as handle:
+    with (sheet_of or out / SHEET).open(encoding="utf-8", newline="") as handle:
         sheet = {line["fila"]: line for line in csv.DictReader(handle)}
     if sheet.keys() != key.keys():
         return "the sheet has lost rows"
@@ -251,12 +259,28 @@ def read_marks(out: Path, *, doubts: bool = True) -> str | dict[tuple[str, str],
     return marks
 
 
+def together(
+    marks: Sequence[Mapping[tuple[str, str], Mapping[str, bool]]], *, all_of_them: bool
+) -> dict[tuple[str, str], dict[str, bool]]:
+    """What every reader marks, or what any does. A piece has a fault when they mark the same one,
+    and the agreement of each question is in `agreement`."""
+    says = all if all_of_them else any
+    return {k: {m: says(one[k][m] for one in marks) for m in MARKS} for k in marks[0]}
+
+
+def agreement(one: Mapping[Any, Any], other: Mapping[Any, Any]) -> dict[str, list[int]]:
+    """Of each question: how many both mark, how many only one does, and how many neither."""
+    pairs = {m: [(one[k][m], other[k][m]) for k in one] for m in MARKS}
+    return {m: [sum(a + b == n for a, b in x) for n in (2, 1, 0)] for m, x in pairs.items()}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dev", type=Path, required=True)
     parser.add_argument("--nuevas", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--resultado", action="store_true")
+    parser.add_argument("--lector", type=Path, action="append", default=[])
     parser.add_argument("--i-have-spend-authorization", action="store_true")
     args = parser.parse_args(argv)
     runs = {"dev": args.dev, ideas.NEW: args.nuevas}
@@ -282,13 +306,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         write_sheet(rows, todays, args.out)
         print(f"without today's piece: {sorted(rows.keys() - todays.keys()) or 'none'}")
         return 0
-    found = {}
-    for name, doubts in (("con_todas_las_marcas", True), ("sin_las_dudas", False)):
-        marks = read_marks(args.out, doubts=doubts)
-        if isinstance(marks, str):
-            print(marks)
+    sheets = args.lector or [None]
+    found: dict[str, Any] = {}
+    for end, doubts in (("", True), ("_sin_las_dudas", False)):
+        marks = [read_marks(args.out, doubts=doubts, sheet_of=sheet) for sheet in sheets]
+        if wrong := [one for one in marks if isinstance(one, str)]:
+            print("; ".join(wrong))
             return 1
-        found[name] = compared(rows, todays, marks)
+        for name, every in (("todos_lo_marcan", True), ("alguno_lo_marca", False)):
+            both = together(marks, all_of_them=every)
+            found[name + end] = compared(rows, todays, both)
+        if len(marks) == 2:
+            found["acuerdo_los_dos_uno_ninguno" + end] = agreement(*marks)
     (args.out / RESULT).write_text(json.dumps(found, ensure_ascii=False, indent=1), "utf-8")
     print(json.dumps(found, ensure_ascii=False, indent=1))
     return 0

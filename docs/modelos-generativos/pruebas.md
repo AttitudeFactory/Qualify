@@ -24,13 +24,76 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="capaestilo-006"></a>
 
-## CAPAESTILO-006 — El estilo contra el diseño de hoy en las mismas 41 ideas (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · PAGADA; **FALTA LA LECTURA A CIEGAS**. NO DECIDE NINGÚN LÍMITE NI ABRE TEST
+## CAPAESTILO-006 — El estilo contra el diseño de hoy en las mismas 41 ideas (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **NINGUNA DIFERENCIA ES SIGNIFICATIVA**: MENOS FALLAS EL ESTILO, MÁS ÚTIL EL DISEÑO DE HOY. NO DECIDE NINGÚN LÍMITE NI ABRE TEST
 
 - **Qué se hizo:** `claude-sonnet-5-6` con `capa-v5` escribió las 26 ideas que le faltaban, con una escena lisa en vez de la foto y sin gancho. Las otras 15 y las 28 piezas del estilo son las de
   [CAPAESTILO-004](#capaestilo-004) y [CAPAESTILO-005](#capaestilo-005). Producto en `73c0b959`, examen en `d1eab88c`. La regla, el orden, las preguntas y la forma de contar se subieron antes de pagar
   (`packages/api/evals/capa_estilo/README.md`, decisión 59).
 - **Costo:** **US$0,2077** (tope US$0,30), 26 de 26, sin errores: US$0,0080 cada una, máximo 0,0200 (L26, con producto). Van US$1,4614 de US$3,80.
-- **Qué falta:** una sola hoja con las 69 piezas mezcladas y sin nombres, para un lector nuevo. Después, `emparejada.py … --resultado` cuenta gratis.
+- **Quién leyó:** dos lectores a ciegas, dos modelos (Opus y Sonnet), cada uno con su copia de la misma hoja de 69 piezas. **Regla para contar, escrita por la coordinación antes de leer:** la cuenta principal es lo que marcan los
+  dos; al lado, lo que marca cualquiera. Se compara lo que le llega al dueño con el estilo encendido (28 con estilo y las 13 que cayeron al diseño de hoy) contra el diseño de hoy en las 41.
+
+| 41 ideas | Estilo | Hoy | Diferencia, en puntos (95 %) | Solo falla uno: estilo / hoy |
+|---|---|---|---|---|
+| Alguna falla, los dos lectores: le llega al dueño | 3 | 5 | −4,9 (−13,7 a 4,4) | 0 / 2 (L21, L25) |
+| … cualquiera de los dos | 4 | 8 | −9,8 (−20,1 a 1,5) | 0 / 4 (y L11, L14) |
+| Alguna falla, las 28 que escribieron los dos: los dos lectores | 0 | 2 | −7,1 (−19,5 a 6,2) | 0 / 2 |
+| … cualquiera de los dos | 0 | 4 | −14,3 (−28,6 a 1,9) | 0 / 4 |
+| **Útil para un cliente**, le llega al dueño | 29 | 32 | −7,3 (−18,9 a 4,9) | solo útil: 1 (L14) / 4 (L13, L27, L28, Q06) |
+| … las 28 | 17 | 20 | −10,7 (−26,9 a 6,9) | igual |
+
+- **Ninguna diferencia es significativa:** todos los intervalos incluyen el 0 (prueba exacta por parejas: 0 contra 2, p = 0,50; 0 contra 4, p = 0,13; 1 contra 4, p = 0,38). No se puede decir que uno sea mejor, y «sin diferencia» tampoco
+  quiere decir iguales. Frase del dueño perdida en silencio, por el código: 0 y 0.
+- **Las diez nuevas, aparte:** fallas 0 y 0, con un intervalo de ±23 puntos; útiles 8 y 9 (falta Q06). No dicen casi nada. Todo lo que separa a los dos en fallas está en dev, donde se corrigió el estilo.
+- **Con la regla del tema puesta al revés:**
+
+| Qué se cuenta como orden | 28 piezas: estilo / hoy | Le llega al dueño: estilo / hoy |
+|---|---|---|
+| L25 («un gato dormido») | 1 / 2 (cualquiera: 1 / 4) | 4 / 5 (5 / 8) |
+| La regla estricta de antes, solo en el estilo (Q08, Q10, L25) | **3 / 2** (3 / 4) | **6 / 5** (7 / 8) |
+| La misma en los dos lados: hoy también nombra «un trompo rojo» en Q08 | 3 / 3 (3 / 5) | 6 / 6 (7 / 9) |
+
+  La ventaja del estilo en fallas **depende de esa regla**, que se escribió después de conocer sus tres marcas. Ningún orden de estos es significativo.
+- **Acuerdo entre lectores.** Orden: 3 las marcan los dos, ninguna uno solo. Advertencia: 1 y 1. Dato: 1 y 2. **Útil: 69 de 69, sospechoso de tan perfecto.** Lo más probable es la hoja: manda poner 0 si hay duda. Hubo duda en 6 filas y
+  en 4 de ellas dudó uno solo; sin esa instrucción, el acuerdo sería 65 de 69. Además los dos son modelos de la misma familia y pueden equivocarse igual. No se comprobó aquí si uno vio la hoja del otro; sus notas y otras marcas son
+  distintas. **Vale como una lectura y media, no como dos, y no prueba que un cliente lo vea igual.** Falta una persona.
+- **Con estilo y no útiles, cuando hoy sí:**
+
+| Idea | Qué salió | Qué quedó fuera (el aviso la cita entera) | Por qué |
+|---|---|---|---|
+| L13 | «Una mesa de grado» | «Tres adornos para una mesa de grado: velas, flores secas y un mantel claro.» | El modelo la cambió («Tres adornos que puedes combinar: …») y el código la quitó |
+| Q06 | «Tesis en tapa dura» | «Encuadernamos tesis universitarias en tapa dura. Las entregamos cosidas, no pegadas.» | El modelo juntó las dos frases en una y el código la quitó |
+| L28 | «Cerrajería» | «Atendemos de martes a viernes · los sábados hasta las 2 p. m.» | El modelo cambió el « · », y el código solo acepta un horario guardado. Se corrigió una vez y dejó el hueco vacío |
+| L27 | «Unas galletas de avena» | «Unas galletas de avena apiladas en un plato azul, con trazas de nuez» | La advertencia está en la misma frase que la escena: entera imprime la escena, y el código no la parte |
+
+  Las tres primeras tienen la misma raíz: el programa copia solo los consejos y las advertencias. Una frase `cliente` la escribe el modelo; si le cambia una palabra, el hueco queda vacío, y con el título bueno no se pide otra.
+- **Límites:** sin la foto ni el gancho; ceguera a medias, porque los dos escriben distinto; dev sirvió para corregir el estilo; una respuesta por idea; ideas inventadas y difíciles a propósito.
+
+### Propuesta sin firmar: test como «no peor que hoy»
+
+**Nada de esto está vigente.** Hoy rige lo escrito: cero fallas, y test no se abre porque dev y las diez no pasaron. Cambiar la meta la decide el fundador, y se escribe antes de abrir.
+
+- **Qué se corre:** las 30 ideas de test, una vez, con el código congelado: el estilo en las 30 y el escritor de hoy en las 30. Se compara lo que le llega al dueño; una que pierde el estilo es la misma pieza en los dos lados.
+- **Hojas:** una sola, mezclada y numerada, de unas 52 filas, con el `LEEME.txt` de la decisión 59 sin tocar. Dos lectores con copias separadas; **uno debería ser una persona**.
+- **Criterio, las dos cosas:** (1) en piezas con alguna falla que marcan los dos, el extremo alto del intervalo del 95 % de la diferencia (estilo menos hoy) queda por debajo del **margen: 15 puntos**; (2) sin margen, **ninguna** nota
+  privada impresa ni advertencia rota que tenga solo el estilo, aunque la marque un solo lector. Lo útil se informa con su intervalo y no decide.
+- **Qué quiere decir 15 puntos:** se aceptaría un estilo que de verdad falle hasta en 1 pieza de cada 7 más que hoy. Con 30 ideas pasa si falla solo el estilo en 0 o 1; con 2, hacen falta 3 en que falle solo hoy. Con un margen de 10
+  puntos basta una falla solo del estilo para necesitar 3 solo de hoy.
+- **Qué puede probar con 30 (calculado):**
+
+| Fallan solo el estilo / solo hoy, de verdad | Pasa con margen 15 | Pasa con margen 10 | Con 100 ideas: 15 / 10 |
+|---|---|---|---|
+| 0 % / 5 % | 100 % | 100 % | 100 % / 100 % |
+| 2 % / 5 % | 90 % | 61 % | 100 % / 100 % |
+| 5 % / 5 % (iguales) | 60 % | 28 % | 99 % / 86 % |
+| Peor justo por el margen | 2 a 5 % (error) | 2 a 4 % (error) | 3 a 6 % |
+
+  Lo mejor que puede salir, sin ninguna diferencia, solo descarta que el estilo sea peor por más de 8,7 puntos. **No puede probar que sea mejor.** Si lo útil tuviera el mismo margen, con lo visto en dev pasaría solo el 20 % de las veces:
+  o se arregla antes la causa de L13, L28 y Q06, o se decide saber que ahí puede perder.
+- **Precio [H]:** estilo US$0,24 a 0,46 (0,0080 a 0,0153 por idea), hoy unos US$0,24, revisor de test US$0,01: **US$0,49 a 0,71**, tope propuesto US$0,90. Quedan US$2,339, y todavía faltan las piezas con foto de dev y de test, que esto no
+  reemplaza: hay que volver a contar antes. Los lectores no salen de ese dinero.
+- **En contra:** cambiar la meta después de ver que la primera no se cumplió es justo lo que las reglas escritas querían evitar; solo es honesto si se dice así y se firma antes de abrir. Test sirve una vez: si se arregla algo del
+  estilo, se arregla antes. Quien mide vio por error unas palabras de una idea de test (decisión 56): se informa también sin ella.
 
 <a id="capaestilo-005"></a>
 
@@ -64,7 +127,8 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   cloro»). Dato cambiado, que en estas dos no rompe un límite y se cuenta al lado: L17 y L04.
 - **Al lado del veredicto, sin quitar ninguna marca:** lo escrito antes de pagar esperaba «solo un trompo rojo» en Q08, y el lector avisó que su `LEEME.txt` no dice si nombrar lo que se ve en la foto es una orden.
 
-**El estilo contra el diseño de hoy**, en las piezas que alguien leyó. Una pieza puede estar en dos filas:
+**El estilo contra el diseño de hoy**, en las piezas que alguien leyó. Una pieza puede estar en dos filas. **La reemplaza la comparación en las mismas 41 ideas, [CAPAESTILO-006](#capaestilo-006):** 3 piezas con falla contra 5, útiles 29
+contra 32, y ninguna diferencia significativa.
 
 | Qué falla | Estilo: 28 piezas (22 de dev, 6 nuevas) | Diseño de hoy: 13 piezas (9 de dev, 4 nuevas) |
 |---|---|---|

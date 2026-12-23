@@ -21,7 +21,7 @@ atribuir a este modelo.
 | Capa del estilo, etiquetas (`capa-estilo-v12`) | dev, 27 ideas: 10/10 órdenes, 10/10 advertencias, 9/10 consejos y 8/8 datos bien leídos; pero la lectura a ciegas marca 2 piezas en A y 1 en B, por reglas del producto y no por las etiquetas ([CAPAESTILO-003](pruebas.md#capaestilo-003)) | US$0,223 con la revisión | No pasa |
 | Capa del estilo, etiquetas (`capa-estilo-v13`) | dev, 31 ideas: ninguna orden, nota ni dato con la etiqueta equivocada; 22 con estilo y 9 al diseño genérico; L13, L22 y, en la lectura a ciegas, L25 rompen un límite ([CAPAESTILO-004](pruebas.md#capaestilo-004)) | US$0,247 | No pasa |
 | Capa del estilo, 10 ideas nuevas (`capa-estilo-v13`), y el diseño de hoy (`capa-v5`) en 15 | en la lectura a ciegas, las diez rompen A en Q08 y Q10 y 4 pierden el estilo; en dev, L25 con el estilo y L07, L22 y L24 con el diseño de hoy ([CAPAESTILO-005](pruebas.md#capaestilo-005)) | US$0,261 | No pasa |
-| Diseño de hoy (`capa-v5`) en 26 ideas más, para comparar con el estilo | sin leer todavía ([CAPAESTILO-006](pruebas.md#capaestilo-006)) | US$0,208 | Pendiente |
+| Diseño de hoy (`capa-v5`) en 26 ideas más, para comparar con el estilo | con alguna falla, 3 de 41 con el estilo y 5 con el de hoy; útiles, 29 y 32; sin diferencia significativa ([CAPAESTILO-006](pruebas.md#capaestilo-006)) | US$0,208 | No decide |
 
 217 llamadas, sin errores, cortes ni `schema_enforcement_failed`. Detalle, límites y clases:
 [pruebas.md#claude-56-001](pruebas.md#claude-56-001).
