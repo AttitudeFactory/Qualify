@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -333,8 +334,11 @@ def test_nothing_opens_while_the_page_is_loading(monkeypatch, flag: str) -> None
 def test_the_buttons_over_the_skeletons_carry_the_loading_condition() -> None:
     page = str(brand_edit_index())
     for label in ("Editar mi marca", "Ir a "):
-        head = page[page.index(label) - 700 : page.index(label) + 700]
-        assert "kit_loading" in head and "assets_loaded" in head, label
+        # the button itself, from where it starts to its label
+        start = page.rindex("RadixThemesButton", 0, page.index(label))
+        head = page[start : page.index(label)]
+        for flag in ("kit_loading", "assets_loaded", "kit_load_failed", "assets_failed"):
+            assert flag in head, (label, flag)
 
 
 def test_the_brandboard_files_count_as_changes(monkeypatch) -> None:
@@ -796,8 +800,33 @@ def test_the_phone_bar_stays_away_while_the_open_section_has_the_focus() -> None
     the same class the page puts on the open section keeps the bar and the sheet away."""
     css = " ".join((Path(__file__).parent.parent / "assets/qualify.css").read_text("utf-8").split())
     assert (
-        ".q-ground:has(:is(.q-ad-destination-editor, .q-kit-section--open, "
-        ".q-rv-editbar):focus-within) "
-        ":is(.q-bottom-bar, .q-step-slot)" in css
+        ".q-ground:has( :is(.q-ad-destination-editor, .q-kit-section--open):focus-within, "
+        ".q-rv-editbar ) :is(.q-bottom-bar, .q-step-slot)" in css
     )
     assert "q-kit-section--open" in str(brand_edit_index())
+
+
+def test_the_review_edit_bar_keeps_the_phone_bar_away_by_being_there() -> None:
+    """m-25383981: a mouse press focuses «Guardar cambios»; a rule waiting for that focus
+    moved the button before the release, and the click was lost."""
+    css = (Path(__file__).parent.parent / "assets/qualify.css").read_text("utf-8")
+    rules = " ".join(re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL).split())
+    assert ".q-rv-editbar:focus" not in rules
+    assert ".q-rv-editbar):focus" not in rules
+    # the bar and the step's foot, and its reserve in the work
+    assert rules.count(".q-rv-editbar") == 2
+
+
+def test_the_sheet_stays_usable_while_the_review_is_edited() -> None:
+    """m-25383981: the sheet only exists while editing, so the edit bar must not fold it:
+    «Sugerir etiquetas» would be unreachable, and folding it on a press moves the buttons.
+    Only a text field (the phone's keyboard) or Tu marca's open section folds it."""
+    css = (Path(__file__).parent.parent / "assets/qualify.css").read_text("utf-8")
+    sheet = [
+        line
+        for line in css.splitlines()
+        if ".q-work:has(" in line and re.search(r"\.q-assist(-body|-grab)?\b", line)
+    ]
+    assert len(sheet) == 3
+    assert all("q-rv-editbar" not in line for line in sheet)
+    assert all(".q-panel :is(input, textarea" in line for line in sheet)

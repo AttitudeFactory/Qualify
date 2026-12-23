@@ -163,6 +163,11 @@ class WeekData:
     season_notice: SeasonNoticeVM = field(default_factory=SeasonNoticeVM)
 
 
+def _about(post: PostSummary) -> str | None:
+    """What the publication is about: its data template, or its brief's content type."""
+    return f"data_template.{post.data_template}" if post.data_template else post.content_type
+
+
 def planner_error_message(exc: Exception) -> str:
     """Operator-facing Spanish for every refusal — what happened and what to do."""
     if isinstance(exc, PostNotSchedulable) and exc.reason:
@@ -342,6 +347,7 @@ def _post_option(
         preview_expired=video is not None and video.expired,
         recreate_note=recreate_note,
         expires_at=video.expires_at if video is not None else 0.0,
+        images_seen=post.images_seen,
         approved_at=post.approved_at or "",  # m-24986801: «Aprobados» newest first
         reuse_type=post.reuse_type,  # m-25019220: a view-only upload
         occasion_label=occasion_label,
@@ -598,7 +604,7 @@ def _card_input(
         ),
         category=post.category if post is not None else None,
         item_count=post.asset_count if post is not None else 0,
-        content_type=post.content_type if post is not None else None,
+        content_type=_about(post) if post is not None else None,
         approval=post.approval.value if post is not None else None,
         detail_href=post.detail_href if post is not None else "",
         tags=tuple(_tag_vm(t) for t in planned.tags),
@@ -993,10 +999,11 @@ def record_upload_piece(tenant_id: UUID, upload: OwnUpload) -> UploadedPiece:
     )
 
 
-def approve_post(tenant_id: UUID, event_id: str) -> None:
+def approve_post(tenant_id: UUID, event_id: str, seen: str) -> None:
     """m-24842984: «Aprobar» on the event panel — the gallery's approval, unchanged: the
     first version of the text that passes the brand rules becomes the POST's approved
     text (the creative FSM's guarded `approve` edge, legal only for a POST in review).
+    `seen`: the `EventDetailVM.images_seen` of the panel (`ApprovalUnseen` if it changed).
 
     Approving publishes nothing (N13): the event keeps the day and hour the owner chose
     and the calendar worker takes it only then. `ApprovalBlocked` (a price that is not
@@ -1018,7 +1025,7 @@ def approve_post(tenant_id: UUID, event_id: str) -> None:
     if variant is None:
         raise NoPassingVariant(str(post_id))
     try:
-        approve_draft(tenant_id, post_id, UUID(variant.variant_id), user_id)
+        approve_draft(tenant_id, post_id, UUID(variant.variant_id), user_id, seen)
     except ApprovalBlocked as exc:
         raise PriceBlocked(exc.detail) from exc
 
@@ -1097,6 +1104,8 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         lifecycle=post.lifecycle_status if post is not None else None,
     )
     return EventDetailVM(
+        images_seen=post.images_seen if post is not None else "",
+        style_notes=post.style_notes if post is not None else (),
         final_review=post is not None and _draft_pending(post),
         event_id=str(event.id),
         post_id=str(event.post_id),
@@ -1111,7 +1120,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         ),
         # m-25019224: an own upload has no content type that means anything to the owner
         content_type_label=(
-            content_type_label(post.content_type)
+            content_type_label(_about(post))
             if post is not None and post.content_kind != OWN_MEDIA_KIND
             else ""
         ),

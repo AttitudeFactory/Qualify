@@ -32,15 +32,18 @@ from collections.abc import AsyncIterator
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.creative.brand_style_gate import StyleChoiceRequired
 
 from .auth_state import AuthState
 from .catalog_vm import VARIATIONS_MODE, create_mode_from_query, product_id_from_query
+from .create_style_gate import FOCUS_SCRIPT
 from .creative_provider import (
     acting_user_id,
     catalog_products,
     creations_balance,
     default_brand_id,
 )
+from .creative_state import CreativeState, _show_action_error
 from .creative_vm import APPROVED_OPEN_ACTION, approval_notice, pieces_use_notice
 from .tenant import tenant_uuid
 from .variations_provider import (
@@ -72,7 +75,10 @@ from .variations_vm import (
 logger = logging.getLogger(__name__)
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_NO_BRAND = "Este negocio no tiene ninguna marca provisionada todavía."
+_NO_BRAND = (
+    "Tu cuenta todavía no está lista. Escríbenos a contacto@attitudefactory.co y la "
+    "dejamos funcionando."
+)
 _LOAD_FAILED = "No se pudo cargar tu catálogo. Inténtalo de nuevo."
 _NO_PRODUCTS = "Todavía no tienes productos. Agrégalos en la Galería para usar Variaciones."
 _PICK_PRODUCT = "Elige primero un producto del catálogo."
@@ -88,6 +94,8 @@ _APPROVED_ELSEWHERE = "Ábrela"
 _APPROVED_ELSEWHERE_NO_DRAFT = "Ábrela en Por aprobar"
 #: `approval_notice` kinds → this screen's toast tones.
 _NOTICE_TONES = {"success": "ok", "error": "error", "info": "info"}
+#: the failure callout at the top of the screen, brought into sight on a refused «Aprobar»
+VARIATIONS_ERROR_ID = "q-variations-error"
 _RETRYING = "Reintentando esa pieza."
 _REGENERATING = "Generando otra toma de ese escenario."
 _EDITED = "Propuesta guardada. La próxima pieza de ese ángulo saldrá del nuevo texto."
@@ -201,6 +209,8 @@ class VariationsState(rx.State):
     saving: bool = False
 
     error: str = ""
+    #: m-25195547: creating from the open set was refused until the owner chooses a style
+    style_refused: bool = False
     _brand_id: str = ""
 
     # -- derived ----------------------------------------------------------------------------
@@ -475,6 +485,7 @@ class VariationsState(rx.State):
     def _clear_set(self) -> None:
         self._close_lightbox()
         self.show_saved = False
+        self.style_refused = False
         self.set_id = ""
         self.set_status_label = ""
         self.set_status_tone = ""
@@ -573,7 +584,7 @@ class VariationsState(rx.State):
     # -- the angles -----------------------------------------------------------------------------
 
     @rx.event(background=True)
-    async def create_set(self) -> None:
+    async def create_set(self) -> rx.event.EventSpec | None:
         """ONE paid Claude call: the angles of the chosen product and preset. A second
         click while it is in flight is ignored, so it is never paid twice."""
         async with self:
@@ -608,6 +619,10 @@ class VariationsState(rx.State):
                 product_id,
                 preset_key,
             )
+        except StyleChoiceRequired as exc:
+            async with self:
+                self.creating = False
+                return await self._refuse_style(exc)
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: set creation failed: %s", type(exc).__name__)
             async with self:
@@ -619,6 +634,12 @@ class VariationsState(rx.State):
         await self._read_set(tenant_id, set_id)
         async with self:
             self.creating = False
+
+    async def _refuse_style(self, exc: StyleChoiceRequired) -> rx.event.EventSpec:
+        """The block, never a red error; the focus goes to it. Caller holds the lock."""
+        self.style_refused = self.has_set
+        (await self.get_state(CreativeState)).refuse_style(exc.options)
+        return rx.call_script(FOCUS_SCRIPT)
 
     async def _read_set(self, tenant_id: UUID, set_id: str) -> None:
         """The set as the screen shows it. A read that fails leaves the angles already
@@ -693,6 +714,12 @@ class VariationsState(rx.State):
             outcome = await asyncio.to_thread(
                 generate_variation_pieces, tenant_id, set_id, user_id, None
             )
+        except StyleChoiceRequired as exc:
+            async with self:
+                self.generating = False
+                script = await self._refuse_style(exc)
+            yield script
+            return
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: generation failed: %s", type(exc).__name__)
             await self._refresh_creations(tenant_id, brand_id)
@@ -769,6 +796,12 @@ class VariationsState(rx.State):
             return
         try:
             await asyncio.to_thread(retry_variation_angle, tenant_id, angle_id, user_id)
+        except StyleChoiceRequired as exc:
+            async with self:
+                self.busy_angle_id = ""
+                script = await self._refuse_style(exc)
+            yield script
+            return
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: retry failed: %s", type(exc).__name__)
             async with self:
@@ -794,6 +827,8 @@ class VariationsState(rx.State):
             self.error = ""
             self.outcome_message = ""
             set_id = self.set_id
+            # m-25384385: the picture the tile shows now, never one re-read at approval
+            seen = next((a.images_seen for a in self.angles if a.id == angle_id), "")
         ids = await self._session_ids()
         if ids is None:
             async with self:
@@ -806,13 +841,18 @@ class VariationsState(rx.State):
                 self.error = _NO_SESSION
             return
         try:
-            video = await asyncio.to_thread(approve_variation_angle, tenant_id, angle_id, user_id)
+            video = await asyncio.to_thread(
+                approve_variation_angle, tenant_id, angle_id, user_id, seen
+            )
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: approval refused: %s", type(exc).__name__)
             async with self:
                 self.busy_angle_id = ""
                 self.error = variation_error_message(exc)
             await self._read_set(tenant_id, set_id)
+            # m-25384385: the reason sits at the top, far above the tile that was tapped
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         await self._read_set(tenant_id, set_id)
         async with self:

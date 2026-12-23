@@ -756,6 +756,7 @@ def angle_brief(
     media: dict[str, Any] = {
         "product_keys": photos,
         "scene_prompt": take_scene_prompt(angle, take),
+        "topic_typed": (),  # every word of the topic is the proposal's
         # whole or not at all: a label too long for `price_line` is not printed (the copy
         # still states it, through the highlight) — a cut figure is a different price
         "price_line": label if len(label) <= PRICE_LINE_MAX else "",

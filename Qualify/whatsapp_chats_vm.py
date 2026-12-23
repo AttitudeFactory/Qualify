@@ -29,7 +29,6 @@ arrived before capture existed (`MEDIA_NOT_CAPTURED`).
 from __future__ import annotations
 
 import math
-import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, tzinfo
@@ -37,9 +36,15 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlencode
 
+from qualify_api.creative.food import (  # noqa: F401 - the screens read them here
+    FOOD_SECTOR,
+    is_food_business,
+)
+from qualify_api.creative.food import fold_text as _fold
+
 from .ad_message_vm import ad_origin_href, ad_origin_label
 from .catalog_vm import CHATS_RETURN_PATH, RETURN_PARAM
-from .chat_row_vm import letter_initials
+from .chat_row_vm import PAYMENT_PROOF_PILL, letter_initials
 from .chat_sent_preview_vm import (
     PREVIEW_UNAVAILABLE,
     OptionVM,
@@ -55,6 +60,7 @@ from .seasonal_vm import CREATE_HREF as SEASONAL_LIBRARY_CREATE_HREF
 from .seasonal_vm import PRODUCT_RECIPES, PRODUCT_SEASON_KEY, product_message
 
 if TYPE_CHECKING:  # the reader's shapes; this module stays free of backend imports
+    from qualify_api.whatsapp.order_confirm import StockCheck
     from qualify_api.whatsapp.orders import OrderLine, OrderSummary, PreviousOrder
 
 # ======================================================================================
@@ -209,6 +215,8 @@ class ThreadLike(Protocol):
     assigned_agent_id: Any
     automation_paused: bool
     window: _Window
+    awaiting_reply: bool
+    payment_proof: bool
 
 
 class MessageLike(Protocol):
@@ -421,6 +429,8 @@ class ThreadRowVM:
     #: outside the newest page, states nothing rather than a closed window).
     window_line: str = ""
     window_line_tone: str = "neutral"
+    #: «Mandó un comprobante» while it waits for a person (m-25389784), as in the list.
+    proof_label: str = ""
 
 
 EMPTY_THREAD = ThreadRowVM(
@@ -488,6 +498,11 @@ def build_thread_row(
         initials=letter_initials(name),
         window_line=line,
         window_line_tone=line_tone,
+        proof_label=(
+            PAYMENT_PROOF_PILL
+            if thread.payment_proof and thread.awaiting_reply and thread.status != "closed"
+            else ""
+        ),
     )
 
 
@@ -952,6 +967,29 @@ def merge_pages(older: Sequence[Any], newest: Sequence[Any]) -> list[Any]:
 #: customer sent it and the owner still has to look at it.
 ORDER_TITLE_MENU = "Pedido confirmado"
 ORDER_TITLE_CART = "Pedido desde tu catálogo"
+#: m-25379654: an order of the live form, which the owner still has to confirm.
+ORDER_TITLE_FLOW = "Pedido de tu formulario"
+CONFIRM_ORDER_LABEL = "Confirmar pedido"
+CONFIRM_ORDER_TOAST = "Pedido confirmado."
+CONFIRM_ORDER_TOAST_STOCK = "Pedido confirmado. Ya restamos tus disponibles."
+OWNER_CONFIRMED = "Confirmado por tu negocio"
+ORDER_WAITS = "Por confirmar"
+CONFIRM_ORDER_CHANGED = (
+    "Este pedido o tus disponibles cambiaron. Revísalo otra vez antes de confirmar."
+)
+CONFIRM_NO_MESSAGE = "A tu cliente no le llega ningún mensaje."
+CONFIRM_NO_UNDO = "No se puede deshacer desde aquí."
+CONFIRM_LOWERS_STOCK = "Al confirmar, restamos estas unidades de «Disponibles» en tu Galería."
+CONFIRM_LOWERS_SOME = (
+    "Al confirmar, restamos de «Disponibles» en tu Galería las unidades de los productos "
+    "que llevas contados."
+)
+CONFIRM_ONLY_MARKS = "Queda marcado como confirmado para tu negocio."
+FLOW_PRICE_CHANGED = (
+    "El precio de {name} cambió desde que tu cliente abrió el formulario. "
+    "Revísalo antes de confirmar."
+)
+FLOW_PRICE_TOTAL = "El total usa el precio que vio tu cliente."
 UNLINKED_PRODUCT_NAME = "Producto sin nombre"
 UNLINKED_CODE_LABEL = "Código en tu catálogo de WhatsApp:"
 #: The backend does not cap a catalog code: the card shows at most this many characters.
@@ -976,6 +1014,11 @@ NOTE_PREVIEW_LINES = 3
 CART_CHARGE_HINT = "Para cobrarle, toca + y elige Formas de pago."
 PREVIOUS_FROM_CART = "Desde tu catálogo"
 PREVIOUS_FROM_MENU = "Por el menú"
+PREVIOUS_FROM_FLOW = "Desde tu formulario"
+PREVIOUS_UNCONFIRMED = (
+    "Sin confirmar: no restamos estas unidades. Si lo vendiste, corrige «Disponibles» "
+    "en tu Galería."
+)
 
 
 def price_mismatch_notice(count: int) -> str:
@@ -987,6 +1030,33 @@ def price_mismatch_notice(count: int) -> str:
         f"El precio de {what} en tu catálogo de WhatsApp no es el de tu Galería. "
         "El total usa el precio que vio tu cliente."
     )
+
+
+def stock_notices(check: StockCheck | None) -> list[str]:
+    """What the owner must know about the stock before confirming."""
+    if check is None:
+        return []
+    out = []
+    for name, left in check.short:
+        units = {0: "no quedan unidades", 1: "queda 1"}.get(left, f"quedan {left}")
+        out.append(f"No alcanza: {units} de {name}.")
+    gone = ": no hay nada que restar." if check.tracked else ". Revisa si todavía lo vendes."
+    out += [f"{name} ya no está en tu Galería{gone}" for name in check.missing]
+    return out
+
+
+def confirm_hint(check: StockCheck | None) -> str:
+    """What «Confirmar pedido» does, above the button."""
+    if check is None or not check.tracked:
+        return f"{CONFIRM_ONLY_MARKS} {CONFIRM_NO_MESSAGE}"
+    parts = []
+    if check.tracked > len(check.short):  # some product has enough
+        parts.append(CONFIRM_LOWERS_SOME if check.partial else CONFIRM_LOWERS_STOCK)
+    if check.short:
+        *rest, last = (name for name, _ in check.short)
+        names, verb = (f"{', '.join(rest)} y {last}", "quedarán") if rest else (last, "quedará")
+        parts.append(f"Si confirmas igual, {names} {verb} en 0 disponibles.")
+    return " ".join([*parts, CONFIRM_NO_UNDO, CONFIRM_NO_MESSAGE])
 
 
 def unlinked_notice(count: int) -> str:
@@ -1053,6 +1123,8 @@ class PreviousOrderVM:
     origin_label: str  # «Desde tu catálogo · ayer 15:42»
     items_line: str  # «2 × Shawarma mixto, 1 × Producto sin nombre»
     summary_label: str  # «3 productos · COP 45.000»
+    #: m-25379654: whether the business confirmed it ("" = an order without that step).
+    confirm_line: str = ""
     payment_label: str = ""
     payment_tone: str = "neutral"
 
@@ -1084,6 +1156,13 @@ class OrderCardVM:
     previous_label: str = ""
     #: The line next to «Pedido listo»: what the message will carry.
     ready_hint: str = ""
+    #: «Confirmar pedido» (m-25379654): "" hides it; else what is on screen, so a tap on a
+    #: card that changed meanwhile is refused.
+    confirm_key: str = ""
+    confirm_notices: list[str] = field(default_factory=list)
+    confirm_hint: str = ""
+    #: «Confirmado por tu negocio · 3:00 p. m.», once a person confirmed it.
+    owner_confirmed_label: str = ""
 
 
 EMPTY_ORDER = OrderCardVM(present=False)
@@ -1154,18 +1233,23 @@ def build_order_card(
     zone: tzinfo,
     previous: Sequence[PreviousOrder] = (),
     has_payment: bool = True,
+    stock: Mapping[str | None, StockCheck] | None = None,
 ) -> OrderCardVM:
     """`previous` are the thread's archived orders (newest first); `has_payment` is
     whether the chat has a payment record — `True` too when it could not be read, so a
-    cart only gets the «Para cobrarle…» hint when there is certainly none."""
+    cart only gets the «Para cobrarle…» hint when there is certainly none. `stock` is the
+    check of each order that awaits the owner, by `source_message_id`."""
     if order is None:
         return EMPTY_ORDER
     cart = order.is_cart
+    to_confirm = order.awaits_owner
+    stock = stock or {}
+    check = stock.get(order.source_message_id)
     lines = []
     mismatches = 0
     for line in order.lines:
         total = line.line_total
-        mismatch = cart and line.price_mismatch
+        mismatch = line.price_mismatch
         mismatches += 1 if mismatch else 0
         lines.append(
             OrderLineVM(
@@ -1175,20 +1259,24 @@ def build_order_card(
                 price_note=_price_note(line) if mismatch else "",
             )
         )
-    pickup = PICKUP_LABEL if order.collected.get(DELIVERY_FIELD) == DELIVERY_PICKUP else ""
-    fields = [
-        OrderFieldVM(label=collected_label(str(k)), value=str(v))
-        for k, v in order.collected.items()
-        if v not in (None, "")
-        and not str(k).startswith("_")
-        and not (pickup and k == DELIVERY_FIELD)  # said once, at the top
-    ]
+    delivery = order.collected.get(DELIVERY_FIELD)
+    if isinstance(delivery, Mapping):
+        delivery = delivery.get("value")
+    pickup = PICKUP_LABEL if delivery == DELIVERY_PICKUP else ""
+    fields: list[tuple[str, OrderFieldVM]] = []  # (the key's label, to sort; the row)
+    for k, v in order.collected.items():
+        rank = label = collected_label(str(k))
+        if isinstance(v, Mapping):  # a Flow field: the owner's own label (m-25379646)
+            label, v = str(v.get("label") or label), v.get("value")
+        if v in (None, "") or str(k).startswith("_") or (pickup and k == DELIVERY_FIELD):
+            continue  # the pickup is said once, at the top
+        fields.append((rank, OrderFieldVM(label=label, value=str(v))))
     # jsonb does not keep insertion order: the address (what the courier needs) first,
     # then the known fields in `_FIELD_ORDER`, then anything else as it came.
-    collected = sorted(
-        fields,
-        key=lambda f: _FIELD_ORDER.index(f.label) if f.label in _FIELD_ORDER else len(_FIELD_ORDER),
+    fields.sort(
+        key=lambda f: _FIELD_ORDER.index(f[0]) if f[0] in _FIELD_ORDER else len(_FIELD_ORDER)
     )
+    collected = [row for _, row in fields]
     # The customer's own words, as text (the page never interprets them).
     # m-25192038: a menu order carries the customer's note too («Sin cebolla»).
     note = (order.note or "").strip()
@@ -1197,10 +1285,28 @@ def build_order_card(
     note_shown, note_rest = split_note(note) if note else ("", "")
     confirmed = ""
     if order.confirmed_at is not None:
-        verb = "Llegó" if cart else "Confirmado"
+        verb = "Llegó" if order.confirmable or cart else "Confirmado"
         confirmed = f"{verb} {message_time(order.confirmed_at, now, zone)}"
-    previous_vms = [build_previous_order(p, now=now, zone=zone) for p in previous]
+    previous_vms = [
+        build_previous_order(p, now=now, zone=zone, stock=stock.get(p.order.source_message_id))
+        for p in previous
+    ]
     statuses = [p.payment.status if p.payment is not None else None for p in previous]
+    price_notice = price_mismatch_notice(mismatches)
+    if not cart:  # a form's order: the price only matters until the owner confirms
+        price_notice = " ".join(
+            FLOW_PRICE_CHANGED.format(name=line.name)
+            for line in order.lines
+            if to_confirm and line.price_mismatch
+        )
+        if price_notice and order.has_prices:
+            price_notice += f" {FLOW_PRICE_TOTAL}"
+    title = ORDER_TITLE_FLOW if order.confirmable else ORDER_TITLE_MENU
+    notices = stock_notices(check) if to_confirm else []
+    hint = confirm_hint(check) if to_confirm else ""
+    owner_confirmed = ""
+    if order.owner_confirmed_at is not None:
+        owner_confirmed = _owner_confirmed(order.owner_confirmed_at, now, zone)
     return OrderCardVM(
         present=True,
         lines=lines,
@@ -1210,10 +1316,14 @@ def build_order_card(
         items_label=_items_label(order.item_count),
         collected=collected,
         confirmed_label=confirmed,
-        title=ORDER_TITLE_CART if cart else ORDER_TITLE_MENU,
+        title=ORDER_TITLE_CART if cart else title,
         pickup_label=pickup,
         is_cart=cart,
-        price_notice=price_mismatch_notice(mismatches),
+        price_notice=price_notice,
+        confirm_key="|".join([order.source_message_id or "", *notices, hint]) if hint else "",
+        confirm_notices=notices,
+        confirm_hint=hint,
+        owner_confirmed_label=owner_confirmed,
         charge_hint=CART_CHARGE_HINT if cart and not has_payment else "",
         truncated_line=ORDER_TRUNCATED_LINE if cart and order.lines_truncated else "",
         note=note_shown,
@@ -1234,13 +1344,24 @@ def _status_labels() -> dict[str, str]:
     return dict(STATUS_LABELS)
 
 
+def _owner_confirmed(at: datetime, now: datetime, zone: tzinfo) -> str:
+    return f"{OWNER_CONFIRMED} · {message_time(at, now, zone)}"
+
+
 def build_previous_order(
-    previous: PreviousOrder, *, now: datetime, zone: tzinfo
+    previous: PreviousOrder, *, now: datetime, zone: tzinfo, stock: StockCheck | None = None
 ) -> PreviousOrderVM:
     """The payment pill keeps the word it had when the order was replaced (no «only that
     day» rule here); an order without a payment status shows no pill."""
     order = previous.order
     origin = PREVIOUS_FROM_CART if order.is_cart else PREVIOUS_FROM_MENU
+    if order.is_flow:
+        origin = PREVIOUS_FROM_FLOW
+    confirm_line = ""
+    if order.owner_confirmed_at is not None:
+        confirm_line = _owner_confirmed(order.owner_confirmed_at, now, zone)
+    elif order.awaits_owner and stock is not None and stock.tracked:
+        confirm_line = PREVIOUS_UNCONFIRMED
     when = message_time(order.confirmed_at, now, zone)
     status = (previous.payment.status or "") if previous.payment is not None else ""
     label = _status_labels().get(status, "")
@@ -1248,6 +1369,7 @@ def build_previous_order(
         origin_label=f"{origin} · {when}" if when else origin,
         items_line=", ".join(f"{line.qty} × {_line_name(line)}" for line in order.lines),
         summary_label=order_summary_label(order),
+        confirm_line=confirm_line,
         payment_label=label,
         payment_tone=_PAYMENT_TONES.get(status, "neutral") if label else "neutral",
     )
@@ -1697,50 +1819,6 @@ VIDEO_BADGE = "Video"
 VIDEO_HEAVY_PILL = "Muy pesado"
 CREATE_AGAIN_LABEL = "Crear de nuevo"
 RETRY_LABEL = "Reintentar"
-
-_FOOD_WORDS = (
-    "comida",
-    "restaur",
-    "gastronom",
-    "cocina",
-    "shawarma",
-    "helad",
-    "yogur",
-    "cafe",
-    "panader",
-    "pasteler",
-    "reposter",
-    "postre",
-    "pizz",
-    "hamburgues",
-    "arepa",
-    "empanad",
-    "ensalad",
-    "almuerzo",
-    "sushi",
-    "pollo",
-    "parrill",
-    "asado",
-    "bebida",
-    "jugo",
-)
-#: `brand_kit_details.connect.sector` niche key (`referentes.discovery_seed.NICHE_LABELS`).
-FOOD_SECTOR = "food_drink"
-
-
-def _fold(text: str) -> str:
-    folded = unicodedata.normalize("NFKD", (text or "").casefold())
-    return "".join(ch for ch in folded if not unicodedata.combining(ch))
-
-
-def is_food_business(sector: str, rubro: str = "") -> bool:
-    """«¿Te lo preparo?» or «¿Te interesa?» (spec §2.1): a food business is one whose
-    «Tu marca» niche is «Comida y bebida», or whose own words for its rubro name food.
-    Unknown means not food — the neutral question never sounds wrong."""
-    if (sector or "").strip() == FOOD_SECTOR:
-        return True
-    plain = _fold(rubro)
-    return any(word in plain for word in _FOOD_WORDS)
 
 
 def product_caption(name: str, price: str, *, food: bool, description: str = "") -> str:
@@ -2325,6 +2403,12 @@ PAYMENT_GONE = "Esa forma de pago ya no se ofrece. Elige otra."
 #: The order card and its sheet (§4).
 PAYMENT_RECEIVED_BUTTON = "Pago recibido"
 PAYMENT_NOT_FOUND_BUTTON = "No lo encuentro"
+#: m-25389303: the customer chose a method but no total or payment data went out.
+PAYMENT_DATA_MISSING_LABEL = "Faltan los datos de pago"
+PAYMENT_DATA_MISSING_HELP = (
+    "Tu cliente espera el total y los datos para pagar. Escríbele el total; después toca + y "
+    "elige Formas de pago."
+)
 PAYMENT_CONFIRM_HINT = "Busca la referencia en tu banco antes de confirmar."
 PAYMENT_CONFIRM_SEND = "Enviar y marcar pagado"
 PAYMENT_CONFIRM_NOT_YET = "Todavía no"
@@ -2373,6 +2457,8 @@ class PaymentVM:
     label: str = ""
     tone: str = "neutral"
     method_line: str = ""  # «Paga con: Pago móvil (en bolívares)»
+    #: Set only while the payment data is still to be sent (m-25389303).
+    help_line: str = ""
     can_confirm: bool = False
     confirmed_line: str = ""  # «Pago recibido · lo confirmó Ana · 15:42»
     #: The message «Pago recibido» starts with — per order (pay on delivery gets its own).
@@ -2427,6 +2513,12 @@ def build_payment(
         method_line = f"Paga con: {payment.method_name}" + (f" ({how})" if how else "")
     else:
         method_line = f"Forma de pago: {_CHOICE_WORDS.get(payment.choice, 'no eligió')}"
+    # Only a form answer leaves a method without status: the menu and the chat's send
+    # always write one (`payment_record`).
+    help_line = ""
+    if not status and payment.choice == "method" and not payment.pay_on_delivery:
+        label, tone = PAYMENT_DATA_MISSING_LABEL, "warn"
+        help_line = PAYMENT_DATA_MISSING_HELP
     confirmed = ""
     if status == "received":
         who = ""
@@ -2441,6 +2533,7 @@ def build_payment(
         label=label,
         tone=tone,
         method_line=method_line,
+        help_line=help_line,
         can_confirm=status != "received",
         confirmed_line=confirmed,
         confirm_text=str(getattr(payment, "confirm_text", "") or ""),

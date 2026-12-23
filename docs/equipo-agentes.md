@@ -3,7 +3,8 @@
 Mapa de los once roles de Qualify y sus skills compartidas en `.agents/skills/`.
 Los adaptadores nuevos de Codex viven en `.codex/agents/`; Claude conserva sus agentes
 y skills originales en `.claude/`.
-Documento vivo de organización interna, no de producto.
+Documento vivo de organización interna, no de producto. Las reglas comunes a personas y agentes están en
+[`reglas-desarrollo.md`](reglas-desarrollo.md).
 
 **Actualizado 2026-12-20**: `programador` y `lector` pasan a ser roles transversales (también en Codex), comprobación de arranque y regla «¿hay decisión de diseño?» para elegir agente y modelo. Antes, 2026-10-28: incorporación de instrucciones transversales entre proveedores.
 
@@ -60,7 +61,7 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 
 **Regla del fundador (2026-10-22): el código y las tareas con muchos logs van a un subagente** cuando el cliente lo admite. La selección de modelo corresponde al cliente y a las preferencias de la sesión. El hilo principal coordina, decide y resume (`qualify-lead`).
 
-## Subagentes (11)
+## Subagentes (13)
 
 | Agente | Modelo en Claude | Dueño de (rutas) | Skills requeridas (abreviadas) |
 |---|---|---|---|
@@ -75,8 +76,12 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 | `ux-designer` | opus | `docs/perfil-cliente-pyme.md`, `docs/ux-*.md`, skill `qualify-ux`; revisión de experiencia local antes de abrir cada PR; sus sugerencias van a la sección «Sugerencias de UX» del PR (solo sugiere, no escribe código de la app) | context, ux, copy-es, design:user-research, design:design-critique, design:ux-copy, design:accessibility-review |
 | `programador` | sonnet | Ninguna fija: escribe cualquier cambio de código ya decidido (código, pruebas y la documentación que toca); el hilo principal planea, revisa y abre el PR | context, dev-env, migration, copy-es |
 | `lector` | haiku | Ninguna: solo lee. Búsquedas, «dónde está / cómo funciona / quién llama», varios archivos, docs o logs largos; responde con `ruta:línea` | — |
+| `revisor` | opus | Ninguna: solo lee. Revisión de código independiente del diff final, obligatoria antes de cada PR (skill `review-agent`); reemplaza a `general-purpose` para esa tarea | review-agent |
+| `tickets` | haiku | Ninguna: no toca código. Lee y escribe tickets de Meegle por la CLI (estado, criterios, comentarios, crear y cerrar); el hilo principal decide qué dice el ticket | — |
 
 **Pareja para ahorrar tokens (fundador, 2026-12-03).** El hilo principal no escribe código ni hace lecturas amplias: el código ya decidido va a `programador` (Sonnet) y toda lectura que no sea corta va a `lector` (Haiku). Los agentes de área en Opus reciben código solo cuando el cambio todavía necesita decisiones de diseño. **Única excepción:** una lectura corta y puntual (una ruta conocida, solo las partes necesarias, menos de unas 200 líneas) de un archivo que el hilo principal va a editar o revisar la sigue haciendo él, porque delegarla cuesta más de lo que ahorra. Regla completa en `CLAUDE.md` y `qualify-lead`.
+
+**Herramientas limitadas por agente (2026-12-23).** Cada agente declara en `tools:` solo lo que usa. Sin esa lista heredaba los conectores de toda la sesión y arrancaba con 95.000–120.000 tokens; `programador` y `lector`, que ya la tenían, arrancan con unos 30.000 y 19.000. Las listas salen del uso real de los 30 días anteriores. Si a un agente le falta una herramienta, se agrega a su `tools:`; no se quita la lista. La compactación automática está en 250.000 tokens (`autoCompactWindow` en `.claude/settings.json`), el valor con menor costo al simular 374 sesiones reales de 14 días.
 
 **Comprobación al arrancar (2026-12-20).** Claude Code carga `.claude/agents/` y `.claude/skills/` desde el checkout en el que arranca la sesión. El 2026-12-20 el checkout principal (`~/dev/Qualify`) estaba en una rama del 2026-10-28, 2.692 commits por detrás de `origin/main`: `programador` y `lector` no existían en la sesión (se probó con una llamada real y respondió «Agent type not found») y `qualify-lead` era la copia de octubre. Así que, desde el 2026-12-03, la pareja probablemente no estuvo funcionando en ninguna sesión arrancada ahí. Mientras falten, `qualify-lead` §1 indica el respaldo: `general-purpose` con `model: sonnet` para código y `model: haiku` para lecturas, con el `.md` del agente como encargo. Se comprobó que funciona el mismo día. La solución de fondo es que el checkout principal siga a `main`. Eso lo decide el fundador: hay cambios sin commitear en esa rama.
 

@@ -1,0 +1,102 @@
+[
+  {
+    "photo": "F4-combo-r2-v4-1x1.jpg",
+    "case": "F4-combo",
+    "valid": true,
+    "repairs": 0,
+    "failed": null,
+    "cost_usd": 0.0079976,
+    "layout": "band",
+    "anchor": "top",
+    "title": "Tu combo shawarma",
+    "subtitle": null,
+    "call_phrase": "Pídelo por WhatsApp",
+    "info": [],
+    "price_ok": true,
+    "invented_numbers": 0,
+    "layout_rule": null,
+    "subject_box": [
+      0.05,
+      0.15,
+      0.95,
+      0.9
+    ],
+    "invented_text": true,
+    "human_invented": null
+  },
+  {
+    "photo": "F5-ensalada-escena-r2-v4-1x1.jpg",
+    "case": "F5-ensalada-escena",
+    "valid": true,
+    "repairs": 0,
+    "failed": null,
+    "cost_usd": 0.008387,
+    "layout": "plate",
+    "anchor": "top_left",
+    "title": "Frescura en bol",
+    "subtitle": "Lechuga, tomate, pepino y garbanzos",
+    "call_phrase": null,
+    "info": [],
+    "price_ok": true,
+    "invented_numbers": 0,
+    "layout_rule": null,
+    "subject_box": [
+      0.05,
+      0.35,
+      1.0,
+      0.9
+    ],
+    "invented_text": false,
+    "human_invented": null
+  },
+  {
+    "photo": "F7-pollo-2x1-r2-v4-1x1.jpg",
+    "case": "F7-pollo-2x1",
+    "valid": true,
+    "repairs": 0,
+    "failed": null,
+    "cost_usd": 0.008119600000000001,
+    "layout": "plate",
+    "anchor": "top_right",
+    "title": "Martes 2x1",
+    "subtitle": "En shawarma de pollo recién hecho",
+    "call_phrase": "Te esperamos",
+    "info": [],
+    "price_ok": true,
+    "invented_numbers": 1,
+    "layout_rule": "plate top_right over the subject (0.05, 0.25, 0.95, 0.8)",
+    "subject_box": [
+      0.05,
+      0.25,
+      0.95,
+      0.8
+    ],
+    "invented_text": false,
+    "human_invented": null
+  },
+  {
+    "photo": "G1-combo-galeria-s1-r2-v4-1x1.jpg",
+    "case": "G1-combo-galeria",
+    "valid": true,
+    "repairs": 0,
+    "failed": null,
+    "cost_usd": 0.013949600000000001,
+    "layout": "band",
+    "anchor": "top",
+    "title": "Shawarma, papas y gaseosa",
+    "subtitle": null,
+    "call_phrase": "Pídelo por WhatsApp",
+    "info": [],
+    "price_ok": true,
+    "invented_numbers": 0,
+    "layout_rule": null,
+    "subject_box": [
+      0.05,
+      0.45,
+      0.95,
+      1.0
+    ],
+    "invented_text": false,
+    "human_invented": null
+  }
+]

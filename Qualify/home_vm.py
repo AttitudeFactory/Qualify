@@ -3,8 +3,8 @@
 `build_home_vm` turns the backend's `HomeCounts` into what the screen prints, in the
 owner's words, and decides which blocks show:
 
-- «Hoy tienes»: up to four tappable cards, only the ones with something pending, each
-  linking to the list already filtered (N11).
+- «Hoy tienes»: tappable cards, only the ones with something pending, each linking to the
+  list already filtered (N11); first the style options waiting to be chosen (m-25042557).
 - «Para tu primera publicación»: the checklist with its progress («Llevas 1 de 2»); a
   finished step stays visible with ✓ «Listo» and stops being a link (N2). The whole
   block goes away once every step is done.
@@ -22,8 +22,9 @@ from dataclasses import dataclass, field
 
 from qualify_api.home import HomeCounts
 
+from .catalog_vm import BRAND_STYLE_PATH
 from .clarity_vm import es_int
-from .nav_url import WHATSAPP_CHATS_HREF
+from .nav_url import WHATSAPP_CHATS_HREF, with_query
 
 # Destinations. A query names the filter the list opens with (N11); the receiving
 # screens read it (`inbox_list_vm.filter_from_params`, `planner_vm.gallery_filter_from_param`).
@@ -42,6 +43,20 @@ MENTIONS_URL = "/resultados?tab=menciones"
 CONNECTIONS_URL = "/connections"
 CREATE_URL = "/create"
 BRAND_URL = "/brand"
+#: m-25042557: «¿Cómo se vería tu marca?», with the way back here.
+STYLE_OPTIONS_URL = with_query(BRAND_STYLE_PATH, volver="/")
+#: m-25042560: the message for a business that already creates and was never asked
+INVITE_TITLE = "Tus imágenes nuevas, con el estilo de tu marca"
+INVITE_TEXT = (
+    "Te preparamos opciones con tu logo y un producto tuyo, sin usar tus creaciones. Eliges "
+    "una y tus imágenes nuevas saldrán así, para que se reconozca tu negocio. Cuando estén "
+    "listas, te pediremos elegir antes de crear otra imagen."
+)
+INVITE_KEPT = "Lo que ya creaste, aprobaste o programaste queda igual."
+INVITE_SEE = "Ver cómo se vería"
+INVITE_CLOSE = "Entendido"
+NEEDS_LOGO = "Para empezar, falta tu logo."
+NEEDS_PHOTO = "Solo falta una foto de un producto."
 #: PASOS-4 (m-24852243): Tu marca left halfway is the first thing to finish (N2: Inicio
 #: shows what was left halfway). Only listed while the kit is unfinished; the caller
 #: passes the line with what is left (`brand_minimal_vm.brand_left_label`).
@@ -90,6 +105,7 @@ class HomeVM:
     week_needs_connection: bool = True
     #: Instagram is connected but the week counted nothing: a way out, not three zeros.
     week_quiet: bool = False
+    invite: InviteVM | None = None
 
     @property
     def steps_done(self) -> int:
@@ -158,12 +174,27 @@ def videos_review_label(total: int, late: int = 0) -> str:
     return _plural(total, "1 video listo para revisar", "{n} videos listos para revisar")
 
 
-def _today(counts: HomeCounts) -> list[TodayCardVM]:
+def style_options_label(n: int) -> str:
+    return _plural(
+        n,
+        "{n} opción de estilo lista para elegir",
+        "{n} opciones de estilo listas para elegir",
+    )
+
+
+def _today(counts: HomeCounts, style_options: int = 0) -> list[TodayCardVM]:
     intersection = counts.videos_ready_late
     if intersection is None:
         intersection = min(counts.videos_to_confirm, counts.videos_late)
     review_total = counts.videos_to_confirm + counts.videos_late - intersection
     cards = [
+        TodayCardVM(
+            "style",
+            style_options,
+            style_options_label(style_options),
+            STYLE_OPTIONS_URL,
+            "palette",
+        ),
         TodayCardVM(
             "final-review",
             review_total,
@@ -267,15 +298,31 @@ def _week(counts: HomeCounts) -> list[WeekStatVM]:
     ]
 
 
+@dataclass(frozen=True)
+class InviteVM:
+    """The style message's line about what is missing ("" when nothing) and its button."""
+
+    line: str
+    button: str
+    href: str
+
+
 def build_home_vm(
-    counts: HomeCounts, *, brand_done: bool = True, brand_label: str = BRAND_STEP_LABEL
+    counts: HomeCounts,
+    *,
+    brand_done: bool = True,
+    brand_label: str = BRAND_STEP_LABEL,
+    style_options: int = 0,
+    invite: InviteVM | None = None,
 ) -> HomeVM:
     """``brand_done=False`` (Tu marca unfinished) puts «Termina tu marca» first, said
-    as ``brand_label`` (what is left)."""
+    as ``brand_label`` (what is left). ``style_options``: how many wait to be chosen."""
     week = _week(counts)
     nothing_counted = all(stat.value == 0 for stat in week)
     return HomeVM(
-        today=_today(counts),
+        # never the message and the style card of «Hoy tienes» together
+        today=_today(counts, 0 if invite else style_options),
+        invite=invite,
         first_steps=_first_steps(counts, brand_done=brand_done, brand_label=brand_label),
         week=week,
         week_needs_connection=nothing_counted and not counts.instagram_connected,

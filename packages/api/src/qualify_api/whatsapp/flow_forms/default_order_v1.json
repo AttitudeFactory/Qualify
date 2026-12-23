@@ -1,0 +1,15 @@
+{
+  "spec_version": 1,
+  "screens": [
+    {
+      "id": "PASO_A",
+      "title": "Hacer pedido",
+      "fields": [
+        { "key": "producto", "kind": "product", "label": "Producto", "required": true },
+        { "key": "cantidad", "kind": "quantity", "label": "Cantidad", "required": true },
+        { "key": "entrega", "kind": "delivery", "label": "¿Cómo lo recibes?", "required": true },
+        { "key": "notas", "kind": "text", "label": "Notas", "required": false }
+      ]
+    }
+  ]
+}

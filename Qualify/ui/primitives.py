@@ -470,7 +470,7 @@ def retry_callout(
 def empty_state(
     icon: str,
     title: str,
-    description: str,
+    description: str | rx.Var[str] | rx.Component,
     action: rx.Component | None = None,
     *,
     compact: bool = False,
@@ -1106,6 +1106,14 @@ def choice_card_number(label: rx.Var | str) -> rx.Component:
     return rx.box(label, class_name="q-choice-card-number q-nums", aria_hidden="true")
 
 
+class LoadingImg(rx.el.Img):
+    """An ``<img>`` that says when it has loaded or could not (Reflex's own declares neither
+    event): `media_thumb` draws it when a screen passes ``on_load`` or ``on_error``."""
+
+    on_load: rx.EventHandler[rx.event.no_args_event_spec]
+    on_error: rx.EventHandler[rx.event.no_args_event_spec]
+
+
 def media_thumb(
     src: rx.Var[str] | str,
     *,
@@ -1134,7 +1142,9 @@ def media_thumb(
     present = has if has is not None else (src != "" if isinstance(src, rx.Var) else bool(src))
     classes = "q-thumb q-thumb--round" if round else "q-thumb"
     frame = {"width": box_w, "height": box_h, "min_width": box_w}
-    picture = rx.image(
+    # Reflex's own image declares neither event
+    listens = "on_load" in img_props or "on_error" in img_props
+    picture = (LoadingImg.create if listens else rx.image)(
         src=src,
         alt=alt,
         object_fit=fit,
@@ -1234,7 +1244,15 @@ def form_field(
             color=T.tone_color("error", 11),
             **({"id": error_id} if error_id else {}),
         )
-        below.append(rx.cond(error != "", line) if isinstance(error, rx.Var) else line)
+        if isinstance(error, rx.Var):
+            # the live region is there before the error, or a screen reader says nothing; while
+            # empty it is out of the flow, so the column keeps its spacing
+            line = rx.box(
+                rx.cond(error != "", line),
+                aria_live="polite",
+                style={"&:empty": {"position": "absolute"}},
+            )
+        below.append(line)
         if error_id:
             described.append(error_id)
     column = {"spacing": "1", "width": "100%", "align_items": "start", "min_width": "0"}
@@ -1314,7 +1332,8 @@ def fold(title: str | rx.Var[str], content: rx.Component, *, value: str = "fold"
             header=title,
             content=content,
             value=value,
-            style={"& button": {"min_height": T.TAP, "width": "100%"}},
+            # the header only: `& button` would also stretch every button in the content
+            style={"& .AccordionTrigger": {"min_height": T.TAP, "width": "100%"}},
         ),
         collapsible=True,
         variant="ghost",
@@ -1501,6 +1520,7 @@ def drawer(
     on_open_auto_focus: Any | None = None,
     on_close_auto_focus: Any | None = None,
     side: str = "right",
+    close_disabled: rx.Var[bool] | None = None,
 ) -> rx.Component:
     """A panel that slides in from the right edge and stays there while the operator
     works through something longer than a dialog — the Planificador's assign flow.
@@ -1515,6 +1535,8 @@ def drawer(
     the fixed header under the title, which then takes the focus on a step change
     (``ui.steps.settle_step("drawer")``); the matching foot is
     ``step_foot(..., in_drawer=True)`` as ``footer``.
+
+    ``close_disabled`` greys out the × while a save cannot be interrupted.
 
     ``side="bottom"`` is the phone's sheet (RF-02, m-25119460): the same dialog rising
     from the bottom edge, full width, as tall as its content up to 85 % of the screen,
@@ -1569,6 +1591,7 @@ def drawer(
                     color_scheme="gray",
                     size="2",
                     aria_label="Cerrar",
+                    **({} if close_disabled is None else {"disabled": close_disabled}),
                 ),
             ),
             align="center",
@@ -1860,12 +1883,14 @@ def unsaved_dialog(
     on_discard: Any,
     on_save: Any,
     save_disabled: Any = None,
+    discard_disabled: Any = None,
 ) -> rx.Component:
     """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer first and on Esc, the
     save as the verb, leaving the changes as the destructive one. Stacked full-width on a
     phone (N12). Shared by Catálogo (leaving) and «Tu marca» (opening another section)."""
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     save_extra = {} if save_disabled is None else {"disabled": save_disabled}
+    discard_extra = {} if discard_disabled is None else {"disabled": discard_disabled}
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
             rx.alert_dialog.title(title),
@@ -1887,6 +1912,7 @@ def unsaved_dialog(
                     variant="soft",
                     type="button",
                     on_click=on_discard,
+                    **discard_extra,
                     **T.tone_scheme("error"),
                     **big,
                 ),

@@ -105,6 +105,19 @@ test('every family and weight of the closed list resolves to a bundled file with
   assert.deepEqual(problems, []);
 });
 
+// a space that does not break is drawn as the common one by the browser when the file lacks it
+test('every face draws the dot that parts the lines of an owner', () => {
+  const problems = [];
+  for (const [family, weights] of Object.entries(bundle.files)) {
+    for (const [weight, files] of Object.entries(weights)) {
+      const covered = new Set(Object.values(files).flatMap((file) => [...codePoints(fs.readFileSync(path.join(out, file)))]));
+      for (const c of [0x20, 0xb7]) if (!covered.has(c)) problems.push(`${family} ${weight} lacks U+${c.toString(16)}`);
+    }
+  }
+  assert.ok(Object.keys(bundle.files).length > 30);
+  assert.deepEqual(problems, []);
+});
+
 test('only the listed files are copied, each family with its bundle-friendly licence', () => {
   const listed = Object.values(bundle.files).flatMap((w) => Object.values(w).flatMap((s) => Object.values(s)));
   const copied = fs.readdirSync(out);
@@ -119,7 +132,9 @@ test('only the listed files are copied, each family with its bundle-friendly lic
 
 // Files that move pixels keep their engine_revision: a new package version or a new list needs a
 // bump in manifest.json and its digest here (CONTRACT «brand_still», engine_revision).
-const PUBLISHED = {1: 'f74407ec18d0abafda03d07bbc0d47b3b069db37ff0bbcbb31486ea4287d3a2a'};
+// Revisions 2 to 5 changed the drawing, not the files.
+const FILES = 'f74407ec18d0abafda03d07bbc0d47b3b069db37ff0bbcbb31486ea4287d3a2a';
+const PUBLISHED = {1: FILES, 2: FILES, 3: FILES, 4: FILES, 5: FILES};
 
 test('the bundled files of an engine revision never change', () => {
   const hash = crypto.createHash('sha256').update(fs.readFileSync(INDEX_FILE));

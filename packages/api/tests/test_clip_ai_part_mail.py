@@ -631,19 +631,22 @@ def test_the_only_block_left_offers_no_quitar() -> None:
     assert "Quitar" not in mail.text and template.COST_NO_REMOVE in mail.text
 
 
-def test_no_quitar_while_the_sigue_a_la_anterior_after_it_is_being_made(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("asked", [True, False])
+def test_quitar_as_the_screen_offers_it_before_a_sigue_a_la_anterior(
+    monkeypatch: pytest.MonkeyPatch, asked: bool
 ) -> None:
-    """As the screen (`parts_view`): «Quitar» is refused while the «Sigue a la anterior»
-    right after the failed part is still being made."""
+    """As the screen (`parts_view`, m-25389771): «Quitar» is refused only once the provider
+    was asked for the «Sigue a la anterior» right after the failed part."""
     monkeypatch.setenv(EXTEND_SWITCH, "draft")
     _split_cuts_checked(monkeypatch)
     m = Mailing(_split_clip())
+    if asked:
+        m.world.store.asked.add(m.made.part_ids[1])
     m.fail(0)
     m.run()
     assert m.send() == 1
     (mail,) = m.mailer.sent
-    assert "«Quitar»" not in mail.text
+    assert ("«Quitar»" in mail.text) is not asked
 
 
 def test_a_failed_part_added_to_a_made_clip_says_the_video_stays_as_it_was() -> None:

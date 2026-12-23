@@ -122,6 +122,7 @@ from .whatsapp_chats_vm import (
     ADD_PRODUCT_LABEL,
     ASK_CONSENT_LABEL,
     COMPOSE_BUTTONS,
+    CONFIRM_ORDER_LABEL,
     CREATE_AGAIN_LABEL,
     CREATE_APPROVED_LABEL,
     CREATE_APPROVED_ROUTE,
@@ -372,6 +373,10 @@ def _conversation_header() -> rx.Component:
         window=window_text(thread.window_line, thread.window_line_tone),
         pills=(
             state_pill(S.payment.label, S.payment.tone),
+            # «Pago por revisar» already says it (an order's receipt).
+            rx.cond(
+                S.payment.status == "review", rx.fragment(), state_pill(thread.proof_label, "warn")
+            ),
             state_pill(thread.mode_label, thread.mode_tone),
         ),
         is_closed=thread.is_closed,
@@ -448,6 +453,7 @@ def _previous_order(entry: PreviousOrderVM) -> rx.Component:
             align="center",
             flex_wrap="wrap",
         ),
+        rx.cond(entry.confirm_line != "", rx.text(entry.confirm_line, size="1")),
         spacing="1",
         width="100%",
         min_width="0",
@@ -525,6 +531,17 @@ def _customer_note() -> rx.Component:
     )
 
 
+def _payment_received_button(**style: str) -> rx.Component:
+    return rx.button(
+        rx.icon("badge-check", size=T.ICON_SM),
+        PAYMENT_RECEIVED_BUTTON,
+        on_click=S.open_payment_confirm,
+        size="3",
+        min_height=T.TAP,
+        **style,
+    )
+
+
 def _payment_block() -> rx.Component:
     """m-24955648 (spec §4): «Paga con: …», then «Pago recibido» (the sheet shows the
     exact message before anything goes out) and «No lo encuentro» (nothing is sent: the
@@ -542,26 +559,30 @@ def _payment_block() -> rx.Component:
                 flex_wrap="wrap",
             ),
             rx.cond(
+                pay.help_line != "",
+                rx.text(pay.help_line, size="2", color=T.TEXT_MUTED),
+                rx.fragment(),
+            ),
+            rx.cond(
                 pay.can_confirm,
-                rx.hstack(
-                    rx.button(
-                        rx.icon("badge-check", size=T.ICON_SM),
-                        PAYMENT_RECEIVED_BUTTON,
-                        on_click=S.open_payment_confirm,
-                        size="3",
-                        min_height=T.TAP,
+                rx.cond(
+                    # No payment data went out yet: nothing to look for in the bank.
+                    pay.help_line != "",
+                    _payment_received_button(variant="soft", **T.tone_scheme("neutral")),
+                    rx.hstack(
+                        _payment_received_button(),
+                        rx.button(
+                            PAYMENT_NOT_FOUND_BUTTON,
+                            on_click=S.payment_not_found,
+                            disabled=~S.can_compose,
+                            variant="soft",
+                            size="3",
+                            min_height=T.TAP,
+                            **T.tone_scheme("neutral"),
+                        ),
+                        spacing="2",
+                        flex_wrap="wrap",
                     ),
-                    rx.button(
-                        PAYMENT_NOT_FOUND_BUTTON,
-                        on_click=S.payment_not_found,
-                        disabled=~S.can_compose,
-                        variant="soft",
-                        size="3",
-                        min_height=T.TAP,
-                        **T.tone_scheme("neutral"),
-                    ),
-                    spacing="2",
-                    flex_wrap="wrap",
                 ),
                 rx.text(pay.confirmed_line, size="2", color=T.tone_color("ok", 11)),
             ),
@@ -654,6 +675,35 @@ def _payment_confirm_dialog() -> rx.Component:
     )
 
 
+def _confirm_order_block() -> rx.Component:
+    """m-25379654: what will happen to the stock, then the owner's tap. Sends nothing."""
+    order = S.order
+    return rx.cond(
+        order.confirm_key != "",
+        rx.vstack(
+            rx.foreach(order.confirm_notices, lambda notice: callout(notice, "warn")),
+            rx.text(order.confirm_hint, size="2"),
+            rx.button(
+                rx.icon("check", size=T.ICON_SM),
+                CONFIRM_ORDER_LABEL,
+                on_click=S.confirm_order(order.confirm_key),
+                loading=S.acting == "confirm_order",
+                size="3",
+                min_height=T.TAP,
+            ),
+            # The chat's banner already announces it (`live=False`).
+            rx.cond(S.confirm_error != "", callout(S.confirm_error, "warn", live=False)),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+        rx.cond(
+            order.owner_confirmed_label != "",
+            rx.text(order.owner_confirmed_label, size="2", color=T.tone_color("ok", 11)),
+        ),
+    )
+
+
 def _order_card() -> rx.Component:
     """m-25027371 (UX §4 point 9): the order folds into a strip «Pedido · 3 productos ·
     COP 45.000 · Pago por revisar»; one tap opens today's card inside, unchanged."""
@@ -724,6 +774,7 @@ def _order_card_body() -> rx.Component:
                     order.charge_hint != "",
                     rx.text(order.charge_hint, size="2", color=T.TEXT_MUTED),
                 ),
+                _confirm_order_block(),
                 _payment_block(),
                 rx.hstack(
                     rx.button(

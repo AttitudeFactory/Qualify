@@ -39,7 +39,7 @@ from qualify_api.creative.angle_sets import (
     UnknownAngleSet,
 )
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
-from qualify_api.creative.service import BrandNotReady, DraftExpired
+from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, BrandNotReady, DraftExpired
 from qualify_creative.angles import AnglePreset, AngleProduct, AngleSetPlan, UnknownPreset
 from qualify_creative.creations import weight_for_request
 from qualify_creative.enums import DraftStatus
@@ -216,6 +216,8 @@ class AngleVM:
     can_save: bool = False
     #: Who the idea talks to (`audience_label`); "" = no tag, as before the levels.
     audience_label: str = ""
+    #: what the tile's picture was painted from; «Aprobar» carries it (m-25384385)
+    images_seen: str = ""
 
 
 def _failure_text(view: AngleView) -> str:
@@ -229,7 +231,11 @@ def _failure_text(view: AngleView) -> str:
         info = failure_vm(view.draft_failure_reason)
         return info.label if info is not None else (view.draft_failure_detail or "")
     # the one sentence every approval path refuses with (`angles.price_problem`)
-    return view.price_problem or ""
+    if view.price_problem:
+        return view.price_problem
+    # m-25192166: the new version did not come out and the one before is what the tile shows
+    kept = view.draft_failure_detail or ""
+    return kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else ""
 
 
 def build_angle_vm(view: AngleView, preview_url: Callable[[str], str]) -> AngleVM:
@@ -272,6 +278,7 @@ def build_angle_vm(view: AngleView, preview_url: Callable[[str], str]) -> AngleV
         saved=view.saved,
         can_save=view.can_save,
         audience_label=audience_label(angle.awareness_level),
+        images_seen=view.images_seen,
     )
 
 

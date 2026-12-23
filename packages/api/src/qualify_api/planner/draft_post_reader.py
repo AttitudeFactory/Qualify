@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from qualify_api.creative import fsm as draft_fsm
 from qualify_api.creative import models as creative
+from qualify_api.creative.data_templates import PRODUCTS_TITLE, menu_notices
 from qualify_api.creative.draft_mode import draft_pending, draft_state
 from qualify_api.creative.final_review import final_confirmed
 from qualify_api.creative.pieces import orm_top_level_piece
@@ -108,6 +109,19 @@ def _approved_caption(session: Session, draft: creative.ContentDraft) -> str | N
         return CopyPayload.model_validate(variant.edited_copy or variant.copy).rendered_caption()
     except ValidationError:
         return None
+
+
+def _data_template(images: Sequence[creative.ImageAsset]) -> str:
+    """The data template the file says it was drawn from (ADR 52), "" for any other piece."""
+    for image in images:
+        recorded = (image.params or {}).get("data_template")
+        if recorded:
+            template = str(recorded.get("template", ""))
+            # «Nuestros productos» is the menu of a business that does not sell food
+            if template == "menu" and recorded.get("title") == PRODUCTS_TITLE:
+                return "products"
+            return template
+    return ""
 
 
 def _candidate(
@@ -356,6 +370,35 @@ def _images(session: Session, draft_id: UUID) -> list[creative.ImageAsset]:
     )
 
 
+def _style_notes(
+    draft: creative.ContentDraft,
+    images: list[creative.ImageAsset],
+    variant: creative.CopyVariant | None = None,
+    published: bool = False,
+) -> tuple[str, ...]:
+    """What the owner must know of the picture before approving it (m-25192166): made without
+    the brand's style, the previous one because the new version did not come out, or without
+    the product's warning or something that they typed. Each in its own box, in this order."""
+    from qualify_api.creative.image_pipeline.style_notices import (
+        caption_texts,
+        left_out_notices,
+        style_notice,
+    )
+    from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
+
+    notice = style_notice(images)
+    kept = draft.failure_detail or ""
+    said = (
+        notice[1] if notice else "",
+        kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else "",
+    )
+    left = ()
+    if not (published or draft.status == draft_fsm.PUBLISHED):
+        copy = variant and (variant.edited_copy or variant.copy)
+        left = (*menu_notices(images), *left_out_notices(images, caption_texts(copy)))
+    return (*filter(None, said), *left)
+
+
 class DraftPostReader:
     """`PostReader` backed by `content_drafts` + `content_briefs` + `copy_variants` +
     `image_assets`, all through `tenant_session` (RLS-scoped)."""
@@ -511,13 +554,22 @@ class DraftPostReader:
                 )
                 .order_by(creative.CopyVariant.ordinal)
             ).first()
+        from qualify_api.creative.image_pipeline.text_edit import cover_seen
+
         images = _images(session, draft.id)
+        # m-25384385: the card paints the very row its value is computed from — the draft's
+        # own `preview_key` was read earlier and may be of a picture already replaced
+        seen, still = cover_seen(images)
         purged = draft.media_purged_at is not None
         # m-24828907: a purged piece's keys point at nothing — no thumbnail, no video URL.
         thumbnail = (
             None
             if purged
-            else thumbnail_source(preview_key=draft.preview_key, assets=images, now=self._clock())
+            else thumbnail_source(
+                preview_key=draft.preview_key if still is None else None,
+                assets=images if still is None else [still],
+                now=self._clock(),
+            )
         )
 
         outputs = _outputs(session, tenant_id, draft, images)
@@ -566,6 +618,7 @@ class DraftPostReader:
             category=draft.category,
             media_product_type=media_product_type,
             content_type=brief.content_type if brief is not None else None,
+            data_template=_data_template(images),
             content_kind=brief.kind if brief is not None else "",
             reuse_type=draft.reuse_type,  # `ReuseType` (0027, QUA-109); None until set
             lifecycle_status=draft.status,
@@ -593,4 +646,6 @@ class DraftPostReader:
             retention_state=kept.state.value if kept is not None else "",
             purge_deadline=kept.deadline.isoformat() if kept and kept.deadline else None,
             purge_days_left=kept.days_left(self._clock()) if kept is not None else None,
+            images_seen=seen,
+            style_notes=_style_notes(draft, images, variant, published=times_published > 0),
         )

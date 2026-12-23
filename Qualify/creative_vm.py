@@ -218,6 +218,12 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
 #: UX review 2026-11-03 #4: a refusal whose fix is in «Tu marca» (a brand image saved
 #: under two categories — `qualify_api.creative.brand_references`) carries the way there.
 BRAND_FIX_LABEL = "Ir a Tu marca"
+
+#: Names of the review that the notices of «Crear» point to: the card that asks for another
+#: version, its button, and the list where a publication waits.
+ANOTHER_VERSION_TITLE = "Pedir otra versión"
+REGENERATE_LABEL = "Regenerar"
+TO_APPROVE_TITLE = "Por aprobar"
 BRAND_FIX_ROUTE = "/brand/kit"
 #: The words such a refusal tells the owner — the backend gives no typed reason for it
 #: yet (it arrives as `invalid_parameters` with this detail, or as the form's error).
@@ -660,7 +666,7 @@ SOURCE_REEL_HINT = (
 def format_cost_label(
     total_usd: Decimal | None, voice_version: int | None, model_ids: Sequence[str]
 ) -> str:
-    """ "$0.04 · Perfil v1 · claude-opus-5" — or "Gratis" when nothing was spent.
+    """ "$0.04 · Perfil v1 · claude-opus-5-6" — or "Gratis" when nothing was spent.
 
     Cents when representable; four decimals when the spend is real but under a cent
     (rounding $0.004 to $0.00 would claim it was free).
@@ -952,6 +958,8 @@ class MediaVM:
     url: str = ""
     #: The same for the video's poster frame (`poster_key`).
     poster_url: str = ""
+    #: The shape an image really has, "" when it is unknown or the label already says it.
+    format_label: str = ""
 
 
 #: Output ports of a template run (CONTRACT §1) → what the planner calls them. The
@@ -969,8 +977,26 @@ REVIEW_PORT_LABELS: dict[str, str] = {
 }
 
 
+#: Width / height of each shape an image is made in, and its name.
+_IMAGE_SHAPES = (
+    (4 / 5, "Publicación 4:5"),
+    (1.0, "Publicación cuadrada 1:1"),
+    (9 / 16, "Historia 9:16"),
+)
+
+
+def image_format_label(width: int | None, height: int | None) -> str:
+    """The name of an image's shape, by its own size; "" for any other shape."""
+    if not width or not height:
+        return ""
+    shape = width / height
+    return next((name for ratio, name in _IMAGE_SHAPES if abs(shape / ratio - 1) < 0.02), "")
+
+
 def build_media_vms(
     items: Sequence[tuple[str, str, int, Mapping[str, object] | None]],
+    *,
+    formats: Mapping[int, str] | None = None,
 ) -> tuple[MediaVM, ...]:
     """(key, media_type, position, params) rows → display items, in order. A carousel
     kind's slides (`params.slide`, § 2026-10-09) are numbered whatever their type; an ad
@@ -997,7 +1023,14 @@ def build_media_vms(
             out.append(MediaVM(key, media_type, position, label, is_slide=True))
         else:
             out.append(MediaVM(key, media_type, position, "Imagen"))
-    return tuple(out)
+    if not formats:
+        return tuple(out)
+    return tuple(
+        item
+        if item.media_type == "video" or formats.get(item.position, "") == item.label
+        else replace(item, format_label=formats.get(item.position, ""))
+        for item in out
+    )
 
 
 #: The generator's content kinds as /create offers them (`ContentKind`), in order.
@@ -1129,6 +1162,8 @@ CATEGORY_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     # «Ad» (the template's video) left the panel on 2026-10-14
 )
+#: The categories that make an image, which is what the brand's style draws (m-25042557).
+STYLED_CATEGORIES: tuple[str, ...] = ("image", "carousel", "template")
 #: Within Avatar, its types — (key, title, blurb, icon): the two avatar kinds.
 VIDEO_TYPE_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
     (
@@ -1195,26 +1230,33 @@ class PieceVersionVM:
 
 
 @dataclass(frozen=True)
+class ImageTextFieldVM:
+    """One text of an image, by the name its design gives it."""
+
+    name: str
+    label: str
+    value: str
+    max_chars: int
+    placeholder: str = ""
+
+
+@dataclass(frozen=True)
 class ImageTextSlideVM:
     """m-25017288: one image whose words the owner can change. `layer_id` is what the change
-    is made over; a text the design does not carry has `has_*` False."""
+    is made over; `fields` are only the texts its design carries."""
 
     position: int
     button_label: str
     layer_id: str
-    title: str = ""
-    has_title: bool = False
-    title_max: int = 0
-    subtitle: str = ""
-    has_subtitle: bool = False
-    subtitle_max: int = 0
-    call_phrase: str = ""
-    has_call_phrase: bool = False
-    call_phrase_max: int = 0
+    fields: tuple[ImageTextFieldVM, ...] = ()
     #: the fixed line about the printed price, "" = none printed
     price_note: str = ""
+    #: the same about the business's address, payment methods and phone
+    facts_note: str = ""
     #: the design takes the subtitle or the call phrase, not both
     one_of: bool = False
+    #: the warnings it was drawn with, each with the field it was in
+    warnings: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1231,7 +1273,7 @@ class DraftVM:
     cost_label: str = ""
     #: The spend alone («$0.06», «Gratis»): what the pill shows. `cost_label` keeps the
     #: profile and models for its hover (request 2026-10-22: an operator does not read
-    #: «Perfil v1 · claude-opus-5-5 + seedream-5-0-lite-260128»).
+    #: «Perfil v1 · claude-opus-5-6 + seedream-5-0-lite-260128»).
     cost_short: str = ""
     can_approve: bool = False
     # FSM facts for the review buttons: only a GENERATED draft can be rejected; a
@@ -1257,6 +1299,9 @@ class DraftVM:
     #: What the composition had to leave out (ticket 24803289: a catalog price that
     #: could not be printed whole), in the operator's words.
     warnings: tuple[str, ...] = ()
+    #: m-25192166: the product's warning and then what the owner typed that nothing of the
+    #: publication says, each in its own box after the warnings
+    notes: tuple[str, ...] = ()
     #: The copy may be edited (the FSM's `edit` edge exists from this status) — never on
     #: an own-media piece (m-25019217).
     can_edit: bool = False
@@ -1671,9 +1716,11 @@ def build_draft_vm(
     media: Sequence[MediaVM] = (),
     failure_detail: str | None = None,
     warnings: Sequence[str] = (),
+    notes: tuple[str, ...] = (),
     waiting_vendor: bool = False,
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
+    data_template: bool = False,
 ) -> DraftVM:
     """Assemble the detail view-model. `can_approve` is the FSM fact (only a GENERATED
     draft has the approve edge); which VARIANT may be approved is per-variant `passed` —
@@ -1712,7 +1759,9 @@ def build_draft_vm(
         can_reject=status == DraftStatus.GENERATED.value and not own_media,
         # m-25019224 (code review): never offered on an own upload, whatever its status
         can_regenerate=status in (DraftStatus.GENERATED.value, DraftStatus.REJECTED.value)
-        and not own_media,
+        and not own_media
+        # m-25042561: it prints what the business saved; no model writes it again
+        and not data_template,
         blocking_reason=blocking_reason,
         failure=failure_vm(failure_reason, failure_detail or ""),
         requires_ai_disclosure=requires_ai_disclosure,
@@ -1728,6 +1777,7 @@ def build_draft_vm(
         has_script=kind in ("creator_script", "avatar_video", "animated_avatar_video"),
         failure_detail=failure_detail or "",
         warnings=tuple(warnings),
+        notes=notes,
         # m-25019217: the owner's own upload is what went out, word for word — editing
         # it would send it back to «Por aprobar», where it never belongs.
         can_edit=status in EDITABLE_DRAFT_STATUSES and not own_media,

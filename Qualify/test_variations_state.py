@@ -372,3 +372,90 @@ async def test_catalog_failure_is_not_a_loaded_empty_catalog(
     monkeypatch.setattr(module, "catalog_products", lambda *_: ())
     await VariationsState.load.fn(state)
     assert state.products_loaded and not state.has_products
+
+
+async def test_approving_sends_that_tiles_picture_and_a_change_shows_the_new_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25384385: with several tiles, the tapped one's value; a change made elsewhere is
+    not approved and the set is read again."""
+    from qualify_api.creative.image_pipeline.text_edit import SEEN_CHANGED_TEXT, ApprovalUnseen
+
+    other = "f0000000-0000-4000-8000-000000000009"
+    now = _set_vm(_angle(other, images_seen="other"), _angle(images_seen="new"))
+    sent: list[str] = []
+
+    def approve(tenant_id: UUID, angle_id: str, user_id: UUID, seen: str) -> Any:
+        sent.append(seen)
+        raise ApprovalUnseen(SEEN_CHANGED_TEXT)
+
+    async def session(self: VariationsState) -> tuple[UUID, UUID, UUID]:
+        return _TENANT_ID, _BRAND_ID, _USER_ID
+
+    monkeypatch.setattr(VariationsState, "_session_ids", session)
+    monkeypatch.setattr(module, "approve_variation_angle", approve)
+    monkeypatch.setattr(module, "variation_set_detail", lambda tenant_id, set_id: now)
+    state = VariationsState()
+    state.set_id = _SET_ID
+    state.angles = [_angle(other, images_seen="other"), _angle(images_seen="old")]
+    _ = [e async for e in VariationsState.approve_angle.fn(state, _ANGLE_ID)]
+    assert sent == ["old"]
+    assert state.angles == list(now.angles) and state.busy_angle_id == ""
+    assert state.error == SEEN_CHANGED_TEXT
+
+
+async def test_a_style_to_choose_shows_the_block_never_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.brand_style_gate import StyleChoiceRequired
+
+    refused: list[int] = []
+
+    class _Creative:
+        def refuse_style(self, options: int) -> None:
+            refused.append(options)
+
+    async def creative(self: VariationsState, _cls: type) -> _Creative:
+        return _Creative()
+
+    def refuse(*_a: object) -> None:
+        raise StyleChoiceRequired(3)
+
+    state = _state(monkeypatch)
+    monkeypatch.setattr(VariationsState, "get_state", creative)
+    monkeypatch.setattr(module, "create_variation_set", refuse)
+    state.product_id, state.preset_key = _PRODUCT_ID, "scene_feed"
+    event = await VariationsState.create_set.fn(state)
+    assert refused == [3] and "q-style-gate" in str(event)
+    assert not state.error and not state.creating and not state.has_set
+
+
+@pytest.mark.parametrize(
+    ("handler", "called"),
+    [("generate_pieces", "generate_variation_pieces"), ("retry_angle", "retry_variation_angle")],
+)
+async def test_generating_and_retrying_behind_the_gate_show_the_block(
+    monkeypatch: pytest.MonkeyPatch, handler: str, called: str
+) -> None:
+    from qualify_api.creative.brand_style_gate import StyleChoiceRequired
+
+    refused: list[int] = []
+
+    class _Creative:
+        def refuse_style(self, options: int) -> None:
+            refused.append(options)
+
+    async def creative(self: VariationsState, _cls: type) -> _Creative:
+        return _Creative()
+
+    def refuse(*_a: object) -> None:
+        raise StyleChoiceRequired(3)
+
+    state = _state(monkeypatch)
+    monkeypatch.setattr(VariationsState, "get_state", creative)
+    monkeypatch.setattr(module, called, refuse)
+    state.set_id, state.angles, state.pending_count = _SET_ID, [_angle()], 1
+    args = (_ANGLE_ID,) if handler == "retry_angle" else ()
+    events = [e async for e in getattr(VariationsState, handler).fn(state, *args)]
+    assert refused == [3] and "q-style-gate" in str(events)
+    assert not state.error and not state.generating and not state.busy_angle_id

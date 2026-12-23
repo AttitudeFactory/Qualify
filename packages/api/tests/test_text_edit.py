@@ -4,12 +4,15 @@ is made of. Offline: the compositor is a fake, the store is memory, no model any
 from __future__ import annotations
 
 import hashlib
+import time
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.layer_spec.schema import LayerSpec
+from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
+from qualify_creative.brand_system.slots import read_recipe
+from qualify_creative.layer_spec.schema import LayerSpec, catalog
 from qualify_creative.render.client import RemotionRenderClient, RenderServiceError
 from qualify_creative.render.layer_compose import (
     ComposedStill,
@@ -19,10 +22,12 @@ from qualify_creative.render.layer_compose import (
 )
 from qualify_shared.objects.gate import ObjectNotFound
 
-from qualify_api.creative.image_pipeline import text_edit
+from qualify_api.creative.image_pipeline import style_text_edit, text_edit
+from qualify_api.creative.image_pipeline.style_layer import drawable_document
 
 from .test_creative_media_byteplus import MemoryStore, _brief, _kit
 from .test_image_layer_run import SEEN
+from .test_image_style_run import _style
 from .test_v9_flyer_consumer import PHOTO
 
 TENANT, DRAFT = uuid4(), uuid4()
@@ -196,6 +201,22 @@ def test_it_is_composed_over_the_same_photo_with_the_price_already_printed() -> 
     assert params["layer_source"] == "owner_edit" and params["own_photo_key"] == "kept"
 
 
+def test_a_warning_the_image_lacked_leaves_its_notice_once_it_says_it() -> None:
+    """Of a piece without the brand's style (`style_missed`)."""
+    warns = [
+        {"text": text, "fits": False, "warning": True, "todays": True}
+        for text in ("Contiene maní.", "No la dejes al sol.")
+    ]
+    made_of = slide(spec(), layer_left_out=warns)
+    _key, params = compose(Producer(Composer()), made_of, {"subtitle": "Contiene maní"})
+    assert params["layer_left_out"] == warns[1:]
+    _key, params = compose(Producer(Composer()), made_of, {"title": "Hoy sí hay"})
+    assert params["layer_left_out"] == warns
+    made_of = slide(spec(), layer_left_out=warns[:1])
+    _key, params = compose(Producer(Composer()), made_of, {"subtitle": "Contiene maní"})
+    assert "layer_left_out" not in params
+
+
 @pytest.mark.parametrize(
     ("step", "said"),
     [
@@ -303,4 +324,112 @@ def test_only_a_missing_photo_is_said_to_be_gone(error: Exception, said: str) ->
 def test_off_no_image_is_offered(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QUALIFY_IMAGE_LAYER", raising=False)
     monkeypatch.delenv("QUALIFY_IMAGE_LAYER_TENANTS", raising=False)
-    assert text_edit.text_slides(None, tenant_id=TENANT, draft_id=DRAFT) == ()
+    assert text_edit.text_slides(None, None, tenant_id=TENANT, draft_id=DRAFT) == ()
+
+
+# -- approving without saying what was seen (m-25384385) -------------------------------
+
+
+@pytest.mark.parametrize("composer", ["layer_still", "brand_still"])
+def test_a_missing_seen_is_refused_only_for_composed_stills(composer: str) -> None:
+    draft = SimpleNamespace(active_version_id=None)
+
+    def asset(params: dict) -> SimpleNamespace:
+        return SimpleNamespace(position=0, object_key="t/x/1.jpg", version_id=None, params=params)
+
+    stills = [asset({"composer": composer})]
+    with pytest.raises(text_edit.ApprovalUnseen) as refused:
+        text_edit._require_seen(draft, stills, None)
+    assert refused.value.detail == text_edit.SEEN_CHANGED_TEXT
+    text_edit._require_seen(draft, stills, text_edit.images_seen(stills))
+    for without in ([], [asset({})], [asset({"composer": "video_text"})]):
+        text_edit._require_seen(draft, without, None)
+        text_edit._require_seen(draft, without, "")
+
+
+@pytest.mark.parametrize("composer", ["layer_still", "brand_still"])
+def test_a_screen_that_saw_only_the_cover_approves_no_changed_carousel(composer: str) -> None:
+    draft = SimpleNamespace(active_version_id=None)
+
+    def asset(position: int, **params: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            position=position,
+            object_key=f"t/x/{position}.jpg",
+            version_id=None,
+            params={"composer": composer, **params},
+        )
+
+    single, carousel = [asset(0)], [asset(0), asset(1)]
+    assert text_edit.cover_seen(single) == (text_edit.images_seen(single), single[0])
+    token, still = text_edit.cover_seen(carousel)
+    assert token.startswith(text_edit.COVER_ONLY) and still is None
+    text_edit._require_seen(draft, carousel, token)
+    edited = [asset(0), asset(1, layer_source=text_edit.OWNER_EDIT)]
+    for seen, shown, said in (
+        (token, edited, text_edit.OPEN_IT_TEXT),
+        (token, single, text_edit.SEEN_CHANGED_TEXT),
+        (token, [asset(0), asset(2)], text_edit.SEEN_CHANGED_TEXT),
+    ):
+        with pytest.raises(text_edit.ApprovalUnseen) as refused:
+            text_edit._require_seen(draft, shown, seen)
+        assert refused.value.detail == said
+
+
+def test_an_unchanged_carousel_of_an_older_shape_matches_its_own_card() -> None:
+    """No composer, no object key, no version: the card and the gate read the same rows."""
+    draft = SimpleNamespace(active_version_id=None)
+    rows = [
+        SimpleNamespace(
+            position=n, object_key=None, media_url=f"m/{n}.jpg", version_id=None, params=None
+        )
+        for n in (1, 0)
+    ]
+    text_edit._require_seen(draft, rows, text_edit.cover_seen(rows[::-1])[0])
+
+
+@pytest.mark.parametrize("unit", ["a", "a.", "ab-"])
+def test_a_huge_text_is_refused_on_its_length_at_once(unit: str) -> None:
+    """Some of the rules take seconds over a very long text: the length is asked first."""
+    huge = (unit * 100_000)[:100_000]
+    started = time.monotonic()
+    with pytest.raises(text_edit.TextEditRefused, match="Título: admite como máximo"):
+        text_edit._new_layer(slide(spec()), dict.fromkeys(text_edit.SLOTS, huge), _kit())
+    assert time.monotonic() - started < 1
+
+
+@pytest.mark.parametrize("unit", ["a", "a.", "ab-"])
+def test_a_huge_text_on_a_styled_image_is_refused_at_once(unit: str) -> None:
+    system = BrandVisualSystem.model_validate(drawable_document(_style()))
+    slots = read_recipe(system, "product_hero")
+    design = style_text_edit.Design(_style(), drawable_document(_style()), system, slots)
+    made_of = slide({"content": {"product": {"title": "Silla|Nogal"}}})
+    huge = (unit * 100_000)[:100_000]
+    texts = {f.name: huge for f in style_text_edit.fields(design, made_of.spec)}
+    started = time.monotonic()
+    with pytest.raises(text_edit.TextEditRefused, match="admite como máximo"):
+        # no producer and no brief: it is refused before anything is read
+        style_text_edit.new_edit(
+            None,
+            tenant_id=TENANT,
+            draft_id=DRAFT,
+            slide=made_of,
+            design=design,
+            texts=texts,
+            kit=_kit(),
+            brief=None,
+        )
+    assert texts and time.monotonic() - started < 1
+
+
+def test_a_printed_title_over_the_limit_stays_when_another_text_changes() -> None:
+    """A script face takes fewer characters than the layer does: the field shows that limit,
+    and what is already printed can still be kept."""
+    long = "Tu shawarma, recién hecho"
+    made_of = slide(spec(title=long, call_phrase="Pide ya"))
+    kit = _kit().model_copy(update={"font_heading": catalog()["script_families"][0]})
+    offered = {s.name: s for s in text_edit._slots(made_of.spec, kit.typeface)}
+    assert len(long) > offered["title"].max_chars
+    layer = text_edit._new_layer(made_of, {"title": long, "call_phrase": "Pide hoy"}, kit)
+    assert layer is not None and layer.spec["title"] == long
+    with pytest.raises(text_edit.TextEditRefused, match="Título: admite como máximo"):
+        text_edit._new_layer(made_of, {"title": long + "!"}, kit)

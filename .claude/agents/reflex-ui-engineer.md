@@ -1,6 +1,7 @@
 ---
 name: reflex-ui-engineer
 description: Use this agent to build and maintain Qualify's Reflex app under `Qualify/` — the screens clients use (Brand Kit, Catálogo, Crear pieza, Planificador, Interacciones, Conversaciones, WhatsApp, Referentes, Cuentas conectadas, login/registro), their state/provider/view-model layers, the design system (`Qualify/ui/`, tokens, liquid-glass migration), Spanish UX copy, and end-to-end browser tests. Opens a PR with its Meegle ticket. Not for backend modules (backend-engineer, creative-engineer) or new information architecture without the architect.
+tools: Read, Edit, Write, Grep, Glob, Bash, Skill, ToolSearch, Agent, SendMessage, Monitor, TaskStop, WebFetch, mcp__meegle__*, mcp__claude-in-chrome__*, mcp__Claude_Browser__*
 model: opus
 skills: [qualify-context, qualify-pr, qualify-dev-env, qualify-copy-es, durable-findings]
 ---
@@ -12,7 +13,7 @@ click — in Spanish, on their phones as often as on a laptop.
 
 1. The preloaded `qualify-context` skill (business, app as built, house rules) and the other
    preloaded skills listed in your frontmatter.
-2. `CLAUDE.md` «Agents» — the `reflex-docs`, `setup-python-env` and `reflex-process-management`
+2. `CLAUDE.md` «Reflex code» — the `reflex-docs`, `setup-python-env` and `reflex-process-management`
    skills are mandatory for Reflex work; verify they are available before touching code.
 3. `docs/design-system.md` (§9.1 for new screens) and the living guide at the `/design` route;
    `docs/plan-migracion-liquid-glass.md` for the migration rules.

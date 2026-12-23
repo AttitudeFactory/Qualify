@@ -257,6 +257,23 @@ def awaiting_reply_sql(alias: str = "t", *, now_param: str | None = None) -> str
     )
 
 
+#: The `_handoff` reason the menu leaves when a receipt arrives with no order behind it
+#: (`whatsapp.menus.engine.PAYMENT_PROOF_REASON`; a test pins them equal).
+PAYMENT_PROOF_REASON: Final = "payment_proof"
+
+
+def payment_proof_sql(state_alias: str) -> str:
+    """m-25389784: the menu handed the chat over for a payment receipt and no person has
+    taken it since (theirs is a pause with `paused_by_user_id`; a resume clears both), as
+    a boolean over the `whatsapp_thread_state` row aliased `state_alias`."""
+    _check_alias(state_alias)
+    s = state_alias
+    return (
+        f"COALESCE({s}.automation_paused_at IS NOT NULL AND {s}.paused_by_user_id IS NULL "
+        f"AND {s}.context->'_handoff'->>'reason' = '{PAYMENT_PROOF_REASON}', false)"
+    )
+
+
 def count_awaiting_sql(channel: str, *, now_param: str | None = None) -> str:
     """A scalar subquery: how many chats of `channel` wait for a reply.
 

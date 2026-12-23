@@ -13,11 +13,15 @@ cannot see.
 
 from __future__ import annotations
 
+import os
+import signal
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -27,7 +31,7 @@ from qualify_creative.adapters.byteplus_ark import VendorBusy
 from qualify_api.creative import job_queue as q
 from qualify_api.creative.worker import lanes, runner
 from qualify_api.creative.worker.downloads import DownloadGate
-from qualify_api.creative.worker.executor import JobContext, TaskPoll
+from qualify_api.creative.worker.executor import JobContext, RetryLater, TaskPoll
 from qualify_api.creative.worker.runner import CreativeWorker, WorkerConfig, run_loop
 
 POOL = "byteplus:seedance-2-5"
@@ -68,6 +72,7 @@ class Job:
     queued_at: datetime = T0
     not_before: datetime = T0
     last_error: str | None = None
+    product_cutout_id: UUID | None = None
 
 
 @dataclass
@@ -196,6 +201,7 @@ class MemoryStore:
                 queued_at=job.queued_at,
                 deadline=None,
                 attempts=job.attempts,
+                product_cutout_id=job.product_cutout_id,
             )
 
     def _held(self, claim: q.ClaimedJob, statuses: frozenset[str]) -> Job | None:
@@ -274,6 +280,7 @@ class FakeBytePlus:
     final_status: str = "succeeded"
     busy: int = 0  # the first N submits answer 429
     fail_submit: bool = False
+    retry_later: int = 0  # the first N submits cannot read storage
     crash_on_poll: bool = False
     finish_sleep: float = 0.0
     finish_raises: bool = False
@@ -289,6 +296,9 @@ class FakeBytePlus:
             if self.busy:
                 self.busy -= 1
                 raise VendorBusy(429, "QuotaExceeded", "busy", retry_after_seconds=60.0)
+            if self.retry_later:
+                self.retry_later -= 1
+                raise RetryLater("OSError")
             if self.fail_submit:
                 raise RuntimeError("bad request")
             self.submits.append(job.job_id)
@@ -373,6 +383,45 @@ def test_a_rejected_submit_is_not_billed_and_fails_the_piece() -> None:
     assert vendor.submits == []
     assert vendor.finished == [(job_id, None, "failed")]
     assert store.jobs[job_id].last_error == "RuntimeError"
+
+
+def test_the_job_s_product_cutout_reaches_the_executor() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    cutout_id = uuid4()
+    store.add(A, product_cutout_id=cutout_id)
+    worker = make_worker(store, vendor, clock)
+    worker.process(one(worker))
+    assert vendor.contexts[0].product_cutout_id == cutout_id
+
+
+def _next_claim(worker: CreativeWorker, clock: Clock) -> q.ClaimedJob:
+    clock.advance(runner.LEASE + timedelta(seconds=1))
+    worker.recover()
+    return one(worker)
+
+
+def test_retry_later_submits_again_after_the_lease() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(retry_later=1), Clock()
+    job_id = store.add(A)
+    worker = make_worker(store, vendor, clock)
+    assert worker.process(one(worker)) == runner.DEFERRED
+    assert vendor.finished == [] and worker.claim_round(1) == []
+    assert worker.process(_next_claim(worker, clock)) == runner.SUCCEEDED_OUTCOME
+    assert vendor.submits == [job_id] and store.jobs[job_id].attempts == 2
+
+
+def test_retry_later_stops_at_the_attempt_limit() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(retry_later=99), Clock()
+    job_id = store.add(A)
+    worker = make_worker(store, vendor, clock)
+    claim = one(worker)
+    for _ in range(runner.MAX_FINISH_ATTEMPTS - 1):
+        assert worker.process(claim) == runner.DEFERRED
+        claim = _next_claim(worker, clock)
+    assert worker.process(claim) == runner.FAILED_OUTCOME
+    assert vendor.finished == [(job_id, None, "failed")]
+    assert store.jobs[job_id].last_error == "retries_exhausted"
+    assert store.slot_of(job_id) is None
 
 
 # -- acceptance criteria -----------------------------------------------------------------
@@ -572,6 +621,164 @@ def test_the_loop_survives_a_queue_door_that_cannot_connect() -> None:
     assert passes == [1]  # the m-24852492 recovery still runs
 
 
+# -- a deploy's SIGTERM (m-25382874) ----------------------------------------------------
+
+
+#: Stands for the ~100 s a paid call takes, scaled down.
+PAID_CALL_SECONDS = 0.3
+
+
+@pytest.fixture
+def real_signals() -> Iterator[None]:
+    before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT)}
+    yield
+    for signum, handler in before.items():
+        signal.signal(signum, handler)
+
+
+def _sigterm_worker(store: MemoryStore, vendor: FakeBytePlus, clock: Clock) -> CreativeWorker:
+    from qualify_api.creative.worker import __main__ as cli
+
+    worker = make_worker(store, vendor, clock)
+    cli._stop_on_signals(worker.stop)
+    return worker
+
+
+def _deploy_during_a_paid_call(worker: CreativeWorker) -> None:
+    os.kill(os.getpid(), signal.SIGTERM)
+    assert worker.stop.wait(5)
+    time.sleep(PAID_CALL_SECONDS)
+
+
+@pytest.mark.usefixtures("real_signals")
+def test_a_paid_submit_in_flight_at_sigterm_ends_and_is_saved() -> None:
+    store, vendor, clock = MemoryStore(sizes={POOL: 1}), FakeBytePlus(), Clock()
+    first, second = store.add(A), store.add(B)
+    worker = _sigterm_worker(store, vendor, clock)
+    submit = vendor.submit
+
+    def slow_submit(job: JobContext) -> str:
+        _deploy_during_a_paid_call(worker)
+        return submit(job)
+
+    vendor.submit = slow_submit  # type: ignore[method-assign]
+    assert run_loop(worker, once=False, interval=0.01) == 0
+
+    sent = vendor.submits[0]
+    waiting = second if sent == first else first
+    assert store.jobs[sent].vendor_task_id == "cgt-1"  # the paid answer is on the row
+    assert store.jobs[sent].status == q.QUEUED  # handed back, to be polled
+    assert vendor.submits == [sent]  # nothing new after the signal
+    assert (store.jobs[waiting].status, store.jobs[waiting].attempts) == (q.QUEUED, 0)
+
+    vendor.submit = submit  # type: ignore[method-assign]
+    successor = make_worker(store, vendor, clock)
+    assert successor.process(one(successor)) == runner.SUCCEEDED_OUTCOME
+    assert vendor.submits == [sent]  # never paid twice
+
+
+@pytest.mark.usefixtures("real_signals")
+def test_a_result_being_saved_at_sigterm_is_settled() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    job_id = store.add(A)
+    worker = _sigterm_worker(store, vendor, clock)
+    finish = vendor.finish
+
+    def slow_finish(job: JobContext, task: str | None, status: str) -> None:
+        _deploy_during_a_paid_call(worker)
+        finish(job, task, status)
+
+    vendor.finish = slow_finish  # type: ignore[method-assign]
+    assert run_loop(worker, once=False, interval=0.01) == 0
+    assert vendor.finished == [(job_id, "cgt-1", "succeeded")]
+    assert store.jobs[job_id].status == q.SUCCEEDED
+
+
+def test_a_stopping_worker_keeps_beating_while_a_call_is_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner, "DRAIN_BEAT_SECONDS", 0.02)
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    store.add(A)
+    worker = make_worker(store, vendor, clock)
+    beats: list[bool] = []
+    submit = vendor.submit
+
+    def slow_submit(job: JobContext) -> str:
+        worker.stop.set()
+        time.sleep(PAID_CALL_SECONDS)
+        return submit(job)
+
+    vendor.submit = slow_submit  # type: ignore[method-assign]
+    run_loop(worker, once=False, interval=0.01, on_round=lambda: beats.append(worker.stop.is_set()))
+    assert beats.count(True) >= 3
+
+
+def test_a_job_claimed_but_not_sent_is_handed_back_on_shutdown() -> None:
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    job_id = store.add(A)
+    worker = make_worker(store, vendor, clock)
+    claim = one(worker)
+    worker.stop.set()
+
+    assert worker.process(claim) == runner.INTERRUPTED
+    assert vendor.submits == []
+    assert store.jobs[job_id].status == q.QUEUED and store.slot_of(job_id) is None
+
+
+@pytest.mark.usefixtures("real_signals")
+def test_an_idle_worker_exits_at_once_on_sigterm() -> None:
+    worker = _sigterm_worker(MemoryStore(), FakeBytePlus(), Clock())
+    timer = threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGTERM))
+    timer.start()
+    started = time.monotonic()
+    assert run_loop(worker, once=False, interval=60) == 0
+    assert time.monotonic() - started < 5
+    timer.join()
+
+
+def test_a_preparation_pass_starts_no_further_run_after_the_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.pipeline import current_preparation
+    from qualify_api.creative.worker import pipeline as worker_pipeline
+
+    drafts = [uuid4(), uuid4()]
+    rows = [{"draft_id": d, "revision": 1, "phase": "generation"} for d in drafts]
+    result = SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: rows))
+
+    @contextmanager
+    def session(_tenant: UUID) -> Iterator[Any]:
+        yield SimpleNamespace(execute=lambda *_a: result)
+
+    monkeypatch.setattr(worker_pipeline, "tenant_session", session)
+    stop = threading.Event()
+    made: list[UUID] = []
+    released: list[bool] = []
+
+    def run_generation(*, tenant_id: UUID, draft_id: UUID) -> None:
+        assert current_preparation().stop is stop  # what the paid steps consult
+        stop.set()  # SIGTERM while this one is being paid
+        made.append(draft_id)
+
+    store = SimpleNamespace(
+        acquire=lambda tenant, draft, revision, phase: SimpleNamespace(
+            tenant_id=tenant, draft_id=draft, revision=revision, phase=phase
+        ),
+        release=lambda run, *, completed: released.append(completed),
+    )
+    service = SimpleNamespace(
+        _repo=SimpleNamespace(get_draft=lambda **_k: SimpleNamespace(revision=1)),
+        run_generation=run_generation,
+    )
+    preparation = worker_pipeline.PipelinePreparation(service, store, [A, B], stop=stop)
+    monkeypatch.setattr(preparation, "_settle_local", lambda _run: None)
+    monkeypatch.setattr(preparation, "_after_generation_safely", lambda _run: None)
+
+    preparation()
+    assert made == drafts[:1] and released == [True]
+
+
 def test_the_cli_runs_one_round_with_a_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     from qualify_api.creative.worker import __main__ as cli
 
@@ -589,6 +796,70 @@ def test_the_cli_runs_one_round_with_a_scope(monkeypatch: pytest.MonkeyPatch) ->
     )
     assert code == 0 and passes == [1]
     assert [job.status for job in store.jobs.values()] == [q.SUCCEEDED]
+
+
+def test_a_piece_stopped_midway_is_released_not_done_and_is_no_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from qualify_api.creative.queue_dispatch import WorkerStopping
+    from qualify_api.creative.worker import pipeline as worker_pipeline
+
+    rows = [{"draft_id": uuid4(), "revision": 1, "phase": "generation"}]
+    result = SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: rows))
+
+    @contextmanager
+    def session(_tenant: UUID) -> Iterator[Any]:
+        yield SimpleNamespace(execute=lambda *_a: result)
+
+    monkeypatch.setattr(worker_pipeline, "tenant_session", session)
+    released: list[bool] = []
+
+    def run_generation(**_kwargs: Any) -> None:
+        raise WorkerStopping("the worker is stopping")
+
+    store = SimpleNamespace(
+        acquire=lambda tenant, draft, revision, phase: SimpleNamespace(
+            tenant_id=tenant, draft_id=draft, revision=revision, phase=phase
+        ),
+        release=lambda run, *, completed: released.append(completed),
+    )
+    service = SimpleNamespace(
+        _repo=SimpleNamespace(get_draft=lambda **_k: SimpleNamespace(revision=1)),
+        run_generation=run_generation,
+    )
+    with caplog.at_level("INFO", logger=worker_pipeline.logger.name):
+        worker_pipeline.PipelinePreparation(service, store, [A])()
+    assert released == [False]
+    assert "stopped_midway" in caplog.text and "preparation_failed" not in caplog.text
+
+
+def test_the_cli_gives_the_worker_s_stop_to_all_that_pays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25382874: without it, a pass keeps starting paid runs after SIGTERM. The executors
+    need it too (m-25042555): a round of styles waits for its answer."""
+    from qualify_api.creative import composition
+    from qualify_api.creative.worker import __main__ as cli
+    from qualify_api.creative.worker import pipeline as worker_pipeline
+
+    given: dict[str, Any] = {}
+    monkeypatch.delenv(q.POOLS_ENV, raising=False)
+    monkeypatch.setattr(
+        cli, "production_executors", lambda stop: given.update(executors=stop) or {}
+    )
+    monkeypatch.setattr(composition, "production_content_service", object)
+    monkeypatch.setattr(
+        worker_pipeline,
+        "PipelinePreparation",
+        lambda *_a, **kwargs: given.update(preparation=kwargs["stop"]),
+    )
+    monkeypatch.setattr(cli, "run_loop", lambda worker, **_k: given.update(worker=worker.stop) or 0)
+    cli.main(
+        ["--tenant", str(A)],
+        store=MemoryStore(),
+        recovery=lambda: None,
+        install_signals=False,
+    )
+    assert given["preparation"] is given["worker"]
+    assert given["executors"] is given["worker"]
 
 
 def test_the_cli_requires_a_scope() -> None:
@@ -632,3 +903,22 @@ def test_production_registers_real_executors_for_both_vendor_pools() -> None:
     seedream = executors[q.SEEDREAM_PRO_POOL]
     assert isinstance(seedream, KindRoutedExecutor)
     assert isinstance(seedream.default, UnknownKindExecutor)
+    # m-25042551: and the product cutouts
+    from qualify_api.creative.product_cutout_ai import production_cutout_executor
+
+    assert seedream._by_kind[q.KIND_PRODUCT_CUTOUT] is production_cutout_executor  # noqa: SLF001
+
+
+def test_the_rounds_of_styles_get_the_shutdown_signal_of_the_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25042555: a round pays several times in one job, so it asks before each one."""
+    from qualify_api.creative import brand_style_round_ai as rounds_ai
+    from qualify_api.creative.worker import __main__ as cli
+
+    given: list[Any] = []
+    monkeypatch.setattr(rounds_ai, "production_round_executor", given.append)
+    stop = threading.Event()
+    pool = cli.production_executors(stop)[q.SEEDREAM_PRO_POOL]
+    pool._by_kind[q.KIND_BRAND_STYLE_ROUND]()  # type: ignore[attr-defined]  # noqa: SLF001
+    assert given == [stop]

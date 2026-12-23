@@ -83,6 +83,7 @@ from .planner_vm import (
     PLAN_GOALS,
     RESCHEDULE_AGAIN,
     REVIEW_EDIT_LINK,
+    REVIEW_ERROR_ID,
     REVIEW_NOTHING_WITHOUT_YOU,
     STEP_POST,
     STEP_PREVIEW,
@@ -1041,7 +1042,12 @@ def _plan_campaign(row) -> rx.Component:
     (only once its publications were created), and the warning says it reaches every
     publication the POST already has."""
     picker = rx.select.root(
-        rx.select.trigger(placeholder="Sin campaña", aria_label="Campaña de la publicación"),
+        rx.select.trigger(
+            placeholder="Sin campaña",
+            aria_label="Campaña de la publicación",
+            max_width="100%",  # a long campaign name ends in «…»
+            min_height=T.TAP,
+        ),
         rx.select.content(
             rx.select.item("Sin campaña", value="none"),
             rx.cond(PlannerState.campaigns.length() > 0, rx.select.separator()),
@@ -1051,6 +1057,7 @@ def _plan_campaign(row) -> rx.Component:
             ),
             rx.select.separator(),
             rx.select.item("+ Nueva campaña", value="new"),
+            class_name="q-campaign-options",
         ),
         value=row.campaign_value,
         on_change=lambda v: PlannerState.set_item_campaign(row.post_id, v),
@@ -1673,6 +1680,7 @@ def _timeline_item(row) -> rx.Component:
                     align="center",
                     spacing="1",
                     width="100%",
+                    wrap="wrap",  # m-25397511: the badges never widen a narrow card
                 ),
                 rx.text(row.title, size="2", weight="bold", style=T.CLAMP_2),
                 # m-25026481: which story is too long (the plan note counts several); on its
@@ -1911,7 +1919,7 @@ def _assign_footer() -> rx.Component:
             # m-25026384: the upload view has its own «Guardar y continuar»
             display=rx.cond(
                 PlannerState.own_upload_view & (PlannerState.form_step == STEP_POST),
-                "none",
+                "none !important",  # over the phone's `display: contents`
                 "flex",
             ),
             class_name="q-assign-foot-nav",
@@ -2208,6 +2216,11 @@ def _detail_body() -> rx.Component:
             d.destination == "story",
             callout(STORY_CAPTION_NOTE, "info"),
         ),
+        # m-25192166: before «Aprobar», as on the publication's own page
+        rx.cond(
+            d.can_reject_post,
+            rx.foreach(d.style_notes, lambda text: callout(text, "warn")),
+        ),
         # m-24842984: in review, what approving means — nothing goes out without the
         # owner, and if they approve it goes out on the day and hour they chose (N13).
         # The hour only when the worker can publish for this tenant and nothing else is
@@ -2225,7 +2238,7 @@ def _detail_body() -> rx.Component:
         rx.cond(
             PlannerState.review_error != "",
             rx.vstack(
-                callout(PlannerState.review_error, "warn"),
+                callout(PlannerState.review_error, "warn", id=REVIEW_ERROR_ID, tab_index=-1),
                 rx.cond(
                     d.detail_href != "",
                     rx.link(
@@ -2317,7 +2330,8 @@ def _detail_body() -> rx.Component:
                 rx.text("Sin texto.", size="2", color=T.TEXT_MUTED),
             ),
             action=rx.cond(
-                d.detail_href != "",
+                # one way out: the refusal's own link stands for this one while it shows
+                (d.detail_href != "") & (PlannerState.review_error == ""),
                 # Stays in Qualify (N9: no ↗) and comes back with «‹ Tu semana».
                 rx.link(
                     rx.button(

@@ -1,5 +1,8 @@
 # Claude Haiku 4.5 — hashtags de un texto, «Sugerir con IA» (m-25032581)
 
+> Desde el 2026-12-21 estos usos corren en [Claude Haiku 5.5](claude-haiku-5-5.md). Lo de abajo
+> describe lo que se midió con Haiku 4.5.
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), llave `QUALIFY_ANTHROPIC_API_KEY` |

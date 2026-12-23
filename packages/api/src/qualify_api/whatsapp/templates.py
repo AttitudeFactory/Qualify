@@ -82,6 +82,7 @@ from qualify_api.webhooks.repository import (
 )
 from qualify_api.whatsapp.client import (
     TemplateInfo,
+    WhatsAppApiError,
     WhatsAppClient,
     build_template_create_body,
     template_flow_buttons,
@@ -179,6 +180,10 @@ class FlowButtonNotPublished(TemplateError):
     tenant on the number's WABA. Carries the Meta flow id."""
 
 
+class FlowButtonReplaced(FlowButtonNotPublished):
+    """m-25379647: the Flow was replaced by a newer form and is going to be deprecated."""
+
+
 #: Flow statuses a template button may point at and a send may sign a token for
 #: (THROTTLED still delivers, like `FlowService.send`).
 SENDABLE_FLOW_STATUSES: Final = frozenset({"PUBLISHED", "THROTTLED"})
@@ -191,11 +196,12 @@ class FlowListing(Protocol):
 
 
 def published_flows(flows: FlowListing, *, tenant_id: UUID, waba_id: str) -> dict[str, Any]:
-    """Meta flow id → `FlowRecord` for the tenant's sendable Flows of this WABA."""
+    """Meta flow id → `FlowRecord` for the tenant's sendable Flows of this WABA. Never a live
+    form (m-25379653): a button opens it with `navigate`, without its products."""
     return {
         f.meta_flow_id: f
         for f in flows.list(tenant_id=tenant_id, waba_id=waba_id)
-        if f.status in SENDABLE_FLOW_STATUSES
+        if f.status in SENDABLE_FLOW_STATUSES and f.endpoint_mode == "none"
     }
 
 
@@ -711,6 +717,8 @@ class TemplateService:
             for _, meta_flow_id in flow_buttons:
                 if meta_flow_id not in published:
                     raise FlowButtonNotPublished(meta_flow_id)
+                if published[meta_flow_id].replaced_at:
+                    raise FlowButtonReplaced(meta_flow_id)
         if self._repo.find(tenant_id=tenant_id, waba_id=ref.waba_id, name=name, language=language):
             raise TemplateAlreadyExists(name)
         client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
@@ -742,13 +750,19 @@ class TemplateService:
         )
         return record
 
-    async def sync_from_meta(self, *, tenant_id: UUID, connection_id: UUID) -> SyncReport:
+    async def sync_from_meta(
+        self, *, tenant_id: UUID, connection_id: UUID, strict: bool = False
+    ) -> SyncReport:
+        """Mirror the WABA's templates. `strict` raises `WhatsAppApiError` instead of
+        leaving out what it cannot read (m-25379647: deprecating a Flow needs them all)."""
         ref = self._waba(tenant_id, connection_id)
         client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
-        listed = await client.list_templates(ref.waba_id)
+        listed = await client.list_templates(ref.waba_id, strict=strict)
         created = 0
         for info in listed:
             if info.category not in TEMPLATE_CATEGORIES:
+                if strict:
+                    raise WhatsAppApiError(f"unknown template category {info.category!r}")
                 logger.warning(
                     "whatsapp.templates.sync_skipped tenant_id=%s template_id=%s category=%s",
                     tenant_id,
@@ -876,6 +890,7 @@ __all__ = [
     "TEMPLATE_STATUS_HANDLER_KEY",
     "ClientFactory",
     "FlowButtonNotPublished",
+    "FlowButtonReplaced",
     "FlowListing",
     "MemoryTemplateRepository",
     "NoWhatsAppNumber",

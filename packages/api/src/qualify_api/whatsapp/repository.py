@@ -54,7 +54,7 @@ import copy
 import json
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -63,6 +63,7 @@ from qualify_shared.db.webhook import webhook_worker_session
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from qualify_api.whatsapp.flow_trial import FlowTestRef
 from qualify_api.whatsapp.models import DELIVERY_STATUSES, OUTBOX_KINDS
 
 CHANNEL_WHATSAPP = "whatsapp"
@@ -195,10 +196,41 @@ class WhatsAppInboxRepository(Protocol):
         second message or a payment already confirmed changes nothing. True if moved."""
         ...
 
+    def record_tap_payment(
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
+    ) -> bool:
+        """m-25389303: write `_payment` and consume `_payment_pending`, in ONE guarded
+        statement: only while the question and the current order are still
+        `order_message_id`'s and no payment record exists for it (a person's, written
+        meanwhile, wins). A chat that is not paused is paused at `at` with `handoff` as
+        `_handoff`; a paused one keeps both. True if written."""
+        ...
+
     def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
         """m-25192036: stamp the working cart's `order_touched_at` while a person has the
         chat (the engine does not step then), so the customer who keeps writing does not
         lose the cart on resume. Only that key; no cart, no change. True if stamped."""
+        ...
+
+    def claim_flow_test(
+        self,
+        *,
+        tenant_id: UUID,
+        phone_number_row_id: UUID,
+        code: str,
+        thread_id: UUID,
+        at: datetime,
+    ) -> FlowTestRef | None:
+        """m-25379649: spend the number's «Probar en mi teléfono» code and bind the test to
+        this chat. `None` (nothing changes) when the code is not this number's, was already
+        spent or expired, or its Flow can no longer be sent."""
         ...
 
 
@@ -361,6 +393,27 @@ _MARK_PAYMENT_REVIEW = text(
     """
 )
 
+# m-25389303: the WHERE is re-checked on the row's newest version if a person's write
+# commits first (READ COMMITTED), so their record is never overwritten.
+_RECORD_TAP_PAYMENT = text(
+    """
+    UPDATE whatsapp_thread_state
+       SET context = jsonb_set(
+               context - '_payment_pending', '{_payment}', CAST(:record AS jsonb))
+               || CASE WHEN automation_paused_at IS NULL
+                       THEN jsonb_build_object('_handoff', CAST(:handoff AS jsonb))
+                       ELSE CAST('{}' AS jsonb) END,
+           node_id = CASE WHEN automation_paused_at IS NULL THEN NULL ELSE node_id END,
+           automation_paused_at = COALESCE(automation_paused_at, :at),
+           updated_at = now()
+     WHERE thread_id = :thread_id AND tenant_id = :tenant_id
+       AND context->'_payment_pending'->>'source_message_id' = :order_message_id
+       AND context->'_order'->>'source_message_id' = :order_message_id
+       AND context->'_payment'->>'order_message_id'
+           IS DISTINCT FROM CAST(:order_message_id AS text)
+    """
+)
+
 # m-25192036: only the cart's activity stamp, and only when there is a working cart.
 _TOUCH_ORDER_ACTIVITY = text(
     """
@@ -370,6 +423,21 @@ _TOUCH_ORDER_ACTIVITY = text(
        AND (jsonb_typeof(context->'order') = 'array'
             AND jsonb_array_length(context->'order') > 0
             OR context->'order_confirmed' = 'true'::jsonb)
+    """
+)
+
+
+# m-25379649: one statement, so two deliveries cannot both spend the code.
+_CLAIM_FLOW_TEST = text(
+    """
+    UPDATE whatsapp_flow_tests AS t
+       SET used_at = :at, thread_id = :thread_id
+      FROM whatsapp_flows AS f
+     WHERE t.phone_number_row_id = :phone_number_row_id AND t.tenant_id = :tenant_id
+       AND t.code = :code AND t.used_at IS NULL AND t.expires_at > :at
+       AND f.id = t.flow_id AND f.tenant_id = t.tenant_id
+       AND f.status IN ('DRAFT', 'PUBLISHED', 'THROTTLED')
+    RETURNING f.id, f.meta_flow_id, f.status
     """
 )
 
@@ -577,6 +645,30 @@ class PostgresWhatsAppInboxRepository:
             )
         return bool(result.rowcount)
 
+    def record_tap_payment(
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
+    ) -> bool:
+        with self._session() as session:
+            result = session.execute(
+                _RECORD_TAP_PAYMENT,
+                {
+                    "thread_id": thread_id,
+                    "tenant_id": tenant_id,
+                    "order_message_id": order_message_id,
+                    "record": json.dumps(record, ensure_ascii=False),
+                    "handoff": json.dumps(handoff, ensure_ascii=False),
+                    "at": at,
+                },
+            )
+        return bool(result.rowcount)
+
     def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
         with self._session() as session:
             result = session.execute(
@@ -584,6 +676,28 @@ class PostgresWhatsAppInboxRepository:
                 {"thread_id": thread_id, "tenant_id": tenant_id, "at": at.isoformat()},
             )
         return bool(result.rowcount)
+
+    def claim_flow_test(
+        self,
+        *,
+        tenant_id: UUID,
+        phone_number_row_id: UUID,
+        code: str,
+        thread_id: UUID,
+        at: datetime,
+    ) -> FlowTestRef | None:
+        with self._session() as session:
+            row = session.execute(
+                _CLAIM_FLOW_TEST,
+                {
+                    "tenant_id": tenant_id,
+                    "phone_number_row_id": phone_number_row_id,
+                    "code": code,
+                    "thread_id": thread_id,
+                    "at": at,
+                },
+            ).one_or_none()
+        return FlowTestRef(row.id, row.meta_flow_id, row.status) if row else None
 
 
 # --- In memory -------------------------------------------------------------------------
@@ -609,6 +723,8 @@ class MemoryWhatsAppInboxRepository:
         self.outbox: list[dict[str, Any]] = []
         self.locked_threads: list[UUID] = []
         self.first_checks: list[UUID] = []  # m-25362558: threads `is_first_inbound` judged
+        #: m-25379649: unspent `(tenant_id, phone_number_row_id, code)` → its Flow.
+        self.flow_tests: dict[tuple[UUID, UUID, str], FlowTestRef] = {}
 
     @contextmanager
     def transaction(self) -> Iterator[MemoryWhatsAppInboxRepository]:
@@ -747,6 +863,7 @@ class MemoryWhatsAppInboxRepository:
             context=copy.deepcopy(state.context),
             paused_at=state.paused_at,
             attempts=state.attempts,
+            updated_at=state.updated_at,
         )
 
     def save_thread_state(
@@ -835,6 +952,35 @@ class MemoryWhatsAppInboxRepository:
         payment.update(status="review", review_message_id=message_id, review_at=at.isoformat())
         return True
 
+    def record_tap_payment(
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
+    ) -> bool:
+        entry = self.states.get(thread_id)
+        if entry is None or entry[0] != tenant_id:
+            return False
+        context = entry[1].context
+        pending = context.get("_payment_pending") or {}
+        order = context.get("_order") or {}
+        if (
+            pending.get("source_message_id") != order_message_id
+            or order.get("source_message_id") != order_message_id
+            or (context.get("_payment") or {}).get("order_message_id") == order_message_id
+        ):
+            return False
+        del context["_payment_pending"]
+        context["_payment"] = copy.deepcopy(record)
+        if entry[1].paused_at is None:
+            context["_handoff"] = copy.deepcopy(handoff)
+            self.states[thread_id] = (tenant_id, replace(entry[1], node_id=None, paused_at=at))
+        return True
+
     def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
         entry = self.states.get(thread_id)
         if entry is None or entry[0] != tenant_id:
@@ -844,6 +990,17 @@ class MemoryWhatsAppInboxRepository:
             return False
         context["order_touched_at"] = at.isoformat()
         return True
+
+    def claim_flow_test(
+        self,
+        *,
+        tenant_id: UUID,
+        phone_number_row_id: UUID,
+        code: str,
+        thread_id: UUID,
+        at: datetime,
+    ) -> FlowTestRef | None:
+        return self.flow_tests.pop((tenant_id, phone_number_row_id, code), None)
 
 
 __all__ = [

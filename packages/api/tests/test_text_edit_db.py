@@ -6,6 +6,7 @@ approval, a published piece left alone, and another business seeing nothing."""
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -23,11 +24,14 @@ from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.image_pipeline import text_edit
 from qualify_api.creative.media import LayerWrite
 from qualify_api.creative.service import (
+    KEPT_PREVIOUS_PREFIX,
     ContentService,
     PostgresContentRepository,
     VariantWrite,
     _brief_row,
 )
+from qualify_api.planner import draft_post_reader
+from qualify_api.planner.draft_post_reader import DraftPostReader
 from qualify_api.planner.models import CalendarEvent
 
 from .test_base_photos_db import _still
@@ -78,7 +82,7 @@ def _service(composer: Composer, store: MemoryStore) -> ContentService:
     )
 
 
-def _piece(w: Business, store: MemoryStore) -> tuple[UUID, UUID]:
+def _piece(w: Business, store: MemoryStore, slides: int = 1) -> tuple[UUID, UUID]:
     """A generated image with its base photo and its root layer, as a generation writes it."""
     tenant, brand, user, _ = w
     draft_id = uuid4()
@@ -96,21 +100,24 @@ def _piece(w: Business, store: MemoryStore) -> tuple[UUID, UUID]:
         )
     layer = spec()
     sha = hashlib.sha256(PHOTO).hexdigest()
-    still = _still(tenant, draft_id, 0)
-    store.write(still.base.key, PHOTO)
-    still = replace(
-        still,
-        base=replace(still.base, sha256=sha),
-        params={**still.params, "composer": "layer_still", "base_sha256": sha},
-        layer=LayerWrite(
-            spec=layer,
-            spec_sha256="a" * 64,
-            layout_id="plate",
-            layout_version=layer["layout_version"],
-            model_id="claude-sonnet-5-5",
-            prompt_version="capa-v1",
-        ),
-    )
+
+    def slide(position: int):  # noqa: ANN202
+        still = _still(tenant, draft_id, position)
+        store.write(still.base.key, PHOTO)
+        return replace(
+            still,
+            base=replace(still.base, sha256=sha),
+            params={**still.params, "composer": "layer_still", "base_sha256": sha},
+            layer=LayerWrite(
+                spec=layer,
+                spec_sha256="a" * 64,
+                layout_id="plate",
+                layout_version=layer["layout_version"],
+                model_id="claude-sonnet-5-5",
+                prompt_version="capa-v1",
+            ),
+        )
+
     PostgresContentRepository().finish_generation(
         tenant_id=tenant,
         draft_id=draft_id,
@@ -128,7 +135,7 @@ def _piece(w: Business, store: MemoryStore) -> tuple[UUID, UUID]:
         ),
         usage=(),
         spent_usd=Decimal(0),
-        media=(still,),
+        media=tuple(slide(position) for position in range(slides)),
     )
     with tenant_session(tenant) as session:
         variant = session.scalar(
@@ -197,7 +204,7 @@ def _state(w: Business, draft: UUID) -> SimpleNamespace:
             key=asset.object_key,
             params=dict(asset.params),
             layers=[
-                (x.id, x.parent_layer_id, x.source, x.version_id, x.created_by, x.spec["title"])
+                (x.id, x.parent_layer_id, x.source, x.version_id, x.created_by, x.spec.get("title"))
                 for x in layers
             ],
             events=events,
@@ -294,6 +301,40 @@ def test_a_refused_compose_leaves_the_publication_as_it_was(world) -> None:
     with pytest.raises(text_edit.TextEditRefused):
         _edit(service, w, draft, shown.layer_id, "Otra cosa")
     assert _state(w, draft) == before and before.status == APPROVED
+
+
+def _failure_note(w: Business, draft: UUID, note: str | None = None) -> str | None:
+    """Writes `note` when given; returns the draft's note."""
+    with tenant_session(w.tenant) as session:
+        row = session.get(creative.ContentDraft, draft)
+        if note is not None:
+            row.failure_detail = note
+        return row.failure_detail
+
+
+@pytest.mark.parametrize(
+    ("step", "note", "stays"),
+    [
+        ("ok", f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior.", False),
+        ("refuse", f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior.", True),
+        ("ok", "Otra nota de la publicación.", True),
+    ],
+    ids=["saved", "not-saved", "another-note"],
+)
+def test_saving_new_words_ends_the_new_version_did_not_come_out_notice(
+    world, step: str, note: str, stays: bool
+) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(step), store)
+    draft, _ = _piece(w, store)
+    [shown] = _shown(service, w, draft)
+    _failure_note(w, draft, note)
+
+    with pytest.raises(text_edit.TextEditRefused) if step == "refuse" else nullcontext():
+        _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")
+
+    assert _failure_note(w, draft) == (note if stays else None)
 
 
 def test_another_business_sees_and_changes_nothing(world) -> None:
@@ -464,3 +505,131 @@ def test_a_publication_that_cannot_be_put_back_is_not_said_to_be_as_it_was(
         _edit(service, w, draft, shown.layer_id, "Otra cosa")
     assert str(refused.value) == text_edit.STUCK_TEXT
     assert _state(w, draft).status == GENERATED  # held: «Por aprobar», not «como estaba»
+
+
+def test_a_never_edited_piece_is_not_approved_without_what_was_seen(world) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    draft, variant = _piece(w, store)
+    with pytest.raises(text_edit.ApprovalUnseen):
+        service.approve(tenant_id=w.tenant, draft_id=draft, variant_id=variant, user_id=w.user)
+    assert _state(w, draft).status == GENERATED
+    # what a card or the event panel reads is the same value the gate checks
+    post = DraftPostReader().get(tenant_id=w.tenant, post_id=draft)
+    assert post.images_seen == _seen(service, w, draft) != ""
+    _approve(service, w, draft, variant, seen=post.images_seen)
+    assert _state(w, draft).status == APPROVED
+
+
+def _card(w: Business, draft: UUID):  # noqa: ANN202
+    return DraftPostReader().get(tenant_id=w.tenant, post_id=draft)
+
+
+def test_a_carousel_edited_past_its_cover_is_refused_on_every_tap(world) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    untouched, untouched_variant = _piece(w, store, slides=2)
+    assert _card(w, untouched).images_seen.startswith(text_edit.COVER_ONLY)
+    _approve(service, w, untouched, untouched_variant, seen=_card(w, untouched).images_seen)
+    assert _state_status(w, untouched) == APPROVED
+
+    draft, variant = _piece(w, store, slides=2)
+    [_, second] = _shown(service, w, draft)
+    service.edit_image_text(
+        tenant_id=w.tenant,
+        draft_id=draft,
+        position=1,
+        layer_id=second.layer_id,
+        texts={"title": "Hoy sí hay shawarma"},
+        user_id=w.user,
+    )
+    for _tap in range(2):
+        with pytest.raises(text_edit.ApprovalUnseen) as refused:
+            _approve(service, w, draft, variant, seen=_card(w, draft).images_seen)
+        assert refused.value.detail == text_edit.OPEN_IT_TEXT
+    assert _state_status(w, draft) == GENERATED
+    _approve(service, w, draft, variant)  # «Revisar publicación»: every slide on screen
+    assert _state_status(w, draft) == APPROVED
+
+
+def test_an_edit_between_the_two_reads_never_pairs_the_old_picture_with_the_new_value(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    draft, _ = _piece(w, store)
+    [shown] = _shown(service, w, draft)
+    read = draft_post_reader._images
+
+    def edited_meanwhile(session, draft_id):  # noqa: ANN001, ANN202 — the draft row is read
+        monkeypatch.setattr(draft_post_reader, "_images", read)
+        _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")
+        return read(session, draft_id)
+
+    monkeypatch.setattr(draft_post_reader, "_images", edited_meanwhile)
+    card = _card(w, draft)
+    with tenant_session(w.tenant) as session:
+        asset = session.scalar(
+            select(creative.ImageAsset).where(creative.ImageAsset.draft_id == draft)
+        )
+        assert card.thumbnail_url == asset.media_url == asset.object_key
+    assert card.images_seen == _seen(service, w, draft)
+
+
+def _state_status(w: Business, draft: UUID) -> str:
+    with tenant_session(w.tenant) as session:
+        return session.get(creative.ContentDraft, draft).status
+
+
+def _next_still(w: Business, draft: UUID, position: int):  # noqa: ANN202
+    """A later revision's picture: its own key, as a generation writes it."""
+    still = _still(w.tenant, draft, position)
+    key = still.object_key.replace("/r1/", "/r2/")
+    return replace(still, media_url=key, object_key=key)
+
+
+def test_a_carousel_regenerated_elsewhere_is_not_approved_with_the_old_cards_value(world) -> None:
+    w = world["a"]
+    store = MemoryStore()
+    service = _service(Composer(), store)
+    draft, _ = _piece(w, store, slides=2)
+    old_card = _card(w, draft).images_seen
+    repo = service._repo
+    repo.bump_revision(tenant_id=w.tenant, draft_id=draft)
+    repo.update_status(
+        tenant_id=w.tenant, draft_id=draft, new_status="drafting", failure_reason=None
+    )
+    repo.finish_generation(
+        tenant_id=w.tenant,
+        draft_id=draft,
+        brand_id=w.brand,
+        new_status=GENERATED,
+        failure_reason=None,
+        variants=(
+            VariantWrite(
+                ordinal=0,
+                copy={"hook": "Otra", "caption": "Ven", "cta": "Pide", "hashtags": []},
+                fidelity={},
+                model_id="claude-test",
+                model_revision="",
+            ),
+        ),
+        usage=(),
+        spent_usd=Decimal(0),
+        media=tuple(_next_still(w, draft, position) for position in (0, 1)),
+    )
+    with tenant_session(w.tenant) as session:
+        version = session.get(creative.ContentDraft, draft).active_version_id
+        variant = session.scalar(
+            select(creative.CopyVariant.id).where(creative.CopyVariant.version_id == version)
+        )
+    for _tap in range(2):  # a card that was not repainted
+        with pytest.raises(text_edit.ApprovalUnseen) as refused:
+            _approve(service, w, draft, variant, seen=old_card)
+        assert refused.value.detail == text_edit.SEEN_CHANGED_TEXT
+    assert _state_status(w, draft) == GENERATED
+    _approve(service, w, draft, variant, seen=_card(w, draft).images_seen)  # repainted
+    assert _state_status(w, draft) == APPROVED

@@ -26,14 +26,17 @@ from qualify_api.whatsapp.attachments import (
     ChatAttachmentService,
     MemoryAttachmentReads,
     MemoryBlobStore,
+    ProductRow,
 )
 from qualify_api.whatsapp.chats import ChatService, MemoryChatRepository, WindowClosed
 from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.handler import PublishedMenu, whatsapp_messages_handler
 from qualify_api.whatsapp.menus.engine import (
+    CTX_LAST_ADDED,
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
     CTX_PAYMENT,
+    CTX_PAYMENT_HANDOFF,
     PAYMENT_NODE_ID,
     CatalogItem,
     Handoff,
@@ -738,6 +741,111 @@ def test_the_picker_sends_the_same_card_and_pauses_the_automation() -> None:
     assert (payment.status, payment.method_name) == ("awaiting", "Pago móvil")
 
 
+def test_the_picker_moves_a_form_orders_choice_to_awaiting_without_a_zero_total() -> None:
+    """m-25389303: the customer chose a method but no data went out (no price on the
+    order): the person's card prints no «Total: 0» and starts the wait."""
+    pago = _method()
+    picker = Picker([pago])
+    state = picker.chat.repo.states[picker.chat.thread_id]
+    state.context["_order"] = {
+        "items": [{"product_id": "Arepa", "name": "Arepa", "qty": 1, "linked": False}],
+        "total": "0",
+        "source": "flow",
+        "source_message_id": "wamid.order",
+    }
+    state.context[CTX_PAYMENT_RECORD] = {
+        "choice": "method",
+        "name": pago.name,
+        "status": None,
+        "order_message_id": "wamid.order",
+    }
+
+    picker.service.send_payment_method(TENANT, picker.chat.thread_id, USER, pago.id)
+
+    (row,) = picker.chat.outbox.rows.values()
+    assert "Total" not in row.payload["image"]["caption"]
+    record = state.context[CTX_PAYMENT_RECORD]
+    assert (record["status"], record["order_message_id"]) == ("awaiting", "wamid.order")
+
+
+def _picker_total_sent(
+    source: str | None,
+    *,
+    recorded_mismatch: bool = False,
+    price_now: str | None = "9",
+    currency_now: str = "USD",
+    confirmed: bool = False,
+) -> bool:
+    """Whether the card a person sends prints the order's total (USD 9 × 2)."""
+    pago = _method()
+    picker = Picker([pago])
+    product_id = uuid4()
+    if price_now is not None:
+        row = ProductRow(product_id, BRAND, "Arepa", "", Decimal(price_now), currency_now, "", 0)
+        picker.reads.product_rows[product_id] = (TENANT, row)
+    order: dict[str, Any] = {
+        "items": [
+            {
+                "product_id": str(product_id),
+                "name": "Arepa",
+                "qty": 2,
+                "unit_price": "9",
+                "currency": "USD",
+                "price_mismatch": recorded_mismatch,
+            }
+        ],
+        "total": "18",
+        "currency": "USD",
+        "source_message_id": "wamid.order",
+    }
+    if source is not None:  # a menu record has no `source`
+        order["source"] = source
+    if confirmed:
+        order["owner_confirmed"] = {"at": NOW.isoformat()}
+    picker.chat.repo.states[picker.chat.thread_id].context["_order"] = order
+
+    picker.service.send_payment_method(TENANT, picker.chat.thread_id, USER, pago.id)
+
+    (sent,) = picker.chat.outbox.rows.values()
+    return "Total: USD 18" in sent.payload["image"]["caption"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"currency_now": ""},
+        {"recorded_mismatch": True},
+        {"price_now": None},  # removed from Galería
+        {"price_now": "10"},
+    ],
+)
+@pytest.mark.parametrize("source", [None, "cart"])
+def test_the_picker_card_keeps_a_menu_or_cart_orders_total(
+    source: str | None, case: dict[str, Any]
+) -> None:
+    assert _picker_total_sent(source, **case)
+
+
+def test_the_picker_card_keeps_a_confirmed_form_orders_total() -> None:
+    assert _picker_total_sent("flow", price_now="10", recorded_mismatch=True, confirmed=True)
+
+
+@pytest.mark.parametrize(
+    "recorded_mismatch, price_now, total",
+    [
+        (False, "9", True),
+        (True, "9", False),  # flagged when the order was recorded
+        (False, "10", False),  # changed in Galería since
+        (False, None, False),  # deleted from Galería
+    ],
+)
+def test_the_picker_card_omits_a_total_that_no_longer_holds(
+    recorded_mismatch: bool, price_now: str | None, total: bool
+) -> None:
+    sent = _picker_total_sent("flow", recorded_mismatch=recorded_mismatch, price_now=price_now)
+    assert sent is total
+
+
 def test_the_picker_card_without_an_order_has_no_total_and_marks_nothing() -> None:
     efectivo = _method(name="Efectivo", qr_media_key=None, instructions="", pay_on_delivery=True)
     picker = Picker([efectivo])
@@ -1193,3 +1301,122 @@ def test_the_picker_card_of_a_mixed_currency_cart_prints_one_total_per_currency(
     assert "Total: COP 15.000 + USD 9" in caption  # never a sum, never converted
     assert caption.endswith("te confirma cuánto pagar en bolívares.")
     assert "Te confirmamos" not in caption
+
+
+# --- m-25397971: a cart changed after «Confirmar» has to be confirmed again --------------
+
+
+async def _say(h: Handler, *messages: dict[str, Any]) -> None:
+    for message in messages:
+        await h.handle(_event(message))
+
+
+@pytest.mark.parametrize("at_payment", [False, True], ids=["at-address", "at-payment"])
+async def test_a_product_added_after_confirming_needs_a_new_confirmation(
+    at_payment: bool,
+) -> None:
+    h = Handler((PAGO_MOVIL,) if at_payment else ())
+    h.at_address()
+    if at_payment:
+        await _say(h, _text("Calle 5 #12", "wamid.addr"))
+        assert h.repo.get_thread_state(h.thread_id()).node_id == PAYMENT_NODE_ID
+    await _say(h, _text("menú", "wamid.menu"), _reply("prod:p1", "wamid.add"))
+    assert h.context()[CTX_ORDER][0]["qty"] == 3
+    assert CTX_ORDER_CONFIRMED not in h.context() and CTX_PAYMENT_HANDOFF not in h.context()
+
+    await _say(h, _text("persona", "wamid.person"))
+    assert h.repo.get_thread_state(h.thread_id()).paused_at is not None
+    assert "_order" not in h.context() and CTX_PAYMENT_RECORD not in h.context()
+    assert h.context()[CTX_ORDER][0]["qty"] == 3  # the open cart stays for the person
+
+
+async def test_the_changed_cart_is_recorded_once_confirmed_again() -> None:
+    h = Handler(())
+    h.at_address()
+    await _say(
+        h,
+        _text("menú", "wamid.menu"),
+        _reply("prod:p1", "wamid.add"),
+        _reply("ver_pedido", "wamid.see"),
+        _reply("confirm", "wamid.confirm"),
+    )
+    assert "_order" not in h.context()
+    await _say(h, _text("Calle 5 #12", "wamid.addr"))
+    assert h.context()["_order"]["items"][0]["qty"] == 3
+
+
+async def test_an_unchanged_confirmed_order_is_still_recorded_on_asking_for_a_person() -> None:
+    h = Handler(())
+    h.at_address()
+    await _say(h, _text("menú", "wamid.menu"), _text("persona", "wamid.person"))
+    assert h.context()["_order"]["items"][0]["qty"] == 2
+    assert CTX_ORDER not in h.context()
+
+
+@pytest.mark.parametrize(("node", "said"), [("agregado", "3"), ("resumen", "sin cebolla")])
+def test_a_quantity_or_a_note_drops_the_confirmation(node: str, said: str) -> None:
+    state = _at_address()
+    state = dataclasses.replace(
+        state, node_id=node, context={**state.context, CTX_LAST_ADDED: "p1"}
+    )
+    context = step(BIANKI_DEMO_MENU, state, Inbound.text(said)).state.context
+    assert context != state.context and CTX_ORDER_CONFIRMED not in context
+
+
+_TAP = "Cambiaste tu pedido. Para enviarlo, toca «Ver mi pedido» y confírmalo otra vez."
+_AGAIN = "Cambiaste tu pedido. Confírmalo otra vez para enviarlo."
+
+
+def _confirmed_at(node: str) -> ThreadMenuState:
+    state = _at_address()
+    context = {**state.context, CTX_LAST_ADDED: "p1"}
+    return dataclasses.replace(state, node_id=node, context=context)
+
+
+def _said(result) -> str:
+    return "\n".join(getattr(a, "body", "") for a in result.actions)
+
+
+@pytest.mark.parametrize(
+    ("node", "inbound", "notice"),
+    [
+        ("agregado", Inbound.text("3"), _TAP),  # a quantity
+        ("agregado", Inbound.text("sin cebolla"), _TAP),  # a note
+        ("resumen", Inbound.text("sin cebolla"), _AGAIN),
+    ],
+)
+def test_a_changed_confirmed_cart_says_so_once(node: str, inbound: Inbound, notice: str) -> None:
+    first = step(BIANKI_DEMO_MENU, _confirmed_at(node), inbound)
+    assert first.actions[0].body.startswith(f"{notice}\n\n")
+    assert _said(first).count("Cambiaste tu pedido") == 1
+    again = step(BIANKI_DEMO_MENU, first.state, Inbound.text("sin salsa"))
+    assert "Cambiaste tu pedido" not in _said(again)
+
+
+async def test_a_product_added_after_confirming_says_so_once() -> None:
+    h = Handler(())
+    h.at_address()
+    await _say(h, _text("menú", "wamid.menu"), _reply("prod:p1", "wamid.add"))
+    await _say(h, _reply("prod:p1", "wamid.again"))
+    bodies = json.dumps([r["payload"] for r in h.repo.outbox], ensure_ascii=False)
+    assert bodies.count(_TAP) == 1
+
+
+@pytest.mark.parametrize(
+    ("node", "inbound"),
+    [
+        ("resumen", Inbound.button_reply("cancel")),
+        ("agregado", Inbound.text("2")),  # the quantity it already had
+    ],
+)
+def test_no_notice_without_a_changed_cart(node: str, inbound: Inbound) -> None:
+    result = step(BIANKI_DEMO_MENU, _confirmed_at(node), inbound)
+    assert "Cambiaste tu pedido" not in _said(result)
+
+
+def test_no_notice_for_a_cart_never_confirmed() -> None:
+    state = _confirmed_at("agregado")
+    del state.context[CTX_ORDER_CONFIRMED]
+    result = step(BIANKI_DEMO_MENU, state, Inbound.text("3"))
+    assert result.state.context[CTX_ORDER][0]["qty"] == 3
+    assert "Cambiaste tu pedido" not in _said(result)

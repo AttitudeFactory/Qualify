@@ -37,6 +37,7 @@ from typing import Any, Final
 from pydantic import ValidationError
 from qualify_api.catalog.order import category_key, category_label
 from qualify_api.whatsapp.menus.engine import (
+    PAYMENT_PROOF_REASON,
     CatalogItem,
     Handoff,
     Inbound,
@@ -44,6 +45,7 @@ from qualify_api.whatsapp.menus.engine import (
     SendButtons,
     SendFlow,
     SendList,
+    SendPaymentCard,
     SendText,
     ThreadMenuState,
     format_money,
@@ -154,8 +156,9 @@ _DEFAULT_FIELD = "respuesta"
 DEFAULT_FLOW_CTA = "Hacer pedido"
 #: The «Formulario de pedido» step's one line: what happens after it (it has no «Después»).
 FLOW_STEP_ENDS = (
-    "Aquí termina el menú: tu cliente llena el formulario, el pedido te llega al chat y "
-    "una persona sigue la conversación."
+    "Aquí termina el menú: el pedido te llega al chat. Si cargaste Formas de pago en Ajustes "
+    "de chats, le preguntamos a tu cliente cómo quiere pagar y, si el total está confirmado, "
+    "le enviamos los datos. Después sigue una persona."
 )
 
 # What a question stores, in the owner's words (m-24848536: no «Se guarda como» with an
@@ -252,6 +255,7 @@ class NodeForm:
     yes_label: str = ""
     no_label: str = ""
     reason: str = ""
+    offers_payment_data: bool = False  # carried as stored (m-25389784); no control edits it
     errors: dict[str, str] = field(default_factory=dict)
     has_issue: bool = False
     kind_label: str = ""
@@ -376,7 +380,12 @@ def _s(value: str | None) -> str:
 def _node_to_form(node_id: str, node: Any) -> NodeForm:
     base = NodeForm(node_id=node_id, kind=node.kind, title=_s(getattr(node, "title", None)))
     if isinstance(node, TextNode):
-        base = replace(base, body=node.body, next=node.next or NONE_VALUE)
+        base = replace(
+            base,
+            body=node.body,
+            next=node.next or NONE_VALUE,
+            offers_payment_data=node.offers_payment_data,
+        )
     elif isinstance(node, ButtonsNode):
         base = replace(
             base,
@@ -584,6 +593,8 @@ def _node_payload(node: NodeForm) -> tuple[dict[str, Any], dict, dict]:
     interactive = {"body": node.body, "header": _opt(node.header), "footer": _opt(node.footer)}
     if kind == KIND_TEXT:
         payload: dict[str, Any] = {"kind": kind, "body": node.body, "next": _ref(node.next)}
+        if node.offers_payment_data:
+            payload["offers_payment_data"] = True
     elif kind == KIND_BUTTONS:
         payload = {
             "kind": kind,
@@ -2400,6 +2411,8 @@ def _answer_vm(
         text_editable = False
         text = composed[answer.next]  # type: ignore[index]
         does, preview = "Responde con tus formas de pago", excerpt(text)
+        if target is not None and target.offers_payment_data:
+            does = "Tu cliente elige cómo pagar y recibe tus datos y tu QR"
     text_error = ""
     if text_editable and not text.strip():
         text_error = ANSWER_TEXT_MISSING
@@ -2903,6 +2916,7 @@ _HANDOFF_REASONS: dict[str, str] = {
     "order_confirmed": "pedido confirmado",
     "customer_request": "el cliente pidió una persona",
     "unknown_input": "el menú no entendió la respuesta",
+    PAYMENT_PROOF_REASON: "el cliente mandó un comprobante de pago",
 }
 
 
@@ -2988,6 +3002,11 @@ def actions_to_messages(
                     list_label=action.button_label,
                 )
             )
+        elif isinstance(action, SendPaymentCard):
+            photo = f"{QR_PREVIEW_NOTE}\n\n" if action.qr_media_key else ""
+            messages.append(
+                PreviewMessageVM(key=key, direction="out", text=f"{photo}{action.caption}")
+            )
         elif isinstance(action, SendFlow):
             messages.append(
                 PreviewMessageVM(key=key, direction="out", text=f"{action.body}\n\n[{action.cta}]")
@@ -3000,6 +3019,7 @@ def actions_to_messages(
     return messages
 
 
+QR_PREVIEW_NOTE = "[Foto de tu QR]"
 FLOW_PREVIEW_NOTE = (
     "Tu cliente toca el botón y llena el formulario en WhatsApp. El pedido te llega al chat "
     "y una persona lo sigue desde ahí."

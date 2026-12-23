@@ -454,17 +454,24 @@ def production_processor(*, worker_id: str) -> Processor:
     from qualify_api.whatsapp.catalog import (  # noqa: PLC0415
         load_cart_products_for_phone,
         load_catalog_for_phone,
+        load_order_payable,
     )
     from qualify_api.whatsapp.flow_status import (  # noqa: PLC0415
         FLOW_STATUS_HANDLER_KEY,
         production_flow_status_handler,
     )
-    from qualify_api.whatsapp.flows import load_order_flow_for_phone  # noqa: PLC0415
+    from qualify_api.whatsapp.flows import (  # noqa: PLC0415
+        load_flow_spec,
+        load_order_flow_for_phone,
+    )
     from qualify_api.whatsapp.handler import (  # noqa: PLC0415
         WHATSAPP_MESSAGES_HANDLER_KEY,
         whatsapp_messages_handler,
     )
-    from qualify_api.whatsapp.menus import load_published_menu_for_phone  # noqa: PLC0415
+    from qualify_api.whatsapp.menus import (  # noqa: PLC0415
+        load_menu_version,
+        load_published_menu_for_phone,
+    )
     from qualify_api.whatsapp.optins import PostgresOptOutRepository  # noqa: PLC0415
     from qualify_api.whatsapp.payments import load_payment_options_for_phone  # noqa: PLC0415
     from qualify_api.whatsapp.repository import PostgresWhatsAppInboxRepository  # noqa: PLC0415
@@ -502,10 +509,16 @@ def production_processor(*, worker_id: str) -> Processor:
                 resolve=resolve_phone_number,
                 repo=PostgresWhatsAppInboxRepository(),
                 menu_loader=load_published_menu_for_phone,
+                # m-25396782: an open order survives the publish of another version.
+                menu_version_loader=load_menu_version,
                 catalog_loader=load_catalog_for_phone,
                 payment_loader=load_payment_options_for_phone,
+                # m-25389303: a form order's total is shown only if Galería still sells it.
+                order_payable=load_order_payable,
                 # m-25362556: the menu's order form sends the number's published Flow.
                 flow_loader=load_order_flow_for_phone,
+                # m-25379646: a Flow reply is read with the spec of the Flow it answers.
+                flow_spec_loader=load_flow_spec,
                 # m-25018684: a catalog cart's lines link to the brand's Galería products.
                 cart_product_loader=load_cart_products_for_phone,
                 # WA-19: an inbound STOP/BAJA/CANCELAR revokes the sender's opt-in.

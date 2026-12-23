@@ -1,0 +1,25 @@
+[
+  {"id": "dev-panaderia", "split": "dev", "logo_from_profile": true, "business_name": "Panadería El Trigal", "sector": "panadería de barrio", "country": "Colombia", "city": "Pereira", "palette": [], "owner_words": ["Pan suave relleno de queso costeño."],
+   "products": [
+     {"name": "Pan de queso", "description": "Pan suave relleno de queso costeño.", "price": "$ 5.000 COP", "currency": "COP"},
+     {"name": "Torta de zanahoria", "description": "Porción con cubierta de queso crema.", "price": "$ 9.500 COP", "currency": "COP"}]},
+  {"id": "dev-ceramica", "split": "dev", "logo_from_profile": false, "business_name": "Taller Barro Claro", "sector": "cerámica utilitaria", "country": "Uruguay", "city": "Colonia", "palette": ["#7A4B2E", "#F2E6D8"], "owner_words": ["Tazas y platos hechos a mano en nuestro taller."],
+   "products": [
+     {"name": "Taza Laguna", "description": "Taza de 300 ml hecha a mano en nuestro taller.", "price": "$ 890 UYU", "currency": "UYU"}]},
+  {"id": "test-arepas", "split": "test", "logo_from_profile": true, "business_name": "Arepas Tumirí", "sector": "arepera", "country": "Venezuela", "city": "Mérida", "palette": [], "owner_words": ["Arepa rellena de carne mechada y queso amarillo rallado."],
+   "products": [
+     {"name": "Arepa de mechada con queso", "description": "Arepa rellena de carne mechada y queso amarillo rallado.", "price": "4,50 USD", "currency": "USD"},
+     {"name": "Picada con arepitas", "description": "Plato de carnes y embutidos en trozos, con arepitas.", "price": "14,00 USD", "currency": "USD"}]},
+  {"id": "test-ropa", "split": "test", "logo_from_profile": false, "business_name": "Olvanda", "sector": "tienda de ropa", "country": "Colombia", "city": "Montería", "palette": ["#1C1C1C", "#C9A27C"], "owner_words": ["Camisa blanca de botones, con cuello."],
+   "products": [
+     {"name": "Camisa blanca", "description": "Camisa blanca de botones, con cuello.", "price": "$ 89.000 COP", "currency": "COP"},
+     {"name": "Camisas de cuadros", "description": "Camisas de botones en tonos azules.", "price": "", "currency": "COP"},
+     {"name": "Bolso de tela", "description": "", "price": "$ 35.000 COP", "currency": "COP"}]},
+  {"id": "test-mascotas", "split": "test", "logo_from_profile": true, "business_name": "Mascotas Tirulé", "sector": "alimento para mascotas", "country": "Uruguay", "city": "Salto", "palette": [], "owner_words": [],
+   "products": [
+     {"name": "Alimento seco", "description": "", "price": "", "currency": "UYU"}]},
+  {"id": "test-flores", "split": "test", "logo_from_profile": false, "business_name": "Flores Amarúa", "sector": "floristería", "country": "Colombia", "city": "Armenia", "palette": ["#4A1D3A", "#E58FB0", "#F7EFE2"], "owner_words": ["Ramo de rosas rosadas, grandes y pequeñas."],
+   "products": [
+     {"name": "Ramo de rosas rosadas", "description": "Ramo de rosas rosadas, grandes y pequeñas.", "price": "$ 95.000 COP", "currency": "COP"},
+     {"name": "Arreglo de rosas, crisantemos morados y musgo", "description": "Rosas fucsia y crisantemos morados, con florecitas blancas, hojas y ramitas.", "price": "$ 120.000 COP", "currency": "COP"}]}
+]

@@ -62,6 +62,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import reflex as rx
 from pydantic import ValidationError
 from qualify_api.catalog.order import category_key
+from qualify_api.whatsapp.flow_alerts import live_form_notice
 from qualify_api.whatsapp.flows import has_order_flow
 from qualify_api.whatsapp.menus import (
     MenuIsAnswering,
@@ -553,6 +554,9 @@ class WhatsAppMenuState(rx.State):
     publish_confirm_open: bool = False
     flow_ready: bool = False
     advanced_open: bool = False  # «Más opciones (avanzado)»: the full editor
+    # The address the order-form drawer (m-25379649) was opened from, in «Más opciones»:
+    # coming back to it must not take the owner out of the step they opened it from.
+    _form_from: dict[str, Any] = {}
     catalog: list[CatalogRowVM] = []  # the brand's products, for step 3 (names + prices)
     #: m-24955838 — step 3's «N productos sin categoría» (0 = no line).
     group_notice_count: int = 0
@@ -1225,6 +1229,8 @@ class WhatsAppMenuState(rx.State):
             options = await asyncio.to_thread(_payment_options, tenant_id, scope.brand_id)
             form_ready = await asyncio.to_thread(has_order_flow, tenant_id, scope.phone_row_id)
             forms = await asyncio.to_thread(list_order_forms, tenant_id, scope.phone_row_id)
+            # What customers get: the live form's own notice wins over the fixed one's.
+            live_notice = await asyncio.to_thread(live_form_notice, tenant_id, scope.phone_row_id)
         except (SQLAlchemyError, UnknownWhatsAppNumber) as exc:
             logger.error("whatsapp menus load failed: %s", type(exc).__name__)
             async with self:
@@ -1251,7 +1257,9 @@ class WhatsAppMenuState(rx.State):
             self._payment_options = list(options) if options is not None else []
             self.payments_offered = len(options) if options is not None else -1
             self.order_form_ready = form_ready
-            self.order_form_notice = order_form_notice(forms)
+            self.order_form_notice = (
+                order_form_notice(forms) if live_notice is None else live_notice
+            )
             await self._count_uncategorized()
             if self.nodes:  # «Ver menú y pedir» says whether the catalog is empty
                 self._apply(self._form(), edited=False)
@@ -1584,6 +1592,9 @@ class WhatsAppMenuState(rx.State):
         if wanted and wanted != self.menu.menu_id:
             return
         requested = flow_param(params, "menu", GUIDED_STEPS)
+        from_form = dict(params) == dict(self._form_from)
+        if params.get("flujo") != "formulario" and not from_form:
+            self._form_from = {}
         if requested:
             g = self.guided
             self.guided_step = (
@@ -1600,7 +1611,7 @@ class WhatsAppMenuState(rx.State):
                 )
             )
             self.resume_pending = False
-            self.advanced_open = False
+            self.advanced_open = self.advanced_open and from_form
         elif not params.get("flujo"):
             self.guided_step = 1
         self.guided_direction = step_direction(old, self.guided_step, self.guided_direction)

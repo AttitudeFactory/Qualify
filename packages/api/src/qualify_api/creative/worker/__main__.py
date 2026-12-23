@@ -78,11 +78,13 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def production_executors() -> dict[str, JobExecutor]:
-    """Real submit/poll/finish executors for the prepared jobs of each vendor pool."""
+def production_executors(stop: threading.Event | None = None) -> dict[str, JobExecutor]:
+    """Real submit/poll/finish executors for the prepared jobs of each vendor pool. `stop`: the
+    worker's shutdown signal, for the executors that pay more than once in a job."""
     from qualify_creative.adapters.byteplus_ark import SeedanceVideoAdapter
     from qualify_creative.adapters.byteplus_omnihuman import OmniHumanVideoAdapter
 
+    from qualify_api.creative.brand_style_round_ai import production_round_executor
     from qualify_api.creative.business_character_ai import (
         production_business_character_executor,
     )
@@ -96,6 +98,7 @@ def production_executors() -> dict[str, JobExecutor]:
         production_content_service,
     )
     from qualify_api.creative.pipeline import PipelineStore
+    from qualify_api.creative.product_cutout_ai import production_cutout_executor
     from qualify_api.creative.product_sticker_ai import (
         KIND_STICKER_CHARACTER,
         UnknownKindExecutor,
@@ -127,6 +130,10 @@ def production_executors() -> dict[str, JobExecutor]:
                 KIND_STICKER_CHARACTER: production_character_executor,
                 # m-25129385: the business characters' options ride the same pool
                 q.KIND_BUSINESS_CHARACTER: production_business_character_executor,
+                # m-25042551: the cutouts of the product photos
+                q.KIND_PRODUCT_CUTOUT: production_cutout_executor,
+                # m-25042555: the rounds of brand style proposals (Claude, then the render)
+                q.KIND_BRAND_STYLE_ROUND: lambda: production_round_executor(stop),
             },
         ),
         q.OMNIHUMAN_POOL: PipelineExecutor(
@@ -209,7 +216,8 @@ def main(
         from qualify_api.creative.worker.queue_load import production_load_chore  # noqa: PLC0415
 
         publish_load = production_load_chore(pools=pools)
-    chosen = dict(production_executors() if executors is None else executors)
+    stop = threading.Event()
+    chosen = dict(production_executors(stop) if executors is None else executors)
     # Monitor only the production store; injected stores never reach Redis/webhooks.
     from qualify_api.creative.worker.operations import (  # noqa: PLC0415
         production_monitor,
@@ -261,6 +269,7 @@ def main(
         WorkerConfig(pools=pools, tenant_ids=scope_ids),
         downloads=gate,
         on_vendor_busy=vendor_busy,
+        stop=stop,
     )
     if morning is not None:
         mail_runner = BackgroundChore(morning, worker.stop)
@@ -291,7 +300,11 @@ def main(
 
         # VE-10a: a parent's join runs on its own thread, so the loop keeps beating
         prepare_pipeline = PipelinePreparation(
-            production_content_service(), PipelineStore(), scope_ids, background_joins=True
+            production_content_service(),
+            PipelineStore(),
+            scope_ids,
+            background_joins=True,
+            stop=worker.stop,
         )
         preparation = _night_preparation(prepare_pipeline, scope_ids)
         join_grace = JOIN_SHUTDOWN_GRACE_SECONDS

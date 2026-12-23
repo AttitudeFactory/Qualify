@@ -30,6 +30,7 @@ outside this package.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -85,6 +86,10 @@ class ObjectNotFound(Exception):
     the SAME 404 as an unknown or expired token — never a distinguishable 500 or a bare
     `KeyError` leaking past the route.
     """
+
+
+class DestinationConflict(Exception):
+    """`copy_object` found a DIFFERENT object at the destination. Never overwritten."""
 
 
 #: R2 error codes that mean the bucket itself will not let this delete happen: a bucket
@@ -148,6 +153,11 @@ def is_bucket_refusal(exc: BaseException) -> bool:
 _UUID_RE = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _SOURCE_WINDOW_PATH = re.compile(rf"{_UUID_RE}/source-window-{_UUID_RE}-\d+-\d+\.mp4")
 
+#: Below a piece's folder, a file only a copy of an approved Clip writes (m-25389671): a
+#: revision folder renamed by `creative.clip_copy` (`copied-r{n}/`, `copied-part-{id}-r{n}/`,
+#: repeated for a copy of a copy).
+_COPIED_PATH = re.compile(rf"(?:copied(?:-part-{_UUID_RE})?-)+r\d+/.+")
+
 
 #: The only roots under a tenant's prefix `delete_prefix` may empty (m-24828907): the
 #: generator's pieces (`t/{tenant}/generated/{draft_id}/…`). The Brand Kit, the stock
@@ -181,6 +191,30 @@ class GalleryObject:
     media_id: UUID | None
     size: int
     last_modified: datetime | None
+
+
+@dataclass(frozen=True)
+class PieceFolder:
+    """One `t/{tenant}/generated/{uuid}/` folder (`ObjectGate.list_piece_folders`)."""
+
+    draft_id: UUID
+    objects: int
+    bytes: int
+    #: At least one file sits under a `copied-…` revision folder.
+    copied: bool
+    #: The newest file's date; None when any file has none (its age cannot be judged).
+    newest: datetime | None
+
+
+def _piece_folder(draft_id: UUID, root: str, items: list[StoredObject]) -> PieceFolder:
+    dates = [item.last_modified for item in items]
+    return PieceFolder(
+        draft_id=draft_id,
+        objects=len(items),
+        bytes=sum(item.size for item in items),
+        copied=any(_COPIED_PATH.fullmatch(item.key[len(root) :]) for item in items),
+        newest=None if not dates or None in dates else max(d for d in dates if d is not None),
+    )
 
 
 @dataclass(frozen=True)
@@ -383,6 +417,38 @@ class ObjectGate:
                 "multipart is deliberately not implemented"
             )
         self._store.put(key, fileobj, content_type)
+
+    def copy_object(self, tenant_id: UUID, source_key: str, destination_key: str) -> None:
+        """Copy one object of this tenant to a new key under `t/{tenant}/`, inside the
+        store (the bytes and their content type are not re-uploaded). The source passes the
+        read check, the destination the write check, both before the store is touched.
+
+        Repeatable: a destination that already holds an object of the source's SIZE is
+        taken as this copy landed earlier and nothing is written; one of another size raises
+        `DestinationConflict`. Only the size is compared, as `put_once` does, and nothing is
+        downloaded: the caller derives destinations from its attempt and never rewrites a
+        source, so this does not prove the bytes are equal. A copy that fails (another one
+        landed first and the lock refused this one, or the answer was lost) is success when
+        the destination now has that size; otherwise the store's own error goes up. A
+        missing source raises `ObjectNotFound`. No size ceiling is checked: nothing over
+        `MAX_MEDIA_BYTES` can have entered the bucket through this gate.
+        """
+        source = require_tenant_object(tenant_id, source_key)
+        destination = require_tenant_prefix(tenant_id, destination_key)
+        size = self._store.size(source)  # type: ignore[attr-defined]
+        try:
+            held = self._store.size(destination)  # type: ignore[attr-defined]
+        except ObjectNotFound:
+            try:
+                self._store.copy(source, destination)  # type: ignore[attr-defined]
+            except Exception:
+                with contextlib.suppress(Exception):
+                    if self._store.size(destination) == size:  # type: ignore[attr-defined]
+                        return
+                raise
+            return
+        if held != size:
+            raise DestinationConflict("the destination already holds a different object")
 
     def open_object(self, tenant_id: UUID, object_key: str) -> IO[bytes]:
         """Open a stored object for streaming — the publisher's source for the resumable
@@ -616,6 +682,59 @@ class ObjectGate:
                 self._store.delete_keys(keys[start : start + DELETE_BATCH])  # type: ignore[attr-defined]
         return PrefixDeletion(objects=len(due), bytes=sum(item.size for item in due))
 
+    # Copies that never became a piece (m-25389671): «Editar» an approved Clip copies the
+    # files to `t/{tenant}/generated/{new id}/` BEFORE the transaction that creates the
+    # rows, so a refused one leaves folders no row points at. The gate lists a tenant's
+    # piece folders and deletes one only if it is a copy's and old enough; whether it has
+    # a row is the caller's to know. `PURGEABLE_ROOTS` does not change.
+
+    def list_piece_folders(self, tenant_id: UUID) -> list[PieceFolder]:
+        """Every folder `t/{tenant}/generated/{uuid}/` of this tenant, summed. Read-only;
+        a folder not named by a canonical UUID is not reported. One listing of the whole
+        root (a request per 1,000 files)."""
+        root = f"{tenant_prefix(_tenant_uuid(tenant_id))}generated/"
+        folders: dict[str, list[StoredObject]] = {}
+        for item in self._store.list_prefix(root):  # type: ignore[attr-defined]
+            if not item.key.startswith(root):
+                continue  # a store must never answer outside the prefix
+            folder, sep, rest = item.key[len(root) :].partition("/")
+            if sep and rest and re.fullmatch(_UUID_RE, folder):
+                folders.setdefault(folder, []).append(item)
+        return [
+            _piece_folder(UUID(folder), f"{root}{folder}/", items)
+            for folder, items in folders.items()
+        ]
+
+    def delete_copy_folder(
+        self, tenant_id: UUID, draft_id: UUID, *, written_before: datetime
+    ) -> PrefixDeletion | None:
+        """Delete one copy's folder, listed again here: None (nothing deleted) unless it
+        holds a `copied-…` file and EVERY file has a date at or before `written_before`.
+        Raises `DeleteRefused` when the store refuses, or keeps what it accepted."""
+        if not isinstance(draft_id, UUID):
+            raise TenantPrefixViolation("a piece folder is addressed by its UUID")
+        prefix = f"{tenant_prefix(_tenant_uuid(tenant_id))}generated/{draft_id}/"
+
+        def under() -> list[StoredObject]:
+            listed = self._store.list_prefix(prefix)  # type: ignore[attr-defined]
+            return [item for item in listed if item.key.startswith(prefix)]
+
+        items = under()
+        folder = _piece_folder(draft_id, prefix, items)
+        if not folder.copied or folder.newest is None or folder.newest > written_before:
+            return None
+        # the `copied-…` files last: a delete cut halfway leaves the folder recognisable
+        keys = sorted(
+            (item.key for item in items),
+            key=lambda k: _COPIED_PATH.fullmatch(k[len(prefix) :]) is not None,
+        )
+        for start in range(0, len(keys), DELETE_BATCH):
+            self._store.delete_keys(keys[start : start + DELETE_BATCH])  # type: ignore[attr-defined]
+        kept = under()
+        if kept:  # R2's answer to its own lock rule was never measured
+            raise DeleteRefused(len(kept), ("ObjectLocked",))
+        return PrefixDeletion(objects=folder.objects, bytes=folder.bytes)
+
     # Galería (ADR 39 amendment 2026-11-05, ADR 47, m-24955918; root moved out of `t/` on
     # 2026-11-06, m-24971181): one folder per business medium,
     # `gallery/{tenant}/{media_id}/`. The gate builds the prefix itself from UUIDs — a
@@ -659,6 +778,13 @@ class ObjectGate:
                 )
             )
         return found
+
+
+def _tenant_uuid(tenant_id: UUID) -> UUID:
+    try:
+        return UUID(str(tenant_id))
+    except ValueError as exc:
+        raise TenantPrefixViolation("a tenant is named by its UUID") from exc
 
 
 def _purgeable_prefix(tenant_id: UUID, prefix: str) -> str:

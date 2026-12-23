@@ -1,0 +1,403 @@
+{
+ "biblioteca": {
+  "id": "muestra-taller",
+  "name": "Muestra taller",
+  "style_family": "retro cálido",
+  "rationale": "Estilo ficticio de la evaluación, con recetas de la biblioteca v1.",
+  "colors": {
+   "background": "#0b2a4a",
+   "background_alt": "#123a63",
+   "surface": "#ffffff",
+   "on_surface": "#0b2a4a",
+   "ink": "#ffffff",
+   "accent": "#ffd200",
+   "on_accent": "#1a1a1a",
+   "shadow": "#000000",
+   "pop": "#2b5c99"
+  },
+  "typography": {
+   "display": {
+    "family": "Poppins",
+    "weight": 800
+   },
+   "body": {
+    "family": "Archivo",
+    "weight": 600
+   },
+   "label": {
+    "family": "Archivo",
+    "weight": 800,
+    "uppercase": true
+   }
+  },
+  "background": {
+   "variant": "rays"
+  },
+  "components": {
+   "tag": {
+    "variant": "tilted_block"
+   },
+   "headline": {
+    "variant": "two_tone_stacked"
+   },
+   "price": {
+    "variant": "flag"
+   },
+   "stamp": {
+    "variant": "circle_ring",
+    "ink": "on_surface"
+   },
+   "ticker": {
+    "ink": "on_accent"
+   },
+   "product_frame": {
+    "variant": "disc"
+   }
+  },
+  "tone": {
+   "voice": "Cercano y sencillo, como en el mostrador.",
+   "tags": {
+    "product_hero": "Para ti",
+    "story": "Ven a vernos"
+   },
+   "ticker": [
+    "Pasa a saludar"
+   ]
+  },
+  "recipes": {
+   "product_hero": "product_hero.side",
+   "product_alt": "product_hero.center",
+   "hours": "hours.icon_corner",
+   "story": "story.full_photo"
+  }
+ },
+ "portado": {
+  "product_hero": {
+   "format": "9:16",
+   "blocks": [
+    {
+     "type": "logo",
+     "box": [
+      0.06,
+      0.04,
+      0.2,
+      0.1
+     ],
+     "slot": "brand.logo"
+    },
+    {
+     "type": "product",
+     "box": [
+      0.1,
+      0.45,
+      0.8,
+      0.4
+     ]
+    },
+    {
+     "type": "stamp",
+     "box": [
+      0.68,
+      0.4,
+      0.24,
+      0.14
+     ],
+     "slot": "product.stamp"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.08,
+      0.15,
+      0.84,
+      0.28
+     ],
+     "items": [
+      {
+       "type": "headline",
+       "slot": "product.title",
+       "size": 120
+      },
+      {
+       "type": "body",
+       "slot": "product.description",
+       "size": 40
+      }
+     ]
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.08,
+      0.86,
+      0.84,
+      0.1
+     ],
+     "items": [
+      {
+       "type": "price",
+       "slot": "product.price",
+       "size": 110
+      }
+     ]
+    }
+   ]
+  },
+  "combo": {
+   "format": "9:16",
+   "blocks": [
+    {
+     "type": "logo",
+     "box": [
+      0.06,
+      0.04,
+      0.2,
+      0.1
+     ],
+     "slot": "brand.logo"
+    },
+    {
+     "type": "product",
+     "box": [
+      0.05,
+      0.45,
+      0.5,
+      0.3
+     ],
+     "slot": "combo.main"
+    },
+    {
+     "type": "product",
+     "box": [
+      0.5,
+      0.5,
+      0.45,
+      0.3
+     ],
+     "slot": "combo.side"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.08,
+      0.15,
+      0.84,
+      0.28
+     ],
+     "items": [
+      {
+       "type": "tag",
+       "slot": "combo.kicker",
+       "size": 34
+      },
+      {
+       "type": "headline",
+       "slot": "combo.title",
+       "size": 110
+      },
+      {
+       "type": "body",
+       "slot": "combo.description",
+       "size": 40
+      }
+     ]
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.08,
+      0.84,
+      0.84,
+      0.1
+     ],
+     "items": [
+      {
+       "type": "price",
+       "slot": "combo.price",
+       "size": 110
+      }
+     ]
+    }
+   ]
+  },
+  "payments": {
+   "format": "9:16",
+   "blocks": [
+    {
+     "type": "logo",
+     "box": [
+      0.06,
+      0.04,
+      0.2,
+      0.1
+     ],
+     "slot": "brand.logo"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.08,
+      0.16,
+      0.84,
+      0.2
+     ],
+     "items": [
+      {
+       "type": "headline",
+       "slot": "payments_title",
+       "size": 110
+      }
+     ]
+    },
+    {
+     "type": "info_list",
+     "box": [
+      0.08,
+      0.4,
+      0.84,
+      0.45
+     ],
+     "slot": "payments"
+    }
+   ]
+  },
+  "contact": {
+   "format": "9:16",
+   "blocks": [
+    {
+     "type": "logo",
+     "box": [
+      0.06,
+      0.04,
+      0.2,
+      0.1
+     ],
+     "slot": "brand.logo"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.08,
+      0.2,
+      0.84,
+      0.5
+     ],
+     "items": [
+      {
+       "type": "headline",
+       "slot": "contact.title",
+       "size": 110
+      },
+      {
+       "type": "body",
+       "slot": "contact.text",
+       "size": 42
+      },
+      {
+       "type": "flag",
+       "slot": "contact.phone",
+       "size": 80
+      },
+      {
+       "type": "note",
+       "slot": "contact.address",
+       "size": 32
+      }
+     ]
+    }
+   ]
+  },
+  "hours": {
+   "format": "9:16",
+   "blocks": [
+    {
+     "type": "logo",
+     "box": [
+      0.06,
+      0.04,
+      0.2,
+      0.1
+     ],
+     "slot": "brand.logo"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.08,
+      0.2,
+      0.84,
+      0.5
+     ],
+     "items": [
+      {
+       "type": "headline",
+       "slot": "hours.title",
+       "size": 110
+      },
+      {
+       "type": "flag",
+       "slot": "hours.range",
+       "size": 80
+      },
+      {
+       "type": "note",
+       "slot": "hours.address",
+       "size": 32
+      }
+     ]
+    }
+   ]
+  },
+  "story": {
+   "format": "9:16",
+   "blocks": [
+    {
+     "type": "photo",
+     "box": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "slot": "story.photo"
+    },
+    {
+     "type": "logo",
+     "box": [
+      0.06,
+      0.04,
+      0.2,
+      0.1
+     ],
+     "slot": "brand.logo"
+    },
+    {
+     "type": "text_stack",
+     "box": [
+      0.08,
+      0.6,
+      0.84,
+      0.3
+     ],
+     "items": [
+      {
+       "type": "tag",
+       "slot": "story.kicker",
+       "size": 34
+      },
+      {
+       "type": "headline",
+       "slot": "story.title",
+       "size": 110
+      },
+      {
+       "type": "body",
+       "slot": "story.description",
+       "size": 40
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -14,6 +14,18 @@ export const mediaUrls = (...nodes: unknown[]): string[] => {
   return [...out].sort();
 };
 
+/** A text, or every text of some data, whose lines never begin with « · »: the space before the dot
+ * does not break, so it stays with what it parts from the next thing. */
+export const withKeptDots = <T>(data: T): T => {
+  if (typeof data === 'string') return data.replace(/ (?=·(?:[ |]|$))/g, '\u00a0') as T;
+  if (Array.isArray(data)) return data.map(withKeptDots) as T;
+  if (data && typeof data === 'object') return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, withKeptDots(v)])) as T;
+  return data;
+};
+
+/** What a text may be cut between: a space that does not break is inside its word. */
+export const wordsOf = (text: string): string[] => text.trim().split(/[^\S\u00a0]+/);
+
 /** A CSS family name per brand font file: a stable hash of the URL, so two files never collide. */
 export const brandFamily = (family: string, url: string): string => {
   let h = 0x811c9dc5;
@@ -28,3 +40,25 @@ export const brandFamily = (family: string, url: string): string => {
  */
 export const neededScale = (available: number, measured: number): number =>
   measured <= 0 ? 1 : Math.max(0.001, Math.min(1, available / measured));
+
+/** The first family of a CSS list, without quotes: the browser gives a computed one back unquoted. */
+export const firstFamily = (css: string): string => (css.split(',')[0] ?? css).trim().replace(/^["']|["']$/g, '');
+
+/** The report's warning for a character the chosen face does not have. */
+export const missingGlyph = (char: string, family: string): string =>
+  `character '${char}' (${[...char].map((c) => `U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`).join(' ')}) is not in ${family}: drawn with a font of the render image`;
+
+/** Every text on the page with the font and the case it is drawn in. */
+type DrawnText = {text: string; family: string; weight: string; node: Node; parent: Element};
+export const drawnText = (root: Element): DrawnText[] => {
+  const out: DrawnText[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    const text = node.textContent ?? '';
+    if (!parent || text.trim() === '') continue;
+    const css = getComputedStyle(parent);
+    out.push({text: css.textTransform === 'uppercase' ? text.toLocaleUpperCase('es') : text, family: css.fontFamily, weight: css.fontWeight, node, parent});
+  }
+  return out;
+};

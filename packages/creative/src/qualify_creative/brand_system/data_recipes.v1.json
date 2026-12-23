@@ -1,0 +1,953 @@
+{
+ "version": 1,
+ "recipes": {
+  "location": {
+   "4:5": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.38,
+       0.06,
+       0.24,
+       0.095
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.22,
+       0.88,
+       0.165
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "location.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.407,
+       0.4,
+       0.186,
+       0.12
+      ],
+      "z": 4,
+      "icon": "pin"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.545,
+       0.84,
+       0.045
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "location.place",
+        "size": 38
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.6,
+       0.84,
+       0.28
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "location.address",
+        "size": 54,
+        "grow_to": 100,
+        "line_height": 1.2
+       }
+      ]
+     }
+    ]
+   },
+   "9:16": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.36,
+       0.15,
+       0.28,
+       0.085
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.28,
+       0.88,
+       0.12
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "location.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.38,
+       0.415,
+       0.24,
+       0.115
+      ],
+      "z": 4,
+      "icon": "pin"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.545,
+       0.84,
+       0.035
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "location.place",
+        "size": 40
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.59,
+       0.84,
+       0.2
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "location.address",
+        "size": 58,
+        "grow_to": 100,
+        "line_height": 1.2
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "hours": {
+   "4:5": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.38,
+       0.06,
+       0.24,
+       0.095
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.22,
+       0.88,
+       0.165
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.4,
+       0.84,
+       0.045
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "hours.place",
+        "size": 38
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.04,
+       0.47,
+       0.92,
+       0.46
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 40,
+        "grow_to": 64,
+        "line_height": 1.15,
+        "space_before": 22
+       },
+       {
+        "type": "body",
+        "size": 48,
+        "grow_to": 120,
+        "line_height": 1.15,
+        "space_before": 2
+       }
+      ]
+     }
+    ]
+   },
+   "9:16": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.36,
+       0.15,
+       0.28,
+       0.085
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.28,
+       0.88,
+       0.12
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.415,
+       0.84,
+       0.035
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "hours.place",
+        "size": 40
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.04,
+       0.47,
+       0.92,
+       0.325
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 40,
+        "grow_to": 64,
+        "line_height": 1.15,
+        "space_before": 22
+       },
+       {
+        "type": "body",
+        "size": 48,
+        "grow_to": 120,
+        "line_height": 1.15,
+        "space_before": 2
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "hours_columns": {
+   "4:5": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.38,
+       0.06,
+       0.24,
+       0.095
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.22,
+       0.88,
+       0.165
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.395,
+       0.84,
+       0.045
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "hours.place",
+        "size": 38
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.04,
+       0.47,
+       0.45,
+       0.46
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 36,
+        "grow_to": 48,
+        "line_height": 1.15,
+        "space_before": 22
+       },
+       {
+        "type": "body",
+        "size": 36,
+        "grow_to": 60,
+        "line_height": 1.15,
+        "space_before": 2
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.51,
+       0.47,
+       0.45,
+       0.46
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 36,
+        "grow_to": 48,
+        "line_height": 1.15,
+        "space_before": 22
+       },
+       {
+        "type": "body",
+        "size": 36,
+        "grow_to": 60,
+        "line_height": 1.15,
+        "space_before": 2
+       }
+      ]
+     }
+    ]
+   },
+   "9:16": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.36,
+       0.15,
+       0.28,
+       0.085
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.28,
+       0.88,
+       0.12
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.403,
+       0.84,
+       0.033
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "hours.place",
+        "size": 40
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.04,
+       0.458,
+       0.45,
+       0.34
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 36,
+        "grow_to": 48,
+        "line_height": 1.15,
+        "space_before": 22
+       },
+       {
+        "type": "body",
+        "size": 36,
+        "grow_to": 60,
+        "line_height": 1.15,
+        "space_before": 2
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.51,
+       0.458,
+       0.45,
+       0.34
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 36,
+        "grow_to": 48,
+        "line_height": 1.15,
+        "space_before": 22
+       },
+       {
+        "type": "body",
+        "size": 36,
+        "grow_to": 60,
+        "line_height": 1.15,
+        "space_before": 2
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "hours_dense": {
+   "4:5": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.39,
+       0.035,
+       0.22,
+       0.075
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.151,
+       0.88,
+       0.125
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.285,
+       0.84,
+       0.042
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "hours.place",
+        "size": 36
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.015,
+       0.357,
+       0.475,
+       0.61
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 36,
+        "line_height": 1.1,
+        "space_before": 10,
+        "grow_to": 40
+       },
+       {
+        "type": "body",
+        "size": 36,
+        "line_height": 1.1,
+        "space_before": 0,
+        "grow_to": 40
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.51,
+       0.357,
+       0.475,
+       0.61
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 36,
+        "line_height": 1.1,
+        "space_before": 10,
+        "grow_to": 40
+       },
+       {
+        "type": "body",
+        "size": 36,
+        "line_height": 1.1,
+        "space_before": 0,
+        "grow_to": 40
+       }
+      ]
+     }
+    ]
+   },
+   "9:16": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.38,
+       0.142,
+       0.24,
+       0.062
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.233,
+       0.88,
+       0.1
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.338,
+       0.84,
+       0.03
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "hours.place",
+        "size": 38
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.015,
+       0.389,
+       0.475,
+       0.41
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 36,
+        "line_height": 1.1,
+        "space_before": 10,
+        "grow_to": 40
+       },
+       {
+        "type": "body",
+        "size": 36,
+        "line_height": 1.1,
+        "space_before": 0,
+        "grow_to": 40
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.51,
+       0.389,
+       0.475,
+       0.41
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 36,
+        "line_height": 1.1,
+        "space_before": 10,
+        "grow_to": 40
+       },
+       {
+        "type": "body",
+        "size": 36,
+        "line_height": 1.1,
+        "space_before": 0,
+        "grow_to": 40
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "hours_clock": {
+   "4:5": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.38,
+       0.06,
+       0.24,
+       0.095
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.22,
+       0.88,
+       0.165
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.43,
+       0.395,
+       0.14,
+       0.095
+      ],
+      "z": 4,
+      "icon": "clock"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.505,
+       0.84,
+       0.045
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "hours.place",
+        "size": 38
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.04,
+       0.565,
+       0.92,
+       0.355
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 40,
+        "grow_to": 64,
+        "line_height": 1.15,
+        "space_before": 22
+       },
+       {
+        "type": "body",
+        "size": 48,
+        "grow_to": 120,
+        "line_height": 1.15,
+        "space_before": 2
+       }
+      ]
+     }
+    ]
+   },
+   "9:16": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.36,
+       0.15,
+       0.28,
+       0.085
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.28,
+       0.88,
+       0.12
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "hours.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.41,
+       0.41,
+       0.18,
+       0.09
+      ],
+      "z": 4,
+      "icon": "clock"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.515,
+       0.84,
+       0.035
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "note",
+        "slot": "hours.place",
+        "size": 40
+       }
+      ]
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.04,
+       0.56,
+       0.92,
+       0.235
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "size": 40,
+        "grow_to": 64,
+        "line_height": 1.15,
+        "space_before": 22
+       },
+       {
+        "type": "body",
+        "size": 48,
+        "grow_to": 120,
+        "line_height": 1.15,
+        "space_before": 2
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

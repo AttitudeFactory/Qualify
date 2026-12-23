@@ -25,6 +25,7 @@ Pins:
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -32,6 +33,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import pytest
 from qualify_api.catalog.service import CatalogError
 
 from . import catalog_state as catalog_state_module
@@ -385,6 +387,7 @@ async def test_saving_a_product_sends_the_price_the_editor_shows(monkeypatch) ->
             "category": "shawarmas",
             "price_amount": Decimal("12.50"),
             "price_currency": "USD",
+            "stock_change": None,
         }
     ]
     assert state.edit_saving is False and state.edit_error == ""
@@ -1276,6 +1279,88 @@ def test_the_panel_is_wired_and_the_work_no_longer_draws_the_notice() -> None:
     assert "CatalogState.missing_filter_on," in work  # only the way back stays in the work
     for words in ("Fotos que faltan", "Tu galería está al día"):
         assert words in panel
+
+
+@pytest.mark.parametrize(("typed", "saved"), [("7", 7), ("0", 0), ("", None)])
+async def test_saving_sends_the_stock_only_when_the_owner_changed_it(
+    monkeypatch, typed: str, saved: int | None
+) -> None:
+    updated: list[dict[str, Any]] = []
+    state = _editor(monkeypatch, updated, _product(stock_qty="3"))
+    assert state.edit_stock == "3"
+    state.set_edit_stock(typed)
+
+    await _drain(CatalogState.save_product.fn(state))
+
+    assert updated[0]["stock_change"] == (3, saved)
+
+
+@pytest.mark.parametrize(
+    ("now", "said", "shown"),
+    [(7, "ahora son 7", "7"), (1, "ahora es 1", "1"), (None, "ahora no llevas la cuenta", "")],
+)
+async def test_a_stock_that_moved_while_editing_keeps_what_was_typed_and_says_the_new_one(
+    monkeypatch, now: int | None, said: str, shown: str
+) -> None:
+    from qualify_api.catalog.service import StockChanged
+
+    updated: list[dict[str, Any]] = []
+    state = _editor(monkeypatch, updated, _product(stock_qty="9"))
+    saves = catalog_state_module.update_product
+
+    def moved(*_: Any, **__: Any) -> None:
+        raise StockChanged("Arepa", now)
+
+    monkeypatch.setattr(catalog_state_module, "update_product", moved)
+    state.set_edit_stock("20")
+    await _drain(CatalogState.save_product.fn(state))
+
+    assert state.edit_stock_error == (
+        f"Tus disponibles de Arepa cambiaron mientras editabas: {said}. "
+        "Revisa el número y guarda otra vez."
+    )
+    assert state.edit_stock == "20" and state.edit_error == "" and not state.edit_saving
+    assert state.selected_id == str(_PRODUCT_ID) and state.products[0].stock_qty == shown
+
+    monkeypatch.setattr(catalog_state_module, "update_product", saves)
+    await _drain(CatalogState.save_product.fn(state))
+    assert updated[0]["stock_change"] == (now, 20)
+
+
+async def test_a_refused_stock_leaves_the_editor_of_another_product_alone(monkeypatch) -> None:
+    from qualify_api.catalog.service import StockChanged
+
+    first = _product(stock_qty="9")
+    state = _editor(monkeypatch, [], first)
+    second = dataclasses.replace(first, product_id=str(UUID(int=2)), name="Jugo", stock_qty="4")
+    state.products = [first, second]
+
+    def moved(*_: Any, **__: Any) -> None:
+        state.select_product(second.product_id)  # opened while the save runs,
+        state.discard_and_leave()  # by «Salir sin guardar»
+        state.set_edit_stock("5")
+        raise StockChanged("Arepa", 7)
+
+    monkeypatch.setattr(catalog_state_module, "update_product", moved)
+    state.set_edit_stock("20")
+    events = await _drain(CatalogState.save_product.fn(state))
+
+    assert state.selected_id == second.product_id
+    assert (state.edit_stock, state._stock_shown, state.edit_stock_error) == ("5", "4", "")
+    assert [p.stock_qty for p in state.products] == ["7", "4"]
+    assert "Tus disponibles de Arepa cambiaron" in str(events)
+
+
+async def test_a_stock_that_is_not_a_whole_number_is_refused(monkeypatch) -> None:
+    updated: list[dict[str, Any]] = []
+    state = _editor(monkeypatch, updated, _product())
+    state.set_edit_stock("-2")
+
+    await _drain(CatalogState.save_product.fn(state))
+
+    assert updated == [] and state.selected_id == str(_PRODUCT_ID)
+    assert state.edit_stock_error == "Escribe un número igual o mayor que cero."
+    assert state.edit_error == ""
 
 
 # ---------------------------------------------------------------------------

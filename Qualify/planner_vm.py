@@ -232,13 +232,21 @@ _MISSING_POST = ("Publicación no disponible", "No disponible", "error")
 # derived from what already exists (`EventStatus`, `rules.is_expired_scheduled`, the
 # POST's approval); nothing new is persisted. Two persisted statuses have no word of
 # their own on purpose: `publishing` is a transient of seconds and reads «Programado»
-# while the attempt runs; `cancelled` never reaches a screen — «Cancelar publicación»
-# removes the event from the calendar (`PlannerService.cancel_and_delete`).
+# while the attempt runs. `cancelled` is not one of the five: «Cancelar publicación»
+# removes the event from the calendar (`PlannerService.cancel_and_delete`), but changing
+# the words on an image cancels the date and keeps it (`text_edit`), so it needs a word.
+CANCELLED_LABEL = ("Fecha cancelada", "neutral")
+#: m-25384385: «Aprobar» refused and the panel read again has no «Aprobar», for that reason
+DATE_CANCELLED_BY_TEXT_EDIT = (
+    "Cambiaste los textos y esta fecha se canceló. "
+    "Abre la publicación y apruébala: si la hora no pasó, la fecha vuelve."
+)
 _STATUS_LABEL: dict[str, tuple[str, str]] = {
     "scheduled": ("Programado", "info"),
     "publishing": ("Programado", "info"),
     "published": ("Publicado", "ok"),
     "failed": ("Fallido", "error"),
+    "cancelled": CANCELLED_LABEL,
 }
 # A scheduled event whose POST is no longer approved (edited after approval — the only
 # way there since D1): it must go through review again before the worker will take it.
@@ -380,10 +388,22 @@ def category_label(category: str | None, item_count: int = 0) -> str:
     return _CATEGORY_LABEL.get(category, category.replace("_", " ").capitalize())
 
 
+#: m-25042561: a publication drawn from saved data is named by its template.
+DATA_TEMPLATE_LABELS: dict[str, str] = {
+    "data_template.location": "Ubicación",
+    "data_template.hours": "Horarios",
+    "data_template.payments": "Formas de pago",
+    "data_template.contact": "Contacto",
+    "data_template.menu": "Menú",
+    "data_template.products": "Productos",
+}
+
+
 def content_type_label(content_type: str | None) -> str:
     """The content type in the owner's words (`creative_vm.CONTENT_TYPE_LABELS`); "" for
     none or one without a Spanish word — never the raw value («product»)."""
-    return CONTENT_TYPE_LABELS.get(content_type or "", "")
+    value = content_type or ""
+    return CONTENT_TYPE_LABELS.get(value) or DATA_TEMPLATE_LABELS.get(value, "")
 
 
 def week_label(monday: date) -> str:
@@ -567,10 +587,12 @@ def zone_countries() -> dict[str, str]:
 
 #: m-24842984: the first sentence of a publication in review, always true on its own.
 REVIEW_NOTHING_WITHOUT_YOU = "Nada sale sin tu aprobación."
+#: the panel's «Aprobar» failure callout, brought into sight (m-25384385)
+REVIEW_ERROR_ID = "q-planner-review-error"
 #: m-24842984: left on the panel when «Aprobar» finds no version that passes the brand
 #: rules (or a price the catalog does not have) — where to fix it, with a link there.
-REVIEW_EDIT_NOTE = "Ninguna versión cumple las reglas de tu marca. Edítala en Por aprobar."
-REVIEW_EDIT_LINK = "Ir a Por aprobar ›"
+REVIEW_EDIT_NOTE = "Ninguna versión cumple las reglas de tu marca. Ábrela y edítala."
+REVIEW_EDIT_LINK = "Ver publicación ›"
 
 # What the Planificador tells the operator about automatic publication (QUA-111).
 AUTO_PUBLISH_ACTIVE = "active"  # the worker runs for this tenant and it has an account
@@ -1231,6 +1253,8 @@ class PostOptionVM:
     # review that lacks something else still belongs to «Por aprobar»).
     approved_at: str = ""
     is_approved: bool = False
+    #: what the card's picture was painted from; «Aprobar» carries it (m-25384385)
+    images_seen: str = ""
     #: m-25019220: a view-only own upload (`creative_vm.is_view_only_upload`) — no «Por
     #: probar», a plain line saying why (`history_help`), never scheduled again.
     view_only: bool = False
@@ -1347,6 +1371,10 @@ class EventDetailVM:
     # m-24842984: what a publication in review says above «Aprobar» / «No la quiero» —
     # «Nada sale sin tu aprobación. Si la apruebas, sale el lunes 28 … a las 3:00 p. m.»
     review_line: str = field(init=False, default=REVIEW_NOTHING_WITHOUT_YOU)
+    #: what the panel's picture was painted from; «Aprobar» carries it (m-25384385)
+    images_seen: str = ""
+    #: the image was made without the brand's style, or its new version failed (m-25192166)
+    style_notes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         title, hint = event_panel_texts(went_out=self.went_out, has_link=self.permalink != "")
@@ -1834,6 +1862,7 @@ def build_post_option(
     approved_at: str = "",
     reuse_type: str | None = None,
     occasion_label: str = "",
+    images_seen: str = "",
 ) -> PostOptionVM:
     ready = readiness(approval, is_publishable=is_publishable, reason=unpublishable_reason)
     r_label, r_tone = retention_badge(retention_state, purge_days_left)
@@ -1907,6 +1936,7 @@ def build_post_option(
             VIEW_ONLY_NOTE if view_only else history_help(times_published) if shows_history else ""
         ),
         approved_at=approved_at or "",
+        images_seen=images_seen,
         is_approved=approval == "approved",
         view_only=view_only,
         is_story=(story := is_story_post(category or "", [chip.port for chip in chips])),

@@ -36,6 +36,7 @@ from qualify_api.whatsapp.menus import (
     MenuVersionNotFound,
     MenuVersionRecord,
     PostgresMenuRepository,
+    load_menu_version,
     load_published_menu_for_phone,
 )
 from qualify_api.whatsapp.menus.engine import ENGINE_VERSION
@@ -403,6 +404,9 @@ def test_repository_round_trip_publish_and_worker_loader(seeded) -> None:
     loaded = load_published_menu_for_phone(seeded["phone"])
     assert loaded == (BIANKI_DEMO_MENU, v2.id)
     assert repo.load_published_menu_for_phone(seeded["phone"]) == loaded
+    # m-25396782: any version by id, published or not (the one a customer was answering).
+    assert load_menu_version(v1.id) == v1.definition
+    assert load_menu_version(uuid4()) is None
 
     repo.set_paused(tenant_id=TENANT, menu_id=menu.id, paused=True)
     assert load_published_menu_for_phone(seeded["phone"]) is None

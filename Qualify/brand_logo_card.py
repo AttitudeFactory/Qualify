@@ -21,6 +21,7 @@ from . import brand_proposal_vm as proposal_vm
 from .auth_state import AuthState, brand_tenant_id
 from .brand_finish import save_brand_kit
 from .brand_minimal_vm import NETWORK_LABELS
+from .brand_style_choice_state import StyleChoiceState
 from .creative_state import CreativeState
 from .creative_wizard_pages import (
     LOGO_SOURCE_PROFILE,
@@ -146,7 +147,7 @@ class LogoCardState(rx.State):
             self.problem, self.offered = problem, True
 
     @rx.event(background=True)
-    async def confirm(self, in_editor: bool) -> None:
+    async def confirm(self, in_editor: bool) -> rx.event.EventSpec | None:
         """«Sí, es mi logo»: the picture becomes the logo; its colours are only shown."""
         async with self:
             if self.busy or not await _ready(self):
@@ -166,8 +167,8 @@ class LogoCardState(rx.State):
                     return
                 (await self.get_state(BrandConnectState)).logo_from_profile = True
                 self.problem, self.colours = "", colours
-            if in_editor:
-                await save_brand_kit(self)
+            if in_editor and await save_brand_kit(self):
+                return StyleChoiceState.load_card  # m-25042552: its card
         finally:
             async with self:
                 self.busy = False

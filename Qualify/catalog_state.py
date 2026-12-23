@@ -19,6 +19,7 @@ Custody rules inherited from `creative_state.py`:
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -28,11 +29,12 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 import reflex as rx
-from qualify_api.catalog.service import MAX_PHOTO_BYTES, MAX_VIDEO_BYTES
+from qualify_api.catalog.service import MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, StockChanged
 from qualify_api.creative import media_refs
 from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
+from .catalog_cutout_vm import cutout_href
 from .catalog_group_vm import is_uncategorized, notice_count, notice_text
 from .catalog_provider import (
     CatalogError,
@@ -66,6 +68,7 @@ from .catalog_vm import (
     missing_photo_suggestion_text,
     opens_new_product_form,
     parse_price_input,
+    parse_stock_input,
     product_count_label,
     products_to_show,
     rejection_message,
@@ -90,7 +93,7 @@ from .media_in_use import (
     in_use_rows,
     shown_rows,
 )
-from .nav_url import close_flow_script, flow_param
+from .nav_url import close_flow_script, close_flow_then_go_script, flow_param
 from .tenant import tenant_uuid
 from .ui.route_history import history_ack_value, route_history_ready
 
@@ -111,6 +114,9 @@ _DELETED = "Producto eliminado."
 _TOAST_MS = 4000
 #: The list's own address: where closing an editor opened from a link goes (N5).
 _CATALOG_PATH = "/catalog"
+#: `_leave_target` values that lead to a photo's cutout instead of a product.
+_CUTOUT_OPEN = "recorte:"
+_CUTOUT_REQUEST = "recortar:"
 #: Closing an editor the owner opened from the list steps back in the browser's history
 #: instead of adding a new entry: the list comes back where it was (React Router's
 #: scroll restoration answers a «back», never a fresh visit) and «atrás» stays honest.
@@ -184,6 +190,11 @@ class CatalogState(rx.State):
     edit_category: str = ""
     edit_price: str = ""
     edit_currency: str = ""
+    edit_stock: str = ""
+    #: What «Disponibles» showed when the editor was filled: untouched, it is not saved.
+    _stock_shown: str = ""
+    #: Shown under «Disponibles» itself, not in the editor's general notice.
+    edit_stock_error: str = ""
     edit_error: str = ""
     edit_saving: bool = False
     #: «Eliminar producto» (request 2026-10-22): the dialog is open while this names it.
@@ -251,6 +262,10 @@ class CatalogState(rx.State):
     wa_hides_photo_filter: bool = False
     #: «Guardar y subir a WhatsApp»: the product to send once `save_product` lands.
     _wa_after_save: str = ""
+    #: m-25042551: photos whose cutout waits for the owner (`CatalogCutoutState` writes it).
+    cutout_review_count: int = 0
+    #: Something of the cutouts is on screen, to take down if the switch goes off.
+    cutouts_on: bool = False
 
     # -- derived ------------------------------------------------------------------------
 
@@ -272,6 +287,7 @@ class CatalogState(rx.State):
             category=self.edit_category,
             price=self.edit_price,
             currency=self.edit_currency,
+            stock=self.edit_stock,
         )
 
     @rx.var
@@ -368,7 +384,11 @@ class CatalogState(rx.State):
     def assist_count(self) -> str:
         """Cards in the panel: the missing photos (even when the filter is not offered) and
         the grouping notice ("" when none, so no badge shows)."""
-        count = int(self.missing_photo_count > 0) + int(self.group_notice_count > 0)
+        count = (
+            int(self.cutout_review_count > 0)
+            + int(self.missing_photo_count > 0)
+            + int(self.group_notice_count > 0)
+        )
         return str(count) if count else ""
 
     @rx.var
@@ -543,6 +563,10 @@ class CatalogState(rx.State):
         for event in follow:
             yield event
         await self._sync_whatsapp(tenant_id, brand_id)
+        if await self._sync_cutouts(tenant_id, brand_id):
+            from .catalog_cutout_state import CatalogCutoutState  # noqa: PLC0415 — cycle
+
+            yield CatalogCutoutState.watch
         async with self:
             if flow_param(self.router.url.query_parameters, "producto", 3):
                 self.restore_flow()
@@ -573,16 +597,17 @@ class CatalogState(rx.State):
         query = urlencode({RETURN_PARAM: back, "flujo": "producto", "paso": str(self.new_step + 1)})
         return [rx.redirect(f"{_CATALOG_PATH}?{query}", replace=True)]
 
-    async def _refresh(self, tenant_id: UUID, brand_id: UUID) -> None:
+    async def _refresh(self, tenant_id: UUID, brand_id: UUID) -> bool:
         """Re-read the list after a write (the service is the source of truth for
-        slugs, positions and the primary photo — never patched client-side)."""
+        slugs, positions and the primary photo — never patched client-side). True while
+        some photo's cutout is being made."""
         try:
             products = await asyncio.to_thread(list_products, tenant_id, brand_id)
         except SQLAlchemyError as exc:
             logger.error("catalog refresh failed: %s", type(exc).__name__)
             async with self:
                 self.error = _DB_ERROR
-            return
+            return False
         async with self:
             # A photo change refreshes the list too: never overwrite a name or price the
             # owner is still correcting (m-24842976 UX review).
@@ -591,6 +616,14 @@ class CatalogState(rx.State):
             if self.selected_id and self.selected is not None and not keep:
                 self._fill_editor(self.selected)
         await self._sync_whatsapp(tenant_id, brand_id)
+        return await self._sync_cutouts(tenant_id, brand_id)
+
+    async def _sync_cutouts(self, tenant_id: UUID, brand_id: UUID) -> bool:
+        """The cutout badges follow a re-read of the list (m-25042551): nothing with the
+        switch off. True while some photo is being cut."""
+        from .catalog_cutout_state import sync_after_catalog_change  # noqa: PLC0415 — cycle
+
+        return await sync_after_catalog_change(self, tenant_id, brand_id)
 
     async def _sync_whatsapp(self, tenant_id: UUID, brand_id: UUID) -> None:
         """The WhatsApp badges follow a re-read of the list (m-25017357) — once that
@@ -612,11 +645,13 @@ class CatalogState(rx.State):
         # the cutter's `?cortar=` follows «atrás» / «adelante» too (CM-4 follow-up, N5)
         from .catalog_choose_state import CatalogChooseState  # noqa: PLC0415
         from .catalog_cut_state import CatalogCutState  # noqa: PLC0415 — page-level cycle
+        from .catalog_cutout_state import CatalogCutoutState  # noqa: PLC0415 — cycle
 
         return [
             CatalogState.load_catalog,
             CatalogCutState.sync_url,
             CatalogChooseState.sync_url,
+            CatalogCutoutState.sync_url,
             route_history_ready("/catalog", lease),
         ]
 
@@ -993,6 +1028,8 @@ class CatalogState(rx.State):
         self.edit_category = product.category
         self.edit_price = product.price_amount
         self.edit_currency = product.price_currency
+        self.edit_stock = self._stock_shown = product.stock_qty
+        self.edit_stock_error = ""
 
     def _find(self, product_id: str) -> ProductVM | None:
         return next((p for p in self.products if p.product_id == product_id), None)
@@ -1047,6 +1084,8 @@ class CatalogState(rx.State):
         """Close the editor (target "") or move to another product's, changes dropped."""
         self.leave_open = False
         self._leave_target = ""
+        if target.startswith((_CUTOUT_OPEN, _CUTOUT_REQUEST)):
+            return self._to_cutout(target)
         product = self._find(target) if target else None
         if product is not None:
             return self._go_to(product)
@@ -1055,6 +1094,55 @@ class CatalogState(rx.State):
         self.upload_error = ""
         self._forget_in_use()
         return self._close_nav()
+
+    def reopen_editor(self, product_id: str) -> None:
+        """The editor that closed for a cutout nobody could ask for (the day's cap)."""
+        product = self._find(product_id)
+        if product is not None and not self.selected_id:
+            self._open(product)
+
+    def _to_cutout(self, target: str) -> list[rx.event.EventSpec]:
+        """Close the editor and open the cutout drawer (never nested): its address goes
+        on top of the product's, so finishing comes back here."""
+        from .catalog_cutout_state import CatalogCutoutState  # noqa: PLC0415 — cycle
+
+        origin, self.selected_id = self.selected_id, ""
+        self.edit_error = ""
+        self.upload_error = ""
+        self._forget_in_use()
+        kind, media_id = target.split(":", 1)
+        handler = (
+            CatalogCutoutState.request_one
+            if f"{kind}:" == _CUTOUT_REQUEST
+            else CatalogCutoutState.open_one
+        )
+        return [handler(media_id, origin)]
+
+    @rx.event
+    def open_cutout(self, media_id: str, request: bool) -> list[rx.event.EventSpec] | None:
+        """A photo tile's «Revisar recorte» / «Quitar el fondo» (m-25042551): with
+        unsaved changes, «¿Salir sin guardar?» comes first."""
+        if _media_in(self.selected, str(media_id)) is None:
+            return None
+        target = f"{_CUTOUT_REQUEST if request else _CUTOUT_OPEN}{media_id}"
+        if self.edit_dirty:
+            self._ask_leave(target)
+            return None
+        return self._to_cutout(target)
+
+    @rx.event
+    async def review_created_cutout(self) -> rx.event.EventSpec | None:
+        """«Revisar recorte» on «Listo»: the form closes first, then the drawer opens (the
+        history is stepped back before the new address, `close_flow_then_go_script`)."""
+        from .catalog_cutout_state import CatalogCutoutState  # noqa: PLC0415 — cycle
+
+        cutouts = await self.get_state(CatalogCutoutState)
+        media_id = cutouts.first_to_review(self.created_product_id)
+        if not media_id:
+            return None
+        self.close_form()
+        href = cutout_href(self.router.url.query_parameters, media_id=media_id)
+        return rx.call_script(close_flow_then_go_script("producto", href))
 
     def _ask_leave(self, target: str) -> None:
         self._leave_target = target
@@ -1222,6 +1310,11 @@ class CatalogState(rx.State):
     def set_edit_currency(self, value: str) -> None:
         self.edit_currency = currency_from_choice(value)
 
+    @rx.event
+    def set_edit_stock(self, value: str) -> None:
+        self.edit_stock = value
+        self.edit_stock_error = ""
+
     @rx.event(background=True)
     async def save_product(self) -> AsyncIterator[rx.event.EventSpec]:
         stay: list[rx.event.EventSpec] | None = None
@@ -1229,6 +1322,7 @@ class CatalogState(rx.State):
             if self.edit_saving or not self.selected_id:
                 return
             price = None
+            self.edit_error = ""
             if not self.edit_name.strip():
                 self.edit_error = _NAME_REQUIRED
                 stay = self._stay_after_refusal()
@@ -1238,12 +1332,21 @@ class CatalogState(rx.State):
                 except ValueError as exc:
                     self.edit_error = str(exc)
                     stay = self._stay_after_refusal()
+                try:
+                    stock = parse_stock_input(self.edit_stock)
+                    self.edit_stock_error = ""
+                except ValueError as exc:
+                    self.edit_stock_error = str(exc)
+                    stay = stay if stay is not None else self._stay_after_refusal()
             if stay is None:
                 self.edit_saving = True
                 self.edit_error = ""
                 product_id = UUID(self.selected_id)
                 form = (self.edit_name, self.edit_description, self.edit_category)
                 currency = self.edit_currency
+                # untouched «Disponibles» is not written back over a newer count
+                changed = self.edit_stock.strip() != self._stock_shown
+                stock_change = (parse_stock_input(self._stock_shown), stock) if changed else None
         if stay is not None:
             for event in stay:
                 yield event
@@ -1267,8 +1370,28 @@ class CatalogState(rx.State):
                     category=category,
                     price_amount=price,
                     price_currency=currency,
+                    stock_change=stock_change,
                 )
             )
+        except StockChanged as exc:
+            now = "" if exc.stock is None else str(exc.stock)
+            async with self:
+                self.edit_saving = False
+                self.products = [
+                    dataclasses.replace(p, stock_qty=now) if p.product_id == str(product_id) else p
+                    for p in self.products
+                ]
+                if self.selected_id == str(product_id):
+                    self.edit_stock_error = str(exc)
+                    # what they typed stays; the next save is compared with the count of now
+                    self._stock_shown = now
+                    stay = self._stay_after_refusal()
+                else:  # another product is open now: only say it
+                    self._wa_after_save = ""
+                    stay = [rx.toast.error(str(exc), duration=_TOAST_MS)]
+            for event in stay:
+                yield event
+            return
         except CatalogError as exc:
             async with self:
                 self.edit_saving = False
@@ -1318,7 +1441,8 @@ class CatalogState(rx.State):
         out of view, so it is said as a toast too."""
         self._leave_target = ""
         self._wa_after_save = ""
-        return [*self._restore_url(), rx.toast.error(self.edit_error, duration=_TOAST_MS)]
+        reason = self.edit_error or self.edit_stock_error
+        return [*self._restore_url(), rx.toast.error(reason, duration=_TOAST_MS)]
 
     # -- media --------------------------------------------------------------------------
 
@@ -1434,13 +1558,17 @@ class CatalogState(rx.State):
             async with self:
                 self.upload_done += 1
             yield
-        await self._refresh(tenant_id, brand_id)
+        cutting = await self._refresh(tenant_id, brand_id)
         async with self:
             self.uploading = False
             self.upload_current = ""
             self.upload_done = 0
             self.upload_total = 0
             self.upload_error = " · ".join(filter(None, [self.upload_error, *failures]))
+        if cutting:
+            from .catalog_cutout_state import CatalogCutoutState  # noqa: PLC0415 — cycle
+
+            yield CatalogCutoutState.watch
 
     # -- the order of the media: the first photo is the primary (request 2026-10-22) ----
 

@@ -296,16 +296,19 @@ DEFAULT_SEEDANCE_RESOLUTION = "720p"
 RENDER_URL_ENV = "QUALIFY_RENDER_URL"
 DEFAULT_RENDER_URL = "http://localhost:3200"
 
-#: v4 (2026-10-13) adds claude-opus-5-5 — the copy model since that day — and
+#: v4 (2026-10-13) adds claude-opus-5-5 — the copy model from that day to 2026-12-21 — and
 #: claude-opus-4-8, a server-side fallback target, to everything v3 had (v3 added the
 #: BytePlus ModelArk rates). v5 (2026-10-16) adds OmniHuman and Seed Speech — the talking
 #: presenter after HeyGen. v6 (2026-10-23) is the m-24849234 eval's table (Seedream 5.0
 #: pro/flash), which production skips. v7 (2026-10-23) is v6 plus Seedance 2.5's «with
 #: video input» rates (6.40/M at 480p/720p, 7.00/M at 1080p), measured on live drafts
 #: with a reference video. v8 keeps those rates and enables size-tiered Seedream Pro
-#: quotes in the production paths; Pro is the default when the override is blank.
-#: A published version is never edited.
-PRICING_VERSION = "v8"
+#: quotes in the production paths; Pro is the default when the override is blank. v9 and
+#: v10 add the sticker character and the US$0 local video, v11 the product cutout, v12
+#: the cap of a brand style round, and v13 (2026-12-22) the rows of claude-opus-5-6 (the
+#: copy model since 2026-12-21) and claude-sonnet-5-6, keeping every earlier price. A
+#: published version is never edited.
+PRICING_VERSION = "v13"
 
 #: Where uploads and generated media live — the app's upload directory, the same one
 #: Reflex serves (`rx.get_upload_dir()`, overridable with `REFLEX_UPLOADED_FILES_DIR`).

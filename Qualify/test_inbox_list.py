@@ -166,6 +166,13 @@ def test_a_whatsapp_outbound_media_preview() -> None:
     [
         ({"payment_status": "review"}, PAYMENT_REVIEW_PILL, "warn"),
         ({"payment_status": "awaiting"}, "Esperando el pago", "neutral"),
+        # m-25389784: a receipt with no order, while it waits for a person.
+        ({"payment_proof": True}, "Mandó un comprobante", "warn"),
+        ({"payment_proof": True, "payment_status": "review"}, PAYMENT_REVIEW_PILL, "warn"),
+        ({"payment_proof": True, "awaiting_reply": False}, "", "neutral"),
+        ({"payment_proof": True, "status": "closed"}, "", "neutral"),
+        # m-25389303: a method with no status (data still to send) adds no list pill.
+        ({"payment_status": None}, "", "neutral"),
         (
             {"window_closes_at": NOW + timedelta(minutes=30)},
             "Quedan 30 min para responder",

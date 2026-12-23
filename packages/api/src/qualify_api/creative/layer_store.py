@@ -5,22 +5,32 @@ generation writes, and the one writer of every derived layer (`append_layer`).
 
 Everything goes through `tenant_session`. Like the base photos, writing a generation's
 layers never costs the owner their paid piece: it runs in a SAVEPOINT and a refusal is
-logged, the piece is committed without its layer.
+logged, the piece is committed without its layer. **A piece drawn with the brand's style is the
+exception** (m-25192166, ADR 52 §2.7): without its layer nobody would know which style to draw
+it with again, so the refusal is raised and nothing of the piece is committed.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import exists, insert, select
+from sqlalchemy import exists, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
 from qualify_api.creative import models as orm
+from qualify_api.creative.brand_style import _reference_assets
+from qualify_api.creative.brand_style_models import BrandStyleVersion
+from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
+from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE
+from qualify_api.creative.data_templates import phone_number
+from qualify_api.creative.image_pipeline.compose_run import STYLE_COMPOSE_PIPELINE
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_PIPELINE_VERSION,
     BusinessFacts,
@@ -36,20 +46,23 @@ OWNER_PHOTO = "owner_photo"
 
 #: catalog §1.5: payment methods shown, at most, and how they are joined.
 _PAYMENT_MAX = 4
-_PRODUCTS_MAX = 3
 
 
 class LayerWriteRefused(ValueError):
-    """A derived layer that breaks a rule the schema cannot state (ADR 49 §2.1)."""
+    """A layer that breaks a rule the schema cannot state (ADR 49 §2.1, ADR 52 §2.7)."""
 
 
 # -- what the layer stage reads -----------------------------------------------------------
 
 
 def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
-    """The business's saved data an info block may show. Today: the address and the
-    number of its connected WhatsApp line and its active payment methods; opening hours are
-    not stored yet (m-25017300), so an `hours` block is never offered."""
+    """The business's saved data an info block may show: the brand's address (else the one of
+    its connected WhatsApp line), its opening hours on the country's clock (m-25017300), the
+    line's number, its active payment methods and the brand's website. The address reference is
+    never read here: it does not go on an image."""
+    from qualify_api.business_info import PostgresBusinessInfoRepository  # noqa: PLC0415
+    from qualify_api.business_info.hours import piece_hours_text  # noqa: PLC0415
+    from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
     from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber  # noqa: PLC0415
 
     with tenant_session(tenant_id) as session:
@@ -65,20 +78,128 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
             .order_by(BrandPaymentMethod.position)
             .limit(_PAYMENT_MAX)
         ).all()
+    info = PostgresBusinessInfoRepository().get(tenant_id=tenant_id, brand_id=brand_id)
+    locale = read_business_locale(tenant_id) if info.shifts else None
+    number_address = getattr(line, "location_address", None) if line is not None else None
     return BusinessFacts(
-        location=getattr(line, "location_address", None) if line is not None else None,
+        location=info.address or number_address,
+        hours=piece_hours_text(
+            info.shifts, twenty_four_hour=locale is not None and locale.country == "UY"
+        ),
         contact=getattr(line, "display_phone_number", None) if line is not None else None,
         payment=" · ".join(m for m in methods if m) or None,
+        website=info.website or None,
     )
+
+
+@dataclass(frozen=True)
+class PublicContacts:
+    """The ways a customer can be shown to reach the business today, as saved, each with the
+    id the owner chooses it by. Candidates only: nothing is printed for being here."""
+
+    phones: tuple[tuple[str, str], ...] = ()  # (WhatsApp number row, number)
+    accounts: tuple[tuple[str, str], ...] = ()  # (Instagram connection, user)
+
+
+def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
+    """The brand's connected WhatsApp numbers and Instagram users (m-25042561)."""
+    from qualify_api.connections.models import SocialConnection  # noqa: PLC0415
+    from qualify_api.whatsapp.models import WhatsAppPhoneNumber  # noqa: PLC0415
+
+    connected = (
+        SocialConnection.status.in_(("active", "degraded")),
+        SocialConnection.purge_started_at.is_(None),
+    )
+    with tenant_session(tenant_id) as session:
+        lines = session.execute(
+            select(
+                WhatsAppPhoneNumber.id,
+                WhatsAppPhoneNumber.display_phone_number,
+                WhatsAppPhoneNumber.phone_number_id,
+            )
+            .join(SocialConnection, SocialConnection.id == WhatsAppPhoneNumber.connection_id)
+            .where(WhatsAppPhoneNumber.brand_id == brand_id, *connected)
+            .order_by(WhatsAppPhoneNumber.created_at)
+        ).all()
+        accounts = session.execute(
+            select(SocialConnection.id, SocialConnection.external_username)
+            .where(
+                SocialConnection.brand_id == brand_id,
+                SocialConnection.platform == "instagram",
+                SocialConnection.external_username.is_not(None),
+                *connected,
+            )
+            .order_by(SocialConnection.connected_at)
+        ).all()
+    numbers = (
+        (str(row.id), phone_number(row.display_phone_number, row.phone_number_id)) for row in lines
+    )
+    users = ((str(row.id), row.external_username.strip().lstrip("@")) for row in accounts)
+    return PublicContacts(
+        phones=tuple((key, number) for key, number in numbers if number),
+        accounts=tuple((key, user) for key, user in users if user),
+    )
+
+
+def load_menu(
+    tenant_id: UUID, brand_id: UUID
+) -> list[tuple[str, str, Decimal | None, str, str, bool]]:
+    """Every product the brand offers today, in the catalog's order: (id, name, price,
+    currency, section, has a description). Inactive and sold-out ones are not offered
+    (m-25042561)."""
+    from qualify_api.catalog.models import BrandProduct, BrandProductCategory  # noqa: PLC0415
+    from qualify_api.catalog.order import (  # noqa: PLC0415
+        canonical_labels,
+        category_key,
+        category_label,
+        order_catalog,
+    )
+
+    with tenant_session(tenant_id) as session:
+        rows = session.execute(
+            select(
+                BrandProduct.id,
+                BrandProduct.name,
+                BrandProduct.price_amount,
+                BrandProduct.price_currency,
+                BrandProduct.category,
+                BrandProduct.position,
+                BrandProduct.description,
+            ).where(
+                BrandProduct.brand_id == brand_id,
+                BrandProduct.is_active.is_(True),
+                or_(BrandProduct.stock_qty.is_(None), BrandProduct.stock_qty > 0),
+            )
+        ).all()
+        order = session.scalars(
+            select(BrandProductCategory.name_key)
+            .where(BrandProductCategory.brand_id == brand_id)
+            .order_by(BrandProductCategory.position)
+        ).all()
+    ordered = order_catalog(rows, order)
+    labels = canonical_labels(ordered)
+    return [
+        (
+            str(row.id),
+            row.name.strip(),
+            row.price_amount,
+            (row.price_currency or "").strip().upper(),
+            category_label(labels[category_key(row.category)]),
+            bool((row.description or "").strip()),
+        )
+        for row in ordered
+    ]
 
 
 def load_catalog_products(
     tenant_id: UUID, brand_id: UUID, product_ref: str | None
 ) -> tuple[CatalogProduct, ...]:
-    """The catalog products the brief names (`catalog.read._match`), each with whether
-    its price prints whole (`price_label`, the price guard's rule: whole or not at all)."""
+    """The catalog products the brief names (`catalog.read._match`), all of them, each with whether
+    its price prints whole (`price_label`, the price guard's rule: whole or not at all). Which one
+    the piece is about is `layer_run.resolve_piece_price`'s to say."""
     from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
     from qualify_api.catalog.read import _match, price_label  # noqa: PLC0415
+    from qualify_api.creative.image_pipeline.layer_run import SavedProduct  # noqa: PLC0415
 
     if not product_ref or not product_ref.strip():
         return ()
@@ -92,13 +213,14 @@ def load_catalog_products(
         )
         matches = _match(rows, product_ref.strip())
         return tuple(
-            CatalogProduct(
+            SavedProduct(
                 product_id=p.id,
                 name=p.name,
                 has_price=bool(label := price_label(p.price_amount, p.price_currency or "")),
                 price_text=label,
+                currency=p.price_currency or "",
             )
-            for p in matches[:_PRODUCTS_MAX]
+            for p in matches
         )
 
 
@@ -176,10 +298,43 @@ def _root_rows(
             "model_id": item.layer.model_id,
             "prompt_version": item.layer.prompt_version,
             "pipeline_version": LAYER_PIPELINE_VERSION,
+            "style_version_id": item.layer.style_version_id,
+            "recipe_variant_id": item.layer.recipe_variant_id,
+            "recipe_library_version": item.layer.recipe_library_version,
+            "cutout_id": item.layer.cutout_id,
         }
         for item in media
         if item.layer is not None
     ]
+
+
+def _styled(item: MediaWrite) -> bool:
+    """Drawn with the brand's style, by what the file or its layer says."""
+    return item.params.get("composer") == STYLE_COMPOSE_PIPELINE or (
+        item.layer is not None and item.layer.style_version_id is not None
+    )
+
+
+def _require_style(session: Session, *, brand_id: UUID, item: MediaWrite) -> None:
+    """The file and its layer agree on the style, the library is the version's own, and every
+    photo the version draws is still there (`StyleAssetGone`): from here the piece holds them."""
+    layer = item.layer
+    if (
+        layer is None
+        or layer.style_version_id is None
+        or item.params.get("composer") != STYLE_COMPOSE_PIPELINE
+    ):
+        raise LayerWriteRefused(f"slide {item.position} is drawn with a style it does not name")
+    version = session.scalar(
+        select(BrandStyleVersion).where(
+            BrandStyleVersion.id == layer.style_version_id, BrandStyleVersion.brand_id == brand_id
+        )
+    )
+    if version is None:
+        raise LayerWriteRefused(f"slide {item.position} pins a style that is not the brand's")
+    if version.library_version != layer.recipe_library_version:
+        raise LayerWriteRefused(f"slide {item.position} pins another recipe library")
+    _reference_assets(session, version)
 
 
 def record_layers(
@@ -193,13 +348,18 @@ def record_layers(
 ) -> int:
     """The ROOT layer of each file that carries one, at its version and position, its base
     the `piece_base_photos` row of the same position — or the owner's photo it was composed
-    over (`MediaWrite.base_media_ref`, «Usar mi foto»). Never raises: a refusal rolls back
-    its savepoint only, and the piece is committed without its layers."""
-    if not any(item.layer is not None for item in media):
+    over (`MediaWrite.base_media_ref`, «Usar mi foto»). For a piece drawn with `layer_still`
+    it never raises: a refusal rolls back its savepoint only, and the piece is committed
+    without its layers. For one drawn with the brand's style (any of its files) every refusal
+    is raised, so the caller's transaction commits no piece without its style."""
+    styled = [item for item in media if _styled(item)]
+    if not styled and not any(item.layer is not None for item in media):
         return 0
     session.flush()  # unrelated pending writes fail as themselves, outside the savepoint
     try:
         with session.begin_nested():
+            for item in styled:
+                _require_style(session, brand_id=brand_id, item=item)
             rows = _root_rows(
                 session,
                 tenant_id=tenant_id,
@@ -212,8 +372,57 @@ def record_layers(
                 session.execute(insert(orm.PieceLayer), rows)
             return len(rows)
     except Exception as exc:  # noqa: BLE001 - a layer never fails the paid piece
+        if styled:
+            raise
         logger.warning("layers of draft %s not written: %s", draft_id, exc)
         return 0
+
+
+# -- a data template's layer ----------------------------------------------------------------
+
+
+def add_template_layer(
+    session: Session,
+    *,
+    tenant_id: UUID,
+    brand_id: UUID,
+    draft_id: UUID,
+    version_id: UUID,
+    position: int,
+    layer: LayerWrite,
+) -> None:
+    """The ROOT layer of a data template piece (m-25042561): no model, no prompt, no base
+    photo. One drawn with the brand's style holds that version's photos, like any other; it
+    raises rather than leave a piece without its layer."""
+    if layer.style_version_id is not None:
+        version = session.scalar(
+            select(BrandStyleVersion).where(
+                BrandStyleVersion.id == layer.style_version_id,
+                BrandStyleVersion.brand_id == brand_id,
+            )
+        )
+        if version is None:
+            raise LayerWriteRefused("the template pins a style that is not the brand's")
+        _reference_assets(session, version)
+    session.add(
+        orm.PieceLayer(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            draft_id=draft_id,
+            version_id=version_id,
+            position=position,
+            layout_id=layer.layout_id,
+            layout_version=layer.layout_version,
+            spec=layer.spec,
+            spec_sha256=layer.spec_sha256,
+            source=TEMPLATE_SOURCE,
+            pipeline_version=TEMPLATE_PIPELINE_VERSION,
+            style_version_id=layer.style_version_id,
+            recipe_variant_id=layer.recipe_variant_id,
+            recipe_library_version=layer.recipe_library_version,
+        )
+    )
+    session.flush()
 
 
 # -- every derived layer ------------------------------------------------------------------
@@ -246,8 +455,10 @@ def append_layer(
     """A derived layer (an owner's edit, the visual check's correction, «Deshacer»): a
     child of `parent` in the SAME version and position (ADR 49 §2.3). Refused unless the
     parent is the current leaf of its version and position — the rules the schema cannot
-    state (`LayerWriteRefused`). The approval and the schedule are the caller's to void in
-    the same transaction (m-25017288). `layer_id`: the row's id when the caller composed
+    state (`LayerWriteRefused`). The style version, its library and the cutout stay the
+    leaf's (ADR 52 §2.7): a layer written for other ones is refused, and only the recipe may
+    change. The approval and the schedule are the caller's to void in the same transaction
+    (m-25017288). `layer_id`: the row's id when the caller composed
     the still under it before writing the row (`text_edit`)."""
     if source not in (MODEL_SOURCE, OWNER_EDIT):
         raise LayerWriteRefused(f"a derived layer comes from the model or the owner, not {source}")
@@ -256,6 +467,12 @@ def append_layer(
         raise LayerWriteRefused("a new layer derives from the current leaf of its slide only")
     if layer.spec.get("layout_id") != layer.layout_id:
         raise LayerWriteRefused("the layer's layout_id and its spec disagree")
+    if (layer.style_version_id, layer.recipe_library_version, layer.cutout_id) != (
+        leaf.style_version_id,
+        leaf.recipe_library_version,
+        leaf.cutout_id,
+    ):
+        raise LayerWriteRefused("a derived layer keeps the style, library and cutout of its slide")
     # built from the row just read and checked, never from the caller's object
     row = orm.PieceLayer(
         **({"id": layer_id} if layer_id is not None else {}),
@@ -270,6 +487,10 @@ def append_layer(
         spec_sha256=layer.spec_sha256,
         base_asset_id=leaf.base_asset_id,
         base_media_ref=leaf.base_media_ref,
+        style_version_id=leaf.style_version_id,
+        recipe_variant_id=layer.recipe_variant_id,
+        recipe_library_version=leaf.recipe_library_version,
+        cutout_id=leaf.cutout_id,
         source=source,
         parent_layer_id=leaf.id,
         created_by=created_by,

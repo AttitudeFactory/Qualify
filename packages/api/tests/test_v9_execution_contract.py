@@ -176,6 +176,7 @@ def test_new_creation_and_regeneration_callers_stamp_before_charge_and_share_quo
         brand_id=brief.brand_id,
         revision=1,
         status=GENERATED,
+        pipeline_version="creative-v2-brand9",  # what a new piece stores
         parent_draft_id=None,
         try_key=None,
     )

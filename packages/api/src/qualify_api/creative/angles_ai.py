@@ -13,7 +13,7 @@ exception — saying whether trying again later may work.
 The catalog's price goes into the prompt as DATA to keep exact — and whatever the model
 answers, the pieces print the catalog's label, never the model's (see `angle_brief`).
 
-Model: Claude Sonnet 5 at medium effort — judgement enough to tell ten scenarios apart,
+Model: Claude Sonnet 5.6 at medium effort — judgement enough to tell ten scenarios apart,
 cents per set; the copy of each piece is written later by the copy adapter as usual.
 """
 
@@ -54,7 +54,7 @@ from ..claude_tools import (
 
 logger = logging.getLogger(__name__)
 
-ANGLES_MODEL = "claude-sonnet-5"
+ANGLES_MODEL = "claude-sonnet-5-6"
 ANGLES_EFFORT = "medium"
 #: Ten structured angles are a few hundred tokens each; generous so thinking fits too.
 MAX_TOKENS = 6000

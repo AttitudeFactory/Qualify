@@ -14,17 +14,19 @@ Only tags a catalog tool actually returned can be chosen: whatever the model wri
 tag it was never shown is dropped here. The catalog side of the tools (what a search
 returns, which tags are filtered out) is the caller's `CatalogSearch`.
 
-API facts pinned from the `claude-api` skill (2026-09), not from memory:
+API facts pinned from the `claude-api` skill (2026-09) and the Sonnet 5.6 and Haiku 5.5
+migration guides (read 2026-12-21), not from memory:
 
-- Model ids are the bare aliases (`claude-haiku-4-5`, `claude-sonnet-5`).
-- Tools are `strict: true` (arguments guaranteed to match the schema). Forced
-  `tool_choice` is used only where the model runs without thinking (Haiku); a thinking
-  model gets `auto` plus the loop's own check that the final tool was called.
+- Model ids are the bare aliases (`claude-haiku-5-5`, `claude-sonnet-5-6`).
+- Tools are `strict: true` (arguments checked against the schema). A forced `tool_choice`
+  is used only by a config without effort; a config with one — both defaults here — gets
+  `auto` plus the run's own check that the final tool was called.
 - The whole `response.content` (thinking blocks included) is appended back on every
   turn of the loop; every `tool_use` gets its `tool_result` in ONE user message.
-- `effort` lives in `output_config` and is rejected by Haiku 4.5; Sonnet 5 runs adaptive
-  thinking when `thinking` is omitted. No sampling parameters are sent.
-- A refusal is an HTTP 200 with `stop_reason == "refusal"`: checked before `content`.
+- `effort` lives in `output_config`; Sonnet 5.6 always thinks and rejects a forced tool
+  call. No sampling parameters are sent.
+- A refusal is an HTTP 200 with `stop_reason == "refusal"`, a schema failure one with
+  `"schema_enforcement_failed"`: both checked before `content`.
 - The client is always built with an explicit `api_key` (`QUALIFY_ANTHROPIC_API_KEY`).
 """
 
@@ -58,13 +60,18 @@ from .repository import fold, normalize_tag
 
 __all__ = ["API_KEY_ENV", "PRICES", "MissingAPIKey", "api_key_from_env"]
 
-#: Defaults chosen by `packages/api/evals/hashtag_ai` (Haiku 4.5 vs Sonnet 5) — see that
-#: directory's README for the numbers behind each one. Classifying a tag is easy and
-#: bulk: Haiku matches Sonnet at a fraction of the cost. Choosing tags for a brand is the
-#: judgement the feature exists for, and Haiku fell into the very trap it must avoid
+#: Defaults chosen by `packages/api/evals/hashtag_ai` comparing Haiku 4.5 vs Sonnet 5 —
+#: see that directory's README for the numbers behind each one. Classifying a tag is easy
+#: and bulk: Haiku matched Sonnet at a fraction of the cost. Choosing tags for a brand is
+#: the judgement the feature exists for, and Haiku fell into the very trap it must avoid
 #: (`#comidacallejera` for a smash-burger restaurant) where Sonnet did not.
-CLASSIFY_MODEL = "claude-haiku-4-5"
-SELECT_MODEL = "claude-sonnet-5"
+#: The models are now Haiku 5.5 and Sonnet 5.6, re-measured on 2026-12-22 (CLAUDE-56-001 in
+#: `docs/modelos-generativos/pruebas.md`). Classifying, four runs: 0.979-0.989 kind+niche
+#: (Haiku 4.5: 0.968). Choosing, 15 brands: precision 0.973, recall 0.845, no trap
+#: (Sonnet 5: 0.923, 0.881, 1 trap).
+CLASSIFY_MODEL = "claude-haiku-5-5"
+CLASSIFY_EFFORT = "low"
+SELECT_MODEL = "claude-sonnet-5-6"
 SELECT_EFFORT = "medium"
 
 #: Tags per classification call: large enough to amortise the system prompt, small
@@ -340,7 +347,7 @@ def classify_hashtags(
     *,
     attribution: Attribution,
     api_key: str,
-    config: ModelConfig = ModelConfig(CLASSIFY_MODEL),
+    config: ModelConfig = ModelConfig(CLASSIFY_MODEL, CLASSIFY_EFFORT),
     client_factory: ClientFactory | None = None,
 ) -> tuple[list[TagClassification], CallStats]:
     """Classify up to `CLASSIFY_BATCH` tags; the answer is the `clasificar_hashtags`
@@ -483,6 +490,7 @@ def select_hashtags(
             max_tokens=turn_tokens,
             budget=budget,
             attribution=attribution,
+            cache_history=True,
         )
         uses = tool_uses(response)
         meter.tool_calls += len(uses)

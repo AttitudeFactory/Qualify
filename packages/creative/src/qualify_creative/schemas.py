@@ -1948,6 +1948,43 @@ def _scenes_apart(scenes: tuple[CharacterSceneItem, ...]) -> tuple[CharacterScen
     return scenes
 
 
+class TrimBefore(BaseModel):
+    """The interval a part's file kept before its owner's trim (`params.part`), to put back
+    if the Clip's new version does not come out; None = that end was not set."""
+
+    model_config = ConfigDict(frozen=True)
+
+    asset_id: UUID
+    start_s: float | None = None
+    end_s: float | None = None
+
+
+class CopiedFrom(BaseModel):
+    """m-25388360, server-owned (provenance): the piece an edited copy was made from, as it
+    was when it was copied."""
+
+    model_config = ConfigDict(frozen=True)
+
+    draft_id: UUID
+    revision: int = Field(ge=1)
+    version_id: UUID
+
+
+class OwnerRebuild(BaseModel):
+    """m-25388633, server-owned: a change its owner made to a made Clip. ONE revision (the
+    one it starts) keeps the text of the version shown instead of writing a new one."""
+
+    model_config = ConfigDict(frozen=True)
+
+    revision: int = Field(ge=1)
+    #: A trim, a rearrangement or a placed block: if the new version does not come out, the
+    #: brief and the intervals go back to what there was just before the change
+    #: (`previous_brief_id`, `trims`).
+    restore_on_failure: bool = False
+    previous_brief_id: UUID | None = None
+    trims: tuple[TrimBefore, ...] = ()
+
+
 class MediaInputs(BaseModel):
     """What the operator hands the generator besides the words — per `ContentKind`,
     every image optional unless the kind cannot work without it. Keys are the upload
@@ -2017,6 +2054,12 @@ class MediaInputs(BaseModel):
     #: asked for — Seedream renders it with those photos as references (2026-10-07).
     ad_mode: AdImageMode | None = None
     scene_prompt: str = Field(default="", max_length=SCENE_PROMPT_MAX)
+    #: Advertising image only (m-25192166): what the owner typed of the topic, word for word
+    #: (`qualify_api.creative.topic_source`); () = nothing, a model proposed it. None = a
+    #: brief that does not say, such as every one stored before this. `topic_unsure`:
+    #: sentences of a proposal that the owner changed in part, so they are of both.
+    topic_typed: tuple[str, ...] | None = None
+    topic_unsure: tuple[str, ...] = ()
     #: «Usar mi foto» (`AdImageMode.OWN_PHOTO`, m-25017286): server-owned — the reference
     #: (`p:<product_media id>` / `n:<business_media id>`) of the catalog or Galería photo in
     #: `product_keys[0]`, resolved by `ContentService.create_draft` and locked there
@@ -2132,6 +2175,24 @@ class MediaInputs(BaseModel):
     #: derived one keeps pointing to the owner's. `create_draft` clears it. None on every
     #: brief the owner sent and on every one stored before it.
     derived_from_brief_id: UUID | None = None
+    #: m-25388633, server-owned (`OwnerRebuild`): never the caller's (`new_draft_inputs`
+    #: clears it). None on every brief «Crear» stores.
+    owner_rebuild: OwnerRebuild | None = None
+    #: m-25388360, server-owned (provenance): the piece this one is an edited copy of
+    #: (`CopiedFrom`). Never the caller's (`new_draft_inputs` clears it); a part's own brief
+    #: carries its own source part, never the Clip's.
+    copied_from: CopiedFrom | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_unset_server_marks(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A brief without these marks dumps exactly as one stored before the fields."""
+        data = handler(self)
+        if isinstance(data, dict):
+            for name in ("owner_rebuild", "copied_from"):
+                if getattr(self, name) is None:
+                    data.pop(name, None)
+        return data
+
     #: m-24820842 (founder, 2026-11-02): a reel replica may put the Brand Kit's approved
     #: CTAs on the text surfaces the original reel ALREADY shows (never new ones). Off by
     #: default; read only by the edit-clip prompt compiler 1 (`prompt_compiler_version`).

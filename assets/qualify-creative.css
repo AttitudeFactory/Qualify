@@ -97,7 +97,9 @@
   box-shadow: var(--q-elev-island), 0 0 0 1px var(--q-card-edge);
 }
 .q-rv-media--video { aspect-ratio: 9 / 16; }
-.q-rv-media--image { aspect-ratio: 4 / 5; }
+/* An image is shown whole, in its own shape: a story cut to 4:5 hid the words being approved
+   (m-25388171). */
+.q-rv-media--image { aspect-ratio: auto; height: auto; }
 /* With no media (a copy-only piece, a script): the same frame, dashed and empty. */
 .q-rv-media-empty {
   height: 275px;
@@ -2921,4 +2923,40 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   bottom: 0;
   background: var(--accent-9);
   opacity: 0.85;
+}
+
+/* m-25026640: the AI parts a Clip waits for — long labels wrap at 375 px, 44 px targets. */
+.q-clip-parts .rt-Button { height: auto; min-height: 44px; white-space: normal; }
+.q-clip-parts__mode.q-choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+}
+
+/* m-25367033: «Recortar partes» on a made Clip's detail — 44 px targets, rows that wrap at 375 px. */
+.q-made-trim .rt-Button { min-height: 44px; }
+.q-made-trim .q-tl-panel__row { flex-wrap: wrap; }
+.q-made-trim__part.rt-Button {
+  width: 100%;
+  height: auto;
+  padding-block: var(--space-2);
+  white-space: normal;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.75rem;
+  row-gap: 0.125rem;
+  text-align: start;
+  justify-items: start;
+  align-items: center;
+}
+
+.q-made-trim__part.rt-Button > svg {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.q-made-trim__part.rt-Button > span {
+  grid-column: 1;
 }

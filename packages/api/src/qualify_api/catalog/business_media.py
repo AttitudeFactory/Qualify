@@ -15,8 +15,10 @@ Photos and videos of the business that are not a product's. Rules this module up
 - **«Quitar»** = tombstone → `delete_gallery_media` → delete the row; refused while the
   video has an active `cut` job (the «en corte» mark lives in `gallery_jobs`). If R2 fails
   the tombstone stays and the reconciler finishes.
-- **Limits:** 60 media per business (live rows + pending ingest jobs + the extra parts
-  of cuts in flight) and at most 3 videos waiting, checked before an upload is accepted.
+- **Limits:** 60 media of the owner's per business (live rows + pending ingest jobs + the
+  extra parts of cuts in flight) and at most 3 videos waiting, checked before an upload is
+  accepted. The images of a brand style (`STYLE_MEDIA_TITLE`) neither count in the 60 nor
+  are refused by it (founder, 2026-12-23, m-25389266).
 - **Details** (m-25264111): `update_business_media` saves the owner's title, description and
   tags as one form; an empty title shows the file name, and a cut's parts inherit them.
 - **Cut** (m-24955923, CM-3): `start_cut` validates the owner's spans, creates ONE `cut`
@@ -51,7 +53,7 @@ from qualify_creative.photo.normalize import (
 )
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate, describe_failure
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from qualify_api.catalog.business_media_models import (
@@ -97,6 +99,15 @@ from qualify_api.tenancy.models import Brand
 logger = logging.getLogger(__name__)
 
 MAX_BUSINESS_MEDIA = 60  # [H] epic §5 CM-1
+#: The title the load of a brand style gives its images (m-25042546): what the owner reads,
+#: and the only mark that keeps them apart from the business's own photos (m-25389266). No
+#: owner may give it to a medium of theirs, and nobody edits or removes one that has it.
+STYLE_MEDIA_TITLE = "Imagen del estilo de tu marca"
+RESERVED_TITLE_TEXT = (
+    "Ese nombre es el de las imágenes del estilo de tu marca. Usa otro nombre e inténtalo otra vez."
+)
+STYLE_EDIT_TEXT = "Esa imagen es del estilo de tu marca y no se puede cambiar."
+STYLE_REMOVE_TEXT = "Esa imagen es del estilo de tu marca y no se puede quitar."
 MAX_WAITING_VIDEOS = 3
 #: A staged PHOTO is read whole to normalize it (in the caller's process): bounded.
 MAX_PHOTO_BYTES = 50_000_000
@@ -228,6 +239,28 @@ def shown_title(title: str, filename: str) -> str:
     extension («foto.jpg» → «foto», «x.mp4 (parte 1)» → «x (parte 1)») while it is empty, short
     enough to be saved back as a title."""
     return title or _EXTENSION.sub("", filename, count=1)[:MAX_TITLE_CHARS]
+
+
+def _refuse_reserved_title(title: str, filename: str) -> None:
+    """For a name the owner gives: typed, or the file's while there is none."""
+    shown = " ".join(shown_title(title, filename).split())
+    if shown.casefold() == STYLE_MEDIA_TITLE.casefold():
+        raise CatalogError(RESERVED_TITLE_TEXT)
+
+
+def _is_style_image(row: BusinessMedia) -> bool:
+    return shown_title(row.title, row.filename) == STYLE_MEDIA_TITLE
+
+
+def _style_image_clause() -> ColumnElement[bool]:
+    """`_is_style_image` in SQL: the title, or with none the file name without its extension
+    (`shown_title`; a «(parte N)» name can never be this one)."""
+    # the title has only words and spaces, so it is its own pattern
+    named_by_file = BusinessMedia.filename.regexp_match(rf"^{STYLE_MEDIA_TITLE}(\.\w{{1,5}})?$")
+    return or_(
+        BusinessMedia.title == STYLE_MEDIA_TITLE,
+        and_(BusinessMedia.title == "", named_by_file),
+    )
 
 
 @dataclass(frozen=True)
@@ -408,7 +441,8 @@ class BusinessMediaService:
     # -- limits ------------------------------------------------------------------------
 
     def free_places(self, *, tenant_id: UUID, brand_id: UUID) -> tuple[int, int]:
-        """(videos that may still wait, 0..3; media the Galería still holds, 0..60)."""
+        """(videos that may still wait, 0..3; media of the owner's the Galería still holds,
+        0..60)."""
         with tenant_session(tenant_id) as session:
             _require_brand(session, brand_id)
             live, waiting = _counts(session, brand_id)
@@ -488,50 +522,37 @@ class BusinessMediaService:
         return AddOutcome(name, media=media, duplicate=duplicate)
 
     def add_business_photo(
-        self, *, tenant_id: UUID, brand_id: UUID, data: bytes, filename: str
+        self, *, tenant_id: UUID, brand_id: UUID, data: bytes, filename: str, title: str = ""
     ) -> BusinessMediaRecord:
-        """A photo already in memory (the short path, like product photos). Raises
-        `CatalogError` for an unreadable photo or a full Galería."""
+        """A photo already in memory (the short path, like product photos). `title` names a
+        new row only: a photo already there keeps what it has. Raises `CatalogError` for an
+        unreadable photo, or a full Galería for one of the owner's."""
         return self._add_photo(
-            tenant_id=tenant_id, brand_id=brand_id, data=data, filename=filename
+            tenant_id=tenant_id, brand_id=brand_id, data=data, filename=filename, title=title
         )[0]
 
     def _add_photo(
-        self, *, tenant_id: UUID, brand_id: UUID, data: bytes, filename: str
+        self, *, tenant_id: UUID, brand_id: UUID, data: bytes, filename: str, title: str = ""
     ) -> tuple[BusinessMediaRecord, bool]:
         if len(data) > MAX_PHOTO_BYTES:
             raise CatalogError(PHOTO_TOO_HEAVY_TEXT)
+        if not title:  # only the load of a style names a photo itself
+            _refuse_reserved_title("", filename)
         digest = hashlib.sha256(data).hexdigest()
+        of_the_style = title == STYLE_MEDIA_TITLE  # no place of the 60 is asked for it
         with tenant_session(tenant_id) as session:
             _require_brand(session, brand_id)
             existing = _live_by_digest(session, brand_id, digest)
             if existing is not None:
                 return _media_record(existing), True
             live, waiting = _counts(session, brand_id)
-            if live + waiting >= MAX_BUSINESS_MEDIA:
+            if not of_the_style and live + waiting >= MAX_BUSINESS_MEDIA:
                 raise CatalogError(GALLERY_FULL_TEXT)
-        try:
-            with PHOTO_PROCESSING_LOCK:
-                image = load_normalized(
-                    data,
-                    max_pixels=MAX_JPEG_PIXELS,
-                    max_non_jpeg_pixels=MAX_OTHER_PHOTO_PIXELS,
-                    max_aspect_ratio=8,
-                    decode_width=1080,
-                )
-                try:
-                    payload = export_for_instagram(image)
-                finally:
-                    image.close()
-            from PIL import Image  # noqa: PLC0415
+        payload = normalize_gallery_photo(data)
+        from PIL import Image  # noqa: PLC0415
 
-            with Image.open(io.BytesIO(payload)) as exported:
-                width, height = exported.size
-        except PhotoDimensionsExceeded as exc:
-            raise CatalogError(PHOTO_DIMENSIONS_TEXT) from exc
-        except Exception as exc:
-            logger.warning("gallery photo normalize failed: %s", type(exc).__name__)
-            raise CatalogError(PHOTO_UNREADABLE_TEXT) from exc
+        with Image.open(io.BytesIO(payload)) as exported:
+            width, height = exported.size
 
         media_id = uuid4()
         key = self._gate.put_gallery_media(
@@ -545,7 +566,7 @@ class BusinessMediaService:
                     record, duplicate = _media_record(existing), True
                 else:
                     live, waiting = _counts(session, brand_id)
-                    if live + waiting >= MAX_BUSINESS_MEDIA:
+                    if not of_the_style and live + waiting >= MAX_BUSINESS_MEDIA:
                         raise CatalogError(GALLERY_FULL_TEXT)
                     row = BusinessMedia(
                         id=media_id,
@@ -562,6 +583,7 @@ class BusinessMediaService:
                         has_audio=False,
                         position=_next_position(session, brand_id),
                         filename=filename[:200],
+                        title=title,
                         upload_sha256=digest,
                         pipeline_version=INGEST_PIPELINE_VERSION,
                     )
@@ -582,6 +604,7 @@ class BusinessMediaService:
         key = f"{JOB_INGEST}:{brand_id}:{staged.sha256}"
         keep_file = False
         try:
+            _refuse_reserved_title("", staged.filename)
             with tenant_session(tenant_id) as session:
                 _require_brand(session, brand_id)
                 _lock_gallery(session, brand_id)
@@ -720,6 +743,9 @@ class BusinessMediaService:
             row = session.get(BusinessMedia, media_id, with_for_update=True)
             if row is None or row.deleted_at is not None:
                 raise UnknownBusinessMedia(str(media_id))
+            if _is_style_image(row):
+                raise CatalogError(STYLE_EDIT_TEXT)
+            _refuse_reserved_title(title, row.filename)
             row.title = title
             row.description = description
             row.tags = list(clean_tags)
@@ -737,6 +763,9 @@ class BusinessMediaService:
             if row is None:
                 return
             if row.deleted_at is None:
+                # a previous style still draws it: «Volver a este» would fail without it
+                if _is_style_image(row):
+                    raise CatalogError(STYLE_REMOVE_TEXT)
                 cutting = session.scalar(
                     select(func.count())
                     .select_from(GalleryJob)
@@ -803,6 +832,29 @@ def production_business_media_service() -> BusinessMediaService:
     )
 
 
+def normalize_gallery_photo(data: bytes) -> bytes:
+    """The JPEG the Galería stores for a photo (upright, sRGB, 1080 px wide). `CatalogError`
+    for one it cannot read or that is too big."""
+    try:
+        with PHOTO_PROCESSING_LOCK:
+            image = load_normalized(
+                data,
+                max_pixels=MAX_JPEG_PIXELS,
+                max_non_jpeg_pixels=MAX_OTHER_PHOTO_PIXELS,
+                max_aspect_ratio=8,
+                decode_width=1080,
+            )
+            try:
+                return export_for_instagram(image)
+            finally:
+                image.close()
+    except PhotoDimensionsExceeded as exc:
+        raise CatalogError(PHOTO_DIMENSIONS_TEXT) from exc
+    except Exception as exc:
+        logger.warning("gallery photo normalize failed: %s", type(exc).__name__)
+        raise CatalogError(PHOTO_UNREADABLE_TEXT) from exc
+
+
 # -- helpers shared with media_worker ------------------------------------------------------
 
 
@@ -820,12 +872,17 @@ def _lock_gallery(session: Any, brand_id: UUID) -> None:
 
 
 def _counts(session: Any, brand_id: UUID) -> tuple[int, int]:
-    """(media the Galería holds or is about to, active ingest jobs) of a brand. A cut not
-    yet saved turns one live video into N parts: its N - 1 extra parts count already."""
+    """(media of the owner's that the Galería holds or is about to, active ingest jobs) of a
+    brand: the images of a brand style do not count. A cut not yet saved turns one live video
+    into N parts: its N - 1 extra parts count already."""
     live = session.scalar(
         select(func.count())
         .select_from(BusinessMedia)
-        .where(BusinessMedia.brand_id == brand_id, BusinessMedia.deleted_at.is_(None))
+        .where(
+            BusinessMedia.brand_id == brand_id,
+            BusinessMedia.deleted_at.is_(None),
+            ~_style_image_clause(),
+        )
     )
     pending_cuts = session.scalars(
         select(GalleryJob.segments).where(

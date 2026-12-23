@@ -6,6 +6,7 @@ Model quality is measured separately, by hand, in `evals/hashtag_ai`."""
 
 from __future__ import annotations
 
+import copy
 from types import SimpleNamespace
 from typing import Any
 
@@ -51,10 +52,13 @@ class ScriptedClient:
         self.turns = list(turns)
         self.stop_reason = stop_reason
         self.calls: list[dict[str, Any]] = []
+        #: The messages as they were at each call (the loop mutates them afterwards).
+        self.sent: list[list[dict[str, Any]]] = []
         self.messages = self
 
     def create(self, **kwargs: Any) -> SimpleNamespace:
         self.calls.append({**kwargs, "messages": list(kwargs["messages"])})
+        self.sent.append(copy.deepcopy(kwargs["messages"]))
         content = self.turns.pop(0) if self.turns else [_text("sin herramientas")]
         stop = self.stop_reason or (
             "tool_use" if any(b.type == "tool_use" for b in content) else "end_turn"
@@ -170,6 +174,19 @@ def test_the_loop_runs_the_tools_and_feeds_every_result_back_at_once() -> None:
     assert (stats.turns, stats.tool_calls, stats.input_tokens) == (2, 3, 2000)
 
 
+def test_every_turn_of_the_loop_caches_the_history_and_never_rewrites_it() -> None:
+    client = ScriptedClient(
+        [_use(SEARCH_TOOL, {"consulta": "burger"}, "tu_1")],
+        [_text("listo")],  # nudged: a plain-string message, which the last-turn hint rewraps
+        _choose(),
+    )
+    _select(client, max_turns=3, last_turn_hint=True)
+    assert [c["cache_control"] for c in client.calls] == [{"type": "ephemeral"}] * 3
+    for earlier, later in zip(client.sent, client.sent[1:], strict=False):
+        assert later[: len(earlier)] == earlier
+    assert len(client.sent[-1][-1]["content"]) == 2  # the nudge and the hint
+
+
 def test_only_tags_a_tool_showed_can_be_chosen() -> None:
     client = ScriptedClient(
         _choose(
@@ -254,7 +271,7 @@ def _classified(*rows: tuple[str, str, str, str]) -> list[Any]:
     return [_use(CLASSIFY_TOOL, {"results": results})]
 
 
-def test_classify_forces_its_tool_on_haiku_and_drops_what_it_was_not_asked() -> None:
+def test_classify_runs_haiku_at_low_effort_and_drops_what_it_was_not_asked() -> None:
     client = ScriptedClient(
         _classified(
             ("hamburguesas", "topic", "food_drink", ""),
@@ -273,10 +290,13 @@ def test_classify_forces_its_tool_on_haiku_and_drops_what_it_was_not_asked() -> 
         attribution=TEST_ATTRIBUTION,
     )
     call = client.calls[0]
-    assert call["model"] == CLASSIFY_MODEL
-    assert call["tool_choice"] == {"type": "tool", "name": CLASSIFY_TOOL}
-    assert "output_config" not in call
+    assert call["model"] == CLASSIFY_MODEL == "claude-haiku-5-5"
+    # the measured configuration: with an effort it thinks, so no forced tool call
+    assert call["output_config"] == {"effort": "low"}
+    assert call["tool_choice"] == {"type": "auto"}
+    assert call["max_tokens"] == 16000
     assert call["tools"][0]["strict"] is True
+    assert "cache_control" not in call  # single-shot: `create_turn` without `cache_history`
     assert [(r.tag, r.kind, r.niche, r.country_code) for r in results] == [
         ("hamburguesas", "topic", "food_drink", None),
         ("cucutafood", "place", None, "CO"),

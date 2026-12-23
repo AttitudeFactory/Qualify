@@ -18,6 +18,7 @@ import pytest
 from pydantic import ValidationError
 
 from qualify_api.webhooks.repository import ClaimedEvent
+from qualify_api.whatsapp import flow_endpoint
 from qualify_api.whatsapp.flow_token import SECRET_ENV, verify_flow_token
 from qualify_api.whatsapp.flows import OrderFlowRef
 from qualify_api.whatsapp.handler import (
@@ -123,6 +124,16 @@ def test_typed_text_at_the_step_sends_the_form_again_then_a_person() -> None:
     second = step(MENU, first.state, Inbound.text("hola?"))
     third = step(MENU, second.state, Inbound.text("???"))
     assert third.handed_off and any(isinstance(a, Handoff) for a in third.actions)
+
+
+@pytest.mark.parametrize(
+    "told", [flow_endpoint.FORM_CLOSED, flow_endpoint._NO_PRODUCTS], ids=["closed", "empty"]
+)
+def test_the_words_the_form_names_reach_a_person_from_the_step(told: str) -> None:
+    # m-25397971: this menu declares no «persona» keyword.
+    words = told.split("«")[1].split("»")[0]
+    result = step(MENU, ThreadMenuState(node_id="pedido"), Inbound.text(words))
+    assert result.handed_off and result.state.paused
 
 
 def test_a_keyword_still_leaves_the_step() -> None:
@@ -246,6 +257,14 @@ async def test_the_step_sends_the_published_flow_with_a_token_for_this_chat() ->
     assert world.repo.outbox == []
 
 
+@pytest.mark.parametrize(("live", "action"), [(False, "navigate"), (True, "data_exchange")])
+async def test_a_live_form_opens_through_its_endpoint(live: bool, action: str) -> None:
+    world = _World(OrderFlowRef(FLOW_ROW, TENANT, META_FLOW_ID, live=live))
+    row = await _at_the_form(world)
+    params = row["payload"]["interactive"]["action"]["parameters"]
+    assert params["flow_action"] == action and "flow_action_payload" not in params
+
+
 async def test_no_sendable_flow_hands_the_chat_to_a_person() -> None:
     world = _World(None)
     row = await _at_the_form(world)
@@ -277,7 +296,10 @@ def test_a_menu_with_the_step_is_not_published_without_a_flow() -> None:
 
     with pytest.raises(MenuNeedsOrderFlow) as refused:
         repo.publish_version(tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None)
-    assert refused.value.message.startswith("Para publicar este menú necesitas tu formulario")
+    assert refused.value.message == (
+        "Para publicar este menú necesitas tu formulario de pedido. Escríbenos y te lo "
+        "dejamos listo, o quita el paso «Formulario de pedido»."
+    )
     assert repo.get_menu(tenant_id=TENANT, menu_id=menu.id).published_version_id is None
 
     ready = MemoryMenuRepository(order_flow=lambda phone_row_id: phone_row_id == phone)

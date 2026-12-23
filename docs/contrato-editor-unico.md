@@ -338,6 +338,7 @@ Código: `qualify_api.creative.clip_ai_part_actions` (`ClipAiPartActions`, sobre
 | `remove_part` «Quitar» | Clip esperando, parte fallida | Se marca quitada (`part_removed_at`), el Clip se arma sin su bloque | 0 | No cuenta |
 | `redo_part` «Rehacer esta parte» | Clip armado, parte hecha (o una versión rehecha que quedó fallida) y en el video | Otra versión de la parte (descripción o fotos; nunca el modo) y otra versión del Clip que la espera | 1 vista previa | Cuenta 1 |
 | `trim_part` «Recortar parte» (m-25205615) | Clip armado (`generated` o `rejected`; aprobado: `clip_busy`), parte hecha y en el video | El tramo que el video toca de esa parte: inicio y fin en pasos de ½ s, dentro de lo que se creó (`made_seconds`), de 1 s como mínimo (una parte `extend` sin largo medido no se recorta: `trim_unknown_length`, «Si la rehaces con «Rehacer esta parte» (usa 1 vista previa), luego podrás recortarla»); deslizar mantiene el largo, acortar lo cambia (textos y efectos se mueven; el video sigue en 60 s o menos). El intervalo queda en `params.part` del archivo y el Clip se arma de nuevo con sus partes reusadas | 0 | Cuenta 1 |
+| `trim_parts` (m-25388633) | Igual que `trim_part`, con varias partes | Valida todas antes de escribir y hace **una** versión del Clip (todo o nada). Una parte repetida: `trim_repeated_part`. Los intervalos sin cambios se ignoran; si ninguno cambia no se arma nada. `trim_part` es el caso de una sola | 0 | Cuenta 1 en total |
 | `rearrange` | Clip armado | Orden, recortes, uniones, quitar un bloque, textos y efectos | 0 | Cuenta 1 |
 | `parts_view` | Siempre | Lo que la pantalla muestra de cada parte y qué botones ofrece | Gratis | — |
 
@@ -345,11 +346,15 @@ Código: `qualify_api.creative.clip_ai_part_actions` (`ClipAiPartActions`, sobre
 
 **Reusar los hijos** (criterio 2). Después de armado, el brief del Clip toca cada parte como un tramo del archivo de su hijo. `rearrange` cambia solo ese brief: ningún hijo se vuelve a pedir, ni se cobra, ni cambia de revisión. Al armar de nuevo, `refresh_gate` revisa que cada tramo de una parte sea de su **versión activa**: si el dueño rehízo la parte, el tramo viejo se cambia por el archivo nuevo (el mismo corte donde cabe, a ×1, con su unión), y el Clip espera mientras la parte se hace. Si la versión nueva no sale, la parte conserva la anterior (la regla de siempre de la generación) y el Clip sale como antes, nunca sin su parte.
 
-**El tope** (criterio 3). Cuentan el «Crear», «Rehacer esta parte», otro modo con el Clip armado y `rearrange` (una fila `local_video` del Clip por revisión). No cuentan los armados automáticos: cuando termina un hijo, ni el que espera una parte rehecha.
+**El texto de la publicación se conserva** (m-25388633). `trim_part` / `trim_parts`, `rearrange`, colocar un bloque de avatar (`place_block`), `add_part`, `redo_part` y otro modo con el Clip armado dejan en el brief nuevo una marca del servidor (`media.owner_rebuild`: la revisión que la conserva). Al armar **esa** revisión se copian los textos de la versión que se veía, con las ediciones del dueño encima y su procedencia (`inherited_from`, modelo y revisión), primero el elegido (si no, el primero que pasó): sin llamada a Claude, sin fila de uso, costo 0. «Pedir otra versión» y el primer «Crear» escriben texto nuevo; sin texto que copiar, se escribe como siempre. `new_draft_inputs` borra cualquier marca que llegue en un brief. Los textos copiados (`inherited_from`) no cuentan entre los 8 recientes que Claude evita repetir.
+
+**Si la versión nueva no sale** tras `trim_part(s)`, `rearrange` o `place_block`, en la misma transacción que conserva la versión anterior se vuelve a lo que había justo antes del cambio: el brief que tenía el Clip (no el de la versión visible, que puede ser anterior a una parte ya pagada) y el intervalo de `params.part` de cada parte recortada. Pedir lo mismo vuelve a armar. Solo en el Clip raíz (una parte nunca lleva la marca ni deshace nada) y, si el brief no se puede leer, el fallo se cierra sin deshacer. Nunca se pisa un cambio más nuevo (se compara la revisión). Los reembolsos no cambian.
+
+**El tope** (criterio 3). Cuentan el «Crear», «Rehacer esta parte», otro modo con el Clip armado, `trim_part(s)` y `rearrange` (una fila `local_video` del Clip por revisión). No cuentan los armados automáticos: cuando termina un hijo, ni el que espera una parte rehecha.
 
 **Reglas de otro modo** (`mode_change_problem`): el mismo modo no (`mode_unchanged`); «Igual al original» solo para una parte que el plan hizo así desde el reel (`original_mode == "edit"`, `edit_needs_reel_window`); «Sigue a la anterior» solo si el bloque justo antes en la línea de tiempo es la parte con IA anterior (`extend_needs_block_before`; un video o foto propios en medio no se continúan) y salida de la misma toma (`extend_not_same_moment`, la regla del contrato), con los cortes del reel comprobados como en el «Crear» y su interruptor; «Nueva» siempre.
 
-**«Quitar».** No se quita lo último que queda (`last_block`), y la receta que queda se revisa como en el «Crear». Una «Sigue a la anterior» justo después pasa a «Nueva»; mientras esa parte se está haciendo, «Quitar» se rechaza (el texto de siempre de «Video por partes»).
+**«Quitar».** No se quita lo último que queda (`last_block`), y la receta que queda se revisa como en el «Crear». Una «Sigue a la anterior» justo después que continúa la parte quitada pasa a «Nueva», sin cobro (m-25389771): si solo esperaba, sus datos congelados también cambian y se despierta para crearse. Si ya se le pidió al proveedor (petición guardada, tarea suya o trabajo tomado), «Quitar» no se ofrece y se rechaza (el texto de siempre de «Video por partes»). Una que continúa un video propio no depende de la quitada: ni la bloquea ni cambia.
 
 **Rechazos** (`ClipAiPartsRefused`, con `code` y `owner_message`):
 
@@ -382,7 +387,7 @@ Además, con sus textos de siempre: `PartChangeRefused` (programado, publicándo
 
 **Agregar una parte con IA nueva a un Clip ya armado** (m-25142982, `ClipAiPartActions.add_part`): solo en «Por aprobar» (generado o rechazado), nunca aprobado ni mientras algo del video se crea. Crea UN hijo en el lugar siguiente a todos los del Clip (`part_index`, 1-6, contando quitados y escenas) y una versión nueva del Clip con su bloque en la posición que pidió el dueño; las demás partes se reusan. 1 vista previa, todo o nada con la fila del Clip, antes de escribir; cuenta en el tope local del día; idempotente con `request_key`. Topes: 6 hijos con IA, 8 bloques, 60 s. «Sigue a la anterior» solo justo después de la parte que continúa (las reglas de «Rehacer»). Si la parte nueva falla, el Clip espera la elección del dueño (72 h) y, al vencer, se arma sin ella: nunca falla por ella. `rearrange` sigue rechazando un bloque con IA nuevo (`ai_part_added`). En un Clip pedido sobre las pistas de referencias (`references_version` 1), la parte nueva toma lo que las pistas del brief pedido tienen bajo su bloque (`part_references`), con `PartRef.references` y sus pines; el hijo queda en versión 0, sin pistas. Los tiempos de las pistas se leen sobre la línea de tiempo actual del video armado (que puede haberse corrido respecto de la de «Crear»), una aproximación aceptada. Una parte nueva con archivos propios en ese Clip se rechaza (`references_and_old_fields`), como en «Crear». «Hacerla nueva» y «Cambiar a…» conservan lo que la parte tomó (`entry_in_mode`), sin volver a leer las pistas.
 
-**Pendiente para otros PR:** el correo de falla de una parte y la pantalla (PR 8, ED-08b).
+**La pantalla mientras el Clip espera (m-25026640, ED-08b, entrega 1)** `[CONSTRUIDO]`: el detalle de la pieza (`Qualify/clip_parts_wait_*`) lista cada parte con lo que dice `parts_view` y ofrece solo los botones de `actions`. **Pendiente:** rehacer una parte de un Clip armado y la aprobación (entregas 2 y 3).
 
 ### PR 4 (m-25129408) · aprobar y finales
 
@@ -547,11 +552,66 @@ service.try_ai_part(..., expected_previews=quote.previews) -> AiPartTry(draft_id
 
 **Textos del botón** (`try_button_text`): «Probar esta parte · 1 vista previa»; «Probar las 2 partes · 2 vistas previas»; «Ver la prueba» (cuando no hay nada que cobrar). Línea de ayuda con 2: «Esta parte sigue a la anterior, así que la probamos también.».
 
+### «Editar» un video aprobado (m-25388360, PR 2: servidor) `[CONSTRUIDO]`
+
+Guardar un recorte sobre un Clip aprobado crea una **pieza nueva** en «Por aprobar»; el aprobado (aprobado, programado, publicándose o publicado) solo se lee: ni sus filas, ni las de sus partes, ni su calendario ni sus archivos cambian. Clase: `creative.clip_approved_edit.ClipApprovedEdit(content)`. Las dos llamadas bloquean (base de datos y R2): la pantalla las corre fuera del bucle de eventos.
+
+**Lectura** — `approved_edit_view(tenant_id=, clip_id=) -> ApprovedEditView | None` (None: no es un Clip de este negocio). `can_edit`; `code` + `owner_message` cuando no; `copied_from` (`draft_id`, `revision`, `version_id` de la pieza de la que es copia); `open_copy_id` (ya hay una copia sin aprobar); `parts` (por parte activa: `part_id`, `usable_s` o `code`/`owner_message`). En una pieza que no está aprobada: `can_edit=False`, `code=""`.
+
+**Guardar** — `trim_approved(tenant_id=, user_id=, clip_id=, trims=((part_id, start_s, end_s), …), attempt_key=) -> ApprovedTrim`. Los `part_id` son los del **original**. `attempt_key`: un UUID por toque; repetirlo devuelve la misma copia.
+
+| `outcome` | `draft_id` | Qué pasó |
+|---|---|---|
+| `created` | la copia | Copiada en `generated` y recortada; su armado queda en cola |
+| `open_copy` | la copia que ya esperaba | **No se recortó nada**: la pantalla la abre |
+| `unchanged` | `None` | Los recortes no cambian nada: no se creó pieza |
+
+Se revisa todo antes de copiar archivos (reglas del recorte, `plan_trims`, la misma función de `trim_parts`); luego, en **una** transacción bajo el candado del negocio: que el original siga igual y con archivos, la copia (partes, textos con sus ediciones y el elegido, fotos usadas) y `trim_parts` sobre las partes copiadas. Si algo se rechaza no queda pieza. No se copian aprobación, calendario, publicaciones, anuncios ni cobros. Sin migración.
+
+**Rechazos** (`ClipAiPartsRefused`, `code`), en el orden en que se miran (lo que nunca se podrá, antes que lo que solo hay que esperar):
+
+| Código | Texto |
+|---|---|
+| `open_copy` (solo en la lectura) | Ya tienes una versión editada de este video en «Por aprobar». Ábrela para seguir con ella. |
+| `purged` | Los archivos de este video ya se borraron, así que ya no puedes editarlo. Crea un video nuevo para empezar otra vez. |
+| `no_parts` | Este video no tiene partes creadas con IA para recortar. Crea uno nuevo para hacer cambios. |
+| `avatar` | Los videos con avatar todavía no se pueden editar después de aprobarlos. Tu video aprobado no cambia. |
+| `character_scenes` | Los videos con escenas del personaje todavía no se pueden editar después de aprobarlos. Tu video aprobado no cambia. |
+| `not_local_clip`, `legacy_files` | Este video no se puede editar después de aprobarlo. Crea uno nuevo para hacer cambios. |
+| `part_final_expired` (gana sobre `part_final_failed`) | La vista previa de una parte de tu video venció, así que ya no puedes editarlo. Crea un video nuevo para hacer cambios. |
+| `part_final_failed` | No pudimos preparar una parte de tu video. Abre el video y toca «Intentar de nuevo»; cuando esté lista, podrás editarlo. |
+| `part_final_pending` | Una parte de tu video todavía se está preparando. Podrás editarlo cuando esté lista. |
+| `final_failed` | No pudimos preparar tu video final. Abre el video y toca «Intentar de nuevo»; cuando esté listo, podrás editarlo. |
+| `final_pending` | Tu video final todavía no está listo. Podrás editarlo cuando termine. |
+| `not_approved` | Este video ya no está aprobado, así que no guardamos tu recorte. Recarga la página para ver cómo quedó. |
+| `original_changed` | Este video cambió mientras guardábamos tu recorte, así que no lo guardamos. Recarga la página y vuelve a intentarlo. |
+| `copy_failed` | No pudimos guardar tu recorte. Tu video aprobado no cambió. Vuelve a intentarlo en un momento. |
+| `destination_clash`, `source_path_left` | Este video no se puede editar por ahora. Tu video aprobado no cambió. (Defecto nuestro: queda en el registro de errores) |
+
+Además pasan los de `trim_parts` (`trim_*`, `part_not_in_video`, `switched_off`, `queue_off`) y `LocalDailyCapReached` (`local_daily_cap_reached`).
+
+**Lo que hace la pantalla** (por construir):
+
+- No mostrar «Editar» con `no_parts`, `not_local_clip`, `legacy_files`, en piezas no aprobadas, ni si ninguna parte trae `usable_s`.
+- Los demás motivos salen al tocar «Editar»; si una final falló, un botón al detalle, donde está «Intentar de nuevo».
+- Si al guardar vuelve `open_copy`: «Ya tenías una versión editada de este video en «Por aprobar», así que no guardamos este recorte. Ábrela para seguir con ella.» Botón «Abrir».
+- Tope del día: «Ya usaste los {cap} cambios de hoy. Mañana podrás editar este video.»
+- Un `attempt_key` nuevo en cada intento.
+
+**Límites conocidos** (van aparte):
+
+- Si dos pestañas guardan a la vez, o la transacción falla y nadie reintenta, quedan en R2 archivos copiados sin pieza; nada los borra.
+- Una copia rechazada no cuenta como abierta: si se crea otra y luego se recorta la rechazada, quedan dos copias abiertas del mismo original.
+
+**Costo:** copiar, 0. Recortar y armar, 0 creaciones y 1 armado del día. Aprobar la copia, 0 segundos: una parte que muestra su versión copiada (la activa es la 1 y el brief de **esa versión** lleva `media.copied_from`, aunque un cambio posterior haya fallado) no se cobra; una parte rehecha en la copia se cobra como cualquiera.
+
+**Procedencia:** `media.copied_from`, solo del servidor (`new_draft_inputs` la borra); en la copia del Clip apunta al Clip y en cada parte a su parte de origen.
+
 ## 5. Textos con IA (m-25367364, PR 1: servidor) `[CONSTRUIDO]`
 
 Sin migración y sin pantalla (la pantalla es el carril B, después de m-25112921 y m-25367033). El dueño recibe una sugerencia que puede aceptar, editar o descartar, nunca algo automático. Aplica a tres textos: el guion del avatar de cada parte, el texto en pantalla (de una parte o del Clip) y la descripción de la publicación (el *caption*) del Clip. Queda fuera la línea del personaje (m-25129386, que sigue como está), las respuestas automáticas y los subtítulos.
 
-**Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos hasta medir con textos reales, `TEXTOS-CLIP-001`). Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
+**Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos). **Condición para encenderlo (Deivid, 2026-12-22): no se enciende sin el aviso en pantalla de qué dato falta** (`missing`); en `TEXTOS-CLIP-003` una versión de guion perdió el horario del dueño y se aceptó el fallo con esa condición. Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
 
 **La llamada:**
 
@@ -561,17 +621,18 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
 ```
 
 - **`ClipTextAsk`:** `target` (`avatar_script`, `on_screen`, `caption`), `text` (lo que el dueño ya escribió; vacío = «Escribir con IA»), `about` (de qué trata su video), `product_id` (opcional), `draft_id` (el Clip; obligatorio para el caption) y `seconds` (avatar: cuánto habla, entero de 1 a 30, obligatorio; texto en pantalla: cuánto se ve). El servidor lee el producto, el Brand Kit y el título del borrador por `tenant_session`; el precio del catálogo nunca se manda al modelo.
-- **`ClipTextSuggestion`:** `texts` (de 1 a 3 enfoques, en el orden de las tarjetas), `target`, `prompt_version`, `model_id`, `cost_usd`, `left_today`, `subject_cap_binds` (si el tope que manda es el del texto), `seconds_estimate` (avatar: lo que tarda el primero en voz alta) y `left_today_text` (qué se muestra: «Te quedan N sugerencias hoy.»).
+- **`ClipTextSuggestion`:** `texts` (de 1 a 3 enfoques; primero los que conservan todos los datos del dueño y, entre iguales, en el orden de las tarjetas), `approaches` (la clave del enfoque de cada texto, para su etiqueta), `missing` (por cada texto, lo que perdió; ver abajo), `target`, `prompt_version`, `model_id`, `cost_usd`, `left_today`, `subject_cap_binds` (si el tope que manda es el del texto), `seconds_estimate` (avatar: lo que tarda el primero en voz alta) y `left_today_text` (qué se muestra: «Te quedan N sugerencias hoy.»).
+- **Datos del dueño** (v3): los prompts piden conservar en las tres versiones del guion y la descripción el precio, la promoción, la fecha y el horario que escribió el dueño, y que cada una nombre qué se ofrece y quién; en el texto en pantalla el orden es precio o promoción, fecha u horario, producto, y el negocio solo si cabe. El servidor lo comprueba sin IA (`missing_owner_data(texto_del_dueño, versión)`): `missing[i]` es una tupla de `OwnerDatum(kind, text)`, con `kind` en `price`, `promo`, `date`, `schedule` y `text` tal como lo escribió. Se comparan significados, no letras (`creative/clip_text_data.py`): «$25.000», «25 mil» y «veinticinco mil» son el mismo precio (con decimales; si los dos dicen la moneda, debe coincidir, y «$» vale para pesos o dólares); «6 pm» y «18:00», «de 8 a 5» y «de 8:00 a 17:00», «2x1» y «dos por uno», «1 de mayo» y «primero de mayo» también; un rango es un solo dato. Los datos salen de `text` y, si está vacío, de `about`. La versión **no se descarta**: la pantalla avisa. **Límites:** no distingue precios intercambiados o repetidos; no ve «Corte a 8», «24/7», «lun a vie», «hoy», «mañana», un mes sin día, un rango que sube sin señal de hora ni uno escrito con guion. Los dos campos nuevos tienen valor por defecto `()`.
 - **Tres enfoques por toque** (P2): como «Mejorar mi texto». La tarjeta los muestra y el dueño elige uno, lo edita o descarta todo. «Otras versiones» pide tres nuevas, con otro `request_key`. Solo salen los que pasan las revisiones; si ninguno pasa es `text_suggestion_failed`.
 - **Campo vacío** (P4): «Escribir con IA» parte de `about` y del producto. Con texto escrito, el botón es «Mejorar con IA».
 - **Largo del avatar:** `script_seconds = ceil(caracteres / 15)`, como el resto del Clip, y a lo sumo 30 s. El prompt apunta a un 10 % menos y pide caracteres y palabras, con un ejemplo. Nunca se recorta en silencio: se muestran solo los enfoques que caben (P6).
-- **Largo del texto en pantalla:** unos 12 caracteres por segundo visible, entre 25 y 120.
+- **Largo del texto en pantalla:** unos 12 caracteres por segundo visible, entre 25 y 120. El prompt pide una sola frase y nunca apunta a más de 60.
 - **Caption:** pasa por `check_hard_rules` de la marca (palabras y afirmaciones prohibidas, largo y emojis). Los hashtags los elige el dueño aparte.
-- **Sin hechos nuevos:** una cifra que no estaba en lo que escribió el dueño, o un hecho que el modelo mismo lista como agregado, descarta el enfoque (o el toque entero).
+- **Sin hechos nuevos:** una cifra que no estaba en lo que escribió el dueño ni en la marca (nombre, posicionamiento, audiencia y categoría del producto). Una cifra que solo está en la marca se acepta si el texto la usa como la marca (cuenta lo mismo, en las dos es una hora del mismo momento del día, sigue a la misma palabra, la expresión está igual y no va junto a «gratis» ni a una palabra de precio, o es parte del nombre; una hora con minutos se lee entera y debe ser la misma; «gratis» o «garantía» solo si la marca lo dice), nunca junto a moneda o %, ni como «2x1», ni junto a una palabra de descuento (oferta, promo, bono, gratis…); «desde AÑO» con un múltiplo de 50 exige la misma palabra delante que la marca, o que nada lo siga; los minutos en letras («y media», «y cuarto», «y treinta») se leen como hora. Un precio que el dueño no escribió se descarta aunque esté en la marca (el símbolo de moneda solo vale si lo escribió el dueño), o un hecho que el modelo mismo lista como agregado, descarta el enfoque (o el toque entero).
 
 **Costo y topes** (P1): gratis para el dueño, que nunca ve dinero. Cada toque es **una** fila de `creative_usage_events` (`unit = 'clip_text_suggestion'`, `subject_key` = la clave estable del texto) que reserva US$0,02 antes de llamar y se liquida con los tokens reales; si no se cobró nada, se anula (`clip_text_suggestion_released`). También queda en el libro de consumo (`textos-video-ia`). Un toque cuenta una sola vez aunque devuelva tres versiones. Tope: 10 por texto y 30 por negocio al día, compartidos entre los tres tipos y aparte de los del personaje; el día es el del negocio (`tenants.timezone`), y además manda el tope mensual en dólares de la marca. Un doble toque (`uuid5(negocio:subject_key:request_key)`) devuelve `suggestion_repeated` sin llamar al modelo. El libro es `suggestion_ledger.PostgresSuggestionLedger`, el mismo del personaje con sus valores por parámetro.
 
-**Modelo y procedencia:** `claude-haiku-5-5`, esfuerzo bajo, `max_retries=0`. Prompts `clip-guion-v1`, `clip-texto-pantalla-v1`, `clip-caption-v1`. La fila de uso guarda el modelo, la versión de la tabla de precios, los tokens y el costo; el libro de consumo guarda la versión del prompt. Aceptar cuenta como entrada manual (excepción del 2026-11-04). Aun así, el esquema trae una marca liviana, siempre opcional: `AvatarBlockRequest.script_suggested` / `script_prompt_version` y `VideoTextLayer.suggested` / `prompt_version` (no se serializan mientras estén sin usar, así un borrador viejo se lee igual). El caption no lleva marca en `CopyPayload`: su versión de prompt queda en el libro de consumo y la fila de uso guarda el `draft_id` del Clip (`creative_usage_events.draft_id`), así un caption aceptado queda ligado a su versión de prompt.
+**Modelo y procedencia:** `claude-haiku-5-5`, esfuerzo bajo, `max_retries=0`. Prompts `clip-guion-v3`, `clip-texto-pantalla-v3`, `clip-caption-v3`. La fila de uso guarda el modelo, la versión de la tabla de precios, los tokens y el costo; el libro de consumo guarda la versión del prompt. Aceptar cuenta como entrada manual (excepción del 2026-11-04). Aun así, el esquema trae una marca liviana, siempre opcional: `AvatarBlockRequest.script_suggested` / `script_prompt_version` y `VideoTextLayer.suggested` / `prompt_version` (no se serializan mientras estén sin usar, así un borrador viejo se lee igual). El caption no lleva marca en `CopyPayload`: su versión de prompt queda en el libro de consumo y la fila de uso guarda el `draft_id` del Clip (`creative_usage_events.draft_id`), así un caption aceptado queda ligado a su versión de prompt.
 
 **La marca del avatar todavía no llega al brief:** `script_suggested` y `script_prompt_version` de `AvatarBlockRequest` se aceptan, pero `block_brief` no los copia a ningún brief. Eso queda para el PR 3 (la pantalla).
 
@@ -581,8 +642,18 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
 
 **Textos de la tarjeta** (la pantalla los usa tal cual):
 
-- Nota sobre las versiones: «Revísala antes de usarla».
+- Nota fija sobre las versiones (*Propuesta de UX; los textos los aprueba Deivid con la pantalla*): «Revísala antes de usarla: puede faltar algo que escribiste.» La pantalla nunca dice que la versión incluye todos los datos, aunque `missing` venga vacío.
 - Etiquetas de los enfoques, en femenino y nunca las claves internas del prompt: «Más cercana», «Más corta», «Más directa», «Más descriptiva».
+- Etiqueta de cada clave de `approaches`, y las tres que faltaban (*Propuesta de UX; los textos los aprueba Deivid con la pantalla*):
+  - Guion: `directo` «Más directa», `cercano` «Más cercana», `con_gancho` «Más llamativa».
+  - Texto en pantalla: `corto` «Más corta», `llamado` «Invita a actuar», `curioso` «Despierta curiosidad».
+  - Descripción: `directa` «Más directa», `descriptiva` «Más descriptiva», `cercana` «Más cercana».
+- Aviso por cada dato de `missing`, con `{dato}` = `OwnerDatum.text` (*Propuesta de UX; los textos los aprueba Deivid con la pantalla*):
+  - `price`: «No incluye tu precio: {dato}.»
+  - `promo`: «No incluye tu promoción: «{dato}».» Si es solo «gratis»: «No dice que es gratis.»
+  - `date`: «No dice el día o la fecha: «{dato}».»
+  - `schedule`: «No dice el horario: «{dato}».»
+  - Varios: «No incluye: {dato} · {dato}.»
 - Botón de cada versión: «Usar esta versión», con la ayuda «Se pone en tu video y puedes cambiarla».
 - «Otras versiones» (pide tres nuevas) y «Descartar y quedarme con mi texto».
 - Contador debajo de la tarjeta, también después de un fallo: `left_today_text` («Te quedan N sugerencias hoy.»).
@@ -607,7 +678,7 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
 
 Los códigos `switched_off`, `text_nothing_to_use`, `avatar_seconds`, `product_missing`, `draft_missing` y los de `text_suggestion_unavailable` por falta de clave no escriben ni cuentan nada. Una llamada que no cobró nada (error sin respuesta) devuelve la reserva y el mismo toque puede volver a pedir; una conexión cortada puede haberse cobrado y la reserva queda (se cuenta de más, nunca de menos).
 
-**Medición** (`qualify-measure`): `packages/api/evals/textos_clip/` (`just eval-textos-clip`), 24 casos inventados (8 por tipo, mitad desarrollo y mitad prueba). Umbrales: el guion cabe en el 95 % o más; el texto en pantalla nunca pasa de 120; ninguna cifra inventada; ninguna palabra prohibida; nada en inglés; y 7 de 10 o más usables según el dueño, a ciegas. La corrida en vivo (unos US$0,05 a 0,10) solo con el OK escrito del dueño; el interruptor no se enciende sin esa medición.
+**Medición** (`qualify-measure`): `packages/api/evals/textos_clip/` (`just eval-textos-clip`), 39 casos inventados (13 por tipo, 7 de desarrollo y 6 de prueba). Umbrales: el guion cabe en el 95 % o más; el texto en pantalla nunca pasa de 120; ninguna cifra inventada; ninguna palabra prohibida; nada en inglés; el 80 % o más de los textos en pantalla con 60 caracteres o menos; ningún caso sin sugerencia por una cifra que sí está en la marca; ninguna versión de guion o descripción pierde un precio, promoción, fecha u horario del dueño, ni una de pantalla un precio o promoción (informado por tipo de texto y de dato); y 7 de 10 o más usables según el dueño, a ciegas. La corrida en vivo (unos US$0,05 a 0,10) solo con el OK escrito del dueño; el interruptor no se enciende sin esa medición.
 
 ## 6. Lo que este PR no hace
 

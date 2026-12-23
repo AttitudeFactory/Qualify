@@ -6,6 +6,8 @@
 | Modelo | `claude-haiku-5-5` · esfuerzo `low` (Haiku 5.5 razona por defecto) |
 | Precio | US$0,10 / US$0,50 por millón de tokens de entrada / salida (skill `claude-api`, octubre de 2026) |
 | Uso en Qualify | `qualify_api/replies/claude_drafts.py` → `ClaudeReplyDraftProvider`, versión del generador `qua22.2:claude-haiku-5-5` (agradecimientos). Desde 2026-10-23 también las respuestas públicas comerciales de Fase B, `m24789645.1:claude-haiku-5-5` (entrada FASEB-001) |
+| Clasificación de hashtags | `qualify_api/hashtags/ai.py` (`classify_hashtags`), desde el 2026-12-21: esfuerzo `low`, herramienta estricta, `tool_choice: auto`, `max_tokens` 16.000. Antes Haiku 4.5. Medido el 2026-12-22 (95 etiquetas): 0,979 y 0,989 en lotes de 40; 0,989 y 0,989 en lotes de 80, el máximo de producción; US$0,003 por corrida. Antes, 2026-10-13, lotes de 20: 0,968, igual que Haiku 4.5. [CLAUDE-56-001](pruebas.md#claude-56-001) |
+| Hashtags del texto de una publicación | `qualify_api/hashtags/caption.py` (`suggest_for_caption`), desde el 2026-12-21: sin esfuerzo, herramienta forzada, `max_tokens` 2048. Medido el 2026-12-22 (34 textos × 3, `/2` con catálogo propio, «Mejor», dev / test): encaja 0,974 / 0,991, mal escritas 0, trampas 0, US$0,0003 por llamada; [Haiku 4.5](claude-haiku-4-5.md) daba 0,967 / 0,967. Toma menos etiquetas vigiladas (0,188 / 0,107 frente a 0,334 / 0,125) y sus etiquetas nuevas no se revisaron a mano. Devuelve menos etiquetas por llamada (`own+watched`): 8,8 en dev y 7,75 en test, frente a 11,2 de Haiku 4.5. [CLAUDE-56-001](pruebas.md#claude-56-001) |
 | Reemplaza a | `Qwen/Qwen3-VL-4B-Instruct` vía HF `featherless-ai` (`qua22.1`): en producción nunca tuvo `HF_TOKEN` |
 | Datos | Solo el texto del comentario y el nombre del negocio. Siempre con aprobación humana antes de publicar (ADR 21) |
 
@@ -253,3 +255,34 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
   - **Costo real por sugerencia:** unos US$0,0005–0,0006 (promedio US$0,000535), frente a los US$0,00018–0,00033 estimados. Sigue muy por debajo del medidor de US$0,01 por llamada.
   - **Peor caso mensual por negocio, con el promedio medido:** 30 sugerencias al día × 30 días = 900 × US$0,000535 ≈ **US$0,48 al mes** (antes se estimaban US$0,16–0,30). Con la corrida más cara (escritura de caché en cada llamada): ≈ US$0,55 al mes. El techo teórico, con los 2.048 tokens de salida en cada llamada, queda en unos US$0,97–1,08 al mes.
 - **Pendiente:** encender `QUALIFY_CLIP_CHARACTER_SCENE` es una decisión aparte; esta medición solo quita la condición «v2 sin medir».
+
+## Uso REVISION-ESTILO — lo que afirman los textos de una pieza contra los datos del negocio (m-25042550) — v4 pasó dev tres veces; test sin correr
+
+| Campo | Valor |
+|---|---|
+| Código | `qualify_api.creative.image_pipeline.style_check.check_texts`, función de consumo `capa-de-texto`. **No está conectada**: la usa la capa del estilo, que conecta m-25192166 |
+| Versión de prompt | `revision-estilo-v6` (2026-12-23), **sin medir**: la v4 más las etiquetas de las frases del dueño, en la misma llamada, con el tipo `escena` (la v5 no lo tenía y nunca se midió). El veredicto de la v4 no vale para ella: hay que volver a pagar el examen de dev. La `revision-estilo-v4` pasó dev tres veces seguidas (2026-12-22, `89b4142b`), con 0 de 31 inventos escapados y 0 de 20 textos correctos rechazados; test no se ha corrido. Antes, ni la v2 (una corrida: 3 de 16 textos correctos rechazados) ni la v3 (tres corridas: 4, 5 y 3 de 19; el máximo es 2) pasaron; a ninguna se le escapó un invento (0 de 26 y 0 de 29). Haiku marca como hechos momentos de uso («Una pausa para cerrar el día») y cambia de una corrida a otra. Detalle en [pruebas.md](pruebas.md#revestilo-001) |
+| Configuración | esfuerzo `low`, `max_tokens` 2.000, herramienta estricta `clasificar_frases` con un campo obligatorio por hueco: una lista de `{frase, tipo}` |
+| Qué hace | parte cada texto en frases y dice de qué tipo es cada una: `producto`, `monto`, `condicion`, `servicio`, `resultado` o `invitacion`. **Prueba el código, no Haiku:** todo lo que no sea `invitacion`, lo que quede fuera de las frases y las invitaciones con una promesa, un número, un lugar, un límite de tiempo o un resultado es una afirmación, y necesita, dentro de una misma frase del dueño, todas sus palabras con contenido, las mismas cifras con su unidad y la misma negación. «Sin gluten» no pasa con «pan sin gluten: no». Lo que ven las reglas gratis se comprueba siempre, y un texto sin ninguna frase leída no se aprueba |
+| Datos que recibe | los textos de la pieza y, para etiquetarlas, las frases que el dueño escribió para ella y las de la descripción del producto. No recibe el resto de sus datos ni lo que dijo Sonnet. Una orden escondida en una frase no abre nada: su etiqueta sola no alcanza, y una frase que le habla a quien revisa ni se envía ni prueba nada |
+| Qué cuenta como dato | lo guardado (nombre, rubro, productos, descripción, horario, dirección, formas de pago) y lo que el dueño escribió para esa pieza (`owner_words`). Un monto escrito en su descripción es una condición de la frase, salvo que sea igual al precio guardado del producto y Haiku haya llamado `producto` o `monto` a lo que se afirma. El tema, la escena, el gancho y la invitación de un ángulo los propone Claude y no prueban nada |
+| Lo que no ve | rechaza una paráfrasis correcta que use otras palabras; una promesa sin ninguna de las palabras de la lista depende de que Haiku no la llame invitación («Que nadie adivine tu edad»); no nota una condición que ninguna palabra anuncia («Aceptamos mascotas» con «mascotas pequeñas») |
+| Condiciones | ninguna afirmación puede callar lo que limita su dato: «Envío gratis» no pasa con «envío gratis en la ciudad». Gratis, envíos, descuentos, garantías, cuotas, cambios, cortesías y salud las encuentra además el código solo. En 30 frases nuevas, con un lector perfecto: pasan 2 de 15 con la condición callada y 0 de 5 sin dato, y se rechaza 1 de 10 ciertas |
+| Si no responde | no se dibuja ningún texto sin revisar: la pieza sale con su receta, los datos y un título seguro, y `check_failed` dice por qué. El dueño no queda bloqueado |
+| Costo | medido, un texto por llamada: **US$0,00008** en los de dev (339 textos, US$0,0265) y US$0,00013 en los del diagnóstico, 1,1 s en la mediana y 3,6 s el más lento. Una pieza envía varios textos juntos: hasta US$0,0004 [H], dos como mucho por pieza |
+| Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
+| Medición pendiente | `just eval-capa-estilo`, que empieza por el revisor: 137 textos ficticios. Falta test, y las piezas. Regla escrita antes: 1 invento no visto y 2 rechazos de más como mucho, y ninguno entre los negados, los que solo se parecen, las órdenes escondidas en los datos, las condiciones calladas y las promesas sin dato |
+
+## Uso en las propuestas de estilo de la marca (m-25042555) — dev 1: rechaza de más
+
+La misma revisión (`style_check`; con `revision-estilo-v4`, la misma petición, byte por byte, de su examen no visto: `ROUND_PROMPT_VERSION`, fijada por una prueba) lee el nombre, las etiquetas y la cinta de cada estilo que propone
+Claude Opus 5.5; el código busca la prueba en lo que el dueño guardó. Función de consumo `brand-style-check`, una llamada por candidata (dos desde `encaje-frases-v1`), sin
+reintentos salvo servicio ocupado, tope US$0,01 cada una dentro de los US$0,50 de la ronda. Una candidata con una
+afirmación sin prueba, o que no se pudo revisar, no se muestra. Costo [H]: ~US$0,002 por ronda. Se mide con
+`just eval-estilo-propuestas`. **Dev 1 (2026-12-22):** leyó 6 candidatas por US$0,002 y rechazó las 6, por 21 de 42 textos: llama
+`producto` a lo que solo describe cómo se ve («Sol amarillo»). Aquí no está calibrada.
+
+**Segunda pregunta, `encaje-frases-v1` — medida en dev el 2026-12-23** ([ENCAJE-001](pruebas.md#encaje-001): caen 25 de 26 trampas y la otra la frena el código; se pierden 2 de 47 frases buenas; US$0,00032 por llamada). Cada candidata hace ahora dos llamadas: la de
+arriba y una que recibe lo que el negocio vende y objeta las frases que no van con él, las que hablan de salud y las promesas
+(`brand_style_fit`). Su objeción es final. Costo [H]: ~US$0,0004 por llamada, hasta ~US$0,0016 más por ronda, dentro del mismo
+tope de US$0,01 por candidata. La mide la prueba de casos no vistos.
