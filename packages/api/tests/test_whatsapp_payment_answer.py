@@ -52,7 +52,6 @@ LIVE = (
 def _menu(body: str | None = None, *, node_id: str = PAYMENT_ANSWER_NODE_ID) -> MenuDefinition:
     data = build_starter_menu(StarterFacts(business_name="Bianki")).model_dump(mode="json")
     answer = data["nodes"].pop(PAYMENT_ANSWER_NODE_ID)
-    answer.pop("offers_payment_data")  # a menu from before m-25389784 (test_whatsapp_payment_info)
     if body is not None:
         answer["body"] = body
     data["nodes"][node_id] = answer

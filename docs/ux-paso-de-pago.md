@@ -114,24 +114,40 @@ tiene formas de pago activas, además se pregunta cómo quiere pagar:
 
 En la respuesta «Formas de pago» del menú (y cuando el cliente escribe «datos de pago»), el cliente
 elige una forma y le llegan sus datos y su QR sin hacer un pedido. **Se activa por versión del menú**
-(`offers_payment_data` en ese paso): los menús nuevos nacen con ella; los ya publicados siguen igual
-hasta que se publique una versión que la tenga. El editor la conserva y no la muestra como opción.
+(`offers_payment_data` en ese paso). **Hoy ningún menú la trae:** el esquema, el motor y el editor ya la
+entienden, pero la versión anterior de la app rechaza ese campo, así que los menús nuevos la traerán a
+partir de la siguiente publicación de la app (fase 2, en `build_starter_menu`). Los ya publicados siguen
+igual hasta que se publique una versión que la tenga. El editor la conserva y no la muestra como opción;
+**si el dueño borra «Formas de pago» y la vuelve a agregar, la pierde.** En Respuesta automática, esa
+respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
 
 - **Respuesta.** «Aceptamos Pago móvil (en bolívares) y Zelle (en dólares). Elige una opción y te
   pasamos los datos.» con los botones o la lista de §3. «Otra forma» pasa el chat a una persona. Sin
   formas activas: como en §6.
 - **Al elegir:** la tarjeta de §3 **sin total**, una por toque, en cualquier paso del menú. No cambia el
-  pedido ni el paso, y no deja nada «Esperando el pago». Cierre: «Si aún no sabes cuánto pagar,
-  escríbenos antes. Cuando pagues, envíanos el comprobante por aquí y una persona del equipo lo
-  revisa.» Al recibir: «Pagas al recibir tu pedido.»
+  pedido ni el paso, y no deja nada «Esperando el pago». Cierre: «Si aún no sabes cuánto pagar, no
+  pagues todavía: escribe *hablar con alguien*. Cuando pagues, envíanos el comprobante o el número de
+  referencia por aquí. Una persona del equipo lo revisa.» Al recibir: «Pagas al recibir tu pedido.» Los
+  dos terminan en «Para pedir, escribe *menú*.» solo si en esa versión escribir «menú» abre el menú.
 - **Forma que ya no se ofrece:** «Esa forma de pago ya no está disponible.» y las que sí; si no queda
   ninguna, una persona. En la pregunta de pago de un pedido (§3) la tarjeta no la contesta: el pedido
   sigue esperando su forma de pago.
-- **El comprobante:** después de una tarjeta (salvo al recibir), una foto, un PDF, un video o una nota
-  de voz, o un texto con cuatro números seguidos que el menú no esperaba, pasa el chat a una persona:
-  «Gracias, lo recibimos. Una persona del equipo lo revisa y te responde por aquí.» Nada queda como
-  pagado y el pedido a medias se conserva. Deja de aplicar cuando una persona toma el chat o tras 24
-  horas sin mensajes del cliente. Si el menú espera la dirección, los números son la dirección.
+- **El comprobante:** después de una tarjeta (salvo al recibir), en cualquier paso, pasa el chat a una
+  persona: «Gracias, lo recibimos. Una persona del equipo lo revisa y te responde por aquí.» Cuenta una
+  foto, un PDF, un video o una nota de voz; «ya pagué», «ya hice el pago», «transferí»; una referencia
+  («ref 00987654»); o un mensaje que es solo un número de cuatro cifras o más. No cuentan una dirección
+  o una nota con números («Calle 5 #1234», «llamar al 3001234567»), una cantidad, ni el número con que
+  se contesta otra pregunta del menú (una cédula, un teléfono).
+- **Lo que queda.** Nada queda como pagado. Antes de «Confirmar», el carrito se conserva. Después de
+  «Confirmar» (cuando el menú pide la dirección o la forma de pago), el pedido queda registrado con lo
+  contestado hasta ahí: **si faltaba la dirección, la persona tiene que pedirla.** El paso no se retoma:
+  si el chat vuelve al menú, el cliente empieza desde el saludo.
+- **Cuánto dura:** 24 horas desde la última tarjeta. Cuando un chat que tuvo una persona vuelve al menú,
+  ya no aplica.
+- **En Chats:** «Mandó un comprobante» en la fila y en la cabecera, mientras el chat está «Por responder»
+  y nadie lo ha tomado. Se va cuando alguien responde, toma el control o lo devuelve al menú. No es
+  «Pago por revisar» (§4), que es el comprobante de un pedido y se confirma con «Pago recibido»; si
+  están los dos, se ve ese.
 
 ## 4. Lo que ve el dueño en Chats
 

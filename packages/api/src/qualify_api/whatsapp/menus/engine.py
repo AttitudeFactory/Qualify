@@ -111,9 +111,11 @@ from qualify_api.whatsapp.menus.phrases import (
     asks_for_payment,
     asks_for_person,
     is_address_field,
+    is_reference_number,
     note_text,
     picks_up,
     quantity,
+    says_paid,
 )
 from qualify_api.whatsapp.menus.schema import (
     BODY_MAX_LEN,
@@ -232,8 +234,6 @@ _CANCEL_OPTION_IDS: Final = frozenset({"cancel", "cancelar", "cancelar_pedido", 
 #: Inbound message types that can carry a payment proof (a photo or PDF of the receipt).
 #: A sticker is not one: nothing in it to review.
 PROOF_MEDIA_TYPES: Final = frozenset({"image", "document", "video", "audio"})
-#: A typed payment reference: four digits in a row (what a bank's receipt ends in).
-_REFERENCE_RE = re.compile(r"\d{4}")
 
 _YES_WORDS: Final = frozenset({"si", "s", "yes", "y", "claro", "dale", "ok", "confirmo"})
 _NO_WORDS: Final = frozenset({"no", "n", "nop", "nope"})
@@ -1270,10 +1270,13 @@ MAX_PAYMENT_BUTTONS: Final = 3
 # payment step and `fpay:` a form order's question (`handler.FLOW_PAY_PREFIX`).
 PAYMENT_INFO_PREFIX: Final = "ipay:"
 PAYMENT_INFO_CLOSING: Final = (
-    "Si aún no sabes cuánto pagar, escríbenos antes. Cuando pagues, envíanos el "
-    "comprobante por aquí y una persona del equipo lo revisa."
+    "Si aún no sabes cuánto pagar, no pagues todavía: escribe *hablar con alguien*. Cuando "
+    "pagues, envíanos el comprobante o el número de referencia por aquí. Una persona del "
+    "equipo lo revisa."
 )
 PAYMENT_INFO_ON_DELIVERY_CLOSING: Final = "Pagas al recibir tu pedido."
+#: Added to either closing only where typing «menú» really opens this menu.
+PAYMENT_INFO_ORDER_HINT: Final = " Para pedir, escribe *menú*."
 PAYMENT_INFO_GONE: Final = "Esa forma de pago ya no está disponible."
 PAYMENT_PROOF_REASON: Final = "payment_proof"
 PAYMENT_PROOF_MESSAGE: Final = (
@@ -1424,7 +1427,10 @@ def _payment_info_tap(
         if option.pay_on_delivery:
             closing = PAYMENT_INFO_ON_DELIVERY_CLOSING
         else:
+            # The handler, which has the clock, replaces `True` with the card's time.
             state = replace(state, context={**state.context, CTX_PAYMENT_INFO: True})
+        if is_menu_entry(definition, Inbound.text("menú")):
+            closing += PAYMENT_INFO_ORDER_HINT
         return RenderResult([payment_card(option, closing=closing)], state)
     if at_payment:
         return RenderResult([_payment_question(state, options, PAYMENT_HELP_LINE)], state)
@@ -1433,17 +1439,18 @@ def _payment_info_tap(
     return RenderResult([payment_info_question(options, PAYMENT_INFO_GONE)], state)
 
 
-def _sent_reference(state: ThreadMenuState, inbound: Inbound) -> bool:
-    return (
-        CTX_PAYMENT_INFO in state.context
-        and inbound.kind == "text"
-        and _REFERENCE_RE.search(inbound.value) is not None
-    )
+def _says_paid(state: ThreadMenuState, inbound: Inbound, *, number_alone: bool) -> bool:
+    """A typed receipt, only after a method's data was sent. `number_alone`: a message
+    that is just a number counts too."""
+    if CTX_PAYMENT_INFO not in state.context or inbound.kind != "text":
+        return False
+    return says_paid(inbound.value) or (number_alone and is_reference_number(inbound.value))
 
 
 def _proof_handoff(state: ThreadMenuState) -> RenderResult:
     """A receipt or a reference after a method's data: a person reviews it. Nothing is
-    marked as paid; a cart in progress is kept."""
+    marked as paid. A cart not confirmed yet is kept; an order already confirmed is recorded
+    as it stands (at the address step, with no address: the person asks for it)."""
     paused = replace(state, node_id=None, paused=True, attempts=0)
     return RenderResult(
         [
@@ -1876,10 +1883,16 @@ def _assisted(
     free = at_payment or _free_text_expected(definition, state.node_id)
     if asks_for_person(inbound.value, free_text_expected=free):
         return _person_handoff(definition, state, catalog)
-    if at_payment or not asks_for_payment(inbound.value, free_text_expected=free):
+    if at_payment:
         return None
-    if _sent_reference(state, inbound):  # «ya hice el pago móvil, ref 00987654»
+    # Before the step takes the text as its answer. No address is just a number of four
+    # digits or more, but another question's answer (an ID card, a phone) may be.
+    node = definition.nodes.get(state.node_id) if state.node_id else None
+    at_address = isinstance(node, CollectNode) and is_address_field(node.field)
+    if _says_paid(state, inbound, number_alone=at_address):
         return _proof_handoff(state)
+    if not asks_for_payment(inbound.value, free_text_expected=free):
+        return None
     if not payment_methods:
         return _person_handoff(definition, state, catalog)
     # The answer only: the customer stays where they were (their buttons still work).
@@ -2190,7 +2203,7 @@ def _step(
             hold = False  # a request for a person is never held for the payment step
         elif (
             state.node_id == PAYMENT_NODE_ID
-            and _sent_reference(state, inbound)
+            and _says_paid(state, inbound, number_alone=True)
             and _pick(inbound, _payment_choices(payment_methods)) is None
         ):
             result = _proof_handoff(state)
@@ -2204,7 +2217,7 @@ def _step(
                 local = _handle_at_node(definition, state, node, inbound, catalog)
             if local is None:
                 local = _stale_reply(definition, state, inbound, catalog)
-            if local is None and _sent_reference(state, inbound):
+            if local is None and _says_paid(state, inbound, number_alone=True):
                 local = _proof_handoff(state)
                 hold = False
             if local is None and node is not None:

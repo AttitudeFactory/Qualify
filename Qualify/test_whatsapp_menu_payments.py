@@ -25,8 +25,18 @@ _OPTIONS = (
 )
 
 
-def _offering(options: Any) -> Any:
-    state = _state()
+def _giving_data() -> Any:
+    """The starter with `offers_payment_data` on (m-25389784): no new menu has it yet."""
+    from qualify_api.whatsapp.menus.schema import MenuDefinition
+    from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
+
+    data = build_starter_menu(StarterFacts(business_name="La Esquina")).model_dump(mode="json")
+    data["nodes"]["pagos"]["offers_payment_data"] = True
+    return MenuDefinition.model_validate(data)
+
+
+def _offering(options: Any, definition: Any = None) -> Any:
+    state = _state(definition) if definition is not None else _state()
     state._payment_options = list(options)
     state.payments_offered = len(options)
     state._apply(state._form(), edited=False)
@@ -49,7 +59,7 @@ def test_with_methods_it_is_composed_read_only_and_no_longer_a_gap() -> None:
     state = _offering(_OPTIONS)
     answer = _payment_answer(state)
     assert answer.auto_composed and not answer.text_editable and not answer.has_gaps
-    assert answer.text == composed_payment_text(_OPTIONS, gives_data=True)
+    assert answer.text == composed_payment_text(_OPTIONS)
     assert answer.status_label != "Falta completar"
     assert state.gap_count == 3  # the server ignores that gap too
     assert "Formas de pago" not in state.publish_gaps.answers_text
@@ -79,15 +89,12 @@ def test_the_preview_answers_with_the_methods_offered(monkeypatch) -> None:
 def test_the_editor_keeps_whether_the_answer_gives_the_data() -> None:
     """m-25389784: no control edits it, and nothing the editor does may lose it — or turn
     it on in a menu that was published without it."""
-    from qualify_api.whatsapp.menus.schema import MenuDefinition
     from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
 
     from .whatsapp_menu_vm import answer_set_text, answers_move_to
 
-    new = build_starter_menu(StarterFacts(business_name="La Esquina"))
-    stored = new.model_dump(mode="json")
-    del stored["nodes"]["pagos"]["offers_payment_data"]
-    for definition, on in ((new, True), (MenuDefinition.model_validate(stored), False)):
+    old = build_starter_menu(StarterFacts(business_name="La Esquina"))
+    for definition, on in ((_giving_data(), True), (old, False)):
         state = _state(definition)
         state._payment_options = list(_OPTIONS)
         index = _payment_answer(state).index
@@ -96,6 +103,11 @@ def test_the_editor_keeps_whether_the_answer_gives_the_data() -> None:
         assert saved["nodes"]["pagos"]["body"] == "Efectivo."
         assert saved["nodes"]["pagos"].get("offers_payment_data", False) is on
         assert ("offers_payment_data" in json.dumps(saved)) is on
+        assert _payment_answer(state).does == (
+            "Tu cliente elige cómo pagar y recibe tus datos y tu QR"
+            if on
+            else "Responde con tus formas de pago"
+        )
         text = _payment_answer(state).text
         assert text.endswith("te pasamos los datos." if on else "al terminar tu pedido.")
 
@@ -103,7 +115,7 @@ def test_the_editor_keeps_whether_the_answer_gives_the_data() -> None:
 def test_the_preview_shows_the_card_and_what_a_reference_does() -> None:
     from dataclasses import replace
 
-    state = _offering([replace(_OPTIONS[0], qr_media_key="k.png")])
+    state = _offering([replace(_OPTIONS[0], qr_media_key="k.png")], _giving_data())
     state._preview_payload = state._valid_payload
     state.preview_choose("list", "pagos", "Formas de pago")  # idle: starts the menu
     state.preview_choose("list", "pagos", "Formas de pago")

@@ -2411,6 +2411,8 @@ def _answer_vm(
         text_editable = False
         text = composed[answer.next]  # type: ignore[index]
         does, preview = "Responde con tus formas de pago", excerpt(text)
+        if target is not None and target.offers_payment_data:
+            does = "Tu cliente elige cómo pagar y recibe tus datos y tu QR"
     text_error = ""
     if text_editable and not text.strip():
         text_error = ANSWER_TEXT_MISSING

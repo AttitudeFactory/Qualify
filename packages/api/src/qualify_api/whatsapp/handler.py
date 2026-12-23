@@ -175,9 +175,10 @@ stale tap, a method turned off or anything typed instead is only stored.
 `offers_payment_data`, a tap on a method there (`ipay:<method id>`) makes the engine emit
 `SendPaymentCard` with no total: one row, no `_payment`, same step and cart. It leaves the
 engine's `payment_info` mark in the context, so the next photo, PDF, video or voice note —
-or a typed text with four digits in a row that the menu did not expect — hands the chat to
-a person (`_handoff` reason `payment_proof`) instead of «No entendí». The mark goes with
-any handoff, and after `WINDOW` without a customer message.
+or a typed «ya pagué» or reference (`phrases.says_paid`) — hands the chat to a person
+(`_handoff` reason `payment_proof`) instead of «No entendí». The mark holds the last card's
+time and counts for `WINDOW` from it; giving a paused chat back to the menu drops it
+(`chats._RESUME`, `_RESUME_AT`), whoever or whatever paused it.
 
 **The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
 it becomes ONE `automation` outbox row, an interactive `flow` message naming the number's
@@ -531,6 +532,14 @@ def menu_state_from_stored(stored: StoredThreadState | None) -> ThreadMenuState:
     )
 
 
+def _card_is_recent(sent_at: Any, now: datetime) -> bool:
+    """`CTX_PAYMENT_INFO` holds when the last card with a method's data was sent."""
+    try:
+        return now - datetime.fromisoformat(sent_at) < WINDOW
+    except (TypeError, ValueError):  # not a time: never a reason to hand the chat over
+        return False
+
+
 def stored_context(state: ThreadMenuState) -> dict[str, Any]:
     """`state.context` as it is persisted: the pre-0058 shim key is dropped (the counter
     lives in `StoredThreadState.attempts` now)."""
@@ -847,10 +856,8 @@ def whatsapp_messages_handler(
             now=stepped_at,
             last_activity=stored.updated_at if stored is not None else None,
         )
-        if (
-            CTX_PAYMENT_INFO in state.context
-            and stored.updated_at is not None
-            and stepped_at - stored.updated_at >= WINDOW
+        if CTX_PAYMENT_INFO in state.context and not _card_is_recent(
+            state.context[CTX_PAYMENT_INFO], stepped_at
         ):
             # m-25389784: a photo sent a day after the payment data is not its receipt.
             state = replace(
@@ -867,6 +874,8 @@ def whatsapp_messages_handler(
         )
 
         context = stored_context(result.state)
+        if context.get(CTX_PAYMENT_INFO) is True:  # a card goes out in this step
+            context[CTX_PAYMENT_INFO] = stepped_at.isoformat()
         new_payment_record = False
         archived = False
         flow_unavailable = False

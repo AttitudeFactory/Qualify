@@ -147,6 +147,48 @@ def asks_for_payment(text: str, *, free_text_expected: bool = False) -> bool:
     return _contains(text, PAYMENT_PHRASES + PAYMENT_LOOSE_PHRASES)
 
 
+# --- «ya pagué», after a method's data was sent (m-25389784) -------------------------
+
+#: The payment is said to be done. «cuando pague», «donde pagué la luz» and «no pagué» are
+#: not. Bare «cancelé» and «deposite» are left out: an order, and a courier's instruction.
+_PAID_RE: Final = re.compile(
+    r"(?<!\S)(?:pague|transferi"
+    r"|(?:hice|realice|envie|mande) (?:el|la|un|una) (?:pago|transferencia|deposito|consignacion)"
+    r"|pago (?:movil )?(?:hecho|listo|realizado|enviado)"
+    r"|transferencia (?:hecha|lista|realizada|enviada)"
+    r"|ya (?:deposite|consigne|he pagado|(?:esta|quedo) (?:pago|pagado|pagada)))(?!\S)"
+)
+_NOT_PAID_BEFORE_RE: Final = re.compile(
+    r"(?<!\S)(?:no|que|cuando|donde|hasta)(?: (?:yo|aun|lo|le|les|te))*$"
+)
+#: The number right after the word: «ref: la farmacia, casa 1234» is part of an address.
+_REFERENCE_RE: Final = re.compile(
+    r"(?<!\S)(?:ref|referencia|comprobante|operacion|transaccion)"
+    r"(?: (?:numero|no|n|es|la|el|de|del|pago|movil))* \d{4}"
+)
+_NUMBER_ALONE_RE: Final = re.compile(
+    r"(?:(?:hola|aqui|esta|este|es|el|la|mi|numero|no|n|de|del|pago|movil"
+    r"|ref|referencia|comprobante) )*(?=[\d ]*\d{4})\d[\d ]*"
+    r"(?: (?:es|la|el|mi|referencia|ref|comprobante|gracias))*"
+)
+
+
+def says_paid(text: str) -> bool:
+    """«Ya pagué», «ya hice el pago móvil, ref 00987654», «transferencia lista», «ref
+    00987654». An address or a note with a number in it is none of these."""
+    folded = _fold(text)
+    done = any(
+        not _NOT_PAID_BEFORE_RE.search(folded[: m.start()].rstrip())
+        for m in _PAID_RE.finditer(folded)
+    )
+    return done or _REFERENCE_RE.search(folded) is not None
+
+
+def is_reference_number(text: str) -> bool:
+    """The message is just a number of four digits or more («00987654», «es el 0098»)."""
+    return _NUMBER_ALONE_RE.fullmatch(_fold(text)) is not None
+
+
 # --- quantity right after a product (m-25192038) -------------------------------------
 
 #: The most a typed number sets on one line («Puedo anotar de 1 a 20»).
@@ -358,7 +400,9 @@ __all__ = [
     "asks_for_payment",
     "asks_for_person",
     "is_address_field",
+    "is_reference_number",
     "note_text",
     "picks_up",
     "quantity",
+    "says_paid",
 ]

@@ -15,6 +15,7 @@ stay and must not leak into the assertions.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -25,10 +26,18 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
+from qualify_api.inbox.awaiting import PAYMENT_PROOF_REASON
 from qualify_api.inbox.models import Message, Thread
+from qualify_api.inbox.unified import list_inbox
 from qualify_api.tenancy.models import Tenant, User
-from qualify_api.whatsapp.chats import ChatService, PostgresChatRepository, TextSend
+from qualify_api.whatsapp.chats import (
+    ChatService,
+    MenuCursor,
+    PostgresChatRepository,
+    TextSend,
+)
 from qualify_api.whatsapp.client import build_media_body
+from qualify_api.whatsapp.menus import engine
 from qualify_api.whatsapp.models import WhatsAppOutboxItem, WhatsAppThreadState
 from qualify_api.whatsapp.outbox import PostgresOutboxRepository
 
@@ -302,6 +311,62 @@ def test_send_queues_a_reply_and_pauses_then_resume_keeps_context(
         assert (state.node_id, state.attempts) == (None, 0)
         assert state.context == {"order": [{"product_id": "p1", "qty": 1}]}
     assert service.get_thread_summary(TENANT, thread_id).automation_paused is False
+
+
+def _handed_over(conn: UUID, **context: Any) -> UUID:
+    thread_id = _thread(TENANT, conn, last_at=None)
+    at = NOW - timedelta(minutes=5)
+    _message(TENANT, conn, thread_id, direction="inbound", at=at, text_value="ya pagué")
+    with tenant_session(TENANT) as session:
+        session.add(
+            WhatsAppThreadState(
+                thread_id=thread_id,
+                tenant_id=TENANT,
+                context={"payment_info": at.isoformat(), "order": [], **context},
+                automation_paused_at=at,
+            )
+        )
+    return thread_id
+
+
+def test_giving_the_chat_back_drops_the_payment_data_mark(seeded: dict[str, UUID]) -> None:
+    """m-25389784: whatever paused it, a later photo is no longer that card's receipt."""
+    assert engine.CTX_PAYMENT_INFO == "payment_info"  # the key both statements name
+    repo = PostgresChatRepository()
+    service = ChatService(repo, PostgresOutboxRepository(), clock=lambda: NOW)
+    resumed, at_step = (_handed_over(seeded["connection"]) for _ in range(2))
+    service.resume(TENANT, resumed)
+    cursor = MenuCursor(menu_version_id=None, node_id="inicio", context_patch={"page": 1})
+    repo.resume_automation_at(tenant_id=TENANT, thread_id=at_step, cursor=cursor)
+    with tenant_session(TENANT) as session:
+        assert session.get(WhatsAppThreadState, resumed).context == {"order": []}
+        assert session.get(WhatsAppThreadState, at_step).context == {"order": [], "page": 1}
+
+
+def test_a_receipt_with_no_order_waits_for_a_person_until_one_takes_the_chat(
+    seeded: dict[str, UUID],
+) -> None:
+    assert PAYMENT_PROOF_REASON == engine.PAYMENT_PROOF_REASON
+    conn = seeded["connection"]
+    service = ChatService(PostgresChatRepository(), PostgresOutboxRepository(), clock=lambda: NOW)
+    answered, resumed = (
+        _handed_over(conn, _handoff={"reason": PAYMENT_PROOF_REASON}) for _ in range(2)
+    )
+    other = _handed_over(conn, _handoff={"reason": "customer_request"})
+
+    def seen(thread_id: UUID) -> tuple[bool, bool]:
+        page = list_inbox(TENANT, filter="todos", connection_id=conn, now=NOW)
+        row = next(r for r in page.rows if r.thread_id == thread_id)
+        return service.get_thread_summary(TENANT, thread_id).payment_proof, row.payment_proof
+
+    assert [seen(t) for t in (answered, resumed, other)] == [(True,) * 2] * 2 + [(False,) * 2]
+    service.send(TENANT, answered, seeded["user"], TextSend(text="Lo reviso"))
+    service.resume(TENANT, resumed)
+    assert seen(answered) == seen(resumed) == (False, False)
+    # The next message does not bring it back: a person has the chat.
+    at = NOW - timedelta(minutes=1)
+    _message(TENANT, conn, answered, direction="inbound", at=at, text_value="gracias")
+    assert seen(answered) == (False, False)
 
 
 def test_assign_close_reopen(seeded: dict[str, UUID]) -> None:
