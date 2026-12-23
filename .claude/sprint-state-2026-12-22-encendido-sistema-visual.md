@@ -320,3 +320,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **07:32 · Informe final de las advertencias** (`…/m-25042550-avisos-informe.md`): pruebas en verde salvo las tres de video conocidas. Recorrido de los avisos en marcha (`a9244efe25626b40e`, capturas `9-*`).
 
 **07:38 · «Ubicación» `007e854d`, segunda revisión: PR no** (`…/m-25042561-ubicacion-revision-2.md`): con 16 de 44 letras de título la pieza se rechaza y culpa a la dirección. Devuelto a `a090cbfa4b1df3ee7` con prueba de la cuadrícula completa. Lo anterior, aprobado.
+
+**07:41 · Advertencias `7a0b4dbb`, revisión: PR no** (`…/m-25042550-escenas-revision.md`): unir renglones todavía cambia datos cuando hay un «no». **Cambio de enfoque (mío):** si un bloque en varios renglones tiene una palabra de negación o límite, no se une ni se imprime; el aviso lo cita y pide escribirlo en uno solo. Sin esas palabras, coma. También: una escena no pierde el día de una promoción. Lo demás, aprobado. Construye `a854e8631fe6e6fbb`; después `a21cb2ccb993c4e21` y la recalificación gratis.
