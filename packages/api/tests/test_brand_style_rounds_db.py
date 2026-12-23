@@ -22,11 +22,11 @@ from qualify_shared.db.admin import admin_session
 from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, NoResultFound
 
 from qualify_api import claude_tools
 from qualify_api.catalog.models import BrandProduct, ProductMedia
-from qualify_api.creative import brand_style, job_queue
+from qualify_api.creative import brand_style, brand_style_mail, job_queue
 from qualify_api.creative import brand_style_round_ai as ai
 from qualify_api.creative import brand_style_rounds as br
 from qualify_api.creative import brand_style_samples as samples
@@ -34,7 +34,8 @@ from qualify_api.creative import models as orm
 from qualify_api.creative.worker.downloads import DownloadGate
 from qualify_api.creative.worker.runner import CreativeWorker, WorkerConfig
 from qualify_api.creative.worker.store import PostgresQueueStore
-from qualify_api.tenancy.models import Brand, Tenant
+from qualify_api.mail import FakeMailer
+from qualify_api.tenancy.models import Brand, Tenant, TenantMember, User
 
 pytestmark = pytest.mark.db
 
@@ -590,7 +591,13 @@ def twenty_ahead(brand: UUID) -> Iterator[tuple[UUID, ...]]:
                     model, id=uuid4(), tenant_id=tenant, brand_id=theirs, request_key=str(uuid4())
                 )
             )
-        _as_owner(tenant, "UPDATE creative_jobs SET queued_at = now() - interval '5 minutes'")
+        # by tenant: the owner role is a superuser here, so RLS does not narrow it
+        _as_owner(
+            tenant,
+            "UPDATE creative_jobs SET queued_at = now() - interval '5 minutes' "
+            "WHERE tenant_id = :t",
+            t=tenant,
+        )
     yield tenants
     for tenant in tenants:
         with tenant_session(tenant) as session:
@@ -851,3 +858,62 @@ def test_a_settled_round_is_history(brand: UUID) -> None:
     REPO.note_discarded(TENANT, done.id, br.DiscardedStyle(9, ("late",)))
     assert not REPO.start_request(TENANT, done.id, at=done.created_at, quoted_usd=Decimal("0.1"))
     assert REPO.get(TENANT, done.id) == done
+
+
+def _member(tenant: UUID, role: str) -> UUID:
+    """A member with a login; returns its auth user id."""
+    auth = uuid4()
+    with admin_session() as session:
+        email = f"{auth.hex}@example.com"
+        user = User(tenant_id=tenant, auth_user_id=auth, email=email, display_name="Equipo")
+        session.add(user)
+        session.flush()
+        session.add(TenantMember(tenant_id=tenant, user_id=user.id, role=role))
+    return auth
+
+
+def test_the_email_reads_only_its_own_business(brand: UUID) -> None:
+    """m-25389269: the reads of the «options ready» email go through RLS."""
+    stand = Stand()
+    one = stand.work(_ask(brand))
+    reads = brand_style_mail.PostgresStyleMailReads()
+    versions = [s.version_id for s in one.accepted]
+    other = uuid4()
+    login, address = uuid4(), f"{uuid4().hex}@example.com"
+    with admin_session() as session:
+        user = User(tenant_id=TENANT, auth_user_id=login, email=address, display_name="Dueña")
+        session.add(user)
+        session.flush()
+        session.add(TenantMember(tenant_id=TENANT, user_id=user.id, role="owner"))
+    outbox = FakeMailer()
+    assert brand_style_mail.send_ready_mail(
+        one,
+        mailer=lambda: outbox,
+        verify=lambda auth, email: email if auth == login else None,
+        base_url=lambda: "https://app.example.com",
+        enabled=lambda _t: True,
+    )
+    assert [m.to for m in outbox.sent] == [address]
+    assert (login, address) in reads.owners(TENANT)
+    agent = _member(TENANT, "agent")
+    _brand(OTHER)
+    stranger = _member(OTHER, "owner")
+    found = {auth for auth, _email in reads.owners(TENANT)}
+    assert login in found and not found & {agent, stranger}
+    assert reads.business(TENANT, brand)
+    with pytest.raises(NoResultFound):
+        reads.business(other, brand)
+    assert reads.owners(other) == []
+    assert not reads.chosen(TENANT, brand, versions)
+    assert not reads.has_style(TENANT, brand)
+    brand_style.activate(
+        tenant_id=TENANT,
+        brand_id=brand,
+        version_id=versions[0],
+        kind="choose",
+        request_key=str(uuid4()),
+        actor_user_id=None,
+    )
+    assert reads.chosen(TENANT, brand, versions)
+    assert reads.has_style(TENANT, brand) and not reads.has_style(other, brand)
+    assert not reads.chosen(other, brand, versions)

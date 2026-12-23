@@ -246,6 +246,14 @@ async def test_the_step_sends_the_published_flow_with_a_token_for_this_chat() ->
     assert world.repo.outbox == []
 
 
+@pytest.mark.parametrize(("live", "action"), [(False, "navigate"), (True, "data_exchange")])
+async def test_a_live_form_opens_through_its_endpoint(live: bool, action: str) -> None:
+    world = _World(OrderFlowRef(FLOW_ROW, TENANT, META_FLOW_ID, live=live))
+    row = await _at_the_form(world)
+    params = row["payload"]["interactive"]["action"]["parameters"]
+    assert params["flow_action"] == action and "flow_action_payload" not in params
+
+
 async def test_no_sendable_flow_hands_the_chat_to_a_person() -> None:
     world = _World(None)
     row = await _at_the_form(world)
@@ -277,7 +285,10 @@ def test_a_menu_with_the_step_is_not_published_without_a_flow() -> None:
 
     with pytest.raises(MenuNeedsOrderFlow) as refused:
         repo.publish_version(tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None)
-    assert refused.value.message.startswith("Para publicar este menú necesitas tu formulario")
+    assert refused.value.message == (
+        "Para publicar este menú necesitas tu formulario de pedido. Escríbenos y te lo "
+        "dejamos listo, o quita el paso «Formulario de pedido»."
+    )
     assert repo.get_menu(tenant_id=TENANT, menu_id=menu.id).published_version_id is None
 
     ready = MemoryMenuRepository(order_flow=lambda phone_row_id: phone_row_id == phone)

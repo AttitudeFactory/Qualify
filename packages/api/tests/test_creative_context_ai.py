@@ -150,7 +150,7 @@ def test_the_rewrite_comes_back_as_three_versions_with_what_the_model_added() ->
     assert proposal.prompt_version == CONTEXT_PROMPT_VERSION == "context-v5-scene-no-text"
     assert proposal.input_tokens == 500 and proposal.output_tokens == 120
     (call,) = client.messages.calls
-    assert call["model"] == "claude-sonnet-5-5"
+    assert call["model"] == "claude-sonnet-5-6"
     assert call["tools"][0]["name"] == TOOL_NAME and call["tools"][0]["strict"] is True
     schema = call["tools"][0]["input_schema"]
     assert schema["required"] == ["directa", "descriptiva", "cercana", "added_facts"]

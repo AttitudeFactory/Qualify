@@ -34,6 +34,10 @@ class CheckpointError(Exception):
     """Infrastructure interrupted preparation; retry from durable checkpoints."""
 
 
+class WorkerStopping(CheckpointError):
+    """The worker got SIGTERM: no further paid step starts; the next one resumes."""
+
+
 def queue_enabled() -> bool:
     value = os.environ.get(SWITCH, "inline").strip().lower()
     if value not in {"inline", "queue"}:

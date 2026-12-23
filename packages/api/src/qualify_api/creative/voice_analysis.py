@@ -41,7 +41,7 @@ from qualify_api.claude_tools import (
 
 TRANSCRIBE_MODEL = "openai/whisper-large-v3-turbo"
 HF_TOKEN_ENV = "HF_TOKEN"
-TONE_MODEL = "claude-sonnet-5"
+TONE_MODEL = "claude-sonnet-5-6"
 TONE_EFFORT = "low"
 TONE_TOOL = "sugerir_tono"
 #: Below this many words there is not enough speech to read a register from.

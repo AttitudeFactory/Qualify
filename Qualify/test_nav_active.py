@@ -109,6 +109,7 @@ _SIDEBAR_EXPECTED: dict[str, str | None] = {
     "/signals": "Oportunidades",
     "/brand/kit": "Tu marca",
     "/brand/kit/estilo": "Tu marca",
+    "/brand/negocio": "Tu marca",
     "/catalog": "Galería",
     "/connections": "Tus redes",
     "/settings": "Configuración",

@@ -57,6 +57,7 @@ from qualify_api.referentes.ai import (
 HERE = Path(__file__).resolve().parent
 
 CONFIGS = {
+    "sonnet-5.6@low": ModelConfig("claude-sonnet-5-6", "low"),
     "haiku-4.5": ModelConfig("claude-haiku-4-5"),
     "sonnet-5@low": ModelConfig("claude-sonnet-5", "low"),
     "sonnet-5@medium": ModelConfig("claude-sonnet-5", "medium"),

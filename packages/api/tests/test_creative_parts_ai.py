@@ -334,9 +334,20 @@ def test_no_tool_call_is_asked_once_more() -> None:
     assert requests[1]["messages"][-1]["content"] == f"Entrega la respuesta con {PROPOSE_TOOL}."
 
 
-def test_a_refusal_is_unavailable() -> None:
-    with pytest.raises(PartsProposalUnavailable):
-        _propose(_response([], stop="refusal"))
+@pytest.mark.parametrize(
+    ("stop", "retryable"),
+    [("schema_enforcement_failed", True), ("refusal", False), ("max_tokens", False)],
+)
+def test_only_a_schema_failure_stop_reason_is_retryable(stop: str, retryable: bool) -> None:
+    client, requests = _client(_response([], stop=stop))
+    with pytest.raises(PartsProposalUnavailable) as raised:
+        propose_parts(
+            BRIEF, api_key="k", client_factory=lambda _key: client, attribution=TEST_ATTRIBUTION
+        )
+    assert raised.value.retryable is retryable
+    assert len(requests) == 1  # nothing is sent again by itself
+    expected = parts_ai.PROPOSE_RETRY_TEXT if retryable else parts_ai.PROPOSE_UNAVAILABLE_TEXT
+    assert parts_ai.unavailable_text(raised.value) == expected
 
 
 def test_anthropic_busy_is_retryable() -> None:
@@ -408,7 +419,7 @@ def test_a_call_over_the_cap_is_refused_before_anything_is_sent() -> None:
 def test_the_guard_prices_from_the_versioned_table() -> None:
     config = ModelConfig(PROPOSE_MODEL, PROPOSE_EFFORT)
     worst = guard_price(config, input_tokens=3000, max_tokens=4000, limit_usd=Decimal("0.0475"))
-    # v8 preserves Sonnet 5's cache-write and output rates from v7.
+    # Sonnet 5.6 costs what Sonnet 5 did for cache writes and output.
     assert worst == Decimal("0.0475")
     with pytest.raises(PartsProposalUnavailable, match="over the .* cap"):
         guard_price(config, input_tokens=3000, max_tokens=4000, limit_usd=Decimal("0.0474"))

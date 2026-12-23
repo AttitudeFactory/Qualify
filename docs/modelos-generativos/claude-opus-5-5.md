@@ -1,5 +1,8 @@
 # Claude Opus 5.5: el copy del generador (piezas, clips y videos por partes)
 
+> Desde el 2026-12-21 el copy corre en [Claude Opus 5.6](claude-opus-5-6.md). Las propuestas de
+> estilo de la marca siguen en Opus 5.5. Lo de abajo describe lo que se midió con Opus 5.5.
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |

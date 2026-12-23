@@ -15,9 +15,11 @@ from .style_fixtures import (
     count_rounds,
     finish_round,
     give_material,
+    own_photo,
     picture_file,
     saved,
     show_photos,
+    visit,
 )
 from .test_brand_style_choice import _SIDEWAYS, ROUTE
 
@@ -36,7 +38,7 @@ def _open(app_server: str, page, width: int, **material) -> object:  # noqa: ANN
     page.set_viewport_size({"width": width, "height": 812})
     give_material(tenant, **material)
     show_photos(tenant, OBJECTS_DIR)
-    page.goto(app_server + ROUTE)
+    visit(page, app_server + ROUTE)
     return tenant
 
 
@@ -56,7 +58,7 @@ def test_yes_to_the_photo_of_the_catalogue(app_server: str, signed_up_page, widt
     expect(yes).to_be_disabled()  # its photo is not there yet
     expect(page.get_by_text("Paso ")).to_have_count(0)
     page.unroute_all(behavior="ignoreErrors")
-    page.reload()
+    visit(page, page.url)
     expect(yes).to_be_enabled()
     yes.dblclick()
     expect(page.get_by_text(WAITING)).to_be_visible()
@@ -86,7 +88,7 @@ def test_what_to_check_is_read_above_the_button(app_server: str, signed_up_page,
     tenant = _open(app_server, page, 375)
     if cut:
         show_photos(tenant, OBJECTS_DIR, cut=True)
-        page.reload()
+        visit(page, page.url)
     expect(page.get_by_role("button", name="Sí, preparar mis opciones")).to_be_enabled()
     for width, height, points in ((375, 812, 3), (360, 640, 1)):
         page.set_viewport_size({"width": width, "height": height})
@@ -113,10 +115,78 @@ def test_a_photo_cut_out_meanwhile_is_shown_before_it_is_used(
     expect(page.get_by_text("Esta foto cambió. Mírala de nuevo antes de seguir.")).to_be_visible()
     expect(page.get_by_text("Sin fondo", exact=True)).to_be_visible()
     assert count_rounds(tenant) == 0 and page.evaluate(_SIDEWAYS) <= 0
+    for width, height, points in ((375, 812, 3), (360, 640, 1)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(400)
+        at = page.evaluate(_ABOVE)  # the notice, both images and what to check in them
+        assert at["points"][points - 1] <= at["foot"]
+        assert all(bottom - top >= 100 for top, bottom, _fit in at["pictures"])
+    page.evaluate("() => document.querySelector('main.q-panel').scrollTo(0, 1e6)")
+    page.wait_for_timeout(300)
+    at = page.evaluate(_ABOVE)  # on the lowest phone the last check is one scroll away
+    assert at["head"] < at["points"][-1] <= at["foot"]
     expect(yes).to_be_enabled()
     yes.click()
     expect(page.get_by_text(WAITING)).to_be_visible()
     assert count_rounds(tenant) == 1
+
+
+@_WIDTHS
+def test_another_photo_is_always_in_view(app_server: str, signed_up_page, width: int) -> None:  # noqa: ANN001
+    """On a phone it takes the place of «Seguir después» in the foot; «‹ Tu marca» leaves."""
+    page = signed_up_page
+    tenant = _open(app_server, page, width)
+    phone = width == 375
+    for name in ("Usar otra foto", "Elegir otra"):
+        button = page.get_by_role("button", name=name)  # only the one that is seen
+        expect(button).to_have_count(1)
+        assert button.evaluate("e => !!e.closest('.q-step-foot')") is phone
+        expect(page.get_by_role("button", name="Seguir después")).to_have_count(0 if phone else 1)
+        expect(page.get_by_role("link", name="Tu marca").first).to_be_visible()
+        button.click()
+        _title(page, "Muéstranos un producto")
+        page.locator("main.q-panel input[type=file]").set_input_files(picture_file((1200, 1600)))
+    page.locator("main.q-panel").get_by_role("link", name="Tu marca").click()
+    expect(page).to_have_url(re.compile(r"/brand/kit$"))
+    assert count_rounds(tenant) == 0
+
+
+@_WIDTHS
+def test_a_photo_of_the_gallery_is_seen_before_it_is_used(
+    app_server: str, signed_up_page, width: int
+) -> None:  # noqa: ANN001
+    page = signed_up_page
+    tenant = _open(app_server, page, width)
+    own_photo(tenant, OBJECTS_DIR)
+    own_photo(tenant, OBJECTS_DIR, size=(1080, 400))  # too small: not offered
+    other = page.get_by_role("button", name="Usar otra foto")
+    kept = page.get_by_role("button", name="Elegir una que ya subiste")
+    other.click()
+    kept.click()
+    panel = page.get_by_role("dialog", name="Tu Galería")
+    expect(panel.get_by_role("checkbox")).to_have_count(2)
+    assert page.evaluate(_SIDEWAYS) <= 0
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
+    expect(kept).to_be_focused()
+    kept.click()
+    panel.get_by_role("checkbox", name="Foto de Arepa de queso").click()
+    _title(page, "¿Se ve bien tu producto?")  # the catalogue's, as a round would use it
+    expect(page.get_by_role("button", name="Sí, preparar mis opciones")).to_be_enabled()
+    other.click()
+    kept.click()
+    panel.get_by_role("checkbox", name="Foto de tu negocio").click()
+    use = page.get_by_role("button", name="Usar esta foto")
+    expect(use).to_be_enabled()
+    expect(page.get_by_alt_text("Tu foto")).to_be_visible()
+    assert saved(tenant, "product_media") == 1 and count_rounds(tenant) == 0
+    use.click()
+    _title(page, "¿Qué producto es?")
+    page.get_by_label("Nombre").fill("Arepa reina")
+    page.get_by_label("Nombre").blur()  # on a phone the foot waits for the keyboard
+    page.get_by_role("button", name="Preparar mis opciones").click()
+    expect(page.get_by_text(WAITING)).to_be_visible()
+    assert saved(tenant, "product_media") == 2 and count_rounds(tenant) == 1
 
 
 @_WIDTHS
@@ -144,12 +214,12 @@ def test_a_picked_photo_its_product_and_one_round(
     expect(use).to_be_visible()
     use.click()
 
-    page.reload()  # the same step, with what was written
+    visit(page, page.url)  # the same step, with what was written
     expect(page.get_by_label("Nombre")).to_have_value("Shawarma mixto")
     page.get_by_role("button", name="Seguir después").click()
     page.wait_for_url(app_server + "/")
     assert saved(tenant, "brand_products") == 0
-    page.goto(app_server + ROUTE)
+    visit(page, app_server + ROUTE)
     page.get_by_label("Precio (opcional)").fill("18.000")
     page.get_by_label("Precio (opcional)").blur()  # on a phone the foot waits for the keyboard
     page.get_by_role("button", name="Preparar mis opciones").dblclick()
@@ -198,7 +268,7 @@ def test_a_retry_asks_again_about_a_photo_that_changed(
     give_material(tenant)
     finish_round(tenant, ask_round(tenant), OBJECTS_DIR, count=4 if options else 0)
     show_photos(tenant, OBJECTS_DIR, cut=True)  # approved since
-    page.goto(app_server + ROUTE)
+    visit(page, app_server + ROUTE)
     if options:
         page.get_by_role("button", name="Preparar otras opciones").click()
         page.get_by_role("button", name="Preparar otras", exact=True).click()

@@ -171,7 +171,7 @@ def _response(piece: dict[str, Any] | None, **answer: Any) -> Any:
         cache_creation_input_tokens=0,
     )
     return SimpleNamespace(
-        id="msg_1", usage=usage, model="claude-sonnet-5-5", stop_reason="tool_use", content=[block]
+        id="msg_1", usage=usage, model="claude-sonnet-5-6", stop_reason="tool_use", content=[block]
     )
 
 
@@ -296,7 +296,7 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     refs = {"silla": "asset://1", "logo": "asset://2"}
     assert build_props(still, refs)["content"]["product"]["photo"] == "asset://1"
     # provenance and cost, as the existing layer
-    assert result.model_id == "claude-sonnet-5-5" and result.prompt_version == "capa-estilo-v2"
+    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v2"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
         ("capa-de-texto", "capa-estilo-v2"),
@@ -1339,7 +1339,9 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
     client = FakeClient(SimpleNamespace(**vars(_response(None))), _response(None))
     with pytest.raises(layer.LayerError):
         write_layers(_base(), api_key="k", client_factory=lambda _key: client)
-    sent = json.dumps(client.requests[0], sort_keys=True, ensure_ascii=False).encode()
+    request = dict(client.requests[0])
+    assert request.pop("timeout").read == 80.0  # a client option, not part of the request
+    sent = json.dumps(request, sort_keys=True, ensure_ascii=False).encode()
     assert hashlib.sha256(sent).hexdigest() == GENERIC_REQUEST
     users = []
     for path in SRC.rglob("*.py"):
@@ -1355,9 +1357,10 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
     assert users == []  # m-25192166 adds the one fork, behind its switch
 
 
-#: `write_layers`' first request for `_base()` as origin/main sends it (`capa-v5`). It changes only
-#: with a new `LAYER_PROMPT_VERSION`, never because of a brand's style.
-GENERIC_REQUEST = "e62f3d32da82d69101c5a27ba782cc38e9d64f625879c36b1dc0170fe5510562"
+#: `write_layers`' first request for `_base()` (`capa-v5` on `claude-sonnet-5-6`; only the model id
+#: differs from the bytes main sent on `claude-sonnet-5-5`). It changes only with a new
+#: `LAYER_PROMPT_VERSION` or layer model, never because of a brand's style.
+GENERIC_REQUEST = "600838db2761c834264c7a48284c4e924519d8874052c3f6d43449a7981d4c8a"
 
 
 @pytest.mark.parametrize(

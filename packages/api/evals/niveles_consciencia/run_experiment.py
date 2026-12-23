@@ -293,7 +293,7 @@ def run_copy(al: Any, args: Any, spend: Spend, api_key: str) -> dict[str, Any]:
         args.baseline_ref, ANGLES_PATH, "qualify_creative.angles_baseline", ROOT
     )
     base, levels = _copy_cases(al, args)
-    config = cq.CONFIGS["opus-5.5@medium"]
+    config = cq.CONFIGS[args.copy_config]
     items: list[dict[str, Any]] = []
     scores: list[Any] = []
     prefixes: dict[str, Any] = {}
@@ -688,7 +688,7 @@ def run_clips(al: Any, args: Any, spend: Spend, api_key: str) -> dict[str, Any]:
     from qualify_api.evals import copy_quality as cq
 
     cases = ac.load_clip_cases(CLIP_CASES, COPY_CASES)
-    config = cq.CONFIGS["opus-5.5@medium"]
+    config = cq.CONFIGS[args.copy_config]
     items: list[dict[str, Any]] = []
     scores: list[Any] = []
     args.partial["clips"] = {"items": items, "scores": scores}
@@ -1093,6 +1093,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0, help="copy/parts: first N cases only")
     parser.add_argument("--baseline-ref", default=None)
     parser.add_argument("--no-judge", action="store_true")
+    parser.add_argument(
+        "--copy-config", default="opus-5.6@medium", help="copy/clips: a copy_quality.CONFIGS label"
+    )
     parser.add_argument("--label", default="")
     parser.add_argument("--arms", default="", help="only these arms (angles: base, ...)")
     parser.add_argument("--levels", default="", help="copy/parts: only these levels")

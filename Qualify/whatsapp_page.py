@@ -45,6 +45,9 @@ from __future__ import annotations
 
 import reflex as rx
 
+from .business_info_state import BusinessInfoState
+from .business_info_vm import BACK_TO_WHATSAPP_RETURN
+from .business_info_vm import ROUTE as BUSINESS_ROUTE
 from .ui import (
     app_shell,
     button_link,
@@ -570,7 +573,13 @@ def _panel_page(
 def whatsapp_profile_index() -> rx.Component:
     """`/chats/ajustes/whatsapp/perfil`: the number's profile and «Tu local en el mapa»
     (what «Cómo llegar» sends)."""
-    return _panel_page(TAB_PROFILE, PROFILE_PAGE_TITLE, PROFILE_SUBTITLE, back_to_chat_settings())
+    # m-25017300: opened from «Datos de tu negocio», the way back leads there
+    back = rx.cond(
+        BusinessInfoState.from_business,
+        _back_link(BACK_TO_WHATSAPP_RETURN, BUSINESS_ROUTE),
+        back_to_chat_settings(),
+    )
+    return _panel_page(TAB_PROFILE, PROFILE_PAGE_TITLE, PROFILE_SUBTITLE, back)
 
 
 def whatsapp_qr_index() -> rx.Component:

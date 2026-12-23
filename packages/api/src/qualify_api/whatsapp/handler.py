@@ -167,6 +167,14 @@ this thread — exactly what the completion branch above verifies. With no senda
 told `FLOW_UNAVAILABLE_MESSAGE` and the chat goes to a person (`CTX_HANDOFF`, reason
 `FLOW_UNAVAILABLE_REASON`, automation paused) — never a silent step.
 
+**«Probar en mi teléfono» (m-25379649).** A text that is exactly the editor's test request
+with a live code of THIS number (`flow_trial.requested_code`, `repo.claim_flow_test`) is
+never menu input: the chat that sent it gets the form being tested, a DRAFT one in
+`mode: draft`, as ONE `automation` row. Any other code (expired, used, unknown) is not menu
+input either: the chat is told to ask for a new one (`TEST_EXPIRED`). Nothing else in this
+module can send a DRAFT Flow. The form's token is a TEST token, so its
+answer records no order and pauses nothing: the tester is only told it arrived.
+
 No `mark_read` here: the sender (WA-08) marks the inbound read when it answers.
 
 Logging discipline is `wa_shapes.WAChangeSummary`'s: ids, types and enumerations only —
@@ -217,6 +225,12 @@ from qualify_api.whatsapp.flow_token import (
     FlowTokenUnavailable,
     sign_flow_token,
     verify_flow_token,
+)
+from qualify_api.whatsapp.flow_trial import (
+    TEST_EXPIRED,
+    TEST_RECEIVED,
+    build_test_message,
+    requested_code,
 )
 from qualify_api.whatsapp.flows import OrderFlowRef
 from qualify_api.whatsapp.menus.engine import (
@@ -894,7 +908,68 @@ def whatsapp_messages_handler(
             mode="published",
             header=action.header,
             footer=action.footer,
+            live=flow.live,
         )
+
+    def _flow_test(
+        tx: WhatsAppInboxRepository,
+        ctx: _ChangeContext,
+        *,
+        thread_id: UUID,
+        message: WAMessage,
+    ) -> bool:
+        """m-25379649: answer the owner's test request with the form being tested, or with
+        `TEST_EXPIRED` when its code is not live. False when the message is not a test
+        request: the menu handles it."""
+        code = requested_code(message_text(message)) if message.type == "text" else None
+        if code is None:
+            return False
+        flow = tx.claim_flow_test(
+            tenant_id=ctx.tenant_id,
+            phone_number_row_id=ctx.phone_row_id,
+            code=code,
+            thread_id=thread_id,
+            at=clock(),
+        )
+        if flow is None:
+            tx.enqueue_outbox(
+                tenant_id=ctx.tenant_id,
+                connection_id=ctx.connection_id,
+                thread_id=thread_id,
+                kind=OUTBOX_KIND_AUTOMATION,
+                payload=build_text_body(message.from_, TEST_EXPIRED, False),
+            )
+            logger.info(
+                "whatsapp webhook: tenant=%s thread=%s wamid=%s form test code not live",
+                ctx.tenant_id,
+                thread_id,
+                message.id,
+            )
+            return True
+        try:
+            payload, attachment = build_test_message(
+                flow, tenant_id=ctx.tenant_id, thread_id=thread_id, to=message.from_, code=code
+            )
+        except FlowTokenUnavailable:
+            # The code is spent with no row queued: the editor shows the test as failed.
+            logger.error("whatsapp webhook: tenant=%s flow token secret missing", ctx.tenant_id)
+            return True
+        tx.enqueue_outbox(
+            tenant_id=ctx.tenant_id,
+            connection_id=ctx.connection_id,
+            thread_id=thread_id,
+            kind=OUTBOX_KIND_AUTOMATION,
+            payload=payload,
+            attachment=attachment,
+        )
+        logger.info(
+            "whatsapp webhook: tenant=%s thread=%s form test sent flow=%s status=%s",
+            ctx.tenant_id,
+            thread_id,
+            flow.flow_id,
+            flow.status,
+        )
+        return True
 
     def _cart(
         tx: WhatsAppInboxRepository,
@@ -1004,6 +1079,22 @@ def whatsapp_messages_handler(
         cannot be read as an order goes to the person too (m-25379646)."""
         order = reply.order if reply is not None else None
         claims = reply.claims if reply is not None else None
+        if claims is not None and claims.test:
+            if claims.thread_id == thread_id:
+                tx.enqueue_outbox(
+                    tenant_id=ctx.tenant_id,
+                    connection_id=ctx.connection_id,
+                    thread_id=thread_id,
+                    kind=OUTBOX_KIND_AUTOMATION,
+                    payload=build_text_body(message.from_, TEST_RECEIVED, False),
+                )
+            logger.info(
+                "whatsapp webhook: tenant=%s thread=%s wamid=%s form test answered, no order",
+                ctx.tenant_id,
+                thread_id,
+                message.id,
+            )
+            return
         if claims is None or claims.thread_id != thread_id:
             logger.warning(
                 "whatsapp webhook: tenant=%s thread=%s wamid=%s flow reply stored, no order "
@@ -1019,6 +1110,12 @@ def whatsapp_messages_handler(
         context = dict(stored.context) if stored is not None else {}
         now = clock()
         had_order = isinstance(context.get(CTX_ORDER_RECORD), Mapping)
+        product_id = order.product_id if order is not None else None
+        product = (
+            cart_product_loader(ctx.phone_row_id, (product_id,)).get(str(product_id))
+            if product_id is not None
+            else None
+        )
         written = order is not None and record_flow_order(
             context,
             order,
@@ -1026,6 +1123,7 @@ def whatsapp_messages_handler(
             source_message_id=message.id,
             archived_at=now,
             flow_id=claims.flow_id,
+            product=product,
             payment=context.get(CTX_PAYMENT_RECORD),
         )
         if written:
@@ -1056,12 +1154,13 @@ def whatsapp_messages_handler(
             archive_payment=written,
         )
         logger.info(
-            "whatsapp webhook: tenant=%s thread=%s wamid=%s flow order recorded=%s archived=%s "
-            "sends=0 handed_off=True",
+            "whatsapp webhook: tenant=%s thread=%s wamid=%s flow order recorded=%s linked=%s "
+            "archived=%s sends=0 handed_off=True",
             ctx.tenant_id,
             thread_id,
             message.id,
             written,
+            product is not None,
             written and had_order,
         )
 
@@ -1184,6 +1283,8 @@ def whatsapp_messages_handler(
                 upsert.thread_id,
                 message.id,
             )
+            return upsert.thread_id
+        if _flow_test(tx, ctx, thread_id=upsert.thread_id, message=message):
             return upsert.thread_id
         if opt_outs is not None and _is_opt_out(message):
             _revoke(ctx, message)
