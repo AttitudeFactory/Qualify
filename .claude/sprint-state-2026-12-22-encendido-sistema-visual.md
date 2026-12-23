@@ -656,3 +656,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **17:23 · m-25397746 `447a8e6df`**: el aviso de los stickers se mantiene al reabrir el panel; confirmación de código en `a85517667c72fb9d1` (que no se pida ni cobre dos veces). El navegador debe usar esta versión.
 
 **17:27 · PR 1092 abierto** (m-25397746, `447a8e6d`): código SÍ, UX SÍ; falta CI y navegador (tercero en la cola). «Preparar» stickers es gratis; el que cobra es «Crear dibujo», y puede pedirse dos veces: ticket nuevo m-25398003 (P1, ya estaba en producción, no comprobado contra base de datos).
+
+**17:30 · PR 1090 fusionado** (`3742bbb4`, m-25397970), desplegando. Navegador: pasa todo menos un aviso de más (la imagen corregida ya trae el horario guardado y el aviso sigue) → m-25398004 (P2). No probado: el modelo real con el estilo encendido. En el navegador ahora: pantallas (1091), después 1092.
