@@ -51,7 +51,7 @@ substantially changed code. Existing exceptions are debt: do not retrofit them, 
   tables, its SQL or a `_private` name.
 - Do not add an import cycle between modules, not even with an import inside a function. Existing
   ones (`creative`↔`planner`, `conversations`↔`inbox`, `ads`↔`connections`…) are debt, not a
-  precedent. No test enforces this: check the reverse import before adding one.
+  precedent. `test_module_cycles.py` enforces it.
 - Direct service calls are today's practice. ADR 6 (domain events as the contract) is not what the
   code does: the only event seam is `api/connections/events.py`. Do not build a bus without a decision.
 - New UI code reaches data through a `Qualify/*_provider.py` that calls a service; it does not open a
