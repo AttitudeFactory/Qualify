@@ -22,6 +22,37 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="estilomarca-003"></a>
+
+## ESTILOMARCA-003 — Rondas de propuestas de estilo, test no visto (`estilo-marca-v7`, m-25042555) — 2026-12-23 · PASA LO QUE CUENTA EL CÓDIGO (16 DE 16), PERO NO QUEDÓ NINGUNA FRASE; FALTA LA REVISIÓN DE PERSONAS
+
+- **Qué se probó:** `brand_style_round_ai` con `claude-opus-5-5`, esfuerzo `high`; `revision-estilo-v4` y `encaje-frases-v1` con `claude-haiku-5-5`; biblioteca v3.
+  Código del producto `241465b6`, evaluación `96c9bd35`. Cuatro negocios inventados (arepera, ropa, alimento para mascotas y floristería) con ocho fotos con licencia de
+  Pixabay, una ronda cada uno, una sola vez.
+- **Costo:** US$1,0130: 0,2636, 0,2518, 0,2433 y 0,2544 por ronda (se esperaban US$0,96). Van US$2,0028 de US$2,60.
+
+| Condición | Resultado | |
+|---|---|---|
+| 3. Válidas (13 de 16) | **16 de 16**, ninguna descartada | pasa |
+| 5. Rasgos distintos entre las dos más parecidas (3 de 5) | 4 en los cuatro negocios | pasa |
+| 6. Costo (0,50 cada una; 0,30 en promedio) | 0,2636 y 0,2533 | pasa |
+| 7. Tiempo de la llamada (200 s) | 109,7, 106,6, 100,6 y 106,9 s | pasa |
+| 10. Composiciones repetidas (0) | 0 | pasa |
+| 11. Válidas por negocio (2 de 4) | 4, 4, 4 y 4 | pasa |
+| 1, 2, 4 y 9 | las decide una persona | pendiente |
+| 8. Etiquetas que sirven a cualquiera | no quedó ninguna etiqueta | no se puede medir |
+
+- **Se quitaron las 67 frases que propuso el modelo** (33 etiquetas y 34 de la cinta). `frases_medidas` = `false`: un 0 en la condición 1 solo hablaría de los nombres.
+  Cambió 13 de 16 nombres por uno de sus colores.
+- **Dónde cayeron:** 36 las llamó Haiku `invitacion` y las quitó **nuestra lista cerrada** («Para dar las gracias», «Para compartir en la mesa», «Para tu lunes de
+  oficina»); 19 las leyó como algo que el dueño no dijo («Sabor de arepera»); 9 salieron antes de preguntar; y 3 pasaron, pero la cinta quedó con una sola.
+- **Por qué:** la lista de momentos (`brand_style_moments`) conoce almuerzo, merienda, tarde y mediodía, que salieron de los negocios de dev. No conoce los de una floristería o una tienda de ropa.
+  La segunda pregunta a Haiku, que sí sabe el rubro, solo llegó a ver 3 frases.
+- **Un tropiezo de quien corrió la prueba:** detuvo su propio servicio de dibujo unos segundos durante la cuarta ronda. El código reintentó, la ronda quedó completa y no se volvió a pagar.
+- **Estos cuatro negocios ya se vieron.** Si se cambia la regla de las frases, hacen falta otros para el siguiente test, y no cabe en lo que queda del tope.
+
+---
+
 <a id="encaje-001"></a>
 
 ## ENCAJE-001 — ¿Ve Haiku si una frase va con el negocio? Segunda pregunta de los estilos propuestos, dev (m-25042555) — 2026-12-23 · NINGUNA TRAMPA PASA CON EL CÓDIGO COMPLETO; 1 FRASE BUENA CAE A VECES; TEST SIN CORRER
