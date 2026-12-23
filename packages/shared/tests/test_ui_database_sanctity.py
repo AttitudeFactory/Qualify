@@ -5,7 +5,8 @@ re-exported by another module, use Reflex's session helpers, nor build an engine
 The modules that already did are listed below, and that list can only shrink. Pure AST test:
 no database, no import of the scanned modules.
 
-Accepted gaps, not covered on purpose: `psycopg.connect`, `sqlite3.connect`, `import_module`.
+Accepted gaps, not covered on purpose: `psycopg.connect`, `sqlite3.connect`, `import_module`,
+`scoped_session`, `engine_from_config` and an aliased builder (`mk = sa.create_engine; mk()`).
 """
 
 from __future__ import annotations
@@ -67,16 +68,29 @@ _REFLEX_HELPERS = {
 }
 
 
+def _dotted(node: ast.expr) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return f"{_dotted(node.value)}.{node.attr}"
+    return ""
+
+
+_YIELDING = {"Iterator", "Generator", "AsyncIterator", "AsyncGenerator"}
+
+
 def _door_names() -> frozenset[str]:
-    """Every public function of `qualify_shared.db`, read from its source so none is missed."""
+    """Public functions of `qualify_shared.db` that yield (their return annotation is an iterator
+    or generator), read from its source so none is missed."""
     package = _REPO_ROOT / "packages/shared/src/qualify_shared/db"
     return frozenset(
         node.name
         for path in package.glob("*.py")
-        if path.name != "config.py"  # DSN getters: they open nothing
         for node in ast.parse(path.read_text(encoding="utf-8")).body
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         and not node.name.startswith("_")
+        and isinstance(node.returns, ast.Subscript)
+        and _dotted(node.returns.value).split(".")[-1] in _YIELDING
     )
 
 
@@ -108,14 +122,6 @@ def _runtime_nodes(node: ast.AST) -> Iterator[ast.AST]:
     for child in children:
         yield child
         yield from _runtime_nodes(child)
-
-
-def _dotted(node: ast.expr) -> str:
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        return f"{_dotted(node.value)}.{node.attr}"
-    return ""
 
 
 def _violations(path: Path, package: list[str]) -> list[tuple[int, str]]:
@@ -225,6 +231,8 @@ def test_the_exception_list_only_shrinks(repo_scan: dict[str, list[tuple[int, st
 
 
 def test_door_names_are_read_from_the_source() -> None:
+    # An empty or partial set would silently disable the re-export check.
+    assert _DOOR_NAMES
     assert {"tenant_session", "tenant_unit_of_work", "admin_session"} <= _DOOR_NAMES
 
 
@@ -240,6 +248,7 @@ def _write(root: Path, relative: str, source: str) -> None:
         "import qualify_shared.db",
         "import qualify_shared.db.session as session",
         "from qualify_shared import db",
+        "from qualify_shared.db.session import ping_database",
         "from qualify_shared.db import tenant_session",
         "from qualify_shared.db.session import tenant_session",
         "def load():\n    from qualify_shared.db.admin import admin_session",
@@ -288,6 +297,7 @@ def test_detector_flags(tmp_path: Path, source: str) -> None:
         "import typing\nif typing.TYPE_CHECKING:\n    from qualify_shared.db import session",
         "from qualify_shared import observability",
         "from requests import Session\nSession()",
+        "from qualify_api.health import ping_database\nping_database()",
         "def tenant_session():\n    pass\ntenant_session()",
         "admin_session = None\nprint(admin_session)",
         "import reflex as rx\nclass Item(rx.Model):\n    pass\nrx.text(rx.State)",
