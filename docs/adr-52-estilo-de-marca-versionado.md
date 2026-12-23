@@ -573,7 +573,8 @@ lo que sigue es *(nuestro)*.
   error o demora de un modelo, dibujo rechazado, falla del servicio o estilo apagado a mitad de camino.
   Compara las advertencias escritas para la pieza y las del producto con los textos que sí se
   dibujaron. Con las etiquetas de los dos modelos, cita las advertencias. Si la pieza salió antes de
-  leerlas, nadie sabe cuáles lo son: cita las frases y pregunta («Si alguna es una advertencia…»). Avisa
+  leerlas, nadie sabe cuáles lo son: cita las frases y pregunta («Si alguna es una advertencia…»). Si no se sabe
+  cuál de varios productos es, no cita ninguna descripción: dice que puede haber una. Avisa
   de más, a propósito. Mientras falte una, el motivo no dice «Puedes usarla así». El aviso se va cuando
   la imagen o la publicación la dicen; una negación antes o después, o una pregunta, no cuenta como
   dicha («¿Contienen maní? No»). Cuesta una lectura de la descripción solo en esas piezas; una sin

@@ -22,6 +22,7 @@ from qualify_api.creative.image_pipeline.style_run import (
     StyleSpend,
     _context,
     _descriptions,
+    _products_of,
 )
 from qualify_api.creative.topic_source import topic_words
 
@@ -61,18 +62,19 @@ def _words(
     try:
         _writer, _claim, layer_context = layer_run._seams(producer)
         _facts, found = layer_context(tenant_id, brief.brand_id, brief.product_ref)
-        described, unread = _descriptions(_context(producer), tenant_id, brief.brand_id, found)
+        products, _price, several = _products_of(brief, found)
+        asked = several or products
+        described, unread = _descriptions(_context(producer), tenant_id, brief.brand_id, asked)
     except QUEUE_SIGNALS:
         raise
     except Exception as exc:  # noqa: BLE001 - the piece is made: its owner is told to look
         logger.warning("the piece's products were not read: %s", type(exc).__name__)
-        described, unread = (), True
-    one = described[0] if len(found if not unread else ()) == 1 and described else ""
+        several, described, unread = (), (), True
     return OwnerWords(
         owner_words=typed,
         unsure_words=unsure,
-        product_description=one,
-        alike=() if one else described,
+        product_description="" if several else " ".join(described),
+        alike=described if several else (),
         scene_words=not owner_photo,
         alike_unread=unread,
     )

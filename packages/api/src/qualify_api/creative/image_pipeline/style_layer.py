@@ -1933,11 +1933,13 @@ def warnings_unsaid(
 ) -> list[dict[str, Any]]:
     """The warnings, typed or of the product, that an image drawn without the style does not have
     whole in one of its texts. `labels`: those of every answer of the piece: one that says that it
-    warns is enough. Until both models read it, any other sentence may be one too (`unread`)."""
+    warns is enough. Until both models read it, any other sentence may be one too (`unread`): one of
+    a product that may not be that of the piece is not quoted, only that there is something."""
     read = [one for one in labels if any(one.get("writer") or ()) or one.get("reader")]
     readings = [_read_again(words, one) for one in read] or [_read_again(words, None)]
     by_both = any(not reading.unread for reading in readings)
     found: dict[str, dict[str, Any]] = {}
+    of_another = words.alike_unread
 
     def add(text: str, typed: bool, unread: bool, mixed: Mapping[str, str]) -> None:
         kind = {"unread": True} if unread else {}
@@ -1950,19 +1952,23 @@ def warnings_unsaid(
         warns = bool(read) and g.warns
         if not warns and by_both:
             continue
+        if g.of_another and not warns:
+            of_another = True
+            continue
         for part in g.parts:
             fact = {"mixed": next((f for f in g.facts if f in part), "")} if g.mixed else {}
             add(part, g.typed, not warns, fact)
     # no model is shown a text with an order to it in it
     for typed, texts in (
         (True, (*words.owner_words, *words.unsure_words)),
-        (False, (words.product_description, *words.alike)),
+        (False, (words.product_description,)),
     ):
         for text in filter(_gives_orders, texts):
             for part in sentences_in(text):
                 add(part, typed, True, {})
     unreadable = {"text": "", "fits": False, "product": True, "todays": True}
-    return [*found.values(), *([unreadable] if words.alike_unread else [])]
+    of_another = of_another or any(map(_gives_orders, words.alike))
+    return [*found.values(), *([unreadable] if of_another else [])]
 
 
 def product_warnings_left_out(

@@ -357,6 +357,8 @@ def says_whole(sentence: str, texts: Iterable[str]) -> bool:
 
 #: an answer that takes back what goes before it
 _NO = frozenset("no nunca jamas tampoco nada ninguna ninguno falso mentira".split())
+#: what does it in the same sentence: «Con trazas de nuez: falso»
+_NOT_SO = re.compile(r"\b(?:fals[oa]|mentira|ya no|no es (?:cierto|verdad))\b")
 
 
 def is_told(entry: Mapping[str, Any], texts: Iterable[str]) -> bool:
@@ -376,12 +378,25 @@ def is_told(entry: Mapping[str, Any], texts: Iterable[str]) -> bool:
 
 def _taken_back(text: str, said: str) -> bool:
     """Whether every sentence that has another one whole only asks it or then denies it:
-    «¿Contienen maní? No»."""
+    «¿Contienen maní? No», «Contienen maní: falso»."""
     there = sentences_in(said)
     has = [i for i, one in enumerate(there) if says_whole(text, [one])]
     return bool(has) and all(
-        "?" in there[i] or any(map(_answers_no, there[i + 1 : i + 2])) for i in has
+        "?" in there[i]
+        or any(map(_answers_no, there[i + 1 : i + 2]))
+        or all(_NOT_SO.search(" · ".join(x)) or _answers_no(x[1]) for x in _beside(text, there[i]))
+        for i in has
     )
+
+
+def _beside(text: str, sentence: str) -> list[tuple[str, str]]:
+    """What a sentence has before and after another text, each time that it has it word for word;
+    all of it, when it is written in another way that `ACCEPTED` allows."""
+    said, there = [t for t in tokens(text) if t != "."], tokens(sentence)
+    found = [at for at in range(len(there)) if there[at : at + len(said)] == said]
+    return [(" ".join(there[:at]), " ".join(there[at + len(said) :])) for at in found] or [
+        (sentence, "")
+    ]
 
 
 def _answers_no(sentence: str) -> bool:
@@ -393,15 +408,11 @@ def _affirms(fact: str, text: str) -> bool:
     """Whether a text has a fact whole, with nothing in its sentence that asks, denies or limits,
     nor a next one that answers no. In doubt it does not: the notice stays."""
     there = sentences_in(text)
-    said = [t for t in tokens(fact) if t != "."]
     for i, one in enumerate(there):
         if not says_whole(fact, [one]) or "?" in one or any(map(_answers_no, there[i + 1 : i + 2])):
             continue
-        words = tokens(one)
-        found = [at for at in range(len(words)) if words[at : at + len(said)] == said]
-        # written in another way that `ACCEPTED` allows, nobody knows where it begins
-        around = [" ".join([*words[:at], "·", *words[at + len(said) :]]) for at in found]
-        if not any(map(limits, around or [one])):
+        around = [" · ".join(x) for x in _beside(fact, one)]
+        if not any(limits(x) or _NOT_SO.search(x) for x in around):
             return True
     return False
 

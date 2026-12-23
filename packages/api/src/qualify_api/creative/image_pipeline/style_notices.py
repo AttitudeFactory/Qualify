@@ -152,13 +152,30 @@ def _gone_file(detail: str) -> str:
     return {LOGO_FILE: _LOGO, CUTOUT_FILE: _CUTOUT}.get(what, _PHOTO)
 
 
+#: The end of a reason, and the same when the warning is told apart (`left_out_notices`): that
+#: notice says what to do about it, and it is not «así» that they may use the piece.
+_BESIDE_ITS_WARNING = (
+    (" Puedes usarla así.", ""),
+    ("Puedes usarla así o ", "Puedes "),
+    (
+        "Revisa que la publicación la diga antes de usarla. También puedes crear otra con la "
+        "advertencia más corta.",
+        "Puedes crear otra con la advertencia más corta.",
+    ),
+    (
+        "Revisa que la publicación la diga antes de usarla, o crea otra con la advertencia en una "
+        "frase aparte.",
+        "Puedes crear otra con la advertencia en una frase aparte.",
+    ),
+)
+
+
 def fallback_text(params: Mapping[str, Any] | None) -> str:
-    """The notice of one file's params, "" when it has the style or never had to. When its image
-    does not say a warning, which is told apart (`left_out_notices`), it is not «así» that they may
-    use it."""
+    """The notice of one file's params, "" when it has the style or never had to."""
     text = _fallback_text(params)
     if (params or {}).get(LEFT_OUT_PARAM):
-        text = text.replace(" Puedes usarla así.", "").replace("Puedes usarla así o ", "Puedes ")
+        for end, beside in _BESIDE_ITS_WARNING:
+            text = text.replace(end, beside)
     return text
 
 
@@ -243,7 +260,7 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
     all of it is there. A piece without the brand's style has its own notice, and here only the
     warnings that its image does not say (`style_missed`), whatever the reason."""
     media = list(media)
-    caption, without = list(caption), bool(style_notice(media))
+    caption, without = list(caption), style_notice(media)
     quoted = {((x.params or {}).get(STYLE_FALLBACK_PARAM) or {}).get("text") for x in media}
     quoted.discard("")  # not the entry of a description that could not be read
     missing: dict[str, Mapping[str, Any]] = {}
@@ -263,7 +280,7 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
     typed.sort(key=lambda entry: not (entry.get("mixed") or says_more(entry["text"])))
     lines.sort(key=lambda entry: bool(entry.get("order")))  # it is not for the image
     said = (
-        _warnings_left_out(warnings),
+        _warnings_left_out(warnings, why=without[0] if without else ""),
         _not_read(unread),
         _typed_left_out(typed),
         _typed_in_lines(lines),
@@ -346,18 +363,12 @@ def _not_read(missing: list[Mapping[str, Any]]) -> str:
         for i, quote in enumerate(quotes)
         if not i or len("".join(quotes[: i + 1])) <= _NOT_READ_MAX
     ]
-    where = "lo que escribiste"
-    if any(entry.get("product") for entry in missing):
-        where = "la descripción de tu producto"
-        if any(entry.get("warning") for entry in missing):
-            where = "lo que escribiste o la descripción de tu producto"
     said = ", ".join(f"«{quote}»" for quote in shown)
     rest = len(quotes) - len(shown)
     more = f" y {rest} {'frase' if rest == 1 else 'frases'} más" if rest else ""
     step = _IF_IT_WARNS if len(quotes) == 1 else _IF_ANY_WARNS
     return (
-        f"No pudimos revisar si {where} tiene una advertencia. La imagen no dice: {said}{more}. "
-        f"{step[0]}"
+        f"No pudimos revisar si falta una advertencia. La imagen no dice: {said}{more}. {step[0]}"
     )
 
 
@@ -365,9 +376,10 @@ def _not_read(missing: list[Mapping[str, Any]]) -> str:
 _THEN_THE_NEXT = "Cuando la agregues, verás la siguiente. "
 
 
-def _warnings_left_out(missing: list[Mapping[str, Any]]) -> str:
+def _warnings_left_out(missing: list[Mapping[str, Any]], *, why: str = "") -> str:
     """The first warning that is nowhere. The sentences of the product in lines that nobody knows
-    how to join are here too, whether they warn or not."""
+    how to join are here too, whether they warn or not. `why`: the cause of a piece without the
+    style, whose notice goes before this one and may already say that it is with the scene."""
     if not missing:
         return ""
     first, known = missing[0], [entry for entry in missing if entry["text"]]
@@ -402,7 +414,8 @@ def _warnings_left_out(missing: list[Mapping[str, Any]]) -> str:
         return f"{said} {_UNJOINED} {removed}{then}{step[0]}"
     if lines:
         return f"{said} {_UNJOINED} {then}{_LINES_STEP[0]}"
-    if first.get("todays") and "mixed" not in first:
+    told = why == f"{STYLE_CAUSE}warning_in_scene"
+    if told or (first.get("todays") and "mixed" not in first):
         return f"{said} {removed}{then}{_APART_STEP[0]}"
     if mine:
         return (

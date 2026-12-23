@@ -408,7 +408,11 @@ def test_with_nothing_left_to_print_it_is_today_s_design(monkeypatch, beside: st
     scene = idea_scene(monkeypatch, f"{NUTS}.{beside}", _mixed_labels(), answers=2)
     outcome = scene.make()
     assert _generic(outcome) and _missed(outcome) == style_run.WARNING_IN_SCENE
-    assert fallback_text(outcome.media[0].params) == WARNING_IN_SCENE_TEXT
+    params = dict(outcome.media[0].params)
+    assert fallback_text(params).endswith(
+        "no pudimos separarla. Puedes crear otra con la advertencia en una frase aparte."
+    )
+    assert params.pop("layer_left_out") and fallback_text(params) == WARNING_IN_SCENE_TEXT
     assert scene.still.requests == [] and len(scene.claude.client.requests) == 1
     styled = Context(_style(library_version=3), shows=True)
     scene = idea_scene(monkeypatch, NUTS, _mixed_labels(), context=styled, answers=2)
