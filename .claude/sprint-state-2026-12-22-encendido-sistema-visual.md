@@ -534,3 +534,6 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **Pantallas de datos** `524ae6e0`: avisos de datos viejos listos en «Tu semana» y «Revisar publicación»; 11.949 pruebas en local, sin navegador ni pruebas de base de datos. Código en `a85517667c72fb9d1`. Falta unir el Menú corregido.
 
 **Pantallas de datos: código NO** en `524ae6e0`: tras desconectarse el contacto elegido, la pantalla marcaba otro sola; y dos arreglos menores de estado. Corrige `a62755bde89d61696` sobre `f407b31a`; repetir revisión con `a85517667c72fb9d1`.
+
+**14:08 · PR 1078 FUSIONADO** (`97808958`), CI verde; despliegue en curso, no fusionar otro hasta comprobarlo. Con esto el código que pide m-25042550 queda completo: falta el examen final (espera la respuesta del fundador sobre la meta).
+**Pantallas de datos** `dd204f99`: tres correcciones hechas, segunda revisión en `a85517667c72fb9d1`. Ticket nuevo P1 para comprobar un patrón parecido en otras pantallas (detalle solo en Meegle).
