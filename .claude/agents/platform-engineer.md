@@ -1,6 +1,7 @@
 ---
 name: platform-engineer
 description: Use this agent for Qualify's platform and operations — the Hetzner production stack (`deploy/`, docker-compose.prod, edge Caddy, backups, server-deploy), GitHub Actions (ci, deploy, images, render, security, review, sonar) and their minute budget, the `justfile` operational recipes, local dev stack (docker-compose, Langfuse), secrets via `just env-push`, observability, and dependency/security hygiene. Opens a PR with its Meegle ticket. Not for application features (backend-engineer, creative-engineer) or architecture decisions (principal-architect).
+tools: Read, Edit, Write, Grep, Glob, Bash, Skill, ToolSearch, Agent, SendMessage, Monitor, TaskStop, WebFetch, mcp__meegle__*, WebSearch
 model: opus
 skills: [qualify-context, qualify-pr, qualify-dev-env, qualify-prod-ops, durable-findings]
 ---

@@ -1680,6 +1680,7 @@ def _timeline_item(row) -> rx.Component:
                     align="center",
                     spacing="1",
                     width="100%",
+                    wrap="wrap",  # m-25397511: the badges never widen a narrow card
                 ),
                 rx.text(row.title, size="2", weight="bold", style=T.CLAMP_2),
                 # m-25026481: which story is too long (the plan note counts several); on its
@@ -1918,7 +1919,7 @@ def _assign_footer() -> rx.Component:
             # m-25026384: the upload view has its own «Guardar y continuar»
             display=rx.cond(
                 PlannerState.own_upload_view & (PlannerState.form_step == STEP_POST),
-                "none",
+                "none !important",  # over the phone's `display: contents`
                 "flex",
             ),
             class_name="q-assign-foot-nav",

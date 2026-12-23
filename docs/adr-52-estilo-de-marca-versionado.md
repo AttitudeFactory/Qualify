@@ -577,8 +577,53 @@ lo que sigue es *(nuestro)*.
   cuál de varios productos es, no cita ninguna descripción: dice que puede haber una. Avisa
   de más, a propósito. Mientras falte una, el motivo no dice «Puedes usarla así». El aviso se va cuando
   la imagen o la publicación la dicen; una negación antes o después, o una pregunta, no cuenta como
-  dicha («¿Contienen maní? No»). Cuesta una lectura de la descripción solo en esas piezas; una sin
+  dicha («¿Contienen maní? No»). **Después de las advertencias cita, contadas, las demás frases para el
+  cliente que la imagen no dice** («…, y los lunes la segunda copa va por la casa»); nunca una escena, un
+  encargo ni una nota privada, si ninguna etiqueta dice que un cliente la puede leer. **Si un modelo leyó una
+  advertencia y el otro algo privado o un encargo** («Ojo, todavía nos deben el pedido de filtros»), el
+  aviso no manda a publicarla: «Si es una advertencia para tus clientes, agrégala…; si no, déjalo así».
+  Si los dos leyeron la advertencia y otra parte de la frase es privada («Contiene maní, el proveedor nos lo
+  cambió»), el aviso es firme y cita solo la advertencia (`Group.quotes`); si no se puede separar, va el
+  condicional.
+  **Si los dos modelos coinciden en una parte de la frase y no en el resto** («Una mesa…, y los lunes la
+  segunda copa va por la casa», donde solo uno llama escena a la mesa) y la imagen dice esa parte, el aviso cita la frase
+  entera y además lo que la imagen dice: «Escribiste: «…». De eso, la imagen solo dice: «…». Si el resto es para tus
+  clientes, agrégalo…» (`Group.apart`, `not_told`). Se va con el resto o con la frase entera en la publicación. Una frase que
+  niega o limita no se parte así. Si los dos coinciden también en la escena y la imagen dice el dato, no hay aviso:
+  la regla 48 del examen lo pide y aquí se incumple a propósito, porque al dueño no le falta nada. Cuando un aviso cita algo suyo, el
+  motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
+  Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
+- **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
+  (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las
+  demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay
+  otra llamada; se hace después del último turno, así que lo que se le pide al modelo no cambia. Si no cabe, sale y se cita, como antes.
+  Un horario escrito en la idea y no guardado sigue sin imprimirse.
+  **Solo la pone si todo lo demás que el dueño escribió para el cliente queda también en la imagen**: lo que falta puede ser su
+  condición, y ninguna lista dice cuál lo es. Si no, sale y se citan todas. Un encargo sobre la foto («Que no salga gente en
+  la foto») nunca lo pone el programa, aunque los dos modelos lo llamen consejo. Si dos frases se esperan una a la otra (una oferta
+  y su condición, las dos dichas con otras palabras), pone las dos o ninguna.
+- **Una oferta no sale sin la frase que tiene al lado** (m-25042550, `_offers_alone`): en «Descuento del 20 % en tortas. Pagando en
+  efectivo.» la segunda es la condición, esté antes o después. Si una frase del dueño ofrece algo gratis, por menos o con un precio
+  (`style_check.offers_in`, con las palabras que ya usaba el revisor) y la de al lado, también para el cliente, no está en la imagen, la
+  oferta sale también, la haya copiado el modelo o la haya dicho de otra forma, y el aviso cita las dos juntas y en su orden, y pide agregarlas juntas, también cuando la pieza pierde el estilo. **Límites:** solo
+  mira la frase anterior y la siguiente, y no ve la oferta que no usa esas palabras («La revisión no se cobra»).
+- **La imagen de siempre no promete lo que solo dice la escena** (m-25042550, `style_fallen`). Quien escribe
+  los textos de hoy no sabe qué leyeron los dos modelos, y de «Un helado sin azúcar en una copa, junto a una ventana»
+  sacó el título «Helado sin azúcar». Cuando una pieza pierde el estilo, el código mira sus textos: ninguno niega («sin»,
+  «no») algo que solo niega una frase que no es claramente para el cliente. Si pasa, **una** llamada más, dentro de los
+  US$0,12 de la pieza (paso `-103`, un turno, sin segundo arreglo); si falla, si repite lo mismo o si no queda dinero, el texto
+  sale y el título es del programa. Lo que se reescribe después porque el dibujo no cupo pasa por la misma regla, sin otra
+  llamada. **Límites:** no ve una promesa que no niega nada («helado artesanal»), y si ningún modelo leyó
+  las frases, no mira nada. Una pieza que nunca iba a llevar estilo no pasa por aquí.
+- **El título del programa** (`program_title`, un solo lugar para las palabras): el nombre del producto como está guardado y
+  nunca cortado; «Les contamos» si no hay producto, si no cabe o si ya está al lado; el nombre del negocio
+  solo si «Les contamos» no cabe, o antes que él si el título sería el único texto de la imagen. Queda anotado en la pieza (`layer_program_title`, y en la versión de la capa) para poder contarlo.
+  **También salva el estilo de una pieza a la que solo le falla el título:** si nada más quedó fuera y cada frase
+  que el dueño escribió es para el cliente y está entera en la imagen (`tells_all`), lleva el título del programa. Nunca con una advertencia, un encargo,
+  una nota, una escena ni un horario sin guardar; y si después una frase no cabe en el dibujo, el título tampoco va solo.
+- **Lo que se sabe y se deja así:** una pieza puede llevar el estilo sin decir ninguna frase del dueño cuando la única que
+  escribió es un horario que no guardó en «Tu negocio»: el aviso la cita.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
   advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
   de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia
@@ -597,7 +642,17 @@ lo que sigue es *(nuestro)*.
   un título sobre su asunto: las palabras que ambos copiaron de la frase, comprobadas por el código, sin
   lo que la frase afirma («Un pan», no «Un pan sin gluten»; «Músicos», no «Cuatro músicos»). Si no consta
   que la escribió él, el título seguro es solo la cosa: «Collar», no «Collar de oro». Si no se distingue
-  cuál es («deliciosa torta»), no hay título seguro. Los encargos y las pruebas siguen en
+  cuál es («deliciosa torta»), no hay título seguro. **El título dice la cosa, no dónde está en la foto:**
+  de «Que salga un gato dormido encima de un libro abierto» queda «Un gato dormido», sin pagar otro turno.
+  Solo se corta un título que ya se podía imprimir, en «encima de», «debajo de», «al lado de», «junto a»,
+  «delante de», «detrás de» o «al fondo de», y si detrás no hay más que una cosa con su artículo («un», «una»,
+  «el», «la»…) y sus adjetivos, sin otro «de» (`without_its_place`): «encima de nueces picadas» y «encima de
+  una cama de nueces» no se cortan. «En», «sobre» y «con» pueden decir qué es o con qué condición («descuento en la
+  segunda copa», «un pan con su relleno de nueces») y no se cortan. Tampoco lo
+  que el dueño pidió escribir («Ponle el título…») ni una frase para el cliente. Y un encargo con un «no»
+  («Que no salga un gato») no da ningún título. En uno que pide escribir unas palabras («Que se lea No apto para
+  niños») el «no» es de ellas y se imprimen enteras; si el «no» quedó fuera de las palabras que dieron los modelos,
+  no se imprime nada de él. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
@@ -606,7 +661,8 @@ lo que sigue es *(nuestro)*.
   todas y si sola dice lo mismo: `style_scene_clauses` tiene la lista cerrada de formas que valen (cuándo,
   «abrimos…», «hay música», «2x1», «domicilio gratis», «solo para mayores…», «la segunda copa va…»). No sale si lo que
   queda por fuera trae un día, fecha, hora, momento («al atardecer», «en vacaciones»), número, precio, edad o condición («no», «sin», «solo», «si»,
-  «desde», «hasta», «por», «con», «para»…): «Una terraza los lunes, 2x1 en cervezas» perdería el día, y por lo
+  «desde», «hasta», «por», «con», «para»…; el código no distingue «con manteles» de «con
+  tarjeta de socio», así que «con» siempre cuenta): «Una terraza los lunes, 2x1 en cervezas» perdería el día, y por lo
   mismo «Una mesa con dos copas, los lunes no abrimos» se queda en el aviso. Tampoco si le falta el sujeto («cuesta $20.000», «no apto
   para bebés»), si señala algo de antes («la hacemos», «la mitad va gratis») o si detrás viene un lugar. En la
   duda no sale nada de la frase y el aviso la cita entera; si lleva una advertencia, vale la regla de
@@ -620,16 +676,37 @@ lo que sigue es *(nuestro)*.
   dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
   en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
   y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador. Las
-  advertencias (primero la que escribió el dueño y después las del producto), las demás frases y las que
-  están en renglones que nadie sabe unir van en **tres recuadros como máximo** (`left_out_notices`,
-  `DraftDetail.notes`). Cada uno cita la primera, antes las que traen un dato, y **dice cuántas faltan**: al
+  advertencias (primero la que escribió el dueño y después las del producto), la descripción del producto
+  que no se pudo leer o que puede ser de varios, lo que solo el dueño sabe si advierte, las demás frases y
+  las que están en renglones que nadie sabe unir van **cada cosa en su recuadro y con su propio paso**
+  (`left_out_notices`, `DraftDetail.notes`). Si otro recuadro ya cita algo que falta, el último sigue de él
+  («Tampoco pusimos en la imagen…»). Cada uno cita la primera, antes las que traen un dato, y **dice cuántas faltan**: al
   agregarla sale la siguiente. De una escena con algo más basta agregar el dato entero, si el código sabe cuál
   es, sin nada antes que lo niegue (`is_told`): «Con trazas de nuez» sí; «nuez» o «sin trazas de nuez», no. De una advertencia, una escena con algo más o una
   frase en varios renglones el aviso cita hasta 140 caracteres; si es más larga se corta la escena, nunca
   el dato («…, los lunes la segunda copa va por la casa»), y si no se sabe cuál parte es, va entera. Las
-  demás citas siguen en 60. El recuadro de los renglones dice cómo arreglarla.
-  Si la pieza salió sin el estilo, además de ese motivo solo se avisan las advertencias que su imagen no
-  dice (párrafo siguiente). Al agregar la frase con «Cambiar el texto de la
+  demás citas también llegan a 140 y, si son más largas, se cortan entre palabras. El recuadro de los renglones dice cómo arreglarla.
+  **Un día o una fecha que escribió para la pieza son datos suyos** si la frase impresa es la suya, entera, y
+  no trae ninguna hora ni dice cuándo está abierto el negocio («estamos», «te esperamos», «abierto», «turnos»…)
+  (`_Rules.proven`); no valen en otra frase. Las horas salen solo del horario guardado, y un precio, solo del
+  catálogo: «Estamos los domingos desde las 9 a. m.» no se imprime y el aviso la cita. **Una frase con
+  día o fecha solo sale si todo lo demás que el dueño escribió para el cliente está entero en la imagen**
+  (`_dated_alone`): en «Los lunes hay sopa. Solo para socios.» la segunda puede ser la condición de la primera, y
+  ninguna lista dice cuál lo es. Se mira en los textos finales, también cuando uno no cabe en el dibujo. Si la pieza salió sin el estilo, el aviso
+  compara con los textos de la imagen de siempre (`style_missed`). **Ninguna frase con un «no» se pierde en
+  silencio** (`Reading.denied`): si los modelos la toman por un encargo o una escena y no está en la imagen, el aviso
+  la cita, con el estilo o sin él; solo calla la que nombra la foto misma («Sin personas en la foto») y no pide
+  palabras, y la que los dos modelos dan por privada. Esas frases van juntas en su propio recuadro, el último
+  («Tomamos esta frase como una indicación para nosotros…»): nadie agrega «Que no salga gente», y en la fila de
+  una en una taparía las que siguen. Las palabras que un encargo pide escribir sí van en la fila. Una frase sobre la foto misma («Que no salga gente en la
+  foto») que ningún modelo da por algo para el cliente va también en ese último recuadro. Si algún modelo la dio por algo
+  para el cliente se queda en la fila, pero al final: un límite («No más de 2 por persona») nunca espera detrás de ella. «No
+  incluye los muebles de la foto» no está escrita como un encargo y conserva su lugar. **Si los modelos toman por una frase para el cliente un encargo de
+  escribir** («Que se lea No apto para niños»), se imprimen solo las palabras pedidas. Del encargo se quita
+  únicamente su comienzo, de una lista cerrada («Que se lea», «Que diga», «Que ponga»…, con «en la foto» o «en la
+  imagen» y los dos puntos que van justo después; «Escribe», «Pon» y los demás imperativos, solo con la imagen nombrada ahí mismo, «Escribe
+  en la imagen: …», porque «Escribe: Hola y te enviamos el menú» se le dice al cliente y va entera); todo lo que sigue va entero, también lo que está antes de otros dos puntos («Solo para
+  socios: Copa gratis»). Si no se separan con seguridad, no se imprime nada y se cita la frase entera. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
   modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una

@@ -41,6 +41,7 @@ are missing:
 | Architecture, schema design, ADRs, Meta constraints, docs↔code audit | `principal-architect` | opus |
 | Market research (name the mode: oferta / vector / demanda) | `market-analyst` | sonnet |
 | A business-technical decision for the founder (price, plan content or limits, margin, build-vs-buy with business impact) | main thread runs `qualify-business-decisions`; evidence fans out to market-analyst / datasci / architect per its step 3 | — |
+| Independent code review of the final diff (`qualify-pr` step 5) | `revisor` | opus |
 | Targeted tests for the change / read a CI run / read long logs — verdict only | `general-purpose` with `model: sonnet` (or `haiku` for plain log reading) | — |
 | **Full regression gate** | the PR's CI `test` job (Linux), read by `general-purpose` with `model: haiku` — not a local full-suite run | — |
 | Find where something is across many files | `lector` (`Explore` only as the fallback above) | — |

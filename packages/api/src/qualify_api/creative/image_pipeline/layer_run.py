@@ -88,6 +88,8 @@ logger = logging.getLogger(__name__)
 #: regeneration. Negative and fixed, like the frozen inputs (-1…-3), so they never shift
 #: the router's step numbers whether the switch is on or off.
 LAYER_STEPS = (-100, -101, -102)
+#: The one more call for the texts of a piece that lost the brand's style (`style_fallen`).
+FALLEN_STEP = -103
 #: The prompt version a rewritten layer is recorded with (its prompt carries the correction).
 REWRITE_SUFFIX = "+reescritura"
 #: The queue's signals: the stage re-raises them, never turns them into «no layer».
@@ -113,6 +115,9 @@ class LayerOutcome:
     #: m-25042541: the brief carries a price and the stage failed before it could build the
     #: request (the catalog unreadable): the piece still must not come out without it
     price_unresolved: bool = False
+    #: what a rewritten layer still has to pass, for free, in a piece that lost the brand's style
+    #: (`style_fallen`): the layer to draw, None for none
+    settle: Callable[[LayerWrite], LayerWrite | None] | None = None
 
 
 def _default_writer(request: LayerRequest, *, budget: DollarMeter) -> LayerResult:
@@ -444,7 +449,7 @@ def _checkpointed(
     return value
 
 
-def _charge_back(budget: DollarMeter, saved: Mapping[str, Any] | None) -> None:
+def charge_back(budget: DollarMeter, saved: Mapping[str, Any] | None) -> None:
     """A step read back from an earlier pass: charge this meter what the piece had spent
     by then (`spent_usd`, cumulative), so a crash never hands a later call a fresh cap."""
     if not saved:
@@ -566,7 +571,7 @@ def run_layer_stage(
         saved = _checkpointed(LAYER_STEPS[0], request, first, _booker(producer, usage))
         if saved is None:
             return without_layers()
-        _charge_back(budget, saved)  # a replay: this meter has not seen the first call yet
+        charge_back(budget, saved)  # a replay: this meter has not seen the first call yet
         _book(producer, usage, saved)
         result = _result_from_json(saved["layer"])
         regenerated: list[int] = []
@@ -589,7 +594,7 @@ def run_layer_stage(
                 again = _checkpointed(
                     LAYER_STEPS[1], again_request, second, _booker(producer, usage)
                 )
-                _charge_back(budget, again)
+                charge_back(budget, again)
                 _book(producer, usage, again)
             except QUEUE_SIGNALS:
                 raise
@@ -631,16 +636,21 @@ def rewrite_layers(
     producer: MediaProducer,
     outcome: LayerOutcome,
     notes: Mapping[int, str],
+    *,
+    step: int = LAYER_STEPS[2],
+    budget: DollarMeter | None = None,
 ) -> dict[int, LayerWrite]:
     """ONE more layer call for the images the compositor refused (`notes`: position → why,
     in the model's language), on the stage's meter. Returns the new layers it could write
     (a position missing = no layer). Raises what the call raises — the caller fails the
-    piece, never publishes it without its price — and the queue's signals as they are."""
+    piece, never publishes it without its price — and the queue's signals as they are.
+    `step` and `budget`: another one than the compositor's, on its own meter, that is one turn and
+    never more (`LayerRequest.once`)."""
     request = outcome.request
     if request is None or outcome.budget is None or not notes:
         return {}
     writer, _claim, _context = _seams(producer)
-    budget = outcome.budget
+    once, budget = budget is not None, budget or outcome.budget
     scenes = outcome.scenes
     owners = {s.position for s in request.slides if s.owner_photo}
     again = replace(
@@ -652,17 +662,21 @@ def rewrite_layers(
         # a gallery keeps its roles: the count is the whole gallery's
         slide_count=request.count if request.is_carousel else None,
         rewrite_note="\n".join(f"- imagen {p}: {why}" for p, why in sorted(notes.items())),
+        once=once,
     )
 
     def call() -> dict[str, Any]:
         answer = _paid(producer, outcome.usage, lambda: writer(again, budget=budget))
         return {"layer": _result_json(answer), "spent_usd": str(budget.spent_usd)}
 
-    saved = _checkpointed(LAYER_STEPS[2], again, call, _booker(producer, outcome.usage))
+    saved = _checkpointed(step, again, call, _booker(producer, outcome.usage))
     if saved is None:
         raise RuntimeError("the layer rewrite was left unfinished in an earlier pass")
-    _charge_back(budget, saved)
+    charge_back(budget, saved)
     _book(producer, outcome.usage, saved)
     result = _result_from_json(saved["layer"])
     result = replace(result, prompt_version=result.prompt_version + REWRITE_SUFFIX)
-    return {p: w for p in notes if (w := _layer_write(result, p)) is not None}
+    written = {p: w for p in notes if (w := _layer_write(result, p)) is not None}
+    if outcome.settle is None:
+        return written
+    return {p: one for p, w in written.items() if (one := outcome.settle(w)) is not None}

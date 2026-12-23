@@ -25,13 +25,14 @@ _OPTIONS = (
 )
 
 
-def _giving_data() -> Any:
-    """The starter with `offers_payment_data` on (m-25389784): no new menu has it yet."""
+def _starter(*, gives_data: bool) -> Any:
+    """The starter, or as it was published before `offers_payment_data` (m-25389784)."""
     from qualify_api.whatsapp.menus.schema import MenuDefinition
     from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
 
     data = build_starter_menu(StarterFacts(business_name="La Esquina")).model_dump(mode="json")
-    data["nodes"]["pagos"]["offers_payment_data"] = True
+    if not gives_data:
+        del data["nodes"]["pagos"]["offers_payment_data"]
     return MenuDefinition.model_validate(data)
 
 
@@ -59,7 +60,7 @@ def test_with_methods_it_is_composed_read_only_and_no_longer_a_gap() -> None:
     state = _offering(_OPTIONS)
     answer = _payment_answer(state)
     assert answer.auto_composed and not answer.text_editable and not answer.has_gaps
-    assert answer.text == composed_payment_text(_OPTIONS)
+    assert answer.text == composed_payment_text(_OPTIONS, gives_data=True)
     assert answer.status_label != "Falta completar"
     assert state.gap_count == 3  # the server ignores that gap too
     assert "Formas de pago" not in state.publish_gaps.answers_text
@@ -89,13 +90,10 @@ def test_the_preview_answers_with_the_methods_offered(monkeypatch) -> None:
 def test_the_editor_keeps_whether_the_answer_gives_the_data() -> None:
     """m-25389784: no control edits it, and nothing the editor does may lose it — or turn
     it on in a menu that was published without it."""
-    from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
-
     from .whatsapp_menu_vm import answer_set_text, answers_move_to
 
-    old = build_starter_menu(StarterFacts(business_name="La Esquina"))
-    for definition, on in ((_giving_data(), True), (old, False)):
-        state = _state(definition)
+    for on in (True, False):
+        state = _state(_starter(gives_data=on))
         state._payment_options = list(_OPTIONS)
         index = _payment_answer(state).index
         state._apply(answers_move_to(answer_set_text(state._form(), index, "Efectivo."), index, 0))
@@ -115,7 +113,7 @@ def test_the_editor_keeps_whether_the_answer_gives_the_data() -> None:
 def test_the_preview_shows_the_card_and_what_a_reference_does() -> None:
     from dataclasses import replace
 
-    state = _offering([replace(_OPTIONS[0], qr_media_key="k.png")], _giving_data())
+    state = _offering([replace(_OPTIONS[0], qr_media_key="k.png")], _starter(gives_data=True))
     state._preview_payload = state._valid_payload
     state.preview_choose("list", "pagos", "Formas de pago")  # idle: starts the menu
     state.preview_choose("list", "pagos", "Formas de pago")

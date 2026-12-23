@@ -859,6 +859,7 @@ def create_turn(
     budget: DollarMeter | None = None,
     input_ceiling: int | None = None,
     deadline: Deadline | None = None,
+    cache_history: bool = False,
 ) -> Any:
     """One `messages.create` with the stable system prompt cached, metered, and a
     refusal, truncation or schema failure turned into `ClaudeToolError` before `content`
@@ -877,7 +878,12 @@ def create_turn(
     `attribution` (required, m-24955649) is who pays and for what: the call is booked in
     the consumption ledger by `messages_create`.
 
-    `deadline` bounds the call and its retries in time (`Deadline`)."""
+    `deadline` bounds the call and its retries in time (`Deadline`).
+
+    `cache_history` adds the API's top-level automatic `cache_control`, which caches up to
+    the last block, so the next turn of a tool loop reads this turn's history back. Only
+    for loops: a single-shot call would pay the 1.25x cache write on its unique tail and
+    never read it."""
     reservation: Decimal | None = None
     sent = ceiling = 0
     if budget is not None:
@@ -898,6 +904,8 @@ def create_turn(
         "tools": tools,
         "tool_choice": tool_choice,
     }
+    if cache_history:
+        kwargs["cache_control"] = {"type": "ephemeral"}
     if config.effort:
         kwargs["output_config"] = {"effort": config.effort}
     try:
