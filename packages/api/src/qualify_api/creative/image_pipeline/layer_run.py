@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from qualify_creative.layer_spec import LayerSpec
+from qualify_creative.layer_spec.text_rules import normalise
 from qualify_creative.schemas import ContentBrief, CopyPayload
 
 from qualify_api.claude_tools import CallStats, ClaudeToolError, DollarMeter
@@ -76,6 +77,8 @@ from qualify_api.creative.image_pipeline.layer import (
     price_slots,
     write_layers,
 )
+from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_SUFFIX
+from qualify_api.creative.image_pipeline.style_unit_labels import sentences_in
 from qualify_api.creative.media import LayerWrite, MediaUsage, _MediaPending
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
 
@@ -118,6 +121,15 @@ class LayerOutcome:
     #: what a rewritten layer still has to pass, for free, in a piece that lost the brand's style
     #: (`style_fallen`): the layer to draw, None for none
     settle: Callable[[LayerWrite], LayerWrite | None] | None = None
+    #: m-25397970: by position, the sentences whose days are not on the image because their limit
+    #: is not (`LayerResult.days_left_out`), for the notice of what is missing; a rewrite adds its
+    #: own. Only of `owner_words`, what the owner typed or may have, never of a proposal; "" when
+    #: `style_missed` tells it, which knows what two models read
+    days: dict[int, list[str]] = field(default_factory=dict)
+    owner_words: str = ""
+    #: by position, what the compositor draws, with its own `days`, when it refuses the layer
+    #: (`LayerResult.spare`)
+    spare: dict[int, tuple[LayerWrite, list[str]]] = field(default_factory=dict)
 
 
 def _default_writer(request: LayerRequest, *, budget: DollarMeter) -> LayerResult:
@@ -260,8 +272,29 @@ def _layer_write(result: LayerResult, position: int) -> LayerWrite | None:
         layout_id=spec.layout_id.value,
         layout_version=spec.layout_version,
         model_id=result.model_id,
-        prompt_version=result.prompt_version,
+        prompt_version=result.prompt_version
+        + (PROGRAM_TITLE_SUFFIX if position in result.program_titled else ""),
     )
+
+
+def _owner_words(brief: ContentBrief) -> str:
+    from qualify_api.creative.topic_source import topic_words  # noqa: PLC0415
+
+    texts = (text for some in topic_words(brief) for text in some)
+    return normalise(" ".join(sentence for text in texts for sentence in sentences_in(text)))
+
+
+def _spare_of(result: LayerResult, words: str) -> dict[int, tuple[LayerWrite, list[str]]]:
+    if result.spare is None:
+        return {}
+    days = _of_the_owner(words, result.spare.days_left_out)
+    written = {p: _layer_write(result.spare, p) for p in result.spare.specs}
+    return {p: (layer, days.get(p, [])) for p, layer in written.items() if layer}
+
+
+def _of_the_owner(words: str, days: Mapping[int, Sequence[str]]) -> dict[int, list[str]]:
+    kept = {p: [s for s in some if normalise(s) in words] for p, some in days.items()}
+    return {p: some for p, some in kept.items() if some}
 
 
 # -- the checkpoint -----------------------------------------------------------------------
@@ -275,6 +308,14 @@ def _result_json(result: LayerResult) -> dict[str, Any]:
         "model_id": result.model_id,
         "prompt_version": result.prompt_version,
         "repairs": result.repairs,
+        # only when there is some: an answer without it is saved as before
+        **({"program_titled": result.program_titled} if result.program_titled else {}),
+        **(
+            {"days_left_out": {str(p): some for p, some in result.days_left_out.items()}}
+            if result.days_left_out
+            else {}
+        ),
+        **({"spare": _result_json(result.spare)} if result.spare else {}),
         # m-25042157: what the call consumed, so every pass (a replay too) books it
         "usage": _stats_json(result.stats),
     }
@@ -381,6 +422,11 @@ def _result_from_json(data: Mapping[str, Any]) -> LayerResult:
         model_id=str(data["model_id"]),
         prompt_version=str(data["prompt_version"]),
         repairs=int(data.get("repairs", 0)),
+        program_titled=[int(p) for p in data.get("program_titled") or ()],
+        days_left_out={
+            int(p): [str(s) for s in some] for p, some in (data.get("days_left_out") or {}).items()
+        },
+        spare=_result_from_json(data["spare"]) if data.get("spare") else None,
     )
 
 
@@ -580,6 +626,7 @@ def run_layer_stage(
             if fresh is not None:
                 scenes[int(position)] = fresh
                 regenerated.append(int(position))
+        remade = None
         if regenerated:
             again_request = replace(
                 request,
@@ -606,19 +653,40 @@ def run_layer_stage(
                     exc_info=True,
                 )
                 again = None
-            fresh_specs = _result_from_json(again["layer"]).specs if again else {}
+            remade = _result_from_json(again["layer"]) if again else None
             for position in regenerated:
-                if position in fresh_specs:
-                    result.specs[position] = fresh_specs[position]
+                result.days_left_out.pop(position, None)
+                titled = [p for p in result.program_titled if p != position]
+                if remade and position in remade.specs:
+                    result.specs[position] = remade.specs[position]
+                    titled += [position] if position in remade.program_titled else []
+                    if some := remade.days_left_out.get(position):
+                        result.days_left_out[position] = some
                 else:
                     result.specs.pop(position, None)
+                result.program_titled = titled
         layers = {p: w for p in scenes if (w := _layer_write(result, p)) is not None}
         if result.failed:
             logger.warning("draft %s: no layer for %s", draft_id, sorted(result.failed))
         # only the piece's own price can be drawn (`resolve_piece_price`)
         prices = {price.product_id: price.label} if price.label else {}
+        words = _owner_words(brief)
+        spare = {p: one for p, one in _spare_of(result, words).items() if p not in regenerated}
+        if remade:  # of a base made again, only what was written for it
+            again_spare = _spare_of(remade, words)
+            spare |= {p: again_spare[p] for p in regenerated if p in again_spare}
         return LayerOutcome(
-            scenes, layers, tuple(regenerated), request, budget, prices, price, usage
+            scenes,
+            layers,
+            tuple(regenerated),
+            request,
+            budget,
+            prices,
+            price,
+            usage,
+            days=_of_the_owner(words, result.days_left_out),
+            owner_words=words,
+            spare=spare,
         )
     except QUEUE_SIGNALS:
         raise
@@ -676,6 +744,11 @@ def rewrite_layers(
     _book(producer, outcome.usage, saved)
     result = _result_from_json(saved["layer"])
     result = replace(result, prompt_version=result.prompt_version + REWRITE_SUFFIX)
+    if result.spare:
+        result.spare.prompt_version += REWRITE_SUFFIX
+        outcome.spare.update(_spare_of(result, outcome.owner_words))
+    for position, some in _of_the_owner(outcome.owner_words, result.days_left_out).items():
+        outcome.days[position] = list(dict.fromkeys([*outcome.days.get(position, ()), *some]))
     written = {p: w for p in notes if (w := _layer_write(result, p)) is not None}
     if outcome.settle is None:
         return written

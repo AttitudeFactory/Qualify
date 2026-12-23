@@ -996,3 +996,39 @@ def test_a_render_that_gives_up_leaves_a_menu_to_try_again(
         raise RenderTimeout("timeout", 504, "queued")
 
     assert _menu_offline(monkeypatch, compose) == templates.Unavailable("not_drawn")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Desde $20.000", "Bco.Venezuela", "Crédito 30/60", "Bco.Mercantil"],
+)
+def test_prices_abbreviations_and_terms_are_names(name: str) -> None:
+    assert templates.printable_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Mpago.La", "Pagos.COM", "www.Pagos", "Bco.venezuela", "pagos.abc", "Pagos 30/juan",
+        "wa.me/30/60", "30/60/juan", "300/123/4567", "Pago 3001.234.567",
+    ],
+)  # fmt: skip
+def test_what_reads_as_a_link_or_an_account_stays_refused(name: str) -> None:
+    assert not templates.printable_name(name)
+
+
+#: The same examples the saving of a way of paying is tested with.
+ALIASES = ("CASA.PERRO.SOL", "ANA.PEREZ.MP", "Casa.Perro.Sol")
+NAMES_WITH_DOTS = ("J.P.Morgan", "Bco.Venezuela", "Zelle Ana.Perez")
+
+
+@pytest.mark.parametrize(
+    "name", [*ALIASES, "Pagos.EE", "Banco.EU", "Pago.Click", "Nequi.LAT"]
+)  # fmt: skip
+def test_a_payment_alias_or_a_new_ending_is_refused(name: str) -> None:
+    assert not templates.printable_name(name)
+
+
+@pytest.mark.parametrize("name", NAMES_WITH_DOTS)
+def test_initials_and_abbreviations_are_names(name: str) -> None:
+    assert templates.printable_name(name)

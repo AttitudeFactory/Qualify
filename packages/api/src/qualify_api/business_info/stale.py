@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from qualify_shared.db import tenant_session
@@ -48,6 +49,17 @@ class StalePieces:
     payment: StaleCounts = StaleCounts()  # «formas de pago»
     contact: StaleCounts = StaleCounts()  # WhatsApp and Instagram
     products: StaleCounts = StaleCounts()  # the menu's names and prices
+
+
+@dataclass(frozen=True)
+class StalePiece:
+    """One unpublished piece that prints an old datum."""
+
+    draft_id: UUID
+    kinds: frozenset[str]  # the field names of `StalePieces`
+    where: str  # `bucket`
+    from_data: bool  # drawn from the business's data (a data template)
+    scheduled_at: datetime | None = None  # its next scheduled event
 
 
 def outdated_kinds(
@@ -181,7 +193,11 @@ def _menu_today(tenant_id: UUID, brand_id: UUID, home: str) -> frozenset[str]:
     return frozenset(block["value"] for block in menu_blocks(dishes))
 
 
-def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
+def _stale_drafts(
+    tenant_id: UUID, brand_id: UUID, *, only: UUID | None = None, scheduled_only: bool = False
+) -> list[StalePiece]:
+    """THE rule of the three notices; a published piece is never here. `only` reads that piece,
+    `scheduled_only` the scheduled ones; else the scheduled and the newest."""
     from qualify_api.creative import models as orm  # noqa: PLC0415
     from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE  # noqa: PLC0415
     from qualify_api.creative.data_templates import payment_rows, payments_value  # noqa: PLC0415
@@ -194,9 +210,6 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
     from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
     from qualify_api.whatsapp.payments import active_payment_methods  # noqa: PLC0415
 
-    facts = load_business_facts(tenant_id, brand_id)
-    locale = read_business_locale(tenant_id)
-    home = locale.currency if locale else ""
     draft, layer = orm.ContentDraft, orm.PieceLayer
     unpublished = (
         draft.brand_id == brand_id,
@@ -205,9 +218,21 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
         orm_top_level_piece(draft),
     )
     scheduled = select(CalendarEvent.post_id).where(CalendarEvent.status == "scheduled")
-    recent = (
-        select(draft.id).where(*unpublished).order_by(draft.created_at.desc()).limit(RECENT_PIECES)
-    )
+    if only is not None:
+        wanted = draft.id == only
+    elif scheduled_only:
+        wanted = draft.id.in_(scheduled)
+    else:
+        recent = (
+            select(draft.id)
+            .where(*unpublished)
+            .order_by(draft.created_at.desc())
+            .limit(RECENT_PIECES)
+        )
+        wanted = or_(draft.id.in_(scheduled), draft.id.in_(recent))
+    facts = load_business_facts(tenant_id, brand_id)
+    locale = read_business_locale(tenant_id)
+    home = locale.currency if locale else ""
     with tenant_session(tenant_id) as session:
         rows = session.execute(
             select(
@@ -223,7 +248,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                 layer,
                 (layer.draft_id == draft.id) & (layer.version_id == draft.active_version_id),
             )
-            .where(*unpublished, or_(draft.id.in_(scheduled), draft.id.in_(recent)))
+            .where(*unpublished, wanted)
         ).all()
         parents = {row.parent_layer_id for row in rows if row.parent_layer_id is not None}
         specs: dict[UUID, list[Mapping[str, object]]] = {}
@@ -276,21 +301,49 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
         ).items():
             stale.setdefault(draft_id, set()).update(kinds)
         events: dict[UUID, set[str]] = {}
+        next_at: dict[UUID, datetime] = {}
         if stale:
-            for post_id, status in session.execute(
-                select(CalendarEvent.post_id, CalendarEvent.status).where(
-                    CalendarEvent.post_id.in_(stale)
-                )
+            for post_id, status, at in session.execute(
+                select(
+                    CalendarEvent.post_id, CalendarEvent.status, CalendarEvent.scheduled_at
+                ).where(CalendarEvent.post_id.in_(stale))
             ):
                 events.setdefault(post_id, set()).add(status)
+                if status == "scheduled" and at is not None:
+                    next_at[post_id] = min(at, next_at.get(post_id, at))
+    return [
+        StalePiece(
+            draft_id,
+            frozenset(kinds),
+            where,
+            draft_id in templated,
+            next_at.get(draft_id),
+        )
+        for draft_id, kinds in stale.items()
+        if (where := bucket(statuses[draft_id], events.get(draft_id, set())))
+    ]
+
+
+def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
     kinds_counted = ("hours", "location", "website", "payment", "contact", "products")
     counts = {kind: {"week": 0, "pending": 0, "approved": 0} for kind in kinds_counted}
-    for draft_id, kinds in stale.items():
-        where = bucket(statuses[draft_id], events.get(draft_id, set()))
-        if where:
-            for kind in kinds:
-                counts[kind][where] += 1
+    for piece in _stale_drafts(tenant_id, brand_id):
+        for kind in piece.kinds:
+            counts[kind][piece.where] += 1
     return StalePieces(**{kind: StaleCounts(**found) for kind, found in counts.items()})
+
+
+def stale_scheduled(tenant_id: UUID, brand_id: UUID) -> list[StalePiece]:
+    """The scheduled pieces that print any old datum, each once, the next to go out first."""
+    found = _stale_drafts(tenant_id, brand_id, scheduled_only=True)
+    waiting = [piece for piece in found if piece.where == "week"]
+    return sorted(waiting, key=lambda p: (p.scheduled_at is None, p.scheduled_at, p.draft_id))
+
+
+def stale_piece(tenant_id: UUID, brand_id: UUID, draft_id: UUID) -> StalePiece | None:
+    """What this unpublished piece prints old, or None."""
+    found = _stale_drafts(tenant_id, brand_id, only=draft_id)
+    return next((piece for piece in found if piece.draft_id == draft_id), None)
 
 
 def has_published_menu(tenant_id: UUID, brand_id: UUID) -> bool:

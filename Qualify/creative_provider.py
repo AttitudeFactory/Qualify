@@ -88,6 +88,7 @@ from qualify_api.creative.readiness import readiness
 from qualify_api.creative.retention import Retention, retention_of
 from qualify_api.creative.service import DraftDetail
 from qualify_api.creative.voice_service import VoiceProfileService
+from qualify_api.planner.draft_post_reader import data_template_of
 from qualify_api.stock.keys import is_stock_key
 from qualify_api.tenancy.models import Brand
 from qualify_creative.ad_destination import AdCTA
@@ -1399,6 +1400,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         voice_profile_version=detail.voice_profile_version,
         model_ids=model_ids,
         data_template=getattr(detail, "pipeline_version", None) == DATA_TEMPLATE_VERSION,
+        data_template_name=data_template_of(detail.media),
         requires_ai_disclosure=detail.requires_ai_disclosure,
         created_label=_format_dt(detail.created_at),
         kind=detail.kind,
@@ -1562,7 +1564,9 @@ def piece_archive(tenant_id: UUID, draft_id: UUID) -> tuple[str, bytes] | None:
         return None  # m-24828907: nothing left to download (a link minted before the purge)
     store = R2ReadingMediaStore(LocalMediaStore(media_root()))
     kind_label = draft_kind_label(
-        detail.kind, has_video=any(item.media_type == "video" for item in detail.media)
+        detail.kind,
+        has_video=any(item.media_type == "video" for item in detail.media),
+        data_template=data_template_of(detail.media),
     )
     # inside the archive the files are named by what they are («clip-1.mp4»): a POST's
     # title is often its whole context, too long for a file name — that goes on the .zip

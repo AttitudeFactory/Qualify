@@ -32,6 +32,10 @@ _ROUTE_NAMES = {
     "_signup_route": [SIGNUP_ROUTE, LEGACY_SIGNUP_ROUTE],
     "CHOOSE_ROUTE": [CHOOSE_ROUTE],
     "SWITCH_ROUTE": [SWITCH_ROUTE],
+    "_data_route": [
+        "/create/datos",
+        *(f"/create/datos/{d}" for d in ("horario", "ubicacion", "pagos", "contacto", "menu")),
+    ],
 }
 
 # A real address for each dynamic route.
@@ -76,6 +80,12 @@ _SIDEBAR_EXPECTED: dict[str, str | None] = {
     # m-25027373: no «WhatsApp» entry any more; `/whatsapp` only redirects.
     "/whatsapp": None,
     "/create": "Crear publicación",
+    "/create/datos": "Crear publicación",  # m-25042561
+    "/create/datos/horario": "Crear publicación",
+    "/create/datos/ubicacion": "Crear publicación",
+    "/create/datos/pagos": "Crear publicación",
+    "/create/datos/contacto": "Crear publicación",
+    "/create/datos/menu": "Crear publicación",
     "/drafts": "Por aprobar",
     "/drafts/[draft_id]": "Por aprobar",
     "/drafts/[draft_id]/promote": "Por aprobar",

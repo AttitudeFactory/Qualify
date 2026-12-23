@@ -9,11 +9,13 @@ development `qualify` (see `testing/testdb.py` for why and how).
   forward (never emptied), and every sanctioned door is checked to really connect there.
 - `--reset-test-db`: DROP + CREATE + migrate `qualify_test` BEFORE the run. Explicit only:
   without it, whatever a run leaves stays in `qualify_test` for inspection.
+- After collection: what collection built is frozen out of the garbage collector.
 - Every test: no export to a real Langfuse (`_no_langfuse_export`).
 """
 
 from __future__ import annotations
 
+import gc
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -73,6 +75,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     reporter = config.pluginmanager.get_plugin("terminalreporter")
     if reporter is not None:
         reporter.write_line(f"test database: {status}")
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """The video steps call `gc.collect()` after each decoder and encoder (`release_memory`),
+    and each call walks every live object: with the whole suite collected that was most of
+    the time of the tests that assemble video (`test_clip_approved_edit_db.py`: 53 s alone,
+    267 s in the `db` run). Modules and test items live as long as the session, so they are
+    moved out of the collector's sight; what the tests create is collected as before."""
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.fixture(autouse=True)

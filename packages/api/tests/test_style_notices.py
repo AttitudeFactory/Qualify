@@ -412,6 +412,29 @@ def test_the_warning_goes_first_and_in_its_own_notice() -> None:
     assert _style_notes(draft, images) == (TOLD, theirs)  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize(
+    ("text", "quoted"),
+    [
+        ("Los sábados hasta las 2 p. m.", "Los sábados hasta las 2 p. m."),
+        ("Los sábados hasta las 12 m.", "Los sábados hasta las 12 m."),
+        ("Los sábados abrimos a las 9 a.m.", "Los sábados abrimos a las 9 a.m."),
+        ("Atendemos los sábados de 9 a 2.", "Atendemos los sábados de 9 a 2"),
+    ],
+)
+def test_an_hour_goes_in_the_caption_and_is_quoted_as_they_wrote_it(text: str, quoted: str) -> None:
+    """m-25397970: the box that changes the image's words takes no hour."""
+    note = _note(_detail(_left((text, True))))
+    assert note == (
+        f"No pusimos en la imagen esto que escribiste: «{quoted}». Si es para tus clientes, "
+        "agrégalo al texto de la publicación con «Editar texto»."
+    )
+    lines = _note(_detail(_left(("Hoy no\nabrimos hasta las 2 p. m.", True))))
+    assert lines.endswith("en el texto de la publicación, con «Editar texto».")
+    # with no time of the day, as always
+    for other in ("Llega en 2 horas.", "Los martes hay 2x1."):
+        assert "«Cambiar el texto de la imagen»" in _note(_detail(_left((other, True))))
+
+
 UNJOINED = "Está en varios renglones y al unirla podría decir otra cosa."
 
 
