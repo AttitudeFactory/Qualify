@@ -4,18 +4,24 @@ from __future__ import annotations
 
 import json
 import random
+from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import time
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.brand_system.slots import SlotKind, read_recipe
+from qualify_creative.render.client import RemotionRenderClient, RenderTimeout
 
 from qualify_api.business_info.hours import Shift
 from qualify_api.creative import data_template_cli
+from qualify_api.creative import data_template_piece as making
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative.data_templates import REFUSALS, Template
 from qualify_api.creative.image_pipeline.style_layer import drawable_document
@@ -906,3 +912,87 @@ def test_a_last_page_of_one_or_two_shares_evenly_without_more_pages() -> None:
     assert [len(page[0].lines) for page in evened] == [7, 6]
     enough = [templates.Dish("Otros", f"Plato {n:02d}") for n in range(15)]
     assert templates.evened_pages(enough, templates.menu_pages(enough, 12), 12) is None
+
+
+def _menu_offline(
+    monkeypatch: pytest.MonkeyPatch, compose: Callable[..., object], products: int = 30
+) -> object:
+    """`make_template` of a menu with every read faked: a refusal stores nothing."""
+    look = drawable_document(_style())
+    dishes = tuple(templates.Dish("Otros", f"Plato {n:02d}") for n in range(products))
+    menu = making._Menu(dishes, ("p",) * products, "Nuestro menú", (False,) * products)
+    fakes = {
+        "brand_style_enabled": lambda _: True,
+        "tenant_session": lambda _: nullcontext(),
+        "_made": lambda *_: None,
+        "active_style": lambda **_: SimpleNamespace(version_id=uuid4(), library_version=3),
+        "_menu": lambda *_: menu,
+        "BrandKitService": lambda: SimpleNamespace(get_kit=lambda **_: None),
+        "drawable_document": lambda _: look,
+        "DbStyleContext": lambda: SimpleNamespace(files=lambda *_: {}),
+        "_logo": lambda *_: None,
+        "DbBrandNames": lambda: lambda **_: "Negocio de ejemplo",
+        "compose_brand_still": compose,
+        "check_render": lambda *_, **__: [],
+    }
+    for name, fake in fakes.items():
+        monkeypatch.setattr(making, name, fake)
+    monkeypatch.setattr(templates, "layout_problem", lambda *_: None)
+    monkeypatch.setattr(templates, "name_wraps", lambda *_: False)
+    return making.make_template(
+        tenant_id=uuid4(),
+        brand_id=uuid4(),
+        user_id=uuid4(),
+        template=Template.MENU,
+        fmt="9:16",
+        request_key=uuid4(),
+        gate=None,  # type: ignore[arg-type] - nothing is stored
+        render=RemotionRenderClient(),
+    )
+
+
+def _still() -> SimpleNamespace:
+    report = SimpleNamespace(smallest_text_scale=1.0, layout=None)
+    out = BytesIO()
+    Image.new("RGB", (8, 10), "white").save(out, "PNG")
+    return SimpleNamespace(png=out.getvalue(), job_id="j", report={}, piece_report=report)
+
+
+def test_a_menu_out_of_drawings_asks_for_fewer_categories(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert templates.menu_drawing_limit(40) == 70
+    assert templates.menu_drawing_limit(120) == templates.MENU_MAX_DRAWINGS == 90
+    monkeypatch.setattr(templates, "menu_drawing_limit", lambda _: 2)
+    drawn: list[object] = []
+
+    def compose(*_: object, **__: object) -> object:
+        drawn.append(1)
+        return _still()
+
+    refused = _menu_offline(monkeypatch, compose)
+    assert refused == templates.Unavailable("menu_too_long") and len(drawn) == 2
+    assert "Elige menos categorías" in refused.text
+
+
+def test_a_slow_render_ends_a_menu_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock, waits = [0.0], []
+    monkeypatch.setattr(making, "monotonic", lambda: clock[0])
+
+    def compose(client: RemotionRenderClient, *_: object, **kwargs: float) -> object:
+        waits.append((client._timeout, kwargs["timeout_seconds"]))
+        clock[0] += 50  # each drawing waits in the queue
+        return _still()
+
+    refused = _menu_offline(monkeypatch, compose)
+    assert refused == templates.Unavailable("not_drawn") and "Inténtalo de nuevo" in refused.text
+    assert waits == [(90, 90), (40, 40)]  # no drawing is waited for past the deadline
+
+
+def test_a_render_that_gives_up_leaves_a_menu_to_try_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def compose(*_: object, **__: object) -> object:
+        raise RenderTimeout("timeout", 504, "queued")
+
+    assert _menu_offline(monkeypatch, compose) == templates.Unavailable("not_drawn")

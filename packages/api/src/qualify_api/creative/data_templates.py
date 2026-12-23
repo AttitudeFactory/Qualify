@@ -744,6 +744,10 @@ MAX_DRAWINGS = 30
 MENU_MAX_DRAWINGS = 90
 
 
+#: The longest a whole menu is waited for: one drawing alone may queue three minutes.
+MENU_DEADLINE_SECONDS = 90.0
+
+
 def menu_drawing_limit(products: int) -> int:
     return min(MAX_DRAWINGS + products, MENU_MAX_DRAWINGS)
 
