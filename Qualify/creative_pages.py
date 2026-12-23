@@ -3900,6 +3900,7 @@ def draft_detail_index() -> rx.Component:
 def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
     from .clip_made_edit_view import editing_open, made_trim_section  # noqa: PLC0415
+    from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -3932,7 +3933,12 @@ def _single_piece_detail() -> rx.Component:
         ),
         rx.cond(
             CreativeState.draft.is_drafting,
-            _drafting_panel(),
+            # m-25026640: a Clip waiting for its AI parts lists them instead
+            rx.cond(
+                CreativeState.draft.kind == "clip",
+                clip_parts_wait_section(_drafting_panel()),
+                _drafting_panel(),
+            ),
             rx.cond(
                 CreativeState.draft.is_failed,
                 rx.vstack(
