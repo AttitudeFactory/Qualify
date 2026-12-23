@@ -22,11 +22,65 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="textos-clip-003"></a>
+
+## TEXTOS-CLIP-003 — «Mejorar con IA» los textos del video con prompts v3: conservar los datos del dueño (m-25367364, PR 2b) — 2026-12-22
+
+**Veredicto: NO cumple un umbral.** `no_lost_owner_data` queda en rojo en los guiones (inventados): una versión perdió el horario del dueño. Los demás umbrales automáticos se cumplen y la lectura a ciegas dio 10 de 10. **Decisión de Deivid, 2026-12-22: «acepta el fallo y déjalo escrito». Condición: `QUALIFY_CLIP_TEXT_AI` no se enciende sin el aviso en pantalla de qué dato falta.** La v3 reemplaza a la v2 (`TEXTOS-CLIP-002`). La función sigue apagada.
+
+- **Modelo y prompts:** `claude-haiku-5-5`, esfuerzo `low`, prompts `clip-guion-v3`, `clip-texto-pantalla-v3` y `clip-caption-v3` (tres enfoques por llamada). Casos `textos-clip-casos-v3`, tabla de precios `v13` (Haiku US$0,10 / 0,50 por millón de tokens de entrada / salida). No se volvió a correr la base de Opus.
+- **Material:** 75 casos. 39 inventados (`cases.json`, 13 por tipo) y 36 reales anonimizados (12 por tipo), **todos de una sola marca**, que no salen de `private/` (ignorada por git). Aquí solo van cifras agregadas.
+- **Cómo:** `run_once.py --live-all` con `--private-cases`, en una tanda (código `4496cfa17`, tag `v3`, tope US$0,20). Después se volvió a puntuar sin red y sin costo (código `aaab7dcfc`, tag `v3r`) por un falso aviso del lector con una hora seguida de dos puntos («6:30:»). Las respuestas son las mismas; las cifras de abajo son las de `v3r`.
+- **Respondidos:** 75 de 75, sin fallos.
+
+**Gasto:** US$0,068416 (75 llamadas; 168 804 tokens de entrada y 123 302 de salida). Unos US$0,00091 por llamada de tres enfoques (inventados US$0,00081 y reales US$0,00102). Con el tope de 30 sugerencias al día (900 al mes), un negocio costaría unos US$0,82 al mes.
+
+### Resultado contra los umbrales
+
+| Medida | Inventados (39) | Reales (36) |
+|---|---|---|
+| Versiones conservadas | 114 de 117 (3 repetidas) | 107 de 108 (1 repetida) |
+| Guion cabe en el tiempo (95 % o más) | 100 % | 100 % |
+| Texto en pantalla de 60 caracteres o menos (80 % o más) | 100 % | 100 % |
+| Texto en pantalla de más de 120 | 0 | 0 |
+| Cifras inventadas | 0 | 0 |
+| Palabras prohibidas | 0 | 0 |
+| Inglés (heurística) | 0 | 0 |
+| Descartes por cifra de marca | 0 | 0 |
+| Versiones que pierden un dato del dueño (0) | **1 (guion): NO CUMPLE** | 0 |
+
+### Datos del dueño
+
+Cada cuenta es un dato del dueño en una versión conservada.
+
+| Dato | Revisados (inventados) | Revisados (reales) | Revisados (total) | Perdidos |
+|---|---|---|---|---|
+| Precio | 27 | 3 | 30 | 0 |
+| Promoción | 24 | 26 | 50 | 0 |
+| Fecha | 34 | 0 | 34 | 0 |
+| Horario | 24 | 0 | 24 | 1 (inventados) |
+
+### La pérdida
+
+Caso inventado `guion-02`, enfoque `cercano`. El campo de texto estaba vacío y la hora solo estaba en «De qué trata»: esa versión no la dijo. Las otras dos sí dicen la hora. El servidor la marca en `missing` y la pone al final, pero hoy ninguna pantalla muestra ese aviso: por eso la condición para encender.
+
+### Lectura a ciegas
+
+**Deivid, 2026-12-22:** 10 de 10 «lo usaría tal cual» (se aprobaba con 7). No prueba que se conserven los datos: es una muestra de 10 y un solo lector.
+
+### Límites
+
+- Los casos reales son de **una sola marca**, con **un solo precio** (una descripción) y **sin fechas ni horarios**. Fechas y horarios solo se midieron con casos inventados.
+- El lector de datos no distingue precios intercambiados o repetidos entre productos; no ve un precio pequeño sin moneda ni palabra de precio («Corte a 8»), «24/7», «lun a vie», «hoy», «mañana», un mes sin día, un rango de horas que sube sin señal de hora («de 6 a 8» a secas) ni uno escrito con guion. El contexto es por frase: «mesa de 4 a 6 el sábado» se leería como horario.
+- La comparación con v2 no es controlada: cambiaron los prompts, el verificador y los casos inventados (de 24 a 39).
+
+**Salidas de la corrida:** `packages/api/evals/textos_clip/results_fixed-v3.json` (como se puntuó al correr) y `results_fixed-v3r.json` (puntuada de nuevo); solo inventados. Los resultados reales quedan en `private/`, fuera de git.
+
 <a id="textos-clip-002"></a>
 
 ## TEXTOS-CLIP-002 — «Mejorar con IA» los textos del video con prompts v2: guion, texto en pantalla y descripción (m-25367364, PR 2b) — 2026-12-22
 
-**Veredicto:** pasó todos los umbrales automáticos y la lectura a ciegas (10 de 10). **Esta versión (v2) no se enciende: la reemplaza la v3**, que se medirá aparte (`TEXTOS-CLIP-003`). La función sigue apagada (`QUALIFY_CLIP_TEXT_AI`).
+**Veredicto:** pasó todos los umbrales automáticos y la lectura a ciegas (10 de 10). **Esta versión (v2) no se enciende: la reemplaza la v3**, medida en [`TEXTOS-CLIP-003`](#textos-clip-003). La función sigue apagada (`QUALIFY_CLIP_TEXT_AI`).
 
 - **Modelo y prompts:** `claude-haiku-5-5`, esfuerzo `low`, prompts `clip-guion-v2`, `clip-texto-pantalla-v2` y `clip-caption-v2` (tres enfoques por llamada). Casos `textos-clip-casos-v2`, tabla de precios `v7` (Haiku US$0,10 / 0,50 por millón de tokens de entrada / salida). No se volvió a correr la base de Opus.
 - **Material:** 60 casos. 24 inventados (`cases.json`, 8 por tipo) y 36 reales anonimizados (12 por tipo), **todos de una sola marca**, que no salen de `private/` (ignorada por git). Aquí solo van cifras agregadas.

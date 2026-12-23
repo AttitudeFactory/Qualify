@@ -556,7 +556,7 @@ service.try_ai_part(..., expected_previews=quote.previews) -> AiPartTry(draft_id
 
 Sin migración y sin pantalla (la pantalla es el carril B, después de m-25112921 y m-25367033). El dueño recibe una sugerencia que puede aceptar, editar o descartar, nunca algo automático. Aplica a tres textos: el guion del avatar de cada parte, el texto en pantalla (de una parte o del Clip) y la descripción de la publicación (el *caption*) del Clip. Queda fuera la línea del personaje (m-25129386, que sigue como está), las respuestas automáticas y los subtítulos.
 
-**Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos hasta medir con textos reales los prompts v3, `TEXTOS-CLIP-003`). Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
+**Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos). **Condición para encenderlo (Deivid, 2026-12-22): no se enciende sin el aviso en pantalla de qué dato falta** (`missing`); en `TEXTOS-CLIP-003` una versión de guion perdió el horario del dueño y se aceptó el fallo con esa condición. Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
 
 **La llamada:**
 

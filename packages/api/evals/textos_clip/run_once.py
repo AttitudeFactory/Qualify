@@ -20,7 +20,7 @@ no client material). Four modes, run by hand, never from CI:
     # `--baseline-captions N` adds the current copy pipeline (Opus) on N captions, split
     # between made-up and real ones, on the same meter and the same ceiling.
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py \
-        --env-file .env --live-all --max-usd 0.10 --tag v3 \
+        --env-file .env --live-all --max-usd 0.20 --tag v3 \
         --private-cases packages/api/evals/textos_clip/private/real_cases_v2.json
 
 Only `QUALIFY_ANTHROPIC_API_KEY` is read from `--env-file` (nothing else of the file enters
