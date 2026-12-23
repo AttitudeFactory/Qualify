@@ -20,7 +20,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
 )
 from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in, stands_alone
 from qualify_api.creative.image_pipeline.style_unit_labels import MAX_UNITS, units_of
-from qualify_api.creative.image_pipeline.style_units import Reading, read_units
+from qualify_api.creative.image_pipeline.style_units import Reading, read_units, says_whole
 
 from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
     SCENE,
@@ -285,7 +285,7 @@ def test_the_piece_says_the_fact_and_not_the_scene(monkeypatch, text, kind, said
     drawn = json.dumps(scene.still.requests[0].content, ensure_ascii=False).replace("|", " ")
     begun = fact[0].upper() + fact[1:]  # it begins its text: that letter, and no other
     assert f'"{begun}' in drawn and fact not in drawn
-    assert style_layer.says_whole(fact, [begun])
+    assert says_whole(fact, [begun])
     assert "cuchara" not in drawn and "madera" not in drawn and "velas" not in drawn
     assert "layer_left_out" not in outcome.media[0].params
     assert len(scene.claude.client.requests) == 1

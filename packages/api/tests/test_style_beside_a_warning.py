@@ -16,6 +16,7 @@ from qualify_api.creative.image_pipeline import style_check, style_layer, style_
 from qualify_api.creative.image_pipeline.layer import BusinessFacts, CatalogProduct
 from qualify_api.creative.image_pipeline.style_layer import NEUTRAL, NEUTRAL_WHATSAPP
 from qualify_api.creative.image_pipeline.style_unit_labels import sentences_in
+from qualify_api.creative.image_pipeline.style_units import says_whole
 
 from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
     Context,
@@ -372,7 +373,7 @@ def test_with_no_title_left_the_owner_reads_the_notice_of_the_warning(monkeypatc
 )
 def test_a_line_break_is_a_dot_or_a_space_after_a_mark(typed: str, said: str) -> None:
     assert sentences_in(typed) == [said]
-    assert style_layer.says_whole(typed, [said]) and style_layer.says_whole(said, [typed])
+    assert says_whole(typed, [said]) and says_whole(said, [typed])
 
 
 def test_a_sentence_that_ends_in_its_line_stays_apart() -> None:
@@ -380,7 +381,6 @@ def test_a_sentence_that_ends_in_its_line_stays_apart() -> None:
 
 
 def test_a_break_beside_a_no_is_said_by_whichever_the_owner_chose() -> None:
-    says = style_layer.says_whole
     for chosen in (
         "Hoy no abrimos",
         "Hoy no · abrimos",
@@ -388,11 +388,12 @@ def test_a_break_beside_a_no_is_said_by_whichever_the_owner_chose() -> None:
         "Hoy no. Abrimos",
         "Hoy no: abrimos",
     ):
-        assert says("Hoy no\nabrimos", [chosen])
-    assert not says("Hoy no\nabrimos", ["Hoy abrimos"]) and not says("Hoy no\nabrimos", ["Hoy no"])
-    assert not says("Hoy no, abrimos", ["Hoy no abrimos"])
+        assert says_whole("Hoy no\nabrimos", [chosen])
+    assert not says_whole("Hoy no\nabrimos", ["Hoy abrimos"])
+    assert not says_whole("Hoy no\nabrimos", ["Hoy no"])
+    assert not says_whole("Hoy no, abrimos", ["Hoy no abrimos"])
     # the «no» of a line reaches what a comma parts from it
-    assert not says("agua fría", ["Al lavar no uses cloro, agua fría"])
+    assert not says_whole("agua fría", ["Al lavar no uses cloro, agua fría"])
 
 
 @pytest.mark.parametrize("fmt", FORMATS)

@@ -75,6 +75,11 @@ def _limits(lines: Sequence[Line]) -> bool:
     )
 
 
+def limits(text: str) -> bool:
+    """Whether a text has a word or a sign that denies or limits."""
+    return _limits([Line(text)])
+
+
 def breaks(lines: Sequence[Line]) -> list[str]:
     """What each break between the lines of a sentence is. A heading that denies («No contiene:»)
     reaches what is below it, and only the items of a list say how far."""
@@ -119,5 +124,6 @@ __all__ = [
     "ends_a_sentence",
     "in_one",
     "is_in_doubt",
+    "limits",
     "is_marked",
 ]

@@ -69,7 +69,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     states_something,
 )
 from qualify_api.creative.image_pipeline.style_line_breaks import DENYING as _DENYING
-from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt
+from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt, limits
 from qualify_api.creative.image_pipeline.style_scene_clauses import (
     adults_only,
     clauses_in,
@@ -367,6 +367,29 @@ def says_whole(sentence: str, texts: Iterable[str]) -> bool:
             ):
                 return True
     return False
+
+
+def is_told(entry: Mapping[str, Any], texts: Iterable[str]) -> bool:
+    """Whether some texts have what the owner reads that is missing (`style_notices`): the whole
+    sentence, or of a scene with something else, when the code knows which part is not the scene,
+    all of that part («Con trazas de nuez»), with nothing before it that denies or limits."""
+    texts, text = list(texts), str(entry["text"])
+    if not text:
+        return False
+    fact = str(entry.get("mixed") or "")
+    return says_whole(text, texts) or (
+        bool(fact) and any(_affirms(fact, one) for said in texts for one in sentences_in(said))
+    )
+
+
+def _affirms(fact: str, sentence: str) -> bool:
+    if not says_whole(fact, [sentence]):
+        return False
+    said, there = [t for t in tokens(fact) if t != "."], tokens(sentence)
+    found = [i for i in range(len(there)) if there[i : i + len(said)] == said]
+    # written in another way that `ACCEPTED` allows, nobody knows where it begins
+    before = [" ".join(there[:i]) for i in found] or [sentence]
+    return not any(map(limits, before))
 
 
 def _same(text: str) -> str:
@@ -991,6 +1014,7 @@ __all__ = [
     "WARNED",
     "Group",
     "Reading",
+    "is_told",
     "read_units",
     "says_more",
     "says_whole",

@@ -198,8 +198,8 @@ from qualify_api.creative.image_pipeline.style_units import (
     IN_LINES,
     WARNED,
     Reading,
+    is_told,
     read_units,
-    says_whole,
 )
 
 logger = logging.getLogger(__name__)
@@ -1955,9 +1955,7 @@ def still_missing(
 ) -> list[dict[str, Any]]:
     """What a changed image still does not say of what it had left out."""
     printed = strings_in(content)
-    return [
-        dict(one) for one in missing or () if not (one["text"] and says_whole(one["text"], printed))
-    ]
+    return [dict(one) for one in missing or () if not is_told(one, printed)]
 
 
 def carried_warnings(

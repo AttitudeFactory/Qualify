@@ -11,7 +11,7 @@ from typing import Any
 from qualify_creative.render.brand_still import TEMPLATE_ID
 
 from qualify_api.creative.image_pipeline.style_line_breaks import is_in_doubt
-from qualify_api.creative.image_pipeline.style_units import says_more, says_whole
+from qualify_api.creative.image_pipeline.style_units import is_told, says_more
 
 #: `image_assets.params`: why the piece came out without the brand's style. `code` is one of
 #: `style_run`'s closed list; `detail` is for the team, never shown.
@@ -239,7 +239,7 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
     for item in media:
         for entry in (item.params or {}).get(LEFT_OUT_PARAM) or ():
             # they already added it there
-            if not (entry["text"] and says_whole(entry["text"], caption)):
+            if not is_told(entry, caption):
                 missing.setdefault(entry["text"], entry)
     every = list(missing.values())
     warnings = [entry for entry in every if entry.get("warning")]
@@ -296,6 +296,10 @@ _NOT_READ_STEP = (
 )
 
 
+#: before the step of a notice with more than one: only the first is quoted
+_THEN_THE_NEXT = "Cuando la agregues, verás la siguiente. "
+
+
 def _warnings_left_out(missing: list[Mapping[str, Any]]) -> str:
     """The first warning that is nowhere. The sentences of the product in lines that nobody knows
     how to join are here too, whether they warn or not."""
@@ -324,17 +328,18 @@ def _warnings_left_out(missing: list[Mapping[str, Any]]) -> str:
         said = f"La advertencia de tu producto no cabe en esta imagen: «{_quote_of(first)}»."
     if len(known) < len(missing):  # that of a description that could not be read
         removed = f"{removed}{_NOT_READ} "
+    then = _THEN_THE_NEXT if len(known) > 1 else ""
     if lines and mine:
         step = _LINES_IN_THE_IMAGE if first["fits"] else _LINES_IN_THE_CAPTION
-        return f"{said} {_UNJOINED} {removed}{step[0]}"
+        return f"{said} {_UNJOINED} {removed}{then}{step[0]}"
     if lines:
-        return f"{said} {_UNJOINED} {_LINES_STEP[0]}"
+        return f"{said} {_UNJOINED} {then}{_LINES_STEP[0]}"
     if mine:
         return (
             f"{said} Está en la misma frase que lo que se ve en la foto y no pudimos separarla. "
-            f"{removed}{_APART_STEP[0]}"
+            f"{removed}{then}{_APART_STEP[0]}"
         )
-    return f"{said} Tus clientes no la verán ahí. {removed}{_WARNING_STEP[0]}"
+    return f"{said} Tus clientes no la verán ahí. {removed}{then}{_WARNING_STEP[0]}"
 
 
 def _typed_left_out(missing: list[Mapping[str, Any]]) -> str:
@@ -350,8 +355,8 @@ def _typed_left_out(missing: list[Mapping[str, Any]]) -> str:
     if many > 1:
         what = "No pusimos en la imagen" if any(fit) else "En este diseño no caben"
         return (
-            f"{what} {many} frases que escribiste. La primera: «{said}». Si son para tus clientes, "
-            f"agrégalas {where}."
+            f"{what} {many} frases que escribiste. La primera: «{said}». {_THEN_THE_NEXT}Si es "
+            f"para tus clientes, agrégala {where}."
         )
     what = "No pusimos en la imagen" if all(fit) else "En este diseño no cabe"
     return f"{what} esto que escribiste: «{said}». Si es para tus clientes, agrégalo {where}."
@@ -371,7 +376,8 @@ def _typed_in_lines(missing: list[Mapping[str, Any]]) -> str:
             f"{said} La leímos como un pedido para nosotros. Revisa que la publicación lo cumpla."
         )
     step = _LINES_IN_THE_IMAGE if first["fits"] else _LINES_IN_THE_CAPTION
-    return f"{said} {_UNJOINED} {step[0]}"
+    then = _THEN_THE_NEXT if many > 1 else ""
+    return f"{said} {_UNJOINED} {then}{step[0]}"
 
 
 #: What the notices of a styled piece tell the owner to do, and what goes before it on a screen

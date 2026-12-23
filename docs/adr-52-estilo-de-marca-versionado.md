@@ -605,7 +605,8 @@ lo que sigue es *(nuestro)*.
   advertencias (primero la que escribió el dueño y después las del producto), las demás frases y las que
   están en renglones que nadie sabe unir van en **tres recuadros como máximo** (`left_out_notices`,
   `DraftDetail.notes`). Cada uno cita la primera, antes las que traen un dato, y **dice cuántas faltan**: al
-  agregarla sale la siguiente. De una advertencia, una escena con algo más o una
+  agregarla sale la siguiente. De una escena con algo más basta agregar el dato entero, si el código sabe cuál
+  es, sin nada antes que lo niegue (`is_told`): «Con trazas de nuez» sí; «nuez» o «sin trazas de nuez», no. De una advertencia, una escena con algo más o una
   frase en varios renglones el aviso cita hasta 140 caracteres; si es más larga se corta la escena, nunca
   el dato («…, los lunes la segunda copa va por la casa»), y si no se sabe cuál parte es, va entera. Las
   demás citas siguen en 60. El recuadro de los renglones dice cómo arreglarla.
