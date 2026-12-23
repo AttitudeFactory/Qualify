@@ -1500,13 +1500,14 @@ def test_what_the_business_sells_in_several_sizes_can_be_said_by_a_style(world: 
     """A tag or a ribbon may say the line of several products, never one that hides what one is."""
     said = "Helados de yogur"
     sizes = ["Helado de yogur 8 oz", "Helado de yogur 12 oz"]
-    for names, shown in ((sizes, [1]), ([*sizes, "Helado de yogur vegano"], [])):
+    for names, shown in ((sizes, True), ([*sizes, "Helado de yogur vegano"], False)):
         world = World()
         world.material = replace(world.material, product_names=names)
-        world.claude.answer = [proposal(1, tone__ticker=[said])]
+        world.claude.answer = [proposal(1, tone__tags__story=said)]
         world.checker.finds = {said}
         world.ask()
-        assert [a.n for a in world.work().accepted] == shown, names
+        assert [a.n for a in world.work().accepted] == [1]  # one phrase does not drop a style
+        assert ("story" in world.saved[0].doc["tone"]["tags"]) == shown, names
 
 
 def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
