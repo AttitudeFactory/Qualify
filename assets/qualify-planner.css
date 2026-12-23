@@ -926,8 +926,13 @@
   /* «Nueva publicación» foot: what is chosen on top, then Cancelar | Atrás · Continuar. */
   .q-assign-foot { flex-wrap: wrap; row-gap: 0.6rem; }
   .q-assign-foot-status { order: -1; flex: 1 0 100% !important; }
-  .q-assign-foot-nav { flex: 1 1 auto; justify-content: flex-end; }
-  .q-assign-foot .rt-Button { padding-inline: 0.85rem; }
+  /* m-25397511: the buttons wrap and the main one takes the whole line. Two classes: the
+     component's own flex-shrink: 0 must lose. */
+  .q-assign-foot .q-assign-foot-nav {
+    flex: 1 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end;
+  }
+  .q-assign-foot .rt-Button { padding-inline: 0.85rem; min-height: var(--q-tap); }
+  .q-assign-foot .q-cta { flex: 1 0 100%; }
   /* Event panel foot: the two actions stacked, full width — easy to tap. */
   .q-panel-actions { grid-template-columns: 1fr; }
   /* Draft review: the sticky save bar and the decision cards breathe less. */
