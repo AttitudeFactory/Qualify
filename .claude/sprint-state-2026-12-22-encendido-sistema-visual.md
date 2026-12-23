@@ -574,3 +574,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **15:24 · PR 1081 fusionado** (`dd087054`), desplegando. Contacto `e63bc5b7` y Menú `91b27f43` (hasta 90 dibujos; peor menú 37 s): revisión corta en `a85517667c72fb9d1`. Pantallas `0a639866`, uniendo Menú (`a62755bde89d61696`).
 **Incidente:** `a62755bde89d61696` corrió toda `packages/api/tests` (sin integration, db ni slow) y se conectó al Postgres y Redis locales; se colgó y lo detuvo. No había `.env` en su carpeta. Puede haber filas de prueba en la base de desarrollo; nadie la ha mirado. Contarlo al fundador.
+
+**15:26 · PR 1083 abierto** (Contacto, `e63bc5b7`): código SÍ, UX SÍ; navegador en curso (`a9244efe25626b40e`, hoja `contacto`), no se fusiona sin él. Al pasar, completar la línea del navegador en su descripción. Menú: `a090cbfa4b1df3ee7` corrige el mensaje y pone 90 s de tope.
