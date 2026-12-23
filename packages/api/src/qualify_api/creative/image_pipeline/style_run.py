@@ -105,6 +105,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     offers,
     refilled,
     still_stands,
+    without_a_warning,
     write_style_texts,
 )
 from qualify_api.creative.image_pipeline.style_notices import (
@@ -154,6 +155,7 @@ DOES_NOT_FIT = "does_not_fit"  # its price or data are too long for the design
 FILE_MISSING = "file_missing"  # a photo of the style, or the brand's logo, cannot be read
 STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot be read
 TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
+NO_TITLE_LEFT = "no title can be drawn without the warning"
 WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
 NOTHING_TO_TELL = "nothing_to_tell"  # nothing they typed is for a customer to read
 NAME_AND_WARNING = "name_and_warning"  # the product's name and its warning do not fit together
@@ -688,6 +690,8 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
         texts, content = _texts(drawing, steps, note)
         content, problems, no_room = _fitted(plan, texts, content)
         if problems:
+            if problems == [NO_TITLE_LEFT]:  # no other words would do, so none are asked for
+                raise _Fallback(WARNING_LEFT_OUT, NO_TITLE_LEFT)
             why = _Fallback(_no_room_code(plan, texts, no_room), "; ".join(problems))
         else:
             result, layer = _render(drawing, texts, content)
@@ -830,6 +834,9 @@ def _fitted(
     text left out was. A tip that another text finishes needs that text."""
     assert plan.request is not None
     recipe = texts["recipe"]
+    written, content = _only_neutral(plan, texts, texts["written"], content)
+    if written is None:
+        return content, [NO_TITLE_LEFT], {}
     no_room: dict[str, str] = {}
     problems = content_problems(plan.document, recipe, content)
     slots = read_recipe(BrandVisualSystem.model_validate(plan.document), recipe).written
@@ -841,12 +848,44 @@ def _fitted(
         if len(left) < len(problems):
             no_room[slot.path] = "; ".join(p for p in problems if p not in left)[:300]
             content, problems = shorter, left
-    written = {p: t for p, t in texts["written"].items() if p not in no_room}
-    if no_room and not still_stands(
-        plan.request, recipe, written, texts["phrases"], texts.get("labels")
-    ):
-        problems = problems or list(no_room.values())  # what is left leans on what did not fit
-    return content, problems, no_room
+    if problems or not no_room:
+        return content, problems, no_room
+    written = {p: t for p, t in written.items() if p not in no_room}
+    if not still_stands(plan.request, recipe, written, texts["phrases"], texts.get("labels")):
+        return content, list(no_room.values()), no_room  # what is left leans on what did not fit
+    # a warning of the product's may be what did not fit
+    left, content = _only_neutral(plan, texts, written, content)
+    if left is None:
+        return content, [NO_TITLE_LEFT], no_room
+    for path in [p for p in left if left[p] != written.get(p)]:
+        if content_problems(plan.document, recipe, content):
+            content = _without(content, path)
+    return content, content_problems(plan.document, recipe, content), no_room
+
+
+def _only_neutral(
+    plan: StylePlan, texts: Mapping[str, Any], written: Mapping[str, Any], content: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """The texts of a piece and its content, with only what may be said when a warning is not whole
+    in it (`without_a_warning`); None instead of the texts when no title is left."""
+    assert plan.request is not None
+    left = without_a_warning(plan.request, texts["recipe"], written, texts.get("labels"))
+    if left is None or left == written:
+        return left, content
+    for path in written:
+        if path not in left:
+            content = _without(content, path)
+    for path, value in left.items():
+        if value != written.get(path):
+            content = _with(content, path, value)
+    return left, content
+
+
+def _with(content: Mapping[str, Any], path: str, value: Any) -> dict[str, Any]:
+    first, _, rest = path.partition(".")
+    out = dict(content)
+    out[first] = _with(out.get(first) or {}, rest, value) if rest else value
+    return out
 
 
 def _no_room_code(plan: StylePlan, texts: Mapping[str, Any], no_room: Mapping[str, str]) -> str:
