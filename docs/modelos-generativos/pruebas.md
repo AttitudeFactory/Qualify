@@ -26,10 +26,10 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ## TEXTOS-CLIP-002 — «Mejorar con IA» los textos del video con prompts v2: guion, texto en pantalla y descripción (m-25367364, PR 2b) — 2026-12-22
 
-**Veredicto:** pasó todos los umbrales automáticos y la lectura a ciegas (10 de 10). La función **sigue apagada** (`QUALIFY_CLIP_TEXT_AI`); los límites de abajo quedan abiertos.
+**Veredicto:** pasó todos los umbrales automáticos y la lectura a ciegas (10 de 10). **Esta versión (v2) no se enciende: la reemplaza la v3**, que se medirá aparte (`TEXTOS-CLIP-003`). La función sigue apagada (`QUALIFY_CLIP_TEXT_AI`).
 
 - **Modelo y prompts:** `claude-haiku-5-5`, esfuerzo `low`, prompts `clip-guion-v2`, `clip-texto-pantalla-v2` y `clip-caption-v2` (tres enfoques por llamada). Casos `textos-clip-casos-v2`, tabla de precios `v7` (Haiku US$0,10 / 0,50 por millón de tokens de entrada / salida). No se volvió a correr la base de Opus.
-- **Material:** 60 casos. 24 inventados (`cases.json`, 8 por tipo) y 36 reales anonimizados (12 por tipo), que no salen de `private/` (ignorada por git). Aquí solo van cifras agregadas.
+- **Material:** 60 casos. 24 inventados (`cases.json`, 8 por tipo) y 36 reales anonimizados (12 por tipo), **todos de una sola marca**, que no salen de `private/` (ignorada por git). Aquí solo van cifras agregadas.
 - **Cómo:** `run_once.py --live-all` con `--private-cases`, en dos tandas, cada una con su permiso y su tope. La primera (tag `v2`, tope US$0,10) paró por el tope en 34 de 60 llamadas; la segunda (`--resume v2 --tag v2b`, tope US$0,06) hizo 29 llamadas: los 26 casos que faltaban y los 3 que habían fallado. Cada tanda quedó dentro del suyo.
 - **Respondidos:** 60 de 60. Al inicio fallaron tres llamadas (`text_suggestion_unavailable`, motivo no registrado), de casos inventados de texto en pantalla; se repitieron en la segunda tanda.
 
@@ -57,15 +57,15 @@ En total, 177 de 180 versiones conservadas y todos los umbrales automáticos cum
 
 ### Cambio posterior del verificador
 
-El verificador de cifras cambió después de la corrida (`f4cd77080`: horas enteras, años y expresiones compartidas). Se volvió a puntuar sin red y sin costo (tag `v2c`) sobre las mismas respuestas, con idéntico resultado. No hubo llamadas nuevas.
+El verificador de cifras cambió después de la corrida (`f4cd77080`: horas enteras, años y expresiones compartidas). Se volvió a puntuar sin red y sin costo (tag `v2c`) sobre las mismas respuestas, con idéntico resultado. No hubo llamadas nuevas. **`v2c` no ejercita ese cambio:** ninguna marca tenía una hora con minutos. Además, ninguna respuesta real usa una cifra que solo esté en la marca; en los inventados, 5 de 24.
 
 ### Frente a TEXTOS-CLIP-001 (prompts v1)
 
-Con v1, en los inventados se conservaron 63 de 72 enfoques, con 7 descartes por la cifra de la marca y un caso sin sugerencias. Con v2 son 70 de 72, sin descartes por cifra. Es una referencia, no una comparación controlada: la versión de los casos cambió y v1 no se corrió sobre ella.
+Con v1, en los inventados se conservaron 63 de 72 enfoques, con 7 descartes por la cifra de la marca y un caso sin sugerencias. Con v2 son 70 de 72, sin descartes por cifra. Los 24 casos inventados y sus marcas son idénticos a los de v1: solo cambiaron la versión de los casos y los umbrales. Aun así no es una comparación controlada, porque además de los prompts cambió el verificador.
 
 ### Límites
 
-- En un caso real de descripción, las tres versiones quitaron el precio que puso el dueño. Los umbrales automáticos no miran datos omitidos.
+- El **único** caso real con precio lo perdió: las tres versiones de esa descripción quitaron el precio que puso el dueño, y **lo pedía el prompt** («Nunca digas un precio»). Los umbrales automáticos de esta corrida no miraban datos omitidos.
 - Los 12 textos reales en pantalla los había escrito una IA (carruseles): falta probar con textos del dueño.
 - El verificador deja pasar «Lleva tres y paga dos» escrito en palabras, y «Almuerza 15.000» si la marca dice «Almuerza 15.000 clientes».
 - La lectura a ciegas es un juicio del equipo, no de un dueño de negocio.
