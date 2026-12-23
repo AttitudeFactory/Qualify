@@ -687,3 +687,4 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - Lector modelo: `a5c89ce458bafc7aa` (opus, nuevo, copia aislada en `scratchpad/lectura-m/`).
 - Pasa solo si: extremo alto < 0,15 (con 0 o 1 idea fallada solo por el estilo pasa; con 2 hacen falta 3 de hoy) y ninguna falla grave solo en el estilo. Sin desempates ni repeticiones.
 - **Espera las respuestas del fundador** («examen 15ba1f49 …»). Con las dos: `final.py --resultado`.
+- **Lector modelo: entregó las 53 filas**, guardadas en `para-el-modelo/lectura.csv` (solo lectura, sha256 `7e2e99a21458e991`). Las cuentas no se le dicen al fundador hasta que entregue las suyas; clave sin abrir.
