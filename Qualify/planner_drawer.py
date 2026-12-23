@@ -1042,7 +1042,12 @@ def _plan_campaign(row) -> rx.Component:
     (only once its publications were created), and the warning says it reaches every
     publication the POST already has."""
     picker = rx.select.root(
-        rx.select.trigger(placeholder="Sin campaña", aria_label="Campaña de la publicación"),
+        rx.select.trigger(
+            placeholder="Sin campaña",
+            aria_label="Campaña de la publicación",
+            max_width="100%",  # a long campaign name ends in «…»
+            min_height=T.TAP,
+        ),
         rx.select.content(
             rx.select.item("Sin campaña", value="none"),
             rx.cond(PlannerState.campaigns.length() > 0, rx.select.separator()),
@@ -1052,6 +1057,7 @@ def _plan_campaign(row) -> rx.Component:
             ),
             rx.select.separator(),
             rx.select.item("+ Nueva campaña", value="new"),
+            class_name="q-campaign-options",
         ),
         value=row.campaign_value,
         on_change=lambda v: PlannerState.set_item_campaign(row.post_id, v),

@@ -1943,6 +1943,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-campaign-badge {
   display: inline-flex; align-items: center; gap: 0.25rem;
   width: fit-content; max-width: 100%; /* never stretched by a column flex */
+  min-width: 0; /* beside a button, a long name ends in «…» */
   padding: 0.08rem 0.45rem 0.08rem 0.35rem;
   border-radius: 0.3rem;
   border: 1px solid var(--tint-line, var(--gray-a7));
@@ -1951,6 +1952,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   font-size: 0.72rem; font-weight: 600; line-height: 1.35;
 }
 .q-campaign-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The open menu of the three campaign selects: a name over two lines has room. */
+.radix-themes.q-campaign-options .rt-SelectItem {
+  height: auto; min-height: var(--q-tap); padding-block: 6px; line-height: 1.35;
+}
 /* The campaign colour picker: round swatches of the four campaign colours. */
 .q-swatch {
   width: 20px; height: 20px; flex-shrink: 0; padding: 0;
