@@ -313,6 +313,11 @@ def _needed(words: Iterable[str]) -> dict[str, str]:
     }
 
 
+def stated_words(text: str) -> set[str]:
+    """The stems of the words of `text` that say something: none of «Para ti»."""
+    return set(_needed(tokens(_one(text))))
+
+
 def _implied(key: str, value: str) -> set[str]:
     words = _IMPLIED.get(key, "").split()
     if key == "horario":

@@ -14,7 +14,7 @@
 
 ## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): dev 1 no pasó, 0 de 8
 
-- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v6`
+- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v7`
   (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
   `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.
 - **Datos que recibe:** nombre, rubro, país, colores, logo y hasta tres fotos del catálogo con su

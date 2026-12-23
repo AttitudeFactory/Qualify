@@ -8,6 +8,7 @@ import copy
 import io
 import json
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -34,7 +35,7 @@ from qualify_api.creative import brand_style_samples as samples
 from qualify_api.creative.brand_style_fit import FIT_TOOL, NO_OBJECTION
 from qualify_api.creative.brand_style_samples import Material, PhotoCut, SamplePhoto
 from qualify_api.creative.image_pipeline import style_check
-from qualify_api.creative.image_pipeline.style_check import CHECK_TOOL, INVITATION
+from qualify_api.creative.image_pipeline.style_check import CHECK_TOOL, INVITATION, stated_words
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND, SEEDREAM_PRO_POOL
 from qualify_api.creative.product_sticker_ai import Budget, PriceGuardRefused, SubmissionAborted
 from qualify_api.creative.worker import runner
@@ -176,6 +177,12 @@ class Checker:
         #: raised by the next calls, one each
         self.errors: list[BaseException] = []
         self.stop_reason = "tool_use"
+        #: what each answer says it read
+        self.input_tokens = 1000
+        #: of each text, only its first word is read
+        self.reads_in_part = False
+        #: run while the first question is answered
+        self.meanwhile: Callable[[], None] = lambda: None
 
     @property
     def messages(self) -> Checker:
@@ -196,9 +203,15 @@ class Checker:
         if self.errors:
             raise self.errors.pop(0)
         phrases = {
-            slot: [{"frase": text, "tipo": "producto" if text in self.finds else INVITATION}]
+            slot: [
+                {
+                    "frase": text.split()[0] if self.reads_in_part else text,
+                    "tipo": "producto" if text in self.finds else INVITATION,
+                }
+            ]
             for slot, text in texts.items()
         }
+        self.meanwhile()
         return self._answer(CHECK_TOOL, phrases, output=600)
 
     def _answer(self, name: str, given: dict[str, Any], *, output: int) -> Any:
@@ -209,7 +222,7 @@ class Checker:
             stop_reason=self.stop_reason,
             content=[tool],
             usage=SimpleNamespace(
-                input_tokens=1000,
+                input_tokens=self.input_tokens,
                 output_tokens=output,
                 cache_read_input_tokens=0,
                 cache_creation_input_tokens=0,
@@ -1570,6 +1583,37 @@ def test_without_the_second_question_no_phrase_stays(world: World, error: Except
     assert world.work().status == "ready" and drawn_words(world, 1) == []
     spent, _ = world.ledger.checks[one.id, 1]
     assert READ_USD < spent <= ai.CHECK_CAP_USD and len(world.checker.fits) == 1
+
+
+def test_with_the_cap_spent_the_second_question_is_not_asked(world: World) -> None:
+    world.claude.answer = [proposal(1)]
+    world.checker.input_tokens = int(ai.CHECK_CAP_USD * 10_000_000)  # the first one takes it all
+    one = world.ask()
+    assert world.work().status == "ready" and drawn_words(world, 1) == []
+    assert len(world.checker.calls) == 1 and world.checker.fits == []
+    assert world.ledger.checks[one.id, 1][0] >= ai.CHECK_CAP_USD
+
+
+def test_a_phrase_read_in_part_does_not_pass_and_is_not_asked_again(world: World) -> None:
+    world.claude.answer = [proposal(1)]
+    world.checker.reads_in_part = True
+    world.ask()
+    assert world.work().status == "ready"
+    drawn = [text for text in drawn_words(world, 1) if text != "Pan de queso"]
+    asked = [text for fit in world.checker.fits for text in fit["texts"].values()]
+    # all that reaches it was read whole: what was left out of each says nothing
+    assert not any(stated_words(" ".join(text.split()[1:])) for text in [*asked, *drawn])
+    assert len(world.checker.calls) == 1
+
+
+def test_a_worker_told_to_stop_does_not_start_the_second_question(world: World) -> None:
+    world.claude.answer = [proposal(1)]
+    world.checker.meanwhile = world.stop.set
+    one = world.ask()
+    job = world.job(one.id)
+    task = world.executor.submit(job)
+    world.executor.poll(job, task)
+    assert len(world.checker.calls) == 1 and world.checker.fits == []
 
 
 def test_a_name_that_says_how_it_looks_is_never_a_reason(world: World) -> None:

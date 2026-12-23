@@ -199,7 +199,7 @@ def test_v12_only_adds_the_cap_of_a_round() -> None:
 
 
 def test_the_request_says_how_each_part_is_painted_and_shares_out_the_recipes() -> None:
-    assert bp.PROPOSALS_PROMPT_VERSION == "estilo-marca-v6"
+    assert bp.PROPOSALS_PROMPT_VERSION == "estilo-marca-v7"
     assert "se pinta con su `fill`, no con su `ink`" in bp.SYSTEM
     assert "≥ 4,5:1 con outline_second" in bp.SYSTEM
     assert "Es mejor no poner etiqueta" in bp.SYSTEM and "Pide la tuya" in bp.SYSTEM

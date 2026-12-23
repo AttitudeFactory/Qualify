@@ -49,6 +49,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     TextVerdict,
     promises,
     proof,
+    stated_words,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
@@ -278,6 +279,23 @@ def objected(listed: Iterable[Mapping[str, Any]]) -> list[str]:
     """The phrases of a text that the check read as something a customer can hold the business to:
     whatever is not an invitation nor a description of the product, which the code proves."""
     return [str(p.get("frase")) for p in listed if p.get("tipo") not in (INVITATION, "producto")]
+
+
+#: Left out of a phrase, they turn around what is left of it.
+_TURNS = frozenset({"no", "sin", "ni"})
+
+
+def read_whole(text: str, listed: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether the phrases that the check read in `text` have all of it that says something."""
+    words = [w for w in tokens(text) if w[0].isalnum()]
+    read: set[int] = set()
+    for phrase in listed:
+        said = [w for w in tokens(str(phrase.get("frase"))) if w[0].isalnum()]
+        for i in range(len(words) - len(said) + 1):
+            if words[i : i + len(said)] == said:
+                read.update(range(i, i + len(said)))
+    left = [w for i, w in enumerate(words) if i not in read]
+    return not (_TURNS.intersection(left) or stated_words(" ".join(left)))
 
 
 def _overruled(verdict: TextVerdict, objections: Collection[str]) -> bool:

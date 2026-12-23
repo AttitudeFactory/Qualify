@@ -127,7 +127,12 @@ from qualify_api.creative.brand_style_samples import (
     request_photos,
 )
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.brand_style_texts import name_unproven, objected, unproven
+from qualify_api.creative.brand_style_texts import (
+    name_unproven,
+    objected,
+    read_whole,
+    unproven,
+)
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
@@ -422,6 +427,7 @@ def check_words(
     *,
     client: Any,
     sleep: Callable[[float], None],
+    stop: threading.Event | None = None,
 ) -> dict[str, Any]:
     """The verdict on a candidate's texts (`Candidate.words`), as it is stored: `claims` by slot,
     or None with the `error` when there was no complete answer. Never raises.
@@ -429,7 +435,8 @@ def check_words(
     Two questions to Haiku, both inside `CHECK_CAP_USD`: what each text claims (`style_check`),
     whose claims the code proves, and whether the ones that are left suit the business
     (`brand_style_fit`). The second one is final: nothing of ours lets through what it
-    objects to."""
+    objects to. A phrase that the first one did not read whole does not reach it, and the second
+    one does not start once `stop` is set: then nothing that it had to read stays."""
     facts = known_facts(one.inputs)
     attribution = Attribution(tenant_id=one.tenant_id, feature=CHECK_FEATURE, brand_id=one.brand_id)
     listed, error, cost, read = _asked(
@@ -439,28 +446,32 @@ def check_words(
     )
     claims: dict[str, list[str]] | None = None
     asked = [(read, cost)]
+
+    def fit(budget: DollarMeter, meter: Meter) -> dict[str, str]:
+        if stop is not None and stop.is_set():
+            raise RuntimeError("the worker is stopping")
+        return objections(
+            left,
+            facts,
+            client=client,
+            attribution=attribution,
+            budget=budget,
+            meter=meter,
+        )
+
     if listed is not None:
         found = {
             slot: (name_unproven if slot == NAME else unproven)(
                 text, judge(text, listed[slot], facts), facts, objected(listed[slot])
             )
+            if read_whole(text, listed[slot])
+            else [f"«{text}» was not read whole"]
             for slot, text in words.items()
         }
         claims = {slot: why for slot, why in found.items() if why}
         left = {slot: text for slot, text in words.items() if slot not in claims}
         if left:
-            unfit, error, more, meter = _asked(
-                lambda budget, meter: objections(
-                    left,
-                    facts,
-                    client=client,
-                    attribution=attribution,
-                    budget=budget,
-                    meter=meter,
-                ),
-                CHECK_CAP_USD - cost,
-                sleep,
-            )
+            unfit, error, more, meter = _asked(fit, CHECK_CAP_USD - cost, sleep)
             cost += more
             asked.append((meter, more))
             # nobody answered about them: none of them stays
@@ -831,7 +842,7 @@ class BrandStyleRoundExecutor:
                 return None  # nothing is held: the runner hands the job back
             if self._ledger.hold_check(one, n, occurred_at=self._clock()):
                 client = self._check_client(self._claude_key())
-                verdict = check_words(words, one, client=client, sleep=self._sleep)
+                verdict = check_words(words, one, client=client, sleep=self._sleep, stop=self._stop)
                 self._put_json(one, key, verdict)
                 return None
             kept = dict(LOST_CHECK)

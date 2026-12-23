@@ -10,8 +10,8 @@ cutout are offered only when there is one. `estilo-marca-v4` answered the first 
 phrase that would serve any business. `estilo-marca-v5` is for the recipe library v3: the third
 sample is the story of a product, and a tag speaks of the product it is drawn with.
 `estilo-marca-v6` asks for no tag where no recipe draws one, and says that the `story` recipe is
-drawn too and the room its photo has. None of the three has been measured yet
-(`packages/api/evals/estilo_propuestas`).
+drawn too and the room its photo has. `estilo-marca-v7` no longer says that the `story` recipe has
+a tag. None since v4 has been measured yet (`packages/api/evals/estilo_propuestas`).
 
 `split_proposals` reads the answer one proposal at a time: a broken or cut one never takes the
 others with it, and nothing is repaired.
@@ -28,7 +28,7 @@ from qualify_creative.brand_system.content_fit import content_problems
 from qualify_creative.brand_system.library import Variant, load_fonts, load_library
 from qualify_creative.brand_system.model_v1 import BackgroundVariant
 
-PROPOSALS_PROMPT_VERSION = "estilo-marca-v6"
+PROPOSALS_PROMPT_VERSION = "estilo-marca-v7"
 #: What a round shows: the business's hours are not stored yet, so no hours piece.
 #: The story is the one of a product, which comes with the recipe of `product_hero` (library v3).
 SAMPLE_PIECES = ("product_hero", "product_alt", "product_story")
@@ -350,7 +350,7 @@ def proposals_text(
 
 {_reference(library_version)}
 
-Piezas que se dibujarán: product_hero (su producto, 4:5), product_alt (otra pieza de producto, 4:5), product_story (la historia de un producto, 9:16) y story (una historia llevada por la foto, 9:16). La etiqueta de las dos va en `tags.story`. El motor pone el precio donde el producto lo tiene.
+Piezas que se dibujarán: product_hero (su producto, 4:5), product_alt (otra pieza de producto, 4:5), product_story (la historia de un producto, 9:16) y story (una historia llevada por la foto, 9:16). La etiqueta de product_story va en `tags.story`. El motor pone el precio donde el producto lo tiene.
 {before}
 Ten en cuenta:
 - {_composition_note(library_version, wanted)}{_tag_note(library_version)}
