@@ -119,6 +119,24 @@ def _at(there: Sequence[str], said: Sequence[str]) -> bool:
     return any(list(there[i : i + len(said)]) == list(said) for i in range(len(there)))
 
 
+#: Everything that two ways of writing a sentence may differ in and still say the same, besides
+#: capitals, accents, line breaks, «|», emoji and the punctuation of `_DROPPED`: (what, one way,
+#: the other). Anything else is a difference: in doubt, the owner is told.
+ACCEPTED: tuple[tuple[str, str, str], ...] = (
+    ("the space before a measure", "1 kg", "1kg"),
+    ("the space before «mil»", "15 mil", "15mil"),
+    ("the spaces of the dash of a range", "10 - 15", "10-15"),
+    ("the spaces of «2 x 1»", "2 x 1", "2x1"),
+    ("the space before «%»", "20 %", "20%"),
+    ("the space after a currency sign", "$ 22.000", "$22.000"),
+    ("a currency sign after its only figure", "22.000$", "$22.000"),
+    ("the space after «Bs»", "Bs. 120", "Bs.120"),
+    ("«Bs» after its only figure", "120 Bs", "Bs. 120"),
+    ("«a. m.» and «am»", "8 a. m.", "8am"),
+    ("the sign of a number", "N.º 5", "Nº 5"),
+)
+#: and, one way only, a currency sign added to an amount that had none (`_prints`)
+
 #: «N.º», «No.» and «Nº» before a figure, which are no «no»
 _NUMBER_SIGN = re.compile(r"(?:№|\b[Nn]\.? ?[º°]\.?|\bNo\.)\s*(?=\d)")
 #: «a. m.» and «a.m.», with the full stop of a sentence that they also close, or without it
@@ -130,42 +148,35 @@ _UNITS = "kg|g|gr|mg|l|lt|ml|cl|km|m|cm|mm|oz|lb|h|min|k"
 #: «millones», «a. m.», «p. m.», its signs (`_signed`) and a range with any dash
 _TIMES = re.compile(r"(?<=\d) ?[x×] ?(?=\d)")
 _MEASURE = re.compile(rf"(?<=\d) (?:\x01 )?(?=(?:mil|millon|millones|am|pm|{_UNITS})\b)")
-_PERCENT = re.compile(r"(?<=\d) (?=[%‰°])")
-_RANGE = re.compile(rf"(\d(?:[%°]|am|pm|mil|{_UNITS})?) ?[-‐‑‒–—―−] ?(?=(?:bs|(?:us)?[$€£¥])?\d)")
+_PERCENT = re.compile(r"(?<=\d) (?=%)")
+#: the dash of a range, with a space on both sides or on neither
+_RANGE = re.compile(rf"(\d(?:[%°]|am|pm|mil|{_UNITS})?)( ?)[-‐‑‒–—―−]\2(?=(?:bs|(?:us)?[$€£¥])?\d)")
 #: any other dash between spaces is a break
 _DASH = re.compile(r" [-‐‑‒–—―−]+ ")
-#: a currency sign, or «#», written apart from any figure
-_LONE_SIGN = re.compile(r"""([(¡¿"«]*)((?:us)?[$€£¥]|bs\.?|#)([.,;:!?)»"]*)""")
+#: a currency sign written apart from any figure
+_LONE_SIGN = re.compile(r"""([(¡¿"«]*)((?:us)?[$€£¥]|bs\.?)([.,;:!?)»"]*)""")
 #: one number: the only figure that a sign after it goes before («22.000 $»)
 _NUMBER = r"\d[\d.,]*(?:mil|millon|millones)?"
-#: a phone with the prefix of its country: the only number that may be grouped in any way
-_PHONE = re.compile(r"(?<![\w$€£¥#.,:/+-])\(?\+\d+(?:(?:\)[ .-]?| ?\(|[ .-])\d+)*")
-#: the digits of a phone of each country, its prefix included
-_PHONE_DIGITS = {"57": 12, "58": 12, "598": 11}
+#: a figure with its measure: a sign after it is not its own («1 kg $ 22.000»)
+_MEASURED = rf"{_NUMBER}(?:%|{_UNITS}|am|pm)"
 #: where the reach of a «no» ends: a mark that closes a sentence or a colon (not that of «10:30»,
 #: which is inside its figure), a line break, and a dash between spaces or an emoji
 _LINE, _BREAK = "\x01", "\x02"
 _ENDS = f".!?:{_LINE}{_BREAK}"
 #: what turns «No abrimos» into «No, abrimos»
 _MARKS = ".,;:!?"
-
-
-def _phone(found: re.Match[str]) -> str:
-    """A phone by its «+» and its digits, however they are grouped, up to the digits of its
-    country: what follows is another figure. Any other number stays as it is written."""
-    digits = ""
-    for group in re.finditer(r"\d+", found[0]):
-        digits += group[0]
-        size = next((n for code, n in _PHONE_DIGITS.items() if digits.startswith(code)), 0)
-        if size and len(digits) >= size:
-            return f"+{digits}{found[0][group.end() :]}" if len(digits) == size else found[0]
-    return found[0]
+#: The only characters, besides spaces, that are not compared: the punctuation of a sentence and
+#: its quotes. Every other one that is no letter nor figure has to be there («#», «/», «+», «*»,
+#: brackets, currency signs…).
+_DROPPED = frozenset(""".,;:!?¡¿…«»"'“”‘’""") | {_LINE, _BREAK}
+#: what goes around a figure without being of it; «.5» and «,5» keep their mark
+_BEFORE_FIGURE = re.compile(r"""(?:[¡¿«»"'“”‘’!?;:]|[.,](?!\d))*""")
+_AFTER_FIGURE = re.compile(r"""[.,;:!?¡¿…«»"'“”‘’]*$""")
 
 
 def _signed(plain: str) -> str:
     """Each sign before its figure, when there is a figure on one side of it only: between two
     figures it stays where it is written."""
-    plain = re.sub(r"\bus (?=\$)", "us", plain)
     plain = re.sub(r"(?<![^\W\d_])bs\.?(?=\d)", "bs", plain)
     plain = re.sub(r"(?<![\w.,])(\d[\d.,]*)bs\b", r"bs\1", plain)
     runs = plain.split()
@@ -176,11 +187,15 @@ def _signed(plain: str) -> str:
             lead, sign, trail = found[1], found[2].removesuffix("."), found[3]
             left = runs[at - 1] if at else ""
             right = runs[at + 1] if at + 1 < len(runs) else ""
-            before = bool(re.search(r"\d", left)) and left[-1] not in ".,;:!?"
+            before = (
+                bool(re.search(r"\d", left))
+                and left[-1] not in ".,;:!?"
+                and not re.fullmatch(_MEASURED, left)
+            )
             after = bool(re.match(r"[-+]?\d", right)) and not trail
             if after and not before:
                 runs[at : at + 2] = [lead + sign + right]
-            elif before and not after and sign != "#" and not lead:
+            elif before and not after and not lead:
                 number = re.fullmatch(rf"""([(¡¿"«]*)({_NUMBER})""", left)
                 if number:
                     joined = number[1] + sign + number[2]
@@ -189,37 +204,41 @@ def _signed(plain: str) -> str:
     return " ".join(runs)
 
 
+def _picture(char: str) -> str:
+    """An emoji parts what is around it, and is not compared."""
+    code, kind = ord(char), unicodedata.category(char)
+    if kind == "Cf" or char in "\ufe0f\u20e3":  # what is not seen
+        return ""
+    emoji = (kind == "So" and code >= 0x2190) or (kind == "Sk" and code >= 0x1F000)
+    return f" {_BREAK} " if emoji else char
+
+
 def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
-    """The words and figures of a text, before which of them the reach of a «no» ends, and before
-    which there is a mark. A figure is the whole run without spaces that has a digit, its signs
-    included."""
+    """What a text says, piece by piece: its words, its figures (the whole run without spaces that
+    has a digit) and every other character not in `_DROPPED`; before which of them the reach of a
+    «no» ends, and before which there is a mark."""
     # «|» parts the two lines of a title, not two sentences
     text = _NUMBER_SIGN.sub("nro ", text.replace("|", " "))
     text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
-    text = "".join(
-        f" {_BREAK} " if c != "°" and unicodedata.category(c) == "So" else c
-        for c in text
-        if c not in "\ufe0f\u200d"
-    )
+    text = "".join(map(_picture, text))
     plain = f" {_LINE} ".join(map(normalise, re.split(r"[\r\n]+", text)))
     plain = _PERCENT.sub("", _MEASURE.sub("", _TIMES.sub("x", plain)))
     plain = _DASH.sub(f" {_BREAK} ", _RANGE.sub(r"\1-", _signed(plain)))
-    plain = _PHONE.sub(_phone, plain)
     words: list[str] = []
     ends: set[int] = set()
     marks: set[int] = set()
     for run in plain.split():
         if any(c.isdigit() for c in run):
-            lead = re.match(r"[^\w$€£¥#+-]*", run)[0]
-            trail = re.search(r"[^\w%‰°+$€£¥]*$", run[len(lead) :])[0]
+            lead = _BEFORE_FIGURE.match(run)[0]
+            trail = _AFTER_FIGURE.search(run[len(lead) :])[0]
             figure = run[len(lead) : len(run) - len(trail)]
             if re.fullmatch(rf"{_NUMBER}[$€£¥]", figure):  # the sign always before its figure
                 figure = figure[-1] + figure[:-1]
             found = [*lead, figure, *trail]
         else:
-            found = re.findall(rf"[^\W\d_]+|[$€£¥{_MARKS}{_LINE}{_BREAK}]", run)
+            found = re.findall(r"[^\W\d_]+|.", run)
         for token in found:
-            if len(token) > 1 or token.isalnum() or token in "$€£¥":
+            if token not in _DROPPED:
                 words.append(token)
                 continue
             if token in _ENDS:
@@ -232,14 +251,14 @@ def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
 def _prints(there: str, said: str) -> bool:
     """A currency sign may be added to an amount that had none; nothing else changes."""
     added = re.fullmatch(r"(?:(?:us)?[$€£¥]|bs)(\d.*)", there)
-    return there == said or bool(added) and added[1] == said
+    amount = re.fullmatch(r"\d[\d.,-]*(?:mil|millon|millones)?", said)
+    return there == said or bool(added and amount) and added[1] == said
 
 
 def says_whole(sentence: str, texts: Iterable[str]) -> bool:
-    """Whether one of `texts` has the words of a sentence, together and in order, whatever their
-    capitals, accents, punctuation and line breaks, with each figure and its signs whole, and
-    with no «no» more or less: «No abrimos hoy» does not say «Abrimos hoy». The exam of the
-    layer counts the same (`is_whole`)."""
+    """Whether one of `texts` has what a sentence says (`_printed`), together and in order, written
+    as it is or as `ACCEPTED` allows, and with no «no» more or less: «No abrimos hoy» does not say
+    «Abrimos hoy». The exam of the layer counts the same (`is_whole`)."""
     said, _, cut = _printed(sentence)
     denials = NEGATIONS - {"sin"}
     for text in texts:
@@ -707,4 +726,13 @@ def _together(first: Group, then: Group) -> Group:
     )
 
 
-__all__ = ["NOTHING", "UNREAD", "WARNED", "Group", "Reading", "read_units", "says_whole"]
+__all__ = [
+    "ACCEPTED",
+    "NOTHING",
+    "UNREAD",
+    "WARNED",
+    "Group",
+    "Reading",
+    "read_units",
+    "says_whole",
+]
