@@ -49,12 +49,20 @@ _CLOSES = re.compile(rf"(?:(?<![.…])[.!?]|[:;]){_QUOTES}")
 _MARKED = re.compile(rf"(?:[.!?…:;,]{_QUOTES}|[·•–—-]$)")
 
 
+_SEPARATOR = re.compile(r"[\s·•*|_=~–—-]+")
+
+
 class Line(NamedTuple):
     text: str
     #: it is an item of a list, with its bullet or number
     item: bool = False
     #: it goes on the same line as what is before it
     inline: bool = False
+
+
+def only_separates(line: str) -> bool:
+    """Whether a line has nothing but the signs that part two things."""
+    return bool(_SEPARATOR.fullmatch(line))
 
 
 def ends_a_sentence(line: str) -> bool:
@@ -75,6 +83,11 @@ def _limits(lines: Sequence[Line]) -> bool:
     )
 
 
+def limits(text: str) -> bool:
+    """Whether a text has a word or a sign that denies or limits."""
+    return _limits([Line(text)])
+
+
 def breaks(lines: Sequence[Line]) -> list[str]:
     """What each break between the lines of a sentence is. A heading that denies («No contiene:»)
     reaches what is below it, and only the items of a list say how far."""
@@ -85,9 +98,11 @@ def breaks(lines: Sequence[Line]) -> list[str]:
             continue
         block, heading = lines[begin : at + 1], lines[:begin]
         doubt = _limits(block) or (_limits(heading) and not all(one.item for one in block))
-        for one in block[:-1]:
+        for one, then in zip(block, block[1:], strict=False):
             last = _LAST_WORD.search(one.text)
             wrapped = last is not None and last[0].casefold() in _WRAPPED
+            # «Domicilios hasta la una», «Talla U»: another thing begins in capitals or in figures
+            wrapped = wrapped and then.text[:1].islower()
             joined = GOES_ON if wrapped or is_marked(one.text) else IS_OVER
             out.append(IN_DOUBT if doubt else joined)
         out += [GOES_ON] * (at + 1 < len(lines))
@@ -119,5 +134,7 @@ __all__ = [
     "ends_a_sentence",
     "in_one",
     "is_in_doubt",
+    "limits",
     "is_marked",
+    "only_separates",
 ]

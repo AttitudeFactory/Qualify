@@ -144,6 +144,8 @@ def test_a_dot_between_lines_is_the_owner_s_line_break_and_nothing_else(ideas: M
     ):  # all of them part two lines
         assert whole(f"Pan caliente{break_}abrimos hoy", ["Pan caliente · abrimos hoy"]), break_
     assert whole("Pan con\nqueso", ["Pan con queso"])  # it ends no sentence
+    assert whole("Abre hasta la una\nHay pan", ["Abre hasta la una · Hay pan"])  # it does
+    assert whole("Hay pan\n---\nHay café", ["Hay pan · Hay café"])
     assert whole("Hay pan.\nAbrimos hoy", ["Hay pan. Abrimos hoy"])  # it has its own mark
     assert whole("Abrimos hoy", ["Pan no · abrimos hoy"])  # there the reach of a «no» ends
     assert whole("Vale 15 mil", ["Vale 15|mil"])  # the two lines of a title are one
@@ -160,6 +162,13 @@ def test_a_dot_between_lines_is_the_owner_s_line_break_and_nothing_else(ideas: M
         ("Son 3\n4 panes", "Son 3·4 panes"),  # it is of the figure
     ):
         assert not whole(said, [printed]), (said, printed)
+
+
+def test_what_warns_and_what_has_several_lines_is_paid_first(ideas: ModuleType) -> None:
+    cases = [ideas.as_case(i) for i in ideas.load_ideas("dev")]
+    paid = [case["id"] for case in ideas.what_matters_first(cases)]
+    first = "L05 L06 L07 L08 L09 L10 L15 L23 L27 L28 L29 L30 L31".split()
+    assert paid[: len(first)] == first and sorted(paid) == sorted(c["id"] for c in cases)
 
 
 def test_a_scene_with_a_fact_on_the_generic_design_needs_its_whole_quote(ideas: ModuleType) -> None:

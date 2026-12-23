@@ -430,6 +430,11 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       guardado en los datos del negocio, también si va en un solo renglón. Pasa, pero no mide « · »; se deja como se escribió. De las 31 solo falla L23, como en la 51.
     - **Tope de esa ronda: US$0,27, con reparaciones, y una sola.** Si falla, se para y se informa. Son 30 ideas que piden algo, a US$0,0088 de media: **~US$0,26** [H], casi sin margen. El examen entero: US$2,32–2,86.
     - **L23:** al pagarla se informa qué título escribió de verdad.
+53. **La ronda única de dev, sobre el producto en `934e6a64`** (2026-12-23, escrita antes de pagarla; la autorizó la coordinación). Las instrucciones de quien escribe siguen en `capa-estilo-v13` y las del revisor
+    no cambiaron. En el ensayo, las 31 ideas mandan los mismos pedidos que con `0b778824`.
+    - **Tope duro: US$0,30**, con reparaciones (la 52 decía 0,27). Se pagan primero las 9 ideas con una advertencia y las 4 en varios renglones, por si el dinero se acaba.
+    - **El examen lee lo que hoy lee el dueño:** si la pieza termina en el diseño genérico, también el aviso de cada advertencia que esa imagen no diga (nuevo en el producto). Ningún límite cambia.
+    - **« · »:** un renglón que acaba en «la», «de»… sigue en el siguiente solo si este empieza en minúscula; si no, son dos cosas.
 
 ### Las ideas con etiquetas
 

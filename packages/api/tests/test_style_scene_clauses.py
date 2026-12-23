@@ -20,7 +20,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
 )
 from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in, stands_alone
 from qualify_api.creative.image_pipeline.style_unit_labels import MAX_UNITS, units_of
-from qualify_api.creative.image_pipeline.style_units import Reading, read_units
+from qualify_api.creative.image_pipeline.style_units import Reading, read_units, says_whole
 
 from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
     SCENE,
@@ -285,7 +285,7 @@ def test_the_piece_says_the_fact_and_not_the_scene(monkeypatch, text, kind, said
     drawn = json.dumps(scene.still.requests[0].content, ensure_ascii=False).replace("|", " ")
     begun = fact[0].upper() + fact[1:]  # it begins its text: that letter, and no other
     assert f'"{begun}' in drawn and fact not in drawn
-    assert style_layer.says_whole(fact, [begun])
+    assert says_whole(fact, [begun])
     assert "cuchara" not in drawn and "madera" not in drawn and "velas" not in drawn
     assert "layer_left_out" not in outcome.media[0].params
     assert len(scene.claude.client.requests) == 1
@@ -356,16 +356,11 @@ def _two(first: str, second: str = "") -> dict[str, str]:
     return {"linea_1": first, "linea_2": second}
 
 
-@pytest.mark.parametrize("warning", [NUTS, CLAUSES, LINES])
 @pytest.mark.parametrize("unsafe", ["", *UNSAFE])
-def test_a_warning_that_nobody_can_print_does_not_take_the_style(
-    monkeypatch, warning: str, unsafe: str
-) -> None:
-    """The clean sentence stays, what the warning makes unsafe does not, and nothing more is paid
-    for: the title that the writer gave may be unsafe too."""
-    typed = f"{warning}. {CLEAN} {unsafe}".strip()
-    if warning == CLAUSES and "nuez" in unsafe:
-        pytest.skip("that warning says nothing of it")
+def test_a_warning_that_nobody_can_print_does_not_take_the_style(monkeypatch, unsafe: str) -> None:
+    """The theme of the scene is the title and no other sentence of theirs stays, whatever it says;
+    nothing more is paid for."""
+    typed = f"{CLAUSES}. {CLEAN} {unsafe}".strip()
     title = _two(*(["Postres", "sin gluten"] if "gluten" in unsafe else ["La madera"]))
     texts = {"idea__title": title, "idea__kicker": "", "idea__text": unsafe or CLEAN}
     scene = idea_scene(monkeypatch, typed, _mixed_labels("Un frasco de miel"), **texts)
@@ -373,16 +368,27 @@ def test_a_warning_that_nobody_can_print_does_not_take_the_style(
     params = outcome.media[0].params
     assert _missed(outcome) is None, params
     assert len(scene.claude.client.requests) == 1
-    drawn = json.dumps(scene.still.requests[0].content, ensure_ascii=False).casefold()
-    for word in ("nuez", "bebés", "gluten", "todos", "aptas"):
+    content = scene.still.requests[0].content
+    assert content["idea"]["title"].replace("|", " ") == "Un frasco de miel"
+    drawn = json.dumps(content, ensure_ascii=False).casefold()
+    for word in ("nuez", "bebés", "gluten", "todos", "aptas", "madera", "años"):
         assert word not in drawn
     left = params["layer_left_out"]
     [entry] = [one for one in left if one.get("warning")]
-    assert entry["text"].removesuffix(".") == warning
-    if unsafe:
-        assert unsafe in [one["text"] for one in left] and entry["removed"]
+    assert entry["text"].removesuffix(".") == CLAUSES and entry["removed"]
+    assert {CLEAN, unsafe} - {""} == {one["text"] for one in left} - {entry["text"]}
     first = left_out_notices(outcome.media)[0]
-    assert "esta advertencia tuya" in first and warning.replace("\n", " / ") in first
+    assert "esta advertencia tuya" in first and CLAUSES in first
+
+
+@pytest.mark.parametrize("warning", [NUTS, LINES])
+def test_with_no_theme_nor_product_no_other_sentence_is_the_title(monkeypatch, warning) -> None:
+    title = {"idea__title": _two("La madera"), "idea__kicker": ""}
+    scene = idea_scene(monkeypatch, f"{warning}. {CLEAN}", _mixed_labels(), answers=2, **title)
+    outcome = scene.make()
+    assert _generic(outcome) and scene.still.requests == []
+    assert _missed(outcome) in (style_run.WARNING_IN_SCENE, style_run.SENTENCE_IN_LINES)
+    assert len(scene.claude.client.requests) == 1
 
 
 def test_a_scene_with_its_warning_alone_keeps_the_style_with_its_theme(monkeypatch) -> None:

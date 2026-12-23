@@ -54,6 +54,7 @@ from qualify_api.creative.context_ai import (
     postgres_context_ledger,
 )
 from qualify_api.creative.creations import CreationsBalance
+from qualify_api.creative.data_templates import PIPELINE_VERSION as DATA_TEMPLATE_VERSION
 from qualify_api.creative.draft_mode import (
     FINAL_STALE_SECONDS,
     draft_expires_at,
@@ -1397,6 +1398,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         total_cost_usd=total,
         voice_profile_version=detail.voice_profile_version,
         model_ids=model_ids,
+        data_template=getattr(detail, "pipeline_version", None) == DATA_TEMPLATE_VERSION,
         requires_ai_disclosure=detail.requires_ai_disclosure,
         created_label=_format_dt(detail.created_at),
         kind=detail.kind,

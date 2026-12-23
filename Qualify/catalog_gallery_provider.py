@@ -29,6 +29,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from qualify_api.catalog.business_media import (
+    STYLE_MEDIA_TITLE,
     BusinessMediaService,
     CutSpan,
     production_business_media_service,
@@ -48,8 +49,10 @@ from .catalog_gallery_vm import (
     CutCardVM,
     GalleryItemVM,
     OutcomeRow,
+    StyleImageVM,
     build_cut_cards,
     build_gallery_items,
+    build_style_images,
     retry_spans,
     trimmed_job_ids,
     videos_waiting,
@@ -97,6 +100,8 @@ class GallerySnapshot:
     cut_cards: tuple[CutCardVM, ...] = ()
     #: A cut is queued, running or saving: the section re-reads a little more often.
     cutting: bool = False
+    #: m-25389266: the images of a brand style, never among `items` (nor in a picker).
+    style_items: tuple[StyleImageVM, ...] = ()
 
 
 def _url_for(tenant_id: UUID):
@@ -117,6 +122,8 @@ def load_gallery(tenant_id: UUID, brand_id: UUID) -> GallerySnapshot:
     jobs = service.list_gallery_jobs(tenant_id=tenant_id, brand_id=brand_id)
     cuts = service.list_cut_jobs(tenant_id=tenant_id, brand_id=brand_id)
     mint = _url_for(tenant_id)
+    style = [m for m in media if m.title == STYLE_MEDIA_TITLE]
+    media = tuple(m for m in media if m.title != STYLE_MEDIA_TITLE)
     # the business's zone dates the detail sheet (m-25264112); no media, no read
     zone = ZoneInfo(tenant_timezone(tenant_id)) if media else UTC
     items = build_gallery_items(media, jobs, mint, zone)
@@ -132,6 +139,7 @@ def load_gallery(tenant_id: UUID, brand_id: UUID) -> GallerySnapshot:
         cuts=tuple((str(j.id), j.status, len(j.part_ids)) for j in cuts),
         cut_cards=tuple(build_cut_cards(cuts, media, mint)),
         cutting=cutting,
+        style_items=tuple(build_style_images(style, mint)),
     )
 
 
@@ -169,6 +177,7 @@ def add_staged(tenant_id: UUID, brand_id: UUID, staged: StagedFile) -> OutcomeRo
         error_text=outcome.error_text,
         duplicate=outcome.duplicate,
         is_video=staged.is_video,
+        in_style=outcome.media is not None and outcome.media.title == STYLE_MEDIA_TITLE,
     )
 
 

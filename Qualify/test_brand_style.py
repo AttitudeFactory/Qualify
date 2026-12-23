@@ -18,6 +18,7 @@ from .auth_state import AuthState, business_state_classes
 from .brand_kit_editor import _section_icon, brand_edit_index
 from .brand_style_state import BrandStyleState
 from .brand_style_ui import brand_style_section
+from .catalog_gallery_vm import StyleImageVM
 
 _TENANT = UUID("a0000000-0000-4000-8000-000025042545")
 _A, _B, _C = (UUID(int=n) for n in (1, 2, 3))
@@ -72,6 +73,9 @@ class _World:
         monkeypatch.setattr(BrandStyleState, "get_state", get_state)
         monkeypatch.setattr(provider, "load_styles", self.load_styles)
         monkeypatch.setattr(provider, "go_back", self.go_back)
+        #: version id -> how many images it draws; None = they cannot be read
+        self.images: dict[UUID, int] | None = {}
+        monkeypatch.setattr(provider, "load_style_images", self.load_style_images)
 
     def load_styles(self, tenant_id: UUID) -> tuple[dict[str, str], list[dict[str, str]]]:
         assert tenant_id == _TENANT
@@ -82,6 +86,12 @@ class _World:
             raise RuntimeError("database")
         lines = [_line(v, 20 - i) for i, v in enumerate(self.history)]
         return vm.style_rows(lines, ZoneInfo("UTC"), date(2026, 12, 22))
+
+    def load_style_images(self, tenant_id: UUID, version_id: UUID) -> list[StyleImageVM]:
+        assert tenant_id == _TENANT
+        if self.images is None:
+            raise RuntimeError("database")
+        return [StyleImageVM(src="", label=str(n)) for n in range(self.images.get(version_id, 0))]
 
     def go_back(
         self, tenant_id: UUID, version_id: UUID, *, request_key: str, auth_user_id: str
@@ -123,6 +133,26 @@ async def test_switch_off_reads_and_writes_nothing(
     await world.ask(_B)
     assert world.reads == reads and not world.state.enabled and world.state.current == {}
     assert not world.state.loading and not world.state.dialog_open
+
+
+async def test_the_images_are_those_of_the_style_in_use(world: _World) -> None:
+    world.images = {_A: 6, _B: 1}
+    await world.load()
+    assert len(world.state.images) == 6
+    assert world.state.images_title == "Ver las imágenes de este estilo (6)"
+    await world.ask(_B)
+    await world.confirm()
+    assert world.state.images_title == "Ver la imagen de este estilo"
+    world.images = {}
+    await world.load()
+    assert world.state.images == [] and world.state.current["id"] == str(_B)
+
+
+async def test_unreadable_images_leave_the_card_as_it_was(world: _World) -> None:
+    world.images = None
+    await world.load()
+    assert world.state.images == [] and world.state.load_error == ""
+    assert world.state.current["name"] == "Azul horno" and world.state.previous
 
 
 async def test_one_style_has_no_previous_ones(monkeypatch: pytest.MonkeyPatch) -> None:

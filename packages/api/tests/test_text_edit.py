@@ -201,6 +201,22 @@ def test_it_is_composed_over_the_same_photo_with_the_price_already_printed() -> 
     assert params["layer_source"] == "owner_edit" and params["own_photo_key"] == "kept"
 
 
+def test_a_warning_the_image_lacked_leaves_its_notice_once_it_says_it() -> None:
+    """Of a piece without the brand's style (`style_missed`)."""
+    warns = [
+        {"text": text, "fits": False, "warning": True, "todays": True}
+        for text in ("Contiene maní.", "No la dejes al sol.")
+    ]
+    made_of = slide(spec(), layer_left_out=warns)
+    _key, params = compose(Producer(Composer()), made_of, {"subtitle": "Contiene maní"})
+    assert params["layer_left_out"] == warns[1:]
+    _key, params = compose(Producer(Composer()), made_of, {"title": "Hoy sí hay"})
+    assert params["layer_left_out"] == warns
+    made_of = slide(spec(), layer_left_out=warns[:1])
+    _key, params = compose(Producer(Composer()), made_of, {"subtitle": "Contiene maní"})
+    assert "layer_left_out" not in params
+
+
 @pytest.mark.parametrize(
     ("step", "said"),
     [

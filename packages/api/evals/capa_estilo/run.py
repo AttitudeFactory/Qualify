@@ -43,7 +43,7 @@ import secrets
 import statistics
 import sys
 import time
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -490,22 +490,34 @@ def read_notices(request: StyleLayerRequest, result: Any, no_room: Collection[st
     said = (request, result.content, result.labels)
     kept = style_layer.left_out(request, result.recipe, result.content, result.labels, no_room)
     removed = bool(style_run.left_for_a_warning({**result.why_dropped, **no_room}))
-    kept = [{**one, "removed": removed} if one.get("warning") else one for one in kept]
-    of_the_product = [
-        *style_layer.product_warnings_left_out(*said),
-        *style_layer.product_doubts_left_out(*said),
+    doubts = style_layer.product_doubts_left_out(*said)
+    if any(one.get("warning") for one in kept):
+        removed, doubts = removed or bool(doubts), []
+    kept = [
+        {**one, "removed": removed or "removed" in one} if one.get("warning") else one
+        for one in kept
     ]
-    more = {"fits": False, "product": True, "removed": removed}
-    return notices_one_by_one([*kept, *({"text": text, **more} for text in of_the_product)])
+    more = {"fits": False, "product": True}
+    warned = style_layer.product_warnings_left_out(*said)
+    kept += [{"text": text, **more, "removed": removed} for text in warned]
+    kept += [{"text": text, **more, "removed": False} for text in doubts]
+    return notices_one_by_one(kept)
 
 
-def notices_one_by_one(kept: Sequence[dict[str, Any]]) -> list[str]:
+def notices_one_by_one(
+    kept: Sequence[dict[str, Any]], missed: Mapping[str, Any] | None = None
+) -> list[str]:
     """The notices of the product, which quote the first sentence of each box: the first ones and,
     only if they say how many are missing, those that come as the owner adds each quoted sentence
-    to the publication's text (README, decision 50)."""
-    media = [SimpleNamespace(params={style_notices.LEFT_OUT_PARAM: list(kept)})]
+    to the publication's text (README, decision 50). `missed`: why the piece has no style."""
+    params: dict[str, Any] = {style_notices.LEFT_OUT_PARAM: list(kept)}
+    params |= {style_notices.STYLE_FALLBACK_PARAM: missed} if missed else {}
+    media = [SimpleNamespace(params=params)]
+    if any(entry.get("unread") for entry in kept):  # they are told together, not one by one
+        return list(style_notices.left_out_notices(media))
     # one with no text is of a description that could not be read: there is nothing to quote
     pending = {entry["text"]: entry for entry in reversed(kept) if entry["text"]}
+    pending.pop((missed or {}).get("text"), None)  # the other notice has it
     missing, added, read = len(pending), [], []
     while notices := style_notices.left_out_notices(media, ["\n".join(added)]):
         quoted = []
@@ -544,12 +556,24 @@ def _how_many(notice: str) -> int:
     return 1 + bool(_ONE_MORE.search(said))
 
 
-def generic_notice(reason: str | None, request: StyleLayerRequest | None = None) -> str:
-    """What the owner reads on a piece that the layer left to the generic design, word for word."""
+def generic_notice(
+    reason: str | None,
+    request: StyleLayerRequest | None = None,
+    labels: Mapping[str, Any] | None = None,
+) -> str:
+    """What the owner reads on a piece that the layer left to the generic design, word for word:
+    why, and each warning that its image does not say (`style_missed`), as if it said none, for the
+    exam draws no such image."""
     code = style_run._LEFT_FOR_GOOD.get(reason or "", "")
     said = style_layer.in_lines(request) if request and reason == style_units.IN_LINES else ""
     missed = {"code": code, **({"text": said} if said else {})}
-    return style_notices.fallback_text({style_notices.STYLE_FALLBACK_PARAM: missed})
+    params: dict[str, Any] = {style_notices.STYLE_FALLBACK_PARAM: missed}
+    left = []
+    if request:
+        words = style_layer.OwnerWords.of(request)
+        left = style_layer.warnings_unsaid(words, [labels] if labels else [], [])
+        params |= {style_notices.LEFT_OUT_PARAM: left} if left else {}
+    return " ".join([style_notices.fallback_text(params), *notices_one_by_one(left, missed)])
 
 
 def run_piece(
@@ -597,7 +621,7 @@ def _run_piece(
             "offered": list(result.offered),
             "avisos": notices_of(result) if recipe else [],
             "aviso_leido": read_notices(request, result, left_out) if recipe else [],
-            "aviso_generico": "" if recipe else generic_notice(reason, request),
+            "aviso_generico": "" if recipe else generic_notice(reason, request, result.labels),
             "labels": result.labels,  # of the owner's sentences, by each model
             "letters": result.invented_text,
             "price": bool((result.content.get("product") or {}).get("price"))
@@ -1937,7 +1961,7 @@ def _run_pieces(
 ) -> int:
     def work(rows: list[dict[str, Any]], seed: str, save: Any) -> None:
         run(
-            cases,
+            ideas.what_matters_first(cases) if measures == IDEAS else cases,
             layers,
             measures=measures,
             images=args.images if measures == PIECES else None,

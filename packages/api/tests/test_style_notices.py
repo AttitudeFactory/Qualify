@@ -277,8 +277,9 @@ def _left(*entries: tuple[str, bool]) -> dict[str, Any]:
         ),
         (
             [("Los martes hay 2x1.", True), ("Solo adultos.", True), ("Abrimos hoy.", True)],
-            "No pusimos en la imagen 3 frases que escribiste. La primera: «Los martes hay 2x1». Si "
-            "son para tus clientes, agrégalas con «Cambiar el texto de la imagen».",
+            "No pusimos en la imagen 3 frases que escribiste. La primera: «Los martes hay 2x1». "
+            "Cuando la agregues, verás la siguiente. Si es para tus clientes, agrégala con "
+            "«Cambiar el texto de la imagen».",
         ),
         (
             [("Los martes hay 2x1.", False)],
@@ -287,13 +288,15 @@ def _left(*entries: tuple[str, bool]) -> dict[str, Any]:
         ),
         (
             [("Los martes hay 2x1.", True), ("Solo adultos.", False)],
-            "No pusimos en la imagen 2 frases que escribiste. La primera: «Los martes hay 2x1». Si "
-            "son para tus clientes, agrégalas al texto de la publicación con «Editar texto».",
+            "No pusimos en la imagen 2 frases que escribiste. La primera: «Los martes hay 2x1». "
+            "Cuando la agregues, verás la siguiente. Si es para tus clientes, agrégala al "
+            "texto de la publicación con «Editar texto».",
         ),
         (
             [("Una mesa de madera.", False), ("Los martes hay 2x1.", False)],  # a fact goes first
-            "En este diseño no caben 2 frases que escribiste. La primera: «Los martes hay 2x1». Si "
-            "son para tus clientes, agrégalas al texto de la publicación con «Editar texto».",
+            "En este diseño no caben 2 frases que escribiste. La primera: «Los martes hay 2x1». "
+            "Cuando la agregues, verás la siguiente. Si es para tus clientes, agrégala al "
+            "texto de la publicación con «Editar texto».",
         ),
     ],
 )
@@ -515,7 +518,7 @@ def _before(notice: str) -> str:
         ),
         (
             [("Solo adultos.", True), ("Abrimos hoy.", True)],
-            "Si son para tus clientes, toca «Revisar y aprobar» y agrégalas con «Cambiar el texto "
+            "Si es para tus clientes, toca «Revisar y aprobar» y agrégala con «Cambiar el texto "
             "de la imagen».",
         ),
         (
@@ -525,7 +528,7 @@ def _before(notice: str) -> str:
         ),
         (
             [("Solo adultos.", False), ("Abrimos hoy.", True)],
-            "Si son para tus clientes, toca «Revisar y aprobar» y agrégalas al texto de la "
+            "Si es para tus clientes, toca «Revisar y aprobar» y agrégala al texto de la "
             "publicación con «Editar texto».",
         ),
     ],
@@ -646,7 +649,7 @@ OF_THE_PRODUCT = {"product": True, "fits": False, "removed": True}
         ),
         (
             [f"Una mesa {i}, con trazas de nuez." for i in "abc"],
-            MIXED_WARNING,
+            {**MIXED_WARNING, "mixed": ""},  # with their fact, one would be enough for all
             "A la imagen le faltan {n} advertencias tuyas. La primera: «{q}».",
         ),
     ],
@@ -662,9 +665,12 @@ def test_the_owner_always_knows_how_many_are_left(texts, more, said) -> None:
         [notice] = notices.left_out_notices(media, caption)
         if left > 1:
             assert notice.startswith(said.format(n=left, q=quote))
+        assert ("Cuando la agregues, verás la siguiente." in notice) is (left > 1)
+        assert "Si son" not in notice and "agrégalas" not in notice
         assert f"«{quote}»" in notice and ("La primera" in notice) is (left > 1)
         here = notices.before_the_review(notice, "Revisar", "Otra versión", "Crear", "Por aprobar")
         assert "toca «Revisar»" in here.replace("Toca", "toca")
+        assert ("verás la siguiente" in here) is (left > 1) and "agrégalas" not in here
         caption.append(texts[len(texts) - left])
     assert notices.left_out_notices(media, caption) == ()
 
@@ -687,3 +693,43 @@ def test_there_are_three_boxes_at_most_and_none_is_skipped() -> None:
         seen.append(text)
         caption.append(text)
     assert seen == [entries[i]["text"] for i in (4, 3, 1, 0, 2)]
+
+
+NUTS = {"text": "Una mesa con galletas, con trazas de nuez.", "mixed": "con trazas de nuez"}
+NUTS |= {"fits": True, "warning": True}
+
+
+@pytest.mark.parametrize(
+    ("caption", "told"),
+    [
+        ("Con trazas de nuez", True),
+        ("Galletas de la casa. Con trazas de nuez.", True),
+        ("Galletas con trazas de nuez 🌰", True),
+        ("Una mesa con galletas, con trazas de nuez", True),
+        ("Con nuez", False),  # it has to be whole
+        ("nuez", False),
+        ("Galletas sin trazas de nuez", False),
+        ("Sin trazas de nuez", False),
+        ("No son con trazas de nuez", False),
+        ("Cero galletas con trazas de nuez", False),
+    ],
+)
+def test_the_fact_of_a_mixed_sentence_is_enough(caption: str, told: bool) -> None:
+    from qualify_api.creative.image_pipeline.style_layer import still_missing
+
+    media = [SimpleNamespace(params={"layer_left_out": [NUTS]})]
+    assert (notices.left_out_notices(media, [caption]) == ()) is told
+    assert (still_missing([NUTS], {"idea": {"text": caption}}) == []) is told
+
+
+@pytest.mark.parametrize("said", ["Sin", "Libre de", "Cero", "No tiene", "0 %", "Galletas sin"])
+def test_a_fact_that_the_text_denies_is_still_missing(said: str) -> None:
+    media = [SimpleNamespace(params={"layer_left_out": [{**NUTS, "mixed": "trazas de nuez"}]})]
+    assert notices.left_out_notices(media, ["Contiene trazas de nuez."]) == ()
+    assert notices.left_out_notices(media, [f"{said} trazas de nuez."])
+
+
+def test_when_nobody_knows_the_fact_it_is_the_whole_sentence() -> None:
+    media = [SimpleNamespace(params={"layer_left_out": [{**NUTS, "mixed": ""}]})]
+    assert notices.left_out_notices(media, ["Con trazas de nuez"])
+    assert notices.left_out_notices(media, [NUTS["text"]]) == ()

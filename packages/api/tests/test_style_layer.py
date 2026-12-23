@@ -2079,8 +2079,12 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
     assert hashlib.sha256(sent).hexdigest() == GENERIC_REQUEST
     users = []
     for path in SRC.rglob("*.py"):
-        # m-25017300: the old-posts notice reads what a styled piece prints, never writes it
-        reads_only = path.relative_to(SRC) == Path("business_info/stale.py")
+        # m-25017300: the old-posts notice reads what a styled piece prints, never writes it;
+        # m-25042561: a data template draws with the style's look and saved data, no model
+        reads_only = path.relative_to(SRC) in {
+            Path("business_info/stale.py"),
+            Path("creative/data_template_piece.py"),
+        }
         for node in ast.walk(ast.parse(path.read_text("utf-8"))):
             names = (
                 [a.name for a in node.names]
@@ -2095,9 +2099,10 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
                 users.append(path.name)
     # m-25192166: the one fork, behind its switch; and the owner's own words on an image already
     # made with a style, held to the same rules but never written by Claude
-    assert set(users) == {"style_run.py", "style_text_edit.py"}
-    [edit] = SRC.rglob("style_text_edit.py")
-    assert style_layer.write_style_texts.__name__ not in edit.read_text("utf-8")
+    assert set(users) == {"style_run.py", "style_text_edit.py", "style_missed.py"}
+    for name in ("style_text_edit.py", "style_missed.py"):
+        [reads] = SRC.rglob(name)
+        assert style_layer.write_style_texts.__name__ not in reads.read_text("utf-8")
 
 
 #: `write_layers`' first request for `_base()` (`capa-v5` on `claude-sonnet-5-6`; only the model id

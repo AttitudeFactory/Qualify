@@ -1,0 +1,81 @@
+"""What today's piece carries when it was to have the brand's style and does not (m-25042550): why,
+and every warning, of the owner's or of the product, that its image does not say. The one place that
+decides it, after the image is drawn and whatever left the style: no exit answers for it.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
+
+from qualify_creative.schemas import ContentBrief
+
+from qualify_api.creative.image_pipeline import layer_run
+from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS
+from qualify_api.creative.image_pipeline.style_layer import OwnerWords, warnings_unsaid
+from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM
+from qualify_api.creative.image_pipeline.style_run import (
+    StyleOutcome,
+    StylePlan,
+    StyleSpend,
+    _context,
+    _descriptions,
+)
+from qualify_api.creative.topic_source import topic_words
+
+if TYPE_CHECKING:
+    from qualify_api.creative.media import MediaProducer
+
+logger = logging.getLogger(__name__)
+
+
+def missed_params(
+    producer: MediaProducer,
+    *,
+    tenant_id: UUID,
+    brief: ContentBrief,
+    plan: StylePlan | None,
+    styled: StyleOutcome | None,
+    spend: StyleSpend,
+    printed: Iterable[str],
+    owner_photo: bool = False,
+) -> dict[str, Any]:
+    """What the first file of today's piece carries; {} when it never was to have the style.
+    `printed`: the texts that its image has."""
+    if styled is None or styled.fallback is None:
+        return {}
+    request = plan and plan.request
+    words = OwnerWords.of(request) if request else _words(producer, tenant_id, brief, owner_photo)
+    labels = [found for answer in spend.answers.values() if (found := answer.get("labels"))]
+    missing = warnings_unsaid(words, labels, list(printed))
+    return styled.fallback.params() | ({LEFT_OUT_PARAM: missing} if missing else {})
+
+
+def _words(
+    producer: MediaProducer, tenant_id: UUID, brief: ContentBrief, owner_photo: bool
+) -> OwnerWords:
+    """The same as the request of the style has, for a piece that was left before it was made."""
+    typed, unsure = topic_words(brief)
+    try:
+        _writer, _claim, layer_context = layer_run._seams(producer)
+        _facts, found = layer_context(tenant_id, brief.brand_id, brief.product_ref)
+        described, unread = _descriptions(_context(producer), tenant_id, brief.brand_id, found)
+    except QUEUE_SIGNALS:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the piece is made: its owner is told to look
+        logger.warning("the piece's products were not read: %s", type(exc).__name__)
+        described, unread = (), True
+    one = described[0] if len(found if not unread else ()) == 1 and described else ""
+    return OwnerWords(
+        owner_words=typed,
+        unsure_words=unsure,
+        product_description=one,
+        alike=() if one else described,
+        scene_words=not owner_photo,
+        alike_unread=unread,
+    )
+
+
+__all__ = ["missed_params"]

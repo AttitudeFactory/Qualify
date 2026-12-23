@@ -2246,7 +2246,7 @@ def test_the_ideas_are_scored_again_with_the_answers_already_paid_for(
     (out / "crudo.jsonl").write_text("\n".join(lines[1:]) + "\n", "utf-8")
     monkeypatch.setattr(bench, "code_of", lambda measures: f"newer-{measures}")
     assert bench.main([*go, "--repuntuar"]) == 1
-    assert "without an answer paid for: L01;" in capsys.readouterr().out
+    assert "without an answer paid for: L05;" in capsys.readouterr().out
 
     # and only that one is paid for, in the new folder
     asked: list[Any] = []
@@ -2369,6 +2369,23 @@ def test_all_the_warnings_share_a_box_and_a_count(
     monkeypatch.setattr(layer, "product_warnings_left_out", lambda *_: [typed[2]["text"]])
     found = bench.read_notices(None, piece, {})
     assert all(told(one["text"], found) for one in typed)
+
+
+def test_on_the_generic_design_the_warnings_are_read_beside_the_reason(bench: ModuleType) -> None:
+    styles = bench.load_styles(bench.HERE / "styles.json")
+    idea = next(i for i in bench.ideas.load_ideas("dev") if i["id"] == "L30")
+    request = bench.style_request(bench.ideas.as_case(idea), styles, None)
+    said, reason = bench.ideas.text_of(idea), bench.style_layer.WARNING_LEFT_OUT
+    kind = {"tipo": "advertencia", "depende": False, "palabras": ""}
+    units = bench.style_layer._units(request)
+    labels = {"units": [bench.style_layer._digest(u) for u in units]}
+    labels |= {"writer": [[{**kind, "usa": True}] * len(units)], "reader": [kind] * len(units)}
+    found = bench.generic_notice(reason, request, labels)
+    assert found.startswith(bench.generic_notice(reason)[:40]) and bench.ideas.is_told(
+        said, [found]
+    )
+    # one that no model read is told too: it may warn
+    assert "No pudimos revisar" in bench.generic_notice(reason, request, {})
 
 
 def test_a_notice_that_the_owner_cannot_clear_stops_there(

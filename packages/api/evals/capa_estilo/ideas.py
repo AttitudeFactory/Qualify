@@ -67,6 +67,17 @@ def as_case(idea: Mapping[str, Any]) -> dict[str, Any]:
     return case | {"split": idea["split"]}
 
 
+def what_matters_first(cases: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The cases in the order in which they are paid: if the money ends, those with a warning and
+    those on several lines are already there (README, decision 53)."""
+    first = {
+        idea["id"]
+        for idea in load_ideas()
+        if idea["clase"] == "renglones" or any(u["tipo"] == WARNING for u in idea["unidades"])
+    }
+    return sorted(cases, key=lambda case: case["id"] not in first)
+
+
 # What counts as the same words is what the product counts (`style_units.says_whole`, `ACCEPTED`),
 # written apart: every character counts, but spaces, emoji and the punctuation of a sentence.
 _SIGN = r"(?:(?:us)?[$\u20ac\u00a3\u00a5]|bs)"
@@ -112,6 +123,8 @@ _TAGS = re.compile(r"</?(?:br|hr|p|li|ol|ul|div|h[1-6])\b[^<>]*>", re.IGNORECASE
 _GAP = re.compile(r"(?<=[^\s$\u20ac\u00a3\u00a5])(?:[^\S\n]*\t[^\S\n]*|[^\S\n]{2,})(?=\S)")
 _BEGINS = re.compile(r"\s*(?:\d{1,2}[.)]\s+)?\W*")
 _BULLET = re.compile(r"^\s*(?:[-\u2013\u2014\u2022*\u00b7]|\d{1,2}[.)])\s+")
+#: a line that only parts what is around it
+_ONLY_PARTS = re.compile(r"[\s\u00b7\u2022*|_=~\u2013\u2014-]+")
 #: a line with its own mark, or that ends no sentence, has no dot after it
 _MARKED = re.compile(r"(?:[.!?\u2026:;,][\"\u00bb\u201d)]*|[\u00b7\u2022\u2013\u2014-])$")
 _GOES_ON = re.compile(
@@ -204,11 +217,14 @@ def _in_dots(text: str) -> str:
         lines += (line[:begins] + _GAP.sub("\n", line[begins:])).split("\n")
     if len(lines) < 2:
         return text
-    lines = [line for one in lines if (line := _BULLET.sub("", one).strip())]
+    lines = [_BULLET.sub("", one).strip() for one in lines]
+    lines = [line for line in lines if line and not _ONLY_PARTS.fullmatch(line)]
     out = "".join(lines[:1])
     for before, line in zip(lines, lines[1:], strict=False):
         parted = "\n" if _MARKED.search(before) else f"\n{_DOT} "
-        out += (" " if _GOES_ON.search(before) else parted) + line
+        # «Domicilios hasta la una» is whole: what a line leaves open goes on in small letters
+        goes_on = _GOES_ON.search(before) and line[0].islower()
+        out += (" " if goes_on else parted) + line
     return out
 
 

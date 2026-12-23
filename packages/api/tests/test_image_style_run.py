@@ -753,7 +753,8 @@ def test_why_an_idea_goes_to_today_s_design(monkeypatch, topic: str, labels: Any
     outcome = idea_scene(monkeypatch, topic, labels, answers=2).make()
     assert _generic(outcome) and _missed(outcome) == code, outcome.media[0].params
     said = {
-        "texts_refused": AGAIN_TEXT,
+        # not «así»: the notices tell the warning that its image does not say
+        "texts_refused": AGAIN_TEXT.replace("Puedes usarla así o ", "Puedes "),
         "warning_left_out": WARNING_LEFT_OUT_TEXT,
         "nothing_to_tell": NOTHING_TO_TELL_TEXT,
     }[code]
@@ -1576,7 +1577,8 @@ def test_off_another_version_of_a_styled_piece_is_today_s_and_says_so(
     scene = Scene(monkeypatch, brief=brief, context=Context(_style(), shows=True))
     outcome = scene.make(revision=2)
     assert outcome.failure is None and _missed(outcome) == style_run.SWITCHED_OFF
-    assert scene.context.asked == ["shows_style"] and scene.still.requests == []
+    # it had the style: what its product warns of is read, to say it if this image does not
+    assert scene.context.asked == ["shows_style", "descriptions"] and not scene.still.requests
 
 
 @pytest.mark.parametrize(("revision", "shows"), [(1, True), (2, False)])
