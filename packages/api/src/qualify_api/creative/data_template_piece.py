@@ -294,7 +294,13 @@ def _draw_styled(
         data = files[asset_id][2]
         return data, _content_type(data)
 
+    drawings = 0
+
     def draw(document: Mapping[str, Any], content: Mapping[str, Any]) -> ComposedBrandStill:
+        nonlocal drawings
+        if drawings >= templates.MAX_DRAWINGS:
+            raise _Refused("too_long")
+        drawings += 1
         request = BrandStillRequest(
             tenant_id=str(tenant_id),
             draft_id=str(draft_id),
@@ -346,10 +352,16 @@ def _draw_styled(
     if template is Template.HOURS:
         moved = templates.centred(look, still.piece_report, fmt)
         if moved:  # one more drawing, kept only if nothing is wrong with it
-            again = draw(moved, content)
             recipe = moved["recipes"][template.value]
-            if not templates.layout_problem(again.piece_report, fmt, recipe):
-                still = again
+            try:
+                again = draw(moved, content)
+            except _Refused:  # the drawing in hand is good: it is the piece
+                pass
+            else:
+                if not templates.layout_problem(
+                    again.piece_report, fmt, recipe
+                ) and templates.keeps_sizes(still.piece_report, again.piece_report):
+                    still = again
     reasons = check_render(
         [still.piece_report], {template.value: False}, library_version=style.library_version
     )

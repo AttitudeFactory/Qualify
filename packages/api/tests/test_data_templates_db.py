@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from PIL import Image
+from qualify_creative.render.client import RenderServiceError
 from qualify_creative.schemas import CopyPayload
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate
@@ -335,12 +336,40 @@ def test_the_spaces_that_hold_a_time_are_given_up_before_refusing(
     _styled(w)
 
     def held_is_too_wide(*_: object) -> str | None:
-        return "too_wide" if "\u00a0" in drawn[-1].content["hours"]["time0"] else None
+        return "too_wide" if "\u00a0a\u00a0" in drawn[-1].content["hours"]["time0"] else None
 
     monkeypatch.setattr(templates, "layout_problem", held_is_too_wide)
     made = _make(w, store, template=Template.HOURS)
     assert isinstance(made, TemplatePiece)
     [layer] = _layers(w, made.draft_id)
-    assert layer.spec["content"]["hours"]["time0"] == "8 a. m. a 6 p. m."
+    printed = layer.spec["content"]["hours"]["time0"]
+    assert printed.replace("\u00a0", " ") == "8 a. m. a 6 p. m." and "a\u00a0m." in printed
     monkeypatch.setattr(templates, "layout_problem", lambda *_: "too_long")
     assert _make(w, store, template=Template.HOURS) == Unavailable("hours_too_long")
+
+
+def test_a_centring_that_fails_leaves_the_good_drawing(world, drawn, monkeypatch) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _hours(w)
+    _styled(w)
+    good = making.compose_brand_still
+    moved = {"version": 1}
+    monkeypatch.setattr(templates, "centred", lambda *_: moved)
+
+    def fails_when_centring(client: object, request: object, **kwargs: object) -> object:
+        if request.document == moved:
+            raise RenderServiceError("the render is gone")
+        return good(client, request, **kwargs)
+
+    monkeypatch.setattr(making, "compose_brand_still", fails_when_centring)
+    assert isinstance(_make(w, store, template=Template.HOURS), TemplatePiece)
+
+
+def test_one_piece_is_never_drawn_more_than_the_limit(world, drawn, monkeypatch) -> None:  # noqa: F811
+    w, store = world["a"], MemoryObjectStore()
+    _hours(w)
+    _styled(w)
+    monkeypatch.setattr(templates, "layout_problem", lambda *_: "too_wide")
+    monkeypatch.setattr(templates, "MAX_DRAWINGS", 3)
+    assert _make(w, store, template=Template.HOURS) == Unavailable("hours_too_long")
+    assert len(drawn) <= 3 and not store.objects

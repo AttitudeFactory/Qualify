@@ -111,7 +111,9 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
     if moved:
         again = draw(moved)
         recipe = moved["recipes"][Template.HOURS.value]
-        if not templates.layout_problem(again.piece_report, fmt, recipe):
+        if not templates.layout_problem(again.piece_report, fmt, recipe) and templates.keeps_sizes(
+            still.piece_report, again.piece_report
+        ):
             still = again
     return "; ".join(
         check_render([still.piece_report], {Template.HOURS.value: False}, library_version=library)

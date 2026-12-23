@@ -228,8 +228,9 @@ def fit_hours[Drawn](
                 # several lines grow in height too, and some faces then fill their box
                 smaller_on=("too_wide", "too_long"),
             )
-            if not problem:
-                return fit, drawn, None
+            # `not_drawn` is the title's or an overlap's: no other level of the hours cures it
+            if not problem or problem == "not_drawn":
+                return fit, drawn, problem
     return fit, drawn, problem
 
 
@@ -246,7 +247,8 @@ def hours_content(
     for n, row in enumerate(row for column in columns(rows) for row in column):
         days, hours = _held(row.days), "\n".join(row.hours)
         if not tied:
-            days, hours = (x.replace(_NBSP, " ") for x in (days, hours))
+            # «a. m.» and «p. m.» are one word: those never part
+            days, hours = (re.sub(rf"(?<![ap]\.){_NBSP}", " ", x) for x in (days, hours))
         week[f"days{n}"], week[f"time{n}"] = f"**{days}**", hours
     content[Template.HOURS.value] = week
     return content
@@ -309,6 +311,19 @@ def even_columns(
         top = item.pop("grow_to", item["size"])
         item["size"] += int((max(top, item["size"]) - item["size"]) * share)
     return {**document, "recipes": {name: recipe}}
+
+
+#: The most one piece is drawn. A piece that reaches it has nothing left worth trying.
+MAX_DRAWINGS = 24
+
+
+def keeps_sizes(before: PieceReport, after: PieceReport) -> bool:
+    """Whether no text of `after` reads smaller than in `before`: size wins over centring."""
+    if before.layout is None or after.layout is None:
+        return False
+    return all(
+        b.px >= a.px - 0.5 for a, b in zip(before.layout.texts, after.layout.texts, strict=False)
+    )
 
 
 #: What a 4:5 publication keeps free above and below when its block is centred, px of 1350.

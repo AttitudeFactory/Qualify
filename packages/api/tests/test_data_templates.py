@@ -331,8 +331,9 @@ def test_the_loose_hours_read_the_same_and_hold_nothing() -> None:
     rows = templates.hours_rows(_week((range(1, 6), 8, 18)))
     held = templates.hours_content(rows, None)["hours"]
     loose = templates.hours_content(rows, None, tied=False)["hours"]
-    assert "\u00a0" in held["time0"] and "\u00a0" not in "".join(loose.values())
-    assert {k: _read(v) for k, v in held.items()} == loose
+    assert "\u00a0a\u00a0" in held["time0"] and "\u00a0a\u00a0" not in loose["time0"]
+    assert loose["time0"].count("a.\u00a0m.") == 1 and loose["time0"].count("p.\u00a0m.") == 1
+    assert {k: _read(v) for k, v in held.items()} == {k: _read(v) for k, v in loose.items()}
 
 
 @pytest.mark.parametrize("fmt", templates.FORMATS)
@@ -459,3 +460,25 @@ def test_the_block_is_moved_to_the_middle_as_one(fmt: str) -> None:
     }
     assert len(shifts) == 1 and shifts.pop() > 0
     assert all(b["box"][1] + b["box"][3] <= 1.0001 for b in after["blocks"])
+
+
+def test_a_title_that_never_fits_is_not_tried_at_every_level() -> None:
+    rows = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
+    tried: list[templates.Fit] = []
+
+    def draw(fit: templates.Fit, tied: bool) -> tuple[None, str, bool]:
+        tried.append(fit)
+        return None, "not_drawn", False
+
+    *_, refused = templates.fit_hours("Negocio", draw, rows)
+    assert refused == "not_drawn" and len(tried) <= 2 * len(templates.TITLE_SIZES)
+    assert not any(f.two or f.dense for f in tried)
+
+
+def test_a_centred_drawing_with_smaller_letters_is_not_kept() -> None:
+    def report(*sizes: int) -> SimpleNamespace:
+        texts = [SimpleNamespace(px=px) for px in sizes]
+        return SimpleNamespace(layout=SimpleNamespace(texts=texts))
+
+    assert templates.keeps_sizes(report(40, 60), report(40, 60))
+    assert not templates.keeps_sizes(report(40, 60), report(40, 52))
