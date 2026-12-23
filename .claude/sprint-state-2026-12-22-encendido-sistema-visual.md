@@ -252,3 +252,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **Lectura a ciegas de las ideas (22 filas): A y B NO pasan.** B: L12, defecto real (los renglones de una lista se unen con un espacio); lo arregla `a854e8631fe6e6fbb` en la misma rama de las advertencias. A: L22 y L23, frase que mezcla escena y dato, impresa entera por la regla ya decidida; se anota como «no pasa», causa conocida, sin daño para el cliente. Después: volver a pagar solo las ideas cuya petición cambie. CI de `bbbdcf3f` corriendo.
 
 **Revisión de `bbbdcf3f`: PR NO, un bloqueo** (comillas de pulgadas ignoradas: «Pizza de 12"» = «Pizza de 12»). La lista cerrada resistió 248 semillas más; no repite intentos pagados ni cambia peticiones. Decidido: comilla tras cifra cuenta salvo que cierre otra; los emojis que niegan (❌, 🚫, ⛔, 🔞…) también cuentan. Corrige `aed518f61c30221b6`; luego `a21cb2ccb993c4e21`.
+
+**Último bloqueo corregido: `d90f66c9` en el PR #1068** (comillas de pulgadas y emojis que niegan; la prueba aleatoria detecta los tres errores puestos a propósito). En revisión corta (`a21cb2ccb993c4e21`), CI de nuevo desde cero, navegador pendiente.
