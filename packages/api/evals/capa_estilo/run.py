@@ -43,7 +43,7 @@ import secrets
 import statistics
 import sys
 import time
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -485,11 +485,51 @@ def notices_of(result: Any) -> list[str]:
 
 
 def read_notices(request: StyleLayerRequest, result: Any, no_room: Collection[str]) -> list[str]:
-    """What the owner reads of the sentences left out of a styled piece, word for word: the product
-    cuts a long one, and of several it quotes the first. As `style_run._params` keeps them."""
+    """What the owner reads of the sentences left out of a styled piece, word for word. As
+    `style_run._params` keeps them."""
     kept = style_layer.left_out(request, result.recipe, result.content, result.labels, no_room)
-    params = {style_notices.LEFT_OUT_PARAM: kept}
-    return list(style_notices.left_out_notices([SimpleNamespace(params=params)]))
+    return notices_one_by_one(kept)
+
+
+def notices_one_by_one(kept: Sequence[dict[str, Any]]) -> list[str]:
+    """The notices of the product, which cut a long sentence and quote one of several: the first
+    ones and, only if they say how many are missing, those that come as the owner adds each quoted
+    sentence to the publication's text (README, decision 50)."""
+    media = [SimpleNamespace(params={style_notices.LEFT_OUT_PARAM: list(kept)})]
+    pending, added, read = [entry["text"] for entry in kept], [], []
+    while notices := style_notices.left_out_notices(media, ["\n".join(added)]):
+        if not read and sum(map(_how_many, notices)) != len(kept):
+            return list(notices)
+        read += [notice for notice in notices if notice not in read]
+        quoted = []
+        for notice in notices:
+            mine = (t for t in pending if f"«{style_notices._quote(t)}»" in notice)
+            if (text := next(mine, None)) is not None:
+                pending.remove(text)
+                quoted.append(text)
+        if not quoted:  # it says again what they already added
+            break
+        added += quoted
+    return read
+
+
+_SMALL = "cero una dos tres cuatro cinco seis siete ocho nueve diez".split()
+_COUNT = re.compile(
+    rf"(?:(otras) )?\b(\d+|{'|'.join(_SMALL[1:])})\b(?: (?!más)\w+)?(?: (más)\b)?", re.I
+)
+#: «otra más» and «otra frase», never «otra versión»
+_ONE_MORE = re.compile(r"\botra (?:más|frase)\b", re.I)
+
+
+def _how_many(notice: str) -> int:
+    """How many sentences a notice says are missing: «2 frases», or the one it quotes «y 2 más»."""
+    said = re.sub(r"«.*?»", "", notice, flags=re.S)
+    for other, number, more in _COUNT.findall(said):
+        if not (other or more) and number.lower() == "una":
+            continue  # «una frase», «en una sola línea»
+        count = int(number) if number.isdigit() else _SMALL.index(number.lower())
+        return count + bool(other or more)
+    return 1 + bool(_ONE_MORE.search(said))
 
 
 def generic_notice(reason: str | None) -> str:

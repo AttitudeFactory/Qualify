@@ -167,8 +167,6 @@ def test_what_counts_as_told_is_the_notice_as_the_owner_reads_it(ideas: ModuleTy
     short, long = "Aceptamos tarjetas.", "Aceptamos " + "tarjetas y " * 20 + "efectivo."
     assert ideas.is_told(short, _read_by_the_owner(short))
     assert not ideas.is_told(long, _read_by_the_owner(long))  # it cuts it
-    both = _read_by_the_owner(short, "Cerramos los domingos.")  # it only says the first one
-    assert ideas.is_told(short, both) and not ideas.is_told("Cerramos los domingos.", both)
     lines = "No olvides:\nuna linterna\nuna cobija"
     assert ideas.is_told(lines, _read_by_the_owner(lines))  # each line break is a « / »
     assert not ideas.is_told("Una linterna una cobija", ["«Una linterna x una cobija»"])

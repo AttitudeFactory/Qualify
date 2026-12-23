@@ -2284,3 +2284,62 @@ def test_dev_opens_test_when_only_a2_failed(bench: ModuleType, tmp_path: Path) -
     pieces = bench._versions("capas", "dev") | {"veredicto": "NO PASA", "abre_test": "si"}
     purse.note("veredicto", pieces)
     assert "capas dev has not passed" in ask()
+
+
+def _missing(*texts: str, fits: bool = True) -> list[dict[str, Any]]:
+    return [{"text": text, "fits": fits} for text in texts]
+
+
+def test_several_sentences_left_out_are_read_one_by_one(bench: ModuleType) -> None:
+    """README, decision 50, with the function of the product."""
+    told, read = bench.ideas.is_told, bench.notices_one_by_one
+    three = ["Aceptamos tarjetas.", "Cerramos los domingos.", "Hay parqueadero."]
+    found = read(_missing(*three))
+    assert "3 frases" in found[0] and all(told(text, found) for text in three)
+    assert not told(three[1], found[:1])  # only once the first one is added
+    assert read([]) == [] and len(read(_missing(three[0]))) == 1
+    # one that is cut hides its fact, and the owner still gets to the next one
+    long = "Aceptamos " + "tarjetas y " * 20 + "efectivo."
+    found = read(_missing(long, three[1]))
+    assert not told(long, found) and told(three[1], found)
+    # a sentence in lines has a notice of its own, beside the other one
+    lines = "Hoy no\nabrimos"
+    found = read(_missing(three[0], lines))
+    assert told(three[0], found) and told(lines, found)
+
+
+@pytest.mark.parametrize(
+    ("first", "reached"),
+    [
+        ("No pusimos 2 frases. La primera: «{}».", True),
+        ("No pusimos esta frase: «{}», y una más.", True),
+        ("No pusimos esta frase: «{}». Falta otra frase.", True),
+        ("No pusimos esta frase: «{}». Edítala o pide otra versión.", False),
+        ("No pusimos esta frase: «{}».", False),
+        ("No caben todas las frases. Falta: «{}».", False),
+        ("No pusimos 3 frases. La primera: «{}».", False),
+        ("No pusimos esta frase: «{}», y 2 más.", False),
+    ],
+)
+def test_the_first_notice_says_how_many_are_missing(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, first: str, reached: bool
+) -> None:
+    both = ["Son 2 sedes.", "Cerramos los domingos."]  # a figure of the sentence is not the number
+
+    def notices(_media: Any, caption: Any) -> tuple[str, ...]:
+        left = [text for text in both if text not in caption[0]]
+        said = first if len(left) == 2 else "No pusimos esto: «{}»."
+        return (said.format(left[0].removesuffix(".")),) if left else ()
+
+    monkeypatch.setattr(bench.style_notices, "left_out_notices", notices)
+    found = bench.notices_one_by_one(_missing(*both))
+    assert bench.ideas.is_told(both[0], found)
+    assert bench.ideas.is_told(both[1], found) is reached
+
+
+def test_a_notice_that_the_owner_cannot_clear_stops_there(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    again = ("No pusimos 2 frases. La primera: «Uno».",)
+    monkeypatch.setattr(bench.style_notices, "left_out_notices", lambda *_: again)
+    assert bench.notices_one_by_one(_missing("Uno", "Dos")) == list(again)

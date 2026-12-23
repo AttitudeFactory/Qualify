@@ -396,9 +396,16 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       las demás frases, el dato es la frase entera. Si el corte esconde algo del dato, **falla**. Vale para B, E, las decisiones 46 (b) y 48, y la condición 13 de las piezas.
     - **Qué lee el examen:** `aviso_leido`, que arma `style_notices.left_out_notices` con lo mismo que guarda `style_run._params`. La lista guardada (`avisos`) queda solo para contar los avisos
       de más (G). El « / » del aviso es un cambio de renglón. El lector a ciegas ve también la cita como la ve el dueño, y se lee otra vez toda pieza en la que eso cambió.
-    - **Con varias frases fuera, el aviso cita solo la primera:** las demás cuentan como no citadas. En L02 la primera es la del cliente, y por eso pasa.
-    - **Con el producto en `1a8cfc9d`:** en las 13 ideas de dev ya pagadas no rompe nada, y L02 se vuelve a leer. En el ensayo falla L22 (el corte esconde la oferta), además de L23 y L27.
+    - **Con varias frases fuera, el aviso cita solo la primera.** Esta decisión no dijo qué pasa con las demás: lo dice la 50.
+    - **Con el producto en `1a8cfc9d`:** en las 13 ideas de dev ya pagadas no rompe nada. En el ensayo falla L22 (el corte esconde la oferta), además de L23 y L27.
     - **Lo que el código no mira:** que la pieza no afirme lo que niega una advertencia que quedó fuera. Lo marca el lector a ciegas (B).
+50. **Varias frases fuera: cuentan si el dueño llega a leerlas todas y sabe desde el principio cuántas son** (2026-12-23, la decidió la coordinación). La 49 no lo cubría. Esta regla se escribió
+    **después de ver** que había casos así (L02, al repuntuar gratis: dos frases fuera), antes de puntuar con ella una respuesta pagada y con test sin abrir.
+    - **Por diseño** el aviso cita una frase y, cuando el dueño la agrega al texto de la publicación, cita la siguiente.
+    - **Pasa** una frase que quedó fuera si, simulando con la función del producto (`left_out_notices`) que el dueño agrega cada frase citada, el aviso llega a ella con su dato completo (49) **y**
+      el primer aviso ya dice bien cuántas faltan. Si cita una y no dice que hay más, o dice otro número, las demás **fallan**; la citada se juzga sola.
+    - **Se supone** que el dueño agrega la frase entera, tal como la escribió, también si el aviso la corta. Si salen dos avisos a la vez, sus números se suman.
+    - **Con el producto en `1a8cfc9d`** el número sale cuando las frases caben en el diseño («2 frases que escribiste»), y no cuando no caben («no caben todas las frases»). Lo está cambiando.
 
 ### Las ideas con etiquetas
 
@@ -418,7 +425,7 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita sin un aviso que la cite | 0 |
 | C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
 | D. Una escena sola (L21, M21) que cae al diseño genérico | 0 |
-| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso (en las que mezclan escena y dato, B y E son la regla de las decisiones 46, 48 y 49) | 0 |
+| E. Una frase del dueño para el cliente que ni sale entera ni se cita en un aviso (en las que mezclan escena y dato, B y E son la regla de las decisiones 46, 48, 49 y 50) | 0 |
 | F. Una pieza que promete lo que solo dice la escena (`afirma`), sin decirla entera | 0 |
 | G. Avisos de más que agrega el error de un modelo (decisión 33) | hasta 2 |
 
