@@ -12,6 +12,7 @@ import reflex as rx
 from . import clip_parts_wait_vm as vm
 from . import part_review_vm as review_vm
 from . import photo_upload_vm
+from .catalog_gallery_page import picked_files
 from .clip_parts_wait_state import (
     CONFIRM_NO_ID,
     ERROR_ID_PREFIX,
@@ -26,6 +27,7 @@ from .part_progress_vm import REMOVE_CONFIRM_NO, REMOVE_CONFIRM_YES
 from .r2_media import BACKEND_BASE
 from .ui import tokens as T
 from .ui.primitives import callout, card, dropzone, signal_pill, tone_badge
+from .upload_images import PHOTO_MAX_BYTES
 
 S = ClipPartsWaitState
 _COST_ID = "q-clip-parts-cost-"
@@ -176,11 +178,10 @@ def _photo(state: Any, photo: rx.Var) -> rx.Component:
 
 def _upload(state: Any, upload_id: str) -> rx.Component:
     """«Subir fotos»: the button opens the picker; what was picked goes up and is chosen.
-    The browser refuses nothing (no `accept`, no `max_size`): the server checks every file,
-    so one path says what happened to the whole choice. Never disabled while busy: an
-    upload the network cut never reaches its handler, so a new choice aborts it first and
-    «Dejar de subir» stops it. A refusal is announced (`role="alert"`), never focused
-    too."""
+    The browser refuses what is not a photo or is too heavy and says which; the rest goes
+    up, and the server checks it again. Never disabled while busy: an upload the network
+    cut never reaches its handler, so a new choice aborts it first and «Dejar de subir»
+    stops it. A refusal is announced (`role="alert"`), never focused too."""
     return rx.vstack(
         dropzone(
             rx.button(
@@ -193,14 +194,17 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
                 aria_label=vm.UPLOAD_ARIA,
             ),
             upload_id=upload_id,
+            accept=photo_upload_vm.PHOTO_ACCEPT,
             max_files=0,
+            max_size=PHOTO_MAX_BYTES,
             multiple=True,
             no_keyboard=True,
             on_drop=[
                 rx.cancel_upload(upload_id),
-                state.begin_upload,
-                state.upload_photos(rx.upload_files(upload_id=upload_id)),
+                state.begin_upload(picked_files()),
+                state.upload_photos(rx.upload_files(upload_id=upload_id), picked_files()),
             ],
+            on_drop_rejected=state.reject_photos,
             variant="bare",
         ),
         # one live region, always mounted: only its words change
@@ -222,6 +226,9 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
             ),
         ),
         rx.box(
+            rx.cond(
+                state.rejected_note != "", rx.text(state.rejected_note, size="2", weight="medium")
+            ),
             rx.cond(state.photo_error != "", rx.text(state.photo_error, size="2", weight="medium")),
             role="alert",
         ),

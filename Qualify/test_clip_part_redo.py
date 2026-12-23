@@ -10,6 +10,7 @@ import dataclasses
 import io
 import json
 import shutil
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -373,57 +374,87 @@ def test_a_late_cost_of_one_piece_is_not_written_over_another(
     assert state.approve_videos_text == state.recreate_note == "B"
 
 
+_NOTE = f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior."
+_OLD_NOTE = f"{KEPT_PREVIOUS_PREFIX} de antes. Se mantiene la versión anterior."
+_BEFORE = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)  # the previous version of the Clip
+
+
+def _clip_versions(
+    monkeypatch: pytest.MonkeyPatch, *rows: Any, revisions: tuple[int, ...] = (1, 2, 3)
+) -> None:
+    """A made Clip at revision 3, its versions an hour apart (the last one is its own)."""
+    versions = [
+        SimpleNamespace(revision=r, created_at=_BEFORE + timedelta(hours=r - 2)) for r in revisions
+    ]
+    repo = SimpleNamespace(
+        get_draft=lambda **_k: SimpleNamespace(revision=3),
+        versions_for=lambda **_k: versions,
+    )
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
+    monkeypatch.setattr(
+        creative_provider, "_plain_parts", lambda: SimpleNamespace(parts_of=lambda **_k: rows)
+    )
+
+
+def _moved(note: str | None, after_hours: float, removed: bool = False) -> Any:
+    when = _BEFORE + timedelta(hours=after_hours)
+    return SimpleNamespace(failure_detail=note, changed_at=when, removed=removed)
+
+
+@pytest.mark.parametrize(
+    ("rows", "revisions", "said"),
+    [
+        ((_moved(_NOTE, 0.5),), (1, 2, 3), _NOTE),  # failed this time, however early
+        ((_moved(_OLD_NOTE, -0.5),), (1, 2, 3), ""),  # an old note on another part
+        ((_moved(_OLD_NOTE, -0.5), _moved(_NOTE, 0.5)), (1, 2, 3), _NOTE),
+        ((_moved("otra cosa", 0.5), _moved(None, 0.5)), (1, 2, 3), ""),
+        ((_moved(_NOTE, 0.5, removed=True),), (1, 2, 3), ""),
+        ((_moved(_NOTE, 0.5),), (3,), ""),  # a first video
+    ],
+)
+def test_a_parts_note_is_from_this_time_when_it_moved_after_the_previous_version(
+    monkeypatch: pytest.MonkeyPatch, rows: tuple[Any, ...], revisions: tuple[int, ...], said: str
+) -> None:
+    _clip_versions(monkeypatch, *rows, revisions=revisions)
+    assert creative_provider.clip_part_new_failure(_TENANT, _CLIP) == said
+
+
+def test_with_the_switch_off_no_note_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH, raising=False)
+    monkeypatch.setattr(
+        creative_provider, "_plain_repository", lambda: pytest.fail("read with it off")
+    )
+    assert creative_provider.clip_part_new_failure(_TENANT, _CLIP) == ""
+
+
 @pytest.mark.parametrize("fails", [True, False])
 async def test_a_part_that_did_not_come_out_is_not_announced_as_a_new_version(
     monkeypatch: pytest.MonkeyPatch, fails: bool
 ) -> None:
     """The Clip is assembled with the previous one and lands `generated`, without a note
-    of its own: the part's says it."""
-    note = f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior."
-    reads = [
-        # being made when the poll starts; an old note on another part says nothing
-        {_A: (True, ""), _B: (False, f"{KEPT_PREVIOUS_PREFIX} de antes")},
-        {_A: (False, note if fails else ""), _B: (False, f"{KEPT_PREVIOUS_PREFIX} de antes")},
-    ]
+    of its own: the part's says it — read once, also by a poll that starts after it
+    failed (a reload half way)."""
+    _clip_versions(monkeypatch, _moved(_NOTE if fails else _OLD_NOTE, 0.5 if fails else -0.5))
     state = _creative(monkeypatch, PARENT)
     state._polling_draft_id = str(PARENT)
     said: list[tuple[str, str]] = []
     monkeypatch.setattr(creative_state, "_POLL_DELAYS", (0.0,))
-    monkeypatch.setattr(creative_state, "draft_detail", lambda *_a: _parent("generated"))
+    made = dataclasses.replace(_parent("generated"), kind="clip")
+    monkeypatch.setattr(creative_state, "draft_detail", lambda *_a: made)
     monkeypatch.setattr(creative_state, "approval_videos", lambda *_a: (1, 40, 40, "1"))
-    monkeypatch.setattr(creative_state, "clip_part_versions", lambda *_a: reads.pop(0))
     monkeypatch.setattr(
         creative_state,
         "_generation_done_events",
         lambda outcome, source="generator", says="": said.append((outcome, says)) or [],
     )
     await _drain(CreativeState.poll_draft.fn(state))
-    assert said == [("failed", note) if fails else ("ready", "")]
+    assert said == [("failed", _NOTE) if fails else ("ready", "")]
 
 
 def test_the_failed_notice_says_the_servers_words() -> None:
     events = creative_state._generation_done_events("failed", source="draft", says="Motivo")
     assert "Motivo" in str(events[0])
-
-
-def test_each_part_says_if_it_is_made_and_why_the_last_did_not_come_out(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    note = f"{KEPT_PREVIOUS_PREFIX} algo."
-    rows = (
-        SimpleNamespace(id=UUID(_A), status="drafting", failure_detail=None),
-        SimpleNamespace(id=UUID(_B), status="generated", failure_detail=note),
-    )
-    monkeypatch.setattr(
-        creative_provider, "_plain_parts", lambda: SimpleNamespace(parts_of=lambda **_k: rows)
-    )
-    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
-    assert creative_provider.clip_part_versions(_TENANT, _CLIP) == {
-        _A: (True, ""),
-        _B: (False, note),
-    }
-    monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH)
-    assert creative_provider.clip_part_versions(_TENANT, _CLIP) == {}
 
 
 def test_how_we_make_it_says_what_happens_to_the_other_panels_changes(world: _World) -> None:
@@ -455,7 +486,7 @@ def test_after_a_logout_an_earlier_remaking_never_writes_on_the_new_screen(
     """`reset()` rewinds every var: the screen and panel identities are never counters."""
     world.refusal = "No."
     state = _opened()
-    ClipMadeEditState.begin_upload.fn(state)
+    _begin(state)
 
     def logout_and_back() -> None:
         world.on_action = None
@@ -469,7 +500,7 @@ def test_after_a_logout_an_earlier_remaking_never_writes_on_the_new_screen(
     events = _redo(state)
     assert events == [] and state.redo_errors == {} and state.panel_part == _A
     state._upload_for = old_upload  # the earlier panel's photo arrives now
-    asyncio.run(ClipMadeEditState.upload_photos.fn(state, [_upload()]))
+    _arrive(state)
     assert storage == [] and state.selected == [_PHOTO]
 
 
@@ -506,9 +537,59 @@ def storage(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return stored
 
 
+def _picked(*files: Any) -> list[dict[str, Any]]:
+    """What `picked_files()` sends for these files."""
+    return [{"name": f.name, "size": f.size} for f in files]
+
+
+def _begin(state: Any, *files: Any) -> None:
+    type(state).begin_upload.fn(state, _picked(*(files or (_upload(),))))
+
+
+def _arrive(state: Any, *files: Any) -> None:
+    """The request of an upload reaches its handler."""
+    files = files or (_upload(),)
+    asyncio.run(type(state).upload_photos.fn(state, list(files), _picked(*files)))
+
+
 def _send(state: ClipMadeEditState, *files: Any) -> None:
-    ClipMadeEditState.begin_upload.fn(state)
-    asyncio.run(ClipMadeEditState.upload_photos.fn(state, list(files)))
+    _begin(state, *files)
+    _arrive(state, *files)
+
+
+def test_a_refused_file_leaves_the_accepted_ones_going_up(
+    world: _World, storage: list[str]
+) -> None:
+    state = _opened()
+    _begin(state, _upload("buena.jpg"))
+    ClipMadeEditState.reject_photos.fn(
+        state, [{"file": {"name": "mala.gif"}, "errors": [{"code": "file-invalid-type"}]}]
+    )
+    assert state.uploading and state.submit_reason == vm.UPLOAD_WAIT
+    assert _redo(state) == [] and world.actions == []
+    _arrive(state, _upload("buena.jpg"))
+    assert len(state.selected) == 2 and not state.uploading
+    assert "mala.gif" in state.rejected_note and state.photo_error == ""
+    _begin(state)  # a new choice: the old note goes
+    assert state.rejected_note == ""
+
+
+def test_a_choice_refused_whole_uploads_nothing(world: _World) -> None:
+    state = _opened()
+    ClipMadeEditState.begin_upload.fn(state, [])
+    assert not state.uploading and state.photo_status == ""
+
+
+def test_a_replaced_upload_that_ends_late_leaves_the_new_one_going(
+    world: _World, storage: list[str]
+) -> None:
+    state = _opened()
+    _begin(state, _upload("a.jpg"))
+    _begin(state, _upload("b.jpg"))
+    _arrive(state, _upload("a.jpg"))
+    assert state.uploading and storage == [] and state.submit_reason == vm.UPLOAD_WAIT
+    _arrive(state, _upload("b.jpg"))
+    assert not state.uploading and storage == ["b.jpg"]
 
 
 def test_an_uploaded_photo_is_chosen_and_nothing_is_made(world: _World, storage: list[str]) -> None:
@@ -567,7 +648,7 @@ def test_a_file_that_is_not_a_photo_is_refused(world: _World, storage: list[str]
     assert "menu.pdf" in state.photo_error and vm.NONE_ADDED not in state.photo_error
 
 
-def test_one_bad_file_among_good_ones_adds_none_and_says_so(
+def test_one_bad_file_the_server_refuses_adds_none_and_says_so(
     world: _World, storage: list[str]
 ) -> None:
     state = _opened()
@@ -580,7 +661,7 @@ def test_one_bad_file_among_good_ones_adds_none_and_says_so(
 
 def test_while_a_photo_goes_up_the_button_waits(world: _World) -> None:
     state = _opened()
-    ClipMadeEditState.begin_upload.fn(state)
+    _begin(state)
     assert state.submit_reason == vm.UPLOAD_WAIT
     assert state.photo_status == "Subiendo tu foto…"
     assert _redo(state) == [] and world.actions == []
@@ -591,10 +672,10 @@ def test_stopping_an_upload_keeps_what_was_written_and_drops_its_photo(
 ) -> None:
     state = _opened()
     ClipMadeEditState.set_description.fn(state, "Otra escena")
-    ClipMadeEditState.begin_upload.fn(state)
+    _begin(state)
     ClipMadeEditState.stop_upload.fn(state)
     assert not state.uploading and state.photo_status == ""
-    asyncio.run(ClipMadeEditState.upload_photos.fn(state, [_upload()]))  # arrived anyway
+    _arrive(state)  # arrived anyway
     assert storage == [] and state.selected == [_PHOTO]
     assert state.description == "Otra escena" and state.submit_reason == ""
     _send(state, _upload())  # and another can be picked
@@ -605,10 +686,10 @@ def test_a_photo_picked_for_one_panel_never_lands_on_another(
     world: _World, storage: list[str]
 ) -> None:
     state = _opened()
-    ClipMadeEditState.begin_upload.fn(state)
+    _begin(state)
     ClipMadeEditState.close_redo.fn(state)
     _events(ClipMadeEditState.open_redo, state, _B)
-    asyncio.run(ClipMadeEditState.upload_photos.fn(state, [_upload()]))
+    _arrive(state)
     assert state.selected == [_PHOTO] and storage == []
 
 
@@ -629,9 +710,9 @@ def test_the_waiting_clips_panel_uploads_too(
     state = ClipPartsWaitState()
     state.draft_id = str(_CLIP)
     state._fill_panel(_A, vm.CHANGE, ClipPartFields("x", ((_PHOTO, ""),), (_PHOTO,), (_PHOTO,), ()))
-    ClipPartsWaitState.begin_upload.fn(state)
+    _begin(state)
     assert state.submit_reason == vm.UPLOAD_WAIT
-    asyncio.run(ClipPartsWaitState.upload_photos.fn(state, [_upload()]))
+    _arrive(state)
     assert len(state.selected) == 2 and state.submit_reason != vm.UPLOAD_WAIT
 
 

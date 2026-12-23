@@ -189,7 +189,7 @@ from .creative_provider import (
     clip_ai_parts_read,
     clip_avatar_kinds,
     clip_avatar_reads,
-    clip_part_versions,
+    clip_part_new_failure,
     clip_placement_advice,
     clip_text_look,
     configured_video_engine,
@@ -953,13 +953,13 @@ def _notify_js(title: str, body: str) -> str:
     )
 
 
-async def _part_versions(tenant_id: UUID, draft_id: UUID) -> dict[str, tuple[bool, str]]:
-    """`clip_part_versions` for the poll: `{}` when it cannot be read."""
+async def _part_failure(tenant_id: UUID, draft_id: UUID) -> str:
+    """`clip_part_new_failure` for the poll: "" when it cannot be read."""
     try:
-        return await asyncio.to_thread(clip_part_versions, tenant_id, draft_id)
+        return await asyncio.to_thread(clip_part_new_failure, tenant_id, draft_id)
     except Exception as exc:  # noqa: BLE001 — only picks the words of the final notice
         logger.warning("parts of a polled clip not read (%s)", type(exc).__name__)
-        return {}
+        return ""
 
 
 def _generation_done_events(
@@ -20650,11 +20650,7 @@ class CreativeState(StyleGate, rx.State):
         tenant_id, _, _ = ids
         started = time.monotonic()
         attempt = 0
-        #: the AI parts of a Clip seen being made while this poll waited
-        remade: set[str] = set()
         try:
-            versions = await _part_versions(tenant_id, draft_id)
-            remade |= {part for part, (making, _) in versions.items() if making}
             while True:
                 elapsed = time.monotonic() - started
                 async with self:
@@ -20693,21 +20689,14 @@ class CreativeState(StyleGate, rx.State):
                             # `generated`, told only by its note
                             kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
                             outcome = "failed" if vm.is_failed or kept else "ready"
-                if vm is not None and vm.is_drafting and vm.kind == "clip":
-                    versions = await _part_versions(tenant_id, draft_id)
-                    remade |= {part for part, (making, _) in versions.items() if making}
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
                     says = ""
-                    if outcome == "ready" and remade:
+                    if outcome == "ready" and vm is not None and vm.kind == "clip":
                         # a part that did not come out again: the Clip is put together
                         # with the previous one, which is not «your new version»
-                        versions = await _part_versions(tenant_id, draft_id)
-                        says = next(
-                            (note for p, (_, note) in versions.items() if p in remade and note),
-                            "",
-                        )
+                        says = await _part_failure(tenant_id, draft_id)
                         outcome = "failed" if says else outcome
                     if current and vm is not None:
                         # read while `drafting`: what approving and another version use

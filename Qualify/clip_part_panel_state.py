@@ -9,6 +9,7 @@ the business's own storage and reaches no vendor unless it is chosen and the par
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 from uuid import UUID, uuid4
@@ -38,7 +39,7 @@ async def store_part_photos(
 ) -> tuple[list[tuple[str, str]], str]:
     """Store the first `room` photos as «Subir» does (checked, converted, downscaled)
     under the business's folder: `([(key, name)], "")`, or `([], why)` — all or nothing.
-    Every file of the choice is checked first: the browser refuses none."""
+    Every file of the choice is checked again here: a browser can be bypassed."""
     from .creative_state import _photo_size_problem  # noqa: PLC0415 — the same size check
 
     def bad(why: str) -> tuple[list[tuple[str, str]], str]:
@@ -86,6 +87,8 @@ class PartPanelMixin(rx.State, mixin=True):
     photo_error: str = ""
     #: What the upload's live region says.
     photo_status: str = ""
+    #: What the browser refused of the last choice (kept apart from the server's answer).
+    rejected_note: str = ""
     _initial: list[str] = []
     _all_keys: list[str] = []
     _initial_description: str = ""
@@ -106,6 +109,8 @@ class PartPanelMixin(rx.State, mixin=True):
         self.uploading = False
         self.photo_error = ""
         self.photo_status = ""
+        self.rejected_note = ""
+        self._upload_for = ""
         self._initial = []
         self._all_keys = []
         self._initial_description = ""
@@ -160,20 +165,34 @@ class PartPanelMixin(rx.State, mixin=True):
         if option is not None and not option["chosen"] and not option["reason"]:
             self.chosen_mode = mode
 
+    def _upload_id(self, picked: list[dict[str, Any]]) -> str:
+        """One upload: this panel and the files picked (`picked_files()`)."""
+        files = [[str(f.get("name", "")), f.get("size")] for f in picked or []]
+        return json.dumps([self._panel_seq, files])
+
     @rx.event
-    def begin_upload(self) -> None:
-        """A photo was picked: remember for which panel."""
-        if self.panel_part:
-            self.uploading = True
-            self.photo_error = ""
-            self.photo_status = vm.UPLOADING_TEXT
-            self._upload_for = self._panel_seq
+    def begin_upload(self, picked: list[dict[str, Any]]) -> None:
+        """Files were picked (`picked`: the ones the browser accepted): remember which
+        upload is the current one. None accepted: nothing goes up."""
+        if not self.panel_part:
+            return
+        self.photo_error = ""
+        self.rejected_note = ""
+        self._upload_for = self._upload_id(picked) if picked else ""
+        self.uploading = bool(picked)
+        self.photo_status = vm.UPLOADING_TEXT if picked else ""
+
+    @rx.event
+    def reject_photos(self, rejected: list[dict[str, Any]]) -> None:
+        """What the browser refused (another type, too heavy). Never touches the upload of
+        the accepted ones."""
+        self.rejected_note = photo_upload_vm.rejection_text(rejected)
 
     @rx.event
     def stop_upload(self) -> None:
         """«Dejar de subir» (the browser aborts the request beside this): what arrives of
         it anyway is left out. What he wrote stays."""
-        self._upload_for = "stopped"  # no panel's value
+        self._upload_for = ""
         self._end_upload()
 
     def _end_upload(self, status: str = "") -> None:
@@ -181,9 +200,10 @@ class PartPanelMixin(rx.State, mixin=True):
         self.photo_status = status
 
     @rx.event
-    async def upload_photos(self, files: list[rx.UploadFile]) -> None:
-        """Keep the picked photos and choose them. Nothing is made or charged."""
-        if not self.panel_part or self._upload_for != self._panel_seq:
+    async def upload_photos(self, files: list[rx.UploadFile], picked: list[dict[str, Any]]) -> None:
+        """Keep the picked photos and choose them. Nothing is made or charged. Only the
+        current upload is taken: one replaced or stopped that arrives late says nothing."""
+        if not self.panel_part or self._upload_for != self._upload_id(picked):
             return
         seq, piece = self._panel_seq, self.draft_id
         room = self._photo_room()

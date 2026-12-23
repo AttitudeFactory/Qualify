@@ -2901,21 +2901,34 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
     return ClipMadeParts(tuple(parts), _previews_left(tenant_id, clip.brand_id))
 
 
-def clip_part_versions(tenant_id: UUID, clip_id: UUID) -> dict[str, tuple[bool, str]]:
-    """Each part of a Clip: (it is being made, the server's words when its last new
-    version did not come out, else ""). `{}` with `QUALIFY_CLIP_AI_PARTS` off. Free."""
-    from qualify_api.creative.fsm import DRAFTING  # noqa: PLC0415
+def clip_part_new_failure(tenant_id: UUID, clip_id: UUID) -> str:
+    """The server's words for a part that did not come out again in the Clip's LAST new
+    version ("" = none, or `QUALIFY_CLIP_AI_PARTS` off): its note is from this time when
+    the part moved after the Clip's previous version was made. An older note stays on its
+    part and says nothing about this one. Free."""
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX  # noqa: PLC0415
     from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
 
     if not clip_ai_parts_on():
-        return {}
-    out: dict[str, tuple[bool, str]] = {}
+        return ""
+    repo = _plain_repository()
+    clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    if clip is None:
+        return ""
+    before = [
+        v
+        for v in repo.versions_for(tenant_id=tenant_id, draft_id=clip_id)
+        if v.revision < clip.revision
+    ]
+    if not before:
+        return ""  # a first video: nothing was made again
+    since = before[-1].created_at
     for row in _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id):
         detail = row.failure_detail or ""
-        kept = detail if detail.startswith(KEPT_PREVIOUS_PREFIX) else ""
-        out[str(row.id)] = (row.status == DRAFTING, kept)
-    return out
+        moved = row.changed_at is not None and row.changed_at > since
+        if moved and not row.removed and detail.startswith(KEPT_PREVIOUS_PREFIX):
+            return detail
+    return ""
 
 
 def clip_part_photo_url(tenant_id: UUID, key: str) -> str:

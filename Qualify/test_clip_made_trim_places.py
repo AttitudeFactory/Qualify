@@ -123,5 +123,45 @@ def test_a_new_version_of_a_trimmed_part_reads_the_cut_the_video_plays(
     assert provider._trimmed([block], _as_video(video)) is ((start, end) != (0.0, 2.0))
 
 
+def test_an_extend_part_that_holds_the_one_before_reads_its_cut_past_the_shift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file is the previous part (5 s) followed by the new stretch (4 s): the recipe's
+    seconds are of the file, what is offered of the new stretch."""
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    part = {
+        "mode": "extend",
+        "seconds": 4,
+        "generation_seconds": 4,
+        "made_seconds": 9.0,
+        "extend": {"output": "whole", "input_seconds": 5.0},
+    }
+    video = SimpleNamespace(object_key="a.mp4", params={"part": part})
+
+    class Store:
+        def parts_of(self, **_: Any) -> list[Any]:
+            return [SimpleNamespace(id=UUID(int=1), slot=1)]
+
+        def part_video(self, **_: Any) -> Any:
+            return video
+
+    block = SimpleNamespace(kind="video", key="a.mp4", start_s=6.0, end_s=8.0)
+    brief = SimpleNamespace(media=SimpleNamespace(segments=[block]))
+    clip = SimpleNamespace(status=GENERATED, parent_draft_id=None, brief_id=UUID(int=8))
+
+    @contextlib.contextmanager
+    def session(_tenant: UUID) -> Iterator[Any]:
+        yield SimpleNamespace(get=lambda _model, _id: clip)
+
+    repo = SimpleNamespace(get_brief=lambda **_: brief)
+    monkeypatch.setattr(provider, "tenant_session", session)
+    monkeypatch.setattr(service, "PostgresContentRepository", lambda: repo)
+    monkeypatch.setattr(clip_ai_parts, "PostgresAiPartsStore", Store)
+    monkeypatch.setattr(clip_ai_parts, "part_state", lambda _row: "ready")
+
+    (read,) = provider.clip_ai_parts_read(_TENANT, _CLIP)
+    assert (read.made_s, read.trim_start, read.trim_end) == (4.0, 1.0, 3.0)
+
+
 def _as_video(video: Any) -> Any:
     return clip_ai_parts.AiPartVideo(video.asset_id, video.object_key, video.seconds, video.params)
