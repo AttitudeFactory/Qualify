@@ -205,3 +205,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **03:58 · Aviso de lo omitido visto a 360 y 375 px sobre `ae2448b3`** (`…/m-25192166-navegador-2.md`, capturas `6-*`): bien en «Revisar publicación»; el código raro sale como texto. Falla en el último paso de «Crear»: nombra un botón de la pantalla siguiente. Lo corrige `aed518f61c30221b6` con texto decidido.
 
 **04:01 · Revisión de `01b0161a`: código del producto listo para el examen** (`…/m-25192166-texto-del-dueno-revision-3.md`); el examen todavía no. Se agregan: cifras enteras y negaciones en «¿está impresa?» (`aed518f61c30221b6`), y contar los avisos sobre un tema pedido, aceptados como «los fuerza la regla» (`adc5ce35a3cf824e3`).
+
+**04:05 · PR #1067 en rojo** (`1bf5c525`, `brand-still-layout` 16–20): el precio más largo en Unbounded, en `product_hero.side` con placa, se encoge a 0,808 (mínimo 0,85). Defecto real del aire nuevo alrededor del precio. Lo corrige `a3bed3070da59cebf` antes de seguir con la unión, sin tocar el límite.
