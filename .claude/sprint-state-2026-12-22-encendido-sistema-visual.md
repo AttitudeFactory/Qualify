@@ -314,3 +314,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **07:11 · Avisos de advertencias, UX: sí con cambios** (`…/m-25042550-escenas-ux.md`), todos aceptados y enviados a `a854e8631fe6e6fbb`: textos y dos recuadros separados, la advertencia primero.
 
 **07:19 · «Ubicación» `007e854d`:** UX sí para este PR; pendientes de enviar a `a090cbfa4b1df3ee7` junto con lo que diga el código: cortar el renglón en la coma («Calle 10 # 5-20, / Centro»). Antes de abrir «Plantillas»: no crear la tarjeta sin estilo (pregunta 2). Segunda revisión de código en curso (`a85517667c72fb9d1`). Borré 303 dibujos de prueba de esa agente (339 MB), que podían llevar el logo de Bianki.
+
+**07:30 · Advertencias completas en `7a0b4dbb`** (renglones, textos nuevos, dos recuadros, main dentro); segunda revisión de código en curso (`a21cb2ccb993c4e21`). **Disco del Mac:** bajó a 6,1 GB; borré copias de código y dibujos de prueba de mis agentes, de historias ya publicadas, en la carpeta temporal de esta sesión. No toqué carpetas de otras sesiones.
