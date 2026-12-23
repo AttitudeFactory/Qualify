@@ -608,7 +608,7 @@ def _dish(
 
 
 def _printed(request) -> str:
-    return " ".join(request.content["menu"].values()).replace("\xa0", " ")
+    return " ".join(request.content["menu"].values()).replace("\t", " · ")
 
 
 def test_the_menu_prints_what_is_offered_and_a_change_of_price_is_noticed(world, drawn) -> None:  # noqa: F811
@@ -624,7 +624,7 @@ def test_the_menu_prints_what_is_offered_and_a_change_of_price_is_noticed(world,
     assert isinstance(made, TemplatePiece) and made.created and not made.more
     [request] = drawn
     printed = _printed(request)
-    assert "Shawarma · $18.000" in printed and "Agua" in printed and "Agua ·" not in printed
+    assert "Shawarma · $18.000" in printed and "Agua" in printed and "Agua · $" not in printed
     for absent in ("Oculto", "Agotado", "Ajeno", "nunca"):
         assert absent not in printed
     assert stale_pieces(w.tenant, w.brand) == StalePieces()

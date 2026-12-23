@@ -302,7 +302,27 @@ const BackgroundLayers: React.FC<{ctx: Ctx; bg: Background}> = ({ctx, bg}) => {
 // ------------------------------------------------------------------ inline markup of body text
 // `[[300 g]]` → chip · `**Av. Los Agustinos**` → strong (accent, caps) · `__«La Machiri»__` → bold,
 // no wrap · `\n` → line break. Data stays plain text; the markers are the only markup.
+// A line with a tab is a row of a list: the name on the left, what follows the tab (a price) on
+// the right, on the name's first line.
+const ROW_GAP_EM = 0.8;
+
 const Rich: React.FC<{ctx: Ctx; text: string}> = ({ctx, text}) => {
+  if (text.includes('\t'))
+    return (
+      <>
+        {text.split('\n').map((line, i) => {
+          const [name = '', value = ''] = line.split('\t');
+          return (
+            <span key={i} style={{display: 'flex', alignItems: 'baseline', gap: `${ROW_GAP_EM}em`, textAlign: 'left', marginTop: i ? '.12em' : 0}}>
+              <span style={{flex: 1, minWidth: 0}}>
+                <Rich ctx={ctx} text={name} />
+              </span>
+              {value ? <span style={{whiteSpace: 'nowrap'}}>{value}</span> : null}
+            </span>
+          );
+        })}
+      </>
+    );
   const b = ctx.comp.body ?? {};
   const out: React.ReactNode[] = [];
   const re = /\[\[(.+?)\]\]|\*\*(.+?)\*\*|__(.+?)__|\n/g;
@@ -338,6 +358,15 @@ const Rich: React.FC<{ctx: Ctx; text: string}> = ({ctx, text}) => {
 
 /** The width of the widest piece of a marked text that cannot break: a word, or a whole `__…__`. */
 const widestWord = (ctx: Ctx, f: LoadedFace, text: string, size: number, weight: number | undefined, upper: boolean): number => {
+  if (text.includes('\t'))
+    return Math.max(
+      0,
+      ...text.split('\n').map((line) => {
+        const [name = '', value = ''] = line.split('\t');
+        const word = widestWord(ctx, f, name, size, weight, upper);
+        return value ? word + ROW_GAP_EM * size + measure({...f, uppercase: upper}, value, size, weight) : word;
+      }),
+    );
   const plain = {...f, uppercase: upper};
   const strong = {...f, uppercase: upper || ctx.comp.body?.strong_uppercase !== false, letter_spacing_em: 0.04};
   return Math.max(

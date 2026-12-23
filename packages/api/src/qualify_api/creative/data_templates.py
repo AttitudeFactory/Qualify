@@ -323,7 +323,12 @@ class Dish:
 
     @property
     def line(self) -> str:
-        return f"{self.name}{_NBSP}·{_NBSP}{self.price}" if self.price else self.name
+        """The name, a tab and the price: the render sets them at the two sides."""
+        return f"{self.name}\t{self.price}"
+
+    @property
+    def value(self) -> str:
+        return f"{self.name} · {self.price}" if self.price else self.name
 
 
 def menu_pages(dishes: Sequence[Dish], capacity: int) -> tuple[tuple[Row, ...], ...]:
@@ -336,7 +341,7 @@ def menu_pages(dishes: Sequence[Dish], capacity: int) -> tuple[tuple[Row, ...], 
         title = dish.category if titled else ""
         page = pages[-1]
         opens = not page or page[-1][0] != title
-        need = (2 if len(dish.line) > _MENU_LINE else 1) + (1 if opens and title else 0)
+        need = (2 if len(dish.value) > _MENU_LINE else 1) + (1 if opens and title else 0)
         if page and used + need > capacity:
             pages.append([])
             page, used = pages[-1], 0
@@ -356,7 +361,7 @@ def menu_blocks(dishes: Sequence[Dish]) -> list[dict[str, str]]:
         {
             "kind": InfoKind.PRODUCTS.value,
             "label": dish.name,
-            "value": dish.line.replace(_NBSP, " "),
+            "value": dish.value,
         }
         for dish in dishes
     ]

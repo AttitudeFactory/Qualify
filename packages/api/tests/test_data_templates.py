@@ -689,7 +689,7 @@ def test_a_menu_page_repeats_the_title_of_a_section_that_goes_on() -> None:
 
 def test_one_section_needs_no_title_and_a_dish_without_price_says_none() -> None:
     [[row]] = templates.menu_pages([templates.Dish("Otros", "Arepa")], 9)
-    assert row.label == "" and row.lines == ("Arepa",)
+    assert row.label == "" and row.lines == ("Arepa\t",)
     assert templates.menu_blocks([templates.Dish("Otros", "Arepa", "$3.000")]) == [
         {"kind": "products", "label": "Arepa", "value": "Arepa · $3.000"}
     ]
