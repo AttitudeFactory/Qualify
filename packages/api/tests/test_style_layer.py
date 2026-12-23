@@ -1510,7 +1510,7 @@ def test_a_seal_is_a_number_and_its_unit(grande: str, chico: str, stands: bool) 
 
 
 def test_each_datum_is_said_once() -> None:
-    curved = "Asiento de 45 cm y respaldo curvo."
+    curved = "Mide 45 cm, con respaldo curvo."
     piece = _hero(
         product__description=curved, ticker=["Respaldo curvo", "Pasa a verla", "Silla Nogal"]
     )

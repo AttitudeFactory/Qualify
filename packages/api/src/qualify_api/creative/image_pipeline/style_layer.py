@@ -148,6 +148,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     about_visiting,
     announces,
+    asked_by_the_owner,
     invented,
     invented_names,
     masked,
@@ -157,6 +158,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     split_announced,
     ungrounded_seal,
     unnamed_measure,
+    with_its_word,
 )
 
 logger = logging.getLogger(__name__)
@@ -179,12 +181,8 @@ _SAFE_TITLES = {
     "payments": "Así puedes pagar",
     "contact": "Escríbenos",
 }
-#: A datum that nothing else on the piece names goes with the word that says what it is.
-_SAID_AS = {
-    SlotKind.HOURS: "Abierto: ",
-    SlotKind.LOCATION: "Estamos en ",
-    SlotKind.PAYMENT: "Pagas con ",
-}
+#: The data of the business that a recipe about something else may print.
+_LOOSE = (SlotKind.HOURS, SlotKind.LOCATION, SlotKind.PAYMENT, SlotKind.DAYS)
 #: A first line never ends in one of these if it can be helped.
 _HANGING = frozenset("a con de del el en la las los para por un una y".split())
 #: What each recipe is for, as the model reads it.
@@ -400,16 +398,15 @@ def _loose(request: StyleLayerRequest, slot: Slot, value: Any) -> Any:
     """A datum of the business on a recipe that is not about it: with the word that says what it is,
     and on an idea only when the brief is about visiting, ordering or when it opens."""
     base = request.base
-    if value is None or slot.kind not in (*_SAID_AS, SlotKind.DAYS):
+    if value is None or slot.kind not in _LOOSE:
         return value
     brief = [base.topic, *request.owner_words]
     if base.piece_type == FREE_IDEA and not about_visiting(brief):
         return None
-    if not isinstance(value, str) or slot.kind not in _SAID_AS:
+    if not isinstance(value, str):
         return value
-    if not value.casefold().startswith(("abie", "abri", "aten", "esta", "pag", "acep", "reci")):
-        value = _SAID_AS[slot.kind] + value
-    return value if len(value) <= slot.maximum else None
+    said = with_its_word(slot.kind.value, value)
+    return said if said and len(said) <= slot.maximum else None
 
 
 def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | str:
@@ -1022,6 +1019,8 @@ def _refused(
         if rules.is_idea and offer.recipe not in _ESSENTIAL:
             for slot, text in texts.items():
                 if slot.kind is not SlotKind.HEADLINE or slot in found or not announces(text):
+                    continue
+                if asked_by_the_owner(text, rules.told):
                     continue
                 others = [t for s, t in texts.items() if s is not slot and s not in found]
                 if not _gives(text, others, rules.told):
