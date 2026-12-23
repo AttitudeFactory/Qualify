@@ -559,7 +559,7 @@ def test_the_name_a_refusal_quotes_never_shows_in_a_log() -> None:
     [
         "Nequi", "Daviplata", "Bre-B", "Pago Móvil", "Binance Pay", "Zelle", "PayPal",
         "Tarjeta débito/crédito", "Banco de Venezuela", "Bancolombia", "PSE", "Contra entrega",
-        "4x1000", "Efectivo", "Banco S.A.", "Dos por uno",
+        "4x1000", "Efectivo", "Banco S.A.", "Dos por uno", "S.A.S.", "Inversiones C.A.",
     ],
 )  # fmt: skip
 def test_an_ordinary_method_name_is_printed(name: str) -> None:
@@ -569,7 +569,8 @@ def test_an_ordinary_method_name_is_printed(name: str) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        "mpago.la/2aBcDe", "mpago.li", "tienda.info", "ya.shop", "a1.store", "juan arroba gmail",
+        "mpago.la/2aBcDe", "mpago.li", "tienda.info", "ya.shop",
+        "x.shop", "mi.a", "a1.store", "juan arroba gmail",
         "三〇〇一二三四", "Zelle ana.perez", "tres cero cero uno", "Nequi treinta y uno dos tres",
         "Nequi 300 123 4567", "@juan", "Pagos/juan", "*", "- -",
     ],
