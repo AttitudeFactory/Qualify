@@ -646,3 +646,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **17:06 · m-25397746 `e0acc6687`**: tres acciones más y comentarios neutros; segunda revisión en `a85517667c72fb9d1`. **CI en verde en 1090 (`4f869cc4`) y 1091 (`173eb8cd`)**; a los dos les falta el navegador (`a9244efe25626b40e`, casos de horas casi al final).
 
 **17:12 · m-25397746 `e0acc6687`: código SÍ**; el «ocupado» que se apaga antes no cobra ni repite nada (leído en el servidor, no ejecutado). Dos correcciones pequeñas en `a1a3346b263d1070c`; después, confirmación de esa línea, navegador y PR.
+
+**17:16 · m-25397746 `3ce783da8`**: los dos detalles corregidos; confirmación de código en `a85517667c72fb9d1`, UX en `a4d5c2063adf8dc24`, prueba en el navegador tercera en la cola de `a9244efe25626b40e`. Texto del PR listo.
