@@ -93,6 +93,7 @@ from .seasonal_media import router as seasonal_media_router
 from .seasonal_state import SeasonalState
 from .settings_page import settings_index
 from .signals_page import signals_index
+from .stale_notice import StaleNoticeState
 from .state_keepalive import install as install_state_keepalive
 from .styleguide_page import StepsDemoState, styleguide_index, styleguide_steps
 from .tab_relink import install as install_tab_relink
@@ -714,6 +715,7 @@ app.add_page(
         AuthState.require_login,
         WeekBackState.read,  # m-24842987: «‹ Tu semana» when opened from there
         CreativeState.load_draft,
+        StaleNoticeState.load_piece,  # m-25042561: does it show old data?
         CampaignState.load,
         TikTokDraftState.load,  # m-24921091: «Enviar a TikTok»
         PromotionState.load_entry,
@@ -773,6 +775,7 @@ app.add_page(
         PlannerState.leave_story_upload,
         WeekBackState.read,  # m-24986801: «‹ Aprobados» when opened from there
         PlannerState.load_current_week,
+        StaleNoticeState.load_week,  # m-25042561: scheduled posts with old data
         FinalReviewState.from_route,
         MonthlyPostState.load,  # m-25120704
     ],

@@ -2799,6 +2799,16 @@ def sale_line(
     return f"Sale el {weekday} {day.day}{month} {article} {time_label(at)}{tail}"
 
 
+def notice_when(at: datetime, today: date) -> str:
+    """«jueves 24, 7 p. m.»; the month only when it is not this month's. `at` already in the
+    zone it is said in."""
+    hour, suffix = _meridiem(at.hour)
+    clock = f"{hour}:{at.minute:02d}" if at.minute else f"{hour}"
+    same_month = (at.year, at.month) == (today.year, today.month)
+    month = "" if same_month else f" de {_MONTHS_LONG[at.month - 1]}"
+    return f"{_WEEKDAYS_LONG[at.weekday()].lower()} {at.day}{month}, {clock} {suffix}"
+
+
 def build_plan_row(
     item: PlanItem,
     *,

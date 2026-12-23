@@ -434,6 +434,27 @@ def _present_line(datum: str, snap: Snapshot) -> str:
     return products_count(len(snap.products))
 
 
+#: How each kind of old data (`business_info.stale`) is named, on every warning.
+OLD_DATA = {
+    "hours": "tu horario anterior",
+    "location": "tu dirección anterior",
+    "payment": "tus formas de pago anteriores",
+    "contact": "un contacto que ya cambiaste",
+    "website": "tu página web anterior",
+    "products": "nombres o precios que ya cambiaste",
+}
+SEVERAL_OLD = "datos que ya cambiaste"
+#: and the screen that makes a new publication with today's
+DATUM_OF_KIND = {
+    "hours": HOURS,
+    "location": LOCATION,
+    "payment": PAYMENTS,
+    "contact": CONTACT,
+    "website": CONTACT,
+    "products": MENU,
+}
+
+
 def old_notice(shown: str, counts: StaleCounts) -> bvm.StaleNotice:
     """Under a row: unpublished posts that show the old datum, with their links."""
     total = counts.total
@@ -454,11 +475,11 @@ def old_notice(shown: str, counts: StaleCounts) -> bvm.StaleNotice:
 
 def rows(snap: Snapshot, stale: StalePieces) -> list[Row]:
     old = {
-        HOURS: old_notice("tu horario anterior", stale.hours),
-        LOCATION: old_notice("tu dirección anterior", stale.location),
-        PAYMENTS: old_notice("tus formas de pago anteriores", stale.payment),
-        CONTACT: old_notice("un contacto que ya cambiaste", stale.contact),
-        MENU: old_notice("nombres o precios que ya cambiaste", stale.products),
+        HOURS: old_notice(OLD_DATA["hours"], stale.hours),
+        LOCATION: old_notice(OLD_DATA["location"], stale.location),
+        PAYMENTS: old_notice(OLD_DATA["payment"], stale.payment),
+        CONTACT: old_notice(OLD_DATA["contact"], stale.contact),
+        MENU: old_notice(OLD_DATA["products"], stale.products),
     }
     out = []
     for datum in DATA:
@@ -478,7 +499,7 @@ def rows(snap: Snapshot, stale: StalePieces) -> list[Row]:
                 href,
                 f"{title}: {line}",
                 old[datum],
-                old_notice("tu página web anterior", stale.website)
+                old_notice(OLD_DATA["website"], stale.website)
                 if datum == CONTACT
                 else bvm.StaleNotice(),
             )

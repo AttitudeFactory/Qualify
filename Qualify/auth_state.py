@@ -347,6 +347,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .results_state import ResultsState
     from .seasonal_state import SeasonalState
     from .settings_state import SettingsState
+    from .stale_notice import StaleNoticeState
     from .state import DashboardState
     from .story_mark_state import StoryMarkState
     from .tiktok_state import TikTokConnectionsState, TikTokDraftState
@@ -434,6 +435,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         BrandStyleState,
         BusinessInfoState,
         DataPostState,
+        StaleNoticeState,
         # m-25042557: the brand's proposed styles
         StyleChoiceState,
         # The wizard's staged brief / brandboard and their pending proposals (request

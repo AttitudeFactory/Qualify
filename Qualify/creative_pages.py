@@ -77,6 +77,7 @@ from .promotion_entry import card_promotion_link, promotion_link
 from .promotion_state import PromotionState
 from .r2_media import BACKEND_BASE
 from .seasonal_ui import fold_summary
+from .stale_notice import review_notice
 from .stories_page import story_share_block, story_share_button_id
 from .story_mark_ui import (
     story_ad_offered,
@@ -3970,6 +3971,8 @@ def _single_piece_detail() -> rx.Component:
                     # EF-18 (m-25026598): the video's frames with its texts and
                     # effects, right before «Aprobar»; informative, never blocking
                     _contact_sheet(),
+                    # m-25042561: it shows old data; it only warns
+                    review_notice(),
                     # m-25367033: «Recortar partes» of a made Clip; while it is open the
                     # decision waits (approving would lose what he chose)
                     made_trim_section(),
