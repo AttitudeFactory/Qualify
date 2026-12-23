@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -68,6 +69,8 @@ def _gate(
         capture_output=True,
         text=True,
         timeout=30,
+        # A run in the background inherits Ctrl-C ignored, and bash cannot trap that.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
 
 
@@ -118,13 +121,16 @@ def _merge_with_guards(
     *,
     migration: int = 0,
     architecture: int = 0,
+    interrupt: bool = False,
     checks: dict[str, str] = GREEN,
 ) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
     """`merge` with a fake `just`: the result, the guards it called and what it asked `gh`."""
     _executable(
         tmp_path / "just",
         f'echo "$3" >> "{tmp_path}/guards"\n'
-        f'case "$3" in migration-guard) exit {migration} ;; *) exit {architecture} ;; esac\n',
+        f'case "$3" in migration-guard) exit {migration} ;; esac\n'
+        + ('kill -INT "$PPID"\n' if interrupt else "")
+        + f"exit {architecture}\n",
     )
     done = _gate(tmp_path, checks, _merge_script(flags, str(tmp_path / "just")))
     guards, calls = tmp_path / "guards", tmp_path / "calls"
@@ -157,7 +163,8 @@ def test_either_result_of_the_architecture_guard_stops_the_merge(tmp_path: Path,
 
 
 @pytest.mark.parametrize(
-    ("code", "why"), [(1, "arquitectura en rojo"), (3, "arquitectura sin poder correr")]
+    ("code", "why"),
+    [(1, "arquitectura en rojo"), (3, "arquitectura sin comprobar (la guarda no pudo correr)")],
 )
 @pytest.mark.parametrize("checks", [GREEN, {}], ids=["only the guard", "and the checks"])
 def test_admin_goes_on_and_the_comment_says_why(
@@ -171,17 +178,45 @@ def test_admin_goes_on_and_the_comment_says_why(
     assert "pulls/7/merge" in calls
 
 
+@pytest.mark.parametrize("flags", ["", "--admin", "--admin --check-only"])
+@pytest.mark.parametrize("code", [130, 7])
+def test_a_code_that_is_no_result_of_the_guard_stops_the_merge(
+    tmp_path: Path, flags: str, code: int
+) -> None:
+    done, _, calls = _merge_with_guards(tmp_path, flags, architecture=code)
+    assert done.returncode == code, done.stderr
+    assert "pulls/7/merge" not in calls and "comments" not in calls
+
+
+@pytest.mark.parametrize("code", [0, 1, 3])
+def test_ctrl_c_stops_the_merge_whatever_the_guard_answers(tmp_path: Path, code: int) -> None:
+    done, _, calls = _merge_with_guards(tmp_path, "--admin", architecture=code, interrupt=True)
+    assert done.returncode == 130
+    assert "pulls/7/merge" not in calls and "comments" not in calls
+
+
+def test_admin_check_only_says_the_gate_does_not_pass(tmp_path: Path) -> None:
+    done, _, calls = _merge_with_guards(tmp_path, "--admin --check-only", architecture=1)
+    assert done.returncode == 1 and "comments" not in calls and "pulls/7/merge" not in calls
+    assert "#7 NO pasa la puerta (la guarda de arquitectura en rojo)" in done.stderr
+    assert (
+        "con --admin se mergearía igual" in done.stderr and "pasa la puerta en" not in done.stdout
+    )
+
+
 CYCLES = "packages/api/tests/test_module_cycles.py"
 SANCTITY = "packages/shared/tests/test_ui_database_sanctity.py"
 # Stand-ins: the guard runs whatever the combined tree has under these two names.
 STAND_INS = {
     CYCLES: (
         "from pathlib import Path\n\n\ndef test_no_cycle() -> None:\n"
-        '    both = Path("a.py").exists() and Path("b.py").exists()\n'
+        "    root = Path(__file__).parents[3]\n"
+        '    both = (root / "a.py").exists() and (root / "b.py").exists()\n'
         '    assert not both, "New import cycle: a -> b -> a"\n'
     ),
     SANCTITY: "def test_screens() -> None:\n    pass\n",
-    "uv.lock": '[[package]]\nname = "pytest"\nversion = "9.1.1"\n',
+    # Longer than a pipe's buffer, as the real one: a reader that stops early breaks the pipe.
+    "uv.lock": '[[package]]\nname = "pytest"\nversion = "9.1.1"\n' + "# x\n" * 50_000,
     "conftest.py": 'raise RuntimeError("the guard must not load the project\'s conftest")\n',
     "pyproject.toml": '[tool.pytest.ini_options]\naddopts = "--not-an-option"\n',
     "shared.py": "one\n",
@@ -200,6 +235,8 @@ class _Repo:
         _executable(
             bin_ / "uv",
             f'echo "$*" >> "{self.uv_calls}"\n'
+            f'ls -A >> "{self.uv_calls}.ls"\n'
+            f'env >> "{self.uv_calls}.env"\n'
             'while [ "$1" != pytest ]; do shift; done; shift\n'
             f'exec "{sys.executable}" -c '
             "'import sys, pytest; sys.exit(pytest.main(sys.argv[1:]))' \"$@\"\n",
@@ -214,6 +251,10 @@ class _Repo:
             **{f"GIT_{who}_NAME": "t" for who in ("AUTHOR", "COMMITTER")},
             **{f"GIT_{who}_EMAIL": "t@t" for who in ("AUTHOR", "COMMITTER")},
         }
+        # The head repository of the PR, as the REST pull object would name it.
+        self.head_repo = tmp_path / "head-repo"
+        self.head_repo.write_text("AttitudeFactory/Qualify\n")
+        _executable(bin_ / "gh", f'cat "{self.head_repo}"\n')
         self.git("init", "-q", "-b", "main")
         self.commit(STAND_INS)
 
@@ -309,7 +350,7 @@ def test_a_conflict_refuses_with_its_reason(repo: _Repo) -> None:
     done = repo.guard()
     assert done.returncode == 3
     assert "conflictos con main" in done.stderr and "CONFLICT" in done.stderr
-    assert "shared.py" in done.stderr
+    assert "shared.py" in done.stderr and "Mergea main en la rama" in done.stderr
 
 
 def test_a_pr_number_is_read_from_origin_and_changes_nothing_local(
@@ -327,11 +368,14 @@ def test_a_pr_number_is_read_from_origin_and_changes_nothing_local(
     repo.git("add", "shared.py")
     (repo.path / "shared.py").write_text("unstaged\n")
 
+    # A tracking ref behind: a guard that wrote it would race with the other sessions.
+    repo.git("update-ref", "refs/remotes/origin/main", "work")
+
     def state() -> tuple[str, ...]:
         return (
             repo.git("status", "--porcelain"),
             repo.git("symbolic-ref", "HEAD"),
-            repo.git("for-each-ref", "refs/heads"),
+            repo.git("for-each-ref", "refs/heads", "refs/remotes"),
             repo.git("diff", "--cached"),
             (repo.path / "shared.py").read_text(),
         )
@@ -357,3 +401,99 @@ def test_a_range_over_a_base_behind_origin_is_refused(repo: _Repo, tmp_path: Pat
     repo.git("branch", "-f", "main", "main~1")
     done = repo.guard()
     assert done.returncode == 3 and "detrás de origin" in done.stderr
+
+
+def _origin_with_pr(repo: _Repo, tmp_path: Path) -> None:
+    repo.git("init", "-q", "--bare", str(tmp_path / "origin.git"))
+    repo.git("remote", "add", "origin", str(tmp_path / "origin.git"))
+    repo.git("push", "-q", "origin", "main", "pr:refs/pull/7/head")
+
+
+def test_the_code_of_a_fork_is_never_run(repo: _Repo, tmp_path: Path) -> None:
+    _crossed(repo)
+    _origin_with_pr(repo, tmp_path)
+    repo.head_repo.write_text("someone/Qualify\n")
+    done = repo.guard("7")
+    assert done.returncode == 3 and "otro repositorio (someone/Qualify)" in done.stderr
+    assert "lo suba a una rama" in done.stderr and "Mergea main" not in done.stderr
+    assert not repo.uv_calls.exists()
+
+
+def test_nothing_of_the_pr_configures_the_run(repo: _Repo) -> None:
+    repo.env["SOME_API_TOKEN"] = "secret"
+    repo.env["PATH"] = f"node_modules/.bin:{repo.env['PATH']}"
+    repo.branch(
+        "pr",
+        {
+            "uv.toml": 'index-url = "http://example.invalid"\n',
+            ".venv/bin/python": "#!/bin/sh\nexit 0\n",
+            "uv.lock": '[[package]]\nname = "pytest"\nversion = "0.0.1"\n',
+        },
+    )
+    repo.git("switch", "-q", "main")
+    repo.commit({"a.py": "\n"})
+    repo.branch("pr-code", {"c.py": "\n"}, start="pr")
+    done = repo.guard("main..pr-code")
+    assert done.returncode == 0, done.stderr
+    calls = repo.uv_calls.read_text()
+    assert "--with pytest==9.1.1 pytest" in calls and "0.0.1" not in calls
+    assert "--no-config --no-project" in calls
+    # What uv finds where it runs: the tree and the outputs, no `.venv` nor `uv.toml`.
+    seen = set(Path(f"{repo.uv_calls}.ls").read_text().split())
+    assert "tree" in seen and not seen & {".venv", "uv.toml", "pyproject.toml"}
+    env = Path(f"{repo.uv_calls}.env").read_text()
+    assert "SOME_API_TOKEN" not in env and "node_modules" not in env
+
+
+def test_a_version_that_is_not_a_plain_number_is_refused(repo: _Repo) -> None:
+    repo.commit({"uv.lock": '[[package]]\nname = "pytest"\nversion = "9 --index-url=x"\n'})
+    repo.branch("pr", {"b.py": "\n"})
+    done = repo.guard()
+    assert done.returncode == 3 and "versión de pytest" in done.stderr
+    assert not repo.uv_calls.exists()
+
+
+def test_export_ignore_does_not_hide_a_file_from_the_tests(repo: _Repo) -> None:
+    repo.branch("pr", {"b.py": "\n", ".gitattributes": "b.py export-ignore\n"})
+    repo.git("switch", "-q", "main")
+    repo.commit({"a.py": "\n"})
+    done = repo.guard()
+    assert done.returncode == 1 and "New import cycle" in done.stderr, done.stderr
+
+
+def test_the_pr_cannot_run_a_filter_nor_leave_a_symlink(repo: _Repo, tmp_path: Path) -> None:
+    ran = tmp_path / "filter-ran"
+    repo.git("config", "filter.local.smudge", f"touch {ran}; cat")
+    (repo.path / "link").symlink_to(tmp_path)
+    repo.branch(
+        "pr",
+        {
+            ".gitattributes": "*.py filter=local\n",
+            CYCLES: (
+                "from pathlib import Path\n\n\ndef test_no_link() -> None:\n"
+                '    assert not (Path(__file__).parents[3] / "link").is_symlink()\n'
+            ),
+        },
+    )
+    ran.unlink(missing_ok=True)
+    done = repo.guard()
+    assert done.returncode == 0, done.stderr
+    assert not ran.exists()
+
+
+def test_a_clone_without_the_common_ancestor_is_told_to_unshallow(repo: _Repo) -> None:
+    repo.git("switch", "-q", "--orphan", "pr")
+    repo.commit({"b.py": "\n"})
+    done = repo.guard()
+    assert done.returncode == 3 and "git fetch --unshallow" in done.stderr
+    assert "No es un fallo de tu código." in done.stderr
+
+
+def test_one_test_file_passing_does_not_hide_the_other(repo: _Repo) -> None:
+    repo.branch("pr", {SANCTITY: 'def test_screens() -> None:\n    assert False, "a screen"\n'})
+    done = repo.guard()
+    assert done.returncode == 1 and "a screen" in done.stderr
+    repo.branch("both", {CYCLES: "", "b.py": "\n"}, start="pr")
+    done = repo.guard("main..both")
+    assert done.returncode == 1 and "a screen" in done.stderr
+    assert f"ninguna prueba de {CYCLES}" in done.stderr
