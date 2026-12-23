@@ -1,7 +1,8 @@
 """Static guard (m-25397974): a screen never opens the database. The path is screen ->
 provider -> service -> DB door (`docs/reglas-desarrollo.md` §1), so a NEW module under
-`Qualify/` may not import `qualify_shared.db` or build an engine or session. The modules that
-already did are listed below, and that list can only shrink. Pure AST test: no database, no
+`Qualify/` may not import `qualify_shared.db` or the SQLite `Qualify/db.py`, nor build an
+engine or session. The modules that already did are listed below, and that list can only
+shrink. Pure AST test: no database, no
 import of the scanned modules.
 """
 
@@ -40,6 +41,8 @@ _EXCEPTIONS = (
     "Qualify/promotion_provider.py",
     "Qualify/promotion_unpublished_provider.py",
     "Qualify/refresh_referentes.py",
+    # SQLite leftover: seeds the mock mentions through `Qualify/db.py`; they go together.
+    "Qualify/seed_data.py",
     "Qualify/tiktok_provider.py",
     "Qualify/whatsapp_campaigns_provider.py",
     "Qualify/whatsapp_chats_provider.py",
@@ -48,14 +51,14 @@ _EXCEPTIONS = (
     "Qualify/whatsapp_provider.py",
 )
 
-_DOOR = "qualify_shared.db"
+_DOORS = ("qualify_shared.db", "Qualify.db")
 _BUILDERS = {"create_engine", "create_async_engine", "sessionmaker", "async_sessionmaker"}
 _SESSION_CLASSES = {"Session", "AsyncSession"}
 _ORM_PACKAGES = {"sqlalchemy", "sqlmodel"}
 
 
 def _is_door(module: str) -> bool:
-    return module == _DOOR or module.startswith(f"{_DOOR}.")
+    return any(module == door or module.startswith(f"{door}.") for door in _DOORS)
 
 
 def _runtime_nodes(node: ast.AST) -> Iterator[ast.AST]:
@@ -77,7 +80,7 @@ def _dotted(node: ast.expr) -> str:
     return ""
 
 
-def _violations(path: Path) -> list[tuple[int, str]]:
+def _violations(path: Path, package: list[str]) -> list[tuple[int, str]]:
     """(line, what) for each way `path` reaches the database on its own."""
     nodes = list(_runtime_nodes(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))))
     hits: list[tuple[int, str]] = []
@@ -93,12 +96,16 @@ def _violations(path: Path) -> list[tuple[int, str]]:
                 else:
                     root = alias.name.split(".")[0]
                     imported[root] = root
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+        elif isinstance(node, ast.ImportFrom):
+            # A relative import climbs from the file's own package: resolve it to absolute.
+            base = package[: len(package) - node.level + 1] if node.level else []
+            module = ".".join([*base, *([node.module] if node.module else [])])
+            written = "." * node.level + (node.module or "")
             for alias in node.names:
-                target = f"{node.module}.{alias.name}"
+                target = f"{module}.{alias.name}"
                 imported[alias.asname or alias.name] = target
-                if _is_door(node.module) or _is_door(target):
-                    hits.append((node.lineno, f"from {node.module} import {alias.name}"))
+                if _is_door(module) or _is_door(target):
+                    hits.append((node.lineno, f"from {written} import {alias.name}"))
     for node in nodes:
         if not isinstance(node, ast.Call):
             continue
@@ -118,8 +125,9 @@ def _scan(repo_root: Path) -> dict[str, list[tuple[int, str]]]:
     for path in sorted((repo_root / "Qualify").rglob("*.py")):
         if path.name.startswith("test_") or path.name == "conftest.py":
             continue
-        if hits := _violations(path):
-            found[path.relative_to(repo_root).as_posix()] = hits
+        relative = path.relative_to(repo_root)
+        if hits := _violations(path, list(relative.parent.parts)):
+            found[relative.as_posix()] = hits
     return found
 
 
@@ -174,6 +182,12 @@ def _write(root: Path, relative: str, source: str) -> None:
         "from qualify_shared.db.session import tenant_session",
         "def load():\n    from qualify_shared.db.admin import admin_session",
         "if TYPE_CHECKING:\n    pass\nelse:\n    import qualify_shared.db",
+        "from ..db import get_session",
+        "from .. import db",
+        "from Qualify.db import get_session",
+        "from Qualify import db",
+        "import Qualify.db",
+        "def load():\n    from ..db import get_session",
         "from sqlmodel import create_engine\nengine = create_engine('sqlite://')",
         "from sqlalchemy import create_engine as make\nmake('sqlite://')",
         "import sqlalchemy as sa\nsa.create_engine('sqlite://')",
@@ -203,6 +217,36 @@ def test_detector_flags(tmp_path: Path, source: str) -> None:
 )
 def test_detector_allows(tmp_path: Path, source: str) -> None:
     _write(tmp_path, "Qualify/new_page.py", source)
+    assert _scan(tmp_path) == {}
+
+
+@pytest.mark.parametrize(
+    ("relative", "source"),
+    [
+        ("Qualify/new_page.py", "from .db import get_session"),
+        ("Qualify/new_page.py", "from . import db"),
+        ("Qualify/__init__.py", "from .db import get_session"),
+        ("Qualify/a/b/new_page.py", "from ...db import get_session"),
+    ],
+)
+def test_detector_flags_the_sqlite_module(tmp_path: Path, relative: str, source: str) -> None:
+    _write(tmp_path, relative, source)
+    assert list(_scan(tmp_path)) == [relative]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from .db import helper",
+        "from . import db",
+        "from Qualify.ui.db import helper",
+        "from Qualify.ui import db",
+        "from .. import ui",
+        "from Qualify import dbx",
+    ],
+)
+def test_detector_allows_another_db_module(tmp_path: Path, source: str) -> None:
+    _write(tmp_path, "Qualify/ui/new_part.py", source)
     assert _scan(tmp_path) == {}
 
 
