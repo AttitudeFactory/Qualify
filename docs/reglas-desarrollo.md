@@ -40,7 +40,7 @@ graph TD
 | Generación de imagen, video, voz y precios | `packages/creative/`; la composición, en `packages/render/` |
 | Producción, CI y servicios locales | `deploy/`, `.github/`, `infra/`, `docker-compose.yml` |
 
-**No existen, aunque documentos antiguos los dibujen:** Celery, colas en Redis, LangGraph, ClickHouse, n8n, una tabla `agent_runs` ni un servidor MCP propio. Redis solo guarda datos que se pueden perder.
+**No existen, aunque documentos antiguos los dibujen:** Celery, colas en Redis, LangGraph, ClickHouse, n8n, una tabla `agent_runs` ni un servidor MCP propio. Redis solo guarda datos que se pueden perder. Celery con LangGraph (ADR 2) y los eventos de dominio entre módulos (ADR 6) siguen como objetivo (fundador, 2026-12-23); hasta que se construyan vale la regla actual (workers sobre Postgres y llamar al servicio del otro módulo), y nadie empieza Celery, LangGraph ni un bus de eventos sin ticket y la decisión del fundador.
 
 Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes copiar están en [`.claude/rules/arquitectura.md`](../.claude/rules/arquitectura.md). Léelo antes de tocar `packages/` o `migrations/`. Claude Code lo carga solo; con otra herramienta, ábrelo tú. Las decisiones y sus razones están en [`arquitectura.md`](arquitectura.md) §6.
 

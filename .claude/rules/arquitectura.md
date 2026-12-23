@@ -16,7 +16,9 @@ substantially changed code. Existing exceptions are debt: do not retrofit them, 
   and over HTTP through `api/http/`; one Postgres; Remotion (`packages/render`) is the only Node service.
 - Background work is CLI loops (`python -m qualify_api.<module>.worker`) over Postgres queues.
 - **Not in the code:** Celery, LangGraph, ClickHouse, n8n, an `agent_runs` table, an MCP server.
-  `docs/arquitectura.md` §2–§5 draws some of them as the target; never write code that assumes them.
+  `docs/arquitectura.md` §2–§5 draws some of them as the target (Celery and LangGraph, ADR 2, stay
+  the goal: founder, 2026-12-23); never write code that assumes them, and do not start building
+  them without a ticket and the founder's decision.
 
 ## Database
 
@@ -52,8 +54,9 @@ substantially changed code. Existing exceptions are debt: do not retrofit them, 
 - Do not add an import cycle between modules, not even with an import inside a function. Existing
   ones (`creative`↔`planner`, `conversations`↔`inbox`, `ads`↔`connections`…) are debt, not a
   precedent. `test_module_cycles.py` enforces it.
-- Direct service calls are today's practice. ADR 6 (domain events as the contract) is not what the
-  code does: the only event seam is `api/connections/events.py`. Do not build a bus without a decision.
+- Direct service calls are today's practice. ADR 6 (domain events as the contract) stays the goal
+  (founder, 2026-12-23) but is not what the code does: the only event seam is
+  `api/connections/events.py`. Do not build a bus without a ticket and the founder's decision.
 - New UI code reaches data through a `Qualify/*_provider.py` that calls a service; it does not open a
   session itself. Several `Qualify/` modules still do; `test_ui_database_sanctity.py` blocks new ones.
 
