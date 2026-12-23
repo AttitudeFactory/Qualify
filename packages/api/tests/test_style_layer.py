@@ -569,6 +569,95 @@ def test_no_answer_refusal_and_budget_fall_back() -> None:
     assert result.recipe is None and client.requests == [] and result.stats is None
 
 
+def _never_matched() -> Any:
+    """An HTTP 200 of Sonnet 5.6 whose tool call may be cut: billed, and not to be read."""
+    response = _response(_hero())
+    response.stop_reason = claude_tools.SCHEMA_FAILED_STOP_REASON
+    return response
+
+
+def test_an_answer_that_never_matched_its_schema_is_a_failed_try_with_its_cost(
+    ledger: list[Any],
+) -> None:
+    meter = DollarMeter(Decimal("0.25"))
+    result, client = _run(_request(), _never_matched(), _response(_hero()), budget=meter)
+    assert result.recipe is None and result.content == {}
+    assert claude_tools.SCHEMA_FAILED_STOP_REASON in (result.fallback_reason or "")
+    # one call, booked once for what it billed: no other was made behind it
+    assert len(client.requests) == len(ledger) == len(meter.entries) == 1
+    assert result.stats is not None and result.stats.turns == 1
+    assert result.spent_usd == meter.spent_usd == Decimal(str(result.stats.cost_usd)) > 0
+
+
+def test_a_repair_that_never_matched_its_schema_keeps_the_first_answer(ledger: list[Any]) -> None:
+    no_title = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
+    result, client = _run(_request(), no_title, _never_matched(), _response(_hero()))
+    assert result.safe_title is True and result.content["product"]["title"] == "Silla Nogal"
+    assert len(client.requests) == 2 and len(ledger) == 3  # and the check of the first
+    assert result.stats is not None and result.stats.turns == 2
+    assert result.check_stats is not None
+    both = result.stats.cost_usd + result.check_stats.cost_usd
+    assert float(result.spent_usd) == pytest.approx(both)
+
+
+def test_the_request_is_one_that_sonnet_5_6_takes() -> None:
+    _, client = _run(_request(), _response(None), _response(_hero()))
+    assert len(client.requests) == 2
+    for sent in client.requests:
+        assert sent["model"] == "claude-sonnet-5-6" and sent["tool_choice"] == {"type": "auto"}
+        assert sent["output_config"] == {"effort": "low"} and sent["tools"][0]["strict"] is True
+        assert not sent.keys() & {"thinking", "temperature", "top_p", "top_k"}
+
+
+class _Clock:
+    """Each call takes `seconds` of it."""
+
+    def __init__(self, *seconds: float) -> None:
+        self.now, self.seconds = 0.0, list(seconds)
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _timed(clock: _Clock, *responses: Any) -> tuple[StyleLayerResult, FakeClient]:
+    client = FakeClient(*responses)
+    create = client.messages.create
+
+    def slow(**kwargs: Any) -> Any:
+        clock.now += clock.seconds.pop(0)
+        return create(**kwargs)
+
+    client.messages.create = slow
+    result = write_style_texts(
+        _request(), api_key="k", client_factory=lambda _k: client, clock=clock, sleep=clock.sleep
+    )
+    return result, client
+
+
+def test_every_call_of_the_texts_shares_one_deadline() -> None:
+    no_title = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
+    result, client = _timed(_Clock(60, 60, 60, 1), no_title, _response(_hero()))
+    limits = [sent["timeout"].read for sent in (*client.requests, *client.checks)]
+    assert limits == [80, 80, 80, 60] and result.repairs == 1 and not result.safe_title
+
+
+def test_without_time_left_nothing_more_is_sent_and_what_is_paid_is_used() -> None:
+    no_title = _response(_hero(product__title={"linea_1": "", "linea_2": ""}))
+    result, client = _timed(_Clock(100, 111), no_title, _response(_hero()))
+    assert len(client.requests) == len(client.checks) == 1 and result.safe_title is True
+    assert result.texts["product.description"] == "Con asiento ancho y respaldo curvo."
+    # not even the check: the owner's data and the safe title, nothing unread
+    result, client = _timed(_Clock(211), _response(_hero()))
+    assert client.checks == [] and "no time left" in (result.check_failed or "")
+    assert result.safe_title is True and result.texts == {}
+    # without the tool, no nudge
+    result, client = _timed(_Clock(211), _response(None))
+    assert len(client.requests) == 1 and "no time left" in (result.fallback_reason or "")
+
+
 def test_a_piece_has_its_own_cap_when_nobody_gives_one() -> None:
     first = _response(_hero(product__description="Con 9 patas."))
     first.usage.output_tokens = 24_000  # US$0.248 of the US$0.25 of a piece
@@ -1882,7 +1971,8 @@ def test_the_prompt_has_the_sector_as_data_and_no_sector_of_its_own() -> None:
     ):
         assert word not in system
     # the server's data is named, never its value
-    assert "22.000" not in json.dumps(client.requests[0]) and "asset://" not in _prompt(client)
+    sent = {k: v for k, v in client.requests[0].items() if k != "timeout"}
+    assert "22.000" not in json.dumps(sent) and "asset://" not in _prompt(client)
 
 
 def test_invented_letters_are_only_asked_about_a_generated_photo() -> None:

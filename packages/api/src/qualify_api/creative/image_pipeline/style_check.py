@@ -69,6 +69,7 @@ from qualify_creative.layer_spec.text_rules import (
 from qualify_api.claude_tools import (
     Attribution,
     ClaudeToolError,
+    Deadline,
     DollarMeter,
     Meter,
     ModelConfig,
@@ -1069,6 +1070,7 @@ def listed_phrases(
     attribution: Attribution,
     budget: DollarMeter,
     meter: Meter,
+    deadline: Deadline | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Each text in phrases with their kinds, by the model. Raises without a complete answer."""
     config = meter.config
@@ -1089,6 +1091,7 @@ def listed_phrases(
         max_tokens=CHECK_MAX_TOKENS,
         attribution=replace(attribution, prompt_version=CHECK_PROMPT_VERSION),
         budget=budget,
+        deadline=deadline,
     )
     answer = next((u.input for u in tool_uses(response) if u.name == CHECK_TOOL), None)
     if not isinstance(answer, Mapping):

@@ -51,7 +51,8 @@ why.
 (`qualify_creative.angles.angle_brief`): the writer reads them, and they prove nothing. Opening
 times are proven only by the saved hours.
 
-**It does not raise.** A refusal, no answer, no budget, a topic no offered recipe tells
+**It does not raise.** A refusal, an answer that never matched its schema, no answer, no budget,
+no time (`LAYER_DEADLINE_SECONDS`, shared by every call), a topic no offered recipe tells
 («ninguna»), an API error or a timeout, a style document or library version that cannot be read:
 all end in `fallback_reason`. A failed repair keeps the first answer when its headline is good.
 Nothing here is repeated later: `layer_run` marks a layer step that raised as failed for good, so
@@ -69,7 +70,8 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
@@ -103,11 +105,11 @@ from qualify_api.claude_tools import (
     CallStats,
     ClaudeToolError,
     ClientFactory,
+    Deadline,
     DollarMeter,
     Meter,
     ModelConfig,
     create_turn,
-    default_client,
     forced_or_auto,
     strict_tool,
     tool_uses,
@@ -117,13 +119,17 @@ from qualify_api.creative.image_pipeline.layer import (
     BUSINESS_INFO,
     FEATURE,
     FRAMING_TOKENS,
+    LAYER_ATTEMPT_SECONDS,
     LAYER_BUDGET_USD,
+    LAYER_DEADLINE_SECONDS,
+    LAYER_MIN_TURN_SECONDS,
     LAYER_MODEL,
     MAX_IMAGE_BYTES,
     MAX_OUTPUT_TOKENS,
     PRODUCT_PROMOTION,
     LayerRequest,
     _image_block,
+    _layer_client,
     image_tokens,
     unsupported_claims,
 )
@@ -1073,16 +1079,19 @@ def write_style_texts(
     config: ModelConfig = LAYER_MODEL,
     client_factory: ClientFactory | None = None,
     budget: DollarMeter | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> StyleLayerResult:
-    """One recipe of the active style with its texts, or the reason to use the generic layer.
-    It never raises (see the module docstring)."""
+    """One recipe of the active style with its texts, or the reason to use the generic layer,
+    all inside `LAYER_DEADLINE_SECONDS`. It never raises (see the module docstring)."""
     result = StyleLayerResult(
         request.style.version_id, request.style.library_version, model_id=config.model_id
     )
     budget = budget if budget is not None else DollarMeter(LAYER_BUDGET_USD)
     meter, checks, before = Meter(config), Meter(CHECK_MODEL), budget.spent_usd
+    deadline = Deadline(LAYER_DEADLINE_SECONDS, LAYER_ATTEMPT_SECONDS, clock=clock, sleep=sleep)
     try:
-        reason = _write(request, result, api_key, client_factory, budget, meter, checks)
+        reason = _write(request, result, api_key, client_factory, budget, meter, checks, deadline)
     except Exception as exc:  # a style that cannot be read, or a bug: today's layer still works
         logger.warning("style layer failed", exc_info=True)
         reason = _failure(exc)
@@ -1112,6 +1121,7 @@ def _write(
     budget: DollarMeter,
     meter: Meter,
     checks: Meter,
+    deadline: Deadline,
 ) -> str | None:
     """Fills `result` with the piece, or returns why the generic layer must write it."""
     base, config = request.base, meter.config
@@ -1140,7 +1150,7 @@ def _write(
         from qualify_api.creative.image_pipeline.base import image_size  # noqa: PLC0415
 
         bound += image_tokens(*(image_size(slide.photo) or (None, None)))
-    client = (client_factory or default_client)(api_key)
+    client = (client_factory or _layer_client)(api_key)
     attribution = Attribution(
         tenant_id=base.tenant_id,
         brand_id=base.brand_id,
@@ -1148,8 +1158,14 @@ def _write(
         prompt_version=STYLE_PROMPT_VERSION,
     )
 
+    def in_time() -> None:
+        """Nothing is sent when there may be no time left for its answer."""
+        if deadline.left() < LAYER_MIN_TURN_SECONDS:
+            raise ClaudeToolError("no time left for another call", stats=meter.stats())
+
     def turn() -> tuple[Any, Any]:
         """The response and its tool call (None when it made none)."""
+        in_time()
         response = create_turn(
             client,
             config,
@@ -1162,6 +1178,7 @@ def _write(
             attribution=attribution,
             budget=budget,
             input_ceiling=bound,
+            deadline=deadline,
         )
         return response, next((u for u in tool_uses(response) if u.name == STYLE_TOOL), None)
 
@@ -1184,7 +1201,10 @@ def _write(
         texts = {k: t for k, t in texts.items() if t and slots[k].path not in answer.problems}
         new = {k: t for k, t in texts.items() if (k, t) not in verdicts}
         # `style_check.check_texts` in its two steps: the phrases are kept to judge them later
-        listed = listed_phrases(new, client, attribution, budget, checks) if new else {}
+        listed: dict[str, list[dict[str, Any]]] = {}
+        if new:
+            in_time()
+            listed = listed_phrases(new, client, attribution, budget, checks, deadline)
         for key, text in new.items():
             verdicts[key, text] = list(judge(text, listed[key], rules.evidence).why)
             result.phrases[text] = listed[key]
