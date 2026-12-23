@@ -606,6 +606,14 @@ lo que sigue es *(nuestro)*.
   «original» o «hipoalergénica» no pasan; si sin esa palabra el nombre mentiría («oro falso»), no se abre. Las
   ideas que ya salían bien conservan su título. No cambió lo que se le pide a ningún modelo, pero sí lo que se
   imprime: `capa-estilo-v14`.
+- **Si con el estilo no queda nada de lo que el dueño escribió para sus clientes, sale el diseño de siempre**
+  (`fact_in_scene`, m-25042550; 2026-12-23). Pasa cuando su frase mezcla la escena y el dato y no se puede
+  separar sin riesgo («Una torta, solo hoy»). Solo si los dos modelos coinciden en cada parte, no hay otra
+  frase para el cliente que sí se pueda imprimir, la pieza no es de un producto ni muestra datos del negocio, y
+  nada de lo que escribió es privado: el diseño de siempre lo leería todo. Si lo que se pierde es una
+  advertencia, el motivo es `warning_in_scene`. Se decide con la primera respuesta, sin pagar otra. El aviso
+  cita la frase, como siempre. La creación se cobra una vez, antes de hacer la pieza, y este cambio de diseño
+  no la toca; lo que ya costó sigue en el mismo medidor.
 - **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
   (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las
   demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay

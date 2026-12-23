@@ -200,6 +200,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     without_tags,
 )
 from qualify_api.creative.image_pipeline.style_units import (
+    FACT_LOST,
     IN_LINES,
     ONLY_FOR_US,
     WARNED,
@@ -1288,6 +1289,8 @@ class _Answer:
     unnamed: bool = False
     #: the piece does not have a warning whole, and no title can be drawn without it
     untitled: bool = False
+    #: it has nothing of what the owner wrote for the customer (`_tells_nothing`)
+    untold: bool = False
     #: slot path -> the sentence of the owner's that the program put there (`_in_their_words`)
     ours: dict[str, str] = field(default_factory=dict)
 
@@ -1939,7 +1942,18 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
         if whole is None or not _room(offer, whole, rules):
             return NAME_WARNED
     # a product says something by itself, and so does the business's data
-    return rules.reading.refusal(needs=not rules.names and offer.recipe not in _ESSENTIAL)
+    refused = rules.reading.refusal(needs=not rules.names and offer.recipe not in _ESSENTIAL)
+    if refused or not _tells_nothing(offer, rules):
+        return refused
+    return rules.reading.unplaced() or FACT_LOST
+
+
+def _tells_nothing(offer: Offer, rules: _Rules, content: Mapping[str, Any] | None = None) -> bool:
+    """Whether a piece of no product nor data of the business has none of what the owner typed for
+    the customer (`Reading.tells_nothing`): the style alone is not worth that."""
+    if rules.reading is None or rules.sells or offer.recipe in _ESSENTIAL:
+        return False
+    return rules.reading.tells_nothing(None if content is None else strings_in(content))
 
 
 def _accept(
@@ -1989,6 +2003,9 @@ def _accept(
         drawn = {p: value for p, value in drawn.items() if p not in out}
     changed |= held.keys()
     drawn = _begun(answer.offer, drawn, rules, result.phrases)
+    if _tells_nothing(answer.offer, rules, content_of({**answer.offer.server, **drawn})):
+        answer.untold = True
+        return False
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
     result.texts = {p: drawn[p] for p in texts if p in drawn and p not in changed}
     result.recipe, result.written = answer.offer.recipe, drawn
@@ -2193,6 +2210,8 @@ def _stands(
     beside = [_joined(slots[p], v) for p, v in written.items() if v and p not in read]
     if _refused(offer, read, rules, phrases, beside) or _untold(offer, rules):
         return False
+    if _tells_nothing(offer, rules, content_of({**offer.server, **written})):
+        return False
     return not _leaves_out_a_warning(offer, written, rules)
 
 
@@ -2210,6 +2229,22 @@ def still_stands(
     if offer is None:
         return False
     return _stands(offer, written, _rules_with(request, system, labels), phrases)
+
+
+def leaves_out_the_fact(
+    request: StyleLayerRequest,
+    recipe: str,
+    written: Mapping[str, Any],
+    labels: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether what is left of a piece's texts has none of what the owner typed for the customer,
+    when it was in the sentence of a scene."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
+    rules = _rules_with(request, system, labels)
+    return offer is not None and _tells_nothing(
+        offer, rules, content_of({**offer.server, **written})
+    )
 
 
 def leaves_out_a_warning(
@@ -2812,6 +2847,8 @@ def _write(
     if not (alone or warned):
         if any(_accept_with_our_title(result, request, answer, rules) for answer in answers):
             return None
+    if any(a.untold for a in (*answers, last)):
+        return FACT_LOST
     untitled = warned or any(a.untitled for a in (*answers, last))
     if alone or untitled or _no_place_for_the_warning(offered, rules):
         return (rules.reading and rules.reading.unplaced()) or WARNING_LEFT_OUT
@@ -2839,6 +2876,7 @@ __all__ = [
     "price_value",
     "product_doubts_left_out",
     "product_warnings_left_out",
+    "leaves_out_the_fact",
     "still_stands",
     "tells_all",
     "style_tool",

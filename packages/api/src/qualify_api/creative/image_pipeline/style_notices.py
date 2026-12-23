@@ -102,6 +102,11 @@ WARNING_IN_SCENE_TEXT = (
     f"{_WITHOUT}: {_WARNING_IN_SCENE}. Revisa que la publicación la diga antes de usarla, o crea "
     "otra con la advertencia en una frase aparte."
 )
+_FACT_IN_SCENE = "con ese diseño la imagen no decía lo que escribiste para tus clientes"
+FACT_IN_SCENE_TEXT = (
+    f"{_WITHOUT}: {_FACT_IN_SCENE}. Revisa que la publicación lo diga antes de usarla, o crea otra "
+    "con eso en una frase corta y aparte."
+)
 _JOIN = "está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo que dice"
 _IN_LINES = f"una frase tuya {_JOIN}"
 SENTENCE_IN_LINES_TEXT = (
@@ -154,6 +159,7 @@ _KEPT_REASONS = {
     "warning_left_out": "tu advertencia no cabe completa en ese diseño y no quisimos cortarla",
     "warning_in_scene": _WARNING_IN_SCENE,
     "sentence_in_lines": _IN_LINES,
+    "fact_in_scene": _FACT_IN_SCENE,
     "nothing_to_tell": "no encontramos en lo que escribiste nada para contarles a tus clientes",
     "name_and_warning": _NAME_AND_WARNING,
 }
@@ -221,6 +227,7 @@ def _fallback_text(params: Mapping[str, Any] | None) -> str:
         "warning_left_out": WARNING_LEFT_OUT_TEXT,
         "warning_in_scene": WARNING_IN_SCENE_TEXT,
         "sentence_in_lines": SENTENCE_IN_LINES_TEXT,
+        "fact_in_scene": FACT_IN_SCENE_TEXT,
         "nothing_to_tell": NOTHING_TO_TELL_TEXT,
         "name_and_warning": NAME_AND_WARNING_TEXT,
     }.get(code, AGAIN_TEXT)
@@ -729,7 +736,7 @@ def kept_step(cause: str) -> str:
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
     # the same words would end the same: trying again is not offered
-    if code in ("warning_left_out", "warning_in_scene", "sentence_in_lines", "nothing_to_tell"):
+    if code in _KEPT_REASONS and code != "name_and_warning":
         return KEPT_PHOTO_STEP
     if code == "name_and_warning":
         return KEPT_NAME_AND_WARNING_STEP

@@ -159,6 +159,7 @@ UNREAD = "the owner's sentences were not labelled by both models"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
 IN_LINES = "it is not known how the lines of a sentence of the owner's go on one"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
+FACT_LOST = "the piece has nothing of what the owner wrote for the customer beside the scene"
 _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
     "it uses the words of an advice or a warning of the owner's: the program copies it whole when "
@@ -693,17 +694,21 @@ class Reading:
 
     # -- what the piece leaves out
 
-    def tells_nothing(self, texts: Iterable[str]) -> bool:
-        """Whether what the owner typed for the customer was only in the sentence of a scene, and
-        the piece does not have it. False with something private in what they typed: today's design
-        reads all of it, and here it is known not to print it."""
+    def tells_nothing(self, texts: Iterable[str] | None = None) -> bool:
+        """Whether all that the owner typed for the customer is in the sentence of a scene and the
+        piece does not have it. Without `texts`, whether no text may say it. False with something
+        private in what they typed: today's design would read it, and here it is known not to be
+        printed."""
         mine = [g for g in self.groups if g.typed]
         if self.unread or any(g.ours and not g.for_us for g in mine):
             return False
-        missing = self.unsaid(texts)
-        lost = [i for i, g in enumerate(self.groups) if (g.held or g.thing) and i in missing]
-        rest = (g for i, g in enumerate(self.groups) if g.typed and i not in lost)
-        return bool(lost) and not any(g.readable for g in rest)
+        missing = self.unsaid(texts or ())
+        lost = [g for i, g in enumerate(self.groups) if i in missing and self._of_a_scene(g, texts)]
+        return bool(lost) and not any(g.readable for g in mine if g not in lost)
+
+    @staticmethod
+    def _of_a_scene(group: Group, texts: Iterable[str] | None) -> bool:
+        return group.held or bool(group.thing and texts is not None)
 
     def left_out(self, texts: Iterable[str]) -> list[int]:
         """The groups of what the owner typed that the piece does not say (`unsaid`)."""
@@ -1433,6 +1438,7 @@ def _together(first: Group, then: Group) -> Group:
 
 __all__ = [
     "ACCEPTED",
+    "FACT_LOST",
     "MIXED",
     "NOTHING",
     "IN_LINES",

@@ -64,7 +64,7 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
     names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
-    assert len(texts) == 13
+    assert len(texts) == 14
     assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)
     for text in texts + names:
         assert text.startswith(
@@ -127,6 +127,7 @@ def _note(detail: DraftDetail) -> str:
         (style_run.WARNING_IN_SCENE, notices.WARNING_IN_SCENE_TEXT),
         (style_run.SENTENCE_IN_LINES, notices.SENTENCE_IN_LINES_TEXT),
         (style_run.NOTHING_TO_TELL, notices.NOTHING_TO_TELL_TEXT),
+        (style_run.FACT_IN_SCENE, notices.FACT_IN_SCENE_TEXT),
     ],
 )
 def test_the_owner_s_words_are_why(code: str, text: str) -> None:
