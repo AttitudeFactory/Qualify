@@ -714,3 +714,11 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **19:57 · #1098 EN PRODUCCIÓN** (`acd7cfb6`, diez servicios sin errores ni reinicios, sitio 200, disco 53 %). m-25398026 a Done. **Para encender faltan solo:** examen aprobado y tercer recorrido sin fallas que lo impidan.
 
 **Examen: el fundador entregó las 53 respuestas**, guardadas sin cambios en `test-final/respuestas-persona.txt` (sha256 `63307ee573f280db`); lector modelo intacto (`7e2e99a21458e991`). Anotado **antes** de abrir la clave.
+
+**20:06 · EL EXAMEN FINAL NO PASÓ** (CAPAESTILO-008, `test-final/resultado.json`). No se enciende.
+- Condición 1 cumplida: fallas de los dos lectores, estilo 0, hoy 2; diferencia −6,7 puntos (−18,3 a 5,8), límite 15.
+- Condición 2 NO: M22 con estilo, grave solo para el fundador (fila 1; había preguntado por la imagen que faltaba). La marca no se cambia.
+- Útiles según el lector modelo: estilo 17/30, hoy 22/30.
+- **Patrón real:** frase única con lo de la foto y el mensaje para el cliente → el estilo pierde todo el mensaje (M22, M23, M27, M28, M29, M30).
+- En marcha: diseño del arreglo (creative-engineer, opus, sin gasto) y documentación del resultado (`adc5ce35a3cf824e3`). El tercer recorrido sigue; habrá que repetir la parte de textos con el arreglo.
+- **PREGUNTA AL FUNDADOR:** ¿arreglar primero (recomendado) o encender así? Un examen nuevo pide ideas nuevas y otra lectura suya.
