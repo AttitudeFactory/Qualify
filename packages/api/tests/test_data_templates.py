@@ -667,14 +667,11 @@ def test_ten_methods_in_one_currency_go_on_two_columns() -> None:
 
 
 @pytest.mark.parametrize("fmt", templates.FORMATS)
-def test_two_columns_of_payments_get_more_air_only_in_the_feed(fmt: str) -> None:
+def test_two_columns_of_payments_stand_56_px_apart(fmt: str) -> None:
     rows = templates.payment_rows([_method(f"M{n}") for n in range(10)])
     look = drawable_document(_style())
     document = templates.styled_document(look, Template.PAYMENTS, fmt, rows=rows)
-    wider = templates.spread(document, fmt)
-    if fmt == "9:16":
-        assert wider is None
-        return
+    wider = templates.spread(document)
     assert wider is not None
 
     def gap(doc: dict) -> float:
@@ -689,7 +686,8 @@ def test_two_columns_of_payments_get_more_air_only_in_the_feed(fmt: str) -> None
         )
         return right[0] - left[0] - left[2]
 
-    assert gap(wider) > gap(document)
+    assert 56 <= gap(wider) * 1080 < 57
+
 
 
 def test_payment_names_hold_their_line_while_they_fit() -> None:

@@ -473,7 +473,7 @@ def _draw_styled(
         # one more drawing each, kept only if nothing is wrong with it nor got smaller
         for adjust in (
             lambda: templates.centred(look, still.piece_report, fmt),
-            lambda: templates.spread(look, fmt) if template is Template.PAYMENTS else None,
+            lambda: templates.spread(look) if template is Template.PAYMENTS else None,
         ):
             changed = adjust()
             if not changed:

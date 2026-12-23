@@ -625,17 +625,18 @@ def centred(document: Mapping[str, Any], report: PieceReport, fmt: str) -> dict[
     return {**document, "recipes": {name: recipe}}
 
 
-#: How much each column gives up on its inner side, of the canvas's width.
-_AIR = 0.015
+#: How much each column gives up on its inner side, of the canvas's width: it leaves 56 px
+#: between the two.
+_AIR = 0.016
 
 
-def spread(document: Mapping[str, Any], fmt: str) -> dict[str, Any] | None:
-    """The same drawing with more air between its two columns, in «4:5». `None` with one
-    column or in a story. Whoever draws it keeps it only if no letter got smaller."""
+def spread(document: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The same drawing with more air between its two columns. `None` with one column.
+    Whoever draws it keeps it only if no letter got smaller."""
     [(name, recipe)] = document["recipes"].items()
     recipe = json.loads(json.dumps(recipe))
     stacks = _blocks_with(recipe, "body")
-    if fmt != "4:5" or len(stacks) != 2:
+    if len(stacks) != 2:
         return None
     left, right = sorted(stacks, key=lambda block: block["box"][0])
     left["box"][2] = round(left["box"][2] - _AIR, 4)
