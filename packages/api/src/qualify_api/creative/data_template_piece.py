@@ -232,6 +232,11 @@ def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavai
     return _Data(template, templates.hours_blocks(text_), hashed, sources, rows=rows)
 
 
+def _home_currency(tenant_id: UUID) -> str:
+    locale = read_business_locale(tenant_id)
+    return locale.currency if locale else ""
+
+
 def _contact(
     tenant_id: UUID, brand_id: UUID, website: str, sources: Mapping[str, str]
 ) -> _Data | Unavailable:
@@ -261,12 +266,11 @@ def _payments(tenant_id: UUID, brand_id: UUID) -> _Data | Unavailable:
     methods = active_payment_methods(tenant_id, brand_id)
     if not methods:
         return Unavailable("no_payments")
-    for method in methods:
-        if not templates.printable_name(method.name):
+    printed = [replace(method, name=_plain(method.name)) for method in methods]
+    for method, shown in zip(methods, printed, strict=True):
+        if not templates.printable_name(shown.name):
             return Unavailable("payment_name", name=method.name)
-    rows = templates.payment_rows([replace(method, name=_plain(method.name)) for method in methods])
-    if templates.too_many_rows(rows):
-        return Unavailable("payments_too_long")
+    rows = templates.payment_rows(printed, _home_currency(tenant_id))
     value = templates.payments_value(rows) or ""
     return _Data(
         Template.PAYMENTS,

@@ -72,6 +72,8 @@ PAYMENTS = {
         _method("Efectivo", later=True),
     ],
     "ten": [_method(f"Transferencia banco{n}", ("COP", "USD", "VES")[n % 3]) for n in range(10)],
+    "ten_alike": [_method(f"Transferencia banco{n}", "COP") for n in range(10)],
+    "on_delivery": [_method("Efectivo al recibir", later=True), _method("Efectivo", later=True)],
 }
 #: «Contacto»: WhatsApp, Instagram and web, alone, all, and the longest that can be saved.
 CONTACTS = {

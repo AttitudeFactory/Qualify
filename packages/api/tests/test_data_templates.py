@@ -520,12 +520,12 @@ def test_methods_go_by_currency_with_the_rest_last() -> None:
         [_method("Efectivo", later=True), _method("Nequi", "COP"), _method("Zelle", "USD")]
     )
     assert [(r.label, [_read(x) for x in r.lines]) for r in rows] == [
-        ("Pesos colombianos", ["Nequi"]),
-        ("Dólares", ["Zelle"]),
-        ("Otras formas", ["Efectivo · Al recibir"]),
+        ("En pesos", ["Nequi"]),
+        ("En dólares", ["Zelle"]),
+        ("También aceptamos", ["Efectivo al recibir"]),
     ]
     assert templates.payments_value(rows) == (
-        "Pesos colombianos: Nequi / Dólares: Zelle / Otras formas: Efectivo · Al recibir"
+        "En pesos: Nequi / En dólares: Zelle / También aceptamos: Efectivo al recibir"
     )
     [only] = templates.payment_rows([_method("Efectivo")])
     content = templates.rows_content(Template.PAYMENTS, [only], None)["payments"]
@@ -534,10 +534,10 @@ def test_methods_go_by_currency_with_the_rest_last() -> None:
 
 @pytest.mark.parametrize("fmt", templates.FORMATS)
 def test_payments_take_the_layout_of_rows_with_their_own_slots(fmt: str) -> None:
-    methods = [_method(f"Banco {n}", f"M{n % 6}") for n in range(10)]
+    codes = ["COP", "USD", "VES", "EUR", "USDT", ""]
+    methods = [_method(f"Banco {n}", codes[n % 6]) for n in range(10)]
     rows = templates.payment_rows(methods)
     assert [len(c) <= 4 for c in templates.columns(rows)] == [True, True]
-    assert not templates.too_many_rows(rows)
     look = drawable_document(_style())
     document = templates.styled_document(look, Template.PAYMENTS, fmt, rows=rows)
     [recipe] = document["recipes"].values()
@@ -547,9 +547,6 @@ def test_payments_take_the_layout_of_rows_with_their_own_slots(fmt: str) -> None
     one = templates.payment_rows([_method("Nequi")])
     [clock] = templates.styled_document(look, Template.PAYMENTS, fmt, rows=one)["recipes"].values()
     assert [b["icon"] for b in clock["blocks"] if b["type"] == "icon_feature"] == ["card"]
-    assert templates.too_many_rows(
-        templates.payment_rows([_method("x", f"M{n}") for n in range(9)])
-    )
 
 
 def test_the_name_a_refusal_quotes_never_shows_in_a_log() -> None:
@@ -592,7 +589,7 @@ def test_a_value_the_render_would_read_as_markup_is_not_printed(
     assert templates.printable_value(value) is printable
 
 
-@pytest.mark.parametrize(("height", "problem"), [(50, None), (120, "too_long")])
+@pytest.mark.parametrize(("height", "problem"), [(100, None), (160, "too_long")])
 def test_a_contact_that_takes_two_lines_is_refused(height: int, problem: str | None) -> None:
     rows = templates.contact_rows("+57 300", "", "")
     document = templates.styled_document(
@@ -605,3 +602,58 @@ def test_a_contact_that_takes_two_lines_is_refused(height: int, problem: str | N
     )
     report.layout.texts = [body]
     assert templates.layout_problem(report, "4:5", document["recipes"]["contact"]) == problem
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Nequi", "Daviplata", "Bre-B", "Pago Móvil", "Binance Pay", "Zelle", "PayPal",
+        "Tarjeta débito/crédito", "Banco de Venezuela", "Bancolombia", "PSE", "Contra entrega",
+        "4x1000", "Efectivo", "Banco S.A.", "Dos por uno",
+    ],
+)  # fmt: skip
+def test_an_ordinary_method_name_is_printed(name: str) -> None:
+    assert templates.printable_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "mpago.la/2aBcDe", "mpago.li", "tienda.info", "ya.shop", "a1.store", "juan arroba gmail",
+        "三〇〇一二三四", "Zelle ana.perez", "tres cero cero uno", "Nequi treinta y uno dos tres",
+        "Nequi 300 123 4567", "@juan", "Pagos/juan", "*", "- -",
+    ],
+)  # fmt: skip
+def test_a_name_shaped_like_a_link_a_number_or_an_address_is_refused(name: str) -> None:
+    assert not templates.printable_name(name)
+
+
+def test_payment_headings_follow_the_currencies() -> None:
+    def labels(home: str, *codes: str) -> list[str]:
+        methods = [_method("x", code) for code in codes]
+        return [row.label for row in templates.payment_rows(methods, home)]
+
+    assert labels("COP", "COP", "COP") == [""]
+    assert labels("COP", "COP", "") == ["", "También aceptamos"]
+    assert labels("COP", "USD") == ["En dólares"]
+    assert labels("COP", "COP", "UYU") == ["En pesos colombianos", "En pesos uruguayos"]
+    assert labels("USD", "VES", "EUR", "USDT") == ["En bolívares", "En euros", "En USDT"]
+    assert labels("COP", "ABC") == [""]
+
+
+@pytest.mark.parametrize(
+    ("name", "printed"),
+    [("Efectivo", "Efectivo al\xa0recibir"), ("Efectivo al recibir", "Efectivo al recibir")],
+)
+def test_on_delivery_is_said_once(name: str, printed: str) -> None:
+    [row] = templates.payment_rows([_method(name, later=True)])
+    assert row.lines == (printed,)
+
+
+def test_ten_methods_in_one_currency_go_on_two_columns() -> None:
+    rows = templates.payment_rows([_method(f"M{n}", "COP") for n in range(10)], "COP")
+    first, second = templates.columns(rows)
+    assert len(first[0].lines) == len(second[0].lines) == 5
+    content = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
+    assert content["time0"].startswith("M0") and content["time1"].startswith("M5")
+    assert not any(key.startswith("days") for key in content)
