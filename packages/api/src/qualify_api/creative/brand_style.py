@@ -444,37 +444,60 @@ def _images(node: object) -> Iterator[str]:
             yield from _images(item)
 
 
+def choosable(*, tenant_id: UUID, brand_id: UUID, version_ids: Sequence[UUID]) -> set[UUID]:
+    """The versions `activate` would take: the ones whose images are all still there. Read
+    only (m-25195547)."""
+    kept: set[UUID] = set()
+    with tenant_session(tenant_id) as session:
+        for version_id in version_ids:
+            try:
+                version = _version(session, brand_id=brand_id, version_id=version_id)
+                for asset in set(_images(version.doc)):
+                    _asset_row(session, brand_id, asset, lock=False)
+            except (StyleAssetGone, StyleVersionNotFound):
+                continue
+            kept.add(version_id)
+    return kept
+
+
+def _asset_row(
+    session: Session, brand_id: UUID, asset: str, *, lock: bool
+) -> tuple[UUID | None, UUID | None]:
+    """The medium an `asset://` names, as (business media, product media); `lock` takes it
+    `FOR KEY SHARE`."""
+    try:
+        media_id = UUID(asset.removeprefix(ASSET_PREFIX))
+    except ValueError:
+        raise StyleAssetGone(asset) from None
+    statement = select(BusinessMedia.id).where(
+        BusinessMedia.id == media_id,
+        BusinessMedia.brand_id == brand_id,
+        BusinessMedia.media_type == MEDIA_TYPE_IMAGE,
+        BusinessMedia.deleted_at.is_(None),
+    )
+    if lock:
+        statement = statement.with_for_update(read=True, key_share=True)
+    business = session.scalar(statement)
+    if business is not None:
+        return business, None
+    statement = select(ProductMedia.id).where(
+        ProductMedia.id == media_id,
+        ProductMedia.brand_id == brand_id,
+        ProductMedia.media_type == MEDIA_TYPE_IMAGE,
+    )
+    if lock:
+        statement = statement.with_for_update(read=True, key_share=True)
+    product = session.scalar(statement)
+    if product is None:
+        raise StyleAssetGone(asset)
+    return None, product
+
+
 def _reference_assets(session: Session, version: BrandStyleVersion) -> None:
     """The version's media references (idempotent). Each medium is locked `FOR KEY SHARE`
     first, so «Quitar» and this cannot both win."""
     for asset in sorted(set(_images(version.doc))):
-        try:
-            media_id = UUID(asset.removeprefix(ASSET_PREFIX))
-        except ValueError:
-            raise StyleAssetGone(asset) from None
-        business = session.scalar(
-            select(BusinessMedia.id)
-            .where(
-                BusinessMedia.id == media_id,
-                BusinessMedia.brand_id == version.brand_id,
-                BusinessMedia.media_type == MEDIA_TYPE_IMAGE,
-                BusinessMedia.deleted_at.is_(None),
-            )
-            .with_for_update(read=True, key_share=True)
-        )
-        product = None
-        if business is None:
-            product = session.scalar(
-                select(ProductMedia.id)
-                .where(
-                    ProductMedia.id == media_id,
-                    ProductMedia.brand_id == version.brand_id,
-                    ProductMedia.media_type == MEDIA_TYPE_IMAGE,
-                )
-                .with_for_update(read=True, key_share=True)
-            )
-        if business is None and product is None:
-            raise StyleAssetGone(asset)
+        business, product = _asset_row(session, version.brand_id, asset, lock=True)
         session.execute(
             pg_insert(BrandStyleAssetRef)
             .values(

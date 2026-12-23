@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import reflex as rx
 
+from .brand_style_choice_vm import WEEK_ROUTE, screen_href
 from .monthly_post_state import MonthlyPostState as S
 from .monthly_post_vm import (
+    CHOOSE_STYLE,
     ENABLED_BADGE,
     EXPLAIN,
     KIND_LABEL,
@@ -16,11 +18,13 @@ from .monthly_post_vm import (
     PICK_PRODUCT,
     PRODUCT_LABEL,
     PRODUCT_MISSING,
+    STYLE_WAITS,
     TEMPLATE_KIND,
     TITLE,
     kind_options,
 )
 from .ui import (
+    button_link,
     callout,
     card,
     choice_card,
@@ -112,6 +116,18 @@ def _product_picker() -> rx.Component:
     )
 
 
+def _style_waits() -> rx.Component:
+    return rx.vstack(
+        callout(STYLE_WAITS, "info", icon="palette"),
+        button_link(
+            CHOOSE_STYLE, href=screen_href(WEEK_ROUTE), variant="soft", size="3", min_height=T.TAP
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
 def monthly_post_card() -> rx.Component:
     return rx.cond(
         S.loading,
@@ -139,6 +155,7 @@ def monthly_post_card() -> rx.Component:
                     rx.text(EXPLAIN, size="2", color=T.TEXT_MUTED),
                     rx.cond(S.enabled, _kind_select()),
                     rx.cond(S.enabled & (S.kind == TEMPLATE_KIND), _product_picker()),
+                    rx.cond(S.enabled & S.style_waits, _style_waits()),
                     # what it costs, before turning it on too (the default kind's price)
                     rx.cond(
                         S.cost_text != "",
