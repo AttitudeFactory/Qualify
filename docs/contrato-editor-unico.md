@@ -642,8 +642,18 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
 
 **Textos de la tarjeta** (la pantalla los usa tal cual):
 
-- Nota sobre las versiones: «Revísala antes de usarla».
+- Nota fija sobre las versiones (*Propuesta de UX; los textos los aprueba Deivid con la pantalla*): «Revísala antes de usarla: puede faltar algo que escribiste.» La pantalla nunca dice que la versión incluye todos los datos, aunque `missing` venga vacío.
 - Etiquetas de los enfoques, en femenino y nunca las claves internas del prompt: «Más cercana», «Más corta», «Más directa», «Más descriptiva».
+- Etiqueta de cada clave de `approaches`, y las tres que faltaban (*Propuesta de UX; los textos los aprueba Deivid con la pantalla*):
+  - Guion: `directo` «Más directa», `cercano` «Más cercana», `con_gancho` «Más llamativa».
+  - Texto en pantalla: `corto` «Más corta», `llamado` «Invita a actuar», `curioso` «Despierta curiosidad».
+  - Descripción: `directa` «Más directa», `descriptiva` «Más descriptiva», `cercana` «Más cercana».
+- Aviso por cada dato de `missing`, con `{dato}` = `OwnerDatum.text` (*Propuesta de UX; los textos los aprueba Deivid con la pantalla*):
+  - `price`: «No incluye tu precio: {dato}.»
+  - `promo`: «No incluye tu promoción: «{dato}».» Si es solo «gratis»: «No dice que es gratis.»
+  - `date`: «No dice el día o la fecha: «{dato}».»
+  - `schedule`: «No dice el horario: «{dato}».»
+  - Varios: «No incluye: {dato} · {dato}.»
 - Botón de cada versión: «Usar esta versión», con la ayuda «Se pone en tu video y puedes cambiarla».
 - «Otras versiones» (pide tres nuevas) y «Descartar y quedarme con mi texto».
 - Contador debajo de la tarjeta, también después de un fallo: `left_today_text` («Te quedan N sugerencias hoy.»).

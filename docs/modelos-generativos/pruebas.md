@@ -33,7 +33,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 - **Cómo:** `run_once.py --live-all` con `--private-cases`, en una tanda (código `4496cfa17`, tag `v3`, tope US$0,20). Después se volvió a puntuar sin red y sin costo (código `aaab7dcfc`, tag `v3r`) por un falso aviso del lector con una hora seguida de dos puntos («6:30:»). Las respuestas son las mismas; las cifras de abajo son las de `v3r`.
 - **Respondidos:** 75 de 75, sin fallos.
 
-**Gasto:** US$0,068416 (75 llamadas; 168 804 tokens de entrada y 123 302 de salida). Unos US$0,00091 por llamada de tres enfoques (inventados US$0,00081 y reales US$0,00102). Con el tope de 30 sugerencias al día (900 al mes), un negocio costaría unos US$0,82 al mes.
+**Gasto:** US$0,068416 (75 llamadas; 168 804 tokens de entrada, con los de caché, y 123 302 de salida). Unos US$0,00091 por llamada de tres enfoques (inventados US$0,00081 y reales US$0,00102). Con el tope de 30 sugerencias al día (900 al mes), un negocio costaría unos US$0,82 al mes.
 
 ### Resultado contra los umbrales
 

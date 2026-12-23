@@ -56,7 +56,7 @@ ningún caso sin sugerencia por una cifra que sí está en la marca; y los datos
 abajo (todo se lee sin red); y que 7 de
 10 sean usables según el dueño, a ciegas (se lee a mano). Línea de base del caption: el actual,
 hecho con Opus. El resultado de la corrida en vivo de la v3 se documenta como `TEXTOS-CLIP-003` en
-`docs/modelos-generativos/`; el interruptor `QUALIFY_CLIP_TEXT_AI` no se enciende sin esa medición.
+`docs/modelos-generativos/`; el interruptor `QUALIFY_CLIP_TEXT_AI` no se enciende sin esa medición ni sin el aviso en pantalla de qué dato falta.
 
 Además: el porcentaje de textos de 60 o menos se informa aparte para los casos cuyo límite duro
 pasa de 60; la heurística de inglés no cuenta las palabras del nombre del negocio ni del producto;
