@@ -70,6 +70,7 @@ from qualify_api.creative.image_pipeline import layer_run, style_checked_texts, 
 from qualify_api.creative.image_pipeline.base import _image_type
 from qualify_api.creative.image_pipeline.compose_run import RenderUnavailable, _kind
 from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput
+from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_PARAM
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
@@ -802,6 +803,7 @@ def compose_edit(
     }
     # said of the texts the model wrote, not of these
     params.pop("layer_safe_title", None)
+    params.pop(PROGRAM_TITLE_PARAM, None)
     params.pop("layer_check_failed", None)
     if missing := still_missing(params.pop(LEFT_OUT_PARAM, None), layer.spec["content"]):
         params[LEFT_OUT_PARAM] = missing

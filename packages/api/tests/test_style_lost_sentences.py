@@ -165,7 +165,11 @@ def test_what_goes_with_the_thing_may_be_a_condition(scene: str) -> None:
 )
 def test_any_other_day_hour_or_price_is_still_refused(typed: str, text: str) -> None:
     _request, result, _client = _written(typed, text, _all("cliente"))
-    assert "idea.text" in result.why_dropped and "idea.text" not in (result.written or {})
+    printed = (result.written or {}).get("idea.text")
+    if printed is None:
+        assert "idea.text" in result.why_dropped
+    else:  # one of theirs, whole, in its place
+        assert printed != text and printed.casefold().rstrip(".") in typed.casefold()
 
 
 def test_an_hour_of_a_private_note_is_never_printed() -> None:

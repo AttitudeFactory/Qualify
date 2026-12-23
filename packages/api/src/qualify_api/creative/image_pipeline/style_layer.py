@@ -152,6 +152,7 @@ from qualify_api.creative.image_pipeline.layer import (
     unsupported_claims,
 )
 from qualify_api.creative.image_pipeline.price_parts import price_value
+from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE, program_titles
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
@@ -361,6 +362,8 @@ class StyleLayerResult:
     why_dropped: dict[str, str] = field(default_factory=dict)
     #: the headline is the server's safe one: the model's broke a rule or was not checked
     safe_title: bool = False
+    #: the headline is one of the program's (`program_title`): it was all that the piece lacked
+    program_title: bool = False
     #: why the texts could not be checked, so none of the model's is drawn (None: they were)
     check_failed: str | None = None
     fallback_reason: str | None = None
@@ -1457,9 +1460,9 @@ def _in_their_words(
     answer: _Answer, rules: _Rules, phrases: dict[str, Any], refused: Mapping[str, str]
 ) -> None:
     """The owner's own sentence, whole and alone, where the model said it in other words and that
-    text was refused (`refused`, by slot): the first of theirs that the piece does not have, has
-    words of that text, fits there and passes every rule beside the rest. Without one the slot is
-    left out and the owner is told, as always. No model is asked."""
+    text was refused (`refused`, by slot): of those that the piece does not have, the one with
+    most words of that text that fits there and passes every rule beside the rest. Without one the
+    slot is left out and the owner is told, as always. No model is asked."""
     reading = rules.reading
     if reading is None or reading.unread:
         return
@@ -1469,10 +1472,12 @@ def _in_their_words(
             continue
         drawn = {**answer.texts, **answer.ribbons}
         drawn = {p: t for p, t in drawn.items() if t and p not in answer.problems}
-        for i in reading.left_out(strings_in({**answer.offer.server, **drawn})):
-            group, whole = reading.groups[i], reading.groups[i].text
-            if not group.tells or group.warns or not said & stated_words(whole):
-                continue
+        missing = reading.left_out(strings_in({**answer.offer.server, **drawn}))
+        left = [reading.groups[i] for i in missing]
+        theirs = [group.text for group in left if group.tells and not group.warns]
+        for whole in sorted(theirs, key=lambda text: -len(said & stated_words(text))):
+            if not said & stated_words(whole):
+                break
             # every sentence is taken as a claim, as in `_saved_description`
             listed = {whole: [{"frase": part, "tipo": ""} for part in sentences_in(whole)]}
             beside = {**drawn, slot.path: whole}
@@ -1908,6 +1913,50 @@ def _accept(
     return True
 
 
+def _accept_with_our_title(
+    result: StyleLayerResult, request: StyleLayerRequest, answer: _Answer, rules: _Rules
+) -> bool:
+    """The piece with a title of the program's, when a title is all that it lacks: nothing else of
+    it is left out, and it says whole every sentence that the owner typed (`tells_all`)."""
+    offer, headlines = answer.offer, set(answer.offer.headlines)
+    if not answer.problems.keys() <= headlines:
+        return False
+    beside = {**offer.server, **{p: t for p, t in answer.texts.items() if p not in headlines}}
+    ours = program_titles(rules.whole_name(), rules.brand, strings_in(beside))
+    slots = offer.slots.of(SlotKind.HEADLINE)
+    for title in (t for one in ours for s in slots for t in _two_lines(one, s.maximum)):
+        if any(rules.slot(slot, title) for slot in slots):
+            continue
+        tried = replace(result)
+        if (
+            _accept(tried, request, answer, rules, title)
+            and tried.why_dropped.keys() <= headlines
+            and _tells_all(rules.reading, tried.content)
+        ):
+            tried.program_title, tried.safe_title = True, False
+            vars(result).update(vars(tried))
+            return True
+    return False
+
+
+def _tells_all(reading: Reading | None, content: Mapping[str, Any]) -> bool:
+    """Whether a piece says whole, in one of its texts, every sentence that the owner typed, all of
+    them for the customer: no order, note, scene nor warning, not even of the product."""
+    if reading is None or reading.unread or any(group.warns for group in reading.groups):
+        return False
+    typed, printed = [group for group in reading.groups if group.typed], strings_in(content)
+    return bool(typed) and all(
+        group.tells and all(says_whole(part, printed) for part in group.parts) for group in typed
+    )
+
+
+def tells_all(
+    request: StyleLayerRequest, content: Mapping[str, Any], labels: Mapping[str, Any] | None
+) -> bool:
+    """The same of a piece that is drawn later, with its saved labels."""
+    return _tells_all(_read_again(request, labels), content)
+
+
 def _begun(
     offer: Offer, drawn: Mapping[str, Any], rules: _Rules, phrases: dict[str, Any]
 ) -> dict[str, Any]:
@@ -2012,6 +2061,10 @@ def _still_true(
         ours = text == _safe_title(offer, rules) or _in_the_list(slot, text, rules)
         if slot.kind is SlotKind.HEADLINE:
             ours = ours or tokens(said) == tokens(rules.whole_name())
+            if not ours and phrases.get(said) is None:  # the program's, with all of theirs
+                mine = map(tokens, (PROGRAM_TITLE, rules.brand))
+                printed = content_of({**offer.server, **written})
+                ours = tokens(said) in mine and _tells_all(rules.reading, printed)
         if phrases.get(said) is None and not (ours or rules.is_copy(said)):
             return False
     return _stands(offer, written, rules, phrases)
@@ -2589,6 +2642,9 @@ def _write(
         title = next((t for s in slots for t in _own_titles(request, last.offer, s, rules)), None)
     if title and _accept(result, request, last, rules, title):
         return None
+    if not (alone or warned):
+        if any(_accept_with_our_title(result, request, answer, rules) for answer in answers):
+            return None
     untitled = warned or any(a.untitled for a in (*answers, last))
     if alone or untitled or _no_place_for_the_warning(offered, rules):
         return (rules.reading and rules.reading.unplaced()) or WARNING_LEFT_OUT
@@ -2616,6 +2672,7 @@ __all__ = [
     "product_doubts_left_out",
     "product_warnings_left_out",
     "still_stands",
+    "tells_all",
     "style_tool",
     "warnings_unsaid",
     "without_a_warning",

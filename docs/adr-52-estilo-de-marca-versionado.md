@@ -610,6 +610,11 @@ lo que sigue es *(nuestro)*.
 - **El título del programa** (`program_title`, un solo lugar para las palabras): el nombre del producto como está guardado y
   nunca cortado; «Les contamos» si no hay producto, si no cabe o si ya está al lado; el nombre del negocio
   solo si «Les contamos» no cabe. Queda anotado en la pieza (`layer_program_title`, y en la versión de la capa) para poder contarlo.
+  **También salva el estilo de una pieza a la que solo le falla el título:** si nada más quedó fuera y cada frase
+  que el dueño escribió es para el cliente y está entera en la imagen (`tells_all`), lleva el título del programa. Nunca con una advertencia, un encargo,
+  una nota, una escena ni un horario sin guardar; y si después una frase no cabe en el dibujo, el título tampoco va solo.
+- **Lo que se sabe y se deja así:** una pieza puede llevar el estilo sin decir ninguna frase del dueño cuando la única que
+  escribió es un horario que no guardó en «Tu negocio»: el aviso la cita.
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
   advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
   de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia

@@ -26,7 +26,10 @@ from qualify_api.creative.image_pipeline.style_check import stated_words
 from qualify_api.creative.image_pipeline.style_fallen import denied_words
 from qualify_api.creative.image_pipeline.style_layer import (
     OwnerWords,
+    data_behind,
+    drawable_document,
     left_out,
+    refilled,
     warnings_unsaid,
 )
 from qualify_api.creative.image_pipeline.style_notices import (
@@ -435,3 +438,96 @@ def test_a_text_that_the_model_leaves_empty_when_asked_again_is_theirs_too() -> 
     _request, second = _idea(THESIS, "Un rato|para ti", "")
     result, _client = _run(request, first, second, labels=_all("cliente"))
     assert result.repairs == 1 and result.written["idea.text"] == THESIS
+
+
+def test_of_two_it_is_the_one_that_was_reworded() -> None:
+    text, _result, left = _said_again(f"{THESIS} {SEWN}", "Van cosidas y entregamos en Marte.")
+    assert text == SEWN and left == [THESIS]
+
+
+# -- a title of the program's, when it is all that the piece lacks --------------------------------
+
+BAD = "La mejor|del mundo"
+
+
+def _titled(topic: str, text: str, label: Any = None, title: str = BAD) -> tuple[Any, Any]:
+    request, result, _client = _written(topic, text, label or _all("cliente"), title)
+    return request, result
+
+
+def test_the_piece_that_only_lacks_a_title_keeps_the_style() -> None:
+    _request, result = _titled(THESIS, THESIS)
+    assert result.written["idea.title"].replace("|", " ").strip() == PROGRAM_TITLE
+    assert result.written["idea.text"] == THESIS
+    assert result.program_title and not result.safe_title and result.repairs == 1
+
+
+@pytest.mark.parametrize(
+    ("topic", "label"),
+    [
+        (f"{THESIS} {SEWN}", None),  # the other is left out
+        (f"{THESIS} Ponle fondo azul.", _by({"Ponle": "app"})),
+        (f"{THESIS} El proveedor nos falló.", _by({"El": "privado"})),
+        (f"{THESIS} Una mesa con libros.", _by({"Una": "escena"})),
+        (f"{THESIS} Contiene maní.", _by({"Contiene": "advertencia"})),
+        (f"{THESIS} Abrimos los lunes.", None),  # hours that they did not save
+        (THESIS, _by({"Enc": ("cliente", "app")})),
+    ],
+)
+def test_never_when_something_is_left_out_or_is_not_for_the_customer(topic, label) -> None:
+    _request, result = _titled(topic, THESIS, label)
+    assert not result.program_title and PROGRAM_TITLE not in str(result.written)
+
+
+def test_never_when_no_sentence_is_printed() -> None:
+    _request, result = _titled(THESIS, "")
+    assert not result.recipe and not result.program_title
+
+
+def test_it_goes_with_the_sentence_that_the_program_put() -> None:
+    _request, result = _titled(THESIS, "Encuadernamos tus tesis en Marte.")
+    assert result.program_title and result.written["idea.text"] == THESIS
+
+
+def test_a_title_that_can_stay_is_the_model_s() -> None:
+    _request, result = _titled(THESIS, THESIS, title="Un rato|para ti")
+    assert not result.program_title and result.written["idea.title"] == "Un rato|para ti"
+
+
+def test_the_same_piece_later_is_not_written_again() -> None:
+    """New data of the business: the texts are checked again, for free, and the title is ours."""
+    request, result = _titled(THESIS, THESIS)
+    kept = (result.recipe, result.written, result.phrases)
+    behind = data_behind(request)
+    base = replace(request.base, facts=replace(request.base.facts, payment="Efectivo"))
+    now = replace(request, base=base)
+    assert data_behind(now) != behind
+    assert refilled(now, *kept, behind, result.labels) == result.content
+    without = {p: t for p, t in result.written.items() if p != "idea.text"}
+    assert refilled(now, result.recipe, without, result.phrases, behind, result.labels) is None
+
+
+def test_when_their_sentence_has_no_room_the_title_does_not_go_alone(monkeypatch) -> None:
+    request, result = _titled(THESIS, THESIS)
+
+    def problems(_document: Any, _recipe: str, content: Any) -> list[str]:
+        return ["no room"] if content["idea"].get("text") else []
+
+    monkeypatch.setattr(style_run, "content_problems", problems)
+    plan = SimpleNamespace(document=drawable_document(request.style), request=request)
+    texts = {k: getattr(result, k) for k in ("recipe", "written", "phrases", "labels")}
+    texts["program_title"] = True
+    _content, broken, no_room = style_run._fitted(plan, texts, dict(result.content))
+    assert broken and "idea.text" in no_room
+
+
+def test_the_piece_says_that_the_title_is_the_program_s(monkeypatch) -> None:
+    title = {"linea_1": "La mejor", "linea_2": "del mundo"}
+    texts = {"idea__title": title, "idea__text": THESIS}
+    scene = idea_scene(monkeypatch, THESIS, _all("cliente"), answers=2, **texts)
+    [write] = scene.make().media
+    assert write.params[PROGRAM_TITLE_PARAM] is True and not write.params["layer_safe_title"]
+    scene = idea_scene(monkeypatch, THESIS, _all("cliente"), idea__text=THESIS)
+    [write] = scene.make().media
+    if not _generic(SimpleNamespace(media=(write,))):
+        assert PROGRAM_TITLE_PARAM not in write.params
