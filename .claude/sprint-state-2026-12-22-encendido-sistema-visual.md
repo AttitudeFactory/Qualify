@@ -690,3 +690,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **Lector modelo: entregó las 53 filas**, guardadas en `para-el-modelo/lectura.csv` (solo lectura, sha256 `7e2e99a21458e991`). Las cuentas no se le dicen al fundador hasta que entregue las suyas; clave sin abrir.
 
 **18:52 · PR 1092 FUSIONADO** (`5af09bfd`, m-25397746), desplegando; no fusionar nada más hasta comprobarlo. Navegador a 375 px: pasa el uso normal (hoja `tardios/hoja.png`). El panel de stickers no se cierra mientras prepara: ya era así en producción, el PR no toca esa función. `just merge` corre desde hoy la comprobación de arquitectura (PR 1095). **PR 1094**: navegador en marcha a 320 px (`a9244efe25626b40e`, hoja `dato/`).
+
+**18:59 · #1092 EN PRODUCCIÓN** (`5af09bfd`, diez servicios sin errores ni reinicios, sitio 200, disco 53 %). m-25397746 a Done.
