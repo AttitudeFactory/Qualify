@@ -243,3 +243,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **Corrección de cifras subida al PR #1068: `f929b572`** (prueba de propiedades nueva; encontró además signos movidos entre cifras). En revisión corta (`a21cb2ccb993c4e21`). Con sí + CI verde + navegador: fusionar. El examen suma este commit al cerrar su primer paso.
 
 **Revisión de `f929b572`: PR NO, segunda vez** («Calle 10 # 20-30» = «Calle 10 20-30»; un teléfono «+» incompleto se une con la hora). Cambio de enfoque: se quita la regla de teléfonos, todo signo cuenta salvo una lista cerrada, y las igualdades aceptadas quedan en una sola tabla con prueba por fila y prueba aleatoria amplia. Construye `aed518f61c30221b6`; luego `a21cb2ccb993c4e21`. Peticiones a los modelos sin cambios (confirmado por la revisión): el primer paso pagado sigue siendo válido.
+
+**Comparación rehecha con lista cerrada: `bbbdcf3f` en el PR #1068.** Prueba amplia: 3.206 igualdades falsas en la versión anterior, 0 de 98.090 en la nueva (dato del constructor). En revisión (`a21cb2ccb993c4e21`), también por si ahora alguna frase normal falla siempre y repite intentos pagados.
