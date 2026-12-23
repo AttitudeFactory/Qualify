@@ -187,3 +187,29 @@ async def test_a_text_over_the_limit_is_kept_whole_and_said_beside_its_field(mon
     # an untouched text is never marked, however long the printed one is
     untouched = r'=== field\w*\?\.\["value"\]'
     assert len(re.findall(untouched, drawn)) >= 2  # the mark of the field and the words under it
+
+
+def test_a_changed_warning_is_said_under_its_field_and_does_not_block(monkeypatch) -> None:
+    state = _open(monkeypatch)
+    [slide] = state.draft.image_texts
+    warned = replace(slide, warnings=(("title", "Hoy hay shawarma"),))
+    state.draft = replace(state.draft, image_texts=(warned,))
+    assert state.image_text_warning_field == ""
+    state.set_image_text("title", "Hoy hay")
+    assert state.image_text_warning_field == "title"
+    state.set_image_text("title", "HOY hay  shawarma.")
+    assert state.image_text_warning_field == ""
+    drawn = str(creative_pages._image_text_form())
+    assert json.dumps(creative_pages.WARNING_CHANGED).strip('"') in drawn
+    assert '"aria-live":"polite"' in drawn
+
+
+async def test_saving_goes_through_with_a_changed_warning(monkeypatch) -> None:
+    state = _open(monkeypatch)
+    [slide] = state.draft.image_texts
+    warned = replace(slide, warnings=(("title", "Hoy hay shawarma"),))
+    state.draft = replace(state.draft, image_texts=(warned,))
+    state.set_image_text("title", "Otra cosa")
+    sent: list[dict] = []
+    await _save(monkeypatch, state, lambda *a, **kw: sent.append(kw["texts"]) or "")
+    assert sent[0]["title"] == "Otra cosa" and state.image_text_position == -1

@@ -987,3 +987,25 @@ def test_the_owner_s_sentence_taken_out_can_come_back(idea: Piece) -> None:
     assert idea.edit({_TEXT: ""}).changed and "text" not in idea.layer.spec["content"]["idea"]
     assert idea.edit({_TEXT: f"{_TIP} {_WARNS}"}).changed
     assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
+
+
+def test_the_form_has_the_warnings_the_piece_was_drawn_with(world, monkeypatch) -> None:  # noqa: F811
+    w = world["a"]
+    _library_style(w)
+    _product, key = _chair(w)
+    scene = _scene(monkeypatch, w, key)
+    warns = "Mide 45 cm, asiento ancho, respaldo curvo."  # the chair's description
+    scene.claude.client.labels = lambda _text, _who: a_label("advertencia", "la madera")
+    piece = Piece(w, scene, scene.make())
+
+    [slide] = _shown(piece.service, w, piece.draft)
+    assert slide.warnings == ((BODY, warns),)
+    # saving without it goes through, and the form goes on knowing it was there
+    assert piece.edit({BODY: ""}).changed
+    [after] = _shown(piece.service, w, piece.draft)
+    assert after.warnings == slide.warnings
+
+
+def test_a_piece_drawn_before_the_datum_has_no_warnings(piece: Piece) -> None:
+    [slide] = _shown(piece.service, piece.w, piece.draft)
+    assert slide.warnings == ()

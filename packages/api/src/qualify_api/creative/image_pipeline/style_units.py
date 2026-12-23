@@ -218,6 +218,10 @@ class Reading:
         """What the owner wrote that is whole in the texts. The same sentence twice is one."""
         return {_same(self.groups[i].text) for text in texts for i in self.copied_in(text)}
 
+    def warnings_in(self, text: str) -> list[str]:
+        """The warnings that a text has whole, as the owner wrote them."""
+        return [self.groups[i].text for i in self.copied_in(text) if self.groups[i].warns]
+
     def is_copy(self, text: str) -> bool:
         """Whether a text is the owner's own, with an advice or a warning in it."""
         return any(self.groups[i].copied for i in self.copied_in(text))

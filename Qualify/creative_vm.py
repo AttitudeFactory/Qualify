@@ -1249,6 +1249,8 @@ class ImageTextSlideVM:
     facts_note: str = ""
     #: the design takes the subtitle or the call phrase, not both
     one_of: bool = False
+    #: the warnings it was drawn with, each with the field it was in
+    warnings: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
