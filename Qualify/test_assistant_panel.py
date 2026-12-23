@@ -476,3 +476,4 @@ def test_review_panel_hides_while_made_and_ideas_scroll_the_field_into_view() ->
     assert 'id:"q-rv-hashtags"' in work
     assert _has(work, "Te las proponemos en «Qualify te sugiere».")
     assert "q-rv-editbar" in str(cp._edit_actions())  # review-only: Variaciones keeps its own
+    assert "q-rv-editbar" in str(cp._image_text_form())  # «Guardar texto» too (m-25394059)

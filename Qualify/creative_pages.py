@@ -2126,6 +2126,8 @@ def _image_text_form() -> rx.Component:
             gap="0.75rem",
             justify="end",
             width="100%",
+            # m-25394059: or a phone loses the first tap, with a field focused, to the bar
+            class_name="q-rv-editbar",
         ),
         spacing="3",
         width="100%",
