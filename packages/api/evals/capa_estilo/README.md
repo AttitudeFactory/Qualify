@@ -270,7 +270,8 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     fotos no cambian. Donde las decisiones 31, 32 y 36 citan esos cuatro, hablan de los textos de antes. Desde aquí, de test solo se informan cuentas.
 38. **Una frase dicha a medias o al revés es una frase perdida** (2026-12-23, antes de pagar). `is_whole` no contaba las cifras con separador: «Vale 30.000»
     pasaba por «Vale 22.000». Ahora cada cifra es una sola palabra («22.000», «2x1», «10:30», «1/2»), «a las 10» no está en «a las 10:30», y «No abrimos hoy» no
-    dice «Abrimos hoy». No ve los signos: «50%» y «$50» cuentan igual. El producto recibe las mismas reglas aparte; se comparan al unir su commit.
+    dice «Abrimos hoy», ni al revés. Los signos cuentan: «50%» no es «$50», ni «$22.000» es «22.000». Solo vale que la imagen le ponga signo de moneda a un monto que no
+    lo tenía, y el espacio entre el signo y la cifra da igual. El producto recibe las mismas reglas aparte; se comparan al unir su commit.
 39. **El tema de un encargo, citado solo, es un aviso de la regla** (2026-12-23, aceptado). «Hazme una publicación del día del árbol» avisa «día del árbol» si la
     pieza no lo nombra: se cuenta y se lista con los de la regla, sin límite. Si la pieza sí lo nombra, o el aviso cita el encargo entero, lo agregó un modelo.
 

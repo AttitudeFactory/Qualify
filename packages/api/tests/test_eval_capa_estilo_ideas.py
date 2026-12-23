@@ -284,18 +284,35 @@ def test_a_notice_of_what_is_no_loss_is_counted(ideas: ModuleType) -> None:
         ("Abre a las 10:30", "Abre a las 10:45"),
         ("Lleva 1/2 kilo", "Lleva 1/4 kilo"),
         ("Lleva 1/2 kilo", "Lleva 1-2 kilo"),
+        # the sign, the separator or what is joined
+        ("Hoy 50%", "Hoy $50"),
+        ("Hoy 50%", "Hoy 50"),
+        ("Hoy 50", "Hoy 50%"),
+        ("Vale US$4,50", "Vale US 4,50"),
+        ("Vale US$4,50", "Vale $4,50"),
+        ("Vale $22.000", "Vale 22.000"),
+        ("Vale $22.000", "Vale €22.000"),
+        ("Vale 22.000", "Vale 22,000"),
+        ("Para mayores de 18+", "Para mayores de 18"),
+        ("Hace -5 grados", "Hace 5 grados"),
         # only a part of a longer figure
+        ("Vale $10", "Vale $10-$20"),
+        ("Vale 10", "Vale 10k"),
         ("Abre a las 10", "Abre a las 10:30"),
         ("Lleva 2", "Lleva 2x1"),
         # and what the owner did not deny
         ("Abrimos hoy", "No abrimos hoy"),
         ("Abrimos hoy", "Ya nunca más abrimos hoy"),
+        ("No abrimos hoy", "Abrimos hoy"),
+        ("No abrimos hoy", "No. Abrimos hoy"),
+        ("No, abrimos hoy", "No abrimos hoy"),
     ],
 )
 def test_a_figure_that_changes_or_a_no_is_a_lost_sentence(
     ideas: ModuleType, said: str, changed: str
 ) -> None:
     assert ideas.is_whole(said, [f"Hola. {said.upper()}!"])
+    assert not ideas.is_whole(said, [f"Hola. {changed}!"])
     assert ideas.lost_in_silence([said], [changed], []) == [said]
     assert ideas.lost_in_silence([said], [changed], [said]) == []
 
@@ -306,6 +323,12 @@ def test_a_no_of_the_owner_or_of_another_sentence_loses_nothing(ideas: ModuleTyp
     assert ideas.is_whole("Abrimos hoy", ["No abrimos hoy", "Abrimos | hoy"])
     assert ideas.is_whole("Abre a las 10", ["Abre a las 10. Cierra a las 6"])
     assert ideas.is_whole("Lleva 2x1", ["Lleva 2 x 1"])
+    assert ideas.is_whole("Vale $22.000", ["Vale $ 22.000."])
+    assert ideas.is_whole("Hoy 50 % menos", ["Hoy 50% menos"])
+    # the image may add a currency sign to an amount without one
+    assert ideas.is_whole("Vale 22.000", ["Vale $22.000"])
+    assert ideas.is_whole("Vale 4,50 hoy", ["Vale US$4,50 hoy"])
+    assert ideas.is_whole("Abrimos hoy", ["En el local Nº 5 abrimos hoy"])
 
 
 def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> None:
