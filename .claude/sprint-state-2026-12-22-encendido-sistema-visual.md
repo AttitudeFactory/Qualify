@@ -489,3 +489,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:48 · PR 1077 FUSIONADO** (`8062ffc9`), despliegue en curso. Al terminar bien: comprobar sitio, disco y diez contenedores, y pasar m-25397510 y m-25397511 a Done (`1188916`).
 
 **12:56 · PR 1077 EN PRODUCCIÓN** (`8062ffc9`): despliegue bien 12:55, sitio 200, diez contenedores sin errores ni reinicios, disco 53 %. m-25397510 y m-25397511 en Done. **PR 1076: código NO** en `72b4859f`: quitar «Que diga» recortaba lo que va antes de dos puntos («Solo para socios: Copa gratis»). Corrige `a854e8631fe6e6fbb`; luego `a21cb2ccb993c4e21` y CI.
+
+**12:58 · Piezas que pierden el estilo: construido** (`8dc31596`, `fix/m-25042550-piezas-sin-estilo`). En las 41 respuestas guardadas: la frase del dueño se imprime en L13, L31, Q06 y Q09; L17, L29 y Q01 conservan el estilo con «Les contamos»; de las 28, solo L28 queda sin frase para clientes (horario sin guardar). Código en `a21cb2ccb993c4e21`. Falta sumar la corrección de los dos puntos del PR 1076.
