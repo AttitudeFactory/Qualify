@@ -92,7 +92,7 @@ def _chair(w: Business) -> tuple[UUID, str]:
     product, _media, key = _product_photo(w.tenant, w.brand)
     with tenant_session(w.tenant) as session:
         row = session.get(BrandProduct, product)
-        row.name, row.description = "Silla Nogal", "Asiento de 45 cm, ancho, respaldo curvo."
+        row.name, row.description = "Silla Nogal", "Mide 45 cm, asiento ancho, respaldo curvo."
         row.price_amount, row.price_currency = Decimal("22000"), "COP"
     return product, key
 
@@ -184,7 +184,7 @@ def test_the_product_s_words_and_its_approved_cutout(world) -> None:  # noqa: F8
     w = world["a"]
     product, key = _chair(w)
     facts = CONTEXT.facts(w.tenant, w.brand, product)
-    assert facts.product_description.startswith("Asiento") and facts.currency_code == "COP"
+    assert facts.product_description.startswith("Mide 45 cm") and facts.currency_code == "COP"
     assert CONTEXT.facts(w.tenant, w.brand, uuid4()).product_description == ""
     assert CONTEXT.cutout(w.tenant, w.brand, key) is None  # no cutout, or not approved
     cutout = _cutout(w)

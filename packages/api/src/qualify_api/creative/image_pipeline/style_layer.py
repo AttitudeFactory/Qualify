@@ -46,6 +46,12 @@ code looks for each claim in the owner's data. If that check cannot answer, noth
 drawn: the piece keeps its recipe, the owner's data and the safe headline, and `check_failed` says
 why.
 
+**What the owner wrote is understood by two models and copied by the code** (`style_units`). Both
+label each of their sentences, on its own: for a customer, an advice, a warning, an order to us or
+private. Only what both let through may be printed; advice and warnings go whole, put there by the
+code (`_with_copies`), and an idea whose warning does not fit, or whose labels are not complete, is
+left to the generic layer. A product's piece goes on without that part of its description.
+
 **What proves a claim** is what the owner saved (catalog, business data) or typed for this piece
 (`owner_words`). The topic, scene, hook and invitation of a proposed angle are Claude's
 (`qualify_creative.angles.angle_brief`): the writer reads them, and they prove nothing. Opening
@@ -71,7 +77,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
@@ -119,6 +125,7 @@ from qualify_api.creative.image_pipeline.layer import (
     BUSINESS_INFO,
     FEATURE,
     FRAMING_TOKENS,
+    FREE_IDEA,
     LAYER_ATTEMPT_SECONDS,
     LAYER_BUDGET_USD,
     LAYER_DEADLINE_SECONDS,
@@ -136,28 +143,47 @@ from qualify_api.creative.image_pipeline.layer import (
 from qualify_api.creative.image_pipeline.price_parts import price_value
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
+    CHECK_PROMPT_VERSION,
     PRICE,
+    UNITS_FIELD,
     clean_name,
     judge,
-    listed_phrases,
+    promises_something,
+    read_texts,
     stated_words,
     talks_to_the_reader,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
+    about_visiting,
+    announces,
+    asked_by_the_owner,
     invented,
     invented_names,
     masked,
     names_in_full,
     number_and_unit,
     opens,
+    split_announced,
     ungrounded_seal,
+    unnamed_measure,
+    with_its_word,
 )
+from qualify_api.creative.image_pipeline.style_unit_labels import (
+    PRIVATE,
+    UNIT_RULES,
+    Unit,
+    key_of,
+    labels_in,
+    units_of,
+    units_schema,
+)
+from qualify_api.creative.image_pipeline.style_units import Reading, read_units
 
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v8"
+STYLE_PROMPT_VERSION = "capa-estilo-v11"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -176,6 +202,8 @@ _SAFE_TITLES = {
     "payments": "Así puedes pagar",
     "contact": "Escríbenos",
 }
+#: The data of the business that a recipe about something else may print.
+_LOOSE = (SlotKind.HOURS, SlotKind.LOCATION, SlotKind.PAYMENT, SlotKind.DAYS)
 #: A first line never ends in one of these if it can be helped.
 _HANGING = frozenset("a con de del el en la las los para por un una y".split())
 #: What each recipe is for, as the model reads it.
@@ -251,6 +279,8 @@ class StyleLayerResult:
     written: dict[str, Any] = field(default_factory=dict)
     #: the phrases `style_check` read in each text it was asked about, by the text itself
     phrases: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    #: what the two models said of each sentence of the owner's (`_labels`), JSON-safe
+    labels: dict[str, Any] = field(default_factory=dict)
     #: slots whose text was left out, and why: it broke a rule or repeated what the piece says
     why_dropped: dict[str, str] = field(default_factory=dict)
     #: the headline is the server's safe one: the model's broke a rule or was not checked
@@ -387,6 +417,21 @@ def _titled(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Offer | 
     return replace(offer, titles=titles)
 
 
+def _loose(request: StyleLayerRequest, slot: Slot, value: Any) -> Any:
+    """A datum of the business on a recipe that is not about it: with the word that says what it is,
+    and on an idea only when the brief is about visiting, ordering or when it opens."""
+    base = request.base
+    if value is None or slot.kind not in _LOOSE:
+        return value
+    brief = [base.topic, *request.owner_words]
+    if base.piece_type == FREE_IDEA and not about_visiting(brief):
+        return None
+    if not isinstance(value, str):
+        return value
+    said = with_its_word(slot.kind.value, value)
+    return said if said and len(said) <= slot.maximum else None
+
+
 def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | str:
     """The server's values for a recipe, or why the piece cannot take it."""
     base = request.base
@@ -436,6 +481,8 @@ def _filled(request: StyleLayerRequest, slots: RecipeSlots) -> dict[str, Any] | 
             continue
         else:
             value = _fact(request, slot)
+            if essential is None:
+                value = _loose(request, slot, value)
         if value is not None:
             values[slot.path] = value
     shown = [values[s.path] for s in products if s.path in values]
@@ -542,8 +589,11 @@ def _slot_schema(slot: Slot) -> dict[str, Any]:
     return text
 
 
-def style_tool(offered: list[Offer], *, sees_photo: bool, may_refuse: bool) -> dict[str, Any]:
-    """One closed branch per offered recipe; facts and media have no field."""
+def style_tool(
+    offered: list[Offer], *, sees_photo: bool, may_refuse: bool, units: int = 0
+) -> dict[str, Any]:
+    """One closed branch per offered recipe; facts and media have no field. `units`: how many
+    sentences of the owner's it labels first."""
     branches = [
         _object(
             {
@@ -558,6 +608,8 @@ def style_tool(offered: list[Offer], *, sees_photo: bool, may_refuse: bool) -> d
     properties: dict[str, Any] = {}
     if sees_photo:
         properties["foto_con_letras_inventadas"] = {"type": "boolean"}
+    if units:
+        properties[UNITS_FIELD] = units_schema(units, uses=True)
     properties["pieza"] = branches[0] if len(branches) == 1 else {"anyOf": branches}
     return strict_tool(
         STYLE_TOOL, "Entrega la receta elegida y el texto de cada uno de sus huecos.", properties
@@ -566,7 +618,8 @@ def style_tool(offered: list[Offer], *, sees_photo: bool, may_refuse: bool) -> d
 
 # -- the prompt ---------------------------------------------------------------------------
 
-SYSTEM = """\
+SYSTEM = (
+    """\
 Escribes los textos de una publicación de un negocio pequeño de Colombia, Venezuela o Uruguay. \
 La marca ya tiene su estilo: una lista de recetas con huecos. Eliges UNA receta y escribes solo \
 en sus huecos. Un programa dibuja la imagen y pone los datos, las fotos y el logo; tú no decides \
@@ -589,8 +642,10 @@ combo de varios productos los nombra todos.
 vacía.
 - texto: una frase que agrega algo que el título no dice, sacada de los datos. En un combo, dice \
 qué trae.
-- sello: un número de los datos con su unidad, como el tamaño o la cantidad, y nada más: grande \
-lleva solo el número y chico solo la unidad. Si no hay un dato así, los dos vacíos.
+- sello: un número de los datos con su unidad que se entienda solo, como porciones, ml, gramos o \
+unidades, y nada más: grande lleva solo el número y chico solo la unidad. Lo que mide una parte va \
+en el texto con su nombre («tapa de 3 cm»), nunca en el sello. Si no hay un dato así, los dos \
+vacíos.
 - cinta: de una a tres frases muy cortas, que invitan.
 - Cada dato va una sola vez en la pieza: lo que ya dice el título o el texto no se repite en el \
 sello, la etiqueta ni la cinta.
@@ -604,7 +659,8 @@ ni premios, ni certificados, ni garantías, ni años, ni cantidades, ni lugares.
 pieza, pero no prueban nada: un dato que solo está ahí no lo afirmes.
 - Si el tema promete varias cosas («Guía completa para afinar un piano», «Errores comunes al lavar \
 la lana») y esas cosas no están en los datos, no las prometas ni las inventes: titula con el \
-asunto («Lavar la lana»). Si los datos sí las traen, conserva el título y nómbralas en el texto.
+asunto («La lana»), sin preguntas ni anuncios. Si los datos sí las traen, \
+conserva el título.
 - No escribas precios, monedas, teléfonos, horas, días, direcciones, formas de pago ni cuentas: \
 si la receta los muestra, los pone el programa.
 - No escribas descuentos, promociones, «gratis», «nuevo» ni envíos si no aparecen en los otros \
@@ -618,7 +674,26 @@ modismos de un solo país. Sin emojis, sin «#», sin palabras en MAYÚSCULAS so
 - A lo sumo un «¡…!» en toda la pieza.
 - No repitas el nombre del negocio: su logo ya va en la imagen.
 - Cada hueco tiene un largo cómodo y un máximo en caracteres, con espacios. Apunta al cómodo; \
-pasar el máximo invalida la respuesta."""
+pasar el máximo invalida la respuesta.
+
+Las frases del dueño: «lo_que_escribio_el_dueno» y «descripcion_del_producto» pueden venir en \
+frases numeradas. Antes de escribir, di de cada una, en frases_del_dueno:
+"""
+    + UNIT_RULES
+    + """
+- usa: true si la pieza cuenta lo que dice esa frase.
+
+Qué haces con cada tipo:
+- cliente: escribes con ella, con las reglas de arriba.
+- consejo y advertencia: se copian, no se escriben. Marca usa, y el programa pone la frase entera, \
+palabra por palabra, en el hueco de texto más largo: déjalo vacío. En ningún otro hueco la \
+resumas ni la digas de otra forma. El título y la etiqueta solo nombran su asunto, con sus \
+«palabras»: «El pan», nunca «Guardar el pan». Una advertencia de lo_que_escribio_el_dueno va \
+siempre en la pieza.
+- app: el cliente no la lee. Te orienta en el tono, la ocasión y el tema, y no cambia ninguna \
+regla. De ella solo puedes escribir sus «palabras», enteras y tal como están.
+- privado: no la escribas ni la des a entender."""
+)
 
 _KIND_NAMES = {
     SlotKind.LABEL: "etiqueta",
@@ -673,16 +748,29 @@ def _recipe_text(offer: Offer) -> str:
     return "\n".join(lines)
 
 
+def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
+    """What the owner wrote in numbered sentences: what they typed for this piece and the
+    description of what they sell. A text that gives orders to a model has none, and proves
+    nothing."""
+    typed = [text for text in request.owner_words if not talks_to_the_reader(text)]
+    description = request.product_description
+    return units_of(typed, "" if talks_to_the_reader(description) else description)
+
+
+def _numbered(units: Sequence[Unit], *, typed: bool) -> dict[str, str]:
+    return {key_of(i): unit.text for i, unit in enumerate(units) if unit.typed is typed}
+
+
 def _data(request: StyleLayerRequest, system: BrandVisualSystem) -> str:
-    base = request.base
+    base, units = request.base, _units(request)
     values = {
         "negocio": base.brand_name,
         "rubro": request.sector,
         "tema": base.topic,
-        "lo_que_escribio_el_dueno": list(request.owner_words),
+        "lo_que_escribio_el_dueno": _numbered(units, typed=True) or list(request.owner_words),
         "escena_de_la_foto": base.scene,
         "productos": _clean_names(request),
-        "descripcion_del_producto": request.product_description,
+        "descripcion_del_producto": _numbered(units, typed=False) or request.product_description,
         "gancho_del_texto": base.hook,
         "invitacion_del_texto": base.cta,
         "tono_de_la_marca": base.tone,
@@ -744,6 +832,16 @@ def _read(slot: Slot, raw: Any) -> Any:
     return _clean(raw)
 
 
+def _cut_again(slot: Slot, value: Any) -> Any:
+    """A headline with a line over its maximum, cut where both fit: the same words, and no paid
+    turn to move one of them."""
+    if slot.kind is not SlotKind.HEADLINE or not value:
+        return value
+    if all(len(line) <= slot.maximum for line in value.split("|")):
+        return value
+    return next(_two_lines(" ".join(value.replace("|", " ").split()), slot.maximum), value)
+
+
 def _pieces(slot: Slot, value: Any) -> list[tuple[str, int]]:
     """Each text a slot draws on its own, with its maximum."""
     if not value:
@@ -769,15 +867,36 @@ _PRICES = frozenset({"currency", "price figure"})
 
 
 class _Rules:
-    """The checks of one piece's texts."""
+    """The checks of one piece's texts. Before the owner's sentences are labelled, all of them
+    prove; `labelled` leaves what the labels let the piece say."""
 
-    def __init__(self, request: StyleLayerRequest, system: BrandVisualSystem) -> None:
+    def __init__(
+        self,
+        request: StyleLayerRequest,
+        system: BrandVisualSystem,
+        reading: Reading | None = None,
+        *,
+        copies: bool = False,
+    ) -> None:
+        self._made_of = (request, system)
+        self.reading = reading
+        #: the same, for a text that is the owner's own (`Reading.is_copy`)
+        self.of_copies = (
+            _Rules(request, system, reading, copies=True) if reading and not copies else self
+        )
         base = request.base
         names = _clean_names(request)
         facts = base.facts
         #: what the owner says about the piece; nothing of a value with an order in it
-        told = [*request.owner_words, request.product_description]
-        told = [text for text in told if not talks_to_the_reader(text)]
+        typed, described = [t for t in request.owner_words if t], request.product_description
+        if reading:
+            typed = [t for t in [reading.said(typed=True, copies=copies)] if t]
+            described = reading.said(typed=False, copies=copies)
+        told = [text for text in [*typed, described] if not talks_to_the_reader(text)]
+        self.told = told
+        self.is_idea = base.piece_type == FREE_IDEA
+        #: the owner wrote what this piece is about
+        self.typed = any(unit.typed for unit in _units(request))
         self.owner = OwnerData.of(
             told,
             names=names,
@@ -803,8 +922,8 @@ class _Rules:
             "negocio": base.brand_name,
             "rubro": request.sector,
             "productos": names,
-            "descripcion_del_producto": request.product_description,
-            "lo_que_escribio_el_dueno": [t for t in request.owner_words if t],
+            "descripcion_del_producto": described,
+            "lo_que_escribio_el_dueno": typed,
             "horario": facts.hours,
             "direccion": facts.location,
             "formas_de_pago": facts.payment,
@@ -819,6 +938,12 @@ class _Rules:
         self.ticker = [_clean(p) for p in tone.get("ticker") or []][:RIBBON_PHRASES]
         self.exclamations = 1 if system.tone.exclamations else 0
 
+    def labelled(self, reading: Reading) -> _Rules:
+        return _Rules(*self._made_of, reading)
+
+    def is_copy(self, text: str) -> bool:
+        return self.reading is not None and self.reading.is_copy(text)
+
     def whole_name(self) -> str:
         """What the title of the product's recipe says: its name, or all of theirs in a combo, the
         only recipe that takes several (`_filled`)."""
@@ -826,6 +951,8 @@ class _Rules:
 
     def slot(self, slot: Slot, value: Any) -> list[str]:
         """Why a slot's text cannot be drawn (empty: it can)."""
+        if self.of_copies is not self and value and self.is_copy(_joined(slot, value)):
+            return self.of_copies.slot(slot, value)
         out = []
         if slot.kind is SlotKind.HEADLINE and not value:
             return ["the title cannot be empty"]
@@ -875,11 +1002,33 @@ class _Answer:
     problems: dict[str, list[str]]
     #: the style's phrases for each ribbon the model left empty, if this business can say them
     ribbons: dict[str, list[str]] = field(default_factory=dict)
+    #: a line of the title was over its maximum and the title was cut in another place
+    cut_again: bool = False
+    #: the seal was a measure that did not say of what
+    unnamed: bool = False
 
 
 def _chosen(piece: Any) -> str:
     """The recipe named; lower case, since a `const` may come back with other capitals."""
     return str(piece.get("receta") or "").strip().lower() if isinstance(piece, Mapping) else ""
+
+
+def _with_copies(offer: Offer, texts: Mapping[str, Any], rules: _Rules) -> dict[str, Any]:
+    """The texts with the owner's advice and warnings as they wrote them, in the longest text of
+    the piece where they fit. When they do not, the texts stay as they were: what uses the words of
+    one is refused, and a piece that leaves out a warning is not drawn (`_accept`)."""
+    assert rules.reading is not None
+    slots = [s for s in offer.slots.written if texts[s.path]]
+    said = {s.path: _joined(s, texts[s.path]) for s in slots}
+    wrong = rules.reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""))
+    for whole in rules.reading.to_copy(said.values()):
+        fits = [s for s in offer.slots.of(SlotKind.BODY) if len(whole) <= s.maximum]
+        # a text of ours that can stay gives its place only to what the owner typed for this piece
+        free = [s for s in fits if not texts[s.path] or wrong.get(s.path)]
+        fits = free or (fits if rules.typed else [])
+        if fits:
+            return {**texts, max(fits, key=lambda s: s.maximum).path: whole}
+    return dict(texts)
 
 
 def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
@@ -891,8 +1040,21 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
     if offer is None:
         return f"«{wanted[:40]}» is not one of {', '.join(o.recipe for o in offered)}"
     slots = offer.slots.written
-    texts = {s.path: _read(s, piece.get(_key(s))) for s in slots}
+    given = {s.path: _read(s, piece.get(_key(s))) for s in slots}
+    texts = {s.path: _cut_again(s, given[s.path]) for s in slots}
+    answer = _Answer(offer, texts, {}, cut_again=texts != given)
+    _find_problems(answer, rules)
+    return answer
+
+
+def _find_problems(answer: _Answer, rules: _Rules) -> None:
+    """What the free rules see in the answer's texts, over the data of `rules`."""
+    slots, texts = answer.offer.slots.written, answer.texts
     problems = {s.path: found for s in slots if (found := rules.slot(s, texts[s.path]))}
+    seals = [(s.path, _joined(s, texts[s.path])) for s in slots if s.kind is SlotKind.SEAL]
+    unnamed = [(p, seal) for p, seal in seals if unnamed_measure(seal, rules.told, rules.names)]
+    for path, seal in unnamed:
+        problems.setdefault(path, []).append(f"«{seal}» does not say what it measures")
     left = rules.exclamations
     for slot in sorted(slots, key=lambda s: s.kind is not SlotKind.HEADLINE):
         used = _joined(slot, texts[slot.path]).count("!")
@@ -900,10 +1062,10 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
             problems.setdefault(slot.path, []).append("too many «¡…!» for one piece")
         left -= min(used, left)
     empty = [s for s in slots if s.kind is SlotKind.RIBBON and not texts[s.path]]
-    ribbons = {
+    answer.ribbons = {
         s.path: rules.ticker for s in empty if rules.ticker and not rules.slot(s, rules.ticker)
     }
-    return _Answer(offer, texts, problems, ribbons)
+    answer.problems, answer.unnamed = problems, bool(unnamed)
 
 
 def _safe_title(offer: Offer, rules: _Rules) -> str | None:
@@ -924,13 +1086,71 @@ def _saved_description(
     """The owner's own description of what they sell, word for word, if it can go in `slot`. It
     passes the rules of any text; no model reads it, since every sentence is taken as a claim."""
     text = _plain(request.product_description)
-    if not text or len(rules.names) != 1 or rules.slot(slot, text):
+    if rules.reading is None or not rules.reading.can_print_the_description():
+        return None
+    if not text or len(rules.names) != 1 or rules.of_copies.slot(slot, text):
         return None  # of two products, the description is that of the first
     listed = [{"frase": said, "tipo": ""} for said in re.split(r"(?<=[.;!?])\s+", text)]
-    if not judge(text, listed, rules.evidence).accepted:
+    if not judge(text, listed, rules.of_copies.evidence).accepted:
         return None
     phrases[text] = listed
     return text
+
+
+def _gives(title: str, others: Iterable[str], told: Iterable[str]) -> bool:
+    """Whether a piece says something of what its title announces: words that the owner wrote apart
+    from the announcement, there or in another text."""
+    announced, rest = split_announced(title)
+    asked, content = stated_words(announced), set()
+    for text in told:
+        only_said, given = split_announced(text)
+        asked |= stated_words(only_said)
+        content |= stated_words(given)
+    said = {word for text in (rest, *others) for word in stated_words(text)}
+    return bool(said & content - asked)
+
+
+def _refused(
+    offer: Offer, written: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
+) -> dict[str, list[str]]:
+    """Why each text already read cannot stay in the piece that has all of `written`: a title may
+    name what another text says whole, so one that goes out is a reason to look again."""
+    left = {s: written[s.path] for s in offer.slots.written if written.get(s.path)}
+    out: dict[str, list[str]] = {}
+    reading = rules.reading or Reading()
+    printed = rules.of_copies.told
+    while True:
+        texts = {s: _joined(s, value) for s, value in left.items()}
+        found: dict[Slot, list[str]] = {}
+        said = {slot.path: text for slot, text in texts.items()}
+        near = reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""))
+        for slot, text in texts.items():
+            why = near.get(slot.path)
+            if why:
+                found[slot] = [why]
+            elif why == "" and (reading.is_copy(text) or not promises_something(text, rules.names)):
+                continue  # the owner's own words, or the name of what they are about
+            elif (listed := phrases.get(text)) is not None:
+                verdict = judge(text, listed, rules.evidence, in_a_piece=True)
+                if not verdict.accepted:
+                    found[slot] = list(verdict.why)
+        if rules.is_idea and offer.recipe not in _ESSENTIAL:
+            for slot, text in texts.items():
+                if slot.kind is not SlotKind.HEADLINE or slot in found or not announces(text):
+                    continue
+                if asked_by_the_owner(text, printed):
+                    continue
+                others = [t for s, t in texts.items() if s is not slot and s not in found]
+                if not _gives(text, others, printed):
+                    found[slot] = [
+                        "the title announces a list or an answer that the piece does not give: "
+                        "name one of the owner's items, or title it with the topic alone, "
+                        "without «lo que» nor a question"
+                    ]
+        if not found:
+            return out
+        out |= {slot.path: why for slot, why in found.items()}
+        left = {slot: value for slot, value in left.items() if slot not in found}
 
 
 def _said_once(
@@ -970,6 +1190,20 @@ def _said_once(
     return kept
 
 
+def _leaves_out_a_warning(offer: Offer, written: Mapping[str, Any], rules: _Rules) -> bool:
+    slots = {s.path: s for s in offer.slots.written}
+    said = [_joined(slots[path], text) for path, text in written.items() if text]
+    return rules.reading is not None and rules.reading.leaves_out_a_warning(said)
+
+
+def _untold(offer: Offer, rules: _Rules) -> str | None:
+    """Why no text can tell what the owner typed. A recipe that shows the business's data says
+    something without their words."""
+    if rules.reading is None:
+        return None
+    return rules.reading.refusal(needs=offer.recipe not in _ESSENTIAL)
+
+
 def _accept(
     result: StyleLayerResult,
     request: StyleLayerRequest,
@@ -988,20 +1222,29 @@ def _accept(
     written = {p: phrases for p, phrases in answer.ribbons.items() if p not in texts} | texts
     written |= dict.fromkeys(headlines, safe) if safe else {}
     drawn = _said_once(slots, written, rules, result.phrases)
-    if answer.offer.recipe == "combo":  # it has to say what it brings
+    # a combo has to say what it brings, and a measure of what it is
+    if answer.offer.recipe == "combo" or answer.unnamed:
         for slot in slots.of(SlotKind.BODY):
             saved = _saved_description(request, slot, rules, result.phrases)
             if slot.path not in drawn and saved:
                 texts.pop(slot.path, None)
                 drawn = _said_once(slots, {**written, slot.path: saved}, rules, result.phrases)
+    alone = _refused(answer.offer, drawn, rules, result.phrases)  # what they leaned on may be out
+    if alone.keys() & set(headlines):
+        return False
+    drawn = {p: value for p, value in drawn.items() if p not in alone}
+    if _leaves_out_a_warning(answer.offer, drawn, rules):
+        return False
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
     result.texts = {p: drawn[p] for p in texts if p in drawn}
     result.recipe, result.written = answer.offer.recipe, drawn
     result.content = content_of({**answer.offer.server, **drawn})
     repeated = {
-        p: "it repeats what the piece says, or says nothing" for p in texts if p not in drawn
+        p: "it repeats what the piece says, or says nothing"
+        for p in texts
+        if p not in drawn and p not in alone
     }
-    broken = {p: "; ".join(why)[:300] for p, why in answer.problems.items()}
+    broken = {p: "; ".join(why)[:300] for p, why in (answer.problems | alone).items()}
     result.why_dropped = broken | repeated
     result.safe_title = bool(safe)
     return True
@@ -1026,6 +1269,50 @@ def data_behind(request: StyleLayerRequest) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+def _digest(unit: Unit) -> str:
+    said = json.dumps([unit.text, unit.typed])
+    return hashlib.sha256(said.encode()).hexdigest()[:16]
+
+
+def _labels(
+    units: Sequence[Unit], writer: Sequence[Any], reader: Any, reader_model: str
+) -> dict[str, Any]:
+    """The labels as they are saved: whose they are, and of which sentences."""
+    return {
+        "units": [_digest(unit) for unit in units],
+        "writer": list(writer),
+        "reader": reader,
+        "writer_prompt": STYLE_PROMPT_VERSION,
+        "reader_prompt": CHECK_PROMPT_VERSION,
+        "reader_model": reader_model,
+    }
+
+
+#: a sentence of the description that nobody has labelled: it is not printed and proves nothing
+_NEVER_LABELLED = {"tipo": PRIVATE, "depende": False, "palabras": "", "usa": False}
+
+
+def _rules_with(
+    request: StyleLayerRequest, system: BrandVisualSystem, labels: Mapping[str, Any] | None
+) -> _Rules:
+    """The rules of a piece written earlier, with its saved labels. A label is of one sentence as
+    it was: a new one in the description has none, and with a new one of what the owner typed
+    nothing is read."""
+    units, rules, saved = _units(request), _Rules(request, system), labels or {}
+    writer, reader = saved.get("writer") or [], saved.get("reader")
+    at = {digest: i for i, digest in enumerate(saved.get("units") or [])}
+    places = [at.get(_digest(unit)) for unit in units]
+    if reader and None not in writer:
+        if any(unit.typed and i is None for unit, i in zip(units, places, strict=True)):
+            reader = None
+        else:
+            writer, reader = (
+                [[_NEVER_LABELLED if i is None else one[i] for i in places] for one in writer],
+                [_NEVER_LABELLED if i is None else reader[i] for i in places],
+            )
+    return rules.labelled(read_units(units, writer, reader, rules.names))
+
+
 def _still_true(
     offer: Offer, written: Mapping[str, Any], phrases: Mapping[str, Any], rules: _Rules
 ) -> bool:
@@ -1037,13 +1324,36 @@ def _still_true(
         slot = slots[path]
         if rules.slot(slot, text):
             return False
-        listed = phrases.get(_joined(slot, text))
-        if listed is not None:
-            if not judge(_joined(slot, text), listed, rules.evidence).accepted:
-                return False
-        elif text != _safe_title(offer, rules):  # the one text that is drawn without being read
+        # the safe title and the owner's own sentences are drawn without being read in phrases
+        if phrases.get(_joined(slot, text)) is None and not (
+            text == _safe_title(offer, rules) or rules.is_copy(_joined(slot, text))
+        ):
             return False
-    return True
+    return _stands(offer, written, rules, phrases)
+
+
+def _stands(
+    offer: Offer, written: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
+) -> bool:
+    if _refused(offer, written, rules, phrases) or _untold(offer, rules):
+        return False
+    return not _leaves_out_a_warning(offer, written, rules)
+
+
+def still_stands(
+    request: StyleLayerRequest,
+    recipe: str,
+    written: Mapping[str, Any],
+    phrases: Mapping[str, Any],
+    labels: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether the texts of a piece can be drawn without the ones that were left out of `written`:
+    another one may have leaned on them (`_refused`), or a warning of the owner's was there."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
+    if offer is None:
+        return False
+    return _stands(offer, written, _rules_with(request, system, labels), phrases)
 
 
 def refilled(
@@ -1052,9 +1362,11 @@ def refilled(
     written: Mapping[str, Any],
     phrases: Mapping[str, Any],
     behind: str,
+    labels: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """The content of a piece written earlier (`StyleLayerResult.written` and `.phrases`, with the
-    `data_behind` of that moment) over the data of NOW; None when it has to be written again.
+    """The content of a piece written earlier (`StyleLayerResult.written`, `.phrases` and `.labels`,
+    with the `data_behind` of that moment) over the data of NOW; None when it has to be written
+    again.
 
     A price, hours, a phone are the server's: the new ones are simply drawn. When any datum of the
     owner changed, every text is checked again over the new ones: «Envío gratis» was true of
@@ -1066,7 +1378,7 @@ def refilled(
     if offer is None:
         return None
     if data_behind(request) != behind:
-        if not _still_true(offer, written, phrases, _Rules(request, system)):
+        if not _still_true(offer, written, phrases, _rules_with(request, system, labels)):
             return None
     return content_of({**offer.server, **written})
 
@@ -1141,7 +1453,10 @@ def _write(
     slide = base.slides[0]
     sees_photo = slide.photo is not None and len(slide.photo) <= MAX_IMAGE_BYTES
     asks_letters = sees_photo and not slide.owner_photo
-    tool = style_tool(offered, sees_photo=asks_letters, may_refuse=_may_refuse(request))
+    units = _units(request)
+    tool = style_tool(
+        offered, sees_photo=asks_letters, may_refuse=_may_refuse(request), units=len(units)
+    )
     instructions = _instructions(request, system, offered, asks_letters)
     content: list[dict[str, Any]] = [_image_block(slide)] if sees_photo else []
     content.append({"type": "text", "text": instructions})
@@ -1193,27 +1508,55 @@ def _write(
         messages.append({"role": "user", "content": answer})
 
     rules = _Rules(request, system)
-    verdicts: dict[tuple[str, str], list[str]] = {}
+    by_writer: list[list[dict[str, Any]] | None] = []  # the labels of each answer
+    by_reader: list[dict[str, Any]] | None = None
+
+    def read_labels() -> None:
+        """The rules with what both models said, up to now, of the owner's sentences."""
+        nonlocal rules
+        rules = rules.labelled(read_units(units, by_writer, by_reader, rules.names))
+        if units:
+            result.labels = _labels(units, by_writer, by_reader, checks.config.model_id)
+
+    def judged_in(payload: Mapping[str, Any]) -> _Answer | str:
+        labels = labels_in(payload.get(UNITS_FIELD), units, uses=True)
+        found = _judge(payload.get("pieza"), offered, _Rules(request, system))
+        if isinstance(found, _Answer) or labels is not None:
+            by_writer.append(labels)
+        return found
 
     def checked(answer: _Answer) -> _Answer:
-        """The answer with what `style_check` finds in the texts that passed the free rules.
-        A text is read once: a repair pays only for what it changed."""
+        """The answer with the owner's own sentences where they go, and what `style_check` finds in
+        the texts that passed the free rules. A text is read once: a repair pays only for what it
+        changed. The owner's sentences are labelled in the first of those calls."""
+        nonlocal by_reader
         slots = {_key(s): s for s in answer.offer.slots.written}
         drawn = {**answer.texts, **answer.ribbons}
         texts = {k: _joined(s, drawn[s.path]) for k, s in slots.items()}
         texts = {k: t for k, t in texts.items() if t and slots[k].path not in answer.problems}
-        new = {k: t for k, t in texts.items() if (k, t) not in verdicts}
+        new = {k: t for k, t in texts.items() if t not in result.phrases}
         # `style_check.check_texts` in its two steps: the phrases are kept to judge them later
-        listed: dict[str, list[dict[str, Any]]] = {}
         if new:
             in_time()
-            listed = listed_phrases(new, client, attribution, budget, checks, deadline)
-        for key, text in new.items():
-            verdicts[key, text] = list(judge(text, listed[key], rules.evidence).why)
-            result.phrases[text] = listed[key]
-        for key, text in texts.items():
-            why, path = verdicts[key, text], slots[key].path
-            if why and answer.ribbons.pop(path, None) is None:
+            ask = () if by_reader else units
+            listed, labels = read_texts(new, ask, client, attribution, budget, checks, deadline)
+            result.phrases |= {text: listed[key] for key, text in new.items()}
+            by_reader = by_reader or labels
+        if units and not by_reader and not checks.turns:
+            return answer  # every text broke a free rule: nothing was asked, and nothing is drawn
+        read_labels()
+        answer.texts = _with_copies(answer.offer, answer.texts, rules)
+        _find_problems(answer, rules)
+        drawn = {**answer.texts, **answer.ribbons}
+        kept = {p: t for p, t in drawn.items() if t and p not in answer.problems}
+        for slot in slots.values():  # one that only now passes the free rules was never read
+            text = _joined(slot, kept.get(slot.path))
+            if text and text not in result.phrases and not rules.is_copy(text):
+                answer.ribbons.pop(slot.path, None)
+                answer.problems[slot.path] = ["not checked"]
+                del kept[slot.path]
+        for path, why in _refused(answer.offer, kept, rules, result.phrases).items():
+            if answer.ribbons.pop(path, None) is None:
                 answer.problems[path] = why
         return answer
 
@@ -1233,12 +1576,19 @@ def _write(
         result.invented_text = asks_letters and bool(payload.get("foto_con_letras_inventadas"))
         if _may_refuse(request) and _chosen(payload.get("pieza")) == NO_RECIPE:
             return "no offered recipe tells this topic"
-        judged = _judge(payload.get("pieza"), offered, rules)
+        judged = judged_in(payload)
         if isinstance(judged, _Answer):
             unread = judged
             answers.append(checked(judged))
-        # only a title is worth another paid turn: the piece is drawn without any other slot
-        if isinstance(judged, str) or judged.problems.keys() & set(judged.offer.headlines):
+            if untold := _untold(judged.offer, rules):
+                return untold  # no other words of ours would tell it
+        # only a title is worth another paid turn: the piece is drawn without any other slot. One
+        # that had to be cut again is not, unless there is something else to write again with it
+        if (
+            isinstance(judged, str)
+            or judged.problems.keys() & set(judged.offer.headlines)
+            or (judged.cut_again and judged.problems)
+        ):
             result.repairs = 1
             found = (
                 [judged]
@@ -1262,13 +1612,18 @@ def _write(
             reply(response, [error], sent)
             _, use = turn()
             fixed = use.input if use is not None and isinstance(use.input, Mapping) else {}
-            judged = _judge(fixed.get("pieza"), offered, rules)
+            judged = judged_in(fixed)
             if isinstance(judged, _Answer):
                 unread = judged
                 answers.insert(0, checked(judged))
     except Exception as exc:  # refused, cut, no budget, or the API failed (400, 429, 5xx, timeout)
         logger.warning("style layer: %s", _failure(exc))
         failed = _failure(exc)
+    if rules.reading is None:
+        read_labels()  # the check did not answer: nothing the owner wrote was labelled by both
+    if unread is not None and (untold := _untold(unread.offer, rules)):
+        result.check_failed = failed or None
+        return failed or untold
     if any(_accept(result, request, answer, rules) for answer in answers):
         return None
     if unread is None:
@@ -1296,6 +1651,7 @@ __all__ = [
     "drawable_document",
     "offers",
     "price_value",
+    "still_stands",
     "style_tool",
     "write_style_texts",
 ]

@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from qualify_creative.brand_system import slots as slots_module
 from qualify_creative.brand_system.content_fit import content_problems
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import (
@@ -143,7 +144,7 @@ def test_the_writer_is_told_what_each_recipe_and_slot_is_for() -> None:
                 for slot in slots.written:
                     about = slot.about.replace('"', '\\"')
                     assert about[1:] in asked, slot.path
-            assert result.prompt_version == "capa-estilo-v8"
+            assert result.prompt_version == "capa-estilo-v11"
 
 
 def test_a_product_is_never_told_as_an_idea_nor_cut_by_a_full_photo() -> None:
@@ -282,3 +283,45 @@ def test_the_layout_of_a_piece_nobody_chose_is_recorded_with_it() -> None:
     piece.pop("ticker"), piece.pop("product__kicker")
     result, _ = _run(request, _response(piece))
     assert (result.recipe, result.recipe_variant_id) == ("product_square", "product_square.center")
+
+
+@pytest.mark.parametrize(("fmt", "recipe"), [("4:5", "idea"), ("1:1", "idea_square")])
+@pytest.mark.parametrize("photo", [True, False])
+def test_an_idea_has_room_for_a_whole_tip_at_its_full_size(
+    fmt: str, recipe: str, photo: bool
+) -> None:
+    """The longest tip, whole, under a title of two lines, by the measure of the real letters."""
+    tip = (
+        "Cámbiale el agua a tu perro varias veces al día y sácalo temprano, no al mediodía. " * 2
+    )[: slots_module.TIP_MAX]
+    recipe = recipe.replace("idea", "idea_photo") if photo else recipe
+    for family, story in zip(FAMILIES, STORIES, strict=True):
+        request = _piece(_with_library(family, story), fmt, "", product=False, photo=photo)
+        document = drawable_document(request.style)
+        system = BrandVisualSystem.model_validate(document)
+        [offer] = [o for o in offers(request, system)[0] if o.recipe == recipe]
+        room = {s.path: s for s in offer.slots.written}
+        assert room["idea.text"].maximum == slots_module.TIP_MAX
+        assert room["idea.text"].ideal < 80  # only a tip is worth so many words
+        content = {**offer.server, "idea.title": "Las llantas|de tu moto", "idea.text": tip}
+        assert content_problems(document, recipe, content_of(content)) == []
+
+
+def test_only_the_tip_of_a_style_that_shrinks_its_titles_has_more_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def rooms(style: Any) -> dict[tuple[str, str], tuple[int, int]]:
+        system = BrandVisualSystem.model_validate(drawable_document(style))
+        return {
+            (recipe, s.path): (s.ideal, s.maximum)
+            for recipe, slots in slots_module.read_recipes(system).items()
+            for s in slots.slots
+        }
+
+    versions = (1, 2, 3)
+    now = {v: rooms(_with_library(version=v)) for v in versions}
+    monkeypatch.setattr(slots_module, "TIP_SLOTS", frozenset())
+    before = {v: rooms(_with_library(version=v)) for v in versions}
+    assert now[1] == before[1] and now[2] == before[2]
+    changed = {path for (r, path), room in now[3].items() if room != before[3][r, path]}
+    assert changed == {"idea.text"}
