@@ -10,6 +10,7 @@ from uuid import UUID
 
 import pytest
 from qualify_api.business_info import BusinessInfo, Shift, clean_shifts
+from qualify_api.business_info.stale import StaleCounts, StalePieces
 
 from . import business_info_state as module
 from . import business_info_vm as vm
@@ -55,6 +56,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> _Fake:
     monkeypatch.setattr(module, "load", fake.load)
     monkeypatch.setattr(module, "save_hours", fake.save_hours)
     monkeypatch.setattr(module, "save_address", fake.save_address)
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (StalePieces(), False))
 
     async def tenant(_self: Any) -> UUID:
         return _T
@@ -365,3 +367,40 @@ async def test_the_business_panel_reads_and_saves_on_the_tenants_brand_not_the_n
     await _run(WhatsAppPaymentsState.save_flow.fn(state))
 
     assert used == [("read", own), ("save", own)]
+
+
+async def test_from_crear_saving_goes_back_in_one_tap(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=%2Fcreate%3Fpaso%3D2")
+    assert state.returns_to_post
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert fake.saved == ["address"]
+    assert "/create?paso=2" in str(events[0]) and state.view == vm.VIEW_SUMMARY
+
+
+async def test_another_site_is_ignored_and_saving_stays(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=https%3A%2F%2Fotro.sitio%2Fcreate")
+    assert state.return_to == "" and not state.returns_to_post
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert "otro.sitio" not in str(events) and state.changed == vm.VIEW_ADDRESS
+
+
+async def test_old_pieces_are_said_under_their_card(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = StalePieces(hours=StaleCounts(week=2))
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, True))
+    state = _new()
+    await _enter(state)
+    assert state.hours_stale.text.startswith("2 publicaciones sin publicar")
+    assert state.address_stale.text == "" and state.menu_published
+
+    def broken(_tenant: UUID) -> None:
+        raise RuntimeError("db")
+
+    monkeypatch.setattr(module, "load_outdated", broken)
+    await _enter(state)
+    assert state.hours_stale.text == "" and not state.menu_published

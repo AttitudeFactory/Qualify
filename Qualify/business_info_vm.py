@@ -57,6 +57,10 @@ MAX_REFERENCE = 120
 NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 LOAD_FAILED = "No pudimos cargar los datos de tu negocio. Toca «Reintentar» en un momento."
 AFTER_CHANGE = "Vale para lo que crees desde ahora. Lo que ya creaste no cambia."
+SAVE_AND_RETURN = "Guardar y volver a tu publicación"
+MENU_NOTICE = "Tu menú de WhatsApp no cambia solo. Si ahí dices tu horario, cámbialo también."
+SEE_MENU = "Ver mi menú"
+MENU_HREF = "/chats/ajustes/whatsapp"
 
 # -- hours --------------------------------------------------------------------------------
 
@@ -535,3 +539,42 @@ def show_script(element_id: str, focus_id: str = "") -> str:
         " if (f) f.focus({ preventScroll: true });"
         "}, 250);"
     )
+
+
+# -- the posts that already exist (§7) ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StaleLink:
+    label: str
+    href: str
+
+
+@dataclass(frozen=True)
+class StaleNotice:
+    """ "" = nothing unpublished shows the old datum."""
+
+    text: str = ""
+    links: list[StaleLink] = field(default_factory=list)
+
+
+def stale_notice(datum: str, *, week: int, pending: int, approved: int) -> StaleNotice:
+    """`datum` is «horario» or «dirección»."""
+    total = week + pending + approved
+    if not total:
+        return StaleNotice()
+    if total == 1:
+        text = (
+            f"1 publicación sin publicar muestra tu {datum} anterior. Revísala antes de que salga."
+        )
+    else:
+        text = (
+            f"{total} publicaciones sin publicar muestran tu {datum} anterior. "
+            "Revísalas antes de que salgan."
+        )
+    places = (
+        (week, "Tu semana", "/planner"),
+        (pending, "Por aprobar", "/drafts"),
+        (approved, "Aprobados", "/aprobados"),
+    )
+    return StaleNotice(text, [StaleLink(f"{n} en {name}", href) for n, name, href in places if n])

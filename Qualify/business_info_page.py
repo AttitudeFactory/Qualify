@@ -100,6 +100,39 @@ def _changed(view: str) -> rx.Component:
     return rx.cond(S.changed == view, _muted(vm.AFTER_CHANGE, role="status"))
 
 
+def _stale(notice: rx.Var[vm.StaleNotice]) -> rx.Component:
+    """§7: unpublished posts that still show the old datum. Nothing changes by itself."""
+    return rx.cond(
+        notice.text != "",
+        rx.vstack(
+            callout(notice.text, "warn"),
+            rx.flex(
+                rx.foreach(
+                    notice.links,
+                    lambda link: button_link(link.label, href=link.href, variant="soft", **_BIG),
+                ),
+                spacing="2",
+                wrap="wrap",
+            ),
+            spacing="2",
+            width="100%",
+            align_items="stretch",
+        ),
+    )
+
+
+def _menu_notice() -> rx.Component:
+    return rx.cond(
+        (S.changed == vm.VIEW_HOURS) & S.menu_published,
+        rx.vstack(
+            _muted(vm.MENU_NOTICE),
+            button_link(vm.SEE_MENU, href=vm.MENU_HREF, variant="ghost", **_BIG),
+            spacing="1",
+            align_items="start",
+        ),
+    )
+
+
 def _hours_card() -> rx.Component:
     return _summary_card(
         "clock",
@@ -216,8 +249,11 @@ def _summary() -> rx.Component:
                 retry_callout(S.load_error, S.retry, session_lost=S.session_lost),
                 rx.vstack(
                     _hours_card(),
+                    _stale(S.hours_stale),
                     _changed(vm.VIEW_HOURS),
+                    _menu_notice(),
                     _address_card(),
+                    _stale(S.address_stale),
                     _changed(vm.VIEW_ADDRESS),
                     _payments_card(),
                     _changed(vm.VIEW_PAYMENTS),
@@ -567,7 +603,11 @@ def _hours() -> rx.Component:
                 show_progress=~S.direct,
             ),
             foot=step_foot(
-                rx.cond(S.step == vm.HOURS_STEPS, vm.SAVE_HOURS, "Siguiente"),
+                rx.cond(
+                    S.step == vm.HOURS_STEPS,
+                    rx.cond(S.returns_to_post, vm.SAVE_AND_RETURN, vm.SAVE_HOURS),
+                    "Siguiente",
+                ),
                 step=S.step,
                 on_primary=S.next_step,
                 on_back=S.back_step,
@@ -657,7 +697,7 @@ def _address() -> rx.Component:
                     ),
                 ),
                 rx.button(
-                    vm.SAVE_ADDRESS,
+                    rx.cond(S.returns_to_post, vm.SAVE_AND_RETURN, vm.SAVE_ADDRESS),
                     on_click=S.submit_address,
                     loading=S.saving,
                     type="button",
