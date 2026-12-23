@@ -58,8 +58,8 @@ link-login tenant email:
 refresh-referentes *args:
     uv run --no-sync python -m Qualify.refresh_referentes {{args}}
 
-# Classify, with Claude (Haiku 4.5), the catalog hashtags the rules left open.
-# SPENDS Anthropic credits (~$0.005 per batch of 80) — look first:
+# Classify, with Claude (Haiku 5.5), the catalog hashtags the rules left open.
+# SPENDS Anthropic credits (under $0.003 per batch of 80, estimated) — look first:
 #   just classify-hashtags --dry-run
 #   just classify-hashtags --max-batches 10
 classify-hashtags *args:
@@ -224,9 +224,18 @@ whatsapp-smoke *args:
 # docs/diseno-whatsapp-flows-produccion.md §1). Calls Meta for real; --publish cannot be undone.
 # Locally always against the test WABA. --phone only when the business has several numbers.
 #   just wa-flow-create --tenant <uuid> [--phone <phone_number_row_id>] [--publish] [--dry-run]
+#   just wa-flow-create --tenant <uuid> --live [--publish] [--dry-run]   # live form; needs QUALIFY_FLOWS_LIVE_TENANTS
+#   just wa-flow-create --tenant <uuid> --live --off [--dry-run]         # off switch, no Meta call
+#   just wa-flow-create --tenant <uuid> --rotate-key [--dry-run]         # new encryption key (calls Meta)
 #   just wa-flow-create --tenant <uuid> --deprecate-replaced [--dry-run]   # forms replaced 7+ days ago
 wa-flow-create *args:
     uv run --no-sync python -m qualify_api.whatsapp.flows_cli {{args}}
+
+# m-25389304: how each number's menu stands before moving it to the order form. Read-only,
+# no Meta call. Without --tenant it lists every business with a WhatsApp number.
+#   just wa-menu-report [--tenant <uuid>]...
+wa-menu-report *args:
+    uv run --no-sync python -m qualify_api.whatsapp.menus.report {{args}}
 
 # E-0 (m-25379650): live probe of the Flows data endpoint, TEST WABA only. `upload-key` and
 # `key-status` call real Meta and need --confirm. Guide: docs/guia-prueba-viva-flows-endpoint.md
@@ -727,6 +736,12 @@ eval-niveles *args:
 # kept in `~/.qualify-evals/capa_estilo.jsonl` (created once with `--create-ledger`).
 eval-capa-estilo *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/capa_estilo/run.py {{args}}
+
+# m-25042555: whole rounds of brand style proposals (Opus 5.5) through the production executor.
+# Without `--i-have-spend-authorization` it only quotes; US$2.00 is the cap of every run together,
+# kept in `~/.qualify-evals/estilo_propuestas.jsonl` (created once with `--create-ledger`).
+eval-estilo-propuestas *args:
+    PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/estilo_propuestas/run.py {{args}}
 
 eval-voz *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/voice_ai/run_experiment.py {{args}}

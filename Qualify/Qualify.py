@@ -27,6 +27,10 @@ from .auth_state import BRAND_START_ROUTE, RESET_ROUTE, AuthState
 from .avatar_proxy import avatar_api
 from .brand_kit_editor import BrandEditState, brand_edit_index
 from .brand_minimal import BrandMinimalState, brand_minimal_index
+from .brand_style_choice_page import style_choice_index
+from .brand_style_choice_state import StyleChoiceState
+from .business_info_page import business_info_index
+from .business_info_state import BusinessInfoState
 from .business_switch import SWITCH_ROUTE
 from .business_vm import CHOOSE_ROUTE, CHOOSE_TAB_TITLE
 from .campaign_state import CampaignState
@@ -36,6 +40,7 @@ from .catalog_page import catalog_index
 from .catalog_state import CatalogState
 from .chat_settings_page import chat_settings_index
 from .chat_settings_state import ChatSettingsState
+from .clip_made_edit_state import ClipMadeEditState  # noqa: F401 (registers the state at start-up)
 from .clip_wait_state import ClipWaitState  # noqa: F401 (registers the state at start-up)
 from .connections_page import connections_index
 from .connections_state import ConnectionsState
@@ -87,6 +92,7 @@ from .settings_page import settings_index
 from .signals_page import signals_index
 from .state_keepalive import install as install_state_keepalive
 from .styleguide_page import StepsDemoState, styleguide_index, styleguide_steps
+from .tab_relink import install as install_tab_relink
 from .tiktok_state import TikTokConnectionsState, TikTokDraftState
 from .ui.layout import ASSIST_POP_HOOK
 from .upload_route import upload_fallback
@@ -127,6 +133,9 @@ for _noisy_logger in ("httpx", "httpcore", "botocore", "boto3", "urllib3", "sqla
 # m-24946266: a live tab's saved state is refreshed on disk instead of being purged an
 # hour after it was last written, so a worker restart (OOM, deploy) keeps the login.
 install_state_keepalive()
+# m-25384399: a tab that comes back before the server noticed it left (Atrás while loading,
+# a change of network) keeps its session instead of being taken for a duplicate.
+install_tab_relink()
 
 
 # R2-only media for the draft screen (`r2_media.py`), on the same backend FastAPI app the
@@ -597,18 +606,36 @@ app.add_page(
     on_load=[
         AuthState.require_brand_access,
         CreativeState.load_brand,
+        # then starts the reads of the brandboard and of everything else the Brand Kit
+        # saved (§ 2026-10-01): the connect flow's answers and the account with its metrics
         BrandEditState.restart,
         # Resultados e insights reads the stored referentes back (no search, no credits)
         BrandConnectState.load_saved_referentes,
         VoiceLabState.load_clone,
-        # everything else the Brand Kit saved (§ 2026-10-01): the brandboard, the
-        # connect flow's answers and the account as read, with its metrics
-        BrandWizardState.load_saved_assets,
-        BrandConnectState.load_saved_details,
         # m-25029206: the rubro and its etiquetas as stored now, over a session's old copy
         BrandEditState.refresh_rubro,
+        # m-25017300: the card «Datos de tu negocio»
+        BusinessInfoState.load_card,
     ],
     title="Qualify · Tu marca",
+)
+
+# m-25017300: hours, address and payment methods, once for the business. The page's
+# history handler reads them (`BusinessInfoState.enter_history`).
+app.add_page(
+    business_info_index,
+    route="/brand/negocio",
+    on_load=[AuthState.require_login],
+    title="Qualify · Datos de tu negocio",
+)
+
+# m-25042557: the proposed styles of the brand, to compare and choose one. Behind
+# `QUALIFY_BRAND_STYLE`: off, the load goes back to Tu marca.
+app.add_page(
+    style_choice_index,
+    route="/brand/kit/estilo",
+    on_load=[AuthState.require_login, StyleChoiceState.load],
+    title="Qualify · ¿Cómo se vería tu marca?",
 )
 
 # The scraper flow — reached from BOTH /brand answers now. No `resume` here: its

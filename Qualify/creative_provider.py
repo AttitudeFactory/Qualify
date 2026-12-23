@@ -2272,9 +2272,15 @@ TRIM_UNSAVED_TEXT = (
     "No pudimos guardar el recorte: la parte volvió a como estaba. "
     "Vuelve a intentarlo en un momento."
 )
+#: The same two for several parts saved at once (`trim_clip_ai_parts`): nothing went back on
+#: the screen, so they do not say it did.
+TRIMS_CAP_TEXT = "Ya usaste los {cap} cambios de hoy. Mañana podrás recortar de nuevo."
+TRIMS_UNSAVED_TEXT = "No pudimos guardar el recorte. Vuelve a intentarlo en un momento."
 #: Why a trim was not kept, for the screen to act on (`TrimOutcome.code`).
 TRIM_CAP = "cap"
 TRIM_MOVED = "clip_moved"
+#: The Clip is being made, or was approved meanwhile (told apart by `trim_clip_ai_parts`).
+TRIM_BUSY = "clip_busy"
 TRIM_OTHER = "other"
 
 
@@ -2294,7 +2300,8 @@ class ClipAiPartRead:
     """One AI part of a made Clip as the editor reads it: its id, place (`slot`), state
     (a `PartState` value: `creating`, `to_review`, `ready`, `failed`), the seconds the
     file really has (`made_s`, 0 = unknown or not trimmable now) and the stretch it plays
-    (`trim_start` / `trim_end`, seconds of its own file)."""
+    (`trim_start` / `trim_end`, seconds of its own file). `places`: the blocks of the video
+    that play it (indexes of the brief's segments; () = it is not in the video)."""
 
     part_id: str
     slot: int
@@ -2302,6 +2309,7 @@ class ClipAiPartRead:
     made_s: float = 0.0
     trim_start: float = 0.0
     trim_end: float = 0.0
+    places: tuple[int, ...] = ()
 
 
 def clip_ai_part_actions() -> Any:
@@ -2328,8 +2336,10 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
         clip = session.get(orm.ContentDraft, clip_id)
         status = None if clip is None else clip.status
         child = clip is None or clip.parent_draft_id is not None
+        brief_id = None if clip is None else clip.brief_id
     if child:
         return ()
+    segments = _video_segments(tenant_id, brief_id)
     store = PostgresAiPartsStore()
     # the trim is only offered while the Clip waits for its owner's approval
     trimmable = status in (GENERATED, REJECTED)
@@ -2338,14 +2348,20 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
         state = part_state(row)
         if state == "removed":
             continue
+        video = store.part_video(tenant_id=tenant_id, part_id=row.id)
+        # matched as `trim_parts` matches them
+        places = tuple(
+            at
+            for at, segment in enumerate(segments)
+            if video is not None and segment.kind == "video" and segment.key == video.object_key
+        )
         if state != "ready":
-            out.append(ClipAiPartRead(str(row.id), row.slot, state))
+            out.append(ClipAiPartRead(str(row.id), row.slot, state, places=places))
             continue
         shown = "to_review" if trimmable else "ready"
-        video = store.part_video(tenant_id=tenant_id, part_id=row.id)
         made = None if video is None else made_seconds(video.params)
         if video is None or made is None or not trimmable:
-            out.append(ClipAiPartRead(str(row.id), row.slot, shown))
+            out.append(ClipAiPartRead(str(row.id), row.slot, shown, places=places))
             continue
         part_meta = video.params.get("part")
         shift = extend_offset(part_meta if isinstance(part_meta, Mapping) else None)
@@ -2354,17 +2370,40 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
             made = None  # the file holds the previous part first: only a measure tells the rest
         usable = None if made is None else made - shift
         if usable is None or usable < 1.0:
-            out.append(ClipAiPartRead(str(row.id), row.slot, shown))
+            out.append(ClipAiPartRead(str(row.id), row.slot, shown, places=places))
             continue
         start, end = part_span(video.params)
         low = min(max(start - shift, 0.0), usable)
         high = usable if end is None else min(max(end - shift, low), usable)
+        # 6 decimals: the screen offers what is made rounded DOWN, so 3.9996 must stay short
         out.append(
             ClipAiPartRead(
-                str(row.id), row.slot, shown, round(usable, 3), round(low, 3), round(high, 3)
+                str(row.id),
+                row.slot,
+                shown,
+                round(usable, 6),
+                round(low, 6),
+                round(high, 6),
+                places,
             )
         )
     return tuple(out)
+
+
+def _video_segments(tenant_id: UUID, brief_id: UUID | None) -> Sequence[Any]:
+    """The blocks of a Clip's video, in order (() when its brief cannot be read: the editor
+    reads its parts all the same, the detail then offers none)."""
+    from qualify_api.creative.service import PostgresContentRepository  # noqa: PLC0415
+
+    if brief_id is None:
+        return ()
+    try:
+        # the repository's plain read, not the content service's
+        brief = PostgresContentRepository().get_brief(tenant_id=tenant_id, brief_id=brief_id)
+    except Exception as exc:  # noqa: BLE001 — an extra of the read, never fatal
+        logger.warning("brief of a made clip not read (%s)", type(exc).__name__)
+        return ()
+    return () if brief is None else brief.media.segments
 
 
 def trim_clip_ai_part(
@@ -2374,27 +2413,61 @@ def trim_clip_ai_part(
     (or was already), else the owner's Spanish words for why not — the Clip is being made,
     the part is being made or failed, today's changes are spent, the Clip moved meanwhile,
     the rest in the server's own words. Nothing is written on a refusal."""
-    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
-    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
-    from qualify_api.creative.parts import PartChangeRefused  # noqa: PLC0415
-    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
-
-    try:
-        clip_ai_part_actions().trim_part(
+    return _trim_outcome(
+        lambda: clip_ai_part_actions().trim_part(
             tenant_id=tenant_id,
             user_id=user_id,
             clip_id=clip_id,
             part_id=part_id,
             start_s=start_s,
             end_s=end_s,
-        )
+        ),
+        cap_text=TRIM_CAP_TEXT,
+        unsaved_text=TRIM_UNSAVED_TEXT,
+    )
+
+
+def trim_clip_ai_parts(
+    tenant_id: UUID,
+    user_id: UUID,
+    clip_id: UUID,
+    trims: Sequence[tuple[UUID, float, float]],
+) -> TrimOutcome:
+    """Save several parts' trims at once (`trim_parts`, m-25367033): all or nothing, ONE new
+    version of the video, the same refusals as `trim_clip_ai_part`. `trims`:
+    `(part_id, start_s, end_s)`, never empty."""
+    return _trim_outcome(
+        lambda: clip_ai_part_actions().trim_parts(
+            tenant_id=tenant_id, user_id=user_id, clip_id=clip_id, trims=trims
+        ),
+        cap_text=TRIMS_CAP_TEXT,
+        unsaved_text=TRIMS_UNSAVED_TEXT,
+        codes=(TRIM_MOVED, TRIM_BUSY),
+    )
+
+
+def _trim_outcome(
+    call: Callable[[], object],
+    *,
+    cap_text: str,
+    unsaved_text: str,
+    codes: tuple[str, ...] = (TRIM_MOVED,),
+) -> TrimOutcome:
+    """Run a trim of the server and put its refusals in the owner's words."""
+    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
+    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
+    from qualify_api.creative.parts import PartChangeRefused  # noqa: PLC0415
+    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
+
+    try:
+        call()
     except LocalDailyCapReached as exc:
-        return TrimOutcome(TRIM_CAP_TEXT.format(cap=exc.cap), TRIM_CAP)
+        return TrimOutcome(cap_text.format(cap=exc.cap), TRIM_CAP)
     except ClipAiPartsRefused as exc:
-        code = TRIM_MOVED if exc.code == TRIM_MOVED else TRIM_OTHER
+        code = exc.code if exc.code in codes else TRIM_OTHER
         return TrimOutcome(exc.owner_message, code)
     except PartChangeRefused as exc:
         return TrimOutcome(str(exc), TRIM_OTHER)
     except UnknownDraft:
-        return TrimOutcome(TRIM_UNSAVED_TEXT, TRIM_OTHER)
+        return TrimOutcome(unsaved_text, TRIM_OTHER)
     return TrimOutcome()

@@ -83,6 +83,7 @@ def production_executors() -> dict[str, JobExecutor]:
     from qualify_creative.adapters.byteplus_ark import SeedanceVideoAdapter
     from qualify_creative.adapters.byteplus_omnihuman import OmniHumanVideoAdapter
 
+    from qualify_api.creative.brand_style_round_ai import production_round_executor
     from qualify_api.creative.business_character_ai import (
         production_business_character_executor,
     )
@@ -128,8 +129,10 @@ def production_executors() -> dict[str, JobExecutor]:
                 KIND_STICKER_CHARACTER: production_character_executor,
                 # m-25129385: the business characters' options ride the same pool
                 q.KIND_BUSINESS_CHARACTER: production_business_character_executor,
-                # m-25042551: the cutouts of the product photos, and their outlines
+                # m-25042551: the cutouts of the product photos
                 q.KIND_PRODUCT_CUTOUT: production_cutout_executor,
+                # m-25042555: the rounds of brand style proposals (Claude, then the render)
+                q.KIND_BRAND_STYLE_ROUND: production_round_executor,
             },
         ),
         q.OMNIHUMAN_POOL: PipelineExecutor(
@@ -294,7 +297,11 @@ def main(
 
         # VE-10a: a parent's join runs on its own thread, so the loop keeps beating
         prepare_pipeline = PipelinePreparation(
-            production_content_service(), PipelineStore(), scope_ids, background_joins=True
+            production_content_service(),
+            PipelineStore(),
+            scope_ids,
+            background_joins=True,
+            stop=worker.stop,
         )
         preparation = _night_preparation(prepare_pipeline, scope_ids)
         join_grace = JOIN_SHUTDOWN_GRACE_SECONDS

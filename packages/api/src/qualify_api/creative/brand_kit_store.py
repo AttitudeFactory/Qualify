@@ -71,6 +71,8 @@ RESERVED_DETAIL_KEYS: dict[str, tuple[str, ...]] = {
         "prefill_media",
         "season_notices_dismissed",
         "monthly_post",
+        # m-25042560: Inicio's style message, closed (`creative.brand_style_invite`)
+        "brand_style_invite_closed",
     ),
 }
 

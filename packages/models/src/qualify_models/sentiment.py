@@ -3,6 +3,7 @@ from __future__ import annotations
 from qualify_models.providers import LocalRobertuitoSentimentProvider, SentimentProvider
 from qualify_models.schemas import SentimentResult
 
+# Baked into the production image as a layer of its own (deploy/Dockerfile, `venv` stage).
 MODEL_ID = "pysentimiento/robertuito-sentiment-analysis"
 DETECTOR_VERSION = "robertuito-sentiment-v1"
 

@@ -1,0 +1,12 @@
+{
+  "photos": 4,
+  "schema_valid": 4,
+  "repairs": 0,
+  "layout_rule_breaks": 2,
+  "price_altered": 0,
+  "invented_numbers": 1,
+  "invented_text_agreement": "0/0",
+  "spent_usd": "0.055704200",
+  "calls": 4,
+  "model": "claude-sonnet-5-6"
+}

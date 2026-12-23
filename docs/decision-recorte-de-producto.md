@@ -15,6 +15,10 @@
 
 ## Decisión del fundador (2026-11-30): Seedream 5.0 pro, con el contorno de Claude como respaldo
 
+> **2026-12-22 (m-25388106), decisión del fundador:** el contorno de Claude queda retirado (falló en
+> las 12 fotos de RECORTE-005). Lo que esta página dice del respaldo por contorno ya no aplica:
+> quedan los dos intentos por color (ADR 52 §2.8) y, si no sirven, la foto completa.
+
 - **El recorte del producto usa Seedream 5.0 pro por el camino de las figuritas.** Seedream
   redibuja el producto real sobre un fondo plano y el recorte por color lo saca; es la opción 3 de
   §3. **Si el recorte no sirve, el respaldo es el contorno de Claude** sobre la foto real.

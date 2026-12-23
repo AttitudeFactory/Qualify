@@ -96,7 +96,8 @@ def _refuse_overlap(first: Shift, second: Shift) -> None:
             raise HoursOverlap(
                 f"El horario del {_DAY_NAMES[overnight.weekday - 1]} cierra después de "
                 f"medianoche y se cruza con el del {_DAY_NAMES[following.weekday - 1]}. "
-                "Cambia uno de los dos."
+                "Cambia uno de los dos.",
+                days=(overnight.weekday, following.weekday),
             )
 
 
@@ -143,6 +144,26 @@ def _twenty_four_hour(value: time) -> str:
     return f"{value:%H:%M}"
 
 
+def clock_text(value: time, *, twenty_four_hour: bool = False) -> str:
+    """One time as the texts above write it: «8:30 a. m.», «mediodía», or «08:30»."""
+    return _twenty_four_hour(value) if twenty_four_hour else _twelve_hour(value)
+
+
+def day_name(weekday: int) -> str:
+    """1 → «lunes»."""
+    return _DAY_NAMES[weekday - 1]
+
+
+def day_short_name(weekday: int) -> str:
+    """1 → «lun»."""
+    return _DAY_SHORT[weekday - 1]
+
+
+def days_text(days: Sequence[int]) -> str:
+    """The full names of `days` (1-7, in order): «martes a domingo», «lunes y jueves»."""
+    return _days_text(days, _DAY_NAMES)
+
+
 def _is_all_day(group: HoursGroup) -> bool:
     return group.ranges == ((_MIDNIGHT, _MIDNIGHT),)
 
@@ -162,27 +183,27 @@ def _piece_text(groups: Sequence[HoursGroup], clock: Callable[[time], str]) -> s
     return _capitalized("; ".join(parts))
 
 
-def piece_hours_text(shifts: Sequence[Shift]) -> str | None:
+def piece_hours_text(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> str | None:
     """The compact text for a piece («Mar a dom 5 p. m. a 2 a. m.»), on the 24-hour clock
-    when it would pass `PIECE_TEXT_CHARS`. None when no hours are set. The result may still
-    be longer than a layout admits: whoever places it checks."""
+    when `twenty_four_hour` (Uruguay) or when it would pass `PIECE_TEXT_CHARS`. None when no
+    hours are set. The result may still be longer than a layout admits: whoever places it
+    checks."""
     groups = hours_groups(shifts)
     if not groups:
         return None
-    text = _piece_text(groups, _twelve_hour)
+    text = _piece_text(groups, _twenty_four_hour if twenty_four_hour else _twelve_hour)
     return text if len(text) <= PIECE_TEXT_CHARS else _piece_text(groups, _twenty_four_hour)
 
 
-def hours_sentence(shifts: Sequence[Shift]) -> str:
-    """The week in full words, for reading («Martes a domingo de 5 p. m. a 2 a. m.»).
-    Empty when no hours are set."""
+def hours_sentence(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> str:
+    """The week in full words, for reading («Martes a domingo de 5 p. m. a 2 a. m.»), on the
+    24-hour clock when `twenty_four_hour` (Uruguay). Empty when no hours are set."""
+    clock = _twenty_four_hour if twenty_four_hour else _twelve_hour
     parts: list[str] = []
     for group in hours_groups(shifts):
         if _is_all_day(group):
             ranges = "las 24 horas" if len(group.days) == 7 else "todo el día"
         else:
-            ranges = " y ".join(
-                f"de {_twelve_hour(a)} a {_twelve_hour(b)}" for a, b in group.ranges
-            )
+            ranges = " y ".join(f"de {clock(a)} a {clock(b)}" for a, b in group.ranges)
         parts.append(f"{_days_text(group.days, _DAY_NAMES)} {ranges}")
     return _capitalized("; ".join(parts))

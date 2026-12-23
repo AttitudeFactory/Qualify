@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
+from qualify_api.creative.brand_style_gate import GATED_KINDS, options_to_choose
+from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.creations import quota_for
 from qualify_api.planner.monthly_post import (
     MonthlyPostSetting,
@@ -28,6 +30,14 @@ def _brand(tenant_id: UUID, cached: str) -> UUID:
 
 def read_setting(tenant_id: UUID, cached_brand: str) -> MonthlyPostSetting:
     return get_monthly_post_setting(tenant_id, _brand(tenant_id, cached_brand))
+
+
+def style_waits(tenant_id: UUID, cached_brand: str, setting: MonthlyPostSetting) -> bool:
+    """Whether the month's publication waits for the owner to choose a style (m-25195547):
+    the rule `create_draft` refuses it by. No query with the switch off."""
+    if not (setting.enabled and setting.kind in GATED_KINDS and brand_style_enabled(tenant_id)):
+        return False
+    return options_to_choose(tenant_id, _brand(tenant_id, cached_brand)) > 0
 
 
 def template_products(tenant_id: UUID, cached_brand: str) -> list[dict[str, str]]:

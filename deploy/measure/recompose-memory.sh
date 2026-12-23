@@ -25,7 +25,7 @@ shift || true
 IMAGE="${1:-qualify-memtest:deps}"
 shift || true
 VOL="${EF14_VOLUME:-ef14-clips}"
-LIMIT="${MEM_LIMIT:-$(awk '/^  creative-worker:/{f=1} f&&/mem_limit:/{print $2; exit}' \
+LIMIT="${MEM_LIMIT:-$(awk '/^services:/{s=1} s&&/^  creative-worker:/{f=1} f&&/mem_limit:/{print $2; exit}' \
   "$ROOT/deploy/docker-compose.prod.yml")}"
 ON=()
 [[ -n "${PLATFORM:-}" ]] && ON=(--platform "$PLATFORM")

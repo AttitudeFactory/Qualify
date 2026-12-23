@@ -3,7 +3,7 @@ open (`unknown`, or a topic with no niche). The wizard already does one batch af
 search (`hashtag_catalog.classify_pending`); this drains the backlog in one go.
 
     just classify-hashtags --dry-run          # how many are pending, and which
-    just classify-hashtags --max-batches 10   # spends ~$0.005 per batch of 80 (Haiku 4.5)
+    just classify-hashtags --max-batches 10   # spends under $0.003 per batch of 80 (estimated)
 
 The catalog is shared and carries no tenant: a tenant id is needed only as the key to the
 sanctioned DB door (`tenant_session`), so the first tenant is used unless `--tenant` says

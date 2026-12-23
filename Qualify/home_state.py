@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 
 import reflex as rx
 from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
+from .brand_style_choice_provider import close_invite
 from .home_provider import load_home
 from .home_vm import EMPTY_HOME, FirstStepVM, TodayCardVM, WeekStatVM
 from .tenant import tenant_uuid
@@ -21,6 +23,19 @@ logger = logging.getLogger(__name__)
 
 LOAD_FAILED = "No pudimos cargar tu resumen. Revisa tu conexión y toca «Reintentar»."
 NO_SESSION = "Tu sesión se cerró. Entra de nuevo para ver tu resumen."
+
+
+INVITE_ID = "invitacion-estilo"
+#: «Entendido» takes the focus to the title that follows; run while the card is still there.
+FOCUS_NEXT_SCRIPT = (
+    "(() => {"
+    f" const card = document.querySelector('#{INVITE_ID}');"
+    " const titles = [...document.querySelectorAll('main h2')];"
+    " const at = titles.findIndex((t) => card && card.contains(t));"
+    " const next = titles[at + 1];"
+    " if (at >= 0 && next) { next.tabIndex = -1; next.focus({preventScroll: true}); }"
+    " })()"
+)
 
 
 class HomeState(rx.State):
@@ -35,6 +50,10 @@ class HomeState(rx.State):
     first_steps_progress: str = ""
     #: The session is gone: the way out is «Iniciar sesión», not «Reintentar».
     session_lost: bool = False
+    #: m-25042560: the style message; "" in `invite_button`: none
+    invite_line: str = ""
+    invite_button: str = ""
+    invite_href: str = ""
 
     @rx.var
     def has_today(self) -> bool:
@@ -75,7 +94,33 @@ class HomeState(rx.State):
             self.week_quiet = vm.week_quiet
             self.first_steps_pending = vm.first_steps_pending
             self.first_steps_progress = vm.first_steps_progress
+            invite = vm.invite
+            self.invite_line, self.invite_button, self.invite_href = (
+                (invite.line, invite.button, invite.href) if invite else ("", "", "")
+            )
             self.loading = False
 
+    async def _close_invite(self) -> None:
+        auth = await self.get_state(AuthState)
+        tenant_id = tenant_uuid(auth.session_tenant_id)
+        if tenant_id is not None:
+            await asyncio.to_thread(close_invite, tenant_id)
 
-__all__ = ["LOAD_FAILED", "NO_SESSION", "HomeState"]
+    @rx.event
+    async def answer_invite(self) -> rx.event.EventSpec:
+        """The message's own button: closed first, then where it leads."""
+        href = self.invite_href
+        self.invite_button = ""
+        await self._close_invite()
+        return rx.redirect(href)
+
+    @rx.event
+    async def dismiss_invite(self) -> AsyncIterator[rx.event.EventSpec | None]:
+        """«Entendido»."""
+        yield rx.call_script(FOCUS_NEXT_SCRIPT)
+        self.invite_button = ""
+        yield
+        await self._close_invite()
+
+
+__all__ = ["INVITE_ID", "LOAD_FAILED", "NO_SESSION", "HomeState"]

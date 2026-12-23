@@ -76,6 +76,12 @@ async def test_create_flow_posts_name_and_categories_and_parses_the_id() -> None
     assert json.loads(request.content) == {"name": "Cotizador", "categories": ["LEAD_GENERATION"]}
 
 
+async def test_create_flow_with_an_endpoint_sends_its_address() -> None:
+    script = _Script((200, _fixture("create_flow.json")))
+    await _client(script).create_flow(WABA_ID, "Pedido", "OTHER", endpoint_uri="https://q.test/x")
+    assert json.loads(script.requests[0].content)["endpoint_uri"] == "https://q.test/x"
+
+
 @pytest.mark.parametrize("category", ["lead_generation", "NOPE", ""])
 async def test_create_flow_refuses_a_category_outside_the_documented_ones(category: str) -> None:
     script = _Script()

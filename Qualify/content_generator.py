@@ -35,10 +35,14 @@ from . import (
 )
 from .ask_more_ui import ask_more_block, ask_more_card
 from .audience_view import audience_question
+from .brand_style_choice_state import StyleChoiceState
+from .brand_style_choice_ui import style_choice_notice
+from .brand_style_choice_vm import one_notice
 from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_cutout_page import create_cutout_notice
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
 from .clip_editor_view import arma_tu_video
+from .create_style_gate_ui import style_gate_block, style_gate_hooks
 from .creative_state import (
     _INSPIRATION_TARGETS,
     _NO_CATALOG_TARGETS,
@@ -67,6 +71,7 @@ from .creative_vm import (
     PHRASE_LIMIT,
     PHRASE_LIMIT_HINT,
     PRICE_FACT_LABEL,
+    STYLED_CATEGORIES,
     VIDEO_TYPE_OPTIONS,
     WAITING_VENDOR_TEXT,
 )
@@ -99,6 +104,7 @@ from .ui import (
     app_shell,
     assistant_panel,
     assistant_toggle,
+    button_link,
     callout,
     card,
     choice_card,
@@ -393,6 +399,17 @@ def _kind_picker() -> rx.Component:
     )
 
 
+def _style_blocked() -> rx.Var[bool]:
+    """The style block has taken the form's place (m-25195547): what would push «Elegir mi
+    estilo» out of a phone steps aside. False with the switch off."""
+    reviewing = (
+        (CreativeState.gen_mode == "variations")
+        & VariationsState.has_set
+        & ~VariationsState.style_refused
+    )
+    return (CreativeState.style_gate_view != "") & ~reviewing
+
+
 def _options_panel() -> rx.Component:
     """The side panel, the full height of the screen beside the views (§ request
     2026-10-14); on a phone, on top of them (`.q-cr-options`). Inert while a piece
@@ -460,7 +477,15 @@ def _options_panel() -> rx.Component:
                 # Deivid 2026-11-13 (round 9): «Producto» right above the options —
                 # on «Arma tu video» too (Deivid 2026-11-17: back here, above «Guion para
                 # grabar», as before ED-05; its «Cambiar» opens the editor's side panel)
-                _product_chip(),
+                rx.cond(
+                    _style_blocked(),
+                    rx.box(
+                        _product_chip(),
+                        display=rx.breakpoints({"0px": "none", "900px": "block"}),
+                        width="100%",
+                    ),
+                    _product_chip(),
+                ),
                 rx.box(
                     _kind_picker(),
                     id="create-kind-options",
@@ -4857,9 +4882,11 @@ def _assist_shown() -> rx.Var[bool]:
     help), or whenever a counter is at 0 («Pedir más», §11.12-c)."""
     from .create_gallery_state import CreateGalleryState  # noqa: PLC0415 — as generator_page
 
-    return ((CreativeState.gen_mode == "create") & ~CreateGalleryState.active) | (
+    wanted = ((CreativeState.gen_mode == "create") & ~CreateGalleryState.active) | (
         _any_exhausted() != ""
     )
+    # m-25195547: nothing to suggest while the form is not there
+    return wanted & ~_style_blocked()
 
 
 def _create_assistant() -> rx.Component:
@@ -7440,36 +7467,47 @@ def _result_view() -> rx.Component:
     )
 
 
-def _voice_flag() -> rx.Component:
-    """The Brand Kit's Tu voz y tono is still to configure (§ request 2026-10-06): a small
-    warning above the step, with the one button that goes to configure it. It never
-    blocks Generar — the piece just comes out with the default tone."""
-    return rx.hstack(
-        rx.icon("mic-off", size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"),
-        rx.text(
-            "Tu marca todavía no tiene su voz: lo que crees sonará genérico.",
-            size="2",
-            color=T.tone_color("warn", 11),
+def _flag(icon: str, text: str, button: rx.Component) -> rx.Component:
+    """A small warning with its one button: beside the text, below it on a phone."""
+    return rx.flex(
+        rx.hstack(
+            rx.icon(icon, size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"),
+            rx.text(text, size="2", color=T.tone_color("warn", 11), flex="1"),
+            spacing="3",
+            align="center",
             flex="1",
+            min_width="0",
         ),
-        rx.button(
-            "Preparar mi voz",
-            rx.icon("arrow-right", size=14),
-            size="1",
-            variant="soft",
-            **T.tone_scheme("warn"),
-            on_click=CreativeState.configure_voice,
-            flex_shrink="0",
-        ),
-        spacing="3",
-        align="center",
+        button,
+        direction={"initial": "column", "sm": "row"},
+        align=rx.breakpoints(initial="start", sm="center"),
+        gap="0.75rem",
         width="100%",
         padding="0.6rem 0.85rem",
         background=T.tone_color("warn", 2),
         border=f"1px solid {T.tone_color('warn', 6)}",
         border_radius=T.RADIUS_CONTROL,
         role="status",
-        flex_wrap="wrap",
+    )
+
+
+def _voice_flag() -> rx.Component:
+    """The Brand Kit's Tu voz y tono is still to configure (§ request 2026-10-06): a small
+    warning above the step, with the one button that goes to configure it. It never
+    blocks Generar — the piece just comes out with the default tone."""
+    return _flag(
+        "mic-off",
+        "Tu marca todavía no tiene su voz: lo que crees sonará genérico.",
+        rx.button(
+            "Preparar mi voz",
+            rx.icon("arrow-right", size=14),
+            size="2",
+            min_height=T.TAP,
+            variant="soft",
+            **T.tone_scheme("warn"),
+            on_click=CreativeState.configure_voice,
+            flex_shrink="0",
+        ),
     )
 
 
@@ -7477,35 +7515,19 @@ def _brand_flag() -> rx.Component:
     """The brand is not ready to create from (m-24842979): say it in the owner's words,
     with the one button that goes to complete it — the kit inside the session. It never
     blocks Generar (the readiness gate is lifted, § request 2026-09-30)."""
-    return rx.hstack(
-        rx.icon("palette", size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"),
-        rx.text(
-            "Completa tu marca (colores, logo y forma de hablar) para que todo salga con tu "
-            "estilo.",
-            size="2",
-            color=T.tone_color("warn", 11),
-            flex="1",
-        ),
-        rx.link(
-            rx.button(
-                "Completar mi marca",
-                rx.icon("arrow-right", size=14),
-                size="1",
-                variant="soft",
-                **T.tone_scheme("warn"),
-            ),
+    return _flag(
+        "palette",
+        "Completa tu marca (colores, logo y forma de hablar) para que todo salga con tu estilo.",
+        button_link(
+            "Completar mi marca",
+            rx.icon("arrow-right", size=14),
             href=BRAND_KIT_ROUTE,
+            size="2",
+            min_height=T.TAP,
+            variant="soft",
+            **T.tone_scheme("warn"),
             flex_shrink="0",
         ),
-        spacing="3",
-        align="center",
-        width="100%",
-        padding="0.6rem 0.85rem",
-        background=T.tone_color("warn", 2),
-        border=f"1px solid {T.tone_color('warn', 6)}",
-        border_radius=T.RADIUS_CONTROL,
-        role="status",
-        flex_wrap="wrap",
     )
 
 
@@ -7578,24 +7600,34 @@ def _generator_frame() -> rx.Component:
             # with «Aprobar» in «Tu video completo»; its foot keeps «Atrás» and «Seguir
             # después», no primary
             rx.cond(
-                _approves_on_card(),
+                # m-25195547: the block is the way forward; only leaving stays in the foot
+                CreativeState.style_gate_view != "",
                 step_foot(
                     None,
                     step=CreativeState.create_step_n,
                     on_primary=None,
-                    on_back=CreativeState.create_back,
                     on_later=CreativeState.save_for_later,
                 ),
-                step_foot(
-                    CreativeState.create_primary_label,
-                    step=CreativeState.create_step_n,
-                    on_primary=CreativeState.create_continue,
-                    on_back=CreativeState.create_back,
-                    on_later=CreativeState.save_for_later,
-                    primary_disabled=CreativeState.create_primary_disabled,
-                    primary_loading=CreativeState.is_submitting,
-                    primary_busy=CreativeState.create_primary_busy,
-                    reason=CreativeState.create_reason,
+                rx.cond(
+                    _approves_on_card(),
+                    step_foot(
+                        None,
+                        step=CreativeState.create_step_n,
+                        on_primary=None,
+                        on_back=CreativeState.create_back,
+                        on_later=CreativeState.save_for_later,
+                    ),
+                    step_foot(
+                        CreativeState.create_primary_label,
+                        step=CreativeState.create_step_n,
+                        on_primary=CreativeState.create_continue,
+                        on_back=CreativeState.create_back,
+                        on_later=CreativeState.save_for_later,
+                        primary_disabled=CreativeState.create_primary_disabled,
+                        primary_loading=CreativeState.is_submitting,
+                        primary_busy=CreativeState.create_primary_busy,
+                        reason=CreativeState.create_reason,
+                    ),
                 ),
             ),
         ),
@@ -7651,9 +7683,31 @@ def _parts_hold() -> rx.Var:
     )
 
 
+def _takes_brand_style() -> rx.Var[bool]:
+    """The first screen of an image (one, a carousel, a template or variations): where the brand's
+    style may still be chosen (m-25042557). Never over a script, a video, the ideas or a result."""
+    first = (
+        CreativeState.create_uses_step_frame
+        & rx.Var.create(list(STYLED_CATEGORIES)).contains(CreativeState.gen_category)
+        & (CreativeState.generator_view != "result")
+        & CreativeState.gen_is_first_view
+    )
+    variations = (CreativeState.gen_mode == "variations") & ~VariationsState.has_set
+    return (first | variations) & ~CreativeState.gen_generating
+
+
 def _workspace(readiness: rx.Var) -> rx.Component:
     """The centre of /create: what was chosen, the brand's warnings, and then the
     discovery, the piece once generated, or the chosen option's views."""
+    blocked = CreativeState.style_gate_view == "blocked"
+    notices = one_notice(
+        only_one=CreativeState.one_notice,
+        style=_takes_brand_style(),
+        read=StyleChoiceState.create_read,
+        place=StyleChoiceState.create_place,
+        brand=rx.cond(readiness, ~readiness.can_generate, False),
+        voice=CreativeState.kit_voice_missing,
+    )
     result = card(
         rx.vstack(
             # UI-7: a video by parts is not «Así quedó» while its parts are coming
@@ -7673,23 +7727,27 @@ def _workspace(readiness: rx.Var) -> rx.Component:
         scroll_margin_top=T.SCROLL_MARGIN_TOP,
     )
     return rx.vstack(
-        rx.cond(~CreativeState.create_uses_step_frame, _kind_header()),
+        rx.cond(
+            # m-25195547: in «Variaciones» it repeats the row above the block
+            ~CreativeState.create_uses_step_frame
+            & ~((CreativeState.gen_mode == "variations") & _style_blocked()),
+            _kind_header(),
+        ),
         _create_error(),
+        style_choice_notice(
+            reads=CreativeState.one_notice & _takes_brand_style(),
+            shown=notices.style & ~blocked,
+        ),
+        style_gate_hooks(),
         # The BrandReadiness gate is lifted for now (§ request 2026-09-30):
         # the warning stays, but it never blocks Generar. Both notices are about creating
         # a piece: the reels ideas (R7, UX review 6) do not show them — on a phone they
         # pushed the first idea below the screen.
         rx.cond(
-            CreativeState.gen_mode != "discover",
+            (CreativeState.gen_mode != "discover") & ~blocked,
             rx.fragment(
-                rx.cond(
-                    readiness,
-                    rx.cond(
-                        ~readiness.can_generate,
-                        _brand_flag(),
-                    ),
-                ),
-                rx.cond(CreativeState.kit_voice_missing, _voice_flag()),
+                rx.cond(notices.brand, _brand_flag()),
+                rx.cond(notices.voice, _voice_flag()),
             ),
         ),
         # § request 2026-10-09: while a piece generates the form is off — it
@@ -7707,7 +7765,16 @@ def _workspace(readiness: rx.Var) -> rx.Component:
             CreativeState.gen_mode,
             ("discover", _discover_view()),
             ("variations", variations_view()),
-            rx.cond(CreativeState.generator_view == "result", result, _create_view()),
+            rx.cond(
+                CreativeState.generator_view == "result",
+                result,
+                rx.match(
+                    CreativeState.style_gate_view,
+                    ("reading", skeleton_card(4)),
+                    ("blocked", style_gate_block()),
+                    _create_view(),
+                ),
+            ),
         ),
         spacing="4",
         width="100%",

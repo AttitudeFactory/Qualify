@@ -146,7 +146,7 @@ def baseline_factory(calls: list[Any]) -> Any:
         calls.append(kwargs)
         payload = {"hook": "Mango fresco", "caption": CAPTION, "hashtags": [], "cta": ""}
         return SimpleNamespace(
-            model="claude-opus-5-5",
+            model="claude-opus-5-6",
             stop_reason="end_turn",
             usage=SimpleNamespace(
                 input_tokens=2000,
@@ -257,7 +257,7 @@ def test_the_baseline_shares_the_meter_and_stops_at_the_same_ceiling(runner: Any
     )
     base = [r for r in result["rows"] if r["kind"] == "baseline"]
     assert len(base) == 3 and len(calls) == 3 and spend.calls == 24 + 3
-    assert all(r["model"] == "claude-opus-5-5" and r["texts"] == [CAPTION] for r in base)
+    assert all(r["model"] == "claude-opus-5-6" and r["texts"] == [CAPTION] for r in base)
     assert Decimal(base[0]["cost_usd"]) == Decimal("0.020000")  # 2000 x 4 + 600 x 20, per MTok
     # the whole 24 cases fit under 0.03, one baseline caption (worst ~0.07) does not
     calls.clear()
@@ -327,7 +327,7 @@ def _long_baseline_factory(calls: list[Any], *, second: str, refusal: bool = Fal
         if len(calls) == 1:
             payload = {"hook": "x" * 400, "caption": CAPTION, "hashtags": [], "cta": ""}
             return SimpleNamespace(
-                model="claude-opus-5-5",
+                model="claude-opus-5-6",
                 stop_reason="end_turn",
                 usage=usage(),
                 content=[SimpleNamespace(type="text", text=_json.dumps(payload))],
@@ -335,7 +335,7 @@ def _long_baseline_factory(calls: list[Any], *, second: str, refusal: bool = Fal
         if second == "raise":
             raise RuntimeError("reset after the repair was billed")
         return SimpleNamespace(
-            model="claude-opus-5-5", stop_reason="refusal", usage=usage(), content=[]
+            model="claude-opus-5-6", stop_reason="refusal", usage=usage(), content=[]
         )
 
     return lambda api_key: SimpleNamespace(

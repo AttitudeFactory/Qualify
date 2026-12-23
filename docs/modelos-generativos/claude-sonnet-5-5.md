@@ -1,5 +1,8 @@
 # Claude Sonnet 5.5: «Sugerir con IA» del menú de WhatsApp
 
+> Desde el 2026-12-21 estos usos corren en [Claude Sonnet 5.6](claude-sonnet-5-6.md). Lo de abajo
+> describe lo que se midió con Sonnet 5.5.
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |
@@ -13,6 +16,8 @@
 `claude-sonnet-5-5`, esfuerzo `low`, `recorte-contorno-v2`, 12 fotos: **falló en las 12**. Deja fondo a
 la vista en todas y corta producto en 11. US$0,0099 y 5 a 14 s por foto; US$0,119384 en total. No
 sirvió en estas 12 fotos como alternativa al recorte por color. Detalle: [RECORTE-005](pruebas.md#recorte-005).
+
+**Retirado el 2026-12-22** por decisión del fundador (m-25388106): el producto ya no pide contornos.
 
 ## Uso WA-SUG-001: costo por sugerencia (m-24936838), 2026-11-04
 
@@ -151,7 +156,7 @@ Detalle: [`pruebas.md` § CAPA-004](pruebas.md#capa-004), [§ CAPA-003](pruebas.
 |---|---|
 | Código | `qualify_api.creative.image_pipeline.style_layer.write_style_texts`, función de consumo `capa-de-texto`. **No está conectada**: la conecta m-25192166 |
 | Versión de prompt | `capa-estilo-v2`, **sin medir** |
-| Configuración | la de la capa: `claude-sonnet-5-5`, esfuerzo `low`, `max_tokens` 4.000, tope de US$0,25 por pieza compartido con la capa genérica. Herramienta estricta `escribir_receta`, con una rama cerrada (`anyOf`) por receta posible |
+| Configuración | la de la capa (`LAYER_MODEL`): `claude-sonnet-5-6` desde que se unió la migración (se escribió con `claude-sonnet-5-5`), esfuerzo `low`, `max_tokens` 4.000, tope de US$0,25 por pieza compartido con la capa genérica. Herramienta estricta `escribir_receta`, con una rama cerrada (`anyOf`) por receta posible |
 | Datos | precio, horario, dirección, pagos, contacto, fotos y logo los pone el servidor; la herramienta no tiene campo para ellos |
 | Reintentos | una reparación; después se quitan los huecos opcionales que siguen mal, y un título que sigue mal se cambia por uno seguro (el nombre del producto o el título fijo de la receta). Si no hay título seguro, la pieza va a la capa genérica |
 | Segunda revisión | Haiku 5.5 (`revision-estilo-v4`) dice de qué tipo es cada frase y el código busca las que afirman algo en lo que el dueño guardó o escribió, nunca en el tema que propuso Claude: ver `claude-haiku-5-5.md`, REVISION-ESTILO |

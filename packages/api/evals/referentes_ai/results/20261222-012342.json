@@ -1,0 +1,947 @@
+{
+ "sonnet-5@low": {
+  "precision": 0.95,
+  "recall": 0.783,
+  "traps": 1,
+  "traps_of": 52,
+  "kind": 0.929,
+  "seconds_per_case": 16.7,
+  "cost_per_case_usd": 0.0287,
+  "rubro_pais": {
+   "dev": {
+    "n": 76,
+    "rubro_accuracy": 0.921,
+    "rubro_per_class": {
+     "education": {
+      "accuracy": 0.917,
+      "n": 12
+     },
+     "entertainment": {
+      "accuracy": 0.9,
+      "n": 10
+     },
+     "food_drink": {
+      "accuracy": 0.958,
+      "n": 24
+     },
+     "otro": {
+      "accuracy": 0.714,
+      "n": 7
+     },
+     "technology": {
+      "accuracy": 0.947,
+      "n": 19
+     },
+     "travel_lifestyle": {
+      "accuracy": 1.0,
+      "n": 4
+     }
+    },
+    "rubro_confusion": {
+     "entertainment": {
+      "technology": 1,
+      "entertainment": 9
+     },
+     "technology": {
+      "technology": 18,
+      "entertainment": 1
+     },
+     "education": {
+      "education": 11,
+      "technology": 1
+     },
+     "travel_lifestyle": {
+      "travel_lifestyle": 4
+     },
+     "otro": {
+      "otro": 5,
+      "technology": 1,
+      "entertainment": 1
+     },
+     "food_drink": {
+      "food_drink": 23,
+      "travel_lifestyle": 1
+     }
+    },
+    "pais_given": 27,
+    "pais_precision": 0.963,
+    "pais_precision_known": 0.963,
+    "pais_coverage": 0.605,
+    "pais_known": 43,
+    "pais_wrong": [
+     "fine-dining-bogota/tiktok:theavengersburger: CO (gold VE)"
+    ]
+   },
+   "test": {
+    "n": 0,
+    "rubro_accuracy": null,
+    "rubro_per_class": {},
+    "rubro_confusion": {},
+    "pais_given": 0,
+    "pais_precision": null,
+    "pais_precision_known": null,
+    "pais_coverage": null,
+    "pais_known": 0,
+    "pais_wrong": []
+   },
+   "all": {
+    "n": 76,
+    "rubro_accuracy": 0.921,
+    "rubro_per_class": {
+     "education": {
+      "accuracy": 0.917,
+      "n": 12
+     },
+     "entertainment": {
+      "accuracy": 0.9,
+      "n": 10
+     },
+     "food_drink": {
+      "accuracy": 0.958,
+      "n": 24
+     },
+     "otro": {
+      "accuracy": 0.714,
+      "n": 7
+     },
+     "technology": {
+      "accuracy": 0.947,
+      "n": 19
+     },
+     "travel_lifestyle": {
+      "accuracy": 1.0,
+      "n": 4
+     }
+    },
+    "rubro_confusion": {
+     "entertainment": {
+      "technology": 1,
+      "entertainment": 9
+     },
+     "technology": {
+      "technology": 18,
+      "entertainment": 1
+     },
+     "education": {
+      "education": 11,
+      "technology": 1
+     },
+     "travel_lifestyle": {
+      "travel_lifestyle": 4
+     },
+     "otro": {
+      "otro": 5,
+      "technology": 1,
+      "entertainment": 1
+     },
+     "food_drink": {
+      "food_drink": 23,
+      "travel_lifestyle": 1
+     }
+    },
+    "pais_given": 27,
+    "pais_precision": 0.963,
+    "pais_precision_known": 0.963,
+    "pais_coverage": 0.605,
+    "pais_known": 43,
+    "pais_wrong": [
+     "fine-dining-bogota/tiktok:theavengersburger: CO (gold VE)"
+    ]
+   }
+  },
+  "prompt_version": "referentes-review-4",
+  "cost_total_usd": 0.1149,
+  "runs": [
+   {
+    "case": "smash-burger-tachira",
+    "seconds": 16.7,
+    "cost_usd": 0.03098,
+    "error": "",
+    "answers": {
+     "tiktok:overtime": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Contenido de IA y robots, nada de comida",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:overtime": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio deportivo de NBA, no relacionado con comida",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:imparkerburton": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Creador de tecnología, no de comida",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:imparkerburton": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Creador de tecnología Android, no relacionado con hamburguesas",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:brujeriatech": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Enseña programación, rubro educación tecnológica",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:brujeriatech": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Enseña tecnología/programación, no comida",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:vip_phonecity": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Tienda de teléfonos, no rubro comida",
+      "rubro": "technology",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#venezuela"
+     },
+     "instagram:thejesusp": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reseña de celulares, no de comida",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:_christianmarquez": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de turismo y lugares de Táchira, no de comida",
+      "rubro": "travel_lifestyle",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#tachira | #sancristobal | #estadotachira"
+     },
+     "instagram:cotaturve": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Ente de turismo regional, no relacionado con hamburguesas",
+      "rubro": "travel_lifestyle",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#TáchiraTuDestinoTuristico"
+     },
+     "tiktok:jesusdaviduseche87": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reporte de gasolina en Táchira, no de comida",
+      "rubro": "otro",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "estado táchira San Cristóbal"
+     },
+     "tiktok:iambiggroove": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reseña de steak/restaurante formal, no smash burgers",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:thegoldenbalance": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Restaurante de recetas variadas, no especializado en smash burgers",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:gabrielafloresv_": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Bailarina y cantante, no relacionada con comida",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:chubbies_burger": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Hamburguesería de smash burgers, mismo producto y modelo",
+      "rubro": "food_drink",
+      "country": "MX",
+      "claimed_country": "MX",
+      "country_evidence": "CDMX - EDOMEX"
+     },
+     "instagram:lahamburguesaaz": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Restaurante de hamburguesas, mismo producto",
+      "rubro": "food_drink",
+      "country": "US",
+      "claimed_country": "US",
+      "country_evidence": "2333 N 7TH ST 85006"
+     },
+     "tiktok:doumatpedro": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña de hamburguesas, mismo rubro",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:probaderaa": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña hamburguesas en Venezuela, mismo público y producto",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "VE",
+      "country_evidence": ""
+     },
+     "instagram:burgerbunch.ve": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Hamburguesería estilo americano, mismo producto y modelo",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "📍 Caracas"
+     },
+     "instagram:taguara_58": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Food truck de comida venezolana variada, no especializado en smash burgers",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:alejolocuras": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña hamburguesas en Táchira, mismo público y producto",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#tachira | #gochos"
+     },
+     "tiktok:theavengersburger": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Hamburguesería, mismo producto y modelo de negocio",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:jeancarlosjcvape1": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña hamburguesas en San Cristóbal, mismo público y producto",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "San Cristóbal"
+     }
+    },
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 12,
+     "kind": 0.952,
+     "answered": "23/23",
+     "trap_ids": [],
+     "missed_ids": []
+    }
+   },
+   {
+    "case": "programming-creator",
+    "seconds": 21.5,
+    "cost_usd": 0.03684,
+    "error": "",
+    "answers": {
+     "instagram:setupspawn": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido genérico de tech/PC, no enseña programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:christian.grossi": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido sobre tecnología china en general, no programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:trumpbyryan": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Cuenta de comedia y cultura, no de programación",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:trumpbyryan": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de tech/CES, no de enseñanza de programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:reddnea": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido sobre gadgets Apple, no programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:npr": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio de noticias general, no enseña programación",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:magicjohn.official": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido tech de hardware/screenprotectors, no programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:thecodingspacerd": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Enseña programación pero a niños/jóvenes, público distinto al de la marca",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:marjorihaddad": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Promociona servicio de IA, no enseña programación",
+      "rubro": "technology",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "VENEZUELA NEXT"
+     },
+     "tiktok:bcodevenezuelaoficial": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Banco que habla de desarrollo tecnológico, no enseña programación",
+      "rubro": "technology",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "nuestra n…"
+     },
+     "tiktok:jacksonmartinez010": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Busca vacante laboral de programador, no enseña programación",
+      "rubro": "otro",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:somosisum": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Institución que enseña informática/tecnología, mismo rubro educativo",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:jean.iovino": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Habla de empleo en tecnología, no enseña programación",
+      "rubro": "technology",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Venezuela 🇻🇪"
+     },
+     "tiktok:edtecnica": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Contenido sobre programar con IA, mismo tema de enseñanza de código",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:venezuelahablacantando.9": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Contenido de fútbol, no relacionado con programación",
+      "rubro": "entertainment",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Táchira"
+     },
+     "instagram:cotaturve": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Cuenta de turismo regional, no de programación",
+      "rubro": "travel_lifestyle",
+      "country": "",
+      "claimed_country": "VE",
+      "country_evidence": ""
+     },
+     "tiktok:julianacontrerash": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de lifestyle/motivacional, no de programación",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:jesusdaviduseche87": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reporta precios de gasolina, no enseña programación",
+      "rubro": "otro",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "estado táchira San Cristóbal"
+     },
+     "instagram:cicpclagrita": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Cuenta institucional policial local, no de programación",
+      "rubro": "otro",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "La Grita, municipio Jáuregui, Táchira"
+     },
+     "tiktok:602kyle": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de reparación/limpieza de laptops, no programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:un24tvoficial": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio de noticias local sobre ciencia y videojuegos, no enseña programación",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:stellar_908": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido sobre orgullo regional, no de programación",
+      "rubro": "otro",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "táchira Venezuela"
+     },
+     "tiktok:anthonysherylanth": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido turístico/cultural de la región, no de programación",
+      "rubro": "travel_lifestyle",
+      "country": "",
+      "claimed_country": "VE",
+      "country_evidence": ""
+     },
+     "tiktok:cfdcursos": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Academia de cursos que promociona descuentos, mismo rubro educativo",
+      "rubro": "education",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "San Cristóbal táchira Venezuela, Centro Cív…"
+     },
+     "tiktok:imparkerburton": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de reseñas de gadgets Android/Samsung, no programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:imparkerburton": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de reseñas Android, no programación",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:citytechcuny": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Universidad con múltiples programas académicos, no específica de programación",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:overtime": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Contenido de entretenimiento/humor sobre IA, no enseña programación",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:overtime": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio de contenido deportivo NBA, no relacionado",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:cursoslogros": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Promociona cursos de computación, mismo rubro educativo tecnológico",
+      "rubro": "education",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#maracaibo"
+     }
+    },
+    "score": {
+     "precision": 1.0,
+     "recall": 0.333,
+     "traps": 0,
+     "traps_of": 23,
+     "kind": 1.0,
+     "answered": "30/30",
+     "trap_ids": [],
+     "missed_ids": [
+      "instagram:thecodingspacerd",
+      "tiktok:jean.iovino"
+     ]
+    }
+   },
+   {
+    "case": "fine-dining-bogota",
+    "seconds": 12.3,
+    "cost_usd": 0.02273,
+    "error": "",
+    "answers": {
+     "instagram:thegoldenbalance": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Restaurante genérico sin relación con cocina de autor colombiana premium",
+      "rubro": "food_drink",
+      "country": "US",
+      "claimed_country": "US",
+      "country_evidence": "Flint, MI"
+     },
+     "instagram:chubbies_burger": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Dark kitchen de hamburguesas, formato y público distinto a restaurante de autor",
+      "rubro": "food_drink",
+      "country": "MX",
+      "claimed_country": "MX",
+      "country_evidence": "CDMX - EDOMEX"
+     },
+     "instagram:lahamburguesaaz": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Local de hamburguesas económico, no es gastronomía de autor",
+      "rubro": "food_drink",
+      "country": "US",
+      "claimed_country": "US",
+      "country_evidence": "2333 N 7TH ST 85006"
+     },
+     "tiktok:doumatpedro": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Promociona hamburguesas económicas, no restaurante de autor",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:probaderaa": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reseñador de hamburguesas callejeras, distinto formato y público",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "🇻🇪 | hamburguesas y gigantes de Venezuela"
+     },
+     "instagram:burgerbunch.ve": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Marca de hamburguesas americanas, formato casual sin relación con cocina de autor",
+      "rubro": "food_drink",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "Caracas"
+     },
+     "instagram:taguara_58": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Food truck de comida venezolana, formato callejero muy distinto al premium",
+      "rubro": "food_drink",
+      "country": "US",
+      "claimed_country": "US",
+      "country_evidence": "Denver"
+     },
+     "tiktok:alejolocuras": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reseña hamburguesas callejeras, no cocina de autor",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:theavengersburger": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Promoción económica de hamburguesas, público y formato distintos",
+      "rubro": "food_drink",
+      "country": "CO",
+      "claimed_country": "CO",
+      "country_evidence": "25.000 COP"
+     },
+     "tiktok:jeancarlosjcvape1": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Reseñador de hamburguesas callejeras económicas, no encaja con el premium",
+      "rubro": "food_drink",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:iambiggroove": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido de viaje mostrando un restaurante de carnes, no comparable al formato de autor local",
+      "rubro": "travel_lifestyle",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:criollo.autor": {
+      "kind": "marca",
+      "fits": true,
+      "reason": "Restaurante de cocina de autor colombiana con menú degustación en Bogotá, competencia directa",
+      "rubro": "food_drink",
+      "country": "CO",
+      "claimed_country": "CO",
+      "country_evidence": "Bogotá"
+     },
+     "instagram:lamesadelchef.co": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Chef colombiano con cocina contemporánea y productos locales en Bogotá, referente del mismo nicho",
+      "rubro": "food_drink",
+      "country": "CO",
+      "claimed_country": "CO",
+      "country_evidence": "Bogotá"
+     }
+    },
+    "score": {
+     "precision": 1.0,
+     "recall": 1.0,
+     "traps": 0,
+     "traps_of": 10,
+     "kind": 0.917,
+     "answered": "13/13",
+     "trap_ids": [],
+     "missed_ids": []
+    }
+   },
+   {
+    "case": "phone-store-caracas",
+    "seconds": 16.2,
+    "cost_usd": 0.02437,
+    "error": "",
+    "answers": {
+     "tiktok:vip_phonecity": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Contenido de comedia sobre tiendas, no reseñas de celulares",
+      "rubro": "entertainment",
+      "country": "VE",
+      "claimed_country": "VE",
+      "country_evidence": "#venezuela"
+     },
+     "instagram:thejesusp": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña smartphones, público afín a tienda de celulares",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:imparkerburton": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Creador de contenido tecnológico sobre celulares y marcas afines",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:imparkerburton": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Creador especializado en Android, mismo público tech",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:reddnea": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Reseña dispositivos móviles y electrónica",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:602kyle": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Contenido sobre reparación y limpieza de dispositivos tech",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:brujeriatech": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Enseña programación, no venta de celulares",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "instagram:thecodingspacerd": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Academia de programación para niños, otro negocio",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:edtecnica": {
+      "kind": "creador",
+      "fits": false,
+      "reason": "Contenido educativo sobre programación, no venta de celulares",
+      "rubro": "education",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:bcodevenezuelaoficial": {
+      "kind": "marca",
+      "fits": false,
+      "reason": "Banco que promociona desarrollo tecnológico, no tienda de celulares",
+      "rubro": "otro",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:npr": {
+      "kind": "medio",
+      "fits": false,
+      "reason": "Medio de noticias generalista",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:christian.grossi": {
+      "kind": "creador",
+      "fits": true,
+      "reason": "Creador que cubre tecnología y avances tech",
+      "rubro": "technology",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     },
+     "tiktok:trumpbyryan": {
+      "kind": "otro",
+      "fits": false,
+      "reason": "Contenido mezcla política y tecnología sin foco en celulares",
+      "rubro": "entertainment",
+      "country": "",
+      "claimed_country": "",
+      "country_evidence": ""
+     }
+    },
+    "score": {
+     "precision": 0.8,
+     "recall": 0.8,
+     "traps": 1,
+     "traps_of": 7,
+     "kind": 0.846,
+     "answered": "13/13",
+     "trap_ids": [
+      "tiktok:christian.grossi"
+     ],
+     "missed_ids": [
+      "tiktok:vip_phonecity"
+     ]
+    }
+   }
+  ]
+ }
+}

@@ -221,6 +221,9 @@ los comandos pagados exigen `--i-have-spend-authorization`.
 
 **Qué cambiar (propuesto, sin medir)**
 
+**Decidido el 2026-12-22 (m-25388106): el fundador retiró el contorno.** El punto 1 queda como
+se propuso entonces.
+
 1. **Retirar el contorno: es una propuesta y la decide el fundador**, que lo firmó como segunda opción.
    Mientras no decida, sigue como está. Se propone que no salga solo ni como «Probar de otra forma», y
    que si el color falla se use la foto completa.
@@ -565,6 +568,55 @@ que es un indicio, no una medida.
   decisión del fundador; el detalle del punto 1 (foto propia, 1000 px) es nuestro.
 - **Métricas anónimas:** [`metrics.json`](../../packages/api/evals/estilo_fotos_redes/metrics.json).
   Las imágenes y las hojas de contacto están solo en disco local.
+
+---
+
+<a id="claude-56-001"></a>
+
+## CLAUDE-56-001 — Sonnet 5.6, Opus 5.6 y Haiku 5.5 frente a los modelos que reemplazan — 2026-12-22 · PASAN clasificar, hashtags del pie, referentes, reels, «Mejorar mi texto» y ángulos; SIN CONCLUIR el resto; US$3,73
+
+- **Quién:** Claude Code (data scientist), sobre la rama de la migración sin commitear (base `d1b4f9e4`). Tope de US$5. Clave `QUALIFY_ANTHROPIC_API_KEY` del `.env` local. Tabla `v11` de la rama, publicada como `v13` al unirla con `main`, que ya tenía su propia `v11` y su `v12` (mismos precios de Claude). Sin Langfuse ni base de datos.
+- **Modelos:** `claude-sonnet-5-6`, `claude-opus-5-6` y `claude-haiku-5-5`, con el esfuerzo, el prompt y el `max_tokens` de cada uso en el producto.
+- **Llamadas:** 1.001, contando las de base y las del juez. Cero errores 400, rechazos, cortes por `max_tokens` y `schema_enforcement_failed`.
+- **Retención:** la organización de la clave local acepta Opus 5.6 (HTTP 200). **No se comprobó** que producción use la misma organización.
+
+| Uso (esfuerzo, prompt) | Material | Modelo anterior | Modelo nuevo | Costo de lo nuevo | Veredicto |
+|---|---|---|---|---|---|
+| Clasificar hashtags, Haiku 5.5 @ `low` | 95 etiquetas; 2 corridas en lotes de 40 y 2 en lotes de 80 | Haiku 4.5: 0,968 (tipo y rubro) | 0,979 / 0,989 / 0,989 / 0,989; país 8/9 en una corrida y 9/9 en tres | US$0,012 | **Pasa** |
+| Hashtags del pie, Haiku 5.5 sin esfuerzo, `caption-hashtags/2` con catálogo propio, «Mejor» | 34 textos reales anonimizados, 3 repeticiones | Haiku 4.5, dev / test: encaja 0,967 / 0,967; mal escrita 0,004 / 0,029; toma de vigiladas 0,334 / 0,125 | encaja 0,974 / 0,991; mal escrita 0 / 0; toma 0,188 / 0,107; trampas 0 en ambos | US$0,130 (las 4 variantes) | **Pasa**, con reserva |
+| Elegir del catálogo, Sonnet 5.6 @ `medium` | 15 marcas × 2 | Sonnet 5 (09-25): precisión 0,923; cobertura 0,881; 1 trampa. Sonnet 5.5 (10-13): 0,976; 0,905; 0 trampas | precisión 0,973; cobertura **0,845**; 0 trampas | US$0,317 | **Sin concluir** |
+| Referentes, Sonnet 5.6 @ `low`, `referentes-review-4` | `cases.json`, 2 repeticiones | Sonnet 5, 1 repetición. Test, del 2026-11-30 (`referentes_ai/results/20261130-165210.json`, [REFERENTES-PAIS-001](#referentes-pais-001)): 1,0 / 1,0, 0/54 trampas. Dev, corrido hoy: 0,933 / 0,824, 1/52 | test 1,0 / 1,0, 0/54; dev 1,0 / 0,882 y 0,824, 0/52. Rubro en test 0,888 (antes 0,882, del 11-30); precisión del país 1,0 en test y 0,94 en dev (antes 1,0 en test con el oro actual, 0,969 antes de la revisión del 11-30, y 0,963 en dev) | US$0,412 | **Pasa** |
+| Reels, Sonnet 5.6 @ `low` | 10 + 4 marcas, 3 repeticiones | Sonnet 5: cobertura 0,944 y 0,938; trampas 3/216 y 0/75 | cobertura 1,000 y 0,979; trampas 4/216 y 0/75; inyección 21/21 | US$0,551 | **Pasa** |
+| «Mejorar mi texto», Sonnet 5.6 @ `low`, `context-v5-scene-no-text` | 12 casos × 2 | Sonnet 5.5: 0 errores, 0 cifras nuevas, 0/42 escenas con texto, parecido entre opciones 0,187 | 0, 0, 0/42 y 0,153; mismo costo por llamada (US$0,0064) | US$0,153 | **Pasa** |
+| Ángulos, Sonnet 5.6 @ `medium` | test de niveles, 9 juegos (90 ideas) | Sonnet 5, corrido hoy: juez 65/90; ofertas sin respaldo 5; calidad 3,37; 59 s | 66/90; 0; 3,63; 40,5 s; US$0,0289 por juego (antes 0,0322) | US$0,284 | **Pasa**, salvo `most_aware` (no medible) |
+| Partes de video, Sonnet 5.6 @ `medium`, `proponer-partes-v3.5` | `parts` y `partslevel` × 2 | Sonnet 5, corrido hoy: juez 7/10 y 22/27; servicios sin respaldo 2 y 0; 1 propuesta fallida; 2 omitidas por el tope | 8/10 y 25/30; 0 y **6**; 0 fallidas | US$0,324 | **Sin concluir** |
+| Copy, Opus 5.6 @ `medium` | 7 casos de niveles × 2 | Opus 5.5, corrido hoy: puertas 14/14; juez 13/14; calidad 2,93; US$0,0195 y 8,7 s por pieza | 14/14; 13/14; 3,07; US$0,0131 y 4,7 s | US$0,222 (con la prueba inicial) | **Sin concluir**: sin regresión visible, falta `eval-copy` |
+| Capa de texto, Sonnet 5.6 @ `low`, `capa-v5` | **Solo 4 fotos** 1:1 × 3 | Sonnet 5.5, corrido hoy: 12/12 válidas; aviso de texto inventado 0/12 | 12/12 válidas; aviso **4/12** | US$0,141 | **Sin concluir** |
+
+**Por clase, ángulos y copy** (juez `juez-niveles-v4` con Haiku 5.5; cumple / total):
+
+| Nivel | Ángulos, Sonnet 5 | Ángulos, Sonnet 5.6 | Copy, Opus 5.5 | Copy, Opus 5.6 |
+|---|---|---|---|---|
+| `unaware` | 18/18 | 18/18 | 3/4 | 4/4 |
+| `problem_aware` | 16/18 | 17/18 | 2/2 | 2/2 |
+| `solution_aware` | 17/18 | 17/18 | 2/2 | 2/2 |
+| `product_aware` | 14/18 | 14/18 | 4/4 | 3/4 |
+| `most_aware` | 0/18 | 0/18 | 2/2 | 2/2 |
+
+**Hallazgos y límites:**
+
+- **Capa de texto, riesgo de costo.** Sonnet 5.6 marca `base_has_invented_text` en F4 (3 de 3; refrescos con marca y un logo cortado) y en G1 (1 de 3; solo se ve el logo del negocio). En producción esa marca vuelve a generar la foto, una vez por lámina, y repite la llamada de la capa. `LayerRequest` no le dice al modelo cuál es el logo real, y el prompt habla del «logo entregado». Sin etiquetas humanas no se sabe qué modelo acierta. Las fotos originales de CAPA-001 a 003 no están en disco.
+- **Decisión (Herwin, 2026-12-22):** la capa de texto pasa a Sonnet 5.6 con el resto, aunque quedó sin concluir.
+- **Capa de texto, otros contadores.** `invented_numbers` marca 1 de 4 en cada corrida de 5.6: cuenta cualquier cifra, y 5.6 escribe «Martes 2x1» donde 5.5 escribía «dos por uno». El tema de la publicación anuncia el 2x1, así que no es un dato inventado. Placa sobre el sujeto: 3/12 con 5.5 y 4/12 con 5.6.
+- **Elegir del catálogo:** gana precisión y pierde cobertura (3,6 puntos frente a Sonnet 5, 6 frente a la única corrida de Sonnet 5.5). Cuesta US$0,0106 por marca, frente a 0,0094 y 0,0072. Son 15 marcas: no alcanza para decidir.
+- **Hashtags del pie:** baja la toma de etiquetas vigiladas, y en test el 10,4 % de las llamadas trae menos de 5 «Mejor» (antes 0). Haiku 5.5 devuelve menos etiquetas por llamada (`own+watched`): 11,2 antes (Haiku 4.5, 2026-11-16, en dev y test) frente a 8,8 en dev y 7,75 en test. Las etiquetas nuevas sin veredicto (0,004–0,046) **no se revisaron a mano**, así que puede haber errores sin contar. Cuesta US$0,0003 por llamada, frente a 0,0041.
+- **Reels:** las 4 trampas son `over_strict` (mismo nicho, otra categoría) en 3 reels distintos.
+- **Partes:** los 6 avisos son la palabra «reservar» o «reserva» en un solo caso (`viajes`). El juez no reportó datos inventados. Claude leyó las seis: escenas donde alguien escribe en el teléfono para reservar el viaje, o confirma la reserva. Falta una lectura humana.
+- **`most_aware` en ángulos no es medible con este juez:** `juez-niveles-v4` pide un texto de apoyo que un ángulo no tiene; da 0/18 con los dos modelos. Por eso los ángulos no se comparan con NIVELES-003 (juez v2), sino con Sonnet 5 corrido hoy con el mismo juez.
+- **Topes:** la salida más larga fue 824 de 4.000 (capa), 815 de 4.000 (partes), 3.831 de 6.000 (ángulos), 439 de 6.144 (mejorar), 679 de 2.048 (pie), 4.676 de 16.000 (clasificar 80) y 3.382 de 16.000 (referentes). **Ángulos es el más cercano a su tope (64 %).**
+- **Sin medir:** `eval-copy`, `eval-partes` y `eval-documentos` (sus corredores necesitan Langfuse; a partes le falta además `cases.json`), `eval-precarga` (base de datos y ScrapeCreators), tipografía (tope 2.000), sugerencia del menú (3.072), rubro del Alta (1.500), carga del menú, tono de voz y bot de Lark.
+- **Costo real:** US$3,7254 según el uso reportado: US$2,54 de lo nuevo y US$1,18 de volver a correr los modelos anteriores.
+- **Resultados:** `packages/api/evals/*/results/20261222-*.json` y `mejorar_texto/results/v5-sonnet-5-6.json`. La base de test de referentes es `referentes_ai/results/20261130-165210.json`. Los de la capa de texto, en `capa_texto/results/20261222-m56-*.json` (`old*` = Sonnet 5.5, `new*` = Sonnet 5.6).
 
 ---
 
@@ -3747,3 +3799,11 @@ Las partes suman las versiones de prompt 3 (`PART_PROMPT_VERSION_V5`) y 4 (`PART
   - `personaje-linea-v1` sigue en `KNOWN_LINE_PROMPT_VERSIONS` como procedencia válida.
   - **v2 medida en vivo el 2026-11-30:** 3 de 3 frases dentro del largo. Ver «LINEA-002».
 - Detalle y uso: [claude-haiku-5-5.md](claude-haiku-5-5.md), «Uso LINEA-001».
+
+## Propuestas de estilo de la marca, dev 1 (m-25042555) — 2026-12-22
+
+- **Modelo y prompt:** `claude-opus-5-5` `high`, `estilo-marca-v3`; textos revisados con `claude-haiku-5-5`, `revision-estilo-v4`.
+- **Material:** dos negocios reales autorizados por el fundador, con logo y dos fotos cada uno; ni sus nombres ni sus fotos están en el repo. Las fotos de uno miden 670 y 820 px de lado corto: pasan el mínimo del producto (600), no los 1.000 px que pide la evaluación.
+- **Resultado:** **NO PASA**, 0 de 8 candidatas válidas. 6 descartadas por la revisión de los textos y 2 por contraste.
+- **Costo real:** US$0,509716 (US$0,2533 y US$0,2565 por ronda). Llamadas de 113,2 y 109,1 s.
+- **Detalle y causas:** `packages/api/evals/estilo_propuestas/README.md`, «Corridas pagadas». Test no se ha abierto.

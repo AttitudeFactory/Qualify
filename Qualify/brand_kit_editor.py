@@ -37,9 +37,14 @@ from qualify_creative.ad_destination import validate_ad_destination_url
 from . import brand_documents
 from . import brand_rubro_vm as rubro_vm
 from .ad_enhancements_ui import ad_enhancement_permissions
+from .auth_state import AuthState
 from .brand_avatar_panel import brand_avatar_card
-from .brand_logo_card import editor_logo_card
+from .brand_logo_card import LogoCardState, editor_logo_card
+from .brand_style_choice_state import StyleChoiceState
+from .brand_style_choice_ui import style_choice_card
+from .brand_style_choice_vm import STARTED_BY_LOGO
 from .brand_style_ui import brand_style_section
+from .business_info_page import business_info_card
 from .catalog_vm import (
     IDEAS_RETURN_LABEL,
     REFERENTES_SECTION,
@@ -69,6 +74,7 @@ from .creative_wizard_pages import (  # the wizard's own controls, shared on pur
     _sorted_panel,
     _tone_sliders,
     _typography_editor,
+    kit_load_failed_card,
 )
 from .ui import (
     DragCard,
@@ -136,6 +142,7 @@ SECTIONS: tuple[tuple[str, str, str, str], ...] = (
 )
 SECTION_KEYS = frozenset(key for key, *_ in SECTIONS)
 _AFTER_COLOURS = [key for key, *_ in SECTIONS].index("paleta") + 1
+_AFTER_RUBRO = [key for key, *_ in SECTIONS].index(rubro_vm.RUBRO_SECTION) + 1
 #: m-24820842: `/brand/kit?seccion=<key>&volver=<ruta>` — another screen sends the owner
 #: to one section and offers the way back (Crear pieza's reel replica → «Cómo hablas»).
 SECTION_PARAM = "seccion"
@@ -210,6 +217,8 @@ class BrandEditState(rx.State):
     #: The section to open once that save succeeds: «Guardar y seguir», or a tap on another
     #: section while it ran (the last tap wins). A failed or stopped save drops it.
     _after_save: str = ""
+    #: m-25042552: the save in course started the first round of the brand's styles
+    _styles_started: bool = False
     #: A token per visit (`restart`): a save that outlives its visit leaves the new one alone.
     _visit: str = ""
     #: m-24820842: `?seccion=` — the section another screen sent the owner to ("" none),
@@ -258,12 +267,16 @@ class BrandEditState(rx.State):
     tag_announce: str = ""
 
     @rx.event
-    async def restart(self) -> rx.event.EventSpec | None:
+    async def restart(self) -> list[rx.event.EventHandler]:
         """Every visit opens on the summary of the brand, every section closed — and waits
         for the saved details before showing it (`BrandConnectState.details_loaded`).
         `?seccion=referentes` (R7, m-24854854: the reels ideas' empty states) opens
         «Negocios parecidos al tuyo» instead; it comes into view when it is drawn, after
-        those details (`referentes_in_view`)."""
+        those details (`referentes_in_view`).
+
+        It starts the reads whose flags it clears, and only after clearing them
+        (m-25389305): listed in `on_load`, those background handlers skip the queue this
+        one waits in, could finish first and leave the page loading for good."""
         self.open_section = ""
         self.referentes_open = False
         self.voice_skipped = False
@@ -277,9 +290,10 @@ class BrandEditState(rx.State):
         self._read_return_query()
         self.scroll_to_referentes = self.referentes_open
         connect = await self.get_state(BrandConnectState)
-        connect.details_loaded = False
-        (await self.get_state(BrandWizardState)).assets_loaded = False
-        return None
+        wizard = await self.get_state(BrandWizardState)
+        connect.details_loaded = wizard.assets_loaded = False
+        connect.details_failed = wizard.assets_failed = False
+        return [BrandWizardState.load_saved_assets, BrandConnectState.load_saved_details]
 
     def _read_return_query(self) -> None:
         """`?seccion=` and `?volver=` (m-24820842): only a known section and only one of
@@ -394,6 +408,8 @@ class BrandEditState(rx.State):
         connect = await self.get_state(BrandConnectState)
         wizard = await self.get_state(BrandWizardState)
         if creative.kit_loading or not connect.details_loaded or not wizard.assets_loaded:
+            return
+        if creative.kit_load_failed or connect.details_failed or wizard.assets_failed:
             return
         if self._saving:
             self._after_save = "" if key == self.open_section else key
@@ -753,8 +769,12 @@ class BrandEditState(rx.State):
         finally:
             async with self:
                 stay = self._release(visit)
-        for spec in [brand_documents.notify("Sección guardada.", "ok"), *specs] if saved else stay:
+                said = STARTED_BY_LOGO if self._styles_started else "Sección guardada."
+                self._styles_started = False
+        for spec in [brand_documents.notify(said, "ok"), *specs] if saved else stay:
             yield spec
+        if saved:  # m-25042552: the card of the styles may have something else to say
+            yield StyleChoiceState.load_card
 
     async def _write_section(
         self, form_data: dict[str, Any], visit: str
@@ -782,7 +802,11 @@ class BrandEditState(rx.State):
                 connect.voice_configured = True
             # what is being saved: edits typed from here on are not in the store
             sent = await self._snapshot(self.open_section)
-        if not await save_brand_kit(self, with_perks=with_perks):
+        started: list[bool] = []
+        saved = await save_brand_kit(
+            self, with_perks=with_perks, on_styles=lambda: started.append(True)
+        )
+        if not saved:
             async with self:
                 # nothing was stored: Voz y tono is as configured as it was before
                 (await self.get_state(BrandConnectState)).voice_configured = was
@@ -791,6 +815,7 @@ class BrandEditState(rx.State):
             creative = await self.get_state(CreativeState)
             creative.kit_notice = ""
             creative.tone_saved_custom = creative.tone_is_custom()
+            self._styles_started = bool(started)
             return True, await self._close_saved(visit, sent)
 
     def _release(self, visit: str) -> list[rx.event.EventSpec]:
@@ -1713,7 +1738,7 @@ def _return_banner() -> rx.Component:
                         variant="soft",
                         size="3",
                         min_height="44px",
-                        disabled=_loading(),
+                        disabled=_loading() | _load_failed(),
                         on_click=BrandEditState.open_and_show(BrandEditState.focus_section),
                     ),
                 ),
@@ -1739,8 +1764,18 @@ def _summary_view() -> rx.Component:
     return rx.vstack(
         # m-25195038: without a logo yet, the profile picture is proposed first
         editor_logo_card(closed=BrandEditState.open_section == ""),
+        # m-25042557: the proposed styles, while the brand has none
+        style_choice_card(
+            _section_icon("sparkles"),
+            logo_known=LogoCardState.offered
+            | (BrandWizardState.logo_key != "")
+            | (BrandWizardState.logo_versions.length() > 0),
+        ),
         brand_avatar_card(),
-        *(_section(*spec) for spec in SECTIONS[:_AFTER_COLOURS]),
+        # m-25017300: «Datos de tu negocio», after «Tu rubro y tus etiquetas»
+        *(_section(*spec) for spec in SECTIONS[:_AFTER_RUBRO]),
+        rx.cond(AuthState.is_authenticated & ~AuthState.is_guest, business_info_card()),
+        *(_section(*spec) for spec in SECTIONS[_AFTER_RUBRO:_AFTER_COLOURS]),
         # m-25042545: after «Colores»; not a section of `SECTIONS` (no «Cambiar» to save)
         brand_style_section(_section_icon("sparkles")),
         *(_section(*spec) for spec in SECTIONS[_AFTER_COLOURS:]),
@@ -1764,6 +1799,15 @@ def _loading() -> rx.Var[bool]:
     )
 
 
+def _load_failed() -> rx.Var[bool]:
+    """A read of the page failed: what it would show is not what is saved."""
+    return (
+        CreativeState.kit_load_failed
+        | BrandConnectState.details_failed
+        | BrandWizardState.assets_failed
+    )
+
+
 def _fonts_card_shown() -> rx.Var[bool]:
     """«Tu letra» is open and there is a logo to read the lettering from."""
     return (BrandEditState.open_section == "tipografia") & (
@@ -1780,7 +1824,7 @@ def _voice_card_shown() -> rx.Var[bool]:
 def _assist_shown() -> rx.Var[bool]:
     """Panel and toggle are drawn only with a card to show, and not while the details load —
     no card, no empty state (§11.12-g)."""
-    return ~_loading() & (_voice_card_shown() | _fonts_card_shown())
+    return ~(_loading() | _load_failed()) & (_voice_card_shown() | _fonts_card_shown())
 
 
 _ASSIST = {
@@ -1868,7 +1912,7 @@ def brand_edit_index() -> rx.Component:
                 variant="soft",
                 size="3",
                 min_height=T.TAP,
-                disabled=_loading(),
+                disabled=_loading() | _load_failed(),
                 on_click=BrandEditState.open_and_show("marca"),
             ),
             rx.cond(_assist_shown(), assistant_toggle(**_ASSIST)),
@@ -1877,7 +1921,10 @@ def brand_edit_index() -> rx.Component:
         page_body(
             rx.vstack(
                 rx.cond(
-                    (CreativeState.kit_error != "") & (BrandEditState.open_section != "anuncios"),
+                    (CreativeState.kit_error != "")
+                    # a failed read has its own card below; no brand to read, only this
+                    & (~CreativeState.kit_load_failed | CreativeState.kit_missing)
+                    & (BrandEditState.open_section != "anuncios"),
                     callout(CreativeState.kit_error, "error"),
                 ),
                 _return_banner(),
@@ -1896,7 +1943,11 @@ def brand_edit_index() -> rx.Component:
                         aria_label="Cargando tu marca",
                         aria_busy=True,
                     ),
-                    _summary_view(),
+                    rx.cond(
+                        _load_failed(),
+                        rx.cond(~CreativeState.kit_missing, kit_load_failed_card()),
+                        _summary_view(),
+                    ),
                 ),
                 _open_dialog(),
                 spacing="4",
