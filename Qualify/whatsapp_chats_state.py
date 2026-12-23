@@ -905,7 +905,13 @@ class WhatsAppChatsState(rx.State):
 
     def _mark_paused(self, thread_id: str, paused: bool) -> None:
         label, tone = mode_pill(paused)
-        self._change_row(thread_id, automation_paused=paused, mode_label=label, mode_tone=tone)
+        self._change_row(
+            thread_id,
+            automation_paused=paused,
+            mode_label=label,
+            mode_tone=tone,
+            proof_label="",  # taken or given back: no longer waiting for a person
+        )
 
     def _set_banner(self, message: str, tone: str) -> None:
         self.banner, self.banner_tone = message, tone

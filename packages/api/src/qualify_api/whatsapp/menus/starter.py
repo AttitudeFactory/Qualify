@@ -257,6 +257,8 @@ CURRENCY_WORDS: Final[dict[str, str]] = {
     "USDT": "USDT",
 }
 PAYMENT_LIST_CLOSING: Final = "Te pasamos los datos al terminar tu pedido."
+#: The same, when the customer picks a method right there (m-25389784).
+PAYMENT_DATA_CLOSING: Final = "Elige una opción y te pasamos los datos."
 
 
 # --- The live «Formas de pago» answer (m-24955648, spec ux-paso-de-pago.md §6) ---------
@@ -278,14 +280,23 @@ def is_payment_answer(node_id: str, node: Any) -> bool:
     return node_id == PAYMENT_ANSWER_NODE_ID and getattr(node, "kind", None) == "text"
 
 
-def composed_payment_text(options: Iterable[Any]) -> str:
+def gives_payment_data(definition: MenuDefinition) -> bool:
+    """Whether this menu version lets the customer pick a method in its «Formas de pago»
+    answer and get its data without an order (m-25389784)."""
+    node = definition.nodes.get(PAYMENT_ANSWER_NODE_ID)
+    return isinstance(node, TextNode) and node.offers_payment_data
+
+
+def composed_payment_text(options: Iterable[Any], *, gives_data: bool = False) -> str:
     """The answer a customer reads while the business offers methods: `payment_text`
-    over `options` (anything with `name`, `currency`, `pay_on_delivery`, in order)."""
+    over `options` (anything with `name`, `currency`, `pay_on_delivery`, in order).
+    `gives_data`: the methods to pick from go under it (`gives_payment_data`)."""
     return payment_text(
         tuple(
             payment_phrase(o.name, getattr(o, "currency", ""), getattr(o, "pay_on_delivery", False))
             for o in options
-        )
+        ),
+        closing=PAYMENT_DATA_CLOSING if gives_data else PAYMENT_LIST_CLOSING,
     )
 
 
@@ -313,7 +324,11 @@ def payment_answer(definition: MenuDefinition, options: Sequence[Any]) -> Paymen
     return PaymentAnswer(
         node_id=PAYMENT_ANSWER_NODE_ID,
         auto_composed=composed,
-        text=composed_payment_text(options) if composed else stored,
+        text=(
+            composed_payment_text(options, gives_data=gives_payment_data(definition))
+            if composed
+            else stored
+        ),
         stored_text=stored,
         stored_has_gap=bool(find_gaps(stored)),
     )
@@ -347,7 +362,7 @@ def _join_es(items: Sequence[str]) -> str:
     return f"{', '.join(items[:-1])} y {items[-1]}"
 
 
-def payment_text(phrases: Sequence[str]) -> str:
+def payment_text(phrases: Sequence[str], *, closing: str = PAYMENT_LIST_CLOSING) -> str:
     """The «Formas de pago» answer: the business's active methods when it has them
     («Aceptamos Pago móvil (en bolívares), Bre-B (en pesos) y Efectivo al recibir. Te
     pasamos los datos al terminar tu pedido.»), else `PAYMENT_TEXT` with its gap — so
@@ -355,7 +370,7 @@ def payment_text(phrases: Sequence[str]) -> str:
     listed = _join_es(phrases)
     if not listed:
         return PAYMENT_TEXT
-    return f"Aceptamos {listed}. {PAYMENT_LIST_CLOSING}"
+    return f"Aceptamos {listed}. {closing}"
 
 
 #: Answers marked «Sugerida» while their text is still the one they were born with.
@@ -504,6 +519,8 @@ def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
             "kind": "text",
             "title": "Formas de pago",
             "body": payment_text(facts.payment_methods),
+            # shortcut: `offers_payment_data` stays off — the release before this one
+            # rejects the key (`extra="forbid"`); turn it on here in the next release.
         },
         "reservas": {
             "kind": "handoff",
@@ -561,6 +578,7 @@ __all__ = [
     "PAYMENT_ANSWER_UNSET",
     "PaymentAnswer",
     "composed_payment_text",
+    "gives_payment_data",
     "is_payment_answer",
     "payment_answer",
     "StarterFacts",

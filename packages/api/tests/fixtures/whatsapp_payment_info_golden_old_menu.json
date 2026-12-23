@@ -1,0 +1,436 @@
+{
+ "output": {
+  "answer": {
+   "actions": [
+    {
+     "body": "Aceptamos Pago móvil (en bolívares) y Efectivo al recibir. Te pasamos los datos al terminar tu pedido.",
+     "type": "SendText"
+    }
+   ],
+   "handed_off": false,
+   "state": {
+    "attempts": 0,
+    "context": {},
+    "node_id": null,
+    "paused": false
+   }
+  },
+  "answer_no_methods": {
+   "actions": [
+    {
+     "body": "Al terminar tu pedido, una persona del equipo te dice cómo pagar.",
+     "type": "SendText"
+    }
+   ],
+   "handed_off": false,
+   "state": {
+    "attempts": 0,
+    "context": {},
+    "node_id": null,
+    "paused": false
+   }
+  },
+  "digits": {
+   "actions": [
+    {
+     "body": "Anoté esta nota para tu pedido: «ref 00987654». Para sumar productos, toca «Agregar más».",
+     "buttons": [
+      {
+       "id": "agregar_mas",
+       "title": "Agregar más"
+      },
+      {
+       "id": "ver_pedido",
+       "title": "Ver mi pedido"
+      },
+      {
+       "id": "cancelar",
+       "title": "Cancelar pedido"
+      }
+     ],
+     "footer": null,
+     "header": null,
+     "type": "SendButtons"
+    },
+    {
+     "context": {
+      "order": [
+       {
+        "currency": "USD",
+        "name": "Pizza",
+        "price": "9",
+        "product_id": "p1",
+        "qty": 2
+       }
+      ],
+      "order_note": "ref 00987654"
+     },
+     "type": "SetContext"
+    }
+   ],
+   "handed_off": false,
+   "state": {
+    "attempts": 0,
+    "context": {
+     "order": [
+      {
+       "currency": "USD",
+       "name": "Pizza",
+       "price": "9",
+       "product_id": "p1",
+       "qty": 2
+      }
+     ],
+     "order_note": "ref 00987654"
+    },
+    "node_id": "agregado",
+    "paused": false
+   }
+  },
+  "foreign_tap": {
+   "actions": [
+    {
+     "body": "No entendí tu respuesta. Elige una de las opciones:\n\n¿En qué te ayudamos?",
+     "buttons": [
+      {
+       "id": "ver_menu",
+       "title": "Ver menú y pedir"
+      },
+      {
+       "id": "horario",
+       "title": "Horario"
+      },
+      {
+       "id": "mas_preguntas",
+       "title": "Más preguntas"
+      }
+     ],
+     "footer": null,
+     "header": null,
+     "type": "SendButtons"
+    }
+   ],
+   "handed_off": false,
+   "state": {
+    "attempts": 1,
+    "context": {},
+    "node_id": "inicio",
+    "paused": false
+   }
+  },
+  "photo": {
+   "actions": [
+    {
+     "body": "No entendí tu respuesta. Elige una de las opciones:\n\n¿En qué te ayudamos?",
+     "buttons": [
+      {
+       "id": "ver_menu",
+       "title": "Ver menú y pedir"
+      },
+      {
+       "id": "horario",
+       "title": "Horario"
+      },
+      {
+       "id": "mas_preguntas",
+       "title": "Más preguntas"
+      }
+     ],
+     "footer": null,
+     "header": null,
+     "type": "SendButtons"
+    }
+   ],
+   "handed_off": false,
+   "state": {
+    "attempts": 1,
+    "context": {},
+    "node_id": "inicio",
+    "paused": false
+   }
+  },
+  "photo_idle": {
+   "actions": [
+    {
+     "body": "¿En qué te ayudamos?",
+     "buttons": [
+      {
+       "id": "ver_menu",
+       "title": "Ver menú y pedir"
+      },
+      {
+       "id": "horario",
+       "title": "Horario"
+      },
+      {
+       "id": "mas_preguntas",
+       "title": "Más preguntas"
+      }
+     ],
+     "footer": null,
+     "header": null,
+     "type": "SendButtons"
+    }
+   ],
+   "handed_off": false,
+   "state": {
+    "attempts": 0,
+    "context": {},
+    "node_id": "inicio",
+    "paused": false
+   }
+  },
+  "typed": {
+   "actions": [
+    {
+     "body": "Aceptamos Pago móvil (en bolívares). Te pasamos los datos al terminar tu pedido.",
+     "type": "SendText"
+    }
+   ],
+   "handed_off": false,
+   "state": {
+    "attempts": 0,
+    "context": {
+     "order": [
+      {
+       "currency": "USD",
+       "name": "Pizza",
+       "price": "9",
+       "product_id": "p1",
+       "qty": 2
+      }
+     ]
+    },
+    "node_id": "agregado",
+    "paused": false
+   }
+  },
+  "typed_no_methods": {
+   "actions": [
+    {
+     "body": "Te paso con una persona del equipo; en un momento te responden.",
+     "type": "SendText"
+    },
+    {
+     "reason": "customer_request",
+     "summary": {
+      "collected": {},
+      "currency": null,
+      "engine_version": "wa-menu-engine-0.1.0",
+      "node_id": "persona",
+      "order": [],
+      "order_confirmed": false,
+      "total": "0"
+     },
+     "type": "Handoff"
+    }
+   ],
+   "handed_off": true,
+   "state": {
+    "attempts": 0,
+    "context": {},
+    "node_id": null,
+    "paused": true
+   }
+  }
+ },
+ "stored": {
+  "entry": {
+   "commands": [],
+   "fallback_node": "persona",
+   "ice_breakers": [],
+   "keywords": {
+    "ayuda": "persona",
+    "hola": "inicio",
+    "menu": "productos",
+    "pedido": "productos",
+    "pedir": "productos",
+    "persona": "persona"
+   },
+   "on_first_message": true,
+   "welcome": "¡Hola! Gracias por escribir a Bianki. Aquí ves el menú, haces tu pedido y resuelves tus dudas."
+  },
+  "nodes": {
+   "agregado": {
+    "body": "Listo, lo agregué a tu pedido. ¿Quieres más de uno? Escribe cuántos (por ejemplo, 2). También puedes escribir una nota, como «sin cebolla».",
+    "footer": null,
+    "header": null,
+    "kind": "buttons",
+    "options": [
+     {
+      "id": "agregar_mas",
+      "label": "Agregar más",
+      "next": "productos"
+     },
+     {
+      "id": "ver_pedido",
+      "label": "Ver mi pedido",
+      "next": "resumen"
+     },
+     {
+      "id": "cancelar",
+      "label": "Cancelar pedido",
+      "next": "cancelado"
+     }
+    ],
+    "title": "Producto agregado"
+   },
+   "cancelado": {
+    "body": "Listo, cancelé el pedido. Cuando quieras volver a empezar, escribe *menú*.",
+    "kind": "text",
+    "next": null,
+    "title": "Pedido cancelado"
+   },
+   "direccion": {
+    "error_message": "Necesito la dirección escrita para poder tomar el pedido.",
+    "field": "direccion",
+    "kind": "collect",
+    "next": "pedido_confirmado",
+    "no_label": "No",
+    "prompt": "¿A qué dirección te lo llevamos? Escríbela completa, con barrio.",
+    "title": "Pedir la dirección",
+    "validation": "text",
+    "yes_label": "Sí"
+   },
+   "domicilio": {
+    "body": "Llevamos tu pedido a [barrios o zona]. El envío cuesta [precio del envío] y tarda unos [minutos] minutos. Para pedir, escribe *menú*.",
+    "kind": "text",
+    "next": null,
+    "title": "Domicilio"
+   },
+   "horario": {
+    "body": "Abrimos de [qué días], de [hora de abrir] a [hora de cerrar]. Cuando quieras pedir, escribe *menú*.",
+    "kind": "text",
+    "next": null,
+    "title": "Horario"
+   },
+   "inicio": {
+    "body": "¿En qué te ayudamos?",
+    "footer": null,
+    "header": null,
+    "kind": "buttons",
+    "options": [
+     {
+      "id": "ver_menu",
+      "label": "Ver menú y pedir",
+      "next": "productos"
+     },
+     {
+      "id": "horario",
+      "label": "Horario",
+      "next": "horario"
+     },
+     {
+      "id": "mas_preguntas",
+      "label": "Más preguntas",
+      "next": "mas_preguntas"
+     }
+    ],
+    "title": "Saludo"
+   },
+   "mas_preguntas": {
+    "body": "Elige lo que quieres saber.",
+    "button_label": "Ver preguntas",
+    "footer": null,
+    "header": null,
+    "kind": "list",
+    "sections": [
+     {
+      "rows": [
+       {
+        "description": null,
+        "id": "domicilio",
+        "next": "domicilio",
+        "title": "Domicilio"
+       },
+       {
+        "description": null,
+        "id": "ubicacion",
+        "next": "ubicacion",
+        "title": "Dónde estamos"
+       },
+       {
+        "description": null,
+        "id": "pagos",
+        "next": "pagos",
+        "title": "Formas de pago"
+       },
+       {
+        "description": null,
+        "id": "reservas",
+        "next": "reservas",
+        "title": "Reservas"
+       },
+       {
+        "description": null,
+        "id": "persona",
+        "next": "persona",
+        "title": "Hablar con alguien"
+       }
+      ],
+      "title": "Más preguntas"
+     }
+    ],
+    "title": "Más preguntas"
+   },
+   "pagos": {
+    "body": "Puedes pagar con [formas de pago: efectivo, transferencia…]. Te confirmamos el total antes de pagar.",
+    "kind": "text",
+    "next": null,
+    "title": "Formas de pago"
+   },
+   "pedido_confirmado": {
+    "kind": "handoff",
+    "message": "¡Gracias! Una persona del equipo confirma tu pedido y el tiempo de entrega en un momento.",
+    "reason": "order_confirmed",
+    "title": "Pedido confirmado"
+   },
+   "persona": {
+    "kind": "handoff",
+    "message": "Te paso con una persona del equipo; en un momento te responden.",
+    "reason": "customer_request",
+    "title": "Hablar con alguien"
+   },
+   "productos": {
+    "body": "Elige un producto para agregarlo a tu pedido.",
+    "button_label": "Ver productos",
+    "categories_body": "¿Qué se te antoja?",
+    "empty_body": "Por ahora no tenemos productos cargados. Escríbenos y te atendemos.",
+    "footer": null,
+    "header": null,
+    "kind": "products",
+    "more_label": "Ver más",
+    "next_after_pick": "agregado",
+    "page_size": 10,
+    "source": "catalog",
+    "title": "Ver menú y pedir"
+   },
+   "reservas": {
+    "kind": "handoff",
+    "message": "Para reservar, escríbenos el día, la hora y para cuántas personas. Te confirmamos en [cuánto tardas en responder].",
+    "reason": "customer_request",
+    "title": "Reservas"
+   },
+   "resumen": {
+    "add_more_label": "Agregar más",
+    "add_more_next": "productos",
+    "body": "Total: {total}\n¿Confirmas tu pedido?",
+    "cancel_label": "Cancelar",
+    "cancel_next": "cancelado",
+    "confirm_label": "Confirmar",
+    "confirm_next": "direccion",
+    "empty_line": "(tu pedido está vacío)",
+    "kind": "order_summary",
+    "title": "Resumen del pedido"
+   },
+   "ubicacion": {
+    "body": "Estamos en [dirección y barrio]. ¡Te esperamos!",
+    "kind": "text",
+    "next": null,
+    "title": "Dónde estamos"
+   }
+  },
+  "start_node": "inicio",
+  "version": 1
+ }
+}

@@ -39,7 +39,7 @@ from urllib.parse import urlencode
 
 from .ad_message_vm import ad_origin_href, ad_origin_label
 from .catalog_vm import CHATS_RETURN_PATH, RETURN_PARAM
-from .chat_row_vm import letter_initials
+from .chat_row_vm import PAYMENT_PROOF_PILL, letter_initials
 from .chat_sent_preview_vm import (
     PREVIEW_UNAVAILABLE,
     OptionVM,
@@ -210,6 +210,8 @@ class ThreadLike(Protocol):
     assigned_agent_id: Any
     automation_paused: bool
     window: _Window
+    awaiting_reply: bool
+    payment_proof: bool
 
 
 class MessageLike(Protocol):
@@ -422,6 +424,8 @@ class ThreadRowVM:
     #: outside the newest page, states nothing rather than a closed window).
     window_line: str = ""
     window_line_tone: str = "neutral"
+    #: «Mandó un comprobante» while it waits for a person (m-25389784), as in the list.
+    proof_label: str = ""
 
 
 EMPTY_THREAD = ThreadRowVM(
@@ -489,6 +493,11 @@ def build_thread_row(
         initials=letter_initials(name),
         window_line=line,
         window_line_tone=line_tone,
+        proof_label=(
+            PAYMENT_PROOF_PILL
+            if thread.payment_proof and thread.awaiting_reply and thread.status != "closed"
+            else ""
+        ),
     )
 
 

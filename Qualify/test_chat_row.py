@@ -21,6 +21,7 @@ from .chat_row_vm import (
     CHANNEL_INSTAGRAM,
     CHANNEL_WHATSAPP,
     EXPIRED_PILL,
+    PAYMENT_PROOF_PILL,
     PAYMENT_REVIEW_PILL,
     REPLY_SOON_TEMPLATE,
     WANTS_TO_BUY_PILL,
@@ -121,6 +122,9 @@ def test_the_priority_order_of_the_one_pill() -> None:
     # m-25017859: expired unanswered — below the payment, above everything else, neutral.
     assert pill(expired=True, wants_to_buy=True) == (EXPIRED_PILL, "neutral")
     assert pill(expired=True, payment_review=True) == (PAYMENT_REVIEW_PILL, "warn")
+    # m-25389784: a receipt with no order — only an order's payment to review outranks it.
+    assert pill(payment_proof=True, payment_review=True) == (PAYMENT_REVIEW_PILL, "warn")
+    assert pill(payment_proof=True, reply_within_minutes=5) == ("Mandó un comprobante", "warn")
     # The words are the product's own: the payment states and the reply drafts' badge.
     assert AWAITING_PAYMENT_PILL == STATUS_LABELS["awaiting"]
     assert PAYMENT_REVIEW_PILL == STATUS_LABELS["review"]
@@ -135,7 +139,13 @@ def test_the_pills_against_one_line_at_360_px() -> None:
     − 40 avatar − 12 gap); a size-1 pill (12 px type, ~6.6 px per character + ~20 px of
     dot, gap and padding) fits about 34 characters. Every pill fits, the founder's
     «Respóndele desde Instagram» (26, 2026-11-14) included (~192 px)."""
-    pills = (reply_soon_pill(59), PAYMENT_REVIEW_PILL, AWAITING_PAYMENT_PILL, EXPIRED_PILL)
+    pills = (
+        reply_soon_pill(59),
+        PAYMENT_REVIEW_PILL,
+        PAYMENT_PROOF_PILL,
+        AWAITING_PAYMENT_PILL,
+        EXPIRED_PILL,
+    )
     assert max(len(p) for p in pills) <= 31
     assert len(EXPIRED_PILL) == 26
 

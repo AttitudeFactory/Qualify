@@ -110,6 +110,48 @@ tiene formas de pago activas, además se pregunta cómo quiere pagar:
 - **Chat devuelto al menú.** Toda respuesta a un toque promete una persona: si el dueño había
   reactivado el menú, el chat vuelve a pausarse y aparece en «Por responder».
 
+### 3.2 Desde «Formas de pago», sin pedido (m-25389784)
+
+En la respuesta «Formas de pago» del menú (y cuando el cliente escribe «datos de pago»), el cliente
+elige una forma y le llegan sus datos y su QR sin hacer un pedido. **Se activa por versión del menú**
+(`offers_payment_data` en ese paso). **Hoy ningún menú la trae:** el esquema, el motor y el editor ya la
+entienden, pero la versión anterior de la app rechaza ese campo, así que los menús nuevos la traerán a
+partir de la siguiente publicación de la app (fase 2, en `build_starter_menu`). Los ya publicados siguen
+igual hasta que se publique una versión que la tenga. El editor la conserva y no la muestra como opción;
+**si el dueño borra «Formas de pago» y la vuelve a agregar, la pierde.** En Respuesta automática, esa
+respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
+
+- **Respuesta.** «Aceptamos Pago móvil (en bolívares) y Zelle (en dólares). Elige una opción y te
+  pasamos los datos.» con los botones o la lista de §3. «Otra forma» pasa el chat a una persona. Sin
+  formas activas: como en §6.
+- **Al elegir:** la tarjeta de §3 **sin total**, una por toque, en cualquier paso del menú. No cambia el
+  pedido ni el paso, y no deja nada «Esperando el pago». Cierre: «Si aún no sabes cuánto pagar, no
+  pagues todavía: escribe *hablar con alguien*. Cuando pagues, envíanos el comprobante o el número de
+  referencia por aquí. Una persona del equipo lo revisa.» Al recibir: «Pagas al recibir tu pedido.» Los
+  dos terminan en «Para pedir, escribe *menú*.» solo si en esa versión escribir «menú» abre el menú.
+  Las instrucciones del dueño llegan siempre completas (hasta 900 caracteres): si no cabe todo, primero
+  se quita esa última frase y, si aún no cabe, el cierre es «Si no sabes cuánto pagar, escribe *hablar
+  con alguien*. Luego envíanos el comprobante por aquí.»
+- **Forma que ya no se ofrece:** «Esa forma de pago ya no está disponible.» y las que sí; si no queda
+  ninguna, una persona. En la pregunta de pago de un pedido (§3) la tarjeta no la contesta: el pedido
+  sigue esperando su forma de pago.
+- **El comprobante:** después de una tarjeta (salvo al recibir), en cualquier paso, pasa el chat a una
+  persona: «Gracias, lo recibimos. Una persona del equipo lo revisa y te responde por aquí.» Cuenta una
+  foto, un PDF, un video o una nota de voz; «ya pagué», «ya hice el pago», «transferí»; una referencia
+  («ref 00987654»); o un mensaje que es solo un número de cuatro cifras o más. No cuentan una dirección
+  o una nota con números («Calle 5 #1234», «llamar al 3001234567»), una cantidad, ni un número solo
+  cuando el menú hace otra pregunta (una cédula, un teléfono): si no le sirve, muestra su propio error.
+- **Lo que queda.** Nada queda como pagado. Antes de «Confirmar», el carrito se conserva. Después de
+  «Confirmar» (cuando el menú pide la dirección o la forma de pago), el pedido queda registrado con lo
+  contestado hasta ahí: **si faltaba la dirección, la persona tiene que pedirla.** El paso no se retoma:
+  si el chat vuelve al menú, el cliente empieza desde el saludo.
+- **Cuánto dura:** 24 horas desde la última tarjeta. Cuando un chat que tuvo una persona vuelve al menú,
+  ya no aplica.
+- **En Chats:** «Mandó un comprobante» en la fila y en la cabecera, mientras el chat está «Por responder»
+  y nadie lo ha tomado. Se va cuando alguien responde, toma el control o lo devuelve al menú. No es
+  «Pago por revisar» (§4), que es el comprobante de un pedido y se confirma con «Pago recibido»; si
+  están los dos, se ve ese.
+
 ## 4. Lo que ve el dueño en Chats
 
 - **Estados** (`signal_pill`, texto + tono, en la fila de la lista y en la cabecera junto a «Respondes
@@ -144,7 +186,7 @@ El recorrido queda como hoy. Avisos: (a) Respuesta automática, paso del pedido:
 clientes pueden elegir cómo pagarte al terminar su pedido.» [Agregar formas de pago]; (b) la respuesta
 «Formas de pago» del menú de inicio se arma sola con las activas: «Aceptamos Pago móvil (en bolívares),
 Bre-B Bancolombia (en pesos) y efectivo al recibir. Te pasamos los datos al terminar tu pedido.»; sin
-ninguna, se queda el texto del dueño; (c) el vacío del selector (§5).
+ninguna, se queda el texto del dueño; en un menú con §3.2, la última frase cambia por la de ahí; (c) el vacío del selector (§5).
 
 ## 7. Maquetas (375 px)
 
