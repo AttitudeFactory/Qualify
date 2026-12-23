@@ -287,3 +287,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **06:26 · m-25394059 construido:** `fix/m-25394059-primer-toque-guardar` `0f6f7788`, una clase en la fila; antes el toque se perdía y ahora funciona a 360 y 375 px, encendido y apagado. En revisión: código (`a935b06ac26f2d24a`, sonnet) y UX (`a4d5c2063adf8dc24`).
 
 **06:29 · PR #1069 ABIERTO** (m-25394059, `0f6f7788`): código y UX con sí. Fusionar con CI en verde, después de comprobar el despliegue de #1068. Ticket nuevo m-25394508 (P2, otros formularios, sin probar).
+
+**06:31 · #1068 EN PRODUCCIÓN** (`125e9347`, diez servicios sin errores, sitio 200, disco 53 %), apagado. m-25192166 a Done. **Las cuatro historias que condicionan el encendido (m-25192166, m-25042557, m-25195547, m-25042560) ya están en producción.** Falta: textos medidos (m-25042550), #1069 y el segundo recorrido completo en local.
