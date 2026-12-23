@@ -37,8 +37,8 @@ TITLE_QUANTITY: Final = "Cantidad"
 #: An owner's screen that lost its product or quantity: its own title may name them.
 TITLE_REST: Final = "Datos de tu pedido"
 CHOOSE_PRODUCT: Final = (
-    "Elige un producto. Si quieres más, envía primero este pedido y luego escríbenos el resto "
-    "por el chat."
+    "Elige un producto. Si quieres otros productos, envía primero este pedido y luego "
+    "escríbenos cuáles por el chat."
 )
 
 # --- Meta's limits (from the docs; none verified live yet, F-7 fixes them on the test WABA)

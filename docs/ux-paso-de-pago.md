@@ -148,8 +148,9 @@ respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
 - **Cambiar el carrito después de «Confirmar»** (m-25397971): agregar un producto, cambiar una
   cantidad o dejar una nota quita la confirmación y el paso de pago. Nada se registra hasta que el
   cliente vuelve a confirmar; si pide una persona antes, queda el carrito abierto, sin pedido.
-  Si el carrito cambió, el cliente lo lee una sola vez encima de la respuesta: «Cambiaste tu
-  pedido…», con el botón que abre el resumen cuando el paso lo tiene.
+  Si el carrito cambió, el cliente lo lee una sola vez, encima de la respuesta. Si el paso tiene un
+  botón que abre el resumen, el aviso lo nombra: «Cambiaste tu pedido. Para enviarlo, toca «Ver mi
+  pedido» y confírmalo otra vez.» Si no, dice: «Cambiaste tu pedido. Confírmalo otra vez para enviarlo.»
 - **Publicar otra versión del menú con un pedido abierto** (m-25396782). El cliente que está escribiendo
   la dirección, viendo el resumen o eligiendo cómo pagar sigue en ese paso si la versión nueva pregunta
   lo mismo ahí, con las mismas palabras. Si no, el carrito se conserva pero hay que confirmarlo otra

@@ -270,8 +270,8 @@ def test_opening_or_going_back_shows_the_products_with_prices(
         "screen": "PRODUCTO",
         "data": {
             "mensaje": (
-                "Elige un producto. Si quieres más, envía primero este pedido y luego "
-                "escríbenos el resto por el chat."
+                "Elige un producto. Si quieres otros productos, envía primero este pedido y luego "
+                "escríbenos cuáles por el chat."
             ),
             "productos": [
                 {"id": "p-arepa", "title": "Arepa — $ 6.000", "description": "$ 6.000 COP"},
