@@ -78,7 +78,7 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
     rows = templates.hours_rows(WEEKS[week])
     ref = ASSET_PREFIX + hashlib.sha256(MARK).hexdigest()
 
-    def attempt(fit: templates.Fit, tied: bool) -> tuple[ComposedBrandStill, str | None, bool]:
+    def attempt(fit: templates.Fit, tied: bool) -> tuple[Any, str | None, bool]:
         document = templates.styled_document(look, Template.HOURS, fmt, fit, rows)
         content = templates.hours_content(rows, ref, fit.name, tied=tied)
 
@@ -102,11 +102,17 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
         problem = templates.layout_problem(
             still.piece_report, fmt, document["recipes"][Template.HOURS.value]
         )
-        return still, problem, templates.name_wraps(still.piece_report)
+        return (still, document, draw), problem, templates.name_wraps(still.piece_report)
 
-    _, still, problem = templates.fit_hours("Negocio de ejemplo", attempt, rows)
+    _, (still, document, draw), problem = templates.fit_hours("Negocio de ejemplo", attempt, rows)
     if problem:
         return problem
+    moved = templates.centred(document, still.piece_report, fmt)
+    if moved:
+        again = draw(moved)
+        recipe = moved["recipes"][Template.HOURS.value]
+        if not templates.layout_problem(again.piece_report, fmt, recipe):
+            still = again
     return "; ".join(
         check_render([still.piece_report], {Template.HOURS.value: False}, library_version=library)
     )

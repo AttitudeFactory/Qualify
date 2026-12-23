@@ -429,3 +429,33 @@ def test_a_short_week_goes_in_two_columns_before_it_is_refused() -> None:
     )
     [recipe] = document["recipes"].values()
     assert sum(b["type"] == "text_stack" for b in recipe["blocks"]) == 4  # title, name, two
+
+
+def test_the_clock_is_drawn_only_over_one_group_of_days() -> None:
+    every_day = templates.hours_rows([Shift(d, time(12), time(0)) for d in range(1, 8)])
+    some = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 6)])
+    assert every_day[0].hours[0].replace("\u00a0", " ") == "Mediodía a medianoche"
+    for rows, icons in ((every_day, 1), (some, 0)):
+        document = templates.styled_document(
+            drawable_document(_style()), Template.HOURS, "4:5", rows=rows
+        )
+        [recipe] = document["recipes"].values()
+        assert sum(b["type"] == "icon_feature" for b in recipe["blocks"]) == icons
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_the_block_is_moved_to_the_middle_as_one(fmt: str) -> None:
+    rows = templates.hours_rows([Shift(d, time(8), time(18)) for d in range(1, 8)])
+    document = templates.styled_document(
+        drawable_document(_style()), Template.HOURS, fmt, rows=rows
+    )
+    text = SimpleNamespace(box=(200, 500, 600, 100))
+    report = SimpleNamespace(layout=SimpleNamespace(texts=[text], logo=(400, 300, 200, 100)))
+    moved = templates.centred(document, report, fmt)
+    assert moved is not None
+    [before], [after] = document["recipes"].values(), moved["recipes"].values()
+    shifts = {
+        round(b["box"][1] - a["box"][1], 3) for a, b in zip(before["blocks"], after["blocks"])
+    }
+    assert len(shifts) == 1 and shifts.pop() > 0
+    assert all(b["box"][1] + b["box"][3] <= 1.0001 for b in after["blocks"])

@@ -49,9 +49,10 @@ REFUSALS = {
     "missing_characters": "Tu dirección tiene un símbolo que tu tipo de letra no puede "
     "mostrar. Quítalo en «Datos de tu negocio» y vuelve a crearla.",
     "not_drawn": "No pudimos crear la publicación. Inténtalo de nuevo.",
-    # a week of many different shifts, in a wide face: nothing to shorten but the week itself
-    "hours_too_long": "Tu horario tiene tantos turnos distintos que no cabe en una sola "
-    "publicación con la letra de tu marca.",
+    # a week of many different shifts, in a wide face
+    "hours_too_long": "Tu horario tiene muchos turnos distintos y no cabe en una publicación. "
+    "Revisa en «Datos de tu negocio» que esté bien escrito. Si lo está, compártelo en el texto "
+    "de una publicación.",
     "no_hours": "Agrega tu horario en «Datos de tu negocio» para crear esta publicación.",
 }
 
@@ -112,7 +113,7 @@ Area = tuple[float, float, float, float]  # x, y, w, h in px of the canvas
 
 #: Above this many lines the hours go in two columns, and above that many in one of them, in
 #: the dense recipe: smaller logo and title, so a week of broken days still fits one piece.
-_ONE_COLUMN_LINES = 7
+_ONE_COLUMN_LINES = 8
 _COLUMN_LINES = 12
 #: A closed day, as the owner's own screen says it (`business_info_vm`).
 CLOSED = "Cerrado"
@@ -144,7 +145,7 @@ def hours_rows(shifts: Sequence[Shift], *, twenty_four_hour: bool = False) -> tu
                 clock_text(t, twenty_four_hour=twenty_four_hour).replace(" ", _NBSP)
                 for t in (opens, closes)
             )
-            ranges.append(f"{start}{_NBSP}a{_NBSP}{end}")
+            ranges.append(_capital(f"{start}{_NBSP}a{_NBSP}{end}"))
         rows.append(HoursRow(_capital(days_text(group.days)), tuple(ranges)))
     closed = [d for d in range(1, 8) if not any(d in g.days for g in groups)]
     if rows and closed:
@@ -180,7 +181,9 @@ def _recipe(
     items (days, hours) once per group of days."""
     name = template.value
     split = columns(rows, two=two or dense) if template is Template.HOURS else ()
-    if len(split) == 2:
+    if len(split) == 1 and len(rows) == 1:
+        name = "hours_clock"  # the clock only where one group of days leaves it room
+    elif len(split) == 2:
         dense = dense or max(_lines(column) for column in split) > _COLUMN_LINES
         name = "hours_dense" if dense else "hours_columns"
     recipe = json.loads(json.dumps(_recipes()[name][fmt]))
@@ -219,7 +222,8 @@ def fit_hours[Drawn](
             fit, drawn, problem = fit_drawing(
                 name,
                 lambda fit: draw(fit, tied),
-                start=Fit(glued=False, two=two, dense=dense),  # hours have no commas to hold
+                # hours have no commas to hold, and grow further than an address
+                start=Fit(grow_to=_HOURS_SIZES[0], glued=False, two=two, dense=dense),
                 sizes=_HOURS_SIZES,
                 # several lines grow in height too, and some faces then fill their box
                 smaller_on=("too_wide", "too_long"),
@@ -304,6 +308,32 @@ def even_columns(
     for item in items:
         top = item.pop("grow_to", item["size"])
         item["size"] += int((max(top, item["size"]) - item["size"]) * share)
+    return {**document, "recipes": {name: recipe}}
+
+
+#: What a 4:5 publication keeps free above and below when its block is centred, px of 1350.
+_FEED_MARGIN = (54, 1296)
+
+
+def centred(document: Mapping[str, Any], report: PieceReport, fmt: str) -> dict[str, Any] | None:
+    """The same drawing moved as one block to the middle of its canvas (a story's safe band):
+    every text at the size it reached. `None` when it already is, near enough."""
+    [(name, recipe)] = document["recipes"].items()
+    layout = report.layout
+    if layout is None or not layout.texts:
+        return None
+    boxes = [t.box for t in layout.texts] + ([layout.logo] if layout.logo else [])
+    top, bottom = _STORY_SAFE if fmt == "9:16" else _FEED_MARGIN
+    above = min(y for _, y, _, _ in boxes) - top
+    below = bottom - max(y + h for _, y, _, h in boxes)
+    move = (below - above) / 2 / _CANVAS[fmt][1]
+    if abs(below - above) < 24:
+        return None
+    recipe = json.loads(json.dumps(recipe))
+    for block in recipe["blocks"]:
+        x, y, w, h = block["box"]
+        y = max(0.0, y + move)
+        block["box"] = [x, round(y, 4), w, round(min(h, 1.0 - y), 4)]
     return {**document, "recipes": {name: recipe}}
 
 
@@ -411,7 +441,7 @@ GROW_SIZES = (100, 90, 80, 70, 1)
 #: Past this many characters an address breaks wherever it balances best.
 _SHORT = 40
 #: The hours' ceilings, finer at the low end: their long lines seldom reach the address's.
-_HOURS_SIZES = (100, 90, 80, 70, 60, 52, 46, 40, 1)
+_HOURS_SIZES = (120, 100, 90, 80, 70, 60, 52, 46, 40, 1)
 
 
 def fit_drawing[Drawn](

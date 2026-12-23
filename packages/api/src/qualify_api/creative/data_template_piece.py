@@ -309,7 +309,7 @@ def _draw_styled(
 
     def attempt(
         fit: templates.Fit, tied: bool = True
-    ) -> tuple[tuple[ComposedBrandStill, dict[str, Any]], str | None, bool]:
+    ) -> tuple[tuple[ComposedBrandStill, dict[str, Any], dict[str, Any]], str | None, bool]:
         look = templates.styled_document(brand_look, template, fmt, fit, data.rows)
         if template is Template.HOURS:
             content = templates.hours_content(data.rows, logo_ref, fit.name, tied=tied)
@@ -328,21 +328,28 @@ def _draw_styled(
             still = draw(look, content)
         if still.report.get("missing_characters"):
             # the name's signs cost only the name
-            return (still, content), "missing_characters", bool(fit.name)
+            return (still, content, look), "missing_characters", bool(fit.name)
         problem = templates.layout_problem(still.piece_report, fmt, look["recipes"][template.value])
-        return (still, content), problem, templates.name_wraps(still.piece_report)
+        return (still, content, look), problem, templates.name_wraps(still.piece_report)
 
     name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
     # a name that does not fit whole is left out, never cut
     if template is Template.HOURS:
-        fit, (still, content), problem = templates.fit_hours(name, attempt, data.rows)
+        fit, (still, content, look), problem = templates.fit_hours(name, attempt, data.rows)
     else:
-        fit, (still, content), problem = templates.fit_drawing(
+        fit, (still, content, look), problem = templates.fit_drawing(
             name, attempt, lambda fit: templates.ties(address, fit)
         )
     if problem:
         logger.warning("template drawing refused: %s", problem)
         raise _Refused(problem)
+    if template is Template.HOURS:
+        moved = templates.centred(look, still.piece_report, fmt)
+        if moved:  # one more drawing, kept only if nothing is wrong with it
+            again = draw(moved, content)
+            recipe = moved["recipes"][template.value]
+            if not templates.layout_problem(again.piece_report, fmt, recipe):
+                still = again
     reasons = check_render(
         [still.piece_report], {template.value: False}, library_version=style.library_version
     )
