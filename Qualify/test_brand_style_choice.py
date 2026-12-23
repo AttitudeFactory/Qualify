@@ -549,6 +549,35 @@ async def test_what_is_held_waits_an_hour_and_then_for_the_next_page(
     assert vm.OWN_READY in str(await world.run("watch_round"))
 
 
+@pytest.mark.parametrize("seen", ["on its page", "the notice"])
+async def test_the_next_round_is_told_too_and_once(
+    world: _World, monkeypatch: pytest.MonkeyPatch, seen: str
+) -> None:
+    world.own = True
+    path = await _arrives_in_crear(world, monkeypatch)
+    watching = asyncio.create_task(world.run("watch_round"))
+    await asyncio.sleep(0.05)
+    path["now"] = vm.ROUTE if seen == "on its page" else "/"
+    if seen == "on its page":
+        await world.run("load")
+        assert await asyncio.wait_for(watching, 2) == []
+    else:
+        assert vm.OWN_READY in str(await asyncio.wait_for(watching, 2))
+    # another one, asked for on its page; the owner goes back to «Crear»
+    path["now"] = vm.ROUTE
+    first = world.options.proposals
+    world.options = _options(first, preparing=_round("running"))
+    await world.run("load")
+    path["now"] = vm.CREATE_RETURN_PATH
+    watching = asyncio.create_task(world.run("watch_round"))
+    world.options = _options((*_proposals(), *first))
+    await asyncio.sleep(0.05)
+    assert not watching.done()  # held: not in «Crear»
+    path["now"] = "/"
+    assert str(await asyncio.wait_for(watching, 2)).count(vm.OWN_READY) == 1
+    assert await world.run("load_card") == [] == await world.run("watch_round")
+
+
 async def test_only_a_brand_with_a_loaded_style_waits_to_be_told(
     world: _World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
