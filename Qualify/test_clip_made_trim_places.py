@@ -101,9 +101,7 @@ def test_a_new_version_of_a_trimmed_part_reads_the_cut_the_video_plays(
         def part_video(self, **_: Any) -> Any:
             return video
 
-    block = SimpleNamespace(
-        kind="video", key="a.mp4", start_s=start, end_s=end, transition_in=None
-    )
+    block = SimpleNamespace(kind="video", key="a.mp4", start_s=start, end_s=end, transition_in=None)
     brief = SimpleNamespace(media=SimpleNamespace(segments=[block]))
     clip = SimpleNamespace(status=GENERATED, parent_draft_id=None, brief_id=UUID(int=8))
 
