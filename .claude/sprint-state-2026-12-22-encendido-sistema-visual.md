@@ -415,3 +415,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **10:28 · Examen listo para el siguiente paso** (`8dd971bb`, nada pagado): L25 anotada como tercer límite roto. **AUTORIZADO, un solo pago de hasta US$0,28** cuando la rama de los cinco arreglos tenga revisión con sí: diez ideas nuevas de ensayo (escritas antes de ver los arreglos) y la comparación con el diseño de hoy. Estimado total al encender: unos US$9,60 de 15.
 
 **10:33 · #1073 EN PRODUCCIÓN** (`3c52919e`, sitio 200, diez servicios sin errores, disco 53 %); m-25392157 a Done. **#1074: falló 1 de 3.019 pruebas con base de datos**, de tiempo y ajena al PR (`test_whatsapp_flow_endpoint_db.py`, 2,69 s con límite 2,5; el servicio tardó 1,5): repetida solo esa parte (intento 2 de la corrida 51340756135).
+
+**10:38 · «Horarios» construido** (m-25042561, `4d11bbed`, sin migración, sin pantalla que lo muestre todavía): en revisión de código (`a85517667c72fb9d1`) y de UX (`a4d5c2063adf8dc24`). Mi duda: mucho espacio vacío abajo y letra pequeña en semanas con muchos turnos. Un día sin marcar sale «Cerrado», y la pantalla ya lo avisa.
