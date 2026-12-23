@@ -17,6 +17,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from qualify_api.catalog.service import UnknownProduct
 from qualify_api.creative.angle_sets import (
     _GENERIC_FAILURE,
+    _OUR_SIDE_FAILURE,
     ANGLE_APPROVED,
     ANGLE_DISCARDED,
     ANGLE_FAILED,
@@ -366,6 +367,8 @@ class SetVM:
     angles: tuple[AngleVM, ...]
     #: the whole set failed: «Intentar de nuevo» makes another with the same product
     failed: bool = False
+    #: failed in a way another try can change
+    can_retry: bool = False
     product_id: str = ""
 
 
@@ -415,6 +418,7 @@ def build_set_vm(detail: AngleSetDetail, preview_url: Callable[[str], str]) -> S
         angles=tuple(build_angle_vm(view, preview_url) for view in detail.angles),
         failed=failed,
         product_id=str(record.product_id),
+        can_retry=failed and record.failure_detail != _OUR_SIDE_FAILURE,
     )
 
 
@@ -471,7 +475,7 @@ def variation_error_message(exc: BaseException) -> str:
         # DraftExpired (m-24820142): a 480p draft too old to make its final — regenerate
         return exc.detail
     if isinstance(exc, UnknownProduct):
-        return "Ese producto ya no está disponible en tu catálogo. Elige otro."
+        return "Ese producto ya no está disponible en tu Galería. Elige otro."
     if isinstance(exc, UnknownPreset):
         return "Ese estilo ya no está disponible. Elige otro."
     if isinstance(exc, UnknownAngleSet):

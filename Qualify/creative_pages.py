@@ -1645,7 +1645,10 @@ def _generation_failed_panel() -> rx.Component:
                             ),
                             href=failure.action_route,
                         ),
-                        rx.text(failure.action_label, size="2", weight="medium"),
+                        rx.cond(
+                            failure.action_label != "",
+                            rx.text(failure.action_label, size="2", weight="medium"),
+                        ),
                     ),
                 ),
                 spacing="3",

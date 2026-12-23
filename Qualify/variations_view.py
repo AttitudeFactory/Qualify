@@ -802,7 +802,7 @@ def _angles_review() -> rx.Component:
                     ),
                 ),
                 rx.cond(
-                    VariationsState.set_failed,
+                    VariationsState.set_can_retry,
                     rx.button(
                         rx.icon("refresh-cw", size=15),
                         "Intentar de nuevo",

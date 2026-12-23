@@ -1563,8 +1563,8 @@ class AngleSetService:
                 tenant_id, angle, request_key, FailureReason.INVALID_PARAMETERS.value, str(exc)
             )
             raise AngleNotActionable(
-                "No pudimos crear esta propuesta con las fotos y datos del producto. "
-                "Revísalos en tu catálogo."
+                "No pudimos crear la publicación de esta idea con las fotos y los datos del "
+                "producto. Revísalos en la Galería."
             ) from exc
         except BrandNotReady as exc:
             self._fail_reserved(
@@ -1585,8 +1585,8 @@ class AngleSetService:
                 str(exc),
             )
             raise AngleNotActionable(
-                "Con las opciones de imagen de tu marca no podemos crear esta propuesta. "
-                "Revísalas en «Tu marca»."
+                "No pudimos crear la publicación de esta idea con las opciones de imagen de tu "
+                "negocio. Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
             ) from exc
         except Exception as exc:
             # the draft may or may not exist: look it up by the key, never assume

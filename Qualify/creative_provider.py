@@ -1455,7 +1455,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
             tenant_id,
             video_draft_vm(
                 # approved with a video still at its draft: its final was never ordered
-                *draft_summary(video_params, approved=approved),
+                *_video_draft_facts(video_params, approved=approved),
                 still_rendering=draft_rendering(video_params),
                 approved=approved,
             ),
@@ -1957,6 +1957,15 @@ def retry_final(tenant_id: UUID, draft_id: UUID) -> DraftVM:
 FINAL_POLL_WINDOW_SECONDS = FINAL_STALE_SECONDS + 2 * 60
 
 
+def _video_draft_facts(
+    params: list[Mapping[str, object] | None], *, approved: bool
+) -> tuple[str, str | None, str]:
+    """`draft_mode.draft_summary` as the screen may show it: a stored error can carry a text
+    of an earlier release (the ones the screen matches on pass unchanged)."""
+    state, cost, error = draft_summary(params, approved=approved)
+    return state, cost, owner_failure_detail(error)
+
+
 def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
     """The piece's draft videos as the screen shows them — what the final poll reads
     every few seconds: the draft row and its draft videos only, never the whole piece
@@ -1969,7 +1978,7 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
     return _with_expiry(
         tenant_id,
         video_draft_vm(
-            *draft_summary(list(params), approved=approved),
+            *_video_draft_facts(list(params), approved=approved),
             still_rendering=draft_rendering(list(params)),
             approved=approved,
         ),

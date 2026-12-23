@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from qualify_api.catalog.service import UnknownProduct
 from qualify_api.creative.angle_sets import (
+    _OUR_SIDE_FAILURE,
     ANGLE_DISCARDED,
     ANGLE_FAILED,
     ANGLE_PROPOSED,
@@ -303,6 +304,23 @@ def test_the_set_view_says_whether_it_failed_and_hides_stored_technical_words(
     assert vm.product_id == str(record.product_id) and vm.preset_key == record.preset_key
 
 
+@pytest.mark.parametrize(
+    ("status", "stored", "can_retry"),
+    [
+        (SET_FAILED, _GENERIC, True),
+        (SET_FAILED, None, True),
+        (SET_FAILED, _OUR_SIDE_FAILURE, False),  # ours: another try changes nothing
+        (SET_ANGLES_READY, None, False),
+    ],
+)
+def test_the_set_view_offers_another_try_only_where_it_can_help(
+    status: str, stored: str | None, can_retry: bool
+) -> None:
+    record = _set(status=status, failure_detail=stored)
+    vm = build_set_vm(AngleSetDetail(set=record, angles=()), _no_url)
+    assert vm.can_retry is can_retry
+
+
 def test_an_angles_stored_technical_detail_is_not_shown() -> None:
     angle = _angle(ANGLE_FAILED, failure_detail="ValueError: seedream refused")
     assert build_angle_vm(AngleView(angle=angle), _no_url).failure_text == ""
@@ -361,7 +379,7 @@ def test_the_outcome_of_a_generation_in_one_line() -> None:
         (PresetNotAvailable("La plantilla necesita una foto."), "foto"),
         (
             UnknownProduct("x"),
-            "Ese producto ya no está disponible en tu catálogo. Elige otro.",
+            "Ese producto ya no está disponible en tu Galería. Elige otro.",
         ),
         (UnknownPreset("x"), "Ese estilo ya no está disponible. Elige otro."),
         (UnknownAngleSet("x"), "No encontramos ese grupo. Vuelve a la lista y elige otro."),

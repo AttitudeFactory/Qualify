@@ -727,7 +727,7 @@ def test_without_the_render_service_a_template_fails_with_a_reason() -> None:
     assert outcome.failure == FailureReason.PROVIDER_ERROR.value
     assert outcome.detail == (
         "Por ahora no podemos crear esto por un problema de nuestro lado. "
-        "Escríbenos y lo revisamos contigo."
+        "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
     )
 
 

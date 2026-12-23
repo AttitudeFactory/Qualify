@@ -170,8 +170,9 @@ class VariationsState(rx.State):
     set_status_tone: str = ""
     set_price_note: str = ""
     set_failure_text: str = ""
-    #: the whole group failed: «Intentar de nuevo» makes another with the same two
     set_failed: bool = False
+    #: «Intentar de nuevo» makes another group with the same product and style
+    set_can_retry: bool = False
     set_product_id: str = ""
     set_preset_key: str = ""
     kept_count: int = 0
@@ -497,6 +498,7 @@ class VariationsState(rx.State):
         self.set_price_note = ""
         self.set_failure_text = ""
         self.set_failed = False
+        self.set_can_retry = False
         self.set_product_id = ""
         self.set_preset_key = ""
         self.kept_count = 0
@@ -619,7 +621,7 @@ class VariationsState(rx.State):
         """«Intentar de nuevo» on a group that failed: the same product and style, with the
         product read anew first. The paid call is claimed at once, so one tap pays once."""
         async with self:
-            if self.creating or self.checking or not self.set_failed:
+            if self.creating or self.checking or not self.set_can_retry:
                 return
             product_id, preset_key = self.set_product_id, self.set_preset_key
             self.creating = True
@@ -713,6 +715,7 @@ class VariationsState(rx.State):
             self.set_price_note = detail.price_note
             self.set_failure_text = detail.failure_text
             self.set_failed = detail.failed
+            self.set_can_retry = detail.can_retry
             self.set_product_id = detail.product_id
             self.set_preset_key = detail.preset_key
             self.kept_count = detail.kept_count

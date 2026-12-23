@@ -360,7 +360,7 @@ def test_without_a_byteplus_key_the_ad_fails_without_naming_the_vendor() -> None
     assert outcome.failure == FailureReason.PROVIDER_ERROR.value
     assert outcome.detail == (
         "Por ahora no podemos crear esto por un problema de nuestro lado. "
-        "Escríbenos y lo revisamos contigo."
+        "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
     )
     assert outcome.media == () and outcome.usage == ()
 
@@ -555,7 +555,7 @@ def test_a_seedance_brief_needs_no_voice_but_a_described_presenter() -> None:
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("ArkAPIError: HTTP 404 ModelNotOpen: x", "videos ni audios de ejemplo"),
+        ("ArkAPIError: HTTP 404 ModelNotOpen: x", "videos o audios de ejemplo"),
         ("HTTP 400 InputImageSensitiveContentDetected.PrivacyInformation", "personas reales"),
         ("HTTP 400 OutputVideoSensitiveContentDetected", "filtro de contenido"),
         ("HTTP 403 AccountOverdueError", "problema de nuestro lado"),

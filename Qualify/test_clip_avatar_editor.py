@@ -755,4 +755,6 @@ def test_avatar_block_failed_has_its_words_and_a_way_out() -> None:
     assert "No se cobró nada de los avatares" in label
     assert action == "Crear el video de nuevo" and route == "/create"
     failure = failure_vm(server.AVATAR_BLOCK_FAILED)
-    assert failure is not None and not failure.label.startswith("Falló la generación (")
+    assert failure is not None and failure.label == label
+    shown = f"{failure.label} {failure.action_label}"
+    assert server.AVATAR_BLOCK_FAILED not in shown  # the code never reaches the screen

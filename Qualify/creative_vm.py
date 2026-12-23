@@ -111,8 +111,9 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "",
     ),
     "credential_invalid": (
-        "No pudimos crear tu publicación por un problema de nuestro lado.",
-        "Escríbenos y lo revisamos contigo",
+        "No pudimos crear tu publicación por un problema de nuestro lado. "
+        "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo.",
+        "",
         "",
     ),
     UNCERTAIN_REASON: (
@@ -241,15 +242,14 @@ def needs_brand_fix(text: str) -> bool:
 #: The words of a failure the owner cannot fix (`media.UNAVAILABLE_TEXT`,
 #: `CLIP_NO_PUBLIC_URL`, `AVATAR_NO_PUBLIC_URL`; pinned to them by a test).
 _OUR_SIDE_MARKER = "por un problema de nuestro lado. Escríbenos"
-_WRITE_TO_US = "Escríbenos y lo revisamos contigo"
 
 
 def failure_vm(reason: str | None, detail: str = "") -> FailureVM | None:
     """Translate a typed failure reason; None in, None out. An unknown reason (a newer
     backend) reads as `provider_error` (the code goes to the log, never to the screen)
     rather than hiding that the draft failed. A `detail` whose fix is in «Tu marca» gets
-    that way as its action (`needs_brand_fix`), and one the owner cannot fix asks her to
-    write to us instead of offering another publication."""
+    that way as its action (`needs_brand_fix`), and one the owner cannot fix offers no
+    action: the detail already asks her to write to us."""
     if not reason:
         return None
     if reason not in FAILURE_INFO:
@@ -258,7 +258,7 @@ def failure_vm(reason: str | None, detail: str = "") -> FailureVM | None:
     if needs_brand_fix(detail):
         action, route = BRAND_FIX_LABEL, BRAND_FIX_ROUTE
     elif _OUR_SIDE_MARKER in detail:
-        action, route = _WRITE_TO_US, ""
+        action, route = "", ""
     return FailureVM(reason=reason, label=label, action_label=action, action_route=route)
 
 

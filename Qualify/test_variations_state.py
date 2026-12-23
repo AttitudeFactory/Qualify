@@ -230,7 +230,7 @@ async def test_a_product_outside_the_catalog_is_refused_in_words(
     monkeypatch.setattr(module, "variation_presets", _raise)
     await VariationsState.choose_product.fn(state, "stock:123")
     assert state.product_id == "" and not state.checking
-    assert "catálogo" in state.error
+    assert "Galería" in state.error
 
 
 # ---------------------------------------------------------------------------
@@ -416,7 +416,8 @@ async def test_approving_sends_that_tiles_picture_and_a_change_shows_the_new_one
 def _failed_state(monkeypatch: pytest.MonkeyPatch) -> VariationsState:
     state = _state(monkeypatch)
     state.set_id = _SET_ID
-    state.set_failed, state.set_product_id = True, _PRODUCT_ID
+    state.set_failed, state.set_can_retry = True, True
+    state.set_product_id = _PRODUCT_ID
     state.set_preset_key = "scene_feed"
     state.set_failure_text = "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo."
     images = "10 publicaciones · usan hasta 10 de tus creaciones"
@@ -428,13 +429,14 @@ async def test_reading_a_failed_set_keeps_what_the_retry_needs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     state = _state(monkeypatch)
-    failed = replace(_set_vm(), failed=True, product_id=_PRODUCT_ID)
+    failed = replace(_set_vm(), failed=True, can_retry=True, product_id=_PRODUCT_ID)
     monkeypatch.setattr(module, "variation_set_detail", lambda *_: failed)
     await _drain(VariationsState.open_set.fn(state, _SET_ID))
-    assert state.set_failed
+    assert state.set_failed and state.set_can_retry
     assert (state.set_product_id, state.set_preset_key) == (_PRODUCT_ID, "scene_feed")
     VariationsState.start_over.fn(state)
-    assert not state.set_failed and state.set_product_id == "" and state.set_preset_key == ""
+    assert not state.set_failed and not state.set_can_retry
+    assert state.set_product_id == "" and state.set_preset_key == ""
 
 
 async def test_retry_reads_the_product_again_and_pays_once(
@@ -499,15 +501,17 @@ async def test_retry_with_a_product_gone_stops_with_its_reason(
     monkeypatch.setattr(module, "create_variation_set", lambda *a: calls.append(a))
     shown = await _drain(VariationsState.retry_set.fn(state))
     assert calls == [] and not state.creating
-    assert state.error == "Ese producto ya no está disponible en tu catálogo. Elige otro."
+    assert state.error == "Ese producto ya no está disponible en tu Galería. Elige otro."
     assert _scripts(shown) == _scripts(_show_action_error(module.VARIATIONS_ERROR_ID))
 
 
-async def test_retry_is_ignored_on_a_set_that_did_not_fail(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("failed", [False, True])
+async def test_retry_is_ignored_on_a_set_where_trying_cannot_help(
+    monkeypatch: pytest.MonkeyPatch, failed: bool
 ) -> None:
+    # did not fail, or failed on our side
     state = _failed_state(monkeypatch)
-    state.set_failed = False
+    state.set_failed, state.set_can_retry = failed, False
     calls: list[Any] = []
     monkeypatch.setattr(module, "variation_presets", lambda *a: calls.append(a))
     assert await _drain(VariationsState.retry_set.fn(state)) == []

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from qualify_api.creative import media
@@ -203,8 +204,9 @@ def test_every_failure_reason_maps_to_action() -> None:
         vm = failure_vm(reason.value)
         assert vm is not None
         assert reason.value in FAILURE_INFO and vm.label  # translated, never the fallback
-        if reason.is_part_reason:
-            # VE-09: a part's own buttons come with UI-7 — never a dead text action
+        if reason.is_part_reason or reason is FailureReason.CREDENTIAL_INVALID:
+            # VE-09: a part's own buttons come with UI-7 — never a dead text action. A key
+            # of ours that failed says «escríbenos» in its label, once.
             assert vm.action_label == "" and vm.action_route == ""
         else:
             assert vm.action_label  # a CONCRETE action, never empty
@@ -285,14 +287,20 @@ def test_every_failure_text_is_free_of_jargon() -> None:
 
 @pytest.mark.parametrize(
     "detail",
-    [media.UNAVAILABLE_TEXT, media.CLIP_NO_PUBLIC_URL, media.AVATAR_NO_PUBLIC_URL],
+    [
+        media.UNAVAILABLE_TEXT,
+        media.CLIP_NO_PUBLIC_URL,
+        media.AVATAR_NO_PUBLIC_URL,
+        media.MODEL_NOT_OPEN_TEXT,
+    ],
 )
-def test_a_failure_the_owner_cannot_fix_asks_her_to_write_not_to_create_again(
+def test_a_failure_the_owner_cannot_fix_says_it_once_and_offers_no_action(
     detail: str,
 ) -> None:
     vm = failure_vm("provider_error", detail)
     assert vm is not None
-    assert vm.action_label == "Escríbenos y lo revisamos contigo" and vm.action_route == ""
+    assert vm.action_label == "" and vm.action_route == ""
+    assert "Escríbenos a contacto@attitudefactory.co" in detail  # the way out is the detail's
 
 
 def test_a_failure_the_owner_can_fix_keeps_its_way_on() -> None:
@@ -303,7 +311,9 @@ def test_a_failure_the_owner_can_fix_keeps_its_way_on() -> None:
 def test_specific_failure_actions() -> None:
     assert "límite" in failure_vm("budget_exceeded").label
     assert "$" not in failure_vm("budget_exceeded").label
-    assert failure_vm("credential_invalid").action_label == "Escríbenos y lo revisamos contigo"
+    ours = failure_vm("credential_invalid")
+    assert "Escríbenos a contacto@attitudefactory.co" in ours.label
+    assert ours.action_label == "" and ours.action_route == ""
     assert failure_vm("timeout").action_route == "/create"
 
 
@@ -844,6 +854,23 @@ def test_a_stored_failure_reaches_the_screen_in_todays_words(
     vm = creative_provider._detail_to_vm(uuid4(), detail)
     assert vm.failure_detail == media.UNAVAILABLE_TEXT
     assert vm.failure is not None and vm.failure.action_route == ""
+
+
+def test_a_stored_video_error_reaches_the_screen_in_todays_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25389576: the final's error is stored in the video's params, maybe by an earlier
+    release."""
+    from uuid import uuid4
+
+    from . import creative_provider
+
+    stored = {"draft": {"status": "failed", "error": "No hay una plantilla para esta pieza."}}
+    service = SimpleNamespace(video_drafts_state=lambda **_: ("approved", (stored,)))
+    monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
+    video = creative_provider.final_video_state(uuid4(), uuid4())
+    assert video is not None and video.can_retry
+    assert video.note == media.NO_TEMPLATE_TEXT
 
 
 def test_the_draft_page_shows_each_composition_warning_as_a_warn_callout() -> None:

@@ -738,13 +738,13 @@ def test_a_refused_brief_fails_only_its_angle() -> None:
     [
         (
             ValidationError.from_exception_data("ContentBrief", []),
-            "No pudimos crear esta propuesta con las fotos y datos del producto. "
-            "Revísalos en tu catálogo.",
+            "No pudimos crear la publicación de esta idea con las fotos y los datos del "
+            "producto. Revísalos en la Galería.",
         ),
         (
             RouteBlockedByPolicy("route blocked"),
-            "Con las opciones de imagen de tu marca no podemos crear esta propuesta. "
-            "Revísalas en «Tu marca».",
+            "No pudimos crear la publicación de esta idea con las opciones de imagen de tu "
+            "negocio. Escríbenos a contacto@attitudefactory.co y lo revisamos contigo.",
         ),
     ],
 )

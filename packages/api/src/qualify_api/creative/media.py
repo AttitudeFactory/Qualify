@@ -248,7 +248,12 @@ from .gallery_media import (
 )
 from .pieces import PieceFile, PieceFiles
 from .vendor_tasks import VendorTaskBinding
-from .voice_access import ResolvedVoice, VoiceRefused, default_public_voice
+from .voice_access import (
+    NO_BRAND_VOICE,
+    ResolvedVoice,
+    VoiceRefused,
+    default_public_voice,
+)
 
 if TYPE_CHECKING:
     from .part_join import PartJoinStore
@@ -1314,12 +1319,14 @@ AVATAR_SCRIPT_TOO_LONG = (
 #: not wired: nothing the operator can fix — the team has to.
 UNAVAILABLE_TEXT = (
     "Por ahora no podemos crear esto por un problema de nuestro lado. "
-    "Escríbenos y lo revisamos contigo."
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
 )
 #: ModelArk's `ModelNotOpen` (2026-10-20: every Seedance 2.x — the only models that take
 #: reference videos and audios — was off in the account): fixed in the ModelArk console.
 MODEL_NOT_OPEN_TEXT = (
-    "Por ahora no podemos usar videos ni audios de ejemplo. Quítalos y crea tu video otra vez."
+    "Por ahora no podemos crear esto por un problema de nuestro lado. "
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo. "
+    "Si tu video usa videos o audios de ejemplo, prueba sin ellos."
 )
 FILTERED_TEXT = (
     "Tu publicación no pasó el filtro de contenido. "
@@ -1397,8 +1404,14 @@ REFERENCE_VIDEO_UNREADABLE_TEXT = (
 REFERENCE_MIN_TRIM_SECONDS = 5.0
 #: m-24852154: a video recovered after a long wait that the vendor failed or expired.
 RESUMED_VIDEO_FAILED_TEXT = "No pudimos terminar tu video. Inténtalo de nuevo."
-BUDGET_TEXT = "Tu negocio llegó a su límite de este mes. Escríbenos y lo revisamos contigo."
+BUDGET_TEXT = (
+    "Tu negocio llegó a su límite de este mes. "
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
+)
 NO_TEMPLATE_TEXT = "No tenemos una plantilla para esta publicación. Elige otra forma de crearla."
+FAITHFUL_COPY_UNAVAILABLE_TEXT = (
+    "Por ahora no podemos hacer una copia fiel de este video. Elige otra opción y créalo otra vez."
+)
 #: How the note of a regeneration that kept the previous version starts
 #: (`ContentService._keep_previous_version`).
 KEPT_PREVIOUS_PREFIX = "La nueva versión no se pudo generar:"
@@ -2460,13 +2473,13 @@ _REFERENCE_TYPES = {
 
 CLIP_NO_PUBLIC_URL = (
     "Por ahora no podemos crear este video por un problema de nuestro lado. "
-    "Escríbenos y lo revisamos contigo."
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
 )
 #: The talking presenter needs the same public URL: OmniHuman fetches the photo and the
 #: voice from it, and takes no Base64.
 AVATAR_NO_PUBLIC_URL = (
     "Por ahora no podemos crear este video por un problema de nuestro lado. "
-    "Escríbenos y lo revisamos contigo."
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
 )
 
 #: m-25389576: what earlier releases stored in `failure_detail`, with today's words.
@@ -2512,6 +2525,11 @@ _OLD_FAILURE_TEXTS: tuple[tuple[str, str], ...] = (
         "Uno de los archivos de la pieza tiene una ruta que no es válida. Vuelve a elegirlo.",
         _BAD_KEY,
     ),
+    ("La réplica fiel necesita Seedance 2.5 con edición de video.", FAITHFUL_COPY_UNAVAILABLE_TEXT),
+    (
+        "Tu voz clonada no está lista. Clónala en el Brand Kit (Tu voz) o elige otra voz.",
+        NO_BRAND_VOICE,
+    ),
 )
 #: Words no owner should read: a stored text that carries one is not shown at all.
 _VENDOR_WORDS = re.compile(
@@ -2534,7 +2552,8 @@ def owner_failure_detail(stored: str | None) -> str:
     if _VENDOR_WORDS.search(text) or _ERROR_CLASS.search(text):
         if text.startswith(KEPT_PREVIOUS_PREFIX):
             return (
-                f"{KEPT_PREVIOUS_PREFIX} algo falló al generarla. Se mantiene la versión anterior."
+                f"{KEPT_PREVIOUS_PREFIX} algo falló de nuestro lado. "
+                "Se mantiene la versión anterior."
             )
         return ""
     return text
@@ -6302,9 +6321,7 @@ class MediaProducer:
                     FailureReason.PART_FAILED.value
                     if part is not None
                     else FailureReason.INVALID_PARAMETERS.value,
-                    PART_FAILED_TEXT
-                    if part is not None
-                    else "La réplica fiel necesita Seedance 2.5 con edición de video.",
+                    PART_FAILED_TEXT if part is not None else FAITHFUL_COPY_UNAVAILABLE_TEXT,
                 )
             reference_seconds = self._reference_seconds(media.clip_video_keys)
             if reference_seconds is None or abs(reference_seconds - media.duration_seconds) > 0.5:

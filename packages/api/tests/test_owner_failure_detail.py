@@ -8,6 +8,7 @@ import pytest
 
 from qualify_api.creative import media
 from qualify_api.creative.media import KEPT_PREVIOUS_PREFIX, owner_failure_detail
+from qualify_api.creative.voice_access import NO_BRAND_VOICE
 
 _UNAVAILABLE = "La generación no está disponible ahora mismo. Avisa al equipo."
 _BAD_PATH = "Uno de los archivos de la pieza tiene una ruta que no es válida. Vuelve a elegirlo."
@@ -52,6 +53,14 @@ _BAD_PATH = "Uno de los archivos de la pieza tiene una ruta que no es válida. V
         ("No hay una plantilla para esta pieza.", media.NO_TEMPLATE_TEXT),
         ("Uno de los archivos de la pieza no es de tu marca.", media._FOREIGN_FILE),
         (_BAD_PATH, media._BAD_KEY),
+        (
+            "La réplica fiel necesita Seedance 2.5 con edición de video.",
+            media.FAITHFUL_COPY_UNAVAILABLE_TEXT,
+        ),
+        (
+            "Tu voz clonada no está lista. Clónala en el Brand Kit (Tu voz) o elige otra voz.",
+            NO_BRAND_VOICE,
+        ),
         # the reason's own label says these better, and the budget one spoke of spending
         ("No se pudo generar la pieza. Inténtalo de nuevo.", ""),
         (media.GENERIC_FAILURE_TEXT, ""),
@@ -98,7 +107,7 @@ def test_a_text_with_vendor_or_technical_words_is_not_shown(stored: str) -> None
     [
         "Se cortó.",
         "Una foto de tu marca está en dos categorías. Arréglalo en Tu marca y vuelve a elegirlo.",
-        f"{KEPT_PREVIOUS_PREFIX} algo falló al generarla. Se mantiene la versión anterior.",
+        f"{KEPT_PREVIOUS_PREFIX} algo falló de nuestro lado. Se mantiene la versión anterior.",
         "El video de terror no pasó.",
         "Rapidez y sabor",
     ],
@@ -133,5 +142,5 @@ def test_an_old_text_inside_a_longer_note_is_reworded_too() -> None:
 def test_a_kept_version_note_keeps_its_start_without_the_technical_words() -> None:
     note = f"{KEPT_PREVIOUS_PREFIX} ArkAPIError: HTTP 500. Se mantiene la versión anterior."
     assert owner_failure_detail(note) == (
-        f"{KEPT_PREVIOUS_PREFIX} algo falló al generarla. Se mantiene la versión anterior."
+        f"{KEPT_PREVIOUS_PREFIX} algo falló de nuestro lado. Se mantiene la versión anterior."
     )
