@@ -722,3 +722,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **Patrón real:** frase única con lo de la foto y el mensaje para el cliente → el estilo pierde todo el mensaje (M22, M23, M27, M28, M29, M30).
 - En marcha: diseño del arreglo (creative-engineer, opus, sin gasto) y documentación del resultado (`adc5ce35a3cf824e3`). El tercer recorrido sigue; habrá que repetir la parte de textos con el arreglo.
 - **PREGUNTA AL FUNDADOR:** ¿arreglar primero (recomendado) o encender así? Un examen nuevo pide ideas nuevas y otra lectura suya.
+
+**DECISIÓN DEL FUNDADOR (2026-12-23, ~20:10): «Arreglar primero».** El estilo no se enciende hasta arreglar las frases que mezclan foto y mensaje, y pasar un examen con ideas nuevas.
