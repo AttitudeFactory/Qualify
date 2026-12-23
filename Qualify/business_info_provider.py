@@ -15,6 +15,7 @@ from qualify_api.business_info import (
     PostgresBusinessInfoRepository,
     Shift,
 )
+from qualify_api.business_info.stale import StalePieces, has_published_menu, stale_pieces
 from qualify_api.tenancy.locale import read_business_locale
 from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
 from qualify_shared.db.session import tenant_session
@@ -70,6 +71,13 @@ def load(tenant_id: UUID) -> BusinessData:
         lines=tuple(Line(phone or "", address or "") for phone, address in lines),
         payments=tuple((name, bool(active)) for name, active in methods),
     )
+
+
+def load_outdated(tenant_id: UUID) -> tuple[StalePieces, bool]:
+    """The unpublished pieces with the old hours or address, and whether a WhatsApp menu is
+    published."""
+    brand_id = _brand(tenant_id)
+    return stale_pieces(tenant_id, brand_id), has_published_menu(tenant_id, brand_id)
 
 
 def save_hours(tenant_id: UUID, shifts: Sequence[Shift]) -> None:
