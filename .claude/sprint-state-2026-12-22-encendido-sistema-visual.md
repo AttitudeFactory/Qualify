@@ -181,3 +181,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **03:01 · Ensayo gratuito del examen de textos** (`…/m-25042550-ensayo-v12.md`, `4702fee9`): textos del dueño que desaparecen sin aviso y escenas que afirman algo. **Regla decidida:** lo que el dueño escribe sale completo; o se omite en silencio solo si los dos modelos coinciden en que es orden, prueba o escena sin nada para el cliente; o se omite con un aviso que lo cita. La construye `a854e8631fe6e6fbb`; texto final, `a4d5c2063adf8dc24`. Tope propio del examen: US$3,50 (antes 3,00), con una sola ronda de ensayo pagada; total estimado US$2,34–2,77 contando los 0,50 ya gastados.
 
 **03:04 · Aviso de lo omitido:** textos finales de UX en `…/m-25192166-aviso-omitido-ux.md`, enviados a `a854e8631fe6e6fbb`.
+
+**03:06 · Examen de textos listo** en `d098c3ab` con la regla nueva y tope US$3,50; límite aceptado de avisos innecesarios: 2 por ronda, de 11 posibles. Espera el commit de `a854e8631fe6e6fbb`, que debe exponer `StyleLayerResult.owner_left_out`, y el sí de `a21cb2ccb993c4e21`.
