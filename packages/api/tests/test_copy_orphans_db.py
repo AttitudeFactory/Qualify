@@ -105,7 +105,7 @@ def test_only_the_copy_without_a_row_is_deleted() -> None:
     [report] = co.run_copy_orphans(
         [TENANT_A],
         execute=True,
-        now=datetime.now(UTC) + timedelta(hours=49),
+        now=datetime.now(UTC) + timedelta(days=8),
         gate=ObjectGate(store),
     )
     assert report.deleted == 1

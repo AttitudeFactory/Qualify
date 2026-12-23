@@ -127,13 +127,13 @@ Detalle y plan de producción: `docs/mudanza-subidas-r2.md`.
 
 **Problema.** «Editar» un Clip aprobado copia sus archivos a `t/{negocio}/generated/{id_nuevo}/` antes de la transacción que crea las filas. Si la transacción se rechaza y nadie reintenta, quedan carpetas sin fila en `content_drafts`, y la retención no las ve porque parte de filas.
 
-**Decisión.** Una limpieza diaria por negocio (`creative.copy_orphans`), dentro del mismo trabajo diario y con el mismo alcance que la retención. Borra una carpeta solo si: su nombre es un UUID; tiene al menos un archivo bajo `copied-…`; todos sus archivos tienen fecha y más de 48 h; y ese id no tiene fila en el negocio (en ningún estado, tampoco borrada), leído con RLS y vuelto a leer justo antes de borrar. Si el negocio o sus piezas no se ven, o la lectura falla, no borra nada. Una carpeta sin fila y sin `copied-…` solo se cuenta.
+**Decisión.** Una limpieza diaria por negocio (`creative.copy_orphans`), dentro del mismo trabajo diario y con el mismo alcance que la retención. Borra una carpeta solo si: su nombre es un UUID; tiene al menos un archivo bajo `copied-…`; todos sus archivos tienen fecha y más de 7 días; y ese id no tiene fila en el negocio (en ningún estado, tampoco borrada), leído con RLS y vuelto a leer justo antes de borrar. Si el negocio o sus piezas no se ven, o la lectura falla, no borra nada. Una carpeta sin fila y sin `copied-…` solo se cuenta.
 
-**Interruptores.** `QUALIFY_COPY_ORPHANS_EXECUTE` (**apagado** por defecto: solo lista y registra carpetas, archivos y bytes) y, además, `QUALIFY_PIECE_PURGE_EXECUTE`. **Desarrollo y producción comparten el bucket y la falta de una fila en una base no dice nada de la otra: no encenderlo nunca fuera de producción.** A mano: `just copy-orphans --tenant <uuid>` (no borra sin `--execute`).
+**Cuándo borra.** Solo si se cumplen las tres: `QUALIFY_COPY_ORPHANS_EXECUTE` encendido (**apagado** por defecto), `QUALIFY_PIECE_PURGE_EXECUTE` sin apagar y `QUALIFY_DEPLOY_ENV=production` (lo fija `deploy/docker-compose.prod.yml`). Si no, solo lista y registra carpetas, archivos y bytes. Desarrollo y producción comparten el bucket y la falta de una fila en una base no dice nada de la otra. A mano: `just copy-orphans --tenant <uuid>` (no borra sin `--execute`).
 
 **Bloqueo.** Si R2 rechaza el borrado (o lo acepta y conserva los archivos), se registra una vez por negocio y ese negocio se deja para la siguiente pasada; el resto del trabajo diario sigue.
 
 **Costo.** Por negocio con piezas, un listado diario de toda su raíz `generated/` (una petición por cada 1.000 archivos, así que crece con sus archivos), más dos por carpeta borrada.
 
-**Límites conocidos.** Una copia cortada antes de llegar a los archivos `copied-…` deja carpetas que solo se cuentan. Un reintento del mismo toque pasadas 48 h que coincida con la limpieza podría perder sus archivos, porque `copy_object` no reescribe los que ya existen.
+**Límites conocidos.** Una copia cortada antes de llegar a los archivos `copied-…` deja carpetas que solo se cuentan. Un reintento del mismo toque pasados 7 días que coincida con la limpieza podría perder sus archivos, porque `copy_object` no reescribe los que ya existen; los 7 días (y no 48 h) dejan ese caso casi en cero.
 

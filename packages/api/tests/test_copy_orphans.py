@@ -22,7 +22,7 @@ from .test_clip_copy import _plan
 TENANT = UUID("a0000000-0000-4000-8000-000025389671")
 OTHER = UUID("b0000000-0000-4000-8000-000025389671")
 NOW = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)
-OLD = NOW - timedelta(hours=49)
+OLD = NOW - timedelta(days=7, hours=1)
 
 
 class DatedStore(MemoryObjectStore):
@@ -119,7 +119,7 @@ def test_a_folder_without_copied_files_is_only_reported(name: str) -> None:
     assert (report.unmarked, report.folders, len(store.objects)) == (1, 0, 1)
 
 
-@pytest.mark.parametrize("at", [NOW - timedelta(hours=47), None])
+@pytest.mark.parametrize("at", [NOW - timedelta(days=6, hours=23), None])
 def test_one_young_or_undated_file_keeps_the_whole_folder(at: datetime | None) -> None:
     store, piece = DatedStore(), uuid4()
     store.add(_key(piece))
@@ -255,26 +255,42 @@ def test_every_folder_a_copy_writes_is_recognised() -> None:
 # -- the switches and the wiring --------------------------------------------------------
 
 
+def _switches(monkeypatch: pytest.MonkeyPatch, **values: str | None) -> None:
+    names = {
+        "own": co.EXECUTE_ENV,
+        "retention": retention_job.EXECUTE_ENV,
+        "deploy": "QUALIFY_DEPLOY_ENV",
+    }
+    for key, name in names.items():
+        value = values.get(key)
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+
 @pytest.mark.parametrize(
-    ("own", "retention", "expected"),
+    ("own", "retention", "deploy", "expected"),
     [
-        (None, None, False),
-        ("0", None, False),
-        ("maybe", None, False),
-        ("1", None, True),
-        ("true", "1", True),
-        ("1", "0", False),
+        (None, None, "production", False),
+        ("0", None, "production", False),
+        ("maybe", None, "production", False),
+        ("1", None, "production", True),
+        ("true", "1", "production", True),
+        ("1", "0", "production", False),
+        ("1", "1", None, False),
+        ("1", "1", "staging", False),
     ],
 )
-def test_deleting_needs_both_switches(
-    own: str | None, retention: str | None, expected: bool
+def test_deleting_needs_both_switches_and_production(
+    monkeypatch: pytest.MonkeyPatch,
+    own: str | None,
+    retention: str | None,
+    deploy: str | None,
+    expected: bool,
 ) -> None:
-    env = {}
-    if own is not None:
-        env[co.EXECUTE_ENV] = own
-    if retention is not None:
-        env[retention_job.EXECUTE_ENV] = retention
-    assert co.execute_from_env(env) is expected
+    _switches(monkeypatch, own=own, retention=retention, deploy=deploy)
+    assert co.execute_from_env() is expected
 
 
 def test_the_daily_chore_runs_it_dry_by_default_and_on_the_same_scope(
@@ -284,12 +300,13 @@ def test_the_daily_chore_runs_it_dry_by_default_and_on_the_same_scope(
     monkeypatch.setattr(
         co, "run_copy_orphans", lambda scope, *, execute: calls.append((scope, execute))
     )
-    monkeypatch.delenv(co.EXECUTE_ENV, raising=False)
+    _switches(monkeypatch, deploy="production")
     retention_job.run_copy_orphans_purge([TENANT])
-    monkeypatch.setenv(co.EXECUTE_ENV, "1")
-    monkeypatch.delenv(retention_job.EXECUTE_ENV, raising=False)
+    _switches(monkeypatch, own="1", deploy="production")
     retention_job.run_copy_orphans_purge(None)
-    assert calls == [([TENANT], False), (None, True)]
+    _switches(monkeypatch, own="1")
+    retention_job.run_copy_orphans_purge(None)
+    assert calls == [([TENANT], False), (None, True), (None, False)]
 
 
 def test_a_failure_never_reaches_the_daily_chore(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -323,12 +340,13 @@ def test_the_command_never_deletes_without_the_switch(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(co, "run_copy_orphans", fake)
     monkeypatch.setattr("qualify_api.planner.worker._load_dotenv", lambda: None)
-    monkeypatch.delenv(co.EXECUTE_ENV, raising=False)
-    monkeypatch.delenv(retention_job.EXECUTE_ENV, raising=False)
+    _switches(monkeypatch, deploy="production")
     assert co.main(["--tenant", str(TENANT), "--execute"]) == 0
-    monkeypatch.setenv(co.EXECUTE_ENV, "1")
+    _switches(monkeypatch, own="1")  # not production: the command cannot skip it
+    assert co.main(["--tenant", str(TENANT), "--execute"]) == 0
+    _switches(monkeypatch, own="1", deploy="production")
     assert co.main(["--tenant", str(TENANT)]) == 0
     assert co.main(["--all-tenants", "--execute"]) == 0
-    assert calls == [([TENANT], False), ([TENANT], False), (None, True)]
+    assert calls == [([TENANT], False)] * 3 + [(None, True)]
     with pytest.raises(SystemExit):
         co.main([])

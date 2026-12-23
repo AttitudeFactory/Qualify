@@ -9,7 +9,7 @@ A folder is deleted only if ALL of this holds (anything else is kept):
 
 - it is named by a UUID and holds at least one file under a `copied-…` revision folder
   (other folders without a row are only counted, never deleted);
-- every file has a date and is more than `ORPHAN_AGE` (48 h) old;
+- every file has a date and is more than `ORPHAN_AGE` (7 days) old;
 - the business has no `content_drafts` row with that id, in any state (purged included),
   read under RLS and read again right before the delete.
 
@@ -17,10 +17,14 @@ A folder is deleted only if ALL of this holds (anything else is kept):
 business itself and at least one of its pieces are visible (a copy always comes from a
 piece, and pieces are never deleted), and a failed read deletes nothing.
 
-**Switches.** It only lists and logs unless `QUALIFY_COPY_ORPHANS_EXECUTE` is on (OFF by
-default) AND the retention switch `QUALIFY_PIECE_PURGE_EXECUTE` is not off.
-**Development and production share the R2 bucket, and a missing row in one database says
-nothing about the other: never turn the switch on outside production.**
+**Switches.** It only lists and logs unless ALL of this holds: `QUALIFY_COPY_ORPHANS_EXECUTE`
+is on (OFF by default), the retention switch `QUALIFY_PIECE_PURGE_EXECUTE` is not off, and
+`QUALIFY_DEPLOY_ENV=production`. Development and production share the R2 bucket, and a
+missing row in one database says nothing about the other, so only production may delete.
+
+**Known limit.** A repeated attempt of the same tap does not rewrite files it already
+copied, so they keep their old date: one retried more than 7 days later, while this pass
+runs, could commit a piece without its files.
 
 **Production deletes nothing yet.** The bucket keeps a lock rule on `t/` that refuses
 deletes (m-24973441). A refusal is logged once per business and that business is left
@@ -39,7 +43,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -49,13 +53,15 @@ from qualify_shared.objects.gate import PieceFolder, PrefixDeletion
 
 from qualify_api.creative import retention_job
 from qualify_api.creative.retention import is_delete_refused
+from qualify_api.inbox.simulator import is_production
 
 logger = logging.getLogger("qualify_api.creative.copy_orphans")
 
 EXECUTE_ENV = "QUALIFY_COPY_ORPHANS_EXECUTE"
 _ON = ("1", "true", "yes", "on")
-#: Far beyond the time between a copy's files and its rows, and a repeated attempt.
-ORPHAN_AGE = timedelta(hours=48)
+#: A repeated attempt reuses the files already copied, old date included: 7 days leaves
+#: almost no chance of one arriving while this pass deletes them.
+ORPHAN_AGE = timedelta(days=7)
 
 
 class CopyGate(Protocol):
@@ -90,11 +96,11 @@ class OrphanReport:
     failed: bool = False
 
 
-def execute_from_env(env: Mapping[str, str] | None = None) -> bool:
-    """True only with `QUALIFY_COPY_ORPHANS_EXECUTE` on and the retention switch not off."""
-    source = env if env is not None else os.environ
-    own = source.get(EXECUTE_ENV, "").strip().lower() in _ON
-    return own and retention_job.execute_from_env(source)
+def execute_from_env() -> bool:
+    """True only in production, with `QUALIFY_COPY_ORPHANS_EXECUTE` on and the retention
+    switch not off."""
+    own = os.environ.get(EXECUTE_ENV, "").strip().lower() in _ON
+    return own and retention_job.execute_from_env() and is_production()
 
 
 def piece_rows(tenant_id: UUID, draft_ids: Collection[UUID]) -> set[UUID] | None:
@@ -234,7 +240,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument("--tenant", dest="tenants", action="append", type=UUID)
     scope.add_argument("--all-tenants", action="store_true")
-    parser.add_argument("--execute", action="store_true", help="Delete (both switches on).")
+    parser.add_argument("--execute", action="store_true", help="Delete (production only).")
     args = parser.parse_args(argv)
 
     from qualify_api.planner.worker import _load_dotenv  # noqa: PLC0415
@@ -244,7 +250,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     execute = args.execute and execute_from_env()
     if args.execute and not execute:
         logger.warning(
-            "copies.orphans: listing only; deleting also needs %s=1 and %s not off",
+            "copies.orphans: listing only; deleting also needs %s=1, %s not off "
+            "and QUALIFY_DEPLOY_ENV=production",
             EXECUTE_ENV,
             retention_job.EXECUTE_ENV,
         )
