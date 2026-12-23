@@ -625,22 +625,29 @@ producción.
   (`style_check`), una llamada por candidata con su nombre y las frases que quedaron: Haiku parte cada
   texto en frases y dice de qué tipo es cada una, y el código busca la prueba en lo que el dueño guardó, nunca en un
   texto de Claude. Lo que no tiene prueba se quita; si Haiku no contesta, se quitan todas.
-- **Una segunda pregunta a Haiku: si la frase va con el negocio** (`brand_style_fit`, `encaje-frases-v1`). La primera
+- **Una segunda pregunta a Haiku: si la frase va con el negocio** (`brand_style_fit`, `encaje-frases-v2`). La primera
   no sabe de quién es la frase, a propósito, y por eso no ve que «Para la merienda» no va con una ferretería ni que
   «Tu té mientras sanas» dice que un té cura. Esta recibe lo que el negocio vende y objeta la comida, el momento o el
-  uso que no encaja, lo que hable de salud y las promesas. **Su objeción es final** para etiquetas, cinta y nombre:
+  uso que no encaja, lo que hable de salud, las promesas y, desde `v2` (sin medir), **un dato que el dueño no escribió**. **Su objeción es final** para etiquetas, cinta y nombre:
   el código puede rechazar una frase, nunca rescatarla. Sin respuesta, la frase no se usa. No va en la primera
   llamada para que lo que escribió el dueño no le hable a quien decide qué es una afirmación.
 - **Costo de las dos:** ~US$0,0004 cada una [H]; la segunda suma hasta 4 llamadas y ~US$0,0016 por ronda. Se aparta US$0,01 por candidata dentro de los US$0,50 y se anota antes de pedirla, así
   que nunca se pide dos veces.
 - **Cómo se lee esa revisión en las rondas** (`brand_style_texts.unproven`; las piezas no lo usan y su revisión
-  no cambia). Haiku llama `producto` a casi todo lo que describe. Una lista cerrada deja pasar lo que solo invita
-  («Mírala de cerca») o solo habla de color sin decir cuál («Color hasta el borde»). Al revés, aunque Haiku la llame invitación, una
-  frase solo lo es si todas sus palabras están en otra lista cerrada, la de invitar. Con cualquier otra palabra
-  («Bien crujientes», «Preparado al momento», «Con miel») necesita el dato del dueño. La tercera lista es la de los momentos corrientes y lo que el negocio vende
-  (`brand_style_moments`). Las tres solo evitan que el código rechace por su cuenta: si Haiku leyó un servicio, un monto,
-  una condición o un resultado que el dueño no dijo, la frase cae igual. Examen gratis en `test_brand_style_phrases.py`, con cada tipo que Haiku podría dar; no mide a
-  Haiku.
+  no cambia). **Deciden las dos preguntas, y las dos tienen que estar de acuerdo**; el silencio rechaza. Hasta el
+  2026-12-23 decidía una lista cerrada de palabras para invitar, hecha con frases de comida: en la prueba con cuatro negocios
+  no vistos no quedó ninguna de las 67 frases. Ahora el código solo rechaza lo que puede comprobar, sin
+  palabras de ningún rubro:
+  - cifras, lugares, fechas, horarios, promesas, envíos y precios, como antes;
+  - un servicio, un monto, una condición o un resultado que el dueño no dijo;
+  - una descripción (`producto`) que dice algo más que lo que el negocio vende y para qué es (`brand_style_sells`): lo
+    sabe por el rubro, la primera palabra de cada producto o el nombre del local («floristería», flores). «Flores para regalar» sigue y
+    «Flores frescas» cae;
+  - las formas con que un dato se hace pasar por invitación: «bien» y una cualidad, «con» y un ingrediente, «que dura», «hay»,
+    «al carbón», «a tu casa», una cosa que se vende con otra al lado.
+- **Lo que queda en manos de Haiku.** Un dato sin forma propia («Madera maciza», «Hechos por artesanos», «Protege tus ojos») solo lo ven
+  las dos preguntas: para que llegue al dueño tienen que fallar las dos. Por eso la segunda objeta también los datos. Examen gratis
+  en `test_brand_style_phrases.py`, con cinco rubros nuevos; no mide a Haiku.
 - **El nombre** no se dibuja en ninguna pieza, pero el dueño lo lee: pasa por el mismo control que las frases, código y
   Haiku. Se queda si solo dice cómo se ve, con palabras de una lista cerrada («Sol amarillo», «Noche morada»), o si lo prueba
   un dato del dueño. Un fondo crema se llama «crema», no «blanco», y uno oscuro es «Noche» con su color. Si falla, o si Haiku no contesta, el código le pone uno neutro sacado de sus colores, su fondo o su marco

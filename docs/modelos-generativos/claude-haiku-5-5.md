@@ -286,3 +286,7 @@ afirmación sin prueba, o que no se pudo revisar, no se muestra. Costo [H]: ~US$
 arriba y una que recibe lo que el negocio vende y objeta las frases que no van con él, las que hablan de salud y las promesas
 (`brand_style_fit`). Su objeción es final. Costo [H]: ~US$0,0004 por llamada, hasta ~US$0,0016 más por ronda, dentro del mismo
 tope de US$0,01 por candidata. La mide la prueba de casos no vistos.
+
+**`encaje-frases-v2` — sin medir (2026-12-23).** Suma la objeción `dato`: algo del producto o del negocio que el dueño no escribió. El código dejó de
+decidir con una lista cerrada qué es una invitación, y sin esa objeción nadie vería un dato que la primera pregunta llame
+invitación. No usarla en producción hasta medirla con rubros nuevos.

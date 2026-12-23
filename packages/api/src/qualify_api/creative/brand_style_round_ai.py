@@ -127,16 +127,10 @@ from qualify_api.creative.brand_style_samples import (
     request_photos,
 )
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.brand_style_texts import (
-    name_unproven,
-    objected,
-    read_whole,
-    unproven,
-)
+from qualify_api.creative.brand_style_texts import name_unproven, unproven
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
-    judge,
     listed_phrases,
 )
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND
@@ -461,11 +455,7 @@ def check_words(
 
     if listed is not None:
         found = {
-            slot: (name_unproven if slot == NAME else unproven)(
-                text, judge(text, listed[slot], facts), facts, objected(listed[slot])
-            )
-            if read_whole(text, listed[slot])
-            else [f"«{text}» was not read whole"]
+            slot: (name_unproven if slot == NAME else unproven)(text, listed[slot], facts)
             for slot, text in words.items()
         }
         claims = {slot: why for slot, why in found.items() if why}

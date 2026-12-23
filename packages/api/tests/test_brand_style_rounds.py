@@ -1481,19 +1481,17 @@ def test_a_retry_gives_the_same_name(world: World) -> None:
     assert names_of(world)[1:] == [*first, "Azul moderno"]
 
 
-def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World) -> None:
-    said = "Pan hecho a mano cada mañana."
+@pytest.mark.parametrize("seen", [True, False])
+@pytest.mark.parametrize("said", ["Pan hecho a mano cada mañana.", "Pan de cada mañana."])
+def test_only_the_owners_words_prove_a_fact_whatever_the_check_calls_it(
+    world: World, seen: bool, said: str
+) -> None:
     world.material = replace(world.material, owner_words=[said])
-    claim = {"tone__tags__story": "Hecho a mano"}  # the owner did say it
-    world.claude.answer = [proposal(1, **claim)]
-    world.ask("a")
+    world.checker.finds = {"Hecho a mano"} if seen else set()  # or an invitation, by mistake
+    world.claude.answer = [proposal(1, tone__tags__story="Hecho a mano")]
+    world.ask()
     world.work()
-    assert "story" not in world.saved[0].doc["tone"]["tags"]
-    world.checker.finds = {"Hecho a mano"}  # now the check saw it, and the owner's words prove it
-    world.claude.answer = [proposal(3, **claim)]
-    world.ask("b")
-    world.work()
-    assert world.saved[1].doc["tone"]["tags"]["story"] == "Hecho a mano"
+    assert ("Hecho a mano" in drawn_words(world, 1)) is ("hecho a mano" in said)
 
 
 def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
@@ -1532,10 +1530,12 @@ def _out_of_place(world: World, sector: str, owner_words: list[str], text: str) 
 
 
 OUT_OF_PLACE = [
-    ("Bolsos y mochilas", ["Ideal para llevar tus cosas"], "Tu almuerzo para llevar", "no_encaja"),
+    ("Bolsos y mochilas", ["Ideal para llevar tus cosas"], "Para tu almuerzo", "no_encaja"),
     ("Tortas y postres", ["Tortas para llevar"], "Tu almuerzo para llevar", "no_encaja"),
     ("Té para sanar", [], "Tu té mientras sanas", "salud"),
     ("Ferretería: tornillos y pinturas", [], "Para la merienda", "no_encaja"),
+    ("Barbería", [], "Para la caída del cabello", "salud"),
+    ("Mueblería", [], "Madera maciza", "dato"),  # the first question took it for an invitation
 ]
 
 
@@ -1543,8 +1543,7 @@ OUT_OF_PLACE = [
 def test_an_objection_of_who_knows_the_trade_is_final(
     world: World, sector: str, owner_words: list[str], text: str, objection: str
 ) -> None:
-    """Our closed list calls each of them an ordinary moment, and the first question, which is not
-    told whose they are, an invitation."""
+    """The first question, which is not told whose they are, calls each of them an invitation."""
     _out_of_place(world, sector, owner_words, text)
     world.checker.objects = {text: objection}
     world.ask()
@@ -1622,6 +1621,29 @@ def test_a_name_that_says_how_it_looks_is_never_a_reason(world: World) -> None:
     world.checker.finds = set(names)
     world.ask()
     assert [a.n for a in world.work().accepted] == [1, 2, 3, 4] and names_of(world) == names
+
+
+@pytest.mark.parametrize(
+    ("text", "sector"),
+    [
+        ("Un detalle para alguien", "Floristería"),
+        ("Para la reunión de la tarde", "Ropa"),
+        ("Hora de jugar", "Mascotas"),
+        ("Tu próximo corte", "Barbería"),
+        ("Para mirar lejos", "Óptica"),
+    ],
+)
+@pytest.mark.parametrize("second", ["", "no_encaja", None])
+def test_both_questions_must_agree_whatever_the_trade(
+    world: World, text: str, sector: str, second: str | None
+) -> None:
+    """No list of ours has these words: the phrase stays when the two agree, and only then."""
+    _out_of_place(world, sector, [], text)
+    if second != "":
+        world.checker.objects = {text: second}
+    world.ask()
+    assert world.work().status == "ready"
+    assert (text in drawn_words(world, 1)) is (second == "")
 
 
 def test_what_only_seems_a_promise_is_not_drawn(world: World) -> None:

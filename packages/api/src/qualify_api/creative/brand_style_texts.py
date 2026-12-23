@@ -18,38 +18,42 @@ A style's name is never drawn on a piece, but the owner reads it: it goes throug
 (`name_problems`) and the same check, and one that fails is changed for a neutral one
 (`brand_style_names`).
 
-Tables never cover every way to invent something («Apto para celíacos»): what passes here goes to
-`style_check` (Haiku), and `unproven` reads its answer for these short phrases. The lists that
-let something through are the closed ones. Haiku calls «producto» almost anything that describes,
-so `harmless` lists what only invites or only speaks of colour. And it may call «Con miel» an
-invitation, so an invitation is one only if every word of it is in `_INVITING`: with any other
-(`stated`), the phrase needs the owner's data. `brand_style_moments.ordinary` is the third closed
-list: what the owner says the business sells, and an ordinary moment to use it.
+**What stays is decided by two questions to Haiku, and both must agree** (`unproven`,
+`brand_style_fit`): the first one says what each phrase claims (`style_check`), without knowing
+whose it is; the second one knows what the business sells. What either of them objects to never
+stays, and neither does what one of them did not answer. An earlier closed list of words had to
+have every word of an invitation, and with it none of the 67 phrases of four unseen businesses was
+left: it only knew the moments of a food shop.
 
-**The closed lists only keep the code from refusing by itself.** They never let through what Haiku
-objects to: a phrase it read as a service, an amount, a condition or a result (`objected`), one it
-did not read, or one that `brand_style_fit` says does not suit the business. The pieces of the
-owner use `style_check` alone: nothing here changes them. The measurement's human
-column is what counts.
+The code refuses by itself what can be checked: figures, places, times, promises, a description
+that does not say only what the business sells and what it is for (`brand_style_sells`), and the
+shapes with which a fact passes for an invitation (`facts_in_shape`): «bien crujientes», «con
+miel». Those are shapes of the language, not words of a trade: do not grow them into one.
+
+A name is not drawn and there is always a neutral one to change it for, so it keeps the stricter
+rule: every word of it says how the style looks, invites, or is the owner's (`name_unproven`).
+The pieces of the owner use `style_check` alone: nothing here changes them.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from qualify_creative.layer_spec.schema import free_text_problems
 from qualify_creative.layer_spec.text_rules import ContextSupport, claims_in, normalise, tokens
 
-from qualify_api.creative.brand_style_moments import ordinary
 from qualify_api.creative.brand_style_names import only_looks
+from qualify_api.creative.brand_style_sells import beside_what_is_sold, describes, sold
 from qualify_api.creative.image_pipeline.style_check import (
     INVITATION,
     TextVerdict,
+    judge,
     promises,
     proof,
     stated_words,
+    states_something,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
@@ -94,7 +98,7 @@ _MADE = (
     "endulzad",
     "rellen",
 )
-_MADE_WITH = frozenset({"con", "de", "a", "sin", "en", "hoy"})
+_MADE_WITH = frozenset({"con", "de", "a", "al", "sin", "en", "hoy", "cada"})
 #: «Hecho con amor» is a way of speaking.
 _FEELINGS = frozenset("amor carino gusto ganas pasion corazon alegria todo mucho mimo".split())
 #: «Sin azúcar» is a fact; «sin prisa» is not.
@@ -254,8 +258,8 @@ def _plain(text: str) -> str:
 
 
 def harmless(text: str) -> bool:
-    """Whether the whole of `text` only invites or only speaks of colour, from a closed list. What
-    is not in it is not a lie: it needs the owner's data, as any other phrase."""
+    """Whether the whole of `text` only invites or only speaks of colour, from a closed list. It
+    only keeps the code from refusing them as a description: both questions still decide."""
     plain = _plain(text)
     known = _INVITES.fullmatch(plain) or _LOOKS.fullmatch(plain)
     return bool(known) and not promises(text) and not claims_something(text)
@@ -275,12 +279,6 @@ def _without_invitation(claim: str) -> str:
     return re.sub(rf"^(?:{_VERB})\b[ ,]*", "", normalise(claim))
 
 
-def objected(listed: Iterable[Mapping[str, Any]]) -> list[str]:
-    """The phrases of a text that the check read as something a customer can hold the business to:
-    whatever is not an invitation nor a description of the product, which the code proves."""
-    return [str(p.get("frase")) for p in listed if p.get("tipo") not in (INVITATION, "producto")]
-
-
 #: Left out of a phrase, they turn around what is left of it.
 _TURNS = frozenset({"no", "sin", "ni"})
 
@@ -298,50 +296,142 @@ def read_whole(text: str, listed: Iterable[Mapping[str, Any]]) -> bool:
     return not (_TURNS.intersection(left) or stated_words(" ".join(left)))
 
 
-def _overruled(verdict: TextVerdict, objections: Collection[str]) -> bool:
-    """Whether the check says more against a text than a closed list of ours may let through: it did
-    not read it, or it objected to something that the owner did not say."""
-    if not verdict.accepted and not verdict.claims:
-        return True
-    unsaid = [c.text for c in verdict.claims if c.datum is None]
-    return any(claim in o or o in claim for claim in unsaid for o in objections)
+# --- the shapes of a fact -------------------------------------------------------------------
+
+#: How somebody does something, or with whom, and never what a thing has: «con calma».
+_MANNER = _FEELINGS | frozenset(
+    "amiga amigas amigo amigos calma compania emocion estilo familia ilusion libertad "
+    "musica orgullo paciencia ritmo ternura tiempo tranquilidad acompanado "
+    "acompanada juntos juntas".split()
+)
+#: They say how much of a quality something has: «bien crujientes», «más suave».
+_HOW_MUCH = frozenset("bien muy mas menos tan super extra ultra".split())
+#: «Con las manos», «con tus amigos»: with something the reader already has.
+_ONES_OWN = frozenset(
+    "el la los las tu tus su sus mi mis ti ella ellos ellas quien quienes un una "
+    "otro otra otros otras".split()
+)
+#: Sentences that state something with any noun in them. Each one is a way of saying, not a word.
+_SHAPES = re.compile(
+    r"\b(?:a|hasta) (?:tu|su) (?:casa|mesa|puerta|oficina|barrio)\b"  # it gets there
+    r"|\blleg\w+ (?:a|hasta|hoy|en|tal)\b"
+    r"|\b(?:hay|tenemos|vendemos|hacemos|ofrecemos|incluye|trae)\b|\btambien\b|\by mas\b"
+    r"|\bmira (?:que|cuant\w+)\b|\b(?:asi se|tal como|de verdad|por menos)\b"
+    r"|\bel (?:doble|triple|mejor|unico)\b|\b(?:la|los|las) (?:mejor|unic)\w*\b"
+    r"|\bun[oa]?\b.*\by\b.*\b(?:un[oa]?|otr[oa])$"  # «pide una y llévate otra»
+    r"|\bun[oa] (?:para|por) \w+ y un[oa]\b"
+    r"|^(?:al?|del?)(?: la| los| las)? \w+$"  # «al carbón», «a mano», «de la finca»
+)
+#: «Color que dura»: what the thing does. «Lo que te gusta» only speaks of the reader.
+_THAT_DOES = re.compile(r"\w+ que (?:(?:no|se|te|la|lo|las|los|le|nos) )*(\w+)")
+#: Food to take away is a service: the owner has to offer it.
+_TO_GO = re.compile(r"\bpara llevar$")
 
 
-def name_unproven(
-    name: str, verdict: TextVerdict, facts: Mapping[str, Any], objections: Collection[str] = ()
-) -> list[str]:
-    """Why the style is not called `name`; empty: it says how it looks, or the owner said it."""
-    if only_looks(name) and not _overruled(verdict, objections):
+def facts_in_shape(text: str, facts: Mapping[str, Any]) -> list[str]:
+    """What `text` states by its shape, whatever its words are, that the owner did not say."""
+    if proof(text, text, facts) is not None:
         return []
-    return unproven(name, verdict, facts, objections)
+    plain = _plain(text)
+    words = tokens(plain)
+    # part of a sentence proves nothing: «a tu casa» is in «plantas para la casa»
+    found = [m.group() for table in (_BRANDS, _DIET, _SHAPES) for m in table.finditer(plain)]
+    found += [
+        m.group()
+        for m in _THAT_DOES.finditer(plain)
+        if " que no " in m.group() or m[1] not in _INVITING | _MANNER | {"es"}
+    ]
+    said = [m.group() for m in _TO_GO.finditer(plain)]
+    for at, (word, after) in enumerate(zip(words, words[1:], strict=False)):
+        if not after.isalpha() or after in _INVITING | _MANNER or not stated_words(after):
+            continue
+        if word in _HOW_MUCH or (word == "con" and after not in _ONES_OWN):
+            said.append(" ".join(words[at:]))
+    said += beside_what_is_sold(plain, facts)
+    return list(dict.fromkeys([*found, *(f for f in said if proof(f, text, facts) is None)]))
 
 
-def unproven(
-    text: str, verdict: TextVerdict, facts: Mapping[str, Any], objections: Collection[str] = ()
-) -> list[str]:
-    """Why a phrase is not used; empty: it states nothing, or the owner said it.
+# --- the verdicts ---------------------------------------------------------------------------
 
-    A promise is judged by `style_check` alone. A reading that listed nothing where our own rules
-    see a fact verifies nothing. `objections`: what the check read as more than a description
-    (`objected`), which no list of ours overrules."""
-    overruled = _overruled(verdict, objections)
-    if (harmless(text) or ordinary(text, facts)) and not overruled:
-        return []
-    if overruled and not verdict.claims:
-        return list(verdict.why)
-    if promises(text):
-        return list(verdict.why)
+
+def _kind(claim: str, listed: Iterable[Mapping[str, Any]]) -> str:
+    """What the check called the phrase that `claim` is or is in; "" if no phrase has it."""
+    said = " ".join(tokens(claim))
+    kinds = [
+        str(phrase.get("tipo"))
+        for phrase in listed
+        if said and f" {said} " in f" {' '.join(tokens(str(phrase.get('frase'))))} "
+    ]
+    return next((kind for kind in kinds if kind != INVITATION), INVITATION if kinds else "")
+
+
+def _read(
+    text: str, listed: Sequence[Mapping[str, Any]], facts: Mapping[str, Any]
+) -> tuple[TextVerdict, list[str], list[str]]:
+    """The verdict of `style_check` on a text, what it claims that the owner says and what not."""
+    verdict = judge(text, listed, facts)
 
     def said(claim: str) -> bool:
         rest = _without_invitation(claim)
         return rest != normalise(claim) and proof(rest, text, facts) is not None
 
     proven = [c.text for c in verdict.claims if c.datum is not None or said(c.text)]
-    why = [f"«{c.text}» is not in the data" for c in verdict.claims if c.text not in proven]
-    if not proven and proof(_without_invitation(text), text, facts) is not None:
-        words = set(tokens(text))
+    return verdict, proven, [c.text for c in verdict.claims if c.text not in proven]
+
+
+def _unread(text: str, listed: Sequence[Mapping[str, Any]]) -> list[str]:
+    if not listed:
+        return [f"the check read nothing in «{text}»"]
+    return [] if read_whole(text, listed) else [f"«{text}» was not read whole"]
+
+
+def unproven(text: str, listed: Sequence[Mapping[str, Any]], facts: Mapping[str, Any]) -> list[str]:
+    """Why a phrase is not used after the first question; empty: the second one decides.
+    `listed`: the phrases that `style_check` read in it, each with its kind.
+
+    A service, an amount, a condition or a result needs the owner's data, and so does whatever our
+    own rules see, called an invitation or not. A description needs it too, unless it only says
+    what the business sells and what it is for."""
+    if unread := _unread(text, listed):
+        return unread
+    verdict, proven, claims = _read(text, listed, facts)
+    if promises(text):  # judged with its whole sentence
+        return list(verdict.why)
+    names = [*map(str, facts.get("productos") or ()), *sold(facts)]
+
+    def states(claim: str) -> bool:
+        kind = _kind(claim, listed)
+        if kind not in (INVITATION, "producto"):
+            return True
+        if harmless(text):
+            return False
+        described = kind == INVITATION or describes(claim, facts)
+        return not described or states_something(claim, text, names)
+
+    why = [f"«{claim}» is not in the data" for claim in claims if states(claim)]
+    owned = proven or proof(_without_invitation(text), text, facts) is not None
+    if not why and not owned and claims_something(text):
+        why.append(f"«{text}» was not verified")
+    return why or [f"«{what}» is not in the data" for what in facts_in_shape(text, facts)]
+
+
+def name_unproven(
+    name: str, listed: Sequence[Mapping[str, Any]], facts: Mapping[str, Any]
+) -> list[str]:
+    """Why the style is not called `name`; empty: it says how it looks, or the owner said it."""
+    if unread := _unread(name, listed):
+        return unread
+    verdict, proven, claims = _read(name, listed, facts)
+    if promises(name):
+        return list(verdict.why)
+    if only_looks(name) or harmless(name):  # unless the check says that it is more than that
+        claims = [c for c in claims if _kind(c, listed) not in (INVITATION, "producto")]
+        return [f"«{claim}» is not in the data" for claim in claims]
+    why = [f"«{claim}» is not in the data" for claim in claims]
+    if not proven and proof(_without_invitation(name), name, facts) is not None:
+        words = set(tokens(name))
     else:
         words = {w for claim in proven for w in tokens(claim)}
-    if not why and (set(stated(text)) - words or (not proven and claims_something(text))):
-        why.append(f"«{text}» was not verified")
+    if not why and (set(stated(name)) - words or (not proven and claims_something(name))):
+        why.append(f"«{name}» was not verified")
     return why

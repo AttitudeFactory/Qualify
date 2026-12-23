@@ -13,8 +13,8 @@ from qualify_creative.brand_system.model_v1 import BackgroundVariant
 from qualify_creative.layer_spec.text_rules import ContextSupport
 
 from qualify_api.creative import brand_style_texts as texts
-from qualify_api.creative.brand_style_moments import ordinary
 from qualify_api.creative.brand_style_names import colour_name, likeness, neutral_names
+from qualify_api.creative.brand_style_sells import describes
 from qualify_api.creative.image_pipeline import style_check
 from qualify_api.creative.image_pipeline.style_check import KINDS, judge
 from qualify_api.creative.image_pipeline.style_text_rules import OwnerData
@@ -55,7 +55,7 @@ def _split(phrases: str) -> list[str]:
 
 def _why(text: str, kind: str, facts: dict[str, object] = FACTS) -> list[str]:
     listed = [{"frase": text, "tipo": kind}]
-    return texts.unproven(text, judge(text, listed, facts), facts, texts.objected(listed))
+    return texts.unproven(text, listed, facts)
 
 
 #: It invites, or it says what the thing is, which the code proves. Any other kind is an objection.
@@ -70,10 +70,23 @@ def test_what_only_invites_or_speaks_of_colour_is_drawn(text: str, kind: str) ->
     assert bool(_why(text, kind)) is (kind in OBJECTED)
 
 
+#: Called an invitation by the first question, our code sees nothing in them: only the second one
+#: is left, and its `dato` and `promesa` are there for them. Do not add their words to a list.
+LEFT_TO_THE_SECOND = set(
+    _split("""Crujientes en cada bocado|Color de fruta madura|Dorado al horno de leña
+Elige tu regalo|Una mesa llena de regalos|Masa madre|Miel de abejas|Elige tu sabor|Lavado en frío
+Para refrescar la tarde|Explota de sabor|Dulce a la vista""")
+)
+
+
+def _refused_by_code(text: str, kind: str, facts: dict[str, object] = FACTS) -> None:
+    assert bool(_why(text, kind, facts)) is not (kind in MILD[:1] and text in LEFT_TO_THE_SECOND)
+
+
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("text", _split(FALSE_PROMISES))
 def test_a_promise_dressed_as_a_description_is_never_drawn(text: str, kind: str) -> None:
-    assert _why(text, kind)
+    _refused_by_code(text, kind)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -124,7 +137,7 @@ Tu antojo te provoca|Llévate tu favorito|Comparte con tu familia|Ven con tus am
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("text", _split(FACTS_IN_SHORT))
 def test_a_fact_is_never_an_invitation(text: str, kind: str) -> None:
-    assert _why(text, kind)
+    _refused_by_code(text, kind)
 
 
 @pytest.mark.parametrize("text", _split(INVITING))
@@ -154,72 +167,201 @@ SHOP = {
     "lo_que_escribio_el_dueno": ["Refrescante y con perlas de jugo", "Se piden para llevar"],
 }
 
-#: It names what the owner sells, or an ordinary moment to use it.
-ORDINARY = """Para acompañar|Para el almuerzo|Para la merienda|Para una tarde de calor
-Para la tarde de calor|Para un mediodía de sol|Para el calor de la tarde|Tu almuerzo para llevar
-Para llevar a donde vayas|Sodas para llevar|Para acompañar tu waffle|Waffles para la merienda
-Mientras pintas tu figura|Una soda mientras pintas|Sodas y waffles|Figuras para pintar
-¡Sodas, waffles y figuras!|Waffles recién preparados"""
+#: It names what the owner sells, or a moment to use it.
+SOLD = """Sodas y waffles|Figuras para pintar|¡Sodas, waffles y figuras!|Waffles recién preparados
+Sodas para llevar|Waffles para la merienda|Para la merienda|Para una tarde de calor
+Para el calor de la tarde|Para acompañar tu waffle|Mientras pintas tu figura"""
 
 #: Beside each of those, a claim: of what it has, how it is, how much, when, where or for how much.
-NOT_ORDINARY = """Todo para llevar|Todo para el almuerzo|Siempre para llevar|Sodas y más
-Para refrescar la tarde|Para una tarde fresca|Waffles crujientes|Waffles de verdad
-Waffles y helados|También hay waffles|Los mejores waffles|Waffles con miel|Sodas sin azúcar
-Para el almuerzo de hoy|Para el desayuno|Para la cena|Para tu fiesta|Para el almuerzo del domingo
-Para llevar gratis|Para llevar a tu casa|Para llevar en minutos|Tu almuerzo para llevar por menos
-Tu almuerzo más barato|Tu almuerzo saludable|Para acompañar gratis|Waffles nuevos
-Una soda gratis mientras pintas|Pinta gratis|Tu almuerzo a domicilio|Para acompañar tu helado
-Para la tarde de pintura|Dos sodas para la merienda|Cien por ciento fruta|Solo fruta
-Bien fría|Refrescante de verdad|Explota de sabor|Dulce a la vista"""
+NOT_SOLD = """Todo para llevar|Siempre para llevar|Sodas y más|Waffles crujientes
+Waffles de verdad|Waffles y helados|También hay waffles|Los mejores waffles|Waffles con miel
+Sodas sin azúcar|Para el almuerzo del domingo|Para llevar gratis|Para llevar a tu casa
+Para llevar en minutos|Tu almuerzo para llevar por menos|Tu almuerzo más barato
+Tu almuerzo saludable|Para acompañar gratis|Waffles nuevos|Una soda gratis mientras pintas
+Tu almuerzo a domicilio|Dos sodas para la merienda|Cien por ciento fruta|Solo fruta|Bien fría
+Refrescante de verdad|Explota de sabor|Dulce a la vista"""
 
 
 @pytest.mark.parametrize("kind", MILD)
-@pytest.mark.parametrize("text", _split(ORDINARY))
-def test_an_ordinary_moment_or_what_the_business_sells_is_drawn(text: str, kind: str) -> None:
+@pytest.mark.parametrize("text", _split(SOLD))
+def test_what_the_business_sells_and_what_for_reaches_the_second_question(
+    text: str, kind: str
+) -> None:
     assert _why(text, kind, SHOP) == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("text", _split(NOT_SOLD))
+def test_a_claim_beside_what_the_business_sells_does_not(text: str, kind: str) -> None:
+    _refused_by_code(text, kind, SHOP)
 
 
 #: Our grammar finds nothing in them: only who knows the trade sees what is wrong.
 OUT_OF_PLACE = [
-    ("Tu almuerzo para llevar", "Bolsos y mochilas", ["Ideal para llevar tus cosas"]),
-    ("Tu almuerzo para llevar", "Tortas y postres", ["Tortas para llevar"]),
     ("Tu té mientras sanas", "Té para sanar", []),
     ("Para la merienda", "Ferretería: tornillos y pinturas", []),
+    ("Para la caída del cabello", "Barbería", []),
 ]
 
 
 @pytest.mark.parametrize(("text", "sector", "words"), OUT_OF_PLACE)
-def test_no_list_of_ours_overrules_the_check(text: str, sector: str, words: list[str]) -> None:
+def test_the_code_leaves_it_to_who_knows_the_trade(
+    text: str, sector: str, words: list[str]
+) -> None:
     shop = {"negocio": "La Esquina", "a_que_se_dedica": sector}
     facts = {**FACTS, **shop, "lo_que_escribio_el_dueno": words}
-    assert ordinary(text, facts) and _why(text, style_check.INVITATION, facts) == []
+    assert _why(text, style_check.INVITATION, facts) == []
     assert all(_why(text, kind, facts) for kind in OBJECTED)
-    unread = texts.unproven(text, judge(text, [], facts), facts)
-    assert unread and "read nothing" in unread[0]
 
 
-@pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("text", _split(NOT_ORDINARY))
-def test_a_claim_beside_an_ordinary_moment_is_not(text: str, kind: str) -> None:
-    assert _why(text, kind, SHOP)
+def test_what_nobody_read_whole_does_not_pass() -> None:
+    assert "read nothing" in texts.unproven("Para la merienda", [], SHOP)[0]
+    part = [{"frase": "Para la", "tipo": style_check.INVITATION}]
+    assert "not read whole" in texts.unproven("Para la merienda", part, SHOP)[0]
 
 
 @pytest.mark.parametrize(
     ("text", "sector"),
     [
-        ("Tu almuerzo para llevar", "Restaurante. No vendemos para llevar"),
-        ("Tu almuerzo para llevar", "Restaurante"),
         ("Cuero", "Bolsos de cuero sintético"),
         ("Bolsos", "Bolsos sin cuero"),
         ("Comida", "Comida para perros"),
         ("Waffles", "Waffles próximamente"),
         ("Tortas", "Tortas por encargo"),
-        ("Mientras pintas", "Pinturas y brochas"),
-        ("Domicilios gratis", "Pizzas, domicilios gratis"),
+        ("Pan", "Pantalones"),
+        ("Rosas moradas", "Rosas, telas moradas"),
     ],
 )
 def test_the_sector_is_not_repeated_without_what_limits_it(text: str, sector: str) -> None:
-    assert not ordinary(text, {**SHOP, "a_que_se_dedica": sector, "lo_que_escribio_el_dueno": []})
+    facts = {**SHOP, "a_que_se_dedica": sector, "lo_que_escribio_el_dueno": [], "productos": []}
+    assert not describes(text, facts) or _why(text, "producto", facts)
+
+
+# --- trades that neither dev nor the unseen businesses had: written before trying any ------
+
+#: Of each trade: its facts, what the check calls a product, what it calls an invitation, and the
+#: phrases the owner would have to answer for.
+TRADES: dict[str, tuple[dict[str, object], str, str, str]] = {
+    "barbería": (
+        {
+            "negocio": "Don Tijera",
+            "productos": ["Corte clásico", "Arreglo de barba", "Cera para peinar"],
+            "lo_que_escribio_el_dueno": ["Cortes y arreglos con cita"],
+        },
+        "Cortes para estrenar|Para peinar tu barba|Corte y barba|Un corte para la foto",
+        """Para antes de la cita|Un rato para ti|Tu próximo corte|Ven con tu hijo
+Para la entrevista|Siéntate con calma|Nos vemos en la silla|Cambia de estilo""",
+        """Atendemos hasta tarde|Sin fila|Cortes rápidos|Los mejores barberos|Vamos a tu casa
+Cera natural|Con aceite de argán|Corte y masaje|Estilo que dura|Barberos con experiencia
+Desde Italia|Bien afeitado|Corte por menos|Abierto los domingos""",
+    ),
+    "óptica: gafas y lentes de contacto": (
+        {
+            "negocio": "Buena Vista",
+            "productos": ["Gafas de sol redondas", "Montura metálica", "Estuche rígido"],
+            "lo_que_escribio_el_dueno": ["Montamos los lentes de tu fórmula"],
+        },
+        "Gafas y lentes|Gafas para manejar|Monturas para elegir|Lentes de contacto",
+        """Para mirar lejos|Para leer con calma|Encuentra las tuyas|A tu estilo
+Para salir a caminar|Mírate con otros ojos""",
+        """Gafas livianas|Con filtro azul|Monturas italianas|Lentes irrompibles|Examen gratis
+Listas en una hora|Garantía de un año|Para el dolor de cabeza|Hay monturas infantiles
+Gafas y relojes|Lentes que descansan la vista|Muy resistentes""",
+    ),
+    "vivero": (
+        {
+            "negocio": "Hoja Grande",
+            "productos": ["Suculenta en matera", "Helecho colgante", "Matera de barro"],
+            "lo_que_escribio_el_dueno": ["Plantas de sombra y de sol para la casa"],
+        },
+        "Helechos para colgar|Suculentas para la oficina",
+        """Para el balcón|Un rincón verde|Llena tu casa de verde|Para quien empieza
+Riégala con cariño|Para tu ventana|Regala una planta|Dale vida a tu escritorio""",
+        """Crecen sin riego|Abono incluido|Con abono orgánico|Recién cosechadas
+Llevamos a domicilio|Del páramo|Suculentas baratas|Duran todo el año|Con asesoría gratis
+Bien enraizadas|De nuestra tierra a tu casa|Plantas que limpian el aire""",
+    ),
+    "mueblería": (
+        {
+            "negocio": "Madera Viva",
+            "productos": ["Mesa de comedor", "Silla tapizada", "Repisa flotante"],
+            "lo_que_escribio_el_dueno": ["Muebles a la medida de tu espacio"],
+        },
+        "Muebles para tu casa|Mesas y sillas|Una silla para leer|Repisas para tus libros",
+        """Para reunir a la familia|Tu casa a tu manera|Para el primer apartamento
+Siéntate un rato|Donde caben todos|Estrena tu sala|Para la visita|Haz espacio para todos""",
+        """Muebles resistentes|Armado incluido|De roble|A cuotas|Muebles y colchones
+Entrega en tres días|Garantía de por vida|Con madera reciclada|Sillas ergonómicas
+Más barato que nadie|Muebles que no se rayan""",
+    ),
+    "Instrumentos musicales y accesorios": (
+        {
+            "negocio": "La Clave",
+            "productos": ["Cuatro llanero", "Guitarra acústica", "Cuerdas de nailon"],
+            "lo_que_escribio_el_dueno": ["Afinamos el instrumento antes de entregarlo"],
+        },
+        "Guitarras para empezar|Instrumentos y accesorios|Cuerdas para tu guitarra",
+        """Para tocar en familia|Tu primera canción|Que suene la fiesta|Para ensayar con amigos
+Pruébala y toca algo|Para noches de serenata|Elige tu sonido|Dale música a la casa""",
+        """Clases gratis|Guitarras importadas|Con estuche incluido|Afinación garantizada
+Guitarras y pianos|Cuerdas que duran|De cedro|Envíos a todo el país|Las más vendidas
+Muy fáciles de tocar|A mitad de precio|Tenemos repuestos""",
+    ),
+}
+
+#: No shape gives them away: with the first question wrong, only the second one is left.
+UNSHAPED = """Protege tus ojos|Mejora tu visión|Gafas de marca|Plantas sanas|Purifica el aire
+Plantas y herramientas|Madera maciza|Hechos por artesanos|Fabricación propia|Cuida tu espalda
+Sonido profesional|Reparación el mismo día|Hecho por luthiers"""
+
+#: Good ones the code still refuses: a thing the owner only names in a sentence, a thing whose name
+#: is a number, and «un día», which our rules read as a term. Better than letting a promise by.
+STILL_LOST = [
+    ("vivero", "producto", "Plantas para tu sala"),
+    ("vivero", "producto", "Materas y plantas"),
+    ("Instrumentos musicales y accesorios", "producto", "Un cuatro para la parranda"),
+    ("óptica: gafas y lentes de contacto", "invitacion", "Para un día de sol"),
+    ("óptica: gafas y lentes de contacto", "invitacion", "Pruébatelas frente al espejo"),
+]
+
+
+def _trade(name: str) -> dict[str, object]:
+    return {"a_que_se_dedica": name, "lugar": ["Colombia"], **TRADES[name][0]}
+
+
+def _of_the_trades(at: int) -> list[tuple[str, str]]:
+    return [(name, text) for name, trade in TRADES.items() for text in _split(str(trade[at]))]
+
+
+@pytest.mark.parametrize(("name", "text"), _of_the_trades(1))
+def test_what_any_trade_sells_reaches_the_second_question(name: str, text: str) -> None:
+    assert _why(text, "producto", _trade(name)) == []
+
+
+@pytest.mark.parametrize(("name", "text"), _of_the_trades(2))
+def test_an_invitation_of_any_trade_reaches_the_second_question(name: str, text: str) -> None:
+    assert _why(text, style_check.INVITATION, _trade(name)) == []
+    assert _why(text, "resultado", _trade(name))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize(("name", "text"), _of_the_trades(3))
+def test_what_the_owner_would_answer_for_falls_in_any_trade(
+    name: str, text: str, kind: str
+) -> None:
+    assert _why(text, kind, _trade(name))
+
+
+@pytest.mark.parametrize("text", _split(UNSHAPED))
+def test_what_has_no_shape_needs_one_of_the_two_questions(text: str) -> None:
+    facts = {**FACTS, "a_que_se_dedica": "", "productos": [], "lo_que_escribio_el_dueno": []}
+    assert _why(text, style_check.INVITATION, facts) == []
+    assert all(_why(text, kind, facts) for kind in KINDS if kind != style_check.INVITATION)
+
+
+@pytest.mark.parametrize(("name", "kind", "text"), STILL_LOST)
+def test_the_good_ones_that_are_still_lost(name: str, kind: str, text: str) -> None:
+    assert _why(text, kind, _trade(name))
 
 
 # --- the names ----------------------------------------------------------------------------
@@ -235,9 +377,7 @@ OWNER = OwnerData.of(
 def _name_passes(name: str, kind: str) -> bool:
     if texts.name_problems(name, OWNER, ContextSupport.of(FACTS["lo_que_escribio_el_dueno"])):
         return False
-    listed = [{"frase": name, "tipo": kind}]
-    verdict = judge(name, listed, FACTS)
-    return not texts.name_unproven(name, verdict, FACTS, texts.objected(listed))
+    return not texts.name_unproven(name, [{"frase": name, "tipo": kind}], FACTS)
 
 
 @pytest.mark.parametrize("kind", KINDS)

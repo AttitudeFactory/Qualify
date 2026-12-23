@@ -4,7 +4,9 @@ Claude Haiku 5.5, with its own prompt and version.
 `style_check` reads a phrase without knowing whose it is, on purpose: nothing the owner wrote may
 talk to the reader that says what is a claim. So it cannot see that «Para la merienda» makes no
 sense in a hardware shop, nor that «mientras sanas» says a tea heals. This second reader gets what
-the business sells and answers one thing per phrase: is there an objection.
+the business sells and answers one thing per phrase: is there an objection. Since v2 it also objects
+to a fact that the owner did not write: when the first reader takes one for an invitation, nobody
+else would see it.
 
 **It only refuses.** No answer of it makes a phrase true: what a phrase states still needs the
 owner's data (`brand_style_texts.unproven`). And no rule of ours overrules it: an objection, a value
@@ -29,7 +31,7 @@ from qualify_api.claude_tools import (
     tool_uses,
 )
 
-FIT_PROMPT_VERSION: Final = "encaje-frases-v1"
+FIT_PROMPT_VERSION: Final = "encaje-frases-v2"
 FIT_TOOL: Final = "revisar_frases"
 #: thinking included; the answer is one word per phrase
 FIT_MAX_TOKENS: Final = 1_500
@@ -39,6 +41,7 @@ OBJECTIONS: Final = {
     "no_encaja": "does not suit what the business sells",
     "salud": "speaks of health or of the body",
     "promesa": "promises something",
+    "dato": "states something that the owner did not say",
 }
 
 SYSTEM = """\
@@ -61,7 +64,13 @@ para cargar cosas;
 dormir o hace bien al cuerpo o al ánimo, o acompaña una enfermedad o un tratamiento. También si \
 el dueño escribió algo parecido;
 - promesa: ofrece un precio, un regalo, una entrega, un horario, una garantía o un resultado;
-- ninguna: la frase va con el negocio y no dice nada de lo anterior.
+- dato: afirma del producto o del negocio algo que un cliente podría reclamar y que el dueño no \
+escribió: de qué está hecho o qué trae, cómo se hace, de dónde viene, qué calidad tiene, que es el \
+mejor o el más pedido, o que vende algo que no está en <negocio>. «Con almendras», «Tejido a mano» \
+y «Del campo» son datos: solo se quedan si el dueño los escribió;
+- ninguna: la frase va con el negocio y no dice nada de lo anterior. Invitar («Elige el tuyo»), \
+nombrar lo que el negocio vende o decir para qué momento, para quién o para qué uso es («Para \
+regalar», «Para la oficina») no es un dato ni una promesa.
 
 Si hay varias, la primera que veas. Si dudas entre ninguna y otra, es la otra.
 
