@@ -346,7 +346,7 @@ def test_a_text_with_no_room_in_the_design_is_refused_before_the_check(
         lambda _document, _recipe, content: ["too wide"] if "ancha" in str(content) else [],
     )
     refused = piece.refused({BODY: "Una silla ancha.", LINE_2: "para ti"})
-    assert refused == "Texto: no cabe en la imagen. Escríbelo más corto."
+    assert refused == f"Texto: {style_text_edit._TOO_LONG}"
     assert piece.haiku.checks == [] and piece.still.requests == []
 
 
@@ -365,7 +365,7 @@ def test_a_whole_name_that_does_not_fit_is_refused_before_the_check(
     with tenant_session(piece.w.tenant) as session:
         session.scalar(select(BrandProduct)).name = f"Silla Nogal {_WIDE}"
     refused = piece.refused({LINE_1: "Silla Nogal", LINE_2: _WIDE})
-    assert refused == "Título: no cabe en la imagen. Escríbelo más corto."
+    assert refused == f"Título: {style_text_edit._TOO_LONG}"
     assert piece.haiku.checks == [] and piece.still.requests == []
 
 
@@ -418,9 +418,7 @@ def test_without_the_check_nothing_changes(piece: Piece) -> None:
 
 def test_a_text_that_does_not_fit_the_drawing_does_not_replace_the_image(piece: Piece) -> None:
     piece.still.script = [{"smallest_text_scale": 0.3}]
-    assert (
-        piece.refused({LINE_2: "para ti"}) == "Título: no cabe en la imagen. Escríbelo más corto."
-    )
+    assert piece.refused({LINE_2: "para ti"}) == f"Título: {style_text_edit._TOO_LONG}"
     piece.still.script = [{"smallest_text_scale": 0.3}]
     several = {LINE_2: "para ti", BODY: ""}
     assert piece.refused(several) == text_edit.DOES_NOT_FIT_TEXT

@@ -136,6 +136,7 @@ STYLE_BUDGET_USD = Decimal("0.12")
 # Why a piece came out without the brand's style (`STYLE_FALLBACK_PARAM["code"]`).
 NO_RECIPE = "no_recipe"  # the style has no design for this format, price or data
 NAME_TOO_LONG = "name_too_long"  # there is a design, and the product's name fits in none
+NAME_HAS_SYMBOL = "name_has_symbol"  # the product's name has a character no design can draw
 DOES_NOT_FIT = "does_not_fit"  # its price or data are too long for the design
 FILE_MISSING = "file_missing"  # a photo of the style, or the brand's logo, cannot be read
 STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot be read
@@ -150,6 +151,11 @@ SWITCHED_OFF = "switched_off"
 NO_DESIGN_TEXT = "el diseño no sirve con el precio, los datos o la foto que tienes ahora"
 NAME_TOO_LONG_TEXT = "el nombre del producto es muy largo para ese diseño"
 STYLE_FAILED_TEXT = "esta vez no pudimos usar el estilo de tu marca"
+
+#: How `style_layer` says that the name itself breaks a rule, and which of the rules are about
+#: its characters.
+_NAME_UNPRINTABLE = "the product's name cannot be printed: "
+_SYMBOL_PROBLEMS = ("symbols, links or accounts are not allowed", "hashtag", "emoji")
 
 #: The piece's media in a request, before their bytes are known.
 _PHOTO, _CUTOUT, _LOGO = "photo", "cutout", "logo"
@@ -422,6 +428,7 @@ def _kept(
     said = {
         NO_RECIPE: NO_DESIGN_TEXT,
         DOES_NOT_FIT: NO_DESIGN_TEXT,
+        NAME_HAS_SYMBOL: NO_DESIGN_TEXT,
         NAME_TOO_LONG: NAME_TOO_LONG_TEXT,
     }
     raise _MediaFailed(
@@ -452,9 +459,15 @@ def _as_fallback(
 
 
 def _no_offer(code: str, refused: Mapping[str, str]) -> _Fallback:
-    """`code`, or that of a name too long when it is all that keeps a design from the piece."""
+    """`code`, or that of the product's name when it is what keeps a design from the piece: too
+    long, or with a symbol."""
     if any(why.startswith(NAME_DOES_NOT_FIT) for why in refused.values()):
         code = NAME_TOO_LONG
+    elif any(
+        why.startswith(_NAME_UNPRINTABLE) and any(s in why for s in _SYMBOL_PROBLEMS)
+        for why in refused.values()
+    ):
+        code = NAME_HAS_SYMBOL
     return _Fallback(code, "; ".join(f"{r}: {why}" for r, why in refused.items()))
 
 

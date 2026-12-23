@@ -1244,7 +1244,15 @@ def form_field(
             color=T.tone_color("error", 11),
             **({"id": error_id} if error_id else {}),
         )
-        below.append(rx.cond(error != "", line) if isinstance(error, rx.Var) else line)
+        if isinstance(error, rx.Var):
+            # the live region is there before the error, or a screen reader says nothing; while
+            # empty it is out of the flow, so the column keeps its spacing
+            line = rx.box(
+                rx.cond(error != "", line),
+                aria_live="polite",
+                style={"&:empty": {"position": "absolute"}},
+            )
+        below.append(line)
         if error_id:
             described.append(error_id)
     column = {"spacing": "1", "width": "100%", "align_items": "start", "min_width": "0"}

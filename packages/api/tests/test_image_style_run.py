@@ -605,6 +605,14 @@ def test_a_name_too_long_is_not_a_format_without_a_design(monkeypatch, measured:
     assert kept.detail == "el nombre del producto es muy largo para ese diseño"
 
 
+@pytest.mark.parametrize("name", ["Torta #1", "Café @x"])
+def test_a_name_with_a_symbol_is_not_blamed_on_the_type_of_piece(monkeypatch, name: str) -> None:
+    scene = Scene(monkeypatch, products=(replace(CHAIR, name=name),))
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.NAME_HAS_SYMBOL
+    assert scene.claude.requests == []
+
+
 @pytest.mark.parametrize("what", ["style photo", "logo", "cutout"])
 def test_a_missing_file_is_found_before_the_photo_is_paid(monkeypatch, what: str) -> None:
     doc = copy.deepcopy(PROPOSAL)

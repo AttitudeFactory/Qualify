@@ -413,13 +413,13 @@ def _slots(spec: Mapping[str, Any], title_family: str) -> tuple[TextSlot, ...]:
         if not limit:
             continue
         value = str(spec.get(name) or "")
-        # what the layer already says can always be kept
         out.append(
             TextSlot(
                 name=name,
                 label=SLOT_LABELS[name],
                 value=value,
-                max_chars=max(limit[0], len(value)),
+                # what saving applies to new words, even where the printed ones are longer
+                max_chars=limit[0],
                 required=name == "title" and _needs_title(spec),
             )
         )
@@ -482,9 +482,27 @@ def _with_texts(spec: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, 
     return new
 
 
+def _unfit_problems(new: Mapping[str, Any], old: Mapping[str, Any], kit: BrandKit) -> list[str]:
+    """The changed texts this design does not carry or that are longer than it takes. Asked
+    before any rule: some of the rules take seconds over a very long text."""
+    offered = {slot.name: slot.max_chars for slot in _slots(old, kit.typeface)}
+    problems: list[str] = []
+    for name in SLOTS:
+        text = new.get(name)
+        if text == old.get(name):
+            continue
+        if name not in offered:
+            problems.append(f"{SLOT_LABELS[name]}: este diseño no lo lleva.")
+        elif text is not None and len(text) > offered[name]:
+            problems.append(f"{SLOT_LABELS[name]}: admite como máximo {offered[name]} caracteres.")
+    return problems
+
+
 def _text_problems(new: Mapping[str, Any], old: Mapping[str, Any], kit: BrandKit) -> list[str]:
     """Why the owner's words cannot go on the image, in the owner's words. Only what changed
     is judged on its own; the brand's forbidden words are checked over all of them."""
+    if unfit := _unfit_problems(new, old, kit):
+        return unfit
     offered = {slot.name: slot for slot in _slots(old, kit.typeface)}
     problems: list[str] = []
     for name in SLOTS:
@@ -492,21 +510,10 @@ def _text_problems(new: Mapping[str, Any], old: Mapping[str, Any], kit: BrandKit
         if text == old.get(name):
             continue
         label = SLOT_LABELS[name]
-        slot = offered.get(name)
-        if slot is None:
-            problems.append(f"{label}: este diseño no lo lleva.")
-            continue
         if text is None:
-            if slot.required:
+            if offered[name].required:
                 problems.append(f"{label}: este diseño lo necesita, no puede quedar vacío.")
             continue
-        limit = (
-            title_limit(str(old["layout_id"]), str(old["format"]), kit.typeface)
-            if name == "title"
-            else catalog()["layouts"][old["layout_id"]]["slots"][name][old["format"]]
-        )
-        if len(text) > limit[0]:
-            problems.append(f"{label}: admite como máximo {limit[0]} caracteres.")
         problems.extend(
             dict.fromkeys(
                 f"{label}: {_FREE_TEXT_PROBLEMS[p]}"

@@ -94,6 +94,8 @@ async def test_a_refusal_keeps_the_form_with_what_was_typed(monkeypatch) -> None
     assert state.image_text_position == 0 and not state.image_text_saving
     assert state.image_text_values["title"] == "Shawarma a $18.000"
     assert state.image_text_error == "En el texto de la imagen no escribas precios."
+    state.set_image_text("title", "Shawarma")
+    assert state.image_text_error == ""
 
 
 async def test_an_unexpected_failure_never_leaves_the_form_saving(monkeypatch) -> None:

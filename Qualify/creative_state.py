@@ -20334,6 +20334,7 @@ class CreativeState(StyleGate, rx.State):
     def set_image_text(self, name: str, value: str) -> None:
         if name in self.image_text_values:
             self.image_text_values[name] = value
+            self.image_text_error = ""
 
     @rx.event
     def cancel_image_text(self) -> None:

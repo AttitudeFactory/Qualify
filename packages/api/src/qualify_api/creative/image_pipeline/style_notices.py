@@ -35,6 +35,10 @@ NO_DESIGN_TEXT = (
 NAME_TOO_LONG_TEXT = (
     f"{_WITHOUT}: el nombre del producto es muy largo para ese diseño. Puedes usarla así."
 )
+NAME_HAS_SYMBOL_TEXT = (
+    f"{_WITHOUT}: el nombre del producto tiene un símbolo que ese diseño no puede mostrar. "
+    "Puedes usarla así."
+)
 DOES_NOT_FIT_TEXT = (
     f"{_WITHOUT}: el precio o los datos de tu negocio no caben en ese diseño. Puedes usarla así."
 )
@@ -85,6 +89,7 @@ def fallback_text(params: Mapping[str, Any] | None) -> str:
     return {
         "no_recipe": NO_DESIGN_TEXT,
         "name_too_long": NAME_TOO_LONG_TEXT,
+        "name_has_symbol": NAME_HAS_SYMBOL_TEXT,
         "does_not_fit": DOES_NOT_FIT_TEXT,
         "switched_off": SWITCHED_OFF_TEXT,
     }.get(code, AGAIN_TEXT)
@@ -117,7 +122,7 @@ def kept_step(cause: str) -> str:
     if not cause.startswith(STYLE_CAUSE):
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
-    if code in ("no_recipe", "name_too_long", "does_not_fit"):
+    if code in ("no_recipe", "name_too_long", "name_has_symbol", "does_not_fit"):
         return KEPT_NO_DESIGN_STEP
     return _GONE_STEPS.get(gone, KEPT_AGAIN_STEP)
 

@@ -142,7 +142,10 @@ NEEDS_TITLE_TEXT = "Título: este diseño lo necesita. Escribe al menos una pala
 SEAL_ALONE_TEXT = "Sello: escribe también el texto grande, o deja los dos vacíos."
 NO_EXCLAMATIONS_TEXT = "El estilo de tu marca no usa «¡…!». Quita esos signos."
 ONE_EXCLAMATION_TEXT = "Usa «¡…!» una sola vez en la imagen."
-_TOO_LONG = "no cabe en la imagen. Escríbelo más corto."
+_TOO_LONG = (
+    "no cabe en la imagen aunque el contador lo permita: unas letras ocupan más que otras. "
+    "Acórtalo un poco."
+)
 _FILE_NAMES = {
     "photo": "la foto",
     "cutout": "la foto de tu producto",
@@ -345,11 +348,21 @@ def _put(content: dict[str, Any], path: str, value: Any) -> None:
 # -- may the owner's words go on the image? -------------------------------------------------
 
 
+def _over_length(slot: Slot, name: str, parts: Sequence[str], limits: Sequence[int]) -> list[str]:
+    """The lines longer than they may be. Asked before any rule: some of the rules take seconds
+    over a very long text."""
+    out = []
+    for i, (text, limit) in enumerate(zip(parts, limits, strict=False)):
+        if len(text) > limit:
+            part = _NAMES[slot.kind][i] if i < len(_NAMES[slot.kind]) else name
+            out.append(f"{part}: admite como máximo {limit} caracteres.")
+    return out
+
+
 def _own_problems(
     slot: Slot,
     name: str,
     parts: Sequence[str],
-    limits: Sequence[int],
     products: Sequence[str],
 ) -> list[str]:
     """What is wrong with one changed text by itself, for free: its lines as they were typed."""
@@ -358,10 +371,6 @@ def _own_problems(
     if slot.kind is SlotKind.SEAL and parts[1] and not parts[0]:
         return [SEAL_ALONE_TEXT]
     out = []
-    for i, (text, limit) in enumerate(zip(parts, limits, strict=False)):
-        if len(text) > limit:
-            part = _NAMES[slot.kind][i] if i < len(_NAMES[slot.kind]) else name
-            out.append(f"{part}: admite como máximo {limit} caracteres.")
     whole = _joined(slot, value) if (value := _value(slot, parts)) else ""
     # line by line: a title is kept as «line|line», where a «|» of the owner's would not show
     if any(_MARKUP.search(text) or _LINK.search(text) for text in (*parts, whole)):
@@ -603,13 +612,19 @@ def new_edit(
         return None
     numbers = _numbered(design.slots.written)
     names = {s.path: _WHOLE_NAMES[s.kind] + numbers[s.path] for s in changed}
+    if too_long := [
+        problem
+        for slot, parts in changed.items()
+        for problem in _over_length(
+            slot, names[slot.path], parts, _limits(design, slide.spec["content"], slot)
+        )
+    ]:
+        raise text_edit.TextEditRefused(" ".join(too_long))
     known = _known(producer, tenant_id, slide, design, brief)
     problems = [
         problem
         for slot, parts in changed.items()
-        for problem in _own_problems(
-            slot, names[slot.path], parts, _limits(design, slide.spec["content"], slot), known.names
-        )
+        for problem in _own_problems(slot, names[slot.path], parts, known.names)
     ]
     most = 1 if design.system.tone.exclamations else 0
     said = _exclamations(design, content)
