@@ -27,10 +27,10 @@ The post spends a monthly creation, so the order is the guarantee:
    brand character (animated avatar) or a template's product gone, inactive or without
    photos (m-25121346; both read before any draft), a brief the generator refuses. All
    final except `RETRYABLE_SKIPS` (not enough creations, no country, Brand Kit not ready,
-   no brand character, product missing; founder, 2026-11-25 / 2026-11-26): while
-   the date is still `LEAD_DAYS` ahead the next daily run claims it again, event re-read,
-   with `attempt + 1` — a new key, since `create_draft` may have left a draft failed
-   uncharged under the old one. Any OTHER error first looks the draft up
+   no brand character, product missing, styles waiting for the owner's choice (m-25195547);
+   founder, 2026-11-25 / 2026-11-26): while the date is still `LEAD_DAYS` ahead the next daily
+   run claims it again, event re-read, with `attempt + 1` — a new key, since `create_draft`
+   may have left a draft failed uncharged under the old one. Any OTHER error first looks it up
    by its key: found → `created` (it may be charged, so it is never redone); not found or
    the lookup failed → the row stays `pending`, retried by the next daily run once stale.
 
@@ -98,12 +98,14 @@ CAROUSEL_SLIDES: Final = 3
 NOT_ENOUGH_CREATIONS: Final = "not_enough_creations"
 NO_BRAND_CHARACTER: Final = "no_brand_character"
 PRODUCT_MISSING: Final = "product_missing"
+STYLE_NOT_CHOSEN: Final = "style_not_chosen"  # m-25195547
 RETRYABLE_SKIPS: Final = (
     NOT_ENOUGH_CREATIONS,
     "no_country",
     "brand_not_ready",
     NO_BRAND_CHARACTER,
     PRODUCT_MISSING,
+    STYLE_NOT_CHOSEN,
 )
 STALE_CLAIM: Final = timedelta(hours=1)
 #: Fixed namespace of the request keys: the same brand and month always give the same key.
@@ -459,6 +461,7 @@ class MonthlyPostJob:
         user_id: UUID,
         attempt: int,
     ) -> str:
+        from qualify_api.creative.brand_style_gate import StyleChoiceRequired  # noqa: PLC0415
         from qualify_api.creative.creations import NotEnoughCreations  # noqa: PLC0415
         from qualify_api.creative.service import (  # noqa: PLC0415
             BrandNotReady,
@@ -478,6 +481,8 @@ class MonthlyPostJob:
             )
         except MissingInput as missing:  # read before any draft: nothing charged
             return self._skip(tenant_id, brand, period, missing.args[0])
+        except StyleChoiceRequired:  # nothing written: the next daily run asks again
+            return self._skip(tenant_id, brand, period, STYLE_NOT_CHOSEN)
         except BrandNotReady:
             return self._skip(tenant_id, brand, period, "brand_not_ready")
         except NotEnoughCreations:

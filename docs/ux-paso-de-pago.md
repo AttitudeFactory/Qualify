@@ -84,6 +84,32 @@ Va después de la dirección (o después de «Confirmar» si el menú no la pide
   **Calla:** nada automático ni recordatorios; queda «Esperando el pago». Forma apagada a mitad: se
   pregunta de nuevo con las que siguen ofrecidas; si no queda ninguna, traspaso.
 
+### 3.1 Después del formulario de pedido (m-25389303)
+
+El pedido se registra y el chat pasa a una persona como siempre («Por responder»). Si el negocio
+tiene formas de pago activas, además se pregunta cómo quiere pagar:
+
+- **Pregunta.** «Recibimos tu pedido. Total: $18. ¿Cómo quieres pagar?» cuando el producto está en
+  la Galería (no eliminado), conserva el precio y alcanza el stock (un pedido que el dueño ya confirmó
+  no vuelve a revisar stock); si no, «Recibimos tu pedido. ¿Cómo quieres pagar?». Botones o lista
+  como en §3. El stock **no se reserva**, igual que en el paso de pago del menú.
+- **Al elegir:** con total confirmado, la tarjeta con QR («Esperando el pago»; al recibir, «Paga al
+  recibir»). Al recibir sin total confirmado: la tarjeta sin total, con el cierre «Pagas al recibir
+  tu pedido. Una persona del equipo te confirma el total.» En otro caso no se manda QR ni
+  datos: «Listo, anotamos que quieres pagar con {nombre}. Una persona del equipo te confirma el total
+  y te manda los datos para pagar.» El dueño ve en el pedido «Faltan los datos de pago» y «Tu
+  cliente espera el total y los datos para pagar. Escríbele el total; después toca + y elige Formas
+  de pago.», con «Pago recibido» como acción secundaria y sin «No lo encuentro». Al enviar «Formas de
+  pago» queda «Esperando el pago». Esa tarjeta omite el total solo en un pedido
+  del formulario que el dueño no ha confirmado y cuyo precio ya no es el de la Galería; los pedidos
+  del menú y del carrito lo conservan.
+- **«Otra forma»:** «Listo. Una persona del equipo te escribe para acordar el pago.»
+- **Escribe otra cosa o calla:** lo atiende la persona; no se repregunta. Un botón de un pedido
+  anterior, o de un pedido que ya tiene pago anotado, no hace nada. Tocar una forma de pago que el
+  dueño apagó entretanto tampoco responde nada: el toque queda en el chat para la persona.
+- **Chat devuelto al menú.** Toda respuesta a un toque promete una persona: si el dueño había
+  reactivado el menú, el chat vuelve a pausarse y aparece en «Por responder».
+
 ## 4. Lo que ve el dueño en Chats
 
 - **Estados** (`signal_pill`, texto + tono, en la fila de la lista y en la cabecera junto a «Respondes
