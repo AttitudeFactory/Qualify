@@ -558,6 +558,55 @@ def test_a_late_action_never_lands_on_another_piece(world: _World) -> None:
     assert state.rows == [] and state.errors == {} and state.busy_part == ""
 
 
+def _is_reset(state: ClipPartsWaitState) -> bool:
+    """As `reset()` left it: nothing of the business, nothing written since."""
+    return (state.draft_id, state.rows, state._screen, state._token) == ("", [], "", "")
+
+
+@pytest.mark.parametrize("during", ["read", "sleep"])
+def test_a_reset_stops_the_running_poll(
+    world: _World, monkeypatch: pytest.MonkeyPatch, during: str
+) -> None:
+    """A logout or a business switch resets the state under a poll in flight."""
+    world.reads = [_wait(_part(state="creating"))]
+    state = ClipPartsWaitState()
+
+    async def reset_while_asleep(_seconds: float) -> None:
+        state.reset()
+
+    if during == "read":
+        world.on_read = state.reset
+    else:
+        monkeypatch.setattr(st.asyncio, "sleep", reset_while_asleep)
+    assert _run(ClipPartsWaitState.load_for, state, str(_CLIP)) == []
+    assert len(world.read_calls) == 1
+    assert _is_reset(state)
+
+
+def test_a_watch_queued_before_a_reset_reads_and_writes_nothing(world: _World) -> None:
+    state, _ = _loaded(world)
+    reads = len(world.read_calls)
+    state.reset()
+    assert _run(ClipPartsWaitState.resume, state) == []
+    assert len(world.read_calls) == reads
+    assert _is_reset(state)
+
+
+def test_an_action_from_before_a_reset_never_lands_on_the_same_piece_again(
+    world: _World,
+) -> None:
+    state, _ = _loaded(world)
+
+    def reset_and_open_again() -> None:
+        state.reset()
+        state._reset_screen(str(_CLIP))
+
+    world.on_action = reset_and_open_again
+    assert _run(ClipPartsWaitState.tap, state, _A, "retry") == []
+    assert state.draft_id == str(_CLIP)
+    assert state.rows == [] and state.busy_part == ""
+
+
 def test_retry_shows_it_is_working_then_focuses_and_watches_again(world: _World) -> None:
     state, _ = _loaded(world)
     world.reads = [_wait(_part(state="creating"))]

@@ -96,8 +96,9 @@ class ClipPartsWaitState(rx.State):
     chosen_mode: str = ""
     _initial: list[str] = []
     _all_keys: list[str] = []
-    #: Grows each time the screen starts over: an answer from before never lands on it.
-    _screen: int = 0
+    #: New each time the screen starts over: an answer from before never lands on it. Never
+    #: a counter: a logout's `reset()` would rewind it and hand out an old value again.
+    _screen: str = ""
     #: One poll at a time: a new one (or an action, or `leave`) writes a new token.
     _token: str = ""
 
@@ -145,7 +146,7 @@ class ClipPartsWaitState(rx.State):
         self._all_keys = []
 
     def _reset_screen(self, draft_id: str = "") -> None:
-        self._screen += 1
+        self._screen = str(uuid4())
         self._token = str(uuid4())
         self.draft_id = draft_id
         self.shown = False
@@ -204,10 +205,11 @@ class ClipPartsWaitState(rx.State):
         draft = creative.draft
         return draft is not None and draft.draft_id == piece and bool(draft.is_drafting)
 
-    async def _follow(self, screen: int) -> AsyncIterator[Any]:
+    async def _follow(self, screen: str) -> AsyncIterator[Any]:
         """The poll of the screen `screen`, until there is nothing left to watch."""
         async with self:
-            if self._screen != screen:
+            # no piece: left, or reset (a `resume` queued before it writes nothing)
+            if self._screen != screen or not self.draft_id:
                 return
             self._token = token = str(uuid4())
             piece = self.draft_id
