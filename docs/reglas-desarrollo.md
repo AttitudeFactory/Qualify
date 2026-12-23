@@ -27,7 +27,7 @@ graph TD
     SV --> RN["packages/render<br/>Remotion, único servicio en Node"]
 ```
 
-**Las dependencias van en una sola dirección:** pantalla → provider → servicio → puerta de base de datos. Un servicio nunca importa una pantalla. Una pantalla nunca abre la base ni llama a un proveedor externo. Todavía hay módulos de `Qualify/` que abren la base: es deuda, no la copies.
+**Las dependencias van en una sola dirección:** pantalla → provider → servicio → puerta de base de datos. Un servicio nunca importa una pantalla. Una pantalla nunca abre la base ni llama a un proveedor externo. Todavía hay módulos de `Qualify/` que abren la base: es deuda, no la copies. La prueba `test_ui_database_sanctity.py` impide que se sumen módulos nuevos.
 
 | Qué escribes | Dónde va |
 |---|---|
@@ -107,7 +107,6 @@ Cada «hoy» se comprobó en el repositorio el 2026-12-23. El fundador aprobó l
 | Hoy | Siguiente paso | Cómo sabremos que está hecho |
 |---|---|---|
 | Ninguna prueba vigila los límites entre módulos y ya hay importaciones circulares | **Aprobado, m-25397973.** Prueba con la lista de ciclos actuales, que solo puede encogerse | Un PR con un ciclo nuevo falla en CI |
-| `test_session_sanctity.py` solo revisa `packages/api`, `shared` y `scraper`, no `Qualify/`, y varios de sus módulos abren la base | **Aprobado, m-25397974.** Incluir `Qualify/` con la lista de excepciones actuales | Una pantalla nueva que abre la base falla en CI |
 | Las skills existen dos veces: 15 de las 34 comunes difieren y `qualify-docs-pr` falta en `.agents/skills/` | **Aprobado, m-25397975.** `.claude/skills/` es la fuente única; la otra copia se genera | Una comprobación en CI falla si las copias difieren |
 | `infra/agents/sync.py` solo genera los adaptadores de Codex y ningún flujo de CI lo corre | Cubrir también OpenCode y correr `--check` en CI | Cambiar un rol sin regenerar falla en CI |
 | `CLAUDE.md` y `AGENTS.md` repiten reglas a mano | Dejar en cada uno lo propio de la herramienta y enlazar lo común | Cada regla común está escrita en un solo lugar |
