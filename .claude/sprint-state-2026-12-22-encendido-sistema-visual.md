@@ -363,3 +363,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **08:58 · m-25389266 construido** (`24c04e2e`, 545 pruebas): última revisión en `aa4eb476b9f355e1f`; PR redactado (`coord/pr-25389266.md`), UX aplicada. **Producción, solo lectura:** 0 archivos con el título reservado, 0 referencias de imágenes del estilo, 0 negocios con más de 50 lugares usados; nada que corregir antes de publicar.
 
 **08:45 · PR 1070 en `baa1e93c`:** sin rechazo anticipado; pegar números es preferencia. Mirada final de `a85517667c72fb9d1` y CI corriendo.
+
+**08:47 · PR 1071 abierto** (m-25389266, `24c04e2e`, revisión con sí, sin migración, ticket In Progress). Con el 1070 hay dos esperando CI: se fusiona uno, se espera su despliegue y luego el otro.
