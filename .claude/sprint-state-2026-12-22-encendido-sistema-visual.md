@@ -561,3 +561,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **15:00 · CAPAESTILO-007 completo** (`82f3ab9f`): con estilo 2/31, hoy 4/31, diferencia −6,5 puntos (−17,8 a 5,6), no concluyente. **m-25397970 (P1) nuevo**: la imagen puede decir los días sin su hora límite; el mismo código está en producción. Lo diseña y corrige `a854e8631fe6e6fbb`, rama `fix/m-25397970-dias-sin-hora`.
 **Formas de pago en el navegador: pasa** (`a9244efe25626b40e`, hoja `formas`). Dos detalles de pantalla (guardar un enlace como nombre; «Imagen publicitaria» en la revisión) van en la rama de pantallas con `a62755bde89d61696`. Falta el sí de código para abrir su PR.
+
+**15:07 · main en `5ac86153`** (1079 y 1080, de otras sesiones; su despliegue explica un 502 breve de `ping`, ya en 200). Las cuatro ramas de m-25042561 unen limpio. Regla nueva del repo: la revisión de código va al agente `revisor`; esta sesión no lo tiene cargado, así que sigue `general-purpose` con `review-agent` (opus). En curso: `a85517667c72fb9d1` (código), `a62755bde89d61696` (pantallas), `a854e8631fe6e6fbb` (m-25397970).
