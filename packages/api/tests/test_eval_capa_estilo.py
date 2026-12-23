@@ -381,7 +381,11 @@ def _tip_piece(
         phrases={said: [{"frase": said, "tipo": style_check.KINDS[0]}]},
         written=written,
         content=content_of(written),
-        labels={"writer": [[label | {"usa": True}]], "reader": [label]},
+        labels={
+            "units": [style_layer._digest(unit) for unit in style_layer._units(request)],
+            "writer": [[label | {"usa": True}]],
+            "reader": [label],
+        },
     )
     turn = {"herramienta": style_layer.STYLE_TOOL, "respuesta": answer}
     return request, [turn], result

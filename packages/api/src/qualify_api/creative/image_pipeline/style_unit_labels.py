@@ -52,6 +52,17 @@ helechos», «los helechos». En las demás, vacío."""
 _BULLET = re.compile(r"^\s*(?:[-–—•*·]|\d{1,2}[.)])\s+")
 _END = re.compile(r"[.!?…][\"»”)]*\s+(?=[\"«“¿¡(]*[A-ZÁÉÍÓÚÑÜ0-9])")
 _CLOSED = re.compile(r"[.!?…][\"»”)]*$")
+#: after one of these a line break is only a space
+_ENDED = frozenset(".!?…:;,»”")
+#: a line that ends or begins like this is one with its neighbour, also in a list
+_HANGS = re.compile(
+    r"(?<!\w)(?:a|al|con|de|del|e|el|en|la|las|lo|los|ni|no|nunca|o|para|por|que|sin|su|sus|tu|tus"
+    r"|u|un|una|y)$",
+    re.IGNORECASE,
+)
+_GOES_ON = re.compile(r"(?:e|ni|o|u|y)\b")
+_SAYS_MORE = re.compile(r"(?:a|al|con|de|del|en|para|por|que|sin)\b")
+_DENIES = re.compile(r"\b(?:jamás|ni|no|nunca|tampoco)\b", re.IGNORECASE)
 #: what the template reads as markup. «<5 °C» is a measure: without its sign it would say something
 #: else, so it stays, and no text with it is printed
 _MARKUP = re.compile(r"[<>](?!\s*\d)|[\[\]{}|]|\*\*|__")
@@ -99,28 +110,59 @@ def _sentences(line: str) -> list[str]:
     return [part for part in (*out, line[start:].strip()) if part]
 
 
-def _join(before: str, after: str, mark: str = ".") -> str:
-    """Two parts of one unit: `mark` separates them when the first has no end of its own."""
-    if before[-1:] in ".!?…:;,»”" or after[:1].islower():
-        mark = ""  # a line that was only wrapped goes on
-    return f"{before}{mark} {after}"
+def _join(before: str, after: str) -> str:
+    """Two units in one: a full stop separates them when the first has no end of its own."""
+    ended = before[-1:] in _ENDED or after[:1].islower()
+    return f"{before}{'' if ended else '.'} {after}"
+
+
+def _wrapped(before: str, line: str, listed: bool) -> bool:
+    """Whether a line in lower case only goes on with the one before. After a heading with «:» or a
+    bullet (`listed`) «de fresa» is one more thing; in lines alone it goes on."""
+    if _HANGS.search(before) or _GOES_ON.match(line):
+        return True
+    return not listed and bool(_SAYS_MORE.match(line))
+
+
+def _in_one(lines: Sequence[tuple[str, bool]]) -> str:
+    """The lines of one unit, each with whether it had a bullet, on one line. The mark that the
+    line break stood for is written: without it two things of a list would be one («una linterna
+    repelente»). A line that was only wrapped goes on after a space."""
+    text, listed = lines[0]  # `listed`: the next line is one more thing of a list
+    bullets = any(bullet for _, bullet in lines[1:])
+    things = text[:1].islower()  # lines in lower case, one after another, look like a list
+    for i, (line, bullet) in enumerate(lines[1:]):
+        before, mark = lines[i][0], ""
+        listed = listed or text.endswith(":")
+        lower = line[:1].islower()
+        if text[-1:] in _ENDED:
+            pass
+        elif not lower:
+            mark = ":" if i == 0 and not listed and (bullets or len(lines) > 2) else "."
+        elif (listed or things) and not _wrapped(before, line, listed):
+            mark = ","
+            if _DENIES.search(before):  # its «no» is not of the next thing
+                whole = len(before.split()) > 2  # «no uses» still has to say what
+                mark, line = (".", line[:1].upper() + line[1:]) if whole else ("", line)
+        listed, things = listed or bullet or mark == ":", lower
+        text = f"{text}{mark} {line}"
+    return text
 
 
 def sentences_in(text: str) -> list[str]:
     """A text in sentences. In doubt two are one: a line that does not end begins the next (a
     heading and its items), and an item belongs with what is above it."""
-    out: list[str] = []
-    listed = False  # the last one already has items: its heading was before
+    out: list[list[tuple[str, bool]]] = []
     for raw in text.splitlines():
+        bullet = bool(_BULLET.match(raw))
         line = without_markup(_BULLET.sub("", raw))
         if not line:
             continue
-        said = [line] if _BULLET.match(raw) else _sentences(line)
-        if out and (_BULLET.match(raw) or not _CLOSED.search(out[-1])):
-            out[-1], listed = _join(out[-1], said.pop(0), "." if listed else ":"), True
-        if said:
-            out, listed = out + said, False
-    return out
+        said = [line] if bullet else _sentences(line)
+        if out and (bullet or not _CLOSED.search(out[-1][-1][0])):
+            out[-1].append((said.pop(0), bullet))
+        out += [[(one, bullet)] for one in said]
+    return [_in_one(lines) for lines in out]
 
 
 def units_of(

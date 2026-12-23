@@ -513,6 +513,11 @@ class Reading:
         told = self._told(texts)
         return any(g.typed and g.warns and _same(g.text) not in told for g in self.groups)
 
+    def lacks_a_warning(self, texts: Iterable[str]) -> bool:
+        """Whether some warning, of the product or typed for this piece, is not whole in it."""
+        told = self._told(texts)
+        return any(g.warns and _same(g.text) not in told for g in self.groups)
+
     @property
     def warns_of_the_product(self) -> bool:
         return any(g.warns and not g.typed for g in self.groups)

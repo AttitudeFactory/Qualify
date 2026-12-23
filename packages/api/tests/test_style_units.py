@@ -107,11 +107,11 @@ def _drawn(result: Any) -> str:
             "Errores al lavar la lana:\n- Agua caliente.\n- Cloro.\nVen a vernos.",
             ["Errores al lavar la lana: Agua caliente. Cloro.", "Ven a vernos."],
         ),
-        ("1. Lava\n2. Seca", ["Lava: Seca"]),
+        ("1. Lava\n2. Seca", ["Lava. Seca"]),
         ("Riega de noche\ny nunca de día", ["Riega de noche y nunca de día"]),
         ("Quiero que diga «Pan. Café.» en grande", ["Quiero que diga «Pan. Café.» en grande"]),
         ("**Pan** <b>fresco</b> | hoy", ["Pan fresco hoy"]),
-        ("Te esperamos <3\nVen <3!", ["Te esperamos: Ven!"]),
+        ("Te esperamos <3\nVen <3!", ["Te esperamos. Ven!"]),
         ("{Pan} -> fresco >", ["Pan - fresco"]),
         # a measure keeps its sign: without it, it would say something else
         ("Guárdalo a <5 °C. Pesa < 3 kg.", ["Guárdalo a <5 °C.", "Pesa < 3 kg."]),

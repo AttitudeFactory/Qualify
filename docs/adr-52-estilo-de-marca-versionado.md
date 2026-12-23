@@ -512,6 +512,20 @@ lo que sigue es *(nuestro)*.
   que su advertencia y no caben juntos (`name_and_warning`), se pide acortarla o cambiar el nombre.
   El aviso de la advertencia pide revisar la publicación: el diseño de siempre no comprueba que la
   lleve.
+- **Sin la advertencia entera, ningún texto lo juzga un modelo** (m-25042550, 2026-12-23). En el examen
+  pagado, el revisor llamó «invitación» a 9 de 12 afirmaciones junto a un producto con advertencia, y 6
+  se habrían impreso («Regálaselo a tu bebé»). Si la pieza no lleva enteras las advertencias del
+  producto y del dueño, solo puede decir el nombre del producto, su precio, frases del dueño enteras y
+  una lista cerrada en el código: con WhatsApp conectado, «Escríbenos por WhatsApp», «Pregúntanos por
+  WhatsApp» y «Haz tu pedido por WhatsApp»; siempre, «Escríbenos» y «Pregúntanos». La cinta propia del
+  estilo tampoco se cree. Si en el lugar de lo que sale cabe la advertencia, va ella. No se paga otro
+  intento: sin un título posible, la pieza usa `warning_left_out` y su aviso. Se mira de nuevo al
+  dibujar, por si la advertencia no cupo o los textos ya estaban guardados (`_beside_no_warning`). Lo
+  que el dueño cambia a mano en su pieza sigue siendo suyo.
+- **Un salto de línea del dueño se escribe** (m-25042550). «una linterna⏎repelente» es «una linterna,
+  repelente»; tras dos puntos, coma o cierre, solo un espacio; entre dos frases, o después de una línea
+  que niega, un punto. Una línea que solo estaba partida («tortas para⏎cumpleaños») sigue igual. Cambia
+  lo que se pide a los modelos solo si su texto tiene saltos de línea (`style_unit_labels._in_one`).
 - **El encargo dice quién escribió el tema** (`content_briefs.media`, claves `topic_typed` y
   `topic_unsure`; sin migración). Lo que el dueño escribió es suyo con producto o sin él: prueba datos y
   sus advertencias van enteras o sale el aviso. **Solo cuenta lo que dice el texto al crear la
