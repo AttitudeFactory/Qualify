@@ -29,6 +29,7 @@ from qualify_api.business_info import (
     piece_hours_text,
 )
 
+from .catalog_vm import CREATE_RETURN_PATH
 from .nav_url import with_query
 
 ROUTE = "/brand/negocio"
@@ -42,7 +43,13 @@ VIEW_SUMMARY = ""
 VIEW_HOURS = "horario"
 VIEW_ADDRESS = "direccion"
 VIEW_PAYMENTS = "pagos"
-VIEWS = (VIEW_HOURS, VIEW_ADDRESS, VIEW_PAYMENTS)
+VIEW_WEBSITE = "web"
+VIEWS = (VIEW_HOURS, VIEW_ADDRESS, VIEW_PAYMENTS, VIEW_WEBSITE)
+#: «Horario, menú y más» (m-25042561): its list and the screen of each datum.
+DATA_RETURN_PATHS = (
+    "/create/datos",
+    *(f"/create/datos/{d}" for d in ("horario", "ubicacion", "pagos", "contacto", "menu")),
+)
 HOURS_STEPS = 3
 MAX_RANGES = 3
 ALL_DAY = ("00:00", "00:00")
@@ -475,6 +482,40 @@ def other_whatsapp_address(address: str, lines: Sequence[Line]) -> str:
     return ""
 
 
+# -- website ------------------------------------------------------------------------------
+
+WEBSITE_CARD_TITLE = "Página web (opcional)"
+NO_WEBSITE = "Todavía no la has puesto. Tu publicación de contacto sale sin ella."
+ADD_WEBSITE = "Agregar mi página web"
+CHANGE_WEBSITE = "Cambiar mi página web"
+WEBSITE_TITLE = "¿Cuál es tu página web?"
+WEBSITE_LABEL = "Página web"
+WEBSITE_PLACEHOLDER = "minegocio.com"
+WEBSITE_HELP = (
+    "Sale en tu publicación de contacto. Para ver cuántas personas la visitan, ve a Resultados."
+)
+#: Room for a pasted address with its scheme; the 60 of the image are checked on save.
+MAX_WEBSITE_INPUT = 300
+SAVE_WEBSITE = "Guardar página web"
+REMOVE_WEBSITE = "Quitar mi página web"
+REMOVE_WEBSITE_TITLE = "¿Quitar tu página web?"
+REMOVE_WEBSITE_BODY = (
+    "Tus publicaciones de contacto nuevas dejan de mostrarla. Las que ya creaste no cambian."
+)
+REMOVE_WEBSITE_CONFIRM = "Quitar página web"
+WEBSITE_SAVE_FAILED = (
+    "No pudimos guardar tu página web. Lo que escribiste sigue aquí: vuelve a intentarlo."
+)
+WEBSITE_REMOVE_FAILED = "No pudimos quitar tu página web. Sigue guardada: vuelve a intentarlo."
+WEBSITE_SAVED = "Listo: guardamos tu página web."
+WEBSITE_SAVED_OLD = (
+    "Listo: guardamos tu página web. Tienes publicaciones con la anterior: revísalas en "
+    "«Datos de tu negocio»."
+)
+WEBSITE_REMOVED = "Listo: quitamos tu página web."
+DISCARD_WEBSITE = "Tienes cambios sin guardar en tu página web."
+
+
 # -- payments -----------------------------------------------------------------------------
 
 PAYMENTS_TITLE = "Formas de pago"
@@ -496,6 +537,11 @@ def payments_summary(methods: Sequence[tuple[str, bool]]) -> str:
 
 
 # -- the address bar ----------------------------------------------------------------------
+
+
+def returns_to_post(return_to: str) -> bool:
+    """«Guardar y volver»: only Crear and the data publications (an allow-list)."""
+    return return_to.split("?")[0] == CREATE_RETURN_PATH or return_to in DATA_RETURN_PATHS
 
 
 def address_for(view: str, step: int = 0, return_to: str = "") -> str:

@@ -16,6 +16,7 @@ from qualify_api.business_info import (
     Shift,
 )
 from qualify_api.business_info.stale import StalePieces, has_published_menu, stale_pieces
+from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.tenancy.locale import read_business_locale
 from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
 from qualify_shared.db.session import tenant_session
@@ -37,6 +38,8 @@ class BusinessData:
     lines: tuple[Line, ...]
     #: (name, offered) of each payment method, in the owner's order.
     payments: tuple[tuple[str, bool], ...]
+    #: The brand's visual system is on: «Página web» is offered (m-25396352).
+    website_on: bool = False
 
 
 def _service() -> BusinessInfoService:
@@ -70,6 +73,7 @@ def load(tenant_id: UUID) -> BusinessData:
         twenty_four_hour=locale is not None and locale.country == "UY",
         lines=tuple(Line(phone or "", address or "") for phone, address in lines),
         payments=tuple((name, bool(active)) for name, active in methods),
+        website_on=brand_style_enabled(tenant_id),
     )
 
 
@@ -96,4 +100,21 @@ def save_address(tenant_id: UUID, address: str, reference: str) -> None:
         user_id=acting_user_id(tenant_id),
         address=address,
         reference=reference,
+    )
+
+
+def save_website(tenant_id: UUID, website: str) -> None:
+    _service().save_website(
+        tenant_id=tenant_id,
+        brand_id=_brand(tenant_id),
+        user_id=acting_user_id(tenant_id),
+        website=website,
+    )
+
+
+def remove_website(tenant_id: UUID) -> None:
+    _service().remove_website(
+        tenant_id=tenant_id,
+        brand_id=_brand(tenant_id),
+        user_id=acting_user_id(tenant_id),
     )
