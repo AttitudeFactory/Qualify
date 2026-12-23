@@ -223,3 +223,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **04:30 · Regla cerrada hecha:** textos en `f59c3c4b`, examen en `31fd65b4`; 110 ejemplos iguales en los dos. La revisión final va sobre el commit unido.
 
 **04:40 · PR #1067 en `d46f8101`:** precio, sello, logo y colas de letra corregidos; v1, v2, Bianki y las 16 propuestas salen idénticos. CI corriendo; revisión corta de `a85517667c72fb9d1`. Ticket al día. La unión sigue en local en `agent-a3bed3070da59cebf` (`fd727a33`, con `f59c3c4b`). Tras el sí y el verde: `just merge 1067`, esperar despliegue, ticket a Done.
+
+**04:47 · Revisión corta de `d46f8101`: PR sí, sin bloqueos** (`…/m-25042555-redibujo-revision-2.md`). En producción no hay estilos v3 (comprobado a las 03:51). Solo falta CI.
