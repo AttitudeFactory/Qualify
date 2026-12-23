@@ -7,6 +7,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import re
 import sys
 from dataclasses import replace
 from decimal import Decimal
@@ -815,8 +816,8 @@ WHOLE = [
     ("De 8:00-17:00", ["De 8:00 — 17:00"], True),
     ("Abre 8 a. m.", ["Abre 8 a.m."], True),
     ("Abre 8 a.m.", ["ABRE 8 AM"], True),
-    ("Llama al 300 123 4567", ["Llama al 300-123-4567"], True),
-    ("Llama al 3001234567", ["Llama al (300) 123 4567"], True),
+    ("Llama al 300 123 4567", ["Llama al 300-123-4567"], False),
+    ("Llama al 3001234567", ["Llama al (300) 123 4567"], False),
     ("Llama al +57 300 123 4567", ["Llama al +573001234567"], True),
     ("Cobramos domicilio", ["La casa no es la misma sin ella 😍\nCobramos domicilio"], True),
     ("Cobramos domicilio", ["No es la misma sin ella 😍 Cobramos domicilio"], True),
@@ -827,7 +828,7 @@ WHOLE = [
     ("Abrimos a las 10:30", ["No abrimos a las 10:30"], False),
     ("Cierra a las 6", ["No abre a las 10:30 ni cierra a las 6"], False),
     ("Abre 8 a. m. - 5 p. m.", ["Abre 8a.m.–5p.m., ven"], True),
-    ("Llama al 300.123.4567", ["Llama al 3001234567"], True),
+    ("Llama al 300.123.4567", ["Llama al 3001234567"], False),
     ("Vale 15 mil", ["Vale 15 | mil"], True),
     ("Cobramos domicilio", ["No|cobramos domicilio"], False),
     ("Abrimos hoy", ["No | abrimos hoy"], False),
@@ -840,6 +841,15 @@ WHOLE = [
     ("Vale 120", ["Vale Bs. 120"], True),
     ("Vale Bs. 120", ["Vale $120"], False),
     ("Lleva 1", ["Lleva 1 kg"], False),
+    ("Tallas 36 38 40 42", ["Tallas 36-38 40-42"], False),
+    ("De 10.000-15.000", ["De 10.000 15.000"], False),
+    ("De 1500-2000", ["De 1500 2000"], False),
+    ("Llama al +57 300 123 4567 10 am", ["Llama al +57 300 123 4567-10 am"], False),
+    ("Llama al +57 300 123 4567 10", ["Llama al +57 300 123 456710"], False),
+    ("Llama al +57 300 123 4567 2 x 1", ["Llama al +57 300 123 4567 2x1"], True),
+    ("Llama al +57 300 123 4567 2 x 1", ["Llama al +57 300 123 45672 x 1"], False),
+    ("Lleva 5 Bs 10 unidades", ["Lleva 5 10 Bs unidades"], False),
+    ("Lleva 5 $ 10 unidades", ["Lleva 5 10 $ unidades"], False),
     ("No abrimos hoy", ["No | abrimos hoy"], True),
     ("Abrimos hoy", ["Hoy no | Abrimos hoy"], False),
 ]
@@ -881,3 +891,72 @@ def test_the_words_that_an_order_asks_to_print_are_for_the_customer(
     units = units_of(["Escribe: con madera de mi pueblo"], "")
     reading = read_units(units, [[order]], [order])
     assert tuple(x for found in reading.unsaid(printed).values() for x in found) == quoted
+
+
+#: Sentences with prices, ranges, sizes, hours, phones and quantities.
+FACTS = [
+    "Vale $22.000 hoy",
+    "Vale Bs. 120 hoy",
+    "Vale US$ 4,50 hoy",
+    "De $10.000-$15.000 hoy",
+    "De 1500-2000 pesos",
+    "Tallas 36 38 40 42",
+    "Tallas 36-38 40-42",
+    "Abre 8:00-17:00 hoy",
+    "Abre 8 a. m. - 5 p. m. hoy",
+    "Llama al 300 123 4567",
+    "Llama al +57 300 123 4567",
+    "Llama al +598 99 123 456 10 veces",
+    "Lleva 2 x 1 hoy",
+    "Lleva 5 Bs 10 unidades",
+    "Lleva 3 $ 8 unidades",
+    "Lleva 6 unidades de 250 ml a $9",
+    "Hoy 20% menos en 3 sabores",
+]
+#: The only changes of one of them that still say the same: a sign spaced otherwise or on the
+#: other side of its only figure, and a dash for a space in a phone with its country prefix.
+_CO, _UY = "Llama al +57 300 123 4567", "Llama al +598 99 123 456 10 veces"
+_NINE = "Lleva 6 unidades de 250 ml a"
+SAME = {
+    ("Vale $22.000 hoy", "Vale 22.000 $ hoy"),
+    ("Vale Bs. 120 hoy", "Vale 120 Bs. hoy"),
+    ("Vale Bs. 120 hoy", "Vale Bs.120 hoy"),
+    ("Vale US$ 4,50 hoy", "Vale 4,50 US$ hoy"),
+    ("Vale US$ 4,50 hoy", "Vale US$4,50 hoy"),
+    (_CO, "Llama al +57-300 123 4567"),
+    (_CO, "Llama al +57 300-123 4567"),
+    (_CO, "Llama al +57 300 123-4567"),
+    (_UY, "Llama al +598-99 123 456 10 veces"),
+    (_UY, "Llama al +598 99-123 456 10 veces"),
+    (_UY, "Llama al +598 99 123-456 10 veces"),
+    (f"{_NINE} $9", f"{_NINE} 9 $"),
+    ("Hoy 20% menos en 3 sabores", "Hoy 20 % menos en 3 sabores"),
+}
+_SIGN = r"Bs\.|Bs|US\$|[$%]"
+
+
+def _changed(sentence: str) -> set[str]:
+    """The sentence with one digit changed, one sign moved or one dash and space swapped."""
+    out = set()
+    for found in re.finditer(r"\d", sentence):
+        digit = str((int(found[0]) + 1) % 10)
+        out.add(sentence[: found.start()] + digit + sentence[found.end() :])
+    figures = list(re.finditer(r"\d+(?:[.,:]\d+)*", sentence))
+    for sign in re.finditer(_SIGN, sentence):
+        rest = sentence[: sign.start()] + "\0" * len(sign[0]) + sentence[sign.end() :]
+        for figure in figures:
+            for at, moved in ((figure.start(), sign[0]), (figure.end(), f" {sign[0]}")):
+                out.add(" ".join((rest[:at] + moved + rest[at:]).replace("\0", "").split()))
+    for found in re.finditer(r"(?<=\d) (?=\d)|(?<=\d)-(?=[$\d])", sentence):
+        swapped = "-" if found[0] == " " else " "
+        out.add(sentence[: found.start()] + swapped + sentence[found.end() :])
+    return out - {sentence}
+
+
+@pytest.mark.parametrize("sentence", FACTS)
+def test_a_changed_fact_is_never_counted_as_printed(sentence: str) -> None:
+    assert says_whole(sentence, [sentence])
+    for other in _changed(sentence):
+        same = (sentence, other) in SAME
+        assert says_whole(sentence, [other]) is same, other
+        assert says_whole(other, [sentence]) is same, other

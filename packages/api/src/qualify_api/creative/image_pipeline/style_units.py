@@ -126,27 +126,22 @@ _HALF_DAY_END = re.compile(r"(?<![^\W\d_])([apAP])\. ?[mM]\.(?=\s+[A-ZÁÉÍÓÚ
 _HALF_DAY = re.compile(r"(?<![^\W\d_])([ap])\. ?m\b\.?", re.IGNORECASE)
 #: the measures that may be written joined to their figure («1 kg», «1kg»)
 _UNITS = "kg|g|gr|mg|l|lt|ml|cl|km|m|cm|mm|oz|lb|h|min|k"
-#: What is written apart and is one figure with its neighbour: its signs, «2 x 1», a range with any
-#: dash, its unit, and «mil», «millón», «millones», «a. m.», «p. m.» after it
-_JOINED = (
-    (re.compile(r"(?<![^\W\d_])bs\.? ?(?=\d)"), "bs"),  # bolívares, a currency sign
-    (re.compile(r"(?<![\w.,])(\d[\d.,]*) ?bs\b"), r"bs\1"),
-    (re.compile(r"\bus (?=\$)"), "us"),
-    (re.compile(r"([$€£¥#]) (?=[-+]?\d)"), r"\1"),
-    (re.compile(r"(?<=\d) (?=[%‰°]|[$€£¥](?! ?\d))"), ""),
-    (re.compile(r"(?<=\d) ?[x×] ?(?=\d)"), "x"),
-    (re.compile(rf"(?<=\d) (?:\x01 )?(?=(?:mil|millon|millones|am|pm|{_UNITS})\b)"), ""),
-    (
-        re.compile(rf"(\d(?:[%°]|am|pm|mil|{_UNITS})?) ?[-‐‑‒–—―−] ?(?=(?:bs|(?:us)?[$€£¥])?\d)"),
-        r"\1-",
-    ),
-    (re.compile(r" [-‐‑‒–—―−]+ "), " \x02 "),  # any other dash between spaces is a break
-)
-#: a number as a phone is written, in groups parted by spaces, dashes, dots or brackets
-_PHONE = re.compile(
-    r"(?<![\w$€£¥#.,:/+-])\+?\(?\d+(?:(?:\)[ .-]?| ?\(|[ .-])\d{2,})*"
-    r"(?![\w%‰°$€£¥]|[,:/+-]\S|\.\d)"
-)
+#: What is written apart and is one figure with its neighbour: «2 x 1», a measure, «mil», «millón»,
+#: «millones», «a. m.», «p. m.», its signs (`_signed`) and a range with any dash
+_TIMES = re.compile(r"(?<=\d) ?[x×] ?(?=\d)")
+_MEASURE = re.compile(rf"(?<=\d) (?:\x01 )?(?=(?:mil|millon|millones|am|pm|{_UNITS})\b)")
+_PERCENT = re.compile(r"(?<=\d) (?=[%‰°])")
+_RANGE = re.compile(rf"(\d(?:[%°]|am|pm|mil|{_UNITS})?) ?[-‐‑‒–—―−] ?(?=(?:bs|(?:us)?[$€£¥])?\d)")
+#: any other dash between spaces is a break
+_DASH = re.compile(r" [-‐‑‒–—―−]+ ")
+#: a currency sign, or «#», written apart from any figure
+_LONE_SIGN = re.compile(r"""([(¡¿"«]*)((?:us)?[$€£¥]|bs\.?|#)([.,;:!?)»"]*)""")
+#: one number: the only figure that a sign after it goes before («22.000 $»)
+_NUMBER = r"\d[\d.,]*(?:mil|millon|millones)?"
+#: a phone with the prefix of its country: the only number that may be grouped in any way
+_PHONE = re.compile(r"(?<![\w$€£¥#.,:/+-])\(?\+\d+(?:(?:\)[ .-]?| ?\(|[ .-])\d+)*")
+#: the digits of a phone of each country, its prefix included
+_PHONE_DIGITS = {"57": 12, "58": 12, "598": 11}
 #: where the reach of a «no» ends: a mark that closes a sentence or a colon (not that of «10:30»,
 #: which is inside its figure), a line break, and a dash between spaces or an emoji
 _LINE, _BREAK = "\x01", "\x02"
@@ -156,13 +151,42 @@ _MARKS = ".,;:!?"
 
 
 def _phone(found: re.Match[str]) -> str:
-    """A phone by its digits and its «+», however they are grouped."""
-    written = found[0]
-    digits = re.sub(r"\D", "", written)
-    amount = re.fullmatch(r"\d{1,3}(?:\.\d{3})+|\d+\.\d+", written)  # «1.234.567»
-    if len(digits) < 7 or amount:
-        return written
-    return f"+{digits}" if written.startswith(("+", "(+")) else digits
+    """A phone by its «+» and its digits, however they are grouped, up to the digits of its
+    country: what follows is another figure. Any other number stays as it is written."""
+    digits = ""
+    for group in re.finditer(r"\d+", found[0]):
+        digits += group[0]
+        size = next((n for code, n in _PHONE_DIGITS.items() if digits.startswith(code)), 0)
+        if size and len(digits) >= size:
+            return f"+{digits}{found[0][group.end() :]}" if len(digits) == size else found[0]
+    return found[0]
+
+
+def _signed(plain: str) -> str:
+    """Each sign before its figure, when there is a figure on one side of it only: between two
+    figures it stays where it is written."""
+    plain = re.sub(r"\bus (?=\$)", "us", plain)
+    plain = re.sub(r"(?<![^\W\d_])bs\.?(?=\d)", "bs", plain)
+    plain = re.sub(r"(?<![\w.,])(\d[\d.,]*)bs\b", r"bs\1", plain)
+    runs = plain.split()
+    at = 0
+    while at < len(runs):
+        found = _LONE_SIGN.fullmatch(runs[at])
+        if found:
+            lead, sign, trail = found[1], found[2].removesuffix("."), found[3]
+            left = runs[at - 1] if at else ""
+            right = runs[at + 1] if at + 1 < len(runs) else ""
+            before = bool(re.search(r"\d", left)) and left[-1] not in ".,;:!?"
+            after = bool(re.match(r"[-+]?\d", right)) and not trail
+            if after and not before:
+                runs[at : at + 2] = [lead + sign + right]
+            elif before and not after and sign != "#" and not lead:
+                number = re.fullmatch(rf"""([(¡¿"«]*)({_NUMBER})""", left)
+                if number:
+                    joined = number[1] + sign + number[2]
+                    runs[at - 1 : at + 1] = [joined, trail] if trail else [joined]
+        at += 1
+    return " ".join(runs)
 
 
 def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
@@ -178,8 +202,8 @@ def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
         if c not in "\ufe0f\u200d"
     )
     plain = f" {_LINE} ".join(map(normalise, re.split(r"[\r\n]+", text)))
-    for joined, as_one in _JOINED:
-        plain = joined.sub(as_one, plain)
+    plain = _PERCENT.sub("", _MEASURE.sub("", _TIMES.sub("x", plain)))
+    plain = _DASH.sub(f" {_BREAK} ", _RANGE.sub(r"\1-", _signed(plain)))
     plain = _PHONE.sub(_phone, plain)
     words: list[str] = []
     ends: set[int] = set()
@@ -189,13 +213,13 @@ def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
             lead = re.match(r"[^\w$€£¥#+-]*", run)[0]
             trail = re.search(r"[^\w%‰°+$€£¥]*$", run[len(lead) :])[0]
             figure = run[len(lead) : len(run) - len(trail)]
-            if figure[-1] in "$€£¥":  # the sign always before its figure
+            if re.fullmatch(rf"{_NUMBER}[$€£¥]", figure):  # the sign always before its figure
                 figure = figure[-1] + figure[:-1]
             found = [*lead, figure, *trail]
         else:
-            found = re.findall(rf"[^\W\d_]+|[{_MARKS}{_LINE}{_BREAK}]", run)
+            found = re.findall(rf"[^\W\d_]+|[$€£¥{_MARKS}{_LINE}{_BREAK}]", run)
         for token in found:
-            if len(token) > 1 or token.isalnum():
+            if len(token) > 1 or token.isalnum() or token in "$€£¥":
                 words.append(token)
                 continue
             if token in _ENDS:
