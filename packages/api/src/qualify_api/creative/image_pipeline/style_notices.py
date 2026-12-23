@@ -603,6 +603,8 @@ def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> 
     todays = any(entry.get("todays") for entry in missing)  # it was not for room
     said = _quote_of(missing[0])
     where = _where(missing)
+    # their days without the limit that they put to them (m-25397970)
+    halved = "A medias podría confundir. " if all(e.get("days") for e in missing) else ""
     if len(missing) > 1:
         what = "No pusimos en la imagen" if any(fit) or todays else "En este diseño no caben"
         start = f"{what} {many} frases que escribiste. La primera: «{said}»."
@@ -612,13 +614,13 @@ def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> 
             then = _THEN_THE_NEXT.replace("la agregues", "las agregues")
             step = f"{then}Si son para tus clientes, agrégalas juntas {where}."
             return f"{start} Una sola podría confundir. {step}"
-        return f"{start} {_THEN_THE_NEXT}Si es para tus clientes, agrégala {where}."
+        return f"{start} {halved}{_THEN_THE_NEXT}Si es para tus clientes, agrégala {where}."
     what = "No pusimos en la imagen" if all(fit) or todays else "En este diseño no cabe"
     start = _also_left_out(1, said) if also else f"{what} esto que escribiste: «{said}»."
     if missing[0].get("each"):
         whole = f"Si es para tus clientes, agrégalo completo {where}."
         return f"{start} Va junto: una sola parte podría confundir. {whole}"
-    return f"{start} Si es para tus clientes, agrégalo {where}."
+    return f"{start} {halved}Si es para tus clientes, agrégalo {where}."
 
 
 def _typed_in_lines(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:

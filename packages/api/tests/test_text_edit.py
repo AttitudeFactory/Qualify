@@ -174,7 +174,7 @@ def test_an_optional_text_can_be_removed() -> None:
         ({"title": "Pide al 300 123 4567"}, "no escribas teléfonos"),
         (
             {"title": "Abrimos 8:00"},
-            "no escribas horas. Las horas van en el texto de la publicación, con «Editar texto»",
+            "aquí no van horas. Escríbelas en el texto de la publicación, con «Editar texto».",
         ),
         ({"title": "Ven YA MISMO HOYOTE"}, "mayúsculas"),
         ({"title": "a" * 200}, "como máximo"),

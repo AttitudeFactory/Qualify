@@ -240,11 +240,11 @@ def test_without_a_style_the_owner_is_told_by_the_same_notice() -> None:
     outcome = _piece(TOPIC, _layer(), _layer())
     assert outcome.layers[0].spec["subtitle"] is None
     [note] = _told(outcome)
-    assert (
-        "No pusimos en la imagen esto que escribiste" in note
-        and "hasta las 2 p. m.». Si es" in note
+    assert note.startswith("No pusimos en la imagen esto que escribiste: «")
+    assert note.endswith(
+        "hasta las 2 p. m.». A medias podría confundir. Si es para tus clientes, agrégalo al "
+        "texto de la publicación con «Editar texto»."
     )
-    assert "al texto de la publicación con «Editar texto»" in note
     assert _told(outcome, TOPIC) == ()  # it is there already
 
 

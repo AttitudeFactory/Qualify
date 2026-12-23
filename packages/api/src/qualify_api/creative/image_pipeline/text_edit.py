@@ -192,7 +192,7 @@ _FREE_TEXT_PROBLEMS = {
     "currency": _PRICE_PROBLEM,
     "price figure": _PRICE_PROBLEM,
     "phone number": "no escribas teléfonos.",
-    "hour": "no escribas horas. Las horas van en el texto de la publicación, con «Editar texto».",
+    "hour": "aquí no van horas. Escríbelas en el texto de la publicación, con «Editar texto».",
     "hashtag": "no uses etiquetas con #.",
     "emoji": "no uses emoticones.",
     "sustained capitals": "no escribas palabras enteras en mayúsculas.",
