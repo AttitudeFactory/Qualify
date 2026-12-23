@@ -583,6 +583,7 @@ def error_actions(code: str, datum: str, *, one_category: bool = False) -> list[
         "contact_choose": [choose],
         "menu_currency": [gallery],
         "menu_name": [gallery],
+        "menu_category_symbol": [gallery],
         "menu_symbol": [gallery],
         "menu_too_long": [gallery if one_category else Action(CHOOSE_CATEGORIES, event="choose")],
     }

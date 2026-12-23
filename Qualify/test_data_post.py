@@ -577,3 +577,9 @@ async def test_a_brand_not_read_ends_creating_in_an_error(
     assert not state.creating and state.error_code == vm.NOT_DRAWN
     assert "/drafts/" not in str(events)
     assert [a.event for a in state.error_actions] == ["retry"]
+
+
+@pytest.mark.parametrize("code", ["menu_category_symbol", "menu_name", "menu_symbol"])
+def test_a_menu_refusal_names_what_to_fix_in_the_gallery(code: str) -> None:
+    assert "«Uno»" in vm.error_text(code, "Uno")
+    assert [a.label for a in vm.error_actions(code, vm.MENU)] == [vm.GO_TO_GALLERY]
