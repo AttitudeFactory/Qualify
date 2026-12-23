@@ -1,0 +1,137 @@
+{
+ "version": 1,
+ "recipes": {
+  "location": {
+   "4:5": {
+    "format": "4:5",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.38,
+       0.07,
+       0.24,
+       0.11
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.22,
+       0.88,
+       0.17
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "location.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.36,
+       0.42,
+       0.28,
+       0.2
+      ],
+      "z": 4,
+      "icon": "pin"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.66,
+       0.84,
+       0.27
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "location.address",
+        "size": 54,
+        "line_height": 1.3
+       }
+      ]
+     }
+    ]
+   },
+   "9:16": {
+    "format": "9:16",
+    "background": null,
+    "blocks": [
+     {
+      "type": "logo",
+      "box": [
+       0.36,
+       0.16,
+       0.28,
+       0.09
+      ],
+      "z": 8,
+      "slot": "brand.logo"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.06,
+       0.27,
+       0.88,
+       0.13
+      ],
+      "z": 5,
+      "align": "center",
+      "items": [
+       {
+        "type": "headline",
+        "slot": "location.title",
+        "size": 100
+       }
+      ]
+     },
+     {
+      "type": "icon_feature",
+      "box": [
+       0.32,
+       0.42,
+       0.36,
+       0.2
+      ],
+      "z": 4,
+      "icon": "pin"
+     },
+     {
+      "type": "text_stack",
+      "box": [
+       0.08,
+       0.64,
+       0.84,
+       0.18
+      ],
+      "z": 6,
+      "align": "center",
+      "items": [
+       {
+        "type": "body",
+        "slot": "location.address",
+        "size": 58,
+        "line_height": 1.3
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}
