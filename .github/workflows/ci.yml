@@ -7,7 +7,8 @@
 #           └── db 1..3 ─────┘
 #
 #   - `scope`: is the PR docs-only? + gitleaks over the PR's own commits (the full history scan
-#     is security.yml's, weekly). On a docs-only PR the other jobs are skipped.
+#     is security.yml's, weekly) + the generated skills of `.agents/` match `.claude/`. On a
+#     docs-only PR the other jobs are skipped, so that check lives here.
 #   - `lint`: ruff, the Reflex dry compile, and how many offline and `db` tests there are (one
 #     unsharded `--collect-only`).
 #   - `offline`: the offline suite in 8 shards (`.github/scripts/ci_shards.py`), coverage on.
@@ -114,7 +115,14 @@ jobs:
           ./gitleaks git --no-banner --redact --exit-code 2 --config .gitleaks.toml \
             --log-opts="${BASE_SHA}..${HEAD_SHA}" .
 
-  # Skipped with `scope` on a draft, and when `scope` fails (a leaked secret).
+      # --- generated skills and Codex adapters (BLOCKING, through `test`). Here because a PR
+      # that only touches `.claude/` or `.agents/` is docs-only and skips every other job.
+      - name: Shared skills match .claude/skills (fix with `just agents-sync`)
+        # !cancelled(): report it even after an earlier step of this job failed.
+        if: ${{ !cancelled() }}
+        run: python3 infra/agents/sync.py --check
+
+  # Skipped with `scope` on a draft, and when `scope` fails (a leaked secret, stale skills).
   lint:
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'

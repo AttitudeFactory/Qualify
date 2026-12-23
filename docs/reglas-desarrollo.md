@@ -83,7 +83,7 @@ Un PR que solo cambia documentos sigue un camino corto: `qualify-docs-pr`.
 | Hacer merge con CI en verde | Secretos nuevos o cambiados en producción |
 | Desplegar por el camino documentado y verificar | Volver a una versión anterior, restaurar un respaldo, borrar datos, tocar el proxy compartido o reiniciar fuera de un despliegue |
 
-Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `qualify-lead` (a qué agente se le pide cada cosa) y [`equipo-agentes.md`](equipo-agentes.md) (quién cuida cada ruta). Las skills están en `.claude/skills/` para Claude Code y en `.agents/skills/` para las demás herramientas; `.claude/skills/` es la fuente única: si una skill está en las dos y difiere, vale esa.
+Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `qualify-lead` (a qué agente se le pide cada cosa) y [`equipo-agentes.md`](equipo-agentes.md) (quién cuida cada ruta). Las skills están en `.claude/skills/` para Claude Code y en `.agents/skills/` para las demás herramientas. `.claude/skills/` es la fuente única y la otra copia se genera: edita en `.claude/skills` y corre `just agents-sync`. El CI falla si difieren.
 
 ## 4. Hacia un equipo agéntico
 
@@ -106,7 +106,6 @@ Cada «hoy» se comprobó en el repositorio el 2026-12-23. El fundador aprobó l
 
 | Hoy | Siguiente paso | Cómo sabremos que está hecho |
 |---|---|---|
-| Las skills existen dos veces: 15 de las 34 comunes difieren y `qualify-docs-pr` falta en `.agents/skills/` | **Aprobado, m-25397975.** `.claude/skills/` es la fuente única; la otra copia se genera | Una comprobación en CI falla si las copias difieren |
-| `infra/agents/sync.py` solo genera los adaptadores de Codex y ningún flujo de CI lo corre | Cubrir también OpenCode y correr `--check` en CI | Cambiar un rol sin regenerar falla en CI |
+| `infra/agents/sync.py` genera los adaptadores de Codex, no los de OpenCode | Cubrir también OpenCode | Cambiar un rol sin regenerar su adaptador de OpenCode falla en CI |
 | `CLAUDE.md` y `AGENTS.md` repiten reglas a mano | Dejar en cada uno lo propio de la herramienta y enlazar lo común | Cada regla común está escrita en un solo lugar |
 | Las pruebas de navegador (`just e2e`) no corren en CI | Elegir un grupo pequeño y estable, con su costo en minutos | Ese grupo aparece como comprobación en cada PR de pantallas |

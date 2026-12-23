@@ -33,7 +33,7 @@ work you are doing).
 1. **Load the tools.** The Meegle connector's tools are deferred: `ToolSearch` with
    `select:mcp__meegle__create_workitem,mcp__meegle__search_by_mql,mcp__meegle__search_user_info,mcp__meegle__get_workitem_brief,mcp__meegle__transition_state`.
    The server prefix depends on the client and on how Meegle was connected: if that returns
-   nothing, search `create_workitem`. If no Meegle tool exists, the connector is not connected for this user: say so (they
+   nothing, search    `create_workitem`. If no Meegle tool exists, the connector is not connected for this user: say so (they
    connect it in claude.ai → Settings → Connectors), and hand them the drafted title + description
    to paste into the Meegle UI. Never invent an `m-<id>`.
 2. **Read `docs/formato-tickets-meegle.md`.**
