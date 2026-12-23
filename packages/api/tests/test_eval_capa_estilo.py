@@ -434,7 +434,8 @@ def test_what_the_layer_refuses_is_what_the_row_says(
         asked = [t for t in row["intentos"] if t["herramienta"] == style_layer.STYLE_TOOL]
         assert len(asked) == 1 + bool(kinds) == len(row["labels"]["writer"])
         assert all(sorted(t["rechazos"]) == kinds for t in asked), lines
-        assert row["valid"] is not bool(kinds)
+        # a title alone that fails twice does not take the style away: the program writes one
+        assert row["valid"] and row["program_title"] is bool(kinds)
 
 
 def test_a_piece_whose_tip_does_not_fit_counts_as_lost(

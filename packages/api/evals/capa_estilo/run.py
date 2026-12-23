@@ -58,7 +58,7 @@ from PIL import Image
 from qualify_creative.brand_system.library import LIBRARY_VERSION
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.slots import SEAL_LIMITS, SlotKind, read_recipe
-from qualify_creative.layer_spec import catalog, text_rules, title_limit
+from qualify_creative.layer_spec import LayerSpec, catalog, text_rules, title_limit
 from qualify_creative.layer_spec.text_rules import tokens
 from qualify_creative.schemas import BriefObjective, ContentBrief, ImageRoute, MediaInputs
 
@@ -74,7 +74,10 @@ from qualify_api.creative import topic_source
 from qualify_api.creative.brand_style import ActiveStyle
 from qualify_api.creative.image_pipeline import (
     compose_run,
+    layer_run,
+    program_title,
     style_check,
+    style_fallen,
     style_layer,
     style_line_breaks,
     style_notices,
@@ -84,6 +87,7 @@ from qualify_api.creative.image_pipeline import (
     style_unit_labels,
     style_units,
 )
+from qualify_api.creative.image_pipeline.base import BaseScene
 from qualify_api.creative.image_pipeline.layer import (
     FREE_IDEA,
     LAYER_BUDGET_USD,
@@ -480,6 +484,7 @@ def fitted(request: StyleLayerRequest, result: Any) -> tuple[str, dict[str, str]
     plan = SimpleNamespace(request=request, document=drawable_document(request.style))
     texts = {"recipe": result.recipe, "written": result.written}
     texts |= {"phrases": result.phrases, "labels": result.labels}
+    texts |= {"program_title": result.program_title, "program_words": result.program_words}
     result.content, problems, left_out = style_run._fitted(plan, texts, result.content)
     return "; ".join(problems), left_out
 
@@ -619,7 +624,8 @@ def todays_piece(
     """The texts of the piece that the owner gets when the style is left (`row`): today's writer
     asked as production asks it, but for the hook, which no idea has here, and the scene, which is
     a plain one; and what the owner reads beside that image (README, decision 54). With no text: its
-    layer was refused, and the image prints only the hook."""
+    layer was refused, and the image prints only the hook. An idea that lost the style passes by
+    `style_fallen`, with its one more call when a text denies what only the scene does."""
     kept = Recorder(call["client_factory"](call.get("api_key", "")))
     found: dict[str, Any] = {"id": row["id"], "error": None, "fallback": None, "texts": []}
     found |= {"generica": LAYER_PROMPT_VERSION, "escribe": LAYER_MODEL.label}
@@ -629,16 +635,67 @@ def todays_piece(
         base = replace(request.base, slides=(replace(request.base.slides[0], photo=scene),))
         result = write_layers(base, budget=meter, api_key="", client_factory=lambda _key: kept)
         found["fallback"] = result.failed.get(0)
-        if spec := result.specs.get(0):
+        first = layer_run._layer_write(result, 0)
+        layer = _without_the_scene(request, row, base, first, meter, kept) if first else None
+        if first and layer != first:
+            found["antes"] = {k: first.spec.get(k) for k in ("title", "subtitle", "call_phrase")}
+        found["program_title"] = bool(
+            layer and layer.prompt_version.endswith(program_title.PROGRAM_TITLE_SUFFIX)
+        )
+        if layer:
+            spec = LayerSpec.model_validate(layer.spec)
             found["layout"] = spec.layout_id.value
             found["texts"] = [vars(t) for t in _generic_texts(base, spec)]
-            printed = compose_run.printed_texts(spec.model_dump(mode="json"), {})
+            printed = compose_run.printed_texts(layer.spec, {})
     except Exception as exc:
         found["error"] = f"{type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()
     found["avisos"], found["aviso_leido"] = _read_on_generic(
         row["fallback"], request, row.get("labels"), printed
     )
     return found | {"cost_usd": float(meter.spent_usd), "intentos": kept.turns}
+
+
+def _without_the_scene(
+    request: StyleLayerRequest,
+    row: Mapping[str, Any],
+    base: LayerRequest,
+    first: Any,
+    meter: DollarMeter,
+    client: Any,
+) -> Any:
+    """The layer of today's writer as `style_fallen` leaves it, by the product's own code. Its call
+    goes on `meter`, which writes it in the ledger before it is sent, and no further than what
+    production lets the piece spend with the style's part. The same one with the style kept."""
+    if not row["fallback"] or not row.get("labels"):
+        return first
+    style_cost = Decimal(str(row.get("cost_usd") or 0))
+
+    def writer(again: LayerRequest, *, budget: DollarMeter) -> Any:
+        limit = meter.limit_usd
+        meter.limit_usd = min(limit, meter.spent_usd + budget.remaining_usd - style_cost)
+        try:
+            return write_layers(again, budget=meter, api_key="", client_factory=lambda _key: client)
+        finally:
+            meter.limit_usd = limit
+
+    outcome = layer_run.LayerOutcome(
+        scenes={0: BaseScene(base.slides[0].photo or b"", "")},
+        layers={0: first},
+        request=base,
+        budget=meter,
+    )
+    left: Any = SimpleNamespace(fallback=row["fallback"])
+    plan: Any = SimpleNamespace(request=request)
+    outcome = style_fallen.without_the_scene(
+        SimpleNamespace(_layer_writer=writer),  # type: ignore[arg-type]
+        outcome,
+        tenant_id=request.base.tenant_id,
+        brief=None,  # type: ignore[arg-type]  # `plan` has what is read of it
+        plan=plan,
+        styled=left,
+        spend=style_run.StyleSpend(answers={0: {"labels": row["labels"]}}),
+    )
+    return outcome.layers.get(0)
 
 
 def run_piece(
@@ -680,6 +737,8 @@ def _run_piece(
             # the layer never raises: an API error arrives as its reason
             "error": next((r for r in (reason, unread) if r.startswith("failed: ")), None),
             "safe_title": result.safe_title,
+            "program_title": result.program_title,  # and the slots with a sentence of theirs
+            "program_words": list(result.program_words),
             "check_failed": result.check_failed,
             "dropped": list(result.dropped),
             "why_dropped": result.why_dropped | left_out,
@@ -1306,6 +1365,7 @@ def code_of(measures: str) -> str:
     writes = measures in (PIECES, IDEAS)
     # what the owner reads is judged too (README, decision 49)
     modules += [style_layer, topic_source, style_notices] if writes else []
+    modules += [style_fallen, program_title] if writes else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
     sources += GOLDEN.read_bytes()
     if measures == IDEAS:

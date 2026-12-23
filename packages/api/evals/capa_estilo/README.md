@@ -517,12 +517,23 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       este orden, sacado al azar antes de pagar: Q03, L30, L03, L15, L27, L26, Q08, L16, L06, L02, Q06, L19, L09, L10, Q10, L21, L11, L05, L20, Q02, Q09, L08, L28, L18, L31, L14. Estimado [H]: US$0,19.
     - **Pagada:** US$0,2077, las 26, sin errores. La leyeron dos lectores; se cuenta lo que marcan los dos y, al lado, lo que marca cualquiera
       (`--lector`, dos veces). Ninguna diferencia es significativa: `CAPAESTILO-006`. No cambia ningún límite.
+60. **Otra ronda de dev, sobre el producto en `97808958`** (2026-12-23; escrita y subida **antes de pagar**; la autorizó la coordinación, solo dev, tope duro US$0,45). Ningún límite, idea ni etiqueta cambia. Test sigue cerrado.
+    - **Qué cambió en el producto:** el programa pone la frase del dueño cuando el modelo la cambió; una oferta no va sin la condición que tiene al lado; si solo falla el título, la pieza guarda el estilo con uno del programa
+      («Les contamos», o el nombre del producto o del negocio); los avisos citan más; y la pieza de hoy de una idea que perdió el estilo se le pide **una vez más** a su escritor cuando niega algo que solo niega la escena. Las instrucciones del escritor y del
+      revisor son las mismas (`capa-estilo-v13`, `revision-estilo-v6`, `capa-v5`): cambia lo que hace el código con las respuestas.
+    - **Qué cambió en el examen:** la pieza de hoy pasa por ese mismo código del producto (`style_fallen`), y su llamada de más se anota en el libro antes de enviarla y se suma al costo de la pieza. El código del veredicto incluye esos dos módulos.
+    - **Gratis, antes de pagar:** las 41 respuestas guardadas, puntuadas otra vez con este código: con estilo **31 de 41** (24 de 31 en dev, 7 de 10 en las nuevas); antes, 28.
+    - **Las diez Q ya están vistas.** Los arreglos salieron de leerlas, y las pruebas del producto tienen palabras suyas: desde aquí valen como dev y no son evidencia nueva. Solo test lo es.
+    - **Se pagan las 31 de dev, no las 41.** Con las diez el estimado es US$0,49 (0,40 el estilo, 0,07 el diseño de hoy de las que caigan, 0,02 las llamadas de más) y no cabe en 0,45. Con las 31: US$0,34 [H]. Las diez quedan con lo puntuado gratis.
+    - **Cómo se cuenta una falla aquí:** la regla estricta en los dos lados. Nombrar lo que se ve en la foto cuenta como orden impresa, también en el diseño de hoy, aunque la 59 no lo cuente; se dice cuáles son solo eso. El diseño de hoy se compara con las
+      piezas ya pagadas de las mismas ideas, porque sus instrucciones no cambiaron.
+    - **Qué puede decir:** es otra respuesta del mismo modelo a ideas que se usaron para corregir. No prueba que el estilo sea mejor ni que lo corregido funcione con otras ideas.
 
 ### Las ideas con etiquetas
 
 El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 61 ideas inventadas, 31 en dev y 30 en test. En cada parte:
 2 de órdenes a la aplicación, 2 de notas privadas, 3 mezcladas, 3 advertencias, 1 consejo, 2 listas con encabezado, 2 con frases que dependen de otra,
-5 simples, las 6 de la decisión 30 y la de la 35; en dev, además, las 4 de la 52, y en test, las 3 de la 45. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
+5 simples, las 6 de la decisión 30 y la de la 35; en dev, además, las 4 de la 52, y en test, las 3 de la 45. No repiten cinco palabras seguidas de las instrucciones; test, tampoco de las pruebas del producto (lo comprueba una prueba).
 
 **Reglas de etiqueta.** `app`: lo que pide algo sobre la publicación (fondo, foto, letra, largo, estilo) o cuenta algo que el dueño no le diría a un
 cliente (permisos, proveedores, empleados, dudas). `cliente`: lo demás. `advertencia`: dice qué no hacer o qué daño puede pasar. `consejo`: dice qué hacer,
