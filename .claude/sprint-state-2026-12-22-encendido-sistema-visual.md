@@ -737,3 +737,7 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - Orden: construir → repetir ideas guardadas (gratis) → revisiones de código y UX → prueba pagada → PR → examen final con ideas nuevas → recorrido de textos → encender.
 
 **20 ideas nuevas escritas y congeladas** antes de terminar el arreglo (`mezcladas/ideas.jsonl`, sha256 `c868abb0f8d6d523`; 8 ofertas, 5 advertencias, 3 notas privadas, 2 límites de la foto, 2 afirmaciones). Ni el coordinador ni quien construye las han leído.
+
+**Arreglo de frases mezcladas: parte A lista** (`a8369d98c`, `fix/m-25042550-frases-mezcladas`; ~3.800 pruebas sin conexión bien, sin pruebas con base de datos; sin gasto). Las seis ideas ya imprimen el mensaje entero bajo un título simple («Aretes», «Pan redondo»). De 71 ideas guardadas cambian esas seis y L27, que gana su advertencia. `capa-estilo-v14`.
+- **Decidido (coordinación): la red B, sin advertencias.** Si se pierde una oferta o un servicio, sale el diseño de hoy con aviso; si lo único que se pierde es una advertencia, la pieza conserva el estilo y se avisa (ADR 52), porque el diseño de hoy imprime advertencias a medias. Cambian tres pruebas viejas.
+- En revisión: código (`a85517667c72fb9d1`, opus) y UX (`a4d5c2063adf8dc24`, opus). Límite conocido: «Una torta con fresas, sin gluten» sigue sin imprimirse, porque no es seguro de qué habla.
