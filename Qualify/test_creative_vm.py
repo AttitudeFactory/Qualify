@@ -20,10 +20,13 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
+import pytest
+from qualify_api.creative import media
 from qualify_creative.enums import ContentType, DraftStatus, FailureReason, ImageRoute
 from qualify_creative.schemas import ImagePolicy
 
 from .creative_vm import (
+    FAILURE_INFO,
     GENERATE_WARNING,
     STATUS_LABELS,
     STATUS_TONES,
@@ -199,7 +202,7 @@ def test_every_failure_reason_maps_to_action() -> None:
     for reason in FailureReason:
         vm = failure_vm(reason.value)
         assert vm is not None
-        assert vm.label and not vm.label.startswith("Falló la generación (")  # translated
+        assert reason.value in FAILURE_INFO and vm.label  # translated, never the fallback
         if reason.is_part_reason:
             # VE-09: a part's own buttons come with UI-7 — never a dead text action
             assert vm.action_label == "" and vm.action_route == ""
@@ -261,18 +264,46 @@ def test_a_provider_error_reads_plainly_and_claims_nothing_about_charging() -> N
     assert "cobr" not in words and "devolvimos" not in words
 
 
-def test_failure_vm_none_and_unknown() -> None:
+def test_failure_vm_none_and_unknown(caplog: pytest.LogCaptureFixture) -> None:
     assert failure_vm(None) is None
     assert failure_vm("") is None
     unknown = failure_vm("brand_new_reason")
     assert unknown is not None  # degrades to visible, never hides the failure
-    assert "brand_new_reason" in unknown.label
+    shown = (unknown.label, unknown.action_label, unknown.action_route)
+    assert shown == FAILURE_INFO["provider_error"]
+    assert "brand_new_reason" not in " ".join(shown)
+    assert "brand_new_reason" in caplog.text  # the code goes to the log
+
+
+def test_every_failure_text_is_free_of_jargon() -> None:
+    for label, action, _route in FAILURE_INFO.values():
+        words = f"{label} {action}".lower()
+        for word in ("encargo", "proveedor", "clave", "ruta de imagen", "caducó"):
+            assert word not in words
+        assert re.search(r"\bia\b", words) is None
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [media.UNAVAILABLE_TEXT, media.CLIP_NO_PUBLIC_URL, media.AVATAR_NO_PUBLIC_URL],
+)
+def test_a_failure_the_owner_cannot_fix_asks_her_to_write_not_to_create_again(
+    detail: str,
+) -> None:
+    vm = failure_vm("provider_error", detail)
+    assert vm is not None
+    assert vm.action_label == "Escríbenos y lo revisamos contigo" and vm.action_route == ""
+
+
+def test_a_failure_the_owner_can_fix_keeps_its_way_on() -> None:
+    vm = failure_vm("provider_error", media.FILTERED_TEXT)
+    assert vm is not None and vm.action_route == "/create"
 
 
 def test_specific_failure_actions() -> None:
     assert "límite" in failure_vm("budget_exceeded").label
     assert "$" not in failure_vm("budget_exceeded").label
-    assert failure_vm("credential_invalid").action_label.startswith("Renueva")
+    assert failure_vm("credential_invalid").action_label == "Escríbenos y lo revisamos contigo"
     assert failure_vm("timeout").action_route == "/create"
 
 
@@ -774,6 +805,45 @@ def test_the_draft_screen_reads_the_composition_warnings_of_the_draft(monkeypatc
     )
     vm = creative_provider._detail_to_vm(uuid4(), detail)
     assert vm.warnings == ("El precio no cabe completo.",)
+
+
+def test_a_stored_failure_reaches_the_screen_in_todays_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25389576: the provider cleans what an earlier release stored, for the detail and
+    for the action built from it."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from qualify_api.creative.service import DraftDetail
+
+    from . import creative_provider
+
+    monkeypatch.setattr(creative_provider, "_draft_costs", lambda t, d: (None, ()))
+    monkeypatch.setattr(creative_provider, "_retention", lambda t, d: None)
+    monkeypatch.setattr(creative_provider, "_brand_name", lambda t: "Marca")
+    monkeypatch.setattr(creative_provider, "_ad_destination_context", lambda t, b, k: (False, ""))
+    detail = DraftDetail(
+        id=uuid4(),
+        brand_id=uuid4(),
+        brief_id=uuid4(),
+        status="failed",
+        failure_reason="provider_error",
+        failure_detail="La generación no está disponible ahora mismo. Avisa al equipo.",
+        selected_variant_id=None,
+        voice_profile_version=1,
+        pipeline_version="creative-v1",
+        requires_ai_disclosure=False,
+        approved_by=None,
+        approved_at=None,
+        created_at=datetime.now(UTC),
+        variants=(),
+        image=None,
+        media=(),
+    )
+    vm = creative_provider._detail_to_vm(uuid4(), detail)
+    assert vm.failure_detail == media.UNAVAILABLE_TEXT
+    assert vm.failure is not None and vm.failure.action_route == ""
 
 
 def test_the_draft_page_shows_each_composition_warning_as_a_warn_callout() -> None:

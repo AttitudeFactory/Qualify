@@ -532,7 +532,7 @@ _NOT_APPROVABLE = (
     "Esta publicación ya no está en revisión, así que no se puede aprobar. Actualiza la página."
 )
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_NO_BRAND = "Este negocio no tiene ninguna marca provisionada todavía."
+_NO_BRAND = "Tu negocio todavía no tiene su marca lista. Escríbenos y la activamos contigo."
 _NO_USER = "Este negocio no tiene ningún usuario al que atribuir la acción."
 _DB_ERROR = "Algo falló de nuestro lado. Inténtalo de nuevo en un momento."
 _KIT_SAVED = "Tu marca quedó guardada."
@@ -640,7 +640,7 @@ _CLIP_MIDDLE_NOTE = CLIP_MIDDLE_NOTE
 _SLIDE_MEDIA_EXTRA = (
     "Una diapositiva animada usa una foto y un video: subimos el primero de cada uno."
 )
-_UPLOAD_REQUIRED = "Esta ruta trabaja sobre tu foto: súbela antes de enviar el encargo."
+_UPLOAD_REQUIRED = "Con esta opción necesitas tu foto. Súbela antes de crear."
 _TOPIC_REQUIRED = "Cuéntanos qué quieres en la publicación: es lo único obligatorio."
 _SCENE_REQUIRED = "Describe la escena de la imagen: es lo único obligatorio."
 _VOICES_DOWN = "No pudimos cargar las voces. Inténtalo de nuevo."

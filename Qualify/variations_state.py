@@ -73,11 +73,12 @@ from .variations_vm import (
 logger = logging.getLogger(__name__)
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_NO_BRAND = "Este negocio no tiene ninguna marca provisionada todavía."
+_NO_BRAND = "Tu negocio todavía no tiene su marca lista. Escríbenos y la activamos contigo."
 _LOAD_FAILED = "No se pudo cargar tu catálogo. Inténtalo de nuevo."
 _NO_PRODUCTS = "Todavía no tienes productos. Agrégalos en la Galería para usar Variaciones."
 _PICK_PRODUCT = "Elige primero un producto del catálogo."
 _PICK_PRESET = "Elige un estilo antes de generar los ángulos."
+_PRESET_GONE = "Ese estilo ya no está disponible para este producto. Elige otro."
 _NOTHING_TO_GENERATE = "No queda ningún ángulo por generar."
 #: m-24820142: where the approved piece is followed when its 1080p final is being made
 #: or could not be ordered (`creative_vm.approval_notice`). With a draft the toast
@@ -89,7 +90,7 @@ _APPROVED_ELSEWHERE = "Ábrela"
 _APPROVED_ELSEWHERE_NO_DRAFT = "Ábrela en Por aprobar"
 #: `approval_notice` kinds → this screen's toast tones.
 _NOTICE_TONES = {"success": "ok", "error": "error", "info": "info"}
-#: the failure callout at the top of the screen, brought into sight on a refused «Aprobar»
+#: the failure callout at the top of the screen, brought into sight when an action fails
 VARIATIONS_ERROR_ID = "q-variations-error"
 _RETRYING = "Reintentando esa pieza."
 _REGENERATING = "Generando otra toma de ese escenario."
@@ -164,6 +165,10 @@ class VariationsState(rx.State):
     set_status_tone: str = ""
     set_price_note: str = ""
     set_failure_text: str = ""
+    #: the whole group failed: «Intentar de nuevo» makes another with the same two
+    set_failed: bool = False
+    set_product_id: str = ""
+    set_preset_key: str = ""
     kept_count: int = 0
     pending_count: int = 0
     angles: list[AngleVM] = []
@@ -483,6 +488,9 @@ class VariationsState(rx.State):
         self.set_status_tone = ""
         self.set_price_note = ""
         self.set_failure_text = ""
+        self.set_failed = False
+        self.set_product_id = ""
+        self.set_preset_key = ""
         self.kept_count = 0
         self.pending_count = 0
         self.angles = []
@@ -523,10 +531,11 @@ class VariationsState(rx.State):
         paid. Choosing another product drops the set under review."""
         await self._choose(product_id)
 
-    async def _choose(self, product_id: str) -> None:
+    async def _choose(self, product_id: str) -> bool:
+        """True when the product was read; otherwise `error` says why."""
         async with self:
             if self.checking:
-                return
+                return False
             self.checking = True
             self.error = ""
             self.product_id = product_id
@@ -536,7 +545,7 @@ class VariationsState(rx.State):
         if ids is None:
             async with self:
                 self.checking = False
-            return
+            return False
         tenant_id, brand_id, _ = ids
         try:
             check, presets = await asyncio.to_thread(
@@ -549,7 +558,7 @@ class VariationsState(rx.State):
                 self.checking = False
                 self.product_id = ""
                 self.error = variation_error_message(exc)
-            return
+            return False
         async with self:
             self.product_name = check.name
             self.product_photo_count = check.photo_count
@@ -563,6 +572,7 @@ class VariationsState(rx.State):
             first = next((p.key for p in presets if p.available), "")
             self.preset_key = first
             self.checking = False
+        return True
 
     @rx.event
     def choose_preset(self, preset_key: str) -> None:
@@ -576,21 +586,53 @@ class VariationsState(rx.State):
     # -- the angles -----------------------------------------------------------------------------
 
     @rx.event(background=True)
-    async def create_set(self) -> None:
+    async def create_set(self) -> AsyncIterator[rx.event.EventSpec]:
         """ONE paid Claude call: the angles of the chosen product and preset. A second
         click while it is in flight is ignored, so it is never paid twice."""
         async with self:
             if self.creating:
                 return
-            if not self.product_id:
-                self.error = _PICK_PRODUCT
-                return
-            if not self.preset_key:
-                self.error = _PICK_PRESET
-                return
             product_id, preset_key = self.product_id, self.preset_key
+            if not product_id:
+                self.error = _PICK_PRODUCT
+            elif not preset_key:
+                self.error = _PICK_PRESET
+            else:
+                self.error = ""
+            ready = not self.error
+            self.creating = ready
+        if ready:
+            await self._create_angles(product_id, preset_key)
+        async for event in self._show_if_failed():
+            yield event
+
+    @rx.event(background=True)
+    async def retry_set(self) -> AsyncIterator[rx.event.EventSpec]:
+        """«Intentar de nuevo» on a group that failed: the same product and style, with the
+        product read anew first. The paid call is claimed at once, so one tap pays once."""
+        async with self:
+            if self.creating or self.checking or not self.set_failed:
+                return
+            product_id, preset_key = self.set_product_id, self.set_preset_key
             self.creating = True
             self.error = ""
+        read = await self._choose(product_id)
+        async with self:
+            ready = read and any(p.key == preset_key and p.available for p in self.presets)
+            if ready:
+                self.preset_key = preset_key
+            else:
+                self.creating = False
+                if read:
+                    self.error = _PRESET_GONE
+        if ready:
+            await self._create_angles(product_id, preset_key)
+        async for event in self._show_if_failed():
+            yield event
+
+    async def _create_angles(self, product_id: str, preset_key: str) -> None:
+        """The one paid call, for a handler that already holds `creating` (released here).
+        A failure is left in `error`."""
         ids = await self._session_ids()
         if ids is None:
             async with self:
@@ -623,6 +665,15 @@ class VariationsState(rx.State):
         async with self:
             self.creating = False
 
+    async def _show_if_failed(self) -> AsyncIterator[rx.event.EventSpec]:
+        """The reason sits at the top of the screen; on a phone «Generar los ángulos» is
+        far below it, in the bottom bar."""
+        async with self:
+            failed = bool(self.error)
+        if failed:
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
+
     async def _read_set(self, tenant_id: UUID, set_id: str) -> None:
         """The set as the screen shows it. A read that fails leaves the angles already
         on screen untouched — only the message changes."""
@@ -641,6 +692,9 @@ class VariationsState(rx.State):
             self.set_status_tone = detail.status_tone
             self.set_price_note = detail.price_note
             self.set_failure_text = detail.failure_text
+            self.set_failed = detail.failed
+            self.set_product_id = detail.product_id
+            self.set_preset_key = detail.preset_key
             self.kept_count = detail.kept_count
             self.pending_count = detail.pending_count
             self.angles = list(detail.angles)
@@ -674,6 +728,8 @@ class VariationsState(rx.State):
                 return
             if not self.pending_count:
                 self.error = _NOTHING_TO_GENERATE
+                for event in _show_action_error(VARIATIONS_ERROR_ID):
+                    yield event
                 return
             set_id = self.set_id
             self.generating = True
@@ -685,12 +741,16 @@ class VariationsState(rx.State):
         if ids is None:
             async with self:
                 self.generating = False
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         tenant_id, brand_id, user_id = ids
         if user_id is None:
             async with self:
                 self.generating = False
                 self.error = _NO_SESSION
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         try:
             outcome = await asyncio.to_thread(
@@ -702,6 +762,8 @@ class VariationsState(rx.State):
             async with self:
                 self.generating = False
                 self.error = variation_error_message(exc)
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         await self._refresh_creations(tenant_id, brand_id)
         async with self:
@@ -763,12 +825,16 @@ class VariationsState(rx.State):
         if ids is None:
             async with self:
                 self.busy_angle_id = ""
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         tenant_id, _, user_id = ids
         if user_id is None:
             async with self:
                 self.busy_angle_id = ""
                 self.error = _NO_SESSION
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         try:
             await asyncio.to_thread(retry_variation_angle, tenant_id, angle_id, user_id)
@@ -777,6 +843,8 @@ class VariationsState(rx.State):
             async with self:
                 self.busy_angle_id = ""
                 self.error = variation_error_message(exc)
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         await self._read_set(tenant_id, set_id)
         async with self:
@@ -864,12 +932,16 @@ class VariationsState(rx.State):
         if ids is None:
             async with self:
                 self.busy_angle_id = ""
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         tenant_id, _, user_id = ids
         if user_id is None:
             async with self:
                 self.busy_angle_id = ""
                 self.error = _NO_SESSION
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         try:
             await asyncio.to_thread(regenerate_variation_angle, tenant_id, angle_id, user_id)
@@ -878,6 +950,8 @@ class VariationsState(rx.State):
             async with self:
                 self.busy_angle_id = ""
                 self.error = variation_error_message(exc)
+            for event in _show_action_error(VARIATIONS_ERROR_ID):
+                yield event
             return
         await self._read_set(tenant_id, set_id)
         async with self:

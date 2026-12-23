@@ -64,7 +64,11 @@ from qualify_api.creative.draft_mode import (
 from qualify_api.creative.final_video import PreviewUse
 from qualify_api.creative.image_pipeline.compose_run import COMPOSERS
 from qualify_api.creative.image_pipeline.text_edit import images_seen
-from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
+from qualify_api.creative.media import (
+    LocalMediaStore,
+    R2ReadingMediaStore,
+    owner_failure_detail,
+)
 from qualify_api.creative.part_extend import extend_available
 from qualify_api.creative.part_request import parts_preview_use
 from qualify_api.creative.parts import (
@@ -1395,7 +1399,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         kind=detail.kind,
         reuse_type=getattr(detail, "reuse_type", None),
         media=media,
-        failure_detail=detail.failure_detail,
+        failure_detail=owner_failure_detail(detail.failure_detail),
         warnings=tuple(warning.detail for warning in detail.warnings),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),
         # m-24820837: a replica names the reel it was made from (the brief's own data).

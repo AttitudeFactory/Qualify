@@ -18,6 +18,7 @@ from qualify_api.creative.angle_sets import (
     INTERRUPTED,
     SET_ANGLES_READY,
     SET_COMPLETED,
+    SET_FAILED,
     SET_GENERATING,
     AngleGenerationFailed,
     AngleNotActionable,
@@ -55,6 +56,7 @@ from .variations_vm import (
 )
 
 TONES = {"ok", "warn", "error", "info", "neutral"}
+_GENERIC = "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo."
 
 
 def _angle(status: str = ANGLE_PROPOSED, **fields: object) -> AngleRecord:
@@ -274,6 +276,46 @@ def test_failures_read_in_spanish() -> None:
     assert failed_draft.draft_tone == "error"
 
 
+@pytest.mark.parametrize(
+    ("status", "stored", "shown", "failed"),
+    [
+        (SET_ANGLES_READY, None, "", False),
+        (SET_ANGLES_READY, "Algunas ideas se parecen.", "Algunas ideas se parecen.", False),
+        (SET_FAILED, "Algunas ideas se parecen.", "Algunas ideas se parecen.", True),
+        (SET_FAILED, None, _GENERIC, True),
+        (SET_FAILED, "Claude no propuso ángulos utilizables. Inténtalo de nuevo.", _GENERIC, True),
+        (SET_FAILED, "La clave de Anthropic no está configurada en este entorno.", _GENERIC, True),
+        (
+            SET_FAILED,
+            "Anthropic no respondió (saturado o sin conexión). Inténtalo en unos minutos.",
+            _GENERIC,
+            True,
+        ),
+        (SET_ANGLES_READY, "anthropic answered HTTP 529", "", False),
+    ],
+)
+def test_the_set_view_says_whether_it_failed_and_hides_stored_technical_words(
+    status: str, stored: str | None, shown: str, failed: bool
+) -> None:
+    record = _set(status=status, failure_detail=stored)
+    vm = build_set_vm(AngleSetDetail(set=record, angles=()), _no_url)
+    assert vm.failure_text == shown and vm.failed is failed
+    assert vm.product_id == str(record.product_id) and vm.preset_key == record.preset_key
+
+
+def test_an_angles_stored_technical_detail_is_not_shown() -> None:
+    angle = _angle(ANGLE_FAILED, failure_detail="ValueError: seedream refused")
+    assert build_angle_vm(AngleView(angle=angle), _no_url).failure_text == ""
+    plain = _angle(ANGLE_FAILED, failure_detail="Se cortó la conexión.")
+    assert build_angle_vm(AngleView(angle=plain), _no_url).failure_text == "Se cortó la conexión."
+    draft = AngleView(
+        angle=_angle(ANGLE_QUEUED, draft_id=uuid4()),
+        draft_status=DraftStatus.FAILED.value,
+        draft_failure_detail="HTTP 500 from modelark",
+    )
+    assert build_angle_vm(draft, _no_url).failure_text == ""
+
+
 def test_the_set_view_counts_and_tells_a_missing_price() -> None:
     record = _set(price_missing=True, price_label="")
     detail = AngleSetDetail(
@@ -317,14 +359,26 @@ def test_the_outcome_of_a_generation_in_one_line() -> None:
         ),
         (AngleNotActionable("Esa propuesta ya se está generando."), "ya se está generando"),
         (PresetNotAvailable("La plantilla necesita una foto."), "foto"),
-        (UnknownProduct("x"), "catálogo"),
-        (UnknownPreset("x"), "estilo"),
-        (UnknownAngleSet("x"), "grupo de variaciones"),
-        (UnknownAngle("x"), "propuesta"),
-        (BrandNotReady(missing=("voice_profile",)), "Brand Kit"),
+        (
+            UnknownProduct("x"),
+            "Ese producto ya no está disponible en tu catálogo. Elige otro.",
+        ),
+        (UnknownPreset("x"), "Ese estilo ya no está disponible. Elige otro."),
+        (UnknownAngleSet("x"), "No encontramos ese grupo. Vuelve a la lista y elige otro."),
+        (
+            UnknownAngle("x"),
+            "No encontramos esa propuesta. Actualiza la página e inténtalo de nuevo.",
+        ),
+        (BrandNotReady(missing=("voice_profile",)), "Antes de crear, completa «Tu marca»."),
         (DraftExpired(), "Crea la publicación otra vez"),  # m-24820142
-        (ValueError("badly formed hexadecimal UUID string"), "no son válidos"),
-        (RuntimeError("connection reset by peer"), "Inténtalo de nuevo"),
+        (
+            ValueError("badly formed hexadecimal UUID string"),
+            "Algo de lo que elegiste no es válido. Revísalo e inténtalo de nuevo.",
+        ),
+        (
+            RuntimeError("connection reset by peer"),
+            "No pudimos hacerlo esta vez. Inténtalo de nuevo.",
+        ),
     ],
 )
 def test_every_error_has_a_spanish_message(error: BaseException, words: str) -> None:

@@ -40,7 +40,7 @@ class VoiceRefused(Exception):
     operator-facing text."""
 
 
-NO_BRAND_VOICE = "Tu voz clonada no está lista. Clónala en el Brand Kit (Tu voz) o elige otra voz."
+NO_BRAND_VOICE = "Tu voz clonada no está lista. Clónala en «Tu marca» (Tu voz) o elige otra voz."
 UNKNOWN_VOICE = (
     "La voz elegida no está disponible para esta marca: solo puedes usar tu propia voz "
     "clonada o una de las voces disponibles."

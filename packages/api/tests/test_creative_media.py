@@ -235,7 +235,7 @@ def test_a_missing_upload_fails_the_flyer_with_a_reason() -> None:
     brief = _brief(ContentKind.STATIC_FLYER, product_keys=(f"uploads/{TENANT_ID}/gone.png",))
     outcome = _produce(_producer(MemoryStore(), None), brief, uuid4())
     assert outcome.failure == "provider_error"
-    assert outcome.detail == "No se pudo generar la pieza. Inténtalo de nuevo."
+    assert outcome.detail == "No pudimos crear tu publicación. Inténtalo de nuevo."
     assert "gone.png" not in outcome.detail  # the raw error goes to the log, not the operator
 
 
@@ -277,21 +277,21 @@ def test_a_brief_stored_with_heygen_is_refused_without_spending() -> None:
     [
         (
             "SeedSpeechNotConfigured: QUALIFY_BYTEPLUS_SPEECH_API_KEY is not set",
-            "no está disponible",
+            "problema de nuestro lado",
         ),
-        ("MissingPlatformKey: QUALIFY_BYTEPLUS_CV_API_KEY", "no está disponible"),
+        ("MissingPlatformKey: QUALIFY_BYTEPLUS_CV_API_KEY", "problema de nuestro lado"),
         (
             "OmniHumanError: OmniHuman answered HTTP 200 code 50510: pre-filter",
             "filtro de contenido",
         ),
         (
             "OmniHumanError: OmniHuman answered HTTP 200 code 50400: Access Denied",
-            "no está disponible",
+            "problema de nuestro lado",
         ),
-        ("SeedSpeechError: code 45000000: speaker permission denied", "no está disponible"),
+        ("SeedSpeechError: code 45000000: speaker permission denied", "problema de nuestro lado"),
         ("OmniHumanTimeout: task 7392 still rendering after 2400s", "tardó demasiado"),
-        ("quota exceeded for types: concurrency", "muchas generaciones en curso"),
-        ("something else entirely", "No se pudo generar la pieza. Inténtalo de nuevo."),
+        ("quota exceeded for types: concurrency", "muchas publicaciones a la vez"),
+        ("something else entirely", "No pudimos crear tu publicación. Inténtalo de nuevo."),
     ],
 )
 def test_the_presenters_failures_are_explained_in_spanish(raw: str, expected: str) -> None:
@@ -714,7 +714,7 @@ def test_a_service_error_fails_the_draft_with_the_services_reason() -> None:
     assert outcome.failure == FailureReason.DEPENDENCY_FAILED.value
     assert outcome.template_run is not None and outcome.template_run.status == "failed"
     assert outcome.template_run.error_message == "asset a1 could not be fetched"
-    assert outcome.detail == "No se pudo generar la pieza. Inténtalo de nuevo."
+    assert outcome.detail == "No pudimos crear tu publicación. Inténtalo de nuevo."
 
 
 def test_without_the_render_service_a_template_fails_with_a_reason() -> None:
@@ -725,7 +725,10 @@ def test_without_the_render_service_a_template_fails_with_a_reason() -> None:
         uuid4(),
     )
     assert outcome.failure == FailureReason.PROVIDER_ERROR.value
-    assert outcome.detail == "La generación no está disponible ahora mismo. Avisa al equipo."
+    assert outcome.detail == (
+        "Por ahora no podemos crear esto por un problema de nuestro lado. "
+        "Escríbenos y lo revisamos contigo."
+    )
 
 
 # --------------------------------------------------------------------------------------
@@ -1114,7 +1117,7 @@ def test_another_brands_file_is_refused_before_any_read_or_spend(media: dict) ->
         uuid4(),
     )
     assert outcome.failure == FailureReason.ROUTE_BLOCKED_BY_POLICY.value
-    assert outcome.detail == "Uno de los archivos de la pieza no es de tu marca."
+    assert outcome.detail == _FOREIGN_TEXT
     assert store.reads == [] and outcome.spent_usd == 0
     assert vendor.requests == []
 
@@ -1138,9 +1141,7 @@ def test_a_malformed_own_key_is_refused_as_a_bad_path_not_as_another_brands(key:
         uuid4(),
     )
     assert outcome.failure == FailureReason.INVALID_PARAMETERS.value
-    assert outcome.detail == (
-        "Uno de los archivos de la pieza tiene una ruta que no es válida. Vuelve a elegirlo."
-    )
+    assert outcome.detail == _BAD_PATH_TEXT
     assert store.reads == [] and outcome.spent_usd == 0
 
 
@@ -1305,7 +1306,7 @@ def test_another_brands_slide_reference_video_is_refused_before_any_read(video: 
     outcome = _produce(producer, _gallery_following(video), uuid4())
 
     assert outcome.failure == FailureReason.ROUTE_BLOCKED_BY_POLICY.value
-    assert outcome.detail == "Uno de los archivos de la pieza no es de tu marca."
+    assert outcome.detail == _FOREIGN_TEXT
     assert store.reads == [] and outcome.spent_usd == 0
     assert vendor.requests == []
 
@@ -1316,9 +1317,7 @@ def test_a_malformed_slide_reference_video_is_refused_as_a_bad_path() -> None:
     outcome = _produce(_producer(store, SpyVendor()), brief, uuid4())
 
     assert outcome.failure == FailureReason.INVALID_PARAMETERS.value
-    assert outcome.detail == (
-        "Uno de los archivos de la pieza tiene una ruta que no es válida. Vuelve a elegirlo."
-    )
+    assert outcome.detail == _BAD_PATH_TEXT
     assert store.reads == [] and outcome.spent_usd == 0
 
 
@@ -1336,10 +1335,8 @@ def test_the_slides_own_reference_video_passes_the_ownership_check() -> None:
     assert outcome.detail == CLIP_NO_PUBLIC_URL
 
 
-_FOREIGN_TEXT = "Uno de los archivos de la pieza no es de tu marca."
-_BAD_PATH_TEXT = (
-    "Uno de los archivos de la pieza tiene una ruta que no es válida. Vuelve a elegirlo."
-)
+_FOREIGN_TEXT = "No pudimos usar uno de tus archivos. Vuelve a elegirlo y créala otra vez."
+_BAD_PATH_TEXT = _FOREIGN_TEXT
 
 
 @pytest.mark.parametrize(

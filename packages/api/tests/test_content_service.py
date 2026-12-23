@@ -54,6 +54,7 @@ from qualify_api.creative.fsm import (
 from qualify_api.creative.media import (
     PRICE_NOT_PRINTED,
     PRICE_NOT_PRINTED_TEXT,
+    UNAVAILABLE_TEXT,
     MediaOutcome,
     MediaUsage,
     MediaWarning,
@@ -1626,7 +1627,7 @@ def test_a_media_failure_keeps_its_reason_in_words() -> None:
     media = FakeMedia(
         MediaOutcome(
             failure="provider_error",
-            detail="La generación no está disponible ahora mismo. Avisa al equipo.",
+            detail=UNAVAILABLE_TEXT,
         )
     )
     service, repo, _ = make_service(router=router, kit=make_kit(), voice=make_voice(), media=media)
@@ -1640,7 +1641,7 @@ def test_a_media_failure_keeps_its_reason_in_words() -> None:
     service.run_generation(tenant_id=TENANT_ID, draft_id=draft_id)
     detail = service.get_draft(tenant_id=TENANT_ID, draft_id=draft_id)
     assert detail is not None and detail.failure_reason == "provider_error"
-    assert detail.failure_detail == "La generación no está disponible ahora mismo. Avisa al equipo."
+    assert detail.failure_detail == UNAVAILABLE_TEXT
 
 
 # -- the business context reaches the prompt (§ request 2026-10-01) ----------------------

@@ -16,6 +16,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 from qualify_creative.angles import (
     AngleBrand,
     AnglePreset,
@@ -57,7 +58,13 @@ from qualify_api.creative.angle_sets import (
 )
 from qualify_api.creative.angles_ai import AnglesProviderError
 from qualify_api.creative.image_pipeline.text_edit import images_seen
-from qualify_api.creative.service import BrandNotReady, DraftDetail, ImageRecord, VariantRecord
+from qualify_api.creative.service import (
+    BrandNotReady,
+    DraftDetail,
+    ImageRecord,
+    RouteBlockedByPolicy,
+    VariantRecord,
+)
 
 #: m-24955649: who pays for the faked Claude calls of this module.
 TEST_ATTRIBUTION = Attribution.no_business("test")
@@ -549,7 +556,25 @@ def test_still_short_after_the_top_up_the_set_says_so_but_is_usable() -> None:
     set_id = _create(service)
     record = repo.sets[set_id]
     assert record.status == SET_ANGLES_READY
-    assert record.failure_detail is not None and "Solo 7" in record.failure_detail
+    assert record.failure_detail == (
+        "Solo salieron 7 ideas distintas de 10. Puedes usar estas o crear otro grupo."
+    )
+
+
+def test_a_single_idea_is_said_in_the_singular() -> None:
+    service, repo, *_ = _service(generator=FakeGenerator(_angles(1), ()))
+    set_id = _create(service)
+    assert repo.sets[set_id].failure_detail == (
+        "Solo salió 1 idea distinta de 10. Puedes usarla o crear otro grupo."
+    )
+
+
+def test_a_full_set_with_two_alike_ideas_never_says_it_came_back_short() -> None:
+    first, second, third = _angles(3)
+    twin = third.model_copy(update={"title": first.title})
+    service, repo, *_ = _service(generator=FakeGenerator((first, second, twin)))
+    set_id = _create(service, count=3)
+    assert repo.sets[set_id].failure_detail == "Algunas ideas se parecen. Elimina las que sobren."
 
 
 @pytest.mark.parametrize(
@@ -701,9 +726,33 @@ def test_a_refused_brief_fails_only_its_angle() -> None:
     failed_id, detail = outcome.failed[0]
     failed = repo.angles[failed_id]
     assert failed.status == ANGLE_FAILED and failed.title == "Ángulo 3"
-    assert "Brand Kit" in detail and failed.failure_reason == "invalid_parameters"
+    assert detail == "Antes de crear, completa «Tu marca»."
+    assert failed.failure_reason == "invalid_parameters"
     # attempts counts drafts created (0070): a refused brief created none
     assert failed.attempts == 0 and failed.draft_id is None
+
+
+@pytest.mark.parametrize(
+    ("refusal", "words"),
+    [
+        (
+            ValidationError.from_exception_data("ContentBrief", []),
+            "No pudimos crear esta propuesta con las fotos y datos del producto. "
+            "Revísalos en tu catálogo.",
+        ),
+        (
+            RouteBlockedByPolicy("route blocked"),
+            "Con las opciones de imagen de tu marca no podemos crear esta propuesta. "
+            "Revísalas en «Tu marca».",
+        ),
+    ],
+)
+def test_a_refused_piece_reads_without_technical_words(refusal: Exception, words: str) -> None:
+    drafts = FakeDrafts(refuse=refusal, refuse_titles=("Ángulo 3",))
+    service, *_ = _service(drafts=drafts)
+    set_id = _create(service)
+    outcome = service.generate_pieces(tenant_id=TENANT, set_id=set_id, user_id=USER)
+    assert [detail for _, detail in outcome.failed] == [words]
 
 
 def test_retry_makes_a_new_draft_for_one_failed_angle_only() -> None:
@@ -1370,8 +1419,9 @@ def test_a_failure_saving_the_angles_marks_the_set_failed_with_what_was_paid() -
         raise RuntimeError("connection dropped")
 
     repo.insert_angles = broken_insert  # type: ignore[method-assign]
-    with pytest.raises(AngleGenerationFailed, match="guardar"):
+    with pytest.raises(AngleGenerationFailed) as caught:
         _create(service)
+    assert caught.value.detail == "No pudimos guardar tus ideas. Inténtalo de nuevo."
     (record,) = repo.sets.values()
     assert record.status == SET_FAILED
     assert record.input_tokens == 1000 and record.model_id == "claude-sonnet-5"
@@ -1394,7 +1444,9 @@ def test_a_failed_top_up_keeps_the_first_batch_and_its_cost() -> None:
     record = repo.sets[set_id]
     assert record.status == SET_ANGLES_READY and record.input_tokens == 1000
     assert len(repo.list_angles(tenant_id=TENANT, set_id=set_id)) == 8
-    assert record.failure_detail is not None and "Solo 8" in record.failure_detail
+    assert record.failure_detail == (
+        "Solo salieron 8 ideas distintas de 10. Puedes usar estas o crear otro grupo."
+    )
 
 
 def test_a_set_with_no_usable_angles_is_failed_not_ready(

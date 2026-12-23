@@ -134,6 +134,7 @@ from qualify_api.creative.heartbeat import beating
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
     KEPT_FROM_REVISION,
+    KEPT_PREVIOUS_PREFIX,
     RESUMED_VIDEO_FAILED_TEXT,
     UNAVAILABLE_TEXT,
     BasePhoto,
@@ -569,10 +570,6 @@ class BudgetState:
 #: default cap D4 demands is seeded WITH the config row; its absence must not brick
 #: generation for a brand provisioned before the config UI existed.
 _UNLIMITED_BUDGET = BudgetState(remaining_usd=Decimal("1000000000"), hard_stop=False)
-
-#: How the note of a regeneration that did not come out starts (m-24828909): the draft
-#: keeps showing its previous version, and the operator reads why the new one is missing.
-KEPT_PREVIOUS_PREFIX = "La nueva versión no se pudo generar:"
 
 
 # ---------------------------------------------------------------------------

@@ -995,7 +995,6 @@ class AngleSetService:
             reason, detail = _spanish_failure(exc)
             self._fail_set(tenant_id, set_id, exc, reason=reason, detail=detail)
             raise AngleGenerationFailed(detail, reason=reason) from exc
-        short_note: str | None = None
         if len(angles) < count:
             # a top-up call for the ones dropped as duplicates — once. If it fails, the
             # first batch (already paid) stays and the set says it is short.
@@ -1017,7 +1016,6 @@ class AngleSetService:
                 stats = _sum_stats(stats, more_stats)
             except Exception as exc:  # noqa: BLE001 — keep what was paid for, say it is short
                 logger.warning("angle set %s: top-up call failed: %s", set_id, exc)
-                short_note = "No se pudieron completar los ángulos que faltaban."
         provenance = _provenance(stats, fingerprint)
         if not angles:
             logger.warning("angle set %s got no usable angles", set_id)
@@ -1025,12 +1023,20 @@ class AngleSetService:
             reason = FailureReason.PROVIDER_ERROR.value
             self._fail_set(tenant_id, set_id, None, reason=reason, detail=detail, **provenance)
             raise AngleGenerationFailed(detail, reason=reason)
+        short_note: str | None = None
+        # fewer than `count` is always one of the problems, so a short set always says so
         if distinct_problems(angles, minimum=count):
-            short_note = " ".join(
-                part
-                for part in (f"Solo {len(angles)} ángulos distintos de {count}.", short_note)
-                if part
-            )
+            if len(angles) >= count:
+                short_note = "Algunas ideas se parecen. Elimina las que sobren."
+            elif len(angles) == 1:
+                short_note = (
+                    f"Solo salió 1 idea distinta de {count}. Puedes usarla o crear otro grupo."
+                )
+            else:
+                short_note = (
+                    f"Solo salieron {len(angles)} ideas distintas de {count}. "
+                    "Puedes usar estas o crear otro grupo."
+                )
         try:
             self._repo.insert_angles(tenant_id=tenant_id, set_id=set_id, angles=angles)
             self._repo.update_set(
@@ -1042,7 +1048,7 @@ class AngleSetService:
                 **provenance,
             )
         except Exception as exc:
-            detail = "No se pudieron guardar los ángulos. Inténtalo de nuevo."
+            detail = "No pudimos guardar tus ideas. Inténtalo de nuevo."
             reason = FailureReason.PROVIDER_ERROR.value
             self._fail_set(tenant_id, set_id, exc, reason=reason, detail=detail, **provenance)
             raise AngleGenerationFailed(detail, reason=reason) from exc
@@ -1544,15 +1550,14 @@ class AngleSetService:
                 tenant_id, angle, request_key, FailureReason.INVALID_PARAMETERS.value, str(exc)
             )
             raise AngleNotActionable(
-                "La propuesta no se puede generar con las fotos y datos del producto."
+                "No pudimos crear esta propuesta con las fotos y datos del producto. "
+                "Revísalos en tu catálogo."
             ) from exc
         except BrandNotReady as exc:
             self._fail_reserved(
                 tenant_id, angle, request_key, FailureReason.INVALID_PARAMETERS.value, str(exc)
             )
-            raise AngleNotActionable(
-                "La marca necesita su Brand Kit y su voz activa antes de generar."
-            ) from exc
+            raise AngleNotActionable("Antes de crear, completa «Tu marca».") from exc
         except NotEnoughCreations as exc:
             self._fail_reserved(
                 tenant_id, angle, request_key, FailureReason.BUDGET_EXCEEDED.value, str(exc)
@@ -1567,7 +1572,8 @@ class AngleSetService:
                 str(exc),
             )
             raise AngleNotActionable(
-                "La política de imagen de la marca no permite esta generación."
+                "Con las opciones de imagen de tu marca no podemos crear esta propuesta. "
+                "Revísalas en «Tu marca»."
             ) from exc
         except Exception as exc:
             # the draft may or may not exist: look it up by the key, never assume

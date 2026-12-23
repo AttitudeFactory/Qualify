@@ -790,9 +790,25 @@ def _angles_review() -> rx.Component:
                     VariationsState.set_price_note != "",
                     callout(VariationsState.set_price_note, "warn"),
                 ),
+                # a group that failed is an error; one that only came back short, a warning
                 rx.cond(
                     VariationsState.set_failure_text != "",
-                    callout(VariationsState.set_failure_text, "error"),
+                    rx.cond(
+                        VariationsState.set_failed,
+                        callout(VariationsState.set_failure_text, "error"),
+                        callout(VariationsState.set_failure_text, "warn"),
+                    ),
+                ),
+                rx.cond(
+                    VariationsState.set_failed,
+                    rx.button(
+                        rx.icon("refresh-cw", size=15),
+                        "Intentar de nuevo",
+                        size="2",
+                        min_height="44px",
+                        loading=VariationsState.creating,
+                        on_click=VariationsState.retry_set,
+                    ),
                 ),
                 rx.foreach(VariationsState.composition_notes, lambda text: callout(text, "warn")),
                 rx.cond(
