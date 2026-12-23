@@ -4388,7 +4388,7 @@ class CreativeState(rx.State):
                 if already_loaded
                 else await asyncio.to_thread(load_kit_form, tenant_id, brand_id)
             )
-        except SQLAlchemyError as exc:
+        except Exception as exc:  # noqa: BLE001 — never left on `kit_loading`
             logger.error("brand load failed: %s", type(exc).__name__)
             async with self:
                 self.kit_loading = False

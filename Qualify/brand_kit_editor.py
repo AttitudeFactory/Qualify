@@ -74,6 +74,7 @@ from .creative_wizard_pages import (  # the wizard's own controls, shared on pur
     _sorted_panel,
     _tone_sliders,
     _typography_editor,
+    kit_load_failed_card,
 )
 from .ui import (
     DragCard,
@@ -266,12 +267,16 @@ class BrandEditState(rx.State):
     tag_announce: str = ""
 
     @rx.event
-    async def restart(self) -> rx.event.EventSpec | None:
+    async def restart(self) -> list[rx.event.EventHandler]:
         """Every visit opens on the summary of the brand, every section closed — and waits
         for the saved details before showing it (`BrandConnectState.details_loaded`).
         `?seccion=referentes` (R7, m-24854854: the reels ideas' empty states) opens
         «Negocios parecidos al tuyo» instead; it comes into view when it is drawn, after
-        those details (`referentes_in_view`)."""
+        those details (`referentes_in_view`).
+
+        It starts the reads whose flags it clears, and only after clearing them
+        (m-25389305): listed in `on_load`, those background handlers skip the queue this
+        one waits in, could finish first and leave the page loading for good."""
         self.open_section = ""
         self.referentes_open = False
         self.voice_skipped = False
@@ -285,9 +290,10 @@ class BrandEditState(rx.State):
         self._read_return_query()
         self.scroll_to_referentes = self.referentes_open
         connect = await self.get_state(BrandConnectState)
-        connect.details_loaded = False
-        (await self.get_state(BrandWizardState)).assets_loaded = False
-        return None
+        wizard = await self.get_state(BrandWizardState)
+        connect.details_loaded = wizard.assets_loaded = False
+        connect.details_failed = wizard.assets_failed = False
+        return [BrandWizardState.load_saved_assets, BrandConnectState.load_saved_details]
 
     def _read_return_query(self) -> None:
         """`?seccion=` and `?volver=` (m-24820842): only a known section and only one of
@@ -402,6 +408,8 @@ class BrandEditState(rx.State):
         connect = await self.get_state(BrandConnectState)
         wizard = await self.get_state(BrandWizardState)
         if creative.kit_loading or not connect.details_loaded or not wizard.assets_loaded:
+            return
+        if creative.kit_load_failed or connect.details_failed or wizard.assets_failed:
             return
         if self._saving:
             self._after_save = "" if key == self.open_section else key
@@ -1791,6 +1799,15 @@ def _loading() -> rx.Var[bool]:
     )
 
 
+def _load_failed() -> rx.Var[bool]:
+    """A read of the page failed: what it would show is not what is saved."""
+    return (
+        CreativeState.kit_load_failed
+        | BrandConnectState.details_failed
+        | BrandWizardState.assets_failed
+    )
+
+
 def _fonts_card_shown() -> rx.Var[bool]:
     """«Tu letra» is open and there is a logo to read the lettering from."""
     return (BrandEditState.open_section == "tipografia") & (
@@ -1807,7 +1824,7 @@ def _voice_card_shown() -> rx.Var[bool]:
 def _assist_shown() -> rx.Var[bool]:
     """Panel and toggle are drawn only with a card to show, and not while the details load —
     no card, no empty state (§11.12-g)."""
-    return ~_loading() & (_voice_card_shown() | _fonts_card_shown())
+    return ~(_loading() | _load_failed()) & (_voice_card_shown() | _fonts_card_shown())
 
 
 _ASSIST = {
@@ -1895,7 +1912,7 @@ def brand_edit_index() -> rx.Component:
                 variant="soft",
                 size="3",
                 min_height=T.TAP,
-                disabled=_loading(),
+                disabled=_loading() | _load_failed(),
                 on_click=BrandEditState.open_and_show("marca"),
             ),
             rx.cond(_assist_shown(), assistant_toggle(**_ASSIST)),
@@ -1904,7 +1921,9 @@ def brand_edit_index() -> rx.Component:
         page_body(
             rx.vstack(
                 rx.cond(
-                    (CreativeState.kit_error != "") & (BrandEditState.open_section != "anuncios"),
+                    (CreativeState.kit_error != "")
+                    & ~CreativeState.kit_load_failed  # it has its own card below
+                    & (BrandEditState.open_section != "anuncios"),
                     callout(CreativeState.kit_error, "error"),
                 ),
                 _return_banner(),
@@ -1923,7 +1942,7 @@ def brand_edit_index() -> rx.Component:
                         aria_label="Cargando tu marca",
                         aria_busy=True,
                     ),
-                    _summary_view(),
+                    rx.cond(_load_failed(), kit_load_failed_card(), _summary_view()),
                 ),
                 _open_dialog(),
                 spacing="4",
