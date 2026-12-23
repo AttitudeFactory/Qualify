@@ -1,6 +1,6 @@
 # Evaluación — la capa que elige una receta del estilo (m-25042550)
 
-Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v8`: una receta del estilo activo
+Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v9`: una receta del estilo activo
 y solo sus huecos, con la revisión `revision-estilo-v4`) con la capa genérica de producción
 (`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.5 y Haiku 5.5). Solo ha
 corrido la revisión de textos en dev (abajo, «Corridas pagadas»); test no se ha visto.

@@ -103,6 +103,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     fitting,
     offers,
     refilled,
+    still_stands,
     write_style_texts,
 )
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
@@ -618,7 +619,7 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
     steps = iter(STYLE_TEXT_STEPS)
     for _drawing in range(_DRAWINGS):
         texts, content = _texts(drawing, steps, note)
-        content, problems, no_room = _fitted(plan, texts["recipe"], content)
+        content, problems, no_room = _fitted(plan, texts, content)
         if problems:
             why = _Fallback(TEXTS_REFUSED, "; ".join(problems))
         else:
@@ -753,10 +754,12 @@ def _default_writer(request: StyleLayerRequest, *, budget: DollarMeter) -> Style
 
 
 def _fitted(
-    plan: StylePlan, recipe: str, content: dict[str, Any]
+    plan: StylePlan, texts: Mapping[str, Any], content: dict[str, Any]
 ) -> tuple[dict[str, Any], list[str], dict[str, str]]:
     """The content without the optional texts that do not fit, what still does not, and why each
-    text left out was."""
+    text left out was. A tip that another text finishes needs that text."""
+    assert plan.request is not None
+    recipe = texts["recipe"]
     no_room: dict[str, str] = {}
     problems = content_problems(plan.document, recipe, content)
     slots = read_recipe(BrandVisualSystem.model_validate(plan.document), recipe).written
@@ -768,6 +771,9 @@ def _fitted(
         if len(left) < len(problems):
             no_room[slot.path] = "; ".join(p for p in problems if p not in left)[:300]
             content, problems = shorter, left
+    written = {p: t for p, t in texts["written"].items() if p not in no_room}
+    if no_room and not still_stands(plan.request, recipe, written, texts["phrases"]):
+        problems = problems or list(no_room.values())  # what is left leans on what did not fit
     return content, problems, no_room
 
 

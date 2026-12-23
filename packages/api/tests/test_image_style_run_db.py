@@ -92,7 +92,7 @@ def _chair(w: Business) -> tuple[UUID, str]:
     product, _media, key = _product_photo(w.tenant, w.brand)
     with tenant_session(w.tenant) as session:
         row = session.get(BrandProduct, product)
-        row.name, row.description = "Silla Nogal", "Asiento de 45 cm, ancho, respaldo curvo."
+        row.name, row.description = "Silla Nogal", "Mide 45 cm, asiento ancho, respaldo curvo."
         row.price_amount, row.price_currency = Decimal("22000"), "COP"
     return product, key
 

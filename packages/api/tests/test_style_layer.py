@@ -152,7 +152,7 @@ def _request(base: dict[str, Any] | None = None, **over: Any) -> StyleLayerReque
         "base": _base(**(base or {})),
         "style": _style(),
         "sector": "muebles",
-        "product_description": "Asiento de 45 cm, ancho, con respaldo curvo.",
+        "product_description": "Mide 45 cm, asiento ancho, con respaldo curvo.",
         "currency_code": "COP",
         "product": {"photo": "asset://silla", "cutout": True},
         "photo": "asset://foto",
@@ -300,10 +300,10 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     refs = {"silla": "asset://1", "logo": "asset://2"}
     assert build_props(still, refs)["content"]["product"]["photo"] == "asset://1"
     # provenance and cost, as the existing layer
-    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v8"
+    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v9"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
-        ("capa-de-texto", "capa-estilo-v8"),
+        ("capa-de-texto", "capa-estilo-v9"),
         ("capa-de-texto", "revision-estilo-v4"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
@@ -358,7 +358,7 @@ def test_only_recipes_whose_data_exists_are_offered() -> None:
 
 def test_hours_too_wide_for_their_banner_are_known_before_any_call() -> None:
     """In the letters of the style: a story leaves them out, an hours piece has no recipe."""
-    facts = BusinessFacts(hours="Lunes a viernes, 9 a. m. a 5 p. m.")
+    facts = BusinessFacts(hours="Lun a vie, 9 a. m. a 5 p. m.")
 
     def offered(family: str, **base: Any) -> dict[str, bool]:
         doc = copy.deepcopy(PROPOSAL)
@@ -2191,7 +2191,7 @@ def test_a_recipe_that_cannot_take_the_price_is_not_among_the_choices() -> None:
 def test_the_prompt_does_not_rush_the_customer_nor_ask_for_generic_phrases() -> None:
     for said in ("No apures al cliente", "«últimas unidades»", "servirían para cualquier negocio"):
         assert said in style_layer.SYSTEM
-    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v8"
+    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v9"
 
 
 def test_the_prompt_says_what_the_code_will_not_draw() -> None:
@@ -2279,9 +2279,9 @@ def test_a_text_the_new_data_still_proves_is_kept(
 @pytest.mark.parametrize(
     ("description", "kept"),
     [
-        ("Asiento de 45 cm, ancho, con respaldo curvo. Madera clara.", True),
-        ("Asiento de 45 cm, ancho, con respaldo curvo, solo por encargo.", False),  # a condition
-        ("Asiento de 45 cm, ancho, con respaldo recto.", False),
+        ("Mide 45 cm, asiento ancho, con respaldo curvo. Madera clara.", True),
+        ("Mide 45 cm, asiento ancho, con respaldo curvo, solo por encargo.", False),  # a condition
+        ("Mide 45 cm, asiento ancho, con respaldo recto.", False),
         ("", False),
     ],
 )
@@ -2298,7 +2298,7 @@ def test_a_condition_that_was_the_price_of_the_product_is_read_again(
 ) -> None:
     """«Envío gratis por $22.000» proves «Envío gratis» only while that is what the product
     costs: no word of the text repeats the price."""
-    told = {"product_description": "Asiento de 45 cm. Envío gratis por $22.000"}
+    told = {"product_description": "Mide 45 cm. Envío gratis por $22.000"}
     chair = _base().products[0]
     piece = _hero(product__description="Envío gratis.")
     now = {

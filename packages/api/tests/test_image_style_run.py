@@ -99,7 +99,7 @@ class Context:
         self.cut = over.get("cut")
         self.gone = over.get("gone", False)
         self.shows = over.get("shows", False)
-        self.description = "Asiento de 45 cm, ancho, con respaldo curvo."
+        self.description = "Mide 45 cm, asiento ancho, con respaldo curvo."
         self.asked: list[str] = []
 
     def style_of(self, tenant: UUID, brand: UUID, draft: UUID) -> StyleVersion | None:
@@ -335,7 +335,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v8" and layer.model_id == "claude-sonnet-5-6"
+    assert layer.prompt_version == "capa-estilo-v9" and layer.model_id == "claude-sonnet-5-6"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -361,6 +361,28 @@ def test_the_piece_keeps_why_each_text_was_left_out(monkeypatch) -> None:
     [write] = scene.make().media
     dropped = write.params["layer_dropped"]
     assert set(dropped) >= {"product.description", "product.stamp"} and all(dropped.values())
+    assert "description" not in write.layer.spec["content"]["product"]
+
+
+def test_a_text_another_one_leans_on_does_not_go_alone(monkeypatch) -> None:
+    """Without the text that has no room the rest is half a tip: they are written again."""
+
+    def narrow(document: Any, recipe: str, content: dict[str, Any]) -> list[str]:
+        return ["the text is too tall"] if "description" in content["product"] else []
+
+    asked: list[Any] = []
+
+    def stands(request: Any, recipe: str, written: Any, phrases: Any) -> bool:
+        asked.append(sorted(written))
+        return "product.description" in written
+
+    monkeypatch.setattr(style_run, "content_problems", narrow)
+    monkeypatch.setattr(style_run, "still_stands", stands)
+    no_text = {**HERO, "product__description": ""}
+    scene = Scene(monkeypatch, _response(copy.deepcopy(HERO)), _response(no_text))
+    [write] = scene.make().media
+    assert len(scene.claude.requests) == 2 and len(asked) == 1  # nothing left out the second time
+    assert "too tall" in scene.claude.requests[1].base.rewrite_note
     assert "description" not in write.layer.spec["content"]["product"]
 
 
@@ -639,7 +661,7 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v8+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v9+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 
@@ -944,7 +966,7 @@ def test_texts_that_mention_what_changed_are_written_again(monkeypatch, what: st
     if what == "name":
         scene.products = (replace(CHAIR, name="Silla Roble"),)
     else:
-        scene.context.description = "Asiento de 50 cm, ancho, con respaldo curvo."
+        scene.context.description = "Mide 50 cm, asiento ancho, con respaldo curvo."
     outcome = scene.in_queue(rows)
     drawn = scene.still.requests[-1].content["product"]
     assert (drawn["title"], drawn["stamp"]["big"]) == (
