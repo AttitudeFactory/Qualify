@@ -20336,6 +20336,18 @@ class CreativeState(StyleGate, rx.State):
             return False
         return getattr(self, "draft_id", "") == "" or str(self._route_draft_id()) == polling_id
 
+    def _shows_why_on_screen(self, polling_id: str) -> bool:
+        """m-25392157: the owner is on that publication's own page (not the gallery, not
+        «Promocionar») and it says why the version did not come out."""
+        draft = self.draft
+        return (
+            self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
+            and draft is not None
+            and draft.draft_id == polling_id
+            and not draft.viewing_previous_version
+            and bool(draft.failure if draft.is_failed else draft.failure_detail)
+        )
+
     def _route_draft_id(self) -> UUID | None:
         """The dynamic route arg, parsed. Refuses junk rather than querying with it."""
         raw = getattr(self, "draft_id", "")
@@ -20728,7 +20740,6 @@ class CreativeState(StyleGate, rx.State):
                     logger.error("draft poll failed: %s", type(exc).__name__)
                     continue  # transient; the budget above still bounds the loop
                 outcome = ""
-                detail_above = False
                 async with self:
                     # still the draft on screen? then its detail is refreshed; otherwise
                     # the poll only waits for the end to say so
@@ -20741,12 +20752,6 @@ class CreativeState(StyleGate, rx.State):
                             self._apply_detail(vm)
                         if not vm.is_drafting:
                             outcome = _new_version_outcome(vm)
-                            # its own page (not the gallery, not «Promocionar»), showing why
-                            detail_above = (
-                                current
-                                and self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
-                                and bool(vm.failure if vm.is_failed else vm.failure_detail)
-                            )
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
@@ -20760,6 +20765,8 @@ class CreativeState(StyleGate, rx.State):
                         )
                     elif on_screen and vm is not None and vm.can_finish_gallery:
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
+                    async with self:  # after the reads: he may have left the page
+                        detail_above = self._shows_why_on_screen(polling_id)
                     for event in _generation_done_events(
                         outcome, source="draft", detail_above=detail_above
                     ):
