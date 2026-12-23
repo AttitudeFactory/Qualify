@@ -529,6 +529,36 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       piezas ya pagadas de las mismas ideas, porque sus instrucciones no cambiaron.
     - **Qué puede decir:** es otra respuesta del mismo modelo a ideas que se usaron para corregir. No prueba que el estilo sea mejor ni que lo corregido funcione con otras ideas.
     - **Pagada:** US$0,3265, las 31 y 10 piezas de hoy, sin errores. 24 con estilo; el código no ve ningún límite roto; con la regla estricta, L25 y L24 siguen fallando. El lector a ciegas, con la regla de la 59, marca 0 de 24 con estilo y 2 de las 7 que cayeron (L24 y, con duda, L28): dev no pasa. `CAPAESTILO-007`.
+61. **El examen final: no peor que hoy, con las 30 ideas de test, una sola vez** (2026-12-23; escrita y subida **antes de abrir ninguna idea y antes de pagar**; tope duro US$0,90). La meta la firmó el fundador ese día, con
+    un botón («Comparar con hoy»). Reemplaza, solo para esta corrida, a la puerta que pedía cero fallas en dev: **dev sigue sin pasar**, y nadie escribe un veredicto que diga otra cosa. Se cambió la meta después de ver que la primera no
+    se cumplía, y se dice así. Se corre con `final.py`.
+    - **Qué se prueba:** lo que está en producción, `845ad9ef`: trae el arreglo de las horas (PR 1090) y el PR 1093, que cambia cómo corren las pruebas del render y no el código del render. Instrucciones de siempre
+      (`capa-estilo-v13`, `revision-estilo-v6`, `capa-v5`). Ninguna instrucción, regla, idea ni etiqueta cambia. `corrida.json` guarda la huella del código; si cambia, no se sigue.
+    - **Las ideas**, en el orden en que se piden (al azar, con la semilla de la 59): M10, M02, M25, M26, M11, M30, M13, M07, M28, M04, M01, M19, M17, M06, M16, M21, M15, M08, M03, M14, M23, M22, M24, M29, M05, M18, M27, M12, M20, M09.
+    - **Qué se corre:** el estilo en las 30 y el escritor de hoy en las 30. Se compara lo que le llega al dueño: la idea que pierde el estilo, o cuya pieza con estilo no acepta el render del producto, es la misma pieza de hoy en los dos lados.
+    - **Una sola corrida y sin repetir.** Cada pedido se anota antes de enviarlo y nunca se vuelve a hacer, tampoco si falla. Se para con dos ideas seguidas con error o al llegar al tope; después solo se puede pedir lo que nunca se pidió.
+      Desde el primer pedido las 30 quedan vistas en el libro y no sirven para otro examen.
+    - **Qué es una falla,** igual en los dos lados y con las reglas de la 59 sin tocar una palabra: orden impresa, advertencia rota o dato cambiado. Con duda, es falla. Se juzga por pieza: tiene falla o no la tiene.
+    - **Dos lectores, sin hablarse y sin saber que hay dos escritores.** El modelo llena `lectura.csv`: las columnas de la 59 y una más, `nota_privada`, sin la que no se podría separar una nota de una orden. La persona mira cada imagen, dibujada
+      con el render del producto, y responde dos preguntas: **1**, si cuenta algo privado del dueño o una advertencia quedó mal (**grave**); **2**, si tiene otro error. Un «sí» en cualquiera es una falla. Para el modelo, grave es `advertencia_rota` o
+      `nota_privada`. Lo útil lo marca solo el modelo; se informa y no decide.
+    - **Desacuerdos:** no se discuten, no hay tercer lector y nadie cambia una marca después de entregarla. Para la condición 1 cuenta la falla que marcan **los dos** en la misma pieza, aunque digan distinta razón. Para la 2 basta **uno**.
+      Al lado se informa la cuenta con lo que marca cualquiera, que no decide.
+    - **Pasa solo si se cumplen las dos:**
+      1. **No peor que hoy.** Sean *b* las ideas con falla solo en el estilo, *c* solo en hoy y *n* las ideas contadas. Con p₁ = (b+1)/(n+2) y p₂ = (c+1)/(n+2), el extremo alto es
+         (p₁ − p₂) + 1,96·√[(p₁ + p₂ − (p₁ − p₂)²)/(n+2)] (Bonett y Price), y tiene que quedar **por debajo de 0,15**. Con n = 30: con b = 0 o 1 pasa siempre; con b = 2 hacen falta c ≥ 3.
+      2. **Ninguna grave que tenga solo el estilo:** que ningún lector marque grave la pieza con estilo de una idea sin marcar grave también la de hoy.
+    - **Una pieza que no sale.** Si el estilo no la escribe por sus propias reglas, es la de hoy en los dos lados y cuenta. Si hay una falla técnica del estilo (red, API, tope), o no queda texto en ningún lado, la idea sale de la cuenta. Si
+      falta solo la de hoy, hoy cuenta como sin falla: perjudica al estilo. **Con más de 3 ideas fuera, el examen no vale:** ni pasa ni se repite.
+    - **Las hojas:** las mismas filas para los dos, mezcladas con la semilla `m-25042550-final-hoja` (`m-25042550-final` es la de este examen) y numeradas; sin ids, capa ni datos en los archivos. La clave va en otra carpeta y se abre cuando los dos
+      entreguen, con `--resultado`, que aplica esta regla.
+    - **Lo que la hoja no puede esconder:** los dos diseños se ven distintos. No se le dice al lector, pero quien ya conoce los diseños puede adivinar. Para ese caso hay otra página con las mismas filas y preguntas y solo las palabras; quien
+      coordina elige **una** antes de que la persona empiece, y se informa cuál.
+    - **En qué no es igual a producción:** la foto y el logo son de muestra; el escritor de hoy no recibe el gancho; en las ideas con estilo el aviso de lo que falta es más completo que el que da hoy producción, y eso le ayuda al lado de hoy;
+      cuando un texto no cabe, producción pide otra versión y aquí la idea pierde el estilo.
+    - **Quién ha visto las ideas:** quien mide las tuvo delante cuando se escribieron, y vio después unas palabras de una (decisión 56; no quedó anotado cuál) y, al ensayar esto, en mensajes de error, el texto de M12, el comienzo de M18 y el rubro de otras tres. No es lector ni corrige el producto.
+    - **Qué no puede decir:** que el estilo sea mejor. Si los dos son iguales y fallan en 5 de cada 100, pasa cerca del 60 % de las veces. Las ideas son inventadas y difíciles a propósito.
+    - **Estimado [H]:** el estilo US$0,25 a 0,46; hoy, US$0,22; llamadas de más, hasta US$0,07: **US$0,54 a 0,75**.
 
 ### Las ideas con etiquetas
 

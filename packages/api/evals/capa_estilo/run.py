@@ -645,6 +645,7 @@ def todays_piece(
         if layer:
             spec = LayerSpec.model_validate(layer.spec)
             found["layout"] = spec.layout_id.value
+            found["spec"] = layer.spec  # what the final test draws
             found["texts"] = [vars(t) for t in _generic_texts(base, spec)]
             printed = compose_run.printed_texts(layer.spec, {})
     except Exception as exc:

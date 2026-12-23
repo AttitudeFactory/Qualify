@@ -159,9 +159,9 @@ El dueño escribió «Atendemos de martes a viernes / los sábados hasta las 2 p
   Las tres primeras tienen la misma raíz: el programa copia solo los consejos y las advertencias. Una frase `cliente` la escribe el modelo; si le cambia una palabra, el hueco queda vacío, y con el título bueno no se pide otra.
 - **Límites:** sin la foto ni el gancho; ceguera a medias, porque los dos escriben distinto; dev sirvió para corregir el estilo; una respuesta por idea; ideas inventadas y difíciles a propósito.
 
-### Propuesta sin firmar: test como «no peor que hoy»
+### Propuesta de test como «no peor que hoy»: la firmó el fundador el 2026-12-23
 
-**Nada de esto está vigente.** Hoy rige lo escrito: cero fallas, y test no se abre porque dev y las diez no pasaron. Cambiar la meta la decide el fundador, y se escribe antes de abrir.
+**Las reglas vigentes son las de la decisión 61 del README del examen; esto queda como se escribió, antes de la firma.** Hoy rige lo escrito: cero fallas, y test no se abre porque dev y las diez no pasaron. Cambiar la meta la decide el fundador, y se escribe antes de abrir.
 
 - **Qué se corre:** las 30 ideas de test, una vez, con el código congelado: el estilo en las 30 y el escritor de hoy en las 30. Se compara lo que le llega al dueño; una que pierde el estilo es la misma pieza en los dos lados.
 - **Hojas:** una sola, mezclada y numerada, de unas 52 filas, con el `LEEME.txt` de la decisión 59 sin tocar. Dos lectores con copias separadas; **uno debería ser una persona**.
