@@ -1329,21 +1329,29 @@ def _payment_question(
     state: ThreadMenuState, options: Sequence[PaymentOption], help_line: str | None = None
 ) -> SendButtons | SendList:
     body = _with_help(PAYMENT_QUESTION.format(total=order_total_label(state.order)), help_line)
+    return payment_question(body, options)
+
+
+def payment_question(
+    body: str, options: Sequence[PaymentOption], *, prefix: str = PAYMENT_ROW_PREFIX
+) -> SendButtons | SendList:
+    """Buttons (≤ 3 methods) or a list; ids are `{prefix}{method id}` and `{prefix}other`."""
+    other_id = f"{prefix}other"
     if len(options) <= MAX_PAYMENT_BUTTONS:
-        buttons = [Button(f"{PAYMENT_ROW_PREFIX}{o.id}", _clip(o.name, 20)) for o in options]
+        buttons = [Button(f"{prefix}{o.id}", _clip(o.name, 20)) for o in options]
         if len(options) < MAX_PAYMENT_BUTTONS:
-            buttons.append(Button(PAYMENT_OTHER_ID, PAYMENT_OTHER_BUTTON))
+            buttons.append(Button(other_id, PAYMENT_OTHER_BUTTON))
         return SendButtons(body=body, buttons=tuple(buttons))
     rows = [
         ListRowOut(
-            id=f"{PAYMENT_ROW_PREFIX}{o.id}",
+            id=f"{prefix}{o.id}",
             title=_clip(o.name, LIST_ROW_TITLE_MAX_LEN),
             description=_payment_description(o),
         )
         for o in options[:MAX_LIST_ROWS]
     ]
     if len(rows) < MAX_LIST_ROWS:
-        rows.append(ListRowOut(PAYMENT_OTHER_ID, PAYMENT_OTHER_ROW, PAYMENT_OTHER_ROW_DESCRIPTION))
+        rows.append(ListRowOut(other_id, PAYMENT_OTHER_ROW, PAYMENT_OTHER_ROW_DESCRIPTION))
     return SendList(
         body=body,
         button_label=PAYMENT_LIST_BUTTON,

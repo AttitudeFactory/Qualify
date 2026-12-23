@@ -224,7 +224,8 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    logo no se dibuja. Tampoco se corta: la muesca de un banderín no llega a la letra, y el control
    rechaza cualquier letra fuera de su banderín, de su sello o de la pieza.
    **El producto recortado se ve entero:** se coloca por su silueta, lo más grande posible dentro de
-   la ventana visible y sin quedar debajo del sello. Una foto sin recorte sigue llenando la ventana.
+   la ventana visible y sin quedar debajo del sello. Una foto sin recorte sigue llenando la ventana
+   en la v2; desde la v3 también se ve entera (abajo).
    **Lo que no cabe se sabe antes de pagar:** cada receta de producto declara el precio y el sello
    más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
    precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
@@ -235,6 +236,42 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier llamada pagada:
    m-25042550, m-25042555 y m-25192166**. Las rondas de propuestas (m-25042555) ya lo hacen antes
    de pagar la revisión con Haiku y de dibujar; las otras dos, todavía no.
+
+   **Biblioteca v3** (m-25382506). Las propuestas nuevas se escriben con ella; las guardadas con la v1
+   o la v2 se siguen dibujando igual y no ganan piezas.
+   - **Acompañantes** (`companions`): los formatos que nadie elige y que cada estilo recibe al
+     compilarse, de la misma familia que las recetas que eligió. De `product_hero` salen el producto
+     en 1:1 (`product_square`), la historia de producto con precio (`product_story`) y la idea sin
+     producto ni foto en 4:5 y 1:1 (`idea`, `idea_square`); de `story`, la idea con foto
+     (`idea_photo`, `idea_photo_square`). Todas las de producto admiten el precio más largo, porque
+     no hay otra receta de ese formato a la que ir. La propuesta de la IA no cambia: elige lo mismo.
+   - **La foto con su fondo se ve entera** (`legibility.whole_photo`): el marco toma la forma de la
+     foto, dentro de la imagen. Antes un círculo cortaba un frasco alto o una silla.
+   - **Un título largo ocupa hasta cuatro líneas antes de achicarse** (`title_lines`) y nunca se
+     dibuja a menos de 44 px sobre el lienzo de 1080 (`min_title_px`). `content_fit` suma lo que
+     ocupa el bloque entero y rechaza antes de pagar el nombre que pediría una letra menor.
+   - **Un precio corto se ve grande** (`grow_to`): crece mientras deje aire a los textos de su bloque;
+     uno largo queda del tamaño de siempre.
+   - **La foto ocupa el sitio de lo que falta**: sin precio (`no_price_box`), sin descripción
+     (`no_text_box`) o sin ninguno de los dos (`alone_box`). En 4:5 una foto 3:4 llega a la
+     mitad del ancho (45 % en `side`); en 1:1 la altura no da para tanto: del 31 % al 50 %.
+   - **La sombra del título sigue el tamaño de la letra** (`clean_title_shadow`), y una letra tan
+     oscura como su sombra no la lleva: se leía como una mancha.
+   - **Una foto más alta que su marco conserva la parte de arriba** (`focus` a un 20 %), donde está la
+     cabeza de una persona, un animal o un producto de pie. Es una regla fija: no reconoce qué hay
+     en la foto.
+   - **La etiqueta de producto se escribe para cada pieza** (`product.kicker`) o no está; antes era la
+     misma del estilo en todas. `tone.tags` queda sin uso en las recetas de producto.
+   - **En una historia, las palabras van arriba y la foto baja hasta el final** (las tres de `story` y
+     las tres de `product_story`). Con el texto debajo de la foto, el color tapaba la mitad del
+     producto y quedaban unos 400 px vacíos, porque bajo 1536 no puede ir texto; el medio círculo
+     del pie parecía un hueco donde faltaba algo y ya no se dibuja en ninguna.
+   - **Cada hueco de una idea pide algo distinto.** `slots.py` dice qué escribir en cada uno
+     (`Slot.about`) y para qué es la receta (`RecipeSlots.about`): el título no anuncia una lista que
+     el texto no trae, el texto no repite el título, y una razón, un ejemplo o un uso solo se
+     escriben si están en los datos.
+   - Una pieza de producto solo recibe recetas que muestran el producto, y ninguna receta de dos
+     productos se ofrece con la misma foto dos veces.
 
 ### 2.4 Assets: solo `asset://`, nunca URLs externas
 

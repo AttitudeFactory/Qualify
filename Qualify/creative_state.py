@@ -38,6 +38,7 @@ from pydantic import ValidationError
 from qualify_api.catalog.read import price_label
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative.brand_references import BrandReferenceError
+from qualify_api.creative.brand_style_gate import StyleChoiceRequired
 from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.campaigns import InvalidCampaignName, clean_name
 from qualify_api.creative.clip_avatar import ClipAvatarRefused
@@ -162,6 +163,7 @@ from .catalog_vm import (
     create_mode_from_query,
     product_id_from_query,
 )
+from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
     FINAL_POLL_WINDOW_SECONDS,
     TRIM_CAP,
@@ -531,9 +533,15 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
 _NOT_APPROVABLE = (
     "Esta publicación ya no está en revisión, así que no se puede aprobar. Actualiza la página."
 )
-_NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_NO_BRAND = "Este negocio no tiene ninguna marca provisionada todavía."
-_NO_USER = "Este negocio no tiene ningún usuario al que atribuir la acción."
+_NO_SESSION = "Tu sesión se cerró. Vuelve a entrar para seguir."
+_NO_BRAND = (
+    "Tu cuenta todavía no está lista. Escríbenos a contacto@attitudefactory.co y la "
+    "dejamos funcionando."
+)
+_NO_USER = (
+    "Tu cuenta todavía no está lista. Escríbenos a contacto@attitudefactory.co y la "
+    "dejamos funcionando."
+)
 _DB_ERROR = "Algo falló de nuestro lado. Inténtalo de nuevo en un momento."
 _KIT_SAVED = "Tu marca quedó guardada."
 _KIT_INVALID = "Revisa los campos del kit: "
@@ -1541,7 +1549,7 @@ async def _mint_sound_srcs(
     return out
 
 
-class CreativeState(rx.State):
+class CreativeState(StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -1559,6 +1567,9 @@ class CreativeState(rx.State):
     # m-25249767: the last `load_brand` could not read the kit — the brand pages show
     # «Reintentar» instead of empty steps (a save over them would erase the saved kit)
     kit_load_failed: bool = False
+    #: Nothing failed: there is no brand (or session) to read, `kit_error` says which and
+    #: trying again would not help. «Tu marca» shows that instead of «Reintentar».
+    kit_missing: bool = False
     kit_notice: str = ""
     #: Draft vs. finalized (request 2026-09-08): the `brand_kits` row `load_brand`
     #: reads and `save_kit_form` writes is the ONE finalized copy — there is
@@ -4370,30 +4381,37 @@ class CreativeState(rx.State):
                 self._process = PROCESS
             self.kit_loading = True
             self.kit_error = ""
-            self.kit_load_failed = False
+            self.kit_load_failed = self.kit_missing = False
             self.kit_notice = ""
             already_loaded = self._kit_draft_loaded
-        ids = await self._session_ids()
-        if ids is None:
-            async with self:
-                self.kit_loading = False
-                self.kit_error = _NO_SESSION if not self._brand_id else _NO_BRAND
-                self.kit_load_failed = True
-            return
-        tenant_id, brand_id, _ = ids
+        tenant_id = brand_id = None
         try:
+            ids = await self._session_ids()
+            if ids is None:
+                async with self:
+                    self.kit_loading = False
+                    if not brand_tenant_id(await self.get_state(AuthState)):
+                        self.kit_error = _NO_SESSION
+                    else:
+                        self.kit_error = _NO_USER if self._brand_id else _NO_BRAND
+                    self.kit_load_failed = self.kit_missing = True
+                return
+            tenant_id, brand_id, _ = ids
             verdict = await asyncio.to_thread(brand_readiness, tenant_id, brand_id)
             form = (
                 None
                 if already_loaded
                 else await asyncio.to_thread(load_kit_form, tenant_id, brand_id)
             )
-        except SQLAlchemyError as exc:
-            logger.error("brand load failed: %s", type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 — never left on `kit_loading`
             async with self:
                 self.kit_loading = False
                 self.kit_error = _DB_ERROR
                 self.kit_load_failed = True
+                known = tenant_id or brand_tenant_id(await self.get_state(AuthState))
+                brand = brand_id or self._brand_id
+            # the type and the ids only: a trace would carry what the brand wrote
+            logger.error("brand load failed: %s %s %s", type(exc).__name__, known, brand)
             return
         async with self:
             self.readiness = verdict
@@ -4558,6 +4576,8 @@ class CreativeState(rx.State):
             # side, filters and list), never swapped for «Cargando el generador»
             warm_ideas = not warm_close and not warm_editor and self._ideas_history_warm()
             self.create_loading = not (warm_close or warm_editor or warm_ideas)
+            if self.create_loading:
+                self._forget_style_gate()  # m-25195547: perhaps chosen since the last visit
             self.create_error = ""
             if not warm_editor:
                 # m-25017273: a photo upload the network cut (or a reload) never reached
@@ -4779,6 +4799,20 @@ class CreativeState(rx.State):
         )
 
     @rx.event
+    def open_other_formats(self) -> rx.event.EventSpec | None:
+        """«Hacer un video o un guion» of the style block (m-25195547): the list from its
+        start, where the formats that stay free are."""
+        if self.gen_generating:
+            return None
+        self.gen_mode = "create"
+        self.create_options_open = True
+        return rx.call_script(
+            "setTimeout(() => { const list = document.getElementById('create-kind-options');"
+            " if (list) { list.style.scrollMarginTop = '1rem';"
+            " list.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 120)"
+        )
+
+    @rx.event
     def open_discover(self) -> rx.event.EventSpec:
         """The panel's «Descubrir ideas de videos» (ex «Descubrir reels»)."""
         self.create_options_open = False
@@ -4792,6 +4826,7 @@ class CreativeState(rx.State):
         centre in that mode."""
         self.create_options_open = False
         self.gen_mode = "variations"
+        self._forget_style_gate()
         return _scroll_to_view()
 
     def _forget_ideas_origin(self) -> None:
@@ -16537,9 +16572,7 @@ class CreativeState(rx.State):
         """«Seguir después» (N2, founder 2026-10-25): saves what the owner carries and
         goes to Inicio, where a half-written piece appears with «Seguir»."""
         self._flush_phrase_drafts()
-        self.create_resume_pending = bool(
-            self.selected_product_id or self.brief_topic.strip() or self.source_pins
-        )
+        self.create_resume_pending = self.style_gate_kept
         return rx.redirect("/")
 
     @rx.event
@@ -16721,6 +16754,7 @@ class CreativeState(rx.State):
             # (guidance, origin, brand-text choice, its video) rides on into its brief
             self._forget_replica()
         hid = self._audience_hides_price()
+        self._forget_style_gate()  # m-25195547: picking a format asks again
         self.brief_kind = key
         # m-25026509: the audience is a clip's — leaving or entering a clip whose answer
         # hides the price moves the row; any other kind change leaves it alone
@@ -18083,6 +18117,7 @@ class CreativeState(rx.State):
 
     def _back_to_form(self) -> None:
         self._pinterest_context_epoch += 1
+        self._forget_style_gate()
         self.generator_view = "form"
         self.finish_gallery_note = ""
         self.gen_price_note = ""
@@ -19913,6 +19948,8 @@ class CreativeState(rx.State):
                 submit_options={"avatar_blocks": placements} if blocks_call else None,
             )
             if draft_id is None:
+                if self.style_gate_view == "blocked":
+                    yield rx.call_script(FOCUS_SCRIPT)
                 return
             campaign_notice = await self._assign_gen_campaign(draft_id, campaign)
             if campaign_notice is not None:
@@ -20083,6 +20120,12 @@ class CreativeState(rx.State):
             async with self:
                 self.is_submitting = False
                 self.create_error = PRESENTER_TOO_LONG if self._is_presenter() else VIDEO_TOO_LONG
+            return None
+        except StyleChoiceRequired as exc:
+            # m-25195547: they became ready meanwhile — the block, never a red error
+            async with self:
+                self.is_submitting = False
+                self.refuse_style(exc.options)
             return None
         except LocalDailyCapReached as exc:
             # EF-15: today's videos made with the owner's photos and videos are spent —

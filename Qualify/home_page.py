@@ -23,8 +23,17 @@ import reflex as rx
 
 from .auth_state import AuthState
 from .creative_state import CreativeState
-from .home_state import HomeState
-from .home_vm import CREATE_URL, FirstStepVM, TodayCardVM, WeekStatVM
+from .home_state import INVITE_ID, HomeState
+from .home_vm import (
+    CREATE_URL,
+    INVITE_CLOSE,
+    INVITE_KEPT,
+    INVITE_TEXT,
+    INVITE_TITLE,
+    FirstStepVM,
+    TodayCardVM,
+    WeekStatVM,
+)
 from .publish_hub_state import PublishHubState
 from .ui import (
     app_shell,
@@ -259,6 +268,45 @@ def _error() -> rx.Component:
     )
 
 
+def _invite_button(label: rx.Var[str] | str, **props: object) -> rx.Component:
+    return rx.button(
+        label,
+        size="3",
+        width="100%",
+        max_width="20rem",
+        min_height=_MIN_TARGET,
+        **props,
+    )
+
+
+def _style_invite() -> rx.Component:
+    """m-25042560: said once to a business that already creates; never a window over the page."""
+    return rx.cond(
+        HomeState.invite_button != "",
+        card(
+            rx.vstack(
+                rx.heading(INVITE_TITLE, size="4", as_="h2"),
+                rx.text(INVITE_TEXT, size="2", color=T.TEXT_MUTED),
+                rx.text(INVITE_KEPT, size="2", color=T.TEXT_STRONG),
+                rx.cond(HomeState.invite_line != "", rx.text(HomeState.invite_line, size="2")),
+                _invite_button(HomeState.invite_button, on_click=HomeState.answer_invite),
+                _invite_button(
+                    INVITE_CLOSE,
+                    variant="ghost",
+                    color_scheme="gray",
+                    margin="0",
+                    on_click=HomeState.dismiss_invite,
+                ),
+                spacing="3",
+                width="100%",
+                align_items="start",
+            ),
+            id=INVITE_ID,
+            width="100%",
+        ),
+    )
+
+
 def _unfinished_publish() -> rx.Component:
     """The session's upload draft stays available without writing files to storage."""
     return rx.cond(
@@ -328,6 +376,7 @@ def home_index() -> rx.Component:
                     HomeState.error != "",
                     _error(),
                     rx.vstack(
+                        _style_invite(),
                         _today(),
                         _first_steps(),
                         _all_clear(),

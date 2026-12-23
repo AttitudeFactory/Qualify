@@ -92,7 +92,8 @@ reads it and `record_flow_order` stores it in the same `_order` slot (`source = 
 unlinked line with the customer's own words as the name, no price: `total` "0"; the
 customer's note is the record's `note`, the delivery choice `collected["entrega"]` with the
 values the menu engine uses, so the order card words it as for a menu order). Same
-idempotency on `source_message_id`.
+idempotency on `source_message_id`. The thread goes to a person; with active payment
+methods the handler also asks how to pay (m-25389303).
 
 The response is read with the `FormSpec` of the Flow that was answered (m-25379646); every
 other field lands in `collected[key]` as `{"key", "label", "value"}`, and the record keeps

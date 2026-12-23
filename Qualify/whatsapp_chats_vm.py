@@ -2433,6 +2433,12 @@ PAYMENT_GONE = "Esa forma de pago ya no se ofrece. Elige otra."
 #: The order card and its sheet (§4).
 PAYMENT_RECEIVED_BUTTON = "Pago recibido"
 PAYMENT_NOT_FOUND_BUTTON = "No lo encuentro"
+#: m-25389303: the customer chose a method but no total or payment data went out.
+PAYMENT_DATA_MISSING_LABEL = "Faltan los datos de pago"
+PAYMENT_DATA_MISSING_HELP = (
+    "Tu cliente espera el total y los datos para pagar. Escríbele el total; después toca + y "
+    "elige Formas de pago."
+)
 PAYMENT_CONFIRM_HINT = "Busca la referencia en tu banco antes de confirmar."
 PAYMENT_CONFIRM_SEND = "Enviar y marcar pagado"
 PAYMENT_CONFIRM_NOT_YET = "Todavía no"
@@ -2481,6 +2487,8 @@ class PaymentVM:
     label: str = ""
     tone: str = "neutral"
     method_line: str = ""  # «Paga con: Pago móvil (en bolívares)»
+    #: Set only while the payment data is still to be sent (m-25389303).
+    help_line: str = ""
     can_confirm: bool = False
     confirmed_line: str = ""  # «Pago recibido · lo confirmó Ana · 15:42»
     #: The message «Pago recibido» starts with — per order (pay on delivery gets its own).
@@ -2535,6 +2543,12 @@ def build_payment(
         method_line = f"Paga con: {payment.method_name}" + (f" ({how})" if how else "")
     else:
         method_line = f"Forma de pago: {_CHOICE_WORDS.get(payment.choice, 'no eligió')}"
+    # Only a form answer leaves a method without status: the menu and the chat's send
+    # always write one (`payment_record`).
+    help_line = ""
+    if not status and payment.choice == "method" and not payment.pay_on_delivery:
+        label, tone = PAYMENT_DATA_MISSING_LABEL, "warn"
+        help_line = PAYMENT_DATA_MISSING_HELP
     confirmed = ""
     if status == "received":
         who = ""
@@ -2549,6 +2563,7 @@ def build_payment(
         label=label,
         tone=tone,
         method_line=method_line,
+        help_line=help_line,
         can_confirm=status != "received",
         confirmed_line=confirmed,
         confirm_text=str(getattr(payment, "confirm_text", "") or ""),

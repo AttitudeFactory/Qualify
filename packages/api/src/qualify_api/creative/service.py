@@ -97,6 +97,7 @@ from qualify_api.claude_tools import cost_breakdown
 from qualify_api.creative import models as orm
 from qualify_api.creative import review, trace
 from qualify_api.creative.base_photos import alert_missing_bases, record_base_photos
+from qualify_api.creative.brand_style_gate import require_style_choice, takes_brand_design
 from qualify_api.creative.creations import (
     CreationsBalance,
     CreationsLedger,
@@ -2845,6 +2846,8 @@ class ContentService:
                         "derived_from_brief_id": None,
                         # m-25388633: server-owned too
                         "owner_rebuild": None,
+                        # m-25388360: server-owned provenance too
+                        "copied_from": None,
                         "prompt_compiler_version": 0,
                         "script_word_budget": None,
                         "script_rewrites": 0,
@@ -2895,6 +2898,7 @@ class ContentService:
         brief: ContentBrief,
         user_id: UUID,
         request_key: UUID | None = None,
+        keeps_design: bool = False,
     ) -> UUID:
         """Persist brief + draft in ``DRAFTING`` (one transaction), dispatch generation,
         return the draft id immediately — generation runs out of band (§7.4).
@@ -2906,6 +2910,10 @@ class ContentService:
         draft returns that draft and dispatches nothing — its generation, which is what
         costs money, runs once whatever retries or concurrent calls the caller makes.
         Without a key nothing changes.
+
+        m-25195547: ``StyleChoiceRequired``, with nothing written, while the owner has styles
+        to choose from and the piece would take the brand's design. ``keeps_design``: another
+        take of a piece that keeps its own, never a new one.
         """
         if brief.brand_id != brand_id:
             raise ValueError("brief.brand_id does not match brand_id")
@@ -2919,6 +2927,8 @@ class ContentService:
             existing = self._repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
             if existing is not None:
                 return existing
+        if not keeps_design and takes_brand_design(brief):
+            require_style_choice(tenant_id, brand_id)
         received_middle = len(brief.media.clip_image_keys)
         if brief.media.character_scenes:
             # m-25128784: a Clip with a «Personajes» track is created with its scenes by
@@ -5940,6 +5950,31 @@ class ContentService:
                     return revision
         return record.revision
 
+    def _plays_its_copy(self, tenant_id: UUID, record: DraftRecord) -> bool:
+        """Whether this part shows the version it was copied with (m-25388360). Read from
+        the brief of the ACTIVE version, never the draft's: a later change that failed
+        leaves version 1 shown under a newer brief without the mark. A part made again that
+        came out shows a later revision, charged as any other."""
+        repo = self._repo
+        if (
+            record.parent_draft_id is None
+            or record.active_version_id is None
+            or not isinstance(repo, PostgresContentRepository)
+        ):
+            return False
+        with tenant_session(tenant_id) as session:
+            brief_id = session.scalar(
+                select(orm.PieceVersion.brief_id).where(
+                    orm.PieceVersion.id == record.active_version_id,
+                    orm.PieceVersion.draft_id == record.id,
+                    orm.PieceVersion.revision == 1,
+                )
+            )
+        if brief_id is None:
+            return False
+        brief = repo.get_brief(tenant_id=tenant_id, brief_id=brief_id)
+        return brief is not None and brief.media.copied_from is not None
+
     def _videos_of(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, int]:
         """(videos, requested seconds) approving this generation charges: its Seedance
         videos (a clip 1, a carousel one per animated slide) and their seconds — (0, 0)
@@ -5973,6 +6008,10 @@ class ContentService:
             ):
                 # Rendering/finalized saved media does not order another paid final.
                 return 0, 0
+        if self._plays_its_copy(tenant_id, record):
+            # m-25388360: a part copied from an approved Clip, still as copied — its video
+            # was charged when the original was approved
+            return 0, 0
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             return 0, 0
@@ -6672,7 +6711,11 @@ class ContentService:
 
             raise ClipAvatarRefused(RECREATE_FROM_EDITOR_CODE, RECREATE_FROM_EDITOR_TEXT)
         return self.create_draft(
-            tenant_id=tenant_id, brand_id=record.brand_id, brief=brief, user_id=user_id
+            tenant_id=tenant_id,
+            brand_id=record.brand_id,
+            brief=brief,
+            user_id=user_id,
+            keeps_design=True,  # m-25195547: the same piece again
         )
 
     # -- Seedance 2.5 finals (m-24820142) -----------------------------------------------

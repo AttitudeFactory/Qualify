@@ -48,6 +48,7 @@ export type StackItem = {
   size?: number;
   size_with?: {slot: string; size: number} | null;
   max_chars?: number | null;
+  grow_to?: number | null;
   space_before?: number;
   shape?: FlagShape | null;
   small_em?: number;
@@ -73,6 +74,9 @@ export type Block = {
   box: [number, number, number, number];
   wide_logo_box?: [number, number, number, number] | null;
   tall_logo_box?: [number, number, number, number] | null;
+  alone_box?: [number, number, number, number] | null;
+  no_price_box?: [number, number, number, number] | null;
+  no_text_box?: [number, number, number, number] | null;
   align?: 'left' | 'center' | 'right';
   valign?: 'top' | 'center' | 'bottom';
   rotate_deg?: number;
@@ -137,8 +141,12 @@ export type BrandVisualSystem = {
     min_text_px?: number;
     logo_backing?: boolean;
     contain_cutout?: boolean;
+    whole_photo?: boolean;
     contain_logo?: boolean;
     balance_title?: boolean;
+    title_lines?: number;
+    min_title_px?: number;
+    clean_title_shadow?: boolean;
     flat_dark_text?: boolean;
     outline_min_px?: number;
     outline_min_contrast?: number;

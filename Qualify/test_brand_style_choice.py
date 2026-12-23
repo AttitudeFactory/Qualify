@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 from qualify_api.creative import brand_style_rounds as rounds
 from qualify_api.creative.brand_style import StyleAssetGone
+from qualify_api.creative.brand_style_samples import MISSING_LOGO, MISSING_PHOTO
 
 from . import brand_style_choice_provider as provider
 from . import brand_style_choice_state as state_module
@@ -162,6 +163,84 @@ def test_what_follows_the_options(more: dict[str, Any], footer: str, extra: str)
     assert bool(shown.left_note) == (footer == vm.MORE)
 
 
+def _over(*rounds_: tuple[Any, ...], **more: Any) -> rounds.StyleOptions:
+    """No more can be asked for. The newest round goes first."""
+    return _options(tuple(p for one in rounds_ for p in one), **{"rounds_left": 0, **more})
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_without_rounds_the_earlier_ones_come_back(paused: bool) -> None:
+    new, second, first = _proposals(), _proposals(favorite=(2,)), _proposals()
+    shown = _screen(_over(new, second, first, paused=paused), active_id=str(first[0].version_id))
+    assert [r.id for r in shown.liked] == [str(second[1].version_id)]
+    kept = [*second[:1], *second[2:], *first]  # newest first, none of the lists above
+    assert [r.id for r in shown.earlier] == [str(p.version_id) for p in kept]
+    assert shown.earlier[1].position == "Opción 2 de 7" and shown.liked[0].position.endswith("de 5")
+    assert [r.in_use for r in shown.earlier].index(True) == 3
+    state = StyleChoiceState()
+    state._show(shown)
+    assert state.has_earlier and state.earlier_title == "Ver las anteriores (7)"
+
+
+@pytest.mark.parametrize(
+    "more", [{"rounds_left": 1}, {"preparing": _round("running")}], ids=["left", "preparing"]
+)
+def test_the_earlier_ones_wait_while_more_can_come(more: dict[str, Any]) -> None:
+    assert _screen(_over(_proposals(), _proposals(), **more)).earlier == []
+    assert _screen(_over(_proposals(), _proposals(favorite=(1, 2, 3, 4)))).earlier == []
+
+
+async def test_an_earlier_one_marked_stays_where_it_is(world: _World) -> None:
+    new, second, first = _proposals(), _proposals(favorite=(2,)), _proposals()
+    world.options = _over(new, second, first)
+    await world.run("load")
+    state = world.state
+    before, liked = [r.id for r in state.earlier], [r.id for r in state.liked]
+    marked = before[1]
+    await world.run("toggle_favorite", marked)
+    await world.run("toggle_favorite", liked[0])  # and one that is unmarked stays too
+    stored = {marked: True, liked[0]: False}
+    world.options = replace(
+        world.options,
+        proposals=tuple(
+            replace(p, favorite=stored.get(str(p.version_id), p.favorite))
+            for p in world.options.proposals
+        ),
+    )
+    # a choice that is not saved reads the page again
+    world.do("open_option", marked)
+    world.failure = RuntimeError("database")
+    await world.run("save_choice")
+    assert state.option_error == vm.CHOOSE_FAILED
+    assert [r.id for r in state.earlier] == before and state.earlier[1].favorite
+    assert [r.id for r in state.liked] == liked and not state.liked[0].favorite
+    world.do("leave")
+    await world.run("load")
+    assert [r.id for r in state.liked] == [marked] and marked not in {r.id for r in state.earlier}
+    assert liked[0] in {r.id for r in state.earlier} and len(state.earlier) == 7
+
+
+async def test_an_earlier_one_is_seen_in_its_own_list_and_chosen(world: _World) -> None:
+    world.options = _over(_proposals(), _proposals())
+    await world.run("load")
+    state = world.state
+    ids = [r.id for r in state.earlier]
+    world.do("open_option", ids[0])
+    assert state.is_first and not state.is_last and state.opened.position == "Opción 1 de 4"
+    assert world.do("move", -1) is None
+    for _ in ids:
+        world.do("move", 1)
+    assert state.open_id == ids[-1] and state.is_last
+    shown = state.opened.hero
+    await world.run("image_failed", shown)
+    assert state.opened.hero != shown
+    await world.run("save_choice")
+    assert state.done and state.chosen.id == ids[-1] == world.active
+    world.do("leave")
+    await world.run("load")
+    assert [r.in_use for r in state.earlier] == [False, False, False, True]
+
+
 def test_the_words_of_the_rounds_left() -> None:
     assert vm.left_note(2) == "Puedes pedir más 2 veces. No usa tus creaciones."
     assert vm.left_note(1) == "Puedes pedir más 1 vez. No usa tus creaciones."
@@ -242,20 +321,22 @@ class _World:
         self.asked_about.append(first)
         return self.needs
 
-    def load_screen(self, tenant_id: UUID, *, card: bool = False, first: str = "") -> vm.Screen:
+    def load_screen(
+        self, tenant_id: UUID, *, card: bool = False, first: str = "", places: Any = None
+    ) -> vm.Screen:
         assert tenant_id == _TENANT
         self.kept_photo = first
         self.reads += 1
         if self.unreadable:
             raise RuntimeError("database")
-        if self.own:
-            return vm.Screen(vm.OWN, active_id=self.active)
         shown = vm.screen(
             self.options,
             active_id=self.active,
             missing=self.missing,
+            places=places,
             link=lambda key: f"/v0/{key}",  # the same one while it has life left
         )
+        shown = replace(shown, own=self.own)
         if self.on_read is not None:
             self.on_read()
         asks = shown.kind == vm.NO_LOGO or shown.kind in vm.ASKS_PHOTO
@@ -346,13 +427,185 @@ async def test_switch_off_no_query_no_card_and_the_page_goes_back(
     assert world.state.card_text == "" and world.state.kind == "" and world.state.options == []
 
 
-async def test_a_brand_with_its_own_style_is_offered_nothing(world: _World) -> None:
+@pytest.mark.parametrize("missing", [("logo", "photo"), ("photo",), ()])
+async def test_a_loaded_style_is_offered_nothing_in_crear_nor_in_tu_marca(
+    world: _World, missing: tuple[str, ...]
+) -> None:
+    world.own, world.active, world.missing = True, str(uuid4()), missing
+    for options in (_options(), _options(_proposals()), _options(preparing=_round("running"))):
+        world.options = options
+        await world.run("load_card")
+        assert world.state.card_text == world.state.create_text == ""
+        assert world.state.create_read and world.state.create_place == 0
+    assert world.calls == []
+
+
+async def test_the_options_of_a_loaded_style_are_chosen_after_asking(world: _World) -> None:
     world.own, world.active = True, str(uuid4())
     await world.run("load")
-    assert world.state.kind == vm.OWN and world.state.card_text == ""
+    state = world.state
+    assert state.own and not state.inviting and state.kind == vm.OPTIONS
+    assert not any(r.in_use for r in state.options)
+    world.do("open_option", world.ids[1])
+    assert world.do("choose") is None and state.change_open and world.calls == []
+    world.own = False
+    await world.run("save_choice")
+    assert state.done and world.active == world.ids[1]
+    world.do("leave")
+    world.own, world.active = True, str(uuid4())  # «Volver a este», from Tu marca
+    await world.run("load")
+    assert not state.inviting and len(state.options) == 4
+
+
+async def test_after_a_round_that_failed_a_loaded_style_can_try_again(world: _World) -> None:
+    world.own, world.active = True, str(uuid4())
+    world.options = _options(failed=_round("failed", reason=rounds.PROBLEM_OTHER))
+    await world.run("load")
+    assert world.state.kind == vm.FAILED and not world.state.inviting
     await world.ask()
-    world.do("open_ask")
-    assert world.calls == [] and not world.state.ask_open
+    assert len(world.calls) == 1 and world.state.kind == vm.PREPARING
+
+
+@pytest.mark.parametrize("read_by", ["the watch", "another page"])
+async def test_a_loaded_style_is_told_outside_crear_and_once(
+    world: _World, monkeypatch: pytest.MonkeyPatch, read_by: str
+) -> None:
+    monkeypatch.setattr(state_module, "WATCH_EVERY_S", 0.01)
+    path = {"now": vm.CREATE_RETURN_PATH}
+    monkeypatch.setattr(StyleChoiceState, "_path", lambda _self: path["now"])
+    world.own, world.active = True, str(uuid4())
+    world.options = _options(preparing=_round("running"))
+    await world.run("load_card")
+    watching = asyncio.create_task(world.run("watch_round"))
+    world.options = _options(_proposals())
+    if read_by == "another page":
+        assert "watch_round" in str(await world.run("load_card"))
+    await asyncio.sleep(0.08)
+    reads = world.reads
+    assert not watching.done() and world.state.create_text == ""
+    await asyncio.sleep(0.05)
+    assert world.reads == reads  # it waits without reading
+    path["now"] = "/"
+    assert vm.OWN_READY in str(await watching) and world.state.announced == ""
+    assert await world.run("load_card") == [] == await world.run("watch_round")
+
+
+async def test_what_was_held_is_not_told_after_the_owner_saw_the_options(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state_module, "WATCH_EVERY_S", 0.01)
+    path = {"now": vm.CREATE_RETURN_PATH}
+    monkeypatch.setattr(StyleChoiceState, "_path", lambda _self: path["now"])
+    world.own, world.active = True, str(uuid4())
+    world.options = _options(preparing=_round("running"))
+    await world.run("load_card")
+    watching = asyncio.create_task(world.run("watch_round"))
+    world.options = _options(_proposals())
+    await asyncio.sleep(0.05)
+    path["now"] = vm.ROUTE
+    await world.run("load")
+    assert await watching == []
+    path["now"] = "/"  # also by a page loaded whole, where `leave` does not run
+    assert await world.run("load_card") == []
+
+
+async def test_what_arrived_on_its_own_page_is_not_told_again_elsewhere(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = {"now": vm.ROUTE}
+    monkeypatch.setattr(StyleChoiceState, "_path", lambda _self: path["now"])
+    world.own, world.active = True, str(uuid4())
+    world.options = _options(preparing=_round("running"))
+    await world.run("load")
+    world.options = _options(_proposals())
+    await world.run("tick")
+    assert world.state.announced == vm.READY_ANNOUNCED  # read out there
+    path["now"] = "/"  # by a page loaded whole: `leave` does not run
+    assert await world.run("load_card") == []
+
+
+async def _arrives_in_crear(world: _World, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    path = {"now": vm.CREATE_RETURN_PATH}
+    monkeypatch.setattr(StyleChoiceState, "_path", lambda _self: path["now"])
+    monkeypatch.setattr(state_module, "WATCH_EVERY_S", 0.01)
+    world.active = world.active or str(uuid4())
+    world.options = _options(preparing=_round("running"))
+    await world.run("load_card")
+    world.options = _options(_proposals())
+    return path
+
+
+async def test_what_is_held_waits_an_hour_and_then_for_the_next_page(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert state_module.HOLD_S == 60 * 60
+    world.own = True
+    path = await _arrives_in_crear(world, monkeypatch)
+    monkeypatch.setattr(state_module, "HOLD_S", 0.05)
+    assert await asyncio.wait_for(world.run("watch_round"), 2) == []
+    assert world.state.announced == vm.READY_ANNOUNCED  # not lost
+    path["now"] = "/"
+    assert "watch_round" in str(await world.run("load_card"))
+    monkeypatch.setattr(state_module, "HOLD_S", 60)
+    assert vm.OWN_READY in str(await world.run("watch_round"))
+
+
+@pytest.mark.parametrize("seen", ["on its page", "the notice"])
+async def test_the_next_round_is_told_too_and_once(
+    world: _World, monkeypatch: pytest.MonkeyPatch, seen: str
+) -> None:
+    world.own = True
+    path = await _arrives_in_crear(world, monkeypatch)
+    watching = asyncio.create_task(world.run("watch_round"))
+    await asyncio.sleep(0.05)
+    path["now"] = vm.ROUTE if seen == "on its page" else "/"
+    if seen == "on its page":
+        await world.run("load")
+        assert await asyncio.wait_for(watching, 2) == []
+    else:
+        assert vm.OWN_READY in str(await asyncio.wait_for(watching, 2))
+    # another one, asked for on its page; the owner goes back to «Crear»
+    path["now"] = vm.ROUTE
+    first = world.options.proposals
+    world.options = _options(first, preparing=_round("running"))
+    await world.run("load")
+    path["now"] = vm.CREATE_RETURN_PATH
+    watching = asyncio.create_task(world.run("watch_round"))
+    world.options = _options((*_proposals(), *first))
+    await asyncio.sleep(0.05)
+    assert not watching.done()  # held: not in «Crear»
+    path["now"] = "/"
+    assert str(await asyncio.wait_for(watching, 2)).count(vm.OWN_READY) == 1
+    assert await world.run("load_card") == [] == await world.run("watch_round")
+
+
+async def test_only_a_brand_with_a_loaded_style_waits_to_be_told(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One that chose among the options is told at once, in «Crear» too, and not again."""
+    path = await _arrives_in_crear(world, monkeypatch)
+    said = str(await asyncio.wait_for(world.run("watch_round"), 2))
+    assert vm.READY_ANNOUNCED in said and vm.OWN_READY not in said
+    path["now"] = "/"
+    assert await world.run("load_card") == []
+
+
+@pytest.mark.parametrize("where", ["newest", "liked", "earlier", "waiting", "loaded", "none"])
+async def test_the_page_says_a_style_goes_on_when_it_is_not_on_view(
+    world: _World, where: str
+) -> None:
+    new, old = _proposals(), _proposals(favorite=(2,))
+    in_use = {"newest": new[0], "liked": old[1], "earlier": old[0], "waiting": old[0]}.get(where)
+    world.options = _over(new, old, rounds_left=int(where == "waiting"))
+    world.own = where == "loaded"
+    world.active = str(in_use.version_id) if in_use else str(uuid4()) if world.own else ""
+    await world.run("load")
+    assert world.state.in_use_elsewhere == (where in ("earlier", "waiting", "loaded"))
+    assert world.state.has_more
+    if where == "none":
+        world.options = _options(new)
+        await world.run("load")
+        assert not world.state.has_more  # one list needs no title of its own
 
 
 @pytest.mark.parametrize(
@@ -906,7 +1159,7 @@ async def test_an_extra_round_that_fails_does_not_announce_options(world: _World
     [
         (_options(), ("logo", "photo"), vm.LOGO_TEXT, "Subir logo"),
         (_options(), ("photo",), vm.CARDS[vm.NO_PHOTO][0], "Elegir foto"),
-        (_options(), (), vm.CARDS[vm.START][0], "Ver"),
+        (_options(), (), vm.CARDS[vm.START][0], "Ver cómo se vería"),
         (
             _options(preparing=_round("running")),
             (),
@@ -982,7 +1235,7 @@ async def test_where_each_notice_of_crear_goes(
         vm.PREPARING: vm.PLACE_WAITS,
     }
     assert {kind: vm.create_place(kind) for kind in vm.CREATE_NOTICES} == kinds
-    assert vm.create_place(vm.OWN) == vm.create_place("") == vm.create_place(vm.PAUSED) == 0
+    assert vm.create_place("") == vm.create_place(vm.PAUSED) == 0
     assert not world.state.create_read
     world.unreadable = True  # the other notices still get their turn
     await world.run("load_card")
@@ -1018,8 +1271,8 @@ async def test_away_from_the_page_the_owner_is_told_when_they_are_ready(
             world.options = _options(_proposals())
 
     world.on_read = finish
-    said = await world.run("watch_round")
-    assert vm.READY_ANNOUNCED in str(said) and world.state.announced == ""
+    said = str(await world.run("watch_round"))
+    assert vm.READY_ANNOUNCED in said and vm.OWN_READY not in said and world.state.announced == ""
     assert world.state.create_text == vm.CREATE_NOTICES[vm.OPTIONS][0]
     assert await world.run("watch_round") == []  # once
 
@@ -1091,6 +1344,7 @@ def test_the_page_is_wired_to_its_events() -> None:
         ("on_click", "choose"),
         ("on_click", "save_choice"),
         ("on_click", "open_ask"),
+        ("on_click", "want_options"),
         ("on_click", "ask_round"),
         ("on_click", "go_on"),
         ("on_click", "load"),
@@ -1112,6 +1366,20 @@ def test_without_options_the_help_never_says_more() -> None:
     for said in (vm.NONE_HELP_TEXT, vm.HELP_NONE_READY, vm.HELP_TEXT, vm.HELP_PAUSED):
         assert json.dumps(said) in page
     assert "más" not in vm.NONE_HELP_TEXT + vm.HELP_NONE_READY
+
+
+def test_what_is_said_of_the_earlier_ones() -> None:
+    page = str(style_choice_index())
+    assert json.dumps(vm.NONE_LEFT_EARLIER) in page and json.dumps(vm.NONE_LEFT_TEXT) in page
+    assert page.index("earlier_title") < page.index(json.dumps(vm.NONE_LEFT_EARLIER))
+    assert "dejan de verse" not in vm.ASK_BODY
+
+
+def test_the_style_in_use_is_named_above_the_options_that_do_not_show_it() -> None:
+    page = str(style_choice_index())
+    before, after = page.split(json.dumps(vm.IN_USE_ELSEWHERE), 1)
+    assert "in_use_elsewhere" in before[-900:]
+    assert json.dumps(vm.NEWEST_TITLE) in after
 
 
 def test_the_pictures_come_from_the_backend() -> None:
@@ -1144,3 +1412,44 @@ async def test_help_opens_with_what_the_owner_would_say(monkeypatch: pytest.Monk
     assert state.support_about_style and not state.support_has_guidance
     state.support_notice = "Recibido"
     assert state.brand_style_support_notice and not state.connections_support_notice
+
+
+@pytest.mark.parametrize(
+    ("brand_done", "missing", "closes"),
+    [
+        (True, (), True),
+        (True, (MISSING_PHOTO,), True),  # the page where the photo is chosen
+        (True, (MISSING_LOGO,), False),
+        (False, (), False),
+    ],
+)
+async def test_only_reaching_the_styles_answers_the_message_of_inicio(
+    monkeypatch: pytest.MonkeyPatch,
+    brand_done: bool,
+    missing: tuple[str, ...],
+    closes: bool,
+) -> None:
+    world = _World(monkeypatch, _options())
+    world.missing = missing
+    world.auth.brand_kit_complete = brand_done
+    closed: list[UUID] = []
+    monkeypatch.setattr(provider, "close_invite", closed.append)
+    _ = [e async for e in StyleChoiceState.load.fn(world.state)]
+    assert closed == ([_TENANT] if closes else [])
+
+
+@pytest.mark.parametrize("from_card", [False, True])
+async def test_a_read_that_fails_leaves_the_message_until_the_retry_works(
+    monkeypatch: pytest.MonkeyPatch, from_card: bool
+) -> None:
+    world = _World(monkeypatch, _options())
+    closed: list[UUID] = []
+    monkeypatch.setattr(provider, "close_invite", closed.append)
+    if from_card:  # the card of «Tu marca» read it; the page's own read is the one that fails
+        _ = [e async for e in StyleChoiceState.load_card.fn(world.state)]
+    world.unreadable = True
+    _ = [e async for e in StyleChoiceState.load.fn(world.state)]
+    assert world.state.load_error and closed == []
+    world.unreadable = False
+    _ = [e async for e in StyleChoiceState.load.fn(world.state)]  # «Reintentar»
+    assert not world.state.load_error and closed == [_TENANT]

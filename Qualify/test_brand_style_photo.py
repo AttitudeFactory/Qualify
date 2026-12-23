@@ -18,6 +18,7 @@ import pytest
 from PIL import Image
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative import brand_style_rounds as rounds
+from qualify_api.creative import brand_style_samples as samples
 
 from . import brand_style_choice_provider as provider
 from . import brand_style_choice_vm as vm
@@ -156,6 +157,63 @@ async def test_the_card_of_tu_marca_never_leaves_the_page_without_its_photo(
     world.on_read = lambda: seen.append((world.state.loading, world.step))
     await world.run("load")
     assert seen == [(True, "")] and world.step == vm.STEP_CHECK
+
+
+# --- a brand whose style was loaded (m-25389267) ----------------------------------------------
+
+
+def _loaded(world: _Photos) -> _Photos:
+    world.own, world.active = True, str(uuid4())
+    return world
+
+
+async def test_a_loaded_style_is_asked_first_and_only_the_photo_starts_a_round(
+    world: _Photos,
+) -> None:
+    _loaded(world).missing = ("logo", "photo")
+    await world.run("load")
+    assert world.state.inviting and world.step == ""
+    await world.ask()
+    world.do("open_ask")
+    world.do("want_options")
+    assert world.step == vm.STEP_LOGO and _count(world) == (1, 3)
+    world.do("leave")
+    world.missing, world.needs = (), vm.Needs(photo=_PHOTO)  # back with the logo
+    await world.run("load")
+    assert world.step == vm.STEP_CHECK and _count(world) == (2, 2) and world.calls == []
+    world.do("photo_loaded", _PHOTO.url)
+    await world.confirm()
+    assert len(world.asked) == 1 and world.state.kind == vm.PREPARING
+    assert world.state.own and world.state.active_id == world.active
+
+
+async def test_the_browsers_back_leaves_the_steps_of_a_loaded_style(world: _Photos) -> None:
+    _loaded(world).missing, world.needs = (), vm.Needs(photo=_PHOTO)
+    await world.run("load")
+    assert "'1'" in str(world.do("want_options"))
+    world.do("step_addressed", "this load")
+    assert world.step == vm.STEP_CHECK
+    assert len(world.do("other_photo")) == 1  # the same step of the address
+    world.query = {}
+    world.do("follow_history", _VISIT)
+    assert world.state.inviting and world.step == ""
+    world.query = {"paso": "1"}  # «adelante»
+    world.do("follow_history", _VISIT)
+    assert world.step == vm.STEP_CHECK and world.calls == []
+
+
+async def test_a_refused_photo_of_a_loaded_style_stays_on_its_step(world: _Photos) -> None:
+    _loaded(world).missing, world.needs = (), vm.Needs(photo=_PHOTO)
+    await world.run("load")
+    world.do("want_options")
+    world.do("photo_loaded", _PHOTO.url)
+    world.needs, world.failure = vm.Needs(photo=_CUT), rounds.PhotoChanged()
+    await world.confirm()
+    assert world.step == vm.STEP_CHECK and world.state.photo == _CUT
+    world.failure = rounds.MissingMinimum((samples.MISSING_LOGO,))
+    world.do("photo_loaded", _CUT.cut_url)
+    await world.confirm()
+    assert world.step == vm.STEP_LOGO and not world.state.inviting
 
 
 # --- the photo of the catalogue --------------------------------------------------------------

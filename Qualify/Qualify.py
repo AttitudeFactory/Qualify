@@ -607,14 +607,12 @@ app.add_page(
     on_load=[
         AuthState.require_brand_access,
         CreativeState.load_brand,
+        # then starts the reads of the brandboard and of everything else the Brand Kit
+        # saved (§ 2026-10-01): the connect flow's answers and the account with its metrics
         BrandEditState.restart,
         # Resultados e insights reads the stored referentes back (no search, no credits)
         BrandConnectState.load_saved_referentes,
         VoiceLabState.load_clone,
-        # everything else the Brand Kit saved (§ 2026-10-01): the brandboard, the
-        # connect flow's answers and the account as read, with its metrics
-        BrandWizardState.load_saved_assets,
-        BrandConnectState.load_saved_details,
         # m-25029206: the rubro and its etiquetas as stored now, over a session's old copy
         BrandEditState.refresh_rubro,
         # m-25017300: the card «Datos de tu negocio»
