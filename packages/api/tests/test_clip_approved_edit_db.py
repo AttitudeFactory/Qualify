@@ -52,6 +52,21 @@ __all__ = [  # fixtures used by name
 ]
 
 MP4 = "video/mp4"
+#: The businesses the current test made (`_leave_nothing_to_find`).
+_BUSINESSES: list[UUID] = []
+
+
+@pytest.fixture(autouse=True)
+def _leave_nothing_to_find() -> Iterator[None]:
+    """The database is shared by the whole run, and some jobs search every business: the
+    retention purge takes a purged video with unpurged parts whatever its dates, and the
+    calendar publishes what is due. Undo both, also when the test failed."""
+    _BUSINESSES.clear()
+    yield
+    for tenant in _BUSINESSES:
+        with tenant_session(tenant) as session:
+            session.execute(text("UPDATE content_drafts SET media_purged_at = NULL"))
+            session.execute(text("UPDATE calendar_events SET status = 'cancelled'"))
 
 
 @pytest.fixture(scope="module")
@@ -201,6 +216,7 @@ class _Approved:
     ) -> None:
         self.world = _parts_world(monkeypatch)
         self.tenant, self.user = self.world["tenant"], self.world["user"]
+        _BUSINESSES.append(self.tenant)
         self.brand = self.world["brand"]
         self.content = self.world["service"]._content  # noqa: SLF001
         self.repo = self.content.repository

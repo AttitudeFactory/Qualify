@@ -49,6 +49,7 @@ from qualify_api.creative.clip_final import CLIP_FINAL_FAILED, child_final_state
 from qualify_api.creative.draft_mode import DRAFT_FAILED, draft_state
 from qualify_api.creative.fsm import APPROVED, DRAFTING, GENERATED, PUBLISHED, STAGED
 from qualify_api.creative.local_cap import LocalDailyCapReached, check_local_daily_cap
+from qualify_api.creative.pieces import orm_top_level_piece, top_level_piece
 from qualify_api.creative.service import PostgresContentRepository, UnknownDraft, _brief_row
 
 logger = logging.getLogger(__name__)
@@ -393,11 +394,7 @@ class ClipApprovedEdit(ClipAiPartActions):
             if lock:
                 query = query.with_for_update()
             clip = session.scalar(
-                query.where(
-                    orm.ContentDraft.id == clip_id,
-                    orm.ContentDraft.parent_draft_id.is_(None),
-                    orm.ContentDraft.try_key.is_(None),
-                )
+                query.where(orm.ContentDraft.id == clip_id, orm_top_level_piece())
             )
             if clip is None:
                 raise UnknownDraft(str(clip_id))
@@ -480,9 +477,9 @@ class ClipApprovedEdit(ClipAiPartActions):
     def _open_copy(self, session: Any, clip_id: UUID) -> UUID | None:
         """The copy of `clip_id` still waiting for approval, if any."""
         return session.execute(
-            text("""
+            text(f"""
             SELECT d.id FROM content_drafts d JOIN content_briefs b ON b.id = d.brief_id
-            WHERE d.parent_draft_id IS NULL AND d.status IN (:drafting, :generated)
+            WHERE {top_level_piece("d")} AND d.status IN (:drafting, :generated)
               AND d.media_purged_at IS NULL
               AND b.media->'copied_from'->>'draft_id' = :c
             ORDER BY d.created_at, d.id LIMIT 1
