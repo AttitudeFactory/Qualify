@@ -1027,3 +1027,21 @@ def test_what_was_left_out_can_be_added_and_then_nothing_is_said(world, monkeypa
     assert _state(w, piece.draft).params["layer_left_out"] == params["layer_left_out"]
     assert piece.edit({BODY: offer}).changed
     assert "layer_left_out" not in _state(w, piece.draft).params
+
+
+def test_the_note_is_gone_once_the_piece_is_published(piece: Piece) -> None:
+    w = piece.w
+    with tenant_session(w.tenant) as session:
+        asset = session.scalar(select(orm.ImageAsset).where(orm.ImageAsset.draft_id == piece.draft))
+        asset.params = {
+            **asset.params,
+            "layer_left_out": [{"text": "Los martes hay 2x1.", "fits": True}],
+        }
+    read = piece.service.get_draft(tenant_id=w.tenant, draft_id=piece.draft)
+    assert "2x1" in read.note and not read.published
+    _event(w, piece.draft, datetime.now(UTC), "published")
+    for read in (
+        piece.service.get_draft(tenant_id=w.tenant, draft_id=piece.draft),
+        piece.service.get_drafts(tenant_id=w.tenant, draft_ids=[piece.draft])[piece.draft],
+    ):
+        assert read.published and read.note == ""

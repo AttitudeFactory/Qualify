@@ -999,6 +999,37 @@ def test_a_piece_without_warnings_keeps_no_datum(monkeypatch) -> None:
     assert _missed(outcome) is None and "layer_warnings" not in outcome.media[0].params
 
 
+ORDER_LEFT = ["La madera dura años.", "con pino de mi pueblo"]
+
+
+def _order_scene(monkeypatch: pytest.MonkeyPatch) -> Scene:
+    """An idea with an order whose words no text of ours has."""
+    topic = "La madera dura años. Escribe: con pino de mi pueblo."
+    labels = {"Escribe: con pino de mi pueblo.": a_label("app", "con pino de mi pueblo")}
+    return idea_scene(monkeypatch, topic, lambda text, _who: labels.get(text, a_label()), answers=2)
+
+
+def _left(outcome: Any) -> list[str]:
+    return [one["text"] for one in outcome.media[0].params.get("layer_left_out") or ()]
+
+
+def test_a_retry_keeps_what_was_left_out_and_pays_nothing_again(monkeypatch) -> None:
+    scene, rows = _order_scene(monkeypatch), JsonCheckpoints()
+    first = scene.in_queue(rows)
+    asked = len(scene.claude.client.requests)
+    again = scene.in_queue(rows)
+    assert _left(first) == _left(again) == ORDER_LEFT
+    assert len(scene.claude.client.requests) == asked
+
+
+def test_a_new_version_says_what_its_own_image_left_out(monkeypatch) -> None:
+    scene, rows = _order_scene(monkeypatch), JsonCheckpoints()
+    scene.in_queue(rows)
+    again = scene.in_queue(JsonCheckpoints(), revision=2)
+    assert _left(again) == ORDER_LEFT
+    assert len(scene.claude.client.requests) == 2
+
+
 @pytest.mark.parametrize("what", ["style photo", "logo", "cutout"])
 def test_a_missing_file_is_found_before_the_photo_is_paid(monkeypatch, what: str) -> None:
     doc = copy.deepcopy(PROPOSAL)

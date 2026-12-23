@@ -111,6 +111,14 @@ def _at(there: Sequence[str], said: Sequence[str]) -> bool:
     return any(list(there[i : i + len(said)]) == list(said) for i in range(len(there)))
 
 
+def says_whole(sentence: str, texts: Iterable[str]) -> bool:
+    """Whether one of `texts` has the words of a sentence, together and in order, whatever their
+    capitals, accents, punctuation and line breaks: what counts as printed. The exam of the layer
+    counts the same (`is_whole`)."""
+    said = _words(sentence)
+    return any(_at(_words(text), said) for text in texts)
+
+
 def _same(text: str) -> str:
     """A text without what may change in it: its first capital, its spaces, its final full stop."""
     text = " ".join(text.replace("|", " ").split()).removesuffix(".")
@@ -212,21 +220,34 @@ class Reading:
     # -- what the piece leaves out
 
     def left_out(self, texts: Iterable[str]) -> list[int]:
-        """The groups of what the owner typed that are not in the texts that the piece prints, and
-        that they have to know of: all but the orders and the scenes, as both models say, that
-        tell a customer nothing. Of one that a model may have written, only what does tell."""
-        printed = {w for text in texts for w in stated_words(text)}
-        out: dict[str, int] = {}
+        """The groups of what the owner typed that the piece does not say (`unsaid`)."""
+        return list(self.unsaid(texts))
+
+    def unsaid(self, texts: Iterable[str]) -> dict[int, tuple[str, ...]]:
+        """The groups of what the owner typed that the piece does not say and that they have to
+        know of, each with what to quote: the sentences that are not whole in one of `texts`
+        (`says_whole`), or only the words that an order asks to print, when it tells nothing else.
+        An order or a scene, as both models say, that asks for no words and tells a customer
+        nothing is left out in silence. Of one that a model may have written, only what does
+        tell."""
+        texts = list(texts)
+        out: dict[str, tuple[int, tuple[str, ...]]] = {}
         for i, g in enumerate(self.groups):
-            if not g.typed or stated_words(g.text) <= printed:
+            if not g.typed:
+                continue
+            asked = () if g.scene else g.says
+            quote = tuple(x for x in asked if not says_whole(x, texts))
+            whole = tuple(part for part in g.parts if not says_whole(part, texts))
+            if not (quote or whole):
                 continue
             rest = g.text
-            for said in g.says:  # what an order asks to say, and the piece says
-                if not g.scene and stated_words(said) <= printed:
-                    rest = re.sub(re.escape(said), " ", rest, flags=re.IGNORECASE)
+            for said in asked:  # what else does it tell?
+                rest = re.sub(re.escape(said), " ", rest, flags=re.IGNORECASE)
             if g.warns or (g.sure and not g.for_us) or _says_more(rest):
-                out.setdefault(_same(g.text), i)
-        return list(out.values())
+                quote = whole or quote
+            if quote:
+                out.setdefault(_same(g.text), (i, quote))
+        return dict(out.values())
 
     def copied_in(self, text: str) -> tuple[int, ...]:
         """The groups that a text is, whole, word for word and in the owner's order; () when it
@@ -544,4 +565,4 @@ def _together(first: Group, then: Group) -> Group:
     )
 
 
-__all__ = ["NOTHING", "UNREAD", "WARNED", "Group", "Reading", "read_units"]
+__all__ = ["NOTHING", "UNREAD", "WARNED", "Group", "Reading", "read_units", "says_whole"]

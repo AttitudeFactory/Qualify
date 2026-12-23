@@ -126,6 +126,7 @@ from qualify_api.creative.fsm import (
     DRAFTING,
     FAILED,
     GENERATED,
+    PUBLISHED,
     REJECTED,
     DraftTrigger,
     InvalidTransition,
@@ -133,6 +134,7 @@ from qualify_api.creative.fsm import (
 )
 from qualify_api.creative.heartbeat import beating
 from qualify_api.creative.image_pipeline.style_notices import (
+    caption_texts,
     kept_step,
     left_out_notice,
     style_notice,
@@ -480,6 +482,9 @@ class DraftDetail:
     #: shows «Crear la que falta» / «Crear las que faltan» from `gallery_slides -
     #: kept_slides` instead of parsing the failure text. 0 for every other draft.
     gallery_slides: int = 0
+    #: it already went out, by the calendar or «Publicar ahora»; only asked when `note` would
+    #: say something
+    published: bool = False
 
     @property
     def warnings(self) -> tuple[DraftWarning, ...]:
@@ -504,9 +509,17 @@ class DraftDetail:
 
     @property
     def note(self) -> str:
-        """What the owner typed that its images do not say (m-25192166), "" when nothing. It goes
-        after the warnings."""
-        return left_out_notice(self.media)
+        """What the owner typed that its images and its text do not say (m-25192166), "" when
+        nothing or once it is published. It goes after the warnings."""
+        if self.published or self.status == PUBLISHED:
+            return ""
+        variants = self.variants or ()
+        chosen = next(
+            (v for v in variants if v.id == self.selected_variant_id),
+            variants[0] if variants else None,
+        )
+        copy = chosen and (chosen.edited_copy or chosen.copy)
+        return left_out_notice(self.media, caption_texts(copy))
 
 
 @dataclass(frozen=True)
@@ -5423,6 +5436,7 @@ class ContentService:
                 ),
             )
         )
+        detail = self._with_published(tenant_id, {draft_id: detail})[draft_id]
         if detail.status == FAILED and detail.kind == ContentKind.CAROUSEL.value:
             kept, total = self._kept_slides(tenant_id, draft_id, record)
             return replace(detail, kept_slides=kept, gallery_slides=total if kept else 0)
@@ -5537,10 +5551,34 @@ class ContentService:
             return {}
         self._sweep(tenant_id)
         bundles = self._repo.details_for(tenant_id=tenant_id, draft_ids=draft_ids)
-        details = {draft_id: _detail(bundle) for draft_id, bundle in bundles.items()}
+        details = self._with_published(
+            tenant_id, {draft_id: _detail(bundle) for draft_id, bundle in bundles.items()}
+        )
         waiting = self._waiting(tenant_id, list(details.values()))
         return {
             draft_id: replace(detail, waiting_vendor=True) if draft_id in waiting else detail
+            for draft_id, detail in details.items()
+        }
+
+    def _with_published(
+        self, tenant_id: UUID, details: dict[UUID, DraftDetail]
+    ) -> dict[UUID, DraftDetail]:
+        """Marks the published ones among those that have something left to say (`note`)."""
+        asked = [draft_id for draft_id, detail in details.items() if detail.note]
+        if not asked or not isinstance(self._repo, PostgresContentRepository):
+            return details
+        from qualify_api.planner.models import CalendarEvent
+
+        with tenant_session(tenant_id) as session:
+            out = set(
+                session.scalars(
+                    select(CalendarEvent.post_id).where(
+                        CalendarEvent.post_id.in_(asked), CalendarEvent.status == "published"
+                    )
+                )
+            )
+        return {
+            draft_id: replace(detail, published=True) if draft_id in out else detail
             for draft_id, detail in details.items()
         }
 

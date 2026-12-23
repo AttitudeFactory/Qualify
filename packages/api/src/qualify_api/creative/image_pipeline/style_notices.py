@@ -10,6 +10,8 @@ from typing import Any
 
 from qualify_creative.render.brand_still import TEMPLATE_ID
 
+from qualify_api.creative.image_pipeline.style_units import says_whole
+
 #: `image_assets.params`: why the piece came out without the brand's style. `code` is one of
 #: `style_run`'s closed list; `detail` is for the team, never shown.
 STYLE_FALLBACK_PARAM = "brand_style_fallback"
@@ -164,13 +166,25 @@ def _quote(text: str) -> str:
     return whole.rstrip(" ,;:.") + "…"
 
 
-def left_out_notice(media: Iterable[Any]) -> str:
-    """What the owner typed for the piece and its images do not say; "" when all of it is there. A
-    piece without the brand's style has its own notice, and only that one."""
+def caption_texts(payload: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """The parts of a publication's text that the owner writes sentences in."""
+    return tuple(str((payload or {}).get(key) or "") for key in ("hook", "caption", "cta"))
+
+
+def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
+    """What the owner typed for the piece and neither its images nor its text (`caption`) say; ""
+    when all of it is there. A piece without the brand's style has its own notice, and only that
+    one."""
     media = list(media)
     if style_notice(media):
         return ""
-    missing = [e for item in media for e in (item.params or {}).get(LEFT_OUT_PARAM) or ()]
+    caption = list(caption)
+    missing = [
+        entry
+        for item in media
+        for entry in (item.params or {}).get(LEFT_OUT_PARAM) or ()
+        if not says_whole(entry["text"], caption)  # they already added it there
+    ]
     if not missing:
         return ""
     many = len(missing) > 1
@@ -238,6 +252,7 @@ __all__ = [
     "NAME_REASONS",
     "STYLE_CAUSE",
     "STYLE_FALLBACK_PARAM",
+    "caption_texts",
     "fallback_text",
     "kept_cause",
     "kept_reason",
