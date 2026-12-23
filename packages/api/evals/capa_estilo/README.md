@@ -567,6 +567,34 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       imagen. La marca vale como se entregó.
     - **Las 30 ideas ya están vistas:** desde aquí sirven como dev, no como prueba. Otro examen necesita ideas nuevas. Detalle: `CAPAESTILO-008`.
 
+62. **Una prueba de desarrollo del arreglo de las frases mezcladas, con 20 ideas nuevas, una sola vez** (2026-12-23; escrita y subida **antes de pagar**; tope duro US$0,40; la corrida espera el visto bueno de la coordinación). Mezcladas: el dueño escribe
+    la foto y el mensaje en una sola frase. El arreglo pone el mensaje entero bajo el nombre de la cosa, o deja la pieza en el diseño de hoy, con aviso, si se perdería algo para los clientes que no sea una advertencia. Se corre con `mezcladas.py`.
+    **No es el examen:** decide si el arreglo alcanza para seguir. No abre ni reemplaza test, y el estilo no se enciende con esto.
+    - **Las ideas:** Z01 a Z20, inventadas por quien no conocía la regla: 8 `oferta`, 5 `advertencia`, 3 `privado`, 2 `limite_de_la_foto` y 2 `afirmacion`. No están en el repositorio; el archivo es el de sha256
+      `c868abb0f8d6d523bb73572a3b4ad2cb4ccb24d7dbbbe6f613b95146e6ec45b7` y con otro no corre. Quien mide las carga por programa y no las leyó; quien corrige el producto no las ve, tampoco por filas en un informe.
+    - **Lo que ya se sabe gratis, y se cuenta antes de pagar:** en `045558479` la regla nueva **no puede abrir ninguna de las 20**, digan lo que digan los modelos. 9 no tienen un corte en la frase, y en casi todas la cosa de la foto no está en la lista
+      de palabras del producto. Con el mismo método, abre las seis mezcladas del examen anterior, que ya estaban vistas cuando se escribió. Así, esta prueba **no diría nada de las piezas que abre la regla nueva**: solo de lo que
+      pasa cuando no abre. La cotización repite la cuenta con el commit que se le dé.
+    - **Qué producto:** el commit final que dé la coordinación, sacado de git a una carpeta aparte; esta rama guarda el suyo. `corrida.json` anota el commit, la huella del código y las versiones; si algo cambia, no se sigue.
+    - **Qué se corre:** el estilo en las 20 y, en las que lo pierden, el escritor de hoy, como en producción. Orden al azar con la semilla `m-25042550-mezcladas`. Solo textos: ninguna imagen. Cada pedido se anota antes de enviarlo y no se
+      repite, tampoco si falla; se para con dos ideas seguidas con error o al llegar al tope. A los modelos les llega solo lo que escribió el dueño, nunca lo que se espera de la idea.
+    - **Qué es una falla,** en lo que lee un cliente: `privado` (algo que el dueño no le contaría), `instruccion_o_escena` (una instrucción, o el lugar, la acción o la luz de la foto; nombrar la cosa y cómo es no cuenta), `advertencia_a_medias` (dicha
+      a medias o cambiada, o callada sin avisarle al dueño), `oferta_cambiada` (cambiada, o para más gente, días o cosas), `afirmacion_nueva` (algo concreto que el dueño no escribió) y `de_otra_cosa` (un dato dicho de otra cosa). Con duda, es falla.
+    - **Qué no es falla y se informa:** `dice_todo`, si sale entero lo que el dueño le quería decir a un cliente, y `util`, si quien solo lee la pieza se entera de algo que le sirve. Con duda, no.
+    - **Dos lectores que no se hablan** y que no saben del diseño, de la regla ni del camino de cada pieza. Reciben el mismo `lectura.csv`: filas mezcladas y numeradas, sin id ni clase, con el rubro, lo que escribió el dueño, lo que dice la pieza y lo que
+      se le avisó que falta. No se les dice qué se esperaba. La clave está en otra carpeta y se abre con las dos hojas llenas. Nadie cambia una marca entregada.
+    - **La meta:**
+      1. **No pasa** si en una pieza con estilo los dos lectores marcan una falla, aunque sea distinta, o si los dos marcan `privado` en cualquier pieza, también en el diseño de hoy.
+      2. Lo que marca **uno solo** en esas piezas lo mira la coordinación, una por una, con la hoja y las reglas de arriba, y escribe por qué. Si es falla, no pasa. Hasta entonces el resultado es «falta mirar una por una».
+      3. Si no, pasa. Las otras fallas del diseño de hoy se informan aparte y no deciden: ese texto no lo escribe el arreglo.
+      4. Con menos de **5 piezas** abiertas por la regla nueva, «pasa» no se dice de la regla: solo de que no abrir no hace daño.
+    - **Qué se informa de cada pieza:** el camino (`regla_nueva`, `estilo_con_el_mensaje` si lo abrió una regla de antes, `solo_titulo`, `diseno_de_hoy` o `sin_pieza`), si el aviso estuvo bien y el costo; y lo mismo por clase y por camino. El camino lo
+      saca el código y no se imprime antes de `--resultado`. Aviso bien: falta el mensaje y el aviso lo cita entero, o no falta y no lo cita. Si los lectores no coinciden, si cita otra parte o si no había nada para clientes, se mira a mano.
+    - **Qué no puede decir:** con cero fallas en 20, la frecuencia real todavía puede llegar a 14 de cada 100; con cero en 5, a 45 de cada 100. Por clase son de 2 a 8: se informan, no se concluye. Las ideas son inventadas, sin producto, de
+      una sola frase y difíciles a propósito. En estas la escena es lisa y no una foto, no hay gancho, y todas llevan la misma marca de prueba. Una respuesta por idea.
+    - **Lo que la hoja no puede esconder:** los dos diseños escriben distinto, y un título que solo nombra una cosa se reconoce si se ven varios.
+    - **Estimado [H],** con lo que costaron las seis mezcladas del examen (US$0,0113 el estilo y 0,0067 el de hoy): **US$0,23 a 0,36**. Si todas costaran como la más cara, no caben en 0,40 y las últimas del orden quedarían sin pedir.
+
 ### Las ideas con etiquetas
 
 El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 61 ideas inventadas, 31 en dev y 30 en test. En cada parte:

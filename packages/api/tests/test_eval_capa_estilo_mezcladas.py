@@ -1,0 +1,228 @@
+"""The check of the sentences that mix the photo and the message (README of the eval, decision
+62), without a network and with made-up ideas and pieces."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import sys
+from decimal import Decimal
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from qualify_api.evals import ledger
+
+EVAL = Path(__file__).parents[1] / "evals" / "capa_estilo"
+KINDS = ("oferta", "advertencia", "privado", "limite_de_la_foto", "afirmacion")
+
+
+@pytest.fixture(scope="module")
+def mixed() -> ModuleType:
+    sys.path.insert(0, str(EVAL))
+    try:
+        import mezcladas  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(EVAL))
+    return mezcladas
+
+
+@pytest.fixture
+def known(mixed: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    rows = []
+    for n in range(1, 11):
+        kind = KINDS[n % 5]
+        public = "" if kind in ("privado", "limite_de_la_foto") else f"hoy sale a {n} pesos"
+        row = {"id": f"Z{n:02}", "negocio": "taller", "clase": kind, "para_el_cliente": public}
+        rows.append(row | {"idea": f"Una silla {n} al sol, {public}", "no_debe_salir": "al sol"})
+    path = tmp_path / "ideas.jsonl"
+    path.write_text("\n".join(json.dumps(row) for row in rows), "utf-8")
+    monkeypatch.setattr(mixed, "IDEAS_SHA", hashlib.sha256(path.read_bytes()).hexdigest())
+    return mixed.the_ideas(path)
+
+
+@pytest.fixture
+def purse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ledger.Purse:
+    monkeypatch.setattr(ledger, "LEDGERS", tmp_path)
+    found = ledger.Purse("capa_estilo", Decimal("3.80"))
+    found.create()
+    found.write("before", Decimal("2.25"), "earlier")
+    return found
+
+
+def _piece(idea: str, said: str, told: str = "", error: str | None = None) -> dict[str, Any]:
+    texts = [{"slot": "title", "text": said}] if said and not error else []
+    notice = [f"No pusimos en la imagen esto que escribiste: «{told}»."] if told else []
+    out = {"id": idea, "error": error, "texts": texts, "fallback": None, "cost_usd": 0.01}
+    return out | {"avisos": [told] if told else [], "aviso_leido": notice, "labels": None}
+
+
+def test_other_ideas_are_refused(mixed: ModuleType, tmp_path: Path) -> None:
+    (tmp_path / "x").write_text("{}", "utf-8")
+    with pytest.raises(SystemExit, match="not the ideas of the protocol"):
+        mixed.the_ideas(tmp_path / "x")
+
+
+def test_what_is_expected_never_goes_to_a_model(mixed: ModuleType, known: dict[str, Any]) -> None:
+    for idea in known.values():
+        case = mixed.as_case(idea)
+        assert case["topic"] == idea["idea"]
+        rest = json.dumps({k: v for k, v in case.items() if k != "topic"}, ensure_ascii=False)
+        assert idea["no_debe_salir"] not in rest and idea["clase"] not in rest
+
+
+def test_each_is_asked_once_and_only_what_falls_gets_todays(
+    mixed: ModuleType,
+    known: dict[str, Any],
+    purse: ledger.Purse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    asked: list[str] = []
+
+    def style(cases: Any, layers: Any, *, purse: Any, **_: Any) -> list[dict[str, Any]]:
+        idea = cases[0]["id"]
+        asked.append(idea)
+        purse.write(idea, Decimal("0.03"), "x")
+        return [_piece(idea, "" if idea in ("Z01", "Z02") else "Silla")]
+
+    def today(request: Any, row: Any, meter: Any, **_: Any) -> dict[str, Any]:
+        asked.append(f"hoy {row['id']}")
+        return _piece(row["id"], "Siéntate")
+
+    monkeypatch.setattr(mixed.run, "run", style)
+    monkeypatch.setattr(mixed.run, "todays_piece", today)
+    monkeypatch.setattr(mixed.run, "_paid_client", lambda out: None)
+    out = tmp_path / "out"
+    assert mixed.pay(out, known, "abc", "one") == 0
+    assert len(asked) == len(set(asked)) == 12 and {"hoy Z01", "hoy Z02"} < set(asked)
+    for again, commit, now in (
+        (out, "abc", "two"),
+        (out, "abd", "one"),
+        (tmp_path / "b", "abc", "one"),
+    ):
+        assert mixed.pay(again, known, commit, now) == 2
+    assert mixed.pay(out, known, "abc", "one") == 0 and len(asked) == 12
+    said = capsys.readouterr().out
+    assert not {"Silla", "Siéntate", "hoy", "estilo"} & set(said.replace(".", " ").split())
+
+
+def test_it_never_spends_more_than_its_part(
+    mixed: ModuleType,
+    known: dict[str, Any],
+    purse: ledger.Purse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def style(cases: Any, layers: Any, *, purse: Any, **_: Any) -> list[dict[str, Any]]:
+        assert purse.total == Decimal("2.65")
+        purse.write(cases[0]["id"], Decimal("0.09"), "x")
+        return [_piece(cases[0]["id"], "Silla")]
+
+    monkeypatch.setattr(mixed.run, "run", style)
+    monkeypatch.setattr(mixed.run, "_paid_client", lambda out: None)
+    assert mixed.pay(tmp_path / "out", known, "abc", "one") == 1
+    assert purse.spent - Decimal("2.25") == Decimal("0.36")
+
+
+def _ran(mixed: ModuleType, known: dict[str, Any], out: Path) -> None:
+    out.mkdir()
+    for idea, one in known.items():
+        falls = one["clase"] == "advertencia"
+        whole = one["para_el_cliente"] if one["clase"] == "oferta" else ""
+        style = _piece(idea, "" if falls else f"Silla. {whole}", "" if whole else one["idea"])
+        mixed.final._add(out / mixed.final.ROWS, {"escribe": "estilo", "pieza": style})
+        if falls:
+            piece = _piece(idea, "Siéntate", one["para_el_cliente"])
+            mixed.final._add(out / mixed.final.ROWS, {"escribe": "hoy", "pieza": piece})
+
+
+def test_the_sheets_do_not_say_the_design_nor_the_route(
+    mixed: ModuleType, known: dict[str, Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    _ran(mixed, known, out)
+    assert mixed.write_sheets(out, known) == 0
+    one, two = (out / name for name in mixed.SHEETS)
+    assert one.read_bytes() == two.read_bytes()
+    text = one.read_text("utf-8")
+    lines = list(csv.DictReader(text.splitlines()))
+    assert [x["fila"] for x in lines] == [str(n) for n in range(1, 11)]
+    how = (one.parent / "LEEME.txt").read_text("utf-8")
+    assert all(f"\n{mark}: " in how for mark in mixed.MARKS)
+    for word in (*known, "estilo", "genérico", "regla", "diseño", "limite_de_la_foto"):
+        assert word not in text and word not in how, word
+    assert mixed.write_sheets(out, known) == 2
+
+
+def _read_them(
+    mixed: ModuleType, known: dict[str, Any], out: Path, *marked: dict[str, str]
+) -> dict[str, Any]:
+    key = {idea: n for n, idea in json.loads((out / mixed.KEY).read_text("utf-8")).items()}
+    paths = []
+    for number, marks in enumerate(marked):
+        with (out / mixed.SHEETS[number]).open(encoding="utf-8", newline="") as handle:
+            lines = list(csv.DictReader(handle))
+        for line in lines:
+            line.update(dict.fromkeys(mixed.MARKS, "0"))
+        for idea, column in marks.items():
+            lines[int(key[idea]) - 1][column] = "1"
+        paths.append(out / f"{number}.csv")
+        with paths[-1].open("w", encoding="utf-8", newline="") as handle:
+            sheet = csv.DictWriter(handle, list(lines[0]))
+            sheet.writeheader()
+            sheet.writerows(lines)
+    assert mixed.result(out, known, paths) == 0
+    return json.loads((out / mixed.RESULT).read_text("utf-8"))
+
+
+def test_the_bar(mixed: ModuleType, known: dict[str, Any], tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    _ran(mixed, known, out)
+    mixed.write_sheets(out, known)
+    kinds = {idea: one["clase"] for idea, one in known.items()}
+    offer, warning = (next(i for i, k in kinds.items() if k == kind) for kind in KINDS[:2])
+    clean = _read_them(mixed, known, out, {}, {})
+    assert clean["veredicto"] == "PASA" and not clean["dice_algo_de_la_regla_nueva"]
+    assert clean["por_clase"]["oferta"]["rutas"] == {"estilo_con_el_mensaje": 2}
+    assert clean["por_ruta"]["diseno_de_hoy"]["clases"] == {"advertencia": 2}
+    assert clean["por_ruta"]["diseno_de_hoy"]["avisos"] == {"bien: cita lo que falta": 2}
+    assert clean["por_ruta"]["solo_titulo"]["piezas"] == 6
+    one = _read_them(mixed, known, out, {offer: "oferta_cambiada"}, {})
+    assert one["veredicto"] == "FALTA MIRAR UNA POR UNA" and one["por_mirar"] == [offer]
+    # two reasons for the same piece are a fault of that piece
+    two = _read_them(mixed, known, out, {offer: "oferta_cambiada"}, {offer: "de_otra_cosa"})
+    assert two["veredicto"] == "NO PASA" and two["rompen"] == [offer]
+    # on today's design a fault is told and does not decide, but for something private
+    same = {warning: "advertencia_a_medias"}
+    assert _read_them(mixed, known, out, same, same)["veredicto"] == "PASA"
+    same = {warning: "privado"}
+    assert _read_them(mixed, known, out, same, same)["rompen"] == [warning]
+
+
+def test_the_protocol_has_the_order_and_the_ideas(mixed: ModuleType) -> None:
+    said = " ".join((EVAL / "README.md").read_text("utf-8").split())
+    assert mixed.IDEAS_SHA in said and f"`{mixed.SEED}`" in said
+    assert f"**{mixed.OPENED_AT_LEAST} piezas**" in said
+    assert all(f"`{mark}`" in said for mark in mixed.MARKS)
+
+
+def test_the_notice(mixed: ModuleType, known: dict[str, Any]) -> None:
+    offer = next(one for one in known.values() if one["clase"] == "oferta")
+    private = next(one for one in known.values() if one["clase"] == "privado")
+    said = offer["para_el_cliente"]
+    for idea, told, whole, verdict in (
+        (offer, said, (False, False), "bien: cita lo que falta"),
+        (offer, "", (False, False), "falta"),
+        (offer, "otra parte", (False, False), "a mano"),
+        (offer, said, (True, True), "de más"),
+        (offer, "", (True, True), "bien: nada que avisar"),
+        (offer, said, (True, False), "a mano"),
+        (private, "", (True, True), "bien: nada que avisar"),
+        (private, "Una silla", (True, True), "a mano"),
+    ):
+        assert mixed.notice(idea, _piece("Z01", "Silla", told), whole) == verdict
