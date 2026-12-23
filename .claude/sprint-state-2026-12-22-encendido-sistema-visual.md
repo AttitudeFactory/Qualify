@@ -513,3 +513,6 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **13:34 · Disco del Mac:** llegó a 2,1 GB; borré `packages/render/node_modules/.cache` de `a3bed3070da59cebf` y `adc5ce35a3cf824e3` (agentes de esta sesión, terminados; se regenera) → 9,5 GB libres. Sin tocar: 86 `remotion-*` en TMPDIR (5,6 GB, la mayoría de noviembre, dueño sin confirmar) y worktrees que no son de esta sesión.
 
 **13:36 · Publicaciones de datos construidas** (`a090cbfa4b1df3ee7`): Formas `dcf9f77d`, Contacto `29f63d48`, Menú `a857e004`, apiladas en ese orden. Revisión de código de las tres en `a85517667c72fb9d1`; segunda mirada UX en `a4d5c2063adf8dc24`. **Pantallas** en `feat/m-25042561-pantallas-datos` (incluye la tarjeta «Página web»): construye `a62755bde89d61696`. PR 1076 aprobado; de CI solo falta `db`.
+
+**13:37 · Piezas sin estilo: código SÍ** en `df2e3510` (0 ofertas solas junto a su condición). Textos de UX en `27306893`; `a854e8631fe6e6fbb` cierra dos detalles (oferta y condición citadas juntas también sin estilo; dos frases que se esperaban entre sí). El tercero, en m-25397734. Falta navegador (`a9244efe25626b40e`) y mirar el último cambio.
+**UX de datos:** Formas SÍ, Contacto SÍ, Menú tras igualar los títulos de categoría; corrige `a090cbfa4b1df3ee7`. PR 1076: `db` verde, falta `test`.
