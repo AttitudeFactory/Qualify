@@ -281,3 +281,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **Segunda lectura a ciegas (A2, lector nuevo): marcó L22 y L23, las dos escenas impresas, y ninguna fila normal. A2 NO pasa.** Mi juicio de «sin daño» quedó desmentido. El límite no se toca; cambia la app: de una frase que mezcla escena y dato se imprime solo el dato, o se deja fuera con aviso. Diseña y construye `a854e8631fe6e6fbb` en la misma rama, después de los cuatro puntos de la revisión.
 
 **Examen `cb46331a`:** dev sigue NO PASA (B 0, A1 0, A2 2 de 2). La prueba final ganó tres escenas mezcladas más (M28–M30), sin correr nada. Decidido antes de ver el arreglo: en escenas mezcladas vale imprimir solo la parte del cliente, escrita a mano caso por caso, o dejarla fuera con el aviso que cita la frase entera.
+
+**06:22 · PR #1068 FUSIONADO** (`125e9347`), desplegando, apagado. No fusionar nada más hasta comprobarlo. Después: m-25192166 a Done y PR de `fix/m-25042550-invitaciones-con-advertencia` contra main.
