@@ -1445,6 +1445,10 @@ INSPIRATION_SLOT_LIMITS = {
     "clip_images": CLIP_MAX_IMAGES,
     "clip_videos": CLIP_MAX_VIDEOS,
 }
+_TEMPLATE_LOCKED = (
+    "Esta publicación muestra los datos que guardaste, así que no se puede pedir otra "
+    "versión. Cambia el dato en «Datos de tu negocio» y vuelve a crearla."
+)
 _NOT_REJECTABLE = (
     "Esta publicación ya no se puede descartar: ya fue descartada o aprobada. "
     "Actualiza la página para ver su estado."
@@ -21528,6 +21532,7 @@ class CreativeState(StyleGate, rx.State):
             return
         tenant_id, brand_id, user_id = ids
         from qualify_api.creative.local_cap import LocalDailyCapReached
+        from qualify_api.creative.service import TemplatePieceLocked
 
         try:
             vm = await asyncio.to_thread(
@@ -21548,6 +21553,11 @@ class CreativeState(StyleGate, rx.State):
             # photos and videos — the piece stays as it was
             async with self:
                 self.action_error = exc.text
+            return
+        except TemplatePieceLocked:
+            # m-25042561: the button is not offered; a screen left open can still ask
+            async with self:
+                self.action_error = _TEMPLATE_LOCKED
             return
         except InvalidTransition:
             # The draft moved on (another tab, or an already-rejected/approved draft):

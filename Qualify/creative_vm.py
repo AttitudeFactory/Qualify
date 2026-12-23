@@ -1719,6 +1719,7 @@ def build_draft_vm(
     waiting_vendor: bool = False,
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
+    data_template: bool = False,
 ) -> DraftVM:
     """Assemble the detail view-model. `can_approve` is the FSM fact (only a GENERATED
     draft has the approve edge); which VARIANT may be approved is per-variant `passed` —
@@ -1757,7 +1758,9 @@ def build_draft_vm(
         can_reject=status == DraftStatus.GENERATED.value and not own_media,
         # m-25019224 (code review): never offered on an own upload, whatever its status
         can_regenerate=status in (DraftStatus.GENERATED.value, DraftStatus.REJECTED.value)
-        and not own_media,
+        and not own_media
+        # m-25042561: it prints what the business saved; no model writes it again
+        and not data_template,
         blocking_reason=blocking_reason,
         failure=failure_vm(failure_reason, failure_detail or ""),
         requires_ai_disclosure=requires_ai_disclosure,

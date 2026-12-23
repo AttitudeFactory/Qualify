@@ -2142,7 +2142,8 @@
           "idea",
           "idea_square",
           "idea_photo",
-          "idea_photo_square"
+          "idea_photo_square",
+          "location"
         ]
       },
       "title": "Recipes",
