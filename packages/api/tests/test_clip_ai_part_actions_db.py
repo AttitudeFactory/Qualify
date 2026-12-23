@@ -753,3 +753,82 @@ def test_copied_texts_leave_the_recent_openings_to_the_ones_written_or_edited(
         "Gancho del dueño",
         "Apertura antigua",
     )
+
+
+def _made_long(tenant: UUID, part: UUID, revision: int) -> str:
+    """A version of a part that came out 8 s long (its own file and asset)."""
+    key = f"t/{tenant}/generated/{part}/r{revision}/video.mp4"
+    meta = {"seconds": 5, "generation_seconds": 8, "made_seconds": 8.0, "mode": "reference"}
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET status = 'generated' WHERE id = :p"), {"p": part}
+        )
+        session.execute(
+            text("UPDATE creative_jobs SET status = 'succeeded' WHERE draft_id = :p"), {"p": part}
+        )
+        # the version the part shows (a made-again part keeps its row's active one here)
+        active = session.scalar(
+            text("SELECT active_version_id FROM content_drafts WHERE id = :p"), {"p": part}
+        )
+        session.add(
+            orm.ImageAsset(
+                tenant_id=tenant,
+                draft_id=part,
+                version_id=active,
+                media_url=key,
+                object_key=key,
+                media_type="video",
+                provider="seedance",
+                model_id="dreamina-seedance-2-0",
+                params={"duration_seconds": 8.0, "part": meta},
+            )
+        )
+    return key
+
+
+def test_a_part_made_again_after_a_trim_keeps_the_owners_stretch(
+    monkeypatch: pytest.MonkeyPatch,
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    """m-25390354: `trim_parts` -> `redo_part` -> assembly against Postgres; the old file's
+    params are read through `tenant_session`, never across businesses (RLS)."""
+    world = _world(monkeypatch)
+    tenant, user, content = world["tenant"], world["user"], world["content"]
+    content._media = _Producer(tenant)  # noqa: SLF001
+    made = _create(world)
+    part = made.part_ids[0]
+    old_key = _made_long(tenant, part, 1)
+
+    def run() -> Any:
+        content.run_generation(tenant_id=tenant, draft_id=made.clip_id)
+        with tenant_session(tenant) as session:
+            session.execute(
+                text("UPDATE creative_jobs SET status = 'succeeded' WHERE draft_id = :c"),
+                {"c": made.clip_id},
+            )
+        return content.repository.get_draft(tenant_id=tenant, draft_id=made.clip_id)
+
+    def stretch(key: str) -> tuple[float, float]:
+        draft = content.repository.get_draft(tenant_id=tenant, draft_id=made.clip_id)
+        brief = content.repository.get_brief(tenant_id=tenant, brief_id=draft.brief_id)
+        (seg,) = [s for s in brief.media.segments if s.key == key]
+        return seg.start_s, seg.end_s
+
+    assert run().status == "generated"
+    args = {"tenant_id": tenant, "user_id": user, "clip_id": made.clip_id}
+    world["actions"].trim_parts(**args, trims=((part, 3.0, 8.0),))
+    assert run().status == "generated"
+    assert stretch(old_key) == (3.0, 8.0)
+
+    world["actions"].redo_part(**args, part_id=part)
+    new_key = _made_long(tenant, part, 2)
+    assert run().status == "generated"
+    assert stretch(new_key) == (3.0, 8.0)
+
+    store = cap.PostgresAiPartsStore()
+    read = {"clip_id": made.clip_id, "keys": [old_key]}
+    assert store.file_params(tenant_id=tenant, **read)[old_key]["part"]["trim_start_s"] == 3.0
+    other = _world(monkeypatch)["tenant"]
+    assert store.file_params(tenant_id=other, **read) == {}

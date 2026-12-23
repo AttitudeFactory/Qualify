@@ -92,7 +92,16 @@ def _made_again(world: World, part_id: UUID, seconds: float = 5.0) -> str:
     revision = world.repo.drafts[part_id].revision
     key = f"t/{TENANT_ID}/generated/{part_id}/r{revision}/video.mp4"
     world.repo.drafts[part_id] = replace(world.repo.drafts[part_id], status=GENERATED)
-    world.store.videos[part_id] = replace(old, asset_id=uuid4(), object_key=key, seconds=seconds)
+    world.store.old_params[old.object_key] = old.params
+    # a new file never carries the owner's trim of the old one
+    part = {k: v for k, v in old.params["part"].items() if k not in ("trim_start_s", "trim_end_s")}
+    world.store.videos[part_id] = replace(
+        old,
+        asset_id=uuid4(),
+        object_key=key,
+        seconds=seconds,
+        params={**old.params, "part": part},
+    )
     return key
 
 
