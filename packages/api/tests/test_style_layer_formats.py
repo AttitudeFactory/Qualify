@@ -320,11 +320,15 @@ def test_a_story_has_room_for_a_whole_tip_where_the_template_draws_it() -> None:
             document = json.loads(json.dumps(drawable_document(_with_library(family, story))))
             document["typography"]["body"].update(family=body, weight=500, src=None)
 
-            def room(doc: dict[str, Any]) -> int:
+            def slot(doc: dict[str, Any]) -> Any:
                 slots = slots_module.read_recipe(BrandVisualSystem.model_validate(doc), "story")
-                return next(s.maximum for s in slots.written if s.path == "story.text")
+                return next(s for s in slots.written if s.path == "story.text")
+
+            def room(doc: dict[str, Any]) -> int:
+                return slot(doc).maximum
 
             assert room(document) == slots_module.TIP_MAX, (family, story, body)
+            assert 60 < slot(document).ideal < 80  # as in an idea: never «comfortable 0»
             content = {"story": {"title": "Las llantas|de tu moto", "text": tip}}
             assert content_problems(document, "story", content) == []
 

@@ -325,6 +325,9 @@ def _limits(system: BrandVisualSystem, item: StackItem, block: Block, fmt: str) 
         ideal = most * 2 // 3
         if item.slot in TIP_SLOTS and not item.max_chars:
             most = max(most, tip_room(system, item, block, fmt))
+            # a story also keeps lines for the hours and the address, which few have: counted, no
+            # line is left, and «comfortable 0» asks for no text at all
+            ideal = ideal or most * 3 // 5
         return ideal, most
     face = faces.label if item.type == "tag" else faces.display
     if item.type == "tag":
