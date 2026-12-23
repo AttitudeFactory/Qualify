@@ -31,6 +31,7 @@ completo probado en local a ancho de teléfono.
 | 2026-12-23 | m-25042555, **prueba final del generador** (4 negocios no vistos, 16 propuestas, **16 válidas**, 0 diseños repetidos, 101–110 s; US$0,253 por ronda de media) | 1,013 | 4,83 |
 | 2026-12-23 | m-25042555, ENCAJE-002 (frases de otros rubros: 0 de 60 trampas pasan; se pierden 20 de 60 buenas, meta 15) | 0,020 | 4,85 |
 | 2026-12-23 | m-25042550, examen de textos sobre la unión, **paso 1** (etiquetas y revisor; advertencias 10/10, órdenes 10/10, datos 8/8, consejos 9/10; revisor 0/31 sin detectar) | 0,234 | 5,08 |
+| 2026-12-23 | m-25042550, repetición de L12 tras el arreglo de las listas | 0,016 | 5,10 |
 
 Presupuesto previsto: RECORTE-004 US$1 (gastó 0,81) · SISVIS-003 US$1,50 (gastó 0,74) · RECORTE-005 US$1,20 (gastó 0,79) · m-25042550 US$1 · m-25042555 US$2 ·
 primera ronda del encendido ~US$2 (producción, 2026-12-22: 13 negocios, 5 con logo; 20 fotos de
@@ -272,3 +273,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **06:12 · `a0786966` en el PR #1068:** título de «Por aprobar» escrito de nuevo; toda la parte de `Qualify/` pasa en local (11.609). Solo falta CI en verde para fusionar.
 
 **06:14 · Revisión de `740eb21c` (advertencias y listas): PR NO** (`…/m-25042550-advertencias-revision.md`). Bloqueos: el punto tras una línea con «no» cambia datos («no contiene gluten. Lactosa»), y varios productos con el mismo precio pierden sus advertencias. Decidido: salto de renglón = «, » siempre; cuentan las advertencias de todos los productos; la lista cerrada vale también para cinta, etiqueta y sello; la historia que no cabe usa el diseño genérico. Corrige `a854e8631fe6e6fbb`. **Incidente:** una prueba de la revisora llegó a la base de desarrollo local (5432); 116 inserciones, todas rechazadas por clave foránea. No es producción.
+
+**06:15 · Recalificación sobre `740eb21c`** (`cf3fdbb0`; `…/m-25042550-paso-1-repuntuado.md`): 26 de 27 ideas iguales, solo cambia L12; 0 de 12 afirmaciones sin su advertencia; el revisor sigue pasando. Repetición de L12: US$0,0161. **Total US$5,10.** Costo conocido: junto a una advertencia que no cupo, las invitaciones de verdad salen en 44–52 de 208 casos (antes 104). Lecturas a ciegas en marcha: `relectura` (`aa36d2733845a0d7e`) y `lectura-2` (lector nuevo que no conoce la regla).
