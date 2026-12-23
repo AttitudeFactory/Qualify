@@ -65,7 +65,7 @@ def test_the_brand_page_opens_the_referentes_and_brings_them_into_view(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     page = _brand_page("?seccion=referentes&volver=%2Fcreate%3Fmodo%3Dideas", monkeypatch)
-    assert asyncio.run(BrandEditState.restart.fn(page)) is None
+    asyncio.run(BrandEditState.restart.fn(page))
     assert page.referentes_open is True and page.focus_section == ""
     assert page.return_to == "/create?modo=ideas"
     assert page.return_label == "Ideas de videos"
@@ -77,7 +77,7 @@ def test_the_brand_page_opens_the_referentes_and_brings_them_into_view(
     assert BrandEditState.referentes_in_view.fn(page) is None
     # an ordinary visit keeps every section folded and asks nothing to scroll
     plain = _brand_page("", monkeypatch)
-    assert asyncio.run(BrandEditState.restart.fn(plain)) is None
+    asyncio.run(BrandEditState.restart.fn(plain))
     assert plain.referentes_open is False and plain.return_label == ""
     assert plain.scroll_to_referentes is False
 

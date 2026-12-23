@@ -334,8 +334,11 @@ def test_nothing_opens_while_the_page_is_loading(monkeypatch, flag: str) -> None
 def test_the_buttons_over_the_skeletons_carry_the_loading_condition() -> None:
     page = str(brand_edit_index())
     for label in ("Editar mi marca", "Ir a "):
-        head = page[page.index(label) - 700 : page.index(label) + 700]
-        assert "kit_loading" in head and "assets_loaded" in head, label
+        # the button itself, from where it starts to its label
+        start = page.rindex("RadixThemesButton", 0, page.index(label))
+        head = page[start : page.index(label)]
+        for flag in ("kit_loading", "assets_loaded", "kit_load_failed", "assets_failed"):
+            assert flag in head, (label, flag)
 
 
 def test_the_brandboard_files_count_as_changes(monkeypatch) -> None:

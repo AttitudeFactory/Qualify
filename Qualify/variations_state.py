@@ -75,7 +75,10 @@ from .variations_vm import (
 logger = logging.getLogger(__name__)
 
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_NO_BRAND = "Este negocio no tiene ninguna marca provisionada todavía."
+_NO_BRAND = (
+    "Tu cuenta todavía no está lista. Escríbenos a contacto@attitudefactory.co y la "
+    "dejamos funcionando."
+)
 _LOAD_FAILED = "No se pudo cargar tu catálogo. Inténtalo de nuevo."
 _NO_PRODUCTS = "Todavía no tienes productos. Agrégalos en la Galería para usar Variaciones."
 _PICK_PRODUCT = "Elige primero un producto del catálogo."

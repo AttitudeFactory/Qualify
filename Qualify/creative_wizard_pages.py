@@ -409,6 +409,8 @@ class BrandWizardState(rx.State):
     #: The same, for the page «Tu marca» that waits for it (`brand_kit_editor._loading`):
     #: a section opened before it would snapshot an empty brandboard. Always ends true.
     assets_loaded: bool = False
+    #: The last read failed (m-25389305): «Tu marca» offers to try again.
+    assets_failed: bool = False
 
     @rx.event(background=True)
     async def persist_progress(self) -> None:
@@ -616,6 +618,7 @@ class BrandWizardState(rx.State):
         set, so everything stored has to be here for it not to be dropped."""
         from .brand_finish import load_saved, session_ids
 
+        read = False
         try:
             ids = await session_ids(self)
             if ids is None:
@@ -623,7 +626,7 @@ class BrandWizardState(rx.State):
             try:
                 saved = await asyncio.to_thread(load_saved, ids[0], ids[1])
             except SQLAlchemyError as exc:
-                logger.warning("brand kit assets unreadable: %s", type(exc).__name__)
+                logger.warning("brand kit assets unreadable: %s %s", type(exc).__name__, ids[:2])
                 return
             async with self:
                 stored = {f.key for f in saved.files if f.kind in ("logo", "logo_version")}
@@ -671,10 +674,12 @@ class BrandWizardState(rx.State):
                     self.logo_brief_3 = str(brief.get("references", ""))
                 # save-as-you-go may write the brandboard from now on: what was stored is here
                 self._assets_loaded = True
+                read = True
         finally:
             # the editor waits on it: it must end true, also when nothing could be read
             async with self:
                 self.assets_loaded = True
+                self.assets_failed = not read
 
     @rx.event(background=True)
     async def finish(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -3198,8 +3203,8 @@ def _manual_column_width() -> rx.Var[str]:
 
 #: m-25249767: the kit could not be read — never empty steps as if nothing was saved.
 KIT_LOAD_FAILED = (
-    "No pudimos leer tu marca. Revisa tu conexión y toca «Reintentar»: lo que ya guardaste "
-    "sigue ahí."
+    "No pudimos cargar tu marca. Lo que guardaste sigue ahí. Toca «Reintentar»; si sigue "
+    "igual, revisa tu conexión."
 )
 
 
@@ -4056,6 +4061,8 @@ class BrandConnectState(rx.State):
     #: The same, for the page: the Brand Kit editor decides what to show first only once
     #: the saved details are in (§ request 2026-10-05).
     details_loaded: bool = False
+    #: The last read failed (m-25389305): «Tu marca» offers to try again.
+    details_failed: bool = False
     #: The operator saved Tu voz y tono from the Brand Kit editor (§ request 2026-10-05:
     #: until then it is the first thing the editor shows). Stored in the `connect`
     #: document (`brand_finish._connect_document`) — a JSONB key, no migration.
@@ -5539,16 +5546,18 @@ class BrandConnectState(rx.State):
             on_route = self.router.url.path.rstrip("/") == CONNECT_ROUTE
             if on_route and self.router.url.path.rstrip("/") == CONNECT_ROUTE:
                 self.steps_ready = False
-        ids = await session_ids(self)
-        saved = None
-        if ids is not None:
-            try:
+        ids = saved = None
+        try:
+            ids = await session_ids(self)
+            if ids is not None:
                 saved = await asyncio.to_thread(load_saved, ids[0], ids[1])
-            except SQLAlchemyError as exc:
-                logger.warning("brand kit details unreadable: %s", type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 — whatever failed, the wait has to end
+            known = ids[:2] if ids else ()
+            logger.warning("brand kit details unreadable: %s %s", type(exc).__name__, known)
         if saved is None:
             async with self:
                 self.details_loaded = True  # nothing to read: the editor must not wait on it
+                self.details_failed = True
                 if on_route and self.router.url.path.rstrip("/") == CONNECT_ROUTE:
                     return await self._enter_steps()
             return None
@@ -5558,6 +5567,7 @@ class BrandConnectState(rx.State):
         async with self:
             self._details_loaded = True
             self.details_loaded = True
+            self.details_failed = False
             self.voice_configured = bool((connect or {}).get("voice_configured"))
             if (
                 progress.get("flow") == CONNECT_FLOW
