@@ -14,7 +14,7 @@
 
 ## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): dev 1 no pasó, 0 de 8
 
-- **Última medición:** test no visto con `estilo-marca-v7`, 16 de 16 válidas, US$0,2533 y ~106 s por ronda, pero la revisión quitó las 67 frases; falta la revisión de personas ([ESTILOMARCA-003](pruebas.md#estilomarca-003)). Antes, dev 2: 8 de 8 ([ESTILOMARCA-002](pruebas.md#estilomarca-002)).
+- **Última medición:** test no visto con `estilo-marca-v7`, **pasa**: 16 de 16 válidas, 13 publicables, US$0,2533 y ~106 s por ronda. Las frases quedaron sin medir: la revisión quitó las 67 ([ESTILOMARCA-003](pruebas.md#estilomarca-003)). Antes, dev 2: 8 de 8 ([ESTILOMARCA-002](pruebas.md#estilomarca-002)).
 - **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v7`
   (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
   `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.

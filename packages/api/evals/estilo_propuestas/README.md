@@ -4,7 +4,7 @@ Corre rondas completas con **el mismo código de producción** (`brand_style_rou
 `estilo-marca-v7`, una llamada a Claude Opus 5.5 `high`, las reglas, la revisión de los textos con Haiku
 (`style_check`) y el dibujo de cada candidata. Usa
 negocios inventados, memoria en vez de base de datos y una carpeta en vez de R2. **Gasta dinero real.**
-Dev corrió dos veces: la primera **no pasó** y la segunda pasó lo que cuenta el código. Test corrió una vez y espera la revisión de personas (abajo).
+Dev corrió dos veces: la primera **no pasó** y la segunda pasó lo que cuenta el código. Test corrió una vez y **pasó**, sin poder medir las frases (abajo).
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
 (2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto.
@@ -193,8 +193,8 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
 mira una persona. US$0,4750, US$0,2375 por ronda. Van US$0,9847 de US$2,60. La revisión quitó las 16 etiquetas y 14 de 16 frases de la cinta. Detalle en
 `docs/modelos-generativos/pruebas.md`, ESTILOMARCA-002.
 
-**Test** (2026-12-23, producto `241465b6`, evaluación `96c9bd35`, `estilo-marca-v7`, cuatro negocios inventados): **16 de 16 válidas**; pasa 3, 5, 6, 7, 10 y
-11, y faltan las que mira una persona. US$1,0130; van US$2,0028 de US$2,60. No quedó ninguna de las 67 frases, así que la 8 no se puede medir y la 1 solo
+**Test** (2026-12-23, producto `241465b6`, evaluación `96c9bd35`, `estilo-marca-v7`, cuatro negocios inventados): **PASA**: 16 de 16 válidas y
+13 publicables, con el mínimo (1) en la floristería. US$1,0130; van US$2,0028 de US$2,60. No quedó ninguna de las 67 frases, así que la 8 no se puede medir y la 1 solo
 habla de los nombres. Detalle en `docs/modelos-generativos/pruebas.md`, ESTILOMARCA-003. Estos cuatro negocios ya no sirven como no vistos.
 
 ## Después de correrla

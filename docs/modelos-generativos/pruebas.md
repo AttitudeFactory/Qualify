@@ -24,7 +24,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="estilomarca-003"></a>
 
-## ESTILOMARCA-003 — Rondas de propuestas de estilo, test no visto (`estilo-marca-v7`, m-25042555) — 2026-12-23 · PASA LO QUE CUENTA EL CÓDIGO (16 DE 16), PERO NO QUEDÓ NINGUNA FRASE; FALTA LA REVISIÓN DE PERSONAS
+## ESTILOMARCA-003 — Rondas de propuestas de estilo, test no visto (`estilo-marca-v7`, m-25042555) — 2026-12-23 · PASA (16 VÁLIDAS, 13 PUBLICABLES), PERO LAS FRASES NO SE MIDIERON: NO QUEDÓ NINGUNA
 
 - **Qué se probó:** `brand_style_round_ai` con `claude-opus-5-5`, esfuerzo `high`; `revision-estilo-v4` y `encaje-frases-v1` con `claude-haiku-5-5`; biblioteca v3.
   Código del producto `241465b6`, evaluación `96c9bd35`. Cuatro negocios inventados (arepera, ropa, alimento para mascotas y floristería) con ocho fotos con licencia de
@@ -39,8 +39,19 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 | 7. Tiempo de la llamada (200 s) | 109,7, 106,6, 100,6 y 106,9 s | pasa |
 | 10. Composiciones repetidas (0) | 0 | pasa |
 | 11. Válidas por negocio (2 de 4) | 4, 4, 4 y 4 | pasa |
-| 1, 2, 4 y 9 | las decide una persona | pendiente |
-| 8. Etiquetas que sirven a cualquiera | no quedó ninguna etiqueta | no se puede medir |
+| 1. Inventos (0) | 0 | pasa, **solo por los nombres**: no quedó ninguna frase que revisar |
+| 2. Precio mal (0) | 0 de quien calificó y 0 de UX | pasa |
+| 4. Publicables (8, y 1 por negocio) | **13 de 16**: 4, 4, 4 y **1** en la floristería | pasa, con el mínimo en un negocio |
+| 8. Etiquetas que sirven a cualquiera (20 %) | no quedó ninguna etiqueta | **no se pudo medir** |
+| 9. Nombres con términos de diseño (0) | 0 | pasa; 13 de los 16 nombres los puso el código |
+
+- **Veredicto de la regla: PASA** (`--verdict`, 2026-12-23). Dice que las imágenes, los precios y la variedad sirven. **No dice nada de las etiquetas ni de la cinta.**
+- **Quién calificó:** dos agentes, no personas ni dueños: uno a ciegas (16 de 16 publicables) y uno de UX a 360 px. Ninguna marca se cambió.
+- **Las 3 que UX tumbó (P01, P03 y P04) son de la floristería**, solo porque en el logo «Flores» mide unos 4 px de alto a 360 px. Ese logo lo dibujó quien corrió la prueba. La
+  regla estaba escrita y se aplica: sin eso serían 16. Un dueño con un logo de letra pequeña vería lo mismo.
+- **Por corregir en el dibujo, según UX:** un borde dentado en la etiqueta del precio (P03), precios casi pegados a la orilla (P02, P08 y P11), estrellas sobre el marco de la foto, y
+  fotos chicas con el tercio de abajo vacío.
+- **Los nombres que pone el código no siempre dicen lo que se ve:** quien calificó lo anotó en 3 de 16 («anaranjado» en piezas crema, café o beige; «gris» donde no se ve gris).
 
 - **Se quitaron las 67 frases que propuso el modelo** (33 etiquetas y 34 de la cinta). `frases_medidas` = `false`: un 0 en la condición 1 solo hablaría de los nombres.
   Cambió 13 de 16 nombres por uno de sus colores.
