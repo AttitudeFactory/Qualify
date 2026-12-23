@@ -1,0 +1,298 @@
+"""What the owner wrote, sentence by sentence: the models understand it, the code copies it
+(m-25042550).
+
+A text of the owner's may be for the customer («Riega de noche»), an order to us («Que se vea
+elegante») or something private («Entre nosotros, nos está yendo mal»), and no pattern tells them
+apart. So:
+
+1. **The code splits** the text into numbered units (`units_of`) by its punctuation and its lines,
+   never by its words.
+2. **Two models label each unit** with the same definitions (`style_unit_labels`), and neither sees
+   what the other said: the writer (`style_layer`) and the reader of the second check
+   (`style_check`).
+3. **The code reads both** (`read_units`). A unit goes on the piece only if both say that a customer
+   may read it. A disagreement, a label that is missing or one for a unit that does not exist: not
+   printed.
+4. **Advice and warnings are copied, never written.** When either model says that it is one, it goes
+   whole and word for word, or not at all, and a text that uses its words without it is refused
+   («Sin nuez», of «puede contener trazas de nuez»). A title may name its subject with the words
+   that BOTH models gave for it.
+5. **A warning is never left out** of a piece about what the owner typed: with no room for it, or
+   with no agreement on who it is for, today's design tells the idea.
+
+A unit that needs the one before («Si no, …») is one with it: it is enough that one model says so.
+Of an order to us, only the words that both models copied from it («diga que abrimos hoy») may be
+said, and they pass the proofs of any other text.
+
+The same labels protect the description of a product. There nothing has to be told, so what may not
+be printed is only never spoken of.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from qualify_creative.layer_spec.text_rules import tokens
+
+from qualify_api.creative.image_pipeline.style_check import stated_words
+from qualify_api.creative.image_pipeline.style_unit_labels import (
+    ADVICE,
+    FOR_CUSTOMERS,
+    FOR_US,
+    WARNING,
+    Unit,
+)
+
+_ARTICLES = frozenset("el la los las un una unos unas mi mis tu tus su sus".split())
+#: what may join the words of a title without saying more
+_JOINERS = _ARTICLES | {"y", "e", "de", "del"}
+
+UNREAD = "the owner's sentences were not labelled by both models"
+_NOTHING = "nothing of what the owner wrote is for a customer to read"
+_WARNS = "a warning of the owner's cannot go on the piece whole"
+_CUT = (
+    "it uses the words of an advice or a warning of the owner's: the program copies it whole when "
+    "you mark it in `usa`, and any other text may only name its subject with its `palabras`"
+)
+_ONLY_FOR_US = "it says something that the owner did not write for a customer to read"
+_NOT_WHOLE = "it says in part, or in other words, what the owner asks to say: write it as they do"
+
+
+def _words(text: str) -> list[str]:
+    """Every word of a text, none left out: «no» and «con» count."""
+    return [w for w in tokens(text.replace("|", " ")) if w[0].isalnum()]
+
+
+def _at(there: Sequence[str], said: Sequence[str]) -> bool:
+    return any(list(there[i : i + len(said)]) == list(said) for i in range(len(there)))
+
+
+def _same(text: str) -> str:
+    """A text without what may change in it: its first capital, its spaces, its final full stop."""
+    text = " ".join(text.replace("|", " ").split()).removesuffix(".")
+    return text[:1].casefold() + text[1:]
+
+
+def _drawn(text: str) -> str:
+    text = text[:1].upper() + text[1:]
+    return text if text[-1:] in '.!?…:;)»”"' else f"{text}."
+
+
+@dataclass(frozen=True)
+class Group:
+    """Units that go together, by the worst that either model says of them."""
+
+    parts: tuple[str, ...]
+    typed: bool
+    #: both models say, of each unit, that a customer may read it
+    readable: bool
+    #: either says that it is advice or a warning
+    copied: bool
+    warns: bool
+    used: bool
+    #: the words that both models gave: of its subject, or of what the owner asks to say
+    subject: frozenset[str] = frozenset()
+    says: tuple[str, ...] = ()
+
+    @property
+    def text(self) -> str:
+        return " ".join(map(_drawn, self.parts))
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What the two labels let the piece say."""
+
+    groups: tuple[Group, ...] = ()
+    #: words that are not only the owner's: the product's name, the trade
+    known: frozenset[str] = frozenset()
+    #: a label is missing: nothing the owner wrote is printed
+    unread: bool = False
+
+    # -- what our own texts may be proven with
+
+    def said(self, *, typed: bool, copies: bool = False) -> str:
+        """What the owner wrote that our texts may say in part, by the usual proofs. With
+        `copies`, also what may only be copied."""
+        out: list[str] = []
+        for group in self.groups:
+            if group.typed is not typed:
+                continue
+            if group.readable and (copies or not group.copied):
+                out += group.parts
+            out += group.says
+        return " ".join([*map(_drawn, out[:-1]), *out[-1:]])
+
+    # -- the copy
+
+    def can_print_the_description(self) -> bool:
+        return all(g.readable for g in self.groups if not g.typed)
+
+    def refusal(self, *, needs: bool = True) -> str | None:
+        """Why today's design has to tell what the owner typed, whatever the texts say. `needs`
+        false: the piece already says something without their words."""
+        mine = [g for g in self.groups if g.typed]
+        if not mine:
+            return None
+        if self.unread:
+            return UNREAD
+        if any(g.warns and not g.readable for g in mine):
+            return _WARNS
+        return None if not needs or any(g.readable or g.says for g in mine) else _NOTHING
+
+    def copied_in(self, text: str) -> tuple[int, ...]:
+        """The groups that a text is, whole, word for word and in the owner's order; () when it
+        has anything else."""
+        said = _same(text)
+
+        def rest(before: str, begin: int) -> tuple[int, ...]:
+            for i in range(begin, len(self.groups)):
+                if not self.groups[i].readable:
+                    continue
+                whole = f"{before} {self.groups[i].text}".strip()
+                if _same(whole) == said:
+                    return (i,)
+                if said.startswith(_same(f"{whole}.")):  # with its full stop: more has to follow
+                    if after := rest(whole, i + 1):
+                        return (i, *after)
+            return ()
+
+        return rest("", 0) if said else ()
+
+    def _told(self, texts: Iterable[str]) -> set[str]:
+        """What the owner wrote that is whole in the texts. The same sentence twice is one."""
+        return {_same(self.groups[i].text) for text in texts for i in self.copied_in(text)}
+
+    def is_copy(self, text: str) -> bool:
+        """Whether a text is the owner's own, with an advice or a warning in it."""
+        return any(self.groups[i].copied for i in self.copied_in(text))
+
+    def to_copy(self, texts: Iterable[str]) -> list[str]:
+        """The advice that the piece uses and the warnings that the owner typed, in their order,
+        and then the warnings alone, for a piece where all of it does not fit. Empty when the texts
+        already say them."""
+        told = self._told(texts)
+        must = [g for g in self.groups if g.readable and g.warns and g.typed]
+        want = [g for g in self.groups if g.readable and g.copied and (g.used or g in must)]
+        if all(_same(g.text) in told for g in want):
+            return []
+        out = [" ".join(dict.fromkeys(g.text for g in some)) for some in (want, must) if some]
+        return list(dict.fromkeys(out))
+
+    def leaves_out_a_warning(self, texts: Iterable[str]) -> bool:
+        """Whether a warning that the owner typed for this piece is not whole in it."""
+        told = self._told(texts)
+        return any(g.typed and g.warns and _same(g.text) not in told for g in self.groups)
+
+    # -- our own texts
+
+    def problems(self, texts: Mapping[str, str], shown: str = "") -> dict[str, str]:
+        """Each text of a piece, by its slot, that uses words of what may not be said freely: why
+        it cannot stay, or "" when it copies it or names it beside the copy. `shown`: what the
+        piece is about whatever the owner wrote («Nuestro horario»)."""
+        told, out = self._told(texts.values()), {}
+        free = self.known | stated_words(shown)
+        for group in self.groups:
+            if group.readable and not group.copied:
+                free |= stated_words(group.text)
+        asked = [x for g in self.groups for x in g.says]
+        for slot, text in texts.items():
+            if self.is_copy(text):
+                out[slot] = ""
+                continue
+            stated = stated_words(text) - free
+            near = [g for g in self.groups if g.copied and stated & stated_words(g.text)]
+            if near:
+                # beside the whole sentence, what it is about
+                subject = {w for g in near if _same(g.text) in told for w in g.subject}
+                out[slot] = "" if subject and set(_words(text)) <= subject | _JOINERS else _CUT
+                continue
+            said = [x for x in asked if stated & stated_words(x)]
+            if any(not _at(_words(text), _bare(x)) for x in said):
+                out[slot] = _NOT_WHOLE
+                continue
+            stated -= {w for x in said for w in stated_words(x)}
+            closed = (g for g in self.groups if not g.readable)
+            if any(stated & stated_words(" ".join(g.parts)) for g in closed):
+                out[slot] = _ONLY_FOR_US
+        return out
+
+
+def _bare(text: str) -> list[str]:
+    """The words of a text without the articles it begins with."""
+    words = _words(text)
+    while words and words[0] in _ARTICLES:
+        words = words[1:]
+    return words
+
+
+def _asked(unit: Unit, writer: Mapping[str, Any], reader: Mapping[str, Any]) -> str:
+    """The words of an order to us that both models say the piece may have; "" when they do not
+    give the same ones, or they are not the owner's."""
+    mine, theirs = _bare(writer["palabras"]), _bare(reader["palabras"])
+    if mine != theirs or not mine or not _at(_words(unit.text), mine):
+        return ""
+    return " ".join(str(writer["palabras"]).split())
+
+
+def read_units(
+    units: Sequence[Unit],
+    writer: Sequence[Sequence[Mapping[str, Any]] | None],
+    reader: Sequence[Mapping[str, Any]] | None,
+    known: Iterable[str] = (),
+) -> Reading:
+    """What both models' labels let the piece say. `writer`: those of each of its answers, since a
+    second one cannot open what the first closed."""
+    words = frozenset(w for text in known for w in stated_words(text))
+    answers = [*writer, reader]
+    if not units:
+        return Reading(known=words)
+    if reader is None or not writer or any(a is None or len(a) != len(units) for a in answers):
+        closed = (Group((u.text,), u.typed, False, True, False, False) for u in units)
+        return Reading(tuple(closed), words, unread=True)
+    # the same sentence written twice is one thing: the worst label of the two is of both
+    same: dict[str, list[Mapping[str, Any]]] = {}
+    for i, unit in enumerate(units):
+        same.setdefault(_same(unit.text), []).extend(a[i] for a in answers if a is not None)
+    groups: list[Group] = []
+    for i, unit in enumerate(units):
+        labels = same[_same(unit.text)]
+        kinds = {label["tipo"] for label in labels}
+        subject = frozenset.intersection(*(frozenset(_words(x["palabras"])) for x in labels))
+        copied = bool(kinds & {ADVICE, WARNING})
+        asks = [_asked(unit, a[i], reader[i]) for a in writer if a is not None]
+        one = Group(
+            parts=(unit.text,),
+            typed=unit.typed,
+            readable=kinds <= set(FOR_CUSTOMERS),
+            copied=copied,
+            warns=WARNING in kinds,
+            used=bool(writer[-1] and writer[-1][i].get("usa")),
+            subject=subject & frozenset(_words(unit.text)) if copied else frozenset(),
+            says=(asks[-1],) if kinds == {FOR_US} and all(a == asks[0] != "" for a in asks) else (),
+        )
+        needs = any(label["depende"] for label in labels)
+        if needs and groups and groups[-1].typed is unit.typed:
+            groups[-1] = _together(groups[-1], one)
+        else:
+            groups.append(one)
+    return Reading(tuple(groups), words)
+
+
+def _together(first: Group, then: Group) -> Group:
+    """Two units that only say what they do together: the worst of each."""
+    return Group(
+        parts=(*first.parts, *then.parts),
+        typed=first.typed,
+        readable=first.readable and then.readable,
+        copied=first.copied or then.copied,
+        warns=first.warns or then.warns,
+        used=first.used or then.used,
+        subject=first.subject | then.subject,
+        says=(),
+    )
+
+
+__all__ = ["UNREAD", "Group", "Reading", "read_units"]

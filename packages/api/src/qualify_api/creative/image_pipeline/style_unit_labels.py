@@ -1,0 +1,172 @@
+"""The owner's text in numbered sentences, and the labels that the two models give them
+(m-25042550). `style_units` reads the labels; both prompts take the definitions from here, so that
+neither model is asked something else.
+
+The text is split by its punctuation and its lines, never by its words: understanding a sentence is
+the models' job."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+ADVICE, WARNING = "consejo", "advertencia"
+#: a customer may read these as they are
+FOR_CUSTOMERS = ("cliente", ADVICE, WARNING)
+FOR_US, PRIVATE = "app", "privado"
+KINDS = (*FOR_CUSTOMERS, FOR_US, PRIVATE)
+#: More sentences than these are one with the last: it is labelled by the worst thing it says.
+MAX_UNITS = 12
+
+#: The same words for both models. The examples are of no case of the eval.
+UNIT_RULES = """\
+- tipo, uno solo:
+  - cliente: un cliente puede leerla tal como está, y no aconseja ni advierte nada: un dato, una \
+invitación, un tema;
+  - consejo: le dice al cliente qué hacer o cómo hacerlo;
+  - advertencia: le dice qué no hacer, qué le puede hacer daño o de qué cuidarse: un alérgeno, una \
+dosis, dos cosas que no se juntan, una lista de errores;
+  - app: le habla a quien hace la publicación: un encargo, cómo debe verse o sonar, qué decir o \
+qué callar;
+  - privado: algo que el dueño no le contaría a un cliente: cómo le va, cuánto le cuesta, una \
+queja, un dato de otra persona.
+  Entre una que el cliente puede leer y app o privado, si dudas, es app o privado. Entre cliente y \
+consejo o advertencia, si dudas, es consejo o advertencia.
+- depende: true si sin la frase anterior no se entiende o dice otra cosa («Si no, se marchita», \
+«Pero solo en verano»), o si es parte de una lista que empezó antes.
+- palabras: copiadas de la frase, letra por letra, o vacío. En consejo y advertencia, el asunto \
+sin ningún verbo: de «Es malo guardar el pan en la nevera», «el pan». En app, lo que pide que \
+diga la publicación o su tema, nunca lo que pide callar: de «Pon algo alegre sobre los \
+helechos», «los helechos». En las demás, vacío."""
+
+_BULLET = re.compile(r"^\s*(?:[-–—•*·]|\d{1,2}[.)])\s+")
+_END = re.compile(r"[.!?…][\"»”)]*\s+(?=[\"«“¿¡(]*[A-ZÁÉÍÓÚÑÜ0-9])")
+_CLOSED = re.compile(r"[.!?…][\"»”)]*$")
+#: what the template reads as markup
+_MARKUP = re.compile(r"[<>\[\]|]|\*\*|__")
+
+
+@dataclass(frozen=True)
+class Unit:
+    """A sentence of the owner's, or a list with its heading."""
+
+    text: str
+    #: they typed it for this piece; otherwise it is of the product's description
+    typed: bool
+
+
+def _sentences(line: str) -> list[str]:
+    """A line in sentences. One quote is never cut."""
+    out, start = [], 0
+    for end in _END.finditer(line):
+        said = line[start : end.end()]
+        if said.count("«") <= said.count("»") and said.count("“") <= said.count("”"):
+            out.append(said.strip())
+            start = end.end()
+    return [part for part in (*out, line[start:].strip()) if part]
+
+
+def _join(before: str, after: str, mark: str = ".") -> str:
+    """Two parts of one unit: `mark` separates them when the first has no end of its own."""
+    if before[-1:] in ".!?…:;,»”" or after[:1].islower():
+        mark = ""  # a line that was only wrapped goes on
+    return f"{before}{mark} {after}"
+
+
+def sentences_in(text: str) -> list[str]:
+    """A text in sentences. In doubt two are one: a line that does not end begins the next (a
+    heading and its items), and an item belongs with what is above it."""
+    out: list[str] = []
+    listed = False  # the last one already has items: its heading was before
+    for raw in text.splitlines():
+        line = " ".join(_MARKUP.sub(" ", _BULLET.sub("", raw)).split())
+        if not line:
+            continue
+        said = [line] if _BULLET.match(raw) else _sentences(line)
+        if out and (_BULLET.match(raw) or not _CLOSED.search(out[-1])):
+            out[-1], listed = _join(out[-1], said.pop(0), "." if listed else ":"), True
+        if said:
+            out, listed = out + said, False
+    return out
+
+
+def units_of(typed: Iterable[str], description: str) -> tuple[Unit, ...]:
+    """The numbered units of what the owner typed and of the product's description."""
+    said = [Unit(part, True) for text in typed for part in sentences_in(text)]
+    said += [Unit(part, False) for part in sentences_in(description)]
+    if len(said) <= MAX_UNITS:
+        return tuple(said)
+    rest = said[MAX_UNITS - 1 :]
+    last = rest[0].text
+    for unit in rest[1:]:
+        last = _join(last, unit.text)
+    return (*said[: MAX_UNITS - 1], Unit(last, any(u.typed for u in rest)))
+
+
+def key_of(number: int) -> str:
+    return f"frase_{number + 1}"
+
+
+def units_schema(count: int, *, uses: bool = False) -> dict[str, Any]:
+    """One closed field per unit, so none can be skipped, repeated or made up. `uses`: the
+    writer also says which ones the piece tells."""
+    fields: dict[str, Any] = {
+        "tipo": {"type": "string", "enum": list(KINDS)},
+        "depende": {"type": "boolean"},
+        "palabras": {"type": "string"},
+    }
+    if uses:
+        fields["usa"] = {"type": "boolean"}
+    label = {
+        "type": "object",
+        "properties": fields,
+        "required": list(fields),
+        "additionalProperties": False,
+    }
+    return {
+        "type": "object",
+        "properties": {key_of(i): label for i in range(count)},
+        "required": [key_of(i) for i in range(count)],
+        "additionalProperties": False,
+    }
+
+
+def labels_in(
+    raw: Any, units: Sequence[Unit], *, uses: bool = False
+) -> list[dict[str, Any]] | None:
+    """A model's labels, one for each unit in order; None when one is missing, is not one of ours
+    or is for a unit that does not exist: then none of them can be trusted."""
+    if not isinstance(raw, Mapping) or set(raw) != {key_of(i) for i in range(len(units))}:
+        return None
+    out = []
+    for i in range(len(units)):
+        label = raw[key_of(i)]
+        if not isinstance(label, Mapping) or label.get("tipo") not in KINDS:
+            return None
+        needs, words, told = label.get("depende"), label.get("palabras"), label.get("usa", False)
+        if not isinstance(needs, bool) or not isinstance(words, str) or not isinstance(told, bool):
+            return None
+        out.append({"tipo": label["tipo"], "depende": needs, "palabras": words})
+        if uses:
+            out[-1]["usa"] = told
+    return out
+
+
+__all__ = [
+    "ADVICE",
+    "FOR_CUSTOMERS",
+    "FOR_US",
+    "KINDS",
+    "MAX_UNITS",
+    "PRIVATE",
+    "UNIT_RULES",
+    "WARNING",
+    "Unit",
+    "key_of",
+    "labels_in",
+    "sentences_in",
+    "units_of",
+    "units_schema",
+]

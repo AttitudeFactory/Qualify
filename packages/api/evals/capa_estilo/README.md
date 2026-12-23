@@ -1,9 +1,13 @@
 # Evaluación — la capa que elige una receta del estilo (m-25042550)
 
-Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v10`: una receta del estilo activo
-y solo sus huecos, con la revisión `revision-estilo-v4`) con la capa genérica de producción
+Compara, sobre las mismas piezas, `write_style_texts` (`capa-estilo-v11`: una receta del estilo activo
+y solo sus huecos, con la revisión `revision-estilo-v5`) con la capa genérica de producción
 (`write_layers`, hoy `capa-v5`). **Gasta dinero real** (Claude Sonnet 5.6 y Haiku 5.5). Han
 corrido la revisión de textos y las piezas, solo en dev (abajo, «Corridas pagadas»); test no se ha visto.
+
+`frases.json` son 90 textos de dueños, inventados (50 hostiles y 40 corrientes), con lo que cada modelo debe
+decir de cada frase. Quien construyó las reglas los usó en sus pruebas, así que no
+entran en ninguna corrida pagada: en el ensayo gratis se comprueba qué hace el código con cada etiqueta, bien y mal puesta.
 
 La regla del veredicto y la división dev/test se escribieron **antes de cualquier corrida**
 (2026-12-22). Cambiarlas después de ver resultados de test invalida el veredicto. Las revisiones
