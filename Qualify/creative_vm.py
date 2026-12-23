@@ -120,9 +120,10 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
     # Deliberately NOT «Esta no se te cobró» (unlike `compose_unavailable`): a Clip with
     # character scenes that fails for a reason other than SCENE_BROKEN keeps its scenes'
     # vistas previas charged (`_refund_if_not_delivered` / `_give_back_broken_scenes` in
-    # creative/service.py).
+    # creative/service.py). It does not repeat the failed panel's heading («No pudimos crear tu
+    # publicación») nor say how to retry, because a gallery shows «Crear las que faltan» instead.
     "provider_error": (
-        "No pudimos crear tu publicación. Créala otra vez cuando quieras.",
+        "Algo falló mientras creábamos tu publicación. Puedes intentarlo otra vez.",
         "Crear otra publicación",
         "/create",
     ),

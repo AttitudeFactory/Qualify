@@ -251,7 +251,7 @@ def test_an_own_video_parts_failure_has_its_short_label_after_the_ux_review() ->
 def test_a_provider_error_reads_plainly_and_claims_nothing_about_charging() -> None:
     vm = failure_vm("provider_error")
     assert vm is not None
-    assert vm.label == "No pudimos crear tu publicación. Créala otra vez cuando quieras."
+    assert vm.label == "Algo falló mientras creábamos tu publicación. Puedes intentarlo otra vez."
     assert vm.action_label == "Crear otra publicación"
     assert vm.action_route == "/create"
     words = f"{vm.label} {vm.action_label}".lower()
