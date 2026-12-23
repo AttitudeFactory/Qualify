@@ -226,10 +226,12 @@ _COLUMN_ROWS = 4
 #: A dot with no spaces joining two words, and what ends the address of a link.
 _JOINING_DOT = re.compile(r"\.(?=([^\W_]+))")
 _WORD_BEFORE = re.compile(r"[^\W_]+$")
+#: «CASA.PERRO.SOL»: how a payment alias is written, however it is capitalised.
+_ALIAS = re.compile(r"[^\W\d_]{2,}(?:\.[^\W\d_]{2,}){2}")
 _ENDINGS = frozenset(
     "com net org edu gov info biz co la li io ly me gg to id tv cc ws am fm gl ai be is in de "
     "app dev page link shop store site web online xyz top club live pro one bank cash money pay "
-    "ar bo br cl cr cu do ec es gt hn mx ni pa pe pr py sv us uy ve".split()
+    "ar bo br cl cr cu do ec es gt hn mx ni pa pe pr py sv us uy ve ee eu click lat".split()
 )
 _WORDS_WITH_DIGITS = re.compile(r"(?<![\w/.])\d{1,3}(?:/\d{1,3})+(?![\w/.])")
 _ALL_HOURS = re.compile(r"(?<!\w)24/7(?!\w)")
@@ -257,7 +259,10 @@ class Method(Protocol):
 def _reads_as_link(plain: str) -> bool:
     """A known ending, «www.», or a dot followed by a word in lower case (a user, an alias, a
     domain). «S.A.», «$20.000» and an abbreviation before a capital («Bco.Venezuela») are
-    none of them. A path is judged with the bars."""
+    none of them; three words or more joined by dots are an alias. A path is judged with the
+    bars."""
+    if _ALIAS.search(plain):
+        return True
     for dot in _JOINING_DOT.finditer(plain):
         before = _WORD_BEFORE.search(plain[: dot.start()])
         if before is None:

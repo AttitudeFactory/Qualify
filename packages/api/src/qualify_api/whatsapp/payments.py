@@ -118,8 +118,8 @@ class PaymentNameUnprintable(PaymentMethodError):
     """A name a publication would refuse to draw: an account, a phone, a key or a link."""
 
     message = (
-        "Escribe solo el nombre, sin enlaces ni números de cuenta. Los datos para pagar van "
-        "en «Tus datos para que te pague»."
+        "Escribe solo el nombre, sin enlaces, cuentas ni números largos. Los datos para pagar "
+        "van en «Tus datos para que te pague»."
     )
 
 

@@ -1015,3 +1015,20 @@ def test_prices_abbreviations_and_terms_are_names(name: str) -> None:
 )  # fmt: skip
 def test_what_reads_as_a_link_or_an_account_stays_refused(name: str) -> None:
     assert not templates.printable_name(name)
+
+
+#: The same examples the saving of a way of paying is tested with.
+ALIASES = ("CASA.PERRO.SOL", "ANA.PEREZ.MP", "Casa.Perro.Sol")
+NAMES_WITH_DOTS = ("J.P.Morgan", "Bco.Venezuela", "Zelle Ana.Perez")
+
+
+@pytest.mark.parametrize(
+    "name", [*ALIASES, "Pagos.EE", "Banco.EU", "Pago.Click", "Nequi.LAT"]
+)  # fmt: skip
+def test_a_payment_alias_or_a_new_ending_is_refused(name: str) -> None:
+    assert not templates.printable_name(name)
+
+
+@pytest.mark.parametrize("name", NAMES_WITH_DOTS)
+def test_initials_and_abbreviations_are_names(name: str) -> None:
+    assert templates.printable_name(name)

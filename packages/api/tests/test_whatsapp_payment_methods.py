@@ -693,3 +693,14 @@ def test_a_name_saved_before_never_stops_the_rest_from_being_edited(world: World
     world.service.check_name(**ids, name=name)
     with pytest.raises(PaymentNameUnprintable):
         world.service.check_name(**ids, name=f"{name} 9")
+
+
+@pytest.mark.parametrize("name", ["CASA.PERRO.SOL", "ANA.PEREZ.MP", "Casa.Perro.Sol"])
+def test_saving_refuses_the_aliases_the_publication_would(world: World, name: str) -> None:
+    with pytest.raises(PaymentNameUnprintable):
+        world.create(name)
+
+
+@pytest.mark.parametrize("name", ["J.P.Morgan", "Bco.Venezuela", "Zelle Ana.Perez"])
+def test_saving_takes_the_names_the_publication_prints(world: World, name: str) -> None:
+    assert world.create(name).name == name
