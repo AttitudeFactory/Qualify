@@ -2471,3 +2471,396 @@ def _trim_outcome(
     except UnknownDraft:
         return TrimOutcome(unsaved_text, TRIM_OTHER)
     return TrimOutcome()
+
+
+# ---------------------------------------------------------------------------
+# m-25026640 (ED-08b, delivery 1): a Clip waiting for its AI parts, on its detail —
+# `ClipAiPartActions.parts_view` and the owner's actions on a part that failed
+
+
+@dataclasses.dataclass(frozen=True)
+class ClipWaitPart:
+    """One AI part as `parts_view` shows it, plus whether its job is still in line."""
+
+    part_id: str
+    slot: int
+    mode: str
+    state: str  # `creating`, `ready`, `failed`, `removed`
+    queued: bool = False
+    owner_text: str = ""
+    actions: tuple[str, ...] = ()
+    notice_text: str = ""
+    #: `PartRef.extend_own`: a «Sigue a la anterior» part that continues the owner's own
+    #: video, not the AI part before it.
+    own_video: bool = False
+    #: The ways a failed part could be made instead of its own (`mode_change_problem`);
+    #: () with none, or not known.
+    open_modes: tuple[str, ...] = ()
+
+
+@dataclasses.dataclass(frozen=True)
+class ClipPartsWait:
+    """What the detail of a Clip with AI parts reads. `until` is in the business's zone;
+    `added`: the Clip waits for a part added to a made video. `previews`: the month's
+    vistas previas (left, quota, renews), read only with a part to decide about.
+    `avatar_pending`: its parts are made and an avatar of the Clip is not."""
+
+    clip_status: str
+    waiting: bool
+    parts: tuple[ClipWaitPart, ...]
+    until: datetime | None = None
+    added: bool = False
+    previews: tuple[int, int, str] | None = None
+    avatar_pending: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class ClipPartFields:
+    """What «Cambiar» and «¿Cómo la hacemos?» open with. `photos`: the product photos to
+    choose from (key, `/r2media` path or "" for a local upload); `chosen`: the part's own;
+    `all_keys`: every photo of its brief; `modes`: `ai_block_vm.mode_options` rows with
+    the server's own reason why one is off."""
+
+    description: str
+    photos: tuple[tuple[str, str], ...]
+    chosen: tuple[str, ...]
+    all_keys: tuple[str, ...]
+    modes: tuple[dict[str, str], ...]
+
+
+def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None:
+    """The Clip's AI parts as the screen shows them. None with `QUALIFY_CLIP_AI_PARTS` off,
+    for a Clip of another business (RLS) or one without AI parts. Free."""
+    from qualify_api.creative.clip_ai_parts import is_added_part_brief  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
+
+    if not clip_ai_parts_on():
+        return None
+    repo, store = _plain_repository(), _plain_parts()
+    view = clip_ai_part_reader(tenant_id, clip_id, repo, store)
+    if view is None:
+        return None
+    clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    brief = None if clip is None else repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
+    rows, briefs = (), {}
+    # only a failed part or a «Sigue a la anterior» needs what each part is made from
+    asks = any(p.state == "failed" or p.mode == "extend" for p in view.parts)
+    if asks and view.waiting and brief is not None:
+        rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        briefs = _part_briefs(tenant_id, clip_id, rows)
+    made = clip is not None and clip.active_version_id is not None
+    parts = []
+    for p in view.parts:
+        part_brief = briefs.get(p.part_id)
+        open_modes: tuple[str, ...] = ()
+        if part_brief is not None and p.state == "failed" and "change_mode" in p.actions:
+            open_modes = tuple(
+                o["mode"]
+                for o in _mode_options(brief, made, rows, briefs, p.part_id)
+                if not o["chosen"] and not o["reason"]
+            )
+        parts.append(
+            ClipWaitPart(
+                str(p.part_id),
+                p.slot,
+                p.mode,
+                p.state,
+                queued=p.state == "creating" and draft_queue(tenant_id, p.part_id).queued,
+                owner_text=p.owner_text or "",
+                actions=p.actions,
+                notice_text=p.notice_text or "",
+                own_video=part_brief is not None and part_brief.media.part.extend_own is not None,
+                open_modes=open_modes,
+            )
+        )
+    until, added, previews = None, False, None
+    if view.needs_attention:
+        if clip is not None:
+            added = brief is not None and is_added_part_brief(brief, made=made)
+            previews = _previews_left(tenant_id, clip.brand_id)
+        until = _business_time(tenant_id, view.wait_until)
+    # asked only with avatars in the Clip and no part left to make or decide about
+    pending = (
+        view.waiting
+        and brief is not None
+        and bool(brief.media.clip_avatar_plan)
+        and not any(p.state == "creating" or (p.state == "failed" and p.actions) for p in parts)
+        and _avatar_pending(tenant_id, clip_id)
+    )
+    return ClipPartsWait(
+        view.clip_status, view.waiting, tuple(parts), until, added, previews, pending
+    )
+
+
+class _ReadOnlyContent:
+    """The content service with another repository, for a read."""
+
+    def __init__(self, content: Any, repository: Any) -> None:
+        self._content = content
+        self.repository = repository
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._content, name)
+
+
+def _plain_repository() -> Any:
+    """The content repository whose `get_draft` neither locks the row (`FOR UPDATE`) nor
+    writes — what a screen that reads every few seconds needs, as `clip_ai_parts_read`.
+    One per read: it asks for each draft and brief once."""
+    from qualify_api.creative.service import (  # noqa: PLC0415
+        PostgresContentRepository,
+        _draft_record,
+    )
+
+    class _PlainReads(PostgresContentRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self._drafts: dict[UUID, Any] = {}
+            self._briefs: dict[UUID, Any] = {}
+
+        def get_draft(self, *, tenant_id: UUID, draft_id: UUID) -> Any:
+            if draft_id not in self._drafts:
+                with tenant_session(tenant_id) as session:
+                    row = session.get(orm.ContentDraft, draft_id)
+                    self._drafts[draft_id] = None if row is None else _draft_record(row)
+            return self._drafts[draft_id]
+
+        def get_brief(self, *, tenant_id: UUID, brief_id: UUID) -> Any:
+            if brief_id not in self._briefs:
+                self._briefs[brief_id] = super().get_brief(tenant_id=tenant_id, brief_id=brief_id)
+            return self._briefs[brief_id]
+
+    return _PlainReads()
+
+
+def _plain_parts() -> Any:
+    """The AI parts' store for one read: it asks for a Clip's parts once."""
+    from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore  # noqa: PLC0415
+
+    class _Once(PostgresAiPartsStore):
+        def __init__(self) -> None:
+            self._rows: dict[UUID, Any] = {}
+
+        def parts_of(self, *, tenant_id: UUID, clip_id: UUID) -> Any:
+            if clip_id not in self._rows:
+                self._rows[clip_id] = super().parts_of(tenant_id=tenant_id, clip_id=clip_id)
+            return self._rows[clip_id]
+
+    return _Once()
+
+
+def clip_ai_part_reader(tenant_id: UUID, clip_id: UUID, repo: Any, parts: Any) -> Any:
+    """`ClipAiPartActions.parts_view` — the server's rules — over reads that do not lock."""
+    from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions  # noqa: PLC0415
+
+    content = _ReadOnlyContent(production_content_service(), repo)
+    return ClipAiPartActions(content, parts_store=parts).parts_view(
+        tenant_id=tenant_id, clip_id=clip_id
+    )
+
+
+def _part_briefs(tenant_id: UUID, clip_id: UUID, rows: Sequence[Any]) -> dict[UUID, Any]:
+    """The brief of each part still in the Clip, by its id (one query)."""
+    from qualify_api.creative.service import brief_from_row  # noqa: PLC0415
+
+    kept = {row.id for row in rows if not row.removed}
+    with tenant_session(tenant_id) as session:
+        found = session.execute(
+            select(orm.ContentDraft.id, orm.ContentBrief)
+            .join(orm.ContentBrief, orm.ContentBrief.id == orm.ContentDraft.brief_id)
+            .where(orm.ContentDraft.parent_draft_id == clip_id)
+        ).all()
+        briefs = {draft_id: brief_from_row(row) for draft_id, row in found if draft_id in kept}
+    return {key: brief for key, brief in briefs.items() if brief.media.part is not None}
+
+
+def _product_keys(media: Any) -> list[str]:
+    roles = media.clip_image_roles
+    return [
+        key
+        for at, key in enumerate(media.clip_image_keys)
+        if at >= len(roles) or roles[at] == "product"
+    ]
+
+
+def _mode_options(
+    brief: Any, made: bool, rows: Sequence[Any], briefs: Mapping[UUID, Any], part_id: UUID
+) -> list[dict[str, str]]:
+    """«¿Cómo la hacemos?» of a part of a waiting Clip: `ai_block_vm.mode_options`' words
+    with the server's own reason why a way is off (`mode_change_problem`). [] when the
+    part is not in the video."""
+    from qualify_api.creative.clip_ai_part_actions import mode_change_problem  # noqa: PLC0415
+    from qualify_api.creative.clip_ai_parts import entry_slots  # noqa: PLC0415
+    from qualify_creative.schemas import VideoPartPlan  # noqa: PLC0415
+
+    from . import ai_block_vm, part_editor_vm  # noqa: PLC0415
+
+    def plan_of(part_brief: Any) -> Any:
+        return VideoPartPlan.model_validate(
+            part_brief.media.part.model_dump(exclude={"index", "extend_own"})
+        )
+
+    slots = entry_slots(brief, rows, made=made)
+    removed = {r.slot for r in rows if r.removed}
+    # every block still in the video, in order: (its place, its part's slot or None)
+    blocks = [
+        (at, slots.get(s.ai_part_at))
+        for at, s in enumerate(brief.media.segments)
+        if slots.get(s.ai_part_at) not in removed
+    ]
+    own = next((r.slot for r in rows if r.id == part_id), None)
+    mine = next((n for n, (_, slot) in enumerate(blocks) if slot and slot == own), -1)
+    if mine < 0 or part_id not in briefs:
+        return []
+    plan = plan_of(briefs[part_id])
+    before = blocks[mine - 1][1] if mine else None
+    record = None if before is None else next((r for r in rows if r.slot == before), None)
+    previous = None if record is None or record.id not in briefs else plan_of(briefs[record.id])
+    extend_on = extend_available()
+    options = ai_block_vm.mode_options(
+        {"plan": plan.model_dump(mode="json")},
+        [s.model_dump(mode="json") for s in brief.media.segments],
+        [{"plan": p.model_dump(mode="json")} for p in brief.media.ai_parts],
+        blocks[mine][0],
+        extend_on=extend_on,
+        has_product=bool(_product_keys(briefs[part_id].media)),
+    )
+    out: list[dict[str, str]] = []
+    for option in options:
+        reason = ""
+        if not option["chosen"]:
+            if option["mode"] == "extend" and not extend_on:
+                reason = part_editor_vm.EXTEND_REASON
+            else:
+                problem = mode_change_problem(plan, option["mode"], previous=previous)
+                reason = problem[1] if problem else ""
+        out.append({**option, "reason": reason})
+    return out
+
+
+def _avatar_pending(tenant_id: UUID, clip_id: UUID) -> bool:
+    """An avatar of the Clip is still being made, or failed (`clip_wait`, free). True when
+    it cannot be read: the screen never says everything is made without knowing."""
+    try:
+        wait = clip_avatar_service().clip_wait(tenant_id=tenant_id, clip_id=clip_id)
+    except Exception as exc:  # noqa: BLE001 — the next read asks again
+        logger.warning("avatars of a waiting clip not read (%s)", type(exc).__name__)
+        return True
+    return wait is not None and any(b.state in ("creating", "failed") for b in wait.blocks)
+
+
+def _previews_left(tenant_id: UUID, brand_id: UUID) -> tuple[int, int, str] | None:
+    """(vistas previas left, the month's quota, the renewal day); None when unknown."""
+    try:
+        balance = creations_balance(tenant_id, brand_id)
+    except Exception as exc:  # noqa: BLE001 — a courtesy line, never the charge
+        logger.warning("previews of a waiting clip not read (%s)", type(exc).__name__)
+        return None
+    return None if balance is None else (balance[5], balance[6], balance[2])
+
+
+def clip_part_fields(tenant_id: UUID, clip_id: UUID, part_id: UUID) -> ClipPartFields | None:
+    """What a failed part's panel opens with; None when it is not a part of this Clip."""
+    from .part_review_provider import _view  # noqa: PLC0415
+
+    repo = _plain_repository()
+    clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    if clip is None:
+        return None
+    brief = repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
+    rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    briefs = _part_briefs(tenant_id, clip_id, rows)
+    child_brief = briefs.get(part_id)  # only a part of this Clip still in it
+    if brief is None or child_brief is None:
+        return None
+    media, part = child_brief.media, child_brief.media.part
+    chosen = _product_keys(media)
+    choices = list(dict.fromkeys([*chosen, *_product_keys(brief.media)]))
+    modes = _mode_options(brief, clip.active_version_id is not None, rows, briefs, part_id)
+    return ClipPartFields(
+        description=part.description,
+        photos=tuple((key, _view(tenant_id, key, "image")) for key in choices),
+        chosen=tuple(chosen),
+        all_keys=tuple(media.clip_image_keys),
+        modes=tuple(modes),
+    )
+
+
+def clip_part_action(
+    tenant_id: UUID,
+    user_id: UUID,
+    clip_id: UUID,
+    part_id: UUID,
+    action: str,
+    *,
+    description: str = "",
+    photo_keys: tuple[str, ...] | None = None,
+    mode: str = "",
+) -> str:
+    """The owner's tap on a failed part (`retry`, `change`, `make_new`, `change_mode`,
+    `remove`): "" when done (or already done), else the Spanish words of why not. Nothing
+    is written on a refusal."""
+    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
+    from qualify_api.creative.creations import NotEnoughCreations  # noqa: PLC0415
+    from qualify_api.creative.fsm import DRAFTING  # noqa: PLC0415
+    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
+    from qualify_api.creative.parts import (  # noqa: PLC0415
+        PartChangeRefused,
+        PartChanges,
+        PartsOverBudget,
+        PartsUnavailable,
+    )
+    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.recipe import RecipeRefused  # noqa: PLC0415
+
+    from .clip_parts_wait_vm import (  # noqa: PLC0415
+        CHANGE_NOT_APPLIED_TEXT,
+        REMOVE_FAILED_TEXT,
+        REMOVE_RECIPE_TEXT,
+    )
+    from .part_progress_state import (  # noqa: PLC0415
+        GENERIC_ERROR_TEXT,
+        NOT_ENOUGH_TEXT,
+        UNKNOWN_PART_TEXT,
+    )
+
+    actions = clip_ai_part_actions()
+    who = {"tenant_id": tenant_id, "user_id": user_id, "clip_id": clip_id, "part_id": part_id}
+    removing = action == "remove"
+    generic = REMOVE_FAILED_TEXT if removing else GENERIC_ERROR_TEXT
+    try:
+        if action in ("change", "change_mode"):
+            # the server answers a part already being made with no error and no change
+            # (a double tap): read just before, so the owner is not told it applied
+            now = _plain_repository().get_draft(tenant_id=tenant_id, draft_id=part_id)
+            if now is not None and now.status == DRAFTING:
+                return CHANGE_NOT_APPLIED_TEXT
+        if action == "retry":
+            actions.retry_part(**who)
+        elif action == "change":
+            changes = PartChanges(description=description, photo_keys=photo_keys)
+            actions.retry_part(**who, changes=changes)
+        elif action == "make_new":
+            actions.make_part_new(**who)
+        elif action == "change_mode":
+            actions.change_part_mode(**who, mode=mode)
+        elif action == "remove":
+            actions.remove_part(**who)
+        else:
+            return generic
+    except ClipAiPartsRefused as exc:
+        return exc.owner_message
+    except PartChangeRefused as exc:
+        return str(exc) or generic
+    except (PartsUnavailable, PartsOverBudget, LocalDailyCapReached) as exc:
+        return exc.text
+    except NotEnoughCreations:
+        return NOT_ENOUGH_TEXT
+    except RecipeRefused:
+        return REMOVE_RECIPE_TEXT if removing else generic
+    except UnknownDraft:
+        return UNKNOWN_PART_TEXT
+    except Exception as exc:  # noqa: BLE001 — the boundary of the tap
+        logger.warning("ai part action failed (%s)", type(exc).__name__)
+        return generic
+    return ""
