@@ -166,7 +166,9 @@ A tap on one is handled before the pause and the menu, and sends at most one row
 method's card (with the total only while `order_payable` says Galería still sells the
 order as shown; a method paid before delivery gets no card otherwise, just a note that a
 person will confirm the total) or, for «Otra forma», a note. `_payment` is written by one
-guarded statement (`record_tap_payment`), so a person's record written meanwhile wins. A
+guarded statement (`record_tap_payment`), so a person's record written meanwhile wins.
+Every reply to a valid tap promises a person, so the same statement pauses a chat the
+owner had resumed (with `_handoff`), never changing one already paused. A
 stale tap, a method turned off or anything typed instead is only stored.
 
 **The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
@@ -255,7 +257,7 @@ from qualify_api.whatsapp.menus.engine import (
     ENGINE_VERSION,
     PAYMENT_CHOICE_METHOD,
     PAYMENT_CHOICE_OTHER,
-    PAYMENT_QUESTION,
+    PAYMENT_ON_DELIVERY_CLOSING,
     CatalogItem,
     Handoff,
     OutboundAction,
@@ -345,6 +347,10 @@ FLOW_HANDOFF_REASON: Final = "flow_order"
 CTX_PAYMENT_PENDING: Final = "_payment_pending"
 FLOW_PAY_PREFIX: Final = "fpay:"
 FLOW_PAYMENT_QUESTION: Final = "Recibimos tu pedido. ¿Cómo quieres pagar?"
+FLOW_PAYMENT_TOTAL_QUESTION: Final = "Recibimos tu pedido. Total: {total}. ¿Cómo quieres pagar?"
+FLOW_ON_DELIVERY_CONFIRM_CLOSING: Final = (
+    "Pagas al recibir tu pedido. Una persona del equipo te confirma el total."
+)
 FLOW_PAYMENT_CONFIRM_MESSAGE: Final = (
     "Listo, anotamos que quieres pagar con {name}. Una persona del equipo te confirma el "
     "total y te manda los datos para pagar."
@@ -979,8 +985,9 @@ def whatsapp_messages_handler(
                 "currency": option.currency,
                 "pay_on_delivery": option.pay_on_delivery,
             }
+        now = clock()
         record = payment_record(
-            choice, order_message_id=order.source_message_id, at=clock(), source=SOURCE_FLOW
+            choice, order_message_id=order.source_message_id, at=now, source=SOURCE_FLOW
         )
         attachment: dict[str, Any] | None = None
         if option is None:
@@ -989,6 +996,11 @@ def whatsapp_messages_handler(
             payable = ctx.order_payable(order)
             if payable or option.pay_on_delivery:
                 card = payment_card(option, totals=order_totals(order) if payable else None)
+                if not payable:  # paid on delivery, and the person says how much
+                    caption = card.caption.replace(
+                        PAYMENT_ON_DELIVERY_CLOSING, FLOW_ON_DELIVERY_CONFIRM_CLOSING
+                    )
+                    card = replace(card, caption=caption)
                 payload, attachment = payment_card_outbox(card, to=message.from_)
             else:
                 # Nothing to pay yet: no data sent, so nothing is «awaiting».
@@ -1000,6 +1012,17 @@ def whatsapp_messages_handler(
             thread_id=thread_id,
             order_message_id=order.source_message_id,
             record=record,
+            # Every reply here promises a person: a resumed chat goes back to one.
+            handoff={
+                "reason": FLOW_HANDOFF_REASON,
+                "summary": {
+                    "source": SOURCE_FLOW,
+                    "order_recorded": True,
+                    "engine_version": FLOW_ENGINE_VERSION,
+                },
+                "at": now.isoformat(),
+            },
+            at=now,
         ):
             return
         tx.enqueue_outbox(
@@ -1025,7 +1048,7 @@ def whatsapp_messages_handler(
             if not options or order.source_message_id is None:
                 return None
             body = (
-                PAYMENT_QUESTION.format(total=order_total_label(order))
+                FLOW_PAYMENT_TOTAL_QUESTION.format(total=order_total_label(order))
                 if ctx.order_payable(order)
                 else FLOW_PAYMENT_QUESTION
             )
@@ -1651,6 +1674,8 @@ __all__ = [
     "FLOW_PAYMENT_CONFIRM_MESSAGE",
     "FLOW_PAYMENT_OTHER_MESSAGE",
     "FLOW_PAYMENT_QUESTION",
+    "FLOW_PAYMENT_TOTAL_QUESTION",
+    "FLOW_ON_DELIVERY_CONFIRM_CLOSING",
     "read_flow_reply",
     "MenuLoader",
     "PhoneResolver",

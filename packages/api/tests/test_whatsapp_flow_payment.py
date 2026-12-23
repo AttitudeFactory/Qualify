@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -22,18 +23,27 @@ from packages.api.tests.test_whatsapp_flow_reply import (
     _value,
 )
 
+from qualify_api.inbox.awaiting import (
+    AutomationSend,
+    MessageFact,
+    ThreadSnapshot,
+    awaits_reply,
+)
 from qualify_api.webhooks.repository import MAX_ATTEMPTS, ClaimedEvent
 from qualify_api.whatsapp.catalog import still_payable
 from qualify_api.whatsapp.flow_token import SECRET_ENV
 from qualify_api.whatsapp.handler import (
+    CTX_HANDOFF,
     CTX_PAYMENT_PENDING,
+    FLOW_HANDOFF_REASON,
+    FLOW_ON_DELIVERY_CONFIRM_CLOSING,
     FLOW_PAYMENT_OTHER_MESSAGE,
     FLOW_PAYMENT_QUESTION,
     PublishedMenu,
     flow_payment_prefix,
     whatsapp_messages_handler,
 )
-from qualify_api.whatsapp.menus.engine import PaymentOption
+from qualify_api.whatsapp.menus.engine import PAYMENT_ON_DELIVERY_CLOSING, PaymentOption
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from qualify_api.whatsapp.orders import CartProduct, OrderLine, OrderSummary
 from qualify_api.whatsapp.payment_status import payment_record, read_payment
@@ -137,7 +147,7 @@ async def test_the_order_is_kept_and_the_customer_is_asked(methods: tuple, menu:
     await shop.order()
 
     (row,) = shop.rows
-    assert _body(row) == "¿Cómo quieres pagar? Total: COP 12.000"
+    assert _body(row) == "Recibimos tu pedido. Total: COP 12.000. ¿Cómo quieres pagar?"
     prefix = flow_payment_prefix(WAMID)
     expected = [prefix + m.id for m in methods] + ([prefix + "other"] if len(methods) != 3 else [])
     assert _ids(row) == expected
@@ -227,8 +237,12 @@ async def test_pay_on_delivery_never_invents_a_total(payable: bool) -> None:
 
     await shop.tap("m2")
 
-    assert ("Total: COP 12.000" in _body(shop.rows[1])) is payable
-    assert "Total: 0" not in _body(shop.rows[1])
+    caption = _body(shop.rows[1])
+    assert ("Total: COP 12.000" in caption) is payable
+    assert "Total: 0" not in caption
+    assert caption.endswith(
+        PAYMENT_ON_DELIVERY_CLOSING if payable else FLOW_ON_DELIVERY_CONFIRM_CLOSING
+    )
     assert read_payment(shop.context()).status == "on_delivery"
 
 
@@ -368,6 +382,66 @@ async def test_a_tap_that_failed_for_good_is_only_stored() -> None:
     assert len(shop.rows) == 1 and "_payment" not in shop.context()
 
 
+def _awaiting(shop: Shop) -> bool:
+    """«Por responder» after the tap and the automatic reply have gone."""
+    later = NOW + timedelta(minutes=1)
+    snapshot = ThreadSnapshot(
+        status="open",
+        channel="whatsapp",
+        last_inbound_at=NOW,
+        messages=(
+            MessageFact("inbound", NOW),
+            MessageFact("outbound", later, automatic=True),
+        ),
+        automation_sends=(AutomationSend("sent", later),),
+        handed_to_person=shop.state().paused_at is not None,
+    )
+    return awaits_reply(snapshot, later)
+
+
+def _resume(shop: Shop) -> None:
+    tenant, state = shop.repo.states[shop.thread_id()]
+    context = {k: v for k, v in state.context.items() if k != CTX_HANDOFF}
+    shop.repo.states[shop.thread_id()] = (tenant, replace(state, paused_at=None, context=context))
+
+
+@pytest.mark.parametrize(
+    "picked, method, payable",
+    [("m1", MOVIL, False), ("other", MOVIL, True), ("m2", CASH, True), ("m1", MOVIL, True)],
+)
+async def test_a_tap_on_a_resumed_chat_gives_it_back_to_a_person(
+    picked: str, method: PaymentOption, payable: bool
+) -> None:
+    shop = Shop(method)
+    await shop.order()
+    _resume(shop)
+    shop.payable = payable
+
+    await shop.tap(picked)
+
+    assert len(shop.rows) == 2
+    assert shop.state().paused_at == NOW
+    assert shop.context()[CTX_HANDOFF]["reason"] == FLOW_HANDOFF_REASON
+    assert _awaiting(shop)
+
+
+async def test_a_tap_keeps_a_paused_chats_pause_and_handoff() -> None:
+    shop = Shop(MOVIL)
+    await shop.order()
+    tenant, state = shop.repo.states[shop.thread_id()]
+    before = NOW - timedelta(hours=1)
+    context = state.context | {CTX_HANDOFF: {"reason": "takeover"}}
+    shop.repo.states[shop.thread_id()] = (
+        tenant,
+        replace(state, paused_at=before, context=context),
+    )
+
+    await shop.tap("m1")
+
+    assert shop.state().paused_at == before
+    assert shop.context()[CTX_HANDOFF] == {"reason": "takeover"}
+
+
 # --- what «the total still holds» means -------------------------------------------------
 
 
@@ -400,3 +474,13 @@ ORDER = OrderSummary(lines=(LINE,), total=Decimal("12000"), currency="COP")
 def test_still_payable(line: OrderLine, sold: Sold | None, expected: bool) -> None:
     order = replace(ORDER, lines=(line,))
     assert still_payable(order, {} if sold is None else {"p": sold}) is expected
+
+
+def test_a_confirmed_order_already_took_its_stock() -> None:
+    confirmed = replace(ORDER, owner_confirmed_at=NOW)
+    assert still_payable(confirmed, {"p": Sold(stock_qty=0)})
+    assert not still_payable(confirmed, {"p": Sold(price_amount=Decimal("1"), stock_qty=0)})
+    assert not still_payable(confirmed, {})
+    assert not still_payable(
+        replace(confirmed, lines=(replace(LINE, linked=False),)), {"p": Sold()}
+    )

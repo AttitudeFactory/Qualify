@@ -162,7 +162,8 @@ class SoldRow(Protocol):
 
 def still_payable(order: OrderSummary, sold: Mapping[str, SoldRow]) -> bool:
     """m-25389303: every line is a Galería product at the price the customer saw, still
-    that price now, with stock for it (NULL = not tracked). `sold` is by product id."""
+    that price now, with stock for it (NULL = not tracked). `sold` is by product id, the
+    products on sale only. An order the owner confirmed already took its stock."""
     wanted: Counter[str] = Counter()
     for line in order.lines:
         row = sold.get(line.product_id)
@@ -176,7 +177,9 @@ def still_payable(order: OrderSummary, sold: Mapping[str, SoldRow]) -> bool:
         ):
             return False
         wanted[line.product_id] += line.qty
-    return order.total > 0 and all(
+    if order.total <= 0:
+        return False
+    return order.owner_confirmed_at is not None or all(
         sold[i].stock_qty is None or sold[i].stock_qty >= qty for i, qty in wanted.items()
     )
 
@@ -201,7 +204,11 @@ def load_order_payable(tenant_id: UUID, phone_number_row_id: UUID, order: OrderS
                 BrandProduct.price_amount,
                 BrandProduct.price_currency,
                 BrandProduct.stock_qty,
-            ).where(BrandProduct.brand_id == brand_id, BrandProduct.id.in_(ids))
+            ).where(
+                BrandProduct.brand_id == brand_id,
+                BrandProduct.id.in_(ids),
+                BrandProduct.is_active.is_(True),  # deleted in Galería keeps its row
+            )
         ).all()
     return still_payable(order, {str(row.id): row for row in rows})
 

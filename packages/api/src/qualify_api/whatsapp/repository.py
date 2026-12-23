@@ -54,7 +54,7 @@ import copy
 import json
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -197,12 +197,20 @@ class WhatsAppInboxRepository(Protocol):
         ...
 
     def record_tap_payment(
-        self, *, tenant_id: UUID, thread_id: UUID, order_message_id: str, record: dict[str, Any]
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
     ) -> bool:
         """m-25389303: write `_payment` and consume `_payment_pending`, in ONE guarded
         statement: only while the question and the current order are still
         `order_message_id`'s and no payment record exists for it (a person's, written
-        meanwhile, wins). True if written."""
+        meanwhile, wins). A chat that is not paused is paused at `at` with `handoff` as
+        `_handoff`; a paused one keeps both. True if written."""
         ...
 
     def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:
@@ -391,7 +399,12 @@ _RECORD_TAP_PAYMENT = text(
     """
     UPDATE whatsapp_thread_state
        SET context = jsonb_set(
-               context - '_payment_pending', '{_payment}', CAST(:record AS jsonb)),
+               context - '_payment_pending', '{_payment}', CAST(:record AS jsonb))
+               || CASE WHEN automation_paused_at IS NULL
+                       THEN jsonb_build_object('_handoff', CAST(:handoff AS jsonb))
+                       ELSE CAST('{}' AS jsonb) END,
+           node_id = CASE WHEN automation_paused_at IS NULL THEN NULL ELSE node_id END,
+           automation_paused_at = COALESCE(automation_paused_at, :at),
            updated_at = now()
      WHERE thread_id = :thread_id AND tenant_id = :tenant_id
        AND context->'_payment_pending'->>'source_message_id' = :order_message_id
@@ -633,7 +646,14 @@ class PostgresWhatsAppInboxRepository:
         return bool(result.rowcount)
 
     def record_tap_payment(
-        self, *, tenant_id: UUID, thread_id: UUID, order_message_id: str, record: dict[str, Any]
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
     ) -> bool:
         with self._session() as session:
             result = session.execute(
@@ -643,6 +663,8 @@ class PostgresWhatsAppInboxRepository:
                     "tenant_id": tenant_id,
                     "order_message_id": order_message_id,
                     "record": json.dumps(record, ensure_ascii=False),
+                    "handoff": json.dumps(handoff, ensure_ascii=False),
+                    "at": at,
                 },
             )
         return bool(result.rowcount)
@@ -930,7 +952,14 @@ class MemoryWhatsAppInboxRepository:
         return True
 
     def record_tap_payment(
-        self, *, tenant_id: UUID, thread_id: UUID, order_message_id: str, record: dict[str, Any]
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        order_message_id: str,
+        record: dict[str, Any],
+        handoff: dict[str, Any],
+        at: datetime,
     ) -> bool:
         entry = self.states.get(thread_id)
         if entry is None or entry[0] != tenant_id:
@@ -946,6 +975,9 @@ class MemoryWhatsAppInboxRepository:
             return False
         del context["_payment_pending"]
         context["_payment"] = copy.deepcopy(record)
+        if entry[1].paused_at is None:
+            context["_handoff"] = copy.deepcopy(handoff)
+            self.states[thread_id] = (tenant_id, replace(entry[1], node_id=None, paused_at=at))
         return True
 
     def touch_order_activity(self, *, tenant_id: UUID, thread_id: UUID, at: datetime) -> bool:

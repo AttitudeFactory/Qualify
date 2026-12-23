@@ -26,6 +26,7 @@ from qualify_api.whatsapp.attachments import (
     ChatAttachmentService,
     MemoryAttachmentReads,
     MemoryBlobStore,
+    ProductRow,
 )
 from qualify_api.whatsapp.chats import ChatService, MemoryChatRepository, WindowClosed
 from qualify_api.whatsapp.client import WhatsAppApiError
@@ -763,6 +764,47 @@ def test_the_picker_moves_a_form_orders_choice_to_awaiting_without_a_zero_total(
     assert "Total" not in row.payload["image"]["caption"]
     record = state.context[CTX_PAYMENT_RECORD]
     assert (record["status"], record["order_message_id"]) == ("awaiting", "wamid.order")
+
+
+@pytest.mark.parametrize(
+    "recorded_mismatch, price_now, total",
+    [
+        (False, "9", True),
+        (True, "9", False),  # flagged when the order was recorded
+        (False, "10", False),  # changed in Galería since
+        (False, None, False),  # deleted from Galería
+    ],
+)
+def test_the_picker_card_omits_a_total_that_no_longer_holds(
+    recorded_mismatch: bool, price_now: str | None, total: bool
+) -> None:
+    pago = _method()
+    picker = Picker([pago])
+    product_id = uuid4()
+    if price_now is not None:
+        row = ProductRow(product_id, BRAND, "Arepa", "", Decimal(price_now), "USD", "", 0)
+        picker.reads.product_rows[product_id] = (TENANT, row)
+    picker.chat.repo.states[picker.chat.thread_id].context["_order"] = {
+        "items": [
+            {
+                "product_id": str(product_id),
+                "name": "Arepa",
+                "qty": 2,
+                "unit_price": "9",
+                "currency": "USD",
+                "price_mismatch": recorded_mismatch,
+            }
+        ],
+        "total": "18",
+        "currency": "USD",
+        "source": "flow",
+        "source_message_id": "wamid.order",
+    }
+
+    picker.service.send_payment_method(TENANT, picker.chat.thread_id, USER, pago.id)
+
+    (row,) = picker.chat.outbox.rows.values()
+    assert ("Total: USD 18" in row.payload["image"]["caption"]) is total
 
 
 def test_the_picker_card_without_an_order_has_no_total_and_marks_nothing() -> None:
