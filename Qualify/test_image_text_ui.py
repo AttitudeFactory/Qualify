@@ -3,6 +3,7 @@ sends only the texts the design carries, and keeps what was typed when it is ref
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
@@ -15,7 +16,7 @@ from qualify_api.creative.image_pipeline.text_edit import (
     TextSlot,
 )
 
-from . import creative_provider
+from . import creative_pages, creative_provider
 from . import creative_state as creative_state_module
 from .creative_state import CreativeState
 from .creative_vm import DraftVM, ImageTextFieldVM, ImageTextSlideVM
@@ -23,6 +24,7 @@ from .planner_provider import approve_error_message
 from .test_action_error_visible import _scripts
 from .test_creative_state import _DRAFT_UUID, _approvable_state, _state
 from .variations_vm import variation_error_message
+from .whatsapp_form_vm import TOO_LONG
 
 LAYER = "c0000000-0000-4000-8000-000025017288"
 
@@ -168,3 +170,14 @@ def test_the_price_line_says_where_the_printed_price_came_from(
 def test_the_versions_are_dated_in_spanish() -> None:
     made = datetime(2026, 12, 22, 11, 57, tzinfo=UTC)
     assert creative_provider._format_dt(made) == "22 dic 2026, 11:57"
+
+
+async def test_a_text_over_the_limit_is_kept_whole_and_said_beside_its_field(monkeypatch) -> None:
+    """The browser cuts a paste at `max_length` without a word: the field has none."""
+    state = _open(monkeypatch)
+    long = "Hoy hay " + "shawarma " * 12
+    state.set_image_text("title", long)
+    assert state.image_text_values["title"] == long
+    drawn = str(creative_pages._image_text_form())
+    assert "maxLength" not in drawn
+    assert json.dumps(TOO_LONG).strip('"') in drawn and "max_chars" in drawn

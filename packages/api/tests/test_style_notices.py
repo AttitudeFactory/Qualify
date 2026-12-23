@@ -32,6 +32,7 @@ def _params(code: str, detail: str = "") -> dict[str, Any]:
     ("code", "detail", "text"),
     [
         (style_run.NO_RECIPE, "square: no recipe", notices.NO_DESIGN_TEXT),
+        (style_run.NAME_TOO_LONG, "product_hero: too wide", notices.NAME_TOO_LONG_TEXT),
         (style_run.DOES_NOT_FIT, "price", notices.DOES_NOT_FIT_TEXT),
         (style_run.FILE_MISSING, "the brand's logo: FileNotFoundError", notices.LOGO_GONE_TEXT),
         (style_run.FILE_MISSING, "the brand's logo", notices.LOGO_GONE_TEXT),  # an empty file
@@ -56,7 +57,7 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
-    assert len(texts) == 7
+    assert len(texts) == 8
     for text in texts:
         assert text.startswith(
             ("Esta publicación salió sin el estilo de tu marca: ", "Esta versión salió sin el ")
@@ -87,6 +88,7 @@ def test_the_piece_says_it_once_beside_its_other_notices() -> None:
     ("code", "detail", "step"),
     [
         ("no_recipe", "", notices.KEPT_NO_DESIGN_STEP),
+        ("name_too_long", "product_hero: too wide", notices.KEPT_NO_DESIGN_STEP),
         ("does_not_fit", "price", notices.KEPT_NO_DESIGN_STEP),
         ("render_failed", "x", notices.KEPT_AGAIN_STEP),
         # it is gone: the same would happen again, so trying again is not offered

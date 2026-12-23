@@ -161,6 +161,8 @@ STYLE_PROMPT_VERSION = "capa-estilo-v8"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
+#: How the reason starts when only the product's name keeps a recipe from the piece.
+NAME_TOO_LONG = "the product's whole name does not fit in the title"
 
 #: The fact a recipe exists to show: without it the recipe says nothing.
 _ESSENTIAL = {
@@ -377,7 +379,7 @@ def _titled(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Offer | 
         return "a product has no name that can be printed"
     written = list(_two_lines(rules.whole_name(), headline.maximum))
     if not written:
-        return "the product's whole name does not fit in the title"
+        return NAME_TOO_LONG
     titles = tuple(title for title in written if not rules.slot(headline, title))
     if not titles:
         why = "; ".join(rules.slot(headline, written[0]))
@@ -504,9 +506,10 @@ def fitting(
             return content_problems(document, offer.recipe, content_of(values))
 
         fit = tuple(title for title in offer.titles if not problems(title))
-        why = problems() or (problems(offer.titles[0]) if offer.titles and not fit else [])
-        if why:
+        if why := problems():
             refused[offer.recipe] = "; ".join(why)
+        elif offer.titles and not fit:
+            refused[offer.recipe] = f"{NAME_TOO_LONG}: {'; '.join(problems(offer.titles[0]))}"
         else:
             found.append(replace(offer, titles=fit))
     return found, refused

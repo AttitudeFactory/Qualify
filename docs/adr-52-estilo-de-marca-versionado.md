@@ -418,7 +418,7 @@ ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
   siempre de la misma lectura.
 - **Si algo falla en una pieza nueva, sale la pieza de hoy** sobre la misma foto, sin volver a cobrarla. El motivo queda
   en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
-  pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
+  pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`, `name_too_long`,
   `does_not_fit`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
   `render_failed`, `failed` o `switched_off` (adenda del paso 3). Dos casos no son del estilo: con el
   servicio de render caído la pieza espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
@@ -451,7 +451,9 @@ lo que sigue es *(nuestro)*.
 - **«Cambiar textos» usa lo fijado en la pieza:** versión, biblioteca, receta, recorte, y la foto y el
   logo por su huella (`files` de la capa). Nunca lo activo ni «el logo de hoy»: solo una imagen nueva
   lleva el logo de hoy. Funciona con el interruptor apagado y después de cambiar de estilo.
-- **Campos:** los de la receta, cada uno con su límite. El precio, el horario, el teléfono, la
+- **Campos:** los de la receta, cada uno con su límite. El de cada línea del título es lo que cabe con
+  la letra del estilo (`content_fit`), no la estimación con que escribe la IA. Lo que se pasa queda
+  escrito entero, con el aviso al lado del campo: nada se corta en silencio. El precio, el horario, el teléfono, la
   dirección y las formas de pago son datos del negocio y no se escriben ahí; se imprimen los que la
   pieza ya llevaba.
 - **Antes de dibujar:** las reglas de texto de la receta, que quepa y el revisor de textos

@@ -580,6 +580,31 @@ def test_a_price_too_long_is_found_before_any_paid_call(monkeypatch) -> None:
     assert asked and set(asked) == {0} and scene.claude.requests == []
 
 
+@pytest.mark.parametrize("measured", [False, True])
+def test_a_name_too_long_is_not_a_format_without_a_design(monkeypatch, measured: bool) -> None:
+    """By its characters, or by the letters of the style; it says so, and never of a format that
+    has no design, however long the name."""
+    long = "Silla Nogal" if measured else "Silla Nogal " + "con respaldo curvo tapizado " * 4
+    if measured:
+        monkeypatch.setattr(
+            style_layer,
+            "content_problems",
+            lambda _document, _recipe, content: (
+                ["too wide"] if (content.get("product") or {}).get("title") else []
+            ),
+        )
+    named = {"products": (replace(CHAIR, name=long.strip()),)}
+    scene = Scene(monkeypatch, **named)
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.NAME_TOO_LONG
+    assert scene.claude.requests == []
+    square = Scene(monkeypatch, brief=flyer(ContentFormat.FEED_1_1), **named).make()
+    assert _missed(square) == style_run.NO_RECIPE
+    kept = Scene(monkeypatch, context=Context(_style(), shows=True), **named).make(revision=2)
+    assert kept.cause == "brand_style:name_too_long"
+    assert kept.detail == "el nombre del producto es muy largo para ese diseño"
+
+
 @pytest.mark.parametrize("what", ["style photo", "logo", "cutout"])
 def test_a_missing_file_is_found_before_the_photo_is_paid(monkeypatch, what: str) -> None:
     doc = copy.deepcopy(PROPOSAL)

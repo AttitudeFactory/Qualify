@@ -24,6 +24,7 @@ import copy
 import hashlib
 import logging
 import re
+from bisect import bisect_left
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -225,8 +226,40 @@ def _value(slot: Slot, parts: Sequence[str]) -> Any:
     return parts[0] or None
 
 
-def _limits(slot: Slot, count: int) -> tuple[int, ...]:
-    return SEAL_LIMITS if slot.kind is SlotKind.SEAL else (slot.maximum,) * count
+def _limits(design: Design, content: Mapping[str, Any], slot: Slot) -> tuple[int, ...]:
+    """What each line of a slot takes; what the image already says can always be kept."""
+    parts = _parts(slot, _at(content, slot.path))
+    if slot.kind is SlotKind.SEAL:
+        limits = SEAL_LIMITS
+    elif slot.kind is SlotKind.HEADLINE:
+        limits = (_line_room(design, content, slot),) * len(parts)
+    else:
+        limits = (slot.maximum,) * len(parts)
+    return tuple(max(limit, len(text)) for limit, text in zip(limits, parts, strict=False))
+
+
+#: Words as long as those of a title, to know how many letters of the style fit in a line.
+_USUAL_WORDS = "silla de madera para la casa con mesa grande y banca " * 3
+#: What is announced of that length: other words are wider. In 18 designs, about 90 to 100 % of the
+#: titles of this length fit (200 each, 2026-12-22); the rest are refused when saving, for free.
+_SURE_SHARE = 0.85
+
+
+def _line_room(design: Design, content: Mapping[str, Any], slot: Slot) -> int:
+    """The characters each line of the title takes in the letters of its style when all its lines
+    are that long. `slot.maximum` is what the writer keeps to, an estimate by eye; it stays for a
+    style whose letters are not measured (its own font file)."""
+    lines = len(_NAMES[slot.kind])
+    before = set(content_problems(design.document, design.recipe, content))
+
+    def too_long(count: int) -> bool:
+        trial = copy.deepcopy(dict(content))
+        _put(trial, slot.path, _value(slot, [_USUAL_WORDS[:count].strip()] * lines))
+        return bool(set(content_problems(design.document, design.recipe, trial)) - before)
+
+    if not too_long(len(_USUAL_WORDS)):
+        return slot.maximum
+    return int(bisect_left(range(1, len(_USUAL_WORDS)), True, key=too_long) * _SURE_SHARE)
 
 
 def _numbered(slots: Sequence[Slot]) -> dict[str, str]:
@@ -250,9 +283,9 @@ def fields(design: Design, spec: Mapping[str, Any]) -> tuple[TextSlot, ...]:
     content, numbers = spec["content"], _numbered(written)
     out = []
     for slot in written:
-        parts = _parts(slot, _at(content, slot.path))
-        for i, (text, limit) in enumerate(zip(parts, _limits(slot, len(parts)), strict=False)):
-            if not (limit or text):
+        parts, limits = _parts(slot, _at(content, slot.path)), _limits(design, content, slot)
+        for i, (text, limit) in enumerate(zip(parts, limits, strict=False)):
+            if not limit:
                 continue
             names = _NAMES[slot.kind]
             name = names[i] if i < len(names) else f"{_WHOLE_NAMES[slot.kind]}, frase {i + 1}"
@@ -261,7 +294,7 @@ def fields(design: Design, spec: Mapping[str, Any]) -> tuple[TextSlot, ...]:
                     name=_field(slot, i),
                     label=name + numbers[slot.path],
                     value=text,
-                    max_chars=max(limit, len(text)),
+                    max_chars=limit,
                     required=slot.kind is SlotKind.HEADLINE and i == 0,
                 )
             )
@@ -313,7 +346,11 @@ def _put(content: dict[str, Any], path: str, value: Any) -> None:
 
 
 def _own_problems(
-    slot: Slot, name: str, parts: Sequence[str], products: Sequence[str]
+    slot: Slot,
+    name: str,
+    parts: Sequence[str],
+    limits: Sequence[int],
+    products: Sequence[str],
 ) -> list[str]:
     """What is wrong with one changed text by itself, for free: its lines as they were typed."""
     if slot.kind is SlotKind.HEADLINE and not any(c.isalnum() for c in "".join(parts)):
@@ -321,7 +358,6 @@ def _own_problems(
     if slot.kind is SlotKind.SEAL and parts[1] and not parts[0]:
         return [SEAL_ALONE_TEXT]
     out = []
-    limits = _limits(slot, len(parts))
     for i, (text, limit) in enumerate(zip(parts, limits, strict=False)):
         if len(text) > limit:
             part = _NAMES[slot.kind][i] if i < len(_NAMES[slot.kind]) else name
@@ -571,7 +607,9 @@ def new_edit(
     problems = [
         problem
         for slot, parts in changed.items()
-        for problem in _own_problems(slot, names[slot.path], parts, known.names)
+        for problem in _own_problems(
+            slot, names[slot.path], parts, _limits(design, slide.spec["content"], slot), known.names
+        )
     ]
     most = 1 if design.system.tone.exclamations else 0
     said = _exclamations(design, content)

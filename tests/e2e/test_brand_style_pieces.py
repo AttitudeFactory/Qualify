@@ -619,3 +619,50 @@ def test_the_limits_of_the_text_check_say_what_to_do(app_server: str, context: A
         timeout=90_000
     )
     assert shop.image(draft) != before
+
+
+def test_a_long_title_is_never_cut_in_silence(app_server: str, context: Any) -> None:
+    """On a phone: what is pasted stays whole, the field says it is too long before saving, and a
+    title of the whole length it announces is drawn."""
+    page, tenant, user, _email = _business(app_server, context)
+    page.set_viewport_size({"width": 375, "height": 812})
+    shop, screen = Shop(tenant, user), Screen(page, app_server, 375)
+    shop.use_style("Azul taller", _BLUE)
+    _steer(switch="on", texts="ok")
+    draft = shop.make()
+    before = shop.image(draft)
+    screen.open(draft)
+    screen.write()
+    field = page.get_by_role("textbox", name="Título, línea 2", exact=True)
+    warning = page.get_by_text("Es muy largo: quítale algunas letras.", exact=True)
+    expect(warning).to_have_count(0)
+    pasted = "silla de madera para leer en la terraza " * 5
+    pasted = pasted.strip()
+    field.fill("")
+    field.click()
+    page.keyboard.insert_text(pasted)  # as a paste: the browser would apply a `maxlength`
+    counter = page.get_by_text(re.compile(rf"^{len(pasted)}/\d+$"))
+    expect(counter).to_be_visible(timeout=30_000)
+    expect(field).to_have_value(pasted)
+    expect(warning).to_be_visible()
+    screen.shot("titulo-muy-largo", warning)
+    limit = int(counter.inner_text().split("/")[1])
+    assert limit < len(pasted)
+    screen.save()
+    expect(
+        page.get_by_text(f"Título, línea 2: admite como máximo {limit} caracteres.")
+    ).to_be_visible(timeout=60_000)
+    expect(field).to_have_value(pasted)
+    assert shop.image(draft) == before
+
+    screen.write(**{"Título, línea 2": pasted[:limit].strip()})
+    expect(warning).to_have_count(0)
+    screen.shot("titulo-justo", field)
+    screen.save()
+    expect(page.get_by_text("Listo, cambiamos el texto de tu imagen.")).to_be_visible(
+        timeout=90_000
+    )
+    assert shop.image(draft) != before
+    screen.open(draft)
+    screen.shot("titulo-justo-dibujado", page.locator(".q-rv-stage img").first)
+    page.close()

@@ -91,6 +91,7 @@ from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput, 
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
 from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
+from qualify_api.creative.image_pipeline.style_layer import NAME_TOO_LONG as NAME_DOES_NOT_FIT
 from qualify_api.creative.image_pipeline.style_layer import (
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
@@ -134,6 +135,7 @@ STYLE_BUDGET_USD = Decimal("0.12")
 
 # Why a piece came out without the brand's style (`STYLE_FALLBACK_PARAM["code"]`).
 NO_RECIPE = "no_recipe"  # the style has no design for this format, price or data
+NAME_TOO_LONG = "name_too_long"  # there is a design, and the product's name fits in none
 DOES_NOT_FIT = "does_not_fit"  # its price or data are too long for the design
 FILE_MISSING = "file_missing"  # a photo of the style, or the brand's logo, cannot be read
 STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot be read
@@ -146,6 +148,7 @@ SWITCHED_OFF = "switched_off"
 
 #: What the owner reads when their styled piece stays (`service.KEPT_PREVIOUS_PREFIX` + this).
 NO_DESIGN_TEXT = "el diseño no sirve con el precio, los datos o la foto que tienes ahora"
+NAME_TOO_LONG_TEXT = "el nombre del producto es muy largo para ese diseño"
 STYLE_FAILED_TEXT = "esta vez no pudimos usar el estilo de tu marca"
 
 #: The piece's media in a request, before their bytes are known.
@@ -416,10 +419,14 @@ def _kept(
         return  # turned off for everyone: the owner still gets the version they asked for
     if revision <= 1 or not context.shows_style(tenant_id, draft_id):
         return
-    no_design = fallback.code in (NO_RECIPE, DOES_NOT_FIT)
+    said = {
+        NO_RECIPE: NO_DESIGN_TEXT,
+        DOES_NOT_FIT: NO_DESIGN_TEXT,
+        NAME_TOO_LONG: NAME_TOO_LONG_TEXT,
+    }
     raise _MediaFailed(
         FailureReason.RENDER_ERROR.value,
-        NO_DESIGN_TEXT if no_design else STYLE_FAILED_TEXT,
+        said.get(fallback.code, STYLE_FAILED_TEXT),
         raw=f"brand style {fallback.code}: {fallback.detail}",
         cause=kept_cause(fallback.code, fallback.detail),
     )
@@ -442,6 +449,13 @@ def _as_fallback(
         logger.warning("draft %s: the brand's style failed", draft_id, exc_info=True)
     logger.warning("draft %s: made without the brand's style (%s: %s)", draft_id, code, detail)
     return StyleFallback(code, detail, version.version_id if version else None)
+
+
+def _no_offer(code: str, refused: Mapping[str, str]) -> _Fallback:
+    """`code`, or that of a name too long when it is all that keeps a design from the piece."""
+    if any(why.startswith(NAME_DOES_NOT_FIT) for why in refused.values()):
+        code = NAME_TOO_LONG
+    return _Fallback(code, "; ".join(f"{r}: {why}" for r, why in refused.items()))
 
 
 def _stored_file(producer: MediaProducer, key: str, what: str) -> _File:
@@ -530,11 +544,11 @@ def _prepare(
     )
     offered, refused = offers(request, system)
     if not offered:
-        raise _Fallback(NO_RECIPE, "; ".join(f"{r}: {why}" for r, why in refused.items()))
+        raise _no_offer(NO_RECIPE, refused)
     # what the server puts on the piece is known now: a price too long is found before paying
     offered, too_long = fitting(document, offered)
     if not offered:
-        raise _Fallback(DOES_NOT_FIT, "; ".join(too_long.values()))
+        raise _no_offer(DOES_NOT_FIT, too_long)
     return StylePlan(
         version=version,
         document=document,

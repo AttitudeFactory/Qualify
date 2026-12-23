@@ -21,7 +21,7 @@ import httpx2
 import pytest
 from anthropic import Anthropic
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
-from qualify_creative.brand_system.slots import read_recipe
+from qualify_creative.brand_system.slots import SlotKind, read_recipe
 from qualify_creative.render.brand_still import BrandStillRefused
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
@@ -165,6 +165,31 @@ def test_the_fields_are_the_recipe_s_with_their_limits(piece: Piece) -> None:
     # the price is the owner's datum: said, never a field
     assert slide.price == "product" and not any("price" in name for name in fields)
     assert slide.layer_id == piece.layer.id and not slide.one_of
+
+
+def test_a_title_takes_what_the_letters_of_its_style_take(piece: Piece) -> None:
+    """The estimate the writer keeps to is shorter: the owner may use the real room, and what the
+    field says is what the server takes."""
+    [slide] = _shown(piece.service, piece.w, piece.draft)
+    first, second = (next(s for s in slide.slots if s.name == n) for n in (LINE_1, LINE_2))
+    producer = piece.scene.producer
+    design = style_text_edit.read_design(producer, piece.w.tenant, _slide(piece))
+    [title] = design.slots.of(SlotKind.HEADLINE)
+    assert first.max_chars == second.max_chars > title.maximum
+    usual = style_text_edit._USUAL_WORDS[: first.max_chars].strip()
+    over = piece.refused({LINE_2: "a" * (second.max_chars + 1)})
+    assert over == f"Título, línea 2: admite como máximo {second.max_chars} caracteres."
+    assert piece.edit({LINE_2: usual}).changed
+
+
+def test_a_style_with_its_own_font_file_keeps_the_estimate(piece: Piece) -> None:
+    design = style_text_edit.read_design(piece.scene.producer, piece.w.tenant, _slide(piece))
+    document = copy.deepcopy(dict(design.document))
+    document["typography"]["display"]["src"] = "t/x/font.woff2"
+    [title] = design.slots.of(SlotKind.HEADLINE)
+    content = _slide(piece).spec["content"]
+    own = replace(design, document=document)
+    assert style_text_edit._limits(own, content, title) == (title.maximum,) * 2
 
 
 # -- the piece's own style, never the one in use --------------------------------------------

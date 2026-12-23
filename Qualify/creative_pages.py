@@ -92,6 +92,7 @@ from .ui import (
     choice_card,
     dropzone,
     empty_state,
+    form_field,
     loading_spinner,
     page_body,
     page_header,
@@ -102,6 +103,7 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+from .whatsapp_form_vm import TOO_LONG
 
 # ---------------------------------------------------------------------------
 # Shared scaffolding
@@ -2034,28 +2036,21 @@ def _edit_actions() -> rx.Component:
 
 def _image_text_field(field: rx.Var) -> rx.Component:
     value = CreativeState.image_text_values[field.name]
-    return rx.vstack(
-        rx.hstack(
-            rx.text(field.label, size="1", weight="medium"),
-            rx.spacer(),
-            rx.text(
-                value.length().to_string() + "/" + field.max_chars.to_string(),
-                size="1",
-                color=T.TEXT_FAINT,
-            ),
-            width="100%",
-        ),
+    return form_field(
+        field.label,
+        # no `max_length`: the browser would cut what is typed or pasted without a word
         rx.input(
             value=value,
             on_change=CreativeState.set_image_text(field.name),
-            max_length=field.max_chars,
             placeholder=field.placeholder,
             aria_label=field.label,
+            aria_invalid=rx.cond(value.length() > field.max_chars, "true", "false"),
+            size="3",
             width="100%",
             min_height=T.TAP,
         ),
-        spacing="1",
-        width="100%",
+        counter=value.length().to_string() + "/" + field.max_chars.to_string(),
+        error=rx.cond(value.length() > field.max_chars, TOO_LONG, ""),
     )
 
 
