@@ -62,7 +62,7 @@ from .test_creative_media_byteplus import (
 )
 from .test_image_layer_run import Composer, JsonCheckpoints, Writer, _wire
 from .test_own_photo import Gallery, _own_brief
-from .test_style_layer import PROPOSAL, FakeClient, _ported, _response, a_label
+from .test_style_layer import PROPOSAL, FakeClient, _check, _ported, _response, a_label
 from .test_v9_flyer_consumer import (  # noqa: F401 - `no_generation` is autouse
     PHOTO,
     Capture,
@@ -293,6 +293,7 @@ def flyer(fmt: ContentFormat = ContentFormat.FEED_4_5, **media: Any) -> Any:
         "price_line": "$22.000",
         "brand_application_version": 2,
         "resource_plan_version": 2,
+        "topic_typed": (),  # as of a proposed angle
     }
     brief = _brief(ContentKind.STATIC_FLYER, fmt, **{**values, **media})
     return brief.model_copy(update={"product_ref": "Silla Nogal"})
@@ -343,7 +344,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v11" and layer.model_id == "claude-sonnet-5-6"
+    assert layer.prompt_version == "capa-estilo-v12" and layer.model_id == "claude-sonnet-5-6"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -663,6 +664,7 @@ def test_a_name_that_cannot_be_drawn_is_not_blamed_on_the_type_of_piece(
 
 # -- an idea: what the owner typed for it ----------------------------------------------------
 
+LASTS = "La madera dura años."
 TIP = "Mide el espacio antes de comprar la mesa."
 WARNS = "No pongas la madera al sol porque se abre y pierde el color."
 
@@ -677,7 +679,8 @@ def idea_scene(
     **texts: Any,
 ) -> Scene:
     """A piece with no product, about what the owner typed."""
-    brief = flyer(product_keys=(), ad_mode=AdImageMode.SCENE, price_line="")
+    media = {"product_keys": (), "ad_mode": AdImageMode.SCENE, "topic_typed": (topic,)}
+    brief = flyer(**media, price_line="")
     brief = brief.model_copy(update={"product_ref": None, "topic": topic})
     piece = {"receta": "idea_photo", "idea__kicker": "Para tu casa", "idea__text": ""}
     piece |= {"idea__title": {"linea_1": "La madera", "linea_2": ""}, **texts}
@@ -796,6 +799,149 @@ def test_a_warning_with_no_room_in_the_letters_of_the_style_is_the_same_reason(m
     assert scene.still.requests == []
 
 
+@pytest.mark.parametrize("what", ["title", "text"])
+def test_a_drawing_with_no_room_is_not_blamed_on_a_warning_that_fits(monkeypatch, what: str):
+    """The title does not fit beside the warning, or it leans on a plain sentence that does not."""
+
+    def problems(_document: Any, _recipe: str, content: Any) -> list[str]:
+        return [f"the {what} is too tall"] if (content.get("idea") or {}).get(what) else []
+
+    monkeypatch.setattr(style_run, "content_problems", problems)
+    monkeypatch.setattr(style_run, "still_stands", lambda *_args: False)
+    topic, label = (WARNS, ("advertencia", "la madera")) if what == "title" else (LASTS, ())
+    scene = idea_scene(monkeypatch, topic, _all(*label), answers=2, idea__text=LASTS)
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == style_run.TEXTS_REFUSED
+
+
+def test_a_warning_is_blamed_only_when_something_had_no_room(monkeypatch) -> None:
+    """Whatever the texts leave out: with everything in its place, the drawing failed by itself."""
+    asked: list[Any] = []
+
+    def leaves_out(_request: Any, recipe: str, left: Any, labels: Any) -> bool:
+        asked.append((recipe, left, labels))
+        return True
+
+    monkeypatch.setattr(style_run, "leaves_out_a_warning", leaves_out)
+    plan = style_run.StylePlan(request=object())  # type: ignore[arg-type]
+    texts = {"recipe": "idea", "written": {"idea.title": "A", "idea.text": "B"}, "labels": {"x": 1}}
+    assert style_run._no_room_code(plan, texts, {}) == style_run.TEXTS_REFUSED
+    assert asked == []
+    code = style_run._no_room_code(plan, texts, {"idea.text": "the text is too tall"})
+    assert code == style_run.WARNING_LEFT_OUT
+    assert asked == [("idea", {"idea.title": "A"}, {"x": 1})]
+
+
+# -- who wrote the topic, and scenes (m-25192166) ----------------------------------------------
+
+KIDS = "No apta para niños menores de 3 años."
+
+
+def _typed(topic: str = KIDS, **media: Any) -> Any:
+    media = {"topic_typed": (topic,), **media}
+    return flyer(**media).model_copy(update={"topic": topic})
+
+
+def _warned(text: str, _who: str) -> dict[str, Any]:
+    return a_label("advertencia", "") if text.startswith("No ") else a_label()
+
+
+@pytest.mark.parametrize("own_photo", [False, True])
+def test_what_the_owner_typed_for_a_product_is_theirs(monkeypatch, own_photo: bool) -> None:
+    """«No apta para niños…» typed for a product: whole in the piece, whoever's the photo is."""
+    brief = _typed()
+    if own_photo:
+        brief = _my_photo()
+        media = brief.media.model_copy(update={"topic_typed": (KIDS,)})
+        brief = brief.model_copy(update={"topic": KIDS, "media": media})
+    scene = Scene(monkeypatch, brief=brief)
+    scene.claude.client.labels = _warned
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert scene.still.requests[0].content["product"]["description"] == KIDS
+    assert scene.claude.requests[0].owner_words == (KIDS,)
+
+
+@pytest.mark.parametrize("unsure", [False, True])
+def test_a_warning_typed_for_a_product_is_never_lost_without_a_word(monkeypatch, unsure) -> None:
+    """With no room for it, or no agreement on it, the piece is today's and says so. The same for
+    a brief that does not say who wrote its topic."""
+    long = f"{KIDS[:-1]}, {'ni cerca del fuego ni de la estufa, ' * 5}nunca."
+    source = {"topic_typed": None if unsure else (long,)}
+    for warns, code in ((_warned, "warning_left_out"), (_reader_only, "texts_refused")):
+        scene = Scene(monkeypatch, *([_response(copy.deepcopy(HERO))] * 2))
+        scene.brief = _typed(topic=long, **source)
+        scene.claude.client.labels = warns
+        outcome = scene.make()
+        assert _generic(outcome) and _missed(outcome) == code
+
+
+def _reader_only(_text: str, who: str) -> dict[str, Any]:
+    return a_label("advertencia") if who == "reader" else a_label("privado")
+
+
+@pytest.mark.parametrize(
+    ("source", "stays"),
+    [
+        ({"topic_typed": (LASTS,)}, True),
+        ({"topic_typed": ()}, False),
+        ({"topic_typed": None}, False),
+    ],
+)
+def test_a_fact_is_proven_only_by_what_the_owner_typed(monkeypatch, source: Any, stays: bool):
+    """The same words prove nothing in a proposed angle, nor in a brief that does not say."""
+    answer = {**copy.deepcopy(HERO), "product__description": LASTS}
+    scene = Scene(monkeypatch, _response(answer), brief=_typed(topic=LASTS, **source))
+    scene.claude.client.check = lambda asked: _check(asked, (LASTS,))
+    outcome = scene.make()
+    assert _missed(outcome) is None
+    drawn = scene.still.requests[0].content["product"].get("description")
+    assert (drawn == LASTS) is stays
+
+
+def test_a_warning_in_a_topic_of_unknown_author_is_in_the_piece(monkeypatch) -> None:
+    scene = Scene(monkeypatch, brief=_typed(topic_typed=None))
+    scene.claude.client.labels = _warned
+    outcome = scene.make()
+    assert _missed(outcome) is None
+    assert scene.still.requests[0].content["product"]["description"] == KIDS
+
+
+def test_a_scene_or_an_order_typed_for_a_product_does_not_cost_its_style(monkeypatch) -> None:
+    for label in (a_label("app"), a_label("escena", "una mesa")):
+        scene = Scene(monkeypatch, brief=_typed(topic="Una mesa puesta con luz de tarde."))
+        scene.claude.client.labels = lambda text, _who, label=label: (
+            label if text.startswith("Una mesa") else a_label()
+        )
+        assert _missed(scene.make()) is None
+
+
+SCENE = "Una taza de café junto a la ventana, con luz de la mañana."
+
+
+def test_a_scene_gives_a_styled_piece_that_names_its_theme(monkeypatch) -> None:
+    """What the screen asks for: «Qué se ve, dónde y cómo se siente»."""
+    label = _all("escena", "una taza de café")
+    title = {"linea_1": "Un rato con", "linea_2": "tu taza de café"}
+    scene = idea_scene(monkeypatch, SCENE, label, idea__title=title, idea__kicker="")
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert scene.still.requests[0].content["idea"]["title"] == "Un rato con|tu taza de café"
+
+
+def test_a_scene_whose_title_claims_something_is_titled_with_its_theme(monkeypatch) -> None:
+    label = _all("escena", "una taza de café")
+    title = {"linea_1": "Café orgánico", "linea_2": "de Nariño"}
+    texts = {"idea__title": title, "idea__kicker": "", "idea__text": "Tostado hoy mismo."}
+    scene = idea_scene(monkeypatch, SCENE, label, answers=2, **texts)
+    said = ("Café orgánico", "de Nariño", "Tostado hoy mismo")
+    scene.claude.client.check = lambda asked: _check(asked, said)
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    content = scene.still.requests[0].content["idea"]
+    assert content["title"].replace("|", " ") == "Una taza de café" and not content.get("text")
+
+
 def test_a_styled_idea_stays_when_its_new_version_cannot_warn(monkeypatch) -> None:
     long = f"{WARNS[:-1]}, {'y también se mancha con el agua, ' * 4}siempre."
     context = Context(_style(library_version=3), shows=True)
@@ -864,7 +1010,7 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v11+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v12+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 

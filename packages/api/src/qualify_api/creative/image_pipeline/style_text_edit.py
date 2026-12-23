@@ -90,6 +90,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK, _MARKUP, masked
 from qualify_api.creative.layer_store import OWNER_EDIT
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
+from qualify_api.creative.topic_source import topic_words
 
 if TYPE_CHECKING:
     from qualify_api.creative.image_pipeline.text_edit import TextSlot, _Slide
@@ -445,6 +446,7 @@ def _known(
     saved = _context(producer).facts(tenant_id, slide.brand_id, product_id)
     if price.shared:  # the description is that of one of several products
         saved = replace(saved, product_description="")
+    typed, unsure = topic_words(brief)
     request = StyleLayerRequest(
         base=LayerRequest(
             tenant_id=tenant_id,
@@ -464,8 +466,8 @@ def _known(
         style=design.version,
         sector=saved.sector,
         product_description=saved.product_description,
-        # the topic of a product's piece was written by Claude
-        owner_words=() if brief.product_ref else (brief.topic,),
+        owner_words=typed,
+        unsure_words=unsure,
         currency_code=saved.currency_code,
     )
     rules = _Rules(request, design.system)

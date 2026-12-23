@@ -117,6 +117,7 @@ from qualify_api.creative.image_pipeline.style_text_rules import _LINK
 from qualify_api.creative.image_pipeline.style_units import NOTHING
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
+from qualify_api.creative.topic_source import topic_words
 
 if TYPE_CHECKING:
     from qualify_api.creative.media import MediaProducer
@@ -534,6 +535,7 @@ def _prepare(
         if cutout.is_outline:
             product["outline"] = [[list(p) for p in shape] for shape in cutout.outline or ()]
             product["photo_size"] = [cutout.photo_width, cutout.photo_height]
+    typed, unsure = topic_words(brief)
     request = StyleLayerRequest(
         base=LayerRequest(
             tenant_id=tenant_id,
@@ -553,9 +555,8 @@ def _prepare(
         style=version,
         sector=saved.sector,
         product_description=saved.product_description,
-        # the topic of a product's piece is a proposed angle's (`angles.angle_brief`), written by
-        # Claude: it proves nothing. That of any other piece is what the owner typed.
-        owner_words=() if brief.product_ref else (brief.topic,),
+        owner_words=typed,
+        unsure_words=unsure,
         currency_code=saved.currency_code,
         product=product if media.product_keys else None,
         photo=ASSET_PREFIX + _PHOTO,

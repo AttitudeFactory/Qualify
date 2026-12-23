@@ -58,8 +58,8 @@ _NAME_STEPS = {
     "crear otra.",
 }
 WARNING_LEFT_OUT_TEXT = (
-    f"{_WITHOUT}: tu advertencia no cabe completa en ese diseño y no quisimos cortarla. Puedes "
-    "usarla así o crear otra con la advertencia más corta."
+    f"{_WITHOUT}: tu advertencia no cabe completa en ese diseño y no quisimos cortarla. Revísala "
+    "antes de usarla. También puedes crear otra con la advertencia más corta."
 )
 NOTHING_TO_TELL_TEXT = (
     f"{_WITHOUT}: no encontramos en lo que escribiste nada para contarles a tus clientes. Revísala "

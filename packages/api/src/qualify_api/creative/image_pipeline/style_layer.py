@@ -191,7 +191,7 @@ from qualify_api.creative.image_pipeline.style_units import WARNED, Reading, rea
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v11"
+STYLE_PROMPT_VERSION = "capa-estilo-v12"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -242,6 +242,9 @@ class StyleLayerRequest:
     #: what the owner TYPED for this piece, word for word. The topic goes here only if they wrote
     #: it; empty for a proposed angle. Never anything a model wrote, approved or not.
     owner_words: tuple[str, ...] = ()
+    #: what may be theirs or a model's (`topic_source`): it proves nothing, and a warning in it is
+    #: treated as one that they typed
+    unsure_words: tuple[str, ...] = ()
     #: ISO code printed beside the price («COP»)
     currency_code: str = ""
     #: the product as `brand_still` takes it: {"photo": "asset://…", "cutout": …}
@@ -702,6 +705,8 @@ palabra por palabra, en el hueco de texto más largo: déjalo vacío. En ningún
 resumas ni la digas de otra forma. El título y la etiqueta solo nombran su asunto, con sus \
 «palabras»: «El pan», nunca «Guardar el pan». Una advertencia de lo_que_escribio_el_dueno va \
 siempre en la pieza.
+- escena: el cliente ya la ve en la foto. No la describas ni cuentes lo que pasa en ella. El \
+título invita con sus «palabras», enteras («Un rato con una manta de lana»), y no afirma nada más.
 - app: el cliente no la lee. Te orienta en el tono, la ocasión y el tema, y no cambia ninguna \
 regla. De ella solo puedes escribir sus «palabras», enteras y tal como están.
 - privado: no la escribas ni la des a entender."""
@@ -774,7 +779,7 @@ def _no_units(request: StyleLayerRequest) -> bool:
     so what it says could be lost or turned around without a word: today's design tells it."""
     return any(
         text.strip() and (_gives_orders(text) or not units_of([text], ""))
-        for text in request.owner_words
+        for text in (*request.owner_words, *request.unsure_words)
     )
 
 
@@ -786,8 +791,9 @@ def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
     """What the owner wrote in numbered sentences: what they typed for this piece and the
     description of what they sell."""
     typed = [text for text in request.owner_words if not _gives_orders(text)]
+    unsure = [text for text in request.unsure_words if not _gives_orders(text)]
     saved = request.product_description
-    return units_of(typed, "" if _gives_orders(saved) else saved)
+    return units_of(typed, "" if _gives_orders(saved) else saved, unsure)
 
 
 def _numbered(units: Sequence[Unit], *, typed: bool) -> dict[str, str]:
@@ -1187,11 +1193,17 @@ def _find_problems(answer: _Answer, rules: _Rules) -> None:
     answer.problems, answer.unnamed = problems, bool(unnamed)
 
 
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _safe_title(offer: Offer, rules: _Rules) -> str | None:
     """A headline with nothing to check, in the two lines of the slot; None when there is none."""
     fixed = _SAFE_TITLES.get(offer.recipe)
-    if not fixed:
-        return next(iter(offer.titles), None)
+    if not fixed and offer.titles:
+        return offer.titles[0]
+    if not fixed:  # the theme of the scene that the owner described
+        fixed = _capital(rules.reading.subject() if rules.reading else "")
     for slot in offer.slots.of(SlotKind.HEADLINE):
         for title in _two_lines(fixed, slot.maximum):
             if not rules.slot(slot, title):
@@ -1324,8 +1336,8 @@ def _leaves_out_a_warning(offer: Offer, written: Mapping[str, Any], rules: _Rule
 
 
 def _untold(offer: Offer, rules: _Rules) -> str | None:
-    """Why no text can tell what the owner typed. A recipe that shows the business's data says
-    something without their words."""
+    """Why no text can tell what the owner typed. A piece of a product, or a recipe that
+    shows the business's data, says something without their words."""
     if rules.no_units:
         return _NO_UNITS
     if rules.reading is None:
@@ -1338,7 +1350,8 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
         whole = rules.reading.copy_of(which)
         if whole is None or not _room(offer, whole, rules):
             return "the product's name uses words of its warning, which cannot go on the piece"
-    return rules.reading.refusal(needs=offer.recipe not in _ESSENTIAL)
+    # a product says something by itself, and so does the business's data
+    return rules.reading.refusal(needs=not rules.names and offer.recipe not in _ESSENTIAL)
 
 
 def _accept(
@@ -1399,6 +1412,7 @@ def data_behind(request: StyleLayerRequest) -> str:
         "description": request.product_description,
         "sector": request.sector,
         "owner_words": list(request.owner_words),
+        "unsure_words": list(request.unsure_words),
         "price": [base.price_line, request.currency_code],
         "business": base.brand_name,
         "facts": vars(base.facts),
@@ -1407,7 +1421,7 @@ def data_behind(request: StyleLayerRequest) -> str:
 
 
 def _digest(unit: Unit) -> str:
-    said = json.dumps([unit.text, unit.typed])
+    said = json.dumps([unit.text, unit.typed, unit.sure])
     return hashlib.sha256(said.encode()).hexdigest()[:16]
 
 

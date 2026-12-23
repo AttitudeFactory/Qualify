@@ -69,7 +69,7 @@ def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
         assert text.startswith(
             ("Esta publicación salió sin el estilo de tu marca: ", "Esta versión salió sin el ")
         )
-        steps = 2 if text == notices.NOTHING_TO_TELL_TEXT else 1
+        steps = 1 + (text in (notices.NOTHING_TO_TELL_TEXT, notices.WARNING_LEFT_OUT_TEXT))
         assert text.count(". ") == steps and text.endswith(".") and len(text) < 230
 
 

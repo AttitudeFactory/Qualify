@@ -4,12 +4,15 @@ labels here are simulated: only a paid run says whether the models give the righ
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from qualify_api.claude_tools import Attribution, DollarMeter, Meter
 from qualify_api.creative.image_pipeline import style_check
 from qualify_api.creative.image_pipeline.layer import BUSINESS_INFO, FREE_IDEA
 from qualify_api.creative.image_pipeline.style_layer import data_behind, refilled, still_stands
@@ -21,10 +24,19 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     units_of,
     units_schema,
 )
-from qualify_api.creative.image_pipeline.style_units import Reading, read_units
+from qualify_api.creative.image_pipeline.style_units import (
+    LOST,
+    NOTHING,
+    UNREAD,
+    Reading,
+    read_units,
+)
 
 from .test_style_layer import (
+    BRAND,
     PROPOSAL,
+    TENANT,
+    FakeClient,
     _check,
     _hero,
     _request,
@@ -134,11 +146,11 @@ def test_the_labels_are_all_there_or_there_are_none() -> None:
 def test_a_sentence_is_read_by_a_customer_only_if_both_say_so(writer: str, reader: str) -> None:
     units = units_of([ADVICE], "")
     reading = read_units(units, [[a_label(writer, usa=True)]], [a_label(reader)])
-    private = {writer, reader} & {"app", "privado"}
+    private = {writer, reader} & {"escena", "app", "privado"}
     copied = {writer, reader} & {"consejo", "advertencia"}
     assert reading.is_copy(ADVICE) is bool(copied and not private)
     assert reading.said(typed=True) == ("" if private or copied else ADVICE)
-    assert bool(reading.refusal()) is bool(private)
+    assert bool(reading.refusal()) is (bool(private) and {writer, reader} != {"escena"})
     assert reading.to_copy([]) == ([ADVICE] if copied and not private else [])
     assert reading.leaves_out_a_warning([]) is ("advertencia" in (writer, reader))
 
@@ -169,7 +181,7 @@ def test_two_that_go_together_are_the_worst_of_each(first: str, second: str) -> 
     units = units_of([f"{ADVICE} Pero no en invierno."], "")
     labels = [a_label(first), a_label(second, depende=True)]
     [group] = read_units(units, [labels], labels).groups
-    assert group.readable is not bool({first, second} & {"app", "privado"})
+    assert group.readable is not bool({first, second} & {"escena", "app", "privado"})
     assert group.copied is bool({first, second} & {"consejo", "advertencia"})
     assert group.warns is ("advertencia" in (first, second))
 
@@ -437,3 +449,114 @@ def test_the_cases_are_what_the_code_reads() -> None:
         assert [u.text for u in units] == [p["frase"] for p in case["frases"]], case["id"]
         assert all(p["tipo"] in KINDS for p in case["frases"])
         assert not [p for p in case["frases"] if p["frase"] in style_check.SYSTEM]
+
+
+# -- scenes, and what a model may have written (m-25192166) ------------------------------------
+
+#: the digest of the request of `origin/test/m-25042555-no-visto` for the same two texts
+ROUND_REQUEST = "2bffb68158124500b3b4929f60337cad5e595476071a140865c1d627035ee3c3"
+SCENE = "Una taza de café junto a la ventana, con luz de la mañana."
+
+
+def _scene(text: str, writer: str, reader: str, *kinds: str) -> Reading:
+    first, second = kinds or ("escena", "escena")
+    return read_units(units_of([text], ""), [[a_label(first, writer)]], [a_label(second, reader)])
+
+
+@pytest.mark.parametrize(
+    ("text", "writer", "reader", "subject"),
+    [
+        (SCENE, "Una taza de café", "una taza de café", "Una taza de café"),
+        (SCENE, "Una taza de café", "taza de café junto a la ventana", "taza de café"),
+        (SCENE, "la ventana", "una taza", ""),  # not the same thing
+        (SCENE, "Una taza de té", "Una taza de té", ""),  # not the owner's words
+        (SCENE, "", "una taza de café", ""),
+        ("Una torta sin gluten en una mesa.", "torta sin gluten", "gluten", ""),
+        ("Una torta sin gluten en una mesa.", "torta sin gluten", "torta", "torta"),
+    ],
+)
+def test_the_subject_of_a_scene_is_what_both_copied(
+    text: str, writer: str, reader: str, subject: str
+) -> None:
+    reading = _scene(text, writer, reader)
+    assert reading.subject() == subject and reading.refusal() is None
+    assert reading.said(typed=True) == subject  # nothing else of it proves anything
+    assert not reading.is_copy(text) and reading.to_copy([]) == []
+
+
+def test_only_the_theme_of_a_scene_may_be_named() -> None:
+    reading = _scene(SCENE, "una taza de café", "una taza de café")
+    assert reading.problems({"t": "Un rato con tu café"}) == {}
+    assert reading.problems({"t": "Café junto a la ventana"})["t"]
+
+
+@pytest.mark.parametrize("kinds", [("escena", "app"), ("app", "escena"), ("app", "app")])
+def test_it_is_an_order_when_only_one_model_calls_it_a_scene(kinds: tuple[str, str]) -> None:
+    assert _scene(SCENE, "", "una taza de café", *kinds).refusal() == NOTHING
+    named = _scene(SCENE, "una taza de café", "una taza de café", *kinds)
+    assert named.refusal() is None and named.subject() == ""  # as an order that both copied
+
+
+@pytest.mark.parametrize(
+    ("text", "more"),
+    [
+        ("Una mesa con helados, 2x1 hoy.", True),
+        ("Una mesa con helados, a mitad de precio.", True),
+        ("Una mesa con arepas, domicilio gratis.", True),
+        ("Una familia almorzando, no apta para niños.", True),
+        ("Una bandeja de galletas, contienen nueces.", True),
+        ("Una mesa con helados, este viernes.", True),
+        ("Dos vasos de jugo sobre una mesa de madera.", False),
+        ("Tres amigas riendo en una terraza, al atardecer.", False),
+        (SCENE, False),
+    ],
+)
+def test_a_scene_that_tells_the_customer_something_is_not_lost(text: str, more: bool) -> None:
+    said = " ".join(text.split()[:3])
+    assert _scene(text, said, said).refusal() == (LOST if more else None)
+    request, piece = _idea(text, "Un rato|para ti")
+    result, _ = _run(request, piece, labels=_both(a_label("escena", said)))
+    assert (result.fallback_reason == LOST) is more
+
+
+def test_what_a_model_may_have_written_proves_nothing_but_warns() -> None:
+    units = units_of([], "", [f"{ADVICE} {WARNING} Los helechos duran años."])
+    assert [(u.typed, u.sure) for u in units] == [(True, False)] * 3
+    labels = [a_label("consejo", usa=True), a_label("advertencia"), a_label()]
+    reading = read_units(units, [labels], labels)
+    assert reading.said(typed=True) == "" and reading.said(typed=True, copies=True) == WARNING
+    assert reading.to_copy([]) == [WARNING] and reading.is_copy(WARNING)
+    assert not reading.is_copy(ADVICE) and reading.leaves_out_a_warning([ADVICE])
+    assert read_units(units, [labels], None).refusal() == UNREAD
+
+
+def test_a_product_says_something_without_the_owner_s_words() -> None:
+    """An order typed for a product orients the writer, and does not cost the style."""
+    order = "Que se vea elegante."
+    label = {order: a_label("app")}
+    result, _ = _run(
+        _request(owner_words=(order,)),
+        _response(_hero()),
+        labels=lambda t, _w: label.get(t, a_label()),
+    )
+    assert result.recipe == "product_hero"
+    request, piece = _idea(order, "Un rato|para ti")
+    assert _run(request, piece, labels=_both(a_label("app")))[0].fallback_reason == NOTHING
+
+
+def test_the_rounds_ask_the_checker_what_the_unseen_test_measured() -> None:
+    """Byte for byte (m-25042555): what a piece adds to the prompt is not theirs. Another request
+    here has not been measured."""
+    client = FakeClient()
+    style_check.check_texts(
+        {"cinta": "Ven <hoy>", "etiqueta": "Pan del día"},
+        {},
+        client=client,
+        attribution=Attribution(tenant_id=TENANT, brand_id=BRAND, feature="x"),
+        budget=DollarMeter(Decimal(1)),
+        meter=Meter(style_check.CHECK_MODEL),
+    )
+    sent = json.dumps(client.checks, sort_keys=True, default=str, ensure_ascii=False)
+    assert hashlib.sha256(sent.encode()).hexdigest() == ROUND_REQUEST
+    assert style_check.ROUND_PROMPT_VERSION == "revision-estilo-v4"
+    assert "frases_del_dueno" not in sent and "- escena:" in style_check.SYSTEM

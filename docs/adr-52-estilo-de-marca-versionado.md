@@ -489,7 +489,22 @@ lo que sigue es *(nuestro)*.
 - **Dos motivos que son de las palabras del dueño:** la advertencia no cabe entera en ninguna receta
   (`warning_left_out`), o nada de lo que escribió es para un cliente (`nothing_to_tell`). Cada uno tiene
   su aviso y, como otra versión terminaría igual, ninguno invita a intentarlo de nuevo. Si los modelos no
-  pudieron etiquetar sus frases, sí se invita.
+  pudieron etiquetar sus frases, sí se invita. El de la advertencia pide revisar la publicación: el diseño
+  de siempre no comprueba que la lleve.
+- **El encargo dice quién escribió el tema** (`content_briefs.media`, claves `topic_typed` y
+  `topic_unsure`; sin migración). Lo que el dueño escribió es suyo con producto o sin él: prueba datos y
+  sus advertencias van enteras o sale el aviso. Lo que propuso un ángulo, o una versión de «Mejorar mi
+  texto», no prueba nada; si el dueño la cambia, solo es suyo lo que escribió. Una frase mezclada, o
+  todo el tema de un encargo anterior a esto, no prueba nada, pero una advertencia que traiga se trata
+  como suya (`creative/topic_source.py`).
+- **Una escena da el tema, no datos.** Sin foto propia, la pantalla pide «Qué se ve, dónde y cómo se
+  siente». Si los dos modelos dicen que una frase es una escena (`escena`), la pieza sale con el estilo y
+  un título sobre su asunto: las palabras que ambos copiaron de la frase, comprobadas por el código, que
+  también son el título seguro. Si solo lo dice uno, es un encargo como antes. Si la frase trae además algo
+  para el cliente («…, 2x1 hoy»), la cuenta el diseño de siempre, para no perderlo. Los encargos y las
+  pruebas siguen en `nothing_to_tell`.
+- **Las propuestas de estilo conservan su revisión** (`revision-estilo-v4`), byte por byte la que pasó
+  su examen no visto; las publicaciones y «Cambiar textos» usan la `revision-estilo-v6`.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
   y el panel del Planificador lo dicen con un solo paso siguiente. Tienen frase propia los motivos
   que el dueño puede resolver (no hay diseño, el precio o los datos no caben, falta el logo, el

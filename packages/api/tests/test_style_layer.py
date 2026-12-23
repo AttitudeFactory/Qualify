@@ -341,11 +341,11 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     refs = {"silla": "asset://1", "logo": "asset://2"}
     assert build_props(still, refs)["content"]["product"]["photo"] == "asset://1"
     # provenance and cost, as the existing layer
-    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v11"
+    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v12"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
-        ("capa-de-texto", "capa-estilo-v11"),
-        ("capa-de-texto", "revision-estilo-v5"),
+        ("capa-de-texto", "capa-estilo-v12"),
+        ("capa-de-texto", "revision-estilo-v6"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
     assert result.check_stats.cost_usd == pytest.approx(0.0004) and len(client.checks) == 1
@@ -2253,7 +2253,7 @@ def test_a_recipe_that_cannot_take_the_price_is_not_among_the_choices() -> None:
 def test_the_prompt_does_not_rush_the_customer_nor_ask_for_generic_phrases() -> None:
     for said in ("No apures al cliente", "«últimas unidades»", "servirían para cualquier negocio"):
         assert said in style_layer.SYSTEM
-    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v11"
+    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v12"
 
 
 def test_the_prompt_says_what_the_code_will_not_draw() -> None:

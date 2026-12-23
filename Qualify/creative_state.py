@@ -18804,6 +18804,12 @@ class CreativeState(StyleGate, rx.State):
     #: sends them as versions not to repeat (each retry is a paid call).
     _context_rejected: list[str] = []
     _context_rejected_for: str = ""
+    #: m-25192166: where the text of the flyer's scene comes from once a card was chosen:
+    #: what the owner typed (`typed`), what is of both (`unsure`) and what the AI wrote
+    #: (`proposed`). Empty: every word is the owner's. It stays with the text when the cards
+    #: go; `_round_source` is that of the original the cards were written from.
+    _scene_source: dict[str, list[str]] = {}
+    _round_source: dict[str, list[str]] = {}
     #: Which run owns `context_enhancing`, and since when (backend only).
     _context_enhance_token: str = ""
     _context_enhance_started: float = 0.0
@@ -18831,6 +18837,21 @@ class CreativeState(StyleGate, rx.State):
         self.context_enhancing = False
         self._context_enhance_token = ""
         return True
+
+    def _scene_owned(self) -> dict[str, list[str]]:
+        """`_scene_source` with what the owner wrote in the field since a card was chosen."""
+        source, text = self._scene_source, self.ad_scene_prompt.strip()
+        if not source:
+            return {"typed": [text] if text else [], "unsure": [], "proposed": []}
+        from qualify_api.creative.topic_source import owned  # noqa: PLC0415
+
+        typed, unsure = owned(text, **source)
+        return {"typed": list(typed), "unsure": list(unsure), "proposed": source["proposed"]}
+
+    def _original_source(self) -> dict[str, list[str]]:
+        """Where the original of the cards on screen comes from."""
+        typed = [self.context_before_enhance]
+        return self._round_source or {"typed": typed, "unsure": [], "proposed": []}
 
     def _set_context_text(self, text: str) -> None:
         """The context field of the chosen kind: the flyer's scene, else the topic."""
@@ -19002,6 +19023,8 @@ class CreativeState(StyleGate, rx.State):
                     return
                 # the foreground only; the background layer is never part of the original
                 self.context_before_enhance = text
+                if not same_round:
+                    self._round_source = self._scene_owned()
                 self.context_versions = [
                     {"label": _CONTEXT_APPROACH_LABELS.get(v.approach, ""), "text": v.text}
                     for v in versions
@@ -19028,7 +19051,11 @@ class CreativeState(StyleGate, rx.State):
         it went); the original stays restorable."""
         if self.context_enhancing or not 0 <= index < len(self.context_versions):
             return None
-        self._set_context_text(self.context_versions[index].get("text", ""))
+        text = self.context_versions[index].get("text", "")
+        self._set_context_text(text)
+        if self.brief_kind == "static_flyer":
+            before = self._original_source()
+            self._scene_source = {**before, "proposed": [text, *before["proposed"]]}
         self.context_choice = index
         self.context_enhance_error = ""
         return _scroll_field_into_view(CONTEXT_FIELD_ID)
@@ -19039,6 +19066,9 @@ class CreativeState(StyleGate, rx.State):
         stay, so another one can still be chosen."""
         if self.context_before_enhance:
             self._set_context_text(self.context_before_enhance)
+            if self.brief_kind == "static_flyer":
+                before = self._original_source()
+                self._scene_source = before if before["proposed"] else {}
         self.context_choice = -1
         self.context_enhance_error = ""
 
@@ -19720,6 +19750,8 @@ class CreativeState(StyleGate, rx.State):
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()
+            owner = self._scene_owned()  # m-25192166: who wrote it, word for word
+            media["topic_typed"], media["topic_unsure"] = owner["typed"], owner["unsure"]
             if media["ad_mode"] == "own_photo":
                 # the owner's photo as it is: no background, no other image (m-25017286)
                 media["background_key"] = None
@@ -19807,6 +19839,7 @@ class CreativeState(StyleGate, rx.State):
         self.avatar_prompt = ""
         self.human_avatar_prompt = ""
         self.ad_scene_prompt = ""
+        self._scene_source, self._round_source = {}, {}
         self.ad_own_photo = False
         self._forget_context_versions()  # the scene's cards go with the scene
         self.avatar_image_key = ""
