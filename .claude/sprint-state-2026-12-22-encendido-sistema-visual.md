@@ -383,3 +383,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **09:17 · Galería EN PRODUCCIÓN** (`ce7cfa42`, sitio 200, diez procesos sin errores, disco 53 %); m-25389266 en Done. **PR 1070 FUSIONADO** (`89bb7890`, migración 0213), desplegando. **m-25396352 en marcha:** un programador (sonnet) construye solo el guardado de la página web, migración 0214, rama `feat/m-25396352-pagina-web`; sin pantalla.
 
 **09:24 · Quinta revisión de `614085d3`: PR no, un bloqueo** (`…/m-25042550-revision-5.md`): si el título falla dos veces, la pieza cae al diseño de hoy sin nombrar la advertencia. 700 piezas al azar: ninguna frase peligrosa y todas con aviso. **Decidido:** una sola comprobación al final para todas las salidas, no un parche por salida. En `a854e8631fe6e6fbb`.
+
+**09:26 · Página web, guardado construido** (m-25396352, `5939ecf5`, migración 0214, 774 + 57 pruebas): en revisión de código (`a860d0b687e8cc001`) y de textos (`a4d5c2063adf8dc24`). Para «Contacto»: el aviso de dato anterior espera un bloque `website`; falta su `InfoKind` y su lugar en la receta.
