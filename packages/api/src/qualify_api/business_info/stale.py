@@ -80,7 +80,7 @@ def outdated_kinds(
 
 
 def styled_blocks(style: object, spec: Mapping[str, object]) -> list[dict[str, object]]:
-    """The hours, address and ways of paying a piece drawn with the brand's style prints,
+    """The hours, address, ways of paying and number a piece drawn with the brand's style prints,
     as info blocks: the values its recipe's fact slots hold in `spec["content"]`."""
     from qualify_creative.brand_system.ported_v0 import BrandVisualSystem  # noqa: PLC0415
     from qualify_creative.brand_system.slots import SlotKind, read_recipe  # noqa: PLC0415
@@ -90,7 +90,12 @@ def styled_blocks(style: object, spec: Mapping[str, object]) -> list[dict[str, o
     system = BrandVisualSystem.model_validate(drawable_document(style))
     blocks: list[dict[str, object]] = []
     for slot in read_recipe(system, str(spec.get("layout_id"))).slots:
-        if slot.kind not in (SlotKind.HOURS, SlotKind.LOCATION, SlotKind.PAYMENT):
+        if slot.kind not in (
+            SlotKind.HOURS,
+            SlotKind.LOCATION,
+            SlotKind.PAYMENT,
+            SlotKind.CONTACT,  # our code prints the connected number there
+        ):
             continue
         value: object = spec.get("content")
         for name in slot.path.split("."):
@@ -115,6 +120,7 @@ def _styled_stale(
     hours: str | None,
     location: str | None,
     payment: str | None,
+    contact: str | None,
 ) -> dict[UUID, set[str]]:
     """(draft, style version, spec) → the drafts whose style prints an old datum. A layer
     whose style cannot be read says nothing."""
@@ -144,6 +150,7 @@ def _styled_stale(
             hours=_as_drawn(hours),
             location=_as_drawn(location),
             payment=_as_drawn(payment),
+            contact=_as_drawn(contact),
         )
         if kinds:
             found.setdefault(draft_id, set()).update(kinds)
@@ -238,7 +245,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
         listed = payments_value(payment_rows(active_payment_methods(tenant_id, brand_id), home))
         saved = load_public_contacts(tenant_id, brand_id)
         reached = frozenset(
-            value for value in (saved.phone, saved.instagram and f"@{saved.instagram}") if value
+            [number for _, number in saved.phones] + [f"@{user}" for _, user in saved.accounts]
         )
         stale: dict[UUID, set[str]] = {}
         offered = _menu_today(tenant_id, brand_id, home)
@@ -265,6 +272,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
             hours=facts.hours,
             location=facts.location,
             payment=facts.payment,
+            contact=facts.contact,
         ).items():
             stale.setdefault(draft_id, set()).update(kinds)
         events: dict[UUID, set[str]] = {}

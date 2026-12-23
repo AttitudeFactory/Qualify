@@ -154,10 +154,23 @@ def _draw(style: str, week: str, fmt: str, face: str, upper: bool) -> str:
         return problem or "; ".join(
             check_render([still.piece_report], {name: False}, library_version=library)
         )
-    _, (still, document, draw), problem = templates.fit_rows("Negocio de ejemplo", attempt, rows)
+    if template is Template.CONTACT:
+        _, (still, document, draw), problem = templates.fit_drawing(
+            "Negocio de ejemplo",
+            lambda fit: attempt(fit, True),
+            start=templates.Fit(grow_to=templates.CONTACT_SIZES[0], glued=False),
+            sizes=templates.CONTACT_SIZES,
+            smaller_on=("too_wide", "too_long"),
+        )
+    else:
+        _, (still, document, draw), problem = templates.fit_rows(
+            "Negocio de ejemplo", attempt, rows
+        )
     if problem:
         return problem
     moved = templates.centred(document, still.piece_report, fmt)
+    for_air = templates.spread(document, fmt) if template is Template.PAYMENTS else None
+    moved = moved or for_air
     if moved:
         again = draw(moved)
         recipe = moved["recipes"][name]

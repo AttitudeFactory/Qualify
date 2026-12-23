@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from uuid import UUID, uuid4
 
 from qualify_api.creative.data_template_piece import TemplatePiece, make_template
-from qualify_api.creative.data_templates import FORMATS, Template
+from qualify_api.creative.data_templates import FORMATS, ContactChoice, Template
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -33,6 +33,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--category", action="append", default=[], help="menu only: keep it; repeat for more"
     )
+    parser.add_argument("--whatsapp", type=UUID, help="contact only: the number's row to show")
+    parser.add_argument("--instagram", type=UUID, help="contact only: the connection to show")
+    parser.add_argument("--website", action="store_true", help="contact only: show the web page")
     parser.add_argument("--yes", action="store_true", help="write the draft and the file")
     return parser
 
@@ -68,6 +71,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         fmt=args.format,
         request_key=request_key,
         categories=args.category,
+        contact=ContactChoice(args.whatsapp, args.instagram, args.website),
         gate=ObjectGate(R2ObjectStore(R2Settings.from_env())),
         render=RemotionRenderClient(os.environ.get(RENDER_URL_ENV) or DEFAULT_RENDER_URL),
     )

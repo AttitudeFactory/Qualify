@@ -63,7 +63,7 @@ from qualify_api.creative.brand_names import DbBrandNames
 from qualify_api.creative.brand_service import BrandKitService
 from qualify_api.creative.brand_style import StyleVersion, active_style
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.data_templates import Template, Unavailable
+from qualify_api.creative.data_templates import ContactChoice, Template, Unavailable
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import _plain, drawable_document
 from qualify_api.creative.layer_store import add_template_layer, load_menu, load_public_contacts
@@ -102,6 +102,7 @@ class _Data:
     #: the rows it was read from (`params.data_template.sources`)
     sources: Mapping[str, Any]
     address: str = ""
+    choice: Mapping[str, Any] | None = None
     rows: tuple[templates.Row, ...] = ()
     #: «1 de 3», on a page of a menu that has several
     marker: str = ""
@@ -136,8 +137,10 @@ class _Refused(Exception):
         self.code = code
 
 
-def piece_request_key(brand_id: UUID, template: Template, fmt: str, request_key: UUID) -> UUID:
-    return uuid5(_NAMESPACE, f"{brand_id}|{template.value}|{fmt}|{request_key}")
+def piece_request_key(
+    brand_id: UUID, template: Template, fmt: str, request_key: UUID, choice: str = ""
+) -> UUID:
+    return uuid5(_NAMESPACE, f"{brand_id}|{template.value}|{fmt}|{request_key}{choice}")
 
 
 def make_template(
@@ -151,6 +154,7 @@ def make_template(
     gate: ObjectGate,
     render: RemotionRenderClient,
     categories: Sequence[str] = (),
+    contact: ContactChoice | None = None,
 ) -> TemplatePiece | Unavailable:
     """One publication of `template` in `fmt` («4:5» or «9:16»), or why not. It raises for
     what is not the owner's to fix (a brand that is not the tenant's, the store down).
@@ -161,7 +165,9 @@ def make_template(
         raise ValueError(f"a template is made in {templates.FORMATS}, not {fmt!r}")
     if not brand_style_enabled(tenant_id):
         return Unavailable("off")
-    key = piece_request_key(brand_id, template, fmt, request_key)
+    choice = contact or ContactChoice()
+    chosen = f"|{choice.as_params()}" if template is Template.CONTACT else ""
+    key = piece_request_key(brand_id, template, fmt, request_key, chosen)
     with tenant_session(tenant_id) as session:
         existing = _made(session, key)
     if existing is not None:
@@ -173,7 +179,7 @@ def make_template(
     data = (
         _menu(tenant_id, brand_id, categories)
         if template is Template.MENU
-        else _data(tenant_id, brand_id, template)
+        else _data(tenant_id, brand_id, template, choice)
     )
     if isinstance(data, Unavailable):
         return data
@@ -219,7 +225,7 @@ def _owners_code(template: Template, code: str, data: _Data | _Menu) -> str:
         web = any(block["kind"] == "website" for block in data.blocks)
         return {
             "too_long": "contact_too_long" if web else "not_drawn",
-            "missing_characters": "contact_symbol",
+            "missing_characters": "not_drawn",  # a datum's own is named where drawn
         }.get(code, code)
     if template is Template.PAYMENTS:
         return {
@@ -249,6 +255,8 @@ def _stored_slide(
             "recipes_version": templates.RECIPES_VERSION,
             "data_sha256": templates.data_sha256(template, data.hashed),
             "sources": dict(data.sources),
+            # what the owner chose, so that a remake prints the same
+            **({"choice": data.choice} if data.choice else {}),
         },
     }
     return _Slide(object_key, params, drawn.layer)
@@ -315,7 +323,9 @@ def _menu_drawn(
     raise AssertionError("unreachable")
 
 
-def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavailable:
+def _data(
+    tenant_id: UUID, brand_id: UUID, template: Template, choice: ContactChoice
+) -> _Data | Unavailable:
     """Only what the business saved: no number's address, nothing guessed."""
     if template is Template.PAYMENTS:
         return _payments(tenant_id, brand_id)
@@ -324,7 +334,7 @@ def _data(tenant_id: UUID, brand_id: UUID, template: Template) -> _Data | Unavai
     )
     sources = {"brand_business_info": str(brand_id)}
     if template is Template.CONTACT:
-        return _contact(tenant_id, brand_id, info.website or "", sources)
+        return _contact(tenant_id, brand_id, info.website or "", choice)
     if template is Template.LOCATION:
         if not templates.readable(_plain(info.address or "")):
             return Unavailable("no_address")
@@ -351,24 +361,40 @@ def _home_currency(tenant_id: UUID) -> str:
 
 
 def _contact(
-    tenant_id: UUID, brand_id: UUID, website: str, sources: Mapping[str, str]
+    tenant_id: UUID, brand_id: UUID, website: str, choice: ContactChoice
 ) -> _Data | Unavailable:
+    """Only what the owner chose, and only if it is still theirs to show."""
     saved = load_public_contacts(tenant_id, brand_id)
-    rows = templates.contact_rows(saved.phone, saved.instagram, website)
-    if not rows:
+    if not (saved.phones or saved.accounts or website):
         return Unavailable("no_contact")
+    if not choice:
+        return Unavailable("contact_choose")
+    phones, accounts = dict(saved.phones), dict(saved.accounts)
+    phone = phones.get(str(choice.whatsapp), "") if choice.whatsapp else ""
+    user = accounts.get(str(choice.instagram), "") if choice.instagram else ""
+    if (
+        (choice.whatsapp and not phone)
+        or (choice.instagram and not user)
+        or (choice.website and not website)
+    ):
+        return Unavailable("contact_gone")
+    web = website if choice.website else ""
+    rows = templates.contact_rows(phone, user, web)
     if not all(templates.printable_value(line) for row in rows for line in row.lines):
-        return Unavailable("contact_symbol")
-    blocks = templates.contact_blocks(saved.phone, saved.instagram, website)
-    ids = {
-        "whatsapp_phone_numbers": saved.phone_id,
-        "social_connections": saved.connection_id,
-    }
+        kind = "website" if not templates.printable_value(web) else "instagram"
+        return Unavailable(f"contact_symbol_{kind}")
+    blocks = templates.contact_blocks(phone, user, web)
+    sources = {"brand_business_info": str(brand_id)} if web else {}
+    if phone:
+        sources["whatsapp_phone_numbers"] = str(choice.whatsapp)
+    if user:
+        sources["social_connections"] = str(choice.instagram)
     return _Data(
         Template.CONTACT,
         blocks,
         {block["label"]: block["value"] for block in blocks},
-        {**(sources if website else {}), **{key: value for key, value in ids.items() if value}},
+        sources,
+        choice=choice.as_params(),
         rows=rows,
     )
 
@@ -523,7 +549,15 @@ def _draw_styled(
             printed = content[template.value]
             printed["address"] = printed["address"].replace(templates.NO_BREAK_DASH, "-")
             still = draw(look, content)
-        if still.report.get("missing_characters"):
+        if missing := still.report.get("missing_characters"):
+            if template is Template.CONTACT:  # which datum holds the sign
+                sign = next(
+                    (block for block in data.blocks if any(c in block["value"] for c in missing)),
+                    None,
+                )
+                if sign and sign["label"] != "WhatsApp":
+                    kind = "website" if sign["kind"] == "website" else "instagram"
+                    raise _Refused(f"contact_symbol_{kind}")
             # the name's signs cost only the name
             return (still, content, look), "missing_characters", bool(fit.name)
         recipe = look["recipes"][templates.recipe_name(template)]
@@ -541,6 +575,14 @@ def _draw_styled(
             sizes=sizes,
             smaller_on=("too_wide", "too_long"),
         )
+    elif template is Template.CONTACT:  # its stacks grow each to its own ceiling
+        fit, (still, content, look), problem = templates.fit_drawing(
+            name,
+            attempt,
+            start=templates.Fit(grow_to=templates.CONTACT_SIZES[0], glued=False),
+            sizes=templates.CONTACT_SIZES,
+            smaller_on=("too_wide", "too_long"),
+        )
     elif data.rows:
         fit, (still, content, look), problem = templates.fit_rows(name, attempt, data.rows)
     else:
@@ -551,18 +593,23 @@ def _draw_styled(
         logger.warning("template drawing refused: %s", problem)
         raise _Refused(problem)
     if data.rows and not data.marker:  # pages stay where the others are
-        moved = templates.centred(look, still.piece_report, fmt)
-        if moved:  # one more drawing, kept only if nothing is wrong with it
-            recipe = moved["recipes"][templates.recipe_name(template)]
+        # one more drawing each, kept only if nothing is wrong with it nor got smaller
+        for adjust in (
+            lambda: templates.centred(look, still.piece_report, fmt),
+            lambda: templates.spread(look, fmt) if template is Template.PAYMENTS else None,
+        ):
+            changed = adjust()
+            if not changed:
+                continue
+            recipe = changed["recipes"][templates.recipe_name(template)]
             try:
-                again = draw(moved, content)
+                again = draw(changed, content)
             except _Refused:  # the drawing in hand is good: it is the piece
-                pass
-            else:
-                if not templates.layout_problem(
-                    again.piece_report, fmt, recipe
-                ) and templates.keeps_sizes(still.piece_report, again.piece_report):
-                    still = again
+                continue
+            if not templates.layout_problem(
+                again.piece_report, fmt, recipe
+            ) and templates.keeps_sizes(still.piece_report, again.piece_report):
+                look, still = changed, again
     reasons = check_render(
         [still.piece_report],
         {templates.recipe_name(template): False},

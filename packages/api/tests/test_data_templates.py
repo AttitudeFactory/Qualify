@@ -529,7 +529,7 @@ def test_methods_go_by_currency_with_the_rest_last() -> None:
     )
     [only] = templates.payment_rows([_method("Efectivo")])
     content = templates.rows_content(Template.PAYMENTS, [only], None)["payments"]
-    assert only.label == "" and content == {"title": "Formas de pago", "time0": "Efectivo"}
+    assert only.label == "" and content == {"title": "Formas de pago", "time0": "__Efectivo__"}
 
 
 @pytest.mark.parametrize("fmt", templates.FORMATS)
@@ -561,7 +561,7 @@ def test_only_what_exists_is_said_each_on_one_piece() -> None:
         ("Página web", ("minegocio.com/Menu",)),
     ]
     content = templates.rows_content(Template.CONTACT, rows, None)["contact"]
-    assert content["time1"] == "__minegocio.com/Menu__" and content["title"] == "Contáctanos"
+    assert content["time1"] == "__minegocio.com/Menu__" and content["title"] == "Contacto"
     assert templates.contact_rows("", "", "") == ()
     blocks = templates.contact_blocks("+57 300", "", "minegocio.com")
     assert [(b["kind"], b["value"]) for b in blocks] == [
@@ -610,6 +610,8 @@ def test_a_contact_that_takes_two_lines_is_refused(height: int, problem: str | N
         "Nequi", "Daviplata", "Bre-B", "Pago Móvil", "Binance Pay", "Zelle", "PayPal",
         "Tarjeta débito/crédito", "Banco de Venezuela", "Bancolombia", "PSE", "Contra entrega",
         "4x1000", "Efectivo", "Banco S.A.", "Dos por uno", "S.A.S.", "Inversiones C.A.",
+        "Visa/Mastercard", "Nequi/Daviplata", "Crédito / débito", "Bco. de Venezuela",
+        "Nequi · Daviplata",
     ],
 )  # fmt: skip
 def test_an_ordinary_method_name_is_printed(name: str) -> None:
@@ -622,7 +624,9 @@ def test_an_ordinary_method_name_is_printed(name: str) -> None:
         "mpago.la/2aBcDe", "mpago.li", "tienda.info", "ya.shop",
         "x.shop", "mi.a", "a1.store", "juan arroba gmail",
         "三〇〇一二三四", "Zelle ana.perez", "tres cero cero uno", "Nequi treinta y uno dos tres",
-        "Nequi 300 123 4567", "@juan", "Pagos/juan", "*", "- -",
+        "Nequi 300 123 4567", "@juan", "Pagos/juan1", "bit.ly/abc",
+        "pagos/a.n", "mpago\u3002la", "mpago . la",
+        "mpago .la", "mpago·la", "mpago[.]la", "juan(at)gmail", "*", "- -",
     ],
 )  # fmt: skip
 def test_a_name_shaped_like_a_link_a_number_or_an_address_is_refused(name: str) -> None:
@@ -635,7 +639,9 @@ def test_payment_headings_follow_the_currencies() -> None:
         return [row.label for row in templates.payment_rows(methods, home)]
 
     assert labels("COP", "COP", "COP") == [""]
-    assert labels("COP", "COP", "") == ["", "También aceptamos"]
+    assert labels("COP", "COP", "") == [""]
+    assert labels("COP", "USD", "") == ["En dólares", "También aceptamos"]
+    assert labels("USD", "COP", "") == ["En pesos", "También aceptamos"]
     assert labels("COP", "USD") == ["En dólares"]
     assert labels("COP", "COP", "UYU") == ["En pesos colombianos", "En pesos uruguayos"]
     assert labels("USD", "VES", "EUR", "USDT") == ["En bolívares", "En euros", "En USDT"]
@@ -656,7 +662,7 @@ def test_ten_methods_in_one_currency_go_on_two_columns() -> None:
     first, second = templates.columns(rows)
     assert len(first[0].lines) == len(second[0].lines) == 5
     content = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
-    assert content["time0"].startswith("M0") and content["time1"].startswith("M5")
+    assert content["time0"].startswith("__M0__") and content["time1"].startswith("__M5__")
     assert not any(key.startswith("days") for key in content)
 
 
@@ -699,3 +705,89 @@ def test_a_menu_page_is_one_column_at_one_size(fmt: str) -> None:
     assert len(stacks) == 1
     assert {i["size"] for i in stacks[0]["items"]} == {40}
     assert not any(b["type"] == "icon_feature" for b in recipe["blocks"])
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_two_columns_of_payments_get_more_air_only_in_the_feed(fmt: str) -> None:
+    rows = templates.payment_rows([_method(f"M{n}") for n in range(10)])
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.PAYMENTS, fmt, rows=rows)
+    wider = templates.spread(document, fmt)
+    if fmt == "9:16":
+        assert wider is None
+        return
+    assert wider is not None
+
+    def gap(doc: dict) -> float:
+        [recipe] = doc["recipes"].values()
+        left, right = sorted(
+            (
+                b["box"]
+                for b in recipe["blocks"]
+                if any(i["type"] == "body" for i in b.get("items", ()))
+            ),
+            key=lambda box: box[0],
+        )
+        return right[0] - left[0] - left[2]
+
+    assert gap(wider) > gap(document)
+
+
+def test_payment_names_hold_their_line_while_they_fit() -> None:
+    rows = templates.payment_rows([_method("Banco de ejemplo")])
+    tied = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
+    loose = templates.rows_content(Template.PAYMENTS, rows, None, tied=False)["payments"]
+    assert tied["time0"] == "__Banco de ejemplo__" and loose["time0"] == "Banco de ejemplo"
+
+
+def test_the_number_an_ai_piece_prints_is_read_for_the_old_data_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_creative.brand_system import slots  # noqa: PLC0415
+
+    from qualify_api.business_info.stale import outdated_kinds, styled_blocks  # noqa: PLC0415
+
+    slot = SimpleNamespace(kind=slots.SlotKind.CONTACT, path="contact.number")
+    monkeypatch.setattr(slots, "read_recipe", lambda *_: SimpleNamespace(slots=[slot]))
+    [block] = styled_blocks(_style(), {"content": {"contact": {"number": "+57 300"}}})
+    assert block == {"kind": "contact", "value": "+57 300"}
+    specs = [{"info_blocks": [block]}]
+    same = outdated_kinds(specs, hours=None, location=None, contact="+57 300")
+    assert not same
+    assert outdated_kinds(specs, hours=None, location=None, contact="+57 301") == {"contact"}
+
+
+@pytest.mark.parametrize(
+    ("display", "internal", "printed"),
+    [
+        ("+57 300 123 4567", "1089", "+57 300 123 4567"),
+        ("+598 (99) 123-456", "1089", "+598 (99) 123-456"),
+        ("106540352242922", "106540352242922", ""),
+        ("+106540352242922", "106540352242922", ""),
+        ("3001234567", "1089", ""),
+        ("+57 123", "1089", ""),
+        ("+1234567890123456", "1089", ""),
+    ],
+)
+def test_only_a_value_shaped_like_a_phone_is_printed(
+    display: str, internal: str, printed: str
+) -> None:
+    assert templates.phone_number(display, internal) == printed
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_each_way_to_reach_has_its_own_stack_and_size(fmt: str) -> None:
+    rows = templates.contact_rows("+57 300 123 4567", "negocio", "minegocio.com")
+    document = templates.styled_document(
+        drawable_document(_style()), Template.CONTACT, fmt, rows=rows
+    )
+    [recipe] = document["recipes"].values()
+    stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
+    assert [(b["items"][0]["size"], b["items"][1]["size"]) for b in stacks] == [
+        (36, 56),
+        (36, 36),
+        (36, 36),
+    ]
+    assert not any("grow_to" in b["items"][0] for b in stacks)
+    tops = [b["box"][1] for b in stacks]
+    assert tops == sorted(tops) and len(set(tops)) == 3
