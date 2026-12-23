@@ -1009,13 +1009,14 @@ _V3_CHOSEN: list[dict] = [
                 slot="product",
                 alone_box=[0.08, 0.3, 0.84, 0.6],
                 no_price_box=[0.14, 0.29, 0.72, 0.535],
-                no_text_box=[0.14, 0.29, 0.72, 0.514],
+                no_text_box=[0.14, 0.2885, 0.72, 0.5125],
             ),
             _seal(
                 (0.765, 0.525, 0.19, 0.152),
                 12,
                 alone_box=[0.79, 0.76, 0.19, 0.152],
-                **_either([0.79, 0.65, 0.19, 0.152]),
+                no_price_box=[0.79, 0.65, 0.19, 0.152],
+                no_text_box=[0.79, 0.643, 0.19, 0.152],
             ),
             _b(
                 "sparkle",
@@ -1036,7 +1037,8 @@ _V3_CHOSEN: list[dict] = [
                 (0.08, 0.685, 0.84, 0.232),
                 6,
                 no_price_box=[0.05, 0.833, 0.9, 0.09],
-                no_text_box=[0.08, 0.808, 0.84, 0.115],
+                # a flag or a ticket tilts past this box, and the ribbon starts at 0.925
+                no_text_box=[0.08, 0.8015, 0.84, 0.1155],
                 align="center",
                 valign="center",
                 items=[
@@ -1405,7 +1407,7 @@ _V3_COMPANIONS: list[dict] = [
                 slot="product",
                 alone_box=[0.08, 0.345, 0.84, 0.56],
             ),
-            _seal((0.78, 0.523, 0.19, 0.107), 12, alone_box=[0.78, 0.66, 0.19, 0.107]),
+            _seal((0.78, 0.529, 0.19, 0.107), 12, alone_box=[0.78, 0.66, 0.19, 0.107]),
             _b("sparkle", (0.05, 0.525, 0.07, 0.04), 4, alone_box=[0.79, 0.3, 0.045, 0.025]),
             _b("sparkle", (0.87, 0.9, 0.07, 0.04), 4, alone_box=[0.87, 0.265, 0.07, 0.04]),
         ],

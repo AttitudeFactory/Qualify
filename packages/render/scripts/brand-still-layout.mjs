@@ -146,9 +146,11 @@ for (const variant of layouts) {
   }
 }
 
-// every set of slots a real piece may lack: the title, the product, the photo and the range of the
-// hours are always there; the business may have no price, seal datum or logo, and a text that broke
-// a rule is left out. The price is a circle, the tallest one, and the name has thirty characters
+// every set of slots a real piece may lack: the product, the photo and the range of the hours are
+// always there; the business may have no price, seal datum or logo, and a text or a title that broke
+// a rule is left out. The price is a circle, the tallest one, and the name has thirty characters.
+// Every style of price is drawn after this: a circle that does not fit becomes a straight banner,
+// so it says nothing of the tilted ones
 const ALWAYS = ['product', 'product.title', 'idea.title', 'idea.photo', 'story.title', 'story.photo', 'hours.title', 'hours.range'];
 const subsets = (list) => list.reduce((all, x) => [...all, ...all.map((s) => [...s, x])], [[]]);
 const without = (paths) => {
@@ -163,7 +165,7 @@ const without = (paths) => {
 const refused = ({layout, ...report}, variant, priced) => [
   priced && !report.price_drawn && 'no price',
   report.smallest_text_scale < library.min_text_scale && `shrank to ${report.smallest_text_scale}`,
-  layout.smallest_text_px < library.legibility.min_text_px && `a text of ${layout.smallest_text_px} px`,
+  layout.smallest_text_px !== null && layout.smallest_text_px < library.legibility.min_text_px && `a text of ${layout.smallest_text_px} px`,
   !titled(layout) && 'a small title',
   !apart(layout) && [layout.overlaps, layout.ornaments],
   ...layout.texts.map((t) => [
@@ -177,8 +179,9 @@ const refused = ({layout, ...report}, variant, priced) => [
 for (const variant of layouts) {
   const slots = [...new Set([...JSON.stringify(variant.recipe).matchAll(/"slot":"([^"]+)"/g)].map((m) => m[1]))];
   const said = slots.filter((s) => !ALWAYS.includes(s) && s !== 'product.price_ref' && !/^brand\.|ticker$/.test(s));
-  const around = slots.filter((s) => /^brand\.|ticker$/.test(s));
-  // the logo and the ribbon change nothing else: without them, only the fullest and the barest piece
+  const around = slots.filter((s) => /^brand\.|ticker$|\.title$/.test(s));
+  // the logo, the ribbon and the title change nothing else: without them, only the fullest and the
+  // barest piece
   const cases = [...subsets(said), ...around.flatMap((s) => [[s], [...said, s]])];
   // a second price is only drawn next to the first one
   if (isProduct(variant)) cases.push(...cases.filter((c) => !c.includes('product.price')).map((c) => [...c, 'product.price_ref']));
@@ -189,6 +192,32 @@ for (const variant of layouts) {
     const why = refused(report, variant, isProduct(variant) && !missing.includes('product.price'));
     expect(why.length === 0, `${variant.id}: ${missing.length ? `without ${missing.join(', ')}` : 'with a round price'}`, why);
   }
+}
+
+// every style of price over its ribbon, with and without a description, short and as long as the
+// recipe takes, in the widest and the tallest faces: a flag and a ticket tilt past their box, here
+// as much as a style may ask (`shapes.tilt_deg`), one to each side
+const loudFaces = [['Unbounded', 900], ['Dela Gothic One', 400], ['Shrikhand', 400]];
+for (const variant of layouts.filter(isProduct)) {
+  const most = variant.recipe.blocks.flatMap((b) => b.items ?? []).find((i) => i.type === 'price').max_chars;
+  for (const [family, weight] of loudFaces)
+    for (const style of ['flag', 'ticket', 'badge', 'circle', 'plain']) {
+      if (!mine()) continue;
+      const system = withRecipe(variant.piece, variant.recipe, (s) => {
+        for (const role of ['display', 'body', 'label']) Object.assign(s.typography[role], {family, weight});
+        s.components.price.variant = style;
+        s.shapes.tilt_deg = style === 'flag' ? -6 : 6;
+      });
+      const wrong = [];
+      for (const missing of [['product.price_ref'], ['product.price_ref', 'product.description']])
+        for (const amount of ['48.000', most === 16 ? '9.999.999.999,99' : '9.999.999']) {
+          const data = without(missing);
+          data.product.price.amount = amount;
+          const why = refused((await draw(system, variant.piece, data)).report, variant, true);
+          if (why.length) wrong.push({missing, amount, why});
+        }
+      expect(wrong.length === 0, `${variant.id}: a ${style} price in ${family}, with and without a description`, wrong);
+    }
 }
 
 // a photo takes the room of a missing price or text, a short price stands out over a long
