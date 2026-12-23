@@ -639,7 +639,6 @@ def test_two_columns_of_payments_stand_56_px_apart(fmt: str) -> None:
     assert 56 <= gap(wider) * 1080 < 57
 
 
-
 def test_payment_names_hold_their_line_while_they_fit() -> None:
     rows = templates.payment_rows([_method("Banco de ejemplo")])
     tied = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
