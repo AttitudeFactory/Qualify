@@ -242,7 +242,8 @@ descifrar, y para descifrar hay que elegir la clave del número. Por eso la URL 
    (`brand_products` activos, con stock > 0 o sin control de stock) y la spec del Flow
    `claims.flow_id`. Todo bajo RLS; nada de `admin_session`.
 7. Responder la pantalla siguiente cifrada. Al final, `SUCCESS`; el pedido sigue llegando por el
-   webhook `nfm_reply` (idempotente por `wamid`, como hoy).
+   webhook `nfm_reply` (idempotente por `wamid`, como hoy). Con formas de pago activas, después se
+   pregunta cómo quiere pagar (m-25389303, `docs/ux-paso-de-pago.md` §3.1).
 
 El endpoint **no escribe pedidos ni descuenta stock**: solo lee. Cualquier escritura sigue en el
 camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.

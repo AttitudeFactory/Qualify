@@ -185,7 +185,9 @@ def build_report(definition: object, facts: NumberFacts) -> NumberReport:
             missing.append(f"subir el QR de {qr_due} {forms} de pago")
 
     if not unreadable:
-        runs = facts.connected and bool(active) and BY_MENU in ways and not facts.paused
+        # The menu's payment step and the form's question (m-25389303); a paused menu
+        # cannot open the form.
+        runs = facts.connected and bool(active) and bool(ways) and not facts.paused
         lines.append(f"Paso de pago después del pedido: {'sí' if runs else 'no'}")
     if menu is not None:
         if lost:
