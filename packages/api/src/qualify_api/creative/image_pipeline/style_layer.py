@@ -2045,6 +2045,7 @@ def left_out(
     return [
         {**_told_of(g, part), "fits": len(" ".join(quoted)) <= room}
         | ({"order": True} if g.order and is_in_doubt(part) else {})
+        | ({"for_us": True} if g.is_an_instruction(part) else {})
         | ({"warning": True, **removed} if g.unplaced else {})
         | ({"perhaps": True} if g.unplaced and part in g.perhaps else {})
         for i, quoted in reading.unsaid(strings_in(content)).items()
@@ -2106,8 +2107,9 @@ def warnings_unsaid(
                 found[part] = one
     for reading in (reading for reading in readings if not reading.unread):
         for g, part in reading.denied(printed):
-            order = {"order": True} if g.order and is_in_doubt(part) else {}
-            found.setdefault(part, {**_told_of(g, part), "fits": False, "todays": True, **order})
+            kind = {"for_us": True} if g.is_an_instruction(part) else {}
+            kind |= {"order": True} if g.order and is_in_doubt(part) else {}
+            found.setdefault(part, {**_told_of(g, part), "fits": False, "todays": True, **kind})
     # no model is shown a text with an order to it in it
     for typed, texts in (
         (True, (*words.owner_words, *words.unsure_words)),

@@ -659,7 +659,9 @@ lo que sigue es *(nuestro)*.
   compara con los textos de la imagen de siempre (`style_missed`). **Ninguna frase con un «no» se pierde en
   silencio** (`Reading.denied`): si los modelos la toman por un encargo o una escena y no está en la imagen, el aviso
   la cita, con el estilo o sin él; solo calla la que nombra la foto misma («Sin personas en la foto») y no pide
-  palabras, y la que los dos modelos dan por privada. Al agregar la frase con «Cambiar el texto de la
+  palabras, y la que los dos modelos dan por privada. Esas frases van juntas en su propio recuadro, el último
+  («Tomamos esta frase como una indicación para nosotros…»): nadie agrega «Que no salga gente», y en la fila de
+  una en una taparía las que siguen. Las palabras que un encargo pide escribir sí van en la fila. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
   modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una

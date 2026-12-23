@@ -857,6 +857,11 @@ def test_no_sentence_with_a_no_is_lost_in_silence() -> None:
         assert _printed_or_told(topic, limits, texts, told), (topic, texts, told)
         assert _printed_or_told(topic, limits, [], fallen), (topic, fallen)
         printed += any(limit in " ".join(texts) for limit in limits)
+        for entries in (told, fallen):  # and each instruction is in the last box, and only there
+            media = [SimpleNamespace(params={LEFT_OUT_PARAM: entries})]
+            *others, last = left_out_notices(media) or [""]
+            for one in (str(x["text"]).rstrip(".") for x in entries if x.get("for_us")):
+                assert f"«{one}»" in last and one not in " ".join(others), (topic, last)
         # nor is a limit printed as its contrary
         for one in texts:
             assert one.strip(".").casefold() not in ("apto para niños", "incluye domicilio")
@@ -906,7 +911,74 @@ def test_the_no_that_a_model_leaves_out_is_not_left_out_of_the_title(monkeypatch
 @pytest.mark.parametrize("kind", ["app", "escena"])
 def test_only_a_no_about_the_photo_itself_is_silent(monkeypatch, topic, told, kind) -> None:
     notes = _notes(_lost(monkeypatch, topic, _all(kind, "")))
-    assert bool(notes) is told and (not told or f"«{topic}»" in notes[0])
+    assert notes == (
+        (
+            f"Tomamos esta frase como una indicación para nosotros: «{topic}». Si es para tus "
+            "clientes, agrégala al texto de la publicación con «Editar texto».",
+        )
+        if told
+        else ()
+    )
+
+
+NO_PEOPLE, NO_CLOTH = "Que no salga gente", "Una mesa sin mantel"
+CLOSED = "No abrimos los lunes"
+
+
+def test_an_instruction_goes_last_and_out_of_the_queue(monkeypatch) -> None:
+    label = _by({"Que no": "app", "Una mesa": "escena", "Contiene": "advertencia"})
+    topic = f"{NO_PEOPLE}. {CLOSED}. {NO_CLOTH}. Hoy hay sopa. Contiene maní."
+    outcome = _lost(monkeypatch, topic, label)
+    warned, queue, ours = _notes(outcome)
+    assert "advertencia" in warned and "«Contiene maní»" in warned
+    assert queue == (
+        f"Tampoco pusimos en la imagen 2 frases más. La primera: «{CLOSED}». Cuando la agregues, "
+        "verás la siguiente. Si es para tus clientes, agrégala al texto de la publicación con "
+        "«Editar texto»."
+    )
+    assert ours == (
+        f"Tomamos estas frases como indicaciones para nosotros: «{NO_PEOPLE}», «{NO_CLOTH}». Si "
+        "alguna es para tus clientes, agrégala al texto de la publicación con «Editar texto»."
+    )
+    crear = before_the_review(
+        ours, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
+    )
+    assert crear.endswith(
+        "Si alguna es para tus clientes, toca «Revisar y aprobar» y agrégala al texto de la "
+        "publicación con «Editar texto»."
+    )
+    # one that the caption says is not there any more
+    [ours] = _notes(outcome, f"{CLOSED}. Hoy hay sopa. Contiene maní. {NO_CLOTH}.")
+    assert ours.startswith(f"Tomamos esta frase como una indicación para nosotros: «{NO_PEOPLE}».")
+    assert _notes(outcome, topic) == ()
+
+
+def test_the_queue_alone_does_not_go_on_from_the_instructions(monkeypatch) -> None:
+    label = _by({"Que no": "app"})
+    queue, ours = _notes(_lost(monkeypatch, f"{NO_PEOPLE}. {CLOSED}.", label))
+    assert queue.startswith(f"No pusimos en la imagen esto que escribiste: «{CLOSED}».")
+    assert NO_PEOPLE in ours and CLOSED not in ours and NO_PEOPLE not in queue
+
+
+def test_with_the_style_it_goes_where_the_others_do() -> None:
+    label = _by({"Que no": "app"})
+    request, result, _client = _written(f"{NO_PEOPLE}. {CLOSED}.", "", label)
+    missing = left_out(request, result.recipe, result.content, result.labels)
+    for fits, where in ((True, "con «Cambiar el texto de la imagen»"), (False, "al texto de la")):
+        entries = [{**one, "fits": fits} for one in missing]
+        queue, ours = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: entries})])
+        assert (
+            CLOSED in queue and f"«{NO_PEOPLE}». Si es para tus clientes, agrégala {where}" in ours
+        )
+
+
+def test_many_instructions_are_never_cut() -> None:
+    said = [f"Que no salga {what} en la mesa del comedor de la casa" for what in "abcdefgh"]
+    entries = [{"text": one, "fits": False, "for_us": True} for one in said]
+    [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: entries})])
+    shown = [one for one in said if f"«{one}»" in note]
+    assert note.count("Que no salga") == len(shown) < len(said)
+    assert f"» y {len(said) - len(shown)} frases más. Si alguna es para" in note
 
 
 def test_what_is_private_in_a_sentence_with_a_no_is_not_quoted(monkeypatch) -> None:

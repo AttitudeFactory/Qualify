@@ -496,6 +496,12 @@ class Group:
     #: owner is told to publish
     quotes: Mapping[str, str] = field(default_factory=dict)
 
+    def is_an_instruction(self, part: str) -> bool:
+        """Whether a part is quoted, whole, only because an order or a scene with a «no» is never
+        left out in silence (`_denies`): it may well be for nobody but us. The words that an order
+        asks to write are for the customer."""
+        return part in self.asked_of_us and part not in self.says and _denies(part)
+
     @property
     def in_doubt(self) -> bool:
         """Whether nobody knows how its lines go on one (`style_line_breaks`)."""
@@ -658,8 +664,8 @@ class Reading:
             for i, quoted in self.unsaid(texts).items()
             for g in [self.groups[i]]
             for part in quoted
-            if (part in g.asked_of_us and _denies(part))
-            or (part in g.says and any(map(_denies, g.asked_of_us)))
+            if g.is_an_instruction(part)
+            or (part in g.says and any(map(g.is_an_instruction, g.asked_of_us)))
         ]
 
     def keeps_back(self, texts: Iterable[str]) -> bool:
