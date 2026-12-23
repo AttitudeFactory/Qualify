@@ -672,13 +672,13 @@ def layout_problem(
     )
     if any(t.cut > 0 or t.px < least - 0.5 for t in datum) or (shrunk and full):
         return "too_long"
-    if shrunk:
-        return "not_drawn"
     contact = any(
         item.get("slot", "").startswith(f"{Template.CONTACT.value}.")
         for block in recipe["blocks"]
         for item in block.get("items", ())
     )
+    if shrunk:  # «Contacto»'s small stacks shrink from a ceiling too high for the face
+        return "too_long" if contact else "not_drawn"
     if contact and any(t.box[3] > 2 * t.px for t in datum):
         return "too_long"  # each of its values reads on one line or not at all
     for text in layout.texts:
