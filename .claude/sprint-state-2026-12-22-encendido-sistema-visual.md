@@ -291,3 +291,12 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **06:31 · #1068 EN PRODUCCIÓN** (`125e9347`, diez servicios sin errores, sitio 200, disco 53 %), apagado. m-25192166 a Done. **Las cuatro historias que condicionan el encendido (m-25192166, m-25042557, m-25195547, m-25042560) ya están en producción.** Falta: textos medidos (m-25042550), #1069 y el segundo recorrido completo en local.
 
 **06:33 · m-25042561 empieza, solo diseño** (`a090cbfa4b1df3ee7`, opus; `…/m-25042561-diseno.md`). No es condición del encendido. El código espera a `fix/m-25042550-invitaciones-con-advertencia`, que toca los mismos archivos. CI de #1069 corriendo, sin rojos.
+
+**06:36 · m-25042561 diseñado y aceptado** (`…/m-25042561-diseno.md`): sin IA ni costo, dibujado con `brand_still`, cinco PRs; los dueños no lo ven hasta «Plantillas» (m-25042563). **Construyendo PR 1, «Ubicación»** (`a090cbfa4b1df3ee7`, `feat/m-25042561-plantilla-ubicacion`, **migración 0213**; nadie más toma ese número). Decidido aquí: precios tal como están guardados, sin «,00».
+
+Preguntas para Herwin sobre m-25042561 (no frenan nada; una por una, después de la de los 60 lugares):
+1. No hay campo para la web: sacar «Contacto» con WhatsApp e Instagram (recomendado) o esperar a tener la web.
+2. Menú sin estilo elegido: ofrecerlo solo con estilo (recomendado).
+3. Avisar también cuando una pieza programada tiene formas de pago, contacto o precios viejos (recomendado: sí; hoy solo horario y dirección).
+
+Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. Ticket P2.
