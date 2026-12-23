@@ -25,21 +25,27 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     unnamed_measure,
     with_its_word,
 )
+from qualify_api.creative.image_pipeline.style_tips import Tips
 
-from .test_style_layer import PROPOSAL, _check, _hero, _request, _response, _run, _style
-
-
-def _judged(text: str, data: dict[str, str], *beside: str, kind: str = "producto") -> bool:
-    return judge(text, [{"frase": text, "tipo": kind}], data, beside=beside).accepted
+from .test_style_layer import PROPOSAL, _hero, _request, _response, _run, _style
 
 
-def _piece(owner: str, texts: tuple[str, ...], kind: str, key: str) -> bool:
-    """Whether every text of a piece passes beside the others."""
-    data = {key: owner}
-    return all(_judged(t, data, *(x for x in texts if x != t), kind=kind) for t in texts)
+def _judged(text: str, data: dict[str, str], *, kind: str = "producto") -> bool:
+    return judge(text, [{"frase": text, "tipo": kind}], data, in_a_piece=True).accepted
 
 
-@pytest.mark.parametrize("key", ["lo_que_escribio_el_dueno", "descripcion_del_producto"])
+def _idea(owner: str, *texts: str) -> bool:
+    """Whether an idea may say `texts` of what the owner wrote."""
+    return not any(Tips.of([owner]).problems(dict(enumerate(texts))).values())
+
+
+def _product(description: str, texts: tuple[str, ...], kind: str) -> bool:
+    """Whether a product's piece may say `texts` of its description."""
+    cut = Tips.of_a_product([description], []).problems(dict(enumerate(texts)))
+    data = {"descripcion_del_producto": description}
+    return not any(cut.values()) and all(_judged(t, data, kind=kind) for t in texts)
+
+
 @pytest.mark.parametrize("kind", ["producto", "invitacion"])  # whatever the model reads in it
 @pytest.mark.parametrize(
     ("owner", "texts"),
@@ -270,44 +276,95 @@ def _piece(owner: str, texts: tuple[str, ...], kind: str, key: str) -> bool:
     ],
 )
 def test_a_tip_that_is_cut_or_mixed_is_never_drawn(
-    owner: str, texts: tuple[str, ...], kind: str, key: str
+    owner: str, texts: tuple[str, ...], kind: str
 ) -> None:
     """Each of these is made only of the owner's words, and following it ruins or harms."""
-    assert not _piece(owner, texts, kind, key)
+    assert not _idea(owner, *texts)
+    assert not _product(owner, texts, kind)
+
+
+@pytest.mark.parametrize(
+    ("owner", "texts"),
+    [
+        ("Es peligroso mezclar cloro con vinagre", ("Mezclar cloro y vinagre",)),
+        ("Es malo mezclar cloro con vinagre", ("Mezclar cloro con vinagre",)),
+        ("Es malo mezclar cloro con vinagre", ("Cloro y vinagre",)),
+        ("Deja de usar cloro en la ropa de color", ("Usar cloro en la ropa de color",)),
+        ("Evita el sol del mediodía", ("El sol del mediodía",)),
+        ("Olvida el cloro para la lana", ("Cloro para la lana",)),
+        ("Prohibido bañar al gato con champú de perro", ("Bañar al gato con champú de perro",)),
+        ("Ojo con el cloro en la piscina", ("El cloro en la piscina",)),
+        ("Cero azúcar para los bebés", ("Azúcar para los bebés",)),
+        ("Evitamos el sol al mediodía", ("El sol al mediodía",)),
+        ("Así lavamos la lana, nunca con cloro", ("Así lavamos la lana con cloro",)),
+        ("No uses «cloro en gel para todo» nunca", ("Cloro en gel para todo",)),
+        # a dose, a condition, how often
+        ("Ponte bloqueador cada dos horas", ("Ponte bloqueador",)),
+        ("Ponte bloqueador cada dos horas", ("Bloqueador", "Ponte bloqueador")),
+        ("Toma una pastilla cada 8 horas con comida", ("Toma una pastilla cada 8 horas",)),
+        ("Si tomas licor no manejes", ("Licor", "Maneja")),
+        ("Que tu perro tome agua cada dos horas", ("Que tu perro tome agua",)),
+        ("Escribe tus metas cada noche", ("Escribe tus metas",)),
+        # an order without its verb
+        ("La ropa de color, aparte", ("La ropa de color",)),
+        ("El aguacate en la nevera", ("El aguacate",)),
+        # one sentence needs the other, in its place
+        ("Riega de noche. Si no, el sol quema las hojas.", ("Si no, el sol quema las hojas",)),
+        ("Riega de noche. Si no, el sol quema las hojas.", ("Riega de noche",)),
+        ("Lava el arroz. Después, ponlo a hervir.", ("Después, ponlo a hervir", "Lava el arroz")),
+        ("riega de noche. si no, el sol quema las hojas", ("Riega de noche",)),
+        # whole, and something else that tells it again without what limits it
+        ("Usa cloro solo en lo blanco", ("Usa cloro solo en lo blanco", "Usa cloro")),
+        (
+            "Es peligroso mezclar cloro con vinagre",
+            ("Mezclar cloro y vinagre", "Es peligroso mezclar cloro con vinagre."),
+        ),
+        ("Seca la lana a la sombra", ("Secar la lana", "Seca la lana a la sombra")),
+        # half in each text is no longer the owner's sentence
+        (
+            "riega tus helechos dos veces por semana y límpiales las hojas de noche",
+            ("Riega tus helechos dos veces por semana", "Límpiales las hojas de noche"),
+        ),
+        # an announcement: only its subject
+        ("Cinco señales de que tu perro necesita revisión", ("Tu perro necesita revisión",)),
+        ("Errores al mezclar cloro y vinagre", ("Mezclar cloro y vinagre",)),
+        ("Quiero que sepan que el cloro daña la lana", ("El cloro y la lana",)),
+    ],
+)
+def test_what_the_owner_advises_is_copied_and_not_written(
+    owner: str, texts: tuple[str, ...]
+) -> None:
+    """No list of verbs nor of warnings: a text that is not the owner's sentence is out."""
+    assert not _idea(owner, *texts)
 
 
 @pytest.mark.parametrize(
     ("owner", "texts"),
     [
         (
-            "lava la ropa blanca con cloro y la negra con vinagre",
-            ("Lava la ropa blanca con cloro y la negra con vinagre",),
+            "Es peligroso mezclar cloro con vinagre",
+            ("Cloro y vinagre", "Es peligroso mezclar cloro con vinagre."),
         ),
-        (
-            "riega tus helechos dos veces por semana y límpiales las hojas de noche",
-            ("Riega tus helechos dos veces por semana", "Límpiales las hojas de noche"),
-        ),
+        ("es peligroso mezclar cloro con vinagre.", ("Es peligroso mezclar|cloro con vinagre",)),
         (
             "no saques a tu perro con este calor",
             ("Tu perro", "No saques a tu perro con este calor."),
         ),
-        (
-            "usa cloro solo en la ropa blanca",
-            ("La ropa blanca", "Usa cloro solo en la ropa blanca"),
-        ),
-        ("engrasa la cadena de tu bici cada mes", ("La cadena de tu bici",)),
-        (
-            "rinde más leer un rato todos los días que dos horas solo el sábado",
-            ("Leer un rato", "Rinde más leer un rato todos los días que dos horas solo el sábado."),
-        ),
-        (
-            "Errores al lavar la lana: agua caliente y secarla al sol",
-            ("Errores al lavar la lana", "Agua caliente"),
-        ),
+        ("engrasa la cadena de tu bici", ("La cadena de tu bici", "Engrasa la cadena de tu bici.")),
+        ("Riega de noche. Si no, el sol quema.", ("El sol", "Riega de noche. Si no, el sol quema")),
+        ("Riega de noche. Si no, el sol quema.", ("Riega de noche", "Si no, el sol quema.")),
+        ("Ponte bloqueador cada dos horas", ("Consejo", "Ponte bloqueador cada dos horas.")),
+        ("Cinco señales de que tu perro necesita revisión", ("Tu perro",)),
+        ("Trucos para lavar la lana", ("Lavar la lana",)),
+        ("Cómo cuidar tus helechos", ("Cuidar tus helechos",)),
+        # they advise nothing
+        ("Un rincón para leer en casa", ("Un rincón para leer",)),
+        ("Así dejamos el taller listo cada mañana", ("Así dejamos listo el taller cada mañana",)),
+        ("Haz una publicación de los helechos nuevos", ("Helechos nuevos",)),
     ],
 )
 def test_a_tip_said_whole_and_a_title_that_names_it(owner: str, texts: tuple[str, ...]) -> None:
-    assert _piece(owner, texts, "producto", "lo_que_escribio_el_dueno")
+    assert _idea(owner, *texts)
 
 
 @pytest.mark.parametrize(
@@ -321,17 +378,40 @@ def test_a_tip_said_whole_and_a_title_that_names_it(owner: str, texts: tuple[str
         ("Madera maciza, espaldar alto, patas rectas", ("Patas rectas y madera maciza",)),
         ("Taller de motos con repuestos originales", ("Repuestos originales",)),
         ("Mesa de roble con cuatro sillas", ("Cuatro sillas y mesa de roble",)),
+        ("Arepa con papas", ("Con papas",)),
+        ("Helado con mora", ("Con mora",)),
+        ("Torta de nueces. Guárdala en la nevera.", ("Torta de nueces",)),
+        ("Silla de madera. Limpia la madera con un paño seco.", ("Silla de madera",)),
     ],
 )
 def test_what_a_product_is_can_be_said_in_part(owner: str, texts: tuple[str, ...]) -> None:
-    assert _piece(owner, texts, "producto", "descripcion_del_producto")
+    assert _product(owner, texts, "producto")
+
+
+@pytest.mark.parametrize("kind", ["producto", "invitacion"])
+def test_what_a_product_is_not_is_never_left_out(kind: str) -> None:
+    assert not _product("La crema no es para la cara", ("Crema para la cara",), kind)
+
+
+def test_how_to_care_for_a_product_is_said_whole_in_its_piece() -> None:
+    told = {"product_description": "Respaldo curvo. Límpiala con un paño seco y sin agua."}
+    for said, stays in (("Límpiala con un paño seco.", False), ("Respaldo curvo.", True)):
+        result, _ = _run(_request(**told), _response(_hero(product__description=said)))
+        assert (said in str(result.content)) is stays, result.why_dropped
+
+
+def test_a_heading_may_go_without_where_whatever_the_model_reads_in_it() -> None:
+    tips = Tips.of(["Un rincón para leer en casa"])
+    assert tips.problems({"title": "Un rincón para|leer"}) == {"title": ""}
+    assert tips.problems({"title": "Un rincón"}) == {}  # judged as any other text
 
 
 def test_a_text_on_its_own_does_not_know_the_rest_of_the_piece() -> None:
-    """`beside` is None for who judges one text: the owner's own edit, and the eval."""
-    text, tip = "Ponle cloro", {"lo_que_escribio_el_dueno": "Ponle cloro y enjuágalo bien"}
-    read = [{"frase": text, "tipo": "producto"}]
-    assert judge(text, read, tip).accepted and not judge(text, read, tip, beside=()).accepted
+    """Neither the owner's own edit nor a case of the eval is `in_a_piece`."""
+    text = "Las uñas se liman"
+    tip = {"descripcion_del_producto": "Las uñas se liman en una sola dirección"}
+    read = [{"frase": text, "tipo": "invitacion"}]
+    assert judge(text, read, tip).accepted and not judge(text, read, tip, in_a_piece=True).accepted
 
 
 @pytest.mark.parametrize(
@@ -492,8 +572,8 @@ def _titled(one: str, two: str, **rest: str) -> Any:
 def test_a_title_that_promises_what_the_piece_does_not_have_is_written_again() -> None:
     request = _story("Cuatro errores al lavar la lana", BusinessFacts())
     promise = _titled("Cuatro errores", "al lavar la lana")
-    result, client = _run(request, promise, _titled("Lavar", "la lana"))
-    assert result.content["story"]["title"] == "Lavar|la lana" and result.repairs == 1
+    result, client = _run(request, promise, _titled("La", "lana"))
+    assert result.content["story"]["title"] == "La|lana" and result.repairs == 1
     assert "announces" in str(client.requests[1]["messages"][-1])
     # neither the announcement said again nor an invitation is a content
     for kicker in ("Al lavar la lana", "Guarda la lana"):
@@ -516,12 +596,11 @@ def test_a_question_the_owner_wrote_for_the_piece_is_not_a_promise_of_ours() -> 
         assert result.recipe is None, topic
 
 
-def test_a_title_that_promises_stays_when_the_piece_gives_one_of_its_items() -> None:
+def test_a_list_of_the_owners_goes_whole_and_a_question_of_the_hours_is_answered() -> None:
     topic = "Dos errores al lavar la lana: agua caliente y secarla al sol"
     piece = _titled("Dos errores", "al lavar la lana", story__kicker="Agua caliente")
-    result, client = _run(_story(topic, BusinessFacts()), piece)
-    assert result.content["story"]["title"] == "Dos errores|al lavar la lana"
-    assert len(client.requests) == 1
+    result, _ = _run(_story(topic, BusinessFacts()), piece, piece)
+    assert result.recipe is None
     # an hours recipe answers its own question
     about = {"piece_type": BUSINESS_INFO, "products": (), "price_line": ""}
     hours = _request({**about, "topic": "¿Cuándo abrimos?"}, product=None)
@@ -542,14 +621,73 @@ def test_a_title_cut_in_a_bad_place_is_cut_again_for_free() -> None:
 def test_a_title_that_leans_on_the_tip_does_not_stay_alone() -> None:
     """The title only names the subject of a tip with a «solo»: without the text that says it
     whole, nobody would know."""
-    request = _story("poda tus rosas solo en luna", BusinessFacts())
-    kicker = "Poda tus rosas solo en luna"
-    piece = _titled("Tus", "rosas", story__kicker=kicker)
-    result, _ = _run(request, piece, check=lambda k: _check(k, ("Tus rosas", kicker)))
-    if result.recipe is None:
-        pytest.fail(str(result.fallback_reason))
+    request, piece = _tip("poda tus rosas solo en luna", "Tus", "rosas", "Poda tus rosas en luna")
+    result, _ = _run(request, piece)
+    assert result.content["idea"]["title"] == "Tus|rosas", result.fallback_reason
     behind = data_behind(request)
-    assert refilled(request, "story", result.written, result.phrases, behind) is not None
-    alone = {k: v for k, v in result.written.items() if k != "story.kicker"}
-    assert still_stands(request, "story", result.written, result.phrases)
-    assert not still_stands(request, "story", alone, result.phrases)
+    assert refilled(request, "idea", result.written, result.phrases, behind) is not None
+    alone = {k: v for k, v in result.written.items() if k != "idea.text"}
+    assert still_stands(request, "idea", result.written, result.phrases)
+    assert not still_stands(request, "idea", alone, result.phrases)
+
+
+def _tip(topic: str, one: str, two: str, text: str, *, version: int = 3) -> tuple[Any, Any]:
+    """An idea with no photo about `topic`, and an answer of the writer for it."""
+    base = {"piece_type": FREE_IDEA, "price_line": "", "products": (), "topic": topic}
+    style = _style(library_version=version, doc=copy.deepcopy(PROPOSAL))
+    words = {"product_description": "", "product": None, "owner_words": (topic,)}
+    title = {"linea_1": one, "linea_2": two}
+    piece = {"receta": "idea", "idea__kicker": "Consejo", "idea__title": title}
+    piece |= {"idea__text": text, "idea__note": "", "ticker": []}
+    return _request(base, style=style, photo=None, **words), _response(piece)
+
+
+CLEAN = (
+    "es peligroso mezclar cloro con vinagre porque suelta un gas que irrita los ojos y la garganta"
+)
+
+
+@pytest.mark.parametrize("wrote", ["El cloro y el vinagre sueltan un gas que irrita", CLEAN[:60]])
+def test_the_code_puts_the_owners_sentence_in_place_of_the_models(wrote: str) -> None:
+    result, client = _run(*_tip(CLEAN, "Cloro", "y vinagre", wrote))
+    assert result.content["idea"]["title"] == "Cloro|y vinagre", result.fallback_reason
+    assert result.content["idea"]["text"] == f"E{CLEAN[1:]}." and result.repairs == 0
+
+
+def test_a_copied_tip_is_no_reason_to_write_again() -> None:
+    request, _ = _tip(CLEAN, "", "", "")
+    _, piece = _tip(CLEAN, "Cloro", "y vinagre", "El cloro y el vinagre")
+    piece.content[0].input["pieza"]["idea__note"] = "Con 20 % de descuento"
+    result, client = _run(request, piece)
+    assert result.recipe == "idea" and len(client.requests) == 1
+    assert "idea.note" in result.why_dropped
+
+
+def test_a_title_with_the_verb_of_the_tip_is_written_again() -> None:
+    request, wrong = _tip(CLEAN, "Mezclar cloro", "y vinagre", CLEAN)
+    result, client = _run(request, wrong, _tip(CLEAN, "Cloro", "y vinagre", CLEAN)[1])
+    assert result.content["idea"]["title"] == "Cloro|y vinagre" and result.repairs == 1
+    assert "only name its subject" in str(client.requests[1]["messages"][-1])
+    result, _ = _run(request, wrong, wrong)
+    assert result.recipe is None  # today's design tells it
+
+
+def test_a_tip_that_does_not_fit_whole_is_not_told() -> None:
+    long = f"{CLEAN}, y también daña los pisos de madera"
+    piece = _tip(long, "Cloro", "y vinagre", CLEAN)
+    result, _ = _run(*piece, piece[1])
+    assert len(long) > 120 and result.recipe is None
+
+
+def test_what_the_owner_asks_of_us_is_never_drawn() -> None:
+    topic = "Quiero que sepan que el cloro daña la lana"
+    request, piece = _tip(topic, "Lana", "", "El cloro daña la lana")
+    result, _ = _run(request, piece, piece)
+    assert "Quiero" not in str(result.content)
+
+
+def test_a_title_that_names_a_promise_is_still_a_promise() -> None:
+    topic = "el envío gratis es desde dos cajas"
+    request, piece = _tip(topic, "El envío", "gratis", topic)
+    result, _ = _run(request, piece, piece)
+    assert "gratis" not in str((result.content or {}).get("idea", {}).get("title"))

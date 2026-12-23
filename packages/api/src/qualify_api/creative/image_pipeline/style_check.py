@@ -24,12 +24,9 @@ lists let some through. The work is split so that no answer of a model can appro
 5. **An amount limits the whole sentence it is in**: «Te lo armamos por $40.000» does not prove «Te
    lo armamos». Only what the model calls the product or an amount may leave one out, and only the
    product's own stored price (`PRICE`).
-6. **An owner's tip is said whole** (`tip_problem`): each of its orders in one text, in the owner's
-   words and order, and all of them in the piece. «Lava la negra con cloro», of «lava la blanca con
-   cloro y la negra con vinagre», has only the owner's words and ruins the clothes. A title may
-   name the subject («Las llantas de tu moto») beside the text that says the tip (`_names_it`).
-   What has no order (`_ORDER`) may be said in part, never with its pairs mixed (`_loses`).
-   It does not depend on what the model reads, and asks for the other texts of the piece.
+6. **What a product is can be said in part, not mixed** (`mixed`): never without a «solo» or a
+   «no», nor with the pairs of a sentence crossed. It asks for a text of a piece (`in_a_piece`).
+   What the owner advises is not judged here: it is copied (`style_tips`).
 7. **A product is called by its whole name** (`cut_name`): «Cadena de oro» is not «Cadena de oro 18k
    laminada», whatever the description says. What several products begin with, or the business says
    it sells, is a line and not a cut name («Helados de yogur», in two sizes), unless one of them is
@@ -537,9 +534,8 @@ def _verbs(text: str) -> dict[str, str]:
     return {whole: verb for whole, verb in said.items() if not _GIVES_BACK.fullmatch(whole)}
 
 
-def proof(claim: str, text: str, data: Mapping[str, Any], beside: Sequence[str] = ()) -> str | None:
-    """The owner's datum with a clause that says what `claim`, words of `text`, states. `beside`:
-    the other texts of the piece, where the tip that `claim` only names may be whole."""
+def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
+    """The owner's datum with a clause that says what `claim`, words of `text`, states."""
     names = names_of(data)
     nouns = _nouns(names)
     verbs = _verbs(text)
@@ -567,37 +563,11 @@ def proof(claim: str, text: str, data: Mapping[str, Any], beside: Sequence[str] 
         claimed = {*one.needed, *(_stem(verbs.get(w, w)) for w in one.needed.values())}
         if not _dropped(said_it, claimed) - kept:
             return said_it.datum
-    if beside and not called:
-        return _named(_clause_of(claim, text), _tips(data), beside)
     return next(iter(called), None)
 
 
 #: Where the owner writes advice, or what a product is.
 _ADVICE = frozenset({"lo_que_escribio_el_dueno", "descripcion_del_producto"})
-
-
-@dataclass(frozen=True)
-class _Tip:
-    """What the owner wrote in one value about how to do something. `orders`: each of them whole,
-    with its what, with what, when and how much, as `_plain` words."""
-
-    datum: str
-    orders: tuple[tuple[str, ...], ...]
-    sentences: tuple[tuple[str, ...], ...]
-    #: the verbs that order. With none, it keeps the rules of any other claim and `_loses`
-    verbs: frozenset[str]
-    #: a customer could hold the business to it: naming it is not enough
-    offers: bool
-
-    def told(self, sentences: Iterable[Sequence[str]]) -> set[int]:
-        """Which orders `sentences` say, each in one of them or several in a row."""
-        found: set[int] = set()
-        for said in map(_plain, sentences):
-            for i in range(len(self.orders)):
-                for j in range(i + 1, len(self.orders) + 1):
-                    if said == tuple(w for order in self.orders[i:j] for w in order):
-                        found |= set(range(i, j))
-        return found
 
 
 def _plain(words: Iterable[str]) -> tuple[str, ...]:
@@ -614,165 +584,44 @@ def _sentences(text: str) -> list[list[str]]:
     return out
 
 
-def _orders(words: Sequence[str]) -> dict[int, str]:
-    """Where each order of a sentence begins, and its verb: one of `_ORDER`, or a word that ends as
-    a verb before an article («espolvorea la canela»), at the start, after a comma or a joining
-    word, or anywhere in a sentence that begins with a circumstance («si llueve riega…»)."""
-    late = words[0] in _CIRCUMSTANCE
-    found = {}
-    for i, word in enumerate(words):
-        after = [*words[i + 1 : i + 3], "", ""]
-        thing = bool(_ORDER.fullmatch(word)) and after[0] not in ("de", "del", "para")
-        # «mide 45 cm», «lleva queso», «tienda en Cali»: what something is, not what to do
-        thing &= not (word in _DESCRIBES and after[0] not in _ARTICLES)
-        shape = bool(_LIKE_AN_ORDER.fullmatch(word)) and after[0] in _ARTICLES
-        shape &= word not in _HOW_IT_IS_DONE | _CIRCUMSTANCE and not _DAY.fullmatch(after[1])
-        at = i
-        while at and words[at - 1] in _BEFORE_A_VERB:
-            at -= 1
-        if (thing and (late or _WITH_ITS_PRONOUN.search(word))) or (
-            (thing or shape) and (at == 0 or words[at - 1] in _PARTS)
-        ):
-            found[at] = word
-    return found
+def promises_something(text: str, names: Sequence[str]) -> bool:
+    """Whether the rules, with no model, see in a text what a customer can hold the business to."""
+    return bool(seen_by_rules(text, names) or promises(text, names))
 
 
-def _tips(data: Mapping[str, Any]) -> list[_Tip]:
-    """Each value where the owner writes advice, or says what a product is."""
-    tips = []
-    for (key, datum), said in groupby(_evidence(data), key=lambda s: (s.key, s.datum)):
-        if key not in _ADVICE:
-            continue
-        sentences = _sentences(datum.replace("\n", " . "))
-        # «Errores: agua caliente…» orders nothing: `tip_problem` asks for what it is
-        wrong = bool(_WRONG.search(_one(datum).partition(":")[0])) and ":" in datum
-        orders: list[tuple[str, ...]] = []
-        verbs: set[str] = set()
-        for sentence in sentences:
-            starts = {} if wrong else _orders(sentence)
-            verbs |= set(starts.values())
-            if starts or (orders and _NEVER_LOST.intersection(sentence[:2])):  # «Nunca en seda.»
-                # what goes before the first order limits it («con la ropa seca, plánchala»)
-                cuts = [0, *sorted(starts)[1:], len(sentence)]
-                orders += [_plain(sentence[i:j]) for i, j in zip(cuts, cuts[1:], strict=False)]
-        tips.append(
-            _Tip(
-                datum,
-                tuple(filter(None, orders or map(_plain, sentences))),
-                tuple(map(tuple, sentences)),
-                frozenset(verbs),
-                any(map(_offers, said)),
-            )
-        )
-    return tips
-
-
-def _offers(said: _Said) -> bool:
-    """Whether a clause of the owner's is about something that a customer could hold the business
-    to, or that could harm them. In doubt, yes."""
-    words = [*said.words, *said.limits]
-    return (
-        bool(said.charge)
-        or bool(_promised(words))
-        or bool(_DOUBTS.intersection(words) - {"antes", "desde"})
-        or any(map(_OFFERED.fullmatch, words))
-        or bool(claims_in(" ".join(words)).types & {"times", "hours"})
-    )
-
-
-def _names_it(said: Sequence[str], tip: _Tip) -> bool:
-    """Whether a sentence only names what an order is about: words that go together there, with no
-    verb that orders and nothing about with what, where, when or how much."""
-    if any(map(_ORDERS_YOU.fullmatch, said)) or (tip.verbs | _NEVER_LOST).intersection(said):
-        return False
-    if any(w[0].isdigit() or w in _HOW_IT_IS_DONE for w in said):
-        return False
-    of = {"de", "del", "a", "al"}
-    if said[0] in of:
-        return False
-    named = [w for w in _plain(said) if w not in of]
-    return bool(named) and any(
-        _at([w for w in order if w not in of], named) >= 0 for order in tip.orders
-    )
-
-
-def _clause_of(claim: str, text: str) -> list[str]:
-    """The sentence of `text` that has `claim`, or the claim itself."""
-    said = tokens(claim)
-    return next((s for s in _sentences(text) if _at(s, said) >= 0), said)
-
-
-def _named(sentence: Sequence[str], tips: Iterable[_Tip], beside: Iterable[str]) -> str | None:
-    """The owner's tip whose subject `sentence` names, when the other texts say it whole."""
-    around = [s for text in beside for s in _sentences(text)]
-    for tip in tips:
-        if tip.offers or len(tip.told(around)) < len(tip.orders):
-            continue
-        if _names_it(sentence, tip):
-            return tip.datum
-    return None
-
-
-def tip_problem(text: str, data: Mapping[str, Any], beside: Sequence[str]) -> str | None:
-    """Why `text` cannot go in a piece whose other texts are `beside`: it tells an owner's tip in
-    part, mixed or in other words. It does not depend on what the model reads."""
+def mixed(text: str, data: Mapping[str, Any]) -> str | None:
+    """Why `text` does not say what the owner's sentence does: it leaves out a «solo» or a «no», or
+    puts together words that are not so there. It does not depend on what the model reads."""
     names = {_stem(w) for name in names_of(data) for w in tokens(name)}
+    values = [said for key in _ADVICE for said in _listed(data.get(key))]
+    clauses = [c for said in values for c in _sentences(said.replace("\n", " . "))]
     own = _sentences(text)
-    joined = [w for sentence in own for w in sentence]  # «Usa cloro. Solo en lo blanco.»
-    around = [joined, *own, *(s for other in beside for s in _sentences(other))]
-    tips = _tips(data)
-    listed = [s for key in _ADVICE for s in _listed(data.get(key))]
-    for head, _, items in (_one(value).partition(":") for value in listed):
-        if _WRONG.search(head) and not _WRONG.search(" ".join(w for s in around for w in s)):
+    for head, _, items in (_one(value).partition(":") for value in values):
+        if _WRONG.search(head) and not _WRONG.search(_one(text)):
             wrong = _needed(tokens(items)).keys() - _needed(tokens(head)).keys() - names
-            if wrong & {stem for sentence in own for stem in _needed(sentence)}:
-                return f"«{text[:80]}» is what not to do, and the piece does not say so"
-    for tip in tips:
-        told = len(tip.told([joined]))
-        if told == len(tip.orders) or (told and not tip.verbs):
-            return None
+            if wrong & _needed(tokens(_one(text))).keys():
+                return f"«{text[:80]}» is what not to do, and it does not say so"
+    if any(_plain(w for s in own for w in s) == _plain(clause) for clause in clauses):
+        return None
     for sentence in own:
-        touched = [tip for tip in tips if _touches(sentence, tip, names)]
-        if touched and not any(_well_told(sentence, tip, around, names) for tip in touched):
+        if _loses(sentence, clauses, names):
             return (
-                f"«{' '.join(sentence)[:80]}» cuts, mixes or rewords a tip of the owner: write the "
-                "whole tip in one text with the owner's words, and only name its subject elsewhere"
+                f"«{' '.join(sentence)[:80]}» cuts or mixes what the owner wrote: say it as they do"
             )
     return None
 
 
-def _touches(sentence: Sequence[str], tip: _Tip, names: set[str]) -> bool:
-    """Whether a sentence tells something of a tip: two of its words, or one with an order or
-    with how it is done («Con cloro», under another title, would go with anything)."""
-    said = _needed(sentence).keys() - names
-    there = {w for order in tip.orders for w in order}
-    ordered = any(map(_ORDERS_YOU.fullmatch, sentence)) or tip.verbs.intersection(sentence)
-    how = (_HOW_IT_IS_DONE | _NEVER_LOST).intersection(sentence) or sentence[0] in ("a", "al", "de")
-    if how and there.issuperset(_plain(sentence)):  # «De día»
-        return True
-    return len(said & there) > 1 or bool((how or (tip.verbs and ordered)) and said & there)
-
-
-def _well_told(
-    sentence: Sequence[str], tip: _Tip, around: Sequence[Sequence[str]], names: set[str]
-) -> bool:
-    """Whether a sentence says orders of a tip that the piece says whole, or only names it."""
-    whole = len(tip.told(around)) == len(tip.orders)
-    if tip.told([sentence]):
-        return whole or not tip.verbs
-    if _names_it(sentence, tip):
-        limited = any(_NEVER_LOST_STEMS.intersection(order) for order in tip.orders)
-        return whole or not limited
-    return not tip.verbs and not _loses(sentence, tip, names)
-
-
-def _loses(sentence: Sequence[str], tip: _Tip, names: set[str]) -> bool:
+def _loses(sentence: Sequence[str], clauses: Sequence[Sequence[str]], names: set[str]) -> bool:
     """Whether a sentence changes what a clause with no order says: it leaves out a «solo» or a
     «no», or puts together words that are not so there («la calathea quiere sol»)."""
     said = _needed(sentence).keys() - names
-    for clause in tip.sentences:
+    for clause in clauses:
         shared = said & _needed(clause).keys()
-        if len(shared) > 1 and (_LIMIT_ALONE.intersection(clause)) - set(sentence):
+        at = _at(clause, sentence)
+        if at >= 0 and "se" in clause[at + len(sentence) :][:1]:  # «con agua caliente (se lava…)»
+            return True
+        quoted = len(sentence) > 2 and at >= 0  # «las uñas se liman»
+        if (len(shared) > 1 or quoted) and _LIMIT_ALONE.intersection(clause) - set(sentence):
             return True
         parts = _joints(clause)
         for part in parts:
@@ -800,10 +649,10 @@ def _loses(sentence: Sequence[str], tip: _Tip, names: set[str]) -> bool:
                 return True
         if any(not _in_its_order(part, parts, names) for part in _joints(sentence)):
             return True
-    clauses = [_needed(clause).keys() for clause in tip.sentences]
+    stated = [_needed(clause).keys() for clause in clauses]
     for part in _joints(sentence):  # what two clauses say, as if it were of one thing
-        mine = _needed(part).keys() & set().union(*clauses) - names
-        if mine and not any(mine <= clause for clause in clauses):
+        mine = _needed(part).keys() & set().union(*stated) - names
+        if mine and not any(mine <= clause for clause in stated):
             return True
     return False
 
@@ -1136,73 +985,28 @@ _LATER = frozenset("despues luego cuando manana tarde al contra menos mitad".spl
 _SWAP = r"cambi(?:a|ar|e|en)l[aeo]s?"
 _GIVES_BACK = re.compile(rf"{_SWAP}|{_PROMISE.pattern}|{_PAY.pattern}")
 _STATES = re.compile(rf"{_PLACE}|{_DEADLINE}|{_RESULT}|{_SERIOUS}|{_SWAP}|{_WE_DO}")
-#: What makes a clause of the owner's an offer, or something that could harm (`_offers`).
-_OFFERED = re.compile(
-    rf"{_PLACE}|{_SERIOUS}|{_WE_DO}|{_PAY.pattern}|compr\w*|pedidos?|encarg\w*|clientes?"
-    r"|vende\w*|venta|precios?|reserv\w*|aplica\w*|valid[ao]s?|sujet[ao]s?|condicion\w*"
-    r"|ingredientes?|contiene\w*|tox\w*|venen\w*|dosis|pastillas?|tabletas?|gotas"
-    r"|embaraz\w*|bebes?|ninos?|peligr\w*|quemad\w*|riesgos?"
+#: The list that follows is what not to do.
+_WRONG = re.compile(
+    r"\b(?:error(?:es)?|evita\w*|peligr\w+|mal[ao]s|mitos?|prohibid\w+|que no|no (?:hag|deb)\w*)\b"
 )
-#: What a tip is never told without.
+#: What a clause is never told without.
 _NEVER_LOST = frozenset(
     "solo solamente unicamente si no nunca jamas sin ni tampoco antes despues hasta menos salvo "
     "excepto pero sola solas solos unica unico cuando mientras maximo minimo poco poca pocos "
     "pocas".split()
 )
 #: Those that `_denials` does not count.
-_LIMIT_ALONE = _NEVER_LOST - {"no", "sin", "ni"} - {"poco", "poca", "pocos", "pocas"}
+_LIMIT_ALONE = (_NEVER_LOST | {"siempre", "cada"}) - {"no", "sin", "ni"}
 _DENIES = frozenset("no nunca jamas sin ni tampoco".split())
 #: What joins two things of a clause, besides `_PARTS`.
 _ANOTHER = frozenset("que pero sino u mientras vez lugar".split())
 #: What is before them and what is after cannot change places.
 _IN_ORDER = frozenset("antes despues hacia hasta desde sobre bajo".split())
-_NEVER_LOST_STEMS = frozenset(map(_stem, _NEVER_LOST))
 _JOINS = frozenset("el la los las un una unos unas tu tus su sus mi mis y e tambien".split())
 #: They make a pair with what goes before: a title that only names a thing has none.
 _HOW_IT_IS_DONE = frozenset(
     "con en para por cada durante desde entre sobre bajo contra segun hacia todo toda todos todas "
     "siempre mas bien mucho mucha muy".split()
-)
-_ARTICLES = frozenset("el la los las un una unos unas tu tus su sus".split())
-_CIRCUMSTANCE = frozenset(
-    "con en si cuando para antes despues al por mientras durante cada una un dos tres hoy nunca "
-    "siempre no solo primero luego".split()
-)
-_BEFORE_A_VERB = frozenset("no nunca jamas siempre solo tampoco luego primero despues se".split())
-#: The verbs of the advice that these businesses give, by their root: the care of things, clothes,
-#: plants, animals and people, cooking, and studying. One that is not here keeps the other rules.
-_ROOTS = (
-    "lav|limpi|cepill|enjuag|enjuagu|sec|sequ|moj|rieg|riegu|reg|cambi|us|utilic|utiliz|aplic|apliqu"
-    "|ech|pong|dej|cocin|coc|cuec|hierv|hirv|herv|calient|calent|enfri|congel|descongel"
-    "|guard|sac|saqu|cort|pod|abon|trasplant|ubic|ubiqu|coloc|coloqu|revis|engras|ajust|apriet|apret"
-    "|afloj|carg|cargu|desenchuf|apag|apagu|enciend|encend|evit|mezcl|bat|amas|horne|fri|frei|sirv"
-    "|serv|prueb|prob|tom|com|beb|unt|frot|masaj|hidrat|exfoli|retir|quit|desmaquill|planch|tiend"
-    "|tend|dobl|almacen|conserv|consum|ban|pase|llev|aliment|desparasit|vigil|acost|acuest|levant"
-    "|estir|calz|descans|respir|sacud|barr|trape|pul|encer|desinfect|desinfectu|diluy|dilu|disuelv"
-    "|disolv|agreg|agregu|anad|incorpor|cuel|col|remoj|repos|marin|sazon|precalient|precalent|roci"
-    "|pulveriz|pulveric|fumig|fumigu|siembr|sembr|cosech|practic|practiqu|estudi|repit|repet|escrib"
-    "|anot|escuch|cubr|tap|destap|abr|cierr|cerr|pel|peg|pegu|protej|proteg|cuid|muev|mov|gir|agit"
-    "|rell|llen|vaci|recort|lim|trag|mastiqu|mastic|inyect|chequ|mid|med|pes|esper|hag|pint|barniz"
-    "|lij|lubric|lubriqu|infl|desinfl|rot|envuelv|envolv|refriger|recalient|recalent|pic|piqu"
-    "|viert|vert|salte|tritur|licu|blanque|depil|afeit|rasur|recog|recoj|vacun|amarr|sujet"
-    "|sumerg|sumerj|expon|expong|retoc|retoqu|ral|trocit|espolvore|decor|verific|verifiqu|busc|elig|elij|escog|prefier|prefer|acompan|combin"
-)
-_ORDERS_YOU = re.compile(
-    rf"(?:{_ROOTS})(?:a|e|as|es|an|en|amos|emos)(?:me|te|se|les?)?(?:l[aeo]s?)?"
-    r"|(?:pon|haz|da|de|den)(?:te|se|les?)?l[aeo]s?|dales?|deles?|haz|pon|des|lee|lea[sn]?"
-)
-#: «lavar», «secarla»: they name what is done, and in an owner's list they order it.
-_ORDER = re.compile(rf"{_ORDERS_YOU.pattern}|(?:{_ROOTS}|le)(?:ar|er|ir)(?:l[aeo]s?|les?|se)?")
-_LIKE_AN_ORDER = re.compile(r"\w{2,}(?:a|e|as|es|an|en|ar|er|ir)")
-_DESCRIBES = frozenset(
-    "mide miden pesa pesan lleva llevan sirve sirven rinde rinden "
-    "tienda tiendas cola colas lima limas".split()
-)
-_DAY = re.compile(r"(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|dia|fin|fines|noche)s?")
-_WITH_ITS_PRONOUN = re.compile(r"[aeo](?:l[aeo]s?|les)$")
-#: The list that follows is what not to do.
-_WRONG = re.compile(
-    r"\b(?:error(?:es)?|evita\w*|peligr\w+|mal[ao]s|mitos?|prohibid\w+|que no|no (?:hag|deb)\w*)\b"
 )
 #: «Ponla al centro de la mesa» is not in the centre of any city.
 _ON_THE_TABLE = re.compile(
@@ -1378,11 +1182,11 @@ def judge(
     data: Mapping[str, Any],
     *,
     drawn: bool = True,
-    beside: Sequence[str] | None = None,
+    in_a_piece: bool = False,
 ) -> TextVerdict:
     """The verdict on a text from the phrases the model `listed`, each `{"frase", "tipo"}`; one
-    without its kind is a claim. Free: it asks nothing. `beside`: the other texts the piece draws,
-    or None for a text on its own; whoever takes one of them out has to judge the rest again."""
+    without its kind is a claim. Free: it asks nothing. `in_a_piece`: ours, and neither the
+    owner's own edit nor a case of the eval, so it may not mix what they wrote (`mixed`)."""
     names = names_of(data)
     products = [c for n in _listed(data.get("productos")) if (c := clean_name(n))]
     if not listed:
@@ -1416,7 +1220,7 @@ def judge(
             return inside[0]
         # what the rules see in a line («vegano») is said by the same products
         shared = (name for line, name in lines if said and _at(line, said) >= 0)
-        return proof(claim, text, known(said), beside or ()) or next(shared, None)
+        return proof(claim, text, known(said)) or next(shared, None)
 
     read = {" ".join(tokens(_one(claim))) for claim, _ in stated}
     claims = (
@@ -1433,7 +1237,7 @@ def judge(
         for sentence, proven in made.items()
         if proven is None
     ]
-    if beside is not None and (halved := tip_problem(text, data, beside)):
+    if in_a_piece and (halved := mixed(text, data)):
         why.append(halved)
     cut = cut_name(text, products, [s for key in _SECTORS for s in _listed(data.get(key))])
     if cut:

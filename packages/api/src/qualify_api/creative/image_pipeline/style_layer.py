@@ -141,6 +141,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     clean_name,
     judge,
     listed_phrases,
+    promises_something,
     stated_words,
     talks_to_the_reader,
 )
@@ -160,11 +161,12 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     unnamed_measure,
     with_its_word,
 )
+from qualify_api.creative.image_pipeline.style_tips import Tips
 
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v9"
+STYLE_PROMPT_VERSION = "capa-estilo-v10"
 STYLE_TOOL = "escribir_receta"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
@@ -629,10 +631,13 @@ ni premios, ni certificados, ni garantías, ni años, ni cantidades, ni lugares.
 pieza, pero no prueban nada: un dato que solo está ahí no lo afirmes.
 - Si el tema promete varias cosas («Guía completa para afinar un piano», «Errores comunes al lavar \
 la lana») y esas cosas no están en los datos, no las prometas ni las inventes: titula con el \
-asunto («Lavar la lana»), sin preguntas ni anuncios. Si los datos sí las traen, \
-conserva el título y nombra al menos una en la pieza.
-- Un consejo del dueño se dice completo: lo que no cabe en el título va en el texto, con sus \
-mismas palabras.
+asunto («La lana»), sin preguntas ni anuncios. Si los datos sí las traen, \
+conserva el título y cópialas enteras en el texto.
+- En una idea sin producto, lo que el dueño aconseja, prohíbe o advierte se copia, no se escribe: \
+todas sus frases enteras, palabra por palabra y en su orden, juntas en el hueco de texto más \
+largo, aunque pasen del largo cómodo. El título y la etiqueta solo nombran el asunto, sin ningún \
+verbo del consejo: de «Es malo guardar el pan en la nevera», «El pan» y nunca «Guardar el pan». \
+Si no cabe entero en ningún texto, no lo resumas.
 - No escribas precios, monedas, teléfonos, horas, días, direcciones, formas de pago ni cuentas: \
 si la receta los muestra, los pone el programa.
 - No escribas descuentos, promociones, «gratis», «nuevo» ni envíos si no aparecen en los otros \
@@ -818,6 +823,9 @@ class _Rules:
         told = [text for text in told if not talks_to_the_reader(text)]
         self.told = told
         self.is_idea = base.piece_type == FREE_IDEA
+        #: what the owner advises in an idea: copied, never written
+        ours = [text for text in request.owner_words if not talks_to_the_reader(text)]
+        self.tips = Tips.of(ours) if self.is_idea else Tips.of_a_product(told, names)
         self.owner = OwnerData.of(
             told,
             names=names,
@@ -926,6 +934,17 @@ def _chosen(piece: Any) -> str:
     return str(piece.get("receta") or "").strip().lower() if isinstance(piece, Mapping) else ""
 
 
+def _copied_tip(offer: Offer, texts: Mapping[str, Any], rules: _Rules) -> dict[str, Any]:
+    """The owner's advice in their own words, for the longest text of the piece, when the model
+    wrote it in its own. Nothing when it does not fit: the texts that tell it are then refused."""
+    said = [_joined(s, texts[s.path]) for s in offer.slots.written if texts[s.path]]
+    if not rules.is_idea or not rules.tips.meant_by(said) or rules.tips.told_by(said):
+        return {}
+    whole = rules.tips.whole()
+    slot = max(offer.slots.of(SlotKind.BODY), key=lambda s: s.maximum, default=None)
+    return {slot.path: whole} if slot and len(whole) <= slot.maximum else {}
+
+
 def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
     """The answer read and checked, or why it is not one of the offered recipes."""
     if not isinstance(piece, Mapping):
@@ -937,6 +956,8 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
     slots = offer.slots.written
     given = {s.path: _read(s, piece.get(_key(s))) for s in slots}
     texts = {s.path: _cut_again(s, given[s.path]) for s in slots}
+    cut_again = texts != given
+    texts |= _copied_tip(offer, texts, rules)
     problems = {s.path: found for s in slots if (found := rules.slot(s, texts[s.path]))}
     seals = [(s.path, _joined(s, texts[s.path])) for s in slots if s.kind is SlotKind.SEAL]
     unnamed = [(p, seal) for p, seal in seals if unnamed_measure(seal, rules.told, rules.names)]
@@ -952,7 +973,7 @@ def _judge(piece: Any, offered: list[Offer], rules: _Rules) -> _Answer | str:
     ribbons = {
         s.path: rules.ticker for s in empty if rules.ticker and not rules.slot(s, rules.ticker)
     }
-    return _Answer(offer, texts, problems, ribbons, texts != given, bool(unnamed))
+    return _Answer(offer, texts, problems, ribbons, cut_again, bool(unnamed))
 
 
 def _safe_title(offer: Offer, rules: _Rules) -> str | None:
@@ -982,10 +1003,6 @@ def _saved_description(
     return text
 
 
-#: The texts that a person reads as the piece: the ribbon goes round cut, and the seal is a number.
-_READ = (SlotKind.HEADLINE, SlotKind.LABEL, SlotKind.BODY)
-
-
 def _gives(title: str, others: Iterable[str], told: Iterable[str]) -> bool:
     """Whether a piece says something of what its title announces: words that the owner wrote apart
     from the announcement, there or in another text."""
@@ -1002,20 +1019,26 @@ def _gives(title: str, others: Iterable[str], told: Iterable[str]) -> bool:
 def _refused(
     offer: Offer, written: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
 ) -> dict[str, list[str]]:
-    """Why each text already read cannot stay in the piece that has all of `written`: a text may
-    lean on what another says of the same tip, so one that goes out is a reason to look again."""
+    """Why each text already read cannot stay in the piece that has all of `written`: a title may
+    name what another text says whole, so one that goes out is a reason to look again."""
     left = {s: written[s.path] for s in offer.slots.written if written.get(s.path)}
     out: dict[str, list[str]] = {}
     while True:
         texts = {s: _joined(s, value) for s, value in left.items()}
         found: dict[Slot, list[str]] = {}
+        tips = rules.tips.problems({slot.path: text for slot, text in texts.items()})
         for slot, text in texts.items():
-            if (listed := phrases.get(text)) is None:
-                continue
-            beside = [t for s, t in texts.items() if s is not slot and s.kind in _READ]
-            verdict = judge(text, listed, rules.evidence, beside=beside)
-            if not verdict.accepted:
-                found[slot] = list(verdict.why)
+            why = tips.get(slot.path)
+            if why:
+                found[slot] = [why]
+            elif why == "" and (
+                rules.tips.copied(text) or not promises_something(text, rules.names)
+            ):
+                continue  # the owner's own words, or the name of what they are about
+            elif (listed := phrases.get(text)) is not None:
+                verdict = judge(text, listed, rules.evidence, in_a_piece=True)
+                if not verdict.accepted:
+                    found[slot] = list(verdict.why)
         if rules.is_idea and offer.recipe not in _ESSENTIAL:
             for slot, text in texts.items():
                 if slot.kind is not SlotKind.HEADLINE or slot in found or not announces(text):
