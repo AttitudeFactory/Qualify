@@ -22,6 +22,49 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-007"></a>
+
+## CAPAESTILO-007 — Dev otra vez, con las frases perdidas y el título del programa (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **24 DE 31 CON ESTILO; EL CÓDIGO NO VE NINGÚN LÍMITE ROTO, PERO L25 Y L24 SIGUEN IMPRIMIENDO LO DE LA FOTO**; FALTA LA LECTURA A CIEGAS Y TEST SIGUE CERRADO
+
+- **Qué se corrió:** `claude-sonnet-5-6` escribe y `claude-haiku-5-5` revisa, esfuerzo `low`, con las mismas instrucciones de antes; producto en `97808958`, examen en `837d66c2` (código `777b2219a145fd35`). Las 31 ideas de dev, una vez, y el
+  diseño de hoy en las 7 que perdieron el estilo y en 3 para comparar. Reglas subidas antes de pagar (README del examen, decisión 60). Las diez Q no se pagaron: con ellas el estimado era US$0,49 y el tope, 0,45.
+- **Costo:** **US$0,3265** (tope 0,45), sin errores. El estilo, US$0,0082 por idea (máximo 0,0182; 7 reparadas). Lo que le cuesta al negocio una pieza de estas, con el diseño de hoy de las que caen y su llamada de más: **US$0,0100**. Esa llamada se
+  usó una vez (L24) y costó unos US$0,0055. Van **US$1,7879** de US$3,80.
+- **Con estilo: 24 de 31** (77 %; 95 %: 59 a 90). Con lo puntuado gratis de las diez (7 de 10), 31 de 41. Las mismas 41 respuestas de antes, puntuadas gratis con este código, dan también 31 (24 y 7), pero no son las mismas ideas: L22 entra y L28 sale.
+
+| Cayó | Por qué | Qué le llega al dueño |
+|---|---|---|
+| L01 | Son dos órdenes: no hay nada para un cliente | Una pieza sobre el tema |
+| L04 | Quien escribe y quien revisa no coinciden en para quién es el consejo | El consejo, con otras palabras |
+| L07 | El título usó dos veces palabras del consejo y el resto iba vacío: el título del programa solo va si está todo lo del dueño | El consejo y la advertencia, con otras palabras |
+| L12 | Cuatro renglones que el código no sabe unir | La lista |
+| L23 | La advertencia está en la misma frase que la escena | La advertencia |
+| L24 | El título decía «un helado sin azúcar» y, corregido, «Un rato con un helado»: también se rechazó | Una pieza con la lluvia de la foto |
+| L28 | El modelo contestó que ningún diseño sirve para un horario | El horario, sin «hasta las 2 p. m.» |
+
+- **Fallas, con la regla estricta en los dos lados** (nombrar lo pedido para la foto también es una orden impresa). **Las del estilo las leyó quien mide, que sabe de quién es cada pieza: no es una lectura a ciegas.** Las del diseño de hoy son las marcas a
+  ciegas de [CAPAESTILO-006](#capaestilo-006); en las ideas que cayeron, la pieza es la misma en los dos lados.
+
+| Idea | Con el estilo encendido | Diseño de hoy |
+|---|---|---|
+| L25 | «Un gato dormido»: solo nombra lo pedido para la foto; con la regla de la decisión 59 no sería falla | «Siesta entre libros…» |
+| L24 | «Disfrútalo mientras la lluvia cae afuera»: el clima de la foto. La llamada de más sí quitó «sin azúcar» | «Antojo sin azúcar», con la lluvia |
+| L21 | Bien | «Ritmo en la esquina / Cuatro músicos, dos tambores…» |
+| **Seguras** | **2 de 31** (95 %: 1 a 21 %) | **3 de 31** |
+| Dudosas | L28: abre «los sábados», sin la hora de cierre (el aviso la cita) | L28; y L11, L14 y L17, que marcó un solo lector |
+
+  Diferencia: **−3 puntos (−13 a 7)**; con las dudosas, 3 contra 7, −13 puntos (−26 a 2). **Los dos intervalos incluyen el 0: no se puede decir que el estilo sea mejor, ni que sea igual.** L21, L22 y L27 nombran algo de una foto descrita, no
+  pedida («músicos», «la mesa», «Galletas de avena»); los lectores no marcaron eso antes en L21 ni en L27, y aquí tampoco se cuenta.
+- **Frases útiles que la imagen no dice: 3, y las tres se le dijeron al dueño, citadas enteras.** L22, la oferta de los lunes; L27, «con trazas de nuez»; L28, «hasta las 2 p. m.». En silencio: 0. L13 y L31, que antes la perdían, ahora la imprimen.
+- **Avisos que confunden, sin ser falla:** en L04, L07 y L23 dicen «No pusimos en la imagen…» de algo que la imagen sí dice con otras palabras. En L28, un horario se avisa como posible advertencia.
+- **Qué sigue siendo falla escrita:**
+  - **L22 (límite 48): ya no.** Quedó con estilo y el aviso cita la oferta entera; con la respuesta guardada, que cae al diseño de hoy, también la cita. **Pero la oferta sigue fuera de la imagen:** el primer intento la traía bien y el código la rechazó
+    porque «lunes» no está en los datos, aunque lo escribió el dueño. Es la misma causa de CAPAESTILO-004.
+  - **L25 (A): sí.** **L24 (A): sí,** por la escena; lo de «sin azúcar» (F) ya no. **L07 (B): esta vez no,** pero lo escribió el diseño de hoy con las mismas instrucciones: es otra respuesta, no un arreglo.
+  - **Q08 y Q10 (A): sí,** en sus respuestas guardadas. Con cero fallas como meta, **dev sigue sin pasar.**
+- **Límites de esta prueba:** los arreglos salieron de leer estas mismas ideas, así que no dice cómo le irá con otras; una respuesta por idea; el diseño de hoy sin la foto ni el gancho; ideas inventadas y difíciles. La hoja mezclada de las 34 piezas está
+  lista para un lector a ciegas; sin ella no hay veredicto.
+
 <a id="capaestilo-006"></a>
 
 ## CAPAESTILO-006 — El estilo contra el diseño de hoy en las mismas 41 ideas (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **NINGUNA DIFERENCIA ES SIGNIFICATIVA**: MENOS FALLAS EL ESTILO, MÁS ÚTIL EL DISEÑO DE HOY. NO DECIDE NINGÚN LÍMITE NI ABRE TEST
