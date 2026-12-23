@@ -972,6 +972,21 @@ def test_a_name_that_repeats_its_warning_has_its_own_reason(monkeypatch, revisio
         )
 
 
+def test_a_styled_piece_keeps_the_whole_warnings_it_was_drawn_with(monkeypatch) -> None:
+    warns = "No la dejes al agua."
+    scene = idea_scene(monkeypatch, warns, _all("advertencia", "la madera"), answers=2)
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert outcome.media[0].params["layer_warnings"] == [{"slot": "idea.text", "text": warns}]
+    # only for the screen: no model is sent the datum
+    assert "layer_warnings" not in str(scene.claude.client.requests)
+
+
+def test_a_piece_without_warnings_keeps_no_datum(monkeypatch) -> None:
+    outcome = Scene(monkeypatch).make()
+    assert _missed(outcome) is None and "layer_warnings" not in outcome.media[0].params
+
+
 @pytest.mark.parametrize("what", ["style photo", "logo", "cutout"])
 def test_a_missing_file_is_found_before_the_photo_is_paid(monkeypatch, what: str) -> None:
     doc = copy.deepcopy(PROPOSAL)

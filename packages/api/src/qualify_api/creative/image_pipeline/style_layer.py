@@ -1518,6 +1518,27 @@ def leaves_out_a_warning(
     return offer is not None and _leaves_out_a_warning(offer, written, rules)
 
 
+def carried_warnings(
+    request: StyleLayerRequest,
+    recipe: str,
+    written: Mapping[str, Any],
+    labels: Mapping[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """The warnings that the texts of a piece have whole, each with the slot that has it: what
+    «Cambiar textos» tells the owner about when they change one. Only for the screen."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
+    reading = _rules_with(request, system, labels).reading
+    if offer is None or reading is None:
+        return []
+    return [
+        {"slot": slot.path, "text": warning}
+        for slot in offer.slots.written
+        if written.get(slot.path)
+        for warning in reading.warnings_in(_joined(slot, written[slot.path]))
+    ]
+
+
 def refilled(
     request: StyleLayerRequest,
     recipe: str,

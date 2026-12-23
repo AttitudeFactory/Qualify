@@ -1702,6 +1702,7 @@ def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM
                 price_note=_PRICE_NOTES.get(slide.price, ""),
                 facts_note=_FACTS_NOTE if slide.facts else "",
                 one_of=slide.one_of,
+                warnings=slide.warnings,
             )
         )
     return tuple(out)

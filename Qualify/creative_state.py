@@ -52,7 +52,7 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
-from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen, lost_warning_field
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -20352,6 +20352,13 @@ class CreativeState(StyleGate, rx.State):
             (s for s in slides if s.position == self.image_text_position),
             ImageTextSlideVM(position=-1, button_label="", layer_id=""),
         )
+
+    @rx.var
+    def image_text_warning_field(self) -> str:
+        """The field under which to say that a warning was changed, "" when none was."""
+        form = self.image_text_form
+        values = {f.name: self.image_text_values.get(f.name, f.value) for f in form.fields}
+        return lost_warning_field(form.warnings, values)
 
     @rx.event
     def start_image_text(self, position: int) -> None:

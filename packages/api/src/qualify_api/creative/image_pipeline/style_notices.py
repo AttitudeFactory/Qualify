@@ -13,6 +13,9 @@ from qualify_creative.render.brand_still import TEMPLATE_ID
 #: `image_assets.params`: why the piece came out without the brand's style. `code` is one of
 #: `style_run`'s closed list; `detail` is for the team, never shown.
 STYLE_FALLBACK_PARAM = "brand_style_fallback"
+#: `image_assets.params`: the warnings a styled slide was drawn with whole, each with its slot.
+#: Only «Cambiar textos» reads it: it goes to no model.
+WARNINGS_PARAM = "layer_warnings"
 #: `piece_versions.failure_reason` of a new version that did not come out: this + the code.
 STYLE_CAUSE = "brand_style:"
 
