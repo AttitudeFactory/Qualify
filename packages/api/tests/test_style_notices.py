@@ -63,13 +63,14 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
     names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
-    assert len(texts) == 7
+    assert len(texts) == 9
     assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)
     for text in texts + names:
         assert text.startswith(
             ("Esta publicación salió sin el estilo de tu marca: ", "Esta versión salió sin el ")
         )
-        assert text.count(". ") == 1 and text.endswith(".") and len(text) < 210
+        steps = 2 if text == notices.NOTHING_TO_TELL_TEXT else 1
+        assert text.count(". ") == steps and text.endswith(".") and len(text) < 230
 
 
 def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
@@ -80,12 +81,18 @@ def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
     return DraftDetail(**{**fields, "media": rows, **over})
 
 
-@pytest.mark.parametrize("code", [style_run.WARNING_LEFT_OUT, style_run.NOTHING_TO_TELL])
-def test_a_reason_with_no_true_sentence_yet_says_nothing(code: str) -> None:
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        (style_run.WARNING_LEFT_OUT, notices.WARNING_LEFT_OUT_TEXT),
+        (style_run.NOTHING_TO_TELL, notices.NOTHING_TO_TELL_TEXT),
+    ],
+)
+def test_the_owner_s_words_are_why(code: str, text: str) -> None:
     """Not «inténtalo de nuevo»: the same words would end the same."""
-    assert notices.fallback_text(_params(code)) == ""
-    assert _detail(_params(code)).warnings == ()
-    assert notices.kept_step(notices.kept_cause(code, "x")) == ""
+    assert notices.fallback_text(_params(code)) == text
+    assert _detail(_params(code)).warnings == (DraftWarning(f"brand_style:{code}", text),)
+    assert notices.kept_step(notices.kept_cause(code, "x")) == "Puedes seguir con ella."
 
 
 def test_the_piece_says_it_once_beside_its_other_notices() -> None:

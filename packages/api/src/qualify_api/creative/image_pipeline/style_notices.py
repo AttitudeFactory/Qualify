@@ -51,16 +51,26 @@ CUTOUT_GONE_TEXT = (
     f"{_WITHOUT}: no encontramos la foto sin fondo de tu producto. En Galería toca «Ver foto sin "
     "fondo», luego «Dejar de usarla», y pide otra versión."
 )
+#: The name refusals whose next step is not only «use it as it is».
+_NAME_STEPS = {
+    "name_has_link": "Puedes usarla así o cambiar el nombre en Galería y crear otra.",
+    "name_not_a_title": "Puedes usarla así o ponerle en Galería un nombre que solo diga qué es, y "
+    "crear otra.",
+}
+WARNING_LEFT_OUT_TEXT = (
+    f"{_WITHOUT}: tu advertencia no cabe completa en ese diseño y no quisimos cortarla. Puedes "
+    "usarla así o crear otra con la advertencia más corta."
+)
+NOTHING_TO_TELL_TEXT = (
+    f"{_WITHOUT}: no encontramos en lo que escribiste nada para contarles a tus clientes. Revísala "
+    "antes de usarla. La próxima vez escribe una idea, un consejo o una novedad para ellos."
+)
 PHOTO_GONE_TEXT = f"{_WITHOUT}: falta una de las fotos de ese estilo. Puedes usarla así."
 #: The version before had the style and this one does not: the switch is off.
 SWITCHED_OFF_TEXT = (
     "Esta versión salió sin el estilo de tu marca porque ahora no está disponible. Puedes usarla "
     "así o volver a la versión anterior."
 )
-
-#: Codes the owner reads nothing about: no sentence of ours is true of them yet. Asking for another
-#: version would end the same, and it is neither the design nor the business's data. UX writes it.
-_NOTHING_TO_SAY = ("warning_left_out", "nothing_to_tell")
 
 #: What follows «Se mantiene la versión anterior.» when it was the style that failed.
 KEPT_NO_DESIGN_STEP = "Úsala solo si su precio y sus datos siguen bien."
@@ -92,14 +102,15 @@ def fallback_text(params: Mapping[str, Any] | None) -> str:
     code = str(missed.get("code") or "")
     if code == "file_missing":
         return _GONE_TEXTS.get(_gone_file(str(missed.get("detail") or "")), AGAIN_TEXT)
-    if code in _NOTHING_TO_SAY:
-        return ""
     if code in NAME_REASONS:
-        return f"{_WITHOUT}: {NAME_REASONS[code]}. Puedes usarla así."
+        step = _NAME_STEPS.get(code, "Puedes usarla así.")
+        return f"{_WITHOUT}: {NAME_REASONS[code]}. {step}"
     return {
         "no_recipe": NO_DESIGN_TEXT,
         "does_not_fit": DOES_NOT_FIT_TEXT,
         "switched_off": SWITCHED_OFF_TEXT,
+        "warning_left_out": WARNING_LEFT_OUT_TEXT,
+        "nothing_to_tell": NOTHING_TO_TELL_TEXT,
     }.get(code, AGAIN_TEXT)
 
 
@@ -130,8 +141,9 @@ def kept_step(cause: str) -> str:
     if not cause.startswith(STYLE_CAUSE):
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
-    if code in _NOTHING_TO_SAY:
-        return ""
+    # the same words would end the same: trying again is not offered
+    if code in ("warning_left_out", "nothing_to_tell"):
+        return KEPT_PHOTO_STEP
     if code in ("no_recipe", "does_not_fit", *NAME_REASONS):
         return KEPT_NO_DESIGN_STEP
     return _GONE_STEPS.get(gone, KEPT_AGAIN_STEP)

@@ -43,10 +43,13 @@ from qualify_api.creative.image_pipeline.style_layer import (
 from qualify_api.creative.image_pipeline.style_notices import (
     AGAIN_TEXT,
     NAME_REASONS,
-    style_notice,
+    NOTHING_TO_TELL_TEXT,
+    WARNING_LEFT_OUT_TEXT,
+    kept_step,
 )
 from qualify_api.creative.media import MediaOutcome, MediaUsage, TextStyle
 from qualify_api.creative.pipeline import CheckpointRouter
+from qualify_api.creative.service import DraftDetail
 
 from .test_creative_media_byteplus import (
     BUDGET,
@@ -738,8 +741,44 @@ def test_why_an_idea_goes_to_today_s_design(monkeypatch, topic: str, labels: Any
     labels, code = labels or _all("advertencia", "la madera"), code or "warning_left_out"
     outcome = idea_scene(monkeypatch, topic, labels, answers=2).make()
     assert _generic(outcome) and _missed(outcome) == code, outcome.media[0].params
-    said = style_notice(outcome.media)
-    assert (said and said[1]) == (AGAIN_TEXT if code == "texts_refused" else None)
+    said = {
+        "texts_refused": AGAIN_TEXT,
+        "warning_left_out": WARNING_LEFT_OUT_TEXT,
+        "nothing_to_tell": NOTHING_TO_TELL_TEXT,
+    }[code]
+    assert _shown_to_the_owner(outcome) == [said]
+
+
+def _shown_to_the_owner(outcome: Any) -> list[str]:
+    """The warnings «Crear» paints for the files the run made."""
+    fields = {name: None for name in DraftDetail.__dataclass_fields__}
+    detail = DraftDetail(**{**fields, "media": tuple(outcome.media)})
+    return [warning.detail for warning in detail.warnings]
+
+
+@pytest.mark.parametrize(
+    ("topic", "label", "text"),
+    [
+        (
+            f"{WARNS[:-1]}, {'y también se mancha con el agua, ' * 4}siempre.",
+            ("advertencia", "la madera"),
+            WARNING_LEFT_OUT_TEXT,
+        ),
+        ("Que se vea elegante.", ("app",), NOTHING_TO_TELL_TEXT),
+    ],
+)
+def test_the_reason_is_said_when_the_owner_asks_for_another_version(
+    monkeypatch, topic: str, label: tuple[str, ...], text: str
+) -> None:
+    """In the queue, as in production: a piece without the style says it again, and a styled one
+    stays with what to do."""
+    scene = idea_scene(monkeypatch, topic, _all(*label), answers=2)
+    again = scene.in_queue(JsonCheckpoints(), revision=2)
+    assert _generic(again) and _shown_to_the_owner(again) == [text]
+    styled_before = Context(_style(library_version=3), shows=True)
+    scene = idea_scene(monkeypatch, topic, _all(*label), context=styled_before, answers=2)
+    kept = scene.in_queue(JsonCheckpoints(), revision=2)
+    assert kept.media == () and kept_step(kept.cause) == "Puedes seguir con ella."
 
 
 def test_a_warning_with_no_room_in_the_letters_of_the_style_is_the_same_reason(monkeypatch):
