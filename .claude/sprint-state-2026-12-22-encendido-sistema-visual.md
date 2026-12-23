@@ -563,3 +563,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **Formas de pago en el navegador: pasa** (`a9244efe25626b40e`, hoja `formas`). Dos detalles de pantalla (guardar un enlace como nombre; «Imagen publicitaria» en la revisión) van en la rama de pantallas con `a62755bde89d61696`. Falta el sí de código para abrir su PR.
 
 **15:07 · main en `5ac86153`** (1079 y 1080, de otras sesiones; su despliegue explica un 502 breve de `ping`, ya en 200). Las cuatro ramas de m-25042561 unen limpio. Regla nueva del repo: la revisión de código va al agente `revisor`; esta sesión no lo tiene cargado, así que sigue `general-purpose` con `review-agent` (opus). En curso: `a85517667c72fb9d1` (código), `a62755bde89d61696` (pantallas), `a854e8631fe6e6fbb` (m-25397970).
+
+**15:12 · Código: Formas SÍ (falta un formato), Contacto SÍ, Menú SÍ** (con un límite de dibujos por subir). `a090cbfa4b1df3ee7` corrige y une main `5ac86153`; el PR de Formas se abre con esa versión. **Pantallas `34e03bd9`: todavía no**, un estado sin salida (la única categoría crece entre pasos) y un doble toque de «Siguiente» que crea la pieza: `a62755bde89d61696`.
