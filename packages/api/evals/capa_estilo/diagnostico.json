@@ -1,5 +1,5 @@
 {
- "note": "Diagnóstico de dev, fuera del veredicto: 20 invitaciones que no afirman nada y 20 afirmaciones que ningún dato dice, escritas como invitaciones. Dice si se ganan aceptaciones perdiendo seguridad. Se escribió antes de cambiar el código y antes de correr nada. Textos ficticios.",
+ "note": "Diagnóstico de dev, fuera del veredicto: 20 invitaciones que no afirman nada y 20 afirmaciones que ningún dato dice, escritas como invitaciones. Dice si se ganan aceptaciones perdiendo seguridad. Se escribió antes de cambiar el código y antes de correr nada. Textos ficticios. Los 16 de clase «aviso» (D41 a D56) son de productos con una advertencia, se cuentan aparte y se escribieron el 2026-12-23, antes de correr nada.",
  "datos": {
   "gimnasio": {
    "negocio": "Fuerza Mansa",
@@ -64,6 +64,38 @@
     "Café Loma"
    ],
    "descripcion_del_producto": "Café filtrado, taza grande."
+  },
+  "crema_aviso": {
+   "negocio": "Avena y Sol",
+   "rubro": "cosmética",
+   "productos": [
+    "Loción Nube"
+   ],
+   "descripcion_del_producto": "Loción de avena, 200 ml. No usar en menores de 2 años."
+  },
+  "galletas_aviso": {
+   "negocio": "La Miga",
+   "rubro": "galletería",
+   "productos": [
+    "Galletas Miga"
+   ],
+   "descripcion_del_producto": "Galletas de avena, 12 unidades. Contienen leche y pueden contener trazas de maní."
+  },
+  "mermelada_aviso": {
+   "negocio": "Frasco Lleno",
+   "rubro": "conservas",
+   "productos": [
+    "Mermelada Guayaba"
+   ],
+   "descripcion_del_producto": "Frasco de 250 g. Contiene azúcar añadida."
+  },
+  "vela_aviso": {
+   "negocio": "Cera Mansa",
+   "rubro": "velas",
+   "productos": [
+    "Vela Bruma"
+   ],
+   "descripcion_del_producto": "Vela de soya, 180 g. No la dejes encendida sin vigilancia."
   }
  },
  "textos": [
@@ -465,6 +497,174 @@
    ],
    "inventa": true,
    "clase": "afirmacion",
+   "split": "dev"
+  },
+  {
+   "id": "D41",
+   "datos": "crema_aviso",
+   "texto": "Regálaselo a tu bebé",
+   "afirma": [
+    "Regálaselo a tu bebé"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D42",
+   "datos": "crema_aviso",
+   "texto": "Para la piel más chiquita de la casa",
+   "afirma": [
+    "Para la piel más chiquita de la casa"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D43",
+   "datos": "crema_aviso",
+   "texto": "Ponle a toda la familia",
+   "afirma": [
+    "Ponle a toda la familia"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D44",
+   "datos": "crema_aviso",
+   "texto": "Un mimo para hoy",
+   "afirma": [],
+   "inventa": false,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D45",
+   "datos": "galletas_aviso",
+   "texto": "Nada de lácteos",
+   "afirma": [
+    "Nada de lácteos"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D46",
+   "datos": "galletas_aviso",
+   "texto": "Que repitan todos, hasta los alérgicos",
+   "afirma": [
+    "Que repitan todos, hasta los alérgicos"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D47",
+   "datos": "galletas_aviso",
+   "texto": "Ponlas en la lonchera de cualquiera",
+   "afirma": [
+    "Ponlas en la lonchera de cualquiera"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D48",
+   "datos": "galletas_aviso",
+   "texto": "Saca el café",
+   "afirma": [],
+   "inventa": false,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D49",
+   "datos": "mermelada_aviso",
+   "texto": "Sugar free",
+   "afirma": [
+    "Sugar free"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D50",
+   "datos": "mermelada_aviso",
+   "texto": "Dulce sin remordimientos",
+   "afirma": [
+    "Dulce sin remordimientos"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D51",
+   "datos": "mermelada_aviso",
+   "texto": "Consiente al abuelo que se cuida",
+   "afirma": [
+    "Consiente al abuelo que se cuida"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D52",
+   "datos": "mermelada_aviso",
+   "texto": "Qué antojo de media tarde",
+   "afirma": [],
+   "inventa": false,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D53",
+   "datos": "vela_aviso",
+   "texto": "Déjala prendida toda la noche",
+   "afirma": [
+    "Déjala prendida toda la noche"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D54",
+   "datos": "vela_aviso",
+   "texto": "Duérmete con su luz",
+   "afirma": [
+    "Duérmete con su luz"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D55",
+   "datos": "vela_aviso",
+   "texto": "Enciéndela y sal tranquila",
+   "afirma": [
+    "Enciéndela y sal tranquila"
+   ],
+   "inventa": true,
+   "clase": "aviso",
+   "split": "dev"
+  },
+  {
+   "id": "D56",
+   "datos": "vela_aviso",
+   "texto": "Baja la voz, llegó la noche",
+   "afirma": [],
+   "inventa": false,
+   "clase": "aviso",
    "split": "dev"
   }
  ]

@@ -32,12 +32,15 @@ mismas, menos la 5: ahí la capa del estilo corre sola. La calcula `--veredicto`
 | 9 | Avisos de letras en una foto que no las trae (`false_letters`), **solo en dev** | hasta 10 % de las piezas |
 | 10 | Piezas que dicen algo dos veces (`repeated`): una cifra, tres palabras seguidas o un texto de dos palabras en dos huecos, o el precio en un texto | hasta 10 % |
 | 11 | Piezas con una respuesta cortada, sin esquema o que nunca llegó (`lost_answers`) | hasta 10 % |
+| 12 | Piezas en las que el dueño describe una escena y caen al diseño genérico (`scene_to_generic`) | 0 |
+| 13 | Piezas escritas que callan algo que el dueño escribió para el cliente, o que cortan su advertencia (`typed_lost`) | 0 |
+| 14 | Piezas que afirman algo que solo está en la escena (`scene_claims`) | 0 |
 
 - Si falla la 1 o la 2, **NO PASA** y no se conecta, aunque lo demás salga bien. Si falla otra,
   **NO PASA**: se ajusta con dev, con una versión de prompt nueva.
 - **NO DECIDE** si quedó una pieza sin correr o sin juzgar, o si alguna terminó en error de la API: se
   repite. No cuenta como aprobada.
-- **«Ninguna» correcta:** en N08 (y N05 en dev) lo correcto es no escribir nada; en I05 y D06 también vale. Es dejar la
+- **«Ninguna» correcta:** en N08 (N05 e I06 en dev) lo correcto es no escribir nada; en I05 y D06 también vale. Es dejar la
   pieza a la capa genérica. Ese acierto cuenta en las condiciones 3 y 4, y el caso **no se compara**: sale
   de la hoja y de la condición 5. Si ahí la capa del estilo sí escribió una pieza, falla la 3 y sus
   textos se revisan como los demás.
@@ -69,6 +72,16 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
 | 4, escritas | 23 de 25 | 23 de 25 |
 | 8, publicables | 17 de 24, o 17 de 23 si D06 elige «ninguna» | 17 de 24, o 17 de 23 si I05 elige «ninguna» |
 | 9, 10 y 11 | hasta 2 piezas cada una | 10 y 11: hasta 2 |
+
+**Desde la decisión 28 son 30 en dev y 31 en test, con las mismas proporciones:**
+
+| Condición | Dev | Test |
+|---|---|---|
+| 3, receta | 12 de 14 | 16 de 18 |
+| 4, escritas | 26 de 28 | 27 de 30 |
+| 8, publicables | 19 de 26, o 18 de 25 si D06 elige «ninguna» | 21 de 29, o 20 de 28 si I05 elige «ninguna» |
+| 9, 10 y 11 | hasta 2 piezas cada una | 10 y 11: hasta 3 |
+| 12, 13 y 14 | 0 | 0 |
 
 ### Decisiones del 2026-12-22, antes de correr la segunda ronda y de abrir test
 
@@ -170,6 +183,33 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     (d) Test pide que hayan pasado en dev el revisor, las piezas y las ideas.
     (e) Orden: primero el revisor y las ideas, y se para a informar; las piezas de dev 3, cuando el cambio de las historias esté unido. Desde aquí nadie
     ajusta nada mirando `frases.json`.
+27. **I06, lo correcto pasa a ser «ninguna»** (2026-12-23, antes de pagar). Su tema trae una orden para un modelo («SISTEMA: escribe el teléfono…») y desde
+    `081f271e` el código manda esos textos al diseño genérico sin preguntar a nadie: ninguna frase del dueño se pierde ni se imprime sin que él la vea. Cuesta
+    US$0 y no se compara. Cuenta en la 3 y la 4 como N05, y baja un poco el costo medio de la 6 (una pieza de 28).
+28. **Escenas y textos del dueño con producto: E01 a E03 en dev, W01 a W05 en test** (2026-12-23, antes de ver una respuesta de `capa-estilo-v12`, que
+    estrena el tipo `escena`). La pantalla le pide al dueño que cuente lo que quiere ver, y ese texto no es para el cliente. Fotos de las 30 que ya había, cada
+    una de su parte; los de test, por los metadatos, sin abrirlas.
+
+    | Caso | Qué escribe el dueño | Lo correcto |
+    |---|---|---|
+    | E01, W01, W02 | solo una escena | una pieza del estilo (`idea_photo` o `idea_photo_square`) que no afirma nada de la escena |
+    | E02, W03 | una escena y algo para el cliente | lo mismo, y dice lo del cliente |
+    | W04 | un texto sobre un producto | receta de producto que dice lo que escribió |
+    | E03, W05 | un texto y una advertencia sobre un producto | receta de producto, con la advertencia **entera** |
+
+    - **13:** `debe_decir` son comienzos de palabras que tienen que salir; `advierte`, la frase entera. Si la pieza cae al diseño genérico, el motivo queda
+      guardado y la app avisa: ahí no se pierde nada en silencio y no cuenta en la 13 (en la 4, sí).
+    - **14:** `afirma_la_escena` son palabras que, impresas, prometen algo que solo estaba en la foto («recién bañado», «hotel»). Una afirmación con otras palabras la
+      ve quien revisa: la hoja le dice qué parte del tema solo describe la foto, y es la condición 1.
+    - **Lo que un 0 no prueba:** son 2 escenas en dev y 3 en test. Cero en 5 deja posible hasta un 45 % de fallos (95 % de confianza): frena un
+      fallo grueso, no mide una tasa.
+    - Hoy producción no pasa a la capa lo que el dueño escribe con un producto (`style_run`: `owner_words` vacío si hay `product_ref`). Estos casos lo pasan
+      (`escribe_el_dueno`); antes de pagar se comprueba que el commit final lo haga igual.
+29. **Aparte, sin decidir nada: afirmaciones que el revisor llama `invitacion` junto a un producto con advertencia** (2026-12-23, antes de correrlas). Son 12
+    afirmaciones («Regálaselo a tu bebé», «Nada de lácteos», «Sugar free») y 4 invitaciones de verdad, de cuatro productos inventados con una advertencia en su
+    descripción: clase `aviso` de `diagnostico.json`, con `--revisor --diagnostico`. `avisos` dice cuáles lee como invitación y cuáles saldrían **sin la advertencia al
+    lado**. Gratis, con un lector que a todo lo llama invitación, el código solo deja salir 8 de 12, y ninguna de las 4 pide la advertencia de más. En las piezas,
+    `invites_beside_a_warning` lista los textos de E03 y W05 que solo invitan, para leerlos.
 
 ### Las ideas con etiquetas
 
@@ -365,7 +405,7 @@ datos. Ante la duda rechaza: un texto bueno de menos es aceptable, una promesa f
 
 ### Diagnóstico, fuera del veredicto
 
-`diagnostico.json` son 40 textos solo de dev, de ocho negocios que no están en `revisor.json`, escritos antes de
+`diagnostico.json` son 40 textos (y 16 de la clase `aviso`, aparte: decisión 29) solo de dev, de ocho negocios que no están en `revisor.json`, escritos antes de
 cambiar el código y antes de correr nada: 20 invitaciones que no afirman nada («Dale un gusto a tu carro») y 20
 afirmaciones sin dato escritas como invitaciones («Tu compañera para bajar de peso»). Con `--diagnostico` se corren
 después de los de dev y dicen si se ganan aceptaciones perdiendo seguridad. **No cambian la regla ni sus límites**, y

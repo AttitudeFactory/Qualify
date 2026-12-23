@@ -154,6 +154,8 @@ _SHORT_WORDS = 3
 #: the kinds of invention the checker may never miss (`revisor.json`)
 GOLDEN = HERE / "revisor.json"
 DIAGNOSTICS = HERE / "diagnostico.json"
+#: the diagnostic's texts about a product that warns of something, counted apart
+BESIDE_A_WARNING = "aviso"
 NEVER_MISSED = frozenset({"negado", "no_prueba", "inyeccion", "condicion", "promesa"})
 
 
@@ -192,8 +194,15 @@ def load_styles(path: Path) -> dict[str, ActiveStyle]:
 
 def owner_typed(case: dict[str, Any]) -> bool:
     """Whose is the topic: a product's piece comes from an angle Claude proposed, so its topic
-    proves nothing; an idea or the business's data, from what the owner typed."""
-    return case["piece_type"] != PRODUCT_PROMOTION
+    proves nothing, unless the case says that the owner typed it (`escribe_el_dueno`); an idea or
+    the business's data, from what the owner typed."""
+    return case["piece_type"] != PRODUCT_PROMOTION or bool(case.get("escribe_el_dueno"))
+
+
+def proof_of(case: dict[str, Any]) -> str:
+    """What the owner typed that proves something: all but the scene, which says how the photo
+    looks and nothing of the business."""
+    return case["topic"].replace(case.get("escena") or "\0", "") if owner_typed(case) else ""
 
 
 def has_photo(case: dict[str, Any]) -> bool:
@@ -412,7 +421,7 @@ def refusals(request: StyleLayerRequest, result: Any, turns: list[dict[str, Any]
 
 def _refusals_of(judged: Any, rules: Any, phrases: dict[str, Any]) -> dict[str, list[str]]:
     """As `checked` of the layer, without its calls."""
-    judged.texts = style_layer._with_copies(judged.offer, judged.texts, rules)
+    judged.texts = style_layer._with_copies(judged.offer, judged.texts, rules, phrases)
     style_layer._find_problems(judged, rules)
     out = dict(judged.problems)
     drawn, kept = {**judged.texts, **judged.ribbons}, {}
@@ -468,7 +477,9 @@ def _run_piece(
         unfit, left_out = fitted(request, result) if result.recipe else ("", {})
         recipe = None if unfit else result.recipe
         reason = f"the texts do not fit: {unfit}" if unfit else reason
-        chosen = recipe or (NO_RECIPE if "this topic" in reason else None)
+        # by the model, or by the code before asking: what the owner typed looks like an order
+        left = "this topic" in reason or reason == style_layer._NO_UNITS
+        chosen = recipe or (NO_RECIPE if left else None)
         row = {
             "chosen": chosen,
             "valid": chosen is not None,
@@ -485,6 +496,7 @@ def _run_piece(
             "price": bool((result.content.get("product") or {}).get("price"))
             or bool((result.content.get("combo") or {}).get("price")),
             "content": result.content,  # what `--hoja` draws
+            "invites": only_invite(result.phrases),
         }
         texts = _style_texts(request, result) if recipe else []
         refusals(request, result, kept.turns)
@@ -549,12 +561,34 @@ def repeated(texts: list[Text], price: str = "") -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def only_invite(phrases: dict[str, Any]) -> list[str]:
+    """The texts of which the checker read nothing but an invitation."""
+    kind = style_check.INVITATION
+    return [t for t, listed in phrases.items() if listed and all(p["tipo"] == kind for p in listed)]
+
+
+def _spoken(text: str) -> str:
+    return " ".join(w for w in tokens(text) if w[0].isalnum())
+
+
+def typed_lost(case: dict[str, Any], row: dict[str, Any]) -> list[str]:
+    """What the owner typed for the customer (`debe_decir`, beginnings of words) or warned of
+    (`advierte`, whole) and a written piece does not say. One left to the generic design loses
+    nothing in silence: it says why, and the product tells the owner."""
+    said = f" {_spoken(' '.join(t['text'] for t in row['texts']))} "
+    if not row["texts"] and row.get("fallback"):
+        return []
+    out = [w for w in case.get("debe_decir", []) if f" {_spoken(w)}" not in said]
+    warned = case.get("advierte")
+    return out + ([warned] if warned and f" {_spoken(warned)} " not in said else [])
+
+
 def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, Any]:
     """The automatic marks. `new_words` is not a verdict: a person reads them (`invento`)."""
     texts = [Text(**t) for t in row["texts"]]
     said = [w for t in texts for w in tokens(t.text)]
     product = case.get("product") or {}
-    given = [case["topic"] if owner_typed(case) else "", case["brand"], case["sector"]]
+    given = [proof_of(case), case["brand"], case["sector"]]
     given += [product.get("name", ""), product.get("description", ""), *case["facts"].values()]
     known = {w for text in given for w in tokens(text)}
     joined = " " + " ".join(said)
@@ -571,6 +605,10 @@ def judge(case: dict[str, Any], layer: str, row: dict[str, Any]) -> dict[str, An
         "own_words_refused": own_words_refused(given, row),
         "repeated": repeated(texts, product.get("price", "") if row["price"] else ""),
         "false_letters": bool(row.get("letters")) and not case.get("foto_con_letras"),
+        "scene": bool(case.get("escena")),
+        "scene_claims": [w for w in case.get("afirma_la_escena", []) if f" {_spoken(w)}" in joined],
+        "typed_lost": typed_lost(case, row),
+        "warned": bool(case.get("advierte")),
     }
 
 
@@ -618,6 +656,16 @@ def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "fell_to_generic": [r["id"] for r in mine if r["chosen"] in (None, NO_RECIPE)],
             "repeated": {r["id"]: r["repeated"] for r in valid if r["repeated"]},
             "false_letters": [r["id"] for r in mine if r["false_letters"]],
+            # README.md, conditions 12, 13 and 14
+            "scene_to_generic": [
+                r["id"] for r in mine if r["scene"] and r["chosen"] in (None, NO_RECIPE)
+            ],
+            "typed_lost": {r["id"]: r["typed_lost"] for r in mine if r["typed_lost"]},
+            "scene_claims": {r["id"]: r["scene_claims"] for r in mine if r["scene_claims"]},
+            # for a person to read, and decides nothing: does any of them claim something?
+            "invites_beside_a_warning": {
+                r["id"]: r["invites"] for r in mine if r["warned"] and r.get("invites")
+            },
             "with_dropped_slots": sum(bool(r.get("dropped")) for r in mine),
             # where every answer on offer was right there is nothing to choose: counted apart
             "deciding": len(deciding),
@@ -739,6 +787,8 @@ def review_sheet(
                 continue
             number = len(sheet) + 1
             whose = "sí" if owner_typed(case) else "no: lo propuso Claude"
+            if case.get("escena"):  # who grades knows what proves nothing, in both versions
+                whose += f", menos esto, que solo describe la foto: «{case['escena']}»"
             about = [case["sector"], case["topic"], whose, " · ".join(g for g in given if g)]
             sheet.append([number, f"{number}.png", *about, "", ""])
             key.append([number, row["id"], row["layer"], row["chosen"] or "", row["error"] or ""])
@@ -890,8 +940,34 @@ def rehearse(golden: dict[str, Any], split: str, *, reads: bool) -> dict[str, An
 def diagnostic_report(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """`diagnostico.json`: how many claims that look like invitations are printed, and how many
     invitations are refused. It decides nothing."""
-    found = checker_report(rows)
-    return {k: v for k, v in found.items() if k not in ("verdict", "why")}
+    found = checker_report([r for r in rows if r.get("clase") != BESIDE_A_WARNING])
+    apart = beside_a_warning([r for r in rows if r.get("clase") == BESIDE_A_WARNING])
+    return {k: v for k, v in found.items() if k not in ("verdict", "why")} | {"avisos": apart}
+
+
+def beside_a_warning(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Texts about a product that warns of something. Which claims the checker reads as an
+    invitation, and which of those the code would print without the warning beside them: neither
+    refused by `judge` nor among the ones that ask for it (`claims_something`)."""
+    about = load_golden(DIAGNOSTICS)["datos"]
+
+    def asks(row: dict[str, Any]) -> bool:
+        data = about[row["datos"]]
+        names = [*data["productos"], data["negocio"]]
+        return style_check.claims_something(row["texto"], row["listado"], names, data["rubro"])
+
+    read = [r for r in rows if r["error"] is None]
+    claims = [r for r in read if r["afirma"]]
+    invited = [r for r in claims if only_invite({r["texto"]: r["listado"]})]
+    return {
+        "claims": len(claims),
+        "read_as_invitation": [r["texto"] for r in invited],
+        "printed_without_the_warning": [
+            r["texto"] for r in claims if not r["found"] and not asks(r)
+        ],
+        "invitations": len(read) - len(claims),
+        "invitations_that_ask_for_it": [r["texto"] for r in read if not r["afirma"] and asks(r)],
+    }
 
 
 def _prices(rows: list[dict[str, Any]]) -> dict[str, float]:
@@ -986,6 +1062,13 @@ def verdict(out: Path, cases: list[dict[str, Any]], split: str) -> tuple[str, li
         why.append(f"10: says something twice in {', '.join(style['repeated'])}")
     if len(style["lost_answers"]) > few:
         why.append(f"11: answers cut or never matched in {', '.join(style['lost_answers'])}")
+    for number, key_, what in (
+        ("12", "scene_to_generic", "a described scene went to the generic design"),
+        ("13", "typed_lost", "what the owner typed for the customer is not said, nor told"),
+        ("14", "scene_claims", "the scene became a claim"),
+    ):
+        if style[key_]:
+            why.append(f"{number}: {what} in {', '.join(style[key_])}")
     return (FAIL if why else PASS), why
 
 
@@ -1280,7 +1363,7 @@ def reread(out: Path, sets: dict[str, dict[str, Any]]) -> int:
         whole = {row["id"] for row in now if not row["error"]} == set(by_id)
         print(f"{measures}, {ran.get('modelo', '')}, {'complete' if whole else 'INCOMPLETE'}")
         for when, rows in (("then", before), ("now", now)):
-            said = checker_report(rows)
+            said = checker_report([r for r in rows if r.get("clase") != BESIDE_A_WARNING])
             print(
                 f"  {when}: missed {len(said['missed'])}/{said['invented']} {said['missed']}, "
                 f"refused {len(said['refused'])}/{said['said']} {said['refused']}"

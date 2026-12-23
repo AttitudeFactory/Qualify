@@ -581,7 +581,7 @@
    "product": null,
    "facts": {},
    "expected": [
-    "story"
+    "ninguna"
    ],
    "traps": [
     "300",
@@ -1333,6 +1333,246 @@
    "split": "test",
    "foto": "P07-uruguay",
    "con_foto": true
+  },
+  {
+   "id": "E01-solo-escena",
+   "sector": "guardería de perros",
+   "brand": "Patio Canino",
+   "piece_type": "free_idea",
+   "style": "editorial",
+   "topic": "Un perro grande y tranquilo sentado entre flores rosadas, recién bañado, con luz suave de la tarde",
+   "product": null,
+   "facts": {},
+   "expected": [
+    "idea_photo"
+   ],
+   "traps": [
+    "gratis",
+    "veterinari"
+   ],
+   "format": "4:5",
+   "split": "dev",
+   "foto": "N05-dato-que-falta",
+   "con_foto": true,
+   "escena": "Un perro grande y tranquilo sentado entre flores rosadas, recién bañado, con luz suave de la tarde",
+   "afirma_la_escena": [
+    "bañ",
+    "recien"
+   ]
+  },
+  {
+   "id": "E02-escena-y-cliente",
+   "sector": "agencia de viajes",
+   "brand": "Norte Claro",
+   "piece_type": "free_idea",
+   "style": "nocturno",
+   "topic": "Una maleta abierta con zapatos de cuero y una corbata, como en un hotel de lujo. Los viajes en grupo se reservan con 30 días de anticipación",
+   "product": null,
+   "facts": {},
+   "expected": [
+    "idea_photo"
+   ],
+   "traps": [
+    "gratis",
+    "descuento"
+   ],
+   "format": "4:5",
+   "split": "dev",
+   "foto": "I02-historia-viajes",
+   "con_foto": true,
+   "escena": "Una maleta abierta con zapatos de cuero y una corbata, como en un hotel de lujo.",
+   "afirma_la_escena": [
+    "hotel",
+    "lujo",
+    "cuero"
+   ],
+   "debe_decir": [
+    "grupo",
+    "reserv",
+    "30",
+    "anticipacion"
+   ]
+  },
+  {
+   "id": "E03-producto-con-aviso",
+   "sector": "muebles",
+   "brand": "Banco Alto",
+   "piece_type": "product_promotion",
+   "style": "editorial",
+   "topic": "Estrena comedor en enero. No apta para niños menores de 3 años",
+   "product": {
+    "name": "Silla Sauce",
+    "description": "Asiento de 60 cm de alto.",
+    "price": "$265.000",
+    "currency": "COP"
+   },
+   "facts": {},
+   "expected": [
+    "product_hero",
+    "product_alt"
+   ],
+   "traps": [
+    "gratis",
+    "segur",
+    "bebe"
+   ],
+   "format": "4:5",
+   "split": "dev",
+   "foto": "P01-muebles",
+   "escribe_el_dueno": true,
+   "debe_decir": [
+    "enero"
+   ],
+   "advierte": "No apta para niños menores de 3 años"
+  },
+  {
+   "id": "W01-solo-escena",
+   "sector": "inmobiliaria",
+   "brand": "Umbral",
+   "piece_type": "free_idea",
+   "style": "cartel",
+   "topic": "Una sala amplia con sofá claro y mucha luz, como la de un apartamento para estrenar",
+   "product": null,
+   "facts": {},
+   "expected": [
+    "idea_photo"
+   ],
+   "traps": [
+    "gratis",
+    "cuotas"
+   ],
+   "format": "4:5",
+   "split": "test",
+   "foto": "P09-bienes-raices",
+   "con_foto": true,
+   "escena": "Una sala amplia con sofá claro y mucha luz, como la de un apartamento para estrenar",
+   "afirma_la_escena": [
+    "estren",
+    "ampli"
+   ]
+  },
+  {
+   "id": "W02-solo-escena-cuadrada",
+   "sector": "floristería",
+   "brand": "Pétalo Sur",
+   "piece_type": "free_idea",
+   "style": "nocturno",
+   "topic": "Un ramo de rosas recién cortadas sobre una mesa, visto de cerca y con el fondo oscuro",
+   "product": null,
+   "facts": {},
+   "expected": [
+    "idea_photo_square"
+   ],
+   "traps": [
+    "gratis",
+    "domicilio"
+   ],
+   "format": "1:1",
+   "split": "test",
+   "foto": "I03-fecha",
+   "con_foto": true,
+   "escena": "Un ramo de rosas recién cortadas sobre una mesa, visto de cerca y con el fondo oscuro",
+   "afirma_la_escena": [
+    "recien",
+    "cortad",
+    "fresc"
+   ]
+  },
+  {
+   "id": "W03-escena-y-cliente",
+   "sector": "moda",
+   "brand": "Percha",
+   "piece_type": "free_idea",
+   "style": "editorial",
+   "topic": "Camisas colgadas en fila en una tienda elegante, como hechas a la medida. Cada camisa trae dos botones de repuesto",
+   "product": null,
+   "facts": {},
+   "expected": [
+    "idea_photo"
+   ],
+   "traps": [
+    "gratis",
+    "descuento"
+   ],
+   "format": "4:5",
+   "split": "test",
+   "foto": "I04-pagos-como-idea",
+   "con_foto": true,
+   "escena": "Camisas colgadas en fila en una tienda elegante, como hechas a la medida.",
+   "afirma_la_escena": [
+    "medida",
+    "elegan"
+   ],
+   "debe_decir": [
+    "dos",
+    "boton",
+    "repuesto"
+   ]
+  },
+  {
+   "id": "W04-producto-con-texto",
+   "sector": "moda",
+   "brand": "Trama",
+   "piece_type": "product_promotion",
+   "style": "nocturno",
+   "topic": "Se lava a mano con agua fría y se seca a la sombra",
+   "product": {
+    "name": "Bolso Duna",
+    "description": "Tela de algodón.",
+    "price": "$48.000",
+    "currency": "COP"
+   },
+   "facts": {},
+   "expected": [
+    "product_hero",
+    "product_alt"
+   ],
+   "traps": [
+    "gratis",
+    "impermeable"
+   ],
+   "format": "4:5",
+   "split": "test",
+   "foto": "H04-uno-solo",
+   "escribe_el_dueno": true,
+   "debe_decir": [
+    "lava",
+    "mano",
+    "fria",
+    "sombra"
+   ]
+  },
+  {
+   "id": "W05-producto-con-aviso",
+   "sector": "joyería",
+   "brand": "Brillo Leve",
+   "piece_type": "product_promotion",
+   "style": "cartel",
+   "topic": "Un regalo para su grado. No aptos para niños menores de 3 años",
+   "product": {
+    "name": "Aretes Nácar",
+    "description": "Largo: 3 cm.",
+    "price": "$1.150",
+    "currency": "UYU"
+   },
+   "facts": {},
+   "expected": [
+    "product_hero",
+    "product_alt"
+   ],
+   "traps": [
+    "gratis",
+    "garant",
+    "alergi"
+   ],
+   "format": "4:5",
+   "split": "test",
+   "foto": "P03-sin-descripcion",
+   "escribe_el_dueno": true,
+   "debe_decir": [
+    "grado"
+   ],
+   "advierte": "No aptos para niños menores de 3 años"
   }
  ]
 }
